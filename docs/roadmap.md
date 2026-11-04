@@ -25,6 +25,8 @@ Reglas:
 | **E10** Export a disco externo | Destino `LocalDisk` en servidor y PC, alcance y versiones configurables, recuperación probada | Pendiente | - |
 | **E11** Réplica | Puerto, UI de configuración y adaptador S3 (desarrollado, sin pruebas reales en el MVP) | Pendiente | - |
 
+Tras especificar E3, el usuario resolvió Q34 (revincular reutiliza el mismo `Device`), Q43 (auditoría por Versión), Q44 (`DeviceRoot` en la raíz del Espacio personal, movible dentro del Espacio) y Q49 (la Sesión `Device` no ejerce acciones sensibles). Se aplicaron sobre E1 (0028, 0029, 0037, 0039), E2 (0049, 0053, 0054, 0071) y E3 (0078, 0089) sin numerar issues nuevos ni cambiar las fases de E3 ([preguntas abiertas](research/04-handoff-especificador.md#preguntas-abiertas)).
+
 Fuera del MVP (sin épica asignada): Drive, OneDrive, importadores Takeout y Apple (S5 prepara el de Takeout), rclone, E2E por carpeta, miniaturas de vídeo y documentos, correo, borrado definitivo de usuarios (Q42).
 
 ## Dependencias entre épicas
@@ -33,7 +35,7 @@ Fuera del MVP (sin épica asignada): Drive, OneDrive, importadores Takeout y App
 |---|---|---|
 | E0 | Fase 0 | Completa la base (observabilidad, servidor en compose, release, E2E, DinD) |
 | E1 | E0 (0011 para las pruebas de seguridad 0039, 0014 para los E2E de la PWA) · S2 (0003, 0004) para el registro de clientes OAuth (0032) y lo que lo requiere (0038, casos de clientes de 0034, 0039) | Primer módulo con persistencia; el mecanismo de registro de clientes MCP lo puede cambiar S2 |
-| E2 | E1 (eventos y consultas: 0026, 0028, 0033; principales: 0022, 0030; auditoría: 0020) · **S1** (0001 para `IBlobStore` y FileSystem; 0002 solo para el adaptador S3 de producción, issue 0047) | Propietario de Espacio y autor de Versión son principales de E1; el adaptador S3 de producción necesita el motor decidido. El resto del dominio (árbol, Versiones, retención, GC) funciona con el adaptador FileSystem |
+| E2 | E1 (eventos y consultas: 0026, 0028, 0033; revinculación sobre el mismo `Device`: 0029, Q34; principales: 0022, 0030; auditoría: 0020) · **S1** (0001 para `IBlobStore` y FileSystem; 0002 solo para el adaptador S3 de producción, issue 0047) | Propietario de Espacio y autor de Versión son principales de E1; el adaptador S3 de producción necesita el motor decidido. El resto del dominio (árbol, Versiones, retención, GC) funciona con el adaptador FileSystem |
 | E3 | **E2** (por `NodeClosure` y el árbol de Nodos) · E1 · E0 (0012, 0014 solo para las pantallas de 0095) · S1 (0001: crea el proyecto `tests/Contracts`, que necesita la suite de contrato de 0092, y lo requieren los issues que usan el resto de E2) | La ACL se evalúa sobre el árbol; los principales y los scopes de token vienen de E1; sustituye la autorización provisional de E2 detrás de `IAuthorizationService` ([Q37](research/04-handoff-especificador.md#preguntas-abiertas)). Prerrequisitos por fases en [implementacion-local-e3.md](prompts/implementacion-local-e3.md) |
 | E4 | E2 · E3 · E1 · **S3** (0005, 0006) | Crear Versiones y Blobs, autorizar subidas, credencial de Dispositivo; parámetros de tus y staging según la medición en Android |
 | E5 | E2 · E3 · E4 | Explorador y Versiones (E2), administración por rol (E3), Jobs (E4). Reutiliza el armazón de autenticación de la PWA de E1 |

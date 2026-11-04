@@ -1,0 +1,76 @@
+---
+id: 0075
+titulo: Resolver los permisos efectivos en el dominio con tablas de verdad y un oráculo
+epica: E3 Autorización
+tipo: feature
+tamaño: M
+adrs: [ADR-0007, ADR-0017]
+depende_de: [0074]
+estado: pendiente
+---
+
+## Contexto
+El corazón de E3 es el algoritmo de ADR-0007 con las decisiones del usuario: filtros de Tokens, Dispositivos y clientes OAuth; superadmin; propietario inmune a `deny`; admin asignado; ACL heredable con «lo individual sobrescribe a lo de grupo», unión de grupos con «`deny` gana» y marca «sin herencia». Este issue lo implementa como función pura del dominio, sin E/S, para probarlo con tablas de verdad y propiedades (ADR-0017). Ver [authorization.md §5.1 y §5.2](../../docs/modules/authorization.md#51-pasos).
+
+## Alcance
+- `AccessEvaluator.Evaluate(EvaluationInput) → EvaluationResult` en `Authorization.Domain`. La entrada trae hechos ya leídos: tipo de principal, `SessionKind`, rol, scope del Token, si el Nodo está en el alcance del Token o del Dispositivo, propietario del Espacio, si existe la asignación del admin, camino de ancestros (del Nodo a la raíz), marcas «sin herencia» y ACEs del usuario y de sus grupos en ese camino.
+- Resultado: `Allowed(Basis)` con `Basis` ∈ `Owner`, `Superadmin`, `AdminAssignment`, `Acl`, o `Denied(Reason)` con `Reason` ∈ `SensitiveActionNotAllowed`, `OutOfTokenScope`, `OutOfDeviceReach`, `NoAce`, `DeniedByAce`, `NotGrantedByAce`, más una **traza** (Nodo de corte, Nodo decisor, ACEs que deciden, si decidió la individual o los grupos) que reutiliza la explicación de 0086.
+- `EvaluateAll` que devuelve la decisión de cada acción del catálogo para un mismo Nodo sin repetir el recorrido.
+- **Oráculo** de tests: implementación ingenua y literal de ADR-0007 (sube Nodo a Nodo comparando conjuntos), solo en el proyecto de tests.
+
+## Fuera de alcance
+- Leer de PostgreSQL, de `IStorageQueries` o de `IIdentityQueries` (0077, 0078). Caché (0077).
+
+## Criterios de aceptación
+```gherkin
+Escenario: lo individual sobrescribe a lo de grupo en el mismo Nodo
+  Dado en "Fotos" una ACE de "pablo" con Allow = read y una de "Familia" (grupo de "pablo") con Deny = read
+  Cuando se evalúa read de "pablo" sobre "Fotos"
+  Entonces es Allowed con Basis = Acl y la traza indica que decidió la individual
+
+Escenario: entre grupos deny gana
+  Dado en "Fotos" una ACE de "Familia" con Allow = read y otra de "Primos" con Deny = read, y "pablo" en ambos
+  Cuando se evalúa read de "pablo" sobre "Fotos/2026"
+  Entonces es Denied con DeniedByAce
+
+Escenario: el Nodo más cercano decide todas las acciones
+  Dado una ACE de "pablo" en "Fotos" con Allow = read y write, y otra en "Fotos/2026" con Allow = read
+  Cuando se evalúa write de "pablo" sobre "Fotos/2026/a.jpg"
+  Entonces es Denied con NotGrantedByAce
+
+Escenario: la marca sin herencia detiene la búsqueda
+  Dado una ACE de "pablo" en la raíz con Allow = read y la marca «sin herencia» en "Fotos" sin ACEs propias
+  Cuando se evalúa read de "pablo" sobre "Fotos/2026"
+  Entonces es Denied con NoAce y la traza indica el corte en "Fotos"
+
+Escenario: el propietario es inmune a deny
+  Dado "lucia" propietaria del Espacio y una ACE de "lucia" en "Fotos" con Deny = todas
+  Cuando se evalúa delete de "lucia" sobre "Fotos"
+  Entonces es Allowed con Basis = Owner
+
+Escenario: permiso denegado a un Token con una acción sensible
+  Dado un Token de "lucia" (propietaria) cuyo scope incluye "Fotos"
+  Cuando se evalúa share sobre "Fotos"
+  Entonces es Denied con SensitiveActionNotAllowed
+
+Escenario: privado por defecto
+  Dado un Espacio sin ACEs y "pablo" con rol user que no es su propietario
+  Cuando se evalúa cualquier acción de "pablo" sobre cualquier Nodo del Espacio
+  Entonces es Denied con NoAce
+```
+
+## Tests requeridos
+| Capa (ADR-0017) | Qué se prueba |
+|---|---|
+| Dominio | Las cuatro tablas de verdad de authorization.md §5.2 como tests parametrizados, fila a fila |
+| Dominio (propiedades) | CsCheck o FsCheck con árboles de hasta 20 niveles, 1–5 grupos y ACEs y marcas aleatorias: coincide con el oráculo; el propietario siempre tiene todo; añadir flags `deny` a una ACE existente, o una ACE sin `allow`, nunca concede; cortar la herencia nunca concede; Token ⊆ usuario ∩ scope; Dispositivo ⊆ usuario; las acciones sensibles nunca se conceden a Token, `OAuthClient` ni `Device`; el resultado no depende del orden de las ACEs |
+
+## Notas de diseño
+- El orden de los pasos es el de authorization.md §5.1: los filtros por tipo de principal van **antes** que el superadmin (como en E2), no después como en la arquitectura §4.
+- «Quitar a un usuario de un grupo nunca concede» **no** es una propiedad del modelo (authorization.md §5.3); hay un test que documenta el contraejemplo.
+
+## Definición de hecho
+- [ ] Criterios de aceptación cubiertos por tests automatizados
+- [ ] Tests de arquitectura en verde
+- [ ] Documentación del módulo actualizada si cambia un contrato
+- [ ] Sin decisiones nuevas sin registrar (ADR o nota en el PR)

@@ -1,0 +1,66 @@
+---
+id: 0095
+titulo: Crear las pantallas de grupos y de asignaciones de admin en la PWA
+epica: E3 Autorización
+tipo: feature
+tamaño: M
+adrs: [ADR-0007, ADR-0003, ADR-0017]
+depende_de: [0036, 0079, 0083]
+estado: pendiente
+---
+
+## Contexto
+El panel de administración es visible por rol desde cualquier dispositivo (requisitos). Los grupos y las asignaciones de admin son administración de usuarios, que ya tiene pantallas en E1 (0036); por eso sus pantallas son de E3. El diálogo de compartir de un Nodo, la explicación de permisos y el visor de auditoría cuelgan del explorador y de la administración general, que son de **E5**: no se hacen aquí.
+
+## Alcance
+- En la sección de administración de 0036, dos pantallas mínimas:
+  - **Grupos** (superadmin y admin): listado, alta, renombrado, borrado (con la confirmación de `aceCount`), detalle con miembros, añadir y quitar miembros. Un admin solo ve los grupos que gestiona y solo puede añadir sus usuarios asignados.
+  - **Asignaciones** (solo superadmin): en el detalle de un usuario `admin`, sus Espacios y usuarios asignados con su origen; asignar y quitar. Un admin ve sus propias asignaciones (`GET /api/me/assignments`) en solo lectura.
+- Mensajes para `403 group_not_manageable`, `403 user_not_manageable`, `409 group_name_taken`, `409 confirmation_required`, `409 not_an_admin` y `409 target_not_assignable`.
+- Visibilidad por rol: un `user` no ve las entradas de menú.
+
+## Fuera de alcance
+- Diálogo de compartir, plantillas, explicación de permisos, «compartido conmigo» y visor de auditoría (E5).
+
+## Criterios de aceptación
+```gherkin
+Escenario: el superadmin crea un grupo y añade miembros
+  Dado el superadmin en la pantalla de grupos
+  Cuando crea "Familia" y añade a "pablo"
+  Entonces el grupo aparece con un miembro
+
+Escenario: el superadmin asigna un Espacio a un admin
+  Dado el superadmin en el detalle de "marta" (admin)
+  Cuando le asigna el Espacio "Lucía"
+  Entonces aparece en sus asignaciones con origen manual
+
+Escenario: un admin solo ve lo suyo
+  Dado "marta" (admin) con el grupo "Primos" y "pablo" asignado
+  Cuando abre la pantalla de grupos
+  Entonces ve "Primos" y no "Familia", y el selector de miembros solo ofrece a "pablo"
+
+Escenario: permiso denegado a un user
+  Dado "pablo" con rol user
+  Cuando navega a la ruta de grupos
+  Entonces la PWA no muestra la pantalla y la API responde 403 si la llama
+
+Escenario: borrar un grupo con ACEs
+  Dado el grupo "Familia" con ACEs
+  Cuando el superadmin lo borra
+  Entonces la PWA pide confirmación indicando el número de ACEs y lo borra solo si se confirma
+```
+
+## Tests requeridos
+| Capa (ADR-0017) | Qué se prueba |
+|---|---|
+| Unidad (Angular) | Componentes y servicios con la API simulada; visibilidad por rol |
+| E2E (Playwright) | Los escenarios contra el servidor en contenedor (base de 0014) |
+
+## Notas de diseño
+- Las pantallas reutilizan el armazón de 0035 y los componentes de 0036; sin bibliotecas nuevas.
+
+## Definición de hecho
+- [ ] Criterios de aceptación cubiertos por tests automatizados
+- [ ] Tests de arquitectura en verde
+- [ ] Documentación del módulo actualizada si cambia un contrato
+- [ ] Sin decisiones nuevas sin registrar (ADR o nota en el PR)

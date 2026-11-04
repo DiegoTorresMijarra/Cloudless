@@ -102,3 +102,33 @@ Los números 0070 y 0072 no se usan: eran la propuesta de borrado definitivo de 
 | [0068](02-almacenamiento/0068-eliminar-un-espacio-con-todo-su-contenido.md) | Eliminar un Espacio con su contenido | M | 0051, 0062 |
 | [0069](02-almacenamiento/0069-reasignar-los-espacios-de-un-usuario-desactivado.md) | Reasignar los Espacios de un usuario desactivado | S | 0051, 0056, 0057, 0067 |
 | [0071](02-almacenamiento/0071-verificar-la-cobertura-de-auditoria-de-storage.md) | Cobertura de auditoría de Storage | S | 0054, 0058, 0066, 0068, 0069 |
+
+## E3 Autorización (`03-autorizacion/`)
+
+Especificación del módulo: [docs/modules/authorization.md](../docs/modules/authorization.md). Orden sugerido de implementación: el de la tabla (respeta las dependencias). Ningún issue de E1 ni de E2 está implementado todavía. El núcleo de E3 (0074–0080, 0083, 0084, 0087 y 0088) necesita antes de E1 0016–0031 y 0033, y de E2 0041–0045, 0048–0052 y 0054 (árbol, `NodeClosure`, `IStorageQueries` y la política provisional de 0049); 0085, 0086, 0092 y 0094 necesitan además 0053; 0081, 0082, 0089–0091, 0093 y 0096, el resto de E2 hasta 0069 (sin 0047, 0058 ni 0063–0066) y el spike 0001; 0095, la PWA de E1 (0035, 0036) y E0 0012 y 0014. El detalle y un orden por fases están en [docs/prompts/implementacion-local-e3.md](../docs/prompts/implementacion-local-e3.md). Las pantallas del diálogo de compartir, la explicación de permisos y el visor de auditoría son de E5.
+
+| # | Issue | Tamaño | Depende de |
+|---|---|---|---|
+| [0074](03-autorizacion/0074-modelar-el-dominio-de-acl-grupos-y-asignaciones-de-admin.md) | Dominio de la ACL, grupos y asignaciones de admin | M | 0049 |
+| [0075](03-autorizacion/0075-resolver-permisos-efectivos-en-el-dominio-con-tabla-de-verdad.md) | Resolución de permisos en el dominio (tablas de verdad y oráculo) | M | 0074 |
+| [0076](03-autorizacion/0076-persistir-grupos-acl-y-asignaciones-en-postgresql.md) | Persistencia de grupos, ACL y asignaciones | M | 0017, 0074 |
+| [0077](03-autorizacion/0077-sustituir-la-politica-provisional-por-la-resolucion-con-acl-heredable.md) | Sustituir la política provisional de 0049 por la ACL heredable (cierra el riesgo de Q37) | M | 0049, 0052, 0075, 0076 |
+| [0078](03-autorizacion/0078-aplicar-los-limites-de-tokens-dispositivos-y-clientes-oauth.md) | Límites de Tokens, Dispositivos y clientes OAuth (Q26, Q49) | M | 0054, 0077 |
+| [0079](03-autorizacion/0079-gestionar-las-asignaciones-de-admin.md) | Asignaciones de admin y `IAdministrationScope` | M | 0048, 0050, 0076 |
+| [0080](03-autorizacion/0080-restringir-la-gestion-de-usuarios-del-admin-a-sus-asignados.md) | Gestión de usuarios del admin limitada a sus asignados (cierra Q19) | M | 0027, 0029, 0031, 0033, 0079 |
+| [0081](03-autorizacion/0081-restringir-la-administracion-global-de-espacios-al-admin-asignado.md) | Administración global de Espacios limitada al admin asignado | M | 0056, 0068, 0069, 0079 |
+| [0082](03-autorizacion/0082-cambiar-el-propietario-de-un-espacio-con-las-reglas-de-e3.md) | Cambio de propietario de un Espacio con las reglas de E3 | S | 0077, 0081 |
+| [0083](03-autorizacion/0083-gestionar-grupos-de-usuarios-planos.md) | Grupos de usuarios planos | M | 0079 |
+| [0084](03-autorizacion/0084-consultar-y-modificar-la-acl-de-un-nodo-con-share-limitado.md) | API de ACL con `share` limitado | M | 0052, 0077, 0083 |
+| [0085](03-autorizacion/0085-cortar-la-herencia-de-una-carpeta.md) | Marca «sin herencia» | S | 0053, 0084 |
+| [0086](03-autorizacion/0086-explicar-los-permisos-efectivos-sobre-un-nodo.md) | Explicar los permisos efectivos | M | 0078, 0085 |
+| [0087](03-autorizacion/0087-listar-el-directorio-de-principales-y-lo-compartido-conmigo.md) | Directorio de principales y «compartido conmigo» | S | 0084 |
+| [0088](03-autorizacion/0088-validar-los-scopes-de-los-tokens-en-la-emision.md) | Validación de scopes de Tokens en la emisión (cierra Q24) | S | 0030, 0078 |
+| [0089](03-autorizacion/0089-ampliar-la-auditoria-con-agregacion-y-retencion.md) | Auditoría: columnas, agregación de repetidas y retención | M | 0020, 0060 |
+| [0090](03-autorizacion/0090-consultar-la-auditoria-con-alcance-por-rol.md) | Consulta de la auditoría por rol | M | 0079, 0089 |
+| [0091](03-autorizacion/0091-limpiar-acl-y-asignaciones-de-nodos-espacios-y-roles-que-desaparecen.md) | Limpieza de ACL y asignaciones | S | 0062, 0068, 0079, 0085 |
+| [0092](03-autorizacion/0092-probar-el-contrato-de-iauthorizationservice-y-sus-propiedades.md) | Contrato de `IAuthorizationService` y propiedades | M | 0078, 0085 |
+| [0093](03-autorizacion/0093-probar-los-intercalados-de-concurrencia-de-la-autorizacion.md) | Intercalados de concurrencia | M | 0082, 0083, 0085 |
+| [0094](03-autorizacion/0094-medir-el-rendimiento-de-la-resolucion-en-arboles-grandes.md) | Rendimiento en árboles grandes y autorización en lote | M | 0078, 0085 |
+| [0095](03-autorizacion/0095-crear-las-pantallas-de-grupos-y-asignaciones-de-admin.md) | PWA: grupos y asignaciones de admin | M | 0036, 0079, 0083 |
+| [0096](03-autorizacion/0096-verificar-la-cobertura-de-auditoria-y-el-cierre-del-riesgo-de-e2.md) | Cobertura de auditoría y cierre del riesgo de E2 | S | 0080, 0081, 0082, 0084, 0085, 0086, 0087, 0088, 0090, 0091 |

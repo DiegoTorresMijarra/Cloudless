@@ -392,7 +392,7 @@ Decisión del usuario: **solo por petición**, sin caché global; una caché glo
 
 ## 6. Casos de uso
 
-«Sesión interactiva» = principal `User` con `SessionKind = Pwa` (política `InteractiveSession` de E1). Los demás principales reciben `403 interactive_session_required` en todos los casos de uso de esta tabla salvo `Authorize` y `GetMyPermissions`. Todos auditan lo indicado en §8.2. Los casos de uso comprueban los permisos aunque el endpoint ya tenga política (defensa en profundidad).
+«Sesión interactiva» = principal `User` con `SessionKind = Pwa` (política `InteractiveSession` de E1). Los demás principales reciben `403 interactive_session_required` en todos los casos de uso de esta tabla salvo `Authorize`, `GetMyPermissions`, `ValidateTokenScopes` y los de sistema (manejadores y trabajos). Todos auditan lo indicado en §8.2. Los casos de uso comprueban los permisos aunque el endpoint ya tenga política (defensa en profundidad).
 
 | Caso de uso | Entrada | Salida | Errores | Permiso requerido |
 |---|---|---|---|---|

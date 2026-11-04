@@ -23,9 +23,9 @@ Una decisión de autorización combina datos de tres módulos leídos en transac
 ## Criterios de aceptación
 ```gherkin
 Escenario: mover durante la evaluación no mezcla estados
-  Dado "Fotos/2026" bajo "Fotos" (ACE de "pablo" con Allow = read) y "Privado" sin ACEs, y la evaluación de "pablo" detenida tras leer los ancestros
-  Cuando "lucia" mueve "2026" bajo "Privado" y añade a "Fotos" una ACE de "pablo" con Deny = read, y la evaluación continúa
-  Entonces la evaluación detecta el cambio de ancestros, repite y devuelve Denied
+  Dado "Fotos/2026", una ACE de "pablo" en "Fotos" con Deny = read, la carpeta "Privado" sin ACEs y la evaluación de read de "pablo" sobre "Fotos/2026" detenida tras la primera lectura de ancestros
+  Cuando "lucia" mueve "2026" bajo "Privado", cambia la ACE de "pablo" en "Fotos" a Allow = read y la evaluación continúa
+  Entonces la evaluación detecta el cambio de ancestros, repite con el camino nuevo y devuelve Denied (nunca Allowed: "2026" no estuvo bajo "Fotos" con esa ACE)
 
 Escenario: el movimiento continuo agota los reintentos
   Dado AncestorRecheckAttempts = 3 y un Nodo que se mueve entre cada lectura

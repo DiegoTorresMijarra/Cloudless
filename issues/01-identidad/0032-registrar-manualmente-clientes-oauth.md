@@ -19,13 +19,13 @@ Decisión del usuario: registro manual de clientes OAuth (clientes MCP) desde la
 - Endpoints `/api/admin/oauth-clients` (§10.7).
 - Cliente público, sin secreto, PKCE `S256` obligatorio, solo `authorization_code` + `refresh_token`, consentimiento obligatorio.
 - `redirectUris`: HTTPS, o `http://127.0.0.1` / `http://localhost` con cualquier puerto (clientes nativos, RFC 8252); sin comodines ni fragmentos.
-- Scopes permitidos: subconjunto de `openid`, `profile`, `offline_access`, `dc.api`.
+- Scopes permitidos: subconjunto de `openid`, `profile`, `offline_access`, `dc.api`. `dc.api` **excluye las acciones sensibles** (`share`, `admin`, `token.issue`) y la gestión de identidad: un cliente OAuth tiene el mismo límite que un Token de IA ([Q26](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Ningún scope permite pedirlas.
 - Consentimiento: `/connect/authorize` redirige a `/consent` de la PWA cuando el cliente lo exige; `POST /api/auth/consent` (cookie + antiforgery) aprueba o deniega; la aprobación se recuerda por usuario y cliente.
 - Deshabilitar revoca todas las Sesiones del cliente. Los clientes de primera parte no se pueden modificar.
 - Auditoría `identity.oauth_client.registered`, `.updated`, `.disabled`.
 
 ## Fuera de alcance
-- Scopes de acciones por Nodo para clientes MCP ([Q25](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)) y tools MCP (E8). Pantallas (0038).
+- Formato de los scopes de Nodos y acciones para clientes MCP ([Q25](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), abierta para E8), tools MCP y flujo de aprobación humana para las acciones sensibles (Approvals, E8). Pantallas (0038).
 
 ## Criterios de aceptación
 ```gherkin
@@ -33,6 +33,11 @@ Escenario: registrar un cliente y autorizarlo
   Dado el superadmin registra "Claude Desktop" con redirect http://127.0.0.1/callback y scopes openid y dc.api
   Cuando un usuario completa /connect/authorize con PKCE desde ese cliente y aprueba el consentimiento
   Entonces el cliente recibe un código canjeable por tokens de una Sesión OAuthClient
+
+Escenario: un cliente OAuth no ejerce acciones sensibles ni gestiona identidad
+  Dado una Sesión OAuthClient de "diego" (superadmin) con el scope dc.api
+  Cuando el cliente llama a POST /api/admin/users o a PUT /api/admin/users/{id}/role
+  Entonces responde 403 interactive_session_required y se audita identity.access.denied
 
 Escenario: el usuario deniega el consentimiento
   Dado una solicitud de autorización de un cliente de terceros

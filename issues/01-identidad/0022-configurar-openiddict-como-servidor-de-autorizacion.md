@@ -20,7 +20,7 @@ ADR-0008 fija OpenIddict 7.x embebido detrás de `IIdentityProvider`. Este issue
 - Claves de firma y cifrado generadas en el primer arranque y persistidas protegidas con Data Protection; el anillo de claves de Data Protection persistido en PostgreSQL ([Q28](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 - Siembra al arrancar de los clientes de primera parte `devicecloud-pwa` (con una `redirect_uri` por cada `PublicUrls`) y `devicecloud-agent`.
 - Validación de access tokens con OpenIddict Validation local y comprobación de la autorización en BD (revocación inmediata), **registrada por el adaptador** (`AddOpenIddictIdentity()`); el *policy scheme* por prefijo del bearer (§6.1) se compone en el **Host**. `DeviceCloud.Api` no referencia OpenIddict. Claims `sub`, `dc_role` (informativo), `dc_kind`, `dc_device`, `dc_session`, `dc_stamp`.
-- `ICurrentPrincipalAccessor` en `DeviceCloud.Api` que construye `CurrentPrincipal` (Identity.Contracts) a partir de los claims.
+- `ICurrentPrincipalAccessor` en `DeviceCloud.Api` que construye `CurrentPrincipal` (Identity.Contracts) a partir de los claims, incluido `SessionKind` desde `dc_kind` (`Pwa`, `Device`, `OAuthClient`). Con él, la autorización deniega las acciones sensibles a las Sesiones `OAuthClient` ([Q26](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 - Paquetes de OpenIddict y de Data Protection con EF Core en el CPM.
 
 ## Fuera de alcance
@@ -52,6 +52,11 @@ Escenario: API sin token o con token inválido
   Dado un endpoint protegido de prueba
   Cuando se llama sin bearer, con un JWT manipulado o caducado
   Entonces responde 401
+
+Escenario: tipo de Sesión en el principal
+  Dado access tokens emitidos por el harness con dc_kind "pwa", "device" y "oauth_client"
+  Cuando un endpoint de prueba lee el CurrentPrincipal
+  Entonces SessionKind es Pwa, Device y OAuthClient respectivamente, y un dc_kind desconocido responde 401
 
 Escenario: cliente de primera parte sembrado una sola vez
   Dado el Host reiniciado varias veces

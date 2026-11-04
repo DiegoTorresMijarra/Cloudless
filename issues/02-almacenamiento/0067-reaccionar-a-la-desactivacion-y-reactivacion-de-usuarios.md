@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-E1 desactiva sin borrar y publica `UserDeactivated`; sus Espacios, Nodos y Versiones no se tocan (identity.md §6.9). E2 reacciona para que el admin sepa qué Espacios necesitan una decisión (reasignar o eliminar). Ver [storage.md §6.11](../../docs/modules/storage.md#611-usuarios-desactivados-reacción-reasignación-y-borrado-definitivo).
+E1 desactiva sin borrar y publica `UserDeactivated`; sus Espacios, Nodos y Versiones no se tocan (identity.md §6.9). E2 reacciona para que el admin sepa qué Espacios necesitan una decisión (reasignar o eliminar). Ver [storage.md §6.11](../../docs/modules/storage.md#611-usuarios-desactivados-reacción-y-reasignación).
 
 ## Alcance
 - Manejadores de `UserDeactivated` y `UserReactivated`: marcan o limpian `OwnerInactiveSince` en los Espacios del usuario (idempotentes); al reactivar, además, `EnsurePersonalSpace` (0051), por si su Espacio personal se reasignó o eliminó.
@@ -19,7 +19,7 @@ E1 desactiva sin borrar y publica `UserDeactivated`; sus Espacios, Nodos y Versi
 - Auditoría `storage.space.owner_inactive` (principal Sistema).
 
 ## Fuera de alcance
-- Reasignación (0069) y borrado definitivo (0070). Cancelar Ejecuciones (E4).
+- Reasignación (0069). Cancelar Ejecuciones (E4). Borrado definitivo de usuarios (fuera del MVP, [Q42](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 
 ## Criterios de aceptación
 ```gherkin

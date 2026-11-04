@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: la baja desactiva sin borrar; se revocan sesiones, Dispositivos y Tokens; sus datos y Versiones se conservan; el borrado definitivo y la reasignación de propiedad se especifican con E2. Ver [identity.md §6.9](../../docs/modules/identity.md#69-desactivación-de-usuario).
+Decisión del usuario: la baja desactiva sin borrar; se revocan sesiones, Dispositivos y Tokens; sus datos y Versiones se conservan; la reasignación de propiedad se especifica con E2. En el MVP no hay borrado definitivo de usuarios ([Q42](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Ver [identity.md §6.9](../../docs/modules/identity.md#69-desactivación-de-usuario).
 
 ## Alcance
 - `DeactivateUser` (`POST /api/admin/users/{id}/deactivate`): reglas de `UserManagementPolicy` (no al último superadmin, no a uno mismo, `admin` solo sobre `user`).
@@ -20,7 +20,7 @@ Decisión del usuario: la baja desactiva sin borrar; se revocan sesiones, Dispos
 - Eventos `UserDeactivated` y `UserReactivated`; auditoría `identity.user.deactivated` e `identity.user.reactivated`.
 
 ## Fuera de alcance
-- Borrado definitivo y reasignación de Espacios y Versiones (E2). Cancelación de Ejecuciones en curso (E4). Pantalla (0036).
+- Reasignación de los Espacios del usuario (E2, 0069). Borrado definitivo de usuarios (fuera del MVP, [Q42](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Cancelación de Ejecuciones en curso (E4). Pantalla (0036).
 
 ## Criterios de aceptación
 ```gherkin

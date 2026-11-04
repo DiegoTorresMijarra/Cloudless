@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-El superadmin controla los Espacios (requisito 11) y el borrado definitivo de un usuario exige antes reasignar o eliminar sus Espacios. Eliminar un Espacio es destructivo: exige confirmación con su nombre y se procesa en segundo plano. Ver [storage.md §6.12](../../docs/modules/storage.md#612-eliminación-de-un-espacio) y [Q48](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+El superadmin controla los Espacios (requisito 11); eliminar o reasignar (0069) son las dos formas de resolver los Espacios de un usuario desactivado (en el MVP no hay borrado definitivo de usuarios, [Q42](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Eliminar un Espacio es destructivo: exige confirmación con su nombre y se procesa en segundo plano. Ver [storage.md §6.12](../../docs/modules/storage.md#612-eliminación-de-un-espacio) y [Q48](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
 
 ## Alcance
 - `DeleteSpace` (`DELETE /api/spaces/{id}` con `confirmName`): reglas de `StorageAdministrationPolicy`; el Espacio personal solo si su dueño está desactivado (`personal_space_in_use`); estado `Deleting` y `202`; `400 confirmation_mismatch` si el nombre no coincide.

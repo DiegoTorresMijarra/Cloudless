@@ -22,12 +22,14 @@
 |---|---|
 | Decidir si un principal puede hacer una acción sobre un Nodo (ACL, herencia, intersección de scopes con el usuario) | Authorization, E3 |
 | Asignar espacios y usuarios a un admin (`AdminAssignment`) y grupos | Authorization, E3 |
-| Crear el `DeviceRoot` de un Dispositivo, Jobs y Ejecuciones | Storage (E2) y Backup (E4). Ver [Q18](../research/04-handoff-especificador.md#preguntas-abiertas) |
-| Borrado definitivo de un usuario y reasignación de la propiedad de sus Espacios y Versiones | E2 |
+| Lo operativo del Dispositivo: Jobs, Ejecuciones, el vínculo con su `DeviceRoot` y su última conexión al protocolo de backup | Backup (E4). El `DeviceRoot` en sí es un Nodo de Storage (E2). Ver la frontera más abajo ([Q18](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Reasignación de la propiedad de los Espacios de un usuario desactivado | Storage, E2. En el MVP no hay borrado definitivo de usuarios: solo se desactivan ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Consulta y retención de la auditoría | Audit, E3 |
-| Tools MCP (`manage_user`, `set_acl`, `issue_token`, `configure_replication`) y confirmación humana | E8 (ver [Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Tools MCP, confirmación humana y flujo de aprobación (Approvals) | E8. Las acciones sensibles nunca se conceden por Token ni por OAuth a clientes de IA (§6.8, [Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Edición de los ajustes desde la PWA | Settings (sin épica, ver [Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Cliente de vinculación en el agente PC y en Android | E6, E7 |
+
+**Frontera del Dispositivo** (decisión del usuario en [Q18](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): la **credencial** y el **estado** del Dispositivo (identidad, vinculación, revocación, `relink_required`) viven en Identity. Lo **operativo** (Jobs, Ejecuciones, el vínculo del Dispositivo con su `DeviceRoot` y la última conexión del agente al protocolo de backup) vive en Backup (E4), que referencia el `DeviceId`. El `DeviceRoot` en sí es un Nodo del árbol de Storage (E2): Backup guarda la relación, no el Nodo. Los módulos se comunican por `Contracts`: eventos `DeviceLinked` y `DeviceRevoked` y consultas `IIdentityQueries.GetDeviceSummaryAsync` / `ListActiveDevicesAsync`. `Device.LastSeenAt` de Identity es el último uso de la credencial (refresco) y sirve para la gestión de seguridad; la última conexión operativa es de Backup **(interpretación del agente)**.
 
 ### Términos del módulo
 
@@ -70,6 +72,11 @@ Device(Id, UserId, Name, Platform{Android|Windows|Linux}, CredentialId?,
      -- CredentialId = Id de la Sesión de tipo Device vigente; null tras una reutilización
      -- Estado derivado: Revoked si RevokedAt; RelinkRequired si CredentialId es null; si no, Active
 
+LoginLockout(UserId, SourceAddress, FailedCount, LockoutEndsAt?, LastFailureAt)
+     -- solo con LockoutScope = AccountAndSourceAddress (perfil Internet, Q32, issue 0073)
+     -- clave (UserId, SourceAddress); SourceAddress normalizada (IPv4 completa, IPv6 /64)
+     -- un nombre de usuario inexistente no crea filas
+
 DeviceLinkCode(Id, UserId, CodeHash, CreatedAt, ExpiresAt, RedeemedAt?,
                RedeemedDeviceId?, InvalidatedAt?)
      -- como mucho un código vigente por usuario
@@ -104,7 +111,7 @@ SessionInfo(Id, Kind{Pwa|Device|OAuthClient}, UserId, DeviceId?, ClientId,
 |---|---|
 | `UserName`: 3–64 caracteres `[a-z0-9._-]` tras normalizar a minúsculas; único **(decisión local)** | `User` |
 | Política de contraseña: mínimo 8 caracteres y al menos una mayúscula, una minúscula, un número y un símbolo; máximo 128 **(máximo: decisión local, acota el coste de Argon2id)**. Ver [Q15](../research/04-handoff-especificador.md#preguntas-abiertas) | `PasswordPolicy` |
-| Bloqueo: tras **5** fallos consecutivos, `LockoutEndsAt = ahora + LockoutDuration`. Durante el bloqueo no se comprueba la contraseña ni se cuentan intentos. Un login correcto o un desbloqueo ponen el contador a 0 | `User` |
+| Bloqueo: tras **5** fallos consecutivos, `LockoutEndsAt = ahora + LockoutDuration`. Durante el bloqueo no se comprueba la contraseña ni se cuentan intentos. Un login correcto o un desbloqueo ponen el contador a 0. Con `LockoutScope = AccountAndSourceAddress` (perfil Internet, decisión del usuario en [Q32](../research/04-handoff-especificador.md#preguntas-abiertas)) los fallos se cuentan **por par (usuario, dirección de origen normalizada: IPv4 completa, IPv6 /64) además de por cuenta**: el par se bloquea con el mismo umbral (5) y duración, y la cuenta con un umbral más alto (`AccountLockoutThresholdInternet`, 50 por defecto, propuesta local); el desbloqueo borra los pares y el bloqueo de la cuenta (issue 0073) | `User`, `LoginLockout` |
 | Solo un usuario `Active` puede autenticarse. `PendingActivation` y `Deactivated` no | `User` |
 | Siempre existe al menos un `superadmin` `Active`: no se puede degradar ni desactivar al último | `UserManagementPolicy` |
 | Un `admin` solo gestiona usuarios con rol `user` y no cambia roles (provisional hasta E3, ver [Q19](../research/04-handoff-especificador.md#preguntas-abiertas)) | `UserManagementPolicy` |
@@ -168,6 +175,13 @@ public interface ITokenStore
     Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct);
 }
 
+public interface ILoginLockoutStore      // solo LockoutScope = AccountAndSourceAddress (0073)
+{
+    Task<LoginLockout?> GetAsync(UserId userId, SourceAddress address, CancellationToken ct);
+    Task SaveAsync(LoginLockout lockout, CancellationToken ct);
+    Task<int> ClearAsync(UserId userId, CancellationToken ct);       // desbloqueo: borra todos los pares
+}
+
 public interface IPasswordHasher
 {
     string Hash(string password);                                   // cadena PHC
@@ -189,7 +203,7 @@ public interface IIdentitySettings
 
 public interface IIdentityEventPublisher
 {
-    Task PublishAsync(IIdentityEvent @event, CancellationToken ct);   // ver §7 y Q27
+    Task PublishAsync(IIdentityEvent @event, CancellationToken ct);   // ver §7; mecanismo decidido en Q36
 }
 ```
 
@@ -264,7 +278,7 @@ Se corresponde con `AuditEntry(Id, At, Principal, Action, NodeId?, Details)` de 
 
 Siguiendo el criterio por defecto de Q8: DTOs de casos de uso, la fachada `IIdentityQueries` (consultas que otros módulos pueden inyectar: `GetUserSummaryAsync`, `IsUserActiveAsync`, `GetDeviceOwnerAsync`) y los eventos de §7.
 
-> **Ampliado por E2** ([storage.md §3.4](storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage)): el issue 0048 crea `IIdentityQueries` (con `GetDeviceSummaryAsync`, `ListUsersAsync` filtrable por estado y `ListActiveDevicesAsync`), la interfaz de manejadores `IIdentityEventHandler<T>` y la publicación de `UserCreated`. Como propuesta pendiente de [Q42](../research/04-handoff-especificador.md#preguntas-abiertas), el issue 0070 añade la fachada `IIdentityUserLifecycle`, el estado de usuario `Purged` (lápida), el evento `UserPurged` y la auditoría `identity.user.purged`, y el issue 0072 expone `DELETE /api/admin/users/{id}` (orquestado por Storage). Incluye `CurrentPrincipal`, la representación del principal autenticado que usarán Authorization (E3) y los adaptadores de entrada:
+> **Ampliado por E2** ([storage.md §3.4](storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage)): el issue 0048 crea `IIdentityQueries` (con `GetDeviceSummaryAsync`, `ListUsersAsync` filtrable por estado y `ListActiveDevicesAsync`), la interfaz de manejadores `IIdentityEventHandler<T>` y la publicación de `UserCreated`. Incluye `CurrentPrincipal`, la representación del principal autenticado que usarán Authorization (E3) y los adaptadores de entrada:
 
 ```csharp
 public sealed record CurrentPrincipal(
@@ -273,18 +287,19 @@ public sealed record CurrentPrincipal(
     Guid UserId,                   // usuario propietario (el mismo si Type = User)
     GlobalRole Role,               // rol global del usuario propietario
     TokenScope? Scope,             // solo Type = Token: ScopeNodeIds + ScopeActions
-    Guid? SessionId);
+    Guid? SessionId,
+    SessionKind? SessionKind);     // Pwa | Device | OAuthClient (claim dc_kind); null si Type = Token
 ```
 
 ## 4. Adaptadores previstos
 
 | Adaptador | Proyecto | Puerto | Notas |
 |---|---|---|---|
-| Persistencia EF Core + PostgreSQL | `DeviceCloud.Identity.Infrastructure` | `IUserRepository`, `IInstallationRepository`, `IInvitationRepository`, `IDeviceRepository`, `IDeviceLinkCodeRepository`, `ITokenStore` | `IdentityDbContext`, esquema `identity`, migraciones del módulo |
+| Persistencia EF Core + PostgreSQL | `DeviceCloud.Identity.Infrastructure` | `IUserRepository`, `IInstallationRepository`, `IInvitationRepository`, `IDeviceRepository`, `IDeviceLinkCodeRepository`, `ITokenStore`, `ILoginLockoutStore` | `IdentityDbContext`, esquema `identity`, migraciones del módulo |
 | Argon2id | `DeviceCloud.Identity.Infrastructure` | `IPasswordHasher` | Biblioteca pendiente de [Q21](../research/04-handoff-especificador.md#preguntas-abiertas) |
 | Generador de secretos | `DeviceCloud.Identity.Infrastructure` | `ISecretGenerator` | `RandomNumberGenerator` y `SHA256` de .NET |
 | Ajustes desde configuración | `DeviceCloud.Identity.Infrastructure` | `IIdentitySettings` | `IOptionsMonitor` con validación al arrancar ([Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
-| Publicador de eventos en proceso | `DeviceCloud.Identity.Infrastructure` | `IIdentityEventPublisher` | Despacho síncrono a manejadores registrados en DI tras el commit ([Q27](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Publicador de eventos en proceso | `DeviceCloud.Identity.Infrastructure` | `IIdentityEventPublisher` | Despacho síncrono a los `IIdentityEventHandler<T>` registrados en DI tras el commit; sin outbox ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
 | **OpenIddict** (servidor y validación) | `DeviceCloud.Adapters.Identity.OpenIddict` | `IIdentityProvider` | OpenIddict 7.x (ADR-0008); almacenes EF Core con prefijo `oidc_`; endpoints `/connect/*` en modo *passthrough* que llaman a `IIdentityGrantService` |
 | Auditoría mínima | `DeviceCloud.Audit.Infrastructure` | `IAuditLog` | Tabla `audit.audit_entries`, solo inserción |
 | API REST | `DeviceCloud.Api` | casos de uso | Minimal APIs bajo `/api`; esquemas de autenticación (ver §6.1) |
@@ -323,11 +338,12 @@ Permisos según ADR-0007: en E1 solo intervienen el **rol global** y el **tipo d
 | `RegisterOAuthClient` | `displayName`, `redirectUris[]`, `allowedScopes[]` | `clientId` | `invalid_redirect_uri`, `invalid_scope` | `superadmin` ([Q16](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | `UpdateOAuthClient` / `DisableOAuthClient` / `ListOAuthClients` | `clientId`, cambios | - / lista | `client_not_found`, `client_is_first_party` | `superadmin` |
 | `GrantConsent` | solicitud de autorización, aprobar/denegar | redirección con código o `access_denied` | `consent_request_invalid` | Sesión interactiva del usuario que autoriza |
-| `RecoverAccess` (propuesta, [Q32](../research/04-handoff-especificador.md#preguntas-abiertas), issue 0040) | `userName`, `publicUrl?` | enlace de Invitación (`PasswordReset`) en la salida estándar; desbloquea la cuenta | `user_not_found`, `user_not_superadmin`, `user_not_active`, `public_url_not_configured` | Operador del host (modo de línea de órdenes del Host, sin endpoint HTTP) |
+| `RecoverAccess` ([Q32](../research/04-handoff-especificador.md#preguntas-abiertas), issue 0040) | `userName`, `publicUrl?` | enlace de Invitación (`PasswordReset`) en la salida estándar; desbloquea la cuenta (también sus pares de 0073) | `user_not_found`, `user_not_superadmin`, `user_not_active`, `public_url_not_configured` | Operador del host (modo de línea de órdenes del Host, sin endpoint HTTP) |
 
 Reglas transversales:
 - Un **Dispositivo** o un **Token** que llama a cualquier caso de uso de gestión (usuarios, Dispositivos, Tokens, clientes, Códigos de vinculación) recibe `403 interactive_session_required` y se audita como `Denied`.
 - Un `admin` sobre un usuario `admin` o `superadmin` recibe `403 user_not_manageable`.
+- **Acciones sensibles** (decisión del usuario en [Q26](../research/04-handoff-especificador.md#preguntas-abiertas)): `share`, `admin` y `token.issue` (y por tanto las tools MCP `manage_user`, `set_acl`, `issue_token` y `configure_replication`) **no** las ejerce nunca un Token ni un cliente OAuth (Sesión `OAuthClient`). Las ejerce una sesión interactiva de la PWA. Si una Sesión `Device` puede ejercerlas en su `DeviceRoot` (la política provisional de E2 evalúa al Dispositivo como su usuario) está pendiente de [Q49](../research/04-handoff-especificador.md#preguntas-abiertas); la propuesta por defecto es que tampoco. En E1 eso ya se cumple: los casos de uso de gestión exigen `InteractiveSession` y un Token no puede llevar esas acciones. Sobre Nodos lo aplica `IAuthorizationService` (E2, issue 0049; E3) con `CurrentPrincipal.SessionKind`.
 - Los casos de uso comprueban los permisos aunque el endpoint ya tenga política (defensa en profundidad).
 - Políticas de la API: `InteractiveSession` (`dc_kind = pwa`, si no `403 interactive_session_required`) nace en el issue 0023; `AdminOrAbove` y `Superadmin` nacen en 0025. Todas auditan `identity.access.denied` al denegar.
 
@@ -414,7 +430,9 @@ La credencial del Dispositivo **es** su refresh token rotatorio; no hay secreto 
 3. Deshabilitar el cliente revoca todas sus Sesiones. Los clientes de primera parte (`devicecloud-pwa`, `devicecloud-agent`) se siembran al arrancar y no se pueden modificar desde la API.
 4. **Riesgo**: el spike S2 (issues 0003 y 0004) puede concluir que hace falta otro mecanismo (p. ej. Client ID Metadata Documents). Ver [Q16](../research/04-handoff-especificador.md#preguntas-abiertas). Scopes OAuth de acciones y restricción por Nodo para clientes MCP: [Q25](../research/04-handoff-especificador.md#preguntas-abiertas).
 
-Scopes OAuth definidos en E1: `openid`, `profile`, `offline_access`, `dc.api` (acceso general a la API con los permisos del usuario) **(decisión local)**.
+Scopes OAuth definidos en E1: `openid`, `profile`, `offline_access`, `dc.api` **(decisión local)**. `dc.api` da acceso a la API con los permisos del usuario **excepto las acciones sensibles** (`share`, `admin`, `token.issue`) y la gestión de identidad: el mismo límite que los Tokens de IA ([Q26](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta). La PWA también pide `dc.api`; si puede compartir, administrar o emitir Tokens es por ser una sesión interactiva (`dc_kind = pwa`), no por el scope. Ningún scope OAuth concede esas acciones a un cliente de terceros.
+
+Si una IA (cliente OAuth o Token) necesita una acción sensible, no la ejecuta directamente: la pide a través del flujo de **aprobación humana fuera de banda** (Approvals, ADR-0009). El detalle de ese flujo y de las tools se especifica en E8 (MCP), igual que el formato de los scopes de Nodos y acciones para clientes MCP ([Q25](../research/04-handoff-especificador.md#preguntas-abiertas), sigue abierta en esa parte).
 
 ### 6.9 Desactivación de usuario
 1. `POST /api/admin/users/{id}/deactivate`. Reglas: no al último `superadmin`, no a uno mismo, `admin` solo sobre `user`.
@@ -422,6 +440,7 @@ Scopes OAuth definidos en E1: `openid`, `profile`, `offline_access`, `dc.api` (a
 3. A continuación, `IIdentityProvider.RevokeSessionsAsync(usuario)` revoca todas sus Sesiones (PWA, Dispositivos y clientes OAuth). Si falla, la comprobación del estado del usuario en cada petición (todas las Sesiones y Tokens, tabla de §6.5) garantiza que no pueda operar **(decisión local)**.
 4. Sus Espacios, Nodos y Versiones **no se tocan**. Se publica `UserDeactivated` y se audita `identity.user.deactivated`.
 5. `ReactivateUser` devuelve el acceso por contraseña; Dispositivos y Tokens siguen revocados.
+6. No hay borrado definitivo de usuarios en el MVP ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)): la desactivación es el final del ciclo de vida de un usuario y su fila se conserva para la autoría y la auditoría.
 
 ## 7. Eventos de dominio y auditoría
 
@@ -432,13 +451,13 @@ Scopes OAuth definidos en E1: `openid`, `profile`, `offline_access`, `dc.api` (a
 | `UserCreated` | UserId, Role, CreatedBy | E2 (Espacio personal, si se decide), E3 |
 | `UserActivated` | UserId | - |
 | `UserRoleChanged` | UserId, OldRole, NewRole, ChangedBy | E3 (caché de autorización) |
-| `UserDeactivated` | UserId, DeactivatedBy | E2 (planificación de borrado/reasignación), E4 (cancelar Ejecuciones), E9 |
+| `UserDeactivated` | UserId, DeactivatedBy | E2 (marca de dueño inactivo y reasignación de Espacios), E4 (cancelar Ejecuciones), E9 |
 | `UserReactivated` | UserId | - |
 | `DeviceLinked` | DeviceId, UserId, Platform | E2/E4 (crear `DeviceRoot`) |
 | `DeviceRevoked` | DeviceId, UserId | E4 (cancelar subidas en curso) |
 | `TokenRevoked` | TokenId, OwnerUserId | E8 |
 
-Se publican tras el commit mediante `IIdentityEventPublisher`; en E1 no hay consumidores en otros módulos ([Q27](../research/04-handoff-especificador.md#preguntas-abiertas)).
+Se publican tras el commit mediante `IIdentityEventPublisher`; en E1 no hay consumidores en otros módulos. Mecanismo entre módulos (decisión del usuario en [Q36](../research/04-handoff-especificador.md#preguntas-abiertas), que concreta Q27): cada módulo define en su `Contracts` sus eventos y su interfaz de manejador (`IIdentityEventHandler<T>`); el publicador despacha en proceso **tras el commit**; el fallo de un manejador se registra y no afecta al caso de uso; los manejadores son **idempotentes** y cada consumidor tiene una **reconciliación periódica** que repara los eventos perdidos. **Sin outbox**: si el proceso cae entre el commit y el despacho, el evento se pierde hasta la reconciliación. Lo implementa el issue 0048.
 
 ### 7.2 Catálogo de eventos de auditoría de E1
 
@@ -448,7 +467,7 @@ Todas las entradas llevan principal, fecha, resultado y dirección de origen; nu
 |---|---|---|
 | `identity.setup.completed` | Asistente completado | Anónimo → superadmin |
 | `identity.login.succeeded` / `identity.login.failed` | Login con contraseña (motivo en `Details`: `bad_password`, `unknown_user`, `locked`, `pending`, `deactivated`) | Anónimo (UserId si se conoce) |
-| `identity.user.locked` / `identity.user.unlocked` | Bloqueo al quinto fallo / desbloqueo por admin | Sistema / admin |
+| `identity.user.locked` / `identity.user.unlocked` | Bloqueo al quinto fallo (o al umbral por cuenta en el perfil Internet) / desbloqueo. `Details.scope` = `account` o `account_and_source` (0073) | Sistema / admin |
 | `identity.password.changed` | Cambio propio o aceptación de restablecimiento | Usuario |
 | `identity.password.reset_issued` | Admin genera enlace de restablecimiento | Admin |
 | `identity.user.created` / `identity.invitation.issued` / `identity.invitation.accepted` | Alta e Invitaciones | Admin / invitado |
@@ -460,7 +479,7 @@ Todas las entradas llevan principal, fecha, resultado y dirección de origen; nu
 | `identity.token.issued` / `identity.token.revoked` | Emisión y revocación de Tokens | Usuario / admin |
 | `identity.oauth_client.registered` / `identity.oauth_client.updated` / `identity.oauth_client.disabled` | Clientes OAuth | Superadmin |
 | `identity.access.denied` | `403` en un caso de uso de identidad | Cualquiera |
-| `identity.recovery.used` | Uso del comando de recuperación fuera de banda (solo si se aprueba Q32, issue 0040) | Sistema (operador del host) |
+| `identity.recovery.used` | Uso del comando de recuperación fuera de banda (Q32, issue 0040) | Sistema (operador del host) |
 
 La escritura en auditoría se hace en su propia transacción justo después del commit del caso de uso; si falla, la operación no se deshace y se registra un error en los logs **(decisión local; E3 puede introducir un outbox)**.
 
@@ -478,6 +497,8 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 | `InvitationLifetime` | 72 h | 1 h–14 días | Decisión local |
 | `LockoutThreshold` | 5 (fijo, no configurable) | - | Usuario |
 | `LockoutDuration` | 15 min | 1 min–24 h | Usuario (configurable), valor: decisión local |
+| `LockoutScope` | `Account` | `Account`, `AccountAndSourceAddress` | Usuario ([Q32](../research/04-handoff-especificador.md#preguntas-abiertas): por cuenta y dirección de origen en el perfil Internet). Elegirlo por configuración y no por detección del perfil: decisión local (issue 0073). Requiere Q35 resuelta (proxies de confianza) |
+| `AccountLockoutThresholdInternet` | 50 | 20–500 | **Propuesta local** (issue 0073): capa por cuenta del modo `AccountAndSourceAddress` |
 | `ApiTokenMaxLifetime` | 365 días | 1–730 días | Decisión local |
 | `PublicUrls` | - (obligatorio) | URLs absolutas | ADR-0018. **La primera entrada es la URL canónica**: es la que usan los enlaces que genera el servidor (`{PublicUrl}` en Invitaciones, restablecimientos y recuperación fuera de banda) **(decisión local)** |
 | `Argon2` (`MemoryKiB`, `Iterations`, `Parallelism`) | 65536, 3, 1 | mínimo OWASP: 19456, 2, 1 | Decisión local |
@@ -492,7 +513,10 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 - **Cookie de autorización**: prefijo `__Host-`, HttpOnly, Secure, SameSite=Strict y vida de 10 minutos. Los POST que dependen de ella exigen además una cabecera antiforgery.
 - **PWA**: el refresh token queda en el almacenamiento del navegador (cliente público). Mitigaciones: rotación con detección de reutilización, CSP estricta servida por el Host, sin scripts de terceros.
 - **Límite de peticiones** con el *rate limiter* de ASP.NET Core en login, `/connect/token`, Invitaciones y setup (`429` con Problem Details). Imprescindible en el modo internet de ADR-0018. Detrás de un proxy inverso (perfil 3 de ADR-0018) la "dirección de origen" del límite y de `SourceAddress` en auditoría depende de `ForwardedHeaders` y de qué proxies se consideran de confianza: pendiente de [Q35](../research/04-handoff-especificador.md#preguntas-abiertas).
-- **Consecuencia del bloqueo por cuenta (decisión del usuario, no se cambia)**: con 5 fallos y bloqueo de 15 min por cuenta, quien conozca un nombre de usuario puede mantener esa cuenta bloqueada indefinidamente enviando 5 intentos cada 15 minutos. Solo un admin/superadmin desbloquea (0027), y un superadmin solo puede desbloquearlo otro superadmin: con un único superadmin bloqueado (o que olvida su contraseña) no hay vía de recuperación dentro de la aplicación. Propuestas pendientes de [Q32](../research/04-handoff-especificador.md#preguntas-abiertas): comando de recuperación fuera de banda ejecutado en el contenedor (issue 0040, condicionado a Q32) y, en el perfil expuesto a Internet, bloqueo por cuenta + dirección de origen.
+- **Bloqueo y recuperación (decisión del usuario en [Q32](../research/04-handoff-especificador.md#preguntas-abiertas))**: la política de bloqueo no cambia (5 fallos, duración configurable). Con el bloqueo por cuenta, quien conozca un nombre de usuario puede mantener esa cuenta bloqueada indefinidamente enviando 5 intentos cada 15 minutos, y un superadmin solo puede desbloquearlo otro superadmin. Por eso:
+  - **Recuperación fuera de banda** (issue 0040): `identity recover --user <nombre>` ejecutado en el contenedor, solo para superadmins y auditado (`identity.recovery.used`). Desbloquea la cuenta y escribe un enlace de restablecimiento en la salida estándar, nunca en los logs.
+  - **Perfil expuesto a Internet** (perfil 3 de ADR-0018, issue 0073): `LockoutScope = AccountAndSourceAddress`. Los fallos se cuentan por par (cuenta, dirección de origen normalizada a /64 en IPv6) **además de por cuenta**. El par se bloquea a los 5 fallos, así que un tercero desde una dirección no bloquea al usuario legítimo; la cuenta se bloquea con `AccountLockoutThresholdInternet` (50, propuesta local), lo que acota los intentos de un atacante con muchas direcciones. El límite de peticiones también es por dirección y **no** frena ese caso: lo frena la capa por cuenta. Coste aceptado: con unas 10 direcciones o /64 distintas un tercero puede volver a bloquear la cuenta (recuperación con 0027 o 0040). **Precondición**: [Q35](../research/04-handoff-especificador.md#preguntas-abiertas) resuelta; si se confiara en un `X-Forwarded-For` falsificable, la capa por par y el límite por dirección quedarían anulados y solo protegería la capa por cuenta.
+  - En los perfiles LAN y VPN se mantiene el bloqueo por cuenta. Se recomienda crear un segundo superadmin.
 - **Riesgo residual del cambio de contraseña (B1 de la revisión de E1)**: si falla la revocación tras cambiar la propia contraseña (`500 session_revocation_failed`), las demás Sesiones `Pwa` y `OAuthClient` del usuario **siguen vivas** hasta que el usuario las cierre desde la cuenta (la PWA se lo ofrece) o caduquen. Se acepta porque la contraseña ya está cambiada, el fallo se audita (`identity.session.revocation_failed`) y regenerar el `SecurityStamp` cerraría también la Sesión actual.
 - **Transporte**: TLS fuera de la LAN (ADR-0018); cabeceras `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` en respuestas con secretos.
 - **Logs**: nunca contraseñas, tokens, códigos, enlaces de Invitación ni cabeceras `Authorization` (refuerza la convención de 0011). Hay un test que lo comprueba (issue 0039).
@@ -540,7 +564,7 @@ Prefijo `/api` para la API propia y `/connect` para OAuth/OIDC **(decisión loca
 |---|---|---|---|
 | `GET /api/admin/users` | `?status=&role=&q=` | `200 [UserSummary]` | `403` |
 | `POST /api/admin/users` | `{userName, displayName, role}` | `201 {user, invitationUrl, expiresAt}` | `400 invalid_username`, `403 role_not_assignable`, `409 username_taken` |
-| `GET /api/admin/users/{id}` | - | `200 UserDetail` (incluye bloqueo y nº de Dispositivos y Tokens activos) | `404 user_not_found` |
+| `GET /api/admin/users/{id}` | - | `200 UserDetail` (incluye bloqueo de la cuenta, `lockedSourceCount` en el perfil Internet (0073) y nº de Dispositivos y Tokens activos) | `404 user_not_found` |
 | `PATCH /api/admin/users/{id}` | `{displayName}` | `204` | `403 user_not_manageable`, `404` |
 | `PUT /api/admin/users/{id}/role` | `{role}` | `204` | `403` (no superadmin), `409 last_superadmin`, `409 cannot_change_own_role` |
 | `POST /api/admin/users/{id}/invitation` | - | `201 {invitationUrl, expiresAt}` | `409 user_not_pending`, `403 user_not_manageable` |
@@ -577,7 +601,7 @@ La ruta `POST /devices/register` de la [arquitectura §6](../research/03-arquite
 | `PATCH /api/admin/oauth-clients/{clientId}` | `{displayName?, redirectUris?, allowedScopes?}` | `204` | `409 client_is_first_party`, `404 client_not_found` |
 | `POST /api/admin/oauth-clients/{clientId}/disable` | - | `204` | `409 client_is_first_party`, `404 client_not_found` |
 
-MCP: E1 no expone tools. `manage_user`, `set_acl`, `issue_token` y `configure_replication` (ADR-0009) se especifican en E8; su compatibilidad con la restricción de acciones de los Tokens está en [Q26](../research/04-handoff-especificador.md#preguntas-abiertas).
+MCP: E1 no expone tools. `manage_user`, `set_acl`, `issue_token` y `configure_replication` (ADR-0009) se especifican en E8 y, por [Q26](../research/04-handoff-especificador.md#preguntas-abiertas), solo se ejecutan tras una aprobación humana fuera de banda (Approvals), nunca directamente con un Token ni con una Sesión `OAuthClient`. La discrepancia con el catálogo de ADR-0009 queda registrada en Q26; ADR-0009 no se edita.
 
 ## 11. Estrategia de tests (ADR-0017)
 

@@ -10,11 +10,11 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0007 sitúa la autorización detrás de `IAuthorizationService`, pero la ACL, los grupos y `AdminAssignment` son de E3. E2 necesita decidir ya quién puede leer, escribir o administrar un Nodo. Este issue crea el puerto definitivo y una implementación provisional con las reglas de [storage.md §5.1](../../docs/modules/storage.md#51-autorización-en-e2-provisional), propuesta por defecto de [Q37](../../docs/research/04-handoff-especificador.md#preguntas-abiertas). E3 sustituye la implementación sin cambiar el contrato.
+ADR-0007 sitúa la autorización detrás de `IAuthorizationService`, pero la ACL, los grupos y `AdminAssignment` son de E3. E2 necesita decidir ya quién puede leer, escribir o administrar un Nodo. Este issue crea el puerto definitivo y una implementación provisional con las reglas de [storage.md §5.1](../../docs/modules/storage.md#51-autorización-en-e2-provisional), decisión del usuario en [Q37](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta). E3 sustituye la implementación sin cambiar el contrato ni a los llamantes. Riesgo aceptado hasta E3: un `admin` ve y administra los Espacios de cualquier usuario `user` sin que ese acceso se audite.
 
 ## Alcance
 - `IAuthorizationService` y `AuthorizationDecision` en `DeviceCloud.Authorization.Contracts`.
-- Implementación provisional en `Authorization.Application`/`Infrastructure`, que usa solo `Storage.Contracts` (`IStorageQueries`: ubicación del Nodo, ancestros, subárbol, `DeviceRoot` del Dispositivo) e `Identity.Contracts` (`IIdentityQueries`: rol del propietario). Reglas, en orden: Token (acción en `ScopeActions` y Nodo en el subárbol de `ScopeNodeIds`, después como su usuario), Dispositivo (como su usuario, solo en el subárbol de sus `DeviceRoot`), `superadmin`, propietario del Espacio, `admin` sobre Espacios de sí mismo o de usuarios `user`, denegado.
+- Implementación provisional en `Authorization.Application`/`Infrastructure`, que usa solo `Storage.Contracts` (`IStorageQueries`: ubicación del Nodo, ancestros, subárbol, `DeviceRoot` del Dispositivo) e `Identity.Contracts` (`IIdentityQueries`: rol del propietario). Reglas, en orden: Token (acción en `ScopeActions` y Nodo en el subárbol de `ScopeNodeIds`, después como su usuario), Dispositivo (como su usuario, solo en el subárbol de sus `DeviceRoot`), cliente OAuth (`SessionKind = OAuthClient`: `share`, `admin` y `token.issue` denegadas siempre por [Q26](../../docs/research/04-handoff-especificador.md#preguntas-abiertas); el resto como su usuario), `superadmin`, propietario del Espacio, `admin` sobre Espacios de sí mismo o de usuarios `user`, denegado.
 - `IStorageQueries` en `Storage.Contracts` con su implementación (sobre 0044): `GetNodeLocationAsync`, `GetAncestorIdsAsync`, `IsInSubtreeAsync` y `ListDeviceRootIdsAsync`. `GetUserStorageSummaryAsync` lo añade 0056.
 - `StorageAdministrationPolicy` para las operaciones globales (sesión interactiva; `superadmin` sobre todo; `admin` sobre Espacios y usuarios cuyo propietario tiene rol `user`).
 - Denegación: `403 node_action_denied` en los endpoints de Nodos (y `space_not_manageable` / `user_not_manageable` en las operaciones globales).
@@ -51,6 +51,11 @@ Escenario: Dispositivo fuera de su DeviceRoot
   Cuando se autoriza "write" sobre "Fotos"
   Entonces la decisión es Denied, y sobre "Móvil/DCIM" es Allowed
 
+Escenario: un cliente OAuth no administra ni comparte
+  Dado una Sesión OAuthClient de "lucia", propietaria del Espacio "Lucía"
+  Cuando el endpoint de prueba pide "admin" o "share" sobre "Fotos" en su nombre
+  Entonces responde 403 node_action_denied, se audita storage.access.denied, y "read" sobre "Fotos" es Allowed
+
 Escenario: superadmin en un Espacio ajeno
   Dado el superadmin y el Espacio "Lucía"
   Cuando se autoriza "read" sobre "Fotos"
@@ -70,7 +75,7 @@ Escenario: Token con un scopeNodeId inexistente
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Aplicación | Tabla de verdad completa: tipo de principal × rol × relación con el Espacio × acción × Nodo dentro/fuera del alcance |
+| Aplicación | Tabla de verdad completa: tipo de principal (incluida la Sesión `OAuthClient`) × rol × relación con el Espacio × acción × Nodo dentro/fuera del alcance |
 | Integración | Decisiones con PostgreSQL y principales reales de E1 (sesión PWA, Dispositivo vinculado, Token) contra un endpoint de prueba |
 | Arquitectura | La implementación provisional solo referencia `Storage.Contracts` e `Identity.Contracts`; Storage solo referencia `Authorization.Contracts` |
 

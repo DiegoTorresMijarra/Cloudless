@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: los Tokens (API keys y tokens de IA) son opacos, se guarda solo su hash, el secreto se muestra una vez, llevan propietario, scopes (Nodos + acciones), caducidad obligatoria y revocación. Nunca pueden incluir `share`, `admin` ni `token.issue`. En E1 se emiten y validan; la evaluación sobre Nodos llega con E3. Ver [identity.md §6.7](../../docs/modules/identity.md#67-emisión-uso-y-revocación-de-tokens).
+Decisión del usuario: los Tokens (API keys y tokens de IA) son opacos, se guarda solo su hash, el secreto se muestra una vez, llevan propietario, scopes (Nodos + acciones), caducidad obligatoria y revocación. Nunca pueden incluir `share`, `admin` ni `token.issue` (el mismo límite se aplica a los clientes OAuth de IA, [Q26](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). En E1 se emiten y validan; la evaluación sobre Nodos llega con E3. Ver [identity.md §6.7](../../docs/modules/identity.md#67-emisión-uso-y-revocación-de-tokens).
 
 ## Alcance
 - `IssueToken` y `POST /api/tokens` (solo Sesión interactiva; propietario = usuario de la Sesión).

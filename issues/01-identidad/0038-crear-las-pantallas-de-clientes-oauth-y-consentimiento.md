@@ -14,10 +14,10 @@ El registro manual de clientes OAuth se hace desde la PWA del superadmin y los c
 
 ## Alcance
 - `/admin/oauth-clients`: listado, alta (nombre, redirect URIs, scopes), edición y deshabilitado con confirmación; tras el alta se muestra el `client_id` con botón de copiar e instrucciones breves para configurarlo en un cliente MCP.
-- `/consent`: muestra el nombre del cliente (escapado y truncado) y los scopes pedidos en lenguaje claro; botones aprobar y denegar.
+- `/consent`: muestra el nombre del cliente (escapado y truncado) y los scopes pedidos en lenguaje claro, indicando que el cliente **no** podrá compartir, administrar Nodos, emitir Tokens ni gestionar usuarios ([Q26](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); botones aprobar y denegar.
 
 ## Fuera de alcance
-- Configuración de tools y aprobaciones MCP (E8).
+- Configuración de tools y aprobaciones MCP, incluida la aprobación humana de acciones sensibles (E8).
 
 ## Criterios de aceptación
 ```gherkin
@@ -29,7 +29,7 @@ Escenario: registrar un cliente
 Escenario: consentimiento
   Dado un usuario autenticado y una solicitud de un cliente de terceros
   Cuando llega a /consent
-  Entonces ve el nombre del cliente y los scopes; al aprobar vuelve al cliente con un código
+  Entonces ve el nombre del cliente, los scopes y el aviso de que no podrá compartir, administrar, emitir Tokens ni gestionar usuarios; al aprobar vuelve al cliente con un código
 
 Escenario: nombre de cliente malicioso
   Dado un cliente registrado con un nombre que contiene HTML o instrucciones

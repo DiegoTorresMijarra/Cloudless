@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-**Propuesta pendiente de decisión ([Q32](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); no se implementa hasta que el usuario la apruebe.**
+Decisión del usuario en [Q32](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): se aprueba este comando fuera de banda, solo para superadmins y auditado.
 
 El bloqueo por cuenta (5 fallos, duración configurable) es decisión del usuario. Tiene una consecuencia: quien conozca un nombre de usuario puede mantener la cuenta bloqueada indefinidamente. Además, un superadmin solo puede desbloquearlo otro superadmin. Con un único superadmin bloqueado, o que ha olvidado su contraseña, no hay vía de recuperación dentro de la aplicación (no hay correo). Este issue propone una vía fuera de banda que solo puede usar quien administra el host. Ver [identity.md §9](../../docs/modules/identity.md#9-seguridad).
 
@@ -19,14 +19,14 @@ El bloqueo por cuenta (5 fallos, duración configurable) es decisión del usuari
 - URL del enlace: si `PublicUrls` tiene varias entradas, se usa la primera (la canónica); la opción `--public-url <url>` permite elegir otra, siempre que esté entre las configuradas (si no, termina con código distinto de 0).
 - Caso de uso `RecoverAccess` en `Identity.Application`:
   - Solo para usuarios `superadmin` (al resto los atiende un admin desde la PWA).
-  - Desbloquea la cuenta e invalida las Invitaciones vigentes.
+  - Desbloquea la cuenta con **la misma operación de desbloqueo de `Identity.Application` que usa `UnlockUser` (0027)**, de modo que, si 0073 ya existe, también borra los bloqueos por dirección de origen. Invalida las Invitaciones vigentes.
   - Emite una Invitación `PasswordReset` y escribe el enlace en la salida estándar, no en los logs.
   - Al aceptar la Invitación se aplica lo de 0027: se regenera `SecurityStamp` y se revocan las Sesiones `Pwa` y `OAuthClient`.
 - Auditoría `identity.recovery.used` (principal `System`, con el usuario afectado).
 - Documentación en `deploy/README.md`.
 
 ## Fuera de alcance
-- Bloqueo por cuenta + dirección de origen en el perfil expuesto a Internet (también propuesto en Q32; sería otro issue).
+- Bloqueo por cuenta y dirección de origen en el perfil expuesto a Internet (también decidido en Q32): issue 0073.
 - Recuperación de usuarios que no son superadmin.
 
 ## Criterios de aceptación
@@ -35,6 +35,11 @@ Escenario: recuperar al superadmin bloqueado
   Dado el único superadmin "admin" bloqueado
   Cuando el operador ejecuta el comando de recuperación con --user admin
   Entonces la salida muestra un enlace de restablecimiento, "admin" ya no está bloqueado y se audita identity.recovery.used
+
+Escenario: la recuperación usa la operación común de desbloqueo
+  Dado el único superadmin "admin" bloqueado (y, si 0073 ya está implementado, con un par bloqueado)
+  Cuando el operador ejecuta el comando de recuperación con --user admin
+  Entonces se invoca la misma operación de desbloqueo que UnlockUser y "admin" puede iniciar sesión desde cualquier dirección tras restablecer la contraseña
 
 Escenario: usuario que no es superadmin
   Dado el usuario "lucia" con rol user

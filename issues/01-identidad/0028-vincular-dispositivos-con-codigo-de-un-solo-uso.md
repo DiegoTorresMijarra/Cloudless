@@ -77,7 +77,7 @@ Escenario: fuerza bruta
 
 ## Notas de diseño
 - Nombre del grant, formato del código y validación de `invalid_request` antes de consumir el código: decisiones locales.
-- Responsabilidad de Dispositivos entre Identity y Backup: [Q18](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+- Responsabilidad de Dispositivos entre Identity y Backup ([Q18](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta): credencial y estado en Identity; Jobs, `DeviceRoot` y última conexión operativa en Backup; comunicación por `Contracts`.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

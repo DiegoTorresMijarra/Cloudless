@@ -10,10 +10,10 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: miniaturas WebP de lado máximo 256 px (S) y 1024 px (M), generadas por un trabajo asíncrono tras el alta de Versión (no bloquea la subida), icono genérico si falla. Biblioteca según el spike 0065. Ver [storage.md §6.10](../../docs/modules/storage.md#610-miniaturas).
+Decisión del usuario: miniaturas WebP de lado máximo 256 px (S) y 1024 px (M), generadas por un trabajo asíncrono tras el alta de Versión (no bloquea la subida), icono genérico si falla. Biblioteca decidida en [Q41](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): SkiaSharp para JPEG, PNG y WebP; Magick.NET para HEIC solo si el spike 0065 lo valida. Ver [storage.md §6.10](../../docs/modules/storage.md#610-miniaturas).
 
 ## Alcance
-- Puerto `IThumbnailGenerator` y adaptador en `Storage.Infrastructure` con la biblioteca aprobada en Q41.
+- Puerto `IThumbnailGenerator` y adaptador en `Storage.Infrastructure` con SkiaSharp (Q41) y, si 0065 valida Magick.NET, decodificación HEIC con Magick.NET.
 - Tablas `Thumbnail` y `ThumbnailTask`; `IThumbnailRepository`.
 - Manejador interno de `FileVersionCreated`: encola una tarea por Blob nuevo (idempotente).
 - Trabajador `ProcessThumbnails` en `DeviceCloud.Jobs` (`FOR UPDATE SKIP LOCKED`): `Probe`, generación S y M (orientación EXIF, sin metadatos, sin ampliar), almacenamiento como Blobs con `StoreBlob` (reserva antes del PUT) y registro de las filas `Thumbnail` en una transacción que bloquea, en orden de hash, el **Blob de origen** y los WebP y exige que todos estén `Present` (si el origen está `Deleting` o ya no existe, descarta las miniaturas y los WebP quedan para el GC), límites `Thumbnails.MaxSourceBytes`, `Thumbnails.MaxSourcePixels` y `Thumbnails.TimeoutSeconds`, reintentos con espera hasta `MaxAttempts`.

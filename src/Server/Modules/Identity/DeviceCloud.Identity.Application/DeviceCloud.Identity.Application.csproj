@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Identity.Application</RootNamespace>
+    <AssemblyName>DeviceCloud.Identity.Application</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DeviceCloud.Identity.Domain/DeviceCloud.Identity.Domain.csproj" />
+    <ProjectReference Include="../DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
+  </ItemGroup>
+</Project>

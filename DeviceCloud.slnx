@@ -1,0 +1,92 @@
+<Solution>
+  <Folder Name="/src/Agents/">
+    <Project Path="src/Agents/DeviceCloud.Agent.Pc/DeviceCloud.Agent.Pc.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Adapters/">
+    <Project Path="src/Server/Adapters/DeviceCloud.Adapters.BlobStore.FileSystem/DeviceCloud.Adapters.BlobStore.FileSystem.csproj" />
+    <Project Path="src/Server/Adapters/DeviceCloud.Adapters.BlobStore.S3/DeviceCloud.Adapters.BlobStore.S3.csproj" />
+    <Project Path="src/Server/Adapters/DeviceCloud.Adapters.Identity.OpenIddict/DeviceCloud.Adapters.Identity.OpenIddict.csproj" />
+    <Project Path="src/Server/Adapters/DeviceCloud.Adapters.Import.Takeout/DeviceCloud.Adapters.Import.Takeout.csproj" />
+    <Project Path="src/Server/Adapters/DeviceCloud.Adapters.Replication.LocalDisk/DeviceCloud.Adapters.Replication.LocalDisk.csproj" />
+    <Project Path="src/Server/Adapters/DeviceCloud.Adapters.Replication.S3/DeviceCloud.Adapters.Replication.S3.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/DeviceCloud.Host/">
+    <Project Path="src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Inbound/">
+    <Project Path="src/Server/Inbound/DeviceCloud.Api/DeviceCloud.Api.csproj" />
+    <Project Path="src/Server/Inbound/DeviceCloud.Jobs/DeviceCloud.Jobs.csproj" />
+    <Project Path="src/Server/Inbound/DeviceCloud.Mcp/DeviceCloud.Mcp.csproj" />
+    <Project Path="src/Server/Inbound/DeviceCloud.Upload/DeviceCloud.Upload.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Modules/Approvals/">
+    <Project Path="src/Server/Modules/Approvals/DeviceCloud.Approvals.Application/DeviceCloud.Approvals.Application.csproj" />
+    <Project Path="src/Server/Modules/Approvals/DeviceCloud.Approvals.Contracts/DeviceCloud.Approvals.Contracts.csproj" />
+    <Project Path="src/Server/Modules/Approvals/DeviceCloud.Approvals.Domain/DeviceCloud.Approvals.Domain.csproj" />
+    <Project Path="src/Server/Modules/Approvals/DeviceCloud.Approvals.Infrastructure/DeviceCloud.Approvals.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Modules/Audit/">
+    <Project Path="src/Server/Modules/Audit/DeviceCloud.Audit.Application/DeviceCloud.Audit.Application.csproj" />
+    <Project Path="src/Server/Modules/Audit/DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
+    <Project Path="src/Server/Modules/Audit/DeviceCloud.Audit.Domain/DeviceCloud.Audit.Domain.csproj" />
+    <Project Path="src/Server/Modules/Audit/DeviceCloud.Audit.Infrastructure/DeviceCloud.Audit.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Modules/Authorization/">
+    <Project Path="src/Server/Modules/Authorization/DeviceCloud.Authorization.Application/DeviceCloud.Authorization.Application.csproj" />
+    <Project Path="src/Server/Modules/Authorization/DeviceCloud.Authorization.Contracts/DeviceCloud.Authorization.Contracts.csproj" />
+    <Project Path="src/Server/Modules/Authorization/DeviceCloud.Authorization.Domain/DeviceCloud.Authorization.Domain.csproj" />
+    <Project Path="src/Server/Modules/Authorization/DeviceCloud.Authorization.Infrastructure/DeviceCloud.Authorization.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Modules/Backup/">
+    <Project Path="src/Server/Modules/Backup/DeviceCloud.Backup.Application/DeviceCloud.Backup.Application.csproj" />
+    <Project Path="src/Server/Modules/Backup/DeviceCloud.Backup.Contracts/DeviceCloud.Backup.Contracts.csproj" />
+    <Project Path="src/Server/Modules/Backup/DeviceCloud.Backup.Domain/DeviceCloud.Backup.Domain.csproj" />
+    <Project Path="src/Server/Modules/Backup/DeviceCloud.Backup.Infrastructure/DeviceCloud.Backup.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Modules/Identity/">
+    <Project Path="src/Server/Modules/Identity/DeviceCloud.Identity.Application/DeviceCloud.Identity.Application.csproj" />
+    <Project Path="src/Server/Modules/Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
+    <Project Path="src/Server/Modules/Identity/DeviceCloud.Identity.Domain/DeviceCloud.Identity.Domain.csproj" />
+    <Project Path="src/Server/Modules/Identity/DeviceCloud.Identity.Infrastructure/DeviceCloud.Identity.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Modules/Ingest/">
+    <Project Path="src/Server/Modules/Ingest/DeviceCloud.Ingest.Application/DeviceCloud.Ingest.Application.csproj" />
+    <Project Path="src/Server/Modules/Ingest/DeviceCloud.Ingest.Contracts/DeviceCloud.Ingest.Contracts.csproj" />
+    <Project Path="src/Server/Modules/Ingest/DeviceCloud.Ingest.Domain/DeviceCloud.Ingest.Domain.csproj" />
+    <Project Path="src/Server/Modules/Ingest/DeviceCloud.Ingest.Infrastructure/DeviceCloud.Ingest.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Modules/Migration/">
+    <Project Path="src/Server/Modules/Migration/DeviceCloud.Migration.Application/DeviceCloud.Migration.Application.csproj" />
+    <Project Path="src/Server/Modules/Migration/DeviceCloud.Migration.Contracts/DeviceCloud.Migration.Contracts.csproj" />
+    <Project Path="src/Server/Modules/Migration/DeviceCloud.Migration.Domain/DeviceCloud.Migration.Domain.csproj" />
+    <Project Path="src/Server/Modules/Migration/DeviceCloud.Migration.Infrastructure/DeviceCloud.Migration.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Modules/Notifications/">
+    <Project Path="src/Server/Modules/Notifications/DeviceCloud.Notifications.Application/DeviceCloud.Notifications.Application.csproj" />
+    <Project Path="src/Server/Modules/Notifications/DeviceCloud.Notifications.Contracts/DeviceCloud.Notifications.Contracts.csproj" />
+    <Project Path="src/Server/Modules/Notifications/DeviceCloud.Notifications.Domain/DeviceCloud.Notifications.Domain.csproj" />
+    <Project Path="src/Server/Modules/Notifications/DeviceCloud.Notifications.Infrastructure/DeviceCloud.Notifications.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Modules/Replication/">
+    <Project Path="src/Server/Modules/Replication/DeviceCloud.Replication.Application/DeviceCloud.Replication.Application.csproj" />
+    <Project Path="src/Server/Modules/Replication/DeviceCloud.Replication.Contracts/DeviceCloud.Replication.Contracts.csproj" />
+    <Project Path="src/Server/Modules/Replication/DeviceCloud.Replication.Domain/DeviceCloud.Replication.Domain.csproj" />
+    <Project Path="src/Server/Modules/Replication/DeviceCloud.Replication.Infrastructure/DeviceCloud.Replication.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Modules/Settings/">
+    <Project Path="src/Server/Modules/Settings/DeviceCloud.Settings.Application/DeviceCloud.Settings.Application.csproj" />
+    <Project Path="src/Server/Modules/Settings/DeviceCloud.Settings.Contracts/DeviceCloud.Settings.Contracts.csproj" />
+    <Project Path="src/Server/Modules/Settings/DeviceCloud.Settings.Domain/DeviceCloud.Settings.Domain.csproj" />
+    <Project Path="src/Server/Modules/Settings/DeviceCloud.Settings.Infrastructure/DeviceCloud.Settings.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Server/Modules/Storage/">
+    <Project Path="src/Server/Modules/Storage/DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
+    <Project Path="src/Server/Modules/Storage/DeviceCloud.Storage.Contracts/DeviceCloud.Storage.Contracts.csproj" />
+    <Project Path="src/Server/Modules/Storage/DeviceCloud.Storage.Domain/DeviceCloud.Storage.Domain.csproj" />
+    <Project Path="src/Server/Modules/Storage/DeviceCloud.Storage.Infrastructure/DeviceCloud.Storage.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Shared/">
+    <Project Path="src/Shared/DeviceCloud.Client/DeviceCloud.Client.csproj" />
+    <Project Path="src/Shared/DeviceCloud.Contracts/DeviceCloud.Contracts.csproj" />
+  </Folder>
+</Solution>

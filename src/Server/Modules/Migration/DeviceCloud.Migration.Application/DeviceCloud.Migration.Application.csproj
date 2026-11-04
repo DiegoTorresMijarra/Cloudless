@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Migration.Application</RootNamespace>
+    <AssemblyName>DeviceCloud.Migration.Application</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DeviceCloud.Migration.Domain/DeviceCloud.Migration.Domain.csproj" />
+    <ProjectReference Include="../DeviceCloud.Migration.Contracts/DeviceCloud.Migration.Contracts.csproj" />
+  </ItemGroup>
+</Project>

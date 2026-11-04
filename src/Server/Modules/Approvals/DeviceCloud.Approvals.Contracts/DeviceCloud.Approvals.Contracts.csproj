@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Approvals.Contracts</RootNamespace>
+    <AssemblyName>DeviceCloud.Approvals.Contracts</AssemblyName>
+  </PropertyGroup>
+</Project>

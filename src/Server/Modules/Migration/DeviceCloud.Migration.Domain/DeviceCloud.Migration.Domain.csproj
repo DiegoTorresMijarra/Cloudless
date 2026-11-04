@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Migration.Domain</RootNamespace>
+    <AssemblyName>DeviceCloud.Migration.Domain</AssemblyName>
+  </PropertyGroup>
+</Project>

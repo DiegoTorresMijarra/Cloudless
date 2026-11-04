@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Ingest.Application</RootNamespace>
+    <AssemblyName>DeviceCloud.Ingest.Application</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DeviceCloud.Ingest.Domain/DeviceCloud.Ingest.Domain.csproj" />
+    <ProjectReference Include="../DeviceCloud.Ingest.Contracts/DeviceCloud.Ingest.Contracts.csproj" />
+  </ItemGroup>
+</Project>

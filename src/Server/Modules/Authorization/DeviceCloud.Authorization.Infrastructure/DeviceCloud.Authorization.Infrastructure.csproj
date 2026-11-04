@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Authorization.Infrastructure</RootNamespace>
+    <AssemblyName>DeviceCloud.Authorization.Infrastructure</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DeviceCloud.Authorization.Application/DeviceCloud.Authorization.Application.csproj" />
+    <ProjectReference Include="../DeviceCloud.Authorization.Domain/DeviceCloud.Authorization.Domain.csproj" />
+  </ItemGroup>
+</Project>

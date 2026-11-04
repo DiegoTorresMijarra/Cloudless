@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Host</RootNamespace>
+    <AssemblyName>DeviceCloud.Host</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Modules/Identity/DeviceCloud.Identity.Application/DeviceCloud.Identity.Application.csproj" />
+    <ProjectReference Include="../Modules/Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Identity/DeviceCloud.Identity.Infrastructure/DeviceCloud.Identity.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Authorization/DeviceCloud.Authorization.Application/DeviceCloud.Authorization.Application.csproj" />
+    <ProjectReference Include="../Modules/Authorization/DeviceCloud.Authorization.Contracts/DeviceCloud.Authorization.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Authorization/DeviceCloud.Authorization.Infrastructure/DeviceCloud.Authorization.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Storage/DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
+    <ProjectReference Include="../Modules/Storage/DeviceCloud.Storage.Contracts/DeviceCloud.Storage.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Storage/DeviceCloud.Storage.Infrastructure/DeviceCloud.Storage.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Ingest/DeviceCloud.Ingest.Application/DeviceCloud.Ingest.Application.csproj" />
+    <ProjectReference Include="../Modules/Ingest/DeviceCloud.Ingest.Contracts/DeviceCloud.Ingest.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Ingest/DeviceCloud.Ingest.Infrastructure/DeviceCloud.Ingest.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Backup/DeviceCloud.Backup.Application/DeviceCloud.Backup.Application.csproj" />
+    <ProjectReference Include="../Modules/Backup/DeviceCloud.Backup.Contracts/DeviceCloud.Backup.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Backup/DeviceCloud.Backup.Infrastructure/DeviceCloud.Backup.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Replication/DeviceCloud.Replication.Application/DeviceCloud.Replication.Application.csproj" />
+    <ProjectReference Include="../Modules/Replication/DeviceCloud.Replication.Contracts/DeviceCloud.Replication.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Replication/DeviceCloud.Replication.Infrastructure/DeviceCloud.Replication.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Migration/DeviceCloud.Migration.Application/DeviceCloud.Migration.Application.csproj" />
+    <ProjectReference Include="../Modules/Migration/DeviceCloud.Migration.Contracts/DeviceCloud.Migration.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Migration/DeviceCloud.Migration.Infrastructure/DeviceCloud.Migration.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Approvals/DeviceCloud.Approvals.Application/DeviceCloud.Approvals.Application.csproj" />
+    <ProjectReference Include="../Modules/Approvals/DeviceCloud.Approvals.Contracts/DeviceCloud.Approvals.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Approvals/DeviceCloud.Approvals.Infrastructure/DeviceCloud.Approvals.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Notifications/DeviceCloud.Notifications.Application/DeviceCloud.Notifications.Application.csproj" />
+    <ProjectReference Include="../Modules/Notifications/DeviceCloud.Notifications.Contracts/DeviceCloud.Notifications.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Notifications/DeviceCloud.Notifications.Infrastructure/DeviceCloud.Notifications.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Audit/DeviceCloud.Audit.Application/DeviceCloud.Audit.Application.csproj" />
+    <ProjectReference Include="../Modules/Audit/DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Audit/DeviceCloud.Audit.Infrastructure/DeviceCloud.Audit.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Settings/DeviceCloud.Settings.Application/DeviceCloud.Settings.Application.csproj" />
+    <ProjectReference Include="../Modules/Settings/DeviceCloud.Settings.Contracts/DeviceCloud.Settings.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Settings/DeviceCloud.Settings.Infrastructure/DeviceCloud.Settings.Infrastructure.csproj" />
+    <ProjectReference Include="../Adapters/DeviceCloud.Adapters.BlobStore.S3/DeviceCloud.Adapters.BlobStore.S3.csproj" />
+    <ProjectReference Include="../Adapters/DeviceCloud.Adapters.BlobStore.FileSystem/DeviceCloud.Adapters.BlobStore.FileSystem.csproj" />
+    <ProjectReference Include="../Adapters/DeviceCloud.Adapters.Replication.S3/DeviceCloud.Adapters.Replication.S3.csproj" />
+    <ProjectReference Include="../Adapters/DeviceCloud.Adapters.Replication.LocalDisk/DeviceCloud.Adapters.Replication.LocalDisk.csproj" />
+    <ProjectReference Include="../Adapters/DeviceCloud.Adapters.Identity.OpenIddict/DeviceCloud.Adapters.Identity.OpenIddict.csproj" />
+    <ProjectReference Include="../Adapters/DeviceCloud.Adapters.Import.Takeout/DeviceCloud.Adapters.Import.Takeout.csproj" />
+    <ProjectReference Include="../Inbound/DeviceCloud.Api/DeviceCloud.Api.csproj" />
+    <ProjectReference Include="../Inbound/DeviceCloud.Upload/DeviceCloud.Upload.csproj" />
+    <ProjectReference Include="../Inbound/DeviceCloud.Mcp/DeviceCloud.Mcp.csproj" />
+    <ProjectReference Include="../Inbound/DeviceCloud.Jobs/DeviceCloud.Jobs.csproj" />
+    <ProjectReference Include="../../Shared/DeviceCloud.Contracts/DeviceCloud.Contracts.csproj" />
+  </ItemGroup>
+</Project>

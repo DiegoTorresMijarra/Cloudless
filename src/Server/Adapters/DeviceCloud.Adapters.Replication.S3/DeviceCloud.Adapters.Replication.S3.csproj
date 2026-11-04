@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Adapters.Replication.S3</RootNamespace>
+    <AssemblyName>DeviceCloud.Adapters.Replication.S3</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Modules/Replication/DeviceCloud.Replication.Application/DeviceCloud.Replication.Application.csproj" />
+    <ProjectReference Include="../../Modules/Replication/DeviceCloud.Replication.Domain/DeviceCloud.Replication.Domain.csproj" />
+  </ItemGroup>
+</Project>

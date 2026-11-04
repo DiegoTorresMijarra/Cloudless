@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Identity.Contracts</RootNamespace>
+    <AssemblyName>DeviceCloud.Identity.Contracts</AssemblyName>
+  </PropertyGroup>
+</Project>

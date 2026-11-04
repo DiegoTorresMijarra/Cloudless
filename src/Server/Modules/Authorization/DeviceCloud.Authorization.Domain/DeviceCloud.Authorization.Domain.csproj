@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Authorization.Domain</RootNamespace>
+    <AssemblyName>DeviceCloud.Authorization.Domain</AssemblyName>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Adapters.Import.Takeout</RootNamespace>
+    <AssemblyName>DeviceCloud.Adapters.Import.Takeout</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Modules/Migration/DeviceCloud.Migration.Application/DeviceCloud.Migration.Application.csproj" />
+    <ProjectReference Include="../../Modules/Migration/DeviceCloud.Migration.Domain/DeviceCloud.Migration.Domain.csproj" />
+  </ItemGroup>
+</Project>

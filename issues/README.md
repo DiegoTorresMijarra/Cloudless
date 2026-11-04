@@ -135,3 +135,43 @@ Especificación del módulo: [docs/modules/authorization.md](../docs/modules/aut
 | [0096](03-autorizacion/0096-verificar-la-cobertura-de-auditoria-y-el-cierre-del-riesgo-de-e2.md) | Cobertura de auditoría y cierre del riesgo de E2 | S | 0080, 0081, 0082, 0084, 0085, 0086, 0087, 0088, 0090, 0091 |
 | [0097](03-autorizacion/0097-controlar-la-concurrencia-de-la-edicion-de-la-acl.md) | Concurrencia de la edición de la ACL (`ETag`, doble lectura, orden de bloqueo) | S | 0053, 0083, 0084 |
 | [0098](03-autorizacion/0098-aplicar-la-retencion-configurable-de-la-auditoria.md) | Retención configurable de la auditoría | S | 0060, 0089 |
+
+## E4 Ingesta y protocolo de backup (`04-ingesta-backup/`)
+
+Especificación: [docs/modules/backup.md](../docs/modules/backup.md) (Jobs, Ejecuciones, plan y borrados), [docs/modules/ingest.md](../docs/modules/ingest.md) (tus, staging y alta de Versiones) y [docs/modules/protocolo-backup.md](../docs/modules/protocolo-backup.md) (contrato versionado con los agentes). E4 amplía Storage con la reserva de cuota y las consultas del protocolo (0100–0103, [storage.md §2.7](../docs/modules/storage.md#27-reservas-de-cuota-e4)). Orden sugerido de implementación: el de la tabla (respeta las dependencias). Fases para la implementación en local, con sus prerrequisitos de E1–E3 calculados por script, en [docs/prompts/implementacion-local-e4.md](../docs/prompts/implementacion-local-e4.md): **A** fundaciones y ampliación de Storage (0100–0108), **B** Jobs, Ejecuciones y plan (0109–0114), **C** subidas y cierre (0115–0119), **D** borrados, corte por Dispositivo, trabajos periódicos, límites y consultas (0120–0127), **E** verificación (0128–0131) y **F** revisión con el spike S3 (0132, tras 0006, que ejecuta el usuario). El agente PC y la app Android (`DeviceCloud.Client`, plugin Kotlin) son de E6 y E7; las pantallas, de E5.
+
+| # | Issue | Tamaño | Depende de |
+|---|---|---|---|
+| [0100](04-ingesta-backup/0100-modelar-y-persistir-las-reservas-de-cuota.md) | Reservas de cuota en Storage: modelo, tabla y admisión con lo reservado | M | 0045, 0056 |
+| [0101](04-ingesta-backup/0101-reservar-cuota-y-consumir-la-reserva-al-crear-versiones.md) | Reservar cuota y consumir la reserva en `CommitVersion` (orden de bloqueos nivel 5 bis) | M | 0100 |
+| [0102](04-ingesta-backup/0102-caducar-reservas-de-cuota-y-recalcular-lo-reservado.md) | Caducidad de reservas, recálculo de lo reservado y liberación al eliminar un Espacio | S | 0060, 0068, 0101 |
+| [0103](04-ingesta-backup/0103-consultar-rutas-enlazar-con-prueba-de-posesion-y-acotar-la-papelera.md) | Consultas por ruta, `link` con prueba de posesión (Q71), papelera acotada y reglas de nombres | M | 0052, 0055, 0061 |
+| [0104](04-ingesta-backup/0104-modelar-jobs-pautas-y-ejecuciones-en-el-dominio-de-backup.md) | Dominio de Backup: Jobs, pautas, orígenes, filtros y estados de la Ejecución | M | - |
+| [0105](04-ingesta-backup/0105-modelar-subidas-y-staging-con-su-suite-de-contrato.md) | Dominio de Ingest y staging local con su suite de contrato | M | 0001 |
+| [0106](04-ingesta-backup/0106-persistir-jobs-y-ejecuciones-en-postgresql.md) | Persistencia de Backup (esquema `backup`), ajustes y reglas de arquitectura | M | 0044, 0104 |
+| [0107](04-ingesta-backup/0107-persistir-las-subidas-y-exponer-las-fachadas-de-ingest.md) | Persistencia de Ingest y fachadas `IIngestUploads` / `IIngestQueries` | M | 0044, 0105 |
+| [0108](04-ingesta-backup/0108-definir-los-dtos-versionados-del-protocolo-y-negociar-la-version.md) | DTOs versionados del protocolo en `Shared/DeviceCloud.Contracts` y `426 protocol_unsupported` | S | 0028, 0106, 0107 |
+| [0109](04-ingesta-backup/0109-gestionar-jobs-desde-una-sesion-interactiva.md) | Gestión de Jobs desde una sesión interactiva (Q72, Q73, Q74) | M | 0054, 0078, 0103, 0106 |
+| [0110](04-ingesta-backup/0110-consultar-los-jobs-desde-el-agente.md) | Consulta de Jobs por el agente (Sesión `Device`, «ejecutar ahora») | S | 0108, 0109 |
+| [0111](04-ingesta-backup/0111-abrir-reanudar-y-cancelar-ejecuciones.md) | Abrir, reanudar y cancelar Ejecuciones (una activa por Job, 10 al día) | M | 0110 |
+| [0112](04-ingesta-backup/0112-clasificar-lotes-de-manifiesto-de-forma-idempotente.md) | Lotes de manifiesto idempotentes y clasificación `unchanged`/`link`/`upload` | M | 0103, 0107, 0111 |
+| [0113](04-ingesta-backup/0113-cerrar-el-plan-y-reservar-la-cuota.md) | Cierre del plan y reserva de cuota (`507` si no cabe entero) | M | 0101, 0112 |
+| [0114](04-ingesta-backup/0114-crear-las-versiones-de-link-y-activar-las-subidas.md) | Versiones de `link` por lotes y activación de las subidas | M | 0113 |
+| [0115](04-ingesta-backup/0115-exponer-el-endpoint-tus-con-limites-y-cliente-de-pruebas.md) | Endpoint tus con límites, cliente tus de pruebas y suite de contrato del protocolo (Q77, Q79) | M | 0005, 0107, 0108 |
+| [0116](04-ingesta-backup/0116-verificar-el-hash-y-crear-la-version-al-completar-la-subida.md) | Hash recalculado y alta de la Versión al completar cada subida (`460`) | M | 0101, 0115 |
+| [0117](04-ingesta-backup/0117-consultar-el-estado-de-una-subida-y-reintentar-su-finalizacion.md) | Estado de una subida y reintento de su finalización | S | 0116 |
+| [0118](04-ingesta-backup/0118-registrar-el-resultado-de-las-subidas-y-replanificar-tras-hash-mismatch.md) | Resultado de las subidas en la Ejecución y `replan` tras `hash_mismatch` | S | 0114, 0117 |
+| [0119](04-ingesta-backup/0119-completar-la-ejecucion-con-su-informe-y-sus-eventos.md) | Completar la Ejecución con su informe y sus eventos (Q78) | M | 0118 |
+| [0120](04-ingesta-backup/0120-propagar-los-borrados-del-plan-a-la-papelera.md) | Propagar los borrados del plan a la papelera | M | 0119 |
+| [0121](04-ingesta-backup/0121-retener-los-borrados-masivos-hasta-la-confirmacion-del-usuario.md) | Borrados masivos pendientes de confirmación (Q75) | M | 0120 |
+| [0122](04-ingesta-backup/0122-cortar-las-ejecuciones-de-dispositivos-revocados-o-inactivos.md) | Cortar las Ejecuciones de Dispositivos revocados, en `relink_required` o de usuarios desactivados | M | 0033, 0119 |
+| [0123](04-ingesta-backup/0123-abandonar-ejecuciones-inactivas-y-reconciliar-las-reservas.md) | Abandono de Ejecuciones inactivas, reconciliación de reservas y purga de entradas | M | 0060, 0102, 0121, 0122 |
+| [0124](04-ingesta-backup/0124-caducar-subidas-inactivas-y-limpiar-el-staging.md) | Caducidad de subidas inactivas y limpieza del staging | S | 0060, 0117 |
+| [0125](04-ingesta-backup/0125-detectar-jobs-atrasados.md) | Jobs atrasados (`BackupJobOverdue`) | S | 0123 |
+| [0126](04-ingesta-backup/0126-limitar-las-peticiones-del-protocolo-y-acotar-el-abuso.md) | Límite de peticiones del protocolo por Dispositivo y límites de abuso (Q76) | S | 0112, 0115 |
+| [0127](04-ingesta-backup/0127-consultar-ejecuciones-e-informes-desde-la-pwa.md) | Ejecuciones, informes y estado de los Dispositivos desde la PWA | S | 0079, 0119 |
+| [0128](04-ingesta-backup/0128-verificar-la-cobertura-de-auditoria-de-backup-e-ingest.md) | Cobertura y volumen de la auditoría de Backup e Ingest | S | 0090, 0121, 0122, 0123, 0127 |
+| [0129](04-ingesta-backup/0129-probar-las-propiedades-de-la-reserva-de-cuota-frente-a-commits-caducidad-y-gc.md) | Propiedades de la reserva de cuota frente a commits, caducidad y GC | M | 0064, 0102 |
+| [0130](04-ingesta-backup/0130-probar-los-intercalados-de-concurrencia-y-de-seguridad-del-protocolo.md) | Intercalados de concurrencia y de seguridad del protocolo | M | 0118, 0120, 0122, 0123, 0124, 0126 |
+| [0131](04-ingesta-backup/0131-probar-el-flujo-completo-de-backup-incremental-por-http.md) | Flujo completo de backup incremental por HTTP con un agente simulado | M | 0121, 0126 |
+| [0132](04-ingesta-backup/0132-revisar-los-limites-de-tus-y-staging-con-el-resultado-de-s3.md) | Revisión de los límites de tus y staging con S3 (local, tras 0006) | S | 0006, 0126 |

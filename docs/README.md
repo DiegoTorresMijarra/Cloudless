@@ -22,11 +22,16 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [prompts/epica-02.md](prompts/epica-02.md) | Prompt de arranque de la épica E2 Almacenamiento (registro) |
 | [prompts/epica-03.md](prompts/epica-03.md) | Prompt de arranque de la épica E3 Autorización (registro) |
 | [prompts/implementacion-local-e3.md](prompts/implementacion-local-e3.md) | Prompt de la sesión local de implementación de E3 (prerrequisitos, orden por fases, comandos y definición de hecho) |
+| [prompts/epica-04.md](prompts/epica-04.md) | Prompt de arranque de la épica E4 Ingesta y protocolo de backup (registro) |
+| [prompts/implementacion-local-e4.md](prompts/implementacion-local-e4.md) | Prompt de la sesión local de implementación de E4 (prerrequisitos por fases calculados por script, comandos y definición de hecho) |
 | [prompts/orquestador-local-e4.md](prompts/orquestador-local-e4.md) | Prompt de la sesión local que orquesta la especificación de E4: resuelve primero las preguntas abiertas, entrevista, lanza al especificador, revisión y merge |
 | [roadmap.md](roadmap.md) | Hoja de ruta: épicas E0–E11, dependencias, spikes que las bloquean y estado |
 | [modules/identity.md](modules/identity.md) | Documento técnico del módulo Identity (E1) |
 | [modules/storage.md](modules/storage.md) | Documento técnico del módulo Storage (E2) |
 | [modules/authorization.md](modules/authorization.md) | Documento técnico del módulo Authorization (E3), con la ampliación del módulo Audit |
+| [modules/backup.md](modules/backup.md) | Documento técnico del módulo Backup (E4): Jobs, Ejecuciones, plan con reserva de cuota y borrados |
+| [modules/ingest.md](modules/ingest.md) | Documento técnico del módulo Ingest (E4): subidas tus, staging, verificación del hash y alta de Versiones |
+| [modules/protocolo-backup.md](modules/protocolo-backup.md) | Protocolo de backup entre agente y servidor, versión 1 (E4; lo consumen E6 y E7) |
 
 ## Estructura del repositorio (tras la Fase 0)
 
@@ -40,7 +45,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
 | `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
-| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2 y E3](../issues/README.md) |
+| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3 y E4](../issues/README.md) |
 | `.github/workflows/ci.yml` | CI: build, unitarios y arquitectura, integración (socket o DinD), frontend |
 
 ## Orden de trabajo

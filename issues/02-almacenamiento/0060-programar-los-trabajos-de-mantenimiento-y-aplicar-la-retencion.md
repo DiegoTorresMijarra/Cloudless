@@ -4,7 +4,7 @@ titulo: Programar los trabajos de mantenimiento de Storage y aplicar la retenci√
 epica: E2 Almacenamiento
 tipo: feature
 tama√±o: M
-adrs: [ADR-0004, ADR-0002, ADR-0006]
+adrs: [ADR-0004, ADR-0021, ADR-0002, ADR-0006]
 depende_de: [0051, 0054, 0056, 0059]
 estado: pendiente
 ---

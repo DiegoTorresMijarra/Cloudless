@@ -69,3 +69,4 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0018](adr/0018-exposicion-red.md) | Exposición de red configurable (LAN / VPN / proxy) | Propuesto |
 | [0019](adr/0019-export-disco-externo.md) | Export a disco externo (PC o servidor) para recuperación ante desastre | Propuesto |
 | [0020](adr/0020-notificaciones.md) | Notificaciones: Web Push, notificación local Android y webhooks | Propuesto |
+| [0021](adr/0021-politica-de-versionado-por-espacio-con-override.md) | Política de versionado por Espacio con override por carpeta (complementa a ADR-0004) | Propuesto |

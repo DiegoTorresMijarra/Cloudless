@@ -4,7 +4,7 @@ titulo: Modelar Versiones, Versión actual, política de versionado, retención 
 epica: E2 Almacenamiento
 tipo: feature
 tamaño: M
-adrs: [ADR-0004, ADR-0013]
+adrs: [ADR-0004, ADR-0021, ADR-0013]
 depende_de: [0041]
 estado: pendiente
 ---

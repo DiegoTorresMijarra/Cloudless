@@ -1,6 +1,6 @@
 # Módulo Storage
 
-Épica: **E2 Almacenamiento** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0004](../adr/0004-versionado-en-dominio-cas.md), [0005](../adr/0005-motor-s3-puerto-blobstore.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0012](../adr/0012-protocolo-subida-tus.md), [0013](../adr/0013-motor-backup-incremental.md), [0014](../adr/0014-cifrado.md), [0017](../adr/0017-estrategia-testing.md), [0019](../adr/0019-export-disco-externo.md) · Issues: [02-almacenamiento](../../issues/README.md#e2-almacenamiento-02-almacenamiento)
+Épica: **E2 Almacenamiento** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0004](../adr/0004-versionado-en-dominio-cas.md), [0021](../adr/0021-politica-de-versionado-por-espacio-con-override.md), [0005](../adr/0005-motor-s3-puerto-blobstore.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0012](../adr/0012-protocolo-subida-tus.md), [0013](../adr/0013-motor-backup-incremental.md), [0014](../adr/0014-cifrado.md), [0017](../adr/0017-estrategia-testing.md), [0019](../adr/0019-export-disco-externo.md) · Issues: [02-almacenamiento](../../issues/README.md#e2-almacenamiento-02-almacenamiento)
 
 > Este documento es el contrato del módulo para la épica E2. Las decisiones que no salen de los ADRs ni de las decisiones del usuario están marcadas como **(decisión local)** y se listan en el PR. Las dudas abiertas enlazan a la tabla de [04-handoff-especificador.md](../research/04-handoff-especificador.md#preguntas-abiertas).
 
@@ -140,7 +140,7 @@ Decisión del usuario: es un backup, no una sincronización. Si dos Dispositivos
 
 ### 2.5 Política de versionado, retención y herencia
 
-Decisión del usuario: política por Espacio con override por carpeta heredado por su subárbol (mismo mecanismo `NodeClosure` que usará la ACL en E3). Matiza [Q7](../research/04-handoff-especificador.md#preguntas-abiertas) (ver [Q39](../research/04-handoff-especificador.md#preguntas-abiertas)).
+Decisión del usuario: política por Espacio con override por carpeta heredado por su subárbol (mismo mecanismo `NodeClosure` que usará la ACL en E3). Matiza [Q7](../research/04-handoff-especificador.md#preguntas-abiertas) y queda registrada en [ADR-0021](../adr/0021-politica-de-versionado-por-espacio-con-override.md), que complementa a ADR-0004 ([Q39](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
 
 - `VersioningPolicy(Enabled, MaxVersions?, MaxAgeDays?)`. Por defecto: `Enabled = true`, `MaxVersions = 10`, `MaxAgeDays = 90` (lo que se cumpla antes). Rangos: `MaxVersions` 1–1000, `MaxAgeDays` 1–3650; cualquiera de los dos puede ser null (sin límite por ese criterio) **(rangos y null: decisión local)**.
 - **Política efectiva** de un `File`: la del ancestro más cercano (por `NodeClosure`, `Depth` ascendente desde el padre) que tenga `NodeVersioningOverride`; si no hay ninguno, la del Espacio. El override sustituye la política completa, no campo a campo **(decisión local)**.

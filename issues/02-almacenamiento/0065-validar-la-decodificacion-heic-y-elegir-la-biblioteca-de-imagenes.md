@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: miniaturas solo de imágenes (Q5), con HEIC validado en un spike pequeño dentro de E2; si no hay decodificador viable, queda como pregunta abierta. Decisión del usuario en [Q41](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): **SkiaSharp** (MIT) para JPEG, PNG y WebP; **Magick.NET** para HEIC **solo si este spike lo valida**, revisando aquí su licencia y el tamaño que añade a la imagen. ImageSharp (citada en la arquitectura §5.5b) deja de ser candidata. Ver [storage.md §6.10](../../docs/modules/storage.md#610-miniaturas).
+Decisión del usuario: miniaturas solo de imágenes (Q5), con HEIC validado en un spike pequeño dentro de E2; si no hay decodificador viable, HEIC queda `Unsupported` (icono genérico). Decisión del usuario en [Q41](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): **SkiaSharp** (MIT) para JPEG, PNG y WebP; **Magick.NET** para HEIC **solo si este spike lo valida**, revisando aquí su licencia y el tamaño que añade a la imagen. ImageSharp (citada en la arquitectura §5.5b) deja de ser candidata. Ver [storage.md §6.10](../../docs/modules/storage.md#610-miniaturas).
 
 ## Alcance
 - En un contenedor Linux como el del servidor: confirmar SkiaSharp (con `SkiaSharp.NativeAssets.Linux`) para JPEG, PNG y WebP, y evaluar Magick.NET para HEIC (licencia y tamaño incluidos).

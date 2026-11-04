@@ -56,7 +56,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0001](adr/0001-registrar-decisiones-madr.md) | Registrar decisiones con MADR | Aceptado |
 | [0002](adr/0002-monolito-modular-hexagonal.md) | Monolito modular con arquitectura hexagonal | Propuesto |
 | [0003](adr/0003-stack-tecnologico.md) | Stack: .NET 10 + Angular PWA + Capacitor + Worker Service | Propuesto |
-| [0004](adr/0004-versionado-en-dominio-cas.md) | Versionado en el dominio sobre almacenamiento direccionado por contenido | Propuesto |
+| [0004](adr/0004-versionado-en-dominio-cas.md) | Versionado en el dominio sobre almacenamiento direccionado por contenido | Aceptado |
 | [0005](adr/0005-motor-s3-puerto-blobstore.md) | Motor S3 detrás de un puerto; SeaweedFS vs RustFS por spike | Propuesto (pendiente spike) |
 | [0006](adr/0006-persistencia-metadatos-postgresql.md) | Metadatos en PostgreSQL con EF Core | Propuesto |
 | [0007](adr/0007-modelo-autorizacion-arbol-acl.md) | Autorización: árbol de nodos con ACL heredable | Propuesto |
@@ -73,4 +73,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0018](adr/0018-exposicion-red.md) | Exposición de red configurable (LAN / VPN / proxy) | Propuesto |
 | [0019](adr/0019-export-disco-externo.md) | Export a disco externo (PC o servidor) para recuperación ante desastre | Propuesto |
 | [0020](adr/0020-notificaciones.md) | Notificaciones: Web Push, notificación local Android y webhooks | Propuesto |
-| [0021](adr/0021-politica-de-versionado-por-espacio-con-override.md) | Política de versionado por Espacio con override por carpeta (complementa a ADR-0004) | Propuesto |
+| [0021](adr/0021-politica-de-versionado-por-espacio-con-override.md) | Política de versionado por Espacio con override por carpeta (complementa a ADR-0004) | Aceptado |
+| [0022](adr/0022-once-modulos-con-notifications-y-settings.md) | Once módulos, con Notifications y Settings (complementa a ADR-0002) | Aceptado |
+| [0023](adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md) | Precisiones de E3 al modelo de autorización (complementa a ADR-0007) | Aceptado |
+| [0024](adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md) | Tools MCP sensibles solo con aprobación humana (complementa a ADR-0009) | Aceptado |

@@ -1,6 +1,6 @@
 # ADR-0021: Política de versionado por Espacio con override por carpeta
 
-- Estado: Propuesto
+- Estado: Aceptado
 - Fecha: 2026-11-04
 - Complementa a [ADR-0004](0004-versionado-en-dominio-cas.md) (no lo sustituye ni cambia su decisión)
 

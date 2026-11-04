@@ -230,11 +230,11 @@ Si la implementación de 0049 ya usaba otro tipo para `reason`, E3 conserva ese 
 
 **Qué toca E3 fuera de Authorization, con exactitud** (§12): ninguna llamada a `AuthorizeAsync` cambia. Sí se añade la **traducción de `AuthorizationBusyException`** en dos sitios compartidos, no en cada llamante: el manejador de errores de `DeviceCloud.Api` (→ `503 authorization_busy` con `Retry-After`) y el envoltorio común de las fachadas de `IStorageIngestion` (→ resultado `Busy`, que E2 ya promete para los reintentos agotados) (issue 0077).
 
-**Por qué una interfaz aparte y no métodos con implementación por defecto** **(decisión local)**: los métodos por defecto de interfaz meterían lógica en `Contracts` (en tensión con [Q8](../research/04-handoff-especificador.md#preguntas-abiertas)) y los dobles de NSubstitute/Moq devuelven un `Task` nulo si no se configuran. Con `IAuthorizationQueries` aparte, los fakes de `IAuthorizationService` de E1 y E2 no cambian y la lógica vive en `Authorization.Application`.
+**Por qué una interfaz aparte y no métodos con implementación por defecto** **(decisión local)**: los métodos por defecto de interfaz meterían lógica en `Contracts` (contra [Q8](../research/04-handoff-especificador.md#preguntas-abiertas)) y los dobles de NSubstitute/Moq devuelven un `Task` nulo si no se configuran. Con `IAuthorizationQueries` aparte, los fakes de `IAuthorizationService` de E1 y E2 no cambian y la lógica vive en `Authorization.Application`.
 
 ### 3.3 Fachadas públicas (`DeviceCloud.Authorization.Contracts`)
 
-Criterio por defecto de [Q8](../research/04-handoff-especificador.md#preguntas-abiertas): DTOs, fachadas que otros módulos pueden inyectar y eventos. Sin entidades ni puertos de salida.
+Decisión del usuario en [Q8](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): DTOs, fachadas que otros módulos pueden inyectar y eventos. Sin entidades ni puertos de salida.
 
 ```csharp
 // Alcance del admin para Identity (gestión de usuarios) y Storage (operaciones globales sobre Espacios). §12.

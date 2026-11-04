@@ -31,11 +31,17 @@ Vocabulario del dominio. El agente especificador debe usar estos términos de fo
 |---|---|
 | **Principal** | Quién actúa: usuario, dispositivo o token (API key / token de IA). Todos se evalúan con el mismo motor de autorización. |
 | **Rol global** | `superadmin`, `admin`, `user`. Determina capacidades fuera del árbol (gestión de usuarios, configuración). |
-| **ACE** (*Access Control Entry*) | Entrada `(principal, acciones permitidas, acciones denegadas)` aplicada a un nodo. |
+| **ACE** (*Access Control Entry*) | Entrada `(principal, acciones permitidas, acciones denegadas)` aplicada a un nodo. El principal de una ACE es un usuario o un grupo; dispositivos y tokens no tienen ACEs propias. |
 | **ACL** | Conjunto de ACEs de un nodo. |
 | **Herencia + override** | Los permisos efectivos de un nodo son los de su ancestro más cercano con ACE para ese principal; una ACE en un nodo hijo sobrescribe la heredada. |
 | **Scope** | Restricción de un token: subconjunto de acciones y de nodos (subárbol) que puede usar. Los permisos efectivos de un token son la **intersección** de sus scopes con los permisos de su usuario propietario. |
-| **Admin delegado** | Usuario con rol `admin` sobre un conjunto de espacios y usuarios asignados. |
+| **Admin delegado** | Usuario con rol `admin` sobre un conjunto de espacios y usuarios asignados. Los espacios cuyo propietario es uno de sus usuarios asignados cuentan también como asignados ([ADR-0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md)). |
+| **Token** | Credencial opaca de larga duración con scopes y caducidad obligatoria, de tipo API key o token de IA, que actúa en nombre de su usuario propietario. Detalle en [identity.md](../modules/identity.md#términos-del-módulo). |
+| **Sesión** | Concesión de acceso de larga duración a un principal interactivo o a un dispositivo, materializada en una cadena de refresh tokens. Tipos: `Pwa`, `Device`, `OAuthClient`. Revocar una sesión invalida todos sus tokens. Ver [identity.md](../modules/identity.md#términos-del-módulo). |
+| **Familia de refresh tokens** | Cadena de refresh tokens de una misma sesión producida por la rotación. Si se reutiliza un refresh token ya canjeado, se revoca la familia entera (y con ella la sesión). Ver [identity.md](../modules/identity.md#términos-del-módulo). |
+| **Invitación** | Enlace de un solo uso, con caducidad, que permite a un usuario fijar su contraseña. Propósitos: `Activation` (alta) y `PasswordReset` (restablecimiento generado por un admin). Ver [identity.md](../modules/identity.md#términos-del-módulo). |
+| **Código de vinculación** | Código corto de un solo uso que un usuario autenticado genera en la PWA y que un dispositivo canjea por su credencial. Un código de revinculación es el mismo código ligado a un dispositivo existente. Ver [identity.md](../modules/identity.md#términos-del-módulo). |
+| **Cliente OAuth** | Aplicación registrada en el servidor de autorización: la PWA y el agente (de primera parte) o un cliente MCP de terceros (registro manual por el superadmin). Ver [identity.md](../modules/identity.md#términos-del-módulo). |
 
 ### Acciones (permisos)
 

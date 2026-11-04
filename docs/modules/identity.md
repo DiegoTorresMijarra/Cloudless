@@ -282,7 +282,7 @@ La suite de contrato de `IIdentityProvider` (ADR-0017, issue 0034) cubre ambas c
 
 ### 3.3 Puertos de otros módulos que usa Identity
 
-`IAuditLog` es el puerto del módulo Audit ([arquitectura §2](../research/03-arquitectura-propuesta.md#2-módulos-monolito-modular)). Para que Identity lo use sin tocar internals, su interfaz se publica en `DeviceCloud.Audit.Contracts` (criterio por defecto de [Q8](../research/04-handoff-especificador.md#preguntas-abiertas)). E1 aporta una implementación mínima (issue 0020); E3 la amplía.
+`IAuditLog` es el puerto del módulo Audit ([arquitectura §2](../research/03-arquitectura-propuesta.md#2-módulos-monolito-modular)). Para que Identity lo use sin tocar internals, su interfaz se publica en `DeviceCloud.Audit.Contracts` (decisión del usuario en [Q8](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta). E1 aporta una implementación mínima (issue 0020); E3 la amplía.
 
 ```csharp
 public interface IAuditLog
@@ -305,7 +305,7 @@ Se corresponde con `AuditEntry(Id, At, Principal, Action, NodeId?, Details)` de 
 
 ### 3.4 Contratos públicos (`DeviceCloud.Identity.Contracts`)
 
-Siguiendo el criterio por defecto de Q8: DTOs de casos de uso, la fachada `IIdentityQueries` (consultas que otros módulos pueden inyectar: `GetUserSummaryAsync`, `IsUserActiveAsync`, `GetDeviceOwnerAsync`) y los eventos de §7.
+Según la decisión del usuario en Q8 (resuelta): DTOs de casos de uso, la fachada `IIdentityQueries` (consultas que otros módulos pueden inyectar: `GetUserSummaryAsync`, `IsUserActiveAsync`, `GetDeviceOwnerAsync`) y los eventos de §7.
 
 > **Ampliado por E2** ([storage.md §3.4](storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage)): el issue 0048 crea `IIdentityQueries` (con `GetDeviceSummaryAsync`, `ListUsersAsync` filtrable por estado y `ListActiveDevicesAsync`), la interfaz de manejadores `IIdentityEventHandler<T>` y la publicación de `UserCreated`. Incluye `CurrentPrincipal`, la representación del principal autenticado que usarán Authorization (E3) y los adaptadores de entrada:
 

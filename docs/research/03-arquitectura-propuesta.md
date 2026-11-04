@@ -23,7 +23,7 @@
   (metadatos)    (blobs CAS)        (export/DR)       (opcional)
 ```
 
-Despliegue en el portátil NAS con `docker compose`: `devicecloud-server`, `postgres`, `blobstore` (SeaweedFS o RustFS) y, opcionalmente, `caddy`/`traefik` para el modo internet. Para el modo VPN se usa Tailscale en el host.
+Despliegue en el portátil NAS con `docker compose`: `devicecloud-server`, `postgres`, `blobstore` (SeaweedFS o RustFS) y, opcionalmente, `caddy` para el modo internet (perfil `proxy`, [Q12](04-handoff-especificador.md#preguntas-abiertas)). Para el modo VPN se usa Tailscale en el host. La PWA la sirve el propio servidor, en el mismo origen que la API ([Q30](04-handoff-especificador.md#preguntas-abiertas)).
 
 ## 2. Módulos (monolito modular)
 
@@ -41,9 +41,11 @@ Cada módulo es un conjunto de proyectos con su dominio, casos de uso y puertos.
 | **Approvals** | Solicitudes de aprobación humana para acciones destructivas (MCP y otras) | `IApprovalRepository` |
 | **Notifications** | Avisos de aprobaciones pendientes, fallos de backup, export completado, disco lleno, cuota superada | `INotificationChannel` (Web Push, notificación local Android, webhook) |
 | **Audit** | Registro de quién hizo qué (usuario/dispositivo/token/IA) | `IAuditLog` |
-| **Admin/Settings** | Configuración global, cuotas, política por defecto | `ISettingsRepository` |
+| **Settings** | Configuración global, cuotas, política por defecto ([ADR-0022](../adr/0022-once-modulos-con-notifications-y-settings.md): proyecto `DeviceCloud.Settings.*`; la administración de cada área sigue en su módulo) | `ISettingsRepository` |
 
 Adaptadores de entrada (proyectos `*.Api`, `*.Mcp`, `*.Upload`, `*.Jobs`) que llaman a los mismos casos de uso.
+
+Contratos ([Q8 y Q9](04-handoff-especificador.md#preguntas-abiertas)): `DeviceCloud.<Modulo>.Contracts` contiene los DTOs de entrada y salida de los casos de uso, las interfaces de fachada pública del módulo y los eventos que publica (sin entidades, sin puertos de salida y sin referencias a otras capas del módulo). `Shared/DeviceCloud.Contracts` es otra cosa: el protocolo con los clientes (manifiestos, tus y DTOs de la API REST), sin referencias a código de servidor. El adaptador de entrada mapea entre ambos. Los adaptadores fuera del MVP (`Replication.GoogleDrive`, `Replication.OneDrive`, `Import.AppleExport`) se crean con su épica ([Q11](04-handoff-especificador.md#preguntas-abiertas)).
 
 ### Estructura de solución sugerida
 
@@ -84,7 +86,7 @@ tests/
   Contracts/                               # suites de contrato por puerto
   Unit/  Integration/  E2E/
 deploy/
-  docker-compose.yml  docker-compose.seaweedfs.yml  docker-compose.rustfs.yml
+  docker-compose.yml                       # perfiles seaweedfs | rustfs (alias blobstore) y proxy (Caddy)
 docs/  (este material)
 ```
 
@@ -105,7 +107,9 @@ NodeClosure(AncestorId, DescendantId, Depth)       -- herencia de ACL y consulta
 FileVersion(Id, NodeId, BlobHash, Size, SourceMTime, UploadedAt,
             UploadedByPrincipal, DeviceId?, IsCurrent)
 Blob(Hash PK, Size, StoredAt, RefCount, EncryptionInfo?)
-Ace(NodeId, PrincipalType{User|Group|Device|Token}, PrincipalId, Allow[flags], Deny[flags])
+Ace(NodeId, PrincipalType{User|Group}, PrincipalId, Allow[flags], Deny[flags])
+     -- el principal de una ACE es solo usuario o grupo (ADR-0007, Q51); Dispositivos y Tokens
+     -- no tienen ACEs: sus límites salen del DeviceRoot, de los Jobs y de los scopes
 NotificationChannel(Id, UserId, Kind{WebPush|AndroidLocal|Webhook}, Config, Events[])
 Device(Id, UserId, Name, Platform, CredentialId, LastSeenAt, Revoked)
 BackupJob(Id, DeviceId, TargetNodeId, Sources[], Schedule, Filters, DeleteMode, Enabled)
@@ -123,10 +127,10 @@ AuditEntry(Id, At, Principal, Action, NodeId?, Details)
 
 ## 4. Autorización
 
-Evaluación de `Can(principal, action, node)`:
+Evaluación de `Can(principal, action, node)`. El orden definitivo (primero los límites de Tokens, Dispositivos y Sesiones de clientes OAuth; después superadmin, propietario, admin asignado y ACL) y la inmunidad a `deny` del propietario y del admin asignado están en [ADR-0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md) y en [authorization.md §5.1](../modules/authorization.md#51-pasos); esta lista es el resumen de partida:
 
 1. `superadmin` → permitido (siempre auditado).
-2. `admin` → permitido si el espacio del nodo está entre sus espacios asignados.
+2. `admin` → permitido si el espacio del nodo está entre sus espacios asignados: los asignados explícitamente y, de forma dinámica, los que tienen como propietario actual a un usuario asignado a ese admin, incluido su espacio personal y sus `DeviceRoot` ([Q53](04-handoff-especificador.md#preguntas-abiertas)).
 3. Si el principal es un **token**: primero se exige que `action ∈ token.ScopeActions` y que `node` esté en algún subárbol de `token.ScopeNodeIds`; después se evalúa como su usuario propietario (intersección).
 4. Si el principal es un **dispositivo**: se evalúa como su usuario, restringido a sus `DeviceRoot` y a los destinos de sus jobs.
 5. **ACL heredable**: se recorre desde el nodo hacia la raíz (`NodeClosure` ordenado por profundidad); la primera ACE encontrada para el principal (o sus grupos, si se añaden) decide. Dentro de una ACE, `Deny` gana a `Allow`.
@@ -162,11 +166,11 @@ Por cada `ReplicationBinding` se calcula el delta contra `ReplicaState` y se env
 
 ### 5.5b Cuotas y miniaturas
 - **Cuotas**: al crear una versión se comprueban la cuota del espacio y la del usuario que sube. Se cuenta el tamaño lógico (cada versión cuenta, aunque el blob esté deduplicado) para que el usuario entienda su consumo. Se avisa al 80 % y se rechaza al 100 % (el manifiesto marca las entradas como `quota_exceeded`).
-- **Miniaturas**: al ingresar un blob de imagen (JPEG, PNG, HEIC, WebP), un trabajo en segundo plano genera miniaturas S y M (adaptador por defecto con ImageSharp; HEIC requiere librería nativa, a validar). Se guardan como blobs derivados y se purgan con su blob de origen. Vídeos y documentos quedan fuera del MVP.
+- **Miniaturas**: al ingresar un blob de imagen (JPEG, PNG, HEIC, WebP), un trabajo en segundo plano genera miniaturas S y M (adaptador por defecto con SkiaSharp para JPEG, PNG y WebP; HEIC con Magick.NET solo si el spike 0065 lo valida, [Q41](04-handoff-especificador.md#preguntas-abiertas)). Se guardan como blobs derivados y se purgan con su blob de origen. Vídeos y documentos quedan fuera del MVP.
 
 ### 5.6 Export a disco externo (recuperación ante fallo del servidor)
 Ver [ADR-0019](../adr/0019-export-disco-externo.md).
-- Un disco se **registra** como destino `LocalDisk`: se escribe en su raíz un fichero marcador `.devicecloud-target.json` con el id del destino. Así se reconoce cuando se vuelve a conectar, aunque cambie la letra o el punto de montaje.
+- Un disco se **registra** como destino `LocalDisk`: se escribe dentro de la carpeta `DeviceCloud-Export/` del disco un fichero marcador `.devicecloud-target.json` con el id del destino ([ADR-0019](../adr/0019-export-disco-externo.md), [Q14](04-handoff-especificador.md#preguntas-abiertas)). Así se reconoce cuando se vuelve a conectar, aunque cambie la letra o el punto de montaje.
 - **Disco en el servidor**: el contenedor monta `/media` (o la ruta configurada) con propagación `rslave`, de modo que los discos conectados en caliente aparecen dentro. El servidor detecta el marcador y ejecuta el export (manual o "al conectar").
 - **Disco en el PC**: lo detecta el agente PC, que descarga del servidor y escribe en el disco con los permisos de su usuario.
 - **Formato** del disco:

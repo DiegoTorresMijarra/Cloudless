@@ -18,7 +18,7 @@ En E2, `StorageAdministrationPolicy` deja al `admin` las operaciones globales so
   - `SetSpaceQuota`: `CanAdministerSpaceAsync` (`403 space_not_manageable`).
   - `DeleteSpace`: `CanAdministerSpaceAsync`; un Espacio `Personal`, solo el superadmin (`403 space_not_manageable` para un admin, Q67).
   - `SetUserQuota` y `GetUserStorage`: `CanManageUserAsync` (`403 user_not_manageable`).
-  - `ReassignUserSpaces`, coherente con `ChangeSpaceOwner`: `CanManageUserAsync` sobre el origen (`403 user_not_manageable`) y `CanAdministerSpaceAsync` sobre cada Espacio que se reasigna (`403 space_not_manageable`). Para el destino, en este orden: el propio admin → `403 cannot_take_ownership` (Q58); un usuario que el admin tiene asignado → `403 owner_change_requires_superadmin` (revisión del PR #8); otro usuario → `403 user_not_manageable`. Si el origen tiene Espacio personal, un admin recibe `403 space_not_manageable` (Q67). En la práctica, la reasignación la hace el superadmin.
+  - `ReassignUserSpaces`, coherente con `ChangeSpaceOwner`. Para un admin, en este orden (revisión del PR #8): (1) `CanManageUserAsync` sobre el origen (`403 user_not_manageable`); (2) reglas del destino: el propio admin → `403 cannot_take_ownership` (Q58), un usuario que tiene asignado → `403 owner_change_requires_superadmin`, otro usuario → `403 user_not_manageable`; (3) `CanAdministerSpaceAsync` sobre cada Espacio y Espacio personal en el origen → `403 space_not_manageable` (Q67); (4) después, las validaciones de E2 (`user_not_deactivated`, `target_not_active`, `same_user`). Así las reglas del destino van antes que `target_not_active` y el admin no puede enumerar usuarios. En la práctica, la reasignación la hace el superadmin.
   - **Escritura condicional** (revisión del PR #8): `DeleteSpace` y `ReassignUserSpaces` escriben con `WHERE OwnerUserId = @propietarioLeído` (o la versión del Espacio) y responden `409 space_owner_changed` si el propietario cambió entre la autorización y la transacción.
 - `SpaceCreated` añade `CreatedByUserId` (aditivo; storage.md §7.1).
 - Manejador de `SpaceCreated` en Authorization: si el creador es admin, `AdminAssignment(admin, Space, SpaceId)` con `Origin = CreatedByAdmin` y auditoría `authorization.admin_assignment.created` (`Details.origin = created_by_admin`). Idempotente.
@@ -78,6 +78,11 @@ Escenario: el admin crea un Espacio del que es propietario
   Dado "marta" con rol admin
   Cuando crea con POST /api/spaces el Espacio "Recetas" con propietario "marta"
   Entonces responde 201 y queda asignado a "marta" con origin created_by_admin
+
+Escenario: un admin no puede enumerar usuarios con la reasignación
+  Dado "marta" con el usuario desactivado "pablo" (con Espacio personal) asignado
+  Cuando llama a POST /api/admin/users/{pablo}/spaces/reassign con un toUserId que no existe, o con el de un usuario desactivado no asignado
+  Entonces ambas responden 403 user_not_manageable (no 404 ni 409 target_not_active, y antes que space_not_manageable) y nada cambia
 
 Escenario: reasignar a sí mismo
   Dado "marta" con rol admin y el usuario desactivado "pablo" asignado

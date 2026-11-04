@@ -739,9 +739,9 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 | `GET /api/spaces/{id}` | - | `200 {…, versioning, trashDays, usage: {usedBytes, quotaBytes, percent}}` | `403 node_action_denied`, `404 space_not_found` |
 | `PATCH /api/spaces/{id}` | `{name?, trashDays?}` | `204` | `400 invalid_name`, `400 invalid_trash_days`, `403`, `404`, `409 space_name_taken`, `409 space_deleting` |
 | `PUT /api/spaces/{id}/quota` | `{quotaBytes}` (null = sin límite) | `204` | `400 invalid_quota`, `403 space_not_manageable`, `404` |
-| `PUT /api/spaces/{id}/owner` | `{ownerUserId}` | `204` | `403 space_not_manageable`, `404 owner_not_found`, `409 owner_not_active`, `409 personal_space_owner_fixed` |
+| `PUT /api/spaces/{id}/owner` | `{ownerUserId}` | `204` | `403 space_not_manageable`, `403 cannot_take_ownership`, `403 owner_change_requires_superadmin`, `403 user_not_manageable` (E3, 0082; para un admin, antes que los `404`/`409` del destino), `404 owner_not_found`, `409 owner_not_active`, `409 personal_space_owner_fixed`, `409 space_owner_changed` |
 | `PUT /api/spaces/{id}/versioning` | `{enabled, maxVersions?, maxAgeDays?, confirm?}` | `204` | `400 invalid_policy`, `403`, `409 confirmation_required` (`affectedVersions`) |
-| `DELETE /api/spaces/{id}` | `{confirmName}` | `202` | `400 confirmation_mismatch`, `403 space_not_manageable`, `404`, `409 personal_space_in_use`, `409 space_deleting` |
+| `DELETE /api/spaces/{id}` | `{confirmName}` | `202` | `400 confirmation_mismatch`, `403 space_not_manageable`, `404`, `409 personal_space_in_use`, `409 space_deleting`, `409 space_owner_changed` (E3, 0081) |
 | `GET /api/spaces/{id}/trash` | `?cursor=&limit=` | `200 {items: [{nodeId, name, kind, originalPath, trashedAt, trashedBy, expiresAt, sizeBytes}], nextCursor}` | `403`, `404 space_not_found` |
 | `POST /api/spaces/{id}/trash/empty` | `{confirm: true}` | `200 {purgedRoots}` | `403`, `409 confirmation_required` |
 
@@ -774,7 +774,9 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 | `GET /api/me/storage` | - | `200 {usedBytes, quotaBytes, percent, spaces: [{id, name, kind, usedBytes, quotaBytes}]}` | `401` |
 | `GET /api/admin/users/{id}/storage` | - | `200 UserStorageSummary` | `403 user_not_manageable`, `404 user_not_found` |
 | `PUT /api/admin/users/{id}/quota` | `{quotaBytes}` | `204` | `400 invalid_quota`, `403 user_not_manageable`, `404` |
-| `POST /api/admin/users/{id}/spaces/reassign` | `{toUserId}` | `200 {reassignedSpaceIds}` | `403 user_not_manageable`, `404 user_not_found`, `409 user_not_deactivated`, `409 target_not_active`, `409 same_user` |
+| `POST /api/admin/users/{id}/spaces/reassign` | `{toUserId}` | `200 {reassignedSpaceIds}` | `403 user_not_manageable`, `403 cannot_take_ownership`, `403 owner_change_requires_superadmin`, `403 space_not_manageable` (E3, 0081; para un admin, las reglas del destino antes que `target_not_active` y que `space_not_manageable`), `404 user_not_found`, `409 user_not_deactivated`, `409 target_not_active`, `409 same_user`, `409 space_owner_changed` |
+
+`409 space_owner_changed` (E3): `PUT …/owner`, `DELETE /api/spaces/{id}` y `…/spaces/reassign` escriben de forma condicional sobre el propietario leído al empezar; si cambió entre medias, responden `409` sin aplicar nada, aunque la autorización no dependiera del propietario (authorization.md §7.6).
 | `POST /api/admin/storage/maintenance/{kind}` | - | `202 {runId}` | `403`, `404` (tipo desconocido), `409 maintenance_already_running` |
 | `GET /api/admin/storage/maintenance` | `?kind=` | `200 [MaintenanceRun]` | `403` |
 

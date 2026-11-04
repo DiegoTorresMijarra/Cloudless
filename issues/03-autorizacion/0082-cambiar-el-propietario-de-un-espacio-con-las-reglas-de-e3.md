@@ -13,7 +13,7 @@ estado: pendiente
 Decisión del usuario: el propietario del Espacio lo puede cambiar el `superadmin` o el admin asignado, con auditoría, salvo que el nuevo propietario sea el propio admin (Q58) o un usuario que él tiene asignado (revisión del PR #8): en la práctica, solo el superadmin; el nuevo propietario pasa a ser inmune a `deny`. El caso de uso `ChangeSpaceOwner` es de Storage (0050); E3 cambia quién puede hacerlo y garantiza su efecto inmediato en la autorización. Coordinado con la reasignación (0069) y la eliminación (0068) de E2. Ver [authorization.md §7.6](../../docs/modules/authorization.md#76-cambio-de-propietario-del-espacio).
 
 ## Alcance
-- `ChangeSpaceOwner` (`PUT /api/spaces/{id}/owner`): `IAdministrationScope.CanAdministerSpaceAsync` (`403 space_not_manageable`); para un admin, en este orden: nombrarse a sí mismo → `403 cannot_take_ownership` ([Q58](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta); nombrar a un usuario que tiene asignado → `403 owner_change_requires_superadmin` (decisión del usuario en la revisión del PR #8: evita «blanquear» un Espacio asignado convirtiéndolo en uno alcanzable por su propietario, [ADR-0023](../../docs/adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md) regla 4); nombrar a otro usuario → `403 user_not_manageable`. Los tres códigos son nuevos en esa ruta. El superadmin sí puede nombrarse propietario, con auditoría.
+- `ChangeSpaceOwner` (`PUT /api/spaces/{id}/owner`): `IAdministrationScope.CanAdministerSpaceAsync` (`403 space_not_manageable`); para un admin, en este orden y antes que `owner_not_found` y `owner_not_active` (para que no pueda enumerar usuarios): nombrarse a sí mismo → `403 cannot_take_ownership` ([Q58](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta); nombrar a un usuario que tiene asignado → `403 owner_change_requires_superadmin` (decisión del usuario en la revisión del PR #8: evita «blanquear» un Espacio asignado convirtiéndolo en uno alcanzable por su propietario, [ADR-0023](../../docs/adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md) regla 4); nombrar a otro usuario → `403 user_not_manageable`. Los tres códigos son nuevos en esa ruta. El superadmin sí puede nombrarse propietario, con auditoría.
 - **Escritura condicional**: la actualización usa `WHERE OwnerUserId = @propietarioLeído` (o la versión del Espacio); si el propietario cambió entre la autorización y la transacción, `409 space_owner_changed` y no cambia nada (código: decisión local).
 - Se conservan las reglas de E2: `owner_not_found`, `owner_not_active`, `personal_space_owner_fixed`; auditoría `storage.space.owner_changed` y evento `SpaceOwnerChanged`.
 - Sin ACE automática para el propietario anterior ([Q58](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0023](../../docs/adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md)).
@@ -68,6 +68,11 @@ Escenario: el admin elige un propietario fuera de su alcance
   Dado "marta" con el Espacio "Viajes" asignado y "ana" sin asignar
   Cuando cambia el propietario a "ana"
   Entonces responde 403 user_not_manageable y el propietario no cambia
+
+Escenario: un admin no puede enumerar usuarios con el cambio de propietario
+  Dado "marta" con el Espacio "Viajes" asignado
+  Cuando cambia el propietario a un userId que no existe, o a un usuario desactivado no asignado
+  Entonces ambas responden 403 user_not_manageable (no 404 owner_not_found ni 409 owner_not_active) y el propietario no cambia
 
 Escenario: Espacio personal
   Dado el Espacio personal de "pablo", activo

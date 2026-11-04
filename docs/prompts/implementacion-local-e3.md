@@ -101,6 +101,7 @@ DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=
 | Pregunta | Qué hacer al implementar |
 |---|---|
 | Q69 (forzar `RelinkRequired` desde la PWA cuando se pierde la respuesta de un vínculo) | No afecta a E3; es de E1 (0029) |
+| Q70 (Tokens, Sesiones `OAuthClient` y Dispositivos del superadmin con base `Superadmin`) | Mantener lo especificado: solo el admin pierde la base `AdminAssignment` fuera de `Pwa` (0075, 0077, 0078); no limitar al superadmin sin preguntar |
 | Q25 y Q26 (parte de E8), Q38 (se especifica en E5) | No afectan a la implementación de E3 más allá de lo especificado |
 
 Si al implementar una de estas propuestas ves un problema, pregúntame antes de desviarte.

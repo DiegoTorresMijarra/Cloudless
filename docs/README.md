@@ -22,6 +22,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [prompts/epica-02.md](prompts/epica-02.md) | Prompt de arranque de la épica E2 Almacenamiento (registro) |
 | [prompts/epica-03.md](prompts/epica-03.md) | Prompt de arranque de la épica E3 Autorización (registro) |
 | [prompts/implementacion-local-e3.md](prompts/implementacion-local-e3.md) | Prompt de la sesión local de implementación de E3 (prerrequisitos, orden por fases, comandos y definición de hecho) |
+| [prompts/orquestador-local-e4.md](prompts/orquestador-local-e4.md) | Prompt de la sesión local que orquesta la especificación de E4: resuelve primero las preguntas abiertas, entrevista, lanza al especificador, revisión y merge |
 | [roadmap.md](roadmap.md) | Hoja de ruta: épicas E0–E11, dependencias, spikes que las bloquean y estado |
 | [modules/identity.md](modules/identity.md) | Documento técnico del módulo Identity (E1) |
 | [modules/storage.md](modules/storage.md) | Documento técnico del módulo Storage (E2) |

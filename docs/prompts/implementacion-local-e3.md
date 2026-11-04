@@ -89,6 +89,7 @@ DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=
 | Pregunta | Qué hacer al implementar |
 |---|---|
 | ~~Q49~~ **Resuelta** (Sesión `Device` sin acciones sensibles) | Regla firme: una Sesión `Device` no ejerce `share`, `admin` ni `token.issue`, tampoco en su `DeviceRoot` (0078; ya la aplica la política provisional de 0049). No hace falta aislarla para poder quitarla |
+| ~~Q34~~ y ~~Q44~~ **Resueltas** (revincular reutiliza el mismo `Device`; `DeviceRoot` en la raíz del Espacio personal, movible dentro del Espacio) | No cambian E3: el `DeviceId` se conserva al revincular, así que el alcance del Dispositivo (0078) sigue saliendo del mismo `DeviceRoot`, esté donde esté. 0029 y 0054 ya están entre los prerrequisitos de la fase A |
 | ~~Q43~~ **Resuelta** (auditoría por Versión) | `storage.version.created` sigue siendo una entrada por Versión y no entra en la lista de acciones agregadas de 0089; no añadas resumen por Ejecución (E4, solo si las mediciones lo exigen) |
 
 ## Preguntas abiertas que siguen vivas y afectan a E3

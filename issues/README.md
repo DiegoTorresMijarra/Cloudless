@@ -50,7 +50,7 @@ Especificación del módulo: [docs/modules/identity.md](../docs/modules/identity
 | [0026](01-identidad/0026-aplicar-roles-globales-en-la-gestion-de-usuarios.md) | Roles globales en la gestión de usuarios | M | 0025 |
 | [0027](01-identidad/0027-cambiar-y-restablecer-contrasenas-y-desbloquear-cuentas.md) | Cambio y restablecimiento de contraseña, desbloqueo | S | 0024, 0026 |
 | [0028](01-identidad/0028-vincular-dispositivos-con-codigo-de-un-solo-uso.md) | Vinculación de Dispositivos | M | 0023, 0025 |
-| [0029](01-identidad/0029-gestionar-y-revocar-dispositivos-vinculados.md) | Gestión y revocación de Dispositivos | S | 0024, 0028 |
+| [0029](01-identidad/0029-gestionar-y-revocar-dispositivos-vinculados.md) | Gestión, revocación y revinculación de Dispositivos sobre el mismo `Device` (Q34) | M | 0024, 0028 |
 | [0030](01-identidad/0030-emitir-y-validar-tokens-opacos-con-scopes.md) | Emisión y validación de Tokens | M | 0023, 0025 |
 | [0031](01-identidad/0031-listar-y-revocar-tokens.md) | Listado y revocación de Tokens | S | 0026, 0030 |
 | [0032](01-identidad/0032-registrar-manualmente-clientes-oauth.md) | Registro manual de clientes OAuth (revisar tras S2) | M | 0024, 0026, 0003, 0004 |
@@ -85,7 +85,7 @@ Los números 0070 y 0072 no se usan: eran la propuesta de borrado definitivo de 
 | [0051](02-almacenamiento/0051-crear-el-espacio-personal-de-cada-usuario.md) | Espacio personal automático | S | 0050 |
 | [0052](02-almacenamiento/0052-crear-carpetas-listar-y-consultar-nodos.md) | Crear carpetas, listar y consultar Nodos | M | 0050 |
 | [0053](02-almacenamiento/0053-mover-y-renombrar-nodos-de-forma-atomica.md) | Mover y renombrar Nodos | M | 0052 |
-| [0054](02-almacenamiento/0054-crear-el-deviceroot-de-cada-dispositivo.md) | `DeviceRoot` automático | S | 0051, 0052 |
+| [0054](02-almacenamiento/0054-crear-el-deviceroot-de-cada-dispositivo.md) | `DeviceRoot` automático en la raíz del Espacio personal, movible dentro del Espacio (Q44) | S | 0029, 0051, 0052 |
 | [0055](02-almacenamiento/0055-almacenar-blobs-y-crear-versiones-con-resolucion-de-conflictos.md) | Blobs y Versiones con conflictos entre Dispositivos | M | 0046, 0052, 0054 |
 | [0056](02-almacenamiento/0056-aplicar-cuotas-por-espacio-y-por-usuario.md) | Cuotas por Espacio y por usuario | M | 0055 |
 | [0057](02-almacenamiento/0057-descargar-contenido-y-consultar-el-historial-de-versiones.md) | Descarga con rangos e historial de Versiones | M | 0055 |

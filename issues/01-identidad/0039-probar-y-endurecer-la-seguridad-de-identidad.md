@@ -18,6 +18,7 @@ Cierre de E1: una batería de pruebas de seguridad que recorre todos los flujos 
   - Límites de peticiones en login, `/connect/token`, Invitaciones y setup.
   - OAuth: sin PKCE, `plain`, `redirect_uri` alterada, código reutilizado, `state` ausente en la PWA, grants no soportados.
   - Reutilización de refresh tokens de PWA, Dispositivo y cliente OAuth.
+  - Revinculación ([Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), 0029): un código de revinculación no se puede pedir para un `Device` ajeno (404, también admin y superadmin), el canje no admite elegir otro `Device` y responde igual que un código inválido cuando el `Device` ya no está en `relink_required`.
   - Cookie `__Host-dc.auth`: atributos, rechazo de POST sin antiforgery, no aceptada en `/api`.
   - Cabeceras: HSTS (fuera de desarrollo), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` en respuestas con secretos, CSP de la PWA.
   - Higiene de logs y auditoría: captura de todos los logs y entradas de auditoría de la suite y búsqueda de contraseñas, tokens, códigos, enlaces de Invitación y cabeceras `Authorization`.

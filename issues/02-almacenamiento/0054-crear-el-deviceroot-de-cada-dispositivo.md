@@ -5,7 +5,7 @@ epica: E2 Almacenamiento
 tipo: feature
 tamaño: S
 adrs: [ADR-0007, ADR-0010, ADR-0011]
-depende_de: [0051, 0052]
+depende_de: [0029, 0051, 0052]
 estado: pendiente
 ---
 
@@ -21,7 +21,7 @@ Decisión del usuario: el `DeviceRoot` se crea automáticamente al vincular un D
 - Evento `DeviceRootCreated`; auditoría `storage.device_root.created`.
 
 ## Fuera de alcance
-- Creación de Jobs (E4). Revincular el mismo Dispositivo ([Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Creación de Jobs (E4). Revincular un Dispositivo (0029): reutiliza el mismo `Device` y no publica `DeviceLinked`, así que no llega a Storage ([Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
 
 ## Criterios de aceptación
 ```gherkin
@@ -70,6 +70,11 @@ Escenario: DeviceRoot movido dentro del Espacio (Q44)
   Cuando se ejecuta la reconciliación y después EnsureDeviceRoot sin destino para ese Dispositivo
   Entonces no se crea otro DeviceRoot, EnsureDeviceRoot devuelve el Nodo movido y no se audita storage.device_root.created
 
+Escenario: revincular no duplica el DeviceRoot (Q34)
+  Dado el Dispositivo "Móvil de Lucía" con su DeviceRoot, en relink_required tras una reutilización de su refresh token
+  Cuando "lucia" lo revincula con un código de revinculación (0029) y después se ejecuta la reconciliación
+  Entonces el device_id devuelto es el mismo, sigue habiendo un único DeviceRoot de ese Dispositivo en el Espacio personal, no se audita storage.device_root.created y el Dispositivo crea una carpeta en él con 201
+
 Escenario: vincular sin Espacio personal
   Dado "lucia" Active sin Espacio personal (borrado con el harness)
   Cuando vincula un Dispositivo
@@ -80,11 +85,11 @@ Escenario: vincular sin Espacio personal
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
 | Aplicación | Idempotencia, colisiones, permisos de la fachada |
-| Integración | Vinculación real (0028) → `DeviceRoot`; reconciliación tras reinicio |
+| Integración | Vinculación real (0028) → `DeviceRoot`; revinculación real (0029) sin `DeviceRoot` nuevo; reconciliación tras reinicio |
 
 ## Notas de diseño
 - Destino por defecto (raíz del Espacio personal), nombre del Dispositivo y movimiento posterior dentro del mismo Espacio: decisión del usuario en [Q44](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta). El sufijo ` (2)` ante colisión es decisión local.
-- Renombrar o revocar el Dispositivo no cambia su `DeviceRoot` (decisión local).
+- Renombrar o revocar el Dispositivo no cambia su `DeviceRoot` (decisión local). Revincularlo tampoco: conserva su `DeviceId` ([Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta), por lo que no hay `DeviceRoot` duplicados por revinculación.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

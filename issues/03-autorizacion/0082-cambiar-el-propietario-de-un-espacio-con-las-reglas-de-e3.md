@@ -13,7 +13,7 @@ estado: pendiente
 Decisión del usuario: el propietario del Espacio lo puede cambiar el `superadmin` o el admin asignado, con auditoría; el nuevo propietario pasa a ser inmune a `deny`. El caso de uso `ChangeSpaceOwner` es de Storage (0050); E3 cambia quién puede hacerlo y garantiza su efecto inmediato en la autorización. Coordinado con la reasignación (0069) y la eliminación (0068) de E2. Ver [authorization.md §7.6](../../docs/modules/authorization.md#76-cambio-de-propietario-del-espacio).
 
 ## Alcance
-- `ChangeSpaceOwner` (`PUT /api/spaces/{id}/owner`): `IAdministrationScope.CanAdministerSpaceAsync` (`403 space_not_manageable`); un admin solo puede elegir como nuevo propietario a sí mismo o a un usuario asignado (`403 user_not_manageable`, código nuevo en esa ruta).
+- `ChangeSpaceOwner` (`PUT /api/spaces/{id}/owner`): `IAdministrationScope.CanAdministerSpaceAsync` (`403 space_not_manageable`); un admin **no puede nombrarse propietario a sí mismo** (`403 cannot_take_ownership`) y solo puede elegir a un usuario asignado (`403 user_not_manageable`); ambos códigos son nuevos en esa ruta. El superadmin sí puede nombrarse propietario, con auditoría. Propuesta por defecto de [Q58](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
 - Se conservan las reglas de E2: `owner_not_found`, `owner_not_active`, `personal_space_owner_fixed`; auditoría `storage.space.owner_changed` y evento `SpaceOwnerChanged`.
 - Sin ACE automática para el propietario anterior ([Q58](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 
@@ -42,6 +42,16 @@ Escenario: permiso denegado a un admin sin asignación
   Cuando llama a PUT /api/spaces/{lucía}/owner
   Entonces responde 403 space_not_manageable y se audita storage.access.denied
 
+Escenario: un admin no se nombra propietario
+  Dado "marta" con el Espacio "Viajes" asignado
+  Cuando cambia el propietario a "marta"
+  Entonces responde 403 cannot_take_ownership, se audita storage.access.denied y el propietario no cambia
+
+Escenario: el superadmin se nombra propietario
+  Dado el superadmin y el Espacio "Viajes" de "pablo"
+  Cuando cambia el propietario a sí mismo
+  Entonces responde 204 y se audita storage.space.owner_changed
+
 Escenario: el admin elige un propietario fuera de su alcance
   Dado "marta" con el Espacio "Viajes" asignado y "ana" sin asignar
   Cuando cambia el propietario a "ana"
@@ -60,7 +70,7 @@ Escenario: Espacio personal
 | Integración | Efecto inmediato del cambio en `IAuthorizationService` (sin caché global) con PostgreSQL |
 
 ## Notas de diseño
-- Restringir el nuevo propietario al alcance del admin es una decisión local (authorization.md §7.6).
+- Restringir el nuevo propietario al alcance del admin es una decisión local; prohibir que se nombre a sí mismo es la propuesta por defecto de Q58 (authorization.md §7.6).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

@@ -16,7 +16,8 @@ En E2, `StorageAdministrationPolicy` deja al `admin` las operaciones globales so
 - `StorageAdministrationPolicy` usa `IAdministrationScope`:
   - `CreateSpace`: superadmin; admin si el propietario es él mismo o un usuario asignado (`403 space_not_manageable`).
   - `SetSpaceQuota` y `DeleteSpace`: `CanAdministerSpaceAsync` (`403 space_not_manageable`).
-  - `SetUserQuota`, `GetUserStorage` y `ReassignUserSpaces` (sobre el origen y el destino): `CanManageUserAsync` (`403 user_not_manageable`).
+  - `SetUserQuota` y `GetUserStorage`: `CanManageUserAsync` (`403 user_not_manageable`).
+  - `ReassignUserSpaces`, coherente con `ChangeSpaceOwner`: `CanManageUserAsync` sobre el origen y el destino (`403 user_not_manageable`) **y** `CanAdministerSpaceAsync` sobre cada Espacio que se reasigna (`403 space_not_manageable`); el destino nunca es el propio admin (`403 cannot_take_ownership`, Q58).
 - `SpaceCreated` añade `CreatedByUserId` (aditivo; storage.md §7.1).
 - Manejador de `SpaceCreated` en Authorization: si el creador es admin, `AdminAssignment(admin, Space, SpaceId)` con `Origin = CreatedByAdmin` y auditoría `authorization.admin_assignment.created` (`Details.origin = created_by_admin`). Idempotente.
 - Ningún llamante de `IAuthorizationService` cambia.
@@ -51,6 +52,11 @@ Escenario: reasignar hacia un usuario no asignado
   Cuando llama a POST /api/admin/users/{pablo}/spaces/reassign con toUserId "ana"
   Entonces responde 403 user_not_manageable y nada cambia
 
+Escenario: reasignar Espacios no asignados
+  Dado "marta" con los usuarios "pablo" (desactivado) y "nuria" asignados, pero sin asignación al Espacio personal de "pablo"
+  Cuando llama a POST /api/admin/users/{pablo}/spaces/reassign con toUserId "nuria"
+  Entonces responde 403 space_not_manageable y nada cambia
+
 Escenario: cuota de usuario
   Dado "marta" con "pablo" asignado y "ana" sin asignar
   Cuando llama a PUT /api/admin/users/{pablo}/quota y a PUT /api/admin/users/{ana}/quota
@@ -69,7 +75,7 @@ Escenario: sesión no interactiva
 | Integración | Endpoints de Storage con PostgreSQL y asignaciones reales |
 
 ## Notas de diseño
-- El Espacio personal de un admin no se le asigna automáticamente (lo crea el sistema, no él): no puede cambiarse su propia cuota (decisión local).
+- El Espacio personal de un usuario no se asigna automáticamente a ningún admin; por eso reasignarlo lo hace el superadmin. El Espacio personal de un admin tampoco se le asigna automáticamente (lo crea el sistema, no él): no puede cambiarse su propia cuota (decisión local).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

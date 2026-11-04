@@ -17,7 +17,8 @@ ADR-0007 y Q2: grupos de usuarios en el MVP (p. ej. «Familia»), asignables en 
 - Endpoints `GET/POST /api/admin/groups`, `GET/PATCH/DELETE /api/admin/groups/{id}`, `PUT/DELETE /api/admin/groups/{id}/members/{userId}` (sesión interactiva; `superadmin` o `admin`).
 - Reglas: un grupo creado por un admin lo gestiona él (`ManagedByAdminUserId`); el superadmin puede indicar `managedByAdminUserId` (`409 not_an_admin` si no es admin); un admin solo gestiona sus grupos (`403 group_not_manageable`) y solo añade usuarios asignados (`403 user_not_manageable`); puede quitar a cualquier miembro de sus grupos; usuario desactivado → `409 user_not_active`.
 - Borrar un grupo con ACEs exige `confirm` (`409 confirmation_required` con `aceCount`); la cascada borra miembros y ACEs.
-- Bloqueo de la fila del grupo al añadir miembros y al borrar (authorization.md §7.4). `Clear()` de la caché por petición tras cada cambio.
+- Bloqueo de la fila del grupo al añadir miembros y al borrar (authorization.md §7.4); al borrar, 0097 añade el bloqueo y la subida de versión de las ACL afectadas.
+- Un admin nunca se añade a sí mismo (no es un usuario asignado). Riesgo conocido de gestionar la pertenencia sin `share` limitado: [Q61](../../docs/research/04-handoff-especificador.md#preguntas-abiertas). `Clear()` de la caché por petición tras cada cambio.
 - Auditoría `authorization.group.created`, `authorization.group.renamed`, `authorization.group.deleted` (con `aceCount`), `authorization.group.member_added`, `authorization.group.member_removed`, y `authorization.access.denied` en los `403`. Eventos `GroupMembershipChanged` y `GroupDeleted`.
 
 ## Fuera de alcance

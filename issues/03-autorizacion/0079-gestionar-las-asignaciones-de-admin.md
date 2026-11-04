@@ -72,7 +72,7 @@ Escenario: un Token no gestiona asignaciones
 
 ## Notas de diseño
 - `IAdministrationScope` no sustituye las reglas de rol de Identity (un admin no gestiona admins, último superadmin): las complementa (authorization.md §12.1).
-- La asignación de un usuario no da acceso a sus Espacios ([Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta por defecto).
+- La asignación de un usuario no da acceso a sus Espacios ([Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta por defecto). Límite conocido: con el restablecimiento de contraseña de E1 el admin puede tomar la cuenta de un usuario asignado ([Q62](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

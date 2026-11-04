@@ -12,20 +12,22 @@ Reglas:
 | Épica | Contenido | Estado | Issues |
 |---|---|---|---|
 | Fase 0 | Esqueleto de la solución, tests de arquitectura, CI, compose, backlog de spikes y E0 | Hecha (PR #1) | [spikes y E0](../issues/README.md) |
-| **E0** Fundaciones | Solución, CI con DinD, tests de arquitectura, compose, observabilidad | Hecha salvo 0011–0015 | [00-fundaciones](../issues/README.md#e0-fundaciones-00-fundaciones) |
+| **E0** Fundaciones | Solución, CI con DinD, tests de arquitectura, compose, observabilidad | Hecha salvo 0011–0015 y 0099 (paquetes NuGet por capa, Q13) | [00-fundaciones](../issues/README.md#e0-fundaciones-00-fundaciones) |
 | **E1** Identidad | Usuarios, roles globales, login PWA (Authorization Code + PKCE), invitaciones, vinculación de Dispositivos, tokens con scopes, clientes OAuth, auditoría mínima | Especificada (PR #2); implementación pendiente | [01-identidad](../issues/README.md#e1-identidad-01-identidad) · [módulo](modules/identity.md) |
 | **E2** Almacenamiento | Espacios, árbol de Nodos, `IBlobStore`, Versiones, papelera, retención, GC, cuotas, miniaturas de imágenes; reasignación de los Espacios de usuarios desactivados (sin borrado definitivo de usuarios en el MVP, [Q42](research/04-handoff-especificador.md#preguntas-abiertas)) | Especificada (PR #3); implementación pendiente | [02-almacenamiento](../issues/README.md#e2-almacenamiento-02-almacenamiento) · [módulo](modules/storage.md) |
 | **E3** Autorización | Grupos, ACL heredable con marca «sin herencia», admin delegado (`AdminAssignment`), explicación de permisos, auditoría completa (agregación, retención y consulta); sustituye la autorización provisional de E2 | Especificada (PR #5); implementación pendiente, en local ([prompt](prompts/implementacion-local-e3.md)) | [03-autorizacion](../issues/README.md#e3-autorización-03-autorizacion) · [módulo](modules/authorization.md) |
 | **E4** Ingesta y protocolo de backup | Manifiestos, tus, verificación de hash, Jobs y Ejecuciones en el servidor | Pendiente | - |
-| **E5** PWA | Explorador, Versiones, papelera, administración por rol, Jobs | Pendiente | - |
+| **E5** PWA | Explorador, Versiones, papelera, administración por rol, Jobs; mover Nodos entre Espacios (Q38); edición de ajustes desde la PWA (Q17); filtrado de listados y migas por `read` (Q55); aviso al usuario cuando un admin le restablece la contraseña (Q62) | Pendiente | - |
 | **E6** Agente PC | Worker Service, Jobs, instaladores | Pendiente | - |
 | **E7** App Android | Capacitor + plugin Kotlin, APK firmado y actualización desde el servidor | Pendiente | - |
-| **E8** MCP | Tools, scopes, MRTR, aprobaciones | Pendiente | - |
+| **E8** MCP | Tools, scopes, MRTR, aprobaciones; tools sensibles solo tras aprobación humana fuera de banda ([ADR-0024](adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md)); formato de los scopes para clientes MCP con el resultado de S2 (Q25) | Pendiente | - |
 | **E9** Notificaciones | Web Push, notificaciones locales Android, webhooks | Pendiente | - |
-| **E10** Export a disco externo | Destino `LocalDisk` en servidor y PC, alcance y versiones configurables, recuperación probada | Pendiente | - |
-| **E11** Réplica | Puerto, UI de configuración y adaptador S3 (desarrollado, sin pruebas reales en el MVP) | Pendiente | - |
+| **E10** Export a disco externo | Puerto `IReplicationTarget`, `ReplicationBinding` y `ReplicaState` mínimos (Q29); destino `LocalDisk` en servidor y PC, alcance y versiones configurables, recuperación probada; si el dump de BD excluye o cifra las claves de OpenIddict y el anillo de Data Protection (Q28) | Pendiente | - |
+| **E11** Réplica | Adaptador S3 (desarrollado, sin pruebas reales en el MVP) y UI genérica de configuración sobre el puerto de E10 (Q29) | Pendiente | - |
 
 Tras especificar E3, el usuario resolvió Q34 (revincular reutiliza el mismo `Device`), Q43 (auditoría por Versión), Q44 (`DeviceRoot` en la raíz del Espacio personal, movible dentro del Espacio) y Q49 (la Sesión `Device` no ejerce acciones sensibles). Se aplicaron sobre E1 (0028, 0029, 0037, 0039), E2 (0049, 0053, 0054, 0071) y E3 (0078, 0089) sin numerar issues nuevos ni cambiar las fases de E3 ([preguntas abiertas](research/04-handoff-especificador.md#preguntas-abiertas)).
+
+Antes de especificar E4, el usuario resolvió las preguntas abiertas de E1–E3 (PR #8): ADR-0004 y ADR-0021 pasan a `Aceptado` y se añaden [ADR-0022](adr/0022-once-modulos-con-notifications-y-settings.md) (once módulos), [ADR-0023](adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md) (precisiones de E3 a la autorización) y [ADR-0024](adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md) (tools MCP sensibles solo con aprobación humana). El cambio con más efecto es **Q53**: la asignación de un usuario a un admin le da acceso dinámico a los Espacios de ese usuario (issues 0077, 0079, 0081, 0082 y 0090). Se añade un único issue nuevo, [0099](../issues/00-fundaciones/0099-prohibir-paquetes-nuget-por-capa-en-los-tests-de-arquitectura.md) (E0); 0073 deja de estar bloqueado y pasa a depender de 0012. Quedan abiertas Q66–Q68.
 
 Fuera del MVP (sin épica asignada): Drive, OneDrive, importadores Takeout y Apple (S5 prepara el de Takeout), rclone, E2E por carpeta, miniaturas de vídeo y documentos, correo, borrado definitivo de usuarios (Q42).
 
@@ -34,7 +36,7 @@ Fuera del MVP (sin épica asignada): Drive, OneDrive, importadores Takeout y App
 | Épica | Depende de | Motivo |
 |---|---|---|
 | E0 | Fase 0 | Completa la base (observabilidad, servidor en compose, release, E2E, DinD) |
-| E1 | E0 (0011 para las pruebas de seguridad 0039, 0014 para los E2E de la PWA) · S2 (0003, 0004) para el registro de clientes OAuth (0032) y lo que lo requiere (0038, casos de clientes de 0034, 0039) | Primer módulo con persistencia; el mecanismo de registro de clientes MCP lo puede cambiar S2 |
+| E1 | E0 (0011 para las pruebas de seguridad 0039, 0012 para `ForwardedHeaders` en 0039 y 0073, 0014 para los E2E de la PWA) · S2 (0003, 0004) para el registro de clientes OAuth (0032) y lo que lo requiere (0038, casos de clientes de 0034, 0039) | Primer módulo con persistencia; el mecanismo de registro de clientes MCP lo puede cambiar S2 |
 | E2 | E1 (eventos y consultas: 0026, 0028, 0033; revinculación sobre el mismo `Device`: 0029, Q34; principales: 0022, 0030; auditoría: 0020) · **S1** (0001 para `IBlobStore` y FileSystem; 0002 solo para el adaptador S3 de producción, issue 0047) | Propietario de Espacio y autor de Versión son principales de E1; el adaptador S3 de producción necesita el motor decidido. El resto del dominio (árbol, Versiones, retención, GC) funciona con el adaptador FileSystem |
 | E3 | **E2** (por `NodeClosure` y el árbol de Nodos) · E1 · E0 (0012, 0014 solo para las pantallas de 0095) · S1 (0001: crea el proyecto `tests/Contracts`, que necesita la suite de contrato de 0092, y lo requieren los issues que usan el resto de E2) | La ACL se evalúa sobre el árbol; los principales y los scopes de token vienen de E1; sustituye la autorización provisional de E2 detrás de `IAuthorizationService` ([Q37](research/04-handoff-especificador.md#preguntas-abiertas)). Prerrequisitos por fases en [implementacion-local-e3.md](prompts/implementacion-local-e3.md) |
 | E4 | E2 · E3 · E1 · **S3** (0005, 0006) | Crear Versiones y Blobs, autorizar subidas, credencial de Dispositivo; parámetros de tus y staging según la medición en Android |
@@ -43,7 +45,7 @@ Fuera del MVP (sin épica asignada): Drive, OneDrive, importadores Takeout y App
 | E7 | E4 · E1 · E5 · **S3** (0006) | Igual que E6 más la viabilidad medida en Android real |
 | E8 | **S2** (0003, 0004) · E1 · E3 · E2 | Mecanismo de registro de clientes y MRTR; tokens y scopes; autorización por Nodo; tools sobre el árbol |
 | E9 | E1 · E4 · E8 (avisos de aprobaciones) · E7 (notificación local) | Los canales se pueden construir antes; los eventos llegan de E4 y E8 |
-| E10 | E2 · E6 (export en el PC) · **S4** (0007, 0008) | Árbol y Versiones; el agente PC hace el export en su disco; detección del disco en Docker. Define el puerto `IReplicationTarget` si E11 aún no existe (ver Q29) |
+| E10 | E2 · E6 (export en el PC) · **S4** (0007, 0008) | Árbol y Versiones; el agente PC hace el export en su disco; detección del disco en Docker. Define el puerto `IReplicationTarget` mínimo y el adaptador `LocalDisk` (Q29, resuelta) |
 | E11 | E2 · E10 (puerto `IReplicationTarget`) · S1 | Reutiliza el puerto y el estado de réplica; el adaptador S3 comparte conocimiento con el motor elegido |
 
 ```

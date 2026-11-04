@@ -26,10 +26,11 @@ La solución, los tests de arquitectura, la CI, el compose de infraestructura y 
 | # | Issue | Depende de |
 |---|---|---|
 | [0011](00-fundaciones/0011-anadir-observabilidad-con-opentelemetry-y-logs-estructurados.md) | Observabilidad: OpenTelemetry y logs estructurados | - |
-| [0012](00-fundaciones/0012-incorporar-el-servidor-al-compose-con-dockerfile-completo.md) | Servidor en el compose con Dockerfile completo | - |
+| [0012](00-fundaciones/0012-incorporar-el-servidor-al-compose-con-dockerfile-completo.md) | Servidor en el compose con Dockerfile completo, perfil `proxy` con Caddy y `ForwardedHeaders` de confianza (Q12, Q35) | - |
 | [0013](00-fundaciones/0013-crear-pipeline-de-release-con-imagen-del-servidor-y-agente-pc.md) | Pipeline de release | 0012 |
 | [0014](00-fundaciones/0014-crear-base-de-pruebas-e2e-con-playwright.md) | Base de E2E con Playwright | 0012 |
 | [0015](00-fundaciones/0015-validar-la-variante-dind-de-la-ci-en-un-runner-real.md) | Validar la variante DinD de la CI | - |
+| [0099](00-fundaciones/0099-prohibir-paquetes-nuget-por-capa-en-los-tests-de-arquitectura.md) | Paquetes NuGet prohibidos por capa en los tests de arquitectura (Q13) | - |
 
 ## E1 Identidad (`01-identidad/`)
 
@@ -39,10 +40,10 @@ Especificación del módulo: [docs/modules/identity.md](../docs/modules/identity
 |---|---|---|---|
 | [0016](01-identidad/0016-modelar-el-dominio-de-identidad.md) | Dominio de identidad | M | - |
 | [0017](01-identidad/0017-persistir-identidad-en-postgresql-con-ef-core.md) | Persistencia en PostgreSQL con EF Core | M | 0016 |
-| [0018](01-identidad/0018-hashear-contrasenas-con-argon2id-y-aplicar-la-politica.md) | Argon2id y política de contraseñas | S | 0016 |
+| [0018](01-identidad/0018-hashear-contrasenas-con-argon2id-y-aplicar-la-politica.md) | Argon2id y política de contraseñas NIST (Q15) | S | 0016 |
 | [0019](01-identidad/0019-exponer-los-ajustes-de-identidad-con-valores-por-defecto.md) | Ajustes de identidad | S | 0016 |
 | [0020](01-identidad/0020-registrar-eventos-de-seguridad-con-iauditlog-minimo.md) | `IAuditLog` mínimo y eventos de seguridad | M | 0017 |
-| [0021](01-identidad/0021-crear-el-superadmin-con-el-asistente-de-primer-arranque.md) | Asistente de primer arranque | S | 0017, 0018, 0019, 0020 |
+| [0021](01-identidad/0021-crear-el-superadmin-con-el-asistente-de-primer-arranque.md) | Asistente de primer arranque con código de instalación (Q23) | S | 0017, 0018, 0019, 0020 |
 | [0022](01-identidad/0022-configurar-openiddict-como-servidor-de-autorizacion.md) | OpenIddict como servidor de autorización | M | 0017, 0019 |
 | [0023](01-identidad/0023-iniciar-sesion-en-la-pwa-con-authorization-code-y-pkce.md) | Login con Authorization Code + PKCE | M | 0018, 0020, 0021, 0022 |
 | [0024](01-identidad/0024-gestionar-sesiones-con-refresh-rotatorio-y-cierre-de-sesion.md) | Sesiones, refresh rotatorio y reutilización | M | 0023 |
@@ -60,9 +61,9 @@ Especificación del módulo: [docs/modules/identity.md](../docs/modules/identity
 | [0036](01-identidad/0036-crear-las-pantallas-de-administracion-de-usuarios.md) | PWA: administración de usuarios | M | 0027, 0033, 0035 |
 | [0037](01-identidad/0037-crear-las-pantallas-de-dispositivos-y-tokens.md) | PWA: Dispositivos y Tokens | M | 0029, 0031, 0035 |
 | [0038](01-identidad/0038-crear-las-pantallas-de-clientes-oauth-y-consentimiento.md) | PWA: clientes OAuth y consentimiento | S | 0032, 0035 |
-| [0039](01-identidad/0039-probar-y-endurecer-la-seguridad-de-identidad.md) | Pruebas de seguridad de identidad | M | 0011, 0027, 0029, 0031, 0032, 0033 |
+| [0039](01-identidad/0039-probar-y-endurecer-la-seguridad-de-identidad.md) | Pruebas de seguridad de identidad | M | 0011, 0012, 0027, 0029, 0031, 0032, 0033 |
 | [0040](01-identidad/0040-recuperar-el-acceso-del-superadmin-con-un-comando-fuera-de-banda.md) | Recuperación del superadmin fuera de banda (Q32) | S | 0012, 0027 |
-| [0073](01-identidad/0073-bloquear-por-cuenta-y-direccion-de-origen-en-el-perfil-expuesto-a-internet.md) | Bloqueo por cuenta y dirección de origen, además de por cuenta, en el perfil Internet (Q32; requiere Q35) | M | 0019, 0023, 0027, 0036 |
+| [0073](01-identidad/0073-bloquear-por-cuenta-y-direccion-de-origen-en-el-perfil-expuesto-a-internet.md) | Bloqueo por cuenta y dirección de origen, además de por cuenta, en el perfil Internet (Q32; proxies de confianza de Q35 en 0012) | M | 0012, 0019, 0023, 0027, 0036 |
 
 ## E2 Almacenamiento (`02-almacenamiento/`)
 
@@ -114,7 +115,7 @@ Especificación del módulo: [docs/modules/authorization.md](../docs/modules/aut
 | [0076](03-autorizacion/0076-persistir-grupos-acl-y-asignaciones-en-postgresql.md) | Persistencia de grupos, ACL y asignaciones | M | 0017, 0074 |
 | [0077](03-autorizacion/0077-sustituir-la-politica-provisional-por-la-resolucion-con-acl-heredable.md) | Sustituir la política provisional de 0049 por la ACL heredable (cierra el riesgo de Q37) | M | 0049, 0052, 0075, 0076 |
 | [0078](03-autorizacion/0078-aplicar-los-limites-de-tokens-dispositivos-y-clientes-oauth.md) | Límites de Tokens, Dispositivos y clientes OAuth (Q26, Q49) | M | 0054, 0077 |
-| [0079](03-autorizacion/0079-gestionar-las-asignaciones-de-admin.md) | Asignaciones de admin y `IAdministrationScope` | M | 0048, 0050, 0076 |
+| [0079](03-autorizacion/0079-gestionar-las-asignaciones-de-admin.md) | Asignaciones de admin y `IAdministrationScope`, con los Espacios de los usuarios asignados (Q53) | M | 0048, 0050, 0076 |
 | [0080](03-autorizacion/0080-restringir-la-gestion-de-usuarios-del-admin-a-sus-asignados.md) | Gestión de usuarios del admin limitada a sus asignados (cierra Q19) | M | 0027, 0029, 0031, 0033, 0079 |
 | [0081](03-autorizacion/0081-restringir-la-administracion-global-de-espacios-al-admin-asignado.md) | Administración global de Espacios limitada al admin asignado | M | 0056, 0068, 0069, 0079 |
 | [0082](03-autorizacion/0082-cambiar-el-propietario-de-un-espacio-con-las-reglas-de-e3.md) | Cambio de propietario de un Espacio con las reglas de E3 | S | 0077, 0081 |

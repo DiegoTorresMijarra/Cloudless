@@ -262,7 +262,9 @@ Se corresponde con `AuditEntry(Id, At, Principal, Action, NodeId?, Details)` de 
 
 ### 3.4 Contratos públicos (`DeviceCloud.Identity.Contracts`)
 
-Siguiendo el criterio por defecto de Q8: DTOs de casos de uso, la fachada `IIdentityQueries` (consultas que otros módulos pueden inyectar: `GetUserSummaryAsync`, `IsUserActiveAsync`, `GetDeviceOwnerAsync`) y los eventos de §7. Incluye `CurrentPrincipal`, la representación del principal autenticado que usarán Authorization (E3) y los adaptadores de entrada:
+Siguiendo el criterio por defecto de Q8: DTOs de casos de uso, la fachada `IIdentityQueries` (consultas que otros módulos pueden inyectar: `GetUserSummaryAsync`, `IsUserActiveAsync`, `GetDeviceOwnerAsync`) y los eventos de §7.
+
+> **Ampliado por E2** ([storage.md §3.4](storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage)): el issue 0048 crea `IIdentityQueries` (con `GetDeviceSummaryAsync`, `ListUsersAsync` filtrable por estado y `ListActiveDevicesAsync`), la interfaz de manejadores `IIdentityEventHandler<T>` y la publicación de `UserCreated`. Como propuesta pendiente de [Q42](../research/04-handoff-especificador.md#preguntas-abiertas), el issue 0070 añade la fachada `IIdentityUserLifecycle`, el estado de usuario `Purged` (lápida), el evento `UserPurged` y la auditoría `identity.user.purged`, y el issue 0072 expone `DELETE /api/admin/users/{id}` (orquestado por Storage). Incluye `CurrentPrincipal`, la representación del principal autenticado que usarán Authorization (E3) y los adaptadores de entrada:
 
 ```csharp
 public sealed record CurrentPrincipal(
@@ -351,7 +353,7 @@ Un *policy scheme* elige el esquema por el prefijo del bearer **(decisión local
 ### 6.3 Invitación (alta de usuario)
 1. Un `superadmin` (o un `admin`, para rol `user`) llama a `POST /api/admin/users`.
 2. Se crea el `User` en `PendingActivation` y una `Invitation(Activation)` con un token de 256 bits; se guarda solo su hash. Caduca en `InvitationLifetime` (72 h por defecto).
-3. La respuesta incluye una sola vez el enlace `{PublicUrl}/invitation#<token>`. El token va en el **fragmento** para que no llegue a logs ni a `Referer` **(decisión local)**. El admin lo entrega por el canal que quiera (no hay correo).
+3. La respuesta incluye una sola vez el enlace `{PublicUrl}/invitation#<token>`, donde `{PublicUrl}` es la **primera** entrada de `PublicUrls` (la canónica, §8; igual en el restablecimiento y en la recuperación de 0040). El token va en el **fragmento** para que no llegue a logs ni a `Referer` **(decisión local)**. El admin lo entrega por el canal que quiera (no hay correo).
 4. El invitado abre el enlace; la PWA lee el fragmento y llama a `POST /api/invitations/inspect` y después a `POST /api/invitations/accept` con la contraseña.
 5. `AcceptInvitation` consume la Invitación de forma atómica, crea la credencial y pasa el usuario a `Active`. Se audita `identity.invitation.accepted`.
 6. Regenerar el enlace invalida el anterior. Un enlace caducado, consumido o desconocido devuelve siempre `404 invitation_invalid` (sin distinguir el motivo).
@@ -477,7 +479,7 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 | `LockoutThreshold` | 5 (fijo, no configurable) | - | Usuario |
 | `LockoutDuration` | 15 min | 1 min–24 h | Usuario (configurable), valor: decisión local |
 | `ApiTokenMaxLifetime` | 365 días | 1–730 días | Decisión local |
-| `PublicUrls` | - (obligatorio) | URLs absolutas | ADR-0018 |
+| `PublicUrls` | - (obligatorio) | URLs absolutas | ADR-0018. **La primera entrada es la URL canónica**: es la que usan los enlaces que genera el servidor (`{PublicUrl}` en Invitaciones, restablecimientos y recuperación fuera de banda) **(decisión local)** |
 | `Argon2` (`MemoryKiB`, `Iterations`, `Parallelism`) | 65536, 3, 1 | mínimo OWASP: 19456, 2, 1 | Decisión local |
 | `RateLimits` (login, token, invitaciones, setup) | 10 peticiones/min por dirección | 1–1000 | Decisión local (ADR-0018 exige limitar en el modo internet, no fija el valor) |
 

@@ -14,9 +14,10 @@ Núcleo de ADR-0004: el contenido se guarda una vez por hash y la Versión se cr
 
 ## Alcance
 - Fachada `IStorageIngestion` en `Storage.Contracts`: `IsBlobAvailableAsync`, `StoreBlobAsync` (reserva `ReserveAsync` **antes** del `PutAsync` y confirmación `ConfirmAsync` después, storage.md §6.5; `AlreadyPresent` sin subir si ya está `Present`; `Unavailable` reintentable si el Blob está `Deleting` o la confirmación no encuentra la reserva; `hash_mismatch` si el contenido no coincide con el hash declarado), `CommitVersionAsync` y `GetCurrentHashAsync`.
-- `CommitVersion` en una transacción, en el orden de §6.5: bloqueo del Blob (debe estar `Present`), `LockParentForInsertAsync` del padre, `File` por nombre (creado en un *savepoint*; si otro commit lo creó a la vez, se reintenta la búsqueda en lugar de devolver `NameConflict`), bloqueo `FOR UPDATE` del `File`, `Unchanged` (mismo Blob que la actual o mismo (`BlobHash`, `SourceMTime`) que cualquier Versión), política efectiva, contadores de uso con delta neto (sin límite todavía: la comprobación de cuota llega en 0056), Versión e `IsCurrent`, referencia al Blob y reemplazo si el versionado está desactivado.
+- `CommitVersion` en una transacción con el **orden global de bloqueos** de storage.md §6.4 y §6.5: primero los Nodos (padre `FOR SHARE` y `File` `FOR UPDATE` con `LockNodesInOrderAsync`, en orden de `Id`, revalidando bajo el bloqueo), después el Blob (debe estar `Present`; con reemplazo, ambos Blobs en orden de hash) y por último los contadores. El `File` nuevo se crea en un *savepoint*; si otro commit lo creó a la vez, se reintenta la búsqueda en lugar de devolver `NameConflict`. Después: `Unchanged` (mismo Blob que la actual o mismo (`BlobHash`, `SourceMTime`) que cualquier Versión), política efectiva, contadores de uso con delta neto según storage.md §2.6, también con dos autores (sin límite todavía: la comprobación de cuota llega en 0056), Versión e `IsCurrent`, referencia al Blob y reemplazo si el versionado está desactivado.
 - Resultados de `CommitVersionAsync`: `Created`, `Unchanged`, `Superseded`, `BlobUnavailable`, `NameConflict`, `Denied` (y `QuotaExceeded` desde 0056).
 - Permiso `write` sobre el padre.
+- Si `IStorageUnitOfWork` agota los reintentos (0044), la fachada devuelve `Busy` (reintentable).
 - Eventos `FileVersionCreated` y `FileVersionPurged` (motivo `Replaced`); auditoría `storage.version.created`.
 
 ## Fuera de alcance
@@ -75,7 +76,7 @@ Escenario: reintento tras perder la respuesta
   Entonces el resultado es Unchanged y el uso no cambia
 
 Escenario: alta bajo una carpeta que se envía a la papelera a la vez
-  Dado una Ejecución que confirma "Móvil/DCIM/a.jpg" mientras otra transacción envía "DCIM" a la papelera con TrashSubtreeAsync (desde el harness)
+  Dado una Ejecución que confirma "Móvil/DCIM/a.jpg" mientras otra transacción envía "DCIM" a la papelera con el protocolo completo de 0044 desde el harness (LockTreeAsync, LockSubtreeForUpdateAsync y después TrashSubtreeAsync), con el gancho de pausa de 0044
   Cuando ambas terminan
   Entonces o "a.jpg" queda también en la papelera, o el commit devuelve node_in_trash; nunca queda un Nodo activo bajo "DCIM" en la papelera
 
@@ -88,6 +89,11 @@ Escenario: permiso denegado
   Dado un Dispositivo de "lucia" con su DeviceRoot (0054) y una carpeta fuera de él
   Cuando confirma una Versión allí
   Entonces el resultado es Denied y se audita storage.access.denied
+
+Escenario: alta de Versión contra papelera con Id(File) menor que Id(padre)
+  Dado "DCIM" creada después de mover a ella el File existente "a.jpg" (Id(a.jpg) < Id(DCIM))
+  Cuando se confirma una Versión nueva de "a.jpg" mientras otra transacción envía "DCIM" a la papelera con el protocolo completo de 0044
+  Entonces ninguna transacción termina en 500 ni queda abortada sin reintento: o la Versión se crea y queda en la papelera con "a.jpg", o el commit devuelve node_in_trash
 ```
 
 ## Tests requeridos

@@ -17,7 +17,7 @@ La papelera es el estado de un Nodo borrado lógicamente (glosario); las Version
 - `ListTrash` (`GET /api/spaces/{id}/trash`): raíces con ruta original, autor, fecha, tamaño y caducidad; filtrado por `read` de cada entrada.
 - `RestoreFromTrash` (`POST /api/trash/{nodeId}/restore`, `newName` opcional): permisos `restore` sobre el Nodo y `write` sobre el padre original.
 - Errores: `device_root_conflict`, `node_in_trash`, `root_node_immutable`, `not_in_trash`, `not_a_trash_root`, `parent_in_trash`, `name_conflict`, `invalid_name`.
-- Protocolo de bloqueo de storage.md §6.4 en `TrashNode` y `RestoreFromTrash` (`LockTreeAsync`, `LockSubtreeForUpdateAsync` y marcado con una sentencia posterior a los bloqueos; padre de la restauración con `FOR SHARE`).
+- Protocolo de bloqueo y orden global de storage.md §6.4 en `TrashNode` y `RestoreFromTrash` (`LockTreeAsync`, `LockSubtreeForUpdateAsync` y marcado con una sentencia posterior a los bloqueos; padre de la restauración con `FOR SHARE`).
 - `DeviceRoot` restaurado cuando su Dispositivo ya tiene otro activo en el Espacio: `409 device_root_conflict`.
 - Fachada `IStorageIngestion.TrashAsync`.
 - Eventos `NodeTrashed` y `NodeRestored`; auditoría `storage.node.trashed` y `storage.node.restored`.
@@ -68,12 +68,12 @@ Escenario: Nodo raíz
   Entonces responde 409 root_node_immutable
 
 Escenario: subida concurrente al enviar a la papelera
-  Dado una Ejecución que confirma Versiones nuevas en "Fotos/2026" con IStorageIngestion
+  Dado una Ejecución que confirma Versiones nuevas en "Fotos/2026" con IStorageIngestion, intercalada con el gancho de pausa de 0044
   Cuando "lucia" envía "Fotos" a la papelera a la vez
   Entonces, al terminar ambas, ningún Nodo activo tiene un ancestro en la papelera: cada Versión confirmada queda en la papelera con "Fotos" o su commit devolvió node_in_trash
 
 Escenario: crear una carpeta mientras se envía el padre a la papelera
-  Dado dos peticiones simultáneas: POST /api/nodes/{Fotos}/folders y DELETE /api/nodes/{Fotos}
+  Dado dos peticiones POST /api/nodes/{Fotos}/folders y DELETE /api/nodes/{Fotos} cuyo intercalado fuerza el gancho de pausa del harness de 0044 (en los dos órdenes)
   Cuando ambas terminan
   Entonces o la carpeta nueva está en la papelera con "Fotos" o la creación respondió 409 node_in_trash
 
@@ -81,6 +81,11 @@ Escenario: restaurar un DeviceRoot duplicado
   Dado un DeviceRoot en la papelera y otro DeviceRoot activo del mismo Dispositivo en el Espacio (creado con el harness)
   Cuando se restaura el primero
   Entonces responde 409 device_root_conflict y nada cambia
+
+Escenario: papelera contra alta de Versión sin interbloqueo
+  Dado un File F bajo "Fotos" con Id(F) < Id("Fotos")
+  Cuando DELETE /api/nodes/{Fotos} y un alta de Versión de F se cruzan (gancho de 0044)
+  Entonces ninguna responde 500; la papelera responde 200 y el alta se crea antes (y queda en la papelera) o devuelve node_in_trash
 ```
 
 ## Tests requeridos

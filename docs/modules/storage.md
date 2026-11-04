@@ -84,6 +84,8 @@ FileVersion(Id, NodeId, BlobHash, Size, SourceMTime, UploadedAt,
 Blob(Hash PK, Size, ReservedAt, StoredAt?, RefCount, State{Pending|Present|Deleting},
      OrphanedAt?, DeletingSince?, EncryptionInfo?)
      -- Pending: reservado antes del PUT al motor; solo un Blob Present se puede referenciar
+     -- DeletingSince: se fija en TODA transición a Deleting (sweep, reserva abandonada, objeto suelto);
+     --   el GC retoma las filas Deleting estancadas por este campo (§6.9)
      -- EncryptionInfo reservado (ADR-0014), siempre null en E2
 
 Thumbnail(BlobHash, Size{S|M}, ThumbBlobHash, Width, Height, CreatedAt)   -- PK (BlobHash, Size)
@@ -157,9 +159,11 @@ Decisión del usuario (y Q3): tamaño **lógico**; cuentan todas las Versiones y
 - **Comprobación** al crear una Versión (también al restaurar): en la misma transacción, `UsedBytes + Size <= QuotaBytes` para ambos contadores, con una actualización condicional atómica. Si no cabe: `507 quota_exceeded` indicando el ámbito (`space` o `user`) y nada se modifica.
 - **Umbrales** (`WarnedThreshold` guarda el último aviso emitido para ese contador) **(decisión local)**:
   - Al cruzar el 80 % con una Versión aceptada se publica `QuotaThresholdReached(…, 80)` y `WarnedThreshold = 80`.
-  - El aviso del 100 % se publica una vez, en el primero de estos momentos: una Versión aceptada deja el uso exactamente en la cuota, o se **rechaza** una Versión por `quota_exceeded`. Después, `WarnedThreshold = 100`.
+  - El aviso del 100 % se publica una vez, en el primero de estos momentos: una Versión aceptada deja el uso exactamente en la cuota, o se **rechaza** una Versión por `quota_exceeded`. Después, `WarnedThreshold = 100`. En el rechazo, la transacción del alta se deshace entera, así que `WarnedThreshold = 100` se guarda **en una transacción aparte**, posterior, con una actualización condicional (`WHERE WarnedThreshold IS DISTINCT FROM 100`) que garantiza un solo aviso aunque haya rechazos concurrentes; el evento se publica solo si esa actualización cambia la fila.
   - Si el uso baja por debajo del 100 % pero sigue en el 80 % o más, `WarnedThreshold = 80` (se podrá volver a avisar del 100 %); si baja del 80 %, se limpia.
-- **Delta neto**: cuando una operación añade y quita bytes a la vez (reemplazo con el versionado desactivado), la comprobación usa el delta neto (`tamaño nuevo - tamaño reemplazado`) en una sola actualización; un reemplazo del mismo tamaño o menor nunca falla por cuota **(decisión local)**.
+- **Delta neto** en el reemplazo con el versionado desactivado **(decisión local)**:
+  - Contador del **Espacio**: un solo cambio con el delta neto (`tamaño nuevo - tamaño reemplazado`). Un reemplazo del mismo tamaño o menor nunca falla por la cuota del Espacio.
+  - Contadores de **usuario**: si el autor de la Versión reemplazada (`UploadedByUserId`) es el mismo usuario que sube, un solo cambio con el delta neto. Si es otro, se resta el tamaño reemplazado del contador de su autor y se suma el tamaño nuevo, comprobando la cuota, al del usuario que sube.
 - Bajar una cuota por debajo del uso actual está permitido: solo bloquea Versiones nuevas.
 - Las miniaturas no cuentan para la cuota.
 - Liberan cuota: purga por retención, borrado manual de una Versión, reemplazo sin versionado, vaciado o caducidad de la papelera y eliminación de un Espacio.
@@ -196,11 +200,14 @@ public interface INodeRepository
     Task<Node?> LockParentForInsertAsync(NodeId parentId, CancellationToken ct);
     Task<Node?> LockForUpdateAsync(NodeId id, CancellationToken ct);       // FOR UPDATE de una fila (File en alta de Versión)
     Task LockSubtreeForUpdateAsync(NodeId root, CancellationToken ct);     // FOR UPDATE de todo el subárbol, en orden de Id
+    // Bloquea varios Nodos en orden ascendente de Id con su modo (FOR SHARE / FOR UPDATE): orden global de §6.4.
+    Task<IReadOnlyList<Node>> LockNodesInOrderAsync(IReadOnlyList<NodeLockRequest> requests, CancellationToken ct);
     Task<int> TrashSubtreeAsync(NodeId root, PrincipalRef by, DateTimeOffset at, CancellationToken ct);
     Task<int> RestoreSubtreeAsync(NodeId trashRoot, NodeId parentId, NodeName name, CancellationToken ct);
     Task<Page<TrashEntry>> ListTrashAsync(SpaceId space, TrashQuery query, CancellationToken ct);
     Task<IReadOnlyList<NodeId>> ListExpiredTrashRootsAsync(DateTimeOffset now, int batch, CancellationToken ct);
-    // Borra los Nodos del lote de papelera, sus Versiones y su NodeClosure; devuelve los bytes liberados por contador.
+    // Borra un lote de Nodos del subárbol de la raíz de papelera (incluidas las raíces de papelera anidadas en él),
+    // sus Versiones y su NodeClosure, de las hojas hacia la raíz; devuelve los bytes liberados por contador.
     Task<PurgeResult> PurgeTrashedSubtreeAsync(NodeId trashRoot, int batch, CancellationToken ct);
     Task<Node?> FindDeviceRootAsync(SpaceId space, DeviceId device, CancellationToken ct);
     Task<IReadOnlyList<NodeId>> ListDeviceRootIdsAsync(DeviceId device, CancellationToken ct);
@@ -231,12 +238,13 @@ public interface IBlobIndex
 {
     Task<BlobRecord?> GetAsync(BlobHash hash, CancellationToken ct);
     // ANTES del PUT al motor, con la fila bloqueada: sin fila => inserta Pending (Reserved); Pending => renueva ReservedAt
-    // (Reserved); Present => AlreadyPresent (no hace falta PUT); Deleting => Unavailable.
+    // (Reserved); Present => AlreadyPresent y limpia OrphanedAt (no hace falta PUT); Deleting => Unavailable.
     Task<BlobReservation> ReserveAsync(BlobHash hash, long size, DateTimeOffset at, CancellationToken ct);
-    // DESPUÉS del PUT, con la fila bloqueada: Pending => Present (Confirmed); Present => Confirmed;
+    // DESPUÉS del PUT, con la fila bloqueada: Pending => Present (Confirmed); Present => Confirmed; limpia OrphanedAt;
     // sin fila o Deleting => Unavailable (nunca inserta una fila nueva).
     Task<BlobConfirmation> ConfirmAsync(BlobHash hash, DateTimeOffset at, CancellationToken ct);
     Task<BlobRecord?> LockAsync(BlobHash hash, CancellationToken ct);       // SELECT … FOR UPDATE en la unidad de trabajo
+    Task<IReadOnlyList<BlobRecord>> LockManyAsync(IReadOnlyCollection<BlobHash> hashes, CancellationToken ct); // en orden de hash
     Task AddReferenceAsync(BlobHash hash, CancellationToken ct);            // RefCount++ y OrphanedAt = null
     Task RemoveReferenceAsync(BlobHash hash, CancellationToken ct);         // RefCount-- (el GC no se fía de él)
     Task<long> CountReferencesAsync(BlobHash hash, CancellationToken ct);   // recalculado: FileVersion + Thumbnail.ThumbBlobHash
@@ -244,6 +252,8 @@ public interface IBlobIndex
     IAsyncEnumerable<BlobHash> ListSweepCandidatesAsync(DateTimeOffset orphanedBefore, CancellationToken ct);
     Task<bool> TryBeginDeleteAsync(BlobHash hash, DateTimeOffset orphanedBefore, DateTimeOffset now, CancellationToken ct);
     Task CompleteDeleteAsync(BlobHash hash, CancellationToken ct);          // borra la fila Deleting (y sus miniaturas)
+    // Filas Deleting con DeletingSince <= límite (proceso caído entre la marca y CompleteDeleteAsync), vengan de donde vengan.
+    IAsyncEnumerable<BlobHash> ListStalledDeletionsAsync(DateTimeOffset deletingBefore, CancellationToken ct);
     Task<bool> TryClaimStrayAsync(BlobHash hash, DateTimeOffset seenBefore, DateTimeOffset now, CancellationToken ct);
     // Reservas Pending abandonadas (ReservedAt <= límite) => Deleting, bajo bloqueo; nunca hay referencias a un Pending.
     Task<bool> TryBeginDeleteAbandonedAsync(BlobHash hash, DateTimeOffset reservedBefore, DateTimeOffset now, CancellationToken ct);
@@ -286,7 +296,11 @@ public interface IThumbnailGenerator
 
 public interface IStorageUnitOfWork
 {
-    Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);  // una transacción de PostgreSQL
+    // Una transacción de PostgreSQL. Si falla con 40P01 (interbloqueo) o 40001 (serialización), deshace y vuelve a
+    // ejecutar `work` entero, hasta 3 intentos con espera exponencial con jitter (≈50, 200, 800 ms). Si se agotan,
+    // lanza StorageBusyException (API: 503 storage_busy con Retry-After; fachadas: resultado Busy reintentable).
+    // `work` no debe tener efectos fuera de la transacción (eventos, auditoría e IBlobStore van fuera, tras el commit).
+    Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);
 }
 
 public interface IMaintenanceLock
@@ -457,7 +471,7 @@ Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` 
 | `GetUserStorage` / `SetUserQuota` | `userId`, `quotaBytes?` | resumen / - | `user_not_found`, `invalid_quota`, `user_not_manageable` | Global |
 | `ReassignUserSpaces` | `fromUserId`, `toUserId` | Espacios reasignados | `user_not_found`, `user_not_deactivated`, `target_not_active`, `same_user`, `user_not_manageable` | Global |
 | `PurgeUser` | `userId`, `confirmUserName` | - | `user_not_found`, `user_not_deactivated`, `user_owns_spaces`, `confirmation_mismatch`, `user_not_manageable` | Sesión interactiva de `superadmin` ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)) |
-| `HandleUserDeactivated` / `HandleUserReactivated` | evento | marca o limpia `OwnerInactiveSince` | - | Sistema |
+| `HandleUserDeactivated` / `HandleUserReactivated` | evento | marca o limpia `OwnerInactiveSince`; al reactivar, `EnsurePersonalSpace` | - | Sistema |
 | `RunRetention`, `PurgeExpiredTrash`, `CollectGarbage`, `RecomputeUsage`, `ReconcileWithIdentity`, `ProcessSpaceDeletion`, `ProcessThumbnails` | - | estadísticas (`MaintenanceRun`) | - | Sistema (trabajos programados) |
 | `RunMaintenanceNow` | `kind` | id de `MaintenanceRun` | `maintenance_already_running` | Sesión interactiva de `superadmin` |
 
@@ -477,12 +491,12 @@ Reglas transversales:
 ### 6.2 Espacio personal automático
 1. Identity publica `UserCreated` al crear un usuario (asistente de primer arranque y alta por Invitación).
 2. El manejador de Storage llama a `EnsurePersonalSpace`: si el usuario no tiene Espacio personal, crea uno con `Kind = Personal`, `OwnerUserId` = el usuario, nombre = `UserName` (si está ocupado, `UserName-personal`, y después sufijos `-2`, `-3`…) **(decisión local)**, `QuotaBytes = null` y `UserQuota` con `DefaultUserQuotaBytes`.
-3. Es idempotente (único por propietario). Si el evento se pierde, la **reconciliación** (§6.13) lo crea después, **solo para usuarios `Active` o `PendingActivation`**: nunca para usuarios `Deactivated` (cuyo Espacio personal puede haberse reasignado o eliminado a propósito, §6.11) ni `Purged`. Si un usuario desactivado se reactiva, vuelve a ser candidato y la reconciliación le crea un Espacio personal nuevo si ya no tiene ninguno.
+3. Es idempotente (único por propietario). Si el evento se pierde, la **reconciliación** (§6.13) lo crea después, **solo para usuarios `Active` o `PendingActivation`**: nunca para usuarios `Deactivated` (cuyo Espacio personal puede haberse reasignado o eliminado a propósito, §6.11) ni `Purged`. Si un usuario desactivado se reactiva, el manejador de `UserReactivated` llama a `EnsurePersonalSpace` en ese momento (no espera a la reconciliación). La reconciliación no trabaja con una lista desfasada: antes de crear un Espacio personal vuelve a leer el estado del usuario con `IIdentityQueries.GetUserSummaryAsync`, y solo lo crea si sigue `Active` o `PendingActivation`.
 4. El Espacio personal no puede cambiar de propietario ni eliminarse mientras su dueño no esté desactivado.
 
 ### 6.3 `DeviceRoot` automático
 1. Identity publica `DeviceLinked(DeviceId, UserId, Platform)`.
-2. El manejador llama a `EnsureDeviceRoot(deviceId)` sin destino: el `DeviceRoot` se crea bajo el **Nodo raíz del Espacio personal** del usuario, con el nombre del Dispositivo (sufijo ` (2)`, ` (3)`… si colisiona) ([Q44](../research/04-handoff-especificador.md#preguntas-abiertas)).
+2. El manejador llama a `EnsureDeviceRoot(deviceId)` sin destino: si el usuario (`Active`) aún no tiene Espacio personal, primero llama a `EnsurePersonalSpace`; después el `DeviceRoot` se crea bajo el **Nodo raíz del Espacio personal** del usuario, con el nombre del Dispositivo (sufijo ` (2)`, ` (3)`… si colisiona) ([Q44](../research/04-handoff-especificador.md#preguntas-abiertas)).
 3. E4, al crear un Job con un destino, llama a `IDeviceRootProvisioning.EnsureDeviceRootAsync(principal, deviceId, parentNodeId)`: crea (o devuelve) el `DeviceRoot` de ese Dispositivo en el Espacio del destino, bajo ese padre. Como mucho un `DeviceRoot` activo por (Espacio, Dispositivo).
 4. **`DeviceRoot` en la papelera** **(decisión local)**: un `DeviceRoot` en la papelera (no purgado) sigue contando como "el `DeviceRoot` de ese Dispositivo en ese Espacio". La reconciliación no crea otro para un Dispositivo que tenga alguno, activo o en la papelera. `EnsureDeviceRoot` en un Espacio donde el del Dispositivo está en la papelera responde `409 device_root_in_trash` (hay que restaurarlo o purgarlo antes). Si, aun así, al restaurar existe otro `DeviceRoot` activo del mismo Dispositivo en el Espacio, la restauración responde `409 device_root_conflict` y no cambia nada.
 5. Renombrar o revocar el Dispositivo no cambia ni borra su `DeviceRoot` **(decisión local)**. Si al revincular se crea otro `Device` (Q34 abierta), se crea otro `DeviceRoot`.
@@ -491,9 +505,23 @@ Reglas transversales:
 
 **Protocolo de bloqueo** **(decisión local)**. Garantiza que ningún Nodo activo quede bajo un padre en la papelera aunque las operaciones se crucen (p. ej. una Ejecución de backup que sube mientras se borra la carpeta, o `DeleteMode = propagate` de E4):
 - **Operaciones que cuelgan algo de un padre** (crear carpeta, `EnsureFolderPathAsync`, `CommitVersion`, `EnsureDeviceRoot`, destino de mover, padre de restaurar): `LockParentForInsertAsync` toma `FOR SHARE` sobre la fila del padre y vuelve a comprobar, **bajo el bloqueo**, que sigue `Active`; si no, `node_in_trash`. El bloqueo dura hasta el commit.
-- **Operaciones sobre subárboles** (enviar a la papelera, restaurar, purgar, mover el origen, eliminar un Espacio): `LockTreeAsync(spaceId)` y después `LockSubtreeForUpdateAsync(raíz)` (`FOR UPDATE` de todas las filas del subárbol, en orden de `Id` para evitar interbloqueos). **Después** de obtener los bloqueos, el cambio de estado se hace con una sentencia nueva que relee `NodeClosure`, de modo que incluye cualquier hijo confirmado mientras se esperaba el bloqueo.
+- **Operaciones sobre subárboles** (enviar a la papelera, restaurar, purgar, mover el origen, eliminar un Espacio): `LockTreeAsync(spaceId)` y después `LockSubtreeForUpdateAsync(raíz)` (`FOR UPDATE` de todas las filas del subárbol, en orden de `Id`). El orden de `Id` por sí solo **no** evita los interbloqueos: hace falta que **todas** las operaciones respeten el orden global y el reintento que siguen. **Después** de obtener los bloqueos, el cambio de estado se hace con una sentencia nueva que relee `NodeClosure`, de modo que incluye cualquier hijo confirmado mientras se esperaba el bloqueo.
 - Resultado: si la papelera gana, la operación que cuelga algo espera al `FOR SHARE`, encuentra el padre `Trashed` y falla con `node_in_trash`; si gana la inserción, la papelera espera y su sentencia posterior marca también el hijo nuevo. Lo mismo para mover a una carpeta que se está enviando a la papelera.
 - La purga marca primero la raíz con `PurgeStartedAt` (en la misma transacción que su primer lote); `RestoreFromTrash` sobre una raíz con `PurgeStartedAt` responde `409 purge_in_progress`.
+- **Lotes de purga**: el primer lote bloquea el subárbol entero (`LockSubtreeForUpdateAsync`). Los siguientes solo bloquean la raíz de papelera y las filas del propio lote (en orden de `Id`). Esto es seguro porque, con `PurgeStartedAt` puesto y todo el subárbol `Trashed`, ninguna operación puede colgar algo de él ni restaurarlo. Así el coste total es O(n) y no O(n²/lote) **(decisión local)**.
+
+**Orden global de adquisición de bloqueos** **(decisión local)**. Todas las transacciones de Storage adquieren los bloqueos en este orden, sin volver atrás:
+1. Bloqueo consultivo del Espacio (`LockTreeAsync`), solo en operaciones sobre subárboles.
+2. **Nodos**, siempre en orden ascendente de `Id` y con `LockNodesInOrderAsync` cuando son varios con modos distintos. Por ejemplo, el padre con `FOR SHARE` y el `File` con `FOR UPDATE` en el alta de Versión: si `Id(File) < Id(padre)`, primero el `File`. Los Nodos se localizan antes sin bloquear y, una vez bloqueados, se vuelve a comprobar su estado y su relación (que el `File` sigue activo y bajo ese padre); si ha cambiado, se repite la búsqueda.
+3. **Blobs**, en orden ascendente de hash (`LockManyAsync`); incluye las actualizaciones de `RefCount` (`AddReferenceAsync`, `RemoveReferenceAsync`) y el Blob de origen y los WebP de las miniaturas.
+4. **Contadores** (`UsageCounter`), en orden de (`ScopeType`, `ScopeId`).
+5. Filas de miniaturas, cola y tablas sin contención (`Thumbnail`, `ThumbnailTask`, `StrayObject`, `MaintenanceRun`).
+
+Las operaciones de varias filas (lotes de purga, retención, eliminación de Espacio, mark) reúnen primero las claves de cada nivel, las ordenan y las bloquean en ese orden. `RunRetention`, `PurgeExpiredTrash`, `ProcessSpaceDeletion` y `CollectGarbage` pueden solaparse entre sí (cada uno solo se excluye a sí mismo con `IMaintenanceLock`); el orden global y el reintento lo cubren.
+
+**Reintento**: aun con el orden global, PostgreSQL puede abortar una transacción con `40P01`, por ejemplo por el bloqueo de la fila de Blob que toma la restricción única al insertar. `IStorageUnitOfWork` reintenta la transacción entera, hasta 3 intentos con espera exponencial y jitter. Es seguro porque las operaciones son idempotentes y no tienen efectos fuera de la transacción. Si se agota, la API responde `503 storage_busy` con `Retry-After` y las fachadas de E4 devuelven `Busy` (reintentable); nunca un `500`.
+
+**Coste** (nota, a medir en E4/E5): enviar a la papelera un subárbol enorme (decenas de miles de Nodos) bloquea todas sus filas en una transacción y mantiene `LockTreeAsync`, que serializa los movimientos del Espacio, durante esa transacción. Si resulta lento, la mitigación prevista es bloquear solo la raíz y marcarla con un estado intermedio (`Trashing`), que las inserciones también comprueban, y marcar los descendientes por lotes.
 
 - **Crear carpeta**: valida nombre, padre activo de tipo `Folder` o `DeviceRoot`, unicidad y profundidad; inserta el Nodo y su `NodeClosure` (copia de la del padre con `Depth + 1`, más `(n, n, 0)`).
 - **Renombrar**: cambia `Name` y `NormalizedName`; la restricción única resuelve la carrera entre dos renombrados (`409 name_conflict`).
@@ -514,15 +542,14 @@ Flujo con Ingest (E4, ADR-0012 y ADR-0013); E2 aporta la fachada `IStorageIngest
    2. `IBlobStore.PutAsync` (idempotente).
    3. Transacción: `IBlobIndex.ConfirmAsync`. `Pending` → `Present` (`Stored`); `Present` → `Stored`; sin fila o `Deleting` → `Unavailable` (reintentable). **Nunca inserta** una fila en la confirmación.
 3. `CommitVersionAsync` autoriza `write` sobre el padre y, en **una transacción**:
-   1. Bloquea la fila del Blob (`LockAsync`); si no existe o no está `Present` (`Pending` o `Deleting`) → `BlobUnavailable`.
-   2. `LockParentForInsertAsync` sobre el padre (§6.4); si ya no está activo → `node_in_trash`.
-   3. Busca el `File` activo por (`ParentId`, `NormalizedName`). Si existe un `Folder` con ese nombre → `NameConflict`. Si no existe, lo crea (con su `NodeClosure`) dentro de un *savepoint*; si la inserción viola la restricción única porque otro commit concurrente acaba de crear el mismo `File`, vuelve al *savepoint*, lo busca de nuevo y sigue con él (nunca devuelve `NameConflict` por esta carrera) **(decisión local)**.
-   4. Bloquea la fila del `File` (`LockForUpdateAsync`): serializa los commits concurrentes sobre el mismo `File` para que el recálculo de `IsCurrent` sea correcto.
-   5. Si el Blob coincide con el de la Versión actual, o ya existe una Versión con el mismo (`BlobHash`, `SourceMTime`) → `Unchanged` (fin).
-   6. Calcula la política efectiva. Con versionado desactivado y clave menor que la actual → `Superseded` (fin, nada se guarda).
-   7. Cuota: delta = `Size` (o `Size - tamaño reemplazado` con el versionado desactivado); `TryAddAsync` del delta en `UsageCounter(Space)` y `UsageCounter(User)` (si el delta es negativo, `SubtractAsync`); si no cabe → `QuotaExceeded` y se deshace todo.
-   8. Inserta la `FileVersion`, recalcula `IsCurrent` por la clave de orden (§2.4), fija `SupersededAt` en la que deja de ser actual y `AddReferenceAsync` sobre el Blob (limpia `OrphanedAt`).
-   9. Con versionado desactivado: borra la Versión que ha dejado de ser actual y `RemoveReferenceAsync` (su tamaño ya está descontado en el delta del paso 7).
+   1. **Nodos** (orden global de §6.4): busca sin bloquear el `File` activo por (`ParentId`, `NormalizedName`); si existe un `Folder` con ese nombre → `NameConflict`. Bloquea con `LockNodesInOrderAsync` el padre (`FOR SHARE`) y, si existe, el `File` (`FOR UPDATE`) en orden de `Id`. Bajo el bloqueo comprueba que el padre sigue activo (si no, `node_in_trash`) y que el `File` sigue activo y bajo ese padre (si no, repite la búsqueda). El bloqueo del `File` serializa los commits concurrentes sobre él para que el recálculo de `IsCurrent` sea correcto.
+   2. Si el `File` no existe, lo crea (con su `NodeClosure`) dentro de un *savepoint*. Si la inserción viola la restricción única porque otro commit concurrente acaba de crear el mismo `File`, vuelve al *savepoint*, lo busca de nuevo, lo bloquea y sigue con él; nunca devuelve `NameConflict` por esta carrera **(decisión local)**.
+   3. **Blob**: bloquea su fila (`LockAsync`); si no existe o no está `Present` (`Pending` o `Deleting`) → `BlobUnavailable`.
+   4. Si el Blob coincide con el de la Versión actual, o ya existe una Versión con el mismo (`BlobHash`, `SourceMTime`) → `Unchanged` (fin).
+   5. Calcula la política efectiva. Con versionado desactivado y clave menor que la actual → `Superseded` (fin, nada se guarda).
+   6. **Contadores** (en orden de clave): con el versionado activado, `TryAddAsync` de `Size` en `UsageCounter(Space)` y `UsageCounter(User)`; con el versionado desactivado, delta neto según §2.6 (en el Espacio siempre; en el usuario, solo si el autor de la reemplazada es el mismo; si no, se resta a su autor y se suma al que sube). Si no cabe → `QuotaExceeded`, se deshace todo y, en una transacción aparte, se registra el aviso del 100 % (§2.6).
+   7. Inserta la `FileVersion`, recalcula `IsCurrent` por la clave de orden (§2.4), fija `SupersededAt` en la que deja de ser actual y `AddReferenceAsync` sobre el Blob (limpia `OrphanedAt`).
+   8. Con versionado desactivado: borra la Versión que ha dejado de ser actual y `RemoveReferenceAsync` (su tamaño ya está descontado en el paso 6). Si su Blob es distinto del nuevo, ambos Blobs se bloquean en el paso 3, en orden de hash.
 4. Tras el commit: `FileVersionCreated` (y `FileVersionPurged` con motivo `Replaced` si aplica), `QuotaThresholdReached` si se cruza un umbral, auditoría `storage.version.created` y, por el evento, encolado de la miniatura.
 
 ### 6.6 Cuotas
@@ -538,7 +565,7 @@ Ver §2.6. Además:
 4. `POST /api/trash/{nodeId}/restore` (`RestoreFromTrash`): restaura la raíz y los Nodos con su `TrashRootId` bajo su padre original. Si el padre está en la papelera → `409 parent_in_trash` (hay que restaurarlo antes); si hay un Nodo activo con el mismo nombre → `409 name_conflict`, salvo que la petición traiga `newName` **(decisión local)**; si la purga de esa raíz ya empezó → `409 purge_in_progress`; un `DeviceRoot` cuyo Dispositivo ya tiene otro activo en el Espacio → `409 device_root_conflict` (§6.3). Bloqueos según §6.4.
 5. `DELETE /api/trash/{nodeId}` (`PurgeTrashedNode`) y `POST /api/spaces/{id}/trash/empty` (`EmptyTrash`) purgan con confirmación.
 6. **Caducidad**: `PurgeExpiredTrash` (diario) purga las raíces con `TrashedAt + TrashDays < ahora`.
-7. **Purga** (por lotes, cada lote en su transacción, con los bloqueos de §6.4; el primer lote marca `PurgeStartedAt` en la raíz y la raíz se borra en el último): borra Versiones (`RemoveReferenceAsync`, descuento de cuota), `NodeClosure` y Nodos del lote; eventos `NodePurged` y `FileVersionPurged` (motivo `Trash`); los Blobs quedan para el GC.
+7. **Purga** (por lotes, cada lote en su transacción, con el orden de bloqueos y los lotes de §6.4; el primer lote marca `PurgeStartedAt` en la raíz y la raíz se borra en el último). Purga **todo** el subárbol de la raíz por `NodeClosure`, de las hojas hacia la raíz, **incluidas las raíces de papelera anidadas** (descendientes enviados antes con su propia raíz), para que no quede ningún Nodo huérfano; esas raíces anidadas desaparecen también del listado de la papelera: borra Versiones (`RemoveReferenceAsync`, descuento de cuota), `NodeClosure` y Nodos del lote; eventos `NodePurged` y `FileVersionPurged` (motivo `Trash`); los Blobs quedan para el GC.
 
 ### 6.8 Retención
 `RunRetention` (diario por defecto, con `IMaintenanceLock`):
@@ -561,14 +588,18 @@ Decisión del usuario: recalcula las referencias desde `FileVersion` (no se fía
 
 Los Blobs `Pending` **nunca** son candidatos del sweep (no pueden tener referencias: un commit exige `Present`).
 
-**Reservas abandonadas**: un `Pending` con `ReservedAt <= ahora - gracia` (el escritor cayó entre la reserva y la confirmación) pasa a `Deleting` bajo bloqueo con `TryBeginDeleteAbandonedAsync`, y se borran el objeto (si existe) y la fila. Si el escritor siguiera vivo, su `ConfirmAsync` no encuentra `Pending` y responde `Unavailable`: reintenta desde la reserva.
+`MarkAsync` **no** marca filas `Pending` (no tienen `OrphanedAt`); las atiende la recogida de reservas abandonadas.
 
-**Objetos sueltos**: `ListAsync` del motor contra el índice; los hashes sin **ninguna** fila (ni `Pending`) se anotan en `StrayObject` con `FirstSeenAt`. Pasada la gracia, `TryClaimStrayAsync` inserta una fila `Deleting` solo si no existe ninguna (si un escritor ha reservado o registrado el Blob, se descarta), borra el objeto y la fila. Como el escritor reserva **antes** del PUT, un objeto recién subido siempre tiene fila y no puede ser suelto.
+**Reservas abandonadas**: un `Pending` con `ReservedAt <= ahora - gracia` (el escritor cayó entre la reserva y la confirmación) pasa a `Deleting` (con `DeletingSince`) bajo bloqueo con `TryBeginDeleteAbandonedAsync`, y se borran el objeto (si existe) y la fila. Si el escritor siguiera vivo, su `ConfirmAsync` no encuentra `Pending` y responde `Unavailable`: reintenta desde la reserva.
+
+**Objetos sueltos**: `ListAsync` del motor contra el índice; los hashes sin **ninguna** fila (ni `Pending`) se anotan en `StrayObject` con `FirstSeenAt`. Pasada la gracia, `TryClaimStrayAsync` inserta una fila `Deleting` (con `DeletingSince`) solo si no existe ninguna (si un escritor ha reservado o registrado el Blob, se descarta), borra el objeto y la fila. Como el escritor reserva **antes** del PUT, un objeto recién subido siempre tiene fila y no puede ser suelto.
+
+**Borrados estancados**: si el proceso cae (p. ej. un corte de luz del portátil) entre la transición a `Deleting` y `CompleteDeleteAsync`, la fila se quedaría en `Deleting` y `ReserveAsync`/`ConfirmAsync` responderían `Unavailable` para ese hash indefinidamente. Por eso cada pasada del GC retoma, con `ListStalledDeletionsAsync`, **toda** fila `Deleting` con `DeletingSince <= ahora - BlobGcResumeAfter` (1 h por defecto), venga del sweep, de una reserva abandonada o de un objeto suelto: repite `IBlobStore.DeleteAsync` (idempotente) y `CompleteDeleteAsync`. Es seguro porque una fila `Deleting` no tiene ni puede adquirir referencias y nunca vuelve a `Present` **(decisión local)**.
 
 **Por qué no pierde datos con subidas concurrentes**. Invariante: *si existe una referencia a un Blob, el Blob está `Present` y su objeto existe en el motor*. Se mantiene porque:
 1. Toda transición de estado de una fila de Blob se hace con la fila bloqueada (`ReserveAsync`, `ConfirmAsync`, `LockAsync` del commit y del registro de miniaturas, `TryBeginDeleteAsync`, `TryBeginDeleteAbandonedAsync`, `TryClaimStrayAsync`).
 2. Solo se referencia un Blob `Present` (commit de Versión y registro de miniatura comprueban el estado bajo el bloqueo).
-3. Un Blob solo pasa de `Present` a `Deleting` si, bajo el bloqueo, no tiene referencias y la marca supera la gracia; desde `Deleting` nunca vuelve a `Present`: la fila se borra tras borrar el objeto.
+3. Un Blob solo pasa de `Present` a `Deleting` si, bajo el bloqueo, no tiene referencias y la marca supera la gracia (`ReserveAsync` y `ConfirmAsync` limpian `OrphanedAt`, así que un Blob que se vuelve a subir o enlazar no se borra antes de otra gracia completa); desde `Deleting` nunca vuelve a `Present`: la fila se borra tras borrar el objeto, también si el proceso cae a mitad (borrados estancados).
 4. El escritor **reserva antes del PUT** y la confirmación **no inserta filas**: si el GC empezó a borrar ese hash, la reserva o la confirmación devuelven `Unavailable` y el escritor reintenta desde la reserva. Por eso el intercalado "el sweep pone `Deleting` → el escritor termina el PUT → el sweep borra el objeto y la fila → el escritor registra `Present`" ya no es posible: el último paso es una confirmación sin fila, que responde `Unavailable` y no crea nada.
 5. Un objeto sin fila solo se borra si no hay ninguna fila (ni `Pending`) bajo la inserción atómica de `TryClaimStrayAsync`.
 El test de propiedades (§10, issue 0064) genera estos intercalados de forma explícita.
@@ -579,20 +610,20 @@ El GC no corre a la vez que otro GC (`IMaintenanceLock`). Estadísticas en `Main
 Decisión del usuario: solo imágenes (Q5); WebP de lado máximo 256 px (S) y 1024 px (M); trabajo asíncrono tras el alta de Versión, sin bloquear la subida; icono genérico si falla.
 1. El manejador de `FileVersionCreated` encola una `ThumbnailTask(Pending)` por Blob nuevo (idempotente por hash: un Blob deduplicado se procesa una vez).
 2. El trabajador de `DeviceCloud.Jobs` reclama tareas (`FOR UPDATE SKIP LOCKED`), lee la cabecera del Blob y llama a `Probe`. Si no es una imagen soportada → `Unsupported`.
-3. Genera S y M (respeta la orientación EXIF, elimina metadatos, sin ampliar imágenes pequeñas), guarda cada WebP con `StoreBlob` (mismo protocolo de reserva) y registra las filas `Thumbnail` en una transacción que bloquea el Blob WebP y exige que esté `Present` (si no, reintenta) → `Ready`.
+3. Genera S y M (respeta la orientación EXIF, elimina metadatos, sin ampliar imágenes pequeñas), guarda cada WebP con `StoreBlob` (mismo protocolo de reserva) y registra las filas `Thumbnail` en una transacción que bloquea, en orden de hash, el **Blob de origen** y los Blobs WebP. Exige que todos estén `Present`: si el origen está `Deleting` o ya no existe, descarta las miniaturas (los WebP quedan huérfanos y los recoge el GC) y la tarea termina; si un WebP no está `Present`, reintenta. Así el sweep del origen, que borra sus filas `Thumbnail` con la fila del origen bloqueada, nunca deja una `Thumbnail` sin origen → `Ready`.
 4. Límites **(decisión local)**: origen de hasta `ThumbnailMaxSourceBytes` (256 MiB) y `ThumbnailMaxSourcePixels` (100 megapíxeles, contra bombas de descompresión), 60 s por imagen. Fallo → reintento con espera creciente hasta 3 intentos → `Failed`.
 5. `GET /api/nodes/{id}/thumbnail?size=s|m` sirve la miniatura de la Versión actual (o `versionId`); si no está lista, `404 thumbnail_not_available` con `status` (`pending`, `failed`, `unsupported`) y la PWA muestra el icono genérico.
 6. Las miniaturas se borran con su Blob de origen (sweep) y su Blob derivado queda huérfano para el GC.
 7. **HEIC**: depende del spike 0065. Si no hay decodificador viable, HEIC queda `Unsupported` y la pregunta sigue abierta ([Q41](../research/04-handoff-especificador.md#preguntas-abiertas)).
 
 ### 6.11 Usuarios desactivados: reacción, reasignación y borrado definitivo
-- **`UserDeactivated`**: Storage marca `OwnerInactiveSince` en los Espacios del usuario (no borra ni bloquea nada; sin credenciales, el usuario ya no puede operar). `GET /api/spaces?ownerInactive=true` los lista para el admin. **`UserReactivated`** limpia la marca. La reconciliación corrige marcas perdidas.
+- **`UserDeactivated`**: Storage marca `OwnerInactiveSince` en los Espacios del usuario (no borra ni bloquea nada; sin credenciales, el usuario ya no puede operar). `GET /api/spaces?ownerInactive=true` los lista para el admin. **`UserReactivated`** limpia la marca y llama a `EnsurePersonalSpace` (§6.2) por si su Espacio personal se reasignó o eliminó. La reconciliación corrige marcas perdidas.
 - **Reasignación** (`POST /api/admin/users/{id}/spaces/reassign {toUserId}`): solo si el usuario está `Deactivated` y el destino `Active`. En una transacción, todos sus Espacios pasan al nuevo propietario; el personal pasa a `Kind = Shared` (conserva nombre y contenido) **(decisión local)**. Las Versiones conservan su autor; los contadores de usuario no cambian (la cuota de usuario cuenta lo que cada uno subió). Eventos `SpaceOwnerChanged`, auditoría `storage.user.spaces_reassigned`.
 - **Borrado definitivo** (`DELETE /api/admin/users/{id}` con `confirmUserName`; issues 0070 en Identity y 0072 en Storage), propuesta por defecto de [Q42](../research/04-handoff-especificador.md#preguntas-abiertas):
   1. Requisitos: usuario `Deactivated` y sin Espacios propios (reasignados o eliminados antes) → si no, `409 user_owns_spaces`.
   2. Storage borra `UserQuota` y `UsageCounter(User)`. Las Versiones conservan `UploadedByUserId` (dejan de contar para la cuota de ningún usuario, pero siguen contando para la del Espacio).
   3. Storage llama a `IIdentityUserLifecycle.PurgeUserAsync(userId)`: Identity revoca lo que quede, borra credenciales, Invitaciones, Códigos de vinculación, Dispositivos y Tokens, y deja una **lápida** del usuario (`Status = Purged`, `UserName` liberado como `deleted-<id>`, `DisplayName` conservado para mostrar la autoría y la auditoría). Publica `UserPurged`.
-  4. Los pasos son idempotentes: si el paso 3 falla, repetir la petición completa el borrado.
+  4. Los pasos son idempotentes: si el paso 3 falla, repetir la petición completa el borrado; si el usuario ya está `Purged` (se perdió la respuesta), la petición repetida termina la limpieza de Storage y responde `204` sin exigir `confirmUserName`.
   5. Auditoría `storage.user.purged` e `identity.user.purged`.
 
 ### 6.12 Eliminación de un Espacio
@@ -669,6 +700,8 @@ Expuestos por `IStorageSettings`, leídos de configuración (sección `Storage`)
 | `DefaultVersioning` (`Enabled`, `MaxVersions`, `MaxAgeDays`) | `true`, 10, 90 | 1–1000, 1–3650 | Usuario (Q7) |
 | `DefaultTrashDays` | 30 | 1–3650 | Usuario (Q7) |
 | `BlobGcGracePeriod` | 7 días | 1–90 días | Usuario |
+| `BlobGcResumeAfter` (retomar borrados `Deleting` estancados) | 1 h | 5 min–7 días | Decisión local |
+| `TransactionRetry` (`MaxAttempts`, `BaseDelay`) | 3, 50 ms | 1–10, 10–1000 ms | Decisión local |
 | `DefaultUserQuotaBytes` | null (sin límite) | ≥ 0 o null | Decisión local |
 | `QuotaWarningPercent` | 80 | fijo | Usuario (Q3) |
 | `MaxNodeDepth` | 128 | 16–512 | Decisión local |
@@ -730,7 +763,7 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 | `POST /api/admin/storage/maintenance/{kind}` | - | `202 {runId}` | `403`, `404` (tipo desconocido), `409 maintenance_already_running` |
 | `GET /api/admin/storage/maintenance` | `?kind=` | `200 [MaintenanceRun]` | `403` |
 
-Códigos HTTP **(decisión local)**: `507 quota_exceeded` (Insufficient Storage, como Nextcloud); `503 blob_unavailable` con `Retry-After` en las fachadas que lo propagan a E4.
+Códigos HTTP **(decisión local)**: `507 quota_exceeded` (Insufficient Storage, como Nextcloud); `503 blob_unavailable` con `Retry-After` en las fachadas que lo propagan a E4; `503 storage_busy` con `Retry-After` cuando se agotan los reintentos por interbloqueo o serialización (§6.4), en cualquier endpoint de Storage.
 
 MCP: E2 no expone tools. Las de ADR-0009 sobre el árbol (`list_nodes`, `get_versions`, `restore_version`, `delete_node`…) se especifican en E8 sobre estos casos de uso.
 
@@ -742,7 +775,7 @@ MCP: E2 no expone tools. Las de ADR-0009 sobre el árbol (`list_nodes`, `get_ver
 | Aplicación | Cada caso de uso con fakes de puertos: camino feliz, cada código de error, permiso denegado (con la política provisional) y auditoría emitida; manejadores de eventos idempotentes | `tests/Unit` |
 | Contrato | Suite abstracta de `IBlobStore` (de 0001, ampliada en 0046) heredada por FileSystem y S3 (perfiles SeaweedFS y RustFS) | `tests/Contracts` |
 | Propiedades del GC | **Modelo con operaciones concurrentes** (reservar, PUT y confirmar Blob, confirmar Versión, purgar, retención, mark, sweep, reservas abandonadas, objetos sueltos, avance del reloj), incluido el intercalado explícito sweep/PUT de §6.9 contra la implementación real con PostgreSQL (Testcontainers) y el adaptador FileSystem: nunca se borra un Blob referenciado, toda Versión confirmada sigue siendo legible, todo huérfano pasada la gracia acaba borrado | `tests/Integration` (CsCheck o FsCheck) |
-| Integración | Repositorios y migraciones con PostgreSQL; unicidad de nombres y `NodeClosure` bajo concurrencia; protocolo de bloqueo de §6.4 (alta de Versión o creación de carpeta contra envío a la papelera, mover contra papelera, restaurar contra purga); contadores de uso con commits concurrentes (sin superar la cuota); flujos HTTP con `WebApplicationFactory` + PostgreSQL + FileSystem; trabajos de mantenimiento; manejadores de eventos de Identity | `tests/Integration` |
+| Integración | Repositorios y migraciones con PostgreSQL; unicidad de nombres y `NodeClosure` bajo concurrencia; protocolo de bloqueo y orden global de §6.4 (alta de Versión o creación de carpeta contra envío a la papelera, mover contra papelera, restaurar contra purga, alta de Versión contra purga, retención, purga y mark solapados) sin `500` y con reintento ante `40P01`; contadores de uso con commits concurrentes (sin superar la cuota); flujos HTTP con `WebApplicationFactory` + PostgreSQL + FileSystem; trabajos de mantenimiento; manejadores de eventos de Identity | `tests/Integration` |
 | Arquitectura | `Storage.Domain` sin EF Core ni ASP.NET Core; Storage solo usa `Identity.Contracts`, `Audit.Contracts` y `Authorization.Contracts` de otros módulos; la autorización provisional solo usa `Storage.Contracts` e `Identity.Contracts`; los adaptadores de BlobStore solo referencian Storage | `tests/Architecture.Tests` |
 | E2E | Ninguno en E2 (sin pantallas). E5 cubre el explorador | - |
 

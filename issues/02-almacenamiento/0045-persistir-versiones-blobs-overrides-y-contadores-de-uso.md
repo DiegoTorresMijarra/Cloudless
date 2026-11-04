@@ -16,8 +16,9 @@ ADR-0004 guarda `Node → FileVersion → Blob(hash)` en PostgreSQL y exige inte
 - Puertos `IFileVersionRepository`, `INodeVersioningOverrideRepository`, `IBlobIndex` (sin las operaciones de GC, que llegan en 0063), `IUsageCounterStore` e `IUserQuotaRepository` (firmas de §3.1).
 - Migración con `FileVersion`, `Blob`, `NodeVersioningOverride`, `UserQuota` y `UsageCounter`.
 - Índice único parcial "como mucho una `IsCurrent` por `NodeId`"; índices por `BlobHash` y por `UploadedByUserId`.
-- Estados del Blob `Pending`, `Present` y `Deleting` y columna `ReservedAt`.
-- `IBlobIndex.ReserveAsync` (antes del PUT, con la fila bloqueada: sin fila → `Pending`; `Pending` → renueva `ReservedAt`; `Present` → `AlreadyPresent`; `Deleting` → `Unavailable`) y `ConfirmAsync` (después del PUT: `Pending`/`Present` → `Present`; sin fila o `Deleting` → `Unavailable`; **nunca inserta**), `LockAsync` (`SELECT … FOR UPDATE`), `AddReferenceAsync` (`RefCount++`, `OrphanedAt = null`) y `RemoveReferenceAsync`.
+- Estados del Blob `Pending`, `Present` y `Deleting` y columnas `ReservedAt` y `DeletingSince` (se fija en toda transición a `Deleting`).
+- `LockManyAsync` (varias filas de Blob en orden de hash, orden global de storage.md §6.4); los contadores se bloquean en orden de (`ScopeType`, `ScopeId`).
+- `IBlobIndex.ReserveAsync` (antes del PUT, con la fila bloqueada: sin fila → `Pending`; `Pending` → renueva `ReservedAt`; `Present` → `AlreadyPresent` y limpia `OrphanedAt`; `Deleting` → `Unavailable`) y `ConfirmAsync` (después del PUT: `Pending`/`Present` → `Present` y limpia `OrphanedAt`; sin fila o `Deleting` → `Unavailable`; **nunca inserta**), `LockAsync` (`SELECT … FOR UPDATE`), `AddReferenceAsync` (`RefCount++`, `OrphanedAt = null`) y `RemoveReferenceAsync`.
 - `IUsageCounterStore.TryAddAsync` como actualización condicional atómica (`UPDATE … SET UsedBytes = UsedBytes + @d WHERE … AND (@quota IS NULL OR UsedBytes + @d <= @quota) RETURNING …`), `SubtractAsync` y `RecomputeAsync` (suma de `FileVersion.Size`).
 - `FindNearestAsync` del override por `NodeClosure` (ancestro más cercano).
 
@@ -65,6 +66,11 @@ Escenario: deriva corregida
   Dado un contador de Espacio con 50 bytes y Versiones que suman 70
   Cuando se llama a RecomputeAsync
   Entonces el contador queda en 70 y devuelve una deriva de 20
+
+Escenario: reservar un Blob huérfano lo protege
+  Dado un Blob H Present con OrphanedAt hace 8 días
+  Cuando se llama a ReserveAsync con H
+  Entonces devuelve AlreadyPresent y OrphanedAt queda vacío
 
 # Sin principal: el caso de permiso denegado no aplica a este issue.
 ```

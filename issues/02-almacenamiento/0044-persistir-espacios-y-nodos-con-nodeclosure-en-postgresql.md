@@ -20,6 +20,9 @@ ADR-0006 fija PostgreSQL con EF Core, un esquema por módulo, una tabla de claus
 - `LockTreeAsync` con `pg_advisory_xact_lock` sobre el Espacio.
 - Primitivas del protocolo de bloqueo de [storage.md §6.4](../../docs/modules/storage.md#64-crear-mover-y-renombrar-nodos): `LockParentForInsertAsync` (`FOR SHARE` del padre y comprobación de `Active` bajo el bloqueo), `LockForUpdateAsync` (una fila) y `LockSubtreeForUpdateAsync` (`FOR UPDATE` del subárbol en orden de `Id`); las operaciones de papelera cambian el estado con una sentencia posterior a la toma de bloqueos, que relee `NodeClosure`.
 - Columna `Node.PurgeStartedAt`.
+- **Orden global de bloqueos** de storage.md §6.4 en el repositorio: `LockNodesInOrderAsync` (varios Nodos en orden ascendente de `Id`, cada uno con su modo) y lotes de purga que solo bloquean la raíz y las filas del lote a partir del segundo.
+- **Reintento** en `IStorageUnitOfWork`: ante `40P01` o `40001` deshace y repite la transacción entera (hasta `TransactionRetry.MaxAttempts`, espera exponencial con jitter); al agotarse lanza `StorageBusyException`, que la API traduce a `503 storage_busy` con `Retry-After`.
+- Gancho de pruebas en el harness para pausar una transacción tras tomar un bloqueo, de modo que los escenarios "a la vez" de 0053, 0055, 0061 y 0062 fuercen el intercalado de forma determinista.
 - Operaciones de papelera sobre el subárbol (`TrashSubtreeAsync`, `RestoreSubtreeAsync`) y listado paginado por `NormalizedName` (keyset).
 - Registro del módulo en el Host (`AddStorageModule`) y aplicación de migraciones al arrancar (mismo criterio que 0017).
 
@@ -67,6 +70,21 @@ Escenario: insertar bajo un padre que se acaba de enviar a la papelera
   Dado una transacción B que ha marcado "Fotos" como Trashed y aún no ha confirmado
   Cuando una transacción A llama a LockParentForInsertAsync sobre "Fotos" y B confirma
   Entonces A espera a B y recibe node_in_trash
+
+Escenario: sin interbloqueo entre el bloqueo ordenado de dos Nodos y el bloqueo de un subárbol
+  Dado una carpeta P y un File F bajo P con Id(F) < Id(P)
+  Cuando una transacción bloquea P (FOR SHARE) y F (FOR UPDATE) con LockNodesInOrderAsync y otra ejecuta LockSubtreeForUpdateAsync sobre P a la vez (pausadas con el gancho del harness)
+  Entonces ambas terminan sin error 40P01, una después de la otra
+
+Escenario: interbloqueo forzado y reintento
+  Dado dos transacciones que el harness hace bloquear dos filas en orden inverso dentro de IStorageUnitOfWork
+  Cuando PostgreSQL aborta una con 40P01
+  Entonces la unidad de trabajo la repite y ambas terminan bien
+
+Escenario: reintentos agotados
+  Dado una transacción que falla con 40P01 en todos los intentos (forzado desde el harness)
+  Cuando se agotan TransactionRetry.MaxAttempts
+  Entonces se lanza StorageBusyException y un endpoint de prueba responde 503 storage_busy con Retry-After
 
 # Sin principal: el caso de permiso denegado no aplica a este issue.
 ```

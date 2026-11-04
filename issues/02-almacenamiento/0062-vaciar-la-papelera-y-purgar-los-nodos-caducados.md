@@ -17,6 +17,7 @@ Decisión del usuario: papelera de 30 días por defecto; las Versiones de Nodos 
 - `EmptyTrash` (`POST /api/spaces/{id}/trash/empty` con `confirm`), permiso `admin` sobre el Nodo raíz.
 - `PurgeExpiredTrash`: trabajo diario registrado en la infraestructura de 0060; raíces con `TrashedAt + TrashDays < ahora`.
 - Bloqueos de storage.md §6.4; el primer lote marca `PurgeStartedAt` en la raíz y la raíz se borra en el último; `RestoreFromTrash` sobre una raíz con `PurgeStartedAt` responde `409 purge_in_progress` (0061 se amplía con este error).
+- Purga de **todo** el subárbol por `NodeClosure`, de las hojas a la raíz, incluidas las raíces de papelera anidadas (sin Nodos huérfanos). El primer lote bloquea el subárbol entero y los siguientes solo la raíz y las filas del lote. Orden global de bloqueos: Nodos, después Blobs en orden de hash y después contadores.
 - Purga por lotes con `PurgeTrashedSubtreeAsync`: Versiones, `RemoveReferenceAsync`, descuento de cuota, `NodeClosure` y Nodos.
 - Eventos `NodePurged` y `FileVersionPurged` (motivo `Trash`); auditoría `storage.node.purged`, `storage.trash.emptied` y `storage.trash.expired` (agregada).
 
@@ -69,6 +70,16 @@ Escenario: restaurar y purgar a la vez
   Dado "Docs" en la papelera
   Cuando llegan a la vez la restauración y DELETE /api/trash/{Docs} con confirm true
   Entonces una de las dos gana entera: o "Docs" queda activa con todas sus Versiones, o desaparece entera; nunca a medias
+
+Escenario: raíces de papelera anidadas
+  Dado /A/B, con B enviada a la papelera y después A
+  Cuando se purga A
+  Entonces desaparecen A, B y todos sus descendientes, y B ya no aparece en la papelera
+
+Escenario: purga contra alta de Versión sobre el mismo Blob
+  Dado "Fotos" en la papelera con una Versión de Blob H, y un alta de Versión de otro fichero con H en una carpeta activa
+  Cuando ambas transacciones se cruzan (gancho de 0044)
+  Entonces ninguna termina en 500: las dos terminan, en un orden u otro, y RefCount de H es correcto tras el mark
 ```
 
 ## Tests requeridos

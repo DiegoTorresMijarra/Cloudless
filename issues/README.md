@@ -91,11 +91,11 @@ Especificación del módulo: [docs/modules/storage.md](../docs/modules/storage.m
 | [0060](02-almacenamiento/0060-programar-los-trabajos-de-mantenimiento-y-aplicar-la-retencion.md) | Trabajos de mantenimiento y retención | M | 0051, 0054, 0056, 0059 |
 | [0061](02-almacenamiento/0061-enviar-nodos-a-la-papelera-y-restaurarlos.md) | Papelera y restauración | M | 0053, 0055 |
 | [0062](02-almacenamiento/0062-vaciar-la-papelera-y-purgar-los-nodos-caducados.md) | Vaciado y caducidad de la papelera | M | 0060, 0061 |
-| [0063](02-almacenamiento/0063-recolectar-blobs-huerfanos-con-mark-and-sweep.md) | GC de Blobs (mark and sweep) | M | 0060 |
+| [0063](02-almacenamiento/0063-recolectar-blobs-huerfanos-con-mark-and-sweep.md) | GC de Blobs (mark and sweep) | M | 0060, 0062 |
 | [0064](02-almacenamiento/0064-probar-las-propiedades-del-gc-con-subidas-concurrentes.md) | Test de propiedades del GC con concurrencia | M | 0058, 0062, 0063 |
 | [0065](02-almacenamiento/0065-validar-la-decodificacion-heic-y-elegir-la-biblioteca-de-imagenes.md) | Spike: HEIC y biblioteca de imágenes | S | - |
 | [0066](02-almacenamiento/0066-generar-miniaturas-de-imagenes-en-segundo-plano.md) | Miniaturas de imágenes en segundo plano | M | 0057, 0064, 0065 |
-| [0067](02-almacenamiento/0067-reaccionar-a-la-desactivacion-y-reactivacion-de-usuarios.md) | Reacción a la desactivación y reactivación de usuarios | S | 0050 |
+| [0067](02-almacenamiento/0067-reaccionar-a-la-desactivacion-y-reactivacion-de-usuarios.md) | Reacción a la desactivación y reactivación de usuarios | S | 0050, 0051 |
 | [0068](02-almacenamiento/0068-eliminar-un-espacio-con-todo-su-contenido.md) | Eliminar un Espacio con su contenido | M | 0051, 0062 |
 | [0069](02-almacenamiento/0069-reasignar-los-espacios-de-un-usuario-desactivado.md) | Reasignar los Espacios de un usuario desactivado | S | 0051, 0056, 0057, 0067 |
 | [0070](02-almacenamiento/0070-anadir-el-borrado-definitivo-de-usuarios-en-identity.md) | Borrado definitivo de usuarios en Identity: lápida e `IIdentityUserLifecycle` (**propuesta, pendiente de Q42**) | M | 0033, 0048 |

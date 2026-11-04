@@ -5,7 +5,7 @@ epica: E2 Almacenamiento
 tipo: feature
 tamaño: M
 adrs: [ADR-0004, ADR-0005, ADR-0006]
-depende_de: [0060]
+depende_de: [0060, 0062]
 estado: pendiente
 ---
 
@@ -15,6 +15,8 @@ ADR-0004 exige un GC de Blobs con periodo de gracia y advierte del riesgo de per
 ## Alcance
 - Operaciones de GC de `IBlobIndex`: `CountReferencesAsync`, `MarkAsync`, `ListSweepCandidatesAsync`, `TryBeginDeleteAsync` (bloqueo de la fila, recuento bajo bloqueo, `Deleting`), `CompleteDeleteAsync`, `RecordStraysAsync`, `TryClaimStrayAsync`; tabla `StrayObject`.
 - Caso de uso `CollectGarbage`: mark (corrige `RefCount` y registra la deriva), sweep de huérfanos `Present` pasada la gracia (los `Pending` nunca son candidatos), reservas `Pending` abandonadas (`TryBeginDeleteAbandonedAsync`), detección y borrado de objetos sueltos con `IBlobStore.ListAsync` (un hash con fila `Pending` no es suelto).
+- Retomar **borrados estancados**: toda fila `Deleting` con `DeletingSince <= ahora - BlobGcResumeAfter`, venga del sweep, de una reserva abandonada o de un objeto suelto (`ListStalledDeletionsAsync`), repite `DeleteAsync` y `CompleteDeleteAsync`.
+- `MarkAsync` no marca filas `Pending`; las transacciones de mark y sweep bloquean Blobs en orden de hash y pueden solaparse con retención y purga (orden global y reintento de 0044).
 - Invariante y razonamiento de storage.md §6.9 ("Por qué no pierde datos"), incluida la reserva antes del PUT de 0045/0055.
 - Punto de extensión `IBlobHoldProvider` en `Storage.Contracts` (sin implementaciones en E2; [Q45](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 - Registro del trabajo en la infraestructura de 0060 (diario, después de retención y papelera) y tipo `gc` (`POST /api/admin/storage/maintenance/gc`).
@@ -74,6 +76,16 @@ Escenario: reserva abandonada
   Dado una reserva Pending del Blob H con ReservedAt hace 8 días
   Cuando se ejecuta CollectGarbage
   Entonces el objeto y la fila de H se borran, y una ConfirmAsync tardía de H devuelve Unavailable
+
+Escenario: caída entre la marca Deleting y CompleteDeleteAsync
+  Dado una fila Deleting con DeletingSince hace 2 horas, dejada por un proceso caído en cada una de las tres vías (sweep, reserva abandonada y objeto suelto)
+  Cuando se ejecuta CollectGarbage
+  Entonces el objeto y la fila se borran en las tres, y una ReserveAsync posterior del mismo hash vuelve a funcionar
+
+Escenario: retención, purga y mark solapados
+  Dado RunRetention, PurgeExpiredTrash y CollectGarbage ejecutándose a la vez sobre Versiones que comparten Blobs
+  Cuando terminan
+  Entonces ninguno falla con 500 ni deja la pasada a medias: cualquier 40P01 se reintenta y los contadores cuadran con RecomputeUsage
 ```
 
 ## Tests requeridos

@@ -15,7 +15,7 @@ Storage necesita valores configurables (política por defecto, papelera, gracia 
 ## Alcance
 - Puerto `IStorageSettings` en `Storage.Application` y `StorageSettingsSnapshot`.
 - Adaptador con `IOptionsMonitor` (sección `Storage`) y validación al arrancar con los rangos de §8; un valor fuera de rango impide arrancar el Host con un mensaje claro.
-- Nombres de los ajustes: `DefaultVersioning`, `DefaultTrashDays`, `BlobGcGracePeriod`, `DefaultUserQuotaBytes`, `MaxNodeDepth`, `ListPageMaxSize`, `Thumbnails.*`, `Maintenance.*`, `BlobStore.*` (storage.md §8).
+- Nombres de los ajustes: `DefaultVersioning`, `DefaultTrashDays`, `BlobGcGracePeriod`, `DefaultUserQuotaBytes`, `BlobGcResumeAfter` (1 h), `TransactionRetry` (3 intentos, 50 ms), `MaxNodeDepth`, `ListPageMaxSize`, `Thumbnails.*`, `Maintenance.*`, `BlobStore.*` (storage.md §8).
 - Valores por defecto: versionado activado, 10 versiones, 90 días; papelera 30 días; gracia del GC 7 días; cuota de usuario por defecto null; `MaxNodeDepth` 128; `ListPageMaxSize` 500; miniaturas (256 MiB, 100 MP, 60 s, 3 intentos, concurrencia 1); intervalos de §6.13; `BlobStore.Provider = FileSystem` con `RootPath = /data/blobs`.
 - `deploy/.env.example` documenta las variables (sin secretos).
 

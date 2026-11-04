@@ -18,6 +18,7 @@ Decisión del usuario: una carpeta puede marcarse «sin herencia»; entonces sol
 - Transacción con el bloqueo de `NodeAcl`; `Version + 1`; evento `InheritanceChanged`; auditoría `authorization.inheritance.cut` / `authorization.inheritance.restored`; `Clear()` de la caché.
 - `GET /api/nodes/{id}/acl` (0084) muestra `inheritanceCut` y deja de listar como heredadas las ACEs por encima de la marca (`inheritanceStopsAt`).
 - Mover (`PATCH /api/nodes/{id}`, 0053) no cambia nada en Authorization: la marca va con el Nodo.
+- **Restablecer la herencia** (`inherit: true`) reactiva ACEs de ancestros y puede dar a terceros más de lo que tiene el actor. Propuesta por defecto de [Q63](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), aplicada aquí: se exige el `share` limitado sobre las acciones que se reactivarían (unión de `Allow ∪ Deny` de las ACEs de los ancestros hasta el siguiente corte ⊆ permisos efectivos del actor); si no, `403 share_exceeds_own_permissions`. Cortar no tiene esta restricción (nunca concede).
 
 ## Fuera de alcance
 - Copiar las ACEs heredadas al cortar (no se hace en el MVP, decisión local). Explicación (0086).
@@ -49,6 +50,11 @@ Escenario: restablecer la herencia
   Cuando "lucia" envía inherit true
   Entonces responde 204, se audita authorization.inheritance.restored y "pablo" vuelve a obtener 200 sobre "Privado/notas.txt"
 
+Escenario: restablecer la herencia no concede más de lo que tiene el actor (Q63)
+  Dado "Privado" marcada, una ACE de "pablo" en "Privado" con Allow = read y share, y una ACE de "Familia" con Allow = write en la raíz del Espacio
+  Cuando "pablo" envía inherit true sobre "Privado"
+  Entonces responde 403 share_exceeds_own_permissions indicando write y la marca se conserva
+
 Escenario: permiso denegado sin share
   Dado "pablo" con Allow = read y write en "Privado"
   Cuando llama a PUT /api/nodes/{privado}/acl/inheritance
@@ -63,7 +69,7 @@ Escenario: fichero o raíz
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Aplicación | Caso de uso con fakes: errores, permiso, auditoría, idempotencia |
+| Aplicación | Caso de uso con fakes: errores, permiso, auditoría, idempotencia, `share` limitado al restablecer |
 | Integración | Tabla D de authorization.md §5.2 contra la API con PostgreSQL; mover un Nodo marcado y mover un Nodo dentro de un subárbol marcado |
 
 ## Notas de diseño

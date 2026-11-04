@@ -17,7 +17,7 @@ En E2, `StorageAdministrationPolicy` deja al `admin` las operaciones globales so
   - `CreateSpace`: superadmin; admin si el propietario es él mismo o un usuario asignado (`403 space_not_manageable`).
   - `SetSpaceQuota` y `DeleteSpace`: `CanAdministerSpaceAsync` (`403 space_not_manageable`).
   - `SetUserQuota` y `GetUserStorage`: `CanManageUserAsync` (`403 user_not_manageable`).
-  - `ReassignUserSpaces`, coherente con `ChangeSpaceOwner`: `CanManageUserAsync` sobre el origen y el destino (`403 user_not_manageable`) **y** `CanAdministerSpaceAsync` sobre cada Espacio que se reasigna (`403 space_not_manageable`); el destino nunca es el propio admin (`403 cannot_take_ownership`, Q58).
+  - `ReassignUserSpaces`, coherente con `ChangeSpaceOwner`: `CanManageUserAsync` sobre el origen y el destino (`403 user_not_manageable`) **y** `CanAdministerSpaceAsync` sobre cada Espacio que se reasigna (`403 space_not_manageable`); el destino nunca es el propio admin (`403 cannot_take_ownership`, Q58), comprobado **antes** que `user_not_manageable` (el admin no está asignado a sí mismo, así que si no se mirara antes recibiría ese otro código).
 - `SpaceCreated` añade `CreatedByUserId` (aditivo; storage.md §7.1).
 - Manejador de `SpaceCreated` en Authorization: si el creador es admin, `AdminAssignment(admin, Space, SpaceId)` con `Origin = CreatedByAdmin` y auditoría `authorization.admin_assignment.created` (`Details.origin = created_by_admin`). Idempotente.
 - Ningún llamante de `IAuthorizationService` cambia.
@@ -56,6 +56,11 @@ Escenario: reasignar Espacios no asignados
   Dado "marta" con los usuarios "pablo" (desactivado) y "nuria" asignados, pero sin asignación al Espacio personal de "pablo"
   Cuando llama a POST /api/admin/users/{pablo}/spaces/reassign con toUserId "nuria"
   Entonces responde 403 space_not_manageable y nada cambia
+
+Escenario: reasignar a sí mismo
+  Dado "marta" con rol admin y el usuario desactivado "pablo" asignado
+  Cuando llama a POST /api/admin/users/{pablo}/spaces/reassign con toUserId "marta"
+  Entonces responde 403 cannot_take_ownership y nada cambia
 
 Escenario: cuota de usuario
   Dado "marta" con "pablo" asignado y "ana" sin asignar

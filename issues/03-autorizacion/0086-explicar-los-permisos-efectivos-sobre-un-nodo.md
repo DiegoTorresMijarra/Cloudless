@@ -17,7 +17,7 @@ Decisión del usuario: un endpoint «explicar» devuelve las acciones efectivas 
 - Permiso: `share` o `admin` sobre el Nodo (`403 node_action_denied`). Errores `400 invalid_principal_type` (Token, Dispositivo u otro), `404 principal_not_found`, `404 node_not_found`.
 - `GetMyPermissions` y `GET /api/nodes/{id}/permissions/mine` (cualquier principal, con sus filtros de Token y Dispositivo): `{actions}`.
 - Interfaz **nueva** `IAuthorizationQueries` en `Authorization.Contracts` con `GetEffectiveActionsAsync` (y la firma de `AuthorizeManyAsync`, que implementa 0094), implementada por la misma clase que `IAuthorizationService`, que **no cambia** (sin métodos por defecto de interfaz: no se meten lógica en `Contracts` ni se rompen los dobles de NSubstitute/Moq).
-- **Visibilidad** (§7.7): superadmin, propietario y admin asignado ven todo; un actor con base `Acl` ve `basis: "privileged"` (razón `privileged`) en lugar de `superadmin`/`admin_assignment` y no ve id ni nombre del Nodo decisor si no tiene `read` sobre él. Las lecturas del superadmin en Espacios ajenos auditan `authorization.superadmin.access`.
+- **Visibilidad** (§7.7): superadmin, propietario y admin asignado ven todo; un actor con base `Acl` ve `basis: "privileged"` (razón `privileged`) en lugar de `superadmin`/`admin_assignment` y no ve id ni nombre del Nodo decisor ni del Nodo de corte si no tiene `read` sobre ellos (`decidingNodeId` e `inheritanceCutAt` a null; `inheritanceCut: true` sigue indicando que hubo corte). Las lecturas del superadmin en Espacios ajenos auditan `authorization.superadmin.access`.
 
 ## Fuera de alcance
 - Pantalla (E5). Explicación de un Token (E8, si se pide).

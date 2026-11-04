@@ -77,7 +77,7 @@ Escenario: revocar una ACE
 
 ## Notas de diseño
 - Exigir que también `Deny` y la ACE anterior estén dentro de los permisos del actor es una decisión local (authorization.md §7.1).
-- Con `ace_affects_self` para todos no hay ACEs autoconcedidas, así que `UnassignFromAdmin` y `UserRoleChanged` no necesitan borrar ACEs (authorization.md §7.1).
+- Con `ace_affects_self` para todos nadie se pone una ACE **a sí mismo**, así que `UnassignFromAdmin` y `UserRoleChanged` no tienen ACEs propias del admin que borrar (authorization.md §7.1). No impide la vía del «usuario títere» (un admin da ACEs a un usuario que él controla): [Q62](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
 - `GET /api/acl/templates` devuelve los nombres `reader`, `editor` y `manager`; la PWA (E5) los traduce.
 
 ## Definición de hecho

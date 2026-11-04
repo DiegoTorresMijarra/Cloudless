@@ -84,11 +84,16 @@ DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=
 - Al cerrar la épica: la suite de 0049 pasa contra la implementación nueva (salvo la regla 6), las tablas de verdad A–D de authorization.md §5.2 están cubiertas por 0075 y 0092, y 0096 confirma que el riesgo aceptado de E2 (Q37) está cerrado.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
+## Preguntas resueltas tras especificar E3
+
+| Pregunta | Qué hacer al implementar |
+|---|---|
+| ~~Q49~~ **Resuelta** (Sesión `Device` sin acciones sensibles) | Regla firme: una Sesión `Device` no ejerce `share`, `admin` ni `token.issue`, tampoco en su `DeviceRoot` (0078; ya la aplica la política provisional de 0049). No hace falta aislarla para poder quitarla |
+
 ## Preguntas abiertas que siguen vivas y afectan a E3
 
 | Pregunta | Qué hacer al implementar |
 |---|---|
-| Q49 (Sesión `Device` sin acciones sensibles) | Aplicar la propuesta por defecto (0078); aislarla para poder quitarla si se rechaza |
 | Q50 (propietario inmune a `deny`) | Implementar como está; es una aclaración pendiente de registrar en un ADR nuevo |
 | Q51 (principal de ACE solo usuario o grupo) | Implementar solo `User` y `Group` |
 | Q52 (asignación automática al crear usuarios o Espacios) | Propuesta por defecto (0080, 0081) |

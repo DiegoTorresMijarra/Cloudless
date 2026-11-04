@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0007: un Token nunca supera a su dueño (scopes ∩ usuario) y un Dispositivo actúa como su usuario limitado a su `DeviceRoot` y a los destinos de sus Jobs. Decisiones del usuario: los Tokens y los clientes OAuth de IA nunca ejercen `share`, `admin` ni `token.issue` ([Q26](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); E3 aplica a las Sesiones `Device` la propuesta por defecto de [Q49](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (tampoco las ejercen). `CurrentPrincipal.SessionKind` (0022) y la regla 3 de 0049 se conservan. Ver [authorization.md §5.1, paso 3, y tabla A](../../docs/modules/authorization.md#52-tablas-de-verdad).
+ADR-0007: un Token nunca supera a su dueño (scopes ∩ usuario) y un Dispositivo actúa como su usuario limitado a su `DeviceRoot` y a los destinos de sus Jobs. Decisiones del usuario: los Tokens y los clientes OAuth de IA nunca ejercen `share`, `admin` ni `token.issue` ([Q26](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); las Sesiones `Device` tampoco las ejercen, ni siquiera en su `DeviceRoot` ([Q49](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). `CurrentPrincipal.SessionKind` (0022) y la regla 3 de 0049 se conservan. Ver [authorization.md §5.1, paso 3, y tabla A](../../docs/modules/authorization.md#52-tablas-de-verdad).
 
 ## Alcance
 - Filtros definitivos del paso 3 de §5.1, en este orden: acciones sensibles (Token, `OAuthClient` y `Device` → `Denied(SensitiveActionNotAllowed)`), alcance del Token (`ScopeActions` y subárbol de `ScopeNodeIds` con `IStorageQueries.IsInSubtreeAsync` → `OutOfTokenScope`), alcance del Dispositivo (`ListDeviceRootIdsAsync` ∪ raíces de los `IDeviceReachContributor` → `OutOfDeviceReach`); después, evaluación como el usuario propietario con la ACL (intersección real con lo que el usuario tiene por ACL, no solo por propiedad).
@@ -65,7 +65,7 @@ Escenario: Dispositivo de un usuario sin permisos en el destino
 | Integración | Principales reales de E1 (Sesión PWA, Sesión `OAuthClient` de prueba, Dispositivo vinculado, Token) contra endpoints de Storage con PostgreSQL |
 
 ## Notas de diseño
-- Q49 sigue abierta: E3 aplica su propuesta por defecto. Si el usuario la rechaza, basta con quitar `Device` del primer filtro.
+- Q49 resuelta por el usuario: regla firme, la Sesión `Device` no ejerce acciones sensibles en ningún Nodo, tampoco en su `DeviceRoot` (ya lo hacía la política provisional de 0049).
 - La decisión sobre una acción sensible no consulta la ACL: se deniega antes (no revela si el usuario la tendría).
 
 ## Definición de hecho

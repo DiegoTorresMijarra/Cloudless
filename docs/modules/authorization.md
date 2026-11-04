@@ -41,7 +41,7 @@ Se usan los términos del [glosario](../research/01-glosario.md) (Principal, Rol
 | **Asignación de admin** (`AdminAssignment`) | Relación `(admin, Espacio)` o `(admin, usuario)` que fija el alcance de un `admin` (glosario: Admin delegado). La gestiona el `superadmin` |
 | **Base de la decisión** | Motivo de un `Allowed`: `Owner` (propietario del Espacio), `Superadmin`, `AdminAssignment` (admin asignado al Espacio) o `Acl` |
 | **Acceso privilegiado** | Acceso permitido con base `Superadmin` en un Espacio ajeno o con base `AdminAssignment`. Se audita (agregado, §8.3) |
-| **Acciones sensibles** | `share`, `admin` y `token.issue`. Nunca las ejerce un Token ni una Sesión `OAuthClient` ([Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) ni, por la propuesta por defecto de [Q49](../research/04-handoff-especificador.md#preguntas-abiertas), una Sesión `Device` |
+| **Acciones sensibles** | `share`, `admin` y `token.issue`. Nunca las ejerce un Token, una Sesión `OAuthClient` ([Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) ni una Sesión `Device` ([Q49](../research/04-handoff-especificador.md#preguntas-abiertas)), tampoco en su `DeviceRoot` |
 | **Plantilla de permisos** | Conjunto con nombre de acciones (Lector, Editor, Gestor) que la PWA ofrece para rellenar una ACE. No es un permiso nuevo: la ACE guarda las acciones explícitas |
 
 ## 2. Modelo de datos
@@ -308,7 +308,7 @@ Entrada: `CurrentPrincipal p`, acción `a`, Nodo `n`. `U` = `p.UserId`, `R` = `p
 1. **Caché por petición** (§5.5): si ya se decidió `(p, a, n)` en esta petición, se devuelve.
 2. **Ubicación**: `IStorageQueries.GetNodeLocationAsync(n)`. Si no existe → `Denied(NodeNotFound)`.
 3. **Filtros por tipo de principal** (se aplican **antes** que el rol, igual que en E2; corrigen la literalidad de la [arquitectura §4](../research/03-arquitectura-propuesta.md#4-autorización), que pone al superadmin primero):
-   1. **Acciones sensibles**: si `a ∈ {share, admin, token.issue}` y el principal es un Token, una Sesión `OAuthClient` o una Sesión `Device` → `Denied(SensitiveActionNotAllowed)`. Tokens y `OAuthClient`: [Q26](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta). `Device`: propuesta por defecto de [Q49](../research/04-handoff-especificador.md#preguntas-abiertas), que E3 aplica.
+   1. **Acciones sensibles**: si `a ∈ {share, admin, token.issue}` y el principal es un Token, una Sesión `OAuthClient` o una Sesión `Device` → `Denied(SensitiveActionNotAllowed)`. Tokens y `OAuthClient`: [Q26](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta). `Device`, también en su `DeviceRoot`: [Q49](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta, decisión del usuario).
    2. **Token**: `a ∈ ScopeActions` y `n` en el subárbol de algún `ScopeNodeIds` (`IStorageQueries.IsInSubtreeAsync`); si no → `Denied(OutOfTokenScope)`. Un `scopeNodeId` que ya no existe no concede nada.
    3. **Dispositivo**: `n` en el subárbol de alguno de sus `DeviceRoot` (`ListDeviceRootIdsAsync`) o de las raíces que aporten los `IDeviceReachContributor` (E4: destinos de sus Jobs); si no → `Denied(OutOfDeviceReach)`.
    4. Superados los filtros, el principal se evalúa **como su usuario** `U` (intersección, ADR-0007).
@@ -333,7 +333,7 @@ Entrada: `CurrentPrincipal p`, acción `a`, Nodo `n`. `U` = `p.UserId`, `R` = `p
 | Usuario | `Pwa` | cualquiera | - | Evaluar |
 | Usuario | `OAuthClient` | sí | - | `Denied(SensitiveActionNotAllowed)` |
 | Usuario | `OAuthClient` | no | - | Evaluar |
-| Dispositivo | `Device` | sí | - | `Denied(SensitiveActionNotAllowed)` (Q49, propuesta) |
+| Dispositivo | `Device` | sí | - | `Denied(SensitiveActionNotAllowed)` (Q49, resuelta) |
 | Dispositivo | `Device` | no | `n` fuera de `DeviceRoot` y destinos | `Denied(OutOfDeviceReach)` |
 | Dispositivo | `Device` | no | `n` dentro | Evaluar |
 | Token | - | sí | - | `Denied(SensitiveActionNotAllowed)` |
@@ -728,5 +728,5 @@ Columnas, agregación, retención y consulta de §8.3–§8.5. `IAuditLog` manti
 | [Q25](../research/04-handoff-especificador.md#preguntas-abiertas) / [Q26](../research/04-handoff-especificador.md#preguntas-abiertas) | Acciones sensibles denegadas a Tokens y `OAuthClient`; con qué principal se ejecuta una acción aprobada lo decide E8 |
 | [Q38](../research/04-handoff-especificador.md#preguntas-abiertas) | Si se permite mover entre Espacios, `NodeAcl.SpaceId` y las asignaciones por Espacio tendrán que actualizarse |
 | [Q43](../research/04-handoff-especificador.md#preguntas-abiertas) | La retención de auditoría acota el volumen; el resumen por Ejecución es de E4 |
-| [Q49](../research/04-handoff-especificador.md#preguntas-abiertas) | E3 aplica la propuesta por defecto (Sesión `Device` sin acciones sensibles) |
+| [Q49](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: la Sesión `Device` no ejerce acciones sensibles, tampoco en su `DeviceRoot` (regla firme, 0078) |
 | [Q50](../research/04-handoff-especificador.md#preguntas-abiertas)–[Q63](../research/04-handoff-especificador.md#preguntas-abiertas) | Preguntas nuevas de E3, con su propuesta por defecto aplicada |

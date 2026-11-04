@@ -15,7 +15,7 @@ El panel de administración es visible por rol desde cualquier dispositivo (requ
 ## Alcance
 - En la sección de administración de 0036, dos pantallas mínimas:
   - **Grupos** (superadmin y admin): listado, alta, renombrado, borrado (con la confirmación de `aceCount`), detalle con miembros, añadir y quitar miembros. Un admin solo ve los grupos que gestiona y solo puede añadir sus usuarios asignados; nadie puede añadirse a sí mismo (la PWA no lo ofrece y muestra el error `cannot_add_self`, [Q61](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
-  - **Asignaciones** (solo superadmin): en el detalle de un usuario `admin`, sus Espacios y usuarios asignados con su origen; asignar y quitar. Los Espacios que cuentan por su propietario (`origin: owner_assigned`, [Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)) se muestran aparte, con el usuario por el que llegan y sin botón de quitar (se quitan quitando la asignación de ese usuario). Un admin ve sus propias asignaciones (`GET /api/me/assignments`) en solo lectura.
+  - **Asignaciones** (solo superadmin): en el detalle de un usuario `admin`, sus Espacios y usuarios asignados con su origen; asignar y quitar. Los Espacios que cuentan por su propietario (`origin: owner_assigned`, [Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)) se muestran aparte, con el usuario por el que llegan y sin botón de quitar (se quitan quitando la asignación de ese usuario). Si el superadmin intenta quitar la asignación explícita de un Espacio que el admin sigue alcanzando por su propietario, la API responde `409 space_reachable_via_user` con `viaUserId` y la pantalla lo explica: «Este admin sigue llegando a este Espacio porque tiene asignado a su propietario, {usuario}. Quita primero esa asignación» (decisión del usuario en la revisión del PR #8). En los grupos, la PWA tampoco ofrece quitarse a uno mismo (`cannot_remove_self`, Q68). Un admin ve sus propias asignaciones (`GET /api/me/assignments`) en solo lectura.
 - Mensajes para `403 group_not_manageable`, `403 user_not_manageable`, `409 group_name_taken`, `409 confirmation_required`, `409 not_an_admin` y `409 target_not_assignable`.
 - Visibilidad por rol: un `user` no ve las entradas de menú.
 
@@ -48,6 +48,11 @@ Escenario: borrar un grupo con ACEs
   Dado el grupo "Familia" con ACEs
   Cuando el superadmin lo borra
   Entonces la PWA pide confirmación indicando el número de ACEs y lo borra solo si se confirma
+
+Escenario: quitar un Espacio que el admin alcanza por su propietario
+  Dado "marta" con el Espacio "Viajes" asignado explícitamente y su propietario "pablo" también asignado
+  Cuando el superadmin pulsa quitar en "Viajes"
+  Entonces la PWA muestra el mensaje de space_reachable_via_user con el nombre de "pablo" y la asignación sigue en la lista
 ```
 
 ## Tests requeridos

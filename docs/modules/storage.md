@@ -1,0 +1,718 @@
+# Módulo Storage
+
+Épica: **E2 Almacenamiento** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0004](../adr/0004-versionado-en-dominio-cas.md), [0005](../adr/0005-motor-s3-puerto-blobstore.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0012](../adr/0012-protocolo-subida-tus.md), [0013](../adr/0013-motor-backup-incremental.md), [0014](../adr/0014-cifrado.md), [0017](../adr/0017-estrategia-testing.md), [0019](../adr/0019-export-disco-externo.md) · Issues: [02-almacenamiento](../../issues/README.md#e2-almacenamiento-02-almacenamiento)
+
+> Este documento es el contrato del módulo para la épica E2. Las decisiones que no salen de los ADRs ni de las decisiones del usuario están marcadas como **(decisión local)** y se listan en el PR. Las dudas abiertas enlazan a la tabla de [04-handoff-especificador.md](../research/04-handoff-especificador.md#preguntas-abiertas).
+
+## 1. Responsabilidad y límites
+
+**Storage** es el núcleo: sabe *qué* hay guardado y *dónde* está en el árbol. Gestiona:
+- Los **Espacios** (raíces lógicas del árbol, unidad de cuota, política de versionado, papelera y permisos base), incluido el Espacio personal de cada usuario.
+- El **árbol de Nodos** (`Folder`, `File`, `DeviceRoot`) con su tabla de clausura `NodeClosure`, los nombres normalizados y las operaciones de crear, mover y renombrar.
+- Las **Versiones** (`FileVersion`) de cada `File`, la elección de la Versión actual cuando varios Dispositivos suben versiones distintas y la restauración de versiones anteriores.
+- El **índice de Blobs** (CAS, ADR-0004) y el acceso al motor a través del puerto `IBlobStore` (ADR-0005).
+- La **política de versionado y retención** por Espacio con override por carpeta, la **papelera** y su caducidad.
+- El **GC de Blobs** (mark and sweep con periodo de gracia).
+- Las **cuotas** por Espacio y por usuario (`UserQuota`, `UsageCounter`).
+- Las **miniaturas** de imágenes, generadas en segundo plano.
+- La creación automática del Espacio personal y del `DeviceRoot`, y la reacción a la desactivación de usuarios.
+- La **reasignación de la propiedad** de los Espacios de un usuario desactivado y la orquestación de su **borrado definitivo**.
+- Los trabajos de mantenimiento del almacenamiento (retención, purga de la papelera, GC, recálculo de uso, reconciliación).
+
+**No** hace (y dónde se hace):
+
+| Fuera de Storage | Dónde |
+|---|---|
+| ACL heredable, grupos, admin delegado (`AdminAssignment`) y evaluación definitiva de `Can(principal, acción, Nodo)` | Authorization, E3. E2 usa una política provisional detrás del mismo puerto (§5.1, [Q37](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Sesiones tus, staging, verificación del hash de la subida, manifiestos, Jobs y Ejecuciones | Ingest y Backup, E4. Storage les ofrece la fachada `IStorageIngestion` (§3.3) |
+| Explorador, historial de Versiones, papelera y administración de Espacios y cuotas en la PWA | E5 (E2 no tiene pantallas) |
+| Tools MCP sobre el árbol (`delete_node`, `restore_version`…) y confirmación con MRTR | E8 |
+| Avisos al usuario (cuota al 80 %, disco lleno) | Notifications, E9 (Storage solo publica `QuotaThresholdReached`) |
+| Export a disco externo y réplica | E10 y E11 (consumen eventos y fachadas de Storage) |
+| El Dispositivo como principal (vinculación, credencial, revocación) | Identity, E1 ([Q18](../research/04-handoff-especificador.md#preguntas-abiertas): se aplica la propuesta por defecto) |
+| Mover Nodos entre Espacios distintos | Fuera de E2 ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Consulta y retención de la auditoría | Audit, E3 |
+| Edición de los ajustes desde la PWA | Settings ([Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+
+### Términos del módulo
+
+Se usan los términos del [glosario](../research/01-glosario.md) (Espacio, Nodo, DeviceRoot, Versión, Versión actual, Blob, CAS, Papelera, Política de retención, GC de blobs, Dispositivo). Además, en este módulo:
+
+| Término | Definición |
+|---|---|
+| **Nodo raíz** | Nodo `Folder` sin padre que representa al Espacio en el árbol. Uno por Espacio; no se puede mover, renombrar ni enviar a la papelera como Nodo (se renombra con el Espacio) **(decisión local)** |
+| **Espacio personal** | Espacio de tipo `Personal` que se crea automáticamente para cada usuario. Como mucho uno por usuario |
+| **Política de versionado** | Política de retención del glosario ampliada con el interruptor de versionado: `(Enabled, MaxVersions, MaxAgeDays)`. Se define en el Espacio y se puede sobrescribir en una carpeta; la hereda su subárbol |
+| **Override de versionado** | Política de versionado fijada en un `Folder` o `DeviceRoot` que sustituye a la heredada para todo su subárbol |
+| **Raíz de papelera** | Nodo que el principal envió a la papelera. Sus descendientes van a la papelera con él y se restauran o purgan juntos |
+| **Huérfano** | Blob sin ninguna referencia (ni `FileVersion` ni miniatura). El GC lo marca con fecha y lo borra tras el periodo de gracia |
+| **Objeto suelto** | Objeto presente en el motor sin fila en el índice de Blobs (p. ej. una subida que falló tras el `PUT`). El GC lo trata como huérfano |
+
+## 2. Modelo de datos
+
+Esquema PostgreSQL `storage` (ADR-0006, un esquema por módulo, migraciones propias). Fechas en UTC (`timestamptz`); identificadores `uuid` v7 generados en la aplicación (mismo criterio que Identity). Los identificadores de usuario y de Dispositivo son `uuid` de Identity **sin clave foránea entre esquemas** (los módulos no comparten tablas) **(decisión local)**.
+
+### 2.1 Agregados y tablas
+
+```
+Space(Id, Name, NormalizedName, Kind{Personal|Shared}, OwnerUserId, CreatedByUserId?,
+      RootNodeId, QuotaBytes?, VersioningEnabled, MaxVersions?, MaxAgeDays?, TrashDays,
+      State{Active|Deleting}, OwnerInactiveSince?, CreatedAt, UpdatedAt, RowVersion)
+     -- único NormalizedName; único (OwnerUserId) donde Kind = Personal
+     -- CreatedByUserId null en los Espacios personales (los crea el sistema)
+
+Node(Id, SpaceId, ParentId?, Kind{Folder|File|DeviceRoot}, Name, NormalizedName, DeviceId?,
+     State{Active|Trashed}, TrashedAt?, TrashedBy?, TrashRootId?, CreatedAt, UpdatedAt, RowVersion)
+     -- único (ParentId, NormalizedName) entre los Active (índice parcial)
+     -- único (SpaceId) donde ParentId es null (Nodo raíz)
+     -- único (SpaceId, DeviceId) entre los DeviceRoot Active
+     -- TrashedBy = principal (tipo + id); TrashRootId = raíz de papelera (el propio Id si es la raíz)
+
+NodeClosure(AncestorId, DescendantId, Depth)
+     -- incluye (n, n, 0); PK (AncestorId, DescendantId); índice (DescendantId, Depth)
+
+NodeVersioningOverride(NodeId PK, VersioningEnabled, MaxVersions?, MaxAgeDays?, SetAt, SetBy)
+     -- solo en Nodos Folder o DeviceRoot
+
+FileVersion(Id, NodeId, BlobHash, Size, SourceMTime, UploadedAt,
+            UploadedByType{User|Device|Token}, UploadedById, UploadedByUserId, DeviceId?,
+            IsCurrent, SupersededAt?, RestoredFromVersionId?)
+     -- único (NodeId) donde IsCurrent (índice parcial): como mucho una Versión actual por File
+
+Blob(Hash PK, Size, StoredAt, RefCount, State{Present|Deleting}, OrphanedAt?, DeletingSince?,
+     EncryptionInfo?)
+     -- EncryptionInfo reservado (ADR-0014), siempre null en E2
+
+Thumbnail(BlobHash, Size{S|M}, ThumbBlobHash, Width, Height, CreatedAt)   -- PK (BlobHash, Size)
+ThumbnailTask(BlobHash PK, Status{Pending|Ready|Failed|Unsupported}, Attempts,
+              NextAttemptAt?, LastError?, CreatedAt, UpdatedAt)
+
+UserQuota(UserId PK, QuotaBytes?)                      -- null = sin límite
+UsageCounter(ScopeType{Space|User}, ScopeId, UsedBytes, WarnedAt?)   -- PK (ScopeType, ScopeId)
+
+StrayObject(Hash PK, FirstSeenAt)                      -- objetos sueltos detectados por el GC
+MaintenanceRun(Id, Kind{Retention|TrashPurge|BlobGc|UsageRecompute|Reconcile|SpaceDeletion},
+               StartedAt, FinishedAt?, Status{Running|Succeeded|Failed}, Stats jsonb)
+```
+
+Correspondencia con la [arquitectura §3](../research/03-arquitectura-propuesta.md#3-modelo-de-datos-núcleo):
+- `Space.RetentionPolicy` se materializa como `VersioningEnabled`, `MaxVersions` y `MaxAgeDays` (decisión del usuario: versionado configurable). `TrashDays` se mantiene.
+- `FileVersion.UploadedByPrincipal` se desglosa en tipo, id y usuario propietario del principal, porque la cuota de usuario se carga al usuario que sube (arquitectura §5.5b) **(decisión local)**.
+- Se añaden `Space.Kind`, `Space.RootNodeId`, `Space.State`, `Space.OwnerInactiveSince`, `Node.TrashRootId`, `FileVersion.SupersededAt` y `FileVersion.RestoredFromVersionId`, `Blob.State`, `Blob.OrphanedAt`, `NodeVersioningOverride`, `ThumbnailTask`, `StrayObject` y `MaintenanceRun` **(decisión local)**.
+
+### 2.2 Reglas del árbol
+
+| Regla | Dónde se comprueba |
+|---|---|
+| Cada Espacio tiene exactamente un Nodo raíz (`Folder`, `ParentId` null, `Name` = nombre del Espacio). El Nodo raíz no se mueve, no se renombra como Nodo y no va a la papelera (`root_node_immutable`) | `Space`, `Node` |
+| Un `File` no tiene hijos. Un `DeviceRoot` no contiene otro `DeviceRoot` (`device_root_nesting`) **(decisión local)** | `Node` |
+| Unicidad de nombre: (`ParentId`, `NormalizedName`) entre Nodos `Active` (`name_conflict`). Un Nodo en la papelera no bloquea el nombre | `Node` + índice parcial |
+| Profundidad máxima `MaxNodeDepth` (128 por defecto) para acotar `NodeClosure` (`max_depth_exceeded`) **(decisión local)** | `TreePolicy` |
+| Mover: el destino es `Folder` o `DeviceRoot` activo del **mismo Espacio** (`cross_space_move_not_supported`, [Q38](../research/04-handoff-especificador.md#preguntas-abiertas)), no es el propio Nodo ni un descendiente (`invalid_move`) | `TreePolicy` (con los ancestros del destino) |
+| Mover y renombrar solo cambian `ParentId`, `Name`/`NormalizedName` y `NodeClosure`; nunca tocan Versiones ni Blobs | `INodeRepository.MoveAsync` |
+| Un Nodo `Trashed` no admite hijos nuevos, Versiones nuevas, mover ni renombrar (`node_in_trash`) | `Node` |
+| Las Versiones nuevas no cambian el `Name` del `File` (se conserva el de la primera subida aunque cambien mayúsculas) **(decisión local)** | `Node` |
+
+### 2.3 Nombres y normalización
+
+Decisión del usuario: `NormalizedName` = Unicode **NFC** + comparación **insensible a mayúsculas**, para evitar colisiones al exportar a NTFS/exFAT (ADR-0019). Se conserva el nombre original para mostrar.
+
+- `Name`: tal como llega (sin recortar espacios), validado: 1–255 caracteres UTF-16 tras NFC; distinto de `.` y `..`; sin `/`, sin NUL ni caracteres de control (U+0000–U+001F, U+007F) (`invalid_name`). Los caracteres no válidos en NTFS (`<>:"|?*\`) se admiten: el export los codifica (ADR-0019) **(decisión local)**.
+- `NormalizedName = ToUpperInvariant(Normalize(Name, NFC))`. Se usa el mapeo simple de mayúsculas invariante (equivalente a la tabla *upcase* de NTFS), no el *case folding* completo de Unicode: `straße` y `STRASSE` son nombres distintos **(decisión local)**.
+- Las comparaciones y la ordenación por nombre son ordinales sobre `NormalizedName`.
+- Los nombres de Espacio siguen las mismas reglas y son **únicos en la instancia** (también por el export: `<Espacio>/<árbol>`) (`space_name_taken`) **(decisión local)**.
+
+### 2.4 Versiones y Versión actual
+
+Decisión del usuario: es un backup, no una sincronización. Si dos Dispositivos suben versiones distintas del mismo Nodo se guardan ambas como Versiones; no hay fusión ni copias de conflicto.
+
+- **Clave de orden** de las Versiones de un `File`: (`SourceMTime`, `UploadedAt`, `Id`). La **Versión actual** (`IsCurrent`) es la de clave mayor. Así una subida tardía de una versión más antigua (otro Dispositivo, o un Dispositivo que estuvo desconectado) no desplaza a la más reciente.
+- Al añadir una Versión con clave mayor que la actual: la nueva pasa a actual y la anterior recibe `SupersededAt = ahora`. Con clave menor: la nueva nace no actual con `SupersededAt = UploadedAt`.
+- **Sin cambios**: si el Blob de la Versión que llega es el de la Versión actual, no se crea Versión (`Unchanged`) aunque cambie `SourceMTime` **(decisión local)**.
+- **Restaurar** una Versión anterior crea una Versión nueva con el mismo `BlobHash`, `SourceMTime = ahora` y `RestoredFromVersionId`; pasa a ser la actual y cuenta para la cuota **(decisión local)**. Restaurar la Versión que ya es la actual (mismo Blob) devuelve `version_already_current`.
+- La Versión actual **nunca** se purga por retención. Solo desaparece cuando el `File` va a la papelera y la papelera se vacía o caduca.
+- El usuario puede **borrar a mano** una Versión anterior concreta, con confirmación y auditoría. La Versión actual no se puede borrar así (`cannot_delete_current_version`).
+
+### 2.5 Política de versionado, retención y herencia
+
+Decisión del usuario: política por Espacio con override por carpeta heredado por su subárbol (mismo mecanismo `NodeClosure` que usará la ACL en E3). Matiza [Q7](../research/04-handoff-especificador.md#preguntas-abiertas) (ver [Q39](../research/04-handoff-especificador.md#preguntas-abiertas)).
+
+- `VersioningPolicy(Enabled, MaxVersions?, MaxAgeDays?)`. Por defecto: `Enabled = true`, `MaxVersions = 10`, `MaxAgeDays = 90` (lo que se cumpla antes). Rangos: `MaxVersions` 1–1000, `MaxAgeDays` 1–3650; cualquiera de los dos puede ser null (sin límite por ese criterio) **(rangos y null: decisión local)**.
+- **Política efectiva** de un `File`: la del ancestro más cercano (por `NodeClosure`, `Depth` ascendente desde el padre) que tenga `NodeVersioningOverride`; si no hay ninguno, la del Espacio. El override sustituye la política completa, no campo a campo **(decisión local)**.
+- **Retención** (solo Versiones no actuales de `File` activos): una Versión no actual se purga si su posición entre las no actuales (orden por clave descendente) es mayor que `MaxVersions` **o** si `SupersededAt <= ahora - MaxAgeDays`. La edad se cuenta desde que dejó de ser actual, no desde la subida ([Q40](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- **Nodos en la papelera**: la retención no se les aplica. Sus Versiones se purgan al vaciar la papelera o al caducar, no antes.
+- **Versionado desactivado** (`Enabled = false`): la nueva Versión **reemplaza** a la actual en la misma transacción (la fila anterior se borra, se descuenta de la cuota y su Blob queda para el GC tras la gracia). Si la Versión que llega no sería la actual (clave menor), se descarta sin guardarse (`Superseded`) **(decisión local)**. Las Versiones no actuales que ya existieran se purgan en la siguiente pasada de retención. La papelera sigue funcionando al borrar el Nodo.
+- **Papelera**: `TrashDays` por Espacio (30 por defecto, 1–3650). No admite override por carpeta **(decisión local)**.
+- Endurecer la política (desactivar el versionado o bajar límites) exige confirmación explícita: sin ella, la API responde `409 confirmation_required` con el número de Versiones que se purgarían en la siguiente pasada **(decisión local)**.
+
+### 2.6 Cuotas y uso
+
+Decisión del usuario (y Q3): tamaño **lógico**; cuentan todas las Versiones y la papelera, sin descontar la deduplicación; aviso al 80 %, bloqueo al 100 %; cuotas por Espacio y por usuario; la limpieza por retención y papelera libera cuota.
+
+- Cada `FileVersion` suma `Size` a dos contadores: `UsageCounter(Space, SpaceId)` y `UsageCounter(User, UploadedByUserId)` (el usuario propietario del principal que sube, arquitectura §5.5b).
+- `Space.QuotaBytes` y `UserQuota.QuotaBytes` son opcionales (null = sin límite). Al crear un usuario, su `UserQuota` toma `DefaultUserQuotaBytes` (null por defecto). El Espacio personal nace con `QuotaBytes = null`: lo limita la cuota del usuario ([Q47](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- **Comprobación** al crear una Versión (también al restaurar): en la misma transacción, `UsedBytes + Size <= QuotaBytes` para ambos contadores, con una actualización condicional atómica. Si no cabe: `507 quota_exceeded` indicando el ámbito (`space` o `user`) y nada se modifica.
+- **Umbrales**: al cruzar el 80 % de una cuota se publica `QuotaThresholdReached(…, 80)` una sola vez (`WarnedAt`); al llegar al 100 %, `QuotaThresholdReached(…, 100)`. Si el uso baja del 80 %, `WarnedAt` se limpia.
+- Bajar una cuota por debajo del uso actual está permitido: solo bloquea Versiones nuevas.
+- Las miniaturas no cuentan para la cuota.
+- Liberan cuota: purga por retención, borrado manual de una Versión, reemplazo sin versionado, vaciado o caducidad de la papelera y eliminación de un Espacio.
+- Un trabajo de **recálculo** compara los contadores con la suma real de `FileVersion` y corrige la deriva (auditada).
+
+## 3. Puertos
+
+### 3.1 Puertos de salida (en `DeviceCloud.Storage.Application`)
+
+```csharp
+public interface ISpaceRepository
+{
+    Task<Space?> GetAsync(SpaceId id, CancellationToken ct);
+    Task<Space?> FindPersonalAsync(UserId owner, CancellationToken ct);
+    Task<bool> NameExistsAsync(NormalizedName name, CancellationToken ct);
+    Task<IReadOnlyList<Space>> ListAsync(SpaceQuery query, CancellationToken ct);   // por dueño, estado, OwnerInactive
+    Task AddAsync(Space space, Node root, CancellationToken ct);  // Espacio + Nodo raíz + NodeClosure (raíz, raíz, 0)
+    Task UpdateAsync(Space space, CancellationToken ct);          // concurrencia optimista por RowVersion
+    Task RemoveAsync(SpaceId id, CancellationToken ct);           // solo tras purgar su contenido
+}
+
+public interface INodeRepository
+{
+    Task<Node?> GetAsync(NodeId id, CancellationToken ct);
+    Task<Node?> FindActiveChildAsync(NodeId parentId, NormalizedName name, CancellationToken ct);
+    Task<Page<NodeListItem>> ListChildrenAsync(NodeId parentId, ChildrenQuery query, CancellationToken ct); // keyset por NormalizedName
+    Task<IReadOnlyList<NodeAncestor>> GetAncestorsAsync(NodeId id, CancellationToken ct);  // Depth ascendente, incluye el propio
+    Task<bool> IsInSubtreeAsync(NodeId node, IReadOnlyCollection<NodeId> roots, CancellationToken ct);
+    Task AddAsync(Node node, CancellationToken ct);               // inserta NodeClosure a partir de la del padre
+    Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct);   // reescribe NodeClosure del subárbol
+    Task RenameAsync(NodeId id, NodeName name, CancellationToken ct);
+    Task LockTreeAsync(SpaceId space, CancellationToken ct);      // bloqueo transaccional por Espacio para mover
+    Task<int> TrashSubtreeAsync(NodeId root, PrincipalRef by, DateTimeOffset at, CancellationToken ct);
+    Task<int> RestoreSubtreeAsync(NodeId trashRoot, NodeId parentId, NodeName name, CancellationToken ct);
+    Task<Page<TrashEntry>> ListTrashAsync(SpaceId space, TrashQuery query, CancellationToken ct);
+    Task<IReadOnlyList<NodeId>> ListExpiredTrashRootsAsync(DateTimeOffset now, int batch, CancellationToken ct);
+    // Borra los Nodos del lote de papelera, sus Versiones y su NodeClosure; devuelve los bytes liberados por contador.
+    Task<PurgeResult> PurgeTrashedSubtreeAsync(NodeId trashRoot, int batch, CancellationToken ct);
+    Task<Node?> FindDeviceRootAsync(SpaceId space, DeviceId device, CancellationToken ct);
+    Task<IReadOnlyList<NodeId>> ListDeviceRootIdsAsync(DeviceId device, CancellationToken ct);
+}
+
+public interface IFileVersionRepository
+{
+    Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct);
+    Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct);
+    Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct);
+    Task AddAsync(FileVersion version, CancellationToken ct);
+    Task UpdateAsync(FileVersion version, CancellationToken ct);
+    Task DeleteAsync(FileVersionId id, CancellationToken ct);
+    // Versiones no actuales de File activos que la política efectiva manda purgar, por lotes.
+    IAsyncEnumerable<RetentionCandidate> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, CancellationToken ct);
+    Task<int> CountRetentionCandidatesAsync(NodeId subtree, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct);
+}
+
+public interface INodeVersioningOverrideRepository
+{
+    Task<NodeVersioningOverride?> GetAsync(NodeId node, CancellationToken ct);
+    Task<VersioningPolicy?> FindNearestAsync(NodeId node, CancellationToken ct);   // ancestro más cercano con override
+    Task SetAsync(NodeVersioningOverride value, CancellationToken ct);
+    Task RemoveAsync(NodeId node, CancellationToken ct);
+}
+
+public interface IBlobIndex
+{
+    Task<BlobRecord?> GetAsync(BlobHash hash, CancellationToken ct);
+    // Tras el PUT al motor: inserta Present o no hace nada si ya está Present. Deleting => BlobRegistration.Unavailable.
+    Task<BlobRegistration> RegisterAsync(BlobHash hash, long size, DateTimeOffset at, CancellationToken ct);
+    Task<BlobRecord?> LockAsync(BlobHash hash, CancellationToken ct);       // SELECT … FOR UPDATE en la unidad de trabajo
+    Task AddReferenceAsync(BlobHash hash, CancellationToken ct);            // RefCount++ y OrphanedAt = null
+    Task RemoveReferenceAsync(BlobHash hash, CancellationToken ct);         // RefCount-- (el GC no se fía de él)
+    Task<long> CountReferencesAsync(BlobHash hash, CancellationToken ct);   // recalculado: FileVersion + Thumbnail.ThumbBlobHash
+    Task<MarkStats> MarkAsync(DateTimeOffset now, CancellationToken ct);    // recalcula referencias, marca y desmarca huérfanos
+    IAsyncEnumerable<BlobHash> ListSweepCandidatesAsync(DateTimeOffset orphanedBefore, CancellationToken ct);
+    Task<bool> TryBeginDeleteAsync(BlobHash hash, DateTimeOffset orphanedBefore, DateTimeOffset now, CancellationToken ct);
+    Task CompleteDeleteAsync(BlobHash hash, CancellationToken ct);          // borra la fila Deleting (y sus miniaturas)
+    Task<bool> TryClaimStrayAsync(BlobHash hash, DateTimeOffset seenBefore, DateTimeOffset now, CancellationToken ct);
+    Task RecordStraysAsync(IReadOnlyCollection<BlobHash> hashes, DateTimeOffset now, CancellationToken ct);
+}
+
+public interface IUsageCounterStore
+{
+    Task<UsageSnapshot> GetAsync(UsageScope scope, CancellationToken ct);
+    // Atómico: suma si (quota es null o UsedBytes + delta <= quota). Devuelve antes/después o Exceeded.
+    Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, CancellationToken ct);
+    Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct);
+    Task SetWarnedAsync(UsageScope scope, DateTimeOffset? at, CancellationToken ct);
+    Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct);      // desde FileVersion; devuelve la deriva corregida
+}
+
+public interface IUserQuotaRepository
+{
+    Task<UserQuota?> GetAsync(UserId user, CancellationToken ct);
+    Task SetAsync(UserQuota quota, CancellationToken ct);
+    Task RemoveAsync(UserId user, CancellationToken ct);
+}
+
+public interface IThumbnailRepository
+{
+    Task EnqueueAsync(BlobHash source, DateTimeOffset at, CancellationToken ct);       // idempotente
+    Task<ThumbnailTask?> ClaimNextAsync(DateTimeOffset now, CancellationToken ct);     // FOR UPDATE SKIP LOCKED
+    Task CompleteAsync(BlobHash source, IReadOnlyList<Thumbnail> thumbnails, CancellationToken ct);
+    Task FailAsync(BlobHash source, ThumbnailFailure failure, DateTimeOffset? retryAt, CancellationToken ct);
+    Task<Thumbnail?> GetAsync(BlobHash source, ThumbnailSize size, CancellationToken ct);
+    Task<ThumbnailStatus?> GetStatusAsync(BlobHash source, CancellationToken ct);
+}
+
+public interface IThumbnailGenerator
+{
+    ImageFormat? Probe(ReadOnlySpan<byte> header);        // JPEG, PNG, WebP, HEIC (si el spike lo valida) o null
+    Task<ThumbnailResult> GenerateAsync(Stream source, ThumbnailSpec spec, CancellationToken ct);
+    // ThumbnailSpec: lado máximo (256 o 1024), WebP; ThumbnailResult: Ok(stream WebP, ancho, alto) | Unsupported | Failed(motivo)
+}
+
+public interface IStorageUnitOfWork
+{
+    Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);  // una transacción de PostgreSQL
+}
+
+public interface IMaintenanceLock
+{
+    Task<IAsyncDisposable?> TryAcquireAsync(MaintenanceKind kind, CancellationToken ct);  // pg_advisory_lock; null si ya corre
+}
+
+public interface IStorageSettings { StorageSettingsSnapshot Current { get; } }            // ver §8
+public interface IStorageEventPublisher { Task PublishAsync(IStorageEvent @event, CancellationToken ct); }
+```
+
+Además: `TimeProvider` para el reloj.
+
+### 3.2 `IBlobStore` (ADR-0005)
+
+Firma exacta de ADR-0005, definida en `DeviceCloud.Storage.Application` por el spike S1 (issue 0001); E2 no la cambia:
+
+```csharp
+interface IBlobStore {
+  Task<bool> ExistsAsync(BlobHash hash, CancellationToken ct);
+  Task PutAsync(BlobHash hash, Stream content, long size, CancellationToken ct);
+  Task<Stream> OpenReadAsync(BlobHash hash, ByteRange? range, CancellationToken ct);
+  Task DeleteAsync(BlobHash hash, CancellationToken ct);
+  IAsyncEnumerable<BlobHash> ListAsync(CancellationToken ct); // para auditoría/GC
+}
+```
+
+- Clave física `blobs/{hash[0..2]}/{hash[2..4]}/{hash}`; un único bucket físico del motor S3, `devicecloud-blobs` (arquitectura §3), que no es un Espacio ni lo ve el usuario.
+- Semántica de "no encontrado" y de borrado idempotente: la que fije la respuesta a la pregunta P1 del issue 0001. E2 asume la propuesta por defecto (`BlobNotFoundException` en `OpenReadAsync`, `DeleteAsync` idempotente) ([Q46](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- `PutAsync` es idempotente por hash: volver a subir el mismo contenido no es un error.
+- Las miniaturas se guardan como Blobs en el mismo almacén (CAS), referenciadas por `Thumbnail.ThumbBlobHash`.
+
+### 3.3 Fachadas públicas (`DeviceCloud.Storage.Contracts`)
+
+Siguiendo el criterio por defecto de [Q8](../research/04-handoff-especificador.md#preguntas-abiertas): DTOs, fachadas que otros módulos pueden inyectar y eventos (§7). Sin entidades ni puertos de salida.
+
+```csharp
+// Para Ingest y Backup (E4): manifiestos, tus y DeleteMode = propagate.
+public interface IStorageIngestion
+{
+    Task<bool> IsBlobAvailableAsync(string sha256, CancellationToken ct);       // respuesta "link" del manifiesto
+    Task<BlobStoreResult> StoreBlobAsync(string sha256, Stream content, long size, CancellationToken ct); // Stored | AlreadyPresent | Unavailable
+    Task<FolderResult> EnsureFolderPathAsync(CurrentPrincipal principal, Guid baseNodeId, string relativePath, CancellationToken ct);
+    Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct);
+    // CommitVersionRequest: ParentNodeId, Name, Sha256, Size, SourceMTime, DeviceId?
+    // CommitVersionResult: Created(VersionId, NodeId, IsCurrent, QuotaWarning?) | Unchanged | Superseded
+    //                      | QuotaExceeded(Scope) | BlobUnavailable | NameConflict | Denied
+    Task<string?> GetCurrentHashAsync(Guid fileNodeId, CancellationToken ct);
+    Task<TrashResult> TrashAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct);
+}
+
+// Para Authorization (E2 provisional y E3), E5, E8, E10.
+public interface IStorageQueries
+{
+    Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct);  // SpaceId, OwnerUserId, Kind, DeviceId, State
+    Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct);   // del propio Nodo a la raíz
+    Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct);
+    Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct);  // Espacios propios, uso y cuota
+}
+
+// Para Backup (E4): DeviceRoot bajo el destino indicado al crear un Job.
+public interface IDeviceRootProvisioning
+{
+    Task<DeviceRootResult> EnsureDeviceRootAsync(CurrentPrincipal principal, Guid deviceId, Guid parentNodeId, CancellationToken ct);
+}
+
+// Punto de extensión del GC para E10/E11 (retenciones de Blobs pendientes de réplica o export). Q45.
+public interface IBlobHoldProvider
+{
+    Task<bool> IsHeldAsync(string sha256, CancellationToken ct);
+}
+
+// Manejadores de eventos de Storage (mecanismo de Q36).
+public interface IStorageEventHandler<in TEvent> where TEvent : IStorageEvent
+{
+    Task HandleAsync(TEvent @event, CancellationToken ct);
+}
+```
+
+`CurrentPrincipal` es el de `Identity.Contracts` (identity.md §3.4). Los hashes viajan como `string` hexadecimal en minúsculas en las fachadas; `BlobHash` es un objeto de valor interno de Storage **(decisión local)**.
+
+### 3.4 Puertos y fachadas de otros módulos que usa Storage
+
+| Fachada | Módulo (`Contracts`) | Uso en Storage | Quién la crea |
+|---|---|---|---|
+| `IAuditLog` | Audit | Auditoría de §7.2 | E1 (0020) |
+| `CurrentPrincipal` | Identity | Principal de cada caso de uso | E1 (0022) |
+| `IIdentityQueries` | Identity | Rol y estado de usuarios, nombre y propietario de Dispositivos, listado para la reconciliación | Esta épica (0048); prevista en identity.md §3.4 sin issue |
+| `IIdentityEventHandler<T>` + `UserCreated`, `UserDeactivated`, `UserReactivated`, `DeviceLinked` | Identity | Espacio personal, `DeviceRoot`, dueño inactivo | Mecanismo y `UserCreated`: esta épica (0048). Resto de eventos: E1 (0028, 0033) |
+| `IIdentityUserLifecycle` | Identity | Borrado definitivo del usuario en Identity | Esta épica (0070) |
+| `IAuthorizationService` | Authorization | `Can(principal, acción, Nodo)` | Esta épica (0049), con implementación provisional hasta E3 |
+
+```csharp
+// DeviceCloud.Authorization.Contracts (0049)
+public interface IAuthorizationService
+{
+    Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct);
+    // action ∈ catálogo de ADR-0007; AuthorizationDecision = Allowed(bool AuditAsSuperadmin) | Denied(reason)
+}
+```
+
+## 4. Adaptadores previstos
+
+| Adaptador | Proyecto | Puerto | Notas |
+|---|---|---|---|
+| Persistencia EF Core + PostgreSQL | `DeviceCloud.Storage.Infrastructure` | `ISpaceRepository`, `INodeRepository`, `IFileVersionRepository`, `INodeVersioningOverrideRepository`, `IBlobIndex`, `IUsageCounterStore`, `IUserQuotaRepository`, `IThumbnailRepository`, `IStorageUnitOfWork`, `IMaintenanceLock` | `StorageDbContext`, esquema `storage`, migraciones del módulo. `NodeClosure` y operaciones atómicas con SQL explícito donde EF Core no llega |
+| **FileSystem** | `DeviceCloud.Adapters.BlobStore.FileSystem` | `IBlobStore` | Nace mínimo en 0001; E2 lo endurece (escritura atómica, `fsync`, limpieza de temporales) en 0046. Por defecto en tests y despliegue mínimo |
+| **S3** | `DeviceCloud.Adapters.BlobStore.S3` | `IBlobStore` | AWS SDK for .NET, path-style, perfiles SeaweedFS y RustFS. Esqueleto en 0001; producción en 0047, **tras la decisión de S1** (0002) |
+| Generador de miniaturas | `DeviceCloud.Storage.Infrastructure` | `IThumbnailGenerator` | Biblioteca pendiente del spike 0065 ([Q41](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Ajustes desde configuración | `DeviceCloud.Storage.Infrastructure` | `IStorageSettings` | `IOptionsMonitor` validado al arrancar (sección `Storage`) |
+| Publicador de eventos en proceso | `DeviceCloud.Storage.Infrastructure` | `IStorageEventPublisher` | Despacho tras el commit a los `IStorageEventHandler<T>` registrados ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Autorización provisional | `DeviceCloud.Authorization.Application` / `Infrastructure` | `IAuthorizationService` | Reglas de §5.1; usa solo `Storage.Contracts` e `Identity.Contracts`. E3 la sustituye |
+| API REST | `DeviceCloud.Api` | casos de uso | Minimal APIs bajo `/api` (§9) |
+| Trabajos de mantenimiento y cola de miniaturas | `DeviceCloud.Jobs` | casos de uso | `BackgroundService` + `PeriodicTimer`, un trabajo a la vez por tipo con `IMaintenanceLock`. Sin bibliotecas de planificación nuevas **(decisión local)** |
+
+El Host elige el adaptador de `IBlobStore` por configuración (`Storage:BlobStore:Provider = FileSystem | S3`).
+
+## 5. Casos de uso
+
+### 5.1 Autorización en E2 (provisional)
+
+Las acciones son las de ADR-0007. Hasta que E3 traiga ACL, grupos y `AdminAssignment`, `IAuthorizationService` tiene una implementación provisional con estas reglas, en orden ([Q37](../research/04-handoff-especificador.md#preguntas-abiertas)):
+
+1. **Token**: la acción debe estar en `ScopeActions` y el Nodo en el subárbol de algún `ScopeNodeIds` (por `NodeClosure`); si no, denegado. Después se evalúa como su usuario propietario (intersección). Un `scopeNodeId` que no existe no concede nada (Q24 sigue abierta para la validación en la emisión).
+2. **Dispositivo**: se evalúa como su usuario, pero solo dentro del subárbol de sus `DeviceRoot` (E4 añadirá los destinos de sus Jobs).
+3. `superadmin`: permitido, y el acceso se audita si el Espacio no es suyo (ADR-0007: "siempre auditado").
+4. Propietario del Espacio del Nodo: todas las acciones.
+5. `admin`: todas las acciones sobre Espacios cuyo propietario es él mismo o un usuario con rol `user` (mismo criterio provisional que [Q19](../research/04-handoff-especificador.md#preguntas-abiertas)).
+6. En cualquier otro caso, denegado.
+
+Las operaciones **globales** (crear Espacios, cuotas, cambiar el propietario, eliminar Espacios, reasignar y borrar usuarios) no dependen de un Nodo: exigen **sesión interactiva** (política `InteractiveSession` de E1) y rol global, con la regla "`superadmin` sobre todo; `admin` sobre Espacios y usuarios cuyo propietario tiene rol `user`" (`StorageAdministrationPolicy`) **(decisión local)**. Un Dispositivo o un Token recibe `403 interactive_session_required`.
+
+Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` / `user_not_manageable` en las operaciones globales) y se audita `storage.access.denied`. Los casos de uso comprueban los permisos aunque el endpoint tenga política (defensa en profundidad).
+
+### 5.2 Tabla de casos de uso
+
+| Caso de uso | Entrada | Salida | Errores | Permiso requerido |
+|---|---|---|---|---|
+| `CreateSpace` | `name`, `ownerUserId`, `quotaBytes?`, `versioning?`, `trashDays?` | Espacio con su Nodo raíz | `invalid_name`, `space_name_taken`, `owner_not_found`, `owner_not_active`, `invalid_policy`, `invalid_quota`, `invalid_trash_days`, `space_not_manageable` | Sesión interactiva: `superadmin`; `admin` si el propietario es él o un `user` |
+| `ListSpaces` | `ownerUserId?`, `ownerInactive?` | Espacios visibles con uso y cuota | - | Cualquier principal; se filtran por `read` sobre el Nodo raíz |
+| `GetSpace` | `spaceId` | Detalle, uso, cuota, política | `space_not_found` | `read` sobre el Nodo raíz |
+| `UpdateSpace` | `spaceId`, `name?`, `trashDays?` | - | `space_not_found`, `invalid_name`, `space_name_taken`, `invalid_trash_days`, `space_deleting` | `admin` sobre el Nodo raíz |
+| `SetSpaceQuota` | `spaceId`, `quotaBytes?` | - | `space_not_found`, `invalid_quota`, `space_not_manageable` | Global (`StorageAdministrationPolicy`) |
+| `ChangeSpaceOwner` | `spaceId`, `ownerUserId` | - | `space_not_found`, `owner_not_found`, `owner_not_active`, `personal_space_owner_fixed`, `space_not_manageable` | Global |
+| `SetSpaceVersioning` | `spaceId`, `enabled`, `maxVersions?`, `maxAgeDays?`, `confirm?` | - | `invalid_policy`, `confirmation_required` (con `affectedVersions`) | `admin` sobre el Nodo raíz |
+| `DeleteSpace` | `spaceId`, `confirmName` | - (estado `Deleting`; la purga sigue en segundo plano) | `space_not_found`, `confirmation_mismatch`, `personal_space_in_use`, `space_deleting`, `space_not_manageable` | Global ([Q48](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| `EnsurePersonalSpace` | `userId` | Espacio personal (idempotente) | `owner_not_found` | Sistema (evento `UserCreated`, reconciliación) |
+| `GetNode` | `nodeId` | Nodo, ruta (migas), Versión actual, política efectiva | `node_not_found` | `read` |
+| `ListChildren` | `nodeId`, `cursor?`, `limit?` | Página de hijos activos con resumen de su Versión actual | `node_not_found`, `not_a_folder` | `read` |
+| `CreateFolder` | `parentId`, `name` | Nodo `Folder` | `node_not_found`, `parent_not_folder`, `node_in_trash`, `invalid_name`, `name_conflict`, `max_depth_exceeded` | `write` sobre el padre |
+| `MoveNode` / `RenameNode` | `nodeId`, `parentId?`, `name?` | - | `node_not_found`, `invalid_name`, `name_conflict`, `invalid_move`, `parent_not_folder`, `cross_space_move_not_supported`, `root_node_immutable`, `device_root_nesting`, `max_depth_exceeded`, `node_in_trash` | `move` sobre el Nodo; además `write` sobre el destino al mover |
+| `EnsureDeviceRoot` | `deviceId`, `parentNodeId?` | `DeviceRoot` (idempotente por Espacio) | `device_not_found`, `node_not_found`, `parent_not_folder`, `device_root_nesting` | Sistema (evento `DeviceLinked`); con `parentNodeId` (E4): `backup.manage` sobre el padre |
+| `StoreBlob` | `sha256`, contenido, `size` | `Stored` / `AlreadyPresent` | `hash_mismatch`, `blob_unavailable` (reintentable) | Interno (llamado por Ingest tras autorizar la subida) |
+| `CommitVersion` | `parentNodeId`, `name`, `sha256`, `size`, `sourceMTime`, `deviceId?` | `Created` / `Unchanged` / `Superseded` | `node_not_found`, `name_conflict` (existe un `Folder`), `node_in_trash`, `blob_unavailable`, `quota_exceeded` | `write` sobre el padre |
+| `DownloadContent` | `nodeId`, `versionId?`, rango | flujo de bytes (`206` con rango) | `node_not_found`, `not_a_file`, `version_not_found`, `range_not_satisfiable`, `blob_missing` | `read` (actual); `history` (anterior) |
+| `GetThumbnail` | `nodeId`, `size` (`s`/`m`), `versionId?` | WebP | `node_not_found`, `not_a_file`, `thumbnail_not_available` (con `status`) | `read` (actual); `history` (anterior) |
+| `ListVersions` | `nodeId` | Versiones con autor, tamaño, fechas y `isCurrent` | `node_not_found`, `not_a_file` | `history` |
+| `RestoreVersion` | `nodeId`, `versionId` | Versión nueva (actual) | `version_not_found`, `version_already_current`, `quota_exceeded`, `node_in_trash` | `restore` |
+| `DeleteVersion` | `nodeId`, `versionId`, `confirm` | - | `version_not_found`, `cannot_delete_current_version`, `confirmation_required` | `delete` y `history` **(decisión local)** |
+| `GetVersioningOverride` / `SetVersioningOverride` / `RemoveVersioningOverride` | `nodeId`, política, `confirm?` | política propia y efectiva | `node_not_found`, `not_a_folder`, `invalid_policy`, `confirmation_required` | `read` (consultar); `admin` sobre el Nodo (cambiar) |
+| `TrashNode` | `nodeId` | raíz de papelera y nº de Nodos | `node_not_found`, `node_in_trash`, `root_node_immutable` | `delete` |
+| `ListTrash` | `spaceId`, `cursor?` | raíces de papelera con ruta original, fecha, autor, tamaño y caducidad | `space_not_found` | `read` sobre cada entrada (se filtran) |
+| `RestoreFromTrash` | `nodeId`, `newName?` | - | `node_not_found`, `not_in_trash`, `not_a_trash_root`, `parent_in_trash`, `name_conflict`, `invalid_name` | `restore` sobre el Nodo y `write` sobre el padre original |
+| `PurgeTrashedNode` | `nodeId`, `confirm` | - | `not_in_trash`, `not_a_trash_root`, `confirmation_required` | `delete` |
+| `EmptyTrash` | `spaceId`, `confirm` | nº de raíces purgadas | `space_not_found`, `confirmation_required` | `admin` sobre el Nodo raíz **(decisión local)** |
+| `GetMyStorage` | - | uso, cuota, Espacios propios | - | Cualquier principal (datos de su usuario) |
+| `GetUserStorage` / `SetUserQuota` | `userId`, `quotaBytes?` | resumen / - | `user_not_found`, `invalid_quota`, `user_not_manageable` | Global |
+| `ReassignUserSpaces` | `fromUserId`, `toUserId` | Espacios reasignados | `user_not_found`, `user_not_deactivated`, `target_not_active`, `same_user`, `user_not_manageable` | Global |
+| `PurgeUser` | `userId`, `confirmUserName` | - | `user_not_found`, `user_not_deactivated`, `user_owns_spaces`, `confirmation_mismatch`, `user_not_manageable` | Sesión interactiva de `superadmin` ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| `HandleUserDeactivated` / `HandleUserReactivated` | evento | marca o limpia `OwnerInactiveSince` | - | Sistema |
+| `RunRetention`, `PurgeExpiredTrash`, `CollectGarbage`, `RecomputeUsage`, `ReconcileWithIdentity`, `ProcessSpaceDeletion`, `ProcessThumbnails` | - | estadísticas (`MaintenanceRun`) | - | Sistema (trabajos programados) |
+| `RunMaintenanceNow` | `kind` | id de `MaintenanceRun` | `maintenance_already_running` | Sesión interactiva de `superadmin` |
+
+Reglas transversales:
+- Los casos de uso que crean o restauran Versiones comprueban la cuota en la misma transacción (§2.6).
+- Las operaciones destructivas (`DeleteVersion`, `PurgeTrashedNode`, `EmptyTrash`, `DeleteSpace`, `PurgeUser`, endurecer la política) exigen confirmación explícita en la petición; MCP usará MRTR en E8.
+- Un Espacio en estado `Deleting` responde `409 space_deleting` a cualquier operación salvo la consulta.
+
+## 6. Flujos
+
+### 6.1 Alta de un Espacio
+1. Un `superadmin` (o un `admin` según §5.1) llama a `POST /api/spaces` con nombre, propietario y, opcionalmente, cuota, política y días de papelera.
+2. `CreateSpace` valida el nombre (§2.3) y comprueba con `IIdentityQueries` que el propietario existe y está `Active`.
+3. En una transacción: `Space` (`Kind = Shared`, política por defecto de `IStorageSettings` si no se indica), Nodo raíz, `NodeClosure(raíz, raíz, 0)` y `UsageCounter(Space)` a 0.
+4. Tras el commit: evento `SpaceCreated` y auditoría `storage.space.created`.
+
+### 6.2 Espacio personal automático
+1. Identity publica `UserCreated` al crear un usuario (asistente de primer arranque y alta por Invitación).
+2. El manejador de Storage llama a `EnsurePersonalSpace`: si el usuario no tiene Espacio personal, crea uno con `Kind = Personal`, `OwnerUserId` = el usuario, nombre = `UserName` (si está ocupado, `UserName-personal`, y después sufijos `-2`, `-3`…) **(decisión local)**, `QuotaBytes = null` y `UserQuota` con `DefaultUserQuotaBytes`.
+3. Es idempotente (único por propietario). Si el evento se pierde, la **reconciliación** (§6.13) lo crea después.
+4. El Espacio personal no puede cambiar de propietario ni eliminarse mientras su dueño no esté desactivado.
+
+### 6.3 `DeviceRoot` automático
+1. Identity publica `DeviceLinked(DeviceId, UserId, Platform)`.
+2. El manejador llama a `EnsureDeviceRoot(deviceId)` sin destino: el `DeviceRoot` se crea bajo el **Nodo raíz del Espacio personal** del usuario, con el nombre del Dispositivo (sufijo ` (2)`, ` (3)`… si colisiona) ([Q44](../research/04-handoff-especificador.md#preguntas-abiertas)).
+3. E4, al crear un Job con un destino, llama a `IDeviceRootProvisioning.EnsureDeviceRootAsync(principal, deviceId, parentNodeId)`: crea (o devuelve) el `DeviceRoot` de ese Dispositivo en el Espacio del destino, bajo ese padre. Como mucho un `DeviceRoot` activo por (Espacio, Dispositivo).
+4. Renombrar o revocar el Dispositivo no cambia ni borra su `DeviceRoot` **(decisión local)**. Si al revincular se crea otro `Device` (Q34 abierta), se crea otro `DeviceRoot`.
+
+### 6.4 Crear, mover y renombrar Nodos
+- **Crear carpeta**: valida nombre, padre activo de tipo `Folder` o `DeviceRoot`, unicidad y profundidad; inserta el Nodo y su `NodeClosure` (copia de la del padre con `Depth + 1`, más `(n, n, 0)`).
+- **Renombrar**: cambia `Name` y `NormalizedName`; la restricción única resuelve la carrera entre dos renombrados (`409 name_conflict`).
+- **Mover** (atómico, una transacción):
+  1. `LockTreeAsync(spaceId)` serializa los movimientos del Espacio (bloqueo consultivo de PostgreSQL) para que dos movimientos cruzados no creen un ciclo **(decisión local)**.
+  2. Comprueba destino (mismo Espacio, activo, `Folder`/`DeviceRoot`, no descendiente), nombre y profundidad del subárbol resultante.
+  3. Borra de `NodeClosure` las filas (ancestro externo, descendiente del subárbol) e inserta el producto de los ancestros del destino por los descendientes del subárbol.
+  4. Actualiza `ParentId` (y `Name` si se renombra a la vez).
+  5. Eventos `NodeMoved`/`NodeRenamed` y auditoría.
+- Las Versiones y los Blobs no se tocan. La política efectiva del subárbol movido puede cambiar (hereda la del nuevo destino); se aplica en la siguiente pasada de retención.
+
+### 6.5 Alta de Versión y conflictos entre dispositivos
+Flujo con Ingest (E4, ADR-0012 y ADR-0013); E2 aporta la fachada `IStorageIngestion`:
+1. Manifiesto: `GetCurrentHashAsync` da `unchanged`; `IsBlobAvailableAsync` da `link` (Blob `Present`); si no, `upload`.
+2. Al completar la subida tus, Ingest recalcula el SHA-256 y llama a `StoreBlobAsync`: `PutAsync` al motor (idempotente) y después `IBlobIndex.RegisterAsync`. Si la fila está en `Deleting` (el GC la está borrando), devuelve `Unavailable` y el cliente reintenta más tarde.
+3. `CommitVersionAsync` autoriza `write` sobre el padre y, en **una transacción**:
+   1. Bloquea la fila del Blob (`LockAsync`); si no existe o está `Deleting` → `BlobUnavailable`.
+   2. Busca el `File` activo por (`ParentId`, `NormalizedName`); si no existe lo crea (con su `NodeClosure`); si existe un `Folder` con ese nombre → `NameConflict`.
+   3. Si el Blob coincide con el de la Versión actual → `Unchanged` (fin).
+   4. Calcula la política efectiva. Con versionado desactivado y clave menor que la actual → `Superseded` (fin, nada se guarda).
+   5. Cuota: `TryAddAsync` en `UsageCounter(Space)` y `UsageCounter(User)`; si no cabe → `QuotaExceeded` y se deshace todo.
+   6. Inserta la `FileVersion`, recalcula `IsCurrent` por la clave de orden (§2.4), fija `SupersededAt` en la que deja de ser actual y `AddReferenceAsync` sobre el Blob (limpia `OrphanedAt`).
+   7. Con versionado desactivado: borra la Versión que ha dejado de ser actual, `RemoveReferenceAsync` y descuenta su tamaño de los contadores.
+4. Tras el commit: `FileVersionCreated` (y `FileVersionPurged` con motivo `Replaced` si aplica), `QuotaThresholdReached` si se cruza un umbral, auditoría `storage.version.created` y, por el evento, encolado de la miniatura.
+
+### 6.6 Cuotas
+Ver §2.6. Además:
+- `PUT /api/admin/users/{id}/quota` y `PUT /api/spaces/{id}/quota` fijan o quitan la cuota; se audita `storage.quota.changed` con el valor anterior y el nuevo.
+- `GET /api/me/storage` y `GET /api/spaces/{id}` muestran uso, cuota y porcentaje.
+- `RecomputeUsage` (semanal por defecto) recorre los contadores, corrige la deriva y audita `storage.usage.drift_corrected` si la hay.
+
+### 6.7 Papelera y restauración
+1. `DELETE /api/nodes/{id}` (`TrashNode`): el Nodo pasa a `Trashed` con `TrashedAt`, `TrashedBy` y `TrashRootId = Id`; sus descendientes activos pasan a `Trashed` con el mismo `TrashRootId`. Los descendientes que ya estaban en la papelera conservan su propia raíz. `NodeClosure` se conserva (para restaurar y para autorizar).
+2. La cuota no cambia: las Versiones en la papelera siguen contando.
+3. `GET /api/spaces/{id}/trash` lista solo las raíces de papelera, con la ruta original y la fecha de caducidad (`TrashedAt + TrashDays`).
+4. `POST /api/trash/{nodeId}/restore` (`RestoreFromTrash`): restaura la raíz y los Nodos con su `TrashRootId` bajo su padre original. Si el padre está en la papelera → `409 parent_in_trash` (hay que restaurarlo antes); si hay un Nodo activo con el mismo nombre → `409 name_conflict`, salvo que la petición traiga `newName` **(decisión local)**.
+5. `DELETE /api/trash/{nodeId}` (`PurgeTrashedNode`) y `POST /api/spaces/{id}/trash/empty` (`EmptyTrash`) purgan con confirmación.
+6. **Caducidad**: `PurgeExpiredTrash` (diario) purga las raíces con `TrashedAt + TrashDays < ahora`.
+7. **Purga** (por lotes, cada lote en su transacción): borra Versiones (`RemoveReferenceAsync`, descuento de cuota), `NodeClosure` y Nodos del lote; eventos `NodePurged` y `FileVersionPurged` (motivo `Trash`); los Blobs quedan para el GC.
+
+### 6.8 Retención
+`RunRetention` (diario por defecto, con `IMaintenanceLock`):
+1. Recorre por lotes `ListRetentionCandidatesAsync`: Versiones **no actuales** de `File` **activos** que superan `MaxVersions` o `MaxAgeDays` de su política efectiva, o cualquier no actual si el versionado está desactivado.
+2. Cada lote en una transacción: borra las Versiones, `RemoveReferenceAsync`, descuenta los contadores.
+3. Eventos `FileVersionPurged` (motivo `Retention`); una entrada de auditoría agregada `storage.retention.applied` por pasada con el recuento (no una por Versión) **(decisión local)**; estadísticas en `MaintenanceRun`.
+4. Nunca toca la Versión actual ni Nodos en la papelera.
+
+### 6.9 GC de Blobs (mark and sweep)
+Decisión del usuario: recalcula las referencias desde `FileVersion` (no se fía solo de `RefCount`), marca los huérfanos con fecha y los borra tras la gracia (`BlobGcGracePeriod`, 7 días por defecto). ADR-0004 exige el test de propiedades.
+
+**Mark** (una transacción por lote de hashes):
+- Referencias de un Blob = nº de `FileVersion` con ese `BlobHash` + nº de `Thumbnail` con ese `ThumbBlobHash` (+ retenciones de `IBlobHoldProvider` cuando E10/E11 las aporten, [Q45](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- Sin referencias y `OrphanedAt` null → `OrphanedAt = ahora`. Con referencias y `OrphanedAt` no null → se limpia. `RefCount` se corrige al valor recalculado (y se registra la deriva).
+
+**Sweep** (por cada candidato con `OrphanedAt <= ahora - gracia`):
+1. Transacción: `TryBeginDeleteAsync` bloquea la fila, **vuelve a contar** las referencias y comprueba la marca; solo entonces `State = Deleting`. Las miniaturas del Blob (filas `Thumbnail` y `ThumbnailTask`) se borran en la misma transacción.
+2. `IBlobStore.DeleteAsync` (idempotente).
+3. Transacción: `CompleteDeleteAsync` borra la fila.
+
+**Objetos sueltos**: `ListAsync` del motor contra el índice; los hashes sin fila se anotan en `StrayObject` con `FirstSeenAt`. Pasada la gracia, `TryClaimStrayAsync` inserta una fila `Deleting` solo si no existe ninguna (si el escritor ya registró el Blob, se descarta), borra el objeto y la fila.
+
+**Por qué no pierde datos con subidas concurrentes**: `CommitVersion` y `TryBeginDeleteAsync` bloquean la misma fila del Blob; un commit nunca referencia un Blob `Deleting` (responde `BlobUnavailable`), y un Blob solo pasa a `Deleting` si, bajo el bloqueo, no tiene referencias. `StoreBlob` registra la fila **después** del `PUT`, y un registro que encuentra `Deleting` falla de forma reintentable. Este razonamiento es lo que comprueba el test de propiedades (§10).
+
+El GC no corre a la vez que otro GC (`IMaintenanceLock`). Estadísticas en `MaintenanceRun` y auditoría `storage.gc.completed`. Un Blob referenciado que falta en el motor se registra como `blob_missing` (error en logs y auditoría), no se borra nada.
+
+### 6.10 Miniaturas
+Decisión del usuario: solo imágenes (Q5); WebP de lado máximo 256 px (S) y 1024 px (M); trabajo asíncrono tras el alta de Versión, sin bloquear la subida; icono genérico si falla.
+1. El manejador de `FileVersionCreated` encola una `ThumbnailTask(Pending)` por Blob nuevo (idempotente por hash: un Blob deduplicado se procesa una vez).
+2. El trabajador de `DeviceCloud.Jobs` reclama tareas (`FOR UPDATE SKIP LOCKED`), lee la cabecera del Blob y llama a `Probe`. Si no es una imagen soportada → `Unsupported`.
+3. Genera S y M (respeta la orientación EXIF, elimina metadatos, sin ampliar imágenes pequeñas), guarda cada WebP con `StoreBlob` y registra las filas `Thumbnail` → `Ready`.
+4. Límites **(decisión local)**: origen de hasta `ThumbnailMaxSourceBytes` (256 MiB) y `ThumbnailMaxSourcePixels` (100 megapíxeles, contra bombas de descompresión), 60 s por imagen. Fallo → reintento con espera creciente hasta 3 intentos → `Failed`.
+5. `GET /api/nodes/{id}/thumbnail?size=s|m` sirve la miniatura de la Versión actual (o `versionId`); si no está lista, `404 thumbnail_not_available` con `status` (`pending`, `failed`, `unsupported`) y la PWA muestra el icono genérico.
+6. Las miniaturas se borran con su Blob de origen (sweep) y su Blob derivado queda huérfano para el GC.
+7. **HEIC**: depende del spike 0065. Si no hay decodificador viable, HEIC queda `Unsupported` y la pregunta sigue abierta ([Q41](../research/04-handoff-especificador.md#preguntas-abiertas)).
+
+### 6.11 Usuarios desactivados: reacción, reasignación y borrado definitivo
+- **`UserDeactivated`**: Storage marca `OwnerInactiveSince` en los Espacios del usuario (no borra ni bloquea nada; sin credenciales, el usuario ya no puede operar). `GET /api/spaces?ownerInactive=true` los lista para el admin. **`UserReactivated`** limpia la marca. La reconciliación corrige marcas perdidas.
+- **Reasignación** (`POST /api/admin/users/{id}/spaces/reassign {toUserId}`): solo si el usuario está `Deactivated` y el destino `Active`. En una transacción, todos sus Espacios pasan al nuevo propietario; el personal pasa a `Kind = Shared` (conserva nombre y contenido) **(decisión local)**. Las Versiones conservan su autor; los contadores de usuario no cambian (la cuota de usuario cuenta lo que cada uno subió). Eventos `SpaceOwnerChanged`, auditoría `storage.user.spaces_reassigned`.
+- **Borrado definitivo** (`DELETE /api/admin/users/{id}` con `confirmUserName`), propuesta por defecto de [Q42](../research/04-handoff-especificador.md#preguntas-abiertas):
+  1. Requisitos: usuario `Deactivated` y sin Espacios propios (reasignados o eliminados antes) → si no, `409 user_owns_spaces`.
+  2. Storage borra `UserQuota` y `UsageCounter(User)`. Las Versiones conservan `UploadedByUserId` (dejan de contar para la cuota de ningún usuario, pero siguen contando para la del Espacio).
+  3. Storage llama a `IIdentityUserLifecycle.PurgeUserAsync(userId)`: Identity revoca lo que quede, borra credenciales, Invitaciones, Códigos de vinculación, Dispositivos y Tokens, y deja una **lápida** del usuario (`Status = Purged`, `UserName` liberado como `deleted-<id>`, `DisplayName` conservado para mostrar la autoría y la auditoría). Publica `UserPurged`.
+  4. Los pasos son idempotentes: si el paso 3 falla, repetir la petición completa el borrado.
+  5. Auditoría `storage.user.purged` e `identity.user.purged`.
+
+### 6.12 Eliminación de un Espacio
+1. `DELETE /api/spaces/{id}` con `confirmName` igual al nombre del Espacio. El Espacio personal solo si su dueño está desactivado (`personal_space_in_use`).
+2. El Espacio pasa a `Deleting` (deja de aparecer en listados y rechaza operaciones).
+3. `ProcessSpaceDeletion` purga por lotes Nodos y Versiones (descuento de cuotas, eventos `FileVersionPurged` con motivo `SpaceDeleted`) y al final borra el Espacio, su Nodo raíz y su `UsageCounter`. Evento `SpaceDeleted`; auditoría `storage.space.deleted` (al pedirlo) y `storage.space.deletion_completed`.
+
+### 6.13 Trabajos de mantenimiento
+Viven en `DeviceCloud.Jobs` como `BackgroundService` con `PeriodicTimer`; solo llaman a casos de uso. Cada tipo usa `IMaintenanceLock` para no solaparse y deja un `MaintenanceRun` **(decisión local)**.
+
+| Trabajo | Frecuencia por defecto | Qué hace |
+|---|---|---|
+| `RunRetention` | cada 24 h | §6.8 |
+| `PurgeExpiredTrash` | cada 24 h | §6.7 |
+| `CollectGarbage` | cada 24 h, tras retención y papelera | §6.9 |
+| `RecomputeUsage` | cada 7 días | §6.6 |
+| `ReconcileWithIdentity` | al arrancar y cada 24 h | Espacios personales que faltan, `DeviceRoot` de Dispositivos activos sin ninguno, marcas `OwnerInactiveSince` |
+| `ProcessSpaceDeletion` | cada 5 min si hay Espacios `Deleting` | §6.12 |
+| `ProcessThumbnails` | continuo (sondeo cada 5 s) | §6.10 |
+
+`POST /api/admin/storage/maintenance/{kind}` permite al `superadmin` lanzar uno a mano (`409 maintenance_already_running` si ya corre).
+
+## 7. Eventos de dominio y auditoría
+
+### 7.1 Eventos publicados (`DeviceCloud.Storage.Contracts`)
+
+| Evento | Datos | Consumidores previstos |
+|---|---|---|
+| `SpaceCreated` | SpaceId, RootNodeId, OwnerUserId, Kind | E3 (ACL base), E5 |
+| `SpaceOwnerChanged` | SpaceId, OldOwnerUserId, NewOwnerUserId | E3 |
+| `SpaceDeleted` | SpaceId | E3, E10, E11 |
+| `NodeCreated` | NodeId, SpaceId, ParentId, Kind | E3, E10, E11 |
+| `NodeMoved` / `NodeRenamed` | NodeId, OldParentId, NewParentId / OldName, NewName | E3 (caché de ACL), E10, E11 |
+| `NodeTrashed` / `NodeRestored` | TrashRootId, SpaceId, NodeCount | E4 (manifiestos), E10, E11 |
+| `NodePurged` | SpaceId, NodeIds | E3, E10, E11 |
+| `DeviceRootCreated` | NodeId, DeviceId, SpaceId | E4 |
+| `FileVersionCreated` | VersionId, NodeId, SpaceId, BlobHash, Size, IsCurrent, UploadedByUserId | Miniaturas (interno), E10, E11 |
+| `FileVersionPurged` | VersionId, NodeId, BlobHash, Reason{Retention, Manual, Trash, Replaced, SpaceDeleted} | E10, E11 |
+| `QuotaThresholdReached` | ScopeType, ScopeId, Percent{80,100}, UsedBytes, QuotaBytes | E9 |
+
+Se publican tras el commit con `IStorageEventPublisher` y se consumen con `IStorageEventHandler<T>` ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas)). Storage consume de Identity `UserCreated`, `UserDeactivated`, `UserReactivated` y `DeviceLinked` con `IIdentityEventHandler<T>`. Los manejadores son **idempotentes** y la reconciliación (§6.13) repara los eventos perdidos.
+
+### 7.2 Catálogo de auditoría de E2
+
+Constantes en `Storage.Contracts` (`StorageAuditActions`). Todas llevan principal, `NodeId` cuando aplica y resultado; nunca contenido ni rutas locales del Dispositivo. Se escriben tras el commit, como en E1.
+
+| Acción | Cuándo | Principal |
+|---|---|---|
+| `storage.space.created` / `storage.space.updated` / `storage.space.owner_changed` / `storage.space.versioning_changed` | Gestión de Espacios | Usuario |
+| `storage.space.deleted` / `storage.space.deletion_completed` | Eliminación pedida / terminada | Usuario / Sistema |
+| `storage.personal_space.created` / `storage.device_root.created` | Creación automática | Sistema |
+| `storage.node.created` / `storage.node.moved` / `storage.node.renamed` | Árbol | Cualquiera |
+| `storage.node.trashed` / `storage.node.restored` / `storage.node.purged` / `storage.trash.emptied` | Papelera | Cualquiera |
+| `storage.trash.expired` | Purga por caducidad (agregada por pasada) | Sistema |
+| `storage.version.created` | Alta de Versión (también por backup, [Q43](../research/04-handoff-especificador.md#preguntas-abiertas)) | Usuario / Dispositivo / Token |
+| `storage.version.restored` / `storage.version.deleted` | Restauración y borrado manual | Usuario / Token |
+| `storage.versioning_override.set` / `storage.versioning_override.removed` | Overrides por carpeta | Usuario |
+| `storage.retention.applied` | Pasada de retención (agregada) | Sistema |
+| `storage.gc.completed` / `storage.gc.blob_missing` | GC | Sistema |
+| `storage.quota.changed` / `storage.quota.exceeded` | Cambio de cuota / Versión rechazada por cuota | Usuario / quien sube |
+| `storage.usage.drift_corrected` | Recálculo con deriva | Sistema |
+| `storage.space.owner_inactive` | Marca por `UserDeactivated` (y su limpieza) | Sistema |
+| `storage.user.spaces_reassigned` / `storage.user.purged` | Reasignación y borrado definitivo | Superadmin / admin |
+| `storage.maintenance.triggered` | Lanzamiento manual de un trabajo | Superadmin |
+| `storage.superadmin.access` | Lectura de un superadmin en un Espacio ajeno | Superadmin |
+| `storage.access.denied` | `403` en un caso de uso de Storage | Cualquiera |
+
+## 8. Ajustes
+
+Expuestos por `IStorageSettings`, leídos de configuración (sección `Storage`) y validados al arrancar (un valor fuera de rango impide arrancar el Host).
+
+| Ajuste | Por defecto | Rango | Origen |
+|---|---|---|---|
+| `DefaultVersioning` (`Enabled`, `MaxVersions`, `MaxAgeDays`) | `true`, 10, 90 | 1–1000, 1–3650 | Usuario (Q7) |
+| `DefaultTrashDays` | 30 | 1–3650 | Usuario (Q7) |
+| `BlobGcGracePeriod` | 7 días | 1–90 días | Usuario |
+| `DefaultUserQuotaBytes` | null (sin límite) | ≥ 0 o null | Decisión local |
+| `QuotaWarningPercent` | 80 | fijo | Usuario (Q3) |
+| `MaxNodeDepth` | 128 | 16–512 | Decisión local |
+| `ListPageMaxSize` | 500 | 50–5000 | Decisión local |
+| `Thumbnails` (`MaxSourceBytes`, `MaxSourcePixels`, `TimeoutSeconds`, `MaxAttempts`, `Concurrency`) | 256 MiB, 100 MP, 60, 3, 1 | - | Decisión local |
+| `Maintenance` (intervalos de §6.13) | §6.13 | 1 min–30 días | Decisión local |
+| `BlobStore` (`Provider`, `FileSystem.RootPath`, `S3.Endpoint`, `S3.Bucket`, `S3.Profile`, credenciales) | `FileSystem`, `/data/blobs` | - | ADR-0005; credenciales por variables de entorno (0012) |
+
+## 9. API REST
+
+Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. Sin sesión: `401`. Con sesión pero sin permiso: `403` con `code` y auditoría `storage.access.denied`. Identificadores en la ruta: `uuid`. Los listados paginan con `cursor` opaco y `limit` (máximo `ListPageMaxSize`) **(decisión local)**. La [arquitectura §6](../research/03-arquitectura-propuesta.md#6-api-resumen) da las rutas de partida; aquí llevan el prefijo `/api`.
+
+### 9.1 Espacios
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/spaces` | `?ownerUserId=&ownerInactive=` | `200 [{id, name, kind, ownerUserId, rootNodeId, quotaBytes, usedBytes, ownerInactiveSince}]` | - |
+| `POST /api/spaces` | `{name, ownerUserId, quotaBytes?, versioning?: {enabled, maxVersions, maxAgeDays}, trashDays?}` | `201 Space` | `400 invalid_name`, `400 invalid_policy`, `400 invalid_quota`, `400 invalid_trash_days`, `403 space_not_manageable`, `403 interactive_session_required`, `404 owner_not_found`, `409 owner_not_active`, `409 space_name_taken` |
+| `GET /api/spaces/{id}` | - | `200 {…, versioning, trashDays, usage: {usedBytes, quotaBytes, percent}}` | `403 node_action_denied`, `404 space_not_found` |
+| `PATCH /api/spaces/{id}` | `{name?, trashDays?}` | `204` | `400 invalid_name`, `400 invalid_trash_days`, `403`, `404`, `409 space_name_taken`, `409 space_deleting` |
+| `PUT /api/spaces/{id}/quota` | `{quotaBytes}` (null = sin límite) | `204` | `400 invalid_quota`, `403 space_not_manageable`, `404` |
+| `PUT /api/spaces/{id}/owner` | `{ownerUserId}` | `204` | `403 space_not_manageable`, `404 owner_not_found`, `409 owner_not_active`, `409 personal_space_owner_fixed` |
+| `PUT /api/spaces/{id}/versioning` | `{enabled, maxVersions?, maxAgeDays?, confirm?}` | `204` | `400 invalid_policy`, `403`, `409 confirmation_required` (`affectedVersions`) |
+| `DELETE /api/spaces/{id}` | `{confirmName}` | `202` | `400 confirmation_mismatch`, `403 space_not_manageable`, `404`, `409 personal_space_in_use`, `409 space_deleting` |
+| `GET /api/spaces/{id}/trash` | `?cursor=&limit=` | `200 {items: [{nodeId, name, kind, originalPath, trashedAt, trashedBy, expiresAt, sizeBytes}], nextCursor}` | `403`, `404 space_not_found` |
+| `POST /api/spaces/{id}/trash/empty` | `{confirm: true}` | `200 {purgedRoots}` | `403`, `409 confirmation_required` |
+
+### 9.2 Nodos y contenido
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/nodes/{id}` | - | `200 {id, spaceId, parentId, kind, name, deviceId?, state, path: [{id, name}], current?: {versionId, size, sourceMTime, uploadedAt}, effectiveVersioning}` | `403 node_action_denied`, `404 node_not_found` |
+| `GET /api/nodes/{id}/children` | `?cursor=&limit=` | `200 {items: [NodeListItem], nextCursor}` | `400 not_a_folder`, `403`, `404` |
+| `POST /api/nodes/{id}/folders` | `{name}` | `201 Node` | `400 invalid_name`, `400 parent_not_folder`, `400 max_depth_exceeded`, `403`, `404`, `409 name_conflict`, `409 node_in_trash` |
+| `PATCH /api/nodes/{id}` | `{name?, parentId?}` | `204` | `400 invalid_name`, `400 invalid_move`, `400 parent_not_folder`, `400 device_root_nesting`, `400 max_depth_exceeded`, `403`, `404`, `409 name_conflict`, `409 cross_space_move_not_supported`, `409 root_node_immutable`, `409 node_in_trash` |
+| `DELETE /api/nodes/{id}` | - | `200 {trashRootId, nodeCount, expiresAt}` | `403`, `404`, `409 node_in_trash`, `409 root_node_immutable` |
+| `GET /api/nodes/{id}/content` | `?versionId=`, cabecera `Range` | `200`/`206` con `ETag` = hash, `Content-Length`, `Content-Disposition` | `400 not_a_file`, `403`, `404 version_not_found`, `416 range_not_satisfiable`, `500 blob_missing` |
+| `GET /api/nodes/{id}/thumbnail` | `?size=s\|m&versionId=` | `200 image/webp` | `400 not_a_file`, `403`, `404 thumbnail_not_available` (`status`) |
+| `GET /api/nodes/{id}/versions` | - | `200 [{id, size, sourceMTime, uploadedAt, uploadedBy: {type, id, userId}, deviceId, isCurrent, restoredFromVersionId}]` | `400 not_a_file`, `403`, `404` |
+| `POST /api/nodes/{id}/versions/{versionId}/restore` | - | `201 {versionId}` | `403`, `404 version_not_found`, `409 version_already_current`, `409 node_in_trash`, `507 quota_exceeded` |
+| `DELETE /api/nodes/{id}/versions/{versionId}` | `{confirm: true}` | `204` | `403`, `404 version_not_found`, `409 cannot_delete_current_version`, `409 confirmation_required` |
+| `GET /api/nodes/{id}/versioning` | - | `200 {override?, effective, inheritedFromNodeId?}` | `400 not_a_folder`, `403`, `404` |
+| `PUT /api/nodes/{id}/versioning` | `{enabled, maxVersions?, maxAgeDays?, confirm?}` | `204` | `400 invalid_policy`, `400 not_a_folder`, `403`, `409 confirmation_required` |
+| `DELETE /api/nodes/{id}/versioning` | `{confirm?}` | `204` | `403`, `404`, `409 confirmation_required` |
+| `POST /api/trash/{nodeId}/restore` | `{newName?}` | `204` | `400 invalid_name`, `403`, `404`, `409 not_in_trash`, `409 not_a_trash_root`, `409 parent_in_trash`, `409 name_conflict` |
+| `DELETE /api/trash/{nodeId}` | `{confirm: true}` | `204` | `403`, `404`, `409 not_in_trash`, `409 not_a_trash_root`, `409 confirmation_required` |
+
+No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IStorageIngestion`. Los tests de E2 crean Versiones con la fachada (harness de integración) **(decisión local)**.
+
+### 9.3 Usuarios, cuotas y mantenimiento
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/me/storage` | - | `200 {usedBytes, quotaBytes, percent, spaces: [{id, name, kind, usedBytes, quotaBytes}]}` | `401` |
+| `GET /api/admin/users/{id}/storage` | - | `200 UserStorageSummary` | `403 user_not_manageable`, `404 user_not_found` |
+| `PUT /api/admin/users/{id}/quota` | `{quotaBytes}` | `204` | `400 invalid_quota`, `403 user_not_manageable`, `404` |
+| `POST /api/admin/users/{id}/spaces/reassign` | `{toUserId}` | `200 {reassignedSpaceIds}` | `403 user_not_manageable`, `404 user_not_found`, `409 user_not_deactivated`, `409 target_not_active`, `409 same_user` |
+| `DELETE /api/admin/users/{id}` | `{confirmUserName}` | `204` | `400 confirmation_mismatch`, `403`, `404`, `409 user_not_deactivated`, `409 user_owns_spaces` |
+| `POST /api/admin/storage/maintenance/{kind}` | - | `202 {runId}` | `403`, `404` (tipo desconocido), `409 maintenance_already_running` |
+| `GET /api/admin/storage/maintenance` | `?kind=` | `200 [MaintenanceRun]` | `403` |
+
+Códigos HTTP **(decisión local)**: `507 quota_exceeded` (Insufficient Storage, como Nextcloud); `503 blob_unavailable` con `Retry-After` en las fachadas que lo propagan a E4.
+
+MCP: E2 no expone tools. Las de ADR-0009 sobre el árbol (`list_nodes`, `get_versions`, `restore_version`, `delete_node`…) se especifican en E8 sobre estos casos de uso.
+
+## 10. Estrategia de tests (ADR-0017)
+
+| Capa | Qué se prueba | Dónde |
+|---|---|---|
+| Dominio | Nombres (tabla de casos: NFC, mayúsculas, `.`/`..`, controles, longitud) y propiedad "normalizar es idempotente"; reglas del árbol; **propiedad** de `NodeClosure` con secuencias aleatorias de crear y mover (la clausura coincide siempre con la calculada desde `ParentId`, nunca hay ciclos); **propiedad** de la Versión actual (independiente del orden de llegada, siempre la de clave mayor); **propiedades** de retención (nunca la actual, como mucho `MaxVersions` no actuales, nada más viejo que `MaxAgeDays`); herencia de la política; aritmética de cuotas y umbrales | `tests/Unit` |
+| Aplicación | Cada caso de uso con fakes de puertos: camino feliz, cada código de error, permiso denegado (con la política provisional) y auditoría emitida; manejadores de eventos idempotentes | `tests/Unit` |
+| Contrato | Suite abstracta de `IBlobStore` (de 0001, ampliada en 0046) heredada por FileSystem y S3 (perfiles SeaweedFS y RustFS) | `tests/Contracts` |
+| Propiedades del GC | **Modelo con operaciones concurrentes** (subir, confirmar Versión, purgar, retención, mark, sweep, objetos sueltos, avance del reloj) contra la implementación real con PostgreSQL (Testcontainers) y el adaptador FileSystem: nunca se borra un Blob referenciado, toda Versión confirmada sigue siendo legible, todo huérfano pasada la gracia acaba borrado | `tests/Integration` (CsCheck o FsCheck) |
+| Integración | Repositorios y migraciones con PostgreSQL; unicidad de nombres y `NodeClosure` bajo concurrencia; contadores de uso con commits concurrentes (sin superar la cuota); flujos HTTP con `WebApplicationFactory` + PostgreSQL + FileSystem; trabajos de mantenimiento; manejadores de eventos de Identity | `tests/Integration` |
+| Arquitectura | `Storage.Domain` sin EF Core ni ASP.NET Core; Storage solo usa `Identity.Contracts`, `Audit.Contracts` y `Authorization.Contracts` de otros módulos; la autorización provisional solo usa `Storage.Contracts` e `Identity.Contracts`; los adaptadores de BlobStore solo referencian Storage | `tests/Architecture.Tests` |
+| E2E | Ninguno en E2 (sin pantallas). E5 cubre el explorador | - |
+
+## 11. Dependencias abiertas
+
+| Pregunta | Efecto en E2 |
+|---|---|
+| [Q8](../research/04-handoff-especificador.md#preguntas-abiertas) | Se aplica la propuesta por defecto al contenido de `Storage.Contracts` |
+| [Q9](../research/04-handoff-especificador.md#preguntas-abiertas) | Los DTOs de la API REST viven en `DeviceCloud.Api` hasta que se decida; el protocolo con clientes (manifiestos) es de E4 |
+| [Q18](../research/04-handoff-especificador.md#preguntas-abiertas) | Se aplica la propuesta: el Dispositivo es de Identity; el `DeviceRoot` es un Nodo de Storage creado al recibir `DeviceLinked` |
+| [Q24](../research/04-handoff-especificador.md#preguntas-abiertas) | Los `scopeNodeIds` de un Token se evalúan en E2 (§5.1), pero su validación en la emisión sigue pendiente de E3 |
+| [Q27](../research/04-handoff-especificador.md#preguntas-abiertas) | Concretada por [Q36](../research/04-handoff-especificador.md#preguntas-abiertas) (mecanismo de eventos entre módulos) |
+| [Q34](../research/04-handoff-especificador.md#preguntas-abiertas) | Revincular un Dispositivo crea otro `DeviceRoot` hasta que se decida |
+| P1 y P2 del issue 0001 | Semántica de "no encontrado" y listado del motor ([Q46](../research/04-handoff-especificador.md#preguntas-abiertas)) |

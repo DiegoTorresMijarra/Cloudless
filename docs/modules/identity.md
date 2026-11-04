@@ -75,7 +75,8 @@ Device(Id, UserId, Name, Platform{Android|Windows|Linux}, CredentialId?,
 LoginLockout(UserId, SourceAddress, FailedCount, LockoutEndsAt?, LastFailureAt)
      -- solo con LockoutScope = AccountAndSourceAddress (perfil Internet, Q32, issue 0073)
      -- clave (UserId, SourceAddress); SourceAddress normalizada (IPv4 completa, IPv6 /64)
-     -- un nombre de usuario inexistente no crea filas
+     -- un nombre de usuario inexistente no crea filas; con la cuenta ya bloqueada tampoco se crean ni actualizan filas
+     -- barrido periódico: se borran las filas sin bloqueo vigente cuyo último fallo tiene más de 30 días
 
 DeviceLinkCode(Id, UserId, CodeHash, CreatedAt, ExpiresAt, RedeemedAt?,
                RedeemedDeviceId?, InvalidatedAt?)
@@ -111,7 +112,7 @@ SessionInfo(Id, Kind{Pwa|Device|OAuthClient}, UserId, DeviceId?, ClientId,
 |---|---|
 | `UserName`: 3–64 caracteres `[a-z0-9._-]` tras normalizar a minúsculas; único **(decisión local)** | `User` |
 | Política de contraseña: mínimo 8 caracteres y al menos una mayúscula, una minúscula, un número y un símbolo; máximo 128 **(máximo: decisión local, acota el coste de Argon2id)**. Ver [Q15](../research/04-handoff-especificador.md#preguntas-abiertas) | `PasswordPolicy` |
-| Bloqueo: tras **5** fallos consecutivos, `LockoutEndsAt = ahora + LockoutDuration`. Durante el bloqueo no se comprueba la contraseña ni se cuentan intentos. Un login correcto o un desbloqueo ponen el contador a 0. Con `LockoutScope = AccountAndSourceAddress` (perfil Internet, decisión del usuario en [Q32](../research/04-handoff-especificador.md#preguntas-abiertas)) los fallos se cuentan **por par (usuario, dirección de origen normalizada: IPv4 completa, IPv6 /64) además de por cuenta**: el par se bloquea con el mismo umbral (5) y duración, y la cuenta con un umbral más alto (`AccountLockoutThresholdInternet`, 50 por defecto, propuesta local); el desbloqueo borra los pares y el bloqueo de la cuenta (issue 0073) | `User`, `LoginLockout` |
+| Bloqueo: tras **5** fallos consecutivos, `LockoutEndsAt = ahora + LockoutDuration`. Durante el bloqueo no se comprueba la contraseña ni se cuentan intentos. Un login correcto o un desbloqueo ponen el contador a 0. **Al bloquearse, el contador de ese ámbito (cuenta o par) vuelve a 0**, de modo que al vencer el bloqueo se empieza de cero (revisión del PR #4, N1). Los incrementos son atómicos (`UPDATE … SET FailedLoginCount = FailedLoginCount + 1 RETURNING`, y su equivalente en `ILoginLockoutStore`). Con `LockoutScope = AccountAndSourceAddress` (perfil Internet, decisión del usuario en [Q32](../research/04-handoff-especificador.md#preguntas-abiertas)) los fallos se cuentan **por par (usuario, dirección de origen normalizada: IPv4 completa, IPv6 /64) además de por cuenta**: el par se bloquea con el mismo umbral (5) y duración, y la cuenta con un umbral más alto (`AccountLockoutThresholdInternet`, 50 por defecto, propuesta local); el desbloqueo borra los pares y el bloqueo de la cuenta (issue 0073) | `User`, `LoginLockout` |
 | Solo un usuario `Active` puede autenticarse. `PendingActivation` y `Deactivated` no | `User` |
 | Siempre existe al menos un `superadmin` `Active`: no se puede degradar ni desactivar al último | `UserManagementPolicy` |
 | Un `admin` solo gestiona usuarios con rol `user` y no cambia roles (provisional hasta E3, ver [Q19](../research/04-handoff-especificador.md#preguntas-abiertas)) | `UserManagementPolicy` |
@@ -178,8 +179,16 @@ public interface ITokenStore
 public interface ILoginLockoutStore      // solo LockoutScope = AccountAndSourceAddress (0073)
 {
     Task<LoginLockout?> GetAsync(UserId userId, SourceAddress address, CancellationToken ct);
-    Task SaveAsync(LoginLockout lockout, CancellationToken ct);
+    // Sin lectura-modificación-escritura: operaciones atómicas en PostgreSQL (revisión del PR #4, N4).
+    // INSERT … ON CONFLICT (UserId, SourceAddress) DO UPDATE SET FailedCount = FailedCount + 1, LastFailureAt = @at
+    // RETURNING FailedCount: devuelve el contador ya incrementado.
+    Task<int> RegisterFailureAsync(UserId userId, SourceAddress address, DateTimeOffset at, CancellationToken ct);
+    // UPDATE condicional (WHERE FailedCount >= @threshold): fija LockoutEndsAt y pone FailedCount = 0. Devuelve si bloqueó
+    // (solo una de varias peticiones concurrentes bloquea y audita).
+    Task<bool> TryLockAsync(UserId userId, SourceAddress address, int threshold, DateTimeOffset until, CancellationToken ct);
+    Task ResetAsync(UserId userId, SourceAddress address, CancellationToken ct);      // login correcto: FailedCount = 0
     Task<int> ClearAsync(UserId userId, CancellationToken ct);       // desbloqueo: borra todos los pares
+    Task<int> SweepAsync(DateTimeOffset lastFailureBefore, int batch, CancellationToken ct);   // barrido periódico
 }
 
 public interface IPasswordHasher
@@ -503,7 +512,7 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 | `ApiTokenMaxLifetime` | 365 días | 1–730 días | Decisión local |
 | `PublicUrls` | - (obligatorio) | URLs absolutas | ADR-0018. **La primera entrada es la URL canónica**: es la que usan los enlaces que genera el servidor (`{PublicUrl}` en Invitaciones, restablecimientos y recuperación fuera de banda) **(decisión local)** |
 | `Argon2` (`MemoryKiB`, `Iterations`, `Parallelism`) | 65536, 3, 1 | mínimo OWASP: 19456, 2, 1 | Decisión local |
-| `RateLimits` (login, token, invitaciones, setup) | 10 peticiones/min por dirección | 1–1000 | Decisión local (ADR-0018 exige limitar en el modo internet, no fija el valor) |
+| `RateLimits` (login, token, invitaciones, setup) | 10 peticiones/min por dirección (IPv4 completa; IPv6 agrupada por /64, como el bloqueo de 0073) | 1–1000 | Decisión local (ADR-0018 exige limitar en el modo internet, no fija el valor) |
 
 ## 9. Seguridad
 

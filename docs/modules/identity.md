@@ -74,7 +74,8 @@ Device(Id, UserId, Name, Platform{Android|Windows|Linux}, CredentialId?,
 
 LoginLockout(UserId, SourceAddress, FailedCount, LockoutEndsAt?, LastFailureAt)
      -- solo con LockoutScope = AccountAndSourceAddress (perfil Internet, Q32, issue 0073)
-     -- clave (UserId, SourceAddress); un nombre de usuario inexistente no crea filas
+     -- clave (UserId, SourceAddress); SourceAddress normalizada (IPv4 completa, IPv6 /64)
+     -- un nombre de usuario inexistente no crea filas
 
 DeviceLinkCode(Id, UserId, CodeHash, CreatedAt, ExpiresAt, RedeemedAt?,
                RedeemedDeviceId?, InvalidatedAt?)
@@ -110,7 +111,7 @@ SessionInfo(Id, Kind{Pwa|Device|OAuthClient}, UserId, DeviceId?, ClientId,
 |---|---|
 | `UserName`: 3–64 caracteres `[a-z0-9._-]` tras normalizar a minúsculas; único **(decisión local)** | `User` |
 | Política de contraseña: mínimo 8 caracteres y al menos una mayúscula, una minúscula, un número y un símbolo; máximo 128 **(máximo: decisión local, acota el coste de Argon2id)**. Ver [Q15](../research/04-handoff-especificador.md#preguntas-abiertas) | `PasswordPolicy` |
-| Bloqueo: tras **5** fallos consecutivos, `LockoutEndsAt = ahora + LockoutDuration`. Durante el bloqueo no se comprueba la contraseña ni se cuentan intentos. Un login correcto o un desbloqueo ponen el contador a 0. Con `LockoutScope = AccountAndSourceAddress` (perfil Internet, decisión del usuario en [Q32](../research/04-handoff-especificador.md#preguntas-abiertas)) el contador y el bloqueo son por par (usuario, dirección de origen), con el mismo umbral y la misma duración; el desbloqueo borra todos los pares del usuario | `User`, `LoginLockout` |
+| Bloqueo: tras **5** fallos consecutivos, `LockoutEndsAt = ahora + LockoutDuration`. Durante el bloqueo no se comprueba la contraseña ni se cuentan intentos. Un login correcto o un desbloqueo ponen el contador a 0. Con `LockoutScope = AccountAndSourceAddress` (perfil Internet, decisión del usuario en [Q32](../research/04-handoff-especificador.md#preguntas-abiertas)) los fallos se cuentan **por par (usuario, dirección de origen normalizada: IPv4 completa, IPv6 /64) además de por cuenta**: el par se bloquea con el mismo umbral (5) y duración, y la cuenta con un umbral más alto (`AccountLockoutThresholdInternet`, 50 por defecto, propuesta local); el desbloqueo borra los pares y el bloqueo de la cuenta (issue 0073) | `User`, `LoginLockout` |
 | Solo un usuario `Active` puede autenticarse. `PendingActivation` y `Deactivated` no | `User` |
 | Siempre existe al menos un `superadmin` `Active`: no se puede degradar ni desactivar al último | `UserManagementPolicy` |
 | Un `admin` solo gestiona usuarios con rol `user` y no cambia roles (provisional hasta E3, ver [Q19](../research/04-handoff-especificador.md#preguntas-abiertas)) | `UserManagementPolicy` |
@@ -466,7 +467,7 @@ Todas las entradas llevan principal, fecha, resultado y dirección de origen; nu
 |---|---|---|
 | `identity.setup.completed` | Asistente completado | Anónimo → superadmin |
 | `identity.login.succeeded` / `identity.login.failed` | Login con contraseña (motivo en `Details`: `bad_password`, `unknown_user`, `locked`, `pending`, `deactivated`) | Anónimo (UserId si se conoce) |
-| `identity.user.locked` / `identity.user.unlocked` | Bloqueo al quinto fallo / desbloqueo por admin | Sistema / admin |
+| `identity.user.locked` / `identity.user.unlocked` | Bloqueo al quinto fallo (o al umbral por cuenta en el perfil Internet) / desbloqueo. `Details.scope` = `account` o `account_and_source` (0073) | Sistema / admin |
 | `identity.password.changed` | Cambio propio o aceptación de restablecimiento | Usuario |
 | `identity.password.reset_issued` | Admin genera enlace de restablecimiento | Admin |
 | `identity.user.created` / `identity.invitation.issued` / `identity.invitation.accepted` | Alta e Invitaciones | Admin / invitado |
@@ -496,7 +497,8 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 | `InvitationLifetime` | 72 h | 1 h–14 días | Decisión local |
 | `LockoutThreshold` | 5 (fijo, no configurable) | - | Usuario |
 | `LockoutDuration` | 15 min | 1 min–24 h | Usuario (configurable), valor: decisión local |
-| `LockoutScope` | `Account` | `Account`, `AccountAndSourceAddress` | Usuario ([Q32](../research/04-handoff-especificador.md#preguntas-abiertas): por cuenta y dirección de origen en el perfil Internet). Elegirlo por configuración y no por detección del perfil: decisión local (issue 0073) |
+| `LockoutScope` | `Account` | `Account`, `AccountAndSourceAddress` | Usuario ([Q32](../research/04-handoff-especificador.md#preguntas-abiertas): por cuenta y dirección de origen en el perfil Internet). Elegirlo por configuración y no por detección del perfil: decisión local (issue 0073). Requiere Q35 resuelta (proxies de confianza) |
+| `AccountLockoutThresholdInternet` | 50 | 20–500 | **Propuesta local** (issue 0073): capa por cuenta del modo `AccountAndSourceAddress` |
 | `ApiTokenMaxLifetime` | 365 días | 1–730 días | Decisión local |
 | `PublicUrls` | - (obligatorio) | URLs absolutas | ADR-0018. **La primera entrada es la URL canónica**: es la que usan los enlaces que genera el servidor (`{PublicUrl}` en Invitaciones, restablecimientos y recuperación fuera de banda) **(decisión local)** |
 | `Argon2` (`MemoryKiB`, `Iterations`, `Parallelism`) | 65536, 3, 1 | mínimo OWASP: 19456, 2, 1 | Decisión local |
@@ -513,7 +515,7 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 - **Límite de peticiones** con el *rate limiter* de ASP.NET Core en login, `/connect/token`, Invitaciones y setup (`429` con Problem Details). Imprescindible en el modo internet de ADR-0018. Detrás de un proxy inverso (perfil 3 de ADR-0018) la "dirección de origen" del límite y de `SourceAddress` en auditoría depende de `ForwardedHeaders` y de qué proxies se consideran de confianza: pendiente de [Q35](../research/04-handoff-especificador.md#preguntas-abiertas).
 - **Bloqueo y recuperación (decisión del usuario en [Q32](../research/04-handoff-especificador.md#preguntas-abiertas))**: la política de bloqueo no cambia (5 fallos, duración configurable). Con el bloqueo por cuenta, quien conozca un nombre de usuario puede mantener esa cuenta bloqueada indefinidamente enviando 5 intentos cada 15 minutos, y un superadmin solo puede desbloquearlo otro superadmin. Por eso:
   - **Recuperación fuera de banda** (issue 0040): `identity recover --user <nombre>` ejecutado en el contenedor, solo para superadmins y auditado (`identity.recovery.used`). Desbloquea la cuenta y escribe un enlace de restablecimiento en la salida estándar, nunca en los logs.
-  - **Perfil expuesto a Internet** (perfil 3 de ADR-0018, issue 0073): `LockoutScope = AccountAndSourceAddress`, de modo que los fallos bloquean el par (cuenta, dirección de origen) y un tercero no bloquea al usuario legítimo desde otra dirección. La dirección de origen depende de `ForwardedHeaders` ([Q35](../research/04-handoff-especificador.md#preguntas-abiertas), abierta); si todo llega con la IP del proxy, se comporta como el bloqueo por cuenta. Riesgo residual: un atacante con muchas direcciones obtiene 5 intentos por dirección y por `LockoutDuration` (lo mitigan el límite de peticiones y la política de contraseñas, Q15).
+  - **Perfil expuesto a Internet** (perfil 3 de ADR-0018, issue 0073): `LockoutScope = AccountAndSourceAddress`. Los fallos se cuentan por par (cuenta, dirección de origen normalizada a /64 en IPv6) **además de por cuenta**. El par se bloquea a los 5 fallos, así que un tercero desde una dirección no bloquea al usuario legítimo; la cuenta se bloquea con `AccountLockoutThresholdInternet` (50, propuesta local), lo que acota los intentos de un atacante con muchas direcciones. El límite de peticiones también es por dirección y **no** frena ese caso: lo frena la capa por cuenta. Coste aceptado: con unas 10 direcciones o /64 distintas un tercero puede volver a bloquear la cuenta (recuperación con 0027 o 0040). **Precondición**: [Q35](../research/04-handoff-especificador.md#preguntas-abiertas) resuelta; si se confiara en un `X-Forwarded-For` falsificable, la capa por par y el límite por dirección quedarían anulados y solo protegería la capa por cuenta.
   - En los perfiles LAN y VPN se mantiene el bloqueo por cuenta. Se recomienda crear un segundo superadmin.
 - **Riesgo residual del cambio de contraseña (B1 de la revisión de E1)**: si falla la revocación tras cambiar la propia contraseña (`500 session_revocation_failed`), las demás Sesiones `Pwa` y `OAuthClient` del usuario **siguen vivas** hasta que el usuario las cierre desde la cuenta (la PWA se lo ofrece) o caduquen. Se acepta porque la contraseña ya está cambiada, el fallo se audita (`identity.session.revocation_failed`) y regenerar el `SecurityStamp` cerraría también la Sesión actual.
 - **Transporte**: TLS fuera de la LAN (ADR-0018); cabeceras `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` en respuestas con secretos.
@@ -562,7 +564,7 @@ Prefijo `/api` para la API propia y `/connect` para OAuth/OIDC **(decisión loca
 |---|---|---|---|
 | `GET /api/admin/users` | `?status=&role=&q=` | `200 [UserSummary]` | `403` |
 | `POST /api/admin/users` | `{userName, displayName, role}` | `201 {user, invitationUrl, expiresAt}` | `400 invalid_username`, `403 role_not_assignable`, `409 username_taken` |
-| `GET /api/admin/users/{id}` | - | `200 UserDetail` (incluye bloqueo y nº de Dispositivos y Tokens activos) | `404 user_not_found` |
+| `GET /api/admin/users/{id}` | - | `200 UserDetail` (incluye bloqueo de la cuenta, `lockedSourceCount` en el perfil Internet (0073) y nº de Dispositivos y Tokens activos) | `404 user_not_found` |
 | `PATCH /api/admin/users/{id}` | `{displayName}` | `204` | `403 user_not_manageable`, `404` |
 | `PUT /api/admin/users/{id}/role` | `{role}` | `204` | `403` (no superadmin), `409 last_superadmin`, `409 cannot_change_own_role` |
 | `POST /api/admin/users/{id}/invitation` | - | `201 {invitationUrl, expiresAt}` | `409 user_not_pending`, `403 user_not_manageable` |

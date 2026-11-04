@@ -15,7 +15,7 @@ Decisión del usuario: papelera de 30 días por defecto; las Versiones de Nodos 
 ## Alcance
 - `PurgeTrashedNode` (`DELETE /api/trash/{nodeId}` con `confirm`), permiso `delete`; `409 not_in_trash`, `409 not_a_trash_root`, `409 confirmation_required`.
 - `EmptyTrash` (`POST /api/spaces/{id}/trash/empty` con `confirm`), permiso `admin` sobre el Nodo raíz.
-- `PurgeExpiredTrash`: trabajo diario registrado en la infraestructura de 0060; raíces con `TrashedAt + TrashDays < ahora`.
+- `PurgeExpiredTrash`: trabajo diario registrado en la infraestructura de 0060; raíces con `TrashedAt + TrashDays < ahora` y, además, raíces con `PurgeStartedAt` aunque no hayan caducado (purgas manuales o de vaciado interrumpidas).
 - Bloqueos de storage.md §6.4; el primer lote marca `PurgeStartedAt` en la raíz y la raíz se borra en el último; `RestoreFromTrash` sobre una raíz con `PurgeStartedAt` responde `409 purge_in_progress` (0061 se amplía con este error).
 - Purga de **todo** el subárbol por `NodeClosure`, de las hojas a la raíz, incluidas las raíces de papelera anidadas (sin Nodos huérfanos). El primer lote bloquea el subárbol entero y los siguientes solo la raíz y las filas del lote. Orden global de bloqueos: Nodos, después Blobs en orden de hash y después contadores.
 - Purga por lotes con `PurgeTrashedSubtreeAsync`: Versiones, `RemoveReferenceAsync`, descuento de cuota, `NodeClosure` y Nodos.
@@ -79,7 +79,15 @@ Escenario: raíces de papelera anidadas
 Escenario: purga contra alta de Versión sobre el mismo Blob
   Dado "Fotos" en la papelera con una Versión de Blob H, y un alta de Versión de otro fichero con H en una carpeta activa
   Cuando ambas transacciones se cruzan (gancho de 0044)
-  Entonces ninguna termina en 500: las dos terminan, en un orden u otro, y RefCount de H es correcto tras el mark
+  Entonces ninguna termina en 500: las dos terminan, en un orden u otro, y RefCount de H coincide con el número de FileVersion que referencian H
+
+Escenario: purga manual interrumpida antes de caducar
+  Dado una raíz de papelera de hace 2 días cuya purga manual se interrumpió con PurgeStartedAt puesto
+  Cuando se ejecuta PurgeExpiredTrash
+  Entonces la purga se completa aunque la raíz no haya caducado
+
+# Pendiente de diseño (storage.md §6.14, N1): claves foráneas y orden de bloqueo (FOR KEY SHARE implícito frente a FOR UPDATE por Id). Antes de cerrar el issue, un test reproduce el escenario de fallo y pasa con la solución elegida.
+# Pendiente de diseño (storage.md §6.14, N5): contadores descontados dos veces con borrados solapados. Antes de cerrar el issue, un test reproduce el escenario de fallo y pasa con la solución elegida.
 ```
 
 ## Tests requeridos
@@ -90,6 +98,7 @@ Escenario: purga contra alta de Versión sobre el mismo Blob
 
 ## Notas de diseño
 - `EmptyTrash` exige `admin` sobre la raíz del Espacio (decisión local, storage.md §5.2).
+- **Pendiente de diseño**: N1, N5 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

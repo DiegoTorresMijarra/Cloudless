@@ -16,7 +16,8 @@ Decisión del usuario: access token corto (~15 min), refresh de la PWA con caduc
 - Rotación en cada `grant_type=refresh_token` con renovación de la caducidad (`PwaRefreshLifetime`).
 - `ValidateSessionAsync`: al refrescar y al validar access tokens aplica la tabla de §6.5 del módulo según el tipo de Sesión (`Pwa` y `OAuthClient`: usuario `Active` y `SecurityStamp` igual; `Device`: usuario `Active` y Dispositivo no revocado, sin stamp) y devuelve el rol actual del usuario; si falla, revoca la Sesión y responde `invalid_grant` / 401. El adaptador sustituye el claim `dc_role` del access token por el rol que devuelve `ValidateSessionAsync` antes de construir el principal de la petición. En este issue se prueba con Sesiones `Pwa`; el caso `Device` se prueba en 0029.
 - `SessionQuery` admite filtrar por usuario, tipos, Dispositivo, cliente y **excluir una Sesión** (lo usa 0027).
-- Detección de reutilización: un refresh token ya canjeado (fuera de `RefreshReuseLeeway`) revoca la familia entera, incluidos los access tokens vigentes; `OnRefreshTokenReuseDetectedAsync` audita `identity.session.reuse_detected`.
+- Detección de reutilización: un refresh token ya canjeado (fuera de la ventana de gracia de su tipo de Sesión) revoca la familia entera, incluidos los access tokens vigentes; `OnRefreshTokenReuseDetectedAsync` audita `identity.session.reuse_detected`.
+- Ventana de gracia por tipo de Sesión (decisión del usuario en [Q33](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta): `RefreshReuseLeeway` = 0 s para `Pwa` y `OAuthClient` (los falsos positivos de varias pestañas los evita la PWA con Web Locks, 0035) y `DeviceRefreshReuseLeeway` (10 s) para `Device`. Este issue deja el mecanismo por tipo de Sesión en el adaptador y lo prueba con `Pwa`; el caso `Device` se prueba en 0029.
 - Implementación en el adaptador de `ListSessionsAsync`, `RevokeSessionAsync` y `RevokeSessionsAsync` de `IIdentityProvider`.
 - Endpoints `GET /api/me/sessions`, `DELETE /api/me/sessions/{id}`, `POST /api/auth/logout` y `POST /connect/revoke`.
 - Auditoría `identity.session.revoked`.
@@ -36,6 +37,11 @@ Escenario: reutilización de un refresh token
   Dado una Sesión con R1 canjeado y R2 vigente
   Cuando alguien vuelve a presentar R1
   Entonces responde invalid_grant, R2 deja de funcionar, el access token vigente de la Sesión recibe 401 y se audita identity.session.reuse_detected
+
+Escenario: sin gracia para una Sesión Pwa (Q33)
+  Dado una Sesión Pwa con RefreshReuseLeeway = 0 s y R1 canjeado hace 1 s
+  Cuando se vuelve a presentar R1
+  Entonces se trata como reutilización: responde invalid_grant y se revoca la familia
 
 Escenario: caducidad deslizante
   Dado una Sesión cuyo refresh no se usa durante más de PwaRefreshLifetime
@@ -77,6 +83,7 @@ Escenario: SecurityStamp cambiado en una Sesión Pwa
 ## Notas de diseño
 - "Familia" = autorización de OpenIddict; la detección de reutilización se apoya en la revocación de la cadena de OpenIddict y se verifica en la suite de contrato (0034).
 - Sin caducidad absoluta de la Sesión PWA en E1 (decisión local).
+- Gracia por tipo de Sesión (Q33): si OpenIddict solo admite una gracia global, el adaptador la fija a 0 y aplica la de `Device` con su propio manejador del canje (las Sesiones `Device` son las del cliente `devicecloud-agent`); la suite de contrato (0034) comprueba ambos tipos. El mecanismo concreto se anota en el PR de implementación.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

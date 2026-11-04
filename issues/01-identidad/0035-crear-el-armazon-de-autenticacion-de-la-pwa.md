@@ -13,9 +13,10 @@ estado: pendiente
 La PWA Angular (`src/Web/devicecloud-pwa`) está vacía. Este issue añade lo mínimo para autenticarse y las pantallas públicas de identidad; el resto de pantallas de E1 se apoya en él y E5 reutiliza el armazón. Ver [identity.md §6.2–§6.5](../../docs/modules/identity.md#6-flujos).
 
 ## Alcance
-- Cliente OIDC de la PWA (Authorization Code + PKCE, refresh rotatorio, logout) con la biblioteca que se decida en [Q22](../../docs/research/04-handoff-especificador.md#preguntas-abiertas); access token en memoria; interceptor HTTP que añade el bearer y reintenta una vez tras refrescar.
-- El Host sirve la salida de `ng build` en el mismo origen que la API, con *fallback* a `index.html` y CSP estricta ([Q30](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
-- Rutas y pantallas: `/setup` (asistente de primer arranque, solo si `setupRequired`), `/login`, `/auth/callback`, `/invitation` (lee el token del fragmento; activación y restablecimiento), `/account` (perfil, cambio de contraseña, Sesiones propias con revocación), cierre de sesión.
+- Cliente OIDC de la PWA (Authorization Code + PKCE, refresh rotatorio, logout) con `angular-auth-oidc-client` (dependencia aprobada en [Q22](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta); access token en memoria; interceptor HTTP que añade el bearer y reintenta una vez tras refrescar.
+- Refresco coordinado entre pestañas con **Web Locks** (`navigator.locks`): solo una pestaña canjea el refresh token a la vez y las demás reutilizan el resultado, porque `RefreshReuseLeeway` es 0 s para las Sesiones `Pwa` ([Q33](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
+- El Host sirve la salida de `ng build` en el mismo origen que la API, con *fallback* a `index.html` y CSP estricta (decisión del usuario en [Q30](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta: desde E1; el contenedor nginx de 0014 queda solo como alternativa de pruebas).
+- Rutas y pantallas: `/setup` (asistente de primer arranque, solo si `setupRequired`, con el campo del código de instalación que imprime el contenedor, [Q23](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), `/login`, `/auth/callback`, `/invitation` (lee el token del fragmento; activación y restablecimiento), `/account` (perfil, cambio de contraseña, Sesiones propias con revocación), cierre de sesión.
 - *Guards*: sin sesión → `/login`; con `setupRequired` → `/setup`; menú de administración visible según `role` de `GET /api/me` (la autorización real la hace el servidor).
 - Mensajes de error a partir del `code` de Problem Details, en español; las reglas incumplidas de la política se muestran en la pantalla.
 
@@ -27,7 +28,17 @@ La PWA Angular (`src/Web/devicecloud-pwa`) está vacía. Este issue añade lo m�
 Escenario: primer arranque desde la PWA
   Dado un servidor sin usuarios
   Cuando se abre la PWA
-  Entonces se muestra el asistente; al completarlo se llega al login y el asistente ya no es accesible
+  Entonces se muestra el asistente; al completarlo con el código de instalación de los logs del contenedor se llega al login y el asistente ya no es accesible
+
+Escenario: código de instalación incorrecto en el asistente
+  Dado un servidor sin usuarios
+  Cuando se completa el asistente con un código de instalación que no coincide
+  Entonces se muestra "El código de instalación no es válido" y no se crea ningún usuario
+
+Escenario: varias pestañas refrescan a la vez
+  Dado dos pestañas de la PWA con la misma sesión y el access token caducado
+  Cuando ambas hacen una petición a la vez
+  Entonces solo se canjea el refresh token una vez, ambas peticiones terminan bien y la sesión no se revoca por reutilización
 
 Escenario: login y cierre de sesión
   Dado un usuario Active
@@ -72,7 +83,7 @@ Escenario: refresco transparente
 | E2E (Playwright, base de 0014) | Todos los escenarios anteriores contra el stack en contenedores |
 
 ## Notas de diseño
-- **Dependencia nueva** pendiente de Q22 (propuesta por defecto: `angular-auth-oidc-client`).
+- **Dependencia nueva** `angular-auth-oidc-client`, aprobada por el usuario en Q22.
 - Los textos de la PWA en español.
 
 ## Definición de hecho

@@ -5,7 +5,7 @@ epica: E1 Identidad
 tipo: test
 tamaño: M
 adrs: [ADR-0008, ADR-0018, ADR-0017]
-depende_de: [0011, 0027, 0029, 0031, 0032, 0033]
+depende_de: [0011, 0012, 0027, 0029, 0031, 0032, 0033]
 estado: pendiente
 ---
 
@@ -16,12 +16,14 @@ Cierre de E1: una batería de pruebas de seguridad que recorre todos los flujos 
 - Suite `tests/Integration/Security/` con el Host completo y PostgreSQL:
   - Enumeración: login, Invitaciones y Códigos responden igual para cualquier motivo; diferencia de tiempos acotada en el login.
   - Límites de peticiones en login, `/connect/token`, Invitaciones y setup.
+  - Dirección de origen detrás de un proxy ([Q35](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; 0012): con `ForwardedHeaders` desactivado (por defecto) se ignora `X-Forwarded-For`; activado, solo se acepta de las direcciones de `KnownProxies`/`KnownNetworks`, y un `X-Forwarded-For` enviado por un cliente cualquiera no cambia la dirección del límite, del bloqueo ni de `SourceAddress`.
+  - Política de contraseñas ([Q15](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta): asistente, Invitación y cambio de contraseña rechazan una contraseña de la lista común y una que contiene el nombre de usuario.
   - OAuth: sin PKCE, `plain`, `redirect_uri` alterada, código reutilizado, `state` ausente en la PWA, grants no soportados.
   - Reutilización de refresh tokens de PWA, Dispositivo y cliente OAuth.
-  - Revinculación ([Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), 0029): un código de revinculación no se puede pedir para un `Device` ajeno (404, también admin y superadmin), el canje no admite elegir otro `Device` y responde igual que un código inválido cuando el `Device` ya no está en `relink_required`.
+  - Revinculación ([Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), 0029): un código de revinculación no se puede pedir para un `Device` ajeno (404, también admin y superadmin), el canje no admite elegir otro `Device` y responde igual que un código inválido cuando el `Device` ya no está en `relink_required`. Se documenta en la suite que un código de revinculación da acceso a todo el `DeviceRoot` y que la comprobación de plataforma no es un control de seguridad ([Q65](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
   - Cookie `__Host-dc.auth`: atributos, rechazo de POST sin antiforgery, no aceptada en `/api`.
   - Cabeceras: HSTS (fuera de desarrollo), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` en respuestas con secretos, CSP de la PWA.
-  - Higiene de logs y auditoría: captura de todos los logs y entradas de auditoría de la suite y búsqueda de contraseñas, tokens, códigos, enlaces de Invitación y cabeceras `Authorization`.
+  - Higiene de logs y auditoría: captura de todos los logs y entradas de auditoría de la suite y búsqueda de contraseñas, tokens, códigos, enlaces de Invitación y cabeceras `Authorization` (el código de instalación solo puede aparecer en la salida estándar, nunca en los registros de `ILogger`).
   - Matriz de permisos: cada endpoint de §10 × {anónimo, user, admin, superadmin, Device, Token, cliente OAuth (Sesión `OAuthClient`)} con el código esperado; el cliente OAuth recibe `403 interactive_session_required` en toda la gestión de identidad ([Q26](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 - Correcciones menores que salgan de la suite; las que no sean menores se abren como issues nuevos.
 
@@ -69,6 +71,11 @@ Escenario: límite de peticiones
   Dado el límite por defecto
   Cuando una misma dirección supera el límite en el login
   Entonces recibe 429 y una dirección distinta sigue pudiendo iniciar sesión
+
+Escenario: X-Forwarded-For falsificado (Q35)
+  Dado ForwardedHeaders activado con KnownProxies = la dirección del proxy de prueba
+  Cuando un cliente que no es ese proxy envía X-Forwarded-For con otra dirección en cada intento de login
+  Entonces el límite de peticiones y SourceAddress usan la dirección real del cliente y recibe 429 al superar el límite
 ```
 
 ## Tests requeridos

@@ -16,7 +16,7 @@ ADR-0017 exige una suite de contrato abstracta por puerto, incluido `IIdentityPr
 - `IdentityProviderContractTests` abstracta en `tests/Contracts`, con un harness `IIdentityProviderTestHarness` que cada adaptador implementa (arrancar el servidor de autorización, cliente HTTP, `IIdentityGrantService` falso configurable, reloj controlable).
 - Casos de la cara de salida: listar, revocar una Sesión, revocar por usuario, tipo, Dispositivo y con exclusión de una Sesión.
 - **Casos condicionales de clientes** (registrar, modificar, deshabilitar, listar y revocar por cliente): se escriben en este issue marcados como omitidos con referencia a 0032 y se activan al cerrar 0032, que depende del spike S2. Así esta suite no queda bloqueada por S2.
-- Casos de la cara de flujo: PKCE `S256` obligatorio, `redirect_uri` exacta, código de un solo uso, rotación de refresh, detección de reutilización que revoca la familia, revocación con efecto inmediato en el access token, duraciones de `IIdentitySettings`, grant de vinculación delegando en `IIdentityGrantService`, `ValidateSessionAsync` denegado → `invalid_grant`.
+- Casos de la cara de flujo: PKCE `S256` obligatorio, `redirect_uri` exacta, código de un solo uso, rotación de refresh, detección de reutilización que revoca la familia e informa a `OnRefreshTokenReuseDetectedAsync` de la Sesión implicada (la de la familia del token presentado, no la vigente del Dispositivo: [Q64](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), ventana de gracia por tipo de Sesión (0 s para `Pwa`, `DeviceRefreshReuseLeeway` para `Device`: [Q33](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), revocación con efecto inmediato en el access token, duraciones de `IIdentitySettings`, grant de vinculación delegando en `IIdentityGrantService`, `ValidateSessionAsync` denegado → `invalid_grant`.
 - `OpenIddictIdentityProviderContractTests` que hereda la suite con PostgreSQL de Testcontainers.
 
 ## Fuera de alcance
@@ -32,7 +32,12 @@ Escenario: el adaptador OpenIddict pasa la suite
 Escenario: reutilización revoca la familia
   Dado una Sesión con R1 canjeado y R2 vigente
   Cuando la suite presenta R1
-  Entonces R2 y el access token vigente quedan inutilizables y el harness observa una llamada a OnRefreshTokenReuseDetectedAsync
+  Entonces R2 y el access token vigente quedan inutilizables y el harness observa una llamada a OnRefreshTokenReuseDetectedAsync con el SessionId de esa Sesión
+
+Escenario: gracia solo para Sesiones Device (Q33)
+  Dado una Sesión Device y una Sesión Pwa, cada una con su R1 canjeado hace 3 s
+  Cuando la suite vuelve a presentar cada R1 con DeviceRefreshReuseLeeway = 10 s y RefreshReuseLeeway = 0 s
+  Entonces la Sesión Device recibe tokens sin revocarse y la Sesión Pwa se revoca como reutilización
 
 Escenario: decisión denegada por la aplicación
   Dado un IIdentityGrantService falso que deniega ValidateSessionAsync

@@ -10,9 +10,9 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: registro manual de clientes OAuth (clientes MCP) desde la PWA del admin ya en E1, sin Dynamic Client Registration. ADR-0008 deja la validación del mecanismo al spike S2.
+Decisión del usuario: registro manual de clientes OAuth (clientes MCP) desde la PWA ya en E1, **solo por el `superadmin`** (no por los `admin`) y sin Dynamic Client Registration ([Q16](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). ADR-0008 deja la validación del mecanismo al spike S2.
 
-**Riesgo y dependencia de revisión**: el spike S2 (issues [0003](../00-spikes/0003-prototipar-servidor-mcp-minimo-con-oauth-openiddict.md) y [0004](../00-spikes/0004-probar-tool-destructiva-con-mrtr-y-aprobacion-fuera-de-banda.md)) puede concluir que los clientes MCP reales necesitan otro mecanismo (p. ej. Client ID Metadata Documents). Antes de implementar este issue hay que revisar su conclusión; si cambia el mecanismo, el issue se reescribe y se registra en [Q16](../../docs/research/04-handoff-especificador.md#preguntas-abiertas). Ver [identity.md §6.8](../../docs/modules/identity.md#68-registro-manual-de-clientes-oauth).
+**Riesgo y dependencia de revisión**: el spike S2 (issues [0003](../00-spikes/0003-prototipar-servidor-mcp-minimo-con-oauth-openiddict.md) y [0004](../00-spikes/0004-probar-tool-destructiva-con-mrtr-y-aprobacion-fuera-de-banda.md)) puede concluir que los clientes MCP reales necesitan otro mecanismo (p. ej. Client ID Metadata Documents). Decisión del usuario (Q16): este issue **se revisa con la conclusión de S2 antes de implementarse**; si cambia el mecanismo, el issue se reescribe antes de empezarlo. Ver [identity.md §6.8](../../docs/modules/identity.md#68-registro-manual-de-clientes-oauth).
 
 ## Alcance
 - Casos de uso `RegisterOAuthClient`, `UpdateOAuthClient`, `DisableOAuthClient`, `ListOAuthClients` (solo `superadmin`) y su implementación en `IIdentityProvider`.
@@ -25,7 +25,7 @@ Decisión del usuario: registro manual de clientes OAuth (clientes MCP) desde la
 - Auditoría `identity.oauth_client.registered`, `.updated`, `.disabled`.
 
 ## Fuera de alcance
-- Formato de los scopes de Nodos y acciones para clientes MCP ([Q25](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), abierta para E8), tools MCP y flujo de aprobación humana para las acciones sensibles (Approvals, E8). Pantallas (0038).
+- Formato de los scopes de Nodos y acciones para clientes MCP ([Q25](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): se decide en E8 con el resultado de S2), tools MCP y flujo de aprobación humana para las acciones sensibles (Approvals, E8). Pantallas (0038).
 
 ## Criterios de aceptación
 ```gherkin
@@ -73,7 +73,7 @@ Escenario: modificar un cliente de primera parte
 | Manual | Si S2 ya cerró: un cliente MCP real completa el flujo (tabla en `docs/research/06-spike-s2-mcp.md`) |
 
 ## Notas de diseño
-- Solo el `superadmin` registra clientes porque son configuración global (requisito 11); pendiente de confirmar en Q16.
+- Solo el `superadmin` registra clientes porque son configuración global (requisito 11); confirmado por el usuario en Q16.
 - No hay clientes confidenciales en E1 (decisión local).
 
 ## Definición de hecho

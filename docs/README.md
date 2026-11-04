@@ -19,8 +19,10 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [prompts/sesion-setup.md](prompts/sesion-setup.md) | Pasos manuales y prompt de la sesión de verificación del entorno |
 | [prompts/fase-0.md](prompts/fase-0.md) | Prompt de arranque de la Fase 0 (especificador) |
 | [prompts/epica-01.md](prompts/epica-01.md) | Prompt de arranque de la épica E1 Identidad (registro) |
+| [prompts/epica-02.md](prompts/epica-02.md) | Prompt de arranque de la épica E2 Almacenamiento (registro) |
 | [roadmap.md](roadmap.md) | Hoja de ruta: épicas E0–E11, dependencias, spikes que las bloquean y estado |
 | [modules/identity.md](modules/identity.md) | Documento técnico del módulo Identity (E1) |
+| [modules/storage.md](modules/storage.md) | Documento técnico del módulo Storage (E2) |
 
 ## Estructura del repositorio (tras la Fase 0)
 
@@ -34,7 +36,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
 | `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
-| `issues/` | Backlog: [spikes S1-S5, E0 y E1](../issues/README.md) |
+| `issues/` | Backlog: [spikes S1-S5, E0, E1 y E2](../issues/README.md) |
 | `.github/workflows/ci.yml` | CI: build, unitarios y arquitectura, integración (socket o DinD), frontend |
 
 ## Orden de trabajo

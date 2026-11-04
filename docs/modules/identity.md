@@ -206,7 +206,8 @@ public interface IIdentityProvider
 {
     Task<IReadOnlyList<SessionInfo>> ListSessionsAsync(SessionQuery query, CancellationToken ct);
     Task<bool> RevokeSessionAsync(SessionId id, CancellationToken ct);
-    // Revoca todas las Sesiones que cumplen el filtro (usuario, tipo, Dispositivo o cliente). Devuelve cuántas.
+    // Revoca todas las Sesiones que cumplen el filtro (usuario, tipo, Dispositivo o cliente), excluyendo
+    // opcionalmente una Sesión concreta (SessionQuery.ExceptSessionId, lo usa ChangeOwnPassword). Devuelve cuántas.
     Task<int> RevokeSessionsAsync(SessionQuery query, CancellationToken ct);
 
     Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration registration, CancellationToken ct);
@@ -261,7 +262,9 @@ Se corresponde con `AuditEntry(Id, At, Principal, Action, NodeId?, Details)` de 
 
 ### 3.4 Contratos públicos (`DeviceCloud.Identity.Contracts`)
 
-Siguiendo el criterio por defecto de Q8: DTOs de casos de uso, la fachada `IIdentityQueries` (consultas que otros módulos pueden inyectar: `GetUserSummaryAsync`, `IsUserActiveAsync`, `GetDeviceOwnerAsync`) y los eventos de §7. Incluye `CurrentPrincipal`, la representación del principal autenticado que usarán Authorization (E3) y los adaptadores de entrada:
+Siguiendo el criterio por defecto de Q8: DTOs de casos de uso, la fachada `IIdentityQueries` (consultas que otros módulos pueden inyectar: `GetUserSummaryAsync`, `IsUserActiveAsync`, `GetDeviceOwnerAsync`) y los eventos de §7.
+
+> **Ampliado por E2** ([storage.md §3.4](storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage)): el issue 0048 crea `IIdentityQueries` (con `GetDeviceSummaryAsync`, `ListUsersAsync` filtrable por estado y `ListActiveDevicesAsync`), la interfaz de manejadores `IIdentityEventHandler<T>` y la publicación de `UserCreated`. Como propuesta pendiente de [Q42](../research/04-handoff-especificador.md#preguntas-abiertas), el issue 0070 añade la fachada `IIdentityUserLifecycle`, el estado de usuario `Purged` (lápida), el evento `UserPurged` y la auditoría `identity.user.purged`, y el issue 0072 expone `DELETE /api/admin/users/{id}` (orquestado por Storage). Incluye `CurrentPrincipal`, la representación del principal autenticado que usarán Authorization (E3) y los adaptadores de entrada:
 
 ```csharp
 public sealed record CurrentPrincipal(
@@ -320,6 +323,7 @@ Permisos según ADR-0007: en E1 solo intervienen el **rol global** y el **tipo d
 | `RegisterOAuthClient` | `displayName`, `redirectUris[]`, `allowedScopes[]` | `clientId` | `invalid_redirect_uri`, `invalid_scope` | `superadmin` ([Q16](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | `UpdateOAuthClient` / `DisableOAuthClient` / `ListOAuthClients` | `clientId`, cambios | - / lista | `client_not_found`, `client_is_first_party` | `superadmin` |
 | `GrantConsent` | solicitud de autorización, aprobar/denegar | redirección con código o `access_denied` | `consent_request_invalid` | Sesión interactiva del usuario que autoriza |
+| `RecoverAccess` (propuesta, [Q32](../research/04-handoff-especificador.md#preguntas-abiertas), issue 0040) | `userName`, `publicUrl?` | enlace de Invitación (`PasswordReset`) en la salida estándar; desbloquea la cuenta | `user_not_found`, `user_not_superadmin`, `user_not_active`, `public_url_not_configured` | Operador del host (modo de línea de órdenes del Host, sin endpoint HTTP) |
 
 Reglas transversales:
 - Un **Dispositivo** o un **Token** que llama a cualquier caso de uso de gestión (usuarios, Dispositivos, Tokens, clientes, Códigos de vinculación) recibe `403 interactive_session_required` y se audita como `Denied`.
@@ -349,7 +353,7 @@ Un *policy scheme* elige el esquema por el prefijo del bearer **(decisión local
 ### 6.3 Invitación (alta de usuario)
 1. Un `superadmin` (o un `admin`, para rol `user`) llama a `POST /api/admin/users`.
 2. Se crea el `User` en `PendingActivation` y una `Invitation(Activation)` con un token de 256 bits; se guarda solo su hash. Caduca en `InvitationLifetime` (72 h por defecto).
-3. La respuesta incluye una sola vez el enlace `{PublicUrl}/invitation#<token>`. El token va en el **fragmento** para que no llegue a logs ni a `Referer` **(decisión local)**. El admin lo entrega por el canal que quiera (no hay correo).
+3. La respuesta incluye una sola vez el enlace `{PublicUrl}/invitation#<token>`, donde `{PublicUrl}` es la **primera** entrada de `PublicUrls` (la canónica, §8; igual en el restablecimiento y en la recuperación de 0040). El token va en el **fragmento** para que no llegue a logs ni a `Referer` **(decisión local)**. El admin lo entrega por el canal que quiera (no hay correo).
 4. El invitado abre el enlace; la PWA lee el fragmento y llama a `POST /api/invitations/inspect` y después a `POST /api/invitations/accept` con la contraseña.
 5. `AcceptInvitation` consume la Invitación de forma atómica, crea la credencial y pasa el usuario a `Active`. Se audita `identity.invitation.accepted`.
 6. Regenerar el enlace invalida el anterior. Un enlace caducado, consumido o desconocido devuelve siempre `404 invitation_invalid` (sin distinguir el motivo).
@@ -452,6 +456,7 @@ Todas las entradas llevan principal, fecha, resultado y dirección de origen; nu
 | `identity.user.deactivated` / `identity.user.reactivated` | Baja y reactivación | Admin |
 | `identity.device.link_code_issued` / `identity.device.linked` / `identity.device.revoked` | Vinculación y revocación de Dispositivos | Usuario / Dispositivo / admin |
 | `identity.session.revoked` / `identity.session.reuse_detected` | Revocación manual y por reutilización | Usuario / Sistema |
+| `identity.session.revocation_failed` | Falla la revocación de las demás Sesiones tras cambiar la propia contraseña (`500 session_revocation_failed`) | Usuario |
 | `identity.token.issued` / `identity.token.revoked` | Emisión y revocación de Tokens | Usuario / admin |
 | `identity.oauth_client.registered` / `identity.oauth_client.updated` / `identity.oauth_client.disabled` | Clientes OAuth | Superadmin |
 | `identity.access.denied` | `403` en un caso de uso de identidad | Cualquiera |
@@ -474,7 +479,7 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 | `LockoutThreshold` | 5 (fijo, no configurable) | - | Usuario |
 | `LockoutDuration` | 15 min | 1 min–24 h | Usuario (configurable), valor: decisión local |
 | `ApiTokenMaxLifetime` | 365 días | 1–730 días | Decisión local |
-| `PublicUrls` | - (obligatorio) | URLs absolutas | ADR-0018 |
+| `PublicUrls` | - (obligatorio) | URLs absolutas | ADR-0018. **La primera entrada es la URL canónica**: es la que usan los enlaces que genera el servidor (`{PublicUrl}` en Invitaciones, restablecimientos y recuperación fuera de banda) **(decisión local)** |
 | `Argon2` (`MemoryKiB`, `Iterations`, `Parallelism`) | 65536, 3, 1 | mínimo OWASP: 19456, 2, 1 | Decisión local |
 | `RateLimits` (login, token, invitaciones, setup) | 10 peticiones/min por dirección | 1–1000 | Decisión local (ADR-0018 exige limitar en el modo internet, no fija el valor) |
 
@@ -488,6 +493,7 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 - **PWA**: el refresh token queda en el almacenamiento del navegador (cliente público). Mitigaciones: rotación con detección de reutilización, CSP estricta servida por el Host, sin scripts de terceros.
 - **Límite de peticiones** con el *rate limiter* de ASP.NET Core en login, `/connect/token`, Invitaciones y setup (`429` con Problem Details). Imprescindible en el modo internet de ADR-0018. Detrás de un proxy inverso (perfil 3 de ADR-0018) la "dirección de origen" del límite y de `SourceAddress` en auditoría depende de `ForwardedHeaders` y de qué proxies se consideran de confianza: pendiente de [Q35](../research/04-handoff-especificador.md#preguntas-abiertas).
 - **Consecuencia del bloqueo por cuenta (decisión del usuario, no se cambia)**: con 5 fallos y bloqueo de 15 min por cuenta, quien conozca un nombre de usuario puede mantener esa cuenta bloqueada indefinidamente enviando 5 intentos cada 15 minutos. Solo un admin/superadmin desbloquea (0027), y un superadmin solo puede desbloquearlo otro superadmin: con un único superadmin bloqueado (o que olvida su contraseña) no hay vía de recuperación dentro de la aplicación. Propuestas pendientes de [Q32](../research/04-handoff-especificador.md#preguntas-abiertas): comando de recuperación fuera de banda ejecutado en el contenedor (issue 0040, condicionado a Q32) y, en el perfil expuesto a Internet, bloqueo por cuenta + dirección de origen.
+- **Riesgo residual del cambio de contraseña (B1 de la revisión de E1)**: si falla la revocación tras cambiar la propia contraseña (`500 session_revocation_failed`), las demás Sesiones `Pwa` y `OAuthClient` del usuario **siguen vivas** hasta que el usuario las cierre desde la cuenta (la PWA se lo ofrece) o caduquen. Se acepta porque la contraseña ya está cambiada, el fallo se audita (`identity.session.revocation_failed`) y regenerar el `SecurityStamp` cerraría también la Sesión actual.
 - **Transporte**: TLS fuera de la LAN (ADR-0018); cabeceras `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` en respuestas con secretos.
 - **Logs**: nunca contraseñas, tokens, códigos, enlaces de Invitación ni cabeceras `Authorization` (refuerza la convención de 0011). Hay un test que lo comprueba (issue 0039).
 - **Claves de firma y cifrado de OpenIddict**: se generan en el primer arranque y se persisten protegidas con Data Protection ([Q28](../research/04-handoff-especificador.md#preguntas-abiertas)).
@@ -507,7 +513,7 @@ Prefijo `/api` para la API propia y `/connect` para OAuth/OIDC **(decisión loca
 | `POST /api/auth/consent` | `{requestId, approve}` (cookie) | `200 {redirectUri}` | `400 consent_request_invalid`, `401` |
 | `POST /api/auth/logout` | - (bearer) | `204` | `401` |
 | `GET /api/me` | - | `200 {id, userName, displayName, role, principalType}` | `401` |
-| `POST /api/me/password` | `{currentPassword, newPassword}` | `204` | `400 invalid_current_password`, `400 password_policy_violation`, `403 interactive_session_required` |
+| `POST /api/me/password` | `{currentPassword, newPassword}` | `204` | `400 invalid_current_password`, `400 password_policy_violation`, `403 interactive_session_required`, `500 session_revocation_failed` (contraseña ya cambiada; se audita `identity.session.revocation_failed`) |
 | `GET /api/me/sessions` | - | `200 [{id, kind, clientId, deviceId?, createdAt, lastUsedAt, current}]` | `403 interactive_session_required` |
 | `DELETE /api/me/sessions/{id}` | - | `204` | `404 session_not_found` |
 

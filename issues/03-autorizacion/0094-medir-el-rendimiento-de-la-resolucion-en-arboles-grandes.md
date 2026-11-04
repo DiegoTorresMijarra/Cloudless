@@ -5,7 +5,7 @@ epica: E3 Autorización
 tipo: test
 tamaño: M
 adrs: [ADR-0007, ADR-0017]
-depende_de: [0078, 0085]
+depende_de: [0078, 0085, 0086, 0092]
 estado: pendiente
 ---
 
@@ -57,7 +57,8 @@ Escenario: permiso denegado en lote
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Integración | Lote frente a individual (y su caso en la suite de contrato de 0092); `GetAncestorIdsManyAsync` frente a `GetAncestorIdsAsync` |
+| Contrato | Caso de `AuthorizeManyAsync` añadido a la suite `AuthorizationServiceContract` de 0092 (dependencia), coherente con `AuthorizeAsync` Nodo a Nodo |
+| Integración | Lote frente a individual; `GetAncestorIdsManyAsync` frente a `GetAncestorIdsAsync` |
 | Integración (rendimiento) | Mediciones con percentiles y recuento de consultas (interceptor de EF Core o `pg_stat_statements`) |
 
 ## Notas de diseño

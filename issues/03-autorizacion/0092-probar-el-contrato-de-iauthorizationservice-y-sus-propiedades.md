@@ -18,7 +18,7 @@ ADR-0017 pide suites de contrato por puerto y tablas de verdad para la autorizac
 - Test de arquitectura: las implementaciones de `IIdentityQueries` e `IStorageQueries` no dependen de fachadas de Authorization (sin ciclos de constructores en DI); el Host resuelve todos los servicios sin ciclos.
 
 ## Fuera de alcance
-- Concurrencia (0093). Rendimiento (0094).
+- Concurrencia (0093). Rendimiento y el caso de contrato de `AuthorizeManyAsync` (0094, que depende de este issue).
 
 ## Criterios de aceptación
 ```gherkin
@@ -56,7 +56,7 @@ Escenario: permiso denegado por defecto en el contrato
 | Arquitectura | Sin ciclos de DI entre Identity, Storage y Authorization |
 
 ## Notas de diseño
-- `AuthorizeManyAsync` llega con 0094, que añade su caso a esta suite. La suite se ejecuta con `dotnet test tests/Contracts`.
+- `AuthorizeManyAsync` lo implementa 0094, que depende de este issue (número mayor, misma fase C) y añade su caso a esta suite. La suite se ejecuta con `dotnet test tests/Contracts`.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

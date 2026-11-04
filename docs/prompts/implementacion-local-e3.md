@@ -23,18 +23,18 @@ Lo mínimo que tiene que existir ya, además del esqueleto de la Fase 0 (soluci�
 | Fase de E3 | Issues de E3 | Necesita implementado antes |
 |---|---|---|
 | **A. Núcleo** | 0074, 0075, 0076, 0077, 0078, 0079, 0080, 0083, 0084, 0087, 0088, 0089 | E1: 0016–0031 y 0033. E2: 0041–0045, 0048–0052 y 0054 (árbol, `NodeClosure`, `IStorageQueries`, Espacio personal, `DeviceRoot` y la política provisional de 0049) |
-| **B. Herencia, explicación y concurrencia de la ACL** | 0085, 0086, 0094, 0097 | Lo anterior + E2 0053 (mover y renombrar) |
-| **C. Administración global, auditoría, contrato y cierre** | 0081, 0082, 0090, 0091, 0092, 0093, 0096, 0098 | Lo anterior + E2 0046, 0055–0057, 0059–0062 y 0067–0069, y el spike 0001 (crea el proyecto `tests/Contracts`, donde vive la suite de 0092, además de la suite de `IBlobStore` y el adaptador FileSystem). No hacen falta 0047, 0058 ni 0063–0066 |
+| **B. Herencia, explicación y concurrencia de la ACL** | 0085, 0086, 0097 | Lo anterior + E2 0053 (mover y renombrar) |
+| **C. Administración global, auditoría, contrato, rendimiento y cierre** | 0081, 0082, 0090, 0091, 0092, 0093, 0094, 0096, 0098 | Lo anterior + E2 0046, 0055–0057, 0059–0062 y 0067–0069, y el spike 0001 (crea el proyecto `tests/Contracts`, donde vive la suite de 0092, a la que 0094 añade el caso de `AuthorizeManyAsync`, además de la suite de `IBlobStore` y el adaptador FileSystem). No hacen falta 0047, 0058 ni 0063–0066 |
 | **D. Pantallas** | 0095 | Lo anterior + E0 0012 y 0014 y la PWA de E1 (0035, 0036) |
 
-Los cierres transitivos de estas fases están comprobados: ninguna fase depende de un issue de E3 de una fase posterior.
+Los cierres transitivos de estas fases están comprobados con un script tras la segunda revisión del PR #5: ningún issue depende de otro de una fase posterior y todas las dependencias tienen número menor (p. ej. 0094 depende de 0086 y de 0092 y por eso va en la fase C, después de 0092).
 
 Orden dentro de cada fase: el de la tabla de `issues/README.md` (respeta las dependencias declaradas en cada issue). Puntos de orden importantes:
 - 0074 → 0075 → 0076 → 0077: el dominio y el evaluador se prueban con tablas de verdad antes de tocar PostgreSQL; 0077 sustituye la implementación de 0049 y debe pasar su suite de tests (salvo la regla 6 provisional, que cambia a propósito).
 - 0079 antes que 0080, 0081 y 0083: `IAdministrationScope` es la base del alcance del admin.
 - 0089 antes que 0090, 0096 y 0098: las columnas y la agregación de auditoría.
 - 0084 antes que 0097 (concurrencia de la edición de la ACL), y 0097 antes de dar por buena la API de ACL.
-- 0092, 0093 y 0094 son de tests: hazlos en cuanto estén sus dependencias, no al final de todo.
+- 0092, 0093 y 0094 son de tests: hazlos en cuanto estén sus dependencias, no al final de todo. 0094 va después de 0092 porque añade su caso a la suite de contrato.
 
 **PRs**: si E1 y E2 están completos, toda E3 va en una rama y un PR. Si no, un PR por fase (A, B, C, D), cada uno solo con issues de E3 y con su lista de issues cerrados.
 
@@ -102,7 +102,8 @@ DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=
 | Q58 ampliada (un admin no se nombra propietario) | Propuesta por defecto (0081, 0082) |
 | Q60 (`ace_affects_self` para todos, salvo ACEs de grupo del propietario en su Espacio) | Propuesta por defecto (0084) |
 | Q61 (pertenencia a grupos gestionada por el admin sin `share` limitado) | Aceptar y auditar; no añadir comprobaciones sin preguntar |
-| Q62 (el admin puede tomar la cuenta de un usuario asignado con el restablecimiento) | Aceptar y auditar; no cambiar E1 |
+| Q62 (el admin puede tomar la cuenta de un usuario asignado o usar un «usuario títere») | Aceptar y auditar; no cambiar E1 |
+| Q63 (restablecer la herencia con `share` limitado) | Propuesta por defecto (0085) |
 | Q25 y Q26 (parte de E8), Q38, Q43 | No afectan a la implementación de E3 más allá de lo especificado |
 | Q8, Q9, Q13, Q17 | Seguir el criterio por defecto que ya aplicaron E1 y E2 (contenido de `Contracts`, DTOs de la API en `DeviceCloud.Api`, ajustes por configuración) |
 

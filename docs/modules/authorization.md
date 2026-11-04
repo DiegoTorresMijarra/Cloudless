@@ -24,7 +24,7 @@ En E3 también se amplía el módulo **Audit** (§8.3–§8.5): columnas propias
 | Árbol de Nodos, `NodeClosure`, propietario del Espacio, mover y renombrar | Storage (E2). Authorization los **lee** con `IStorageQueries` y nunca escribe ni bloquea tablas de Storage |
 | Rol global, estado de usuarios, Sesiones, Dispositivos y Tokens como credenciales | Identity (E1). Authorization lee el rol y el tipo de Sesión de `CurrentPrincipal` y consulta `IIdentityQueries` |
 | Reglas de gestión de usuarios por rol (un `admin` no gestiona admins; último superadmin…) | Identity, `UserManagementPolicy` (E1). E3 solo añade la condición «asignado» (§12.1) |
-| Destinos de los Jobs de un Dispositivo | Backup (E4), mediante el punto de extensión `IDeviceReachContributor` (§3.3) |
+| Destinos de los Jobs de un Dispositivo | Backup (E4). El punto de extensión `IDeviceReachContributor` (§3.3) se queda sin implementaciones: cada destino es un `DeviceRoot` del propio Dispositivo ([backup.md §2.2](backup.md#22-reglas-de-los-jobs)) |
 | Explorador, diálogo de compartir, pantalla de permisos efectivos y visor de auditoría en la PWA | E5. E3 solo crea las pantallas de grupos y asignaciones, que cuelgan de la administración de usuarios de E1 (issue 0095) |
 | Aprobación humana de acciones sensibles pedidas por una IA (`share`, `admin`, `token.issue`) | Approvals y MCP (E8, [Q25/Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Mover Nodos entre Espacios | E5 ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta: se permitirá; E2 y E3 mantienen `409 cross_space_move_not_supported`) |
@@ -262,6 +262,8 @@ public interface ITokenScopeValidator
 
 // Punto de extensión para E4: raíces de subárbol adicionales que alcanza un Dispositivo (destinos de sus Jobs).
 // Sin implementaciones en E3; el evaluador une sus resultados con los DeviceRoot del Dispositivo.
+// E4 tampoco lo implementa: los destinos de los Jobs son DeviceRoot del propio Dispositivo, que ya devuelve
+// ListDeviceRootIdsAsync (backup.md §2.2). Se conserva sin implementaciones.
 public interface IDeviceReachContributor
 {
     Task<IReadOnlyCollection<Guid>> GetReachRootsAsync(Guid deviceId, CancellationToken ct);

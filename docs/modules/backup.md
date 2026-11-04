@@ -1,0 +1,634 @@
+# Módulo Backup
+
+Épica: **E4 Ingesta y protocolo de backup** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0004](../adr/0004-versionado-en-dominio-cas.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0010](../adr/0010-agente-android-capacitor.md), [0011](../adr/0011-agente-pc-worker-service.md), [0012](../adr/0012-protocolo-subida-tus.md), [0013](../adr/0013-motor-backup-incremental.md), [0017](../adr/0017-estrategia-testing.md), [0018](../adr/0018-exposicion-red.md), [0020](../adr/0020-notificaciones.md), [0021](../adr/0021-politica-de-versionado-por-espacio-con-override.md), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md) · Issues: [04-ingesta-backup](../../issues/README.md#e4-ingesta-y-protocolo-de-backup-04-ingesta-backup) · Documentos hermanos: [ingest.md](ingest.md) (subidas tus y staging) y [protocolo-backup.md](protocolo-backup.md) (contrato con los agentes, versionado)
+
+> Este documento es el contrato del módulo Backup para la épica E4. Las decisiones del usuario para E4 (2026-11-04) se aplican tal cual. Las que no salen de los ADRs ni de esas decisiones están marcadas como **(decisión local)** o **propuesta local** (cifras a confirmar) y se listan en el PR. Las dudas abiertas enlazan a la tabla de [04-handoff-especificador.md](../research/04-handoff-especificador.md#preguntas-abiertas).
+
+## 1. Responsabilidad y límites
+
+**Backup** sabe *qué* tiene que copiar cada Dispositivo y *cómo fue* cada copia. Gestiona:
+- Los **Jobs de backup**: orígenes, destino, filtros, `DeleteMode` y **pauta** (intervalo o cron simple, con las restricciones «solo Wi-Fi» y «solo cargando»). El servidor **no dispara nada**: el agente ejecuta la pauta. La PWA puede pedir «ejecutar ahora» y el agente lo recoge en su siguiente consulta periódica.
+- Las **Ejecuciones** (`BackupRun`): apertura, reanudación, estados, informe y cierre.
+- El **plan** de cada Ejecución: los lotes de manifiesto, la clasificación de cada entrada (`unchanged`, `link`, `upload`), el cierre del plan con **reserva de cuota** y la creación de las Versiones de `link`.
+- La **propagación de borrados** (`DeleteMode = propagate`) y la retención de los **borrados masivos** hasta que el usuario los confirma.
+- La **última conexión** operativa del agente al protocolo (Q18: lo operativo del Dispositivo vive en Backup).
+- La detección de **Jobs atrasados** y las Ejecuciones **abandonadas**.
+- Los eventos para Notifications (E9) y su parte de la auditoría.
+
+**No** hace (y dónde se hace):
+
+| Fuera de Backup | Dónde |
+|---|---|
+| Sesiones tus, staging, verificación del hash recalculado y alta de la Versión de una subida | Ingest, E4 ([ingest.md](ingest.md)). Backup le entrega una **entrada de manifiesto autorizada** (`UploadGrant`); Ingest no conoce los Jobs ni las Ejecuciones |
+| Árbol, Versiones, Blobs, cuotas y su reserva, papelera y GC | Storage, E2, a través de `IStorageIngestion`, `IStorageQueries` e `IDeviceRootProvisioning`. E4 amplía su contrato (§12.1, issues 0100–0103) |
+| Credencial y estado del Dispositivo (vinculación, revocación, `relink_required`) | Identity, E1 ([Q18](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Evaluación de permisos sobre Nodos | Authorization, E3 (`IAuthorizationService`) |
+| Pantallas de Jobs, Ejecuciones y confirmación de borrados masivos | E5. E4 deja la API |
+| Motor de backup del agente (escaneo, índice local, hash en el Dispositivo, cliente tus) y `DeviceCloud.Client` | E6 (PC) y E7 (Android). E4 fija el protocolo en [protocolo-backup.md](protocolo-backup.md) y los DTOs en `Shared/DeviceCloud.Contracts` |
+| Envío de avisos | Notifications, E9 (consume los eventos de §8.1) |
+| Tools MCP sobre Jobs | E8 (si se especifican) |
+
+### Términos del módulo
+
+Se usan los términos del [glosario](../research/01-glosario.md) (Job de backup, Ejecución, Manifiesto, Índice local, Dispositivo, DeviceRoot, Versión, Blob, Papelera). Además, en este módulo (añadidos al glosario en E4):
+
+| Término | Definición |
+|---|---|
+| **Origen** (*Source*) | Carpeta, ruta o fichero del Dispositivo que un Job copia. Tiene un **nombre** que es una carpeta bajo el `DeviceRoot` del Job: un fichero del origen va a `DeviceRoot/<Origen>/<ruta relativa>` |
+| **Pauta** (*Schedule*) | Cuándo ejecuta el agente un Job: intervalo o cron simple, más las restricciones «solo Wi-Fi» y «solo cargando». La guarda el servidor y la aplica el agente |
+| **Plan** | Conjunto de entradas de manifiesto (ficheros y borrados) de una Ejecución. Se envía por lotes y se **cierra** cuando el agente ha enviado todos |
+| **Lote de manifiesto** (*batch*) | Hasta 1000 entradas con un `batchId` elegido por el agente. Reenviar el mismo lote devuelve la misma respuesta |
+| **Entrada** | Una línea del plan: un fichero (`source`, `path`, `size`, `mtime`, `sha256`) o un borrado (`source`, `path`) |
+| **Reserva de cuota** | Bytes apartados en los contadores de uso del Espacio y del usuario al cerrar el plan, para que las Versiones de la Ejecución quepan. Vive en Storage ([storage.md §2.7](storage.md#27-reservas-de-cuota-e4)) |
+| **Borrado masivo pendiente** | Conjunto de borrados de una Ejecución que supera el umbral (§2.6) y espera la confirmación del usuario en la PWA |
+| **Job atrasado** | Job activo sin Ejecución correcta durante `OverdueFactor` veces su intervalo nominal (§6.12) |
+
+## 2. Modelo de datos
+
+Esquema PostgreSQL `backup` (ADR-0006, migraciones propias). Fechas en UTC (`timestamptz`); identificadores `uuid` v7 generados en la aplicación, salvo `UploadId`, que es aleatorio (ver [ingest.md §2.1](ingest.md#21-tablas)). Los identificadores de Dispositivo, usuario, Espacio y Nodo son los de Identity y Storage **sin clave foránea entre esquemas** (mismo criterio que Storage y Authorization) **(decisión local)**.
+
+### 2.1 Tablas
+
+```
+BackupJob(Id, DeviceId, OwnerUserId, Name, NormalizedName,
+          SpaceId, TargetFolderNodeId, DeviceRootNodeId,
+          ScheduleKind{Interval|Cron}, IntervalMinutes?, CronExpression?, TimeZoneId,
+          WifiOnly, ChargingOnly, DeleteMode{Keep|Propagate}, Filters jsonb, Enabled,
+          RunRequestedAt?, Revision, LastSuccessfulRunAt?, OverdueSince?,
+          CreatedAt, CreatedByUserId, UpdatedAt, UpdatedByUserId, DeletedAt?, RowVersion)
+     -- único (DeviceId, NormalizedName) entre los no borrados
+     -- TargetFolderNodeId: la carpeta que eligió el usuario; DeviceRootNodeId: el DeviceRoot real (§2.2)
+     -- Revision: +1 en cada cambio; el agente la usa para saber si su copia está al día
+
+JobSource(JobId, Position, Name, NormalizedName, ClientPath, DeviceId, DeviceRootNodeId, Filters jsonb?)
+     -- PK (JobId, Position); único (JobId, NormalizedName)
+     -- único (DeviceRootNodeId, NormalizedName) entre los Jobs no borrados del mismo Dispositivo (§2.2)
+     -- ClientPath: ruta o URI del Dispositivo (opaca para el servidor; nunca se audita)
+
+DeviceBackupState(DeviceId PK, UserId, LastContactAt, LastProtocolVersion, UpdatedAt)
+
+BackupRun(Id, JobId, DeviceId, UserId, SpaceId, DeviceRootNodeId, JobRevision, DeleteModeSnapshot,
+          State{Planning|Uploading|Completed|CompletedWithErrors|Failed|Cancelled|Abandoned},
+          PlanPhase{Open|Closing|Linking|Done}, Trigger{Scheduled|Manual}, ProtocolVersion,
+          DeclaredBatchCount?, DeclaredEntryCount?, DeclaredDeletionCount?,
+          QuotaReservationId?, ReservedBytes, LinkLeaseUntil?, UploadsActivatedAt?,
+          StartedAt, LastActivityAt, FinishedAt?, EndReason?, Stats jsonb, RowVersion)
+     -- único (JobId) donde State ∈ {Planning, Uploading} (índice parcial): una Ejecución activa por Job
+     -- índice (DeviceId, StartedAt) para el límite diario; índice (State, LastActivityAt) para el abandono
+
+BackupRunBatch(RunId, BatchId, RequestHash, EntryCount, DeletionCount, ReceivedAt, Response jsonb)
+     -- PK (RunId, BatchId); RequestHash = SHA-256 del cuerpo canónico (§6.4)
+
+BackupRunEntry(RunId, EntryId, Seq, BatchId, Kind{File|Deletion}, SourceName, RelativePath, NormalizedKey,
+               Size?, SourceMTime?, Sha256?, Classification?{Unchanged|Link|Upload}, State, ErrorCode?,
+               UploadId?, ReservedShareBytes, Attempts, NodeId?, VersionId?, UpdatedAt)
+     -- PK (RunId, EntryId); único (RunId, NormalizedKey) entre las entradas aceptadas (índice parcial)
+     -- NormalizedKey = NormalizedName(origen) + "/" + segmentos normalizados (NFC + mayúsculas, storage.md §2.3)
+
+RunIssue(RunId, Seq, SourceName, RelativePath, Code, Severity{Error|Warning}, Detail?, At)
+     -- como mucho RunIssueListMax (1000) por Ejecución; las demás solo suman en Stats
+
+PendingDeletion(Id, JobId, RunId, DeviceId, UserId, State{Pending|Confirmed|Rejected|Expired|Superseded},
+                FileCount, CreatedAt, ExpiresAt, DecidedAt?, DecidedByUserId?, RowVersion)
+     -- único (JobId) donde State = Pending (índice parcial)
+PendingDeletionItem(PendingDeletionId, Seq, NodeId, SourceName, RelativePath, Outcome?)
+
+BackupMaintenanceRun(Id, Kind{AbandonRuns|ReconcileDevices|ReconcileReservations|DetectOverdue|PurgeRunEntries|ExpirePendingDeletions},
+                     StartedAt, FinishedAt?, Status{Running|Succeeded|Failed}, Stats jsonb)
+```
+
+Correspondencia con la [arquitectura §3](../research/03-arquitectura-propuesta.md#3-modelo-de-datos-núcleo): `BackupJob(Id, DeviceId, TargetNodeId, Sources[], Schedule, Filters, DeleteMode, Enabled)` se desglosa en `TargetFolderNodeId` + `DeviceRootNodeId` + `SpaceId`, `JobSource` y las columnas de pauta; `BackupRun(Id, JobId, StartedAt, FinishedAt, Status, Stats)` añade el plan, la fase, la reserva y la actividad. `Device.LastSeenAt` sigue en Identity; `DeviceBackupState.LastContactAt` es la última conexión operativa (Q18) **(decisión local)**.
+
+### 2.2 Reglas de los Jobs
+
+| Regla | Dónde se comprueba |
+|---|---|
+| Un Job es de **un** Dispositivo y su propietario es el usuario del Dispositivo. Solo ese usuario lo crea y lo edita, en una **sesión interactiva** (`Pwa`, también la PWA empaquetada en el APK) **(propietario único: decisión local, [Q74](../research/04-handoff-especificador.md#preguntas-abiertas))** | `ManageJobs` |
+| **Destino**: cualquier `Folder` o `DeviceRoot` activo donde el usuario tenga `backup.manage` (decisión del usuario), **y además `write`** (para que el Job no falle siempre al escribir; **decisión local, [Q73](../research/04-handoff-especificador.md#preguntas-abiertas)**). Puede estar en un Espacio compartido | `ManageJobs` + `IAuthorizationService` |
+| Dentro del destino se crea o reutiliza el `DeviceRoot` de ese Dispositivo **en ese Espacio** con `IDeviceRootProvisioning.EnsureDeviceRootAsync` (storage.md §6.3; como mucho uno por Espacio y Dispositivo). Si el Dispositivo ya tiene `DeviceRoot` en ese Espacio, se reutiliza aunque esté en otra carpeta, y la respuesta lo indica (`deviceRootReused`, ruta) (**[Q72](../research/04-handoff-especificador.md#preguntas-abiertas)**). Un `DeviceRoot` en la papelera → `409 device_root_in_trash` | `IDeviceRootProvisioning` |
+| Orígenes: de 1 a `MaxSourcesPerJob` (20, **propuesta local**). Nombre con las reglas de nombres de E2 (storage.md §2.3) y único (normalizado) dentro del Job y **entre todos los Jobs del mismo Dispositivo que escriben en el mismo `DeviceRoot`** (`409 source_name_taken`), para que dos Jobs no escriban en la misma carpeta **(decisión local)** | `JobSource` + índice único |
+| Pauta `Interval`: `IntervalMinutes` entre `MinIntervalMinutes` (15, el mínimo de WorkManager, ADR-0010) y 43 200 (30 días) **(propuesta local)** | `Schedule` |
+| Pauta `Cron`: cron simple de 5 campos (minuto, hora, día del mes, mes, día de la semana) con `*`, números, listas (`,`), rangos (`-`) y pasos (`*/n`); sin `L`, `W`, `#` ni segundos. Dos disparos consecutivos no pueden estar a menos de `MinIntervalMinutes` (`400 invalid_schedule`). `TimeZoneId` IANA obligatorio (el agente la aplica; el servidor la usa para el atraso). Analizador propio en `Backup.Domain`, sin dependencias nuevas **(decisión local)** | `Schedule` |
+| Filtros (`Filters`): `include` y `exclude` (hasta 50 patrones glob de hasta 256 caracteres: `*`, `**`, `?`), `maxFileSizeBytes?` y `excludeHidden`. Los aplica el **agente**; el servidor solo valida la sintaxis (`400 invalid_filter`) y no filtra entradas **(decisión local)** | `JobFilters` |
+| Como mucho `MaxJobsPerDevice` (20, **propuesta local**) Jobs no borrados por Dispositivo (`409 job_limit_reached`) | `ManageJobs` |
+| Borrar un Job es lógico (`DeletedAt`): conserva sus Ejecuciones e informes. Si tiene una Ejecución activa, pasa a `Cancelled` (`EndReason = job_deleted`) | `ManageJobs` |
+| Un Job de un Dispositivo `Revoked` no se puede crear ni editar (`409 device_not_active`); los existentes se conservan (inertes) | `ManageJobs` + `IIdentityQueries` |
+
+**Por qué no hace falta `IDeviceReachContributor`** **(decisión local)**: authorization.md §3.3 prevé ese punto de extensión para que E4 añada «los destinos de sus Jobs» al alcance del Dispositivo (ADR-0007). Con la decisión del usuario, un fichero siempre va a `DeviceRoot/<Origen>/…`, y el `DeviceRoot` de cada destino es un `DeviceRoot` del propio Dispositivo, que `IStorageQueries.ListDeviceRootIdsAsync` ya devuelve en todos los Espacios. El alcance definido por ADR-0007 queda cubierto sin implementación; el punto de extensión se conserva sin implementaciones (§12.2).
+
+### 2.3 Estados de la Ejecución
+
+| Estado | Significado | Terminal |
+|---|---|---|
+| `Planning` | Recibe lotes (`PlanPhase = Open`); al cerrar el plan, reserva la cuota (`Closing`) y crea las Versiones de `link` y aplica los borrados (`Linking`) | No |
+| `Uploading` | Plan cerrado y enlaces hechos; las subidas tus están activas | No |
+| `Completed` | El agente la terminó y ninguna entrada acabó en error | Sí |
+| `CompletedWithErrors` | El agente la terminó y alguna entrada acabó en error, se omitió o quedó sin subir | Sí |
+| `Failed` | No se pudo hacer: cuota insuficiente al cerrar el plan, Dispositivo en `relink_required`, o el agente informó de un fallo | Sí |
+| `Cancelled` | La canceló el agente o el usuario, se borró el Job, se revocó el Dispositivo o se desactivó el usuario | Sí |
+| `Abandoned` | Sin actividad durante `RunInactivityTimeout` (6 h, **propuesta local** del usuario) | Sí |
+
+Transiciones (todas con la fila de la Ejecución bloqueada, `FOR UPDATE`, y comprobación del estado de partida):
+- `Planning(Open)` → `Planning(Closing)` → `Planning(Linking)` → `Uploading` (§6.5, §6.6); `Planning(Closing)` → `Failed` (`quota_exceeded`).
+- `Planning` o `Uploading` → `Cancelled` | `Abandoned` | `Failed` (`device_relink_required`, `agent_reported_failure`).
+- `Uploading` → `Completed` | `CompletedWithErrors` (§6.9). Un `complete` en `Planning` responde `409 plan_not_finished`.
+- Al llegar a un estado terminal, en este orden y fuera de la transacción de Backup (§6.14): cancelar las subidas de la Ejecución en Ingest, liberar la reserva de cuota en Storage, publicar el evento y auditar. Cada paso es idempotente y lo repite la reconciliación (§6.12) si el proceso cae.
+
+**Como mucho una Ejecución activa por Job** (decisión del usuario): abrir otra devuelve la existente para reanudarla (§6.3).
+
+### 2.4 Plan, lotes y entradas
+
+Decisiones del usuario: lotes de hasta 1000 entradas con `batchId`; reenviar un lote devuelve la misma respuesta; los lotes **solo clasifican**; el plan completo se cierra explícitamente.
+
+- **Límites** (decisión del usuario, propuestas locales configurables): lote ≤ `ManifestBatchMaxEntries` (1000) entradas y ≤ `ManifestBatchMaxBytes` (1 MiB) de cuerpo (`413 batch_too_large`); plan ≤ `PlanMaxEntries` (200 000) entradas entre ficheros y borrados (`413 plan_too_large`); ruta ≤ `PathMaxChars` (1024) caracteres y ≤ `PathMaxSegments` (64) segmentos (error por entrada `invalid_path`).
+- **Ruta**: `source` es el nombre de un origen del Job (`unknown_source` si no existe) y `path` la ruta relativa dentro de él, con `/` como separador. Cada segmento se valida con las reglas de nombres de E2 (storage.md §2.3: 1–255 caracteres tras NFC, distinto de `.` y `..`, sin `/`, NUL ni caracteres de control); segmentos vacíos (`//`, `/` inicial o final) → `invalid_path`. La ruta **nunca** se concatena con la del `DeviceRoot`: el servidor la resuelve segmento a segmento desde el Nodo del origen (§10).
+- **Clave normalizada** (`NormalizedKey`): NFC + mayúsculas invariantes por segmento, igual que `NormalizedName`. Dos entradas del plan con la misma clave: la segunda recibe `duplicate_entry` si es idéntica (misma clase, ruta exacta, tamaño, `mtime` y hash) o `name_conflict` si solo coincide al normalizar (p. ej. `Foto.jpg` y `foto.jpg` en Linux). Un fichero y un borrado con la misma clave: el segundo recibe `conflicting_entries`. Gana la entrada que llegó primero; nunca se renombra automáticamente (decisión del usuario).
+- **Metadatos**: `size` entre 0 (ficheros vacíos admitidos) y `MaxFileBytes` de Ingest (10 GiB) (`invalid_size`); `mtime` en UTC, formato RFC 3339 con `Z` y como mucho 3 decimales (`invalid_mtime`), guardado **tal cual** (sin redondear ni corregir); una fecha a más de `FutureMTimeTolerance` (5 min, **propuesta local**) en el futuro se admite y se anota como aviso `future_mtime` en el informe (decisión del usuario); `sha256` con el formato `sha256:<64 hex en minúsculas>` (`invalid_hash`) (decisión del usuario; minúsculas obligatorias: **decisión local**).
+- **Profundidad**: si la profundidad resultante (`DeviceRoot` + origen + segmentos) supera `MaxNodeDepth` de Storage → `max_depth_exceeded`.
+- **Clasificación** de un fichero (§6.4): `unchanged` si en la ruta hay un `File` activo cuya Versión actual tiene ese hash; `link` si el Blob está disponible **y** el usuario del Dispositivo ya tiene una Versión con ese Blob (prueba de posesión, **[Q71](../research/04-handoff-especificador.md#preguntas-abiertas)**); `upload` en otro caso, con un `uploadId` para esa sola entrada. La clasificación es una **instantánea**: el cierre del plan y el alta de la Versión vuelven a comprobar.
+- **Borrados**: solo con `DeleteMode = propagate` en la instantánea del Job **y** en el Job actual al aplicarlos; con `keep`, la entrada se acepta y queda `ignored_keep_mode` **(decisión local)**. Ver §2.6.
+- **Respuesta por entrada**: `unchanged`, `link`, `upload` (con `uploadId`) o `error` (con `code`). Los errores por entrada no rechazan el lote.
+
+### 2.5 Reserva de cuota
+
+Decisión del usuario: **plan completo + reserva**. Al cerrar el plan, el servidor suma los bytes de las entradas `link` y `upload` aceptadas. Si no caben enteros en la cuota del Espacio **y** en la del usuario, rechaza la Ejecución **antes de transferir nada** (`507 quota_exceeded` con lo que falta); si caben, los **reserva** en ambos contadores hasta que se crea cada Versión o la Ejecución termina o caduca.
+
+- La reserva es de Storage ([storage.md §2.7](storage.md#27-reservas-de-cuota-e4)): una fila `QuotaReservation` por Ejecución (titular `BackupRun`, idempotente por titular) y la columna `ReservedBytes` en los dos `UsageCounter`. La admisión de cualquier Versión nueva pasa a ser `UsedBytes + ReservedBytes + delta ≤ QuotaBytes`.
+- Cada entrada guarda su parte (`ReservedShareBytes` = su `size`). Al crear su Versión, `CommitVersionAsync` recibe el id de la reserva y esa parte: **consume** de la reserva lo que cubre y **no vuelve a comprobar** la cuota para esa parte (la reserva es una garantía, decisión del usuario; si un admin baja la cuota durante la Ejecución, las partes ya reservadas se respetan: **[Q80](../research/04-handoff-especificador.md#preguntas-abiertas)**). Lo que exceda la parte (p. ej. una entrada que tras un `hash_mismatch` vuelve con un tamaño mayor) se comprueba con la regla normal.
+- Las partes de entradas que no llegan a crear Versión (`Unchanged` o `Superseded` al confirmar, errores, omitidas, no subidas) no se liberan una a una: se liberan con el resto al terminar la Ejecución **(decisión local)**.
+- La reserva caduca en Storage si nadie la prorroga (`ExpiresAt`, §6.12): Backup la prorroga con la actividad de la Ejecución e Ingest con la de sus subidas. Si caduca o se libera antes de un alta, esa alta usa la regla normal y puede acabar en `quota_exceeded` para esa entrada, nunca por encima de la cuota.
+
+### 2.6 Borrados y borrados masivos
+
+Decisión del usuario: con `DeleteMode = propagate`, el agente envía una **lista explícita** de rutas borradas dentro del plan. Solo van a la papelera Nodos `File` bajo `DeviceRoot/<Origen>` del Job. Los renombrados no se detectan: el fichero aparece como nuevo (normalmente `link`) y la ruta antigua sigue el `DeleteMode`.
+
+- Una ruta borrada se resuelve desde el Nodo del origen. Resultado por entrada: `trashed`, `not_found` (no hay Nodo activo en esa ruta; no es error), `not_a_file` (es una carpeta: no se borra, aviso), `pending_confirmation`, `ignored_keep_mode` o error (`denied`, `node_busy`).
+- Se envía a la papelera con `IStorageIngestion.TrashFileUnderAsync(principal, fileNodeId, sourceFolderNodeId)`, que comprueba **bajo el bloqueo** que el Nodo es un `File` activo y sigue en el subárbol del origen (storage.md §3.3, ampliación de E4). Así un Nodo que el usuario movió fuera del origen entre la resolución y el borrado no se toca.
+- **Umbral de borrado masivo** (decisión del usuario; cifras **propuesta local**): si en una Ejecución los borrados aceptados son **más de `MassDeletionMaxFiles` (100)** o, en algún origen, **más del `MassDeletionMaxPercent` (20 %)** de sus `File` activos, **todos** los borrados de la Ejecución quedan pendientes de confirmación (`PendingDeletion`) y el resto de la Ejecución sigue **(todos y no solo los del origen que supera el umbral: decisión local, [Q75](../research/04-handoff-especificador.md#preguntas-abiertas))**.
+- Un Job tiene como mucho un borrado masivo `Pending`. Uno nuevo sustituye al anterior (`Superseded`) **(decisión local)**. Caduca sin aplicarse a los `PendingDeletionExpiryDays` (14, **propuesta local**).
+- Confirmar (PWA, propietario del Dispositivo, sesión interactiva) envía a la papelera los Nodos de la lista que sigan siendo `File` activos bajo su origen, con el principal **del usuario** (autoriza `delete` sobre cada uno); rechazar no toca nada. E5 hace la pantalla; E4, la API y el estado.
+
+### 2.7 Informe de la Ejecución
+
+Decisión del usuario: `BackupRun.Stats` guarda contadores y la Ejecución guarda la lista de entradas con error (como mucho 1000).
+
+- `Stats`: `seen` (entradas de fichero aceptadas), `unchanged`, `linked`, `uploaded`, `uploadedBytes`, `linkedBytes`, `deleted`, `deletionPending`, `deletionNotFound`, `errorsByCode` (mapa código → número), `warningsByCode` (p. ej. `future_mtime`), `skippedChanging` (omitidas tras 3 `hash_mismatch`), `notUploaded`, `lateCommits` (Versiones confirmadas tras el fin, §6.13) y, al cerrar el plan, `plannedBytes` y `reservedBytes`.
+- `RunIssue`: las primeras `RunIssueListMax` (1000) entradas con error o aviso (ruta relativa, código, gravedad). Las rutas son las del árbol del servidor (`<Origen>/<ruta>`), nunca `ClientPath` **(decisión local)**.
+- El agente puede añadir al cerrar la Ejecución sus propios errores (ficheros ilegibles, permisos, enlaces simbólicos omitidos), con códigos `client_*`, dentro del mismo límite.
+- Las entradas (`BackupRunEntry`) y los lotes de una Ejecución terminal se borran a los `RunEntryRetentionDays` (30, **propuesta local**); `Stats` y `RunIssue` se conservan con la Ejecución.
+
+## 3. Puertos
+
+### 3.1 Puertos de salida (en `DeviceCloud.Backup.Application`)
+
+```csharp
+public interface IBackupJobRepository
+{
+    Task<BackupJob?> GetAsync(JobId id, CancellationToken ct);                 // incluye los borrados (DeletedAt)
+    Task<IReadOnlyList<BackupJob>> ListByDeviceAsync(DeviceId device, bool includeDeleted, CancellationToken ct);
+    Task<IReadOnlyList<BackupJob>> ListByOwnerAsync(UserId owner, CancellationToken ct);
+    Task<bool> SourceNameTakenAsync(DeviceId device, NodeId deviceRoot, NormalizedName name, JobId? except, CancellationToken ct);
+    Task<int> CountActiveByDeviceAsync(DeviceId device, CancellationToken ct);
+    Task AddAsync(BackupJob job, CancellationToken ct);
+    Task UpdateAsync(BackupJob job, CancellationToken ct);                     // concurrencia optimista por RowVersion
+    IAsyncEnumerable<BackupJob> ListOverdueCandidatesAsync(DateTimeOffset now, CancellationToken ct);
+}
+
+public interface IBackupRunRepository
+{
+    Task<BackupRun?> GetAsync(RunId id, CancellationToken ct);
+    Task<BackupRun?> LockAsync(RunId id, CancellationToken ct);                // SELECT … FOR UPDATE
+    Task<BackupRun?> FindActiveByJobAsync(JobId job, CancellationToken ct);
+    // Inserta con el índice único parcial; si otra Ejecución activa gana la carrera, devuelve AlreadyActive(existente).
+    Task<RunInsertResult> TryAddAsync(BackupRun run, CancellationToken ct);
+    Task<int> CountStartedSinceAsync(DeviceId device, DateTimeOffset since, CancellationToken ct);
+    Task UpdateAsync(BackupRun run, CancellationToken ct);
+    Task<Page<BackupRun>> ListByJobAsync(JobId job, RunQuery query, CancellationToken ct);
+    IAsyncEnumerable<BackupRun> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct);
+    IAsyncEnumerable<BackupRun> ListActiveByDeviceAsync(DeviceId device, CancellationToken ct);
+    IAsyncEnumerable<BackupRun> ListActiveDevicesRunsAsync(CancellationToken ct);
+    IAsyncEnumerable<BackupRun> ListTerminalWithPendingCleanupAsync(CancellationToken ct);  // §6.12
+}
+
+public interface IRunPlanRepository
+{
+    Task<BackupRunBatch?> GetBatchAsync(RunId run, BatchId batch, CancellationToken ct);
+    Task AddBatchAsync(BackupRunBatch batch, IReadOnlyList<BackupRunEntry> entries, CancellationToken ct);
+    Task<IReadOnlyDictionary<NormalizedKey, BackupRunEntry>> FindByKeysAsync(RunId run, IReadOnlyCollection<NormalizedKey> keys, CancellationToken ct);
+    Task<PlanTotals> GetTotalsAsync(RunId run, CancellationToken ct);         // lotes, entradas, borrados, bytes link/upload
+    Task<IReadOnlyList<BackupRunEntry>> ListByStateAsync(RunId run, EntryState state, int batch, CancellationToken ct);
+    Task<BackupRunEntry?> GetEntryAsync(RunId run, EntryId entry, CancellationToken ct);
+    Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct);
+    Task UpdateEntriesAsync(IReadOnlyList<BackupRunEntry> entries, CancellationToken ct);
+    Task AddIssuesAsync(RunId run, IReadOnlyList<RunIssue> issues, int max, CancellationToken ct);   // respeta el tope
+    Task<int> PurgeEntriesAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct);
+}
+
+public interface IPendingDeletionRepository
+{
+    Task<PendingDeletion?> GetAsync(PendingDeletionId id, CancellationToken ct);
+    Task<PendingDeletion?> LockAsync(PendingDeletionId id, CancellationToken ct);
+    Task<PendingDeletion?> FindPendingByJobAsync(JobId job, CancellationToken ct);
+    Task AddAsync(PendingDeletion value, IReadOnlyList<PendingDeletionItem> items, CancellationToken ct);
+    Task UpdateAsync(PendingDeletion value, CancellationToken ct);
+    Task<IReadOnlyList<PendingDeletionItem>> ListItemsAsync(PendingDeletionId id, int offset, int limit, CancellationToken ct);
+    IAsyncEnumerable<PendingDeletion> ListExpiredAsync(DateTimeOffset now, CancellationToken ct);
+}
+
+public interface IDeviceBackupStateStore
+{
+    Task TouchAsync(DeviceId device, UserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct);
+    Task<DeviceBackupState?> GetAsync(DeviceId device, CancellationToken ct);
+}
+
+public interface IBackupUnitOfWork          // mismo contrato que IStorageUnitOfWork: reintento ante 40P01/40001, BackupBusyException
+{
+    Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);
+}
+
+public interface IBackupMaintenanceLock { Task<IAsyncDisposable?> TryAcquireAsync(BackupMaintenanceKind kind, CancellationToken ct); }
+public interface IBackupSettings { BackupSettingsSnapshot Current { get; } }                 // §9
+public interface IBackupEventPublisher { Task PublishAsync(IBackupEvent @event, CancellationToken ct); }
+```
+
+Además: `TimeProvider` para el reloj.
+
+### 3.2 Fachadas públicas (`DeviceCloud.Backup.Contracts`)
+
+Según [Q8](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): DTOs de casos de uso, fachadas que otros módulos pueden inyectar y eventos (§8.1). Sin entidades ni puertos de salida.
+
+```csharp
+// Para E5 (panel de salud) y E9: estado operativo de los Dispositivos de un usuario.
+public interface IBackupQueries
+{
+    Task<DeviceBackupSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct);   // última conexión, Jobs, última Ejecución por Job
+    Task<IReadOnlyList<Guid>> ListActiveRunIdsAsync(Guid deviceId, CancellationToken ct);
+}
+
+// Manejadores de eventos de Backup (mecanismo de Q36).
+public interface IBackupEventHandler<in TEvent> where TEvent : IBackupEvent
+{
+    Task HandleAsync(TEvent @event, CancellationToken ct);
+}
+```
+
+Más las constantes `BackupAuditActions` (§8.2) y los eventos de §8.1. Los DTOs del **protocolo** que consume el agente no van aquí sino en `Shared/DeviceCloud.Contracts` ([Q9](../research/04-handoff-especificador.md#preguntas-abiertas); [protocolo-backup.md](protocolo-backup.md)); `DeviceCloud.Api` mapea entre ambos.
+
+### 3.3 Fachadas de otros módulos que usa Backup
+
+| Fachada | Módulo (`Contracts`) | Uso | Quién la crea |
+|---|---|---|---|
+| `CurrentPrincipal` | Identity | Principal de cada caso de uso (Sesión `Pwa` o `Device`) | E1 (0022) |
+| `IIdentityQueries` | Identity | Propietario, plataforma y estado del Dispositivo (`GetDeviceSummaryAsync`); estado del usuario | E2 (0048) |
+| `IIdentityEventHandler<T>` + `DeviceRevoked`, `UserDeactivated` | Identity | Cortar Ejecuciones (§6.11) | E1 (0029, 0033), mecanismo E2 (0048) |
+| `IAuthorizationService` | Authorization | `backup.manage` y `write` sobre el destino al crear o editar un Job; `backup.manage` del Dispositivo al abrir una Ejecución | E2 (0049), definitiva en E3 (0077, 0078) |
+| `IAdministrationScope` | Authorization | Lectura de Jobs y Ejecuciones de usuarios gestionados (§5.1) | E3 (0079) |
+| `IDeviceRootProvisioning` | Storage | Crear o reutilizar el `DeviceRoot` del destino | E2 (0054) |
+| `IStorageQueries` | Storage | Ubicación y estado del `DeviceRoot` y del destino | E2 (0049) |
+| `IStorageIngestion` | Storage | Clasificación por ruta, prueba de posesión, carpetas, alta de Versiones de `link`, reserva de cuota, papelera acotada, reglas de nombres | E2 (0052, 0055); **ampliada en E4** (0100–0103) |
+| `IIngestUploads` / `IIngestQueries` + `UploadCommitted`, `UploadFailed` | Ingest | Registrar, activar y cancelar las subidas autorizadas; consultar su estado | E4 (0107, 0116) |
+| `IAuditLog` | Audit | Auditoría de §8.2 | E1 (0020), ampliada en E3 (0089) |
+
+`Backup.Application` referencia solo `Identity.Contracts`, `Authorization.Contracts`, `Storage.Contracts`, `Ingest.Contracts` y `Audit.Contracts`. Ingest **no** referencia `Backup.Contracts` (no conoce los Jobs). Test de arquitectura en 0106.
+
+## 4. Adaptadores previstos
+
+| Adaptador | Proyecto | Puerto | Notas |
+|---|---|---|---|
+| Persistencia EF Core + PostgreSQL | `DeviceCloud.Backup.Infrastructure` | `IBackupJobRepository`, `IBackupRunRepository`, `IRunPlanRepository`, `IPendingDeletionRepository`, `IDeviceBackupStateStore`, `IBackupUnitOfWork`, `IBackupMaintenanceLock` | `BackupDbContext`, esquema `backup`. Inserción de lotes de 1000 entradas con una sola sentencia (`COPY` o `INSERT … SELECT unnest`) **(decisión local)** |
+| Ajustes desde configuración | `DeviceCloud.Backup.Infrastructure` | `IBackupSettings` | `IOptionsMonitor` validado al arrancar (sección `Backup`) |
+| Publicador de eventos en proceso | `DeviceCloud.Backup.Infrastructure` | `IBackupEventPublisher` | Tras el commit, sin outbox ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| API REST de la PWA | `DeviceCloud.Api` | casos de uso | §7.1; DTOs REST en `DeviceCloud.Api` |
+| API del protocolo | `DeviceCloud.Api` | casos de uso | [protocolo-backup.md](protocolo-backup.md); DTOs en `Shared/DeviceCloud.Contracts`, versión en la cabecera `DeviceCloud-Protocol` |
+| Limitador de peticiones del protocolo | `DeviceCloud.Api` | - | Middleware de limitación de ASP.NET Core (incluido en el framework, sin dependencias nuevas), partición por `DeviceId` (§10) |
+| Trabajos periódicos | `DeviceCloud.Jobs` | casos de uso | `BackgroundService` + `PeriodicTimer`, como en E2; un trabajo a la vez por tipo con `IBackupMaintenanceLock` |
+
+## 5. Casos de uso
+
+### 5.1 Permisos
+
+- **Sesión interactiva** = principal `User` con `SessionKind = Pwa` (política `InteractiveSession` de E1; la PWA empaquetada en el APK inicia sesión igual que la del navegador). Un Dispositivo, un Token o una Sesión `OAuthClient` reciben `403 interactive_session_required` en la gestión de Jobs y de borrados masivos (decisión del usuario: la Sesión `Device` **solo lee** sus Jobs y registra Ejecuciones).
+- **Gestión de un Job** (crear, editar, borrar, activar o desactivar, «ejecutar ahora», cancelar una Ejecución, confirmar o rechazar borrados masivos): solo el **propietario del Dispositivo** en sesión interactiva **([Q74](../research/04-handoff-especificador.md#preguntas-abiertas))**. Si el Dispositivo es de otro usuario: `404 device_not_found` / `404 job_not_found` (sin revelar si existe) **(decisión local)**. Además, al crear o cambiar el destino: `backup.manage` y `write` sobre el destino (`403 node_action_denied`, auditado como `backup.access.denied`).
+- **Lectura** de Jobs, Ejecuciones e informes desde la PWA: el propietario, y el `superadmin` o el `admin` que gestiona a ese usuario (`IAdministrationScope.CanManageUserAsync`), en sesión interactiva **([Q74](../research/04-handoff-especificador.md#preguntas-abiertas))**.
+- **Protocolo** (Sesión `Device`): el Dispositivo solo ve sus Jobs y sus Ejecuciones. Un `jobId`, `runId`, `entryId` o `uploadId` de otro Dispositivo responde `404` (nunca `403`), para no revelar que existe, y se audita `backup.access.denied` (agregado, E3 0089) **(decisión local)**. Al abrir una Ejecución, el Dispositivo debe tener `backup.manage` sobre el `DeviceRoot` del Job (`AuthorizeAsync` con su propio principal: está en su alcance y se evalúa como su usuario). Así, si el usuario pierde `backup.manage` sobre el destino, el Job deja de ejecutarse (`403 job_not_authorized`) **(decisión local)**. Cada alta de Versión y cada borrado se vuelven a autorizar en Storage (`write`, `delete`).
+
+### 5.2 Tabla de casos de uso
+
+| Caso de uso | Entrada | Salida | Errores | Permiso requerido |
+|---|---|---|---|---|
+| `CreateJob` | `deviceId`, `name`, `targetFolderId`, `sources[]`, `schedule`, `filters?`, `deleteMode`, `enabled?` | Job con `deviceRootNodeId`, `deviceRootPath`, `deviceRootReused` | `device_not_found`, `device_not_active`, `invalid_name`, `job_name_taken`, `source_name_taken`, `invalid_schedule`, `invalid_filter`, `too_many_sources`, `job_limit_reached`, `node_not_found`, `parent_not_folder`, `device_root_in_trash`, `node_action_denied`, `interactive_session_required` | Propietario del Dispositivo en sesión interactiva; `backup.manage` y `write` sobre el destino |
+| `UpdateJob` | `jobId`, `revision`, cambios | Job | los de `CreateJob` + `job_not_found`, `revision_mismatch` | Igual |
+| `DeleteJob` | `jobId` | - (cancela la Ejecución activa) | `job_not_found` | Propietario, sesión interactiva |
+| `SetJobEnabled` | `jobId`, `enabled` | - | `job_not_found` | Propietario, sesión interactiva |
+| `RequestRunNow` | `jobId` | `runRequestedAt` | `job_not_found`, `job_disabled`, `device_not_active` | Propietario, sesión interactiva |
+| `ListJobs` / `GetJob` | `deviceId?` / `jobId` | Jobs con su última Ejecución | `job_not_found` | Propietario, o admin/superadmin que gestiona al usuario |
+| `GetDeviceJobs` | (principal) | Jobs del Dispositivo para el agente, `revision`, `runRequested` | `device_not_active` | Sesión `Device` |
+| `OpenRun` | `jobId`, `trigger` | Ejecución (nueva o la activa) | `job_not_found`, `job_disabled`, `job_target_unavailable`, `job_not_authorized`, `run_limit_exceeded` | Sesión `Device` del Dispositivo del Job |
+| `GetRun` | `runId` | Estado, fase, contadores | `run_not_found` | Dispositivo de la Ejecución; propietario o admin gestor en sesión interactiva |
+| `SubmitManifestBatch` | `runId`, `batchId`, `entries[]`, `deletions[]` | Resultado por entrada | `run_not_found`, `run_not_active`, `plan_closed`, `batch_too_large`, `plan_too_large`, `batch_id_reused`, `invalid_batch` | Sesión `Device` |
+| `ClosePlan` | `runId`, `batchCount`, `entryCount`, `deletionCount` | `202 linking` (progreso) o `200 uploading` | `run_not_found`, `run_not_active`, `plan_incomplete`, `quota_exceeded` (`507`), `backup_busy` | Sesión `Device` |
+| `ListPendingUploads` | `runId`, `cursor?` | Entradas `upload` pendientes con su `uploadId` | `run_not_found` | Sesión `Device` |
+| `ReplanEntry` | `runId`, `entryId`, `size`, `mtime`, `sha256` | Nueva clasificación | `run_not_found`, `entry_not_found`, `entry_not_replannable`, `invalid_*` | Sesión `Device` |
+| `CompleteRun` | `runId`, `clientIssues[]?` | Informe | `run_not_found`, `run_not_active`, `plan_not_finished` | Sesión `Device` |
+| `CancelRun` | `runId`, `reason?` | - | `run_not_found`, `run_not_active` | Dispositivo de la Ejecución, o propietario en sesión interactiva |
+| `ListRuns` / `GetRunIssues` | `jobId`, `cursor?` / `runId` | Página de Ejecuciones / lista de incidencias | `job_not_found`, `run_not_found` | Propietario, o admin/superadmin gestor |
+| `ListPendingDeletions` / `GetPendingDeletion` | `jobId` / `id` | Lista con rutas | `job_not_found`, `pending_deletion_not_found` | Propietario en sesión interactiva |
+| `ConfirmPendingDeletion` / `RejectPendingDeletion` | `id`, `confirm: true` | Resultado por Nodo | `pending_deletion_not_found`, `pending_deletion_not_pending`, `confirmation_required` | Propietario en sesión interactiva; `delete` sobre cada Nodo |
+| `HandleUploadCommitted` / `HandleUploadFailed` | evento de Ingest | entrada actualizada | - | Sistema |
+| `HandleDeviceRevoked` / `HandleUserDeactivated` | evento de Identity | Ejecuciones canceladas | - | Sistema |
+| `AbandonInactiveRuns`, `ReconcileDevices`, `ReconcileReservations`, `DetectOverdueJobs`, `PurgeRunEntries`, `ExpirePendingDeletions` | - | estadísticas (`BackupMaintenanceRun`) | - | Sistema (trabajos programados) |
+
+Reglas transversales:
+- Todo caso de uso que cambia una Ejecución bloquea su fila (`FOR UPDATE`) y comprueba el estado de partida; si no es el esperado, `409 run_not_active` (o la respuesta idempotente, si la petición ya se aplicó).
+- Cada petición del protocolo de una Ejecución actualiza `LastActivityAt` (como mucho una escritura por `ActivityWriteThrottle`, 60 s, **decisión local**) y prorroga la reserva de cuota si le queda menos de la mitad (§6.12).
+- Ningún caso de uso de Backup mantiene una transacción de Backup abierta mientras llama a Storage o a Ingest (§6.14).
+
+## 6. Flujos
+
+### 6.1 Crear o editar un Job (PWA)
+1. El propietario elige en la PWA el Dispositivo, el destino (cualquier carpeta) y los orígenes, y envía `POST /api/backup/jobs`.
+2. `CreateJob` exige sesión interactiva, comprueba con `IIdentityQueries.GetDeviceSummaryAsync` que el Dispositivo es del usuario (si no, `404 device_not_found`) y no está revocado, y valida nombre, orígenes, pauta y filtros (§2.2) con las reglas de nombres de Storage (`IStorageIngestion.ValidateName`, ampliación de E4).
+3. Autoriza `backup.manage` y `write` sobre el destino con el principal de la sesión.
+4. `IDeviceRootProvisioning.EnsureDeviceRootAsync(principal, deviceId, targetFolderId)` crea o devuelve el `DeviceRoot` del Dispositivo en ese Espacio (exige de nuevo `backup.manage` sobre el padre y que el Dispositivo sea del usuario, storage.md §6.3).
+5. Transacción de Backup: comprueba la unicidad de los orígenes bajo ese `DeviceRoot` (índice único) y el límite de Jobs; inserta el Job (`Revision = 1`).
+6. Tras el commit: auditoría `backup.job.created` (sin `ClientPath`).
+- **Editar** (`PUT … If-Match: <revision>`): mismos pasos; si cambia el destino se repiten 3 y 4; `Revision + 1`. Una Ejecución activa sigue con la instantánea con la que se abrió (`JobRevision`, `DeleteModeSnapshot`), salvo los borrados, que exigen `propagate` también en el Job actual (§2.4).
+
+### 6.2 Consulta periódica del agente
+1. El agente llama a `GET /api/backup/device/jobs` con `If-None-Match` (la `ETag` es la máxima `Revision` + el estado de «ejecutar ahora» de sus Jobs).
+2. El servidor actualiza `DeviceBackupState.LastContactAt` (como mucho una vez por minuto) y devuelve sus Jobs no borrados, con `runRequested = RunRequestedAt is not null`, o `304`.
+3. El agente aplica la pauta localmente (WorkManager o temporizador del servicio) y abre una Ejecución cuando toca o cuando ve `runRequested`.
+
+### 6.3 Abrir o reanudar una Ejecución
+1. `POST /api/backup/runs {jobId, trigger}` con la Sesión `Device`.
+2. Comprueba que el Job es del Dispositivo (`404 job_not_found`), está activo (`409 job_disabled`) y su `DeviceRoot` existe y está activo (`IStorageQueries.GetNodeLocationAsync`; si no, `409 job_target_unavailable`).
+3. Autoriza `backup.manage` sobre el `DeviceRoot` con el principal del Dispositivo (`403 job_not_authorized`).
+4. Si ya hay una Ejecución activa del Job, la devuelve (`200`, `resumed: true`) sin contarla para el límite diario.
+5. Si no, comprueba el límite de `MaxRunsPerDevicePerDay` (10, decisión del usuario): Ejecuciones creadas por el Dispositivo en las últimas 24 h (ventana móvil, **decisión local**); si se supera, `429 run_limit_exceeded` con `Retry-After`.
+6. `TryAddAsync` inserta la Ejecución (`Planning`, `Open`, instantánea de la `Revision` y del `DeleteMode`). Si el índice único parcial la rechaza porque otra petición creó una a la vez, devuelve esa otra (`200`, `resumed: true`).
+7. Si el `trigger` es `manual` o el Job tenía `RunRequestedAt`, lo limpia **(decisión local)**.
+8. Tras el commit: auditoría `backup.run.started`.
+
+### 6.4 Lotes del manifiesto
+1. `POST /api/backup/runs/{id}/manifest {batchId, entries[], deletions[]}`. El cuerpo se rechaza antes de deserializar si supera `ManifestBatchMaxBytes` (`413 batch_too_large`).
+2. Si el lote `batchId` ya existe en la Ejecución: si su `RequestHash` coincide, devuelve la **respuesta guardada** (aunque el plan ya esté cerrado o la Ejecución haya terminado); si no, `409 batch_id_reused`. El hash se calcula sobre el cuerpo canónico (JSON reserializado con las entradas en el orden recibido) **(decisión local)**.
+3. Bloquea la Ejecución y comprueba `State = Planning` y `PlanPhase = Open` (si no, `409 plan_closed` o `run_not_active`) y que el plan no supere `PlanMaxEntries` (`413 plan_too_large`; el lote entero se rechaza).
+4. Valida cada entrada (§2.4) y busca colisiones con las entradas ya aceptadas (`FindByKeysAsync`) y dentro del propio lote.
+5. **Fuera** de la transacción de la Ejecución (§6.14), clasifica las entradas válidas: `IStorageIngestion.GetCurrentFilesAsync(sourceFolderNodeId, rutas)` para `unchanged`, e `IsBlobLinkableAsync(sha256, userId)` para `link` (prueba de posesión, [Q71](../research/04-handoff-especificador.md#preguntas-abiertas)). Si el Nodo del origen aún no existe, todo es `link` o `upload`.
+6. Registra las subidas en Ingest (`IIngestUploads.RegisterAsync`) en estado `Waiting` (aún no admiten bytes, ver §6.6) con el `UploadGrant` de cada entrada `upload` (ingest.md §3.2). El `UploadId` lo genera Ingest.
+7. Transacción: vuelve a bloquear la Ejecución, comprueba de nuevo `Open` (si el plan se cerró entre 3 y 7, cancela los registros de 6 y responde `409 plan_closed`), inserta el lote, las entradas y la respuesta, y actualiza `LastActivityAt`.
+8. Respuesta `200` con el resultado de cada entrada en el orden del lote.
+
+### 6.5 Cierre del plan y reserva de cuota
+1. `POST /api/backup/runs/{id}/plan/close {batchCount, entryCount, deletionCount}`.
+2. Transacción: bloquea la Ejecución. Si ya está en `Closing`, `Linking` o `Uploading`, salta al paso que corresponde (idempotente). Si está en `Open`, compara lo declarado con lo recibido (`409 plan_incomplete` con `expected` y `received`) y pasa a `Closing` (desde aquí ningún lote nuevo entra; las entradas ya no cambian salvo por el propio cierre).
+3. Suma `ReservedShareBytes` de las entradas `link` y `upload` aceptadas (`plannedBytes`).
+4. `IStorageIngestion.ReserveQuotaAsync(holder = (BackupRun, runId), spaceId, userId, plannedBytes, expiresAt)`. Es idempotente por titular: un reintento del cierre recibe la misma reserva.
+5. Si no cabe (`Insufficient`): transacción → `Failed` (`EndReason = quota_exceeded`), y respuesta `507 quota_exceeded` con `scope` (`space`, `user` o ambos), `requiredBytes`, `availableBytes` y `missingBytes` por ámbito. No se ha transferido nada. Se cancelan los registros de Ingest y se publica `BackupRunFailed`.
+6. Si cabe (`Reserved`): transacción → `Linking`, `QuotaReservationId`, `ReservedBytes`. Continúa en §6.6 dentro de la misma petición.
+
+### 6.6 Fase de enlaces y borrados
+Decisión del usuario: tras reservar, el servidor crea las Versiones de `link` por lotes internos y **solo entonces** empiezan las subidas. Lo hace la propia petición de cierre, con el principal del Dispositivo, y el agente la repite hasta terminar **(decisión local: así no hace falta un principal sintético en segundo plano, y un Dispositivo revocado se corta en su siguiente petición)**.
+1. Toma un *lease* (`LinkLeaseUntil = ahora + 2 × LinkTimeBudget`) bajo el bloqueo de la Ejecución. Si otra petición tiene el *lease* vigente, responde `202` con el progreso sin trabajar.
+2. Procesa entradas `link` pendientes en lotes de `LinkBatchSize` (200) hasta agotar `LinkTimeBudget` (20 s) **(propuestas locales)**. Para cada una:
+   1. `EnsureFolderPathAsync(principal, deviceRootId, "<Origen>/<carpetas>")` (crea el origen y las carpetas intermedias).
+   2. `CommitVersionAsync(principal, {parent, name, sha256, size, mtime, deviceId, quotaReservationId, reservedShareBytes})`.
+   3. Resultado: `Created` o `Unchanged` → `Linked`; `Superseded` → `Linked` (no cambia la actual, storage.md §2.5); `BlobUnavailable` (el Blob se borró o el GC lo está borrando) → la entrada pasa a `upload` con un `UploadGrant` nuevo (`convertedToUpload`); `NameConflict`, `NodeInTrash`, `Denied`, `QuotaExceeded` → error por entrada; `Busy` → se deja para la siguiente vuelta.
+   4. Se guarda el resultado en Backup en una transacción corta por lote interno.
+3. Con todos los `link` hechos, aplica los **borrados** (§6.10): resuelve las rutas, cuenta los `File` activos de cada origen y decide si el conjunto es masivo. Si no lo es, `TrashFileUnderAsync` uno a uno (con el mismo presupuesto de tiempo); si lo es, crea el `PendingDeletion` y publica `MassDeletionPendingConfirmation`.
+4. Con enlaces y borrados terminados: `IIngestUploads.ActivateAsync(runId)` (las subidas `Waiting` pasan a `Ready`) y después, en una transacción, `Uploading`, `PlanPhase = Done`, `UploadsActivatedAt`. El orden (activar antes de marcar) hace que un reintento tras una caída repita la activación, que es idempotente.
+5. Respuesta: `202 {phase: "linking", linked, remaining}` mientras quede trabajo; `200 {phase: "uploading", pendingUploads, convertedToUpload}` al terminar. El agente pide la lista con `GET /api/backup/runs/{id}/uploads` si alguna entrada cambió a `upload`.
+
+### 6.7 Subidas
+Las subidas son de Ingest ([ingest.md §6](ingest.md#6-flujos)): el agente crea la subida tus con el `uploadId` de la entrada, envía los bytes y, al completarla, Ingest recalcula el SHA-256, guarda el Blob, crea la Versión con la reserva de la Ejecución y publica `UploadCommitted` o `UploadFailed`. Backup actualiza la entrada y los contadores al recibir el evento y, si el evento se pierde, al completar la Ejecución (§6.9).
+
+### 6.8 Reintento tras `hash_mismatch`
+Decisión del usuario: si el hash recalculado no coincide, se descarta el staging, la entrada queda `hash_mismatch` (tus 460), el agente vuelve a calcular el hash y la manda en un manifiesto nuevo; tras 3 fallos de la misma entrada en la Ejecución, se omite como «fichero que cambia» y se reintenta en la siguiente Ejecución.
+- Como el plan ya está cerrado, el «manifiesto nuevo» es `POST /api/backup/runs/{id}/replans {entryId, size, mtime, sha256}` **(decisión local)**. Solo se admite para entradas en `HashMismatch` (`409 entry_not_replannable`), con la Ejecución en `Uploading`.
+- Si Backup aún no recibió `UploadFailed`, consulta el estado de la subida en Ingest (`IIngestQueries.GetAsync`) antes de decidir.
+- `Attempts + 1`. Con `Attempts ≥ HashMismatchMaxAttempts` (3), la entrada pasa a `Skipped` (`file_changing`, aviso en el informe) y la respuesta lo dice.
+- Si no, se reclasifica igual que en §6.4 (puede salir `unchanged`, `link` —que se crea en la misma petición— o `upload` con un `uploadId` nuevo, `Ready`). La parte reservada no cambia; si el tamaño nuevo es mayor, el exceso se comprueba con la regla normal al confirmar (§2.5).
+- Idempotente: repetir el mismo `replan` (mismo `entryId`, tamaño, `mtime` y hash) devuelve la misma respuesta sin sumar intentos.
+
+### 6.9 Completar la Ejecución
+1. `POST /api/backup/runs/{id}/complete {clientIssues[]?}` en `Uploading` (`409 plan_not_finished` en `Planning`). Idempotente si ya terminó con `Completed` o `CompletedWithErrors`.
+2. Sincroniza con Ingest las entradas `upload` que no tienen resultado (`IIngestQueries.GetManyAsync`): las confirmadas se marcan como tales (evento perdido); las que siguen sin completar quedan `NotUploaded`.
+3. Transacción: calcula `Stats`, añade las incidencias (hasta 1000), estado `Completed` si no hay errores, omitidas ni `NotUploaded`, y `CompletedWithErrors` si los hay. Si es correcta (cualquiera de las dos), `Job.LastSuccessfulRunAt` y `OverdueSince = null` **(una `CompletedWithErrors` cuenta como correcta para el atraso: decisión local, [Q78](../research/04-handoff-especificador.md#preguntas-abiertas))**.
+4. Fuera de la transacción: `IIngestUploads.CancelAsync(runId)` (cancela las subidas sin completar y borra su staging), `ReleaseQuotaReservationAsync`, evento `BackupRunCompleted` y auditoría `backup.run.finished`.
+5. Respuesta: el informe (§2.7). El agente actualiza su índice local con las entradas confirmadas.
+- `POST /api/backup/runs/{id}/cancel` hace lo mismo con `Cancelled` y publica `BackupRunFailed`; con `{failed: true, reason}` el agente informa de un fallo propio (`Failed`, `agent_reported_failure`).
+
+### 6.10 Borrados masivos
+1. En la fase de §6.6, con los borrados aceptados de la Ejecución: `n` = número de rutas que resuelven a un `File` activo; por origen, `p = n_origen / File activos del origen` (`CountActiveFilesUnderAsync`).
+2. Si `n > MassDeletionMaxFiles` o algún `p > MassDeletionMaxPercent`, se crea `PendingDeletion(Pending)` con los Nodos resueltos (el anterior `Pending` del Job pasa a `Superseded`), las entradas quedan `PendingConfirmation` y se publica `MassDeletionPendingConfirmation`. La Ejecución sigue.
+3. `POST /api/backup/pending-deletions/{id}/confirm {confirm: true}` (propietario, sesión interactiva): bloquea el `PendingDeletion`, comprueba `Pending` (`409 pending_deletion_not_pending`), y fuera de esa transacción envía a la papelera cada Nodo que siga siendo `File` activo bajo su origen (`TrashFileUnderAsync` con el principal del usuario, que exige `delete`); los demás se anotan (`not_found`, `outside_source`, `denied`). Después `Confirmed`. Auditoría `backup.deletion.confirmed` con el número de Nodos.
+4. `…/reject` → `Rejected`, nada se borra; `backup.deletion.rejected`. Pasados `PendingDeletionExpiryDays` sin decisión → `Expired`; `backup.deletion.expired`.
+5. Mientras haya un `Pending`, las Ejecuciones siguientes del Job siguen con normalidad; si vuelven a enviar los mismos borrados, se genera otro conjunto que sustituye al anterior.
+
+### 6.11 Dispositivo revocado, en `relink_required` o usuario desactivado
+Decisión del usuario: un Dispositivo revocado o en `relink_required` corta sus Ejecuciones y subidas en la siguiente petición.
+- **En la siguiente petición**: la autenticación de E1 ya rechaza una Sesión `Device` revocada, en `RelinkRequired` o de un usuario desactivado (`ValidateSessionAsync`, identity.md §6.5): el protocolo y tus responden `401`. Un `PATCH` ya autenticado termina (como mucho `MaxPatchBytes`), pero antes de crear cualquier Versión Ingest vuelve a comprobar el estado del Dispositivo (ingest.md §6.4).
+- **Cierre de las Ejecuciones**: `DeviceRevoked` → `Cancelled` (`device_revoked`); `UserDeactivated` → `Cancelled` (`user_deactivated`) en todos sus Dispositivos. Para `relink_required` no hay evento: la reconciliación `ReconcileDevices` (cada 15 min, **propuesta local**) consulta `GetDeviceSummaryAsync` de los Dispositivos con Ejecuciones activas y pasa a `Failed` (`device_relink_required`) las de un Dispositivo que no está `Active`; también repara los eventos perdidos de revocación y desactivación ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas): consumidor que se reconcilia a partir del estado de otro módulo).
+- En los tres casos, lo de §2.3: subidas canceladas y staging borrado (Ingest), reserva liberada (Storage), evento y auditoría. Las Versiones ya creadas se conservan. Tras revincular (mismo `Device`, Q34), el agente abre una Ejecución nueva.
+
+### 6.12 Trabajos periódicos
+
+| Trabajo | Frecuencia (**propuesta local**) | Qué hace |
+|---|---|---|
+| `AbandonInactiveRuns` | cada 15 min | Ejecuciones activas cuya última actividad —la de Backup o la de sus subidas en Ingest (`IIngestQueries.GetLastActivityAsync(runId)`)— es anterior a `RunInactivityTimeout` (6 h) → `Abandoned`; subidas canceladas, reserva liberada, `BackupRunFailed`, auditoría `backup.run.finished` |
+| `ReconcileDevices` | cada 15 min | §6.11 |
+| `ReconcileReservations` | cada 1 h | `ListActiveQuotaReservationsAsync(BackupRun)` de Storage: libera las de Ejecuciones terminales o inexistentes; repite la cancelación en Ingest de las Ejecuciones terminales con subidas vivas |
+| `DetectOverdueJobs` | cada 1 h | Jobs activos de Dispositivos `Active` sin Ejecución correcta desde `max(LastSuccessfulRunAt, CreatedAt, última activación)` durante más de `OverdueFactor` (3) × intervalo nominal → `OverdueSince = ahora` y `BackupJobOverdue` (una vez por episodio; se limpia con la siguiente Ejecución correcta). Intervalo nominal de un cron: el mayor hueco entre disparos consecutivos en los próximos 14 días **(decisión local)** |
+| `PurgeRunEntries` | cada 24 h | §2.7 |
+| `ExpirePendingDeletions` | cada 1 h | §6.10 |
+
+**Prórroga de la reserva**: `ExpiresAt` = última actividad + `RunInactivityTimeout` + `ReservationExpiryMargin` (1 h, **propuesta local**). Backup la prorroga con la actividad de la Ejecución e Ingest con la de las subidas, solo cuando le queda menos de la mitad (pocas escrituras). Storage libera por su cuenta las reservas vencidas (storage.md §6.15), como red de seguridad si Backup no lo hace.
+
+### 6.13 Intercalados de concurrencia
+
+Estos intercalados se razonan aquí y se prueban en los issues 0129 (reserva de cuota) y 0130 (protocolo).
+
+| # | Intercalado | Qué pasa | Por qué es seguro |
+|---|---|---|---|
+| C1 | **Reserva frente a commit** de otra Ejecución u otro usuario | Ambos bloquean los dos `UsageCounter` en orden de clave (nivel 5 de storage.md §6.4) y después la fila `QuotaReservation` (nivel 5 bis). Se serializan | La reserva se concede con `UsedBytes + ReservedBytes + bytes ≤ cuota` y el commit sin reserva exige lo mismo con su `delta`: nunca se supera la cuota entre ambos |
+| C2 | **Commit frente a caducidad o liberación** de su propia reserva | Mismo orden de bloqueos. Si la liberación gana, el commit encuentra la reserva `Released` y usa la regla normal; si gana el commit, consume su parte y la liberación solo devuelve el resto (`RemainingBytes`) | `ReservedBytes` del contador es siempre la suma de `RemainingBytes` de las reservas `Active` (invariante comprobado por el recálculo); nada se descuenta dos veces |
+| C3 | **Reintento del cierre** (respuesta perdida, o caída entre la reserva y el cambio a `Linking`) | El segundo cierre ve `Closing`, recalcula la misma suma (las entradas no cambian en `Closing`) y `ReserveQuotaAsync` devuelve la reserva existente del titular | Reserva idempotente por (`HolderKind`, `HolderId`): nunca dos reservas por Ejecución |
+| C4 | **Lote reenviado frente a plan cerrado** | Mismo `batchId` → respuesta guardada; `batchId` nuevo → `409 plan_closed`. Un lote que clasificó antes del cierre y llega a guardarse después lo ve en el paso 7 de §6.4 (relee `Open` bajo el bloqueo), cancela sus registros en Ingest y responde `409 plan_closed` | El cierre y el guardado del lote se serializan por la fila de la Ejecución; la suma del cierre solo ve lotes guardados |
+| C5 | **Dos Ejecuciones del mismo Job en carrera** (dos `POST /runs` a la vez) | El índice único parcial `(JobId) WHERE State ∈ activos` deja insertar una; la otra petición recibe la existente (`resumed: true`) | Garantía de la base de datos, no de la aplicación |
+| C6 | **Subida tus que termina después del `Abandoned`** | Si la cancelación llega antes de que Ingest reclame la finalización, la subida se descarta (`410`). Si llega durante la finalización, Ingest la marca `CancelRequested` y vuelve a mirarla justo antes de crear la Versión; si el abandono cae entre esa comprobación y el commit (milisegundos), la Versión se crea igualmente | Una Ejecución cortada conserva lo ya subido (decisión del usuario): la Versión es válida. Su reserva puede estar ya liberada, así que el commit usa la regla normal de cuota (nunca la supera). El informe la cuenta en `lateCommits` |
+| C7 | **Hash recalculado frente al GC** (`Pending`/`Deleting`) | `StoreBlobAsync` sigue el protocolo de reserva de E2: `Present` → `AlreadyPresent`; `Pending` → renueva; `Deleting` → `Unavailable`, reintentable. Un `link` cuyo Blob pasa a `Deleting` antes del commit recibe `BlobUnavailable` y se convierte en `upload` | Invariante del GC de storage.md §6.9: nunca se referencia un Blob que no esté `Present`; Ingest reintenta sin perder el staging (ingest.md §6.4) |
+| C8 | **Borrado propagado frente a una subida concurrente del mismo Nodo** | Dentro de una Ejecución, una ruta no puede estar a la vez como fichero y como borrado (`conflicting_entries`), y solo hay una Ejecución activa por Job. Queda el cruce con una subida tardía (C6) o con el usuario moviendo el Nodo: `TrashFileUnderAsync` y `CommitVersionAsync` bloquean el `File` (`FOR UPDATE`) y se serializan. Si gana la papelera, el commit no encuentra el `File` activo y crea uno nuevo con la Versión; si gana el commit, la papelera se lleva el `File` con la Versión nueva | En ningún orden se pierde la Versión: o queda activa o queda en la papelera, recuperable durante `TrashDays` |
+| C9 | **Dispositivo revocado a mitad de una subida** | El `PATCH` en curso termina; el siguiente responde `401`. Si la subida se completa, Ingest vuelve a comprobar el Dispositivo antes del commit y, si no está `Active`, la descarta | Ventana de milisegundos entre la comprobación y el commit, equivalente a haber confirmado justo antes de la revocación (mismo criterio que authorization.md §5.5) |
+| C10 | **Escritura fuera del `DeviceRoot`** manipulando rutas (`..`, mayúsculas, NFC, separadores) o con `uploadId` ajenos | `..` y `.` son nombres inválidos; la ruta se resuelve segmento a segmento desde el Nodo del origen, nunca como cadena; las variantes de mayúsculas o NFC caen en la misma clave normalizada (mismo Nodo o `name_conflict`); un `uploadId` de otro Dispositivo responde `404` y se audita | Además, Storage autoriza `write` con el principal del Dispositivo, limitado a sus `DeviceRoot` (authorization.md §5.1, paso 3.3): aunque una ruta escapara, la escritura fuera de su alcance se deniega |
+| C11 | **Sesión `Device` que intenta crear o editar Jobs** | Los endpoints de gestión exigen `InteractiveSession` | `403 interactive_session_required`, auditado; el caso de uso lo vuelve a comprobar (defensa en profundidad) |
+| C12 | **Denegación de servicio** por planes enormes o por staging | Límites de lote, plan, ruta, peticiones por minuto, Ejecuciones por día y Jobs por Dispositivo (§10); en Ingest, tamaño máximo, `PATCH` máximo, subidas simultáneas, staging por Dispositivo y espacio libre mínimo (ingest.md §9) | Ningún Dispositivo puede consumir más que esos límites; el staging global nunca baja de 5 GiB libres |
+| C13 | **Job editado o borrado durante una Ejecución** | La Ejecución sigue con su instantánea; un borrado del Job la cancela; un cambio de `propagate` a `keep` impide los borrados que aún no se aplicaron | La instantánea evita mezclar dos configuraciones en un plan; el `keep` del Job actual siempre gana a favor de no borrar |
+| C14 | **El usuario envía a la papelera el `DeviceRoot` o el origen durante la Ejecución** | Los commits siguientes devuelven `NodeInTrash` (protocolo de bloqueo de storage.md §6.4) y las entradas acaban en error; la Ejecución termina `CompletedWithErrors`. La siguiente Ejecución no se abre (`409 job_target_unavailable`) hasta restaurarlo | Ningún Nodo activo queda bajo un padre en la papelera (garantía de E2) |
+| C15 | **Caída del proceso** en cualquier paso | Cada paso es idempotente: reserva por titular, `CommitVersion` por (`BlobHash`, `SourceMTime`), papelera (`AlreadyInTrash`), activación y cancelación en Ingest, liberación de la reserva. El agente repite la petición; los trabajos de §6.12 cierran lo que nadie repite | Sin outbox (Q36): la reconciliación parte del estado de Storage e Ingest |
+
+### 6.14 Transacciones entre módulos
+**(decisión local)** Backup nunca mantiene abierta una transacción de su esquema mientras llama a una fachada de Storage o de Ingest: cada fachada abre su propia transacción. Por eso no hay cadenas de bloqueos entre esquemas ni interbloqueos que el orden global de storage.md §6.4 no controle. El precio es que un caso de uso de Backup es una secuencia de pasos idempotentes con estado intermedio (`Closing`, `Linking`, entradas con resultado), y la reconciliación de §6.12 completa lo que quede a medias.
+
+Orden de bloqueos dentro del esquema `backup`: `BackupJob` → `BackupRun` → `BackupRunBatch`/`BackupRunEntry` (en orden de `EntryId`) → `PendingDeletion`. Reintento ante `40P01`/`40001` como en E2 (`IBackupUnitOfWork`; si se agota, `503 backup_busy` con `Retry-After`).
+
+## 7. API REST
+
+Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`, como en E1–E3. Identificadores `uuid` en la ruta.
+
+### 7.1 PWA (sesión interactiva)
+
+DTOs en `DeviceCloud.Api` (Q9). Los usa E5.
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/backup/jobs` | `?deviceId=&userId=` | `200 [Job]` con la última Ejecución de cada uno | `403 interactive_session_required`, `403 user_not_manageable` |
+| `POST /api/backup/jobs` | `{deviceId, name, targetFolderId, sources: [{name, clientPath, filters?}], schedule: {kind, intervalMinutes?, cron?, timeZone, wifiOnly, chargingOnly}, filters?, deleteMode, enabled?}` | `201 Job` con `deviceRootNodeId`, `deviceRootPath`, `deviceRootReused` | `400 invalid_name`, `400 invalid_schedule`, `400 invalid_filter`, `400 too_many_sources`, `400 parent_not_folder`, `403 interactive_session_required`, `403 node_action_denied`, `404 device_not_found`, `404 node_not_found`, `409 device_not_active`, `409 job_name_taken`, `409 source_name_taken`, `409 job_limit_reached`, `409 device_root_in_trash` |
+| `GET /api/backup/jobs/{id}` | - | `200 Job` | `403`, `404 job_not_found` |
+| `PUT /api/backup/jobs/{id}` | `If-Match: "<revision>"`, mismo cuerpo | `200 Job` | los de `POST` + `412 revision_mismatch`, `428 revision_required` |
+| `DELETE /api/backup/jobs/{id}` | - | `204` | `403`, `404` |
+| `POST /api/backup/jobs/{id}/enable` · `…/disable` | - | `204` | `403`, `404` |
+| `POST /api/backup/jobs/{id}/run-now` | - | `202 {runRequestedAt}` | `403`, `404`, `409 job_disabled`, `409 device_not_active` |
+| `GET /api/backup/jobs/{id}/runs` | `?cursor=&limit=` | `200 {items: [RunSummary], nextCursor}` | `403`, `404` |
+| `GET /api/backup/runs/{id}` | - | `200 Run` (estado, fase, `stats`, fechas, `endReason`) | `403`, `404 run_not_found` |
+| `GET /api/backup/runs/{id}/issues` | `?cursor=` | `200 {items: [{source, path, code, severity}], truncated}` | `403`, `404` |
+| `POST /api/backup/runs/{id}/cancel` | - | `204` | `403`, `404`, `409 run_not_active` |
+| `GET /api/backup/jobs/{id}/pending-deletions` | - | `200 [PendingDeletionSummary]` | `403`, `404` |
+| `GET /api/backup/pending-deletions/{id}` | `?offset=&limit=` | `200 {id, state, fileCount, createdAt, expiresAt, items: [{nodeId, source, path}]}` | `403`, `404 pending_deletion_not_found` |
+| `POST /api/backup/pending-deletions/{id}/confirm` | `{confirm: true}` | `200 {trashed, skipped: [{nodeId, reason}]}` | `403`, `404`, `409 pending_deletion_not_pending`, `409 confirmation_required` |
+| `POST /api/backup/pending-deletions/{id}/reject` | - | `204` | `403`, `404`, `409 pending_deletion_not_pending` |
+| `GET /api/backup/devices/{deviceId}/status` | - | `200 {lastContactAt, protocolVersion, jobs: [{id, name, lastRun, overdueSince}]}` | `403`, `404 device_not_found` |
+
+### 7.2 Protocolo del agente (Sesión `Device`)
+
+Contrato completo, versionado y con ejemplos en [protocolo-backup.md](protocolo-backup.md). Resumen:
+
+| Método y ruta | Caso de uso |
+|---|---|
+| `GET /api/backup/protocol` | Versiones admitidas y límites (sin cabecera de versión) |
+| `GET /api/backup/device/jobs` | `GetDeviceJobs` |
+| `POST /api/backup/runs` | `OpenRun` |
+| `GET /api/backup/runs/{id}` | `GetRun` |
+| `POST /api/backup/runs/{id}/manifest` | `SubmitManifestBatch` |
+| `POST /api/backup/runs/{id}/plan/close` | `ClosePlan` (y fase de enlaces) |
+| `GET /api/backup/runs/{id}/uploads` | `ListPendingUploads` |
+| `POST /api/backup/runs/{id}/replans` | `ReplanEntry` |
+| `POST /api/backup/runs/{id}/complete` | `CompleteRun` |
+| `POST /api/backup/runs/{id}/cancel` | `CancelRun` |
+| `/uploads` (tus), `GET /api/uploads/{uploadId}`, `POST /api/uploads/{uploadId}/finalize` | Ingest ([ingest.md §7](ingest.md#7-contratos-tus-y-rest)) |
+
+MCP: E4 no expone tools.
+
+## 8. Eventos y auditoría
+
+### 8.1 Eventos publicados (`DeviceCloud.Backup.Contracts`)
+
+| Evento | Datos | Consumidores previstos |
+|---|---|---|
+| `BackupRunCompleted` | RunId, JobId, DeviceId, UserId, Status{Completed, CompletedWithErrors}, resumen de `Stats` | E9 (aviso al terminar, ADR-0020), E5 |
+| `BackupRunFailed` | RunId, JobId, DeviceId, UserId, State{Failed, Cancelled, Abandoned}, EndReason | E9 |
+| `BackupJobOverdue` | JobId, DeviceId, UserId, LastSuccessfulRunAt?, OverdueSince | E9 |
+| `MassDeletionPendingConfirmation` | PendingDeletionId, JobId, DeviceId, UserId, FileCount, ExpiresAt | E9 (enlace profundo a la PWA, sin acción desde el mensaje: ADR-0020) |
+
+Se publican tras el commit con `IBackupEventPublisher` y se consumen con `IBackupEventHandler<T>` ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas)). Backup consume `UploadCommitted` y `UploadFailed` de Ingest, y `DeviceRevoked` y `UserDeactivated` de Identity; todos sus manejadores son idempotentes y la reconciliación (§6.12) repara los perdidos.
+
+### 8.2 Catálogo de auditoría de E4 (Backup)
+
+Constantes en `Backup.Contracts` (`BackupAuditActions`). Todas llevan principal y resultado; nunca `ClientPath`, contenido ni hashes de ficheros. Se escriben tras el commit.
+
+| Acción | Cuándo | Principal |
+|---|---|---|
+| `backup.job.created` / `backup.job.updated` / `backup.job.deleted` / `backup.job.enabled` / `backup.job.disabled` | Gestión de Jobs (con `Details.revision` y los campos cambiados, sin `ClientPath`) | Usuario |
+| `backup.job.run_requested` | «Ejecutar ahora» | Usuario |
+| `backup.run.started` | Apertura de una Ejecución (no al reanudarla) | Dispositivo |
+| `backup.run.finished` | Fin de una Ejecución, con estado, `EndReason` y `Stats` resumidos (es el resumen por Ejecución que Q43 dejaba a E4; **no** sustituye a `storage.version.created`, que sigue siendo una entrada por Versión) | Dispositivo / Usuario / Sistema |
+| `backup.deletion.pending` / `backup.deletion.confirmed` / `backup.deletion.rejected` / `backup.deletion.expired` | Borrados masivos | Sistema / Usuario |
+| `backup.access.denied` | `403`, o `404` por recurso de otro Dispositivo, en un caso de uso de Backup (agregado con E3 0089) | Cualquiera |
+
+Las Versiones creadas por una Ejecución se auditan en Storage, una por Versión (`storage.version.created`, Q43); los envíos a la papelera de `propagate`, con `storage.node.trashed`.
+
+## 9. Ajustes
+
+Expuestos por `IBackupSettings` (sección `Backup`), validados al arrancar.
+
+| Ajuste | Por defecto | Rango | Origen |
+|---|---|---|---|
+| `ManifestBatchMaxEntries` | 1000 | 100–5000 | Usuario |
+| `ManifestBatchMaxBytes` | 1 MiB | 64 KiB–8 MiB | Usuario (propuesta local) |
+| `PlanMaxEntries` | 200 000 | 1000–2 000 000 | Usuario (propuesta local) |
+| `PathMaxChars` / `PathMaxSegments` | 1024 / 64 | 256–4096 / 8–128 | Usuario (propuesta local) |
+| `ProtocolRequestsPerMinute` | 60 por Dispositivo | 10–6000 | Usuario (propuesta local; alcance en [Q76](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| `MaxRunsPerDevicePerDay` | 10 | 1–1000 | Usuario (propuesta local) |
+| `RunInactivityTimeout` | 6 h | 15 min–7 días | Usuario (propuesta local) |
+| `HashMismatchMaxAttempts` | 3 | 1–10 | Usuario |
+| `RunIssueListMax` | 1000 | fijo | Usuario |
+| `MassDeletionMaxFiles` / `MassDeletionMaxPercent` | 100 / 20 % | 1–100 000 / 1–100 | Usuario (propuesta local) |
+| `FutureMTimeTolerance` | 5 min | 0–24 h | Propuesta local |
+| `OverdueFactor` | 3 | 2–20 | Propuesta local (el usuario dijo «N veces») |
+| `MinIntervalMinutes` | 15 | 1–1440 | Propuesta local (mínimo de WorkManager, ADR-0010) |
+| `MaxJobsPerDevice` / `MaxSourcesPerJob` | 20 / 20 | 1–200 / 1–200 | Propuesta local |
+| `LinkBatchSize` / `LinkTimeBudget` | 200 / 20 s | 10–1000 / 1–60 s | Propuesta local |
+| `PendingDeletionExpiryDays` | 14 | 1–90 | Propuesta local |
+| `RunEntryRetentionDays` | 30 | 1–365 | Propuesta local |
+| `ReservationExpiryMargin` | 1 h | 5 min–24 h | Propuesta local |
+| `ActivityWriteThrottle` / `LastContactWriteThrottle` | 60 s / 60 s | 1–600 s | Decisión local |
+| `Maintenance` (intervalos de §6.12) | §6.12 | 1 min–7 días | Propuesta local |
+
+Los límites de Ingest (tamaño de fichero, `PATCH`, caducidad, subidas simultáneas, staging) están en [ingest.md §8](ingest.md#8-ajustes) y se revisan con el spike S3 (issue 0132).
+
+## 10. Seguridad
+
+| Amenaza | Mitigación |
+|---|---|
+| Un Dispositivo (comprometido o con un agente defectuoso) escribe fuera de su `DeviceRoot` | Resolución de rutas por Nodos desde el origen (§2.4); nombres validados con las reglas de E2; autorización `write` en Storage con el alcance del Dispositivo (authorization.md §5.1, paso 3.3) |
+| Un Dispositivo usa identificadores de otro (`jobId`, `runId`, `uploadId`) | Todo identificador se comprueba contra el `DeviceId` del principal; `404` sin revelar existencia; `uploadId` aleatorio de 128 bits; auditoría agregada |
+| Un Dispositivo obtiene el contenido de otro usuario conociendo solo su hash (`link`) | Prueba de posesión: `link` solo si el usuario del Dispositivo ya tiene una Versión con ese Blob; si no, `upload` (el almacenamiento sigue deduplicando) ([Q71](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Un Dispositivo comprueba si existe un fichero de otro usuario (respuesta `link` frente a `upload`) | La misma regla: la respuesta solo depende de las Versiones de su usuario y de su propio `DeviceRoot` |
+| Una Sesión `Device` intenta crear o editar Jobs, o ejercer acciones sensibles | `InteractiveSession` en la gestión; acciones sensibles denegadas por Authorization (Q49) |
+| Un Dispositivo borra masivamente el backup | Solo `File` bajo el origen del Job; papelera recuperable; umbral de borrado masivo con confirmación humana (§2.6) |
+| Escalada por la elección del destino | `backup.manage` + `write` del usuario sobre el destino; el `DeviceRoot` se crea con `IDeviceRootProvisioning`, que vuelve a exigirlo; el Dispositivo escribe como su usuario (⊆ permisos del usuario); `backup.manage` se vuelve a comprobar al abrir cada Ejecución |
+| Denegación de servicio: planes enormes, muchas peticiones, muchas Ejecuciones | Límites de §9; `413` y `429` con `Retry-After`; el límite de peticiones se aplica después de autenticar, por `DeviceId` |
+| Denegación de servicio por staging | Ver [ingest.md §9](ingest.md#9-seguridad) |
+| Versión antigua o desconocida del protocolo | `426 protocol_unsupported` con la versión mínima ([protocolo-backup.md §2](protocolo-backup.md#2-versionado)) |
+| Fuga de rutas locales del Dispositivo | `ClientPath` nunca se audita ni aparece en eventos ni en informes |
+
+## 11. Estrategia de tests (ADR-0017)
+
+| Capa | Qué se prueba | Dónde |
+|---|---|---|
+| Dominio | Validación de Jobs, orígenes, pautas (tabla de casos de cron simple, intervalo mínimo, zona horaria) y filtros; **propiedad** del intervalo nominal del cron (nunca menor que el hueco real mínimo); máquina de estados de la Ejecución (transiciones válidas e inválidas); clave normalizada de rutas (propiedad: idempotente, `..` siempre inválido, dos rutas con la misma clave colisionan); umbral de borrado masivo | `tests/Unit` |
+| Aplicación | Cada caso de uso con fakes de puertos y de las fachadas de Storage, Ingest, Identity y Authorization: camino feliz, cada código de error, permiso denegado y auditoría; idempotencia de lotes, cierre, `replan` y `complete`; manejadores de eventos idempotentes | `tests/Unit` |
+| Integración | Repositorios y migraciones con PostgreSQL; índice único de Ejecución activa bajo concurrencia; protocolo completo por HTTP con `WebApplicationFactory` + PostgreSQL + FileSystem y el **cliente tus de pruebas** (issue 0115); trabajos periódicos; manejadores de eventos de Identity e Ingest | `tests/Integration` |
+| Concurrencia y propiedades | **Reserva de cuota** frente a commits, caducidad, liberación, recálculo y GC (issue 0129, modelo con CsCheck o FsCheck); intercalados C1–C15 de §6.13 con ganchos de pausa (issue 0130) | `tests/Integration` |
+| Contrato | Suites de `IUploadStagingStore` y del protocolo tus (ingest.md §10) | `tests/Contracts` |
+| Arquitectura | `Backup.Domain` sin EF Core ni ASP.NET Core; Backup solo usa los `Contracts` de otros módulos; Ingest no referencia `Backup.Contracts`; `Shared/DeviceCloud.Contracts` no referencia código de servidor | `tests/Architecture.Tests` |
+| E2E | Ninguno en E4 (sin pantallas). E5 cubre la PWA; E6 y E7, los agentes contra el servidor en contenedor | - |
+
+## 12. Cambios en otros módulos
+
+### 12.1 Storage (issues 0100–0103)
+E4 amplía el contrato de Storage con cambios mínimos y enlazados en [storage.md](storage.md):
+- **Reserva de cuota** ([storage.md §2.7](storage.md#27-reservas-de-cuota-e4)): tabla `QuotaReservation`, columna `UsageCounter.ReservedBytes`, regla de admisión con lo reservado, nivel 5 bis del orden global de bloqueos, `ReserveQuotaAsync`, `ExtendQuotaReservationAsync`, `ReleaseQuotaReservationAsync`, `ListActiveQuotaReservationsAsync` y los campos `QuotaReservationId` y `ReservedShareBytes` de `CommitVersionRequest` (0100, 0101); caducidad, recálculo y liberación al eliminar un Espacio (0102).
+- **Consultas y operaciones para el protocolo** (0103): `GetCurrentFilesAsync` (Versión actual por ruta relativa, en lote), `IsBlobLinkableAsync` (prueba de posesión), `TrashFileUnderAsync` (papelera acotada a un subárbol, comprobada bajo bloqueo), `CountActiveFilesUnderAsync` y `ValidateName` (reglas de nombres de E2 para otros módulos).
+
+### 12.2 Authorization
+Sin cambios de contrato. `IDeviceReachContributor` (authorization.md §3.3) se queda sin implementaciones: el alcance del Dispositivo sobre los destinos de sus Jobs ya lo dan sus `DeviceRoot` (§2.2). Se anota en authorization.md.
+
+### 12.3 Identity
+Sin cambios. Backup usa `IIdentityQueries.GetDeviceSummaryAsync` y los eventos `DeviceRevoked` y `UserDeactivated` que ya prevé identity.md §7.1.
+
+## 13. Dependencias abiertas
+
+| Pregunta | Efecto en E4 |
+|---|---|
+| [Q71](../research/04-handoff-especificador.md#preguntas-abiertas) | `link` solo con prueba de posesión del usuario (propuesta por defecto aplicada en 0103 y 0112) |
+| [Q72](../research/04-handoff-especificador.md#preguntas-abiertas) | Reutilizar el `DeviceRoot` existente del Espacio aunque esté fuera de la carpeta elegida (aplicado en 0109) |
+| [Q73](../research/04-handoff-especificador.md#preguntas-abiertas) | Exigir `write` además de `backup.manage` sobre el destino (aplicado en 0109) |
+| [Q74](../research/04-handoff-especificador.md#preguntas-abiertas) | Solo el propietario gestiona; admins gestores solo leen (aplicado en 0109 y 0127) |
+| [Q75](../research/04-handoff-especificador.md#preguntas-abiertas) | Todos los borrados de la Ejecución quedan pendientes y el porcentaje se aplica también a orígenes pequeños (aplicado en 0121) |
+| [Q76](../research/04-handoff-especificador.md#preguntas-abiertas) | El límite de 60 peticiones por minuto no cuenta las peticiones tus (aplicado en 0126) |
+| [Q77](../research/04-handoff-especificador.md#preguntas-abiertas) | Límites de staging por Dispositivo (aplicado en 0115) |
+| [Q78](../research/04-handoff-especificador.md#preguntas-abiertas) | `CompletedWithErrors` cuenta como Ejecución correcta para el atraso (aplicado en 0119 y 0125) |
+| [Q79](../research/04-handoff-especificador.md#preguntas-abiertas) | Metadatos de ADR-0012 obligatorios en la creación de la subida (aplicado en 0115) |
+| [Q80](../research/04-handoff-especificador.md#preguntas-abiertas) | La parte reservada no se vuelve a comprobar aunque baje la cuota (aplicado en 0101) |
+| [Q81](../research/04-handoff-especificador.md#preguntas-abiertas) | Discrepancia con la arquitectura §5.5b (`quota_exceeded` por entrada frente a `507` del plan): se aplica la decisión del usuario |
+| Spike S3 (0005, 0006) | Revisar los límites de tus y staging con la medición real (issue 0132) |

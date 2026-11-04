@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Client</RootNamespace>
+    <AssemblyName>DeviceCloud.Client</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DeviceCloud.Contracts/DeviceCloud.Contracts.csproj" />
+  </ItemGroup>
+</Project>

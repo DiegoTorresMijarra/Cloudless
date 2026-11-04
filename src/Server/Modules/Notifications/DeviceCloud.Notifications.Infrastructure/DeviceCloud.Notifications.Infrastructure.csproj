@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Notifications.Infrastructure</RootNamespace>
+    <AssemblyName>DeviceCloud.Notifications.Infrastructure</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DeviceCloud.Notifications.Application/DeviceCloud.Notifications.Application.csproj" />
+    <ProjectReference Include="../DeviceCloud.Notifications.Domain/DeviceCloud.Notifications.Domain.csproj" />
+  </ItemGroup>
+</Project>

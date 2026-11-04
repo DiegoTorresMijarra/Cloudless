@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      use_dind:
+        description: "Run integration tests against a docker:dind service instead of the runner's Docker socket"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore DeviceCloud.slnx
+      - run: dotnet build DeviceCloud.slnx -c Release --no-restore
+
+  unit-architecture:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Unit tests
+        run: dotnet test tests/Unit -c Release --logger "trx;LogFileName=unit.trx"
+      - name: Architecture tests (ADR-0002)
+        run: dotnet test tests/Architecture.Tests -c Release --logger "trx;LogFileName=architecture.trx"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-unit-architecture
+          path: "**/TestResults/*.trx"
+
+  # Integration mode: the DinD variant is chosen by workflow_dispatch (use_dind) or the repository variable USE_DIND.
+  # Default: Testcontainers uses the Docker socket of the runner.
+  integration:
+    needs: unit-architecture
+    if: ${{ !(inputs.use_dind == true || vars.USE_DIND == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Integration tests (Testcontainers, runner socket)
+        run: dotnet test tests/Integration -c Release --logger "trx;LogFileName=integration.trx"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-integration
+          path: "**/TestResults/*.trx"
+
+  # Variant for runners without a usable Docker socket (ADR-0017): Docker-in-Docker as a service.
+  # Enabled with workflow_dispatch (use_dind=true) or the repository variable USE_DIND=true.
+  # Caveat: containers started by Testcontainers live inside the dind service, so their mapped
+  # ports are only reachable at localhost on runners where the service shares the host network
+  # (self-hosted, or `options: --network host`). Not validated on GitHub-hosted runners yet.
+  integration-dind:
+    needs: unit-architecture
+    if: ${{ inputs.use_dind == true || vars.USE_DIND == 'true' }}
+    runs-on: ubuntu-latest
+    services:
+      docker:
+        image: docker:dind
+        options: --privileged --network host
+        env:
+          DOCKER_TLS_CERTDIR: ""
+    env:
+      DOCKER_HOST: tcp://localhost:2375
+      TESTCONTAINERS_HOST_OVERRIDE: localhost
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Wait for the Docker daemon
+        run: |
+          for _ in $(seq 1 30); do docker info >/dev/null 2>&1 && exit 0; sleep 2; done
+          echo "dind did not start" >&2; exit 1
+      - name: Integration tests (Testcontainers, DinD)
+        run: dotnet test tests/Integration -c Release --logger "trx;LogFileName=integration.trx"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-integration-dind
+          path: "**/TestResults/*.trx"
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/Web/devicecloud-pwa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Web/devicecloud-pwa/package-lock.json
+      - run: npm ci
+      - run: npx ng build
+      - run: npx ng test --no-watch

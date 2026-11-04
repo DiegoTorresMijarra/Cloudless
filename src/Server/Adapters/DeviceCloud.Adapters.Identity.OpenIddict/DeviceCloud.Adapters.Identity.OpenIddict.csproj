@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Adapters.Identity.OpenIddict</RootNamespace>
+    <AssemblyName>DeviceCloud.Adapters.Identity.OpenIddict</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Modules/Identity/DeviceCloud.Identity.Application/DeviceCloud.Identity.Application.csproj" />
+    <ProjectReference Include="../../Modules/Identity/DeviceCloud.Identity.Domain/DeviceCloud.Identity.Domain.csproj" />
+  </ItemGroup>
+</Project>

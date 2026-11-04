@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Audit.Domain</RootNamespace>
+    <AssemblyName>DeviceCloud.Audit.Domain</AssemblyName>
+  </PropertyGroup>
+</Project>

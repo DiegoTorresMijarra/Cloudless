@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Storage.Domain</RootNamespace>
+    <AssemblyName>DeviceCloud.Storage.Domain</AssemblyName>
+  </PropertyGroup>
+</Project>

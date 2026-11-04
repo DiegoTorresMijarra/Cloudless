@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Adapters.BlobStore.S3</RootNamespace>
+    <AssemblyName>DeviceCloud.Adapters.BlobStore.S3</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Modules/Storage/DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
+    <ProjectReference Include="../../Modules/Storage/DeviceCloud.Storage.Domain/DeviceCloud.Storage.Domain.csproj" />
+  </ItemGroup>
+</Project>

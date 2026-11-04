@@ -1,0 +1,85 @@
+# Device Cloud - infrastructure for development and spikes.
+#
+#   cp .env.example .env
+#   docker compose --profile seaweedfs up -d     # PostgreSQL + SeaweedFS (S3 on :9000)
+#   docker compose --profile rustfs up -d        # PostgreSQL + RustFS    (S3 on :9000)
+#   docker compose up -d                         # PostgreSQL only
+#
+# Activate ONE blobstore profile at a time: both publish the same S3 port and the network
+# alias "blobstore", so the BlobStore.S3 adapter only changes its endpoint configuration (ADR-0005).
+# The server container (DeviceCloud.Host) is intentionally not part of this file yet:
+# it is added by E0 issue 0012 "Incorporar el servidor al compose con su Dockerfile definitivo y
+# configuración por entorno".
+
+name: devicecloud
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-devicecloud}
+      POSTGRES_USER: ${POSTGRES_USER:-devicecloud}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env (see .env.example)}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  blobstore-seaweedfs:
+    profiles: ["seaweedfs"]
+    image: chrislusf/seaweedfs:latest   # pin the tag once spike S1 decides (ADR-0005)
+    restart: unless-stopped
+    command: ["server", "-dir=/data", "-s3", "-s3.port=9000", "-ip.bind=0.0.0.0"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${BLOBSTORE_ACCESS_KEY:?set BLOBSTORE_ACCESS_KEY in deploy/.env}
+      AWS_SECRET_ACCESS_KEY: ${BLOBSTORE_SECRET_KEY:?set BLOBSTORE_SECRET_KEY in deploy/.env}
+    ports:
+      - "${BLOBSTORE_S3_PORT:-9000}:9000"
+    volumes:
+      - blobstore-seaweedfs-data:/data
+    networks:
+      default:
+        aliases: [blobstore]
+
+  blobstore-rustfs:
+    profiles: ["rustfs"]
+    image: rustfs/rustfs:latest         # pin the tag once spike S1 decides (ADR-0005)
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${BLOBSTORE_ACCESS_KEY:?set BLOBSTORE_ACCESS_KEY in deploy/.env}
+      RUSTFS_SECRET_KEY: ${BLOBSTORE_SECRET_KEY:?set BLOBSTORE_SECRET_KEY in deploy/.env}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_VOLUMES: /data
+    ports:
+      - "${BLOBSTORE_S3_PORT:-9000}:9000"
+    volumes:
+      - blobstore-rustfs-data:/data
+    networks:
+      default:
+        aliases: [blobstore]
+
+  # Spike S4 / ADR-0019: external disks plugged into the host, visible inside the container with
+  # rslave propagation so hot-plugged volumes appear without restarting. Uncomment on the real
+  # laptop when the server service exists (see issues/00-spikes/ S4).
+  # The mount MUST be read-write: the server writes the export to the disk (ADR-0019:
+  # DeviceCloud-Export/..., .devicecloud/manifest.sqlite, .devicecloud/trash/).
+  #
+  # devicecloud-server:
+  #   volumes:
+  #     - type: bind
+  #       source: ${EXTERNAL_DISKS_DIR:-/media}
+  #       target: /media
+  #       bind:
+  #         propagation: rslave
+
+volumes:
+  postgres-data:
+  blobstore-seaweedfs-data:
+  blobstore-rustfs-data:

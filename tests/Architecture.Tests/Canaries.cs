@@ -1,0 +1,24 @@
+// Canary types: they live in the test assembly under the DeviceCloud.Canaries.* namespace and break each
+// dependency rule ON PURPOSE. CanaryTests proves that every rule fails here and only here.
+// Types named Allowed* use only legal dependencies and must never be reported.
+#pragma warning disable CA1050, IDE0130
+
+namespace DeviceCloud.Canaries.Storage.Domain { public class Entity; public class DomainUsesApplication { public Application.AppService? Dep { get; init; } } public class DomainUsesAspNet { public Microsoft.AspNetCore.Http.HttpContext? Dep { get; init; } } }
+namespace DeviceCloud.Canaries.Storage.Application { public class AppService; public class ApplicationUsesInfrastructure { public Infrastructure.EfRepo? Dep { get; init; } } public class ApplicationUsesAspNet { public Microsoft.AspNetCore.Http.HttpContext? Dep { get; init; } } public class UsesAdapter { public Adapters.BlobStore.S3.S3Store? Dep { get; init; } } public class AllowedService { public Domain.Entity? Own { get; init; } public Contracts.StorageContract? Contract { get; init; } } }
+namespace DeviceCloud.Canaries.Storage.Infrastructure { public class EfRepo; public class AllowedRepo { public Application.AppService? App { get; init; } public Domain.Entity? Entity { get; init; } } }
+namespace DeviceCloud.Canaries.Storage.Contracts { public class StorageContract; public class ContractsUseDomain { public Domain.Entity? Dep { get; init; } } }
+namespace DeviceCloud.Canaries.Ingest.Contracts { public class IngestContract; }
+namespace DeviceCloud.Canaries.Ingest.Application { public class IngestUsesStorageDomain { public Storage.Domain.Entity? Dep { get; init; } } public class AllowedUsesStorageContracts { public Storage.Contracts.StorageContract? Dep { get; init; } } }
+namespace DeviceCloud.Canaries.Backup.Infrastructure { public class BackupUsesStorageApplication { public Storage.Application.AppService? Dep { get; init; } } }
+namespace DeviceCloud.Canaries.Api { public class ApiUsesDomain { public Storage.Domain.Entity? Dep { get; init; } } public class AllowedEndpoint { public Storage.Application.AppService? Dep { get; init; } public Storage.Contracts.StorageContract? Contract { get; init; } } }
+namespace DeviceCloud.Canaries.Upload { public class UploadUsesAdapter { public Adapters.BlobStore.S3.S3Store? Dep { get; init; } } }
+namespace DeviceCloud.Canaries.Adapters.BlobStore.S3 { public class S3Store; public class S3UsesInfrastructure { public Storage.Infrastructure.EfRepo? Dep { get; init; } } public class AllowedS3 { public Storage.Application.AppService? App { get; init; } public Storage.Domain.Entity? Entity { get; init; } public Ingest.Contracts.IngestContract? Contract { get; init; } } }
+namespace DeviceCloud.Canaries.Adapters.BlobStore.FileSystem { public class FsUsesOtherModule { public Backup.Infrastructure.BackupUsesStorageApplication? Dep { get; init; } } }
+namespace DeviceCloud.Canaries.Contracts { public class SharedUsesDomain { public Storage.Domain.Entity? Dep { get; init; } } }
+namespace DeviceCloud.Canaries.Agent.Pc { public class AgentUsesApplication { public Storage.Application.AppService? Dep { get; init; } } }
+
+namespace DeviceCloud.Architecture.Tests
+{
+    /// <summary>Anchor used to load this assembly as the canary architecture.</summary>
+    public static class CanaryAnchor;
+}

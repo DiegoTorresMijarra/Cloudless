@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DeviceCloud.Backup.Contracts</RootNamespace>
+    <AssemblyName>DeviceCloud.Backup.Contracts</AssemblyName>
+  </PropertyGroup>
+</Project>

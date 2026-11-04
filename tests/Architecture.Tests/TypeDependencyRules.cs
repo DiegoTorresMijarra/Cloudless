@@ -1,0 +1,87 @@
+using ArchUnitNET.Domain;
+using ArchUnitNET.Fluent;
+using static ArchUnitNET.Fluent.ArchRuleDefinition;
+
+namespace DeviceCloud.Architecture.Tests;
+
+/// <summary>
+/// Type-level dependency rules (ADR-0002) built with ArchUnitNET. The same rules run against the real
+/// solution and against the canary types (see <c>Canaries.cs</c>), which violate each rule on purpose.
+/// </summary>
+public static class TypeDependencyRules
+{
+    // Frameworks the Domain and Application layers must never touch.
+    private const string WebFrameworks = @"^Microsoft\.AspNetCore(\.|$)";
+    private const string Persistence = @"^(Microsoft\.EntityFrameworkCore|Npgsql|OpenIddict|Amazon\.S3|AWSSDK)(\.|$)";
+
+    public sealed record NamedRule(string Name, IArchRule Rule);
+
+    /// <param name="prefix">Regex-escaped root namespace, e.g. <c>DeviceCloud\.</c> or <c>DeviceCloud\.Canaries\.</c>.</param>
+    public static IReadOnlyList<NamedRule> Build(string prefix)
+    {
+        var modules = string.Join("|", ArchitectureModel.Modules);
+        var anyLayerOfAnyModule = $@"^{prefix}({modules})\.(Domain|Application|Infrastructure|Contracts)(\.|$)";
+        var internalsOfAnyModule = $@"^{prefix}({modules})\.(Domain|Application|Infrastructure)(\.|$)";
+        var inboundOrAdapterOrHost = $@"^{prefix}((Adapters|Api|Upload|Mcp|Jobs)(\.|$)|Host$)";
+        var adapters = $@"^{prefix}Adapters\.";
+        var inbound = $@"^{prefix}(Api|Upload|Mcp|Jobs)(\.|$)";
+        var rules = new List<NamedRule>();
+
+        void Add(string name, string subject, params string[] forbidden)
+        {
+            var rule = Types().That().ResideInNamespaceMatching(subject)
+                .Should().NotDependOnAnyTypesThat().ResideInNamespaceMatching(string.Join("|", forbidden))
+                .Because(name);
+            rules.Add(new NamedRule(name, rule));
+        }
+
+        // Layer rules inside and across modules.
+        Add("Domain does not depend on Application, Infrastructure or Contracts of its module",
+            $@"^{prefix}({modules})\.Domain(\.|$)",
+            $@"^{prefix}({modules})\.(Application|Infrastructure|Contracts)(\.|$)");
+        Add("Domain does not depend on web or persistence frameworks",
+            $@"^{prefix}({modules})\.Domain(\.|$)", WebFrameworks, Persistence);
+        Add("Application does not depend on Infrastructure",
+            $@"^{prefix}({modules})\.Application(\.|$)",
+            $@"^{prefix}({modules})\.Infrastructure(\.|$)");
+        Add("Application does not depend on web or persistence frameworks",
+            $@"^{prefix}({modules})\.Application(\.|$)", WebFrameworks, Persistence);
+        Add("Contracts do not depend on module internals",
+            $@"^{prefix}({modules})\.Contracts(\.|$)", internalsOfAnyModule);
+        Add("Modules do not depend on adapters, inbound projects or Host",
+            anyLayerOfAnyModule, inboundOrAdapterOrHost);
+
+        // One rule per module: only the public Contracts of other modules are reachable.
+        foreach (var module in ArchitectureModel.Modules)
+        {
+            Add($"{module} depends only on Contracts of other modules",
+                $@"^{prefix}{module}\.",
+                $@"^{prefix}(?!{module}\.)({modules})\.(Domain|Application|Infrastructure)(\.|$)");
+        }
+
+        // Inbound adapters only call use cases.
+        Add("Inbound adapters do not depend on Domain or Infrastructure of any module",
+            inbound, internalsOfAnyModule.Replace("Domain|Application|Infrastructure", "Domain|Infrastructure"));
+        Add("Inbound adapters do not depend on outbound adapters or Host", inbound, adapters, $@"^{prefix}Host$");
+
+        // Outbound adapters: only the Application/Domain of the module whose port they implement.
+        Add("Outbound adapters do not depend on inbound projects, Host or Infrastructure",
+            adapters,
+            $@"^{prefix}(Api|Upload|Mcp|Jobs)(\.|$)", $@"^{prefix}Host$",
+            $@"^{prefix}({modules})\.Infrastructure(\.|$)");
+        foreach (var (port, module) in new[] { ("BlobStore", "Storage"), ("Replication", "Replication"), ("Identity", "Identity"), ("Import", "Migration") })
+        {
+            Add($"Adapters.{port} depend only on the {module} module",
+                $@"^{prefix}Adapters\.{port}(\.|$)",
+                $@"^{prefix}(?!{module}\.)({modules})\.(Domain|Application|Infrastructure)(\.|$)");
+        }
+
+        // Shared protocol projects and the PC agent (ADR-0011).
+        Add("Shared Contracts and Client do not depend on server code",
+            $@"^{prefix}(Contracts|Client)(\.|$)", anyLayerOfAnyModule, inboundOrAdapterOrHost);
+        Add("PC agent depends only on Client and Contracts",
+            $@"^{prefix}Agent\.Pc(\.|$)", anyLayerOfAnyModule, inboundOrAdapterOrHost);
+
+        return rules;
+    }
+}

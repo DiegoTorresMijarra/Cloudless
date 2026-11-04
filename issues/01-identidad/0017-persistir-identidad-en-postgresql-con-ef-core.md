@@ -64,7 +64,7 @@ Escenario: arranque sin base de datos
 | Arquitectura | EF Core solo aparece en `Identity.Infrastructure`; `Identity.Application` no referencia `Identity.Infrastructure` |
 
 ## Notas de diseño
-- Las colecciones (`ScopeNodeIds`, `ScopeActions`, `RedirectUris`) se guardan como arrays de PostgreSQL (decisión local).
+- Las colecciones (`ScopeNodeIds`, `ScopeActions`) se guardan como arrays de PostgreSQL (decisión local).
 - La migración inicial no siembra datos: no hay usuarios por defecto.
 - Relacionado con la pregunta abierta Q13 (prohibir paquetes por capa en csproj).
 

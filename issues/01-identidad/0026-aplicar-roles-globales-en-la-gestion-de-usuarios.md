@@ -15,7 +15,7 @@ ADR-0007 y el usuario fijan tres roles globales: `superadmin` (todo; crea admins
 ## Alcance
 - Casos de uso `ListUsers`, `GetUser`, `UpdateUserProfile` y `ChangeUserRole`.
 - Endpoints `GET /api/admin/users`, `GET /api/admin/users/{id}`, `PATCH /api/admin/users/{id}` y `PUT /api/admin/users/{id}/role`.
-- `ChangeUserRole` (solo `superadmin`): permite asignar `superadmin` ([Q20](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), protege al último superadmin, impide cambiarse el propio rol, regenera `SecurityStamp` y revoca las Sesiones `Pwa` y `OAuthClient` del usuario (los Dispositivos y Tokens se mantienen: su efecto se recalcula en cada uso).
+- `ChangeUserRole` (solo `superadmin`): permite asignar `superadmin` ([Q20](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), protege al último superadmin, impide cambiarse el propio rol, regenera `SecurityStamp` y revoca las Sesiones `Pwa` y `OAuthClient` del usuario (los Dispositivos y Tokens se mantienen: no comprueban el stamp y su rol efectivo se lee del usuario en cada petición; ver tabla de §6.5 del módulo). El caso Dispositivo/Token tras un cambio de rol se prueba en 0039.
 - Publicación de `UserRoleChanged` y auditoría `identity.user.role_changed`.
 - `UserDetail` incluye estado de bloqueo y recuento de Dispositivos y Tokens activos.
 
@@ -69,7 +69,7 @@ Escenario: el admin lista usuarios
 | Integración | Endpoints con PostgreSQL: 403 por rol, 409 por último superadmin, revocación efectiva de la Sesión del promovido |
 
 ## Notas de diseño
-- El rol se lee del usuario en cada validación de Sesión (`SecurityStamp`), así que un cambio de rol no espera a que caduque el access token.
+- El rol efectivo lo devuelve `ValidateSessionAsync`/`ValidateToken` leyendo el usuario en cada petición (el claim `dc_role` es informativo), así que un cambio de rol no espera a que caduque ningún access token. Las Sesiones `Pwa` y `OAuthClient` además se invalidan por el nuevo `SecurityStamp`.
 - Cuando E3 introduzca `AdminAssignment`, `UserManagementPolicy` añadirá la condición "asignado"; los contratos REST no cambian.
 
 ## Definición de hecho

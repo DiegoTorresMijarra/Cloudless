@@ -5,7 +5,7 @@ epica: E1 Identidad
 tipo: feature
 tamaño: M
 adrs: [ADR-0008, ADR-0007, ADR-0009]
-depende_de: [0023]
+depende_de: [0023, 0025]
 estado: pendiente
 ---
 
@@ -45,7 +45,7 @@ Escenario: sin caducidad o con caducidad excesiva
   Entonces responde 400 expiration_required o expiration_too_long
 
 Escenario: token caducado, manipulado o de un usuario desactivado
-  Dado un Token caducado, con un carácter cambiado o cuyo propietario está Deactivated
+  Dado un Token caducado, con un carácter cambiado o cuyo propietario está Deactivated (fixture en BD)
   Cuando se usa contra GET /api/me
   Entonces responde 401 invalid_token
 

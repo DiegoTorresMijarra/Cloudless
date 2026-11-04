@@ -49,15 +49,16 @@ Especificación del módulo: [docs/modules/identity.md](../docs/modules/identity
 | [0025](01-identidad/0025-dar-de-alta-usuarios-con-invitacion-de-un-solo-uso.md) | Alta por invitación | M | 0023 |
 | [0026](01-identidad/0026-aplicar-roles-globales-en-la-gestion-de-usuarios.md) | Roles globales en la gestión de usuarios | M | 0025 |
 | [0027](01-identidad/0027-cambiar-y-restablecer-contrasenas-y-desbloquear-cuentas.md) | Cambio y restablecimiento de contraseña, desbloqueo | S | 0024, 0026 |
-| [0028](01-identidad/0028-vincular-dispositivos-con-codigo-de-un-solo-uso.md) | Vinculación de Dispositivos | M | 0023 |
+| [0028](01-identidad/0028-vincular-dispositivos-con-codigo-de-un-solo-uso.md) | Vinculación de Dispositivos | M | 0023, 0025 |
 | [0029](01-identidad/0029-gestionar-y-revocar-dispositivos-vinculados.md) | Gestión y revocación de Dispositivos | S | 0024, 0028 |
-| [0030](01-identidad/0030-emitir-y-validar-tokens-opacos-con-scopes.md) | Emisión y validación de Tokens | M | 0023 |
+| [0030](01-identidad/0030-emitir-y-validar-tokens-opacos-con-scopes.md) | Emisión y validación de Tokens | M | 0023, 0025 |
 | [0031](01-identidad/0031-listar-y-revocar-tokens.md) | Listado y revocación de Tokens | S | 0026, 0030 |
 | [0032](01-identidad/0032-registrar-manualmente-clientes-oauth.md) | Registro manual de clientes OAuth (revisar tras S2) | M | 0024, 0026, 0003, 0004 |
-| [0033](01-identidad/0033-desactivar-y-reactivar-usuarios.md) | Desactivación y reactivación de usuarios | M | 0026, 0029, 0031, 0032 |
-| [0034](01-identidad/0034-crear-la-suite-de-contrato-de-iidentityprovider.md) | Suite de contrato de `IIdentityProvider` | M | 0001, 0024, 0029, 0032 |
+| [0033](01-identidad/0033-desactivar-y-reactivar-usuarios.md) | Desactivación y reactivación de usuarios | M | 0026, 0029, 0031 |
+| [0034](01-identidad/0034-crear-la-suite-de-contrato-de-iidentityprovider.md) | Suite de contrato de `IIdentityProvider` (casos de clientes condicionados a 0032) | M | 0001, 0024, 0029 |
 | [0035](01-identidad/0035-crear-el-armazon-de-autenticacion-de-la-pwa.md) | PWA: armazón de autenticación | M | 0014, 0021, 0023, 0024, 0025, 0027 |
 | [0036](01-identidad/0036-crear-las-pantallas-de-administracion-de-usuarios.md) | PWA: administración de usuarios | M | 0027, 0033, 0035 |
 | [0037](01-identidad/0037-crear-las-pantallas-de-dispositivos-y-tokens.md) | PWA: Dispositivos y Tokens | M | 0029, 0031, 0035 |
 | [0038](01-identidad/0038-crear-las-pantallas-de-clientes-oauth-y-consentimiento.md) | PWA: clientes OAuth y consentimiento | S | 0032, 0035 |
-| [0039](01-identidad/0039-probar-y-endurecer-la-seguridad-de-identidad.md) | Pruebas de seguridad de identidad | M | 0011, 0027, 0029, 0031, 0033 |
+| [0039](01-identidad/0039-probar-y-endurecer-la-seguridad-de-identidad.md) | Pruebas de seguridad de identidad | M | 0011, 0027, 0029, 0031, 0032, 0033 |
+| [0040](01-identidad/0040-recuperar-el-acceso-del-superadmin-con-un-comando-fuera-de-banda.md) | Recuperación del superadmin fuera de banda (**propuesta, pendiente de Q32**) | S | 0027 |

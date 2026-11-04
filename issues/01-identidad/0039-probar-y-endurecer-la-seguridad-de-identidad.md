@@ -5,7 +5,7 @@ epica: E1 Identidad
 tipo: test
 tamaño: M
 adrs: [ADR-0008, ADR-0018, ADR-0017]
-depende_de: [0011, 0027, 0029, 0031, 0033]
+depende_de: [0011, 0027, 0029, 0031, 0032, 0033]
 estado: pendiente
 ---
 
@@ -48,6 +48,21 @@ Escenario: reutilización en los tres tipos de Sesión
   Dado una Sesión Pwa, una Device y una OAuthClient
   Cuando se reutiliza un refresh token ya canjeado en cada una
   Entonces se revoca su familia y se audita identity.session.reuse_detected
+
+Escenario: qué credenciales sobreviven a cada cambio
+  Dado un usuario con una Sesión Pwa, una Sesión OAuthClient, un Dispositivo y un Token
+  Cuando cambia su propia contraseña desde la Sesión Pwa, o un superadmin le cambia el rol
+  Entonces en el cambio de contraseña sigue válida la Sesión Pwa actual, cae la OAuthClient y siguen el Dispositivo y el Token; en el cambio de rol caen la Pwa y la OAuthClient y siguen el Dispositivo y el Token con el rol nuevo
+
+Escenario: la baja revoca también las Sesiones de clientes OAuth
+  Dado un usuario con una Sesión OAuthClient
+  Cuando se le desactiva
+  Entonces el refresh token de esa Sesión falla con invalid_grant y su access token recibe 401
+
+Escenario: bloqueo mantenido por un tercero (documenta Q32)
+  Dado un nombre de usuario conocido
+  Cuando un tercero envía 5 contraseñas erróneas cada LockoutDuration
+  Entonces la cuenta permanece bloqueada; el test documenta el comportamiento actual y enlaza Q32 (no es un fallo)
 
 Escenario: límite de peticiones
   Dado el límite por defecto

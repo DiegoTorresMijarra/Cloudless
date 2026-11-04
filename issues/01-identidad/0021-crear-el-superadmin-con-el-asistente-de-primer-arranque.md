@@ -32,7 +32,7 @@ Escenario: crear el superadmin
 Escenario: el asistente queda desactivado
   Dado un servidor con el primer arranque completado
   Cuando se envía POST /api/setup
-  Entonces responde 409 setup_already_completed, no se crea ningún usuario y se audita identity.access.denied
+  Entonces responde 409 setup_already_completed y no se crea ningún usuario (no se audita como identity.access.denied, que el catálogo reserva a los 403)
 
 Escenario: dos asistentes a la vez
   Dado un servidor sin usuarios
@@ -45,9 +45,10 @@ Escenario: contraseña que no cumple la política
   Entonces responde 400 password_policy_violation con las reglas incumplidas y setupRequired sigue siendo true
 
 Escenario: sin credenciales por defecto
-  Dado un servidor recién desplegado
-  Cuando se intenta iniciar sesión con cualquier combinación habitual (admin/admin, etc.)
-  Entonces responde 401 invalid_credentials
+  Dado un servidor recién desplegado con las migraciones aplicadas
+  Cuando se inspecciona el esquema identity
+  Entonces no existe ningún usuario ni credencial y GET /api/setup/status devuelve setupRequired = true
+  (el intento de login con credenciales habituales se prueba en 0023)
 
 Escenario: abuso del endpoint
   Dado más peticiones de las permitidas por minuto desde la misma dirección

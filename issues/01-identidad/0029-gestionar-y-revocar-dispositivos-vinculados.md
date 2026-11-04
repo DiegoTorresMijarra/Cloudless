@@ -17,8 +17,9 @@ La credencial de un Dispositivo es un refresh token rotatorio de larga duración
 - Permisos: el propietario sobre los suyos; `superadmin` sobre todos; `admin` sobre Dispositivos de usuarios `user`.
 - Revocar: `RevokedAt`, revocación de la Sesión (`IIdentityProvider.RevokeSessionsAsync` por Dispositivo), evento `DeviceRevoked`, auditoría `identity.device.revoked`.
 - `ValidateSessionAsync` comprueba además que el Dispositivo no esté revocado.
+- Estado derivado `status` (`active`, `relink_required`, `revoked`) en la respuesta de `GET /api/devices`.
 - `Device.LastSeenAt` al refrescar (como mucho una vez por minuto).
-- Reutilización de un refresh token de Dispositivo: se revoca la familia, el Dispositivo sigue registrado pero sin credencial y tiene que vincularse de nuevo (decisión local).
+- Reutilización de un refresh token de Dispositivo: se revoca la familia, `CredentialId` pasa a null y el Dispositivo queda en `relink_required` (decisión local). Qué hace una nueva vinculación con ese Dispositivo (mismo `DeviceId` o uno nuevo) queda pendiente de [Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas); hasta entonces se crea otro `Device`.
 
 ## Fuera de alcance
 - Revocación en cascada al desactivar el usuario (0033). Pantalla (0037).
@@ -43,7 +44,12 @@ Escenario: refresh rotatorio de un Dispositivo
 Escenario: reutilización de la credencial
   Dado un Dispositivo cuyo R1 ya se canjeó por R2
   Cuando alguien presenta R1
-  Entonces R2 deja de funcionar, se audita identity.session.reuse_detected y el Dispositivo aparece como "requiere nueva vinculación"
+  Entonces R2 deja de funcionar, se audita identity.session.reuse_detected y el Dispositivo aparece con status relink_required en GET /api/devices
+
+Escenario: la Sesión de un Dispositivo no depende del SecurityStamp
+  Dado un Dispositivo vinculado con Sesión activa
+  Cuando se regenera el SecurityStamp de su usuario (fixture)
+  Entonces el refresh del Dispositivo sigue funcionando; y si el usuario pasa a Deactivated (fixture), falla con invalid_grant
 
 Escenario: revocar un Dispositivo ajeno sin permiso
   Dado "lucia" (rol user) y un Dispositivo de "diego"

@@ -5,7 +5,7 @@ epica: E1 Identidad
 tipo: feature
 tamaño: M
 adrs: [ADR-0008, ADR-0010, ADR-0011, ADR-0018]
-depende_de: [0023]
+depende_de: [0023, 0025]
 estado: pendiente
 ---
 

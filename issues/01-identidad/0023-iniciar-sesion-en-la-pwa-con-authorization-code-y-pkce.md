@@ -18,6 +18,7 @@ ADR-0008: la PWA usa Authorization Code + PKCE. Este issue implementa el login c
 - `/connect/authorize` en *passthrough*: sin cookie redirige a `/login?request=…`; con cookie construye el `SessionSubject` (Sesión `Pwa`) y emite el código.
 - Canje del código en `/connect/token` con access token de `AccessTokenLifetime` y refresh token.
 - `GET /api/me` y `GET /connect/userinfo`.
+- Política de API `InteractiveSession` (`dc_kind = pwa`; si no, `403 interactive_session_required` y auditoría `identity.access.denied`), que reutilizan 0024 y siguientes. Las políticas de rol nacen en 0025.
 - Auditoría: `identity.login.succeeded`, `identity.login.failed` (con motivo), `identity.user.locked`.
 
 ## Fuera de alcance
@@ -43,7 +44,7 @@ Escenario: bloqueo al quinto fallo
   Entonces responde 401 invalid_credentials, se audita identity.user.locked y durante LockoutDuration incluso la contraseña correcta devuelve 401
 
 Escenario: usuario inexistente, pendiente o desactivado
-  Dado un nombre que no existe, un usuario PendingActivation o un usuario Deactivated
+  Dado un nombre que no existe, un usuario PendingActivation o un usuario Deactivated (los dos últimos creados por fixture en BD)
   Cuando intenta iniciar sesión
   Entonces la respuesta es idéntica a la de contraseña incorrecta (código, cuerpo y orden de magnitud del tiempo)
 
@@ -56,6 +57,16 @@ Escenario: autorizar sin cookie
   Dado un navegador sin cookie de autorización
   Cuando abre /connect/authorize
   Entonces se redirige a /login conservando la solicitud
+
+Escenario: sin credenciales por defecto
+  Dado un servidor con el primer arranque completado por 0021
+  Cuando se intenta iniciar sesión con combinaciones habituales (admin/admin, admin/password, root/root)
+  Entonces todas responden 401 invalid_credentials
+
+Escenario: principal no interactivo en un endpoint InteractiveSession
+  Dado un endpoint de prueba protegido con InteractiveSession y un access token con dc_kind "device" emitido por el harness de tests
+  Cuando se llama al endpoint
+  Entonces responde 403 interactive_session_required y se audita identity.access.denied
 
 Escenario: abuso del login
   Dado más peticiones de las permitidas por minuto desde la misma dirección

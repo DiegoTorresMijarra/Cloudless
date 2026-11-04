@@ -14,7 +14,8 @@ Decisión del usuario: access token corto (~15 min), refresh de la PWA con caduc
 
 ## Alcance
 - Rotación en cada `grant_type=refresh_token` con renovación de la caducidad (`PwaRefreshLifetime`).
-- `ValidateSessionAsync`: al refrescar y al validar access tokens, comprueba usuario `Active` y `SecurityStamp` igual; si no, revoca la Sesión y responde `invalid_grant` / 401.
+- `ValidateSessionAsync`: al refrescar y al validar access tokens aplica la tabla de §6.5 del módulo según el tipo de Sesión (`Pwa` y `OAuthClient`: usuario `Active` y `SecurityStamp` igual; `Device`: usuario `Active` y Dispositivo no revocado, sin stamp) y devuelve el rol actual del usuario; si falla, revoca la Sesión y responde `invalid_grant` / 401. En este issue se prueba con Sesiones `Pwa`; el caso `Device` se prueba en 0029.
+- `SessionQuery` admite filtrar por usuario, tipos, Dispositivo, cliente y **excluir una Sesión** (lo usa 0027).
 - Detección de reutilización: un refresh token ya canjeado (fuera de `RefreshReuseLeeway`) revoca la familia entera, incluidos los access tokens vigentes; `OnRefreshTokenReuseDetectedAsync` audita `identity.session.reuse_detected`.
 - Implementación en el adaptador de `ListSessionsAsync`, `RevokeSessionAsync` y `RevokeSessionsAsync` de `IIdentityProvider`.
 - Endpoints `GET /api/me/sessions`, `DELETE /api/me/sessions/{id}`, `POST /api/auth/logout` y `POST /connect/revoke`.
@@ -51,13 +52,18 @@ Escenario: revocar otra Sesión propia
   Cuando desde una llama a DELETE /api/me/sessions/{id} de la otra
   Entonces la otra queda revocada y la actual sigue funcionando
 
+Escenario: revocar todas las Sesiones Pwa salvo una
+  Dado un usuario con tres Sesiones Pwa
+  Cuando se llama a RevokeSessionsAsync con tipo Pwa excluyendo la segunda
+  Entonces la primera y la tercera quedan revocadas y la segunda sigue funcionando
+
 Escenario: revocar una Sesión ajena
   Dado un usuario y el id de una Sesión de otro usuario
   Cuando llama a DELETE /api/me/sessions/{id}
   Entonces responde 404 session_not_found y la Sesión ajena sigue activa
 
-Escenario: SecurityStamp cambiado
-  Dado una Sesión emitida antes de un cambio de SecurityStamp del usuario
+Escenario: SecurityStamp cambiado en una Sesión Pwa
+  Dado una Sesión Pwa emitida antes de un cambio de SecurityStamp del usuario (fixture)
   Cuando se usa su access token o su refresh token
   Entonces responde 401 / invalid_grant y la Sesión queda revocada
 ```

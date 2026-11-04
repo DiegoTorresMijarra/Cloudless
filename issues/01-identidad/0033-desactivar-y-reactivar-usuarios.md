@@ -5,7 +5,7 @@ epica: E1 Identidad
 tipo: feature
 tamaño: M
 adrs: [ADR-0007, ADR-0008]
-depende_de: [0026, 0029, 0031, 0032]
+depende_de: [0026, 0029, 0031]
 estado: pendiente
 ---
 
@@ -15,7 +15,7 @@ Decisión del usuario: la baja desactiva sin borrar; se revocan sesiones, Dispos
 ## Alcance
 - `DeactivateUser` (`POST /api/admin/users/{id}/deactivate`): reglas de `UserManagementPolicy` (no al último superadmin, no a uno mismo, `admin` solo sobre `user`).
 - En una transacción del módulo: `Status = Deactivated`, nuevo `SecurityStamp`, Tokens y Dispositivos revocados, Invitaciones y Códigos de vinculación invalidados.
-- Después: `IIdentityProvider.RevokeSessionsAsync(usuario)` para todas sus Sesiones (`Pwa`, `Device`, `OAuthClient`). Si falla, la validación por estado y `SecurityStamp` (0024) impide operar igualmente.
+- Después: `IIdentityProvider.RevokeSessionsAsync(usuario)` para todas sus Sesiones (`Pwa`, `Device`, `OAuthClient`). Si falla, la comprobación del estado del usuario (0024, todas las Sesiones y Tokens) impide operar igualmente. No depende de 0032: la revocación por usuario abarca cualquier tipo de Sesión; el caso concreto de una Sesión `OAuthClient` se prueba en 0039.
 - `ReactivateUser` (`POST /api/admin/users/{id}/reactivate`): `Active` si tenía contraseña, `PendingActivation` si no; Dispositivos y Tokens siguen revocados.
 - Eventos `UserDeactivated` y `UserReactivated`; auditoría `identity.user.deactivated` e `identity.user.reactivated`.
 
@@ -25,7 +25,7 @@ Decisión del usuario: la baja desactiva sin borrar; se revocan sesiones, Dispos
 ## Criterios de aceptación
 ```gherkin
 Escenario: desactivar un usuario
-  Dado "lucia" con una Sesión Pwa, un Dispositivo, un Token y una Sesión de un cliente OAuth
+  Dado "lucia" con una Sesión Pwa, un Dispositivo y un Token
   Cuando el superadmin la desactiva
   Entonces todas sus credenciales reciben 401 / invalid_grant, no puede iniciar sesión, su Dispositivo y su Token aparecen revocados y se audita identity.user.deactivated
 
@@ -67,7 +67,7 @@ Escenario: reactivar
 | Integración | Cascada completa con PostgreSQL y el adaptador OpenIddict: cada tipo de credencial rechazada tras la baja |
 
 ## Notas de diseño
-- La revocación de Sesiones va fuera de la transacción del módulo porque las Sesiones son del adaptador; la validación por `SecurityStamp` cubre la ventana intermedia (decisión local).
+- La revocación de Sesiones va fuera de la transacción del módulo porque las Sesiones son del adaptador; la comprobación del estado del usuario cubre la ventana intermedia (decisión local).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

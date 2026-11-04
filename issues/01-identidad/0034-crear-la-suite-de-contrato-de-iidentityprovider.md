@@ -5,7 +5,7 @@ epica: E1 Identidad
 tipo: test
 tamaño: M
 adrs: [ADR-0017, ADR-0008]
-depende_de: [0001, 0024, 0029, 0032]
+depende_de: [0001, 0024, 0029]
 estado: pendiente
 ---
 
@@ -14,7 +14,8 @@ ADR-0017 exige una suite de contrato abstracta por puerto, incluido `IIdentityPr
 
 ## Alcance
 - `IdentityProviderContractTests` abstracta en `tests/Contracts`, con un harness `IIdentityProviderTestHarness` que cada adaptador implementa (arrancar el servidor de autorización, cliente HTTP, `IIdentityGrantService` falso configurable, reloj controlable).
-- Casos de la cara de salida: listar, revocar una Sesión, revocar por usuario, tipo, Dispositivo y cliente; registrar, modificar, deshabilitar y listar clientes.
+- Casos de la cara de salida: listar, revocar una Sesión, revocar por usuario, tipo, Dispositivo y con exclusión de una Sesión.
+- **Casos condicionales de clientes** (registrar, modificar, deshabilitar, listar y revocar por cliente): se escriben en este issue marcados como omitidos con referencia a 0032 y se activan al cerrar 0032, que depende del spike S2. Así esta suite no queda bloqueada por S2.
 - Casos de la cara de flujo: PKCE `S256` obligatorio, `redirect_uri` exacta, código de un solo uso, rotación de refresh, detección de reutilización que revoca la familia, revocación con efecto inmediato en el access token, duraciones de `IIdentitySettings`, grant de vinculación delegando en `IIdentityGrantService`, `ValidateSessionAsync` denegado → `invalid_grant`.
 - `OpenIddictIdentityProviderContractTests` que hereda la suite con PostgreSQL de Testcontainers.
 

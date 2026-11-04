@@ -21,7 +21,7 @@ Decisión del usuario: un usuario autenticado genera en la PWA un código corto 
 - Publicación de `DeviceLinked`; auditoría `identity.device.link_code_issued` e `identity.device.linked`.
 
 ## Fuera de alcance
-- Listado, renombrado, revocación y reutilización de la credencial de Dispositivo (0029).
+- Listado, renombrado, revocación y reutilización de la credencial de Dispositivo (0029). Revinculación de un Dispositivo en `relink_required` sobre el mismo `Device` con un código de revinculación (0029, [Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta): 0029 amplía este caso de uso y este grant sin cambiar su comportamiento para los códigos sin `deviceId`.
 - Cliente de vinculación en el agente PC (E6) y en Android (E7). Creación del `DeviceRoot` (E2/E4).
 - Pantalla (0037).
 

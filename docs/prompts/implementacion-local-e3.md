@@ -84,11 +84,18 @@ DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=
 - Al cerrar la épica: la suite de 0049 pasa contra la implementación nueva (salvo la regla 6), las tablas de verdad A–D de authorization.md §5.2 están cubiertas por 0075 y 0092, y 0096 confirma que el riesgo aceptado de E2 (Q37) está cerrado.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
+## Preguntas resueltas tras especificar E3
+
+| Pregunta | Qué hacer al implementar |
+|---|---|
+| ~~Q49~~ **Resuelta** (Sesión `Device` sin acciones sensibles) | Regla firme: una Sesión `Device` no ejerce `share`, `admin` ni `token.issue`, tampoco en su `DeviceRoot` (0078; ya la aplica la política provisional de 0049). No hace falta aislarla para poder quitarla |
+| ~~Q34~~ y ~~Q44~~ **Resueltas** (revincular reutiliza el mismo `Device`; `DeviceRoot` en la raíz del Espacio personal, movible dentro del Espacio) | No cambian E3: el `DeviceId` se conserva al revincular, así que el alcance del Dispositivo (0078) sigue saliendo del mismo `DeviceRoot`, esté donde esté. 0029 y 0054 ya están entre los prerrequisitos de la fase A |
+| ~~Q43~~ **Resuelta** (auditoría por Versión) | `storage.version.created` sigue siendo una entrada por Versión y no entra en la lista de acciones agregadas de 0089; no añadas resumen por Ejecución (E4, solo si las mediciones lo exigen) |
+
 ## Preguntas abiertas que siguen vivas y afectan a E3
 
 | Pregunta | Qué hacer al implementar |
 |---|---|
-| Q49 (Sesión `Device` sin acciones sensibles) | Aplicar la propuesta por defecto (0078); aislarla para poder quitarla si se rechaza |
 | Q50 (propietario inmune a `deny`) | Implementar como está; es una aclaración pendiente de registrar en un ADR nuevo |
 | Q51 (principal de ACE solo usuario o grupo) | Implementar solo `User` y `Group` |
 | Q52 (asignación automática al crear usuarios o Espacios) | Propuesta por defecto (0080, 0081) |
@@ -104,7 +111,7 @@ DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=
 | Q61 (pertenencia a grupos gestionada por el admin sin `share` limitado) | Aceptar y auditar; no añadir comprobaciones sin preguntar |
 | Q62 (el admin puede tomar la cuenta de un usuario asignado o usar un «usuario títere») | Aceptar y auditar; no cambiar E1 |
 | Q63 (restablecer la herencia con `share` limitado) | Propuesta por defecto (0085) |
-| Q25 y Q26 (parte de E8), Q38, Q43 | No afectan a la implementación de E3 más allá de lo especificado |
+| Q25 y Q26 (parte de E8), Q38 | No afectan a la implementación de E3 más allá de lo especificado |
 | Q8, Q9, Q13, Q17 | Seguir el criterio por defecto que ya aplicaron E1 y E2 (contenido de `Contracts`, DTOs de la API en `DeviceCloud.Api`, ajustes por configuración) |
 
 Si al implementar una de estas propuestas ves un problema, pregúntame antes de desviarte.

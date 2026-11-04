@@ -429,7 +429,7 @@ El Host elige el adaptador de `IBlobStore` por configuración (`Storage:BlobStor
 Las acciones son las de ADR-0007. Decisión del usuario ([Q37](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): el puerto `IAuthorizationService` es el **definitivo** y, hasta que E3 traiga ACL, grupos y `AdminAssignment`, tiene una implementación **provisional** con estas reglas, en orden. E3 sustituye la implementación sin tocar a los llamantes:
 
 1. **Token**: la acción debe estar en `ScopeActions` y el Nodo en el subárbol de algún `ScopeNodeIds` (por `NodeClosure`); si no, denegado. Después se evalúa como su usuario propietario (intersección). Un `scopeNodeId` que no existe no concede nada (Q24 sigue abierta para la validación en la emisión).
-2. **Dispositivo**: se evalúa como su usuario, pero solo dentro del subárbol de sus `DeviceRoot` (E4 añadirá los destinos de sus Jobs). Si además se le deniegan `share`, `admin` y `token.issue` está pendiente de [Q49](../research/04-handoff-especificador.md#preguntas-abiertas) (propuesta por defecto: sí, como al cliente OAuth).
+2. **Dispositivo** (Sesión `Device`): `share`, `admin` y `token.issue` se deniegan siempre, también dentro de su `DeviceRoot`, igual que al cliente OAuth (decisión del usuario en [Q49](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta). El resto se evalúa como su usuario, pero solo dentro del subárbol de sus `DeviceRoot` (E4 añadirá los destinos de sus Jobs).
 3. **Cliente OAuth** (`CurrentPrincipal.SessionKind = OAuthClient`): `share`, `admin` y `token.issue` se deniegan siempre en ejecución directa ([Q26](../research/04-handoff-especificador.md#preguntas-abiertas): mismo límite que los Tokens de IA). E8 añadirá la aprobación humana fuera de banda y tendrá que definir con qué principal se ejecuta la acción aprobada (Q25/Q26); el resto se evalúa como su usuario.
 4. `superadmin`: permitido, y el acceso se audita si el Espacio no es suyo (ADR-0007: "siempre auditado").
 5. Propietario del Espacio del Nodo: todas las acciones.
@@ -503,10 +503,10 @@ Reglas transversales:
 
 ### 6.3 `DeviceRoot` automático
 1. Identity publica `DeviceLinked(DeviceId, UserId, Platform)`.
-2. El manejador llama a `EnsureDeviceRoot(deviceId)` sin destino: si el usuario (`Active`) aún no tiene Espacio personal, primero llama a `EnsurePersonalSpace`; después el `DeviceRoot` se crea bajo el **Nodo raíz del Espacio personal** del usuario, con el nombre del Dispositivo (sufijo ` (2)`, ` (3)`… si colisiona) ([Q44](../research/04-handoff-especificador.md#preguntas-abiertas)).
+2. El manejador llama a `EnsureDeviceRoot(deviceId)` sin destino: si el usuario (`Active`) aún no tiene Espacio personal, primero llama a `EnsurePersonalSpace`; después el `DeviceRoot` se crea bajo el **Nodo raíz del Espacio personal** del usuario, con el nombre del Dispositivo (sufijo ` (2)`, ` (3)`… si colisiona) (decisión del usuario en [Q44](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; el sufijo es decisión local). El usuario puede **moverlo después dentro del mismo Espacio** con `MoveNode` (§6.4; entre Espacios, `409 cross_space_move_not_supported`); movido, sigue siendo el `DeviceRoot` de ese Dispositivo en ese Espacio: `EnsureDeviceRoot` y la reconciliación lo buscan por (Espacio, Dispositivo) con `FindDeviceRootAsync`, no por ruta, y no crean otro.
 3. E4, al crear un Job con un destino, llama a `IDeviceRootProvisioning.EnsureDeviceRootAsync(principal, deviceId, parentNodeId)`: crea (o devuelve) el `DeviceRoot` de ese Dispositivo en el Espacio del destino, bajo ese padre. Como mucho un `DeviceRoot` activo por (Espacio, Dispositivo).
 4. **`DeviceRoot` en la papelera** **(decisión local)**: un `DeviceRoot` en la papelera (no purgado) sigue contando como "el `DeviceRoot` de ese Dispositivo en ese Espacio". La reconciliación no crea otro para un Dispositivo que tenga alguno, activo o en la papelera. `EnsureDeviceRoot` en un Espacio donde el del Dispositivo está en la papelera responde `409 device_root_in_trash` (hay que restaurarlo o purgarlo antes). Si, aun así, al restaurar existe otro `DeviceRoot` activo del mismo Dispositivo en el Espacio, la restauración responde `409 device_root_conflict` y no cambia nada.
-5. Renombrar o revocar el Dispositivo no cambia ni borra su `DeviceRoot` **(decisión local)**. Si al revincular se crea otro `Device` (Q34 abierta), se crea otro `DeviceRoot`.
+5. Renombrar o revocar el Dispositivo no cambia ni borra su `DeviceRoot` **(decisión local)**. **Revincular** un Dispositivo en `relink_required` reutiliza el mismo `Device` y su `DeviceId` (decisión del usuario en [Q34](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; identity.md §6.6): Identity no publica `DeviceLinked`, Storage no crea nada y el Dispositivo sigue escribiendo en el mismo `DeviceRoot` (esté donde esté tras moverlo, Q44). Por eso la revinculación nunca produce un segundo `DeviceRoot` ni `409 device_root_conflict`, que queda como comprobación defensiva de `RestoreFromTrash` (ningún flujo especificado crea dos `DeviceRoot` activos del mismo Dispositivo en un Espacio). Vincular con un código normal crea otro `Device` (un equipo distinto) y, por tanto, otro `DeviceRoot`.
 
 ### 6.4 Crear, mover y renombrar Nodos
 
@@ -693,7 +693,7 @@ Constantes en `Storage.Contracts` (`StorageAuditActions`). Todas llevan principa
 | `storage.node.created` / `storage.node.moved` / `storage.node.renamed` | Árbol | Cualquiera |
 | `storage.node.trashed` / `storage.node.restored` / `storage.node.purged` / `storage.trash.emptied` | Papelera | Cualquiera |
 | `storage.trash.expired` | Purga por caducidad (agregada por pasada) | Sistema |
-| `storage.version.created` | Alta de Versión (también por backup, [Q43](../research/04-handoff-especificador.md#preguntas-abiertas)) | Usuario / Dispositivo / Token |
+| `storage.version.created` | Alta de Versión, una entrada por Versión (también por backup; decisión del usuario en [Q43](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) | Usuario / Dispositivo / Token |
 | `storage.version.restored` / `storage.version.deleted` | Restauración y borrado manual | Usuario / Token |
 | `storage.versioning_override.set` / `storage.versioning_override.removed` | Overrides por carpeta | Usuario |
 | `storage.retention.applied` | Pasada de retención (agregada) | Sistema |
@@ -800,5 +800,4 @@ MCP: E2 no expone tools. Las de ADR-0009 sobre el árbol (`list_nodes`, `get_ver
 | [Q8](../research/04-handoff-especificador.md#preguntas-abiertas) | Se aplica la propuesta por defecto al contenido de `Storage.Contracts` |
 | [Q9](../research/04-handoff-especificador.md#preguntas-abiertas) | Los DTOs de la API REST viven en `DeviceCloud.Api` hasta que se decida; el protocolo con clientes (manifiestos) es de E4 |
 | [Q24](../research/04-handoff-especificador.md#preguntas-abiertas) | Los `scopeNodeIds` de un Token se evalúan en E2 (§5.1), pero su validación en la emisión sigue pendiente de E3 |
-| [Q34](../research/04-handoff-especificador.md#preguntas-abiertas) | Revincular un Dispositivo crea otro `DeviceRoot` hasta que se decida |
 | P1 y P2 del issue 0001 | Semántica de "no encontrado" y listado del motor ([Q46](../research/04-handoff-especificador.md#preguntas-abiertas)) |

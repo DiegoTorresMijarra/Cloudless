@@ -50,6 +50,16 @@ Escenario: mover a otro Espacio
   Cuando se mueve la carpeta a "Familia"
   Entonces responde 409 cross_space_move_not_supported
 
+Escenario: mover un DeviceRoot dentro de su Espacio (Q44)
+  Dado el DeviceRoot "Móvil" de un Dispositivo de "lucia" en la raíz de su Espacio personal (creado con el harness de tests) y la carpeta "Backups" del mismo Espacio
+  Cuando "lucia" mueve "Móvil" a "Backups" con su sesión interactiva
+  Entonces responde 204, el Nodo conserva su Kind DeviceRoot y su DeviceId, y moverlo a la raíz del Espacio "Familia" responde 409 cross_space_move_not_supported
+
+Escenario: un Dispositivo no saca su DeviceRoot de su alcance
+  Dado el mismo DeviceRoot "Móvil" y la Sesión Device de ese Dispositivo
+  Cuando mueve "Móvil" a "Backups"
+  Entonces responde 403 node_action_denied (no tiene write sobre "Backups", fuera de su DeviceRoot) y nada cambia
+
 Escenario: Nodo raíz
   Dado el Nodo raíz de "Lucía"
   Cuando se intenta renombrarlo con PATCH /api/nodes/{id}

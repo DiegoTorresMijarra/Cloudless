@@ -68,9 +68,10 @@ Installation(Id = 1, CompletedAt, SuperadminUserId)
      -- fila única: existe ⇔ el primer arranque está completado
 
 Device(Id, UserId, Name, Platform{Android|Windows|Linux}, CredentialId?,
-       LinkedAt, LastSeenAt?, RevokedAt?, RevokedByUserId?)
+       LinkedAt, RelinkedAt?, LastSeenAt?, RevokedAt?, RevokedByUserId?)
      -- CredentialId = Id de la Sesión de tipo Device vigente; null tras una reutilización
      -- Estado derivado: Revoked si RevokedAt; RelinkRequired si CredentialId es null; si no, Active
+     -- RelinkedAt = última revinculación (Q34); LinkedAt no cambia al revincular
 
 LoginLockout(UserId, SourceAddress, FailedCount, LockoutEndsAt?, LastFailureAt)
      -- solo con LockoutScope = AccountAndSourceAddress (perfil Internet, Q32, issue 0073)
@@ -78,9 +79,11 @@ LoginLockout(UserId, SourceAddress, FailedCount, LockoutEndsAt?, LastFailureAt)
      -- un nombre de usuario inexistente no crea filas; con la cuenta ya bloqueada tampoco se crean ni actualizan filas
      -- barrido periódico: se borran las filas sin bloqueo vigente cuyo último fallo tiene más de 30 días
 
-DeviceLinkCode(Id, UserId, CodeHash, CreatedAt, ExpiresAt, RedeemedAt?,
-               RedeemedDeviceId?, InvalidatedAt?)
-     -- como mucho un código vigente por usuario
+DeviceLinkCode(Id, UserId, CodeHash, CreatedAt, ExpiresAt, TargetDeviceId?,
+               RedeemedAt?, RedeemedDeviceId?, InvalidatedAt?)
+     -- como mucho un código vigente por usuario (de vinculación o de revinculación)
+     -- TargetDeviceId: código de revinculación de un Device propio en RelinkRequired (Q34);
+     --   null: código de vinculación de un Dispositivo nuevo
 
 Token(Id, OwnerUserId, Kind{ApiKey|Ai}, Name, Prefix, SecretHash,
       ScopeNodeIds uuid[], ScopeActions text[], CreatedAt, ExpiresAt,
@@ -121,7 +124,8 @@ SessionInfo(Id, Kind{Pwa|Device|OAuthClient}, UserId, DeviceId?, ClientId,
 | Una Invitación o un Código de vinculación se consumen una sola vez y caducan | `Invitation`, `DeviceLinkCode` |
 | Un Token tiene `ExpiresAt` obligatorio, no superior a `ApiTokenMaxLifetime`, y `ScopeActions` no vacío y sin `share`, `admin` ni `token.issue` | `Token` |
 | Las acciones de `ScopeActions` pertenecen al catálogo de ADR-0007 | `Token` |
-| Un Dispositivo revocado no vuelve a estar activo; para volver a vincularlo se crea otro `Device`. Qué ocurre al revincular un Dispositivo en `RelinkRequired` (reutilizar el mismo `DeviceId` o crear otro) está pendiente de [Q34](../research/04-handoff-especificador.md#preguntas-abiertas) | `Device` |
+| Un Dispositivo revocado no vuelve a estar activo; para volver a vincularlo se crea otro `Device`. Un Dispositivo en `RelinkRequired` se **revincula sobre el mismo `Device`** (decisión del usuario en [Q34](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): recibe una credencial nueva y conserva su `DeviceId`, su nombre, su plataforma y, por tanto, su `DeviceRoot`, sus Jobs y su historial; no se crea otro `Device` (§6.6) | `Device` |
+| Un código de revinculación solo lo emite el **propietario** del `Device` y solo si está en `RelinkRequired`; al canjearlo, el `Device` tiene que seguir en `RelinkRequired`, ser del usuario del código y su plataforma tiene que coincidir con la del canje **(decisión del agente)** | `Device`, `DeviceLinkCode` |
 
 ## 3. Puertos
 
@@ -163,8 +167,12 @@ public interface IDeviceRepository
 public interface IDeviceLinkCodeRepository
 {
     Task AddAsync(DeviceLinkCode code, CancellationToken ct);       // invalida el vigente del usuario
+    // Lectura sin consumir (para validar la revinculación antes de canjear); null si no está vigente.
+    Task<DeviceLinkCode?> FindActiveAsync(SecretHash hash, DateTimeOffset at, CancellationToken ct);
     // Atómico: marca el código como canjeado solo si está vigente; devuelve null si no.
     Task<DeviceLinkCode?> TryRedeemAsync(SecretHash hash, DateTimeOffset at, DeviceId deviceId, CancellationToken ct);
+    // Invalida el código vigente cuyo TargetDeviceId es ese Dispositivo (al revocarlo). Q34.
+    Task InvalidateActiveForDeviceAsync(DeviceId deviceId, DateTimeOffset at, CancellationToken ct);
 }
 
 public interface ITokenStore
@@ -335,8 +343,8 @@ Permisos según ADR-0007: en E1 solo intervienen el **rol global** y el **tipo d
 | `DeactivateUser` | `userId` | - (revoca Sesiones, Dispositivos y Tokens) | `user_not_found`, `last_superadmin`, `cannot_deactivate_self`, `user_not_manageable` | `superadmin`; `admin` sobre `user` |
 | `ReactivateUser` | `userId` | - (vuelve a `Active` si tenía contraseña, si no a `PendingActivation`; no restaura credenciales revocadas) | `user_not_found`, `user_not_deactivated`, `user_not_manageable` | `superadmin`; `admin` sobre `user` |
 | `ListOwnSessions` / `RevokeOwnSession` | `sessionId` | lista / - | `session_not_found` | Sesión interactiva |
-| `IssueDeviceLinkCode` | - | `code`, `expiresAt` | - | Sesión interactiva de usuario `Active` |
-| `RedeemDeviceLinkCode` | `code`, `deviceName`, `platform` | `SessionSubject` del nuevo Dispositivo | `invalid_grant` (código desconocido, caducado o usado), `invalid_device_name` | Anónimo con código (cliente `devicecloud-agent`) |
+| `IssueDeviceLinkCode` | `deviceId?` (revinculación, [Q34](../research/04-handoff-especificador.md#preguntas-abiertas)) | `code`, `expiresAt`, `deviceId?` | `device_not_found` (no existe o no es suyo), `device_not_relink_required` (activo o revocado) | Sesión interactiva de usuario `Active`; con `deviceId`, solo el **propietario** del Dispositivo (ni `admin` ni `superadmin`) |
+| `RedeemDeviceLinkCode` | `code`, `deviceName`, `platform` | `SessionSubject` del nuevo Dispositivo o, con un código de revinculación, del mismo `Device` | `invalid_grant` (código desconocido, caducado o usado; en la revinculación, además, Dispositivo que ya no está en `RelinkRequired`, de otro usuario o de otra plataforma), `invalid_device_name` | Anónimo con código (cliente `devicecloud-agent`) |
 | `ListDevices` | `userId?` | Dispositivos | - | Propios: sesión interactiva. De otro usuario: `superadmin`; `admin` sobre `user` |
 | `RenameDevice` | `deviceId`, `name` | - | `device_not_found`, `invalid_device_name` | Propietario (sesión interactiva) |
 | `RevokeDevice` | `deviceId` | - (revoca su Sesión) | `device_not_found`, `device_already_revoked` | Propietario; `superadmin`; `admin` sobre `user` |
@@ -352,7 +360,7 @@ Permisos según ADR-0007: en E1 solo intervienen el **rol global** y el **tipo d
 Reglas transversales:
 - Un **Dispositivo** o un **Token** que llama a cualquier caso de uso de gestión (usuarios, Dispositivos, Tokens, clientes, Códigos de vinculación) recibe `403 interactive_session_required` y se audita como `Denied`.
 - Un `admin` sobre un usuario `admin` o `superadmin` recibe `403 user_not_manageable`.
-- **Acciones sensibles** (decisión del usuario en [Q26](../research/04-handoff-especificador.md#preguntas-abiertas)): `share`, `admin` y `token.issue` (y por tanto las tools MCP `manage_user`, `set_acl`, `issue_token` y `configure_replication`) **no** las ejerce nunca un Token ni un cliente OAuth (Sesión `OAuthClient`). Las ejerce una sesión interactiva de la PWA. Si una Sesión `Device` puede ejercerlas en su `DeviceRoot` (la política provisional de E2 evalúa al Dispositivo como su usuario) está pendiente de [Q49](../research/04-handoff-especificador.md#preguntas-abiertas); la propuesta por defecto es que tampoco. En E1 eso ya se cumple: los casos de uso de gestión exigen `InteractiveSession` y un Token no puede llevar esas acciones. Sobre Nodos lo aplica `IAuthorizationService` (E2, issue 0049; E3) con `CurrentPrincipal.SessionKind`.
+- **Acciones sensibles** (decisión del usuario en [Q26](../research/04-handoff-especificador.md#preguntas-abiertas)): `share`, `admin` y `token.issue` (y por tanto las tools MCP `manage_user`, `set_acl`, `issue_token` y `configure_replication`) **no** las ejerce nunca un Token ni un cliente OAuth (Sesión `OAuthClient`). Las ejerce una sesión interactiva de la PWA. Tampoco las ejerce una Sesión `Device`, ni siquiera en su `DeviceRoot` (decisión del usuario en [Q49](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta). En E1 eso ya se cumple: los casos de uso de gestión exigen `InteractiveSession` y un Token no puede llevar esas acciones. Sobre Nodos lo aplica `IAuthorizationService` (E2, issue 0049; E3) con `CurrentPrincipal.SessionKind`.
 - Los casos de uso comprueban los permisos aunque el endpoint ya tenga política (defensa en profundidad).
 - **E3** ([authorization.md §12.1](authorization.md#121-identity-issues-0080-y-0088)): un `admin` solo gestiona los usuarios que tiene asignados (`IAdministrationScope`, issue 0080, cierra [Q19](../research/04-handoff-especificador.md#preguntas-abiertas)) e `IssueToken` valida `token.issue` sobre cada `scopeNodeId` (issue 0088, cierra [Q24](../research/04-handoff-especificador.md#preguntas-abiertas)). Los contratos REST no cambian.
 - Políticas de la API: `InteractiveSession` (`dc_kind = pwa`, si no `403 interactive_session_required`) nace en el issue 0023; `AdminOrAbove` y `Superadmin` nacen en 0025. Todas auditan `identity.access.denied` al denegar.
@@ -410,7 +418,7 @@ Para clientes OAuth de terceros (MCP) el flujo es el mismo, con un paso de **con
 
   Si falla, `400 invalid_grant` al refrescar o `401` en la API, y la Sesión se revoca. Así, cambiar el rol o aceptar un restablecimiento (que regeneran el stamp) invalida las Sesiones `Pwa` y `OAuthClient` pero no los Dispositivos ni los Tokens, cuyo rol efectivo se lee del usuario en cada petición; desactivar invalida todo por el estado del usuario.
 - **Cambio de la propia contraseña** (mecanismo, decisión local): no se regenera el stamp. Tras confirmar la nueva credencial, `ChangeOwnPassword` llama a `IIdentityProvider.RevokeSessionsAsync` con filtro "usuario, tipos `Pwa` y `OAuthClient`, excepto la Sesión actual" (`dc_session` del principal). La Sesión actual sigue siendo válida tal cual, sin reemitir tokens. Si la revocación falla, la respuesta es `500 session_revocation_failed` (la contraseña ya está cambiada) y la PWA ofrece cerrar las demás Sesiones desde la cuenta.
-- **Reutilización**: si llega un refresh token ya canjeado (fuera de una ventana de gracia `RefreshReuseLeeway`, 0 s por defecto: propuesta pendiente de [Q33](../research/04-handoff-especificador.md#preguntas-abiertas)), se revoca la **familia** completa (la Sesión y todos sus tokens, incluidos los access tokens vigentes) y se llama a `OnRefreshTokenReuseDetectedAsync`, que audita `identity.session.reuse_detected`. Si la Sesión es de un Dispositivo, el Dispositivo **no** se revoca: `CredentialId` pasa a null y su estado a `RelinkRequired` hasta que se vincule de nuevo **(decisión local; ver [Q34](../research/04-handoff-especificador.md#preguntas-abiertas))**.
+- **Reutilización**: si llega un refresh token ya canjeado (fuera de una ventana de gracia `RefreshReuseLeeway`, 0 s por defecto: propuesta pendiente de [Q33](../research/04-handoff-especificador.md#preguntas-abiertas)), se revoca la **familia** completa (la Sesión y todos sus tokens, incluidos los access tokens vigentes) y se llama a `OnRefreshTokenReuseDetectedAsync`, que audita `identity.session.reuse_detected`. Si la Sesión es de un Dispositivo, el Dispositivo **no** se revoca: `CredentialId` pasa a null y su estado a `RelinkRequired` hasta que su propietario lo **revincule sobre el mismo `Device`** (§6.6, decisión del usuario en [Q34](../research/04-handoff-especificador.md#preguntas-abiertas)) o lo revoque **(pasar a `RelinkRequired` en lugar de revocar: decisión local)**.
 - `POST /connect/revoke` y `DELETE /api/me/sessions/{id}` revocan una Sesión. El cierre de sesión de la PWA (`POST /api/auth/logout`) revoca la Sesión actual y borra la cookie.
 - Los access tokens se validan contra la autorización en BD en cada petición, de modo que una revocación tiene efecto inmediato **(decisión local; coste: una consulta por petición, cacheable por petición)**.
 
@@ -421,7 +429,14 @@ Para clientes OAuth de terceros (MCP) el flujo es el mismo, con un paso de **con
 4. `RedeemDeviceLinkCode` canjea el código de forma atómica, crea el `Device` del **usuario que generó el código** y devuelve el `SessionSubject` (Sesión `Device`). El adaptador emite access token y refresh token rotatorio y guarda el id de la Sesión en `Device.CredentialId`.
 5. Respuesta: tokens OAuth estándar más `device_id`. Se audita `identity.device.linked`.
 6. Código desconocido, caducado o ya usado: `400 invalid_grant` sin distinguir el motivo. El endpoint tiene límite de peticiones por dirección de origen.
-7. Revocar el Dispositivo (`POST /api/devices/{id}/revoke`) revoca su Sesión y marca `RevokedAt`; sus refresh tokens dejan de funcionar al instante.
+7. Revocar el Dispositivo (`POST /api/devices/{id}/revoke`) revoca su Sesión y marca `RevokedAt`; sus refresh tokens dejan de funcionar al instante. También invalida el código de revinculación vigente que lo tenga como destino.
+
+**Revinculación de un Dispositivo en `RelinkRequired`** (decisión del usuario en [Q34](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta: se reutiliza el mismo `Device`; el mecanismo es **decisión del agente**):
+1. En la PWA, el **propietario** pulsa "Revincular" sobre un Dispositivo en `relink_required`: `POST /api/devices/link-codes` con `{deviceId}`. `IssueDeviceLinkCode` comprueba que el `Device` existe, es del usuario de la sesión (si no, `404 device_not_found`, sin revelar si existe) y está en `RelinkRequired` (si está activo o revocado, `409 device_not_relink_required`). Genera un código igual que el de vinculación (formato, caducidad, solo hash, uno vigente por usuario) con `TargetDeviceId` = ese Dispositivo. Ni un `admin` ni el `superadmin` pueden emitirlo para Dispositivos ajenos: el código da una credencial que actúa como el Dispositivo y su usuario, así que solo la genera ese usuario (pueden revocarlo, como hasta ahora). Se audita `identity.device.link_code_issued` con `TargetId` = el Dispositivo.
+2. El agente usa el mismo grant de vinculación. **El Dispositivo lo fija el código, no el agente**: el agente no envía ningún `device_id`, así que nadie puede reclamar un `Device` por su identificador.
+3. `RedeemDeviceLinkCode` lee el código sin consumirlo (`FindActiveAsync`) y, si lleva `TargetDeviceId`, comprueba en la misma transacción que el `Device` sigue en `RelinkRequired`, que es del usuario del código y que `platform` coincide con la suya; si no, `400 invalid_grant` (igual que un código inválido) y el código no se consume. Después lo canjea de forma atómica (`TryRedeemAsync` con ese `DeviceId`) y devuelve el `SessionSubject` del **mismo** `Device`. El adaptador emite la credencial nueva y guarda el id de la Sesión en `Device.CredentialId`; se fija `RelinkedAt`. `device_name` se valida igual pero se ignora: el nombre solo cambia con `RenameDevice`.
+4. Respuesta: tokens OAuth estándar y el mismo `device_id`. Se audita `identity.device.relinked`. **No** se publica `DeviceLinked`: el `Device` ya estaba vinculado, Storage no tiene nada que crear y el `DeviceRoot`, los Jobs y el historial siguen asociados a su `DeviceId`.
+5. Un código **sin** `deviceId` sigue creando un `Device` nuevo (un equipo distinto, o uno cuyo `Device` se revocó). La PWA ofrece "Revincular" en cada Dispositivo en `relink_required` y avisa al generar un código normal si el usuario tiene alguno, para que no quede abandonado (issue 0037).
 
 La credencial del Dispositivo **es** su refresh token rotatorio; no hay secreto de cliente por Dispositivo **(decisión local)**. `Device.LastSeenAt` se actualiza al refrescar, como mucho una vez por minuto.
 
@@ -463,7 +478,7 @@ Si una IA (cliente OAuth o Token) necesita una acción sensible, no la ejecuta d
 | `UserRoleChanged` | UserId, OldRole, NewRole, ChangedBy | E3 (caché de autorización) |
 | `UserDeactivated` | UserId, DeactivatedBy | E2 (marca de dueño inactivo y reasignación de Espacios), E4 (cancelar Ejecuciones), E9 |
 | `UserReactivated` | UserId | - |
-| `DeviceLinked` | DeviceId, UserId, Platform | E2/E4 (crear `DeviceRoot`) |
+| `DeviceLinked` | DeviceId, UserId, Platform | E2/E4 (crear `DeviceRoot`). No se publica al revincular un `Device` existente (Q34) |
 | `DeviceRevoked` | DeviceId, UserId | E4 (cancelar subidas en curso) |
 | `TokenRevoked` | TokenId, OwnerUserId | E8 |
 
@@ -483,7 +498,7 @@ Todas las entradas llevan principal, fecha, resultado y dirección de origen; nu
 | `identity.user.created` / `identity.invitation.issued` / `identity.invitation.accepted` | Alta e Invitaciones | Admin / invitado |
 | `identity.user.role_changed` | Cambio de rol | Superadmin |
 | `identity.user.deactivated` / `identity.user.reactivated` | Baja y reactivación | Admin |
-| `identity.device.link_code_issued` / `identity.device.linked` / `identity.device.revoked` | Vinculación y revocación de Dispositivos | Usuario / Dispositivo / admin |
+| `identity.device.link_code_issued` / `identity.device.linked` / `identity.device.relinked` / `identity.device.revoked` | Vinculación, revinculación sobre el mismo `Device` (Q34) y revocación de Dispositivos | Usuario / Dispositivo / admin |
 | `identity.session.revoked` / `identity.session.reuse_detected` | Revocación manual y por reutilización | Usuario / Sistema |
 | `identity.session.revocation_failed` | Falla la revocación de las demás Sesiones tras cambiar la propia contraseña (`500 session_revocation_failed`) | Usuario |
 | `identity.token.issued` / `identity.token.revoked` | Emisión y revocación de Tokens | Usuario / admin |
@@ -587,8 +602,8 @@ Prefijo `/api` para la API propia y `/connect` para OAuth/OIDC **(decisión loca
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
-| `POST /api/devices/link-codes` | - | `201 {code, expiresAt}` | `403 interactive_session_required` |
-| `GET /api/devices` | `?userId=&includeRevoked=` | `200 [{id, name, platform, status, linkedAt, lastSeenAt, revokedAt}]` (`status`: `active`, `relink_required`, `revoked`) | `403 user_not_manageable` (si `userId` ajeno) |
+| `POST /api/devices/link-codes` | `{deviceId?}` (revinculación, Q34) | `201 {code, expiresAt, deviceId?}` | `403 interactive_session_required`, `404 device_not_found`, `409 device_not_relink_required` |
+| `GET /api/devices` | `?userId=&includeRevoked=` | `200 [{id, name, platform, status, linkedAt, relinkedAt, lastSeenAt, revokedAt}]` (`status`: `active`, `relink_required`, `revoked`) | `403 user_not_manageable` (si `userId` ajeno) |
 | `PATCH /api/devices/{id}` | `{name}` | `204` | `400 invalid_device_name`, `404 device_not_found` |
 | `POST /api/devices/{id}/revoke` | - | `204` | `404 device_not_found`, `409 device_already_revoked`, `403` |
 
@@ -620,7 +635,7 @@ MCP: E1 no expone tools. `manage_user`, `set_acl`, `issue_token` y `configure_re
 | Dominio | Política de contraseñas (tabla de casos), bloqueo (umbral, duración, reinicio), transiciones de estado del usuario, reglas de gestión por rol (tabla de verdad rol actor × rol objetivo × operación), restricciones de Token, caducidad y consumo de Invitaciones y Códigos | `tests/Unit` |
 | Aplicación | Cada caso de uso con fakes de puertos: camino feliz, cada código de error, permiso denegado y auditoría emitida | `tests/Unit` |
 | Contrato | Suite abstracta de `IIdentityProvider` heredada por el adaptador OpenIddict (issue 0034) | `tests/Contracts` |
-| Integración | Repositorios EF Core y migraciones con PostgreSQL (Testcontainers); flujos HTTP completos con `WebApplicationFactory` + PostgreSQL: setup, login con PKCE, refresh, reutilización, vinculación, Tokens, desactivación | `tests/Integration` |
+| Integración | Repositorios EF Core y migraciones con PostgreSQL (Testcontainers); flujos HTTP completos con `WebApplicationFactory` + PostgreSQL: setup, login con PKCE, refresh, reutilización, vinculación y revinculación, Tokens, desactivación | `tests/Integration` |
 | Arquitectura | `Identity.Domain` sin dependencias de EF Core, ASP.NET Core ni OpenIddict; el adaptador OpenIddict solo referencia `Identity.Application`/`Contracts`; Identity solo usa `Audit.Contracts` del módulo Audit | `tests/Architecture.Tests` |
 | E2E | PWA: primer arranque, login y logout, Invitación, cambio de contraseña, administración de usuarios, vinculación (código mostrado), Tokens (secreto mostrado una vez), clientes OAuth, redirección a login sin sesión | `tests/E2E` (Playwright, base de 0014) |
 | Seguridad | Enumeración, límite de peticiones, PKCE obligatorio, `redirect_uri` exacta, reutilización de refresh, secretos fuera de los logs, cookies y cabeceras | `tests/Integration` (issue 0039) |

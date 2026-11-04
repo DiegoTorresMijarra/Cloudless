@@ -13,7 +13,7 @@ estado: pendiente
 Los usuarios vinculan Dispositivos y emiten Tokens desde la PWA (ADR-0008). Los admins consultan y revocan los de los usuarios que gestionan. Ver [identity.md §10.5 y §10.6](../../docs/modules/identity.md#105-dispositivos).
 
 ## Alcance
-- `/devices`: listado propio, botón "Vincular dispositivo" que muestra el código `XXXX-XXXX` con cuenta atrás hasta su caducidad y la URL del servidor a introducir; renombrar y revocar con confirmación; estado `relink_required` tras una reutilización (qué ofrece la pantalla para revincular depende de [Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- `/devices`: listado propio, botón "Vincular dispositivo" que muestra el código `XXXX-XXXX` con cuenta atrás hasta su caducidad y la URL del servidor a introducir; renombrar y revocar con confirmación; estado `relink_required` tras una reutilización con botón "Revincular", que pide un código de revinculación para ese Dispositivo (`POST /api/devices/link-codes` con `{deviceId}`, 0029) y lo muestra igual que el de vinculación; el Dispositivo revinculado sigue siendo el mismo en la lista ([Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Al pulsar "Vincular dispositivo" con algún Dispositivo en `relink_required`, aviso de que, si es el mismo equipo, debe usarse "Revincular" para no dejar el antiguo abandonado.
 - `/tokens`: listado propio; formulario de emisión (nombre, tipo, acciones del catálogo sin `share`, `admin` ni `token.issue`, identificadores de Nodo, caducidad obligatoria con máximo); diálogo que muestra el token **una sola vez** con botón de copiar; revocación con confirmación.
 - Vista de administración de Dispositivos y Tokens de un usuario (desde el detalle de 0036) para `superadmin` y `admin`.
 
@@ -31,6 +31,21 @@ Escenario: el Dispositivo aparece tras vincularse
   Dado un código mostrado en la PWA
   Cuando un cliente de prueba lo canjea por HTTP
   Entonces la lista muestra el nuevo Dispositivo al refrescar
+
+Escenario: revincular un Dispositivo en relink_required (Q34)
+  Dado "diego" en /devices con el Dispositivo "Portátil" en relink_required (fixture)
+  Cuando pulsa "Revincular" en "Portátil" y un cliente de prueba canjea por HTTP el código mostrado
+  Entonces al refrescar la lista sigue habiendo un único "Portátil", ahora activo, y no aparece ningún Dispositivo nuevo
+
+Escenario: Revincular no se ofrece fuera de relink_required
+  Dado "diego" con un Dispositivo activo y otro revocado
+  Cuando abre /devices
+  Entonces ninguno de los dos muestra "Revincular"; si el servidor responde 409 device_not_relink_required (p. ej. porque otra pestaña lo revocó) se muestra el error y se refresca la lista
+
+Escenario: aviso al vincular con Dispositivos pendientes de revincular
+  Dado "diego" con un Dispositivo en relink_required
+  Cuando pulsa "Vincular dispositivo"
+  Entonces ve el aviso que sugiere "Revincular" y puede continuar y generar un código normal
 
 Escenario: emitir un Token
   Dado "diego" en /tokens
@@ -56,8 +71,8 @@ Escenario: un user no ve los Dispositivos de otros
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Unitarios (Vitest) | Formulario de Token (validaciones), cuenta atrás del código |
-| E2E (Playwright) | Vinculación con cliente HTTP de prueba, emisión y revocación de Token, acceso denegado |
+| Unitarios (Vitest) | Formulario de Token (validaciones), cuenta atrás del código, botón "Revincular" según `status` |
+| E2E (Playwright) | Vinculación y revinculación con cliente HTTP de prueba, emisión y revocación de Token, acceso denegado |
 
 ## Notas de diseño
 - El token y el código no se guardan en almacenamiento persistente del navegador.

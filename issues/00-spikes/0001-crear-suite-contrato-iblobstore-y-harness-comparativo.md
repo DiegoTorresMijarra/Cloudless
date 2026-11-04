@@ -68,10 +68,9 @@ Escenario: Blob que no existe
 - Puerto en `DeviceCloud.Storage.Application`; firma exacta de ADR-0005. Clave física `blobs/{hash[0..2]}/{hash[2..4]}/{hash}` (arquitectura §3).
 - El proyecto de contrato vive en `tests/Contracts/` (hoy solo README) y se añade a `DeviceCloud.slnx`.
 - Decisión local: el harness no forma parte de la CI.
-
-## Preguntas abiertas
-- **P1 (contrato de "Blob no encontrado")**: ADR-0005 no define qué hace `OpenReadAsync` con un hash inexistente (ni si `DeleteAsync` de un Blob inexistente es idempotente). Propuesta por defecto: `OpenReadAsync` lanza una única excepción del puerto, `BlobNotFoundException` (en `DeviceCloud.Storage.Application`), y `DeleteAsync` es idempotente (no falla). Debe responderla el usuario antes de cerrar este issue; si la respuesta cambia el puerto, se registra en un ADR nuevo que complemente a ADR-0005 (no se edita ADR-0005).
-- **P2 (paginación)**: la firma de ADR-0005 no pagina `ListAsync`. Este issue la respeta tal cual; si el spike muestra que hace falta reanudar un listado (p. ej. para el GC con millones de Blobs), se plantea como pregunta en `04-handoff-especificador.md`.
+- **Pregunta P1 (contrato de "Blob no encontrado")**: ADR-0005 no define qué hace `OpenReadAsync` con un hash inexistente (ni si `DeleteAsync` de un Blob inexistente es idempotente). Propuesta por defecto: `OpenReadAsync` lanza una única excepción del puerto, `BlobNotFoundException` (en `DeviceCloud.Storage.Application`), y `DeleteAsync` es idempotente (no falla). Debe responderla el usuario antes de cerrar este issue; si la respuesta cambia el puerto, se registra en un ADR nuevo que complemente a ADR-0005 (no se edita ADR-0005).
+- **Pregunta P2 (paginación)**: la firma de ADR-0005 no pagina `ListAsync`. Este issue la respeta tal cual; si el spike muestra que hace falta reanudar un listado (p. ej. para el GC con millones de Blobs), se plantea como pregunta en `04-handoff-especificador.md`.
+- **Estado de P1 y P2** (decisión del usuario en [Q46](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta con condición): E2 trabaja con la propuesta por defecto de P1 y con P2 tal cual (`ListAsync` sin paginación) hasta que S1 concluya. Si S1 cambia el puerto, se registra en un ADR nuevo que complemente a ADR-0005 y se ajustan 0046, 0057 y 0063.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

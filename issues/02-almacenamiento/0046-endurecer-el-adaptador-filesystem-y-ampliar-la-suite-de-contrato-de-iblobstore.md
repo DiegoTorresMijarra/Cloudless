@@ -58,7 +58,7 @@ Escenario: ruta raíz no escribible
 | Integración | Arranque del Host con el adaptador FileSystem; limpieza de temporales |
 
 ## Notas de diseño
-- Si la respuesta a P1/P2 de 0001 cambia el puerto, se registra en un ADR nuevo que complemente a ADR-0005 ([Q46](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Se mantiene la propuesta P1/P2 de 0001 hasta que S1 concluya; si S1 cambia el puerto, se registra en un ADR nuevo que complemente a ADR-0005 y se ajustan 0046, 0057 y 0063 (decisión del usuario en [Q46](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta con esa condición).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

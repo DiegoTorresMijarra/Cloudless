@@ -62,6 +62,7 @@ Escenario: la reconciliación no deshace la reasignación
 
 ## Notas de diseño
 - El Espacio personal reasignado pasa a compartido (decisión local). Mientras el usuario siga `Deactivated`, la reconciliación **no** le crea otro (0051); si se reactiva, vuelve a ser `Active` y la reconciliación le crea uno nuevo.
+- Reglas de E3 (0081, decisión del usuario en [Q58](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta): un `admin` nunca es el destino de la reasignación (`403 cannot_take_ownership`); el `superadmin` sí puede serlo, con auditoría; no se crea ninguna ACE automática para el propietario anterior. Con [Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), un admin que tiene asignado al usuario origen puede reasignar también su Espacio personal (propuesta por defecto de [Q67](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), pendiente de confirmar).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

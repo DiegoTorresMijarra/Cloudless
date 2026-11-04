@@ -15,7 +15,7 @@ Decisión del usuario: cada usuario tiene un Espacio personal por defecto al cre
 ## Alcance
 - Caso de uso `EnsurePersonalSpace(userId)`, idempotente: crea el Espacio `Personal` (nombre = `UserName`; si está ocupado, `UserName-personal` y después sufijos `-2`, `-3`…), `QuotaBytes = null`, política y papelera por defecto, y `UserQuota` con `DefaultUserQuotaBytes` si no existe.
 - Manejador de `UserCreated` (`IIdentityEventHandler<UserCreated>`) que lo llama.
-- Caso de uso `ReconcileWithIdentity` (parte de Espacios personales): recorre `IIdentityQueries.ListUsersAsync` y crea los que falten para usuarios no purgados. Se ejecuta al arrancar el Host (la programación periódica llega con 0060).
+- Caso de uso `ReconcileWithIdentity` (parte de Espacios personales): recorre `IIdentityQueries.ListUsersAsync` y crea los que falten **solo para usuarios `Active` o `PendingActivation`**; nunca para `Deactivated` (su Espacio personal puede haberse reasignado o eliminado a propósito, 0068 y 0069) ni `Purged`. Se ejecuta al arrancar el Host (la programación periódica llega con 0060).
 - Reglas: el Espacio personal no cambia de propietario (`409 personal_space_owner_fixed` en `PUT /api/spaces/{id}/owner`).
 - Auditoría `storage.personal_space.created` (principal Sistema).
 
@@ -58,6 +58,16 @@ Escenario: permiso denegado sobre el Espacio personal ajeno
   Dado "pablo" con rol user
   Cuando llama a GET /api/spaces/{id} del Espacio personal de "lucia"
   Entonces responde 403 node_action_denied
+
+Escenario: la reconciliación no recrea el Espacio de un usuario desactivado
+  Dado "lucia" Deactivated sin Espacio personal (su personal se reasignó o eliminó)
+  Cuando se ejecuta la reconciliación
+  Entonces no se crea ningún Espacio personal para "lucia"
+
+Escenario: reactivación
+  Dado "lucia" Deactivated sin Espacio personal
+  Cuando se reactiva y se ejecuta la reconciliación
+  Entonces se crea un Espacio personal nuevo para "lucia"
 ```
 
 ## Tests requeridos

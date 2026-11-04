@@ -15,6 +15,7 @@ ADR-0004 y ADR-0017 exigen un test de propiedades del GC: nunca borra un Blob re
 ## Alcance
 - Test basado en modelo (CsCheck o FsCheck) que genera secuencias e intercalados concurrentes de: `StoreBlob`, `CommitVersion` (con Blobs nuevos y deduplicados), borrado manual de Versión, retención, envío a papelera y purga, `MarkAsync`, sweep, sueltos (PUT sin registro) y avance del reloj por encima y por debajo de la gracia.
 - Ejecución contra la implementación real (PostgreSQL con Testcontainers + FileSystem) con varias tareas concurrentes.
+- Intercalados explícitos además de los aleatorios: (a) el sweep pone `Deleting` → un escritor termina el PUT del mismo hash → el sweep borra el objeto y la fila → el escritor confirma (debe recibir `Unavailable` y no crear fila); (b) `TryClaimStrayAsync` contra una reserva `Pending` cuyo PUT ya terminó; (c) lo mismo con Blobs de miniaturas cuando 0066 los añada.
 - Propiedades: (1) ningún Blob referenciado por una `FileVersion` confirmada se borra del motor; (2) toda Versión confirmada se puede leer íntegra (hash correcto) al final; (3) todo Blob sin referencias más de la gracia acaba borrado tras dos pasadas; (4) `RefCount` coincide con las referencias reales tras un mark.
 - Semilla registrada en cada fallo y reproducible; número de casos acotado en CI y ampliable por variable de entorno.
 - Si una propiedad falla, el issue no se cierra hasta corregir el GC (0063) o el alta (0055).
@@ -48,6 +49,16 @@ Escenario: carrera commit contra sweep
   Dado un Blob huérfano pasada la gracia
   Cuando un CommitVersion que lo deduplica y un sweep se ejecutan a la vez
   Entonces o el commit gana y el Blob se conserva, o el sweep gana y el commit devuelve BlobUnavailable; nunca una Versión apunta a un Blob borrado
+
+Escenario: intercalado sweep contra PUT
+  Dado un Blob H huérfano pasada la gracia
+  Cuando el sweep pone H en Deleting, un escritor que ya había reservado o reintenta termina el PUT de H, el sweep borra el objeto y la fila, y el escritor llama a ConfirmAsync
+  Entonces la confirmación devuelve Unavailable, no existe fila Present de H sin objeto y ningún CommitVersion posterior referencia H hasta que se vuelva a subir
+
+Escenario: objeto suelto contra reserva
+  Dado una reserva Pending de H cuyo PUT ha terminado y una entrada de H en StrayObject más antigua que la gracia
+  Cuando se ejecuta TryClaimStrayAsync
+  Entonces devuelve false y el objeto no se borra
 
 # Sin principal: el caso de permiso denegado no aplica a este issue (test).
 ```

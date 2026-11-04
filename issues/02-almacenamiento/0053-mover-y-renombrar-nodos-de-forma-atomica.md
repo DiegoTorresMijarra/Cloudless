@@ -16,6 +16,8 @@ Decisión del usuario: mover y renombrar son operaciones atómicas de metadatos 
 - Casos de uso `RenameNode` y `MoveNode` (también ambos a la vez) en `PATCH /api/nodes/{id}`.
 - Transacción con `LockTreeAsync`, validación con `TreePolicy` y reescritura de `NodeClosure` (0044).
 - Permisos: `move` sobre el Nodo y, al mover, `write` sobre el destino.
+- Bloqueos de storage.md §6.4: subárbol origen `FOR UPDATE`, destino `FOR SHARE` y comprobación de que sigue activo.
+- Si la política de versionado efectiva del destino es más estricta que la del subárbol, sin `confirm` responde `409 confirmation_required` con `affectedVersions` (mismo criterio que 0059; usa `PolicyChange` de 0042 y `CountRetentionCandidatesAsync` de 0045).
 - Eventos `NodeMoved` y `NodeRenamed`; auditoría `storage.node.moved` y `storage.node.renamed` con origen y destino.
 
 ## Fuera de alcance
@@ -62,6 +64,16 @@ Escenario: sin permiso en el destino
   Dado un Token de "lucia" con "move" sobre /Fotos y sin "write" sobre /Archivo
   Cuando mueve /Fotos/2026 a /Archivo
   Entonces responde 403 node_action_denied
+
+Escenario: mover a una carpeta con política más estricta
+  Dado "doc.txt" en /Fotos con 8 Versiones no actuales y /Archivo con override de 3 versiones (fijado con INodeVersioningOverrideRepository desde el harness)
+  Cuando se mueve /Fotos a /Archivo sin confirm
+  Entonces responde 409 confirmation_required con affectedVersions 5 y nada cambia; con confirm true responde 204
+
+Escenario: mover a una carpeta que se envía a la papelera a la vez
+  Dado /Archivo y una transacción concurrente que la marca Trashed con TrashSubtreeAsync (desde el harness)
+  Cuando se mueve /Fotos a /Archivo
+  Entonces o el movimiento termina antes y /Fotos queda también en la papelera, o responde 409 node_in_trash; nunca queda /Fotos activa bajo /Archivo en la papelera
 ```
 
 ## Tests requeridos
@@ -71,7 +83,7 @@ Escenario: sin permiso en el destino
 | Integración | Movimientos con PostgreSQL, invariantes de `NodeClosure` tras cada operación, movimientos concurrentes en el mismo Espacio |
 
 ## Notas de diseño
-- El subárbol movido hereda la política de versionado del nuevo destino; la retención la aplica en su siguiente pasada (0060).
+- El subárbol movido hereda la política de versionado del nuevo destino; la retención la aplica en su siguiente pasada (0060). Pedir confirmación cuando es más estricta es decisión local (storage.md §6.4).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

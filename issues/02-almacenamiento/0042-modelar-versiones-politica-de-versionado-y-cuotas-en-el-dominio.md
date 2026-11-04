@@ -14,13 +14,13 @@ Completa el dominio de Storage con lo que decide el usuario para E2: Versiones d
 
 ## Alcance
 - `FileVersion` (`BlobHash`, `Size`, `SourceMTime`, `UploadedAt`, `UploadedBy` como `PrincipalRef`, `DeviceId?`, `IsCurrent`, `SupersededAt?`, `RestoredFromVersionId?`) y `BlobHash` (SHA-256 hexadecimal en minúsculas, validado).
-- `VersionHistory`: dado el conjunto de Versiones de un `File` y una Versión entrante, decide `Created` (y cuál es la actual por la clave (`SourceMTime`, `UploadedAt`, `Id`)), `Unchanged` (mismo Blob que la actual) o `Superseded` (versionado desactivado y clave menor); con versionado desactivado indica qué Versión se reemplaza. Fija `SupersededAt`.
+- `VersionHistory`: dado el conjunto de Versiones de un `File` y una Versión entrante, decide `Created` (y cuál es la actual por la clave (`SourceMTime`, `UploadedAt`, `Id`)), `Unchanged` (mismo Blob que la actual, o ya existe una Versión con el mismo (`BlobHash`, `SourceMTime`): idempotencia ante reintentos) o `Superseded` (versionado desactivado y clave menor); con versionado desactivado indica qué Versión se reemplaza. Fija `SupersededAt`.
 - Restauración: Versión nueva con el mismo Blob, `SourceMTime = now` y `RestoredFromVersionId`; `version_already_current` si el Blob es el de la actual.
 - `VersioningPolicy` (`Enabled`, `MaxVersions?`, `MaxAgeDays?`, rangos de §2.5) y `EffectivePolicyResolver` (override más cercano o política del Espacio, a partir de la cadena de ancestros recibida como parámetro).
 - `RetentionEvaluator`: dado el historial y la política efectiva, devuelve las Versiones no actuales que se purgan (posición > `MaxVersions` o `SupersededAt <= now - MaxAgeDays`; todas las no actuales si `Enabled = false`). Nunca la actual.
 - `PolicyChange`: indica si una política nueva es más estricta que la anterior (para pedir confirmación en 0059).
 - Errores de dominio `invalid_policy`, `version_already_current` y `quota_exceeded`.
-- `Quota` y `UsageChange`: comprobación "cabe / no cabe" y detección de cruce de los umbrales 80 % y 100 % (con `WarnedAt`).
+- `Quota` y `UsageChange`: comprobación "cabe / no cabe" con **delta neto** (un reemplazo resta el tamaño reemplazado antes de comprobar) y umbrales con `WarnedThreshold` (80/100) según storage.md §2.6: el 100 % se avisa al llenar exactamente la cuota o al rechazar una Versión; bajar del 100 % deja 80 y bajar del 80 % lo limpia.
 
 ## Fuera de alcance
 - Persistencia (0045). Casos de uso de alta (0055), cuotas (0056), retención (0060).
@@ -68,9 +68,24 @@ Escenario: cuota excedida
   Entonces el resultado es quota_exceeded y el uso no cambia
 
 Escenario: cruce del 80 %
-  Dado una cuota de 100 bytes con 70 usados y WarnedAt vacío
+  Dado una cuota de 100 bytes con 70 usados y WarnedThreshold vacío
   Cuando se añaden 15 bytes
   Entonces se informa el cruce del 80 % una sola vez
+
+Escenario: reintento de la misma Versión no actual
+  Dado un File con Versión actual de SourceMTime 10:00 y una no actual con Blob H y SourceMTime 09:00
+  Cuando vuelve a llegar una Versión con Blob H y SourceMTime 09:00
+  Entonces el resultado es Unchanged y no se crea Versión
+
+Escenario: reemplazo con la cuota casi llena
+  Dado una cuota de 100 bytes con 95 usados, el versionado desactivado y una Versión actual de 10 bytes
+  Cuando llega una Versión nueva de 10 bytes
+  Entonces el delta neto es 0, cabe y el uso sigue en 95
+
+Escenario: aviso del 100 % por rechazo
+  Dado una cuota de 100 bytes con 95 usados y WarnedThreshold 80
+  Cuando se evalúa añadir 10 bytes
+  Entonces el resultado es quota_exceeded y se informa el aviso del 100 % una sola vez
 
 # Sin principal: el caso de permiso denegado no aplica a este issue.
 ```

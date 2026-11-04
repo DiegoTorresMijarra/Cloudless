@@ -18,6 +18,8 @@ ADR-0006 fija PostgreSQL con EF Core, un esquema por módulo, una tabla de claus
 - Restricciones: único `Space.NormalizedName`; único Espacio `Personal` por propietario; índice único parcial (`ParentId`, `NormalizedName`) donde `State = Active`; un único Nodo raíz por Espacio; único (`SpaceId`, `DeviceId`) entre `DeviceRoot` activos; concurrencia optimista por `xmin`.
 - `NodeClosure`: inserción al crear (copia de la del padre + `(n, n, 0)`), reescritura del subárbol al mover (borrar ancestros externos e insertar el producto cartesiano), consultas de ancestros por `Depth` y de pertenencia a subárbol.
 - `LockTreeAsync` con `pg_advisory_xact_lock` sobre el Espacio.
+- Primitivas del protocolo de bloqueo de [storage.md §6.4](../../docs/modules/storage.md#64-crear-mover-y-renombrar-nodos): `LockParentForInsertAsync` (`FOR SHARE` del padre y comprobación de `Active` bajo el bloqueo), `LockForUpdateAsync` (una fila) y `LockSubtreeForUpdateAsync` (`FOR UPDATE` del subárbol en orden de `Id`); las operaciones de papelera cambian el estado con una sentencia posterior a la toma de bloqueos, que relee `NodeClosure`.
+- Columna `Node.PurgeStartedAt`.
 - Operaciones de papelera sobre el subárbol (`TrashSubtreeAsync`, `RestoreSubtreeAsync`) y listado paginado por `NormalizedName` (keyset).
 - Registro del módulo en el Host (`AddStorageModule`) y aplicación de migraciones al arrancar (mismo criterio que 0017).
 
@@ -55,6 +57,16 @@ Escenario: conflicto de concurrencia optimista
   Dado dos cargas del mismo Espacio
   Cuando ambas lo actualizan
   Entonces la segunda falla con un error de concurrencia
+
+Escenario: un hijo confirmado mientras se espera el bloqueo de la papelera
+  Dado una transacción A que tiene LockParentForInsertAsync sobre "Fotos" e inserta un hijo sin confirmar
+  Cuando una transacción B ejecuta LockSubtreeForUpdateAsync y TrashSubtreeAsync sobre "Fotos" y A confirma
+  Entonces B espera a A y el hijo nuevo también queda Trashed
+
+Escenario: insertar bajo un padre que se acaba de enviar a la papelera
+  Dado una transacción B que ha marcado "Fotos" como Trashed y aún no ha confirmado
+  Cuando una transacción A llama a LockParentForInsertAsync sobre "Fotos" y B confirma
+  Entonces A espera a B y recibe node_in_trash
 
 # Sin principal: el caso de permiso denegado no aplica a este issue.
 ```

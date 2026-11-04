@@ -5,7 +5,7 @@ epica: E2 Almacenamiento
 tipo: feature
 tamaño: S
 adrs: [ADR-0007, ADR-0008]
-depende_de: [0056, 0057, 0067]
+depende_de: [0051, 0056, 0057, 0067]
 estado: pendiente
 ---
 
@@ -47,6 +47,11 @@ Escenario: permiso denegado
   Dado un admin y un origen con rol admin
   Cuando intenta reasignar sus Espacios
   Entonces responde 403 user_not_manageable y se audita storage.access.denied
+
+Escenario: la reconciliación no deshace la reasignación
+  Dado "lucia" desactivada cuyos Espacios se han reasignado a "pablo"
+  Cuando se ejecuta la reconciliación
+  Entonces "lucia" sigue sin Espacios propios
 ```
 
 ## Tests requeridos
@@ -56,7 +61,7 @@ Escenario: permiso denegado
 | Integración | Reasignación con PostgreSQL y usuarios reales desactivados (0033) |
 
 ## Notas de diseño
-- El Espacio personal reasignado pasa a compartido (decisión local); si el usuario se reactiva, la reconciliación le crea uno nuevo.
+- El Espacio personal reasignado pasa a compartido (decisión local). Mientras el usuario siga `Deactivated`, la reconciliación **no** le crea otro (0051); si se reactiva, vuelve a ser `Active` y la reconciliación le crea uno nuevo.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

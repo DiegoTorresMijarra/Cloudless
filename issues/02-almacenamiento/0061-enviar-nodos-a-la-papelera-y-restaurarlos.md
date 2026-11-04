@@ -16,7 +16,9 @@ La papelera es el estado de un Nodo borrado lógicamente (glosario); las Version
 - `TrashNode` (`DELETE /api/nodes/{id}`): raíz de papelera y subárbol activo con el mismo `TrashRootId`; permiso `delete`.
 - `ListTrash` (`GET /api/spaces/{id}/trash`): raíces con ruta original, autor, fecha, tamaño y caducidad; filtrado por `read` de cada entrada.
 - `RestoreFromTrash` (`POST /api/trash/{nodeId}/restore`, `newName` opcional): permisos `restore` sobre el Nodo y `write` sobre el padre original.
-- Errores: `node_in_trash`, `root_node_immutable`, `not_in_trash`, `not_a_trash_root`, `parent_in_trash`, `name_conflict`, `invalid_name`.
+- Errores: `device_root_conflict`, `node_in_trash`, `root_node_immutable`, `not_in_trash`, `not_a_trash_root`, `parent_in_trash`, `name_conflict`, `invalid_name`.
+- Protocolo de bloqueo de storage.md §6.4 en `TrashNode` y `RestoreFromTrash` (`LockTreeAsync`, `LockSubtreeForUpdateAsync` y marcado con una sentencia posterior a los bloqueos; padre de la restauración con `FOR SHARE`).
+- `DeviceRoot` restaurado cuando su Dispositivo ya tiene otro activo en el Espacio: `409 device_root_conflict`.
 - Fachada `IStorageIngestion.TrashAsync`.
 - Eventos `NodeTrashed` y `NodeRestored`; auditoría `storage.node.trashed` y `storage.node.restored`.
 
@@ -64,6 +66,21 @@ Escenario: Nodo raíz
   Dado el Nodo raíz del Espacio
   Cuando se llama a DELETE /api/nodes/{id}
   Entonces responde 409 root_node_immutable
+
+Escenario: subida concurrente al enviar a la papelera
+  Dado una Ejecución que confirma Versiones nuevas en "Fotos/2026" con IStorageIngestion
+  Cuando "lucia" envía "Fotos" a la papelera a la vez
+  Entonces, al terminar ambas, ningún Nodo activo tiene un ancestro en la papelera: cada Versión confirmada queda en la papelera con "Fotos" o su commit devolvió node_in_trash
+
+Escenario: crear una carpeta mientras se envía el padre a la papelera
+  Dado dos peticiones simultáneas: POST /api/nodes/{Fotos}/folders y DELETE /api/nodes/{Fotos}
+  Cuando ambas terminan
+  Entonces o la carpeta nueva está en la papelera con "Fotos" o la creación respondió 409 node_in_trash
+
+Escenario: restaurar un DeviceRoot duplicado
+  Dado un DeviceRoot en la papelera y otro DeviceRoot activo del mismo Dispositivo en el Espacio (creado con el harness)
+  Cuando se restaura el primero
+  Entonces responde 409 device_root_conflict y nada cambia
 ```
 
 ## Tests requeridos

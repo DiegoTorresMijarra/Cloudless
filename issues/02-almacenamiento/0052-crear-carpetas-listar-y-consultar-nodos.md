@@ -16,6 +16,7 @@ Operaciones básicas del árbol sobre la API, base del explorador de E5 y de la 
 - Casos de uso `CreateFolder`, `GetNode` (con migas de pan desde `NodeClosure` y política efectiva) y `ListChildren` (paginación keyset por `NormalizedName`, `limit` hasta `ListPageMaxSize`, resumen de la Versión actual de los `File`).
 - Endpoints `GET /api/nodes/{id}`, `GET /api/nodes/{id}/children`, `POST /api/nodes/{id}/folders`.
 - Fachada `IStorageIngestion.EnsureFolderPathAsync` (crea las carpetas intermedias de una ruta relativa; `name_conflict` si un segmento es un `File`).
+- Protocolo de bloqueo de storage.md §6.4 en `CreateFolder` y `EnsureFolderPathAsync` (`LockParentForInsertAsync` sobre cada padre).
 - Evento `NodeCreated`; auditoría `storage.node.created`.
 
 ## Fuera de alcance

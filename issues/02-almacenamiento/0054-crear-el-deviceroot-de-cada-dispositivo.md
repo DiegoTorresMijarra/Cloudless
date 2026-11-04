@@ -16,7 +16,8 @@ Decisión del usuario: el `DeviceRoot` se crea automáticamente al vincular un D
 - Caso de uso `EnsureDeviceRoot(deviceId, parentNodeId?)`, idempotente por (Espacio, Dispositivo): sin destino, bajo el Nodo raíz del Espacio personal del usuario del Dispositivo; nombre del Dispositivo con sufijo ` (2)`, ` (3)`… si colisiona.
 - Manejador de `DeviceLinked`.
 - Fachada `IDeviceRootProvisioning.EnsureDeviceRootAsync(principal, deviceId, parentNodeId)` para E4 (exige `backup.manage` sobre el padre y que el Dispositivo sea del usuario del principal).
-- `ReconcileWithIdentity` ampliado: Dispositivos activos sin ningún `DeviceRoot`.
+- `ReconcileWithIdentity` ampliado: Dispositivos activos sin ningún `DeviceRoot` (un `DeviceRoot` en la papelera cuenta: no se crea otro).
+- `DeviceRoot` en la papelera (storage.md §6.3): `EnsureDeviceRoot` en ese Espacio responde `409 device_root_in_trash`.
 - Evento `DeviceRootCreated`; auditoría `storage.device_root.created`.
 
 ## Fuera de alcance
@@ -58,6 +59,11 @@ Escenario: evento perdido
   Dado un Dispositivo activo sin DeviceRoot
   Cuando se reinicia el Host
   Entonces la reconciliación lo crea
+
+Escenario: DeviceRoot en la papelera
+  Dado el DeviceRoot "Móvil de Lucía" en estado Trashed (con INodeRepository.TrashSubtreeAsync desde el harness)
+  Cuando se ejecuta la reconciliación y después EnsureDeviceRootAsync en ese Espacio
+  Entonces la reconciliación no crea otro DeviceRoot y EnsureDeviceRootAsync responde device_root_in_trash
 ```
 
 ## Tests requeridos

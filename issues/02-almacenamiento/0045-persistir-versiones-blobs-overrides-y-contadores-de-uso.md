@@ -16,7 +16,8 @@ ADR-0004 guarda `Node → FileVersion → Blob(hash)` en PostgreSQL y exige inte
 - Puertos `IFileVersionRepository`, `INodeVersioningOverrideRepository`, `IBlobIndex` (sin las operaciones de GC, que llegan en 0063), `IUsageCounterStore` e `IUserQuotaRepository` (firmas de §3.1).
 - Migración con `FileVersion`, `Blob`, `NodeVersioningOverride`, `UserQuota` y `UsageCounter`.
 - Índice único parcial "como mucho una `IsCurrent` por `NodeId`"; índices por `BlobHash` y por `UploadedByUserId`.
-- `IBlobIndex.RegisterAsync` (resultado `Registered`, `AlreadyPresent` o `Unavailable`), `LockAsync` (`SELECT … FOR UPDATE`), `AddReferenceAsync` (`RefCount++`, `OrphanedAt = null`) y `RemoveReferenceAsync`.
+- Estados del Blob `Pending`, `Present` y `Deleting` y columna `ReservedAt`.
+- `IBlobIndex.ReserveAsync` (antes del PUT, con la fila bloqueada: sin fila → `Pending`; `Pending` → renueva `ReservedAt`; `Present` → `AlreadyPresent`; `Deleting` → `Unavailable`) y `ConfirmAsync` (después del PUT: `Pending`/`Present` → `Present`; sin fila o `Deleting` → `Unavailable`; **nunca inserta**), `LockAsync` (`SELECT … FOR UPDATE`), `AddReferenceAsync` (`RefCount++`, `OrphanedAt = null`) y `RemoveReferenceAsync`.
 - `IUsageCounterStore.TryAddAsync` como actualización condicional atómica (`UPDATE … SET UsedBytes = UsedBytes + @d WHERE … AND (@quota IS NULL OR UsedBytes + @d <= @quota) RETURNING …`), `SubtractAsync` y `RecomputeAsync` (suma de `FileVersion.Size`).
 - `FindNearestAsync` del override por `NodeClosure` (ancestro más cercano).
 
@@ -30,15 +31,25 @@ Escenario: una sola Versión actual por File
   Cuando se intenta guardar otra Versión actual sin desmarcar la anterior
   Entonces la base de datos la rechaza
 
-Escenario: registrar un Blob ya presente
+Escenario: reservar un Blob ya presente
   Dado un Blob H en estado Present
-  Cuando se llama a RegisterAsync con H
+  Cuando se llama a ReserveAsync con H
   Entonces devuelve AlreadyPresent y no duplica la fila
 
-Escenario: registrar un Blob que se está borrando
+Escenario: reservar un Blob que se está borrando
   Dado un Blob H en estado Deleting
-  Cuando se llama a RegisterAsync con H
+  Cuando se llama a ReserveAsync con H
   Entonces devuelve Unavailable
+
+Escenario: confirmar sin reserva
+  Dado que no existe fila para el Blob H (o está en Deleting)
+  Cuando se llama a ConfirmAsync con H
+  Entonces devuelve Unavailable y no inserta ninguna fila
+
+Escenario: reservar y confirmar
+  Dado que no existe fila para el Blob H
+  Cuando se llama a ReserveAsync y después a ConfirmAsync
+  Entonces la fila pasa de Pending a Present
 
 Escenario: contador sin superar la cuota con commits concurrentes
   Dado un contador con cuota de 100 bytes y 0 usados

@@ -5,7 +5,7 @@ epica: E2 Almacenamiento
 tipo: feature
 tamaño: M
 adrs: [ADR-0004, ADR-0012, ADR-0013, ADR-0005]
-depende_de: [0046, 0052]
+depende_de: [0046, 0052, 0054]
 estado: pendiente
 ---
 
@@ -13,8 +13,8 @@ estado: pendiente
 Núcleo de ADR-0004: el contenido se guarda una vez por hash y la Versión se crea en PostgreSQL en una transacción. Ingest (E4) llamará a esta fachada al completar una subida tus (ADR-0012) y al responder `link` en el manifiesto (ADR-0013). Decisión del usuario sobre conflictos: se guardan ambas Versiones y la actual es la de mayor `SourceMTime`. Ver [storage.md §6.5](../../docs/modules/storage.md#65-alta-de-versión-y-conflictos-entre-dispositivos).
 
 ## Alcance
-- Fachada `IStorageIngestion` en `Storage.Contracts`: `IsBlobAvailableAsync`, `StoreBlobAsync` (`PutAsync` y después `RegisterAsync`; `Unavailable` si el Blob está `Deleting`; `hash_mismatch` si el contenido no coincide con el hash declarado), `CommitVersionAsync` y `GetCurrentHashAsync`.
-- `CommitVersion` en una transacción, en el orden de §6.5: bloqueo del Blob, `File` por nombre (creado si no existe), `Unchanged`, política efectiva, contadores de uso (sin límite todavía: la comprobación de cuota llega en 0056), Versión e `IsCurrent`, referencia al Blob y reemplazo si el versionado está desactivado.
+- Fachada `IStorageIngestion` en `Storage.Contracts`: `IsBlobAvailableAsync`, `StoreBlobAsync` (reserva `ReserveAsync` **antes** del `PutAsync` y confirmación `ConfirmAsync` después, storage.md §6.5; `AlreadyPresent` sin subir si ya está `Present`; `Unavailable` reintentable si el Blob está `Deleting` o la confirmación no encuentra la reserva; `hash_mismatch` si el contenido no coincide con el hash declarado), `CommitVersionAsync` y `GetCurrentHashAsync`.
+- `CommitVersion` en una transacción, en el orden de §6.5: bloqueo del Blob (debe estar `Present`), `LockParentForInsertAsync` del padre, `File` por nombre (creado en un *savepoint*; si otro commit lo creó a la vez, se reintenta la búsqueda en lugar de devolver `NameConflict`), bloqueo `FOR UPDATE` del `File`, `Unchanged` (mismo Blob que la actual o mismo (`BlobHash`, `SourceMTime`) que cualquier Versión), política efectiva, contadores de uso con delta neto (sin límite todavía: la comprobación de cuota llega en 0056), Versión e `IsCurrent`, referencia al Blob y reemplazo si el versionado está desactivado.
 - Resultados de `CommitVersionAsync`: `Created`, `Unchanged`, `Superseded`, `BlobUnavailable`, `NameConflict`, `Denied` (y `QuotaExceeded` desde 0056).
 - Permiso `write` sobre el padre.
 - Eventos `FileVersionCreated` y `FileVersionPurged` (motivo `Replaced`); auditoría `storage.version.created`.
@@ -64,8 +64,28 @@ Escenario: nombre ocupado por una carpeta
   Cuando se confirma un fichero "a.jpg" en el mismo padre
   Entonces el resultado es NameConflict
 
+Escenario: dos commits crean a la vez el mismo File nuevo
+  Dado la carpeta "Docs" sin "nota.txt"
+  Cuando dos Dispositivos confirman a la vez "nota.txt" con Blobs distintos
+  Entonces existe un único File "nota.txt" con dos Versiones, una sola actual, y ningún commit devuelve NameConflict
+
+Escenario: reintento tras perder la respuesta
+  Dado "doc.txt" con una Versión no actual de Blob H y SourceMTime 09:00
+  Cuando se confirma otra vez H con SourceMTime 09:00
+  Entonces el resultado es Unchanged y el uso no cambia
+
+Escenario: alta bajo una carpeta que se envía a la papelera a la vez
+  Dado una Ejecución que confirma "Móvil/DCIM/a.jpg" mientras otra transacción envía "DCIM" a la papelera con TrashSubtreeAsync (desde el harness)
+  Cuando ambas terminan
+  Entonces o "a.jpg" queda también en la papelera, o el commit devuelve node_in_trash; nunca queda un Nodo activo bajo "DCIM" en la papelera
+
+Escenario: el GC empieza a borrar el Blob durante la subida
+  Dado una reserva Pending del Blob H y un PUT en curso
+  Cuando la fila de H pasa a Deleting antes de la confirmación (forzado desde el harness)
+  Entonces StoreBlobAsync devuelve Unavailable y no queda ninguna fila Present de H
+
 Escenario: permiso denegado
-  Dado un Dispositivo de "lucia" y una carpeta fuera de su DeviceRoot
+  Dado un Dispositivo de "lucia" con su DeviceRoot (0054) y una carpeta fuera de él
   Cuando confirma una Versión allí
   Entonces el resultado es Denied y se audita storage.access.denied
 ```

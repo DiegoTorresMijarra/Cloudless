@@ -16,7 +16,7 @@ Decisión del usuario: miniaturas WebP de lado máximo 256 px (S) y 1024 px (M),
 - Puerto `IThumbnailGenerator` y adaptador en `Storage.Infrastructure` con la biblioteca aprobada en Q41.
 - Tablas `Thumbnail` y `ThumbnailTask`; `IThumbnailRepository`.
 - Manejador interno de `FileVersionCreated`: encola una tarea por Blob nuevo (idempotente).
-- Trabajador `ProcessThumbnails` en `DeviceCloud.Jobs` (`FOR UPDATE SKIP LOCKED`): `Probe`, generación S y M (orientación EXIF, sin metadatos, sin ampliar), almacenamiento como Blobs con `StoreBlob`, límites `Thumbnails.MaxSourceBytes`, `Thumbnails.MaxSourcePixels` y `Thumbnails.TimeoutSeconds`, reintentos con espera hasta `MaxAttempts`.
+- Trabajador `ProcessThumbnails` en `DeviceCloud.Jobs` (`FOR UPDATE SKIP LOCKED`): `Probe`, generación S y M (orientación EXIF, sin metadatos, sin ampliar), almacenamiento como Blobs con `StoreBlob` (reserva antes del PUT) y registro de las filas `Thumbnail` en una transacción que bloquea el Blob WebP y exige `Present`, límites `Thumbnails.MaxSourceBytes`, `Thumbnails.MaxSourcePixels` y `Thumbnails.TimeoutSeconds`, reintentos con espera hasta `MaxAttempts`.
 - `GetThumbnail` (`GET /api/nodes/{id}/thumbnail?size=s|m&versionId=`): `read` para la actual, `history` para una anterior; `404 thumbnail_not_available` con `status`; `Cache-Control: private` y `ETag`.
 - GC: `Thumbnail.ThumbBlobHash` cuenta como referencia en el mark; el sweep de un Blob borra sus filas `Thumbnail` y `ThumbnailTask`; el modelo de 0064 se amplía con miniaturas.
 

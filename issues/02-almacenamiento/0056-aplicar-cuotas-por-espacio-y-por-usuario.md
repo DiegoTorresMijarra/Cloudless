@@ -14,7 +14,8 @@ Decisión del usuario (Q3): tamaño lógico, todas las Versiones y la papelera c
 
 ## Alcance
 - Comprobación atómica de ambas cuotas en `CommitVersion` (`TryAddAsync`); `QuotaExceeded(scope)` deshace la transacción.
-- Umbrales: `QuotaThresholdReached` al cruzar el 80 % y al llegar al 100 %, una vez por cruce (`WarnedAt`).
+- Umbrales con `WarnedThreshold` (storage.md §2.6): `QuotaThresholdReached(80)` al cruzar el 80 %; `QuotaThresholdReached(100)` una vez, al llenar exactamente la cuota o al rechazar la primera Versión por `quota_exceeded`.
+- Delta neto en el reemplazo con el versionado desactivado.
 - `GetMyStorage` (`GET /api/me/storage`), `GetUserStorage` (`GET /api/admin/users/{id}/storage`), `SetUserQuota` (`PUT /api/admin/users/{id}/quota`).
 - `RecomputeUsage` como caso de uso (su programación llega con 0060); auditoría `storage.usage.drift_corrected`.
 - Auditoría `storage.quota.changed` y `storage.quota.exceeded`.
@@ -69,6 +70,16 @@ Escenario: deriva corregida
   Dado un contador alterado a mano en la base
   Cuando se ejecuta RecomputeUsage
   Entonces el contador vuelve a la suma real y se audita storage.usage.drift_corrected
+
+Escenario: aviso del 100 % al rechazar
+  Dado un Espacio con cuota 100 MB, 95 MB usados y el aviso del 80 % ya emitido
+  Cuando se rechazan dos Versiones de 10 MB por cuota
+  Entonces se publica QuotaThresholdReached con 100 una sola vez
+
+Escenario: reemplazo sin versionado con la cuota llena
+  Dado un Espacio con el versionado desactivado, cuota 100 MB, 100 MB usados y "doc.txt" de 10 MB
+  Cuando se confirma una versión nueva de "doc.txt" de 10 MB
+  Entonces se crea y el uso sigue en 100 MB
 ```
 
 ## Tests requeridos

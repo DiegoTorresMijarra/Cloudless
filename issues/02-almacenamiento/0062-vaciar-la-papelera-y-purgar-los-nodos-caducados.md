@@ -16,6 +16,7 @@ Decisión del usuario: papelera de 30 días por defecto; las Versiones de Nodos 
 - `PurgeTrashedNode` (`DELETE /api/trash/{nodeId}` con `confirm`), permiso `delete`; `409 not_in_trash`, `409 not_a_trash_root`, `409 confirmation_required`.
 - `EmptyTrash` (`POST /api/spaces/{id}/trash/empty` con `confirm`), permiso `admin` sobre el Nodo raíz.
 - `PurgeExpiredTrash`: trabajo diario registrado en la infraestructura de 0060; raíces con `TrashedAt + TrashDays < ahora`.
+- Bloqueos de storage.md §6.4; el primer lote marca `PurgeStartedAt` en la raíz y la raíz se borra en el último; `RestoreFromTrash` sobre una raíz con `PurgeStartedAt` responde `409 purge_in_progress` (0061 se amplía con este error).
 - Purga por lotes con `PurgeTrashedSubtreeAsync`: Versiones, `RemoveReferenceAsync`, descuento de cuota, `NodeClosure` y Nodos.
 - Eventos `NodePurged` y `FileVersionPurged` (motivo `Trash`); auditoría `storage.node.purged`, `storage.trash.emptied` y `storage.trash.expired` (agregada).
 
@@ -58,6 +59,16 @@ Escenario: purga grande interrumpida
   Dado una raíz de papelera con 20.000 Nodos y el proceso se detiene a mitad
   Cuando se vuelve a ejecutar PurgeExpiredTrash
   Entonces termina la purga sin errores y los contadores cuadran con RecomputeUsage
+
+Escenario: restaurar durante la purga
+  Dado una purga de "Fotos" que ha procesado su primer lote
+  Cuando "lucia" llama a POST /api/trash/{Fotos}/restore
+  Entonces responde 409 purge_in_progress y la purga termina sin dejar Nodos huérfanos
+
+Escenario: restaurar y purgar a la vez
+  Dado "Docs" en la papelera
+  Cuando llegan a la vez la restauración y DELETE /api/trash/{Docs} con confirm true
+  Entonces una de las dos gana entera: o "Docs" queda activa con todas sus Versiones, o desaparece entera; nunca a medias
 ```
 
 ## Tests requeridos

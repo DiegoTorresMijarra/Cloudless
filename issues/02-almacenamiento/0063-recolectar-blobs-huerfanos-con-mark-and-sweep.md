@@ -14,7 +14,8 @@ ADR-0004 exige un GC de Blobs con periodo de gracia y advierte del riesgo de per
 
 ## Alcance
 - Operaciones de GC de `IBlobIndex`: `CountReferencesAsync`, `MarkAsync`, `ListSweepCandidatesAsync`, `TryBeginDeleteAsync` (bloqueo de la fila, recuento bajo bloqueo, `Deleting`), `CompleteDeleteAsync`, `RecordStraysAsync`, `TryClaimStrayAsync`; tabla `StrayObject`.
-- Caso de uso `CollectGarbage`: mark (corrige `RefCount` y registra la deriva), sweep de huérfanos pasada la gracia, detección y borrado de objetos sueltos con `IBlobStore.ListAsync`.
+- Caso de uso `CollectGarbage`: mark (corrige `RefCount` y registra la deriva), sweep de huérfanos `Present` pasada la gracia (los `Pending` nunca son candidatos), reservas `Pending` abandonadas (`TryBeginDeleteAbandonedAsync`), detección y borrado de objetos sueltos con `IBlobStore.ListAsync` (un hash con fila `Pending` no es suelto).
+- Invariante y razonamiento de storage.md §6.9 ("Por qué no pierde datos"), incluida la reserva antes del PUT de 0045/0055.
 - Punto de extensión `IBlobHoldProvider` en `Storage.Contracts` (sin implementaciones en E2; [Q45](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 - Registro del trabajo en la infraestructura de 0060 (diario, después de retención y papelera) y tipo `gc` (`POST /api/admin/storage/maintenance/gc`).
 - Auditoría `storage.gc.completed` con estadísticas (marcados, desmarcados, borrados, bytes, sueltos, deriva).
@@ -51,7 +52,7 @@ Escenario: objeto suelto
 
 Escenario: objeto suelto que se registra a tiempo
   Dado un objeto suelto anotado hace 8 días
-  Cuando, justo antes del sweep, StoreBlobAsync registra su fila
+  Cuando, justo antes del sweep, StoreBlobAsync reserva su fila (Pending)
   Entonces el GC no lo borra
 
 Escenario: lanzamiento manual denegado
@@ -63,6 +64,16 @@ Escenario: el motor falla al borrar
   Dado un IBlobStore que falla en DeleteAsync
   Cuando se ejecuta el sweep
   Entonces la fila queda en Deleting, la siguiente pasada reintenta el borrado y ninguna Versión puede referenciar ese Blob mientras tanto
+
+Escenario: el sweep no ve reservas en curso
+  Dado una reserva Pending del Blob H hace 1 hora y su objeto ya subido
+  Cuando se ejecuta CollectGarbage pasada la gracia de otros Blobs
+  Entonces H no se marca, no se considera suelto y no se borra
+
+Escenario: reserva abandonada
+  Dado una reserva Pending del Blob H con ReservedAt hace 8 días
+  Cuando se ejecuta CollectGarbage
+  Entonces el objeto y la fila de H se borran, y una ConfirmAsync tardía de H devuelve Unavailable
 ```
 
 ## Tests requeridos

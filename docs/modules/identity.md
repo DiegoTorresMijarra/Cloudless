@@ -189,7 +189,7 @@ public interface IIdentitySettings
 
 public interface IIdentityEventPublisher
 {
-    Task PublishAsync(IIdentityEvent @event, CancellationToken ct);   // ver §7 y Q27
+    Task PublishAsync(IIdentityEvent @event, CancellationToken ct);   // ver §7; mecanismo decidido en Q36
 }
 ```
 
@@ -284,7 +284,7 @@ public sealed record CurrentPrincipal(
 | Argon2id | `DeviceCloud.Identity.Infrastructure` | `IPasswordHasher` | Biblioteca pendiente de [Q21](../research/04-handoff-especificador.md#preguntas-abiertas) |
 | Generador de secretos | `DeviceCloud.Identity.Infrastructure` | `ISecretGenerator` | `RandomNumberGenerator` y `SHA256` de .NET |
 | Ajustes desde configuración | `DeviceCloud.Identity.Infrastructure` | `IIdentitySettings` | `IOptionsMonitor` con validación al arrancar ([Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
-| Publicador de eventos en proceso | `DeviceCloud.Identity.Infrastructure` | `IIdentityEventPublisher` | Despacho síncrono a manejadores registrados en DI tras el commit ([Q27](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Publicador de eventos en proceso | `DeviceCloud.Identity.Infrastructure` | `IIdentityEventPublisher` | Despacho síncrono a los `IIdentityEventHandler<T>` registrados en DI tras el commit; sin outbox ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
 | **OpenIddict** (servidor y validación) | `DeviceCloud.Adapters.Identity.OpenIddict` | `IIdentityProvider` | OpenIddict 7.x (ADR-0008); almacenes EF Core con prefijo `oidc_`; endpoints `/connect/*` en modo *passthrough* que llaman a `IIdentityGrantService` |
 | Auditoría mínima | `DeviceCloud.Audit.Infrastructure` | `IAuditLog` | Tabla `audit.audit_entries`, solo inserción |
 | API REST | `DeviceCloud.Api` | casos de uso | Minimal APIs bajo `/api`; esquemas de autenticación (ver §6.1) |
@@ -439,7 +439,7 @@ Scopes OAuth definidos en E1: `openid`, `profile`, `offline_access`, `dc.api` (a
 | `DeviceRevoked` | DeviceId, UserId | E4 (cancelar subidas en curso) |
 | `TokenRevoked` | TokenId, OwnerUserId | E8 |
 
-Se publican tras el commit mediante `IIdentityEventPublisher`; en E1 no hay consumidores en otros módulos ([Q27](../research/04-handoff-especificador.md#preguntas-abiertas)).
+Se publican tras el commit mediante `IIdentityEventPublisher`; en E1 no hay consumidores en otros módulos. Mecanismo entre módulos (decisión del usuario en [Q36](../research/04-handoff-especificador.md#preguntas-abiertas), que concreta Q27): cada módulo define en su `Contracts` sus eventos y su interfaz de manejador (`IIdentityEventHandler<T>`); el publicador despacha en proceso **tras el commit**; el fallo de un manejador se registra y no afecta al caso de uso; los manejadores son **idempotentes** y cada consumidor tiene una **reconciliación periódica** que repara los eventos perdidos. **Sin outbox**: si el proceso cae entre el commit y el despacho, el evento se pierde hasta la reconciliación. Lo implementa el issue 0048.
 
 ### 7.2 Catálogo de eventos de auditoría de E1
 

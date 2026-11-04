@@ -378,7 +378,7 @@ public interface IBlobHoldProvider
     Task<bool> IsHeldAsync(string sha256, CancellationToken ct);
 }
 
-// Manejadores de eventos de Storage (mecanismo de Q36).
+// Manejadores de eventos de Storage (mecanismo decidido en Q36).
 public interface IStorageEventHandler<in TEvent> where TEvent : IStorageEvent
 {
     Task HandleAsync(TEvent @event, CancellationToken ct);
@@ -415,7 +415,7 @@ public interface IAuthorizationService
 | **S3** | `DeviceCloud.Adapters.BlobStore.S3` | `IBlobStore` | AWS SDK for .NET, path-style, perfiles SeaweedFS y RustFS. Esqueleto en 0001; producción en 0047, **tras la decisión de S1** (0002) |
 | Generador de miniaturas | `DeviceCloud.Storage.Infrastructure` | `IThumbnailGenerator` | Biblioteca pendiente del spike 0065 ([Q41](../research/04-handoff-especificador.md#preguntas-abiertas)); propuesta provisional: SkiaSharp para JPEG, PNG y WebP |
 | Ajustes desde configuración | `DeviceCloud.Storage.Infrastructure` | `IStorageSettings` | `IOptionsMonitor` validado al arrancar (sección `Storage`) |
-| Publicador de eventos en proceso | `DeviceCloud.Storage.Infrastructure` | `IStorageEventPublisher` | Despacho tras el commit a los `IStorageEventHandler<T>` registrados ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Publicador de eventos en proceso | `DeviceCloud.Storage.Infrastructure` | `IStorageEventPublisher` | Despacho tras el commit a los `IStorageEventHandler<T>` registrados; sin outbox ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
 | Autorización provisional | `DeviceCloud.Authorization.Application` / `Infrastructure` | `IAuthorizationService` | Reglas de §5.1; usa solo `Storage.Contracts` e `Identity.Contracts`. E3 la sustituye |
 | API REST | `DeviceCloud.Api` | casos de uso | Minimal APIs bajo `/api` (§9) |
 | Trabajos de mantenimiento y cola de miniaturas | `DeviceCloud.Jobs` | casos de uso | `BackgroundService` + `PeriodicTimer`, un trabajo a la vez por tipo con `IMaintenanceLock`. Sin bibliotecas de planificación nuevas **(decisión local)** |
@@ -674,7 +674,7 @@ La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato
 | `FileVersionPurged` | VersionId, NodeId, BlobHash, Reason{Retention, Manual, Trash, Replaced, SpaceDeleted} | E10, E11 |
 | `QuotaThresholdReached` | ScopeType, ScopeId, Percent{80,100}, UsedBytes, QuotaBytes | E9 |
 
-Se publican tras el commit con `IStorageEventPublisher` y se consumen con `IStorageEventHandler<T>` ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas)). Storage consume de Identity `UserCreated`, `UserDeactivated`, `UserReactivated` y `DeviceLinked` con `IIdentityEventHandler<T>`. Los manejadores son **idempotentes** y la reconciliación (§6.13) repara los eventos perdidos.
+Se publican tras el commit con `IStorageEventPublisher` y se consumen con `IStorageEventHandler<T>` (mecanismo decidido en [Q36](../research/04-handoff-especificador.md#preguntas-abiertas): despacho en proceso tras el commit, manejadores idempotentes y reconciliación periódica, sin outbox). Storage consume de Identity `UserCreated`, `UserDeactivated`, `UserReactivated` y `DeviceLinked` con `IIdentityEventHandler<T>`. Los manejadores son **idempotentes** y la reconciliación (§6.13) repara los eventos perdidos.
 
 ### 7.2 Catálogo de auditoría de E2
 
@@ -796,6 +796,5 @@ MCP: E2 no expone tools. Las de ADR-0009 sobre el árbol (`list_nodes`, `get_ver
 | [Q9](../research/04-handoff-especificador.md#preguntas-abiertas) | Los DTOs de la API REST viven en `DeviceCloud.Api` hasta que se decida; el protocolo con clientes (manifiestos) es de E4 |
 | [Q18](../research/04-handoff-especificador.md#preguntas-abiertas) | Se aplica la propuesta: el Dispositivo es de Identity; el `DeviceRoot` es un Nodo de Storage creado al recibir `DeviceLinked` |
 | [Q24](../research/04-handoff-especificador.md#preguntas-abiertas) | Los `scopeNodeIds` de un Token se evalúan en E2 (§5.1), pero su validación en la emisión sigue pendiente de E3 |
-| [Q27](../research/04-handoff-especificador.md#preguntas-abiertas) | Concretada por [Q36](../research/04-handoff-especificador.md#preguntas-abiertas) (mecanismo de eventos entre módulos) |
 | [Q34](../research/04-handoff-especificador.md#preguntas-abiertas) | Revincular un Dispositivo crea otro `DeviceRoot` hasta que se decida |
 | P1 y P2 del issue 0001 | Semántica de "no encontrado" y listado del motor ([Q46](../research/04-handoff-especificador.md#preguntas-abiertas)) |

@@ -799,6 +799,6 @@ MCP: E2 no expone tools. Las de ADR-0009 sobre el árbol (`list_nodes`, `get_ver
 | Pregunta | Efecto en E2 |
 |---|---|
 | [Q8](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: `Storage.Contracts` contiene los DTOs de entrada y salida de los casos de uso, las fachadas públicas y los eventos publicados (sin entidades, sin puertos de salida, sin referencias a otras capas del módulo) |
-| [Q9](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: el protocolo con los clientes (DTOs de la API REST, manifiestos y tus) vive en `Shared/DeviceCloud.Contracts`, distinto de `Storage.Contracts` y sin referencias a código de servidor; `DeviceCloud.Api` mapea entre ambos. Los manifiestos son de E4 |
+| [Q9](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: en `Shared/DeviceCloud.Contracts` van solo los DTOs que consumen los clientes .NET, es decir, el protocolo de backup (manifiestos, Ejecuciones, Jobs para el agente y tus), sin referencias a código de servidor; los DTOs de la API REST de Storage, que solo usa la PWA, siguen en `DeviceCloud.Api`. El protocolo de backup es de E4 |
 | [Q24](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta en E3: los `scopeNodeIds` de un Token se evalúan en E2 (§5.1) y su validación en la emisión la añade el issue 0088 |
 | P1 y P2 del issue 0001 | Semántica de "no encontrado" y listado del motor: se mantiene la propuesta hasta que S1 concluya ([Q46](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta con esa condición) |

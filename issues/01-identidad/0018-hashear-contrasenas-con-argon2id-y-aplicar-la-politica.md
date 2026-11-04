@@ -85,7 +85,7 @@ Escenario: cadena de hash corrupta
 | Aplicación/Infraestructura | Adaptador Argon2id: ida y vuelta, rehash, cadenas corruptas, sal distinta en cada hash; adaptador de la lista: carga del recurso y búsqueda sin distinguir mayúsculas |
 
 ## Notas de diseño
-- **Dependencias**: `Konscious.Security.Cryptography.Argon2` aprobada (Q21). El fichero de la lista común es un recurso de datos; su origen, licencia y tamaño están pendientes de [Q66](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (propuesta por defecto: las 100 000 contraseñas más comunes de SecLists, licencia MIT). Hasta que el usuario responda, el adaptador se prueba con una lista mínima de fixtures.
+- **Dependencias**: `Konscious.Security.Cryptography.Argon2` aprobada (Q21). El fichero de la lista común es un recurso de datos: las 100 000 contraseñas más comunes de SecLists, licencia MIT (decisión del usuario en [Q66](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Los tests unitarios usan una lista mínima de fixtures; los de integración, la lista real.
 - Parámetros de Argon2id: decisión del usuario (Q21), por encima del mínimo de OWASP (19 MiB, t = 2, p = 1).
 - Máximo de 128 puntos de código: decisión local (el usuario exige al menos 64; 128 acota el coste de Argon2id). Las cifras no son configurables (decisión local).
 - «Contiene el nombre de usuario» y la comparación sin distinguir mayúsculas: decisión local.

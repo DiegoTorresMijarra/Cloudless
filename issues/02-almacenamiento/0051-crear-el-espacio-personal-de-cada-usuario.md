@@ -15,7 +15,7 @@ Decisión del usuario: cada usuario tiene un Espacio personal por defecto al cre
 ## Alcance
 - Caso de uso `EnsurePersonalSpace(userId)`, idempotente: crea el Espacio `Personal` (nombre = `UserName`; si está ocupado, `UserName-personal` y después sufijos `-2`, `-3`…), `QuotaBytes = null`, política y papelera por defecto, y `UserQuota` con `DefaultUserQuotaBytes` si no existe.
 - Manejador de `UserCreated` (`IIdentityEventHandler<UserCreated>`) que lo llama.
-- Caso de uso `ReconcileWithIdentity` (parte de Espacios personales): recorre `IIdentityQueries.ListUsersAsync` y crea los que falten **solo para usuarios `Active` o `PendingActivation`**; nunca para `Deactivated` (su Espacio personal puede haberse reasignado o eliminado a propósito, 0068 y 0069) ni `Purged`. Antes de crear cada Espacio vuelve a leer el estado del usuario con `GetUserSummaryAsync`, para no trabajar con una lista desfasada. Se ejecuta al arrancar el Host (la programación periódica llega con 0060).
+- Caso de uso `ReconcileWithIdentity` (parte de Espacios personales): recorre `IIdentityQueries.ListUsersAsync` y crea los que falten **solo para usuarios `Active` o `PendingActivation`**; nunca para `Deactivated` (su Espacio personal puede haberse reasignado o eliminado a propósito, 0068 y 0069). Antes de crear cada Espacio vuelve a leer el estado del usuario con `GetUserSummaryAsync`, para no trabajar con una lista desfasada. Se ejecuta al arrancar el Host (la programación periódica llega con 0060).
 - Reglas: el Espacio personal no cambia de propietario (`409 personal_space_owner_fixed` en `PUT /api/spaces/{id}/owner`).
 - Auditoría `storage.personal_space.created` (principal Sistema).
 

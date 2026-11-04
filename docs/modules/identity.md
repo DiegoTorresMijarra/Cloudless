@@ -23,7 +23,7 @@
 | Decidir si un principal puede hacer una acción sobre un Nodo (ACL, herencia, intersección de scopes con el usuario) | Authorization, E3 |
 | Asignar espacios y usuarios a un admin (`AdminAssignment`) y grupos | Authorization, E3 |
 | Crear el `DeviceRoot` de un Dispositivo, Jobs y Ejecuciones | Storage (E2) y Backup (E4). Ver [Q18](../research/04-handoff-especificador.md#preguntas-abiertas) |
-| Borrado definitivo de un usuario y reasignación de la propiedad de sus Espacios y Versiones | E2 |
+| Reasignación de la propiedad de los Espacios de un usuario desactivado | Storage, E2. En el MVP no hay borrado definitivo de usuarios: solo se desactivan ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Consulta y retención de la auditoría | Audit, E3 |
 | Tools MCP (`manage_user`, `set_acl`, `issue_token`, `configure_replication`) y confirmación humana | E8 (ver [Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Edición de los ajustes desde la PWA | Settings (sin épica, ver [Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
@@ -264,7 +264,7 @@ Se corresponde con `AuditEntry(Id, At, Principal, Action, NodeId?, Details)` de 
 
 Siguiendo el criterio por defecto de Q8: DTOs de casos de uso, la fachada `IIdentityQueries` (consultas que otros módulos pueden inyectar: `GetUserSummaryAsync`, `IsUserActiveAsync`, `GetDeviceOwnerAsync`) y los eventos de §7.
 
-> **Ampliado por E2** ([storage.md §3.4](storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage)): el issue 0048 crea `IIdentityQueries` (con `GetDeviceSummaryAsync`, `ListUsersAsync` filtrable por estado y `ListActiveDevicesAsync`), la interfaz de manejadores `IIdentityEventHandler<T>` y la publicación de `UserCreated`. Como propuesta pendiente de [Q42](../research/04-handoff-especificador.md#preguntas-abiertas), el issue 0070 añade la fachada `IIdentityUserLifecycle`, el estado de usuario `Purged` (lápida), el evento `UserPurged` y la auditoría `identity.user.purged`, y el issue 0072 expone `DELETE /api/admin/users/{id}` (orquestado por Storage). Incluye `CurrentPrincipal`, la representación del principal autenticado que usarán Authorization (E3) y los adaptadores de entrada:
+> **Ampliado por E2** ([storage.md §3.4](storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage)): el issue 0048 crea `IIdentityQueries` (con `GetDeviceSummaryAsync`, `ListUsersAsync` filtrable por estado y `ListActiveDevicesAsync`), la interfaz de manejadores `IIdentityEventHandler<T>` y la publicación de `UserCreated`. Incluye `CurrentPrincipal`, la representación del principal autenticado que usarán Authorization (E3) y los adaptadores de entrada:
 
 ```csharp
 public sealed record CurrentPrincipal(
@@ -422,6 +422,7 @@ Scopes OAuth definidos en E1: `openid`, `profile`, `offline_access`, `dc.api` (a
 3. A continuación, `IIdentityProvider.RevokeSessionsAsync(usuario)` revoca todas sus Sesiones (PWA, Dispositivos y clientes OAuth). Si falla, la comprobación del estado del usuario en cada petición (todas las Sesiones y Tokens, tabla de §6.5) garantiza que no pueda operar **(decisión local)**.
 4. Sus Espacios, Nodos y Versiones **no se tocan**. Se publica `UserDeactivated` y se audita `identity.user.deactivated`.
 5. `ReactivateUser` devuelve el acceso por contraseña; Dispositivos y Tokens siguen revocados.
+6. No hay borrado definitivo de usuarios en el MVP ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)): la desactivación es el final del ciclo de vida de un usuario y su fila se conserva para la autoría y la auditoría.
 
 ## 7. Eventos de dominio y auditoría
 
@@ -432,7 +433,7 @@ Scopes OAuth definidos en E1: `openid`, `profile`, `offline_access`, `dc.api` (a
 | `UserCreated` | UserId, Role, CreatedBy | E2 (Espacio personal, si se decide), E3 |
 | `UserActivated` | UserId | - |
 | `UserRoleChanged` | UserId, OldRole, NewRole, ChangedBy | E3 (caché de autorización) |
-| `UserDeactivated` | UserId, DeactivatedBy | E2 (planificación de borrado/reasignación), E4 (cancelar Ejecuciones), E9 |
+| `UserDeactivated` | UserId, DeactivatedBy | E2 (marca de dueño inactivo y reasignación de Espacios), E4 (cancelar Ejecuciones), E9 |
 | `UserReactivated` | UserId | - |
 | `DeviceLinked` | DeviceId, UserId, Platform | E2/E4 (crear `DeviceRoot`) |
 | `DeviceRevoked` | DeviceId, UserId | E4 (cancelar subidas en curso) |

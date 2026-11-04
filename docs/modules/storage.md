@@ -16,7 +16,7 @@
 - Las **cuotas** por Espacio y por usuario (`UserQuota`, `UsageCounter`).
 - Las **miniaturas** de imágenes, generadas en segundo plano.
 - La creación automática del Espacio personal y del `DeviceRoot`, y la reacción a la desactivación de usuarios.
-- La **reasignación de la propiedad** de los Espacios de un usuario desactivado y la orquestación de su **borrado definitivo**.
+- La **reasignación de la propiedad** de los Espacios de un usuario desactivado. En el MVP no hay borrado definitivo de usuarios: solo se desactivan ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)).
 - Los trabajos de mantenimiento del almacenamiento (retención, purga de la papelera, GC, recálculo de uso, reconciliación).
 
 **No** hace (y dónde se hace):
@@ -395,7 +395,6 @@ public interface IStorageEventHandler<in TEvent> where TEvent : IStorageEvent
 | `CurrentPrincipal` | Identity | Principal de cada caso de uso | E1 (0022) |
 | `IIdentityQueries` | Identity | Rol y estado de usuarios, nombre y propietario de Dispositivos, listado para la reconciliación | Esta épica (0048); prevista en identity.md §3.4 sin issue |
 | `IIdentityEventHandler<T>` + `UserCreated`, `UserDeactivated`, `UserReactivated`, `DeviceLinked` | Identity | Espacio personal, `DeviceRoot`, dueño inactivo | Mecanismo y `UserCreated`: esta épica (0048). Resto de eventos: E1 (0028, 0033) |
-| `IIdentityUserLifecycle` + `UserPurged` | Identity | Borrado definitivo del usuario en Identity | Esta épica, como propuesta pendiente de Q42: parte de Identity en 0070, orquestación de Storage en 0072 |
 | `IAuthorizationService` | Authorization | `Can(principal, acción, Nodo)` | Esta épica (0049), con implementación provisional hasta E3 |
 
 ```csharp
@@ -436,7 +435,7 @@ Las acciones son las de ADR-0007. Hasta que E3 traiga ACL, grupos y `AdminAssign
 5. `admin`: todas las acciones sobre Espacios cuyo propietario es él mismo o un usuario con rol `user` (mismo criterio provisional que [Q19](../research/04-handoff-especificador.md#preguntas-abiertas)).
 6. En cualquier otro caso, denegado.
 
-Las operaciones **globales** (crear Espacios, cuotas, cambiar el propietario, eliminar Espacios, reasignar y borrar usuarios) no dependen de un Nodo: exigen **sesión interactiva** (política `InteractiveSession` de E1) y rol global, con la regla "`superadmin` sobre todo; `admin` sobre Espacios y usuarios cuyo propietario tiene rol `user`" (`StorageAdministrationPolicy`) **(decisión local)**. Un Dispositivo o un Token recibe `403 interactive_session_required`.
+Las operaciones **globales** (crear Espacios, cuotas, cambiar el propietario, eliminar Espacios, reasignar los Espacios de un usuario) no dependen de un Nodo: exigen **sesión interactiva** (política `InteractiveSession` de E1) y rol global, con la regla "`superadmin` sobre todo; `admin` sobre Espacios y usuarios cuyo propietario tiene rol `user`" (`StorageAdministrationPolicy`) **(decisión local)**. Un Dispositivo o un Token recibe `403 interactive_session_required`.
 
 Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` / `user_not_manageable` en las operaciones globales) y se audita `storage.access.denied`. Los casos de uso comprueban los permisos aunque el endpoint tenga política (defensa en profundidad).
 
@@ -474,14 +473,13 @@ Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` 
 | `GetMyStorage` | - | uso, cuota, Espacios propios | - | Cualquier principal (datos de su usuario) |
 | `GetUserStorage` / `SetUserQuota` | `userId`, `quotaBytes?` | resumen / - | `user_not_found`, `invalid_quota`, `user_not_manageable` | Global |
 | `ReassignUserSpaces` | `fromUserId`, `toUserId` | Espacios reasignados | `user_not_found`, `user_not_deactivated`, `target_not_active`, `same_user`, `user_not_manageable` | Global |
-| `PurgeUser` | `userId`, `confirmUserName` | - | `user_not_found`, `user_not_deactivated`, `user_owns_spaces`, `confirmation_mismatch`, `user_not_manageable` | Sesión interactiva de `superadmin` ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | `HandleUserDeactivated` / `HandleUserReactivated` | evento | marca o limpia `OwnerInactiveSince`; al reactivar, `EnsurePersonalSpace` | - | Sistema |
 | `RunRetention`, `PurgeExpiredTrash`, `CollectGarbage`, `RecomputeUsage`, `ReconcileWithIdentity`, `ProcessSpaceDeletion`, `ProcessThumbnails` | - | estadísticas (`MaintenanceRun`) | - | Sistema (trabajos programados) |
 | `RunMaintenanceNow` | `kind` | id de `MaintenanceRun` | `maintenance_already_running` | Sesión interactiva de `superadmin` |
 
 Reglas transversales:
 - Los casos de uso que crean o restauran Versiones comprueban la cuota en la misma transacción (§2.6).
-- Las operaciones destructivas (`DeleteVersion`, `PurgeTrashedNode`, `EmptyTrash`, `DeleteSpace`, `PurgeUser`, endurecer la política) exigen confirmación explícita en la petición; MCP usará MRTR en E8.
+- Las operaciones destructivas (`DeleteVersion`, `PurgeTrashedNode`, `EmptyTrash`, `DeleteSpace`, endurecer la política) exigen confirmación explícita en la petición; MCP usará MRTR en E8.
 - Un Espacio en estado `Deleting` responde `409 space_deleting` a cualquier operación salvo la consulta.
 
 ## 6. Flujos
@@ -495,7 +493,7 @@ Reglas transversales:
 ### 6.2 Espacio personal automático
 1. Identity publica `UserCreated` al crear un usuario (asistente de primer arranque y alta por Invitación).
 2. El manejador de Storage llama a `EnsurePersonalSpace`: si el usuario no tiene Espacio personal, crea uno con `Kind = Personal`, `OwnerUserId` = el usuario, nombre = `UserName` (si está ocupado, `UserName-personal`, y después sufijos `-2`, `-3`…) **(decisión local)**, `QuotaBytes = null` y `UserQuota` con `DefaultUserQuotaBytes`.
-3. Es idempotente (único por propietario). Si el evento se pierde, la **reconciliación** (§6.13) lo crea después, **solo para usuarios `Active` o `PendingActivation`**: nunca para usuarios `Deactivated` (cuyo Espacio personal puede haberse reasignado o eliminado a propósito, §6.11) ni `Purged`. Si un usuario desactivado se reactiva, el manejador de `UserReactivated` llama a `EnsurePersonalSpace` en ese momento (no espera a la reconciliación). La reconciliación no trabaja con una lista desfasada: antes de crear un Espacio personal vuelve a leer el estado del usuario con `IIdentityQueries.GetUserSummaryAsync`, y solo lo crea si sigue `Active` o `PendingActivation`.
+3. Es idempotente (único por propietario). Si el evento se pierde, la **reconciliación** (§6.13) lo crea después, **solo para usuarios `Active` o `PendingActivation`**: nunca para usuarios `Deactivated` (cuyo Espacio personal puede haberse reasignado o eliminado a propósito, §6.11). Si un usuario desactivado se reactiva, el manejador de `UserReactivated` llama a `EnsurePersonalSpace` en ese momento (no espera a la reconciliación). La reconciliación no trabaja con una lista desfasada: antes de crear un Espacio personal vuelve a leer el estado del usuario con `IIdentityQueries.GetUserSummaryAsync`, y solo lo crea si sigue `Active` o `PendingActivation`.
 4. El Espacio personal no puede cambiar de propietario ni eliminarse mientras su dueño no esté desactivado.
 
 ### 6.3 `DeviceRoot` automático
@@ -621,15 +619,10 @@ Decisión del usuario: solo imágenes (Q5); WebP de lado máximo 256 px (S) y 10
 6. Las miniaturas se borran con su Blob de origen (sweep) y su Blob derivado queda huérfano para el GC.
 7. **HEIC**: depende del spike 0065. Si no hay decodificador viable, HEIC queda `Unsupported` y la pregunta sigue abierta ([Q41](../research/04-handoff-especificador.md#preguntas-abiertas)).
 
-### 6.11 Usuarios desactivados: reacción, reasignación y borrado definitivo
+### 6.11 Usuarios desactivados: reacción y reasignación
 - **`UserDeactivated`**: Storage marca `OwnerInactiveSince` en los Espacios del usuario (no borra ni bloquea nada; sin credenciales, el usuario ya no puede operar). `GET /api/spaces?ownerInactive=true` los lista para el admin. **`UserReactivated`** limpia la marca y llama a `EnsurePersonalSpace` (§6.2) por si su Espacio personal se reasignó o eliminó. La reconciliación corrige marcas perdidas.
 - **Reasignación** (`POST /api/admin/users/{id}/spaces/reassign {toUserId}`): solo si el usuario está `Deactivated` y el destino `Active`. En una transacción, todos sus Espacios pasan al nuevo propietario; el personal pasa a `Kind = Shared` (conserva nombre y contenido) **(decisión local)**. Las Versiones conservan su autor; los contadores de usuario no cambian (la cuota de usuario cuenta lo que cada uno subió). Eventos `SpaceOwnerChanged`, auditoría `storage.user.spaces_reassigned`.
-- **Borrado definitivo** (`DELETE /api/admin/users/{id}` con `confirmUserName`; issues 0070 en Identity y 0072 en Storage), propuesta por defecto de [Q42](../research/04-handoff-especificador.md#preguntas-abiertas):
-  1. Requisitos: usuario `Deactivated` y sin Espacios propios (reasignados o eliminados antes) → si no, `409 user_owns_spaces`.
-  2. Storage borra `UserQuota` y `UsageCounter(User)`. Las Versiones conservan `UploadedByUserId` (dejan de contar para la cuota de ningún usuario, pero siguen contando para la del Espacio).
-  3. Storage llama a `IIdentityUserLifecycle.PurgeUserAsync(userId)`: Identity revoca lo que quede, borra credenciales, Invitaciones, Códigos de vinculación, Dispositivos y Tokens, y deja una **lápida** del usuario (`Status = Purged`, `UserName` liberado como `deleted-<id>`, `DisplayName` conservado para mostrar la autoría y la auditoría). Publica `UserPurged`.
-  4. Los pasos son idempotentes: si el paso 3 falla, repetir la petición completa el borrado; si el usuario ya está `Purged` (se perdió la respuesta), la petición repetida termina la limpieza de Storage y responde `204` sin exigir `confirmUserName`.
-  5. Auditoría `storage.user.purged` e `identity.user.purged`.
+- **Sin borrado definitivo** ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)): en el MVP un usuario solo se desactiva. Su fila en Identity se conserva, de modo que la autoría de sus Versiones (`UploadedByUserId`) y la auditoría siguen resolviéndose, y su `UserQuota` y su `UsageCounter(User)` se mantienen. Para liberar sus Espacios se reasignan (arriba) o se eliminan (§6.12). El borrado definitivo puede retomarse más adelante, fuera del MVP.
 
 ### 6.12 Eliminación de un Espacio
 1. `DELETE /api/spaces/{id}` con `confirmName` igual al nombre del Espacio. El Espacio personal solo si su dueño está desactivado (`personal_space_in_use`).
@@ -703,7 +696,7 @@ Constantes en `Storage.Contracts` (`StorageAuditActions`). Todas llevan principa
 | `storage.quota.changed` / `storage.quota.exceeded` | Cambio de cuota / Versión rechazada por cuota | Usuario / quien sube |
 | `storage.usage.drift_corrected` | Recálculo con deriva | Sistema |
 | `storage.space.owner_inactive` | Marca por `UserDeactivated` (y su limpieza) | Sistema |
-| `storage.user.spaces_reassigned` / `storage.user.purged` | Reasignación y borrado definitivo | Superadmin / admin |
+| `storage.user.spaces_reassigned` | Reasignación de los Espacios de un usuario desactivado | Superadmin / admin |
 | `storage.maintenance.triggered` | Lanzamiento manual de un trabajo | Superadmin |
 | `storage.superadmin.access` | Lectura de un superadmin en un Espacio ajeno | Superadmin |
 | `storage.access.denied` | `403` en un caso de uso de Storage | Cualquiera |
@@ -776,7 +769,6 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 | `GET /api/admin/users/{id}/storage` | - | `200 UserStorageSummary` | `403 user_not_manageable`, `404 user_not_found` |
 | `PUT /api/admin/users/{id}/quota` | `{quotaBytes}` | `204` | `400 invalid_quota`, `403 user_not_manageable`, `404` |
 | `POST /api/admin/users/{id}/spaces/reassign` | `{toUserId}` | `200 {reassignedSpaceIds}` | `403 user_not_manageable`, `404 user_not_found`, `409 user_not_deactivated`, `409 target_not_active`, `409 same_user` |
-| `DELETE /api/admin/users/{id}` | `{confirmUserName}` | `204` | `400 confirmation_mismatch`, `403`, `404`, `409 user_not_deactivated`, `409 user_owns_spaces` |
 | `POST /api/admin/storage/maintenance/{kind}` | - | `202 {runId}` | `403`, `404` (tipo desconocido), `409 maintenance_already_running` |
 | `GET /api/admin/storage/maintenance` | `?kind=` | `200 [MaintenanceRun]` | `403` |
 

@@ -67,6 +67,8 @@ Especificación del módulo: [docs/modules/identity.md](../docs/modules/identity
 
 Especificación del módulo: [docs/modules/storage.md](../docs/modules/storage.md). Orden sugerido de implementación: el de la tabla (respeta las dependencias). El adaptador S3 de producción (0047) espera al spike S1 (0002); hasta entonces E2 funciona con el adaptador FileSystem. El spike 0065 no depende de nada y puede adelantarse.
 
+Los números 0070 y 0072 no se usan: eran la propuesta de borrado definitivo de usuarios, que queda fuera del MVP ([Q42](../docs/research/04-handoff-especificador.md#preguntas-abiertas); se conservan en el historial de git del PR #3).
+
 | # | Issue | Tamaño | Depende de |
 |---|---|---|---|
 | [0041](02-almacenamiento/0041-modelar-el-dominio-del-arbol-de-espacios-y-nodos.md) | Dominio del árbol: Espacios, Nodos y nombres normalizados | M | - |
@@ -98,6 +100,4 @@ Especificación del módulo: [docs/modules/storage.md](../docs/modules/storage.m
 | [0067](02-almacenamiento/0067-reaccionar-a-la-desactivacion-y-reactivacion-de-usuarios.md) | Reacción a la desactivación y reactivación de usuarios | S | 0050, 0051 |
 | [0068](02-almacenamiento/0068-eliminar-un-espacio-con-todo-su-contenido.md) | Eliminar un Espacio con su contenido | M | 0051, 0062 |
 | [0069](02-almacenamiento/0069-reasignar-los-espacios-de-un-usuario-desactivado.md) | Reasignar los Espacios de un usuario desactivado | S | 0051, 0056, 0057, 0067 |
-| [0070](02-almacenamiento/0070-anadir-el-borrado-definitivo-de-usuarios-en-identity.md) | Borrado definitivo de usuarios en Identity: lápida e `IIdentityUserLifecycle` (**propuesta, pendiente de Q42**) | M | 0033, 0048 |
 | [0071](02-almacenamiento/0071-verificar-la-cobertura-de-auditoria-de-storage.md) | Cobertura de auditoría de Storage | S | 0054, 0058, 0066, 0068, 0069 |
-| [0072](02-almacenamiento/0072-borrar-definitivamente-un-usuario-desactivado.md) | Borrado definitivo de un usuario desactivado: orquestación en Storage (**propuesta, pendiente de Q42**) | M | 0068, 0069, 0070, 0071 |

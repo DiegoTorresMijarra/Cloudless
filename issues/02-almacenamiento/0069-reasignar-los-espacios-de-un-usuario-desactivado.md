@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-E1 deja a E2 la reasignación de la propiedad de los Espacios y Versiones de los usuarios desactivados. Ver [storage.md §6.11](../../docs/modules/storage.md#611-usuarios-desactivados-reacción-reasignación-y-borrado-definitivo).
+E1 deja a E2 la reasignación de la propiedad de los Espacios y Versiones de los usuarios desactivados. Ver [storage.md §6.11](../../docs/modules/storage.md#611-usuarios-desactivados-reacción-y-reasignación).
 
 ## Alcance
 - `ReassignUserSpaces` (`POST /api/admin/users/{id}/spaces/reassign` con `toUserId`): usuario origen `Deactivated` (`409 user_not_deactivated`), destino `Active` (`409 target_not_active`) y distinto (`409 same_user`); reglas de `StorageAdministrationPolicy` sobre ambos.
@@ -19,7 +19,7 @@ E1 deja a E2 la reasignación de la propiedad de los Espacios y Versiones de los
 - Eventos `SpaceOwnerChanged`; auditoría `storage.user.spaces_reassigned` con la lista de Espacios.
 
 ## Fuera de alcance
-- Borrado definitivo del usuario (0070).
+- Borrado definitivo del usuario: fuera del MVP ([Q42](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); el usuario sigue `Deactivated` tras la reasignación.
 
 ## Criterios de aceptación
 ```gherkin

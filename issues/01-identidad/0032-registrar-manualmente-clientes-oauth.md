@@ -36,7 +36,7 @@ Escenario: registrar un cliente y autorizarlo
 
 Escenario: un cliente OAuth no ejerce acciones sensibles ni gestiona identidad
   Dado una Sesión OAuthClient de "diego" (superadmin) con el scope dc.api
-  Cuando el cliente llama a POST /api/tokens o a POST /api/admin/users
+  Cuando el cliente llama a POST /api/admin/users o a PUT /api/admin/users/{id}/role
   Entonces responde 403 interactive_session_required y se audita identity.access.denied
 
 Escenario: el usuario deniega el consentimiento

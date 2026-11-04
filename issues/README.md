@@ -21,7 +21,7 @@ En los spikes, el escenario de "permiso denegado" de la plantilla se sustituye p
 
 ## E0 Fundaciones (`00-fundaciones/`)
 
-La solución, los tests de arquitectura, la CI, el compose de infraestructura y la PWA/agente vacíos se hicieron en la Fase 0 (PR `phase-0/skeleton`). Lo pendiente:
+La solución, los tests de arquitectura, la CI, el compose de infraestructura y la PWA/agente vacíos se hicieron en la Fase 0 (PR #1, rama de trabajo `claude/phase-0-skeleton-30w75r`; el nombre previsto originalmente era `phase-0/skeleton`). Lo pendiente:
 
 | # | Issue | Depende de |
 |---|---|---|

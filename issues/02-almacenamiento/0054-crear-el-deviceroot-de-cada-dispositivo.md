@@ -10,10 +10,10 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: el `DeviceRoot` se crea automáticamente al vincular un Dispositivo o al crear un Job, bajo el destino indicado. Por [Q18](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): la credencial y el estado del Dispositivo son de Identity, lo operativo es de Backup (E4) y el `DeviceRoot` es un Nodo de Storage. Ver [storage.md §6.3](../../docs/modules/storage.md#63-deviceroot-automático).
+Decisión del usuario: el `DeviceRoot` se crea automáticamente al vincular un Dispositivo o al crear un Job, bajo el destino indicado. Al vincular, el destino es la raíz del Espacio personal del usuario, con el nombre del Dispositivo, y el usuario puede moverlo después dentro del mismo Espacio ([Q44](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Por [Q18](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): la credencial y el estado del Dispositivo son de Identity, lo operativo es de Backup (E4) y el `DeviceRoot` es un Nodo de Storage. Ver [storage.md §6.3](../../docs/modules/storage.md#63-deviceroot-automático).
 
 ## Alcance
-- Caso de uso `EnsureDeviceRoot(deviceId, parentNodeId?)`, idempotente por (Espacio, Dispositivo): sin destino, bajo el Nodo raíz del Espacio personal del usuario del Dispositivo; nombre del Dispositivo con sufijo ` (2)`, ` (3)`… si colisiona.
+- Caso de uso `EnsureDeviceRoot(deviceId, parentNodeId?)`, idempotente por (Espacio, Dispositivo) con independencia de dónde esté el `DeviceRoot` dentro del Espacio (se busca con `FindDeviceRootAsync`, no por ruta): sin destino, bajo el Nodo raíz del Espacio personal del usuario del Dispositivo; nombre del Dispositivo con sufijo ` (2)`, ` (3)`… si colisiona.
 - Manejador de `DeviceLinked`: si el usuario (`Active`) aún no tiene Espacio personal, llama antes a `EnsurePersonalSpace`.
 - Fachada `IDeviceRootProvisioning.EnsureDeviceRootAsync(principal, deviceId, parentNodeId)` para E4 (exige `backup.manage` sobre el padre y que el Dispositivo sea del usuario del principal).
 - `ReconcileWithIdentity` ampliado: Dispositivos activos sin ningún `DeviceRoot` (un `DeviceRoot` en la papelera cuenta: no se crea otro).
@@ -65,6 +65,11 @@ Escenario: DeviceRoot en la papelera
   Cuando se ejecuta la reconciliación y después EnsureDeviceRootAsync en ese Espacio
   Entonces la reconciliación no crea otro DeviceRoot y EnsureDeviceRootAsync responde device_root_in_trash
 
+Escenario: DeviceRoot movido dentro del Espacio (Q44)
+  Dado el DeviceRoot "Móvil de Lucía" movido a "Backups/Móvil de Lucía" del Espacio personal con MoveAsync de 0044 desde el harness
+  Cuando se ejecuta la reconciliación y después EnsureDeviceRoot sin destino para ese Dispositivo
+  Entonces no se crea otro DeviceRoot, EnsureDeviceRoot devuelve el Nodo movido y no se audita storage.device_root.created
+
 Escenario: vincular sin Espacio personal
   Dado "lucia" Active sin Espacio personal (borrado con el harness)
   Cuando vincula un Dispositivo
@@ -78,7 +83,7 @@ Escenario: vincular sin Espacio personal
 | Integración | Vinculación real (0028) → `DeviceRoot`; reconciliación tras reinicio |
 
 ## Notas de diseño
-- Destino por defecto (Espacio personal) y nombre: propuesta de [Q44](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+- Destino por defecto (raíz del Espacio personal), nombre del Dispositivo y movimiento posterior dentro del mismo Espacio: decisión del usuario en [Q44](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta). El sufijo ` (2)` ante colisión es decisión local.
 - Renombrar o revocar el Dispositivo no cambia su `DeviceRoot` (decisión local).
 
 ## Definición de hecho

@@ -1,0 +1,63 @@
+---
+id: 0038
+titulo: Crear las pantallas de clientes OAuth y de consentimiento en la PWA
+epica: E1 Identidad
+tipo: feature
+tamaño: S
+adrs: [ADR-0003, ADR-0008, ADR-0009]
+depende_de: [0032, 0035]
+estado: pendiente
+---
+
+## Contexto
+El registro manual de clientes OAuth se hace desde la PWA del superadmin y los clientes de terceros requieren consentimiento del usuario. Mismo riesgo que 0032: el spike S2 puede cambiar el mecanismo ([Q16](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Ver [identity.md §6.8](../../docs/modules/identity.md#68-registro-manual-de-clientes-oauth).
+
+## Alcance
+- `/admin/oauth-clients`: listado, alta (nombre, redirect URIs, scopes), edición y deshabilitado con confirmación; tras el alta se muestra el `client_id` con botón de copiar e instrucciones breves para configurarlo en un cliente MCP.
+- `/consent`: muestra el nombre del cliente (escapado y truncado) y los scopes pedidos en lenguaje claro; botones aprobar y denegar.
+
+## Fuera de alcance
+- Configuración de tools y aprobaciones MCP (E8).
+
+## Criterios de aceptación
+```gherkin
+Escenario: registrar un cliente
+  Dado el superadmin en /admin/oauth-clients
+  Cuando registra "Claude Desktop" con http://127.0.0.1/callback
+  Entonces ve su client_id y el cliente aparece en el listado
+
+Escenario: consentimiento
+  Dado un usuario autenticado y una solicitud de un cliente de terceros
+  Cuando llega a /consent
+  Entonces ve el nombre del cliente y los scopes; al aprobar vuelve al cliente con un código
+
+Escenario: nombre de cliente malicioso
+  Dado un cliente registrado con un nombre que contiene HTML o instrucciones
+  Cuando se muestra el consentimiento
+  Entonces el nombre aparece escapado y truncado, sin interpretar HTML
+
+Escenario: un admin no ve la sección
+  Dado un usuario con rol admin
+  Cuando navega a /admin/oauth-clients
+  Entonces se le redirige con aviso de permiso denegado
+
+Escenario: redirect URI rechazada
+  Dado el formulario de alta
+  Cuando el servidor responde invalid_redirect_uri
+  Entonces se marca el campo con el motivo
+```
+
+## Tests requeridos
+| Capa (ADR-0017) | Qué se prueba |
+|---|---|
+| Unitarios (Vitest) | Escapado y truncado del nombre; formulario |
+| E2E (Playwright) | Alta de cliente y flujo de consentimiento con un cliente OAuth de prueba |
+
+## Notas de diseño
+- Escapado de nombres alineado con la defensa ante inyección de ADR-0009.
+
+## Definición de hecho
+- [ ] Criterios de aceptación cubiertos por tests automatizados
+- [ ] Tests de arquitectura en verde
+- [ ] Documentación del módulo actualizada si cambia un contrato
+- [ ] Sin decisiones nuevas sin registrar (ADR o nota en el PR)

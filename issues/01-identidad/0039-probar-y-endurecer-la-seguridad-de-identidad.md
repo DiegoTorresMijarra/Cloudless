@@ -1,0 +1,87 @@
+---
+id: 0039
+titulo: Probar y endurecer la seguridad del módulo de identidad
+epica: E1 Identidad
+tipo: test
+tamaño: M
+adrs: [ADR-0008, ADR-0018, ADR-0017]
+depende_de: [0011, 0027, 0029, 0031, 0032, 0033]
+estado: pendiente
+---
+
+## Contexto
+Cierre de E1: una batería de pruebas de seguridad que recorre todos los flujos de identidad y fija las cabeceras y la higiene de logs. ADR-0018 exige límite de peticiones y bloqueo por intentos fallidos en el modo internet. Ver [identity.md §9](../../docs/modules/identity.md#9-seguridad).
+
+## Alcance
+- Suite `tests/Integration/Security/` con el Host completo y PostgreSQL:
+  - Enumeración: login, Invitaciones y Códigos responden igual para cualquier motivo; diferencia de tiempos acotada en el login.
+  - Límites de peticiones en login, `/connect/token`, Invitaciones y setup.
+  - OAuth: sin PKCE, `plain`, `redirect_uri` alterada, código reutilizado, `state` ausente en la PWA, grants no soportados.
+  - Reutilización de refresh tokens de PWA, Dispositivo y cliente OAuth.
+  - Cookie `__Host-dc.auth`: atributos, rechazo de POST sin antiforgery, no aceptada en `/api`.
+  - Cabeceras: HSTS (fuera de desarrollo), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` en respuestas con secretos, CSP de la PWA.
+  - Higiene de logs y auditoría: captura de todos los logs y entradas de auditoría de la suite y búsqueda de contraseñas, tokens, códigos, enlaces de Invitación y cabeceras `Authorization`.
+  - Matriz de permisos: cada endpoint de §10 × {anónimo, user, admin, superadmin, Device, Token} con el código esperado.
+- Correcciones menores que salgan de la suite; las que no sean menores se abren como issues nuevos.
+
+## Fuera de alcance
+- Pentest externo. Seguridad de E2+ (Nodos, ACL, MCP).
+
+## Criterios de aceptación
+```gherkin
+Escenario: matriz de permisos
+  Dado cada endpoint de identidad y cada tipo de principal
+  Cuando se llama con ese principal
+  Entonces el código de respuesta coincide con la matriz documentada y cada 403 genera identity.access.denied
+
+Escenario: ningún secreto en logs
+  Dado la ejecución completa de la suite de seguridad
+  Cuando se analizan los logs y la auditoría capturados
+  Entonces no aparece ninguna contraseña, token, código de vinculación, enlace de invitación ni cabecera Authorization usados en la suite
+
+Escenario: PKCE degradado
+  Dado una petición de autorización con code_challenge_method=plain
+  Cuando se envía
+  Entonces se rechaza
+
+Escenario: reutilización en los tres tipos de Sesión
+  Dado una Sesión Pwa, una Device y una OAuthClient
+  Cuando se reutiliza un refresh token ya canjeado en cada una
+  Entonces se revoca su familia y se audita identity.session.reuse_detected
+
+Escenario: qué credenciales sobreviven a cada cambio
+  Dado un usuario con una Sesión Pwa, una Sesión OAuthClient, un Dispositivo y un Token
+  Cuando cambia su propia contraseña desde la Sesión Pwa, o un superadmin le cambia el rol
+  Entonces en el cambio de contraseña sigue válida la Sesión Pwa actual, cae la OAuthClient y siguen el Dispositivo y el Token; en el cambio de rol caen la Pwa y la OAuthClient y siguen el Dispositivo y el Token con el rol nuevo
+
+Escenario: la baja revoca también las Sesiones de clientes OAuth
+  Dado un usuario con una Sesión OAuthClient
+  Cuando se le desactiva
+  Entonces el refresh token de esa Sesión falla con invalid_grant y su access token recibe 401
+
+Escenario: bloqueo mantenido por un tercero (documenta Q32)
+  Dado un nombre de usuario conocido
+  Cuando un tercero envía 5 contraseñas erróneas cada LockoutDuration
+  Entonces la cuenta permanece bloqueada; el test documenta el comportamiento actual y enlaza Q32 (no es un fallo)
+
+Escenario: límite de peticiones
+  Dado el límite por defecto
+  Cuando una misma dirección supera el límite en el login
+  Entonces recibe 429 y una dirección distinta sigue pudiendo iniciar sesión
+```
+
+## Tests requeridos
+| Capa (ADR-0017) | Qué se prueba |
+|---|---|
+| Integración | Suite de seguridad completa con Testcontainers |
+| E2E (Playwright) | Cabeceras y CSP de la PWA servida por el Host |
+
+## Notas de diseño
+- La matriz de permisos se guarda como tabla de datos del test y se enlaza desde `docs/modules/identity.md` cuando exista.
+- Depende de 0011 para la captura de logs estructurados.
+
+## Definición de hecho
+- [ ] Criterios de aceptación cubiertos por tests automatizados
+- [ ] Tests de arquitectura en verde
+- [ ] Documentación del módulo actualizada si cambia un contrato
+- [ ] Sin decisiones nuevas sin registrar (ADR o nota en el PR)

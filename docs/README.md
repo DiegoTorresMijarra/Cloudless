@@ -18,6 +18,9 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [setup/cloud-setup.sh](setup/cloud-setup.sh) | Setup script del entorno cloud de Claude Code |
 | [prompts/sesion-setup.md](prompts/sesion-setup.md) | Pasos manuales y prompt de la sesión de verificación del entorno |
 | [prompts/fase-0.md](prompts/fase-0.md) | Prompt de arranque de la Fase 0 (especificador) |
+| [prompts/epica-01.md](prompts/epica-01.md) | Prompt de arranque de la épica E1 Identidad (registro) |
+| [roadmap.md](roadmap.md) | Hoja de ruta: épicas E0–E11, dependencias, spikes que las bloquean y estado |
+| [modules/identity.md](modules/identity.md) | Documento técnico del módulo Identity (E1) |
 
 ## Estructura del repositorio (tras la Fase 0)
 
@@ -31,14 +34,14 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
 | `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
-| `issues/` | Backlog: [spikes S1-S5 y E0](../issues/README.md) |
+| `issues/` | Backlog: [spikes S1-S5, E0 y E1](../issues/README.md) |
 | `.github/workflows/ci.yml` | CI: build, unitarios y arquitectura, integración (socket o DinD), frontend |
 
 ## Orden de trabajo
 1. Pasos manuales y **sesión de setup** → PR `chore/environment-check`.
 2. **Fase 0** con el agente `especificador` → PR `phase-0/skeleton` (esqueleto, CI, issues de spikes y E0).
 3. Spikes S1–S5 (S3 y S4 se ejecutan en local).
-4. Una sesión por épica, en el orden del handoff, cada una con su PR.
+4. Una sesión por épica, en el orden del handoff, cada una con su PR. Estado y dependencias en la [hoja de ruta](roadmap.md).
 
 ## ADRs
 

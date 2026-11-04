@@ -14,7 +14,7 @@ Cierre de E3. Cada issue audita lo suyo; este comprueba el conjunto con la polí
 
 ## Alcance
 - Test de integración que recorre todos los endpoints mutadores de authorization.md §10 y comprueba su acción de `AuthorizationAuditActions` con principal, `NodeId`/`SpaceId`/`TargetId` y resultado.
-- Para cada endpoint de §10, un `403` y su `authorization.access.denied` (agregado si se repite).
+- Para cada endpoint **propio de Authorization** de §10.1–§10.4 que exige un permiso (todos salvo `GET /api/nodes/{id}/permissions/mine`, que no deniega, y las rutas de Identity y Storage de §10.5, cuya auditoría cubren 0039, 0071 y los issues 0080–0082), un `403` y su `authorization.access.denied` (agregado si se repite). Reloj `TimeProvider` falso para que las ventanas de agregación sean deterministas.
 - Lecturas normales (`GET /api/nodes/{id}` de la propietaria, `GET /api/me/shared`) no escriben auditoría.
 - Riesgo de E2: un admin sin asignación recibe `403 node_action_denied` en todos los endpoints de Nodos de un Espacio ajeno; con asignación, accede y queda `authorization.admin.access` agregado.
 - Test de arquitectura: toda constante de `AuthorizationAuditActions` se usa en algún caso de uso o manejador.
@@ -31,8 +31,8 @@ Escenario: cada mutación se audita
   Entonces existe exactamente una entrada con la acción del catálogo correspondiente
 
 Escenario: permiso denegado en cada endpoint
-  Dado un principal sin permiso
-  Cuando llama tres veces seguidas a cada endpoint de authorization.md §10
+  Dado un principal sin permiso y un TimeProvider falso detenido dentro de una misma ventana
+  Cuando llama tres veces seguidas a cada endpoint propio de Authorization de authorization.md §10.1 a §10.4, salvo permissions/mine
   Entonces cada endpoint responde 403 y deja una entrada authorization.access.denied con RepeatCount 3
 
 Escenario: riesgo de E2 cerrado
@@ -41,9 +41,9 @@ Escenario: riesgo de E2 cerrado
   Entonces todos responden 403 node_action_denied
 
 Escenario: acceso del admin asignado auditado
-  Dado "marta" con el Espacio "Lucía" asignado
-  Cuando lee cinco Nodos de "Lucía" en un minuto
-  Entonces existe una entrada authorization.admin.access con RepeatCount 5 y el SpaceId de "Lucía"
+  Dado "marta" con el Espacio "Lucía" asignado y un TimeProvider falso
+  Cuando lee cinco veces "Fotos" y una vez "Docs" dentro de la misma ventana
+  Entonces existen dos entradas authorization.admin.access, una con RepeatCount 5 y NodeId "Fotos" y otra con RepeatCount 1 y NodeId "Docs"
 
 Escenario: las lecturas normales no se auditan
   Dado "lucia", propietaria

@@ -13,10 +13,11 @@ estado: pendiente
 Decisión del usuario: un endpoint «explicar» devuelve las acciones efectivas y de qué ACE y Nodo vienen (o por qué se deniegan); lo usa quien tenga `share` o `admin` en el Nodo y la PWA lo mostrará (E5). Con permisos explícitos y override total por Nodo (authorization.md §5.3), es la herramienta para entender la ACL. Ver [authorization.md §7.7](../../docs/modules/authorization.md#77-explicar-permisos-efectivos).
 
 ## Alcance
-- `ExplainPermissions` y `GET /api/nodes/{id}/permissions?principalType=user|group&principalId=` (sin parámetros: el propio actor; sesión interactiva). Respuesta de §7.7 con `basis`, `inheritanceCutAt`, `decidingNodeId`, `decidedBy`, `decidingEntries` y, por acción, `allowed` y `reason` (`owner`, `superadmin`, `admin_assignment`, `allowed_by_ace`, `denied_by_ace`, `not_granted_by_ace`, `no_ace`). Reutiliza la traza de `AccessEvaluator.EvaluateAll` (0075).
+- `ExplainPermissions` y `GET /api/nodes/{id}/permissions?principalType=user|group&principalId=` (sin parámetros: el propio actor; sesión interactiva). Respuesta de §7.7 con `basis`, `inheritanceCutAt`, `decidingNodeId`, `decidedBy`, `decidingEntries` y, por acción, `allowed` y `reason` (`owner`, `superadmin`, `admin_assignment`, `privileged`, `allowed_by_ace`, `denied_by_ace`, `not_granted_by_ace`, `no_ace`). Reutiliza la traza de `AccessEvaluator.EvaluateAll` (0075).
 - Permiso: `share` o `admin` sobre el Nodo (`403 node_action_denied`). Errores `400 invalid_principal_type` (Token, Dispositivo u otro), `404 principal_not_found`, `404 node_not_found`.
 - `GetMyPermissions` y `GET /api/nodes/{id}/permissions/mine` (cualquier principal, con sus filtros de Token y Dispositivo): `{actions}`.
-- `IAuthorizationService.GetEffectiveActionsAsync` (aditivo, con implementación por defecto en la interfaz).
+- Interfaz **nueva** `IAuthorizationQueries` en `Authorization.Contracts` con `GetEffectiveActionsAsync` (y la firma de `AuthorizeManyAsync`, que implementa 0094), implementada por la misma clase que `IAuthorizationService`, que **no cambia** (sin métodos por defecto de interfaz: no se meten lógica en `Contracts` ni se rompen los dobles de NSubstitute/Moq).
+- **Visibilidad** (§7.7): superadmin, propietario y admin asignado ven todo; un actor con base `Acl` ve `basis: "privileged"` (razón `privileged`) en lugar de `superadmin`/`admin_assignment` y no ve id ni nombre del Nodo decisor si no tiene `read` sobre él. Las lecturas del superadmin en Espacios ajenos auditan `authorization.superadmin.access`.
 
 ## Fuera de alcance
 - Pantalla (E5). Explicación de un Token (E8, si se pide).
@@ -37,6 +38,11 @@ Escenario: explicar a la propietaria
   Dado una ACE de "lucia" con Deny = read en "Fotos"
   Cuando "lucia" pide su propia explicación sobre "Fotos"
   Entonces obtiene basis owner y todas las acciones con allowed true
+
+Escenario: un actor sin privilegios no distingue al admin asignado
+  Dado "pablo" con share en "Fotos" y "marta" admin asignada al Espacio "Lucía"
+  Cuando "pablo" pide la explicación de "marta" sobre "Fotos"
+  Entonces obtiene basis privileged y todas las acciones con la razón privileged
 
 Escenario: permiso denegado sin share ni admin
   Dado "pablo" con Allow = read en "Fotos"

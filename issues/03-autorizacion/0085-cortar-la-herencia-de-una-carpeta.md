@@ -14,7 +14,7 @@ Decisión del usuario: una carpeta puede marcarse «sin herencia»; entonces sol
 
 ## Alcance
 - Caso de uso `SetInheritance` y `PUT /api/nodes/{id}/acl/inheritance` con `{inherit}` (idempotente; sesión interactiva).
-- Permiso: `share` sobre el Nodo (`403 node_action_denied`). Errores `400 not_a_folder`, `400 inheritance_not_applicable`, `404 node_not_found`, `409 node_in_trash`, `409 space_deleting`.
+- Permiso: `share` sobre el Nodo (`403 node_action_denied`), comprobado **antes** de informar de `409 node_in_trash` o `409 space_deleting`. Si el actor es el superadmin en un Espacio ajeno, `authorization.superadmin.access`. Errores `400 not_a_folder`, `400 inheritance_not_applicable`, `404 node_not_found`, `409 node_in_trash`, `409 space_deleting`.
 - Transacción con el bloqueo de `NodeAcl`; `Version + 1`; evento `InheritanceChanged`; auditoría `authorization.inheritance.cut` / `authorization.inheritance.restored`; `Clear()` de la caché.
 - `GET /api/nodes/{id}/acl` (0084) muestra `inheritanceCut` y deja de listar como heredadas las ACEs por encima de la marca (`inheritanceStopsAt`).
 - Mover (`PATCH /api/nodes/{id}`, 0053) no cambia nada en Authorization: la marca va con el Nodo.

@@ -15,6 +15,7 @@ E2 creó el puerto definitivo `IAuthorizationService` con una implementación pr
 ## Alcance
 - Nueva implementación de `IAuthorizationService.AuthorizeAsync` en `Authorization.Application` sobre `AccessEvaluator` (0075), con los pasos de §5.1: ubicación con `IStorageQueries`, filtros por tipo de principal (en este issue se **conservan tal cual** las reglas de Token, Dispositivo y cliente OAuth de 0049; 0078 las sustituye por las definitivas), superadmin, propietario, admin asignado (`IAdminAssignmentRepository`) y ACL.
 - La regla 6 provisional («`admin` sobre Espacios de usuarios `user`») **desaparece**: un admin sin asignación se evalúa por ACL como cualquier usuario.
+- `AuthorizationBusyException` nueva en `Authorization.Contracts`. Ninguna llamada a `AuthorizeAsync` cambia; se añade su traducción en dos sitios compartidos: el manejador de errores de `DeviceCloud.Api` (`503 authorization_busy` con `Retry-After`) y el envoltorio común de las fachadas de `IStorageIngestion` (resultado `Busy`, el mismo que E2 promete para reintentos agotados).
 - Lectura consistente de §5.4: ancestros antes y después de la instantánea de la ACL (`ReadSnapshotAsync`), con `AncestorRecheckAttempts`; agotados, `AuthorizationBusyException` → `503 authorization_busy` con `Retry-After` en la API.
 - `AuthorizationDecision.Allowed` gana la propiedad `Basis` (aditiva); `AuditAsSuperadmin` conserva el significado de E2. `Denied` usa los motivos de §3.2.
 - Caché por petición `IAuthorizationRequestCache` (*scoped*) de §5.5.
@@ -23,7 +24,7 @@ E2 creó el puerto definitivo `IAuthorizationService` con una implementación pr
 - Se retira la implementación provisional; su suite de tests de 0049 se conserva como regresión (salvo la regla 6, que cambia a propósito).
 
 ## Fuera de alcance
-- Filtros definitivos de Token, Dispositivo y Sesiones (0078). API de ACL (0084). Agregación de auditoría (0089). `AuthorizeManyAsync` (0094).
+- Filtros definitivos de Token, Dispositivo y Sesiones (0078). API de ACL (0084). Agregación de auditoría (0089). `IAuthorizationQueries` (0086, 0094).
 
 ## Criterios de aceptación
 ```gherkin
@@ -65,7 +66,7 @@ Escenario: una revocación se aplica en la siguiente petición
 Escenario: el contrato no cambia para los llamantes
   Dado la suite de tests de 0049
   Cuando se ejecuta contra la nueva implementación
-  Entonces pasa entera salvo los casos de la regla 6 provisional, que ahora esperan Denied
+  Entonces pasa entera salvo los casos de la regla 6 provisional, que ahora esperan Denied, y las llamadas a AuthorizeAsync de Storage e Identity no cambian
 ```
 
 ## Tests requeridos

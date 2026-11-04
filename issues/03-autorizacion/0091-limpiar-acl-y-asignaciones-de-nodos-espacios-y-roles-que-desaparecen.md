@@ -17,11 +17,11 @@ Authorization guarda ACEs, marcas y asignaciones que apuntan a Nodos, Espacios y
   - `NodePurged` (Storage): `DeleteByNodesAsync` de esos Nodos.
   - `SpaceDeleted` (Storage): `DeleteBySpaceAsync` y borrado de las asignaciones del Espacio, con `authorization.admin_assignment.removed` (`Details.origin = space_deleted`).
   - `UserRoleChanged` (Identity): si deja de ser `admin`, borra sus asignaciones; si deja de ser `user`, las que lo tienen como objetivo; `authorization.admin_assignment.removed` con `Details.origin = role_changed`.
-- `ReconcileAcl` en `DeviceCloud.Jobs` (cada `Authorization:Maintenance:ReconcileInterval`): recorre `NodeAcl` por lotes y borra las de Nodos que ya no existen; `authorization.acl.reconciled` con el recuento si borra algo.
+- `ReconcileAcl` en `DeviceCloud.Jobs` (cada `Authorization:Maintenance:ReconcileInterval`): (1) recorre `NodeAcl` por lotes y borra las de Nodos que ya no existen; `authorization.acl.reconciled` con el recuento si borra algo; (2) recorre `AdminAssignment` y borra las inertes (admin sin rol `admin`, usuario objetivo sin rol `user` o inexistente, Espacio inexistente o en `Deleting`) con `authorization.admin_assignment.removed` y `Details.origin = reconciled`. Repara eventos perdidos y carreras con `AssignToAdmin` (Q36), para que una asignación inerte no reviva si el usuario vuelve a ser admin.
 - Todos idempotentes.
 
 ## Fuera de alcance
-- Reparar asignaciones automáticas perdidas (no se reparan, authorization.md §7.5). `UserDeactivated` no cambia nada.
+- Crear asignaciones automáticas perdidas (no se reparan, authorization.md §7.5). Borrar ACEs de un admin degradado o desasignado: con `ace_affects_self` para todos (0084) no hay ACEs autoconcedidas, y las concedidas por terceros son legítimas. `UserDeactivated` no cambia nada.
 
 ## Criterios de aceptación
 ```gherkin
@@ -39,6 +39,11 @@ Escenario: un admin degradado pierde sus asignaciones
   Dado "marta" con rol admin y dos asignaciones
   Cuando el superadmin la cambia a user con PUT /api/admin/users/{id}/role
   Entonces sus asignaciones desaparecen y se audita authorization.admin_assignment.removed con origin role_changed
+
+Escenario: reconciliación de una asignación inerte
+  Dado "marta" degradada a user con el evento UserRoleChanged perdido y su asignación al Espacio "Lucía" todavía en BD
+  Cuando corre ReconcileAcl y después el superadmin vuelve a promover a "marta" a admin
+  Entonces la asignación se borra con authorization.admin_assignment.removed y origin reconciled, y "marta" recibe 403 node_action_denied en GET /api/nodes/{id} sobre "Fotos"
 
 Escenario: reconciliación de ACEs huérfanas
   Dado una fila NodeAcl de un Nodo que ya no existe (evento perdido)

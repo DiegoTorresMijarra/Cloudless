@@ -14,8 +14,8 @@ Una decisión de autorización combina datos de tres módulos leídos en transac
 
 ## Alcance
 - Ganchos de prueba (solo en tests) en el evaluador para detenerse entre la primera lectura de ancestros, la instantánea de la ACL y la segunda lectura, y en los casos de uso mutadores entre la lectura previa y el commit.
-- Escenarios de la tabla de §7.10: conceder/revocar durante la evaluación; mover durante la evaluación (reintento y agotamiento con `503 authorization_busy`); mover un Nodo con la marca mientras se corta o restablece otra; quitar de un grupo mientras se concede con ese grupo; borrar un grupo mientras se le concede una ACE o se añade un miembro; retirar una asignación mientras el admin opera; cambiar el propietario durante la evaluación; dos `SetAce` sobre el mismo Nodo.
-- Comprobación de que ninguna operación de Authorization deja una transacción abierta mientras llama a `IStorageQueries` o `IIdentityQueries`.
+- Escenarios de la tabla de §7.10: conceder/revocar durante la evaluación; mover durante la evaluación (reintento y agotamiento con `503 authorization_busy`); mover un Nodo con la marca mientras se corta o restablece otra; quitar de un grupo mientras se concede con ese grupo; borrar un grupo mientras se añade un miembro; retirar una asignación mientras el admin opera; cambiar el propietario durante la evaluación. Los intercalados propios de la edición de la ACL (dos `SetAce`, borrar un grupo mientras se le concede una ACE, mover durante `SetAce`) los prueba 0097.
+- Comprobación de que ninguna operación de Authorization deja una transacción abierta mientras llama a `IStorageQueries` o `IIdentityQueries`, salvo la doble lectura antes del commit de §7.1 (paso 4).
 
 ## Fuera de alcance
 - Rendimiento (0094). Riesgo residual ABA (documentado, sin test).
@@ -42,10 +42,10 @@ Escenario: quitar de un grupo mientras se concede con él
   Cuando el superadmin lo quita de "Familia" y SetAce continúa
   Entonces una de las dos transacciones se repite y el resultado final equivale a un orden serie válido
 
-Escenario: borrar un grupo mientras se le concede una ACE
-  Dado "lucia" detenida dentro de SetAce para "Primos"
-  Cuando el superadmin borra "Primos" con confirm y SetAce continúa
-  Entonces SetAce responde 404 principal_not_found y no queda ninguna ACE de "Primos"
+Escenario: borrar un grupo mientras se añade un miembro
+  Dado el superadmin detenido dentro de AddGroupMember para "Primos"
+  Cuando otro superadmin borra "Primos" con confirm y AddGroupMember continúa
+  Entonces AddGroupMember responde 404 group_not_found y no queda ningún miembro de "Primos"
 
 Escenario: permiso denegado tras retirar la asignación a mitad de una secuencia
   Dado "marta" asignada al Espacio "Lucía" que lee "Fotos" con éxito
@@ -55,7 +55,7 @@ Escenario: permiso denegado tras retirar la asignación a mitad de una secuencia
 Escenario: sin transacciones abiertas durante las llamadas a otros módulos
   Dado un fake de IStorageQueries que comprueba si hay una transacción de Authorization abierta en el ámbito
   Cuando se ejecutan todos los casos de uso mutadores
-  Entonces ninguna llamada ocurre con la transacción abierta
+  Entonces ninguna llamada ocurre con la transacción abierta salvo la doble lectura de ancestros y propietario antes del commit
 ```
 
 ## Tests requeridos

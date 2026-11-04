@@ -17,7 +17,7 @@ Para compartir, quien tiene `share` necesita elegir un usuario o un grupo, y `/a
 - `ListSharedWithMe` y `GET /api/me/shared?cursor=&limit=` (sesión interactiva): Nodos con una ACE del usuario o de sus grupos que, evaluada con `IAuthorizationService`, concede `read`; con el principal de la ACE (`via`) y las acciones efectivas. Paginación con `SharedWithMePageMaxSize`. Excluye los Espacios propios.
 
 ## Fuera de alcance
-- Filtrar `ListChildren` o las migas por permisos ([Q55](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Pantallas (E5).
+- Filtrar `ListChildren` o las migas por permisos (lo decide E5: [Q55](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Pantallas (E5).
 
 ## Criterios de aceptación
 ```gherkin
@@ -49,7 +49,7 @@ Escenario: permiso denegado a un Token
 | Integración | Endpoints con PostgreSQL y paginación |
 
 ## Notas de diseño
-- El directorio muestra a cualquier usuario interactivo los nombres de los demás usuarios activos de la instancia; es una instancia familiar (Q59).
+- El directorio muestra a cualquier usuario interactivo los nombres de los demás usuarios activos de la instancia; es una instancia familiar (decisión del usuario en Q59, resuelta).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

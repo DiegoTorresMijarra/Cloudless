@@ -4,7 +4,7 @@ titulo: Cortar la herencia de la ACL en una carpeta
 epica: E3 Autorización
 tipo: feature
 tamaño: S
-adrs: [ADR-0007]
+adrs: [ADR-0007, ADR-0023]
 depende_de: [0053, 0084]
 estado: pendiente
 ---
@@ -18,7 +18,7 @@ Decisión del usuario: una carpeta puede marcarse «sin herencia»; entonces sol
 - Transacción con el bloqueo de `NodeAcl`; `Version + 1`; evento `InheritanceChanged`; auditoría `authorization.inheritance.cut` / `authorization.inheritance.restored`; `Clear()` de la caché.
 - `GET /api/nodes/{id}/acl` (0084) muestra `inheritanceCut` y deja de listar como heredadas las ACEs por encima de la marca (`inheritanceStopsAt`).
 - Mover (`PATCH /api/nodes/{id}`, 0053) no cambia nada en Authorization: la marca va con el Nodo.
-- **Restablecer la herencia** (`inherit: true`) reactiva ACEs de ancestros y puede dar a terceros más de lo que tiene el actor. Propuesta por defecto de [Q63](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), aplicada aquí: se exige el `share` limitado sobre las acciones que se reactivarían (unión de `Allow ∪ Deny` de las ACEs de los ancestros hasta el siguiente corte ⊆ permisos efectivos del actor); si no, `403 share_exceeds_own_permissions`. Cortar no tiene esta restricción (nunca concede).
+- **Restablecer la herencia** (`inherit: true`) reactiva ACEs de ancestros y puede dar a terceros más de lo que tiene el actor. Decisión del usuario en [Q63](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta; ADR-0023), aplicada aquí: se exige el `share` limitado sobre las acciones que se reactivarían (unión de `Allow ∪ Deny` de las ACEs de los ancestros hasta el siguiente corte ⊆ permisos efectivos del actor); si no, `403 share_exceeds_own_permissions`. Cortar no tiene esta restricción (nunca concede).
 
 ## Fuera de alcance
 - Copiar las ACEs heredadas al cortar (no se hace en el MVP, decisión local). Explicación (0086).

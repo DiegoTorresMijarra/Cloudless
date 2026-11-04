@@ -4,20 +4,20 @@ titulo: Restringir la administración global de Espacios y cuotas al admin asign
 epica: E3 Autorización
 tipo: feature
 tamaño: M
-adrs: [ADR-0007, ADR-0002]
+adrs: [ADR-0007, ADR-0002, ADR-0023]
 depende_de: [0056, 0068, 0069, 0079]
 estado: pendiente
 ---
 
 ## Contexto
-En E2, `StorageAdministrationPolicy` deja al `admin` las operaciones globales sobre Espacios y usuarios cuyo propietario tiene rol `user` ([storage.md §5.1](../../docs/modules/storage.md#51-autorización-en-e2-provisional)). E3 la pasa a `IAdministrationScope`: el admin solo administra los Espacios y usuarios que tiene asignados. Un admin que crea un Espacio queda asignado a él (propuesta por defecto de [Q52](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Ver [authorization.md §12.2](../../docs/modules/authorization.md#122-storage-issues-0081-y-0082).
+En E2, `StorageAdministrationPolicy` deja al `admin` las operaciones globales sobre Espacios y usuarios cuyo propietario tiene rol `user` ([storage.md §5.1](../../docs/modules/storage.md#51-autorización-en-e2-provisional)). E3 la pasa a `IAdministrationScope`: el admin solo administra los Espacios y usuarios que tiene asignados; sus Espacios asignados incluyen, de forma dinámica, los Espacios cuyo propietario actual es un usuario asignado, también el personal ([Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Un admin que crea un Espacio queda asignado a él (decisión del usuario en [Q52](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Ver [authorization.md §12.2](../../docs/modules/authorization.md#122-storage-issues-0081-y-0082).
 
 ## Alcance
 - `StorageAdministrationPolicy` usa `IAdministrationScope`:
   - `CreateSpace`: superadmin; admin si el propietario es él mismo o un usuario asignado (`403 space_not_manageable`).
   - `SetSpaceQuota` y `DeleteSpace`: `CanAdministerSpaceAsync` (`403 space_not_manageable`).
   - `SetUserQuota` y `GetUserStorage`: `CanManageUserAsync` (`403 user_not_manageable`).
-  - `ReassignUserSpaces`, coherente con `ChangeSpaceOwner`: `CanManageUserAsync` sobre el origen y el destino (`403 user_not_manageable`) **y** `CanAdministerSpaceAsync` sobre cada Espacio que se reasigna (`403 space_not_manageable`); el destino nunca es el propio admin (`403 cannot_take_ownership`, Q58), comprobado **antes** que `user_not_manageable` (el admin no está asignado a sí mismo, así que si no se mirara antes recibiría ese otro código).
+  - `ReassignUserSpaces`, coherente con `ChangeSpaceOwner`: `CanManageUserAsync` sobre el origen y el destino (`403 user_not_manageable`) **y** `CanAdministerSpaceAsync` sobre cada Espacio que se reasigna (`403 space_not_manageable`); el destino nunca es el propio admin (`403 cannot_take_ownership`, Q58, resuelta), comprobado **antes** que `user_not_manageable` (el admin no está asignado a sí mismo, así que si no se mirara antes recibiría ese otro código).
 - `SpaceCreated` añade `CreatedByUserId` (aditivo; storage.md §7.1).
 - Manejador de `SpaceCreated` en Authorization: si el creador es admin, `AdminAssignment(admin, Space, SpaceId)` con `Origin = CreatedByAdmin` y auditoría `authorization.admin_assignment.created` (`Details.origin = created_by_admin`). Idempotente.
 - Ningún llamante de `IAuthorizationService` cambia.
@@ -42,6 +42,11 @@ Escenario: cuota de un Espacio no asignado
   Cuando llama a PUT /api/spaces/{lucía}/quota
   Entonces responde 403 space_not_manageable
 
+Escenario: cuota del Espacio de un usuario asignado (Q53)
+  Dado "marta" con el usuario "lucia" asignado y sin asignación al Espacio "Lucía", cuya propietaria es "lucia"
+  Cuando llama a PUT /api/spaces/{lucía}/quota
+  Entonces responde 204; y si el superadmin cambia antes el propietario de "Lucía" a un usuario no asignado a "marta", responde 403 space_not_manageable
+
 Escenario: eliminar un Espacio asignado
   Dado "marta" con el Espacio "Viajes" asignado
   Cuando llama a DELETE /api/spaces/{viajes} con confirmName "Viajes"
@@ -52,10 +57,10 @@ Escenario: reasignar hacia un usuario no asignado
   Cuando llama a POST /api/admin/users/{pablo}/spaces/reassign con toUserId "ana"
   Entonces responde 403 user_not_manageable y nada cambia
 
-Escenario: reasignar Espacios no asignados
-  Dado "marta" con los usuarios "pablo" (desactivado) y "nuria" asignados, pero sin asignación al Espacio personal de "pablo"
+Escenario: reasignar los Espacios de un usuario asignado, incluido el personal (Q53, Q67)
+  Dado "marta" con los usuarios "pablo" (desactivado) y "nuria" asignados, sin ninguna asignación de Espacio
   Cuando llama a POST /api/admin/users/{pablo}/spaces/reassign con toUserId "nuria"
-  Entonces responde 403 space_not_manageable y nada cambia
+  Entonces responde 200 con el Espacio personal de "pablo" y sus demás Espacios en reassignedSpaceIds: cuentan como asignados a "marta" porque su propietario "pablo" le está asignado
 
 Escenario: reasignar a sí mismo
   Dado "marta" con rol admin y el usuario desactivado "pablo" asignado
@@ -80,7 +85,7 @@ Escenario: sesión no interactiva
 | Integración | Endpoints de Storage con PostgreSQL y asignaciones reales |
 
 ## Notas de diseño
-- El Espacio personal de un usuario no se asigna automáticamente a ningún admin; por eso reasignarlo lo hace el superadmin. El Espacio personal de un admin tampoco se le asigna automáticamente (lo crea el sistema, no él): no puede cambiarse su propia cuota (decisión local).
+- Con Q53, el Espacio personal de un usuario cuenta como asignado a los admins que tienen asignado a ese usuario (sin filas en `AdminAssignment`), así que pueden reasignarlo o eliminarlo cuando el usuario está desactivado: propuesta por defecto de [Q67](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), pendiente de confirmar. Para un admin, `CanManageUserAsync` sobre el origen implica que todos sus Espacios están en su alcance, así que la comprobación `space_not_manageable` de `ReassignUserSpaces` queda como defensa en profundidad (también frente a una carrera con un cambio de propietario). El Espacio personal de un admin tampoco se le asigna automáticamente (lo crea el sistema, no él): no puede cambiarse su propia cuota (decisión local).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

@@ -4,7 +4,7 @@ titulo: Resolver los permisos efectivos en el dominio con tablas de verdad y un 
 epica: E3 Autorización
 tipo: feature
 tamaño: M
-adrs: [ADR-0007, ADR-0017]
+adrs: [ADR-0007, ADR-0017, ADR-0023]
 depende_de: [0074]
 estado: pendiente
 ---
@@ -13,7 +13,7 @@ estado: pendiente
 El corazón de E3 es el algoritmo de ADR-0007 con las decisiones del usuario: filtros de Tokens, Dispositivos y clientes OAuth; superadmin; propietario inmune a `deny`; admin asignado; ACL heredable con «lo individual sobrescribe a lo de grupo», unión de grupos con «`deny` gana» y marca «sin herencia». Este issue lo implementa como función pura del dominio, sin E/S, para probarlo con tablas de verdad y propiedades (ADR-0017). Ver [authorization.md §5.1 y §5.2](../../docs/modules/authorization.md#51-pasos).
 
 ## Alcance
-- `AccessEvaluator.Evaluate(EvaluationInput) → EvaluationResult` en `Authorization.Domain`. La entrada trae hechos ya leídos: tipo de principal, `SessionKind`, rol, scope del Token, si el Nodo está en el alcance del Token o del Dispositivo, propietario del Espacio, si existe la asignación del admin, camino de ancestros (del Nodo a la raíz), marcas «sin herencia» y ACEs del usuario y de sus grupos en ese camino.
+- `AccessEvaluator.Evaluate(EvaluationInput) → EvaluationResult` en `Authorization.Domain`. La entrada trae hechos ya leídos: tipo de principal, `SessionKind`, rol, scope del Token, si el Nodo está en el alcance del Token o del Dispositivo, propietario del Espacio, si existe la asignación del admin al Espacio y si existe una asignación vigente del admin al propietario actual (rol `user`; Q53, [ADR-0023](../../docs/adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md)), camino de ancestros (del Nodo a la raíz), marcas «sin herencia» y ACEs del usuario y de sus grupos en ese camino.
 - Resultado: `Allowed(Basis)` con `Basis` ∈ `Owner`, `Superadmin`, `AdminAssignment`, `Acl`, o `Denied(Reason)` con `Reason` ∈ `SensitiveActionNotAllowed`, `OutOfTokenScope`, `OutOfDeviceReach`, `NoAce`, `DeniedByAce`, `NotGrantedByAce`, más una **traza** (Nodo de corte, Nodo decisor, ACEs que deciden, si decidió la individual o los grupos) que reutiliza la explicación de 0086.
 - `EvaluateAll` que devuelve la decisión de cada acción del catálogo para un mismo Nodo sin repetir el recorrido.
 - **Oráculo** de tests: implementación ingenua y literal de ADR-0007 (sube Nodo a Nodo comparando conjuntos), solo en el proyecto de tests.

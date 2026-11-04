@@ -78,6 +78,7 @@ Escenario: la auditoría sigue siendo solo de inserción para los módulos
 | Integración | Migración con datos de E1 y E2 (PostgreSQL, Testcontainers); agregación concurrente; fallo de la BD de auditoría sin afectar al caso de uso (como en 0020) |
 
 ## Notas de diseño
+- Alcance del admin en la consulta ([Q57](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta, ampliada con [Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)): basta con guardar `SpaceId` y `PrincipalUserId`; qué Espacios cuentan como asignados (también los de propietario asignado) se calcula al consultar (0090), así que no se guarda el propietario del Espacio en la entrada.
 - La lista cerrada de acciones agregadas, la dirección de origen en la clave y la agregación por Nodo de los accesos privilegiados son decisiones locales (authorization.md §8.3).
 - Ventana fija (`WindowStart`) en lugar de deslizante: atómica con un único `INSERT … ON CONFLICT`.
 

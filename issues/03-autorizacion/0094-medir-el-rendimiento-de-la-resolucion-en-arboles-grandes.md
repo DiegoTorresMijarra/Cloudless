@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0007 avisa de que hay que cuidar el rendimiento en árboles grandes. Decisión del usuario: caché solo por petición; una caché global solo si las mediciones la justifican ([Q56](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Este issue mide y añade la autorización en lote que necesitan los listados (E5). Ver [authorization.md §11](../../docs/modules/authorization.md#11-estrategia-de-tests-adr-0017).
+ADR-0007 avisa de que hay que cuidar el rendimiento en árboles grandes. Decisión del usuario: caché solo por petición; una caché global solo si la medición no cumple los objetivos ([Q56](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Este issue mide y añade la autorización en lote que necesitan los listados (E5). Ver [authorization.md §11](../../docs/modules/authorization.md#11-estrategia-de-tests-adr-0017).
 
 ## Alcance
 - `IAuthorizationQueries.AuthorizeManyAsync` (interfaz de 0086) con implementación real: comparte grupos, asignación y caché, y lee los ancestros de todos los Nodos con una sola llamada a `IStorageQueries.GetAncestorIdsManyAsync` (método nuevo y aditivo en `Storage.Contracts`, implementado en Storage) y la ACL con una sola consulta.

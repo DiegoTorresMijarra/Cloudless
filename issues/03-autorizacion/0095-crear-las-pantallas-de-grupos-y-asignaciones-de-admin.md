@@ -14,8 +14,8 @@ El panel de administración es visible por rol desde cualquier dispositivo (requ
 
 ## Alcance
 - En la sección de administración de 0036, dos pantallas mínimas:
-  - **Grupos** (superadmin y admin): listado, alta, renombrado, borrado (con la confirmación de `aceCount`), detalle con miembros, añadir y quitar miembros. Un admin solo ve los grupos que gestiona y solo puede añadir sus usuarios asignados.
-  - **Asignaciones** (solo superadmin): en el detalle de un usuario `admin`, sus Espacios y usuarios asignados con su origen; asignar y quitar. Un admin ve sus propias asignaciones (`GET /api/me/assignments`) en solo lectura.
+  - **Grupos** (superadmin y admin): listado, alta, renombrado, borrado (con la confirmación de `aceCount`), detalle con miembros, añadir y quitar miembros. Un admin solo ve los grupos que gestiona y solo puede añadir sus usuarios asignados; nadie puede añadirse a sí mismo (la PWA no lo ofrece y muestra el error `cannot_add_self`, [Q61](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+  - **Asignaciones** (solo superadmin): en el detalle de un usuario `admin`, sus Espacios y usuarios asignados con su origen; asignar y quitar. Los Espacios que cuentan por su propietario (`origin: owner_assigned`, [Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)) se muestran aparte, con el usuario por el que llegan y sin botón de quitar (se quitan quitando la asignación de ese usuario). Un admin ve sus propias asignaciones (`GET /api/me/assignments`) en solo lectura.
 - Mensajes para `403 group_not_manageable`, `403 user_not_manageable`, `409 group_name_taken`, `409 confirmation_required`, `409 not_an_admin` y `409 target_not_assignable`.
 - Visibilidad por rol: un `user` no ve las entradas de menú.
 

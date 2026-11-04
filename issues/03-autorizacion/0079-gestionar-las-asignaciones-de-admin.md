@@ -4,7 +4,7 @@ titulo: Gestionar las asignaciones de Espacios y usuarios a los admin
 epica: E3 Autorización
 tipo: feature
 tamaño: M
-adrs: [ADR-0007, ADR-0002]
+adrs: [ADR-0007, ADR-0002, ADR-0023]
 depende_de: [0048, 0050, 0076]
 estado: pendiente
 ---
@@ -16,6 +16,8 @@ ADR-0007: el `admin` tiene «todo sobre sus espacios y usuarios asignados». Dec
 - Casos de uso `AssignToAdmin`, `UnassignFromAdmin`, `ListAdminAssignments` y `ListAdminsOf`, con los errores `user_not_found`, `space_not_found`, `not_an_admin`, `target_not_assignable`, `space_deleting` y `assignment_not_found`. Existencia y rol de usuarios con `IIdentityQueries`; existencia y estado del Espacio con `IStorageQueries`.
 - Endpoints (política `Superadmin` de E1): `GET /api/admin/admins/{adminId}/assignments`, `PUT` y `DELETE /api/admin/admins/{adminId}/assignments/spaces/{spaceId}`, `PUT` y `DELETE /api/admin/admins/{adminId}/assignments/users/{userId}`, `GET /api/admin/assignments?spaceId=|userId=`. Para el propio admin: `GET /api/me/assignments` (`403` si no es admin).
 - Fachada `IAdministrationScope` en `Authorization.Contracts` (`CanAdministerSpaceAsync`, `CanManageUserAsync`, `GetScopeAsync`) con su implementación: exige sesión interactiva; `superadmin` siempre; `admin` solo con la asignación y con el rol actual del objetivo (`user`); una asignación inerte no cuenta.
+- **Espacios asignados dinámicos** (decisión del usuario en [Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0023](../../docs/adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md)): para un admin cuentan como asignados, además de los de `(admin, Espacio)`, los Espacios cuyo **propietario actual** es un usuario que tiene asignado (con rol `user`), incluido su Espacio personal. `CanAdministerSpaceAsync` lo comprueba con el propietario de `IStorageQueries.GetNodeLocationAsync` (raíz del Espacio) y `GetScopeAsync` calcula esos Espacios en cada llamada con la consulta nueva `IStorageQueries.ListSpaceIdsOwnedByAsync(ownerUserIds)` (aditiva en `Storage.Contracts`, **decisión local**). No se crean filas: retirar la asignación del usuario o cambiar el propietario quita el acceso sin limpieza.
+- `GET /api/admin/admins/{adminId}/assignments` y `GET /api/me/assignments` listan también esos Espacios con `origin: "owner_assigned"` y `viaUserId` (authorization.md §10.3); `DELETE …/spaces/{spaceId}` sobre uno de ellos responde `404 assignment_not_found`.
 - Auditoría `authorization.admin_assignment.created` / `authorization.admin_assignment.removed` (`Details.origin = manual`) y `authorization.access.denied` en los `403`; evento `AdminAssignmentChanged`.
 
 ## Fuera de alcance
@@ -51,7 +53,22 @@ Escenario: Espacio inexistente o en eliminación
 Escenario: el admin consulta su alcance
   Dado "marta" con el Espacio "Lucía" y el usuario "pablo" asignados
   Cuando llama a GET /api/me/assignments
-  Entonces obtiene ambos, y un usuario con rol user recibe 403 en la misma ruta
+  Entonces obtiene ambos (más los Espacios de "pablo", escenario siguiente), y un usuario con rol user recibe 403 en la misma ruta
+
+Escenario: los Espacios de un usuario asignado cuentan como asignados (Q53)
+  Dado "marta" con el usuario "pablo" asignado, y "pablo" propietario de su Espacio personal y del Espacio "Viajes"
+  Cuando "marta" llama a GET /api/me/assignments y Storage pregunta CanAdministerSpaceAsync por "Viajes"
+  Entonces la lista incluye el Espacio personal de "pablo" y "Viajes" con origin owner_assigned y viaUserId = "pablo", y CanAdministerSpaceAsync devuelve true
+
+Escenario: el alcance dinámico desaparece con la asignación (Q53)
+  Dado lo anterior
+  Cuando el superadmin quita la asignación de "pablo" a "marta"
+  Entonces GET /api/me/assignments ya no incluye esos Espacios y CanAdministerSpaceAsync devuelve false para "Viajes", sin que se haya borrado ninguna asignación de Espacio
+
+Escenario: un Espacio asignado por su propietario no se quita como asignación de Espacio
+  Dado "Viajes" en el alcance de "marta" solo por su propietario "pablo"
+  Cuando el superadmin llama a DELETE /api/admin/admins/{marta}/assignments/spaces/{viajes}
+  Entonces responde 404 assignment_not_found y "marta" conserva el acceso mientras "pablo" le siga asignado
 
 Escenario: quitar una asignación inexistente
   Dado el superadmin
@@ -67,12 +84,13 @@ Escenario: un Token no gestiona asignaciones
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Aplicación | Casos de uso con fakes; tabla de verdad de `IAdministrationScope` (rol del actor × tipo de Sesión × asignación × rol actual del objetivo) |
-| Integración | Endpoints con PostgreSQL; idempotencia; asignación inerte tras cambiar el rol del objetivo en BD |
+| Aplicación | Casos de uso con fakes; tabla de verdad de `IAdministrationScope` (rol del actor × tipo de Sesión × asignación de Espacio o de usuario propietario × rol actual del objetivo) |
+| Integración | Endpoints con PostgreSQL; idempotencia; asignación inerte tras cambiar el rol del objetivo en BD; `ListSpaceIdsOwnedByAsync` y alcance dinámico tras cambiar el propietario en BD |
 
 ## Notas de diseño
 - `IAdministrationScope` no sustituye las reglas de rol de Identity (un admin no gestiona admins, último superadmin): las complementa (authorization.md §12.1).
-- La asignación de un usuario no da acceso a sus Espacios ([Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta por defecto). Límite conocido: con el restablecimiento de contraseña de E1 el admin puede tomar la cuenta de un usuario asignado ([Q62](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- La asignación de un usuario **sí** da acceso a sus Espacios, de forma dinámica (Q53, resuelta; cambia lo especificado inicialmente en E3). Eso incluye administrarlos con `CanAdministerSpaceAsync`; que alcance también a eliminar o reasignar el Espacio personal del usuario desactivado es la propuesta por defecto de [Q67](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), pendiente de confirmar. Límite conocido y aceptado: con el restablecimiento de contraseña de E1 el admin puede tomar la cuenta de un usuario asignado ([Q62](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
+- `origin: "owner_assigned"`, `viaUserId` y el `404` al quitar un Espacio dinámico como asignación de Espacio: decisiones locales.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

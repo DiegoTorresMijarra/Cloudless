@@ -4,7 +4,7 @@ titulo: Consultar y modificar la ACL de un Nodo con share limitado
 epica: E3 Autorización
 tipo: feature
 tamaño: M
-adrs: [ADR-0007, ADR-0009]
+adrs: [ADR-0007, ADR-0009, ADR-0023]
 depende_de: [0052, 0077, 0083]
 estado: pendiente
 ---
@@ -17,7 +17,7 @@ estado: pendiente
 - Endpoints: `GET /api/acl/templates`, `GET /api/nodes/{id}/acl`, `PUT /api/nodes/{id}/acl/entries/{principalType}/{principalId}` y `DELETE /api/nodes/{id}/acl/entries/{principalType}/{principalId}`. Las respuestas llevan `version`. Política `InteractiveSession` (`403 interactive_session_required`).
 - Permisos: `share` o `admin` para leer la ACL; `share` para cambiarla (`403 node_action_denied`). El permiso se comprueba **antes** de informar de `409 node_in_trash` o `409 space_deleting`.
 - **`share` limitado, sin excepciones** (§7.1, paso 3): `Allow ∪ Deny` de la ACE nueva y de la que sustituye o borra ⊆ permisos efectivos del actor (`403 share_exceeds_own_permissions` con las acciones que sobran). Para propietario, superadmin y admin asignado se cumple siempre porque tienen todas las acciones.
-- **`ace_affects_self` para todos** (también superadmin, admin asignado y propietario): principal = el propio actor, o un grupo del que es miembro → `403 ace_affects_self`. Única excepción, propuesta por defecto de [Q60](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): el propietario del Espacio puede poner o quitar ACEs de grupos de los que es miembro en su propio Espacio.
+- **`ace_affects_self` para todos** (también superadmin, admin asignado y propietario): principal = el propio actor, o un grupo del que es miembro → `403 ace_affects_self`. Única excepción, decisión del usuario en [Q60](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta; ADR-0023): el propietario del Espacio puede poner o quitar ACEs de grupos de los que es miembro en su propio Espacio.
 - Validaciones: `400 invalid_action`, `400 invalid_principal_type`, `400 empty_ace`, `400 conflicting_flags`, `404 node_not_found`, `404 principal_not_found`, `404 ace_not_found`, `409 principal_not_active`, `409 node_in_trash`, `409 space_deleting`, `409 acl_too_large`.
 - Transacción SERIALIZABLE con el bloqueo de `NodeAcl` y la segunda comprobación de pertenencia, asignación y ACEs de ancestros dentro de la transacción (§7.1, paso 4).
 - Auditoría `authorization.ace.set` y `authorization.ace.removed` (antes y después), `authorization.access.denied` y, si el actor es el superadmin en un Espacio ajeno (`AuditAsSuperadmin`), `authorization.superadmin.access`; evento `AceChanged`; `Clear()` de la caché por petición.
@@ -77,7 +77,7 @@ Escenario: revocar una ACE
 
 ## Notas de diseño
 - Exigir que también `Deny` y la ACE anterior estén dentro de los permisos del actor es una decisión local (authorization.md §7.1).
-- Con `ace_affects_self` para todos nadie se pone una ACE **a sí mismo**, así que `UnassignFromAdmin` y `UserRoleChanged` no tienen ACEs propias del admin que borrar (authorization.md §7.1). No impide la vía del «usuario títere» (un admin da ACEs a un usuario que él controla): [Q62](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+- Con `ace_affects_self` para todos nadie se pone una ACE **a sí mismo**, así que `UnassignFromAdmin` y `UserRoleChanged` no tienen ACEs propias del admin que borrar (authorization.md §7.1). No impide la vía del «usuario títere» (un admin da ACEs a un usuario que él controla): riesgo aceptado en [Q62](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta), auditado y filtrable en la consulta de auditoría (0090, `targetCreatedBy`).
 - `GET /api/acl/templates` devuelve los nombres `reader`, `editor` y `manager`; la PWA (E5) los traduce.
 
 ## Definición de hecho

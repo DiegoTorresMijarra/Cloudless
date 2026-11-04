@@ -4,7 +4,7 @@ titulo: Cambiar el propietario de un Espacio con las reglas de E3
 epica: E3 Autorización
 tipo: feature
 tamaño: S
-adrs: [ADR-0007]
+adrs: [ADR-0007, ADR-0023]
 depende_de: [0077, 0081]
 estado: pendiente
 ---
@@ -15,7 +15,8 @@ Decisión del usuario: el propietario del Espacio lo puede cambiar el `superadmi
 ## Alcance
 - `ChangeSpaceOwner` (`PUT /api/spaces/{id}/owner`): `IAdministrationScope.CanAdministerSpaceAsync` (`403 space_not_manageable`); un admin **no puede nombrarse propietario a sí mismo** (`403 cannot_take_ownership`) y solo puede elegir a un usuario asignado (`403 user_not_manageable`); ambos códigos son nuevos en esa ruta. El superadmin sí puede nombrarse propietario, con auditoría. Propuesta por defecto de [Q58](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
 - Se conservan las reglas de E2: `owner_not_found`, `owner_not_active`, `personal_space_owner_fixed`; auditoría `storage.space.owner_changed` y evento `SpaceOwnerChanged`.
-- Sin ACE automática para el propietario anterior ([Q58](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Sin ACE automática para el propietario anterior ([Q58](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0023](../../docs/adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md)).
+- Con [Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta), `CanAdministerSpaceAsync` también es cierto para los Espacios cuyo propietario actual es un usuario asignado al admin; al cambiar el propietario, los admins del anterior pierden ese acceso y los del nuevo lo ganan (salvo asignación explícita del Espacio).
 
 ## Fuera de alcance
 - Reasignación de los Espacios de un usuario desactivado (0069, con las reglas de 0081).
@@ -37,8 +38,13 @@ Escenario: el admin asignado cambia el propietario a un usuario asignado
   Cuando cambia el propietario a "pablo"
   Entonces responde 204
 
+Escenario: el admin del propietario anterior pierde el acceso (Q53)
+  Dado "jorge" con rol admin, con "pablo" asignado y sin asignación al Espacio "Viajes" de "pablo"
+  Cuando el superadmin cambia el propietario de "Viajes" a "ana" (no asignada a "jorge") y "jorge" llama a GET /api/nodes/{id} sobre la raíz de "Viajes"
+  Entonces la segunda responde 403 node_action_denied
+
 Escenario: permiso denegado a un admin sin asignación
-  Dado "marta" sin asignación al Espacio "Lucía"
+  Dado "marta" sin asignación al Espacio "Lucía" ni a su propietaria
   Cuando llama a PUT /api/spaces/{lucía}/owner
   Entonces responde 403 space_not_manageable y se audita storage.access.denied
 
@@ -70,7 +76,7 @@ Escenario: Espacio personal
 | Integración | Efecto inmediato del cambio en `IAuthorizationService` (sin caché global) con PostgreSQL |
 
 ## Notas de diseño
-- Restringir el nuevo propietario al alcance del admin es una decisión local; prohibir que se nombre a sí mismo es la propuesta por defecto de Q58 (authorization.md §7.6).
+- Restringir el nuevo propietario al alcance del admin es una decisión local; prohibir que se nombre a sí mismo lo decidió el usuario en Q58 (authorization.md §7.6).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

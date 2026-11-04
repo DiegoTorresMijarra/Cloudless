@@ -16,7 +16,7 @@ Decisión del usuario: miniaturas WebP de lado máximo 256 px (S) y 1024 px (M),
 - Puerto `IThumbnailGenerator` y adaptador en `Storage.Infrastructure` con la biblioteca aprobada en Q41.
 - Tablas `Thumbnail` y `ThumbnailTask`; `IThumbnailRepository`.
 - Manejador interno de `FileVersionCreated`: encola una tarea por Blob nuevo (idempotente).
-- Trabajador `ProcessThumbnails` en `DeviceCloud.Jobs` (`FOR UPDATE SKIP LOCKED`): `Probe`, generación S y M (orientación EXIF, sin metadatos, sin ampliar), almacenamiento como Blobs con `StoreBlob` (reserva antes del PUT) y registro de las filas `Thumbnail` en una transacción que bloquea el Blob WebP y exige `Present`, límites `Thumbnails.MaxSourceBytes`, `Thumbnails.MaxSourcePixels` y `Thumbnails.TimeoutSeconds`, reintentos con espera hasta `MaxAttempts`.
+- Trabajador `ProcessThumbnails` en `DeviceCloud.Jobs` (`FOR UPDATE SKIP LOCKED`): `Probe`, generación S y M (orientación EXIF, sin metadatos, sin ampliar), almacenamiento como Blobs con `StoreBlob` (reserva antes del PUT) y registro de las filas `Thumbnail` en una transacción que bloquea, en orden de hash, el **Blob de origen** y los WebP y exige que todos estén `Present` (si el origen está `Deleting` o ya no existe, descarta las miniaturas y los WebP quedan para el GC), límites `Thumbnails.MaxSourceBytes`, `Thumbnails.MaxSourcePixels` y `Thumbnails.TimeoutSeconds`, reintentos con espera hasta `MaxAttempts`.
 - `GetThumbnail` (`GET /api/nodes/{id}/thumbnail?size=s|m&versionId=`): `read` para la actual, `history` para una anterior; `404 thumbnail_not_available` con `status`; `Cache-Control: private` y `ETag`.
 - GC: `Thumbnail.ThumbBlobHash` cuenta como referencia en el mark; el sweep de un Blob borra sus filas `Thumbnail` y `ThumbnailTask`; el modelo de 0064 se amplía con miniaturas.
 
@@ -64,6 +64,11 @@ Escenario: el GC nunca borra una miniatura en uso
   Dado el modelo de propiedades de 0064 ampliado con generación de miniaturas
   Cuando se ejecuta
   Entonces ninguna fila Thumbnail apunta a un Blob ausente del motor
+
+Escenario: el origen se borra mientras se generan las miniaturas
+  Dado una tarea en curso para el Blob X y el sweep que pone X en Deleting antes del registro (forzado desde el harness)
+  Cuando el trabajador intenta registrar las miniaturas
+  Entonces no se crea ninguna fila Thumbnail y los WebP quedan huérfanos para el GC
 ```
 
 ## Tests requeridos

@@ -71,7 +71,7 @@ Escenario: mover a una carpeta con política más estricta
   Entonces responde 409 confirmation_required con affectedVersions 5 y nada cambia; con confirm true responde 204
 
 Escenario: mover a una carpeta que se envía a la papelera a la vez
-  Dado /Archivo y una transacción concurrente que la marca Trashed con TrashSubtreeAsync (desde el harness)
+  Dado /Archivo y una transacción concurrente que la envía a la papelera con el protocolo completo de 0044 desde el harness (LockTreeAsync, LockSubtreeForUpdateAsync y después TrashSubtreeAsync), pausada con el gancho de 0044
   Cuando se mueve /Fotos a /Archivo
   Entonces o el movimiento termina antes y /Fotos queda también en la papelera, o responde 409 node_in_trash; nunca queda /Fotos activa bajo /Archivo en la papelera
 ```

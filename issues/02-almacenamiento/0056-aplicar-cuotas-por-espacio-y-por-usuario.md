@@ -15,7 +15,8 @@ Decisión del usuario (Q3): tamaño lógico, todas las Versiones y la papelera c
 ## Alcance
 - Comprobación atómica de ambas cuotas en `CommitVersion` (`TryAddAsync`); `QuotaExceeded(scope)` deshace la transacción.
 - Umbrales con `WarnedThreshold` (storage.md §2.6): `QuotaThresholdReached(80)` al cruzar el 80 %; `QuotaThresholdReached(100)` una vez, al llenar exactamente la cuota o al rechazar la primera Versión por `quota_exceeded`.
-- Delta neto en el reemplazo con el versionado desactivado.
+- Delta neto en el reemplazo con el versionado desactivado (Espacio siempre; usuario solo si el autor es el mismo; si no, resta a su autor y suma al que sube).
+- Al rechazar por cuota, `WarnedThreshold = 100` se guarda en una transacción aparte tras deshacer el alta, con actualización condicional para avisar una sola vez aunque haya rechazos concurrentes.
 - `GetMyStorage` (`GET /api/me/storage`), `GetUserStorage` (`GET /api/admin/users/{id}/storage`), `SetUserQuota` (`PUT /api/admin/users/{id}/quota`).
 - `RecomputeUsage` como caso de uso (su programación llega con 0060); auditoría `storage.usage.drift_corrected`.
 - Auditoría `storage.quota.changed` y `storage.quota.exceeded`.
@@ -80,6 +81,11 @@ Escenario: reemplazo sin versionado con la cuota llena
   Dado un Espacio con el versionado desactivado, cuota 100 MB, 100 MB usados y "doc.txt" de 10 MB
   Cuando se confirma una versión nueva de "doc.txt" de 10 MB
   Entonces se crea y el uso sigue en 100 MB
+
+Escenario: rechazos concurrentes al 100 %
+  Dado un Espacio lleno al 95 % con WarnedThreshold 80
+  Cuando dos Versiones que no caben se rechazan a la vez
+  Entonces WarnedThreshold queda en 100 y QuotaThresholdReached con 100 se publica exactamente una vez
 ```
 
 ## Tests requeridos

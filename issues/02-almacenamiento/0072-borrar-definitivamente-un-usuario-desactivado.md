@@ -16,7 +16,7 @@ Orquestación en Storage del borrado definitivo: comprueba que el usuario no tie
 
 ## Alcance
 - Caso de uso `PurgeUser` en Storage (`DELETE /api/admin/users/{id}` con `confirmUserName`), solo `superadmin` con sesión interactiva.
-- Requisitos: usuario `Deactivated` (`409 user_not_deactivated`), sin Espacios propios activos ni en eliminación (`409 user_owns_spaces`), confirmación igual a su `UserName` (`400 confirmation_mismatch`).
+- Requisitos: usuario `Deactivated` (`409 user_not_deactivated`) o ya `Purged` (idempotencia: si Identity completó la lápida y se perdió la respuesta, repetir la petición termina la limpieza de Storage y responde `204`; en ese caso no se exige `confirmUserName`, porque el nombre ya se ha liberado), sin Espacios propios activos ni en eliminación (`409 user_owns_spaces`), confirmación igual a su `UserName` (`400 confirmation_mismatch`).
 - Storage borra `UserQuota` y `UsageCounter(User)`; las Versiones conservan `UploadedByUserId`.
 - Después llama a `IIdentityUserLifecycle.PurgeUserAsync` (0070). Idempotente: repetir la petición completa un borrado a medias.
 - Auditoría `storage.user.purged`; amplía el test de cobertura de auditoría de 0071 con este endpoint.
@@ -65,6 +65,11 @@ Escenario: fallo a mitad
   Dado un IIdentityUserLifecycle que falla tras el paso de Storage
   Cuando se repite la petición
   Entonces el borrado se completa sin errores
+
+Escenario: respuesta perdida tras la lápida
+  Dado "lucia" ya Purged en Identity porque la primera petición terminó pero se perdió su respuesta
+  Cuando el superadmin repite DELETE /api/admin/users/{id}
+  Entonces responde 204 y no queda UserQuota ni contador de "lucia"
 ```
 
 ## Tests requeridos

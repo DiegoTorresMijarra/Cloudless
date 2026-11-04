@@ -20,7 +20,7 @@ Completa el dominio de Storage con lo que decide el usuario para E2: Versiones d
 - `RetentionEvaluator`: dado el historial y la política efectiva, devuelve las Versiones no actuales que se purgan (posición > `MaxVersions` o `SupersededAt <= now - MaxAgeDays`; todas las no actuales si `Enabled = false`). Nunca la actual.
 - `PolicyChange`: indica si una política nueva es más estricta que la anterior (para pedir confirmación en 0059).
 - Errores de dominio `invalid_policy`, `version_already_current` y `quota_exceeded`.
-- `Quota` y `UsageChange`: comprobación "cabe / no cabe" con **delta neto** (un reemplazo resta el tamaño reemplazado antes de comprobar) y umbrales con `WarnedThreshold` (80/100) según storage.md §2.6: el 100 % se avisa al llenar exactamente la cuota o al rechazar una Versión; bajar del 100 % deja 80 y bajar del 80 % lo limpia.
+- `Quota` y `UsageChange`: comprobación "cabe / no cabe" con **delta neto** en el reemplazo (en el Espacio siempre; en el usuario solo si el autor de la Versión reemplazada es el mismo, si no se resta a su autor y se suma al que sube) y umbrales con `WarnedThreshold` (80/100) según storage.md §2.6: el 100 % se avisa al llenar exactamente la cuota o al rechazar una Versión; bajar del 100 % deja 80 y bajar del 80 % lo limpia.
 
 ## Fuera de alcance
 - Persistencia (0045). Casos de uso de alta (0055), cuotas (0056), retención (0060).
@@ -86,6 +86,11 @@ Escenario: aviso del 100 % por rechazo
   Dado una cuota de 100 bytes con 95 usados y WarnedThreshold 80
   Cuando se evalúa añadir 10 bytes
   Entonces el resultado es quota_exceeded y se informa el aviso del 100 % una sola vez
+
+Escenario: reemplazo de una Versión de otro autor
+  Dado el versionado desactivado y una Versión actual de 10 bytes subida por "pablo"
+  Cuando "lucia" sube una Versión nueva de 12 bytes
+  Entonces el Espacio suma 2 bytes, el contador de "pablo" resta 10 y el de "lucia" suma 12 (comprobando su cuota)
 
 # Sin principal: el caso de permiso denegado no aplica a este issue.
 ```

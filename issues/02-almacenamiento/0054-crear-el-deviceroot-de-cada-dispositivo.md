@@ -14,7 +14,7 @@ Decisión del usuario: el `DeviceRoot` se crea automáticamente al vincular un D
 
 ## Alcance
 - Caso de uso `EnsureDeviceRoot(deviceId, parentNodeId?)`, idempotente por (Espacio, Dispositivo): sin destino, bajo el Nodo raíz del Espacio personal del usuario del Dispositivo; nombre del Dispositivo con sufijo ` (2)`, ` (3)`… si colisiona.
-- Manejador de `DeviceLinked`.
+- Manejador de `DeviceLinked`: si el usuario (`Active`) aún no tiene Espacio personal, llama antes a `EnsurePersonalSpace`.
 - Fachada `IDeviceRootProvisioning.EnsureDeviceRootAsync(principal, deviceId, parentNodeId)` para E4 (exige `backup.manage` sobre el padre y que el Dispositivo sea del usuario del principal).
 - `ReconcileWithIdentity` ampliado: Dispositivos activos sin ningún `DeviceRoot` (un `DeviceRoot` en la papelera cuenta: no se crea otro).
 - `DeviceRoot` en la papelera (storage.md §6.3): `EnsureDeviceRoot` en ese Espacio responde `409 device_root_in_trash`.
@@ -61,9 +61,14 @@ Escenario: evento perdido
   Entonces la reconciliación lo crea
 
 Escenario: DeviceRoot en la papelera
-  Dado el DeviceRoot "Móvil de Lucía" en estado Trashed (con INodeRepository.TrashSubtreeAsync desde el harness)
+  Dado el DeviceRoot "Móvil de Lucía" enviado a la papelera con el protocolo completo de 0044 desde el harness (LockTreeAsync, LockSubtreeForUpdateAsync y después TrashSubtreeAsync)
   Cuando se ejecuta la reconciliación y después EnsureDeviceRootAsync en ese Espacio
   Entonces la reconciliación no crea otro DeviceRoot y EnsureDeviceRootAsync responde device_root_in_trash
+
+Escenario: vincular sin Espacio personal
+  Dado "lucia" Active sin Espacio personal (borrado con el harness)
+  Cuando vincula un Dispositivo
+  Entonces se crea su Espacio personal y después el DeviceRoot bajo su raíz
 ```
 
 ## Tests requeridos

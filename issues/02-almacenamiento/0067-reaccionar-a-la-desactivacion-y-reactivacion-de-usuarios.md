@@ -5,7 +5,7 @@ epica: E2 Almacenamiento
 tipo: feature
 tamaño: S
 adrs: [ADR-0002, ADR-0007]
-depende_de: [0050]
+depende_de: [0050, 0051]
 estado: pendiente
 ---
 
@@ -13,7 +13,7 @@ estado: pendiente
 E1 desactiva sin borrar y publica `UserDeactivated`; sus Espacios, Nodos y Versiones no se tocan (identity.md §6.9). E2 reacciona para que el admin sepa qué Espacios necesitan una decisión (reasignar o eliminar). Ver [storage.md §6.11](../../docs/modules/storage.md#611-usuarios-desactivados-reacción-reasignación-y-borrado-definitivo).
 
 ## Alcance
-- Manejadores de `UserDeactivated` y `UserReactivated`: marcan o limpian `OwnerInactiveSince` en los Espacios del usuario (idempotentes).
+- Manejadores de `UserDeactivated` y `UserReactivated`: marcan o limpian `OwnerInactiveSince` en los Espacios del usuario (idempotentes); al reactivar, además, `EnsurePersonalSpace` (0051), por si su Espacio personal se reasignó o eliminó.
 - `GET /api/spaces?ownerInactive=true` para el admin (filtrado con las reglas de §5.1).
 - `ReconcileWithIdentity` ampliado: corrige las marcas según el estado actual de cada propietario.
 - Auditoría `storage.space.owner_inactive` (principal Sistema).
@@ -47,6 +47,11 @@ Escenario: una desactivada no opera
   Dado "lucia" desactivada
   Cuando su antiguo Token intenta listar su Espacio
   Entonces recibe 401 (de E1) y nada cambia en Storage
+
+Escenario: reactivar sin Espacio personal
+  Dado "lucia" desactivada sin Espacio personal (borrado con el harness)
+  Cuando se reactiva
+  Entonces su Espacio personal se crea en ese momento, sin esperar a la reconciliación
 ```
 
 ## Tests requeridos

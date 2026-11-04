@@ -5,7 +5,7 @@ epica: E1 Identidad
 tipo: feature
 tamaño: S
 adrs: [ADR-0008, ADR-0018, ADR-0002]
-depende_de: [0027]
+depende_de: [0012, 0027]
 estado: pendiente
 ---
 
@@ -15,7 +15,8 @@ estado: pendiente
 El bloqueo por cuenta (5 fallos, duración configurable) es decisión del usuario. Tiene una consecuencia: quien conozca un nombre de usuario puede mantener la cuenta bloqueada indefinidamente. Además, un superadmin solo puede desbloquearlo otro superadmin. Con un único superadmin bloqueado, o que ha olvidado su contraseña, no hay vía de recuperación dentro de la aplicación (no hay correo). Este issue propone una vía fuera de banda que solo puede usar quien administra el host. Ver [identity.md §9](../../docs/modules/identity.md#9-seguridad).
 
 ## Alcance
-- Modo de línea de órdenes del Host: `docker compose exec devicecloud-server dotnet DeviceCloud.Host.dll identity recover --user <nombre>`. Arranca solo la composición necesaria (sin servidor HTTP), ejecuta y termina.
+- Modo de línea de órdenes del Host: `docker compose exec devicecloud-server dotnet DeviceCloud.Host.dll identity recover --user <nombre>`. Arranca solo la composición necesaria (sin servidor HTTP), ejecuta y termina. El servicio `devicecloud-server` del compose llega con el issue 0012 (de ahí la dependencia); antes, el comando solo se puede probar con el Host lanzado directamente.
+- URL del enlace: si `PublicUrls` tiene varias entradas, se usa la primera (la canónica); la opción `--public-url <url>` permite elegir otra, siempre que esté entre las configuradas (si no, termina con código distinto de 0).
 - Caso de uso `RecoverAccess` en `Identity.Application`:
   - Solo para usuarios `superadmin` (al resto los atiende un admin desde la PWA).
   - Desbloquea la cuenta e invalida las Invitaciones vigentes.
@@ -65,6 +66,7 @@ Escenario: sin acceso al host no hay recuperación
 ## Notas de diseño
 - El modo de línea de órdenes vive en el Host porque es la raíz de composición. Solo llama al caso de uso, como cualquier adaptador de entrada (ADR-0002).
 - No añade servicios ni dependencias.
+- La salida estándar de un proceso lanzado con `docker exec` / `docker compose exec` va al cliente que lo ejecuta y **no** la captura el driver de logs del contenedor: el enlace no aparece en `docker logs` ni en los logs estructurados. Por eso se escribe en la salida estándar y nunca con `ILogger`.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

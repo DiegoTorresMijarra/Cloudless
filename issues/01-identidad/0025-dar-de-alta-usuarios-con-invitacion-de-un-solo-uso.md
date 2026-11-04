@@ -19,7 +19,7 @@ Decisión del usuario: sin registro público; solo el admin o el superadmin crea
 - Enlace `{PublicUrl}/invitation#<token>`: token de 256 bits en el fragmento; se guarda solo su SHA-256; caduca en `InvitationLifetime`.
 - Reglas de rol de la creación según `UserManagementPolicy`: `superadmin` crea cualquier rol; `admin` solo `user`.
 - Auditoría `identity.user.created`, `identity.invitation.issued`, `identity.invitation.accepted`.
-- Políticas de autorización de la API reutilizables por el resto de E1: `InteractiveSession` (`dc_kind = pwa`), `AdminOrAbove` y `Superadmin`, con `403` + `identity.access.denied` al fallar. Los issues 0028 y 0030 comprueban que Dispositivos y Tokens reales también son rechazados.
+- Políticas de autorización de la API: reutiliza `InteractiveSession` (`dc_kind = pwa`), que nace en 0023, y crea `AdminOrAbove` y `Superadmin`, reutilizables por el resto de E1; todas responden `403` + `identity.access.denied` al fallar. Los issues 0028 y 0030 comprueban que Dispositivos y Tokens reales también son rechazados.
 
 ## Fuera de alcance
 - Cambio de rol, edición y listado (0026). Restablecimiento de contraseña (0027). Pantallas (0035, 0036).

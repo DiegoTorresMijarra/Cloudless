@@ -14,7 +14,7 @@ Decisión del usuario: access token corto (~15 min), refresh de la PWA con caduc
 
 ## Alcance
 - Rotación en cada `grant_type=refresh_token` con renovación de la caducidad (`PwaRefreshLifetime`).
-- `ValidateSessionAsync`: al refrescar y al validar access tokens aplica la tabla de §6.5 del módulo según el tipo de Sesión (`Pwa` y `OAuthClient`: usuario `Active` y `SecurityStamp` igual; `Device`: usuario `Active` y Dispositivo no revocado, sin stamp) y devuelve el rol actual del usuario; si falla, revoca la Sesión y responde `invalid_grant` / 401. En este issue se prueba con Sesiones `Pwa`; el caso `Device` se prueba en 0029.
+- `ValidateSessionAsync`: al refrescar y al validar access tokens aplica la tabla de §6.5 del módulo según el tipo de Sesión (`Pwa` y `OAuthClient`: usuario `Active` y `SecurityStamp` igual; `Device`: usuario `Active` y Dispositivo no revocado, sin stamp) y devuelve el rol actual del usuario; si falla, revoca la Sesión y responde `invalid_grant` / 401. El adaptador sustituye el claim `dc_role` del access token por el rol que devuelve `ValidateSessionAsync` antes de construir el principal de la petición. En este issue se prueba con Sesiones `Pwa`; el caso `Device` se prueba en 0029.
 - `SessionQuery` admite filtrar por usuario, tipos, Dispositivo, cliente y **excluir una Sesión** (lo usa 0027).
 - Detección de reutilización: un refresh token ya canjeado (fuera de `RefreshReuseLeeway`) revoca la familia entera, incluidos los access tokens vigentes; `OnRefreshTokenReuseDetectedAsync` audita `identity.session.reuse_detected`.
 - Implementación en el adaptador de `ListSessionsAsync`, `RevokeSessionAsync` y `RevokeSessionsAsync` de `IIdentityProvider`.

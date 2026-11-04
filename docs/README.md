@@ -1,0 +1,51 @@
+# Device Cloud — Documentación de definición
+
+Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un servidor doméstico (portátil NAS) con backup incremental, versionado, árbol de carpetas/dispositivos con permisos, gestión por IA vía MCP y réplica opcional a nubes externas.
+
+> Estado: **investigación + decisiones propuestas** (sesión del 2026-11-04). Este material es la entrada para el agente especificador, que generará la estructura del proyecto, la documentación técnica y el backlog de issues.
+
+## Índice
+
+| Documento | Contenido |
+|---|---|
+| [research/00-contexto-y-requisitos.md](research/00-contexto-y-requisitos.md) | Requisitos originales y respuestas de la entrevista (fuente de verdad funcional) |
+| [research/01-glosario.md](research/01-glosario.md) | Conceptos y vocabulario del dominio |
+| [research/02-investigacion-tecnologias.md](research/02-investigacion-tecnologias.md) | Comparativas y hallazgos por área, con fuentes |
+| [research/03-arquitectura-propuesta.md](research/03-arquitectura-propuesta.md) | Módulos, puertos/adaptadores, modelo de datos, flujos clave |
+| [research/04-handoff-especificador.md](research/04-handoff-especificador.md) | Instrucciones para el agente especificador: spikes, preguntas abiertas, épicas sugeridas |
+| [adr/](adr/) | Architecture Decision Records en formato MADR |
+| [templates/issue.md](templates/issue.md) | Plantilla obligatoria de issue |
+| [setup/cloud-setup.sh](setup/cloud-setup.sh) | Setup script del entorno cloud de Claude Code |
+| [prompts/sesion-setup.md](prompts/sesion-setup.md) | Pasos manuales y prompt de la sesión de verificación del entorno |
+| [prompts/fase-0.md](prompts/fase-0.md) | Prompt de arranque de la Fase 0 (especificador) |
+
+## Orden de trabajo
+1. Pasos manuales y **sesión de setup** → PR `chore/environment-check`.
+2. **Fase 0** con el agente `especificador` → PR `phase-0/skeleton` (esqueleto, CI, issues de spikes y E0).
+3. Spikes S1–S5 (S3 y S4 se ejecutan en local).
+4. Una sesión por épica, en el orden del handoff, cada una con su PR.
+
+## ADRs
+
+| # | Título | Estado |
+|---|---|---|
+| [0001](adr/0001-registrar-decisiones-madr.md) | Registrar decisiones con MADR | Aceptado |
+| [0002](adr/0002-monolito-modular-hexagonal.md) | Monolito modular con arquitectura hexagonal | Propuesto |
+| [0003](adr/0003-stack-tecnologico.md) | Stack: .NET 10 + Angular PWA + Capacitor + Worker Service | Propuesto |
+| [0004](adr/0004-versionado-en-dominio-cas.md) | Versionado en el dominio sobre almacenamiento direccionado por contenido | Propuesto |
+| [0005](adr/0005-motor-s3-puerto-blobstore.md) | Motor S3 detrás de un puerto; SeaweedFS vs RustFS por spike | Propuesto (pendiente spike) |
+| [0006](adr/0006-persistencia-metadatos-postgresql.md) | Metadatos en PostgreSQL con EF Core | Propuesto |
+| [0007](adr/0007-modelo-autorizacion-arbol-acl.md) | Autorización: árbol de nodos con ACL heredable | Propuesto |
+| [0008](adr/0008-identidad-puerto-openiddict.md) | Identidad detrás de puerto; OpenIddict embebido; tokens con scopes | Propuesto |
+| [0009](adr/0009-servidor-mcp.md) | Servidor MCP Streamable HTTP con confirmación humana | Propuesto |
+| [0010](adr/0010-agente-android-capacitor.md) | Agente Android: Capacitor + plugin Kotlin (WorkManager, SAF) | Propuesto |
+| [0011](adr/0011-agente-pc-worker-service.md) | Agente PC: .NET Worker Service | Propuesto |
+| [0012](adr/0012-protocolo-subida-tus.md) | Subidas resumibles con tus | Propuesto |
+| [0013](adr/0013-motor-backup-incremental.md) | Motor de backup incremental a nivel de archivo | Propuesto |
+| [0014](adr/0014-cifrado.md) | Cifrado en reposo + réplica cifrada; E2E futuro | Propuesto |
+| [0015](adr/0015-replica-nube-externa.md) | Réplica a nube externa tras puerto (S3 desarrollado, fuera de MVP) | Propuesto |
+| [0016](adr/0016-import-export-nubes.md) | Import/export: Takeout, Apple, Drive, OneDrive | Propuesto |
+| [0017](adr/0017-estrategia-testing.md) | Estrategia de testing por capas y adaptadores | Propuesto |
+| [0018](adr/0018-exposicion-red.md) | Exposición de red configurable (LAN / VPN / proxy) | Propuesto |
+| [0019](adr/0019-export-disco-externo.md) | Export a disco externo (PC o servidor) para recuperación ante desastre | Propuesto |
+| [0020](adr/0020-notificaciones.md) | Notificaciones: Web Push, notificación local Android y webhooks | Propuesto |

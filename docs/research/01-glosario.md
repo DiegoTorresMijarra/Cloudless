@@ -1,0 +1,72 @@
+# 01 — Glosario
+
+Vocabulario del dominio. El agente especificador debe usar estos términos de forma consistente en código, documentación e issues (lenguaje ubicuo).
+
+## Dominio
+
+| Término | Definición |
+|---|---|
+| **Servidor** | Instancia de Device Cloud desplegada en el portátil NAS. Fuente de verdad de metadatos y blobs. |
+| **Espacio** (*Space*) | Raíz lógica del árbol, equivalente al "bucket" de cara al usuario. Unidad de cuota, política de retención, papelera, réplica y permisos base. Físicamente todos los espacios comparten almacén de blobs. |
+| **Nodo** (*Node*) | Elemento del árbol: `Folder`, `File` o `DeviceRoot`. Tiene padre, nombre y ACL opcional. |
+| **DeviceRoot** | Nodo carpeta que representa un dispositivo registrado dentro de un espacio (p. ej. `/Familia/Móvil de Diego`). Los jobs de ese dispositivo escriben bajo él. |
+| **Versión** (*FileVersion*) | Estado inmutable de un `File` en un momento: referencia a un blob + tamaño, fecha de modificación en origen, autor (usuario/dispositivo/token) y fecha de subida. |
+| **Versión actual** | La versión más reciente no borrada de un fichero. |
+| **Blob** | Contenido binario almacenado en el motor S3, identificado por su hash SHA-256. Inmutable. Varios ficheros/versiones pueden apuntar al mismo blob. |
+| **CAS** (*Content-Addressable Storage*) | Almacenamiento direccionado por contenido: la clave del objeto es el hash de su contenido. Da deduplicación gratis y hace trivial saber si algo ya está subido. |
+| **Papelera** (*Trash*) | Estado de un nodo borrado lógicamente. Se purga tras la caducidad configurada en el espacio. Equivale al *delete marker* de S3. |
+| **Política de retención** | Reglas por espacio: nº máximo de versiones no actuales y/o días que se conservan; días en papelera. |
+| **GC de blobs** | Proceso que borra del motor S3 los blobs que ya no referencia ninguna versión (tras purgas de retención o papelera). |
+| **Dispositivo** (*Device*) | Móvil o PC registrado, con identidad propia (credencial de dispositivo) ligada a un usuario. |
+| **Job de backup** | Configuración en un dispositivo: orígenes (carpetas/rutas/ficheros), destino (nodo), programación, filtros, política de borrado en origen. |
+| **Ejecución** (*Run*) | Una pasada de un job: escaneo, diferencias, subidas, resultado y estadísticas. |
+| **Índice local** | Base de datos en el dispositivo (SQLite) con `ruta → tamaño, mtime, hash, versión remota`. Permite el prefiltro rápido del incremental. |
+| **Manifiesto** | Lista de `(ruta relativa, tamaño, mtime, hash)` que el agente envía al servidor para que éste diga qué falta. |
+| **Destino de réplica** | Configuración de una nube externa (S3, Drive, OneDrive…) a la que se replica un espacio o carpeta de forma programada. |
+| **Import/Export** | Operación puntual de migración desde/hacia otra nube o un fichero de exportación (Takeout, export de Apple). |
+
+## Identidad y permisos
+
+| Término | Definición |
+|---|---|
+| **Principal** | Quién actúa: usuario, dispositivo o token (API key / token de IA). Todos se evalúan con el mismo motor de autorización. |
+| **Rol global** | `superadmin`, `admin`, `user`. Determina capacidades fuera del árbol (gestión de usuarios, configuración). |
+| **ACE** (*Access Control Entry*) | Entrada `(principal, acciones permitidas, acciones denegadas)` aplicada a un nodo. |
+| **ACL** | Conjunto de ACEs de un nodo. |
+| **Herencia + override** | Los permisos efectivos de un nodo son los de su ancestro más cercano con ACE para ese principal; una ACE en un nodo hijo sobrescribe la heredada. |
+| **Scope** | Restricción de un token: subconjunto de acciones y de nodos (subárbol) que puede usar. Los permisos efectivos de un token son la **intersección** de sus scopes con los permisos de su usuario propietario. |
+| **Admin delegado** | Usuario con rol `admin` sobre un conjunto de espacios y usuarios asignados. |
+
+### Acciones (permisos)
+
+| Acción | Significado |
+|---|---|
+| `read` | Listar, ver metadatos, descargar la versión actual |
+| `write` | Subir ficheros y crear carpetas |
+| `delete` | Mandar a la papelera |
+| `restore` | Restaurar versiones anteriores o elementos de la papelera |
+| `move` | Mover y renombrar |
+| `history` | Ver y descargar versiones anteriores |
+| `share` | Gestionar la ACL del nodo |
+| `admin` | Administrar el nodo (retención, réplica) |
+| `backup.manage` | Crear y editar jobs de backup que apuntan al nodo |
+| `token.issue` | Emitir tokens con scope limitado a ese nodo |
+
+## Técnicos
+
+| Término | Definición |
+|---|---|
+| **Hexagonal / Puertos y adaptadores** | El dominio y los casos de uso definen *puertos* (interfaces); la infraestructura los implementa como *adaptadores* (S3, PostgreSQL, OpenIddict, Drive…). El dominio no depende de ningún adaptador. |
+| **Puerto de entrada** | Interfaz por la que se invoca la aplicación (casos de uso). Adaptadores de entrada: API REST, MCP, tus, jobs programados. |
+| **Puerto de salida** | Interfaz que la aplicación usa para hablar con el exterior: `IBlobStore`, `IMetadataRepository`, `IReplicationTarget`… |
+| **Monolito modular** | Una sola aplicación desplegable dividida en módulos con fronteras explícitas (proyectos separados, sin acceso a internals ajenos). |
+| **MCP** | *Model Context Protocol*. Protocolo para que agentes de IA usen herramientas expuestas por un servidor. |
+| **Streamable HTTP** | Transporte remoto de MCP sobre HTTP. Desde la especificación 2026-07-28 es sin estado. |
+| **MRTR** | *Multi Round-Trip Requests*. Patrón de la spec 2026-07-28 con el que un servidor pide información al cliente a mitad de una llamada (sustituye a la elicitación con canal abierto). Lo usaremos para confirmaciones humanas. |
+| **tus** | Protocolo abierto de subidas resumibles sobre HTTP. |
+| **SAF** | *Storage Access Framework* de Android. El usuario concede acceso a una carpeta y la app guarda un permiso persistente sobre su URI. |
+| **WorkManager** | API de Android para trabajo en segundo plano diferible y garantizado. |
+| **UIDT** | *User-Initiated Data Transfer jobs* (Android 14+): trabajos de transferencia iniciados por el usuario, sin el límite diario de los servicios `dataSync`. |
+| **Testcontainers** | Librería para levantar dependencias reales en contenedores desde los tests. |
+| **DinD** | *Docker-in-Docker*: ejecutar Docker dentro de un contenedor de CI para que Testcontainers funcione. |
+| **MADR** | *Markdown Any Decision Records*: formato de ADR usado en este repositorio. |

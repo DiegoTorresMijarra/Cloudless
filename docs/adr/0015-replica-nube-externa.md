@@ -1,0 +1,31 @@
+# ADR-0015: Réplica a destinos externos tras un puerto (S3 desarrollado, fuera de pruebas del MVP)
+
+- Estado: Propuesto
+- Fecha: 2026-11-04
+
+## Contexto y problema
+Enfoque híbrido: el servidor puede replicar a una nube externa. En el MVP no se usará nube, pero la configuración debe existir en el panel de administración y la réplica S3 debe quedar desarrollada.
+
+## Decisión
+- Puerto `IReplicationTarget`:
+  ```csharp
+  interface IReplicationTarget {
+    TargetCapabilities Capabilities { get; } // versiones, cifrado, árbol legible
+    Task<RemoteRef> PutBlobAsync(BlobHash h, Stream s, long size, CancellationToken ct);
+    Task PutManifestAsync(ReplicaManifest m, CancellationToken ct); // metadatos de versiones/árbol
+    Task<bool> HasAsync(BlobHash h, CancellationToken ct);
+    Task DeleteAsync(RemoteRef r, CancellationToken ct);
+  }
+  ```
+- Adaptadores:
+  - `S3` (desarrollado y con tests de contrato contra el motor local; sin pruebas contra AWS en el MVP).
+  - `LocalDisk` (en el MVP, ver [ADR-0019](0019-export-disco-externo.md)).
+  - `GoogleDrive` y `OneDrive` (posteriores).
+  - `Rclone` sidecar opcional para otros backends.
+- `ReplicationBinding` por espacio o carpeta con programación, modo (espejo de la versión actual o completo con versiones) y cifrado ([ADR-0014](0014-cifrado.md)).
+- Estado de réplica por destino (`ReplicaState`) para deltas idempotentes; el GC no borra blobs con réplicas pendientes.
+- UI de administración: alta y edición de destinos por tipo de adaptador, test de conexión y estado.
+
+## Consecuencias
+- Positivas: añadir una nube es añadir un adaptador.
+- Negativas: cada proveedor tiene cuotas y límites de API que hay que manejar (reintentos y backoff).

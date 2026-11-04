@@ -22,6 +22,13 @@ Vocabulario del dominio. El agente especificador debe usar estos términos de fo
 | **Ejecución** (*Run*) | Una pasada de un job: escaneo, diferencias, subidas, resultado y estadísticas. |
 | **Índice local** | Base de datos en el dispositivo (SQLite) con `ruta → tamaño, mtime, hash, versión remota`. Permite el prefiltro rápido del incremental. |
 | **Manifiesto** | Lista de `(ruta relativa, tamaño, mtime, hash)` que el agente envía al servidor para que éste diga qué falta. |
+| **Origen** (*Source*) | Carpeta, ruta o fichero del dispositivo que copia un job. Tiene un nombre que es una carpeta bajo el `DeviceRoot`: sus ficheros van a `DeviceRoot/<Origen>/<ruta relativa>`. Ver [backup.md](../modules/backup.md#términos-del-módulo). |
+| **Pauta** (*Schedule*) | Cuándo ejecuta el agente un job: intervalo o cron simple, con las restricciones «solo Wi-Fi» y «solo cargando». La guarda el servidor y la aplica el agente. |
+| **Plan** | Conjunto de entradas de manifiesto (ficheros y borrados) de una ejecución, enviado por **lotes** de hasta 1000 entradas con un `batchId` y cerrado explícitamente por el agente. |
+| **Reserva de cuota** | Bytes apartados en los contadores de uso del espacio y del usuario al cerrar el plan de una ejecución, hasta que se crea cada versión o la ejecución termina o caduca. Ver [storage.md](../modules/storage.md#27-reservas-de-cuota-e4). |
+| **Subida** (*Upload*) | Transferencia con tus de los bytes de una entrada `upload` del plan, identificada por un `uploadId`. Pasa por el **staging** (fichero temporal en el disco del servidor) hasta que se verifica su hash. Ver [ingest.md](../modules/ingest.md#términos-del-módulo). |
+| **Borrado masivo pendiente** | Borrados de una ejecución que superan el umbral (más de 100 ficheros o más del 20 % de un origen) y esperan la confirmación del usuario. |
+| **Job atrasado** | Job activo sin ejecución correcta durante varias veces su intervalo; el servidor lo detecta y avisa, pero no dispara nada. |
 | **Destino de réplica** | Configuración de una nube externa (S3, Drive, OneDrive…) a la que se replica un espacio o carpeta de forma programada. |
 | **Import/Export** | Operación puntual de migración desde/hacia otra nube o un fichero de exportación (Takeout, export de Apple). |
 

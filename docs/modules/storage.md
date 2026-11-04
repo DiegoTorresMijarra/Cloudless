@@ -426,7 +426,7 @@ El Host elige el adaptador de `IBlobStore` por configuración (`Storage:BlobStor
 
 ### 5.1 Autorización en E2 (provisional)
 
-Las acciones son las de ADR-0007. Hasta que E3 traiga ACL, grupos y `AdminAssignment`, `IAuthorizationService` tiene una implementación provisional con estas reglas, en orden ([Q37](../research/04-handoff-especificador.md#preguntas-abiertas)):
+Las acciones son las de ADR-0007. Decisión del usuario ([Q37](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): el puerto `IAuthorizationService` es el **definitivo** y, hasta que E3 traiga ACL, grupos y `AdminAssignment`, tiene una implementación **provisional** con estas reglas, en orden. E3 sustituye la implementación sin tocar a los llamantes:
 
 1. **Token**: la acción debe estar en `ScopeActions` y el Nodo en el subárbol de algún `ScopeNodeIds` (por `NodeClosure`); si no, denegado. Después se evalúa como su usuario propietario (intersección). Un `scopeNodeId` que no existe no concede nada (Q24 sigue abierta para la validación en la emisión).
 2. **Dispositivo**: se evalúa como su usuario, pero solo dentro del subárbol de sus `DeviceRoot` (E4 añadirá los destinos de sus Jobs).
@@ -436,6 +436,8 @@ Las acciones son las de ADR-0007. Hasta que E3 traiga ACL, grupos y `AdminAssign
 6. En cualquier otro caso, denegado.
 
 Las operaciones **globales** (crear Espacios, cuotas, cambiar el propietario, eliminar Espacios, reasignar los Espacios de un usuario) no dependen de un Nodo: exigen **sesión interactiva** (política `InteractiveSession` de E1) y rol global, con la regla "`superadmin` sobre todo; `admin` sobre Espacios y usuarios cuyo propietario tiene rol `user`" (`StorageAdministrationPolicy`) **(decisión local)**. Un Dispositivo o un Token recibe `403 interactive_session_required`.
+
+**Riesgo aceptado hasta E3** (Q37): con la regla 5, un `admin` puede leer y administrar los Espacios de cualquier usuario `user`, y ese acceso **no se audita** (solo se audita el del `superadmin` en Espacios ajenos). E3 lo restringe con `AdminAssignment` y la auditoría completa.
 
 Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` / `user_not_manageable` en las operaciones globales) y se audita `storage.access.denied`. Los casos de uso comprueban los permisos aunque el endpoint tenga política (defensa en profundidad).
 

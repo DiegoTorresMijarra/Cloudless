@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0007 sitúa la autorización detrás de `IAuthorizationService`, pero la ACL, los grupos y `AdminAssignment` son de E3. E2 necesita decidir ya quién puede leer, escribir o administrar un Nodo. Este issue crea el puerto definitivo y una implementación provisional con las reglas de [storage.md §5.1](../../docs/modules/storage.md#51-autorización-en-e2-provisional), propuesta por defecto de [Q37](../../docs/research/04-handoff-especificador.md#preguntas-abiertas). E3 sustituye la implementación sin cambiar el contrato.
+ADR-0007 sitúa la autorización detrás de `IAuthorizationService`, pero la ACL, los grupos y `AdminAssignment` son de E3. E2 necesita decidir ya quién puede leer, escribir o administrar un Nodo. Este issue crea el puerto definitivo y una implementación provisional con las reglas de [storage.md §5.1](../../docs/modules/storage.md#51-autorización-en-e2-provisional), decisión del usuario en [Q37](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta). E3 sustituye la implementación sin cambiar el contrato ni a los llamantes. Riesgo aceptado hasta E3: un `admin` ve y administra los Espacios de cualquier usuario `user` sin que ese acceso se audite.
 
 ## Alcance
 - `IAuthorizationService` y `AuthorizationDecision` en `DeviceCloud.Authorization.Contracts`.

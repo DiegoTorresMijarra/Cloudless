@@ -23,7 +23,7 @@ Salida de `./check-host.sh`:
 | 3 | Desconectar con `umount`/expulsar | Desaparece del contenedor; sin `Device or resource busy` | | |
 | 4 | Retirar el cable sin expulsar | Se anota el comportamiento (E/S colgada, errores) | | |
 | 5 | Dos discos a la vez | Ambos visibles | | |
-| 6 | Lectura de marcador `.devicecloud-disk` y escritura de prueba (si el montaje no es `ro`) | | | |
+| 6 | Montaje de lectura y escritura: leer el marcador `DeviceCloud-Export/.devicecloud-target.json` y, desde el contenedor, crear, modificar y borrar un fichero en el disco (README, paso 4) | El marcador se lee; cada cambio se ve en el host y persiste tras desmontar y volver a montar el disco; ningún error `Read-only file system` | | |
 | 7 | Nombres Unicode / >255 bytes / ruta larga en exFAT y NTFS | | | |
 | 8 | Punto de montaje distinto por sesión (`/media/user/X`) | Una sola ruta fija dentro del contenedor | | |
 

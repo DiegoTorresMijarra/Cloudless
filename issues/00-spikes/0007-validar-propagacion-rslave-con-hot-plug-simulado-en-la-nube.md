@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0019 prevé el montaje del host en el contenedor con propagación `rslave`. Sin USB real se puede validar el mecanismo con un `tmpfs` montado en caliente sobre un directorio `shared`. La Fase 0 dejó `spikes/s4-usb-docker/simulate-hotplug.sh`; este issue lo integra y documenta.
+ADR-0019 prevé el montaje del host en el contenedor con propagación `rslave`, de **lectura y escritura** (el servidor escribe el export en el disco), y el marcador `DeviceCloud-Export/.devicecloud-target.json`. Sin USB real se puede validar el mecanismo con un `tmpfs` montado en caliente sobre un directorio `shared`. La Fase 0 dejó `spikes/s4-usb-docker/simulate-hotplug.sh`; este issue lo integra y documenta.
 
 ## Alcance (se ejecuta en la nube)
 - Ejecutar `simulate-hotplug.sh` y guardar la salida (en la Fase 0 dio `rslave propagation OK` en Docker 29.9.2 como root).
@@ -20,14 +20,24 @@ ADR-0019 prevé el montaje del host en el contenedor con propagación `rslave`. 
 
 ## Fuera de alcance
 - Disco USB real (issue 0008).
-- Implementar la detección del marcador `.devicecloud-disk` en el servidor (E10).
+- Implementar la detección del marcador `DeviceCloud-Export/.devicecloud-target.json` (ADR-0019) en el servidor (E10).
 
 ## Criterios de aceptación
 ```gherkin
 Escenario: el montaje en caliente es visible dentro del contenedor
   Dado un contenedor iniciado con bind-propagation=rslave sobre un directorio shared del host
   Cuando se monta un tmpfs en un subdirectorio después de iniciar el contenedor
-  Entonces el marcador del tmpfs es visible dentro del contenedor y desaparece al desmontar
+  Entonces el marcador DeviceCloud-Export/.devicecloud-target.json del tmpfs es visible dentro del contenedor y desaparece al desmontar
+
+Escenario: el montaje es de lectura y escritura
+  Dado el tmpfs montado en caliente y visible dentro del contenedor
+  Cuando desde el contenedor se crea, se modifica y se borra un fichero en DeviceCloud-Export/
+  Entonces cada paso se refleja en el host (contenido "created", luego "modified", luego el fichero no existe) y el script termina con código 0
+
+Escenario: montaje de solo lectura
+  Dado un contenedor iniciado con el bind de /media en modo readonly
+  Cuando se intenta crear un fichero en el disco desde el contenedor
+  Entonces la escritura falla con "Read-only file system" y el script termina con código 1 indicando el fallo de escritura
 
 Escenario: sin propagación shared en el host
   Dado un directorio del host con propagación private
@@ -43,11 +53,11 @@ Escenario: spike fallido o inconcluyente (el entorno no permite montar)
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Integración | Test con mount real (omitido sin privilegios) con el mismo mecanismo que el script |
+| Integración | Test con mount real (omitido sin privilegios) con el mismo mecanismo que el script, incluida la prueba de crear, modificar y borrar un fichero desde el contenedor |
 
 ## Notas de diseño
 - La propagación `shared` del host depende de la distribución (systemd la deja `shared` en `/`).
-- Nota para quien implemente: el script actual no cubre el escenario "propagación private"; añadirlo es parte de este issue.
+- Nota para quien implemente: el script actual no cubre los escenarios "propagación private" ni "montaje de solo lectura" (siempre monta en lectura y escritura); añadirlos (p. ej. con una opción del script) es parte de este issue.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

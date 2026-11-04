@@ -16,18 +16,23 @@ La detección de un USB real depende de kernel, udisks2, sistema de ficheros y d
 1. `./check-host.sh /media` y anotar `findmnt -o TARGET,PROPAGATION` (si es `private`, `mount --make-rshared`).
 2. `./verify-in-container.sh /media 180` y conectar/desconectar un disco USB con el contenedor en marcha.
 3. Probar el bind `rslave` en el compose (bloque comentado en `deploy/docker-compose.yml`) con el contenedor del servidor cuando exista, en lugar de `alpine`.
-4. Rellenar `results-template.md`: hot-plug, desmontaje limpio, retirada sin expulsar, dos discos, exFAT/NTFS/ext4, nombres largos y Unicode, ruta distinta por sesión (`/media/<usuario>/<etiqueta>`).
+4. Rellenar `results-template.md`: hot-plug, prueba de escritura (crear, modificar y borrar un fichero desde el contenedor, README del spike paso 4), desmontaje limpio, retirada sin expulsar, dos discos, exFAT/NTFS/ext4, nombres largos y Unicode, ruta distinta por sesión (`/media/<usuario>/<etiqueta>`).
 5. Redactar el procedimiento de despliegue en `docs/setup/disco-externo.md` (requisitos del host, configuración del compose, limitaciones).
 
 ## Fuera de alcance
-- Lógica de export y del marcador `.devicecloud-disk` (E10); export desde el agente PC.
+- Lógica de export y de detección del marcador `DeviceCloud-Export/.devicecloud-target.json` (E10); export desde el agente PC.
 
 ## Criterios de aceptación
 ```gherkin
 Escenario: disco conectado en caliente
-  Dado el contenedor en marcha con /media montado con rslave
+  Dado el contenedor en marcha con /media montado con rslave y en lectura y escritura
   Cuando se conecta el disco USB y el sistema lo monta
   Entonces el contenido aparece en el contenedor en menos de 5 s sin reiniciarlo
+
+Escenario: el servidor puede escribir en el disco
+  Dado un disco conectado y visible en el contenedor, con el marcador DeviceCloud-Export/.devicecloud-target.json
+  Cuando desde el contenedor se lee el marcador y se crea, se modifica y se borra un fichero en DeviceCloud-Export/
+  Entonces el marcador se lee, cada cambio se ve en el host y persiste tras desmontar y volver a montar el disco, sin errores "Read-only file system"
 
 Escenario: disco desconectado
   Dado un disco visible en el contenedor

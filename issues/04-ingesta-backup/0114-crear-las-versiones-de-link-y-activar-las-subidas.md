@@ -14,7 +14,7 @@ Decisión del usuario: tras reservar la cuota, el servidor crea las Versiones de
 
 ## Alcance
 - Fase `Linking` dentro de `ClosePlan`: *lease* (`LinkLeaseUntil`) para que dos peticiones no trabajen a la vez; lotes internos de `LinkBatchSize` hasta agotar `LinkTimeBudget`.
-- Por entrada `link`: `EnsureFolderPathAsync(principal, deviceRoot, "<Origen>/<carpetas>")` y `CommitVersionAsync` con la reserva y su parte. `Created`/`Unchanged`/`Superseded` → `Linked`; `BlobUnavailable` → conversión a `upload` con una concesión nueva en `Ready` (`convertedToUpload`); `NameConflict`, `NodeInTrash`, `Denied`, `QuotaExceeded` → error por entrada; `Busy` → se reintenta en la siguiente vuelta.
+- Por entrada `link`: `EnsureFolderPathAsync(principal, deviceRoot, "<Origen>/<carpetas>")` y `CommitVersionAsync` con la reserva y su parte. `Created`/`Unchanged`/`Superseded` → `Linked`; `BlobUnavailable` → conversión a `upload` con una concesión nueva en `Ready` (`GrantKey` = entrada + `:link`, idempotente) (`convertedToUpload`); `NameConflict`, `NodeInTrash`, `Denied`, `QuotaExceeded` → error por entrada; `Busy` → se reintenta en la siguiente vuelta.
 - Al terminar: `IIngestUploads.ActivateAsync(runId)` y después `Uploading`, `PlanPhase = Done`, `UploadsActivatedAt` (reintento seguro tras una caída).
 - Respuestas `202 {phase: "linking", linked, remaining}` y `200 {phase: "uploading", pendingUploads, convertedToUpload}`.
 - `ListPendingUploads` y `GET /api/backup/runs/{id}/uploads` (paginado, como mucho 1000).

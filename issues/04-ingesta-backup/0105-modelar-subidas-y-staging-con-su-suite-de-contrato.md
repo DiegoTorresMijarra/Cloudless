@@ -13,10 +13,11 @@ estado: pendiente
 Primer issue del módulo Ingest: el dominio de la subida y el puerto de staging con su adaptador de disco local. ADR-0017 exige una suite de contrato por cada adaptador de un puerto; el staging es el primero de E4. El proyecto `tests/Contracts` lo crea el spike 0001. Ver [ingest.md §2](../../docs/modules/ingest.md#22-estados-de-una-subida), [§3.1](../../docs/modules/ingest.md#31-puertos-de-salida-en-devicecloudingestapplication) y [§10](../../docs/modules/ingest.md#10-estrategia-de-tests-adr-0017).
 
 ## Alcance
-- Agregado `Upload` en `Ingest.Domain` con la máquina de estados de ingest.md §2.2 (`Waiting` … `Cancelled`, `CancelRequested`, *lease* de finalización con `FinalizeToken`), la comprobación de propiedad (la subida es de un Dispositivo) y la comparación de los metadatos tus con la concesión (`runId`, `nodePath` por clave normalizada, `sha256`, `size`, `mtime`, `Upload-Length`).
+- Agregado `Upload` en `Ingest.Domain` con la máquina de estados de ingest.md §2.2 (`Waiting` … `Cancelled`, `CancelRequested`, *lease* de finalización con `FinalizeToken`), la comprobación de propiedad (la subida es de un Dispositivo) y la comparación de los metadatos tus con la concesión (`runId`, `nodePath` comparado de forma ordinal exacta con la ruta del manifiesto, `sha256`, `size`, `mtime`, `Upload-Length`).
 - Generación de `UploadId`, `TusResourceId` y `StagingKey` aleatorios de 128 bits (base64url).
 - Puerto `IUploadStagingStore` y adaptador de **disco local** en `Ingest.Infrastructure` (directorio configurable, `fsync` antes de volver de `AppendAsync`, lo escrito se conserva si se cancela a mitad, espacio libre del volumen).
 - Fake en memoria del puerto para los tests de aplicación.
+- Volumen propio para `Ingest:Staging:RootPath` en `deploy/docker-compose.yml` si el servidor ya está en el compose (0012); si no, se anota para 0012.
 - **Suite de contrato** `UploadStagingStoreContract` en `tests/Contracts`, heredada por el adaptador de disco y por el fake.
 
 ## Fuera de alcance

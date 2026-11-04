@@ -142,7 +142,6 @@ public interface IIngestUploads
     Task<int> ActivateAsync(Guid correlationId, CancellationToken ct);                            // Waiting -> Ready; idempotente
     Task<int> CancelAsync(Guid correlationId, string reason, CancellationToken ct);              // todas las no terminales
     Task<int> CancelUploadsAsync(IReadOnlyCollection<string> uploadIds, string reason, CancellationToken ct);
-    Task ExtendReservationHintAsync(Guid correlationId, CancellationToken ct);                    // no-op si no hay actividad nueva
 }
 
 public sealed record UploadGrant(
@@ -222,7 +221,7 @@ Todos exigen una Sesión `Device` (`403 device_session_required` para cualquier 
 ### 6.2 Creación del recurso tus
 Decisión del usuario: la creación lleva el `uploadId` de la entrada; el servidor toma la ruta, el hash, el tamaño y el `mtime` de la entrada autorizada y rechaza metadatos que no coincidan. Los metadatos de ADR-0012 se conservan solo como comprobación.
 1. `POST /uploads` con `Tus-Resumable: 1.0.0`, `DeviceCloud-Protocol: 1`, `Upload-Length` y `Upload-Metadata` con `uploadId`, `runId`, `nodePath`, `sha256`, `size` y `mtime` (base64, formato tus). **Los seis son obligatorios** (`400 upload_metadata_missing`), para que un agente que se equivoque de entrada falle aquí y no tras subir 10 GiB **(decisión local, [Q79](../research/04-handoff-especificador.md#preguntas-abiertas))**.
-2. Bloquea la subida y comprueba: que existe y es del Dispositivo (`404`); el estado (`Waiting` → `409 upload_not_ready`; `Receiving` → `409 upload_in_progress` con la `Location` del recurso vivo, para que el agente reanude; terminal → `410 upload_gone`); que `runId` = `CorrelationId`, `nodePath` (comparado por clave normalizada), `sha256`, `size` y `mtime` coinciden con la concesión (`400 upload_metadata_mismatch`, con el campo); que `Upload-Length` = `Size` (`400 upload_length_mismatch`); y `Size ≤ MaxFileBytes` (`413 file_too_large`).
+2. Bloquea la subida y comprueba: que existe y es del Dispositivo (`404`); el estado (`Waiting` → `409 upload_not_ready`; `Receiving` → `409 upload_in_progress` con la `Location` del recurso vivo, para que el agente reanude; terminal → `410 upload_gone`); que `runId` = `CorrelationId`, `nodePath` (comparación ordinal exacta con la ruta que el agente envió en el manifiesto) **(decisión local)**, `sha256`, `size` y `mtime` coinciden con la concesión (`400 upload_metadata_mismatch`, con el campo); que `Upload-Length` = `Size` (`400 upload_length_mismatch`); y `Size ≤ MaxFileBytes` (`413 file_too_large`).
 3. Límites del Dispositivo: recursos abiertos (`Receiving` + `Received` + `PendingRetry`) < `MaxOpenUploadsPerDevice` (`429 too_many_open_uploads`); bytes en staging del Dispositivo (suma de `Size` de esos recursos) + `Size` ≤ `MaxStagedBytesPerDevice` (`429 device_staging_limit`); espacio libre del volumen ≥ `StagingMinFreeBytes` + `Size` pendiente (`503 staging_full` con `Retry-After`) (**[Q77](../research/04-handoff-especificador.md#preguntas-abiertas)**).
 4. Crea el fichero de staging, fija `TusResourceId`, `StagingKey`, `Offset = 0`, `Receiving`, y responde `201` con `Location` y `Upload-Expires` (= `LastActivityAt + UploadInactivityExpiry`).
 5. Con `Size = 0` (fichero vacío, decisión del usuario) o con *creation-with-upload* que complete el fichero, se pasa directamente a la finalización (§6.4) en la misma petición.
@@ -316,7 +315,7 @@ Expuestos por `IIngestSettings` (sección `Ingest`), validados al arrancar.
 | `UploadInactivityExpiry` | 24 h | 1 h–7 días | Usuario (propuesta local, a revisar con S3) |
 | `MaxConcurrentPatchesPerDevice` | 4 | 1–32 | Usuario (propuesta local, a revisar con S3) |
 | `StagingMinFreeBytes` | 5 GiB | 1–100 GiB | Usuario (propuesta local) |
-| `Staging:RootPath` | `/data/staging` | - | Decisión local (volumen propio en el compose, issue 0012 lo monta) |
+| `Staging:RootPath` | `/data/staging` | - | Decisión local. En el compose del servidor va en un volumen propio: lo añade 0105 si el servidor ya está en el compose (issue 0012) o 0012 si se hace después |
 | `MaxOpenUploadsPerDevice` | 8 | 1–64 | Propuesta local ([Q77](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | `MaxStagedBytesPerDevice` | 20 GiB | 1 GiB–1 TiB | Propuesta local ([Q77](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | `FinalizeLease` | 5 min (renovado cada minuto) | 1–60 min | Decisión local |

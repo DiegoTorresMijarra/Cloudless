@@ -18,6 +18,7 @@ Decisiones del usuario: lotes de hasta 1000 entradas y 1 MiB con un `batchId` de
 - Validación por entrada: `unknown_source`, `invalid_path`, `invalid_name` (con `ValidateName`), `invalid_size`, `invalid_mtime`, `invalid_hash`, `max_depth_exceeded`, `duplicate_entry`, `name_conflict` (misma clave normalizada), `conflicting_entries` (fichero y borrado en la misma ruta); aviso `future_mtime`.
 - Clasificación fuera de la transacción de la Ejecución: `GetCurrentFilesAsync` (`unchanged`) e `IsBlobLinkableAsync` con el usuario del Dispositivo (`link`, prueba de posesión de [Q71](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); el resto `upload`.
 - Registro de las subidas en Ingest en `Waiting` (`RegisterAsync`) con su `UploadGrant`; si al guardar el lote el plan ya no está `Open`, se cancelan (`CancelUploadsAsync`) y se responde `409 plan_closed` (backup.md §6.13, C4).
+- `EntryId` determinista (UUID v5 de `runId`, `batchId`, `RequestHash` y posición) usado como `GrantKey`; si otra petición guardó antes el mismo `batchId`, se devuelve su respuesta (mismo cuerpo) o se cancelan las subidas propias y se responde `409 batch_id_reused` (otro cuerpo) (backup.md §6.13, C16).
 - Borrados: `accepted` con `DeleteMode = propagate` en la instantánea; `ignored_keep_mode` con `keep`. Se resuelven en 0120.
 - `LastActivityAt` y `ReservedShareBytes` de cada entrada (`size` para `link` y `upload`).
 
@@ -40,6 +41,11 @@ Escenario: reenviar el mismo lote
   Dado un lote aceptado con batchId B1
   Cuando el agente lo reenvía con el mismo cuerpo
   Entonces recibe exactamente la misma respuesta, con los mismos uploadId, y no se duplican entradas
+
+Escenario: el mismo lote dos veces a la vez (C16)
+  Dado un lote B2 con 3 entradas upload
+  Cuando el agente lo envía dos veces en paralelo
+  Entonces ambas respuestas son idénticas, cada entrada tiene una sola subida en Ingest y el lote se guarda una vez
 
 Escenario: error, mismo batchId con otro contenido
   Dado el lote B1 aceptado

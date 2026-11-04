@@ -17,7 +17,7 @@ Decisiones del usuario: crear y editar Jobs (orígenes, destino, filtros, `Delet
 - Solo el **propietario del Dispositivo** en sesión interactiva ([Q74](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); Dispositivo de otro usuario → `404 device_not_found` / `404 job_not_found`.
 - Destino: `backup.manage` **y** `write` del usuario sobre él ([Q73](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); después `IDeviceRootProvisioning.EnsureDeviceRootAsync`. Si el Dispositivo ya tiene `DeviceRoot` en ese Espacio, se reutiliza aunque esté fuera de la carpeta elegida y la respuesta lo indica (`deviceRootReused`, `deviceRootPath`) ([Q72](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 - Validación con el dominio de 0104 y nombres con `IStorageIngestion.ValidateName` (0103); unicidad de orígenes bajo el mismo `DeviceRoot` entre los Jobs del Dispositivo; límites de Jobs por Dispositivo y de orígenes por Job; Dispositivo revocado → `409 device_not_active`.
-- Endpoints de backup.md §7.1 para Jobs (`GET/POST /api/backup/jobs`, `GET/PUT/DELETE /api/backup/jobs/{id}`, `…/enable`, `…/disable`, `…/run-now`) con DTOs en `DeviceCloud.Api`.
+- Endpoints de backup.md §7.1 para Jobs, con DTOs en `DeviceCloud.Api`: `GET /api/backup/jobs`, `POST /api/backup/jobs`, `GET /api/backup/jobs/{id}`, `PUT /api/backup/jobs/{id}`, `DELETE /api/backup/jobs/{id}`, `POST /api/backup/jobs/{id}/enable`, `POST /api/backup/jobs/{id}/disable` y `POST /api/backup/jobs/{id}/run-now`.
 - Auditoría `backup.job.*` sin `ClientPath`; denegaciones con `backup.access.denied`.
 
 ## Fuera de alcance

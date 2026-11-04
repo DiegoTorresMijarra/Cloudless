@@ -16,7 +16,7 @@ Decisión del usuario: las reservas se liberan cuando la Ejecución termina **o 
 - Trabajo `ExpireQuotaReservations` en `DeviceCloud.Jobs` (cada 15 min, propuesta local, con `IMaintenanceLock`): libera con motivo `Expired` las reservas `Active` con `ExpiresAt` vencido, una por transacción, con el orden de storage.md §6.4. Auditoría agregada `storage.quota.reservations_expired`.
 - `RecomputeUsage` (0056, 0060) recalcula también `ReservedBytes` desde las reservas `Active`, bajo el bloqueo del contador, y audita la deriva con `storage.usage.drift_corrected`.
 - `ProcessSpaceDeletion` (0068) libera las reservas `Active` del Espacio (motivo `SpaceDeleted`) antes de borrar su `UsageCounter`.
-- `RunMaintenanceNow` admite `kind = reservations`.
+- `RunMaintenanceNow` admite `kind = reservations` (`POST /api/admin/storage/maintenance/reservations`).
 
 ## Fuera de alcance
 - Liberación por Backup al terminar una Ejecución y su reconciliación (0119, 0123).

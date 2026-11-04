@@ -30,7 +30,7 @@ Escenario: catálogo completo
 
 Escenario: inicio y fin de una Ejecución
   Dado una Ejecución completada por el "Móvil"
-  Cuando se consulta la auditoría con GET /api/audit como superadmin
+  Cuando el superadmin consulta GET /api/admin/audit?action=backup.*
   Entonces hay un backup.run.started y un backup.run.finished con estado y stats, y una storage.version.created por Versión
 
 Escenario: sin datos sensibles
@@ -45,7 +45,7 @@ Escenario: error, denegaciones agregadas
 
 Escenario: permiso denegado al consultar la auditoría
   Dado "lucia" con rol user
-  Cuando llama a GET /api/audit
+  Cuando llama a GET /api/admin/audit
   Entonces responde 403 según 0090
 ```
 

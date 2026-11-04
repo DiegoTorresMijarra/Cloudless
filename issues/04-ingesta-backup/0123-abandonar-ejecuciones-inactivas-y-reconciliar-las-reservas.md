@@ -5,7 +5,7 @@ epica: E4 Ingesta y protocolo de backup
 tipo: feature
 tamaño: M
 adrs: [ADR-0002, ADR-0004, ADR-0013]
-depende_de: [0060, 0102, 0119]
+depende_de: [0060, 0102, 0121, 0122]
 estado: pendiente
 ---
 
@@ -18,7 +18,7 @@ Decisión del usuario: sin actividad en 6 h (propuesta local), la Ejecución pas
   - `ReconcileReservations` (cada hora): `ListActiveQuotaReservationsAsync(BackupRun)`; libera (motivo `Reconciled`) las de Ejecuciones terminales o inexistentes; repite `CancelAsync` en Ingest para las Ejecuciones terminales con subidas no terminales.
   - `PurgeRunEntries` (cada 24 h): borra las entradas y lotes de Ejecuciones terminadas hace más de `RunEntryRetentionDays`; conserva `Stats` y `RunIssue`.
 - Prórroga de la reserva por Backup con la actividad (`ExtendQuotaReservationAsync` cuando le queda menos de la mitad).
-- `POST /api/admin/backup/maintenance/{kind}` (solo `superadmin` en sesión interactiva; `409 maintenance_already_running`) y `GET /api/admin/backup/maintenance`.
+- `POST /api/admin/backup/maintenance/{kind}` (solo `superadmin` en sesión interactiva; `409 maintenance_already_running`; `kind` = `abandon-runs`, `reconcile-reservations`, `purge-run-entries`, `reconcile-devices` y `expire-pending-deletions`, de 0121 y 0122; un tipo desconocido responde `404`) y `GET /api/admin/backup/maintenance`.
 
 ## Fuera de alcance
 - Caducidad de recursos tus y limpieza del staging (0124). Jobs atrasados (0125).

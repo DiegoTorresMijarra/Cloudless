@@ -14,9 +14,9 @@ Decisión del usuario: si en una Ejecución se borran **más de 100 ficheros o m
 
 ## Alcance
 - Antes de aplicar los borrados (0120): `MassDeletionPolicy` (0104) con el número de rutas que resuelven a un `File` activo y, por origen, `CountActiveFilesUnderAsync`. Si es masivo, **todos** los borrados de la Ejecución quedan `PendingConfirmation` ([Q75](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)) en un `PendingDeletion(Pending)` con sus Nodos; el `Pending` anterior del Job pasa a `Superseded`; evento `MassDeletionPendingConfirmation`; auditoría `backup.deletion.pending`.
-- API de backup.md §7.1: `GET /api/backup/jobs/{id}/pending-deletions`, `GET /api/backup/pending-deletions/{id}`, `POST …/confirm {confirm: true}` y `POST …/reject`, solo para el propietario en sesión interactiva.
+- API de backup.md §7.1, solo para el propietario en sesión interactiva: `GET /api/backup/jobs/{id}/pending-deletions`, `GET /api/backup/pending-deletions/{id}`, `POST /api/backup/pending-deletions/{id}/confirm` (`{confirm: true}`) y `POST /api/backup/pending-deletions/{id}/reject`.
 - Confirmar: bajo el bloqueo del `PendingDeletion`, comprueba `Pending`; fuera de esa transacción, `TrashFileUnderAsync` de cada Nodo con el principal **del usuario**; anota los que ya no aplican (`not_found`, `outside_source`, `denied`); `Confirmed`; `backup.deletion.confirmed`. Rechazar: `Rejected`, `backup.deletion.rejected`.
-- Trabajo `ExpirePendingDeletions` (cada hora): `Pending` vencidos (`PendingDeletionExpiryDays`) → `Expired`, `backup.deletion.expired`.
+- Trabajo `ExpirePendingDeletions` (cada hora; `kind = expire-pending-deletions` en `POST /api/admin/backup/maintenance/{kind}` cuando exista, 0123): `Pending` vencidos (`PendingDeletionExpiryDays`) → `Expired`, `backup.deletion.expired`.
 - `Stats.deletionPending` en el informe.
 
 ## Fuera de alcance

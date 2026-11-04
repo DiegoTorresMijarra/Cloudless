@@ -16,6 +16,7 @@ Decisión del usuario: el servidor no dispara nada, pero detecta los Jobs atrasa
 - Trabajo `DetectOverdueJobs` (cada hora, con `IBackupMaintenanceLock`): Jobs activos de Dispositivos `Active` cuya referencia —`max(LastSuccessfulRunAt, CreatedAt, última activación)`— es anterior a `OverdueFactor` (3, propuesta local) × intervalo nominal (0104).
 - Un episodio por Job: `OverdueSince = ahora` y `BackupJobOverdue` solo si `OverdueSince` era null; se limpia con la siguiente Ejecución correcta (0119: `Completed` o `CompletedWithErrors`, [Q78](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 - `overdueSince` en las respuestas de Jobs (0109).
+- `kind = detect-overdue` en `POST /api/admin/backup/maintenance/{kind}` (0123).
 
 ## Fuera de alcance
 - Aviso al usuario (E9). Panel de estado (0127).

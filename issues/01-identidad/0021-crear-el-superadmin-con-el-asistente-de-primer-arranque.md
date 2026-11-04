@@ -15,7 +15,7 @@ Decisión del usuario: mientras no exista ningún usuario, la PWA muestra un asi
 ## Alcance
 - Casos de uso `GetSetupStatus` y `CompleteSetup` en `Identity.Application`.
 - Puerto `IInstallationCodeStore` en `Identity.Application` y adaptador en memoria en `Identity.Infrastructure`: al arrancar, si el primer arranque no está completado, genera un código de 12 símbolos Crockford base32 (`XXXX-XXXX-XXXX`) y lo escribe en la salida estándar del contenedor (no por `ILogger`); cada reinicio con el primer arranque pendiente genera uno nuevo; se invalida al completar el primer arranque.
-- `CompleteSetup` recibe `installationCode`: si la instalación ya existe, `409 setup_already_completed`; si el código no coincide (comparación en tiempo constante, tras normalizar como el Código de vinculación de 0028), `403 installation_code_invalid` auditado como `identity.access.denied`, sin consumir el código.
+- `CompleteSetup` recibe `installationCode`: si la instalación ya existe, `409 setup_already_completed`; si el código no coincide (comparación en tiempo constante tras normalizar lo introducido: mayúsculas, sin guiones ni espacios, `O`→`0` e `I`/`L`→`1`), `403 installation_code_invalid` auditado como `identity.access.denied`, sin consumir el código.
 - Endpoints `GET /api/setup/status` y `POST /api/setup` en `DeviceCloud.Api` (contrato de §10.1), con límite de peticiones por dirección de origen.
 - Creación atómica de `Installation` + usuario `superadmin` `Active` con su contraseña (`TryCompleteAsync`).
 - Auditoría `identity.setup.completed` e `identity.user.created`.

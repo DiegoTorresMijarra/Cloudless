@@ -76,6 +76,11 @@ Escenario: X-Forwarded-For falsificado (Q35)
   Dado ForwardedHeaders activado con KnownProxies = la dirección del proxy de prueba
   Cuando un cliente que no es ese proxy envía X-Forwarded-For con otra dirección en cada intento de login
   Entonces el límite de peticiones y SourceAddress usan la dirección real del cliente y recibe 429 al superar el límite
+
+Escenario: X-Forwarded-For falsificado a través de Caddy (Q35)
+  Dado el perfil proxy con Caddy en su IP fija, declarada en KnownProxies, y ForwardLimit = 1
+  Cuando un cliente envía logins a través de Caddy con X-Forwarded-For de otra dirección en cada intento
+  Entonces SourceAddress y el límite de peticiones usan la IP real del cliente que añade Caddy y recibe 429 al superar el límite
 ```
 
 ## Tests requeridos

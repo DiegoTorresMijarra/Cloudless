@@ -21,7 +21,9 @@ Decisión del usuario en [Q13](../../docs/research/04-handoff-especificador.md#p
   - `Application`: prohibidos `Microsoft.EntityFrameworkCore*`, `Npgsql*`, `Microsoft.AspNetCore.*` (y `FrameworkReference Microsoft.AspNetCore.App`), `OpenIddict*`, `AWSSDK*`, `ModelContextProtocol*` y `Konscious.Security.Cryptography*`.
   - `Contracts`: las mismas prohibiciones que `Application`.
   - Proyectos de `Shared` (`DeviceCloud.Contracts`, `DeviceCloud.Client`): prohibidos los paquetes de servidor (EF Core, Npgsql, OpenIddict y ASP.NET Core).
-- Canario: un csproj de prueba (como los canarios actuales de `Canaries.cs`) con un paquete prohibido en `Domain`, para comprobar que la regla falla.
+- **Atributo `Sdk`** del csproj: `Microsoft.NET.Sdk.Web` (que trae ASP.NET Core sin `FrameworkReference` explícito) está prohibido en `Domain`, `Application` y `Contracts` (revisión del PR #8).
+- **Paquetes heredados**: también se leen los `PackageReference` y `FrameworkReference` de los `Directory.Build.props` que se apliquen a cada proyecto (de su carpeta hacia arriba), para que un paquete prohibido no entre por ahí (revisión del PR #8).
+- Canarios (como los actuales de `Canaries.cs`), uno por regla: un paquete prohibido en `Domain`, un `FrameworkReference` de ASP.NET Core en `Application`, un csproj de `Domain` con `Sdk="Microsoft.NET.Sdk.Web"` y un `Directory.Build.props` que añade un paquete prohibido a un proyecto de `Application`.
 - Mensaje de error que nombra el proyecto, el paquete y la regla.
 - Un comentario en `PackageDependencyRules` explica cómo ampliar la lista cuando una épica apruebe un paquete nuevo.
 
@@ -45,6 +47,16 @@ Escenario: ASP.NET Core en Application por FrameworkReference
   Dado un csproj de Application con FrameworkReference Microsoft.AspNetCore.App
   Cuando se evalúan las reglas de paquetes
   Entonces falla igual que con un PackageReference prohibido
+
+Escenario: SDK web en Domain
+  Dado el canario de Domain con Sdk="Microsoft.NET.Sdk.Web"
+  Cuando se evalúan las reglas de paquetes
+  Entonces falla indicando el proyecto y que Domain no puede usar el SDK web
+
+Escenario: paquete prohibido heredado de Directory.Build.props
+  Dado un Directory.Build.props de canario que añade Npgsql a un proyecto de Application
+  Cuando se evalúan las reglas de paquetes
+  Entonces falla nombrando el proyecto, el paquete y el Directory.Build.props de origen
 
 Escenario: paquete de servidor en Shared
   Dado DeviceCloud.Contracts de Shared con un PackageReference a Npgsql

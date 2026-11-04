@@ -16,7 +16,7 @@ Decisión del usuario en [Q32](../../docs/research/04-handoff-especificador.md#p
 
 La otra mitad de Q32 es la recuperación fuera de banda del superadmin (issue 0040). Ver [identity.md §2.3, §8 y §9](../../docs/modules/identity.md#9-seguridad).
 
-**Precondición cumplida: [Q35](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) resuelta.** La dirección de origen detrás del proxy sale de `ForwardedHeaders`, que el issue 0012 deja **desactivado por defecto** y, con el perfil `proxy` (Caddy), activado **solo** para los proxies declarados en configuración (`KnownProxies`/`KnownNetworks`). Si el Host confiara en un `X-Forwarded-For` que el cliente puede falsificar, el bloqueo por par no protegería nada y solo quedaría la capa por cuenta, con su umbral alto. Por eso el Host no arranca con `AccountAndSourceAddress` si la lista de proxies de confianza (`KnownProxies` y `KnownNetworks`) está vacía.
+**Precondición cumplida: [Q35](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) resuelta.** La dirección de origen detrás del proxy sale de `ForwardedHeaders`, que el issue 0012 deja **desactivado por defecto** y, con el perfil `proxy` (Caddy), activado **solo** para los proxies declarados en configuración (`KnownProxies`/`KnownNetworks`). Si el Host confiara en un `X-Forwarded-For` que el cliente puede falsificar, el bloqueo por par no protegería nada y solo quedaría la capa por cuenta, con su umbral alto. Por eso el Host no arranca con `AccountAndSourceAddress` salvo que `Network:ForwardedHeaders:Enabled = true` y la lista de proxies de confianza (`KnownProxies` y `KnownNetworks`) no esté vacía (misma regla en identity.md §9 y en 0012).
 
 ## Alcance
 - Ajustes en `IIdentitySettings` (0019):
@@ -124,9 +124,9 @@ Escenario: configuración no válida
   Entonces no arranca y el mensaje nombra el ajuste
 
 Escenario: modo Internet sin proxies de confianza (Q35)
-  Dado LockoutScope = AccountAndSourceAddress y vacías KnownProxies y KnownNetworks
+  Dado LockoutScope = AccountAndSourceAddress y, o bien ForwardedHeaders desactivado, o bien activado con KnownProxies y KnownNetworks vacías
   Cuando arranca el Host
-  Entonces no arranca y el mensaje indica que ese modo exige proxies de confianza
+  Entonces no arranca y el mensaje indica que ese modo exige ForwardedHeaders activado con proxies de confianza
 ```
 
 ## Tests requeridos

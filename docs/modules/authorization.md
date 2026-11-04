@@ -1,0 +1,732 @@
+# Módulo Authorization
+
+Épica: **E3 Autorización** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0008](../adr/0008-identidad-puerto-openiddict.md), [0009](../adr/0009-servidor-mcp.md), [0017](../adr/0017-estrategia-testing.md), [0018](../adr/0018-exposicion-red.md), [0021](../adr/0021-politica-de-versionado-por-espacio-con-override.md) · Issues: [03-autorizacion](../../issues/README.md#e3-autorización-03-autorizacion)
+
+> Este documento es el contrato del módulo para la épica E3. Las decisiones que no salen de los ADRs ni de las decisiones del usuario están marcadas como **(decisión local)** y se listan en el PR. Las dudas abiertas enlazan a la tabla de [04-handoff-especificador.md](../research/04-handoff-especificador.md#preguntas-abiertas).
+
+## 1. Responsabilidad y límites
+
+**Authorization** decide *si* un principal puede hacer una acción sobre un Nodo y *quién* administra qué. Gestiona:
+- La **evaluación definitiva** de `Can(principal, acción, Nodo)` detrás del puerto `IAuthorizationService`, que ya existe desde E2 (issue 0049) con una implementación provisional. E3 sustituye esa implementación **sin cambiar el contrato ni a los llamantes** ([Q37](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- La **ACL heredable**: ACEs de usuario y de grupo por Nodo, con `allow` y `deny`, y la **marca «sin herencia»** de una carpeta.
+- Los **grupos de usuarios** planos y sus miembros.
+- Las **asignaciones de admin** (`AdminAssignment`): qué Espacios y qué usuarios gestiona cada `admin`. Expone el alcance del admin a Identity y Storage con la fachada `IAdministrationScope`.
+- La **explicación de permisos efectivos** («por qué puede o no puede»).
+- La validación de los scopes de un Token en su emisión (`token.issue` por Nodo, [Q24](../research/04-handoff-especificador.md#preguntas-abiertas)), como fachada que llama Identity.
+- La auditoría de sus propias mutaciones y del acceso privilegiado del `admin` por asignación.
+
+En E3 también se amplía el módulo **Audit** (§8.3–§8.5): columnas propias, agregación de entradas repetidas, retención configurable y consulta para `admin` y `superadmin`.
+
+**No** hace (y dónde se hace):
+
+| Fuera de Authorization | Dónde |
+|---|---|
+| Árbol de Nodos, `NodeClosure`, propietario del Espacio, mover y renombrar | Storage (E2). Authorization los **lee** con `IStorageQueries` y nunca escribe ni bloquea tablas de Storage |
+| Rol global, estado de usuarios, Sesiones, Dispositivos y Tokens como credenciales | Identity (E1). Authorization lee el rol y el tipo de Sesión de `CurrentPrincipal` y consulta `IIdentityQueries` |
+| Reglas de gestión de usuarios por rol (un `admin` no gestiona admins; último superadmin…) | Identity, `UserManagementPolicy` (E1). E3 solo añade la condición «asignado» (§12.1) |
+| Destinos de los Jobs de un Dispositivo | Backup (E4), mediante el punto de extensión `IDeviceReachContributor` (§3.3) |
+| Explorador, diálogo de compartir, pantalla de permisos efectivos y visor de auditoría en la PWA | E5. E3 solo crea las pantallas de grupos y asignaciones, que cuelgan de la administración de usuarios de E1 (issue 0095) |
+| Aprobación humana de acciones sensibles pedidas por una IA (`share`, `admin`, `token.issue`) | Approvals y MCP (E8, [Q25/Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Mover Nodos entre Espacios | Fuera de E2 y de E3 ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Edición de ajustes desde la PWA | Settings ([Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+
+### Términos del módulo
+
+Se usan los términos del [glosario](../research/01-glosario.md) (Principal, Rol global, ACE, ACL, Herencia + override, Scope, Admin delegado, acciones). Además, en este módulo:
+
+| Término | Definición |
+|---|---|
+| **Marca «sin herencia»** (*corte de herencia*) | Propiedad de un `Folder` o `DeviceRoot`: al resolver la ACL de un Nodo de su subárbol, la búsqueda de ACEs se detiene en ella (cuentan sus propias ACEs, no las de sus ancestros) |
+| **Nodo decisor** | Para un usuario y un Nodo, el Nodo más cercano (subiendo hasta la raíz o hasta la primera marca «sin herencia», incluida) con alguna ACE del usuario o de alguno de sus grupos. Sus ACEs deciden (ADR-0007) |
+| **Asignación de admin** (`AdminAssignment`) | Relación `(admin, Espacio)` o `(admin, usuario)` que fija el alcance de un `admin` (glosario: Admin delegado). La gestiona el `superadmin` |
+| **Base de la decisión** | Motivo de un `Allowed`: `Owner` (propietario del Espacio), `Superadmin`, `AdminAssignment` (admin asignado al Espacio) o `Acl` |
+| **Acceso privilegiado** | Acceso permitido con base `Superadmin` en un Espacio ajeno o con base `AdminAssignment`. Se audita (agregado, §8.3) |
+| **Acciones sensibles** | `share`, `admin` y `token.issue`. Nunca las ejerce un Token ni una Sesión `OAuthClient` ([Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) ni, por la propuesta por defecto de [Q49](../research/04-handoff-especificador.md#preguntas-abiertas), una Sesión `Device` |
+| **Plantilla de permisos** | Conjunto con nombre de acciones (Lector, Editor, Gestor) que la PWA ofrece para rellenar una ACE. No es un permiso nuevo: la ACE guarda las acciones explícitas |
+
+## 2. Modelo de datos
+
+Esquema PostgreSQL `authorization` (ADR-0006, un esquema por módulo, migraciones propias). Fechas en UTC (`timestamptz`); identificadores `uuid` v7 generados en la aplicación. Los identificadores de usuario, Nodo y Espacio son los de Identity y Storage **sin clave foránea entre esquemas** (mismo criterio que Storage) **(decisión local)**.
+
+### 2.1 Tablas
+
+```
+UserGroup(Id, Name, NormalizedName, ManagedByAdminUserId?, CreatedAt, CreatedByUserId, RowVersion)
+     -- "Group" de la arquitectura §3; único NormalizedName
+     -- ManagedByAdminUserId null = solo lo gestiona el superadmin
+
+GroupMember(GroupId, UserId, AddedAt, AddedByUserId)
+     -- PK (GroupId, UserId); índice (UserId); FK GroupId → UserGroup ON DELETE CASCADE
+
+NodeAcl(NodeId PK, SpaceId, InheritanceCut, Version, UpdatedAt, UpdatedByUserId)
+     -- existe si el Nodo tiene alguna ACE o la marca; Version sube en cada cambio (ETag)
+     -- índice (SpaceId)
+
+Ace(Id, NodeId, PrincipalType{User|Group}, UserId?, GroupId?, Allow, Deny,
+    CreatedAt, CreatedByUserId, UpdatedAt, UpdatedByUserId)
+     -- exactamente uno de UserId / GroupId según PrincipalType (CHECK)
+     -- únicos (NodeId, UserId) y (NodeId, GroupId) (índices parciales)
+     -- índices (UserId) y (GroupId); FK NodeId → NodeAcl ON DELETE CASCADE
+     -- FK GroupId → UserGroup ON DELETE CASCADE
+     -- Allow y Deny: máscaras de bits de NodeActions (§2.3); Allow ∩ Deny = ∅ y Allow ∪ Deny ≠ ∅
+
+AdminAssignment(AdminUserId, TargetType{Space|User}, TargetId, AssignedAt, AssignedByUserId?,
+                Origin{Manual|CreatedByAdmin})
+     -- PK (AdminUserId, TargetType, TargetId); índice (TargetType, TargetId)
+     -- AssignedByUserId null en las asignaciones automáticas (Origin = CreatedByAdmin)
+```
+
+Correspondencia con la [arquitectura §3](../research/03-arquitectura-propuesta.md#3-modelo-de-datos-núcleo):
+- `Group(Id, Name)` se llama `UserGroup` en la tabla para no chocar con la palabra reservada `GROUP` de SQL; en el dominio y en la API es **grupo** **(decisión local)**.
+- `Ace(NodeId, PrincipalType{User|Group|Device|Token}, …)`: por decisión del usuario y ADR-0007, el principal de una ACE solo puede ser **usuario o grupo**. Los Dispositivos y los Tokens no tienen ACEs propias: sus límites salen del `DeviceRoot`, de los Jobs y de los scopes. La discrepancia con la arquitectura queda registrada en [Q51](../research/04-handoff-especificador.md#preguntas-abiertas).
+- Se añaden `NodeAcl` (marca «sin herencia», versión para concurrencia optimista y `SpaceId` desnormalizado para limpiar al eliminar un Espacio), `AdminAssignment` y los campos de autoría **(decisión local)**. `SpaceId` es inmutable para un Nodo mientras no se permita mover entre Espacios ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas)).
+
+### 2.2 Reglas de dominio
+
+| Regla | Dónde |
+|---|---|
+| Acciones: catálogo cerrado de ADR-0007 (`read`, `write`, `delete`, `restore`, `move`, `history`, `share`, `admin`, `backup.manage`, `token.issue`). Una acción desconocida es un error de programación en `AuthorizeAsync` y `400 invalid_action` en la API | `NodeActions` |
+| **Permisos explícitos, sin implicaciones**: `write` no implica `read`, `admin` no implica `share`, etc. (decisión del usuario) | `NodeActions` |
+| Una ACE tiene al menos una acción (`400 empty_ace`) y ninguna acción a la vez en `allow` y en `deny` (`400 conflicting_flags`) **(decisión local)**. Aun así, el evaluador aplica «`deny` gana» por defensa en profundidad | `Ace` |
+| Como mucho una ACE por (Nodo, principal); como mucho `MaxAcesPerNode` ACEs por Nodo (`409 acl_too_large`) **(decisión local)** | `NodeAcl` |
+| Principal de una ACE: usuario (existente y no `Deactivated`: `409 principal_not_active`) o grupo existente (`404 principal_not_found`) | `NodeAcl` + `IIdentityQueries` |
+| La marca «sin herencia» solo en `Folder` o `DeviceRoot` (`400 not_a_folder`) y nunca en el Nodo raíz de un Espacio, que no tiene de quién heredar (`400 inheritance_not_applicable`) **(decisión local)** | `NodeAcl` |
+| Un Nodo en la papelera no admite cambios de ACL (`409 node_in_trash`); un Espacio en `Deleting`, tampoco (`409 space_deleting`) **(decisión local)**. Su ACL se conserva y sigue aplicándose (p. ej. para restaurar) | Casos de uso |
+| Grupos **planos**: un grupo no contiene grupos (decisión del usuario). Nombre: 1–64 caracteres tras NFC, sin caracteres de control, único sin distinguir mayúsculas (`400 invalid_group_name`, `409 group_name_taken`) **(longitud: decisión local)** | `UserGroup` |
+| Un usuario puede pertenecer a varios grupos. Solo usuarios no `Deactivated` entran en un grupo (`409 user_not_active`) | `UserGroup` |
+| `AdminAssignment`: el admin asignado tiene rol `admin` (`409 not_an_admin`); un usuario asignado tiene rol `user` (`409 target_not_assignable`); un Espacio asignado existe y no está en `Deleting`. Solo el `superadmin` crea o quita asignaciones manuales; un `admin` nunca se asigna nada a sí mismo ni crea otros admins (decisión del usuario) | `AdminAssignment` + casos de uso |
+| Una asignación de un usuario que ya no tiene rol `admin`, o de un usuario objetivo que ya no tiene rol `user`, es **inerte**: el evaluador comprueba el rol en cada petición. El manejador de `UserRoleChanged` la borra (§7.9) | Evaluador + manejador |
+
+### 2.3 Acciones, máscaras y plantillas
+
+`NodeActions` es una enumeración `[Flags]` en `Authorization.Domain`. Los valores de bit son parte del esquema (no se reordenan) **(decisión local)**:
+
+| Acción | Bit | Lector | Editor | Gestor |
+|---|---|---|---|---|
+| `read` | 1 | Sí | Sí | Sí |
+| `write` | 2 | - | Sí | Sí |
+| `delete` | 4 | - | Sí | Sí |
+| `restore` | 8 | - | Sí | Sí |
+| `move` | 16 | - | Sí | Sí |
+| `history` | 32 | Sí | Sí | Sí |
+| `share` | 64 | - | - | Sí |
+| `admin` | 128 | - | - | Sí |
+| `backup.manage` | 256 | - | - | Sí |
+| `token.issue` | 512 | - | - | Sí |
+
+Las plantillas (decisión del usuario: Lector, Editor, Gestor) son constantes de dominio que se sirven por `GET /api/acl/templates` para que la PWA (E5) y MCP (E8) usen los mismos conjuntos. Su contenido exacto es una **decisión local**. Al guardar, la ACE contiene las acciones explícitas, no el nombre de la plantilla.
+
+## 3. Puertos
+
+### 3.1 Puertos de salida (en `DeviceCloud.Authorization.Application`)
+
+```csharp
+public interface INodeAclRepository          // "IAclRepository" de la arquitectura §2
+{
+    Task<NodeAcl?> GetAsync(NodeId node, CancellationToken ct);
+    // Lectura para el evaluador: marcas de corte y ACEs de los principales dados en los Nodos dados.
+    Task<AclSlice> GetSliceAsync(IReadOnlyList<NodeId> path, UserId user, IReadOnlyCollection<GroupId> groups, CancellationToken ct);
+    // Bloquea (FOR UPDATE) la fila NodeAcl; la crea vacía si no existe (INSERT … ON CONFLICT DO NOTHING).
+    Task<NodeAcl> LockForUpdateAsync(NodeId node, SpaceId space, CancellationToken ct);
+    Task SaveAsync(NodeAcl acl, CancellationToken ct);           // incrementa Version; borra la fila si queda vacía y sin marca
+    Task<int> DeleteByNodesAsync(IReadOnlyCollection<NodeId> nodes, CancellationToken ct);
+    Task<int> DeleteBySpaceAsync(SpaceId space, CancellationToken ct);
+    IAsyncEnumerable<NodeId> ListNodeIdsAsync(CancellationToken ct);                  // reconciliación (§7.9)
+    Task<Page<SharedEntry>> ListSharedWithAsync(UserId user, IReadOnlyCollection<GroupId> groups, PageRequest page, CancellationToken ct);
+}
+
+public interface IGroupRepository
+{
+    Task<UserGroup?> GetAsync(GroupId id, CancellationToken ct);
+    Task<bool> NameExistsAsync(NormalizedGroupName name, CancellationToken ct);
+    Task<IReadOnlyList<GroupId>> ListGroupIdsOfUserAsync(UserId user, CancellationToken ct);
+    Task<Page<GroupSummary>> ListAsync(GroupQuery query, CancellationToken ct);       // todos o los de un admin
+    Task<IReadOnlyList<UserId>> ListMembersAsync(GroupId id, CancellationToken ct);
+    Task<UserGroup?> LockForUpdateAsync(GroupId id, CancellationToken ct);
+    Task AddAsync(UserGroup group, CancellationToken ct);
+    Task UpdateAsync(UserGroup group, CancellationToken ct);                          // concurrencia optimista por RowVersion
+    Task<int> DeleteAsync(GroupId id, CancellationToken ct);                          // devuelve las ACEs borradas en cascada
+    Task<bool> AddMemberAsync(GroupId id, UserId user, UserId by, DateTimeOffset at, CancellationToken ct);   // idempotente
+    Task<bool> RemoveMemberAsync(GroupId id, UserId user, CancellationToken ct);      // idempotente
+    Task<int> CountAcesAsync(GroupId id, CancellationToken ct);
+}
+
+public interface IAdminAssignmentRepository
+{
+    Task<bool> ExistsAsync(UserId admin, AssignmentTarget target, CancellationToken ct);
+    Task<AdminScope> GetScopeAsync(UserId admin, CancellationToken ct);              // SpaceIds y UserIds
+    Task<IReadOnlyList<UserId>> ListAdminsOfAsync(AssignmentTarget target, CancellationToken ct);
+    Task<bool> AddAsync(AdminAssignment assignment, CancellationToken ct);           // idempotente
+    Task<bool> RemoveAsync(UserId admin, AssignmentTarget target, CancellationToken ct);
+    Task<int> RemoveAllOfAdminAsync(UserId admin, CancellationToken ct);
+    Task<int> RemoveAllForTargetAsync(AssignmentTarget target, CancellationToken ct);
+}
+
+public interface IAuthorizationUnitOfWork
+{
+    // Transacción SERIALIZABLE en el esquema authorization. Reintenta `work` entero ante 40001/40P01
+    // (TransactionRetry, §9); agotados, AuthorizationBusyException (API: 503 authorization_busy con Retry-After).
+    // `work` no tiene efectos fuera de la transacción y no llama a fachadas de otros módulos, salvo la doble lectura
+    // de ancestros y propietario justo antes del commit en SetAce/RemoveAce/SetInheritance (§7.1, paso 4; §7.10).
+    Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);
+    // Instantánea de solo lectura (REPEATABLE READ, READ ONLY) para el evaluador (§5.4).
+    Task<T> ReadSnapshotAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken ct);
+}
+
+public interface IAuthorizationRequestCache  // por ámbito de DI (petición); §5.5
+{
+    bool TryGet(DecisionKey key, out AuthorizationDecision decision);
+    void Set(DecisionKey key, AuthorizationDecision decision);
+    void Clear();
+}
+
+public interface IAuthorizationSettings { AuthorizationSettingsSnapshot Current { get; } }      // §9
+public interface IAuthorizationEventPublisher { Task PublishAsync(IAuthorizationEvent @event, CancellationToken ct); }
+```
+
+Además: `TimeProvider` y el `IAuditLog` de `Audit.Contracts`.
+
+### 3.2 `IAuthorizationService` (puerto definitivo, `DeviceCloud.Authorization.Contracts`)
+
+El contrato nace en E2 (issue 0049, [storage.md §3.4](storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage)). E3 **no cambia** la interfaz `IAuthorizationService` (mismo método, misma firma) ni el significado de `Allowed(bool AuditAsSuperadmin) | Denied(reason)`. Solo añade, de forma compatible:
+
+```csharp
+public interface IAuthorizationService
+{
+    // E2 (0049), sin cambios.
+    Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct);
+}
+
+// E3: interfaz NUEVA y separada (0086, 0094), para no tocar IAuthorizationService ni sus fakes.
+// La implementa el mismo servicio de Authorization.Application; la inyecta solo quien la necesita (E5, E8).
+public interface IAuthorizationQueries
+{
+    Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsync(
+        CurrentPrincipal principal, string action, IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
+    Task<IReadOnlySet<string>> GetEffectiveActionsAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct);
+}
+
+public abstract record AuthorizationDecision
+{
+    // AuditAsSuperadmin: sin cambios respecto a E2 (superadmin en un Espacio que no es suyo): el llamante audita
+    // storage.superadmin.access como hasta ahora. E3 añade Basis (propiedad init, valor por defecto Acl).
+    public sealed record Allowed(bool AuditAsSuperadmin) : AuthorizationDecision { public DecisionBasis Basis { get; init; } }
+    public sealed record Denied(DenialReason Reason) : AuthorizationDecision;
+}
+
+public enum DecisionBasis { Owner, Superadmin, AdminAssignment, Acl }
+public enum DenialReason
+{
+    NodeNotFound, SensitiveActionNotAllowed, OutOfTokenScope, OutOfDeviceReach,
+    NoAce, DeniedByAce, NotGrantedByAce
+}
+
+// E3: excepción nueva y reintentable (§5.4, §3.1). No es una denegación.
+public sealed class AuthorizationBusyException : Exception { public TimeSpan RetryAfter { get; } }
+```
+
+Si la implementación de 0049 ya usaba otro tipo para `reason`, E3 conserva ese tipo y le añade estos valores **(decisión local)**. Los llamantes de E2 traducen cualquier `Denied` a `403 node_action_denied`, como hasta ahora.
+
+**Qué toca E3 fuera de Authorization, con exactitud** (§12): ninguna llamada a `AuthorizeAsync` cambia. Sí se añade la **traducción de `AuthorizationBusyException`** en dos sitios compartidos, no en cada llamante: el manejador de errores de `DeviceCloud.Api` (→ `503 authorization_busy` con `Retry-After`) y el envoltorio común de las fachadas de `IStorageIngestion` (→ resultado `Busy`, que E2 ya promete para los reintentos agotados) (issue 0077).
+
+**Por qué una interfaz aparte y no métodos con implementación por defecto** **(decisión local)**: los métodos por defecto de interfaz meterían lógica en `Contracts` (en tensión con [Q8](../research/04-handoff-especificador.md#preguntas-abiertas)) y los dobles de NSubstitute/Moq devuelven un `Task` nulo si no se configuran. Con `IAuthorizationQueries` aparte, los fakes de `IAuthorizationService` de E1 y E2 no cambian y la lógica vive en `Authorization.Application`.
+
+### 3.3 Fachadas públicas (`DeviceCloud.Authorization.Contracts`)
+
+Criterio por defecto de [Q8](../research/04-handoff-especificador.md#preguntas-abiertas): DTOs, fachadas que otros módulos pueden inyectar y eventos. Sin entidades ni puertos de salida.
+
+```csharp
+// Alcance del admin para Identity (gestión de usuarios) y Storage (operaciones globales sobre Espacios). §12.
+public interface IAdministrationScope
+{
+    // Sesión interactiva y (superadmin, o admin asignado a ese Espacio).
+    Task<bool> CanAdministerSpaceAsync(CurrentPrincipal principal, Guid spaceId, CancellationToken ct);
+    // Sesión interactiva y (superadmin, o admin con una asignación (admin, usuario) a un usuario con rol user).
+    // Las reglas de rol de Identity (un admin no gestiona admins, último superadmin…) se siguen aplicando en Identity.
+    Task<bool> CanManageUserAsync(CurrentPrincipal principal, Guid userId, CancellationToken ct);
+    // Alcance de un admin (Espacios y usuarios asignados) para filtrar listados. Vacío si no es admin.
+    Task<AdministrationScopeSnapshot> GetScopeAsync(Guid adminUserId, CancellationToken ct);
+}
+
+// Validación de scopes de un Token en su emisión (Q24). La llama IssueToken de Identity (0088).
+public interface ITokenScopeValidator
+{
+    // Para cada scopeNodeId: el Nodo existe y está activo (si no, InvalidScope) y el principal tiene token.issue
+    // sobre él (si no, Denied con el NodeId). Las acciones del Token no se comparan con las del usuario: la
+    // intersección se aplica en cada uso (§5.1) (decisión local).
+    Task<TokenScopeValidation> ValidateAsync(CurrentPrincipal issuer, IReadOnlyCollection<Guid> scopeNodeIds, CancellationToken ct);
+}
+
+// Punto de extensión para E4: raíces de subárbol adicionales que alcanza un Dispositivo (destinos de sus Jobs).
+// Sin implementaciones en E3; el evaluador une sus resultados con los DeviceRoot del Dispositivo.
+public interface IDeviceReachContributor
+{
+    Task<IReadOnlyCollection<Guid>> GetReachRootsAsync(Guid deviceId, CancellationToken ct);
+}
+
+// Manejadores de eventos de Authorization (mecanismo de Q36).
+public interface IAuthorizationEventHandler<in TEvent> where TEvent : IAuthorizationEvent
+{
+    Task HandleAsync(TEvent @event, CancellationToken ct);
+}
+```
+
+Más las constantes `AuthorizationAuditActions` (§8.2) y los eventos de §8.1.
+
+### 3.4 Fachadas de otros módulos que usa Authorization
+
+| Fachada | Módulo (`Contracts`) | Uso | Quién la crea |
+|---|---|---|---|
+| `CurrentPrincipal` | Identity | Tipo, usuario, rol actual, scope del Token y `SessionKind` | E1 (0022) |
+| `IIdentityQueries` | Identity | Existencia, rol y estado de usuarios (principales de ACE, miembros de grupo, asignaciones, explicar) | E2 (0048) |
+| `IIdentityEventHandler<T>` + `UserCreated`, `UserRoleChanged` | Identity | Asignación automática y limpieza de asignaciones | E2 (0048) y E1 (0026) |
+| `IStorageQueries` | Storage | Ubicación del Nodo (Espacio, propietario, tipo, estado), ancestros, subárbol, `DeviceRoot` de un Dispositivo | E2 (0049). E3 añade `GetAncestorIdsManyAsync` (0094) |
+| `IStorageEventHandler<T>` + `SpaceCreated`, `SpaceDeleted`, `NodePurged` | Storage | Asignación automática y limpieza de ACL | E2 (0048, 0050, 0062, 0068). E3 añade `CreatedByUserId` a `SpaceCreated` (0081) |
+| `IAuditLog` | Audit | Auditoría | E1 (0020); E3 lo amplía (0089, 0090, 0098) |
+
+`Authorization.Application` referencia solo `Identity.Contracts`, `Storage.Contracts` y `Audit.Contracts`. `Identity.Application` y `Storage.Application` referencian `Authorization.Contracts`. No hay ciclos de proyectos: los `Contracts` solo referencian otros `Contracts` (`Authorization.Contracts` y `Storage.Contracts` usan `CurrentPrincipal` de `Identity.Contracts`) y `Identity.Contracts` no referencia `Authorization.Contracts` ni `Storage.Contracts`. En tiempo de ejecución, la implementación de `IIdentityQueries` y la de `IStorageQueries` **no** pueden depender de fachadas de Authorization, para que no haya ciclos de constructores en DI (test de arquitectura en 0092).
+
+## 4. Adaptadores previstos
+
+| Adaptador | Proyecto | Puerto | Notas |
+|---|---|---|---|
+| Persistencia EF Core + PostgreSQL | `DeviceCloud.Authorization.Infrastructure` | `INodeAclRepository`, `IGroupRepository`, `IAdminAssignmentRepository`, `IAuthorizationUnitOfWork` | `AuthorizationDbContext`, esquema `authorization`. `GetSliceAsync` es una sola consulta SQL con `= ANY(@path)` |
+| Servicio de autorización | `DeviceCloud.Authorization.Application` | `IAuthorizationService`, `IAuthorizationQueries` | Una sola clase implementa ambas interfaces; registro en DI de las dos |
+| Caché por petición | `DeviceCloud.Authorization.Infrastructure` | `IAuthorizationRequestCache` | Diccionario registrado como *scoped*. Sin caché global ([Q56](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Ajustes desde configuración | `DeviceCloud.Authorization.Infrastructure` | `IAuthorizationSettings` | `IOptionsMonitor` validado al arrancar (sección `Authorization`) |
+| Publicador de eventos en proceso | `DeviceCloud.Authorization.Infrastructure` | `IAuthorizationEventPublisher` | Tras el commit, sin outbox ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Auditoría ampliada | `DeviceCloud.Audit.Infrastructure` | `IAuditLog`, `IAuditQueries`, `IAuditMaintenance` | §8.3–§8.5 |
+| API REST | `DeviceCloud.Api` | casos de uso | Minimal APIs bajo `/api` (§10) |
+| Trabajos | `DeviceCloud.Jobs` | casos de uso | Retención de auditoría y reconciliación de la ACL (`BackgroundService` + `PeriodicTimer`, como en E2) |
+
+## 5. Algoritmo de resolución
+
+### 5.1 Pasos
+
+Entrada: `CurrentPrincipal p`, acción `a`, Nodo `n`. `U` = `p.UserId`, `R` = `p.Role` (rol **actual**, leído por Identity en cada petición). Los pasos se aplican en orden; el primero que decide termina:
+
+1. **Caché por petición** (§5.5): si ya se decidió `(p, a, n)` en esta petición, se devuelve.
+2. **Ubicación**: `IStorageQueries.GetNodeLocationAsync(n)`. Si no existe → `Denied(NodeNotFound)`.
+3. **Filtros por tipo de principal** (se aplican **antes** que el rol, igual que en E2; corrigen la literalidad de la [arquitectura §4](../research/03-arquitectura-propuesta.md#4-autorización), que pone al superadmin primero):
+   1. **Acciones sensibles**: si `a ∈ {share, admin, token.issue}` y el principal es un Token, una Sesión `OAuthClient` o una Sesión `Device` → `Denied(SensitiveActionNotAllowed)`. Tokens y `OAuthClient`: [Q26](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta). `Device`: propuesta por defecto de [Q49](../research/04-handoff-especificador.md#preguntas-abiertas), que E3 aplica.
+   2. **Token**: `a ∈ ScopeActions` y `n` en el subárbol de algún `ScopeNodeIds` (`IStorageQueries.IsInSubtreeAsync`); si no → `Denied(OutOfTokenScope)`. Un `scopeNodeId` que ya no existe no concede nada.
+   3. **Dispositivo**: `n` en el subárbol de alguno de sus `DeviceRoot` (`ListDeviceRootIdsAsync`) o de las raíces que aporten los `IDeviceReachContributor` (E4: destinos de sus Jobs); si no → `Denied(OutOfDeviceReach)`.
+   4. Superados los filtros, el principal se evalúa **como su usuario** `U` (intersección, ADR-0007).
+4. **Superadmin**: `R = superadmin` → `Allowed(Basis = Superadmin)`, con `AuditAsSuperadmin = (U ≠ propietario del Espacio)`. Si es el propietario, `Basis = Owner`.
+5. **Propietario del Espacio**: `U = OwnerUserId` → `Allowed(Owner)`. El propietario es **inmune a `deny`** en su Espacio (decisión del usuario, aclaración a ADR-0007 registrada en [Q50](../research/04-handoff-especificador.md#preguntas-abiertas)).
+6. **Admin asignado**: `R = admin` y existe `AdminAssignment(U, Space, SpaceId)` → `Allowed(AdminAssignment)`. Se audita `authorization.admin.access` (agregado, §8.3). Un admin asignado tampoco se ve afectado por `deny` (ADR-0007: «todo sobre sus espacios asignados»).
+7. **ACL** (ADR-0007), con `path` = ancestros de `n` desde el propio Nodo (profundidad 0) hasta la raíz:
+   1. Se recorta `path` en el primer Nodo con la marca «sin herencia», **incluido**.
+   2. `G` = grupos de `U`. El **Nodo decisor** es el primero de `path` con alguna ACE de `U` o de algún grupo de `G`. Si no hay → `Denied(NoAce)`.
+   3. Si en el Nodo decisor hay ACE **del propio usuario**, decide ella sola (lo individual sobrescribe a lo de grupo): `a ∈ Deny` → `Denied(DeniedByAce)`; `a ∈ Allow` → `Allowed(Acl)`; si no la menciona → `Denied(NotGrantedByAce)`.
+   4. Si solo hay ACEs de grupos, se unen sus `Allow` y sus `Deny`: `a ∈ ⋃Deny` → `Denied(DeniedByAce)`; `a ∈ ⋃Allow` → `Allowed(Acl)`; si no → `Denied(NotGrantedByAce)`.
+8. En cualquier otro caso, denegado (paso 7.2). Un Espacio nace **sin ACEs**: solo el propietario, el superadmin y el admin asignado tienen acceso (privado por defecto, decisión del usuario).
+
+`Denied` nunca se convierte en excepción: el llamante responde `403 node_action_denied` y audita la denegación (§8.3).
+
+### 5.2 Tablas de verdad
+
+**A. Filtros por tipo de principal** (paso 3). «Evaluar» = continuar con el paso 4 como el usuario propietario.
+
+| Principal | `SessionKind` | `a` sensible | Alcance | Resultado |
+|---|---|---|---|---|
+| Usuario | `Pwa` | cualquiera | - | Evaluar |
+| Usuario | `OAuthClient` | sí | - | `Denied(SensitiveActionNotAllowed)` |
+| Usuario | `OAuthClient` | no | - | Evaluar |
+| Dispositivo | `Device` | sí | - | `Denied(SensitiveActionNotAllowed)` (Q49, propuesta) |
+| Dispositivo | `Device` | no | `n` fuera de `DeviceRoot` y destinos | `Denied(OutOfDeviceReach)` |
+| Dispositivo | `Device` | no | `n` dentro | Evaluar |
+| Token | - | sí | - | `Denied(SensitiveActionNotAllowed)` |
+| Token | - | no, `a ∉ ScopeActions` | - | `Denied(OutOfTokenScope)` |
+| Token | - | no, `a ∈ ScopeActions` | `n` fuera de `ScopeNodeIds` | `Denied(OutOfTokenScope)` |
+| Token | - | no, `a ∈ ScopeActions` | `n` dentro | Evaluar |
+
+**B. Usuario** (pasos 4 a 7). «ACL» = resultado de la tabla C.
+
+| Rol de `U` | ¿Propietario del Espacio? | ¿Asignado al Espacio? | ACEs | Resultado | Base | Auditoría de acceso |
+|---|---|---|---|---|---|---|
+| `superadmin` | no | - | cualquiera (incluso `deny`) | `Allowed` | `Superadmin` | `storage.superadmin.access` (llamante, `AuditAsSuperadmin`) |
+| `superadmin` | sí | - | cualquiera | `Allowed` | `Owner` | - |
+| `admin` o `user` | sí | - | cualquiera (incluso `deny`) | `Allowed` | `Owner` | - |
+| `admin` | no | sí | cualquiera (incluso `deny`) | `Allowed` | `AdminAssignment` | `authorization.admin.access` |
+| `admin` | no | no | según ACL | ACL | `Acl` | - |
+| `user` | no | (no aplica) | según ACL | ACL | `Acl` | - |
+
+**C. ACL en el Nodo decisor** para la acción `a`.
+
+| ACE individual de `U` | ACEs de sus grupos | Resultado |
+|---|---|---|
+| ningún Nodo de `path` tiene ACE de `U` ni de `G` | - | `Denied(NoAce)` |
+| `a ∈ Deny` | cualquiera | `Denied(DeniedByAce)` |
+| `a ∈ Allow` | cualquiera, incluso un grupo con `a ∈ Deny` | `Allowed` (lo individual sobrescribe) |
+| existe pero no menciona `a` | un grupo con `a ∈ Allow` | `Denied(NotGrantedByAce)` (decide la individual) |
+| no existe | algún grupo con `a ∈ Deny` | `Denied(DeniedByAce)` (`deny` gana entre grupos) |
+| no existe | algún grupo con `a ∈ Allow` y ninguno con `a ∈ Deny` | `Allowed` |
+| no existe | hay ACEs de grupo, ninguna menciona `a` | `Denied(NotGrantedByAce)` |
+
+**D. Herencia** (con `F` ancestro de `n`).
+
+| Situación | Resultado |
+|---|---|
+| ACE de `U` en `F`; ningún Nodo entre `n` y `F` tiene ACE de `U` ni de `G` | Decide la ACE de `F` (herencia) |
+| ACE de `U` en `F` y ACE de un grupo de `U` en un Nodo más cercano a `n` | Decide la de grupo (el Nodo más cercano gana, aunque la de `F` sea individual) |
+| ACE de `U` en `n` que no menciona `a`, y ACE de `U` en `F` con `a ∈ Allow` | `Denied(NotGrantedByAce)` (override total: el hijo decide) |
+| Marca «sin herencia» en `M` (entre `n` y `F`), ACE solo en `F` | `Denied(NoAce)` |
+| Marca «sin herencia» en `M` con ACE propia de `U` | Decide la ACE de `M` |
+| Marca «sin herencia» en `M`; `U` es el propietario, superadmin o admin asignado | `Allowed` (la marca solo afecta a la ACL) |
+
+### 5.3 Consecuencias del modelo (documentadas, no son errores)
+
+- **Override total por Nodo**: la ACE más cercana decide todas las acciones, también las que no menciona. Para «añadir» una acción en una subcarpeta hay que repetir las heredadas. La PWA lo resuelve con las plantillas y con la explicación de permisos (§7.7).
+- **Quitar a un usuario de un grupo puede darle acceso**: si una ACE de grupo con `deny` en un Nodo cercano era la decisora, al salir del grupo decide una ACE más lejana. Igual al borrar una ACE de grupo. Por eso las propiedades de §11 no incluyen «quitar de un grupo nunca concede».
+- **Añadir flags `deny` a una ACE existente, o añadir una ACE sin `allow`, nunca concede**. **Cortar la herencia nunca concede** acceso por ACL (solo quita ACEs de ancestros) y nunca afecta al propietario, al superadmin ni al admin asignado.
+- **Mover un Nodo cambia su herencia**: la marca «sin herencia» y las ACEs del propio Nodo y de su subárbol viajan con él (están ligadas al `NodeId`); lo heredado pasa a ser lo del nuevo destino. Quien tenga `move` sobre un Nodo y `write` en un destino donde tiene más permisos los obtiene sobre el Nodo movido. Riesgo registrado en [Q54](../research/04-handoff-especificador.md#preguntas-abiertas); E3 mantiene la regla de E2 (`move` + `write`).
+- **Enumeración**: E3 no cambia los listados de Storage. `ListChildren` exige `read` sobre la carpeta y muestra todos sus hijos, aunque alguno deniegue `read` o tenga la marca «sin herencia»; las migas de `GetNode` muestran los nombres de los ancestros aunque no se puedan leer. Si se filtran (con `IAuthorizationQueries.AuthorizeManyAsync`) lo decide [Q55](../research/04-handoff-especificador.md#preguntas-abiertas). Para llegar a lo compartido en Espacios ajenos sin `read` en su raíz, E3 ofrece `GET /api/me/shared` (§10.1).
+
+### 5.4 Consistencia de la lectura
+
+Authorization no lee las tablas de Storage: los ancestros llegan por `IStorageQueries` en otra transacción. Para que la decisión corresponda a un estado que existió de verdad **(decisión local)**:
+1. `path₁ = GetAncestorIdsAsync(n)`.
+2. En **una** instantánea de solo lectura (`ReadSnapshotAsync`) del esquema `authorization`: grupos de `U`, asignación del admin y `GetSliceAsync(path₁, U, G)` (marcas y ACEs).
+3. `path₂ = GetAncestorIdsAsync(n)`. Si `path₂ ≠ path₁` (el Nodo se movió entre medias), se repite desde 1, como mucho `AncestorRecheckAttempts` veces; agotadas → `AuthorizationBusyException` (`503 authorization_busy`).
+
+Si `path` no cambió entre 1 y 3, la ACL leída en 2 se aplicó sobre un camino que existía en ese instante. Riesgo residual aceptado: un Nodo que se mueve y vuelve a su sitio exactamente durante la evaluación (ABA, milisegundos y dos movimientos).
+
+El propietario (paso 5) sale de la lectura del paso 2 de §5.1 y decide solo; la asignación (paso 6) no depende del camino, porque un Nodo no cambia de Espacio.
+
+### 5.5 Caché por petición
+
+Decisión del usuario: **solo por petición**, sin caché global; una caché global solo si las mediciones de 0094 la justifican ([Q56](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- `IAuthorizationRequestCache` es *scoped*: vive lo que la petición HTTP (o lo que una operación de un trabajo en segundo plano o una llamada MCP, que crean su propio ámbito). Guarda decisiones por `(PrincipalType, PrincipalId, SessionId, acción, NodeId)` y, como memoria auxiliar, los grupos de `U` y los ancestros de cada Nodo **(decisión local)**.
+- **Invalidación**: los casos de uso mutadores de Authorization (ACE, marca, grupos, asignaciones) llaman a `Clear()` tras el commit. Los cambios en otros módulos (mover, cambiar el propietario) no reutilizan decisiones dentro de la misma petición: cada caso de uso autoriza una vez, antes de mutar.
+- **Ventana entre la decisión y la operación** (riesgo aceptado, **decisión local**): los llamantes autorizan **antes** de su transacción (p. ej. `MoveNode` autoriza `move` y `write` antes de `LockTreeAsync`). Si entre medias se revoca una ACE, o se mueve el Nodo o el destino a un sitio con otra ACL, la operación se aplica con la decisión del estado anterior: equivale a haberla ordenado justo antes del cambio. La ventana dura lo que tarde la petición en tomar sus bloqueos (milisegundos), solo la aprovecha quien controla a la vez las dos operaciones, y el resultado siempre corresponde a un estado que existió. Si E4/E5 necesitan cerrarla en una operación concreta, la opción es volver a autorizar tras tomar los bloqueos (sin cambiar el contrato).
+- **Efecto de una revocación**: inmediato para toda evaluación que empiece después del commit de la revocación. Una operación ya autorizada y en curso (una descarga larga, una subida tus) no se interrumpe; E4 vuelve a autorizar `write` al confirmar la Versión (`CommitVersionAsync` ya autoriza).
+
+## 6. Casos de uso
+
+«Sesión interactiva» = principal `User` con `SessionKind = Pwa` (política `InteractiveSession` de E1). Los demás principales reciben `403 interactive_session_required` en todos los casos de uso de esta tabla salvo `Authorize`, `GetMyPermissions`, `ValidateTokenScopes` y los de sistema (manejadores y trabajos). Todos auditan lo indicado en §8.2. Los casos de uso comprueban los permisos aunque el endpoint ya tenga política (defensa en profundidad).
+
+| Caso de uso | Entrada | Salida | Errores | Permiso requerido |
+|---|---|---|---|---|
+| `Authorize` (`IAuthorizationService`) | principal, acción, Nodo | `Allowed`/`Denied` | `authorization_busy` (503) | - (lo llaman los demás módulos) |
+| `GetNodeAcl` | `nodeId` | ACEs propias, marca, `version` y ACEs heredadas hasta el corte | `node_not_found` | `share` o `admin` sobre el Nodo |
+| `SetAce` | `nodeId`, principal (`user`/`group` + id), `allow[]`, `deny[]`, `ifMatch?` | `version`; creada o actualizada | `invalid_action`, `invalid_principal_type`, `empty_ace`, `conflicting_flags`, `node_not_found`, `principal_not_found`, `principal_not_active`, `node_in_trash`, `space_deleting`, `acl_too_large`, `acl_version_mismatch` (412), `share_exceeds_own_permissions`, `ace_affects_self`, `node_action_denied` | `share` sobre el Nodo + reglas de §7.1 |
+| `RemoveAce` | `nodeId`, principal, `ifMatch?` | `version` | `ace_not_found`, `node_in_trash`, `space_deleting`, `acl_version_mismatch`, `share_exceeds_own_permissions`, `ace_affects_self`, `node_action_denied` | Igual que `SetAce` |
+| `SetInheritance` | `nodeId`, `inherit` | - | `node_not_found`, `not_a_folder`, `inheritance_not_applicable`, `node_in_trash`, `space_deleting`, `node_action_denied` | `share` sobre el Nodo (comprobado antes de los `409`) |
+| `ExplainPermissions` | `nodeId`, principal (`user`/`group` + id; por defecto el propio) | acciones efectivas con su base, Nodo decisor, ACEs que deciden y corte | `node_not_found`, `principal_not_found`, `invalid_principal_type`, `node_action_denied` | `share` o `admin` sobre el Nodo |
+| `GetMyPermissions` | `nodeId` | acciones efectivas del principal actual | `node_not_found` | Cualquier principal (también Token y Dispositivo) |
+| `ListAclTemplates` | - | plantillas | - | Sesión interactiva |
+| `ListSharedWithMe` | `cursor?`, `limit?` | Nodos con ACE del usuario o de sus grupos que concede `read` | - | Sesión interactiva |
+| `SearchPrincipals` | `q`, `type?` | usuarios no desactivados (id, `userName`, `displayName`) y grupos (id, nombre) | - | Sesión interactiva ([Q59](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| `CreateGroup` | `name`, `managedByAdminUserId?` | grupo | `invalid_group_name`, `group_name_taken`, `not_an_admin` | `superadmin`; `admin` (el grupo queda gestionado por él; no puede indicar otro) |
+| `RenameGroup` / `DeleteGroup` | `groupId`, `name` / `confirm?` | - | `group_not_found`, `group_not_manageable`, `invalid_group_name`, `group_name_taken`, `confirmation_required` (borrar con ACEs, con `aceCount`) | `superadmin`; `admin` que lo gestiona |
+| `ListGroups` / `GetGroup` | filtros / `groupId` | grupos / grupo con miembros | `group_not_found`, `group_not_manageable` | `superadmin` (todos); `admin` (los que gestiona) |
+| `AddGroupMember` | `groupId`, `userId` | - (idempotente) | `group_not_found`, `group_not_manageable`, `user_not_found`, `user_not_active`, `user_not_manageable` | `superadmin`; `admin` que gestiona el grupo y tiene asignado al usuario |
+| `RemoveGroupMember` | `groupId`, `userId` | - (idempotente) | `group_not_found`, `group_not_manageable` | `superadmin`; `admin` que gestiona el grupo |
+| `AssignToAdmin` / `UnassignFromAdmin` | `adminUserId`, Espacio o usuario | - (idempotentes) | `user_not_found`, `space_not_found`, `not_an_admin`, `target_not_assignable`, `space_deleting`, `assignment_not_found` (solo al quitar) | `superadmin` |
+| `ListAdminAssignments` | `adminUserId` | Espacios y usuarios asignados | `user_not_found`, `not_an_admin` | `superadmin`; el propio admin (`GET /api/me/assignments`) |
+| `ListAdminsOf` | Espacio o usuario | admins asignados | `space_not_found`, `user_not_found` | `superadmin` |
+| `ValidateTokenScopes` (`ITokenScopeValidator`) | emisor, `scopeNodeIds` | `Valid` / `InvalidScope(nodeId)` / `Denied(nodeId)` | - | Lo llama `IssueToken` (Identity) |
+| `HandleSpaceCreated` / `HandleUserCreated` | evento | asignación automática (§7.5) | - | Sistema |
+| `HandleUserRoleChanged` / `HandleSpaceDeleted` / `HandleNodePurged` | evento | limpieza (§7.9) | - | Sistema |
+| `ReconcileAcl` | - | ACEs y marcas de Nodos inexistentes y asignaciones inertes borradas | - | Sistema (trabajo programado) |
+| `QueryAudit` (Audit) | filtros, `cursor?`, `limit?` | entradas | `invalid_audit_query` | Sesión interactiva: `superadmin` (todo); `admin` (su alcance, §8.4) |
+| `PurgeExpiredAudit` (Audit) | - | nº de entradas borradas | - | Sistema (trabajo programado) |
+
+## 7. Flujos
+
+### 7.1 Conceder o modificar una ACE (`SetAce`)
+
+1. `PUT /api/nodes/{id}/acl/entries/{principalType}/{principalId}` con `{allow, deny}` y, opcionalmente, `If-Match: "<version>"`.
+2. **Fuera de transacción**: (a) ubicación del Nodo (`404 node_not_found`) y `path₁` de ancestros; (b) estado del Nodo y del Espacio (`409 node_in_trash`, `409 space_deleting`), que solo se informa tras pasar la comprobación de `share` del paso 3; (c) validación de la ACE (§2.2) y del principal con `IIdentityQueries` (usuario) o con el repositorio (grupo), y ancestros del Nodo.
+3. **Permisos efectivos del actor** `E` sobre el Nodo (mismo evaluador, como usuario de una Sesión `Pwa`):
+   - `share ∉ E` → `403 node_action_denied` (se comprueba **antes** de los estados del paso 2b, para no revelar a quien no tiene permiso si el Nodo está en la papelera).
+   - **`share` limitado** (decisión del usuario, **sin excepciones**): nadie concede más de lo que tiene. `Allow ∪ Deny` de la ACE nueva **y** de la que sustituye deben estar en `E`; si no → `403 share_exceeds_own_permissions` con las acciones que sobran. Exigirlo también a `Deny` y a la ACE anterior impide gestionar permisos que el actor no tiene **(decisión local)**. Para el propietario, el superadmin y el admin asignado `E` contiene todas las acciones, así que la regla se cumple siempre; no hay exención.
+   - **No modificar ACEs que le afecten** (decisión del usuario, **se aplica a todos**, también al superadmin, al admin asignado y al propietario): una ACE **afecta** al actor si su principal es el propio actor o un grupo del que es miembro → `403 ace_affects_self`. Así nadie se pone **a sí mismo** una ACE que sobreviva a perder la asignación, el rol o la propiedad. **Límite**: no cierra la vía del «usuario títere» (un admin da ACEs a un usuario que él controla y entra como él), registrada en [Q62](../research/04-handoff-especificador.md#preguntas-abiertas).
+   - **Única precisión** ([Q60](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta por defecto): el **propietario del Espacio** sí puede poner o quitar ACEs de **grupos** de los que es miembro en su propio Espacio (p. ej. compartir con «Familia» estando en «Familia»). Mientras sea propietario la ACE no cambia su acceso (es inmune) y su efecto es el que buscaba: dar acceso al resto del grupo. Las ACEs **individuales** del propio actor están prohibidas a todos sin excepción.
+   - Consecuencia: una ACE **cuyo principal es el admin** solo puede haberla creado otro actor con `share` (propietario, superadmin u otro usuario dentro de sus límites), así que `UnassignFromAdmin` y `UserRoleChanged` no tienen ACEs propias del admin que borrar **(decisión local)**. Las ACEs que el admin haya dado a **otros** usuarios (incluido uno que controle) se conservan; su mitigación es [Q62](../research/04-handoff-especificador.md#preguntas-abiertas).
+4. **Transacción** (`IAuthorizationUnitOfWork`, SERIALIZABLE), con el orden de bloqueo de §7.10: si el principal es un grupo, `FOR KEY SHARE` explícito sobre su fila `UserGroup` (así el bloqueo que tomaría la FK no llega tarde, después de `NodeAcl`); después bloquea la fila `NodeAcl` (la crea si no existe); si `If-Match` no coincide con `Version` → `412 acl_version_mismatch`; vuelve a leer, **dentro** de la transacción, la pertenencia del actor a grupos, su asignación y las ACEs de los ancestros de `path₁`, y repite las comprobaciones del paso 3; inserta o actualiza la `Ace`; `Version + 1`. **Justo antes del commit**, doble lectura de §5.4: vuelve a leer los ancestros (`path₂`) y la ubicación (propietario) con `IStorageQueries`; si el camino o el propietario cambiaron, deshace y repite desde el paso 2 (como mucho `AncestorRecheckAttempts`; agotados, `503 authorization_busy`). Es la **única** llamada a otro módulo con la transacción abierta: lecturas sin bloqueo y cortas (§7.10) **(decisión local)**.
+5. Tras el commit: evento `AceChanged`, auditoría `authorization.ace.set` (antes y después), `IAuthorizationRequestCache.Clear()`. Respuesta `201` (creada) o `200` (actualizada) con la nueva `version` y `ETag`.
+
+Un grupo borrado a la vez que se le concede una ACE: si el borrado confirmó antes, el `FOR KEY SHARE` del paso 4 no encuentra la fila → `404 principal_not_found`; si `SetAce` bloqueó antes, el borrado espera a su commit y después borra la ACE nueva en cascada. Como defensa, una violación de la FK `Ace.GroupId` (`23503`) también se traduce a `404 principal_not_found` (issue 0097).
+
+### 7.2 Revocar una ACE (`RemoveAce`)
+
+Igual que §7.1 (mismas restricciones sobre la ACE que se borra) con `DELETE`. Si la fila `NodeAcl` queda sin ACEs y sin marca, se borra. Auditoría `authorization.ace.removed`. Efecto: la siguiente evaluación ya no la ve (§5.5).
+
+### 7.3 Cortar la herencia (`SetInheritance`)
+
+1. `PUT /api/nodes/{id}/acl/inheritance` con `{inherit: false}` corta; con `{inherit: true}` la restablece. Idempotente.
+2. Exige `share` sobre el Nodo (decisión del usuario), comprobado antes de informar de `409 node_in_trash` o `409 space_deleting`. **Restablecer** la herencia reactiva ACEs de ancestros y puede dar a terceros más de lo que tiene el actor (p. ej. `write` a un grupo cuando el actor solo tiene `read` y `share`); propuesta por defecto de [Q63](../research/04-handoff-especificador.md#preguntas-abiertas), aplicada en 0085: se exige el `share` limitado sobre la unión de `Allow ∪ Deny` de las ACEs que se reactivarían (`403 share_exceeds_own_permissions`). Al **cortar** no hay restricción de «afecta a sí mismo» ni de `share` limitado: cortar nunca concede (§5.3) y el propietario, el superadmin y el admin asignado conservan el acceso. Si el actor pierde su propio acceso al cortar, puede recuperarlo quien administre el Espacio **(decisión local)**.
+3. Solo `Folder` o `DeviceRoot`, nunca el Nodo raíz (§2.2).
+4. Transacción: bloquea `NodeAcl`, fija `InheritanceCut`, `Version + 1`. Tras el commit: evento `InheritanceChanged`, auditoría `authorization.inheritance.cut` o `authorization.inheritance.restored`, `Clear()`.
+5. **Mover** un Nodo con la marca: la marca va con el Nodo (está ligada a su `NodeId`); en el destino sigue cortando. Un Nodo que entra en un subárbol cortado pasa a heredar solo hasta la marca. Storage no necesita saber nada de la marca.
+
+### 7.4 Grupos
+
+- Los crean y gestionan el `superadmin` y los `admin` (decisión del usuario). Un grupo creado por un admin queda gestionado por él (`ManagedByAdminUserId`); uno creado por el superadmin, solo por el superadmin, salvo que indique `managedByAdminUserId` **(decisión local)**.
+- Un `admin` solo **añade** usuarios que tiene asignados (`403 user_not_manageable`); nunca a sí mismo (no es un usuario asignado). Puede **quitar** a cualquier miembro de un grupo que gestiona **(decisión local)**. Límite conocido: gestionar la pertenencia no pasa por el `share` limitado: el admin puede dar a sus usuarios el acceso que el grupo tenga por ACEs en Nodos que él no ve, y quitar a alguien de un grupo con `deny` puede concederle acceso (§5.3) ([Q61](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- Borrar un grupo bloquea su fila (`FOR UPDATE`), después las filas `NodeAcl` afectadas en orden de `NodeId` y sube su `Version` (el `ETag` de esas ACL cambia), y borra en cascada sus miembros y sus ACEs. Si tiene ACEs, sin `confirm` responde `409 confirmation_required` con `aceCount` **(decisión local)**.
+- Cada cambio de pertenencia es efectivo en la siguiente evaluación (sin caché global). Auditoría `authorization.group.*`; eventos `GroupMembershipChanged` y `GroupDeleted`.
+- Concurrencia: `AddGroupMember` bloquea la fila del grupo (`FOR UPDATE`); el borrado del grupo la bloquea también, así que no puede quedar un miembro en un grupo borrado.
+
+### 7.5 Asignaciones de admin
+
+- Solo el `superadmin` las crea y las quita (`/api/admin/admins/{adminId}/assignments/…`). Idempotentes. Auditoría `authorization.admin_assignment.created` / `.removed` con `Details.origin`.
+- **Asignación automática** ([Q52](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta por defecto): cuando un `admin` crea un usuario (`UserCreated` con `CreatedBy` admin y rol `user`) o un Espacio (`SpaceCreated` con `CreatedByUserId` admin), Authorization crea la asignación con `Origin = CreatedByAdmin`. Sin ella, el admin no podría gestionar lo que acaba de crear. Si el evento se pierde, no se repara por reconciliación (podría deshacer una retirada deliberada del superadmin): el superadmin asigna a mano y el fallo queda en el log **(decisión local)**.
+- **Alcance**: asignar un usuario a un admin le permite gestionar ese usuario en Identity (alta de Invitaciones, restablecimiento, desbloqueo, desactivación, sus Dispositivos y Tokens) y añadirlo a sus grupos. **No** le da acceso a los Espacios de ese usuario: el acceso a Nodos solo llega por asignación del Espacio (arquitectura §4, regla 2; [Q53](../research/04-handoff-especificador.md#preguntas-abiertas)). Límite conocido: con el restablecimiento de contraseña de E1 un admin puede tomar la cuenta de un usuario asignado y actuar como él; se audita, pero no se impide ([Q62](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- **Cambio de rol**: si el admin deja de serlo, o el usuario asignado pasa a `admin`/`superadmin`, la asignación queda inerte (el evaluador mira el rol actual) y el manejador de `UserRoleChanged` la borra (§7.9). Si ese evento se pierde, o un `AssignToAdmin` se cruza con un cambio de rol, la **reconciliación** de §7.9 borra la asignación inerte para que no reviva si el usuario vuelve a ser admin.
+- Cierra [Q19](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta por E3) y el riesgo aceptado de [Q37](../research/04-handoff-especificador.md#preguntas-abiertas): un `admin` deja de ver los Espacios de cualquier `user`; solo accede a lo asignado y ese acceso se audita.
+
+### 7.6 Cambio de propietario del Espacio
+
+Lo hace Storage (`ChangeSpaceOwner`, issue 0050, `PUT /api/spaces/{id}/owner`); E3 cambia **quién** puede (issue 0082):
+1. Lo puede el `superadmin` o el admin asignado al Espacio (`IAdministrationScope.CanAdministerSpaceAsync`); si no → `403 space_not_manageable`.
+2. Un admin **no puede nombrarse propietario a sí mismo** (`403 cannot_take_ownership`): ganaría inmunidad a `deny` y un acceso que sobrevive a que el superadmin le retire la asignación, que es una autoasignación más fuerte que la que el usuario prohibió. La regla cierra la vía **directa**; no cierra la **indirecta** (nombrar propietario o reasignar Espacios a un «usuario títere» que el admin creó y cuya contraseña fijó él con la Invitación), que queda en [Q62](../research/04-handoff-especificador.md#preguntas-abiertas). Solo puede elegir a un usuario que tiene asignado (`403 user_not_manageable`). El superadmin sí puede nombrarse propietario (ya tiene control total, requisito 11), con auditoría. Ambas reglas son la propuesta por defecto de [Q58](../research/04-handoff-especificador.md#preguntas-abiertas). Lo mismo en la reasignación de 0069: el destino nunca es el propio admin.
+3. Se mantienen las reglas de E2: propietario existente y `Active`, Espacio personal con propietario fijo, uso de cuota sin cambios (storage.md §6.6, §6.11).
+4. Efecto inmediato en la autorización: el propietario se lee en cada evaluación; el nuevo pasa a ser inmune a `deny` y el anterior solo conserva lo que le den las ACEs. No se crea ninguna ACE automática para el anterior ([Q58](../research/04-handoff-especificador.md#preguntas-abiertas)).
+5. Auditoría `storage.space.owner_changed` (Storage, sin cambios). Coordinación con E2: la reasignación de los Espacios de un usuario desactivado (0069) y la eliminación de Espacios (0068) usan la misma fachada (§12.2).
+
+### 7.7 Explicar permisos efectivos
+
+`GET /api/nodes/{id}/permissions?principalType=user|group&principalId=…` (sin parámetros: el propio actor). Lo puede usar quien tenga `share` o `admin` sobre el Nodo (decisión del usuario). Devuelve, para cada acción del catálogo, si está permitida y por qué, con el mismo evaluador (paso a paso, sin atajos):
+
+```json
+{
+  "nodeId": "…", "principal": {"type": "user", "id": "…", "name": "pablo"},
+  "basis": "acl",                               // owner | superadmin | admin_assignment | privileged | acl | none
+  "inheritanceCutAt": "…",                      // Nodo con la marca que detuvo la búsqueda, o null
+  "decidingNodeId": "…", "decidedBy": "individual",   // individual | groups | null
+  "decidingEntries": [{"principal": {"type": "user", "id": "…"}, "allow": ["read"], "deny": []}],
+  "actions": [{"action": "read", "allowed": true, "reason": "allowed_by_ace"},
+              {"action": "write", "allowed": false, "reason": "not_granted_by_ace"}]
+}
+```
+
+Razones: `owner`, `superadmin`, `admin_assignment`, `privileged` (solo para actores con base `Acl`), `allowed_by_ace`, `denied_by_ace`, `not_granted_by_ace`, `no_ace`. **Qué ve cada actor** **(decisión local)**: el superadmin, el propietario y el admin asignado ven la explicación completa. Un actor con base `Acl` ve `basis: "privileged"` (sin distinguir superadmin de admin asignado) cuando el principal explicado tiene acceso privilegiado; ve el `nodeId` y el nombre del Nodo decisor y del Nodo de corte solo si tiene `read` sobre ellos (si no, `decidingNodeId` e `inheritanceCutAt` son null y solo se informa `inheritanceCut: true`); en `decidingEntries` ve los principales y las acciones (necesarios para explicar), nunca ids de Nodos que no puede leer; así no revela qué usuarios son admin asignado ni la estructura de ancestros que no puede ver. Lo mismo vale para la lista `inherited` de `GET /api/nodes/{id}/acl`.
+
+Para un **grupo** se evalúan solo sus ACEs (como si fuera un usuario sin ACE individual ni otros grupos). Tokens, Dispositivos y Sesiones `OAuthClient` no son principales de ACE: `400 invalid_principal_type` **(decisión local)**; E8 puede añadir la explicación de un Token.
+
+`GET /api/nodes/{id}/permissions/mine` devuelve solo `{actions: [...]}` del principal actual (incluidos Token y Dispositivo, con sus filtros) para que la PWA muestre u oculte acciones. No exige permiso: un Nodo sin acceso devuelve la lista vacía **(decisión local)**.
+
+### 7.8 Emisión de Tokens (Q24)
+
+`IssueToken` (Identity, issue 0030) llama, antes de crear el Token, a `ITokenScopeValidator.ValidateAsync(emisor, scopeNodeIds)` (issue 0088):
+- Cada `scopeNodeId` debe existir y estar activo → si no, `400 invalid_scope` con el id.
+- El emisor (siempre una Sesión interactiva, E1) debe tener `token.issue` sobre cada uno → si no, `403 node_action_denied` con el id, auditado como `identity.access.denied`.
+- Las `scopeActions` no se recortan a los permisos del emisor: en cada uso se aplica la intersección (§5.1, filtro 3.2 + evaluación como usuario). Un Token nunca supera a su dueño.
+- Cierra [Q24](../research/04-handoff-especificador.md#preguntas-abiertas).
+
+### 7.9 Limpieza y reconciliación
+
+| Disparador | Efecto | Issue |
+|---|---|---|
+| `NodePurged(SpaceId, NodeIds)` | Borra `NodeAcl` (y en cascada sus ACEs) de esos Nodos | 0091 |
+| `SpaceDeleted(SpaceId)` | `DeleteBySpaceAsync` y borra las asignaciones `(admin, Space, SpaceId)` | 0091 |
+| `UserRoleChanged` | Si el usuario deja de ser `admin`: borra sus asignaciones. Si deja de ser `user`: borra las asignaciones que lo tienen como objetivo. Auditoría con `Details.origin = role_changed` | 0091 |
+| `UserDeactivated` | Nada: sus ACEs y pertenencias se conservan (no puede autenticarse) y la reactivación las recupera **(decisión local)** | - |
+| `ReconcileAcl` (semanal) | (1) Recorre `NodeAcl` por lotes y borra las de Nodos que `IStorageQueries.GetNodeLocationAsync` ya no encuentra (higiene: una ACE huérfana es inofensiva, los `NodeId` no se reutilizan). (2) Recorre `AdminAssignment` y borra las inertes: admin que ya no tiene rol `admin`, usuario objetivo que ya no tiene rol `user` o no existe, Espacio inexistente o en `Deleting` (`authorization.admin_assignment.removed`, `Details.origin = reconciled`). Repara los `UserRoleChanged`/`SpaceDeleted` perdidos y las carreras con `AssignToAdmin` (Q36). No crea asignaciones automáticas perdidas (§7.5) | 0091 |
+
+Los manejadores son idempotentes (Q36). Una ACE puesta sobre un Nodo que se purga a la vez queda huérfana hasta la reconciliación.
+
+### 7.10 Concurrencia y orden de bloqueos
+
+**Authorization no toma bloqueos en tablas de Storage ni de Identity** y no escribe `NodeClosure`, así que no participa en el orden global de [storage.md §6.4](storage.md#64-crear-mover-y-renombrar-nodos). Reglas **(decisión local)**:
+- `AuthorizeAsync` no bloquea nada: lecturas MVCC (instantánea de §5.4). Se recomienda llamarlo **fuera** de la transacción del llamante; si se llama dentro, solo ocupa una conexión más del pool, sin riesgo de interbloqueo (las lecturas no esperan a bloqueos de fila).
+- **Ventana residual y pool** **(decisión local)**: entre la lectura de `path₂` y el commit queda una ventana de milisegundos en la que un movimiento puede confirmarse; se acepta como la de §5.5 (equivale a ordenar el movimiento después). Cada mutación de ACL ocupa brevemente **dos** conexiones (la transacción y la doble lectura); para que muchas `SetAce` simultáneas no agoten el pool (lo que daría un *timeout*, no un `503`), un limitador en proceso (`Authorization:MaxConcurrentAclMutations`, 4 por defecto) las encola; si la espera supera `Authorization:AclMutationQueueTimeout` (5 s), responde `503 authorization_busy` con `Retry-After`.
+- Las mutaciones de Authorization leen las fachadas de otros módulos **antes** de abrir su transacción. Única excepción: la doble lectura de ancestros y propietario justo antes del commit en `SetAce`, `RemoveAce` y `SetInheritance` (§7.1, paso 4), que son lecturas cortas sin bloqueo en otra conexión; ninguna otra llamada se hace con la transacción abierta (evita agotar el pool).
+- Orden de bloqueo dentro del esquema `authorization`: 1) filas `UserGroup` (en orden de `Id`; `FOR KEY SHARE` explícito cuando solo se referencia el grupo, como en `SetAce`, para que la FK no lo tome después); 2) filas `NodeAcl` (en orden de `NodeId`); 3) filas `Ace`; 4) `AdminAssignment`. `DeleteGroup` sigue el mismo orden (grupo, `NodeAcl` afectadas, cascada). Las transacciones son SERIALIZABLE con reintento ante `40001`/`40P01` (`TransactionRetry`).
+
+Intercalados revisados (los prueban los issues 0093 y 0097):
+
+| Intercalado | Garantía |
+|---|---|
+| Conceder o revocar una ACE mientras se evalúa un permiso | La evaluación lee la ACL en una instantánea: ve el estado anterior o el posterior, nunca una mezcla. Toda evaluación que empieza tras el commit ve el cambio |
+| Mover un Nodo mientras se evalúa | Doble lectura de ancestros (§5.4): si el camino cambió, se repite. Nunca se combina la ACL actual con un camino que no coincidió en el tiempo |
+| Mover un Nodo con la marca «sin herencia» mientras se corta o restablece la herencia en otro Nodo | Independientes: la marca está en `NodeAcl` y el árbol en Storage; cada evaluación combina el camino y las marcas de un mismo instante |
+| Quitar a un usuario de un grupo mientras usa una ACE del grupo para conceder (`SetAce`) | SERIALIZABLE: las dos transacciones tienen un orden serie válido (conceder antes de quitar). Si el orden fuera imposible, una aborta y se reintenta |
+| Borrar un grupo mientras se le concede una ACE o se añade un miembro | Bloqueo de la fila del grupo y FK con cascada: o el grupo existe cuando se confirma la ACE o el miembro, o la operación falla con `404` |
+| Retirar una asignación mientras el admin opera | La siguiente evaluación ya no la ve. Una operación ya autorizada termina (ventana de una petición) |
+| Cambiar el propietario mientras se evalúa | El propietario se lee al principio de la evaluación; la decisión corresponde al propietario de ese instante |
+| Dos actores modifican la ACL del mismo Nodo | Bloqueo de `NodeAcl` y, con `If-Match`, `412 acl_version_mismatch` al segundo |
+| Mover el Nodo mientras se concede o se revoca una ACE (`SetAce`, `RemoveAce`, `SetInheritance`) | Doble lectura de ancestros y propietario justo antes del commit (§7.1, paso 4): si cambiaron, se deshace y se repite con el camino nuevo (issue 0097) |
+| Mover el Nodo o el destino entre `AuthorizeAsync` y la transacción del llamante (p. ej. `MoveNode`) | Ventana aceptada de §5.5: la operación equivale a haberse ordenado antes del movimiento |
+
+## 8. Eventos de dominio y auditoría
+
+### 8.1 Eventos
+
+Publicados por Authorization (`DeviceCloud.Authorization.Contracts`), tras el commit:
+
+| Evento | Datos | Consumidores previstos |
+|---|---|---|
+| `AceChanged` | NodeId, SpaceId, PrincipalType, PrincipalId, Removed | E5, E8, E10 (metadatos de ACL en el export) |
+| `InheritanceChanged` | NodeId, SpaceId, InheritanceCut | E5, E10 |
+| `GroupMembershipChanged` | GroupId, UserId, Added | E5 |
+| `GroupDeleted` | GroupId | E5 |
+| `AdminAssignmentChanged` | AdminUserId, TargetType, TargetId, Assigned, Origin | E5, E9 |
+
+Consumidos: de Identity, `UserCreated` y `UserRoleChanged`; de Storage, `SpaceCreated` (con `CreatedByUserId`, que añade 0081), `SpaceDeleted` y `NodePurged`. Ningún consumidor necesita invalidar cachés: no hay caché global.
+
+### 8.2 Catálogo de auditoría de Authorization
+
+Constantes en `Authorization.Contracts` (`AuthorizationAuditActions`). Todas llevan principal, resultado, `NodeId`/`SpaceId` cuando aplica y `TargetId` (grupo, usuario o admin afectado).
+
+| Acción | Cuándo | Principal |
+|---|---|---|
+| `authorization.ace.set` / `authorization.ace.removed` | Alta, cambio o baja de una ACE (`Details`: principal, `allow`/`deny` antes y después) | Usuario |
+| `authorization.inheritance.cut` / `authorization.inheritance.restored` | Marca «sin herencia» | Usuario |
+| `authorization.group.created` / `authorization.group.renamed` / `authorization.group.deleted` | Grupos (`deleted` con `aceCount`) | Superadmin / admin |
+| `authorization.group.member_added` / `authorization.group.member_removed` | Pertenencia | Superadmin / admin |
+| `authorization.admin_assignment.created` / `authorization.admin_assignment.removed` | Asignaciones (`Details.origin`: `manual`, `created_by_admin`, `role_changed`, `space_deleted`) | Superadmin / Sistema |
+| `authorization.admin.access` | Acceso de un admin con base `AdminAssignment` (agregado, §8.3) | Admin (o su Token o Dispositivo) |
+| `authorization.superadmin.access` | El superadmin lee la ACL (`GetNodeAcl`), la explica (`ExplainPermissions`) o la modifica en un Espacio ajeno: Authorization, como llamante, actúa ante `AuditAsSuperadmin` igual que Storage (`Details.operation`) | Superadmin |
+| `authorization.access.denied` | `403` en un caso de uso de Authorization | Cualquiera |
+| `authorization.acl.reconciled` | Pasada de `ReconcileAcl` con borrados (agregada) | Sistema |
+| `audit.retention.applied` | Pasada de retención de la auditoría (agregada). Constante de `Audit.Contracts` (`AuditAuditActions`), no de Authorization | Sistema |
+
+Política de E3 (decisión del usuario): se auditan **las mutaciones, todas las denegaciones y los accesos del superadmin sobre datos ajenos**; las lecturas normales **no**. E3 añade el acceso del admin por asignación (cierra el riesgo de Q37). Las denegaciones de `AuthorizeAsync` las sigue auditando el llamante (`storage.access.denied`, `identity.access.denied`), como en E1 y E2: Authorization no duplica esas entradas.
+
+### 8.3 Agregación de entradas repetidas
+
+Decisión del usuario: todas las denegaciones se auditan, pero las repetidas del mismo principal, acción y Nodo en una ventana corta forman **una entrada con contador**. Implementación en el módulo Audit (issue 0089), transparente para los llamantes:
+- Se agregan **solo** estas acciones (lista cerrada en `Audit.Infrastructure`): las denegaciones `identity.access.denied`, `storage.access.denied` y `authorization.access.denied`, y los accesos privilegiados `storage.superadmin.access`, `authorization.superadmin.access` y `authorization.admin.access` **(decisión local)**. No se agregan los fallos de login (`identity.login.failed`) ni ninguna mutación: conservan una entrada por intento con su dirección de origen.
+- **Clave**: `(Action, PrincipalType, PrincipalId, NodeId, TargetId, SourceAddress)` para todas: la dirección de origen forma parte de la clave, así que no se pierden las direcciones de un atacante. Los accesos privilegiados se agregan **por Nodo** (no por Espacio), para que siempre conste qué Nodos leyó el superadmin o el admin (ADR-0007: «siempre auditado») **(decisión local)**.
+- **Ventana fija** (`WindowStart` = `floor(At / ventana) · ventana`): `INSERT … ON CONFLICT (AggregationKey, WindowStart) DO UPDATE SET RepeatCount = RepeatCount + 1, LastAt = excluded.At`: atómico y sin carreras. Ventanas por defecto: `DenialAggregationWindow` 60 s y `PrivilegedAccessAggregationWindow` 15 min (§9).
+- El contrato `IAuditLog` sigue sin operaciones de modificación ni borrado: el incremento del contador es interno del adaptador.
+
+### 8.4 Consulta
+
+- `GET /api/admin/audit` con filtros (`from`, `to`, `action` o prefijo `action=storage.*`, `principalType`, `principalId`, `nodeId`, `spaceId`, `targetId`, `outcome`), orden por `At` descendente y paginación por cursor; `limit` ≤ `AuditPageMaxSize`; el rango máximo por consulta es `AuditQueryMaxRangeDays` (`400 invalid_audit_query`) **(decisión local)**.
+- Solo **sesión interactiva** de `superadmin` o `admin` (decisión del usuario). El `superadmin` ve todo. El `admin` ve las entradas de su alcance ([Q57](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta por defecto): `SpaceId` en sus Espacios asignados, o principal (`PrincipalUserId`) o `TargetId` entre sus usuarios asignados o él mismo. Las entradas de sistema sin Espacio solo las ve el superadmin.
+- Para filtrar así, Audit guarda `SpaceId` y `PrincipalUserId` (usuario propietario del principal) al escribir. Si el registro trae `NodeId` sin `SpaceId`, Audit lo resuelve con `IStorageQueries.GetNodeLocationAsync` en la escritura (las escrituras son mutaciones y denegaciones, no lecturas) **(decisión local)**.
+- Consultar la auditoría no se audita **(decisión local)**.
+
+### 8.5 Retención
+
+`PurgeExpiredAudit` (diario, issue 0098) borra por lotes las entradas con `LastAt < ahora − AuditRetentionDays` (365 días por defecto, configurable: decisión del usuario «retención configurable»; valor: decisión local) y deja una entrada agregada `audit.retention.applied`. El borrado usa un puerto interno de `Audit.Application` (`IAuditMaintenance`), no `IAuditLog`. Relación con [Q43](../research/04-handoff-especificador.md#preguntas-abiertas) (volumen de `storage.version.created`): la retención acota el crecimiento; el resumen por Ejecución sigue pendiente para E4.
+
+Esquema ampliado de `audit.audit_entries` **(decisión local)**: se añaden las columnas `Outcome`, `TargetId`, `SourceAddress` (antes dentro de `Details`, identity.md §3.3), `SpaceId`, `PrincipalUserId`, `AggregationKey?`, `WindowStart?`, `RepeatCount` (1 por defecto) y `LastAt`, con índices por `At`, `(SpaceId, At)`, `(PrincipalUserId, At)` y `(TargetId, At)`. La migración copia los valores de `Details` a las columnas nuevas. `AuditRecord` gana la propiedad opcional `SpaceId` (aditiva, `init`).
+
+## 9. Ajustes
+
+Leídos de configuración y validados al arrancar (un valor fuera de rango impide arrancar el Host con un mensaje que nombra el ajuste).
+
+| Ajuste | Por defecto | Rango | Origen |
+|---|---|---|---|
+| `Authorization:MaxAcesPerNode` | 256 | 16–4096 | Decisión local |
+| `Authorization:MaxConcurrentAclMutations` / `Authorization:AclMutationQueueTimeout` | 4 / 5 s | 1–64 / 1–60 s | Decisión local (§7.10) |
+| `Authorization:AncestorRecheckAttempts` | 3 | 1–10 | Decisión local (§5.4) |
+| `Authorization:TransactionRetry` (`MaxAttempts`, `BaseDelay`) | 3, 50 ms | 1–10, 10–1000 ms | Decisión local (mismo criterio que Storage) |
+| `Authorization:SharedWithMePageMaxSize` | 200 | 50–1000 | Decisión local |
+| `Authorization:Maintenance:ReconcileInterval` | 7 días | 1 h–30 días | Decisión local |
+| `Audit:RetentionDays` | 365 | 30–3650 | Usuario (configurable); valor: decisión local |
+| `Audit:DenialAggregationWindow` | 60 s | 10 s–1 h | Usuario (ventana corta); valor: decisión local |
+| `Audit:PrivilegedAccessAggregationWindow` | 15 min | 1 min–24 h | Decisión local |
+| `Audit:PageMaxSize` / `Audit:QueryMaxRangeDays` | 500 / 366 | 50–5000 / 1–3650 | Decisión local |
+| `Audit:Maintenance:RetentionInterval` | 24 h | 1 h–7 días | Decisión local |
+
+## 10. API REST
+
+Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. Sin sesión: `401`. Con sesión pero sin permiso: `403` con `code` y auditoría `authorization.access.denied`. Las rutas de gestión exigen sesión interactiva (`403 interactive_session_required`), salvo `GET /api/nodes/{id}/permissions/mine`. `503 authorization_busy` con `Retry-After` cuando se agotan los reintentos (§5.4, §3.1).
+
+### 10.1 ACL de un Nodo
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/acl/templates` | - | `200 [{name: "reader"\|"editor"\|"manager", actions: []}]` | - |
+| `GET /api/nodes/{id}/acl` | - | `200 {nodeId, version, inheritanceCut, entries: [{principal: {type, id, name}, allow, deny}], inherited: [{nodeId, name, entries}], inheritanceStopsAt?}` + `ETag` | `403 node_action_denied`, `404 node_not_found` |
+| `PUT /api/nodes/{id}/acl/entries/{principalType}/{principalId}` | `{allow: [], deny: []}`, `If-Match?` | `201`/`200 {version}` + `ETag` | `400 invalid_action`, `400 invalid_principal_type`, `400 empty_ace`, `400 conflicting_flags`, `403 node_action_denied`, `403 share_exceeds_own_permissions`, `403 ace_affects_self`, `404 node_not_found`, `404 principal_not_found`, `409 principal_not_active`, `409 node_in_trash`, `409 space_deleting`, `409 acl_too_large`, `412 acl_version_mismatch` |
+| `DELETE /api/nodes/{id}/acl/entries/{principalType}/{principalId}` | `If-Match?` | `200 {version}` | `403 node_action_denied`, `403 share_exceeds_own_permissions`, `403 ace_affects_self`, `404 ace_not_found`, `409 node_in_trash`, `409 space_deleting`, `412 acl_version_mismatch` |
+| `PUT /api/nodes/{id}/acl/inheritance` | `{inherit: bool}` | `204` | `400 not_a_folder`, `400 inheritance_not_applicable`, `403 node_action_denied`, `404 node_not_found`, `409 node_in_trash`, `409 space_deleting` |
+| `GET /api/nodes/{id}/permissions` | `?principalType=user\|group&principalId=` | `200 Explanation` (§7.7) | `400 invalid_principal_type`, `403 node_action_denied`, `404 node_not_found`, `404 principal_not_found` |
+| `GET /api/nodes/{id}/permissions/mine` | - | `200 {actions: []}` | `404 node_not_found` |
+| `GET /api/me/shared` | `?cursor=&limit=` | `200 {items: [{nodeId, spaceId, name, kind, via: {type, id, name}, actions}], nextCursor}` | - |
+| `GET /api/directory/principals` | `?q=&type=user\|group` | `200 [{type, id, name, displayName?}]` (máx. 50) | - |
+
+`principalType` en la ruta: `user` o `group`. Las acciones viajan con sus nombres del catálogo (`backup.manage`, `token.issue`).
+
+### 10.2 Grupos
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/admin/groups` | `?q=&cursor=&limit=` | `200 {items: [{id, name, managedByAdminUserId, memberCount}], nextCursor}` | `403` |
+| `POST /api/admin/groups` | `{name, managedByAdminUserId?}` | `201 {id, name, managedByAdminUserId}` | `400 invalid_group_name`, `403`, `409 group_name_taken`, `409 not_an_admin` |
+| `GET /api/admin/groups/{id}` | - | `200 {id, name, managedByAdminUserId, members: [{userId, userName, displayName}]}` | `403 group_not_manageable`, `404 group_not_found` |
+| `PATCH /api/admin/groups/{id}` | `{name}` | `204` | `400 invalid_group_name`, `403 group_not_manageable`, `404 group_not_found`, `409 group_name_taken` |
+| `DELETE /api/admin/groups/{id}` | `{confirm?}` | `204` | `403 group_not_manageable`, `404 group_not_found`, `409 confirmation_required` (`aceCount`) |
+| `PUT /api/admin/groups/{id}/members/{userId}` | - | `204` | `403 group_not_manageable`, `403 user_not_manageable`, `404 group_not_found`, `404 user_not_found`, `409 user_not_active` |
+| `DELETE /api/admin/groups/{id}/members/{userId}` | - | `204` | `403 group_not_manageable`, `404 group_not_found` |
+
+### 10.3 Asignaciones de admin
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/admin/admins/{adminId}/assignments` | - | `200 {spaces: [{spaceId, name, origin, assignedAt}], users: [{userId, userName, origin, assignedAt}]}` | `403`, `404 user_not_found`, `409 not_an_admin` |
+| `PUT /api/admin/admins/{adminId}/assignments/spaces/{spaceId}` | - | `204` | `403`, `404 user_not_found`, `404 space_not_found`, `409 not_an_admin`, `409 space_deleting` |
+| `DELETE /api/admin/admins/{adminId}/assignments/spaces/{spaceId}` | - | `204` | `403`, `404 assignment_not_found` |
+| `PUT /api/admin/admins/{adminId}/assignments/users/{userId}` | - | `204` | `403`, `404 user_not_found`, `409 not_an_admin`, `409 target_not_assignable` |
+| `DELETE /api/admin/admins/{adminId}/assignments/users/{userId}` | - | `204` | `403`, `404 assignment_not_found` |
+| `GET /api/admin/assignments` | `?spaceId=` o `?userId=` | `200 [{adminUserId, userName, origin}]` | `403` |
+| `GET /api/me/assignments` | - | `200` igual que el primero, del admin actual | `403` (no admin) |
+
+Todas salvo la última exigen `superadmin`.
+
+### 10.4 Auditoría
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/admin/audit` | `?from=&to=&action=&principalType=&principalId=&nodeId=&spaceId=&targetId=&outcome=&cursor=&limit=` | `200 {items: [{id, at, lastAt, repeatCount, principal: {type, id, userId}, action, outcome, nodeId, spaceId, targetId, sourceAddress, details}], nextCursor}` | `400 invalid_audit_query`, `403` |
+
+### 10.5 Cambios en rutas existentes (sin cambiar sus contratos)
+
+| Ruta (módulo) | Cambio en E3 |
+|---|---|
+| `GET/PATCH /api/admin/users…`, invitaciones, restablecimiento, desbloqueo, desactivación (Identity) | Un `admin` solo ve y gestiona sus usuarios asignados: los demás no aparecen en el listado y responden `403 user_not_manageable` (0080) |
+| `GET /api/devices?userId=`, `GET /api/tokens?ownerId=`, revocaciones (Identity) | Igual: ajenos no asignados → `403 user_not_manageable` (0080) |
+| `POST /api/tokens` (Identity) | Valida `scopeNodeIds` con `ITokenScopeValidator`: `400 invalid_scope`, `403 node_action_denied` (0088) |
+| `POST /api/spaces`, `PUT /api/spaces/{id}/quota`, `PUT /api/spaces/{id}/owner`, `DELETE /api/spaces/{id}`, `/api/admin/users/{id}/quota`, `/api/admin/users/{id}/spaces/reassign` (Storage) | `StorageAdministrationPolicy` usa `IAdministrationScope` (0081, 0082). `PUT /api/spaces/{id}/owner` añade `403 user_not_manageable` y `403 cannot_take_ownership`; `POST /api/admin/users/{id}/spaces/reassign` añade `403 space_not_manageable` |
+
+MCP: E3 no expone tools. `set_acl` (ADR-0009) se especifica en E8 y, por [Q26](../research/04-handoff-especificador.md#preguntas-abiertas), solo se ejecuta tras aprobación humana.
+
+## 11. Estrategia de tests (ADR-0017)
+
+| Capa | Qué se prueba | Dónde |
+|---|---|---|
+| Dominio | Validación de ACE (vacía, conflicto, catálogo), nombres de grupo, asignaciones; **tablas de verdad A–D completas** (§5.2) como tests parametrizados; plantillas | `tests/Unit` |
+| Propiedades (dominio) | Con árboles, grupos, ACEs y marcas aleatorios (CsCheck o FsCheck): el evaluador coincide con un **oráculo ingenuo** (recorrido literal de ADR-0007); el propietario siempre tiene todo; añadir `deny` a una ACE existente, o una ACE sin `allow`, nunca concede; cortar la herencia nunca concede; Token ⊆ (usuario ∩ scopes); Dispositivo ⊆ usuario; las acciones sensibles nunca se conceden a Token, `OAuthClient` ni `Device`; el resultado no depende del orden de las ACEs | `tests/Unit` |
+| Aplicación | Cada caso de uso con fakes: camino feliz, cada código de error, permiso denegado, `share` limitado, `ace_affects_self`, auditoría y eventos emitidos, `Clear()` de la caché | `tests/Unit` |
+| Contrato del puerto | Suite abstracta `AuthorizationServiceContract` (issue 0092): la tabla de verdad de 0049 (comportamiento de E2 que se conserva) más la de E3, heredada por la implementación real con PostgreSQL. Los fakes de `IAuthorizationService` de otros módulos heredan una versión reducida | `tests/Contracts` |
+| Integración | Repositorios y migraciones con PostgreSQL (Testcontainers); el evaluador SQL coincide con el oráculo en memoria sobre árboles generados; flujos HTTP con `WebApplicationFactory`; manejadores de eventos; agregación y retención de auditoría | `tests/Integration` |
+| Concurrencia | Intercalados de §7.10 con barreras deterministas (issue 0093) | `tests/Integration` |
+| Rendimiento | Árbol de profundidad `MaxNodeDepth` (128), 100 000 Nodos, 10 000 ACEs, 50 grupos: `AuthorizeAsync` p95 ≤ 10 ms y `AuthorizeManyAsync` de 500 hijos p95 ≤ 100 ms en el contenedor de CI (objetivos iniciales, **decisión local**; si no se cumplen, se registra la medición en Q56) (issue 0094) | `tests/Integration` (rasgo `Category=Performance`; los tests se **omiten** salvo que exista la variable de entorno `DC_RUN_PERFORMANCE=1`, así la CI actual, que ejecuta `tests/Integration` sin filtro, no los corre) |
+| Arquitectura | `Authorization.Domain` sin EF Core ni ASP.NET Core; Authorization solo usa `Identity.Contracts`, `Storage.Contracts` y `Audit.Contracts`; Identity y Storage solo usan `Authorization.Contracts`; las implementaciones de `IIdentityQueries` e `IStorageQueries` no dependen de fachadas de Authorization | `tests/Architecture.Tests` |
+| E2E | Pantallas de grupos y asignaciones (0095). El diálogo de compartir y la explicación de permisos son de E5 | `tests/E2E` (Playwright) |
+
+## 12. Cambios en otros módulos
+
+### 12.1 Identity (issues 0080 y 0088)
+- `UserManagementPolicy` añade la condición «asignado» con `IAdministrationScope.CanManageUserAsync`, sin cambiar los contratos REST (Q19). Las reglas de rol de E1 siguen igual.
+- `ListUsers` para un `admin` devuelve solo sus usuarios asignados. `ListDevices`, `ListTokens`, `RevokeDevice` y `RevokeToken` sobre usuarios ajenos, igual.
+- `IssueToken` llama a `ITokenScopeValidator` (§7.8).
+- `Identity.Application` pasa a referenciar `Authorization.Contracts` (test de arquitectura).
+
+### 12.2 Storage (issues 0081 y 0082)
+- `StorageAdministrationPolicy` (storage.md §5.1) pasa de «`admin` sobre Espacios y usuarios cuyo propietario tiene rol `user`» a `IAdministrationScope`: `CanAdministerSpaceAsync` para cuota, propietario y eliminación del Espacio; `CanManageUserAsync` para la cuota de usuario; `CreateSpace` exige que el propietario sea el propio admin (un Espacio nuevo y vacío no da acceso a datos ajenos) o un usuario asignado.
+- `ReassignUserSpaces` (0069), coherente con `ChangeSpaceOwner`: para un admin exige `CanManageUserAsync` sobre el origen y el destino **y** `CanAdministerSpaceAsync` sobre **cada** Espacio que se reasigna (`403 space_not_manageable`); el destino nunca es el propio admin. Como el Espacio personal de un usuario no se asigna automáticamente a nadie, reasignarlo lo hace el superadmin (o un admin al que el superadmin se lo asigne).
+- `ChangeSpaceOwner` (0082): un admin no puede nombrarse propietario (`403 cannot_take_ownership`, §7.6).
+- `SpaceCreated` añade `CreatedByUserId` (aditivo).
+- Ninguna llamada a `IAuthorizationService` cambia. Se añade la traducción de `AuthorizationBusyException` en el manejador de errores de la API y en el envoltorio de `IStorageIngestion` (→ `Busy`), §3.2.
+
+### 12.3 Audit (issues 0089, 0090 y 0098)
+Columnas, agregación, retención y consulta de §8.3–§8.5. `IAuditLog` mantiene su firma; `AuditRecord.SpaceId` es aditivo.
+
+## 13. Dependencias abiertas
+
+| Pregunta | Efecto en E3 |
+|---|---|
+| [Q25](../research/04-handoff-especificador.md#preguntas-abiertas) / [Q26](../research/04-handoff-especificador.md#preguntas-abiertas) | Acciones sensibles denegadas a Tokens y `OAuthClient`; con qué principal se ejecuta una acción aprobada lo decide E8 |
+| [Q38](../research/04-handoff-especificador.md#preguntas-abiertas) | Si se permite mover entre Espacios, `NodeAcl.SpaceId` y las asignaciones por Espacio tendrán que actualizarse |
+| [Q43](../research/04-handoff-especificador.md#preguntas-abiertas) | La retención de auditoría acota el volumen; el resumen por Ejecución es de E4 |
+| [Q49](../research/04-handoff-especificador.md#preguntas-abiertas) | E3 aplica la propuesta por defecto (Sesión `Device` sin acciones sensibles) |
+| [Q50](../research/04-handoff-especificador.md#preguntas-abiertas)–[Q63](../research/04-handoff-especificador.md#preguntas-abiertas) | Preguntas nuevas de E3, con su propuesta por defecto aplicada |

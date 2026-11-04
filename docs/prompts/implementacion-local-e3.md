@@ -1,0 +1,110 @@
+# Prompt de arranque — Implementación local de E3 Autorización
+
+Prompt para la sesión de **implementación** de la épica E3 que el usuario lanza con Claude Code en su propia máquina (no en la nube). La especificación está en el PR de E3 ([epica-03.md](epica-03.md)). Copia el bloque de abajo tal cual en una sesión nueva, en la raíz del repositorio, sobre una rama creada desde `master` actualizado.
+
+---
+
+Vamos a **implementar** la épica **E3 Autorización** de Device Cloud. No uses el agente `especificador`: esta sesión escribe código de producción y tests. La especificación ya está aprobada; si algo no cuadra, se pregunta, no se reinterpreta.
+
+## Objetivo
+
+Implementar los issues de `issues/03-autorizacion/` (0074–0098) siguiendo `docs/modules/authorization.md`: ACL heredable con usuarios y grupos, marca «sin herencia», asignaciones de admin, sustitución de la política provisional de `IAuthorizationService` (issue 0049) **sin tocar a sus llamantes**, límites de Tokens, Dispositivos y clientes OAuth, `share` limitado, explicación de permisos, auditoría ampliada (agregación, retención y consulta) y las pantallas de grupos y asignaciones. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde.
+
+## Antes de escribir código
+
+1. **Comprueba los prerrequisitos en el código, no en la documentación.** Hoy (al especificar E3) ningún issue de E1 ni de E2 está implementado. Para cada fase de abajo, verifica que existen los tipos, tablas y endpoints que nombran sus issues previos (p. ej. `NodeClosure` y `IStorageQueries` de 0044 y 0049, `CurrentPrincipal.SessionKind` de 0022, `IIdentityQueries` de 0048). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de E1 ni de E2 en esta sesión (una épica por PR).
+2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/authorization.md` entero; `docs/modules/storage.md` §3.3, §3.4, §5.1, §6.4 y §7; `docs/modules/identity.md` §2.3, §3.3, §3.4, §5 y §7; ADR-0002, ADR-0006, ADR-0007, ADR-0008, ADR-0009 y ADR-0017; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los issues de E1/E2 de los que dependen; la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md`.
+3. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
+
+## Prerrequisitos y orden por fases
+
+Lo mínimo que tiene que existir ya, además del esqueleto de la Fase 0 (solución, tests de arquitectura, CI, compose):
+
+| Fase de E3 | Issues de E3 | Necesita implementado antes |
+|---|---|---|
+| **A. Núcleo** | 0074, 0075, 0076, 0077, 0078, 0079, 0080, 0083, 0084, 0087, 0088, 0089 | E1: 0016–0031 y 0033. E2: 0041–0045, 0048–0052 y 0054 (árbol, `NodeClosure`, `IStorageQueries`, Espacio personal, `DeviceRoot` y la política provisional de 0049) |
+| **B. Herencia, explicación y concurrencia de la ACL** | 0085, 0086, 0097 | Lo anterior + E2 0053 (mover y renombrar) |
+| **C. Administración global, auditoría, contrato, rendimiento y cierre** | 0081, 0082, 0090, 0091, 0092, 0093, 0094, 0096, 0098 | Lo anterior + E2 0046, 0055–0057, 0059–0062 y 0067–0069, y el spike 0001 (crea el proyecto `tests/Contracts`, donde vive la suite de 0092, a la que 0094 añade el caso de `AuthorizeManyAsync`, además de la suite de `IBlobStore` y el adaptador FileSystem). No hacen falta 0047, 0058 ni 0063–0066 |
+| **D. Pantallas** | 0095 | Lo anterior + E0 0012 y 0014 y la PWA de E1 (0035, 0036) |
+
+Los cierres transitivos de estas fases están comprobados con un script tras la segunda revisión del PR #5: ningún issue depende de otro de una fase posterior y todas las dependencias tienen número menor (p. ej. 0094 depende de 0086 y de 0092 y por eso va en la fase C, después de 0092).
+
+Orden dentro de cada fase: el de la tabla de `issues/README.md` (respeta las dependencias declaradas en cada issue). Puntos de orden importantes:
+- 0074 → 0075 → 0076 → 0077: el dominio y el evaluador se prueban con tablas de verdad antes de tocar PostgreSQL; 0077 sustituye la implementación de 0049 y debe pasar su suite de tests (salvo la regla 6 provisional, que cambia a propósito).
+- 0079 antes que 0080, 0081 y 0083: `IAdministrationScope` es la base del alcance del admin.
+- 0089 antes que 0090, 0096 y 0098: las columnas y la agregación de auditoría.
+- 0084 antes que 0097 (concurrencia de la edición de la ACL), y 0097 antes de dar por buena la API de ACL.
+- 0092, 0093 y 0094 son de tests: hazlos en cuanto estén sus dependencias, no al final de todo. 0094 va después de 0092 porque añade su caso a la suite de contrato.
+
+**PRs**: si E1 y E2 están completos, toda E3 va en una rama y un PR. Si no, un PR por fase (A, B, C, D), cada uno solo con issues de E3 y con su lista de issues cerrados.
+
+## Reglas que aplican (de `CLAUDE.md` y ADR-0002)
+
+- Monolito modular hexagonal: por módulo `Domain`, `Application` (casos de uso y puertos), `Infrastructure` y `Contracts`. El dominio no referencia infraestructura ni frameworks web. Los adaptadores de entrada (`DeviceCloud.Api`, `DeviceCloud.Jobs`) solo llaman a casos de uso.
+- Los módulos se comunican solo por `Contracts` (fachadas, DTOs y eventos) o eventos en proceso tras el commit (Q36). Authorization referencia solo `Identity.Contracts`, `Storage.Contracts` y `Audit.Contracts`; Identity y Storage, solo `Authorization.Contracts`. Authorization **nunca** lee ni bloquea tablas de los esquemas `storage` ni `identity`.
+- Los tests de arquitectura (`tests/Architecture.Tests`) deben seguir en verde; añade las reglas nuevas que piden los issues (p. ej. sin ciclos de DI en 0092).
+- Vocabulario del glosario (Espacio, Nodo, Versión, Blob, Dispositivo, Token, Sesión…). Código, identificadores y commits en inglés; documentación en español.
+- Conventional Commits (`feat:`, `test:`, `fix:`, `docs:`, `chore:`), agrupados por issue o por tema, terminando con las líneas de atribución que tengas configuradas.
+- Toda decisión que tomes y no esté en la documentación va al PR en una sección «Decisiones tomadas por el agente». Si cambia un contrato, actualiza `docs/modules/authorization.md` (o el documento del módulo afectado) en el mismo PR.
+
+## Límites
+
+- **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella.
+- No cambies el stack ni añadas dependencias NuGet o npm que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Para los tests de propiedades usa la biblioteca que ya tenga la solución (CsCheck o FsCheck); si no hay ninguna, pregunta.
+- No implementes issues de otras épicas. No añadas caché global de permisos (solo si 0094 lo justifica y yo lo apruebo, Q56).
+- No toques los llamantes de `IAuthorizationService` en Storage ni en Identity salvo lo que indican 0080, 0081, 0082 y 0088.
+
+## Cómo ejecutar build y tests en local
+
+Requisitos: .NET SDK 10 (`global.json`), Node 22 con npm, Docker Engine o Docker Desktop en marcha (Testcontainers lo usa por el socket local; no hace falta DinD).
+
+```bash
+dotnet restore DeviceCloud.slnx
+dotnet build DeviceCloud.slnx -c Release --no-restore
+dotnet test tests/Unit -c Release
+dotnet test tests/Architecture.Tests -c Release
+dotnet test tests/Integration -c Release                     # Testcontainers: postgres:17-alpine (los de rendimiento se omiten)
+dotnet test tests/Contracts -c Release                       # suites de contrato (IBlobStore de 0001, IAuthorizationService de 0092)
+DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=Performance   # 0094, solo a mano
+```
+
+- La primera ejecución de integración descarga `postgres:17-alpine`; puedes adelantarlo con `docker pull postgres:17-alpine`.
+- Si usas Docker sin root o Colima/Podman, configura `DOCKER_HOST` (y `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` si hace falta) antes de `dotnet test`.
+- Para probar a mano contra una base persistente: `cd deploy && cp .env.example .env` (cambia los valores) y `docker compose up -d` (solo PostgreSQL). Ver `deploy/README.md`.
+- PWA (fase D): `cd src/Web/devicecloud-pwa && npm ci && npx ng build && npx ng test --no-watch`; los E2E con Playwright usan la base de 0014.
+- Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`): build, unitarios, arquitectura, integración y frontend, y además `tests/Contracts` (la CI actual no lo ejecuta todavía; si 0001 o 0092 lo añaden a `ci.yml`, se hace en su PR).
+- Los tests de rendimiento de 0094 deben omitirse sin `DC_RUN_PERFORMANCE=1`: la CI ejecuta `tests/Integration` sin filtro.
+
+## Definición de hecho (por issue y para la épica)
+
+- Todos los escenarios Gherkin del issue cubiertos por tests automatizados, incluidos los de error y de permiso denegado, en las capas que pide su tabla «Tests requeridos».
+- Tests de arquitectura en verde; build sin avisos (`TreatWarningsAsErrors`).
+- Migraciones del esquema `authorization` (y de `audit`, en 0089) incluidas y probadas con Testcontainers.
+- `docs/modules/authorization.md` (y `storage.md` / `identity.md` si cambia algo suyo) al día con lo implementado; `issues/README.md` sin cambios de numeración.
+- Al cerrar la épica: la suite de 0049 pasa contra la implementación nueva (salvo la regla 6), las tablas de verdad A–D de authorization.md §5.2 están cubiertas por 0075 y 0092, y 0096 confirma que el riesgo aceptado de E2 (Q37) está cerrado.
+- PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
+
+## Preguntas abiertas que siguen vivas y afectan a E3
+
+| Pregunta | Qué hacer al implementar |
+|---|---|
+| Q49 (Sesión `Device` sin acciones sensibles) | Aplicar la propuesta por defecto (0078); aislarla para poder quitarla si se rechaza |
+| Q50 (propietario inmune a `deny`) | Implementar como está; es una aclaración pendiente de registrar en un ADR nuevo |
+| Q51 (principal de ACE solo usuario o grupo) | Implementar solo `User` y `Group` |
+| Q52 (asignación automática al crear usuarios o Espacios) | Propuesta por defecto (0080, 0081) |
+| Q53 (asignar un usuario no da acceso a sus Espacios) | Propuesta por defecto |
+| Q54 (mover cambia la herencia; posible escalada con `move` + `write`) | Mantener la regla de E2; no añadir comprobaciones nuevas sin preguntar |
+| Q55 (enumeración de hijos y migas) | No filtrar listados de Storage en E3 |
+| Q56 (caché global) | Solo caché por petición; anotar las mediciones de 0094 en la fila |
+| Q57 (alcance del admin en la auditoría) | Propuesta por defecto (0090) |
+| Q58 (sin ACE automática para el propietario anterior) | Propuesta por defecto (0082) |
+| Q59 (directorio de principales visible para usuarios interactivos) | Propuesta por defecto (0087) |
+| Q58 ampliada (un admin no se nombra propietario) | Propuesta por defecto (0081, 0082) |
+| Q60 (`ace_affects_self` para todos, salvo ACEs de grupo del propietario en su Espacio) | Propuesta por defecto (0084) |
+| Q61 (pertenencia a grupos gestionada por el admin sin `share` limitado) | Aceptar y auditar; no añadir comprobaciones sin preguntar |
+| Q62 (el admin puede tomar la cuenta de un usuario asignado o usar un «usuario títere») | Aceptar y auditar; no cambiar E1 |
+| Q63 (restablecer la herencia con `share` limitado) | Propuesta por defecto (0085) |
+| Q25 y Q26 (parte de E8), Q38, Q43 | No afectan a la implementación de E3 más allá de lo especificado |
+| Q8, Q9, Q13, Q17 | Seguir el criterio por defecto que ya aplicaron E1 y E2 (contenido de `Contracts`, DTOs de la API en `DeviceCloud.Api`, ajustes por configuración) |
+
+Si al implementar una de estas propuestas ves un problema, pregúntame antes de desviarte.

@@ -20,9 +20,12 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [prompts/fase-0.md](prompts/fase-0.md) | Prompt de arranque de la Fase 0 (especificador) |
 | [prompts/epica-01.md](prompts/epica-01.md) | Prompt de arranque de la épica E1 Identidad (registro) |
 | [prompts/epica-02.md](prompts/epica-02.md) | Prompt de arranque de la épica E2 Almacenamiento (registro) |
+| [prompts/epica-03.md](prompts/epica-03.md) | Prompt de arranque de la épica E3 Autorización (registro) |
+| [prompts/implementacion-local-e3.md](prompts/implementacion-local-e3.md) | Prompt de la sesión local de implementación de E3 (prerrequisitos, orden por fases, comandos y definición de hecho) |
 | [roadmap.md](roadmap.md) | Hoja de ruta: épicas E0–E11, dependencias, spikes que las bloquean y estado |
 | [modules/identity.md](modules/identity.md) | Documento técnico del módulo Identity (E1) |
 | [modules/storage.md](modules/storage.md) | Documento técnico del módulo Storage (E2) |
+| [modules/authorization.md](modules/authorization.md) | Documento técnico del módulo Authorization (E3), con la ampliación del módulo Audit |
 
 ## Estructura del repositorio (tras la Fase 0)
 
@@ -36,7 +39,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
 | `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
-| `issues/` | Backlog: [spikes S1-S5, E0, E1 y E2](../issues/README.md) |
+| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2 y E3](../issues/README.md) |
 | `.github/workflows/ci.yml` | CI: build, unitarios y arquitectura, integración (socket o DinD), frontend |
 
 ## Orden de trabajo

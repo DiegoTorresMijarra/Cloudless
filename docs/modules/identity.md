@@ -25,7 +25,7 @@
 | Crear el `DeviceRoot` de un Dispositivo, Jobs y Ejecuciones | Storage (E2) y Backup (E4). Ver [Q18](../research/04-handoff-especificador.md#preguntas-abiertas) |
 | Borrado definitivo de un usuario y reasignación de la propiedad de sus Espacios y Versiones | E2 |
 | Consulta y retención de la auditoría | Audit, E3 |
-| Tools MCP (`manage_user`, `issue_token`) y confirmación humana | E8 |
+| Tools MCP (`manage_user`, `set_acl`, `issue_token`, `configure_replication`) y confirmación humana | E8 (ver [Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Edición de los ajustes desde la PWA | Settings (sin épica, ver [Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Cliente de vinculación en el agente PC y en Android | E6, E7 |
 
@@ -67,7 +67,8 @@ Installation(Id = 1, CompletedAt, SuperadminUserId)
 
 Device(Id, UserId, Name, Platform{Android|Windows|Linux}, CredentialId?,
        LinkedAt, LastSeenAt?, RevokedAt?, RevokedByUserId?)
-     -- CredentialId = Id de la Sesión de tipo Device vigente
+     -- CredentialId = Id de la Sesión de tipo Device vigente; null tras una reutilización
+     -- Estado derivado: Revoked si RevokedAt; RelinkRequired si CredentialId es null; si no, Active
 
 DeviceLinkCode(Id, UserId, CodeHash, CreatedAt, ExpiresAt, RedeemedAt?,
                RedeemedDeviceId?, InvalidatedAt?)
@@ -78,11 +79,13 @@ Token(Id, OwnerUserId, Kind{ApiKey|Ai}, Name, Prefix, SecretHash,
       LastUsedAt?, RevokedAt?, RevokedByUserId?)
      -- único Prefix; ExpiresAt obligatorio
 
-OAuthClient(Id, ClientId, DisplayName, Kind{FirstPartyPwa|FirstPartyAgent|ThirdParty},
+OAuthClient(ClientId, DisplayName, Kind{FirstPartyPwa|FirstPartyAgent|ThirdParty},
             RedirectUris[], AllowedScopes[], RequireConsent, CreatedAt,
             CreatedByUserId?, DisabledAt?)
-     -- vista de dominio; el adaptador OpenIddict la sincroniza con su tabla de aplicaciones
+     -- descriptor de dominio, NO persistido por Identity (sin repositorio propio)
 ```
+
+**Fuente de verdad de los clientes OAuth (decisión local)**: el almacén de aplicaciones del servidor de autorización, al que se accede solo a través de `IIdentityProvider` (`RegisterClientAsync`, `ListClientsAsync`…). `OAuthClient` es el descriptor que valida las reglas de registro (redirect URIs, scopes) antes de llamar al puerto y el que el puerto devuelve (`OAuthClientDescriptor`); los metadatos propios (`Kind`, `CreatedByUserId`, `DisabledAt`) los guarda el adaptador como propiedades de la aplicación. Con un IdP externo, el registro se haría en ese IdP.
 
 `Device` y `Token` siguen los nombres de la [arquitectura §3](../research/03-arquitectura-propuesta.md#3-modelo-de-datos-núcleo). `Device.Revoked` y `Token.Revoked` se representan como `RevokedAt?` para conservar cuándo ocurrió.
 
@@ -106,11 +109,11 @@ SessionInfo(Id, Kind{Pwa|Device|OAuthClient}, UserId, DeviceId?, ClientId,
 | Siempre existe al menos un `superadmin` `Active`: no se puede degradar ni desactivar al último | `UserManagementPolicy` |
 | Un `admin` solo gestiona usuarios con rol `user` y no cambia roles (provisional hasta E3, ver [Q19](../research/04-handoff-especificador.md#preguntas-abiertas)) | `UserManagementPolicy` |
 | Solo el `superadmin` asigna roles, incluido `superadmin` ([Q20](../research/04-handoff-especificador.md#preguntas-abiertas)) | `UserManagementPolicy` |
-| Cambiar contraseña, cambiar rol o desactivar regenera `SecurityStamp` | `User` |
+| Cambiar el rol, desactivar y aceptar un restablecimiento de contraseña regeneran `SecurityStamp`. Cambiar la **propia** contraseña no lo regenera: revoca explícitamente las demás Sesiones `Pwa` y `OAuthClient` y conserva la actual (§6.5) | `User` |
 | Una Invitación o un Código de vinculación se consumen una sola vez y caducan | `Invitation`, `DeviceLinkCode` |
 | Un Token tiene `ExpiresAt` obligatorio, no superior a `ApiTokenMaxLifetime`, y `ScopeActions` no vacío y sin `share`, `admin` ni `token.issue` | `Token` |
 | Las acciones de `ScopeActions` pertenecen al catálogo de ADR-0007 | `Token` |
-| Un Dispositivo revocado no vuelve a estar activo; para volver a vincularlo se crea otro `Device` | `Device` |
+| Un Dispositivo revocado no vuelve a estar activo; para volver a vincularlo se crea otro `Device`. Qué ocurre al revincular un Dispositivo en `RelinkRequired` (reutilizar el mismo `DeviceId` o crear otro) está pendiente de [Q34](../research/04-handoff-especificador.md#preguntas-abiertas) | `Device` |
 
 ## 3. Puertos
 
@@ -220,7 +223,8 @@ public interface IIdentityGrantService
 {
     Task<GrantDecision> AuthenticatePasswordAsync(PasswordLogin login, CancellationToken ct);
     Task<GrantDecision> RedeemDeviceLinkCodeAsync(DeviceLinkRedemption redemption, CancellationToken ct);
-    // Al refrescar y al validar un access token: usuario Active, SecurityStamp igual, Dispositivo no revocado.
+    // Al refrescar y al validar un access token. Lo que comprueba depende del tipo de Sesión (tabla de §6.5).
+    // Devuelve el SessionSubject con el rol ACTUAL del usuario (leído de BD), no el del token.
     Task<GrantDecision> ValidateSessionAsync(SessionSubject subject, CancellationToken ct);
     Task OnRefreshTokenReuseDetectedAsync(SessionId session, SessionSubject subject, CancellationToken ct);
 }
@@ -294,8 +298,8 @@ Permisos según ADR-0007: en E1 solo intervienen el **rol global** y el **tipo d
 | `CreateUser` | `userName`, `displayName`, `role` | usuario + enlace de Invitación (`Activation`) | `username_taken`, `invalid_username`, `role_not_assignable` | `superadmin` (cualquier rol); `admin` (solo `user`) |
 | `ReissueActivationInvitation` | `userId` | nuevo enlace; invalida el anterior | `user_not_found`, `user_not_pending`, `user_not_manageable` | Igual que `CreateUser` sobre ese usuario |
 | `InspectInvitation` | token | `userName`, `displayName`, `purpose`, `expiresAt` | `invitation_invalid` | Anónimo |
-| `AcceptInvitation` | token, `password` | - (usuario `Active`; en `PasswordReset`, revoca sus Sesiones `Pwa`) | `invitation_invalid`, `password_policy_violation` | Anónimo con token |
-| `ChangeOwnPassword` | `currentPassword`, `newPassword` | - (revoca sus otras Sesiones `Pwa`) | `invalid_current_password` (cuenta para el bloqueo), `password_policy_violation` | Sesión interactiva |
+| `AcceptInvitation` | token, `password` | - (usuario `Active`; en `PasswordReset`, desbloquea, regenera `SecurityStamp` y revoca sus Sesiones `Pwa` y `OAuthClient`) | `invitation_invalid`, `password_policy_violation` | Anónimo con token |
+| `ChangeOwnPassword` | `currentPassword`, `newPassword` | - (revoca sus otras Sesiones `Pwa` y `OAuthClient` con `RevokeSessionsAsync` excluyendo la actual; la actual sigue válida sin reemisión; no toca Dispositivos ni Tokens) | `invalid_current_password` (cuenta para el bloqueo), `password_policy_violation`, `session_revocation_failed` (500: contraseña ya cambiada, revocación pendiente) | Sesión interactiva |
 | `IssuePasswordReset` | `userId` | enlace de Invitación (`PasswordReset`) | `user_not_found`, `user_not_active`, `user_not_manageable` | `superadmin`; `admin` sobre usuarios `user` |
 | `UnlockUser` | `userId` | - | `user_not_found`, `user_not_manageable` | `superadmin`; `admin` sobre usuarios `user` |
 | `ListUsers` / `GetUser` | filtros | resumen de usuarios | `user_not_found` | `superadmin`, `admin` |
@@ -321,6 +325,7 @@ Reglas transversales:
 - Un **Dispositivo** o un **Token** que llama a cualquier caso de uso de gestión (usuarios, Dispositivos, Tokens, clientes, Códigos de vinculación) recibe `403 interactive_session_required` y se audita como `Denied`.
 - Un `admin` sobre un usuario `admin` o `superadmin` recibe `403 user_not_manageable`.
 - Los casos de uso comprueban los permisos aunque el endpoint ya tenga política (defensa en profundidad).
+- Políticas de la API: `InteractiveSession` (`dc_kind = pwa`, si no `403 interactive_session_required`) nace en el issue 0023; `AdminOrAbove` y `Superadmin` nacen en 0025. Todas auditan `identity.access.denied` al denegar.
 
 ## 6. Flujos
 
@@ -328,11 +333,11 @@ Reglas transversales:
 
 | Credencial | Cómo llega | Esquema | Principal |
 |---|---|---|---|
-| Access token de OpenIddict (PWA, Dispositivo, cliente OAuth) | `Authorization: Bearer <jwt>` | Validación de OpenIddict con comprobación de la autorización en BD (revocación inmediata) + `ValidateSessionAsync` | `User` o `Device` |
+| Access token de OpenIddict (PWA, Dispositivo, cliente OAuth) | `Authorization: Bearer <jwt>` | Validación de OpenIddict, **registrada por el adaptador** `DeviceCloud.Adapters.Identity.OpenIddict`, con comprobación de la autorización en BD (revocación inmediata) + `ValidateSessionAsync` | `User` o `Device` |
 | Token opaco | `Authorization: Bearer dc_ak_…` / `dc_ai_…` | Manejador propio en `DeviceCloud.Api` que llama a `ValidateToken` | `Token` |
 | Cookie de autorización | Cookie `__Host-dc.auth` | Cookie de ASP.NET Core, solo la acepta `/connect/authorize` y `/api/auth/consent` | `User` (solo para emitir el código) |
 
-Un *policy scheme* elige el esquema por el prefijo del bearer **(decisión local)**. Claims de los access tokens: `sub` (UserId), `dc_role`, `dc_kind` (`pwa`, `device`, `oauth_client`), `dc_device` (si aplica), `dc_session`, `dc_stamp`, `scope`.
+Un *policy scheme* elige el esquema por el prefijo del bearer **(decisión local)**. Lo compone el **Host** (raíz de composición): el adaptador OpenIddict expone `AddOpenIddictIdentity()` (servidor + validación) y `DeviceCloud.Api` no referencia OpenIddict; solo contiene el manejador de Tokens opacos (que llama al caso de uso `ValidateToken`), las políticas y `ICurrentPrincipalAccessor`, que trabajan con claims. Claims de los access tokens: `sub` (UserId), `dc_role` (informativo: el rol efectivo es el que devuelve `ValidateSessionAsync` en cada petición), `dc_kind` (`pwa`, `device`, `oauth_client`), `dc_device` (si aplica), `dc_session`, `dc_stamp`, `scope`.
 
 ### 6.2 Primer arranque
 1. La PWA llama a `GET /api/setup/status`. Si `setupRequired = true`, muestra el asistente en lugar del login.
@@ -364,8 +369,18 @@ Para clientes OAuth de terceros (MCP) el flujo es el mismo, con un paso de **con
 
 ### 6.5 Sesiones y refresh rotatorio con detección de reutilización
 - Cada `POST /connect/token` con `grant_type=refresh_token` canjea el refresh token y emite uno nuevo (rotación). La caducidad se renueva en cada uso: `PwaRefreshLifetime` (30 días) para `Pwa` y `OAuthClient`; `DeviceRefreshLifetime` (180 días) para `Device` **(valor por defecto: decisión local)**.
-- Antes de emitir, el adaptador llama a `ValidateSessionAsync`: usuario `Active`, `SecurityStamp` igual y Dispositivo no revocado. Si no, `400 invalid_grant` y la Sesión se revoca.
-- **Reutilización**: si llega un refresh token ya canjeado (fuera de una ventana de gracia de 0 s por defecto, `RefreshReuseLeeway`), se revoca la **familia** completa (la Sesión y todos sus tokens, incluidos los access tokens vigentes) y se llama a `OnRefreshTokenReuseDetectedAsync`, que audita `identity.session.reuse_detected`. Si la Sesión es de un Dispositivo, el Dispositivo **no** se revoca, pero tendrá que vincularse de nuevo **(decisión local)**.
+- Antes de emitir un refresh y al validar cada access token, el adaptador llama a `ValidateSessionAsync`. Lo que se comprueba depende del tipo de Sesión:
+
+  | Tipo de Sesión | Usuario `Active` | `SecurityStamp` igual | Dispositivo no revocado | Sesión no revocada |
+  |---|---|---|---|---|
+  | `Pwa` | Sí | Sí | - | Sí |
+  | `OAuthClient` | Sí | Sí | - | Sí |
+  | `Device` | Sí | **No** | Sí | Sí |
+  | Token opaco (no es Sesión; `ValidateToken`) | Sí (propietario) | **No** | - | No revocado ni caducado |
+
+  Si falla, `400 invalid_grant` al refrescar o `401` en la API, y la Sesión se revoca. Así, cambiar el rol o aceptar un restablecimiento (que regeneran el stamp) invalida las Sesiones `Pwa` y `OAuthClient` pero no los Dispositivos ni los Tokens, cuyo rol efectivo se lee del usuario en cada petición; desactivar invalida todo por el estado del usuario.
+- **Cambio de la propia contraseña** (mecanismo, decisión local): no se regenera el stamp. Tras confirmar la nueva credencial, `ChangeOwnPassword` llama a `IIdentityProvider.RevokeSessionsAsync` con filtro "usuario, tipos `Pwa` y `OAuthClient`, excepto la Sesión actual" (`dc_session` del principal). La Sesión actual sigue siendo válida tal cual, sin reemitir tokens. Si la revocación falla, la respuesta es `500 session_revocation_failed` (la contraseña ya está cambiada) y la PWA ofrece cerrar las demás Sesiones desde la cuenta.
+- **Reutilización**: si llega un refresh token ya canjeado (fuera de una ventana de gracia `RefreshReuseLeeway`, 0 s por defecto: propuesta pendiente de [Q33](../research/04-handoff-especificador.md#preguntas-abiertas)), se revoca la **familia** completa (la Sesión y todos sus tokens, incluidos los access tokens vigentes) y se llama a `OnRefreshTokenReuseDetectedAsync`, que audita `identity.session.reuse_detected`. Si la Sesión es de un Dispositivo, el Dispositivo **no** se revoca: `CredentialId` pasa a null y su estado a `RelinkRequired` hasta que se vincule de nuevo **(decisión local; ver [Q34](../research/04-handoff-especificador.md#preguntas-abiertas))**.
 - `POST /connect/revoke` y `DELETE /api/me/sessions/{id}` revocan una Sesión. El cierre de sesión de la PWA (`POST /api/auth/logout`) revoca la Sesión actual y borra la cookie.
 - Los access tokens se validan contra la autorización en BD en cada petición, de modo que una revocación tiene efecto inmediato **(decisión local; coste: una consulta por petición, cacheable por petición)**.
 
@@ -400,7 +415,7 @@ Scopes OAuth definidos en E1: `openid`, `profile`, `offline_access`, `dc.api` (a
 ### 6.9 Desactivación de usuario
 1. `POST /api/admin/users/{id}/deactivate`. Reglas: no al último `superadmin`, no a uno mismo, `admin` solo sobre `user`.
 2. En una transacción del módulo: `Status = Deactivated`, nuevo `SecurityStamp`, todos sus Tokens revocados, todos sus Dispositivos revocados, Invitaciones vigentes invalidadas, Códigos de vinculación invalidados.
-3. A continuación, `IIdentityProvider.RevokeSessionsAsync(usuario)` revoca todas sus Sesiones (PWA, Dispositivos y clientes OAuth). Si falla, la validación por `SecurityStamp` y estado del usuario en cada petición garantiza que no pueda operar **(decisión local)**.
+3. A continuación, `IIdentityProvider.RevokeSessionsAsync(usuario)` revoca todas sus Sesiones (PWA, Dispositivos y clientes OAuth). Si falla, la comprobación del estado del usuario en cada petición (todas las Sesiones y Tokens, tabla de §6.5) garantiza que no pueda operar **(decisión local)**.
 4. Sus Espacios, Nodos y Versiones **no se tocan**. Se publica `UserDeactivated` y se audita `identity.user.deactivated`.
 5. `ReactivateUser` devuelve el acceso por contraseña; Dispositivos y Tokens siguen revocados.
 
@@ -440,6 +455,7 @@ Todas las entradas llevan principal, fecha, resultado y dirección de origen; nu
 | `identity.token.issued` / `identity.token.revoked` | Emisión y revocación de Tokens | Usuario / admin |
 | `identity.oauth_client.registered` / `identity.oauth_client.updated` / `identity.oauth_client.disabled` | Clientes OAuth | Superadmin |
 | `identity.access.denied` | `403` en un caso de uso de identidad | Cualquiera |
+| `identity.recovery.used` | Uso del comando de recuperación fuera de banda (solo si se aprueba Q32, issue 0040) | Sistema (operador del host) |
 
 La escritura en auditoría se hace en su propia transacción justo después del commit del caso de uso; si falla, la operación no se deshace y se registra un error en los logs **(decisión local; E3 puede introducir un outbox)**.
 
@@ -452,7 +468,7 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 | `AccessTokenLifetime` | 15 min | 5–60 min | Usuario |
 | `PwaRefreshLifetime` (deslizante) | 30 días | 1–90 días | Usuario |
 | `DeviceRefreshLifetime` (deslizante) | 180 días | 7–730 días | Decisión local ("larga duración") |
-| `RefreshReuseLeeway` | 0 s | 0–30 s | Decisión local |
+| `RefreshReuseLeeway` | 0 s | 0–30 s | Decisión local, propuesta pendiente de [Q33](../research/04-handoff-especificador.md#preguntas-abiertas) |
 | `DeviceLinkCodeLifetime` | 10 min | 2–30 min | Usuario ("pocos minutos"), valor: decisión local |
 | `InvitationLifetime` | 72 h | 1 h–14 días | Decisión local |
 | `LockoutThreshold` | 5 (fijo, no configurable) | - | Usuario |
@@ -460,7 +476,7 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 | `ApiTokenMaxLifetime` | 365 días | 1–730 días | Decisión local |
 | `PublicUrls` | - (obligatorio) | URLs absolutas | ADR-0018 |
 | `Argon2` (`MemoryKiB`, `Iterations`, `Parallelism`) | 65536, 3, 1 | mínimo OWASP: 19456, 2, 1 | Decisión local |
-| `RateLimits` (login, token, invitaciones, setup) | 10 peticiones/min por dirección | 1–1000 | ADR-0018 |
+| `RateLimits` (login, token, invitaciones, setup) | 10 peticiones/min por dirección | 1–1000 | Decisión local (ADR-0018 exige limitar en el modo internet, no fija el valor) |
 
 ## 9. Seguridad
 
@@ -470,7 +486,8 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 - **OAuth**: PKCE `S256` obligatorio, sin flujo implícito ni *password grant*, `redirect_uri` con coincidencia exacta, `state` y `nonce` en la PWA, refresh tokens rotatorios con detección de reutilización, revocación inmediata.
 - **Cookie de autorización**: prefijo `__Host-`, HttpOnly, Secure, SameSite=Strict y vida de 10 minutos. Los POST que dependen de ella exigen además una cabecera antiforgery.
 - **PWA**: el refresh token queda en el almacenamiento del navegador (cliente público). Mitigaciones: rotación con detección de reutilización, CSP estricta servida por el Host, sin scripts de terceros.
-- **Límite de peticiones** con el *rate limiter* de ASP.NET Core en login, `/connect/token`, Invitaciones y setup (`429` con Problem Details). Imprescindible en el modo internet de ADR-0018.
+- **Límite de peticiones** con el *rate limiter* de ASP.NET Core en login, `/connect/token`, Invitaciones y setup (`429` con Problem Details). Imprescindible en el modo internet de ADR-0018. Detrás de un proxy inverso (perfil 3 de ADR-0018) la "dirección de origen" del límite y de `SourceAddress` en auditoría depende de `ForwardedHeaders` y de qué proxies se consideran de confianza: pendiente de [Q35](../research/04-handoff-especificador.md#preguntas-abiertas).
+- **Consecuencia del bloqueo por cuenta (decisión del usuario, no se cambia)**: con 5 fallos y bloqueo de 15 min por cuenta, quien conozca un nombre de usuario puede mantener esa cuenta bloqueada indefinidamente enviando 5 intentos cada 15 minutos. Solo un admin/superadmin desbloquea (0027), y un superadmin solo puede desbloquearlo otro superadmin: con un único superadmin bloqueado (o que olvida su contraseña) no hay vía de recuperación dentro de la aplicación. Propuestas pendientes de [Q32](../research/04-handoff-especificador.md#preguntas-abiertas): comando de recuperación fuera de banda ejecutado en el contenedor (issue 0040, condicionado a Q32) y, en el perfil expuesto a Internet, bloqueo por cuenta + dirección de origen.
 - **Transporte**: TLS fuera de la LAN (ADR-0018); cabeceras `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` en respuestas con secretos.
 - **Logs**: nunca contraseñas, tokens, códigos, enlaces de Invitación ni cabeceras `Authorization` (refuerza la convención de 0011). Hay un test que lo comprueba (issue 0039).
 - **Claves de firma y cifrado de OpenIddict**: se generan en el primer arranque y se persisten protegidas con Data Protection ([Q28](../research/04-handoff-especificador.md#preguntas-abiertas)).
@@ -531,7 +548,7 @@ Prefijo `/api` para la API propia y `/connect` para OAuth/OIDC **(decisión loca
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
 | `POST /api/devices/link-codes` | - | `201 {code, expiresAt}` | `403 interactive_session_required` |
-| `GET /api/devices` | `?userId=&includeRevoked=` | `200 [{id, name, platform, linkedAt, lastSeenAt, revokedAt}]` | `403 user_not_manageable` (si `userId` ajeno) |
+| `GET /api/devices` | `?userId=&includeRevoked=` | `200 [{id, name, platform, status, linkedAt, lastSeenAt, revokedAt}]` (`status`: `active`, `relink_required`, `revoked`) | `403 user_not_manageable` (si `userId` ajeno) |
 | `PATCH /api/devices/{id}` | `{name}` | `204` | `400 invalid_device_name`, `404 device_not_found` |
 | `POST /api/devices/{id}/revoke` | - | `204` | `404 device_not_found`, `409 device_already_revoked`, `403` |
 
@@ -554,7 +571,7 @@ La ruta `POST /devices/register` de la [arquitectura §6](../research/03-arquite
 | `PATCH /api/admin/oauth-clients/{clientId}` | `{displayName?, redirectUris?, allowedScopes?}` | `204` | `409 client_is_first_party`, `404 client_not_found` |
 | `POST /api/admin/oauth-clients/{clientId}/disable` | - | `204` | `409 client_is_first_party`, `404 client_not_found` |
 
-MCP: E1 no expone tools. `manage_user` e `issue_token` (ADR-0009) se especifican en E8; su compatibilidad con la restricción de acciones de los Tokens está en [Q26](../research/04-handoff-especificador.md#preguntas-abiertas).
+MCP: E1 no expone tools. `manage_user`, `set_acl`, `issue_token` y `configure_replication` (ADR-0009) se especifican en E8; su compatibilidad con la restricción de acciones de los Tokens está en [Q26](../research/04-handoff-especificador.md#preguntas-abiertas).
 
 ## 11. Estrategia de tests (ADR-0017)
 

@@ -25,7 +25,7 @@
 | Crear el `DeviceRoot` de un Dispositivo, Jobs y Ejecuciones | Storage (E2) y Backup (E4). Ver [Q18](../research/04-handoff-especificador.md#preguntas-abiertas) |
 | Reasignación de la propiedad de los Espacios de un usuario desactivado | Storage, E2. En el MVP no hay borrado definitivo de usuarios: solo se desactivan ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Consulta y retención de la auditoría | Audit, E3 |
-| Tools MCP (`manage_user`, `set_acl`, `issue_token`, `configure_replication`) y confirmación humana | E8 (ver [Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Tools MCP, confirmación humana y flujo de aprobación (Approvals) | E8. Las acciones sensibles nunca se conceden por Token ni por OAuth a clientes de IA (§6.8, [Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Edición de los ajustes desde la PWA | Settings (sin épica, ver [Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Cliente de vinculación en el agente PC y en Android | E6, E7 |
 
@@ -284,7 +284,8 @@ public sealed record CurrentPrincipal(
     Guid UserId,                   // usuario propietario (el mismo si Type = User)
     GlobalRole Role,               // rol global del usuario propietario
     TokenScope? Scope,             // solo Type = Token: ScopeNodeIds + ScopeActions
-    Guid? SessionId);
+    Guid? SessionId,
+    SessionKind? SessionKind);     // Pwa | Device | OAuthClient (claim dc_kind); null si Type = Token
 ```
 
 ## 4. Adaptadores previstos
@@ -339,6 +340,7 @@ Permisos según ADR-0007: en E1 solo intervienen el **rol global** y el **tipo d
 Reglas transversales:
 - Un **Dispositivo** o un **Token** que llama a cualquier caso de uso de gestión (usuarios, Dispositivos, Tokens, clientes, Códigos de vinculación) recibe `403 interactive_session_required` y se audita como `Denied`.
 - Un `admin` sobre un usuario `admin` o `superadmin` recibe `403 user_not_manageable`.
+- **Acciones sensibles** (decisión del usuario en [Q26](../research/04-handoff-especificador.md#preguntas-abiertas)): `share`, `admin` y `token.issue` (y por tanto las tools MCP `manage_user`, `set_acl`, `issue_token` y `configure_replication`) **no** las ejerce nunca un Token ni un cliente OAuth (Sesión `OAuthClient`). Solo las ejerce una sesión interactiva de la PWA. En E1 eso ya se cumple: los casos de uso de gestión exigen `InteractiveSession` y un Token no puede llevar esas acciones. Sobre Nodos lo aplica `IAuthorizationService` (E2, issue 0049; E3) con `CurrentPrincipal.SessionKind`.
 - Los casos de uso comprueban los permisos aunque el endpoint ya tenga política (defensa en profundidad).
 - Políticas de la API: `InteractiveSession` (`dc_kind = pwa`, si no `403 interactive_session_required`) nace en el issue 0023; `AdminOrAbove` y `Superadmin` nacen en 0025. Todas auditan `identity.access.denied` al denegar.
 
@@ -425,7 +427,9 @@ La credencial del Dispositivo **es** su refresh token rotatorio; no hay secreto 
 3. Deshabilitar el cliente revoca todas sus Sesiones. Los clientes de primera parte (`devicecloud-pwa`, `devicecloud-agent`) se siembran al arrancar y no se pueden modificar desde la API.
 4. **Riesgo**: el spike S2 (issues 0003 y 0004) puede concluir que hace falta otro mecanismo (p. ej. Client ID Metadata Documents). Ver [Q16](../research/04-handoff-especificador.md#preguntas-abiertas). Scopes OAuth de acciones y restricción por Nodo para clientes MCP: [Q25](../research/04-handoff-especificador.md#preguntas-abiertas).
 
-Scopes OAuth definidos en E1: `openid`, `profile`, `offline_access`, `dc.api` (acceso general a la API con los permisos del usuario) **(decisión local)**.
+Scopes OAuth definidos en E1: `openid`, `profile`, `offline_access`, `dc.api` **(decisión local)**. `dc.api` da acceso a la API con los permisos del usuario **excepto las acciones sensibles** (`share`, `admin`, `token.issue`) y la gestión de identidad: el mismo límite que los Tokens de IA ([Q26](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta). La PWA también pide `dc.api`; si puede compartir, administrar o emitir Tokens es por ser una sesión interactiva (`dc_kind = pwa`), no por el scope. Ningún scope OAuth concede esas acciones a un cliente de terceros.
+
+Si una IA (cliente OAuth o Token) necesita una acción sensible, no la ejecuta directamente: la pide a través del flujo de **aprobación humana fuera de banda** (Approvals, ADR-0009). El detalle de ese flujo y de las tools se especifica en E8 (MCP), igual que el formato de los scopes de Nodos y acciones para clientes MCP ([Q25](../research/04-handoff-especificador.md#preguntas-abiertas), sigue abierta en esa parte).
 
 ### 6.9 Desactivación de usuario
 1. `POST /api/admin/users/{id}/deactivate`. Reglas: no al último `superadmin`, no a uno mismo, `admin` solo sobre `user`.
@@ -593,7 +597,7 @@ La ruta `POST /devices/register` de la [arquitectura §6](../research/03-arquite
 | `PATCH /api/admin/oauth-clients/{clientId}` | `{displayName?, redirectUris?, allowedScopes?}` | `204` | `409 client_is_first_party`, `404 client_not_found` |
 | `POST /api/admin/oauth-clients/{clientId}/disable` | - | `204` | `409 client_is_first_party`, `404 client_not_found` |
 
-MCP: E1 no expone tools. `manage_user`, `set_acl`, `issue_token` y `configure_replication` (ADR-0009) se especifican en E8; su compatibilidad con la restricción de acciones de los Tokens está en [Q26](../research/04-handoff-especificador.md#preguntas-abiertas).
+MCP: E1 no expone tools. `manage_user`, `set_acl`, `issue_token` y `configure_replication` (ADR-0009) se especifican en E8 y, por [Q26](../research/04-handoff-especificador.md#preguntas-abiertas), solo se ejecutan tras una aprobación humana fuera de banda (Approvals), nunca directamente con un Token ni con una Sesión `OAuthClient`. La discrepancia con el catálogo de ADR-0009 queda registrada en Q26; ADR-0009 no se edita.
 
 ## 11. Estrategia de tests (ADR-0017)
 

@@ -21,7 +21,7 @@ Cierre de E1: una batería de pruebas de seguridad que recorre todos los flujos 
   - Cookie `__Host-dc.auth`: atributos, rechazo de POST sin antiforgery, no aceptada en `/api`.
   - Cabeceras: HSTS (fuera de desarrollo), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` en respuestas con secretos, CSP de la PWA.
   - Higiene de logs y auditoría: captura de todos los logs y entradas de auditoría de la suite y búsqueda de contraseñas, tokens, códigos, enlaces de Invitación y cabeceras `Authorization`.
-  - Matriz de permisos: cada endpoint de §10 × {anónimo, user, admin, superadmin, Device, Token} con el código esperado.
+  - Matriz de permisos: cada endpoint de §10 × {anónimo, user, admin, superadmin, Device, Token, cliente OAuth (Sesión `OAuthClient`)} con el código esperado; el cliente OAuth recibe `403 interactive_session_required` en toda la gestión de identidad ([Q26](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 - Correcciones menores que salgan de la suite; las que no sean menores se abren como issues nuevos.
 
 ## Fuera de alcance

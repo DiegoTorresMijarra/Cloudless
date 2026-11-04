@@ -8,7 +8,8 @@
 # Activate ONE blobstore profile at a time: both publish the same S3 port and the network
 # alias "blobstore", so the BlobStore.S3 adapter only changes its endpoint configuration (ADR-0005).
 # The server container (DeviceCloud.Host) is intentionally not part of this file yet:
-# it is added by the E0 issue "Dockerfile y compose del servidor completo".
+# it is added by E0 issue 0012 "Incorporar el servidor al compose con su Dockerfile definitivo y
+# configuración por entorno".
 
 name: devicecloud
 

@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-**Propuesta pendiente de decisión ([Q32](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); no se implementa hasta que el usuario la apruebe.**
+Decisión del usuario en [Q32](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): se aprueba este comando fuera de banda, solo para superadmins y auditado.
 
 El bloqueo por cuenta (5 fallos, duración configurable) es decisión del usuario. Tiene una consecuencia: quien conozca un nombre de usuario puede mantener la cuenta bloqueada indefinidamente. Además, un superadmin solo puede desbloquearlo otro superadmin. Con un único superadmin bloqueado, o que ha olvidado su contraseña, no hay vía de recuperación dentro de la aplicación (no hay correo). Este issue propone una vía fuera de banda que solo puede usar quien administra el host. Ver [identity.md §9](../../docs/modules/identity.md#9-seguridad).
 
@@ -26,7 +26,7 @@ El bloqueo por cuenta (5 fallos, duración configurable) es decisión del usuari
 - Documentación en `deploy/README.md`.
 
 ## Fuera de alcance
-- Bloqueo por cuenta + dirección de origen en el perfil expuesto a Internet (también propuesto en Q32; sería otro issue).
+- Bloqueo por cuenta y dirección de origen en el perfil expuesto a Internet (también decidido en Q32): issue 0073.
 - Recuperación de usuarios que no son superadmin.
 
 ## Criterios de aceptación

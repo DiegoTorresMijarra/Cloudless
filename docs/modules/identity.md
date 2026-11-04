@@ -70,6 +70,10 @@ Device(Id, UserId, Name, Platform{Android|Windows|Linux}, CredentialId?,
      -- CredentialId = Id de la Sesión de tipo Device vigente; null tras una reutilización
      -- Estado derivado: Revoked si RevokedAt; RelinkRequired si CredentialId es null; si no, Active
 
+LoginLockout(UserId, SourceAddress, FailedCount, LockoutEndsAt?, LastFailureAt)
+     -- solo con LockoutScope = AccountAndSourceAddress (perfil Internet, Q32, issue 0073)
+     -- clave (UserId, SourceAddress); un nombre de usuario inexistente no crea filas
+
 DeviceLinkCode(Id, UserId, CodeHash, CreatedAt, ExpiresAt, RedeemedAt?,
                RedeemedDeviceId?, InvalidatedAt?)
      -- como mucho un código vigente por usuario
@@ -104,7 +108,7 @@ SessionInfo(Id, Kind{Pwa|Device|OAuthClient}, UserId, DeviceId?, ClientId,
 |---|---|
 | `UserName`: 3–64 caracteres `[a-z0-9._-]` tras normalizar a minúsculas; único **(decisión local)** | `User` |
 | Política de contraseña: mínimo 8 caracteres y al menos una mayúscula, una minúscula, un número y un símbolo; máximo 128 **(máximo: decisión local, acota el coste de Argon2id)**. Ver [Q15](../research/04-handoff-especificador.md#preguntas-abiertas) | `PasswordPolicy` |
-| Bloqueo: tras **5** fallos consecutivos, `LockoutEndsAt = ahora + LockoutDuration`. Durante el bloqueo no se comprueba la contraseña ni se cuentan intentos. Un login correcto o un desbloqueo ponen el contador a 0 | `User` |
+| Bloqueo: tras **5** fallos consecutivos, `LockoutEndsAt = ahora + LockoutDuration`. Durante el bloqueo no se comprueba la contraseña ni se cuentan intentos. Un login correcto o un desbloqueo ponen el contador a 0. Con `LockoutScope = AccountAndSourceAddress` (perfil Internet, decisión del usuario en [Q32](../research/04-handoff-especificador.md#preguntas-abiertas)) el contador y el bloqueo son por par (usuario, dirección de origen), con el mismo umbral y la misma duración; el desbloqueo borra todos los pares del usuario | `User`, `LoginLockout` |
 | Solo un usuario `Active` puede autenticarse. `PendingActivation` y `Deactivated` no | `User` |
 | Siempre existe al menos un `superadmin` `Active`: no se puede degradar ni desactivar al último | `UserManagementPolicy` |
 | Un `admin` solo gestiona usuarios con rol `user` y no cambia roles (provisional hasta E3, ver [Q19](../research/04-handoff-especificador.md#preguntas-abiertas)) | `UserManagementPolicy` |
@@ -166,6 +170,13 @@ public interface ITokenStore
     Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct);
     Task UpdateAsync(Token token, CancellationToken ct);
     Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct);
+}
+
+public interface ILoginLockoutStore      // solo LockoutScope = AccountAndSourceAddress (0073)
+{
+    Task<LoginLockout?> GetAsync(UserId userId, SourceAddress address, CancellationToken ct);
+    Task SaveAsync(LoginLockout lockout, CancellationToken ct);
+    Task<int> ClearAsync(UserId userId, CancellationToken ct);       // desbloqueo: borra todos los pares
 }
 
 public interface IPasswordHasher
@@ -280,7 +291,7 @@ public sealed record CurrentPrincipal(
 
 | Adaptador | Proyecto | Puerto | Notas |
 |---|---|---|---|
-| Persistencia EF Core + PostgreSQL | `DeviceCloud.Identity.Infrastructure` | `IUserRepository`, `IInstallationRepository`, `IInvitationRepository`, `IDeviceRepository`, `IDeviceLinkCodeRepository`, `ITokenStore` | `IdentityDbContext`, esquema `identity`, migraciones del módulo |
+| Persistencia EF Core + PostgreSQL | `DeviceCloud.Identity.Infrastructure` | `IUserRepository`, `IInstallationRepository`, `IInvitationRepository`, `IDeviceRepository`, `IDeviceLinkCodeRepository`, `ITokenStore`, `ILoginLockoutStore` | `IdentityDbContext`, esquema `identity`, migraciones del módulo |
 | Argon2id | `DeviceCloud.Identity.Infrastructure` | `IPasswordHasher` | Biblioteca pendiente de [Q21](../research/04-handoff-especificador.md#preguntas-abiertas) |
 | Generador de secretos | `DeviceCloud.Identity.Infrastructure` | `ISecretGenerator` | `RandomNumberGenerator` y `SHA256` de .NET |
 | Ajustes desde configuración | `DeviceCloud.Identity.Infrastructure` | `IIdentitySettings` | `IOptionsMonitor` con validación al arrancar ([Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
@@ -323,7 +334,7 @@ Permisos según ADR-0007: en E1 solo intervienen el **rol global** y el **tipo d
 | `RegisterOAuthClient` | `displayName`, `redirectUris[]`, `allowedScopes[]` | `clientId` | `invalid_redirect_uri`, `invalid_scope` | `superadmin` ([Q16](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | `UpdateOAuthClient` / `DisableOAuthClient` / `ListOAuthClients` | `clientId`, cambios | - / lista | `client_not_found`, `client_is_first_party` | `superadmin` |
 | `GrantConsent` | solicitud de autorización, aprobar/denegar | redirección con código o `access_denied` | `consent_request_invalid` | Sesión interactiva del usuario que autoriza |
-| `RecoverAccess` (propuesta, [Q32](../research/04-handoff-especificador.md#preguntas-abiertas), issue 0040) | `userName`, `publicUrl?` | enlace de Invitación (`PasswordReset`) en la salida estándar; desbloquea la cuenta | `user_not_found`, `user_not_superadmin`, `user_not_active`, `public_url_not_configured` | Operador del host (modo de línea de órdenes del Host, sin endpoint HTTP) |
+| `RecoverAccess` ([Q32](../research/04-handoff-especificador.md#preguntas-abiertas), issue 0040) | `userName`, `publicUrl?` | enlace de Invitación (`PasswordReset`) en la salida estándar; desbloquea la cuenta (también sus pares de 0073) | `user_not_found`, `user_not_superadmin`, `user_not_active`, `public_url_not_configured` | Operador del host (modo de línea de órdenes del Host, sin endpoint HTTP) |
 
 Reglas transversales:
 - Un **Dispositivo** o un **Token** que llama a cualquier caso de uso de gestión (usuarios, Dispositivos, Tokens, clientes, Códigos de vinculación) recibe `403 interactive_session_required` y se audita como `Denied`.
@@ -461,7 +472,7 @@ Todas las entradas llevan principal, fecha, resultado y dirección de origen; nu
 | `identity.token.issued` / `identity.token.revoked` | Emisión y revocación de Tokens | Usuario / admin |
 | `identity.oauth_client.registered` / `identity.oauth_client.updated` / `identity.oauth_client.disabled` | Clientes OAuth | Superadmin |
 | `identity.access.denied` | `403` en un caso de uso de identidad | Cualquiera |
-| `identity.recovery.used` | Uso del comando de recuperación fuera de banda (solo si se aprueba Q32, issue 0040) | Sistema (operador del host) |
+| `identity.recovery.used` | Uso del comando de recuperación fuera de banda (Q32, issue 0040) | Sistema (operador del host) |
 
 La escritura en auditoría se hace en su propia transacción justo después del commit del caso de uso; si falla, la operación no se deshace y se registra un error en los logs **(decisión local; E3 puede introducir un outbox)**.
 
@@ -479,6 +490,7 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 | `InvitationLifetime` | 72 h | 1 h–14 días | Decisión local |
 | `LockoutThreshold` | 5 (fijo, no configurable) | - | Usuario |
 | `LockoutDuration` | 15 min | 1 min–24 h | Usuario (configurable), valor: decisión local |
+| `LockoutScope` | `Account` | `Account`, `AccountAndSourceAddress` | Usuario ([Q32](../research/04-handoff-especificador.md#preguntas-abiertas): por cuenta y dirección de origen en el perfil Internet). Elegirlo por configuración y no por detección del perfil: decisión local (issue 0073) |
 | `ApiTokenMaxLifetime` | 365 días | 1–730 días | Decisión local |
 | `PublicUrls` | - (obligatorio) | URLs absolutas | ADR-0018. **La primera entrada es la URL canónica**: es la que usan los enlaces que genera el servidor (`{PublicUrl}` en Invitaciones, restablecimientos y recuperación fuera de banda) **(decisión local)** |
 | `Argon2` (`MemoryKiB`, `Iterations`, `Parallelism`) | 65536, 3, 1 | mínimo OWASP: 19456, 2, 1 | Decisión local |
@@ -493,7 +505,10 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 - **Cookie de autorización**: prefijo `__Host-`, HttpOnly, Secure, SameSite=Strict y vida de 10 minutos. Los POST que dependen de ella exigen además una cabecera antiforgery.
 - **PWA**: el refresh token queda en el almacenamiento del navegador (cliente público). Mitigaciones: rotación con detección de reutilización, CSP estricta servida por el Host, sin scripts de terceros.
 - **Límite de peticiones** con el *rate limiter* de ASP.NET Core en login, `/connect/token`, Invitaciones y setup (`429` con Problem Details). Imprescindible en el modo internet de ADR-0018. Detrás de un proxy inverso (perfil 3 de ADR-0018) la "dirección de origen" del límite y de `SourceAddress` en auditoría depende de `ForwardedHeaders` y de qué proxies se consideran de confianza: pendiente de [Q35](../research/04-handoff-especificador.md#preguntas-abiertas).
-- **Consecuencia del bloqueo por cuenta (decisión del usuario, no se cambia)**: con 5 fallos y bloqueo de 15 min por cuenta, quien conozca un nombre de usuario puede mantener esa cuenta bloqueada indefinidamente enviando 5 intentos cada 15 minutos. Solo un admin/superadmin desbloquea (0027), y un superadmin solo puede desbloquearlo otro superadmin: con un único superadmin bloqueado (o que olvida su contraseña) no hay vía de recuperación dentro de la aplicación. Propuestas pendientes de [Q32](../research/04-handoff-especificador.md#preguntas-abiertas): comando de recuperación fuera de banda ejecutado en el contenedor (issue 0040, condicionado a Q32) y, en el perfil expuesto a Internet, bloqueo por cuenta + dirección de origen.
+- **Bloqueo y recuperación (decisión del usuario en [Q32](../research/04-handoff-especificador.md#preguntas-abiertas))**: la política de bloqueo no cambia (5 fallos, duración configurable). Con el bloqueo por cuenta, quien conozca un nombre de usuario puede mantener esa cuenta bloqueada indefinidamente enviando 5 intentos cada 15 minutos, y un superadmin solo puede desbloquearlo otro superadmin. Por eso:
+  - **Recuperación fuera de banda** (issue 0040): `identity recover --user <nombre>` ejecutado en el contenedor, solo para superadmins y auditado (`identity.recovery.used`). Desbloquea la cuenta y escribe un enlace de restablecimiento en la salida estándar, nunca en los logs.
+  - **Perfil expuesto a Internet** (perfil 3 de ADR-0018, issue 0073): `LockoutScope = AccountAndSourceAddress`, de modo que los fallos bloquean el par (cuenta, dirección de origen) y un tercero no bloquea al usuario legítimo desde otra dirección. La dirección de origen depende de `ForwardedHeaders` ([Q35](../research/04-handoff-especificador.md#preguntas-abiertas), abierta); si todo llega con la IP del proxy, se comporta como el bloqueo por cuenta. Riesgo residual: un atacante con muchas direcciones obtiene 5 intentos por dirección y por `LockoutDuration` (lo mitigan el límite de peticiones y la política de contraseñas, Q15).
+  - En los perfiles LAN y VPN se mantiene el bloqueo por cuenta. Se recomienda crear un segundo superadmin.
 - **Riesgo residual del cambio de contraseña (B1 de la revisión de E1)**: si falla la revocación tras cambiar la propia contraseña (`500 session_revocation_failed`), las demás Sesiones `Pwa` y `OAuthClient` del usuario **siguen vivas** hasta que el usuario las cierre desde la cuenta (la PWA se lo ofrece) o caduquen. Se acepta porque la contraseña ya está cambiada, el fallo se audita (`identity.session.revocation_failed`) y regenerar el `SecurityStamp` cerraría también la Sesión actual.
 - **Transporte**: TLS fuera de la LAN (ADR-0018); cabeceras `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` en respuestas con secretos.
 - **Logs**: nunca contraseñas, tokens, códigos, enlaces de Invitación ni cabeceras `Authorization` (refuerza la convención de 0011). Hay un test que lo comprueba (issue 0039).

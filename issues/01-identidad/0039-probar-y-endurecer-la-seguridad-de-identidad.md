@@ -59,10 +59,10 @@ Escenario: la baja revoca también las Sesiones de clientes OAuth
   Cuando se le desactiva
   Entonces el refresh token de esa Sesión falla con invalid_grant y su access token recibe 401
 
-Escenario: bloqueo mantenido por un tercero (documenta Q32)
+Escenario: bloqueo mantenido por un tercero con LockoutScope = Account (documenta Q32)
   Dado un nombre de usuario conocido
   Cuando un tercero envía 5 contraseñas erróneas cada LockoutDuration
-  Entonces la cuenta permanece bloqueada; el test documenta el comportamiento actual y enlaza Q32 (no es un fallo)
+  Entonces la cuenta permanece bloqueada; el test documenta la consecuencia aceptada en Q32 para los perfiles LAN y VPN (no es un fallo); el modo por cuenta y dirección de origen del perfil Internet se prueba en 0073
 
 Escenario: límite de peticiones
   Dado el límite por defecto

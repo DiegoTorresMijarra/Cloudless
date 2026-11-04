@@ -29,7 +29,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `src/Agents/DeviceCloud.Agent.Pc` | Worker Service sin lógica (Windows y Linux) |
 | `src/Web/devicecloud-pwa` | PWA Angular vacía con service worker (sin Capacitor) |
 | `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
-| `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`) y `.env.example` |
+| `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
 | `issues/` | Backlog: [spikes S1-S5 y E0](../issues/README.md) |
 | `.github/workflows/ci.yml` | CI: build, unitarios y arquitectura, integración (socket o DinD), frontend |

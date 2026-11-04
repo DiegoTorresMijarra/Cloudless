@@ -21,7 +21,7 @@ src/Shared/                         Contracts y Client (usados por el agente PC)
 src/Agents/DeviceCloud.Agent.Pc     Worker Service (Windows y Linux)
 src/Web/devicecloud-pwa             PWA Angular
 tests/                              Architecture.Tests, Unit, Integration (xUnit); Contracts y E2E (README)
-deploy/                             docker-compose.yml y .env.example
+deploy/                             docker-compose.yml, .env.example y README de uso
 spikes/                             material de los spikes S3 y S4
 issues/                             backlog (spikes y E0)
 docs/                               investigación, ADRs, plantillas

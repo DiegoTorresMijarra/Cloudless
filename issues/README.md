@@ -105,7 +105,7 @@ Los números 0070 y 0072 no se usan: eran la propuesta de borrado definitivo de 
 
 ## E3 Autorización (`03-autorizacion/`)
 
-Especificación del módulo: [docs/modules/authorization.md](../docs/modules/authorization.md). Orden sugerido de implementación: el de la tabla (respeta las dependencias). Ningún issue de E1 ni de E2 está implementado todavía. El núcleo de E3 (0074–0080, 0083, 0084, 0087 y 0088) necesita antes de E1 0016–0031 y 0033, y de E2 0041–0045, 0048–0052 y 0054 (árbol, `NodeClosure`, `IStorageQueries` y la política provisional de 0049); 0085, 0086, 0092 y 0094 necesitan además 0053; 0081, 0082, 0089–0091, 0093 y 0096, el resto de E2 hasta 0069 (sin 0047, 0058 ni 0063–0066) y el spike 0001; 0095, la PWA de E1 (0035, 0036) y E0 0012 y 0014. El detalle y un orden por fases están en [docs/prompts/implementacion-local-e3.md](../docs/prompts/implementacion-local-e3.md). Las pantallas del diálogo de compartir, la explicación de permisos y el visor de auditoría son de E5.
+Especificación del módulo: [docs/modules/authorization.md](../docs/modules/authorization.md). Orden sugerido de implementación: el de la tabla (respeta las dependencias). Ningún issue de E1 ni de E2 está implementado todavía. El núcleo de E3 (fase A: 0074–0080, 0083, 0084 y 0087–0089) necesita antes de E1 0016–0031 y 0033, y de E2 0041–0045, 0048–0052 y 0054 (árbol, `NodeClosure`, `IStorageQueries` y la política provisional de 0049); la fase B (0085, 0086, 0094 y 0097) necesita además 0053; la fase C (0081, 0082, 0090–0093, 0096 y 0098), el resto de E2 hasta 0069 (sin 0047, 0058 ni 0063–0066) y el spike 0001 (proyecto `tests/Contracts`, que usa 0092); la fase D (0095), la PWA de E1 (0035, 0036) y E0 0012 y 0014. El detalle y un orden por fases están en [docs/prompts/implementacion-local-e3.md](../docs/prompts/implementacion-local-e3.md). Las pantallas del diálogo de compartir, la explicación de permisos y el visor de auditoría son de E5.
 
 | # | Issue | Tamaño | Depende de |
 |---|---|---|---|
@@ -124,11 +124,13 @@ Especificación del módulo: [docs/modules/authorization.md](../docs/modules/aut
 | [0086](03-autorizacion/0086-explicar-los-permisos-efectivos-sobre-un-nodo.md) | Explicar los permisos efectivos | M | 0078, 0085 |
 | [0087](03-autorizacion/0087-listar-el-directorio-de-principales-y-lo-compartido-conmigo.md) | Directorio de principales y «compartido conmigo» | S | 0084 |
 | [0088](03-autorizacion/0088-validar-los-scopes-de-los-tokens-en-la-emision.md) | Validación de scopes de Tokens en la emisión (cierra Q24) | S | 0030, 0078 |
-| [0089](03-autorizacion/0089-ampliar-la-auditoria-con-agregacion-y-retencion.md) | Auditoría: columnas, agregación de repetidas y retención | M | 0020, 0060 |
+| [0089](03-autorizacion/0089-ampliar-la-auditoria-con-agregacion-y-retencion.md) | Auditoría: columnas y agregación de repetidas | M | 0020, 0052 |
 | [0090](03-autorizacion/0090-consultar-la-auditoria-con-alcance-por-rol.md) | Consulta de la auditoría por rol | M | 0079, 0089 |
 | [0091](03-autorizacion/0091-limpiar-acl-y-asignaciones-de-nodos-espacios-y-roles-que-desaparecen.md) | Limpieza de ACL y asignaciones | S | 0062, 0068, 0079, 0085 |
-| [0092](03-autorizacion/0092-probar-el-contrato-de-iauthorizationservice-y-sus-propiedades.md) | Contrato de `IAuthorizationService` y propiedades | M | 0078, 0085 |
+| [0092](03-autorizacion/0092-probar-el-contrato-de-iauthorizationservice-y-sus-propiedades.md) | Contrato de `IAuthorizationService` y propiedades (necesita el proyecto `tests/Contracts` de 0001) | M | 0001, 0078, 0085, 0086 |
 | [0093](03-autorizacion/0093-probar-los-intercalados-de-concurrencia-de-la-autorizacion.md) | Intercalados de concurrencia | M | 0082, 0083, 0085 |
 | [0094](03-autorizacion/0094-medir-el-rendimiento-de-la-resolucion-en-arboles-grandes.md) | Rendimiento en árboles grandes y autorización en lote | M | 0078, 0085 |
 | [0095](03-autorizacion/0095-crear-las-pantallas-de-grupos-y-asignaciones-de-admin.md) | PWA: grupos y asignaciones de admin | M | 0036, 0079, 0083 |
 | [0096](03-autorizacion/0096-verificar-la-cobertura-de-auditoria-y-el-cierre-del-riesgo-de-e2.md) | Cobertura de auditoría y cierre del riesgo de E2 | S | 0080, 0081, 0082, 0084, 0085, 0086, 0087, 0088, 0090, 0091 |
+| [0097](03-autorizacion/0097-controlar-la-concurrencia-de-la-edicion-de-la-acl.md) | Concurrencia de la edición de la ACL (`ETag`, doble lectura, orden de bloqueo) | S | 0053, 0083, 0084 |
+| [0098](03-autorizacion/0098-aplicar-la-retencion-configurable-de-la-auditoria.md) | Retención configurable de la auditoría | S | 0060, 0089 |

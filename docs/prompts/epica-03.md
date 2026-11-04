@@ -1,6 +1,6 @@
 # Prompt de arranque — Épica E3 Autorización
 
-Registro de cómo se especificó la épica E3. Se lanzó en una sesión cloud sobre la rama de trabajo, con la Fase 0 (PR #1), E1 (PR #2), E2 (PR #3) y las resoluciones de preguntas abiertas (PR #4) ya integradas en `master`. Las decisiones del usuario se dieron por adelantado en el propio prompt, así que la sesión no se detuvo a preguntar: las dudas restantes se registraron como preguntas abiertas (Q50–Q59). La implementación de E3 la hace el usuario en local con [implementacion-local-e3.md](implementacion-local-e3.md).
+Registro de cómo se especificó la épica E3. Se lanzó en una sesión cloud sobre la rama de trabajo, con la Fase 0 (PR #1), E1 (PR #2), E2 (PR #3) y las resoluciones de preguntas abiertas (PR #4) ya integradas en `master`. Las decisiones del usuario se dieron por adelantado en el propio prompt, así que la sesión no se detuvo a preguntar: las dudas restantes se registraron como preguntas abiertas (Q50–Q62; Q60–Q62 y la ampliación de Q58 tras la revisión del PR #5). La implementación de E3 la hace el usuario en local con [implementacion-local-e3.md](implementacion-local-e3.md).
 
 ---
 

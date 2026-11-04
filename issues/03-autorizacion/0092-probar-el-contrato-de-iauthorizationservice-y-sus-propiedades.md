@@ -5,7 +5,7 @@ epica: E3 Autorización
 tipo: test
 tamaño: M
 adrs: [ADR-0017, ADR-0007, ADR-0002]
-depende_de: [0078, 0085]
+depende_de: [0001, 0078, 0085, 0086]
 estado: pendiente
 ---
 
@@ -13,7 +13,7 @@ estado: pendiente
 ADR-0017 pide suites de contrato por puerto y tablas de verdad para la autorización. `IAuthorizationService` lo usan todos los módulos y sus fakes aparecen en los tests de E1, E2 y siguientes: una suite común garantiza que la implementación real y los fakes se comportan igual. Ver [authorization.md §11](../../docs/modules/authorization.md#11-estrategia-de-tests-adr-0017).
 
 ## Alcance
-- Suite abstracta `AuthorizationServiceContract` en `tests/Contracts`: tablas A–D de §5.2, comportamiento de E2 que se conserva (tabla de 0049 salvo la regla 6) y contrato aditivo (`Basis`, `AuthorizeManyAsync` y `GetEffectiveActionsAsync` coherentes con `AuthorizeAsync`). La hereda la implementación real con PostgreSQL; los fakes compartidos de tests heredan una versión reducida (solo propietario, Token y denegado por defecto).
+- Suite abstracta `AuthorizationServiceContract` en `tests/Contracts`, el proyecto xUnit que crea el spike 0001 (dependencia): tablas A–D de §5.2, comportamiento de E2 que se conserva (tabla de 0049 salvo la regla 6) y contrato aditivo (`Basis` y los métodos de `IAuthorizationQueries` coherentes con `AuthorizeAsync`). La hereda la implementación real con PostgreSQL; los fakes compartidos de tests heredan una versión reducida (solo propietario, Token y denegado por defecto).
 - Test de propiedades de integración: árboles reales en Storage (hasta 128 de profundidad), grupos, ACEs y marcas generados al azar; para cada (principal, acción, Nodo) muestreado, `AuthorizeAsync` coincide con el oráculo de 0075.
 - Test de arquitectura: las implementaciones de `IIdentityQueries` e `IStorageQueries` no dependen de fachadas de Authorization (sin ciclos de constructores en DI); el Host resuelve todos los servicios sin ciclos.
 
@@ -39,8 +39,8 @@ Escenario: coincidencia con el oráculo
 
 Escenario: contrato aditivo coherente
   Dado cualquier principal y Nodo de los escenarios
-  Cuando se llama a GetEffectiveActionsAsync y a AuthorizeManyAsync
-  Entonces sus resultados coinciden con AuthorizeAsync acción a acción y Nodo a Nodo
+  Cuando se llama a GetEffectiveActionsAsync de IAuthorizationQueries
+  Entonces su resultado coincide con AuthorizeAsync acción a acción
 
 Escenario: permiso denegado por defecto en el contrato
   Dado un principal sin ACEs, sin propiedad y sin asignación
@@ -56,7 +56,7 @@ Escenario: permiso denegado por defecto en el contrato
 | Arquitectura | Sin ciclos de DI entre Identity, Storage y Authorization |
 
 ## Notas de diseño
-- `AuthorizeManyAsync` llega con 0094: hasta entonces la suite prueba la implementación por defecto de la interfaz.
+- `AuthorizeManyAsync` llega con 0094, que añade su caso a esta suite. La suite se ejecuta con `dotnet test tests/Contracts`.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

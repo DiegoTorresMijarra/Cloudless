@@ -8,7 +8,7 @@ Vamos a **implementar** la épica **E3 Autorización** de Device Cloud. No uses 
 
 ## Objetivo
 
-Implementar los issues de `issues/03-autorizacion/` (0074–0096) siguiendo `docs/modules/authorization.md`: ACL heredable con usuarios y grupos, marca «sin herencia», asignaciones de admin, sustitución de la política provisional de `IAuthorizationService` (issue 0049) **sin tocar a sus llamantes**, límites de Tokens, Dispositivos y clientes OAuth, `share` limitado, explicación de permisos, auditoría ampliada (agregación, retención y consulta) y las pantallas de grupos y asignaciones. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde.
+Implementar los issues de `issues/03-autorizacion/` (0074–0098) siguiendo `docs/modules/authorization.md`: ACL heredable con usuarios y grupos, marca «sin herencia», asignaciones de admin, sustitución de la política provisional de `IAuthorizationService` (issue 0049) **sin tocar a sus llamantes**, límites de Tokens, Dispositivos y clientes OAuth, `share` limitado, explicación de permisos, auditoría ampliada (agregación, retención y consulta) y las pantallas de grupos y asignaciones. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde.
 
 ## Antes de escribir código
 
@@ -22,15 +22,18 @@ Lo mínimo que tiene que existir ya, además del esqueleto de la Fase 0 (soluci�
 
 | Fase de E3 | Issues de E3 | Necesita implementado antes |
 |---|---|---|
-| **A. Núcleo** | 0074, 0075, 0076, 0077, 0078, 0079, 0080, 0083, 0084, 0087, 0088 | E1: 0016–0031 y 0033. E2: 0041–0045, 0048–0052 y 0054 (árbol, `NodeClosure`, `IStorageQueries`, Espacio personal, `DeviceRoot` y la política provisional de 0049) |
-| **B. Herencia y explicación** | 0085, 0086, 0092, 0094 | Lo anterior + E2 0053 (mover y renombrar) |
-| **C. Administración global, auditoría y cierre** | 0081, 0082, 0089, 0090, 0091, 0093, 0096 | Lo anterior + E2 0046, 0055–0057, 0059–0062 y 0067–0069, y el spike 0001 (suite de contrato de `IBlobStore` y adaptador FileSystem). No hacen falta 0047, 0058 ni 0063–0066 |
+| **A. Núcleo** | 0074, 0075, 0076, 0077, 0078, 0079, 0080, 0083, 0084, 0087, 0088, 0089 | E1: 0016–0031 y 0033. E2: 0041–0045, 0048–0052 y 0054 (árbol, `NodeClosure`, `IStorageQueries`, Espacio personal, `DeviceRoot` y la política provisional de 0049) |
+| **B. Herencia, explicación y concurrencia de la ACL** | 0085, 0086, 0094, 0097 | Lo anterior + E2 0053 (mover y renombrar) |
+| **C. Administración global, auditoría, contrato y cierre** | 0081, 0082, 0090, 0091, 0092, 0093, 0096, 0098 | Lo anterior + E2 0046, 0055–0057, 0059–0062 y 0067–0069, y el spike 0001 (crea el proyecto `tests/Contracts`, donde vive la suite de 0092, además de la suite de `IBlobStore` y el adaptador FileSystem). No hacen falta 0047, 0058 ni 0063–0066 |
 | **D. Pantallas** | 0095 | Lo anterior + E0 0012 y 0014 y la PWA de E1 (0035, 0036) |
+
+Los cierres transitivos de estas fases están comprobados: ninguna fase depende de un issue de E3 de una fase posterior.
 
 Orden dentro de cada fase: el de la tabla de `issues/README.md` (respeta las dependencias declaradas en cada issue). Puntos de orden importantes:
 - 0074 → 0075 → 0076 → 0077: el dominio y el evaluador se prueban con tablas de verdad antes de tocar PostgreSQL; 0077 sustituye la implementación de 0049 y debe pasar su suite de tests (salvo la regla 6 provisional, que cambia a propósito).
 - 0079 antes que 0080, 0081 y 0083: `IAdministrationScope` es la base del alcance del admin.
-- 0089 antes que 0090 y 0096: las columnas y la agregación de auditoría.
+- 0089 antes que 0090, 0096 y 0098: las columnas y la agregación de auditoría.
+- 0084 antes que 0097 (concurrencia de la edición de la ACL), y 0097 antes de dar por buena la API de ACL.
 - 0092, 0093 y 0094 son de tests: hazlos en cuanto estén sus dependencias, no al final de todo.
 
 **PRs**: si E1 y E2 están completos, toda E3 va en una rama y un PR. Si no, un PR por fase (A, B, C, D), cada uno solo con issues de E3 y con su lista de issues cerrados.
@@ -60,15 +63,17 @@ dotnet restore DeviceCloud.slnx
 dotnet build DeviceCloud.slnx -c Release --no-restore
 dotnet test tests/Unit -c Release
 dotnet test tests/Architecture.Tests -c Release
-dotnet test tests/Integration -c Release                     # Testcontainers: postgres:17-alpine
-dotnet test tests/Integration -c Release --filter Category=Performance   # 0094, fuera de la CI
+dotnet test tests/Integration -c Release                     # Testcontainers: postgres:17-alpine (los de rendimiento se omiten)
+dotnet test tests/Contracts -c Release                       # suites de contrato (IBlobStore de 0001, IAuthorizationService de 0092)
+DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=Performance   # 0094, solo a mano
 ```
 
 - La primera ejecución de integración descarga `postgres:17-alpine`; puedes adelantarlo con `docker pull postgres:17-alpine`.
 - Si usas Docker sin root o Colima/Podman, configura `DOCKER_HOST` (y `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` si hace falta) antes de `dotnet test`.
 - Para probar a mano contra una base persistente: `cd deploy && cp .env.example .env` (cambia los valores) y `docker compose up -d` (solo PostgreSQL). Ver `deploy/README.md`.
 - PWA (fase D): `cd src/Web/devicecloud-pwa && npm ci && npx ng build && npx ng test --no-watch`; los E2E con Playwright usan la base de 0014.
-- Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`): build, unitarios, arquitectura, integración y frontend.
+- Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`): build, unitarios, arquitectura, integración y frontend, y además `tests/Contracts` (la CI actual no lo ejecuta todavía; si 0001 o 0092 lo añaden a `ci.yml`, se hace en su PR).
+- Los tests de rendimiento de 0094 deben omitirse sin `DC_RUN_PERFORMANCE=1`: la CI ejecuta `tests/Integration` sin filtro.
 
 ## Definición de hecho (por issue y para la épica)
 
@@ -94,6 +99,10 @@ dotnet test tests/Integration -c Release --filter Category=Performance   # 0094,
 | Q57 (alcance del admin en la auditoría) | Propuesta por defecto (0090) |
 | Q58 (sin ACE automática para el propietario anterior) | Propuesta por defecto (0082) |
 | Q59 (directorio de principales visible para usuarios interactivos) | Propuesta por defecto (0087) |
+| Q58 ampliada (un admin no se nombra propietario) | Propuesta por defecto (0081, 0082) |
+| Q60 (`ace_affects_self` para todos, salvo ACEs de grupo del propietario en su Espacio) | Propuesta por defecto (0084) |
+| Q61 (pertenencia a grupos gestionada por el admin sin `share` limitado) | Aceptar y auditar; no añadir comprobaciones sin preguntar |
+| Q62 (el admin puede tomar la cuenta de un usuario asignado con el restablecimiento) | Aceptar y auditar; no cambiar E1 |
 | Q25 y Q26 (parte de E8), Q38, Q43 | No afectan a la implementación de E3 más allá de lo especificado |
 | Q8, Q9, Q13, Q17 | Seguir el criterio por defecto que ya aplicaron E1 y E2 (contenido de `Contracts`, DTOs de la API en `DeviceCloud.Api`, ajustes por configuración) |
 

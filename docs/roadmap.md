@@ -14,7 +14,7 @@ Reglas:
 | Fase 0 | Esqueleto de la solución, tests de arquitectura, CI, compose, backlog de spikes y E0 | Hecha (PR #1) | [spikes y E0](../issues/README.md) |
 | **E0** Fundaciones | Solución, CI con DinD, tests de arquitectura, compose, observabilidad | Hecha salvo 0011–0015 | [00-fundaciones](../issues/README.md#e0-fundaciones-00-fundaciones) |
 | **E1** Identidad | Usuarios, roles globales, login PWA (Authorization Code + PKCE), invitaciones, vinculación de Dispositivos, tokens con scopes, clientes OAuth, auditoría mínima | Especificada (PR #2); implementación pendiente | [01-identidad](../issues/README.md#e1-identidad-01-identidad) · [módulo](modules/identity.md) |
-| **E2** Almacenamiento | Espacios, árbol de Nodos, `IBlobStore`, Versiones, papelera, retención, GC, cuotas, miniaturas de imágenes; borrado definitivo de usuarios y reasignación de propiedad | Pendiente | - |
+| **E2** Almacenamiento | Espacios, árbol de Nodos, `IBlobStore`, Versiones, papelera, retención, GC, cuotas, miniaturas de imágenes; borrado definitivo de usuarios y reasignación de propiedad | Especificada (PR #NN); implementación pendiente | [02-almacenamiento](../issues/README.md#e2-almacenamiento-02-almacenamiento) · [módulo](modules/storage.md) |
 | **E3** Autorización | Grupos, ACL heredable, admin delegado (`AdminAssignment`), auditoría completa | Pendiente | - |
 | **E4** Ingesta y protocolo de backup | Manifiestos, tus, verificación de hash, Jobs y Ejecuciones en el servidor | Pendiente | - |
 | **E5** PWA | Explorador, Versiones, papelera, administración por rol, Jobs | Pendiente | - |
@@ -33,8 +33,8 @@ Fuera del MVP (sin épica asignada): Drive, OneDrive, importadores Takeout y App
 |---|---|---|
 | E0 | Fase 0 | Completa la base (observabilidad, servidor en compose, release, E2E, DinD) |
 | E1 | E0 (0011 para las pruebas de seguridad 0039, 0014 para los E2E de la PWA) · S2 (0003, 0004) para el registro de clientes OAuth (0032) y lo que lo requiere (0038, casos de clientes de 0034, 0039) | Primer módulo con persistencia; el mecanismo de registro de clientes MCP lo puede cambiar S2 |
-| E2 | E1 · **S1** (0001, 0002) en lo que toca al motor S3 | Propietario de Espacio y autor de Versión son principales de E1; el adaptador S3 de producción necesita el motor decidido. El resto del dominio (árbol, Versiones, retención) puede empezar con el adaptador FileSystem |
-| E3 | **E2** (por `NodeClosure` y el árbol de Nodos) · E1 | La ACL se evalúa sobre el árbol; los principales y los scopes de token vienen de E1 |
+| E2 | E1 (eventos y consultas: 0026, 0028, 0033; principales: 0022, 0030; auditoría: 0020) · **S1** (0001 para `IBlobStore` y FileSystem; 0002 solo para el adaptador S3 de producción, issue 0047) | Propietario de Espacio y autor de Versión son principales de E1; el adaptador S3 de producción necesita el motor decidido. El resto del dominio (árbol, Versiones, retención, GC) funciona con el adaptador FileSystem |
+| E3 | **E2** (por `NodeClosure` y el árbol de Nodos) · E1 | La ACL se evalúa sobre el árbol; los principales y los scopes de token vienen de E1; sustituye la autorización provisional de E2 detrás de `IAuthorizationService` ([Q37](research/04-handoff-especificador.md#preguntas-abiertas)) |
 | E4 | E2 · E3 · E1 · **S3** (0005, 0006) | Crear Versiones y Blobs, autorizar subidas, credencial de Dispositivo; parámetros de tus y staging según la medición en Android |
 | E5 | E2 · E3 · E4 | Explorador y Versiones (E2), administración por rol (E3), Jobs (E4). Reutiliza el armazón de autenticación de la PWA de E1 |
 | E6 | E4 · E1 · E5 | Protocolo de backup, vinculación del Dispositivo, configuración de Jobs desde la PWA |
@@ -57,7 +57,7 @@ Fase 0 ─▶ E0 ─▶ E1 ─▶ E2 ─▶ E3 ─▶ E4 ─▶ E5 ─▶ E6 ─
 
 | Spike | Issues | Bloquea | Qué decide |
 |---|---|---|---|
-| S1 Motor S3 | [0001](../issues/00-spikes/0001-crear-suite-contrato-iblobstore-y-harness-comparativo.md), [0002](../issues/00-spikes/0002-ejecutar-comparativa-seaweedfs-rustfs-y-decidir-motor.md) | E2 (adaptador S3 de producción), E11, issue 0012 (imagen del blobstore) | Motor por defecto y ADR-0005 → Aceptado |
+| S1 Motor S3 | [0001](../issues/00-spikes/0001-crear-suite-contrato-iblobstore-y-harness-comparativo.md), [0002](../issues/00-spikes/0002-ejecutar-comparativa-seaweedfs-rustfs-y-decidir-motor.md) | E2 (0001: puerto y FileSystem para 0046; 0002: adaptador S3 de producción, issue 0047), E11, issue 0012 (imagen del blobstore) | Motor por defecto y ADR-0005 → Aceptado |
 | S2 MCP | [0003](../issues/00-spikes/0003-prototipar-servidor-mcp-minimo-con-oauth-openiddict.md), [0004](../issues/00-spikes/0004-probar-tool-destructiva-con-mrtr-y-aprobacion-fuera-de-banda.md) | E8; en E1, el registro de clientes OAuth (0032) y lo que lo requiere (0038, casos de clientes de 0034, 0039) | Mecanismo de registro de clientes sin DCR y soporte real de MRTR |
 | S3 Android | [0005](../issues/00-spikes/0005-preparar-entorno-de-medida-s3-android-en-la-nube.md), [0006](../issues/00-spikes/0006-medir-subida-de-5-gb-con-cortes-en-android-real.md) (local) | E4 (parámetros de tus), E7 | Tamaño de lote, restricciones, uso de UIDT |
 | S4 Disco externo | [0007](../issues/00-spikes/0007-validar-propagacion-rslave-con-hot-plug-simulado-en-la-nube.md), [0008](../issues/00-spikes/0008-verificar-deteccion-de-disco-usb-en-docker-en-el-portatil-real.md) (local) | E10, issue 0012 (montaje `/media`) | Procedimiento de despliegue con `rslave` |

@@ -442,6 +442,8 @@ Las operaciones **globales** (crear Espacios, cuotas, cambiar el propietario, el
 
 Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` / `user_not_manageable` en las operaciones globales) y se audita `storage.access.denied`. Los casos de uso comprueban los permisos aunque el endpoint tenga política (defensa en profundidad).
 
+> **Sustituido por E3** ([authorization.md](authorization.md)): el issue 0077 reemplaza la implementación provisional por la ACL heredable sin cambiar el contrato ni a los llamantes (desaparece la regla 6 y con ella el riesgo aceptado); 0078 fija los filtros de Tokens, Dispositivos y clientes OAuth; 0081 y 0082 cambian `StorageAdministrationPolicy` por `IAdministrationScope` (admin asignado) y añaden `CreatedByUserId` a `SpaceCreated` ([authorization.md §12.2](authorization.md#122-storage-issues-0081-y-0082)).
+
 ### 5.2 Tabla de casos de uso
 
 | Caso de uso | Entrada | Salida | Errores | Permiso requerido |

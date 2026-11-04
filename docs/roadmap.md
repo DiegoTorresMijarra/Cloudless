@@ -14,7 +14,7 @@ Reglas:
 | Fase 0 | Esqueleto de la solución, tests de arquitectura, CI, compose, backlog de spikes y E0 | Hecha (PR #1) | [spikes y E0](../issues/README.md) |
 | **E0** Fundaciones | Solución, CI con DinD, tests de arquitectura, compose, observabilidad | Hecha salvo 0011–0015 | [00-fundaciones](../issues/README.md#e0-fundaciones-00-fundaciones) |
 | **E1** Identidad | Usuarios, roles globales, login PWA (Authorization Code + PKCE), invitaciones, vinculación de Dispositivos, tokens con scopes, clientes OAuth, auditoría mínima | Especificada (PR #2); implementación pendiente | [01-identidad](../issues/README.md#e1-identidad-01-identidad) · [módulo](modules/identity.md) |
-| **E2** Almacenamiento | Espacios, árbol de Nodos, `IBlobStore`, Versiones, papelera, retención, GC, cuotas, miniaturas de imágenes; borrado definitivo de usuarios y reasignación de propiedad | Especificada (PR #NN); implementación pendiente | [02-almacenamiento](../issues/README.md#e2-almacenamiento-02-almacenamiento) · [módulo](modules/storage.md) |
+| **E2** Almacenamiento | Espacios, árbol de Nodos, `IBlobStore`, Versiones, papelera, retención, GC, cuotas, miniaturas de imágenes; borrado definitivo de usuarios y reasignación de propiedad | Especificada (PR #3); implementación pendiente | [02-almacenamiento](../issues/README.md#e2-almacenamiento-02-almacenamiento) · [módulo](modules/storage.md) |
 | **E3** Autorización | Grupos, ACL heredable, admin delegado (`AdminAssignment`), auditoría completa | Pendiente | - |
 | **E4** Ingesta y protocolo de backup | Manifiestos, tus, verificación de hash, Jobs y Ejecuciones en el servidor | Pendiente | - |
 | **E5** PWA | Explorador, Versiones, papelera, administración por rol, Jobs | Pendiente | - |

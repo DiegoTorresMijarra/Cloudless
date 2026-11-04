@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # S4 - verify that a host directory bind-mounted with rslave shows mounts created AFTER the container started.
+# The bind mount is read-write: per ADR-0019 the server writes the export to the disk.
 # Usage: verify-in-container.sh [host_dir=/media] [seconds=120]
 # Plug / unplug the USB disk (or run simulate-hotplug.sh) while this is running.
 set -euo pipefail
@@ -9,7 +10,7 @@ name="s4-probe-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 
 docker run -d --name "$name" \
-  --mount "type=bind,source=$dir,target=/media,readonly,bind-propagation=rslave" \
+  --mount "type=bind,source=$dir,target=/media,bind-propagation=rslave" \
   alpine:3 sleep "$((secs + 10))" >/dev/null
 echo "container $name started with $dir -> /media (rslave); polling for $secs s"
 prev=""

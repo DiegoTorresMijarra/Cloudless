@@ -67,13 +67,14 @@ services:
   # Spike S4 / ADR-0019: external disks plugged into the host, visible inside the container with
   # rslave propagation so hot-plugged volumes appear without restarting. Uncomment on the real
   # laptop when the server service exists (see issues/00-spikes/ S4).
+  # The mount MUST be read-write: the server writes the export to the disk (ADR-0019:
+  # DeviceCloud-Export/..., .devicecloud/manifest.sqlite, .devicecloud/trash/).
   #
   # devicecloud-server:
   #   volumes:
   #     - type: bind
   #       source: ${EXTERNAL_DISKS_DIR:-/media}
   #       target: /media
-  #       read_only: true
   #       bind:
   #         propagation: rslave
 

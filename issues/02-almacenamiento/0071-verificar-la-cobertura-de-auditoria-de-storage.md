@@ -52,7 +52,7 @@ Escenario: sin datos sensibles
 | Arquitectura | Constantes de auditoría sin usar |
 
 ## Notas de diseño
-- Volumen de `storage.version.created` en backups grandes: [Q43](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+- `storage.version.created` se audita una vez por Versión, también en backups grandes (decisión del usuario en [Q43](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Agregarla por Ejecución solo se hará si las mediciones de volumen lo exigen (E3/E4); no es parte de este issue.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

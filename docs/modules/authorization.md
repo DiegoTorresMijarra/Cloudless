@@ -604,7 +604,7 @@ Decisión del usuario: todas las denegaciones se auditan, pero las repetidas del
 
 ### 8.5 Retención
 
-`PurgeExpiredAudit` (diario, issue 0098) borra por lotes las entradas con `LastAt < ahora − AuditRetentionDays` (365 días por defecto, configurable: decisión del usuario «retención configurable»; valor: decisión local) y deja una entrada agregada `audit.retention.applied`. El borrado usa un puerto interno de `Audit.Application` (`IAuditMaintenance`), no `IAuditLog`. Relación con [Q43](../research/04-handoff-especificador.md#preguntas-abiertas) (volumen de `storage.version.created`): la retención acota el crecimiento; el resumen por Ejecución sigue pendiente para E4.
+`PurgeExpiredAudit` (diario, issue 0098) borra por lotes las entradas con `LastAt < ahora − AuditRetentionDays` (365 días por defecto, configurable: decisión del usuario «retención configurable»; valor: decisión local) y deja una entrada agregada `audit.retention.applied`. El borrado usa un puerto interno de `Audit.Application` (`IAuditMaintenance`), no `IAuditLog`. Relación con [Q43](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta: `storage.version.created` se audita por Versión): la retención acota el crecimiento; agregar por Ejecución solo se hará en E4 si las mediciones de volumen lo exigen.
 
 Esquema ampliado de `audit.audit_entries` **(decisión local)**: se añaden las columnas `Outcome`, `TargetId`, `SourceAddress` (antes dentro de `Details`, identity.md §3.3), `SpaceId`, `PrincipalUserId`, `AggregationKey?`, `WindowStart?`, `RepeatCount` (1 por defecto) y `LastAt`, con índices por `At`, `(SpaceId, At)`, `(PrincipalUserId, At)` y `(TargetId, At)`. La migración copia los valores de `Details` a las columnas nuevas. `AuditRecord` gana la propiedad opcional `SpaceId` (aditiva, `init`).
 
@@ -727,6 +727,6 @@ Columnas, agregación, retención y consulta de §8.3–§8.5. `IAuditLog` manti
 |---|---|
 | [Q25](../research/04-handoff-especificador.md#preguntas-abiertas) / [Q26](../research/04-handoff-especificador.md#preguntas-abiertas) | Acciones sensibles denegadas a Tokens y `OAuthClient`; con qué principal se ejecuta una acción aprobada lo decide E8 |
 | [Q38](../research/04-handoff-especificador.md#preguntas-abiertas) | Si se permite mover entre Espacios, `NodeAcl.SpaceId` y las asignaciones por Espacio tendrán que actualizarse |
-| [Q43](../research/04-handoff-especificador.md#preguntas-abiertas) | La retención de auditoría acota el volumen; el resumen por Ejecución es de E4 |
+| [Q43](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: auditoría por Versión; la retención acota el volumen y el resumen por Ejecución solo llegará en E4 si las mediciones lo exigen |
 | [Q49](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: la Sesión `Device` no ejerce acciones sensibles, tampoco en su `DeviceRoot` (regla firme, 0078) |
 | [Q50](../research/04-handoff-especificador.md#preguntas-abiertas)–[Q63](../research/04-handoff-especificador.md#preguntas-abiertas) | Preguntas nuevas de E3, con su propuesta por defecto aplicada |

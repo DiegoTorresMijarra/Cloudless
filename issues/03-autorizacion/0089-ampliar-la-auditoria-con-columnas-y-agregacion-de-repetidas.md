@@ -21,7 +21,7 @@ E1 creó un `IAuditLog` mínimo (0020) y dejó para E3 la consulta y la retenci�
 - `IAuditLog` sigue sin operaciones de modificación ni de borrado.
 
 ## Fuera de alcance
-- Retención (0098). Consulta por API (0090). Resumen de auditoría por Ejecución de backup ([Q43](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), E4). Outbox (descartado en Q36).
+- Retención (0098). Consulta por API (0090). Resumen de auditoría por Ejecución de backup: [Q43](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta) mantiene la auditoría por Versión y solo lo añadirá E4 si las mediciones de volumen lo exigen; `storage.version.created` no entra en la lista de acciones agregadas. Outbox (descartado en Q36).
 
 ## Criterios de aceptación
 ```gherkin

@@ -693,7 +693,7 @@ Constantes en `Storage.Contracts` (`StorageAuditActions`). Todas llevan principa
 | `storage.node.created` / `storage.node.moved` / `storage.node.renamed` | Árbol | Cualquiera |
 | `storage.node.trashed` / `storage.node.restored` / `storage.node.purged` / `storage.trash.emptied` | Papelera | Cualquiera |
 | `storage.trash.expired` | Purga por caducidad (agregada por pasada) | Sistema |
-| `storage.version.created` | Alta de Versión (también por backup, [Q43](../research/04-handoff-especificador.md#preguntas-abiertas)) | Usuario / Dispositivo / Token |
+| `storage.version.created` | Alta de Versión, una entrada por Versión (también por backup; decisión del usuario en [Q43](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) | Usuario / Dispositivo / Token |
 | `storage.version.restored` / `storage.version.deleted` | Restauración y borrado manual | Usuario / Token |
 | `storage.versioning_override.set` / `storage.versioning_override.removed` | Overrides por carpeta | Usuario |
 | `storage.retention.applied` | Pasada de retención (agregada) | Sistema |

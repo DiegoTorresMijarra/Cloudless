@@ -89,6 +89,7 @@ DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=
 | Pregunta | Qué hacer al implementar |
 |---|---|
 | ~~Q49~~ **Resuelta** (Sesión `Device` sin acciones sensibles) | Regla firme: una Sesión `Device` no ejerce `share`, `admin` ni `token.issue`, tampoco en su `DeviceRoot` (0078; ya la aplica la política provisional de 0049). No hace falta aislarla para poder quitarla |
+| ~~Q43~~ **Resuelta** (auditoría por Versión) | `storage.version.created` sigue siendo una entrada por Versión y no entra en la lista de acciones agregadas de 0089; no añadas resumen por Ejecución (E4, solo si las mediciones lo exigen) |
 
 ## Preguntas abiertas que siguen vivas y afectan a E3
 
@@ -109,7 +110,7 @@ DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=
 | Q61 (pertenencia a grupos gestionada por el admin sin `share` limitado) | Aceptar y auditar; no añadir comprobaciones sin preguntar |
 | Q62 (el admin puede tomar la cuenta de un usuario asignado o usar un «usuario títere») | Aceptar y auditar; no cambiar E1 |
 | Q63 (restablecer la herencia con `share` limitado) | Propuesta por defecto (0085) |
-| Q25 y Q26 (parte de E8), Q38, Q43 | No afectan a la implementación de E3 más allá de lo especificado |
+| Q25 y Q26 (parte de E8), Q38 | No afectan a la implementación de E3 más allá de lo especificado |
 | Q8, Q9, Q13, Q17 | Seguir el criterio por defecto que ya aplicaron E1 y E2 (contenido de `Contracts`, DTOs de la API en `DeviceCloud.Api`, ajustes por configuración) |
 
 Si al implementar una de estas propuestas ves un problema, pregúntame antes de desviarte.

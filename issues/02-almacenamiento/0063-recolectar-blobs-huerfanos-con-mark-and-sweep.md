@@ -1,0 +1,82 @@
+---
+id: 0063
+titulo: Recolectar Blobs huérfanos con mark and sweep y periodo de gracia
+epica: E2 Almacenamiento
+tipo: feature
+tamaño: M
+adrs: [ADR-0004, ADR-0005, ADR-0006]
+depende_de: [0060]
+estado: pendiente
+---
+
+## Contexto
+ADR-0004 exige un GC de Blobs con periodo de gracia y advierte del riesgo de perder datos. Decisión del usuario: mark and sweep que recalcula las referencias desde `FileVersion` (no se fía solo de `RefCount`), marca los huérfanos con fecha y los borra tras la gracia (7 días por defecto, configurable). Ver [storage.md §6.9](../../docs/modules/storage.md#69-gc-de-blobs-mark-and-sweep).
+
+## Alcance
+- Operaciones de GC de `IBlobIndex`: `CountReferencesAsync`, `MarkAsync`, `ListSweepCandidatesAsync`, `TryBeginDeleteAsync` (bloqueo de la fila, recuento bajo bloqueo, `Deleting`), `CompleteDeleteAsync`, `RecordStraysAsync`, `TryClaimStrayAsync`; tabla `StrayObject`.
+- Caso de uso `CollectGarbage`: mark (corrige `RefCount` y registra la deriva), sweep de huérfanos pasada la gracia, detección y borrado de objetos sueltos con `IBlobStore.ListAsync`.
+- Punto de extensión `IBlobHoldProvider` en `Storage.Contracts` (sin implementaciones en E2; [Q45](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Registro del trabajo en la infraestructura de 0060 (diario, después de retención y papelera) y tipo `gc` (`POST /api/admin/storage/maintenance/gc`).
+- Auditoría `storage.gc.completed` con estadísticas (marcados, desmarcados, borrados, bytes, sueltos, deriva).
+
+## Fuera de alcance
+- Test de propiedades con concurrencia (0064). Referencias de miniaturas (las añade 0066).
+
+## Criterios de aceptación
+```gherkin
+Escenario: un huérfano se borra pasada la gracia
+  Dado un Blob sin referencias porque su Versión fue reemplazada en un Espacio con el versionado desactivado
+  Cuando se ejecuta CollectGarbage hoy y de nuevo 8 días después
+  Entonces la primera vez queda marcado con OrphanedAt y la segunda se borra del motor y del índice
+
+Escenario: dentro de la gracia no se borra
+  Dado un Blob marcado hace 6 días
+  Cuando se ejecuta CollectGarbage
+  Entonces sigue en el motor y en el índice
+
+Escenario: re-referenciado durante la gracia
+  Dado un Blob marcado hace 3 días
+  Cuando se confirma una Versión que lo usa (deduplicación) y pasan 5 días más
+  Entonces CollectGarbage lo desmarca y no lo borra
+
+Escenario: RefCount incorrecto
+  Dado un Blob con RefCount 0 alterado a mano pero con una FileVersion que lo usa
+  Cuando se ejecuta CollectGarbage
+  Entonces no se marca, RefCount vuelve a 1 y la deriva queda en las estadísticas
+
+Escenario: objeto suelto
+  Dado un objeto en el motor sin fila en el índice
+  Cuando se ejecuta CollectGarbage hoy y 8 días después
+  Entonces la primera vez se anota en StrayObject y la segunda se borra
+
+Escenario: objeto suelto que se registra a tiempo
+  Dado un objeto suelto anotado hace 8 días
+  Cuando, justo antes del sweep, StoreBlobAsync registra su fila
+  Entonces el GC no lo borra
+
+Escenario: lanzamiento manual denegado
+  Dado un admin
+  Cuando llama a POST /api/admin/storage/maintenance/gc
+  Entonces responde 403 y se audita storage.access.denied
+
+Escenario: el motor falla al borrar
+  Dado un IBlobStore que falla en DeleteAsync
+  Cuando se ejecuta el sweep
+  Entonces la fila queda en Deleting, la siguiente pasada reintenta el borrado y ninguna Versión puede referenciar ese Blob mientras tanto
+```
+
+## Tests requeridos
+| Capa (ADR-0017) | Qué se prueba |
+|---|---|
+| Aplicación | `CollectGarbage` con fakes y reloj controlado: marca, gracia, desmarcado, sueltos, fallos del motor |
+| Integración | GC completo con PostgreSQL + FileSystem y `FakeTimeProvider` |
+
+## Notas de diseño
+- El GC no se fía de `RefCount`: lo corrige.
+- `ListAsync` sin paginación (ADR-0005); si el motor tiene millones de objetos, ver P2 de 0001 y [Q46](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+
+## Definición de hecho
+- [ ] Criterios de aceptación cubiertos por tests automatizados
+- [ ] Tests de arquitectura en verde
+- [ ] Documentación del módulo actualizada si cambia un contrato
+- [ ] Sin decisiones nuevas sin registrar (ADR o nota en el PR)

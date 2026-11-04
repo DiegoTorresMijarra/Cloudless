@@ -1,0 +1,77 @@
+---
+id: 0054
+titulo: Crear automáticamente el DeviceRoot de cada Dispositivo vinculado
+epica: E2 Almacenamiento
+tipo: feature
+tamaño: S
+adrs: [ADR-0007, ADR-0010, ADR-0011]
+depende_de: [0051, 0052]
+estado: pendiente
+---
+
+## Contexto
+Decisión del usuario: el `DeviceRoot` se crea automáticamente al vincular un Dispositivo o al crear un Job, bajo el destino indicado. Se aplica la propuesta de [Q18](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): el Dispositivo es de Identity y el `DeviceRoot` es un Nodo de Storage. Ver [storage.md §6.3](../../docs/modules/storage.md#63-deviceroot-automático).
+
+## Alcance
+- Caso de uso `EnsureDeviceRoot(deviceId, parentNodeId?)`, idempotente por (Espacio, Dispositivo): sin destino, bajo el Nodo raíz del Espacio personal del usuario del Dispositivo; nombre del Dispositivo con sufijo ` (2)`, ` (3)`… si colisiona.
+- Manejador de `DeviceLinked`.
+- Fachada `IDeviceRootProvisioning.EnsureDeviceRootAsync(principal, deviceId, parentNodeId)` para E4 (exige `backup.manage` sobre el padre y que el Dispositivo sea del usuario del principal).
+- `ReconcileWithIdentity` ampliado: Dispositivos activos sin ningún `DeviceRoot`.
+- Evento `DeviceRootCreated`; auditoría `storage.device_root.created`.
+
+## Fuera de alcance
+- Creación de Jobs (E4). Revincular el mismo Dispositivo ([Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+
+## Criterios de aceptación
+```gherkin
+Escenario: vincular un Dispositivo
+  Dado "lucia" con su Espacio personal
+  Cuando vincula el Dispositivo "Móvil de Lucía"
+  Entonces existe el DeviceRoot "Móvil de Lucía" con su DeviceId bajo la raíz del Espacio personal y se audita storage.device_root.created
+
+Escenario: el Dispositivo solo escribe en su DeviceRoot
+  Dado el Dispositivo vinculado
+  Cuando crea una carpeta en su DeviceRoot y otra en la raíz del Espacio personal
+  Entonces la primera responde 201 y la segunda 403 node_action_denied
+
+Escenario: nombre ocupado
+  Dado una carpeta "Móvil de Lucía" en la raíz del Espacio personal
+  Cuando se vincula un Dispositivo con ese nombre
+  Entonces el DeviceRoot se llama "Móvil de Lucía (2)"
+
+Escenario: destino indicado por un Job
+  Dado la carpeta "Familia/Backups" en la que "lucia" tiene backup.manage
+  Cuando se llama a EnsureDeviceRootAsync con ese padre
+  Entonces se crea un DeviceRoot del Dispositivo bajo "Backups", y una segunda llamada devuelve el mismo Nodo
+
+Escenario: permiso denegado en el destino
+  Dado una carpeta de un Espacio de "pablo" sin permisos para "lucia"
+  Cuando se llama a EnsureDeviceRootAsync con esa carpeta
+  Entonces el resultado es Denied y se audita storage.access.denied
+
+Escenario: Dispositivo ajeno
+  Dado un Dispositivo de "pablo"
+  Cuando "lucia" llama a EnsureDeviceRootAsync con él
+  Entonces el resultado es Denied
+
+Escenario: evento perdido
+  Dado un Dispositivo activo sin DeviceRoot
+  Cuando se reinicia el Host
+  Entonces la reconciliación lo crea
+```
+
+## Tests requeridos
+| Capa (ADR-0017) | Qué se prueba |
+|---|---|
+| Aplicación | Idempotencia, colisiones, permisos de la fachada |
+| Integración | Vinculación real (0028) → `DeviceRoot`; reconciliación tras reinicio |
+
+## Notas de diseño
+- Destino por defecto (Espacio personal) y nombre: propuesta de [Q44](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+- Renombrar o revocar el Dispositivo no cambia su `DeviceRoot` (decisión local).
+
+## Definición de hecho
+- [ ] Criterios de aceptación cubiertos por tests automatizados
+- [ ] Tests de arquitectura en verde
+- [ ] Documentación del módulo actualizada si cambia un contrato
+- [ ] Sin decisiones nuevas sin registrar (ADR o nota en el PR)

@@ -21,11 +21,11 @@ ADR-0004 no recoge nada de esto. Este ADR lo registra sin editar ADR-0004.
 
 ## Decisión
 **Opción B.**
-- **Política de versionado** = `(Enabled, MaxVersions, MaxAgeDays)`. Amplía la Política de retención del glosario con un interruptor de versionado. Por defecto: activada, 10 Versiones, 90 días (lo que se cumpla antes), editable por Espacio (Q7).
+- **Política de versionado** = `(Enabled, MaxVersions?, MaxAgeDays?)`. Amplía la Política de retención del glosario con un interruptor de versionado. `MaxVersions` y `MaxAgeDays` admiten null (sin límite por ese criterio), con los rangos de [storage.md §2.5](../modules/storage.md#25-política-de-versionado-retención-y-herencia). Por defecto: activada, 10 Versiones, 90 días (lo que se cumpla antes), editable por Espacio (Q7).
 - **Override por carpeta**: un `Folder` o `DeviceRoot` puede fijar su propia política, que **heredan todos los Nodos de su subárbol**. La política efectiva de un `File` es la del ancestro más cercano con override; si no hay ninguno, la del Espacio. El override sustituye la política completa, no campo a campo.
-- **La Versión actual nunca se purga por retención.** La retención (10 Versiones / 90 días por defecto) solo se aplica a las Versiones **anteriores**. La Versión actual solo desaparece cuando el `File` va a la Papelera y esta se vacía o caduca.
+- **La Versión actual nunca se purga por retención.** La retención (10 Versiones / 90 días por defecto) solo se aplica a las Versiones **anteriores**. La Versión actual solo desaparece en estos casos: cuando el `File` va a la Papelera y esta se vacía o caduca; cuando se elimina el Espacio que la contiene; o cuando, sin versionado, la reemplaza una Versión nueva (punto siguiente).
 - **Sin versionado** (`Enabled = false`), la nueva Versión **reemplaza** a la actual: la anterior se elimina y su Blob queda para el GC tras el periodo de gracia (ADR-0004).
-- **Cómputo de los días** (*propuesta pendiente de [Q40](../research/04-handoff-especificador.md#preguntas-abiertas), no decidida*): los 90 días se cuentan desde que la Versión **deja de ser la actual** (`SupersededAt`), no desde su subida. Si se contaran desde la subida, un fichero que no cambia en un año perdería su Versión anterior en cuanto se modificara. Si el usuario elige otra cosa en Q40, se ajusta este punto con un ADR nuevo.
+- **Cómputo de los días** (*propuesta pendiente de [Q40](../research/04-handoff-especificador.md#preguntas-abiertas), no decidida*): los 90 días se cuentan desde que la Versión **deja de ser la actual** (`SupersededAt`), no desde su subida. Si se contaran desde la subida, un fichero que no cambia en un año perdería su Versión anterior en cuanto se modificara. Si el usuario elige otra cosa en Q40, este punto se ajusta antes de aceptar el ADR; una vez aceptado, haría falta un ADR nuevo.
 - La caducidad de la **Papelera** (`TrashDays`, 30 días por defecto) sigue siendo solo por Espacio, sin override por carpeta.
 
 ## Consecuencias

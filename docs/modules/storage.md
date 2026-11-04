@@ -29,7 +29,7 @@
 | Tools MCP sobre el árbol (`delete_node`, `restore_version`…) y confirmación con MRTR | E8 |
 | Avisos al usuario (cuota al 80 %, disco lleno) | Notifications, E9 (Storage solo publica `QuotaThresholdReached`) |
 | Export a disco externo y réplica | E10 y E11 (consumen eventos y fachadas de Storage) |
-| El Dispositivo como principal (vinculación, credencial, revocación) | Identity, E1 ([Q18](../research/04-handoff-especificador.md#preguntas-abiertas): se aplica la propuesta por defecto) |
+| El Dispositivo como principal: credencial y estado (vinculación, revocación, `relink_required`) | Identity, E1. Lo operativo (Jobs, Ejecuciones, última conexión) es de Backup, E4; Storage solo guarda el `DeviceRoot` como Nodo y se comunica con ambos por `Contracts` ([Q18](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
 | Mover Nodos entre Espacios distintos | Fuera de E2 ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Consulta y retención de la auditoría | Audit, E3 |
 | Edición de los ajustes desde la PWA | Settings ([Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
@@ -797,7 +797,6 @@ MCP: E2 no expone tools. Las de ADR-0009 sobre el árbol (`list_nodes`, `get_ver
 |---|---|
 | [Q8](../research/04-handoff-especificador.md#preguntas-abiertas) | Se aplica la propuesta por defecto al contenido de `Storage.Contracts` |
 | [Q9](../research/04-handoff-especificador.md#preguntas-abiertas) | Los DTOs de la API REST viven en `DeviceCloud.Api` hasta que se decida; el protocolo con clientes (manifiestos) es de E4 |
-| [Q18](../research/04-handoff-especificador.md#preguntas-abiertas) | Se aplica la propuesta: el Dispositivo es de Identity; el `DeviceRoot` es un Nodo de Storage creado al recibir `DeviceLinked` |
 | [Q24](../research/04-handoff-especificador.md#preguntas-abiertas) | Los `scopeNodeIds` de un Token se evalúan en E2 (§5.1), pero su validación en la emisión sigue pendiente de E3 |
 | [Q34](../research/04-handoff-especificador.md#preguntas-abiertas) | Revincular un Dispositivo crea otro `DeviceRoot` hasta que se decida |
 | P1 y P2 del issue 0001 | Semántica de "no encontrado" y listado del motor ([Q46](../research/04-handoff-especificador.md#preguntas-abiertas)) |

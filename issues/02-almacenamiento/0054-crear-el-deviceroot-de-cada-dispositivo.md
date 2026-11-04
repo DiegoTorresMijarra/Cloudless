@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: el `DeviceRoot` se crea automáticamente al vincular un Dispositivo o al crear un Job, bajo el destino indicado. Se aplica la propuesta de [Q18](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): el Dispositivo es de Identity y el `DeviceRoot` es un Nodo de Storage. Ver [storage.md §6.3](../../docs/modules/storage.md#63-deviceroot-automático).
+Decisión del usuario: el `DeviceRoot` se crea automáticamente al vincular un Dispositivo o al crear un Job, bajo el destino indicado. Por [Q18](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): la credencial y el estado del Dispositivo son de Identity, lo operativo es de Backup (E4) y el `DeviceRoot` es un Nodo de Storage. Ver [storage.md §6.3](../../docs/modules/storage.md#63-deviceroot-automático).
 
 ## Alcance
 - Caso de uso `EnsureDeviceRoot(deviceId, parentNodeId?)`, idempotente por (Espacio, Dispositivo): sin destino, bajo el Nodo raíz del Espacio personal del usuario del Dispositivo; nombre del Dispositivo con sufijo ` (2)`, ` (3)`… si colisiona.

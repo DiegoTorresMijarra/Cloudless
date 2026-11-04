@@ -22,12 +22,14 @@
 |---|---|
 | Decidir si un principal puede hacer una acción sobre un Nodo (ACL, herencia, intersección de scopes con el usuario) | Authorization, E3 |
 | Asignar espacios y usuarios a un admin (`AdminAssignment`) y grupos | Authorization, E3 |
-| Crear el `DeviceRoot` de un Dispositivo, Jobs y Ejecuciones | Storage (E2) y Backup (E4). Ver [Q18](../research/04-handoff-especificador.md#preguntas-abiertas) |
+| Lo operativo del Dispositivo: Jobs, Ejecuciones, su `DeviceRoot` y su última conexión al protocolo de backup | Backup (E4); el `DeviceRoot` es un Nodo de Storage (E2). Ver la frontera más abajo ([Q18](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Reasignación de la propiedad de los Espacios de un usuario desactivado | Storage, E2. En el MVP no hay borrado definitivo de usuarios: solo se desactivan ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Consulta y retención de la auditoría | Audit, E3 |
 | Tools MCP, confirmación humana y flujo de aprobación (Approvals) | E8. Las acciones sensibles nunca se conceden por Token ni por OAuth a clientes de IA (§6.8, [Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Edición de los ajustes desde la PWA | Settings (sin épica, ver [Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Cliente de vinculación en el agente PC y en Android | E6, E7 |
+
+**Frontera del Dispositivo** (decisión del usuario en [Q18](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): la **credencial** y el **estado** del Dispositivo (identidad, vinculación, revocación, `relink_required`) viven en Identity. Lo **operativo** (Jobs, Ejecuciones, `DeviceRoot` y última conexión del agente al protocolo de backup) vive en Backup (E4), que referencia el `DeviceId`. El `DeviceRoot` es un Nodo de Storage. Los módulos se comunican por `Contracts`: eventos `DeviceLinked` y `DeviceRevoked` y consultas `IIdentityQueries.GetDeviceSummaryAsync` / `ListActiveDevicesAsync`. `Device.LastSeenAt` de Identity es el último uso de la credencial (refresco) y sirve para la gestión de seguridad; la última conexión operativa es de Backup **(interpretación del agente)**.
 
 ### Términos del módulo
 

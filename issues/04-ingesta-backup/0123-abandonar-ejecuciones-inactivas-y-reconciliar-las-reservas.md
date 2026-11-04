@@ -1,0 +1,73 @@
+---
+id: 0123
+titulo: Abandonar Ejecuciones inactivas, reconciliar las reservas y purgar las entradas antiguas
+epica: E4 Ingesta y protocolo de backup
+tipo: feature
+tamaño: M
+adrs: [ADR-0002, ADR-0004, ADR-0013]
+depende_de: [0060, 0102, 0119]
+estado: pendiente
+---
+
+## Contexto
+Decisión del usuario: sin actividad en 6 h (propuesta local), la Ejecución pasa a `Abandoned`, se liberan sus reservas de cuota y caducan sus subidas. Sin outbox (Q36), Backup necesita además reconciliar las reservas de Storage y las subidas de Ingest de Ejecuciones que ya terminaron. Ver [backup.md §6.12](../../docs/modules/backup.md#612-trabajos-periódicos) y [§6.13](../../docs/modules/backup.md#613-intercalados-de-concurrencia) (C6, C15).
+
+## Alcance
+- Trabajos en `DeviceCloud.Jobs` con `IBackupMaintenanceLock` y `BackupMaintenanceRun`:
+  - `AbandonInactiveRuns` (cada 15 min): Ejecuciones activas cuya última actividad —`max(LastActivityAt, IIngestQueries.GetLastActivityAsync(runId))`— es anterior a `RunInactivityTimeout` → `Abandoned`, con `RunTerminator`.
+  - `ReconcileReservations` (cada hora): `ListActiveQuotaReservationsAsync(BackupRun)`; libera (motivo `Reconciled`) las de Ejecuciones terminales o inexistentes; repite `CancelAsync` en Ingest para las Ejecuciones terminales con subidas no terminales.
+  - `PurgeRunEntries` (cada 24 h): borra las entradas y lotes de Ejecuciones terminadas hace más de `RunEntryRetentionDays`; conserva `Stats` y `RunIssue`.
+- Prórroga de la reserva por Backup con la actividad (`ExtendQuotaReservationAsync` cuando le queda menos de la mitad).
+- `POST /api/admin/backup/maintenance/{kind}` (solo `superadmin` en sesión interactiva; `409 maintenance_already_running`) y `GET /api/admin/backup/maintenance`.
+
+## Fuera de alcance
+- Caducidad de recursos tus y limpieza del staging (0124). Jobs atrasados (0125).
+
+## Criterios de aceptación
+```gherkin
+Escenario: Ejecución abandonada
+  Dado una Ejecución en Uploading sin actividad en Backup ni en Ingest desde hace 7 h, con una reserva y 2 subidas Receiving
+  Cuando corre AbandonInactiveRuns
+  Entonces queda Abandoned, la reserva queda Released, las subidas quedan Cancelled con el staging borrado y se publica BackupRunFailed
+
+Escenario: una subida larga mantiene viva la Ejecución
+  Dado una Ejecución sin peticiones de Backup desde hace 7 h pero con un PATCH hace 10 minutos
+  Cuando corre AbandonInactiveRuns
+  Entonces la Ejecución sigue activa
+
+Escenario: subida que termina después del Abandoned
+  Dado una finalización en curso pausada antes del alta (gancho) y la Ejecución que pasa a Abandoned
+  Cuando la finalización continúa
+  Entonces o la subida queda Cancelled sin Versión, o la Versión se crea con la regla normal de cuota y Stats.lateCommits suma 1; nunca se supera la cuota
+
+Escenario: error, reserva huérfana
+  Dado una Ejecución Completed cuya reserva sigue Active (liberación perdida, simulada en el harness)
+  Cuando corre ReconcileReservations
+  Entonces la reserva queda Released con motivo Reconciled
+
+Escenario: purga de entradas antiguas
+  Dado una Ejecución terminada hace 31 días con 500 entradas
+  Cuando corre PurgeRunEntries
+  Entonces sus entradas y lotes se borran y su informe sigue disponible
+
+Escenario: permiso denegado al lanzar un trabajo a mano
+  Dado un admin
+  Cuando llama a POST /api/admin/backup/maintenance/abandon-runs
+  Entonces responde 403 y se audita backup.access.denied
+```
+
+## Tests requeridos
+| Capa (ADR-0017) | Qué se prueba |
+|---|---|
+| Aplicación | Trabajos con fakes y reloj controlado |
+| Integración | PostgreSQL + Storage + Ingest reales con `TimeProvider` controlado: abandono, actividad de Ingest, reserva huérfana, purga |
+
+## Notas de diseño
+- Intervalos y retención de entradas: propuestas locales (backup.md §9).
+- Storage tiene su propia caducidad de reservas (0102) como red de seguridad.
+
+## Definición de hecho
+- [ ] Criterios de aceptación cubiertos por tests automatizados
+- [ ] Tests de arquitectura en verde
+- [ ] Documentación del módulo actualizada si cambia un contrato
+- [ ] Sin decisiones nuevas sin registrar (ADR o nota en el PR)

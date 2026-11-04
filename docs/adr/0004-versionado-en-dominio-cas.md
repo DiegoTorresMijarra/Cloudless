@@ -1,6 +1,6 @@
 # ADR-0004: Versionado en el dominio sobre almacenamiento direccionado por contenido
 
-- Estado: Propuesto
+- Estado: Aceptado
 - Fecha: 2026-11-04
 
 ## Contexto y problema

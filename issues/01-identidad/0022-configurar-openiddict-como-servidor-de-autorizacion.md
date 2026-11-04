@@ -17,11 +17,11 @@ ADR-0008 fija OpenIddict 7.x embebido detrás de `IIdentityProvider`. Este issue
 - Adaptador `DeviceCloud.Adapters.Identity.OpenIddict`: servidor OpenIddict (última 7.x parcheada) con almacenes EF Core en el esquema `identity` con prefijo `oidc_` y migraciones propias; endpoints `/connect/authorize`, `/connect/token`, `/connect/revoke`, `/connect/userinfo` y metadatos en modo *passthrough*.
 - Solo Authorization Code con PKCE `S256` obligatorio y `refresh_token`; flujo implícito, *password grant* y *client credentials* deshabilitados.
 - Duraciones de tokens desde `IIdentitySettings` (0019); refresh tokens rotatorios.
-- Claves de firma y cifrado generadas en el primer arranque y persistidas protegidas con Data Protection; el anillo de claves de Data Protection persistido en PostgreSQL ([Q28](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Claves de firma y cifrado generadas en el primer arranque y persistidas protegidas con Data Protection; el anillo de claves de Data Protection persistido en PostgreSQL con `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore` (decisión del usuario en [Q28](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta: dependencia aprobada). Si el dump de BD del export (ADR-0019) excluye o cifra esas tablas lo decide E10.
 - Siembra al arrancar de los clientes de primera parte `devicecloud-pwa` (con una `redirect_uri` por cada `PublicUrls`) y `devicecloud-agent`.
 - Validación de access tokens con OpenIddict Validation local y comprobación de la autorización en BD (revocación inmediata), **registrada por el adaptador** (`AddOpenIddictIdentity()`); el *policy scheme* por prefijo del bearer (§6.1) se compone en el **Host**. `DeviceCloud.Api` no referencia OpenIddict. Claims `sub`, `dc_role` (informativo), `dc_kind`, `dc_device`, `dc_session`, `dc_stamp`.
 - `ICurrentPrincipalAccessor` en `DeviceCloud.Api` que construye `CurrentPrincipal` (Identity.Contracts) a partir de los claims, incluido `SessionKind` desde `dc_kind` (`Pwa`, `Device`, `OAuthClient`). Con él, la autorización deniega las acciones sensibles a las Sesiones `OAuthClient` ([Q26](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
-- Paquetes de OpenIddict y de Data Protection con EF Core en el CPM.
+- Paquetes de OpenIddict y `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore` (aprobado en Q28) en el CPM.
 
 ## Fuera de alcance
 - Login con contraseña y cookie (0023), Sesiones y reutilización (0024), grant de vinculación (0028), clientes de terceros (0032).

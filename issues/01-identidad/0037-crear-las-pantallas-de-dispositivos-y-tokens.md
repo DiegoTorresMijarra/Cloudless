@@ -13,7 +13,7 @@ estado: pendiente
 Los usuarios vinculan Dispositivos y emiten Tokens desde la PWA (ADR-0008). Los admins consultan y revocan los de los usuarios que gestionan. Ver [identity.md §10.5 y §10.6](../../docs/modules/identity.md#105-dispositivos).
 
 ## Alcance
-- `/devices`: listado propio, botón "Vincular dispositivo" que muestra el código `XXXX-XXXX` con cuenta atrás hasta su caducidad y la URL del servidor a introducir; renombrar y revocar con confirmación; estado `relink_required` tras una reutilización con botón "Revincular", que pide un código de revinculación para ese Dispositivo (`POST /api/devices/link-codes` con `{deviceId}`, 0029) y lo muestra igual que el de vinculación; el Dispositivo revinculado sigue siendo el mismo en la lista ([Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Al pulsar "Vincular dispositivo" con algún Dispositivo en `relink_required`, aviso de que, si es el mismo equipo, debe usarse "Revincular" para no dejar el antiguo abandonado.
+- `/devices`: listado propio, botón "Vincular dispositivo" que muestra el código `XXXX-XXXX` con cuenta atrás hasta su caducidad y la URL del servidor a introducir; renombrar y revocar con confirmación; estado `relink_required` tras una reutilización con botón "Revincular", que pide un código de revinculación para ese Dispositivo (`POST /api/devices/link-codes` con `{deviceId}`, 0029) y lo muestra igual que el de vinculación; el Dispositivo revinculado sigue siendo el mismo en la lista ([Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Junto a "Revincular", aviso fijo: «Si sospechas un robo, revoca el Dispositivo en lugar de revincularlo», porque un código de revinculación da acceso a todo su `DeviceRoot` y la `reuse_detected` que lo dejó en `relink_required` puede ser señal de robo ([Q65](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Al pulsar "Vincular dispositivo" con algún Dispositivo en `relink_required`, aviso de que, si es el mismo equipo, debe usarse "Revincular" para no dejar el antiguo abandonado.
 - `/tokens`: listado propio; formulario de emisión (nombre, tipo, acciones del catálogo sin `share`, `admin` ni `token.issue`, identificadores de Nodo, caducidad obligatoria con máximo); diálogo que muestra el token **una sola vez** con botón de copiar; revocación con confirmación.
 - Vista de administración de Dispositivos y Tokens de un usuario (desde el detalle de 0036) para `superadmin` y `admin`.
 
@@ -36,6 +36,11 @@ Escenario: revincular un Dispositivo en relink_required (Q34)
   Dado "diego" en /devices con el Dispositivo "Portátil" en relink_required (fixture)
   Cuando pulsa "Revincular" en "Portátil" y un cliente de prueba canjea por HTTP el código mostrado
   Entonces al refrescar la lista sigue habiendo un único "Portátil", ahora activo, y no aparece ningún Dispositivo nuevo
+
+Escenario: aviso de posible robo junto a Revincular (Q65)
+  Dado "diego" en /devices con el Dispositivo "Portátil" en relink_required
+  Cuando ve la fila de "Portátil"
+  Entonces junto a "Revincular" aparece el aviso «Si sospechas un robo, revoca el Dispositivo en lugar de revincularlo» y el botón de revocar está disponible
 
 Escenario: Revincular no se ofrece fuera de relink_required
   Dado "diego" con un Dispositivo activo y otro revocado

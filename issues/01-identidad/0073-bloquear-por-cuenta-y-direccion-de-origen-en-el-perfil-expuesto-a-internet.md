@@ -5,7 +5,7 @@ epica: E1 Identidad
 tipo: feature
 tamaño: M
 adrs: [ADR-0018, ADR-0008]
-depende_de: [0019, 0023, 0027, 0036]
+depende_de: [0012, 0019, 0023, 0027, 0036]
 estado: pendiente
 ---
 
@@ -16,12 +16,12 @@ Decisión del usuario en [Q32](../../docs/research/04-handoff-especificador.md#p
 
 La otra mitad de Q32 es la recuperación fuera de banda del superadmin (issue 0040). Ver [identity.md §2.3, §8 y §9](../../docs/modules/identity.md#9-seguridad).
 
-**Precondición: [Q35](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) resuelta.** La dirección de origen detrás del proxy sale de `ForwardedHeaders`. Si el Host confiara en un `X-Forwarded-For` que el cliente puede falsificar, el bloqueo por par no protegería nada y solo quedaría la capa por cuenta, con su umbral alto. Por eso este issue no se implementa ni se documenta para producción hasta que Q35 fije qué proxies son de confianza. Al implementarlo, el Host no arranca con `AccountAndSourceAddress` si la configuración de proxies de confianza que decida Q35 está vacía.
+**Precondición cumplida: [Q35](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) resuelta.** La dirección de origen detrás del proxy sale de `ForwardedHeaders`, que el issue 0012 deja **desactivado por defecto** y, con el perfil `proxy` (Caddy), activado **solo** para los proxies declarados en configuración (`KnownProxies`/`KnownNetworks`). Si el Host confiara en un `X-Forwarded-For` que el cliente puede falsificar, el bloqueo por par no protegería nada y solo quedaría la capa por cuenta, con su umbral alto. Por eso el Host no arranca con `AccountAndSourceAddress` salvo que `Network:ForwardedHeaders:Enabled = true` y la lista de proxies de confianza (`KnownProxies` y `KnownNetworks`) no esté vacía (misma regla en identity.md §9 y en 0012).
 
 ## Alcance
 - Ajustes en `IIdentitySettings` (0019):
   - `LockoutScope`: `Account` (por defecto, perfiles LAN y VPN) o `AccountAndSourceAddress` (perfil Internet). ADR-0018 dice que la aplicación no depende del perfil, así que el modo se elige por configuración. `deploy/README.md` indica que el perfil Internet debe fijar `Identity__LockoutScope=AccountAndSourceAddress`.
-  - `AccountLockoutThresholdInternet`: umbral de la capa por cuenta en ese modo. **50 por defecto, rango 20–500; propuesta local, no decisión del usuario.**
+  - `AccountLockoutThresholdInternet`: umbral de la capa por cuenta en ese modo. **50 por defecto, configurable (valor confirmado por el usuario); rango 20–500 (decisión local).**
 - **Dirección de origen normalizada**:
   - IPv4 completa.
   - IPv6 recortada a su prefijo **/64**, para que una sola máquina con un /64 no disponga de 2^64 pares.
@@ -51,8 +51,8 @@ La otra mitad de Q32 es la recuperación fuera de banda del superadmin (issue 00
 - Auditoría: `identity.user.locked` con `SourceAddress` y `Details.scope` (`account` o `account_and_source`); `identity.user.unlocked` sin cambios.
 
 ## Fuera de alcance
-- Cambiar el umbral de 5, la duración o la política de contraseñas ([Q15](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
-- Decidir la configuración de `ForwardedHeaders` y los proxies de confianza (Q35, precondición).
+- Cambiar el umbral de 5 o la duración. La política de contraseñas ya sigue NIST SP 800-63B ([Q15](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; issue 0018) y no cambia el bloqueo.
+- Configurar `ForwardedHeaders` y los proxies de confianza: lo hace el issue 0012 (Q35, resuelta).
 - Retardo creciente entre intentos (alternativa no elegida).
 - Comando de recuperación (0040).
 
@@ -123,10 +123,10 @@ Escenario: configuración no válida
   Cuando arranca el Host
   Entonces no arranca y el mensaje nombra el ajuste
 
-Escenario: modo Internet sin proxies de confianza (pendiente de Q35)
-  Dado LockoutScope = AccountAndSourceAddress y vacía la lista de proxies de confianza que defina Q35
+Escenario: modo Internet sin proxies de confianza (Q35)
+  Dado LockoutScope = AccountAndSourceAddress y, o bien ForwardedHeaders desactivado, o bien activado con KnownProxies y KnownNetworks vacías
   Cuando arranca el Host
-  Entonces no arranca y el mensaje indica que ese modo exige proxies de confianza
+  Entonces no arranca y el mensaje indica que ese modo exige ForwardedHeaders activado con proxies de confianza
 ```
 
 ## Tests requeridos
@@ -134,16 +134,16 @@ Escenario: modo Internet sin proxies de confianza (pendiente de Q35)
 |---|---|
 | Dominio | `LoginLockout` y las dos capas: umbrales, duración, reinicio con un login correcto, contador a 0 al bloquearse, sin comprobación ni conteo durante el bloqueo; normalización de direcciones (IPv4, IPv6 /64, IPv4 mapeada) |
 | Aplicación | `AuthenticatePassword` y `ChangeOwnPassword` en ambos modos con fakes; orden de comprobaciones y verificación contra el hash ficticio en los caminos bloqueados (un fake de `IPasswordHasher` cuenta las llamadas); la operación de desbloqueo limpia pares y cuenta para todos sus llamantes (`UnlockUser`, `AcceptInvitation`; `RecoverAccess` si 0040 ya existe); auditoría con dirección y `scope` |
-| Integración | PostgreSQL (Testcontainers) y `WebApplicationFactory` simulando direcciones IPv4 e IPv6; migración; incrementos atómicos con peticiones concurrentes; barrido periódico; partición del límite de peticiones por /64; `lockedSourceCount`; validación de ajustes al arrancar (el escenario sin proxies de confianza se activa cuando Q35 fije el ajuste) |
+| Integración | PostgreSQL (Testcontainers) y `WebApplicationFactory` simulando direcciones IPv4 e IPv6; migración; incrementos atómicos con peticiones concurrentes; barrido periódico; partición del límite de peticiones por /64; `lockedSourceCount`; validación de ajustes al arrancar, incluido el modo Internet sin proxies de confianza |
 | E2E (Playwright) | Detalle de usuario con "Bloqueado desde N direcciones" y desbloqueo |
 
 ## Notas de diseño
-- La dirección de origen es la que da ASP.NET Core (`HttpContext.Connection.RemoteIpAddress`) tras `ForwardedHeaders`. Depende de cómo se resuelva Q35:
+- La dirección de origen es la que da ASP.NET Core (`HttpContext.Connection.RemoteIpAddress`) tras `ForwardedHeaders` (0012). Por qué importa la configuración de Q35:
   - Si todas las peticiones llegan con la IP del proxy, la capa por par se reduce a un único cubo: un tercero vuelve a bloquear al usuario desde "una" dirección, como en el modo `Account`.
   - Si se confía en un `X-Forwarded-For` falsificable, la capa por par y el límite de peticiones por dirección quedan anulados y solo protege la capa por cuenta, con su umbral alto. Es **peor** que el modo `Account`; de ahí la precondición.
 - **Por qué hace falta la capa por cuenta**: el límite de peticiones es también por dirección (identity.md §8), así que **no** frena a un atacante con muchas direcciones. Lo que lo acota es el umbral por cuenta: como mucho `AccountLockoutThresholdInternet` fallos **seguidos** (sin un login correcto ni un desbloqueo de por medio), sea cual sea el número de direcciones; al alcanzarlo, la cuenta se bloquea durante `LockoutDuration` y el contador vuelve a 0. **No es un límite por unidad de tiempo** (corrección de la revisión del PR #4, N6): cada login correcto del usuario legítimo pone el contador a 0, así que un atacante paciente puede repartir sus intentos entre los logins del usuario. Sin logins correctos, el ritmo máximo es `AccountLockoutThresholdInternet` intentos por ciclo de bloqueo (lo que tarde en enviarlos más `LockoutDuration`).
-- **Coste aceptado**: quien disponga de `AccountLockoutThresholdInternet / 5` direcciones (o /64) distintas puede volver a bloquear la cuenta. Recuperación: desbloqueo por un admin (0027) o comando fuera de banda (0040). La política de contraseñas (Q15) sigue abierta.
-- El valor 50 y el rango 20–500 son una propuesta local, igual que elegir el modo por un ajuste (coherente con "la app no depende del perfil" de ADR-0018). Se registran en el PR.
+- **Coste aceptado**: quien disponga de `AccountLockoutThresholdInternet / 5` direcciones (o /64) distintas puede volver a bloquear la cuenta. Recuperación: desbloqueo por un admin (0027) o comando fuera de banda (0040). La política de contraseñas sigue NIST (Q15, resuelta).
+- El valor 50 lo confirmó el usuario (configurable). El rango 20–500 y elegir el modo por un ajuste (coherente con "la app no depende del perfil" de ADR-0018) son decisiones locales.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

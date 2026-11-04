@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Las duraciones de tokens, sesiones, bloqueo, Invitaciones y Códigos de vinculación deben ser configurables. El módulo Settings no tiene épica asignada ([Q17](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), así que Identity los lee a través de un puerto propio con un adaptador de configuración. Ver [identity.md §8](../../docs/modules/identity.md#8-ajustes).
+Las duraciones de tokens, sesiones, bloqueo, Invitaciones y Códigos de vinculación deben ser configurables. Decisión del usuario en [Q17](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): Identity los lee con su puerto `IIdentitySettings` desde la configuración (variables de entorno); la edición desde la PWA se especifica con la administración de E5. Ver [identity.md §8](../../docs/modules/identity.md#8-ajustes).
 
 ## Alcance
 - Puerto `IIdentitySettings` en `Identity.Application` con un `IdentitySettingsSnapshot` inmutable.
@@ -28,7 +28,7 @@ Las duraciones de tokens, sesiones, bloqueo, Invitaciones y Códigos de vinculac
 Escenario: valores por defecto
   Dado una configuración sin sección Identity salvo PublicUrls
   Cuando arranca el Host
-  Entonces AccessTokenLifetime es 15 min, PwaRefreshLifetime 30 días, DeviceRefreshLifetime 180 días, LockoutDuration 15 min y DeviceLinkCodeLifetime 10 min
+  Entonces AccessTokenLifetime es 15 min, PwaRefreshLifetime 30 días, DeviceRefreshLifetime 180 días, RefreshReuseLeeway 0 s, DeviceRefreshReuseLeeway 10 s, LockoutDuration 15 min y DeviceLinkCodeLifetime 10 min
 
 Escenario: valor fuera de rango
   Dado Identity__AccessTokenLifetime = 02:00:00
@@ -55,6 +55,8 @@ Escenario: URL pública ausente
 ## Notas de diseño
 - Los valores por defecto marcados como "decisión local" en §8 se listan en el PR.
 - El snapshot se lee en cada caso de uso; un cambio de configuración en caliente afecta a las nuevas emisiones, no a los tokens ya emitidos.
+- `RefreshReuseLeeway` (0 s, `Pwa` y `OAuthClient`) y `DeviceRefreshReuseLeeway` (10 s, `Device`) salen de [Q33](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta); la cifra de 10 s se revisa con el spike S3.
+- `RateLimits` (10 peticiones/min por dirección) sigue siendo propuesta local; la dirección que usan es la que resuelve `ForwardedHeaders` del Host, desactivado por defecto y activado solo para los proxies declarados ([Q35](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; issue 0012).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

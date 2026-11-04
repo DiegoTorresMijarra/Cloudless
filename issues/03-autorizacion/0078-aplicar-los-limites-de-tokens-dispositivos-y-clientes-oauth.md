@@ -4,7 +4,7 @@ titulo: Aplicar los límites de Tokens, Dispositivos y clientes OAuth en la reso
 epica: E3 Autorización
 tipo: feature
 tamaño: M
-adrs: [ADR-0007, ADR-0008, ADR-0009]
+adrs: [ADR-0007, ADR-0008, ADR-0009, ADR-0023]
 depende_de: [0054, 0077]
 estado: pendiente
 ---
@@ -16,6 +16,7 @@ ADR-0007: un Token nunca supera a su dueño (scopes ∩ usuario) y un Dispositiv
 - Filtros definitivos del paso 3 de §5.1, en este orden: acciones sensibles (Token, `OAuthClient` y `Device` → `Denied(SensitiveActionNotAllowed)`), alcance del Token (`ScopeActions` y subárbol de `ScopeNodeIds` con `IStorageQueries.IsInSubtreeAsync` → `OutOfTokenScope`), alcance del Dispositivo (`ListDeviceRootIdsAsync` ∪ raíces de los `IDeviceReachContributor` → `OutOfDeviceReach`); después, evaluación como el usuario propietario con la ACL (intersección real con lo que el usuario tiene por ACL, no solo por propiedad).
 - Punto de extensión `IDeviceReachContributor` en `Authorization.Contracts`, sin implementaciones (E4 aportará los destinos de los Jobs).
 - Sustituye los filtros conservados en 0077.
+- **Admins** (decisión del usuario en la revisión del PR #8, [ADR-0023](../../docs/adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md)): la base `AdminAssignment` (asignación explícita del Espacio o por su propietario, Q53) solo vale en una Sesión `Pwa`. Un Token, una Sesión `OAuthClient` o un Dispositivo de un admin pasan los filtros y se evalúan solo con la propiedad del Espacio, sus ACEs y sus scopes, nunca con el paso 6 de §5.1.
 
 ## Fuera de alcance
 - Validación de los scopes al emitir un Token (0088). Aprobación humana de acciones sensibles pedidas por una IA (E8). Destinos de Jobs (E4).
@@ -56,6 +57,16 @@ Escenario: Dispositivo de un usuario sin permisos en el destino
   Dado un Dispositivo de "pablo" cuyo IDeviceReachContributor de prueba añade "Fotos", sin ACE de "pablo" en "Fotos"
   Cuando se autoriza write sobre "Fotos"
   Entonces es Denied con NoAce
+
+Escenario: el Token de un admin no usa su asignación
+  Dado "marta" (admin) con el usuario "lucia" y el Espacio "Viajes" asignados, sin ACEs, y un Token de "marta" con ScopeNodeIds [raíz del Espacio personal de "lucia", raíz de "Viajes"] y ScopeActions read
+  Cuando el Token llama a GET /api/nodes/{id} sobre cualquiera de las dos raíces
+  Entonces responde 403 node_action_denied (Denied con NoAce) y no se audita authorization.admin.access; con la Sesión Pwa de "marta" las dos responden 200
+
+Escenario: el Dispositivo y el cliente OAuth de un admin tampoco la usan
+  Dado "marta" con "lucia" asignada, un Dispositivo de "marta" cuyo IDeviceReachContributor de prueba añade la raíz del Espacio personal de "lucia", y una Sesión OAuthClient de "marta"
+  Cuando se autoriza read sobre esa raíz con cada uno
+  Entonces ambos son Denied con NoAce
 ```
 
 ## Tests requeridos

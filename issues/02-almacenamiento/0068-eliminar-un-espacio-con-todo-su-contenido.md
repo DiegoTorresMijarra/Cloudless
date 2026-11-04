@@ -64,7 +64,8 @@ Escenario: interrupción
 | Integración | Purga en segundo plano con PostgreSQL + FileSystem, reanudación, contadores |
 
 ## Notas de diseño
-- La propietaria de un Espacio no puede eliminarlo por sí misma en E2 (operación global): propuesta de Q48.
+- La propietaria de un Espacio no puede eliminarlo por sí misma en E2 (operación global): decisión del usuario en Q48 (resuelta: la propuesta de este issue tal cual).
+- Con E3, "`admin` sobre Espacios de usuarios `user`" pasa a "admin con el Espacio entre sus Espacios asignados" (0081), que incluye los Espacios de sus usuarios asignados ([Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Aun así, eliminar un Espacio **personal** lo hace solo el `superadmin` (decisión del usuario en [Q67](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; 0081). La eliminación escribe de forma condicional sobre el propietario leído al autorizar (`409 space_owner_changed`, 0081).
 - **Pendiente de diseño**: N4, N5 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
 
 ## Definición de hecho

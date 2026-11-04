@@ -13,7 +13,7 @@ estado: pendiente
 El usuario ha decidido que E1 registre los eventos de seguridad de identidad mediante el puerto `IAuditLog` del módulo Audit, con una implementación mínima hasta E3. Ver [identity.md §3.3 y §7.2](../../docs/modules/identity.md#72-catálogo-de-eventos-de-auditoría-de-e1).
 
 ## Alcance
-- `IAuditLog`, `AuditRecord`, `AuditPrincipal` y `AuditOutcome` en `DeviceCloud.Audit.Contracts` (fachada pública, criterio por defecto de Q8).
+- `IAuditLog`, `AuditRecord`, `AuditPrincipal` y `AuditOutcome` en `DeviceCloud.Audit.Contracts` (fachada pública, según la decisión del usuario en Q8, resuelta).
 - Implementación mínima en `Audit.Application`/`Audit.Infrastructure`: tabla `audit.audit_entries` (`Id`, `At`, `PrincipalType`, `PrincipalId`, `Action`, `NodeId`, `Details jsonb`), solo inserción, esquema `audit` con sus propias migraciones.
 - Catálogo de acciones de identidad como constantes en `Identity.Contracts` (`IdentityAuditActions`).
 - Sanitizado: `Details` rechaza claves de una lista negra (`password`, `token`, `code`, `secret`, `authorization`) para que ningún caso de uso pueda filtrar secretos por error.

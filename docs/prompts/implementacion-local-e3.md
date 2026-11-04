@@ -91,27 +91,17 @@ DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=
 | ~~Q49~~ **Resuelta** (Sesión `Device` sin acciones sensibles) | Regla firme: una Sesión `Device` no ejerce `share`, `admin` ni `token.issue`, tampoco en su `DeviceRoot` (0078; ya la aplica la política provisional de 0049). No hace falta aislarla para poder quitarla |
 | ~~Q34~~ y ~~Q44~~ **Resueltas** (revincular reutiliza el mismo `Device`; `DeviceRoot` en la raíz del Espacio personal, movible dentro del Espacio) | No cambian E3: el `DeviceId` se conserva al revincular, así que el alcance del Dispositivo (0078) sigue saliendo del mismo `DeviceRoot`, esté donde esté. 0029 y 0054 ya están entre los prerrequisitos de la fase A |
 | ~~Q43~~ **Resuelta** (auditoría por Versión) | `storage.version.created` sigue siendo una entrada por Versión y no entra en la lista de acciones agregadas de 0089; no añadas resumen por Ejecución (E4, solo si las mediciones lo exigen) |
+| ~~Q50~~–~~Q63~~ **Resueltas** (PR #8; reglas de modelo en [ADR-0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md)) | Implementar lo especificado en los issues, que ya recogen las decisiones: propietario y admin asignado inmunes a `deny` (Q50); ACE solo de usuario o grupo (Q51); asignación automática al crear usuarios o Espacios (Q52, 0080, 0081); mantener la regla de E2 al mover (Q54); no filtrar listados (Q55, lo decide E5); solo caché por petición, anotando las mediciones de 0094 en la fila de Q56; alcance del admin en la auditoría (Q57, 0090); sin ACE automática y sin que un admin se nombre propietario (Q58, 0081, 0082); directorio de principales (Q59, 0087); excepción del propietario a `ace_affects_self` (Q60, 0084); `cannot_add_self` para todos (Q61, 0083); filtro `targetCreatedBy` (Q62, 0090); `share` limitado al restablecer la herencia (Q63, 0085) |
+| ~~Q53~~ **Resuelta, cambia E3** (PR #8) | **La asignación de un usuario a un admin sí da acceso a sus Espacios**, de forma dinámica: el paso 6 de authorization.md §5.1 y `CanAdministerSpaceAsync` cuentan también los Espacios cuyo propietario actual es un usuario asignado (con rol `user`), incluidos el personal y sus `DeviceRoot`. Lo aplican 0075, 0077, 0079 (añade `IStorageQueries.ListSpaceIdsOwnedByAsync`), 0081, 0082 y 0090. Sin filas nuevas ni limpieza al retirar la asignación. Correcciones de la revisión del PR #8: la base `AdminAssignment` solo vale en Sesión `Pwa` (0077, 0078); un admin no cambia el propietario ni reasigna hacia un usuario que tiene asignado (`403 owner_change_requires_superadmin`, 0081, 0082); `DELETE` de una asignación de Espacio alcanzable por su propietario → `409 space_reachable_via_user` (0079); escrituras condicionales sobre el propietario (`409 space_owner_changed`); `via` en la clave de agregación (0089) |
+| ~~Q67~~ y ~~Q68~~ **Resueltas** (PR #8) | Eliminar o reasignar el Espacio personal lo hace solo el superadmin (0068, 0069, 0081). Nadie se quita a sí mismo de un grupo: `403 cannot_remove_self` (0083) |
+| ~~Q8~~, ~~Q9~~, ~~Q13~~, ~~Q17~~ **Resueltas** (PR #8) | `Contracts` de módulo con DTOs de casos de uso, fachadas y eventos; los DTOs REST de E3 siguen en `DeviceCloud.Api` (en `Shared/DeviceCloud.Contracts` solo va el protocolo de backup que consumen los clientes .NET, de E4); ajustes por configuración. Las reglas de paquetes por capa (Q13) llegan con el issue 0099 (E0), que no es prerrequisito de E3 |
 
 ## Preguntas abiertas que siguen vivas y afectan a E3
 
 | Pregunta | Qué hacer al implementar |
 |---|---|
-| Q50 (propietario inmune a `deny`) | Implementar como está; es una aclaración pendiente de registrar en un ADR nuevo |
-| Q51 (principal de ACE solo usuario o grupo) | Implementar solo `User` y `Group` |
-| Q52 (asignación automática al crear usuarios o Espacios) | Propuesta por defecto (0080, 0081) |
-| Q53 (asignar un usuario no da acceso a sus Espacios) | Propuesta por defecto |
-| Q54 (mover cambia la herencia; posible escalada con `move` + `write`) | Mantener la regla de E2; no añadir comprobaciones nuevas sin preguntar |
-| Q55 (enumeración de hijos y migas) | No filtrar listados de Storage en E3 |
-| Q56 (caché global) | Solo caché por petición; anotar las mediciones de 0094 en la fila |
-| Q57 (alcance del admin en la auditoría) | Propuesta por defecto (0090) |
-| Q58 (sin ACE automática para el propietario anterior) | Propuesta por defecto (0082) |
-| Q59 (directorio de principales visible para usuarios interactivos) | Propuesta por defecto (0087) |
-| Q58 ampliada (un admin no se nombra propietario) | Propuesta por defecto (0081, 0082) |
-| Q60 (`ace_affects_self` para todos, salvo ACEs de grupo del propietario en su Espacio) | Propuesta por defecto (0084) |
-| Q61 (pertenencia a grupos gestionada por el admin sin `share` limitado) | Aceptar y auditar; no añadir comprobaciones sin preguntar |
-| Q62 (el admin puede tomar la cuenta de un usuario asignado o usar un «usuario títere») | Aceptar y auditar; no cambiar E1 |
-| Q63 (restablecer la herencia con `share` limitado) | Propuesta por defecto (0085) |
-| Q25 y Q26 (parte de E8), Q38 | No afectan a la implementación de E3 más allá de lo especificado |
-| Q8, Q9, Q13, Q17 | Seguir el criterio por defecto que ya aplicaron E1 y E2 (contenido de `Contracts`, DTOs de la API en `DeviceCloud.Api`, ajustes por configuración) |
+| Q69 (forzar `RelinkRequired` desde la PWA cuando se pierde la respuesta de un vínculo) | No afecta a E3; es de E1 (0029) |
+| Q70 (Tokens, Sesiones `OAuthClient` y Dispositivos del superadmin con base `Superadmin`) | Mantener lo especificado: solo el admin pierde la base `AdminAssignment` fuera de `Pwa` (0075, 0077, 0078); no limitar al superadmin sin preguntar |
+| Q25 y Q26 (parte de E8), Q38 (se especifica en E5) | No afectan a la implementación de E3 más allá de lo especificado |
 
 Si al implementar una de estas propuestas ves un problema, pregúntame antes de desviarte.

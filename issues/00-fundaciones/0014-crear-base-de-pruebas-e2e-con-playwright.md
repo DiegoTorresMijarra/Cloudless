@@ -14,7 +14,7 @@ ADR-0017 prevé pruebas E2E con Playwright. `tests/E2E/` solo contiene un README
 
 ## Alcance
 - Proyecto Playwright en `tests/E2E/` (TypeScript, Node 22) con configuración para Chromium; el navegador se instala bajo demanda en CI.
-- Arranque del stack bajo prueba: `docker compose` con el servidor y el blobstore por defecto (según 0002) más la PWA servida por el servidor o por un contenedor estático; la espera de salud usa `/health`.
+- Arranque del stack bajo prueba: `docker compose` con el servidor y el blobstore por defecto (según 0002); la PWA la sirve el propio servidor (Host) desde la salida de `ng build`; la espera de salud usa `/health`.
 - Test de humo: la PWA carga, el service worker se registra y el servidor responde `/health`.
 - Convenciones: fixtures de datos reiniciables por test, nombres de test en español, artefactos (trazas, capturas, vídeo) solo en fallo.
 - Job `e2e` en el CI, ejecutado solo en `push` a la rama por defecto y por `workflow_dispatch` (más lento que el resto).
@@ -51,7 +51,7 @@ Escenario: acceso denegado a una ruta protegida
 | E2E | Humo de PWA + servidor; plantilla del test de acceso denegado |
 
 ## Notas de diseño
-- Decisión local: la PWA se sirve estática por el propio servidor (a confirmar en E5); hasta entonces, contenedor nginx de la salida de `ng build` solo para pruebas.
+- Decisión del usuario en [Q30](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): desde E1 el Host sirve la salida de `ng build` en el mismo origen que la API (issue 0035). Un contenedor nginx con esa salida queda solo como **alternativa de pruebas** (p. ej. para el test de humo si este issue se implementa antes que 0035).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

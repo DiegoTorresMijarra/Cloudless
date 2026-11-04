@@ -14,7 +14,7 @@ ADR-0017 pide suites de contrato por puerto y tablas de verdad para la autorizac
 
 ## Alcance
 - Suite abstracta `AuthorizationServiceContract` en `tests/Contracts`, el proyecto xUnit que crea el spike 0001 (dependencia): tablas A–D de §5.2, comportamiento de E2 que se conserva (tabla de 0049 salvo la regla 6) y contrato aditivo (`Basis` y los métodos de `IAuthorizationQueries` coherentes con `AuthorizeAsync`). La hereda la implementación real con PostgreSQL; los fakes compartidos de tests heredan una versión reducida (solo propietario, Token y denegado por defecto).
-- Test de propiedades de integración: árboles reales en Storage (hasta 128 de profundidad), grupos, ACEs y marcas generados al azar; para cada (principal, acción, Nodo) muestreado, `AuthorizeAsync` coincide con el oráculo de 0075.
+- Test de propiedades de integración: árboles reales en Storage (hasta 128 de profundidad), grupos, ACEs y marcas generados al azar; para cada (principal, acción, Nodo) muestreado, `AuthorizeAsync` coincide con el oráculo de 0075. Los principales muestreados incluyen admins con asignaciones de Espacio y de usuario (Q53) y sus Tokens, Sesiones `OAuthClient` y Dispositivos; propiedad adicional: estos tres nunca obtienen base `AdminAssignment` (revisión del PR #8, ADR-0023).
 - Test de arquitectura: las implementaciones de `IIdentityQueries` e `IStorageQueries` no dependen de fachadas de Authorization (sin ciclos de constructores en DI); el Host resuelve todos los servicios sin ciclos.
 
 ## Fuera de alcance

@@ -30,9 +30,9 @@
 | Avisos al usuario (cuota al 80 %, disco lleno) | Notifications, E9 (Storage solo publica `QuotaThresholdReached`) |
 | Export a disco externo y réplica | E10 y E11 (consumen eventos y fachadas de Storage) |
 | El Dispositivo como principal: credencial y estado (vinculación, revocación, `relink_required`) | Identity, E1. Lo operativo (Jobs, Ejecuciones, última conexión) es de Backup, E4; Storage solo guarda el `DeviceRoot` como Nodo y se comunica con ambos por `Contracts` ([Q18](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
-| Mover Nodos entre Espacios distintos | Fuera de E2 ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Mover Nodos entre Espacios distintos | E5 ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta: se permitirá como movimiento atómico de metadatos; E2 responde `409 cross_space_move_not_supported`) |
 | Consulta y retención de la auditoría | Audit, E3 |
-| Edición de los ajustes desde la PWA | Settings ([Q17](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Edición de los ajustes desde la PWA | Settings, con la administración de E5 ([Q17](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
 
 ### Términos del módulo
 
@@ -113,7 +113,7 @@ Correspondencia con la [arquitectura §3](../research/03-arquitectura-propuesta.
 | Un `File` no tiene hijos. Un `DeviceRoot` no contiene otro `DeviceRoot` (`device_root_nesting`) **(decisión local)** | `Node` |
 | Unicidad de nombre: (`ParentId`, `NormalizedName`) entre Nodos `Active` (`name_conflict`). Un Nodo en la papelera no bloquea el nombre | `Node` + índice parcial |
 | Profundidad máxima `MaxNodeDepth` (128 por defecto) para acotar `NodeClosure` (`max_depth_exceeded`) **(decisión local)** | `TreePolicy` |
-| Mover: el destino es `Folder` o `DeviceRoot` activo del **mismo Espacio** (`cross_space_move_not_supported`, [Q38](../research/04-handoff-especificador.md#preguntas-abiertas)), no es el propio Nodo ni un descendiente (`invalid_move`) | `TreePolicy` (con los ancestros del destino) |
+| Mover: el destino es `Folder` o `DeviceRoot` activo del **mismo Espacio** (`cross_space_move_not_supported` en E2; mover entre Espacios se especifica en E5, [Q38](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta), no es el propio Nodo ni un descendiente (`invalid_move`) | `TreePolicy` (con los ancestros del destino) |
 | Mover y renombrar solo cambian `ParentId`, `Name`/`NormalizedName` y `NodeClosure`; nunca tocan Versiones ni Blobs | `INodeRepository.MoveAsync` |
 | Un Nodo `Trashed` no admite hijos nuevos, Versiones nuevas, mover ni renombrar (`node_in_trash`). Se garantiza también con operaciones concurrentes mediante el protocolo de bloqueo de §6.4 | `Node` + bloqueos de fila (§6.4) |
 | Las Versiones nuevas no cambian el `Name` del `File` (se conserva el de la primera subida aunque cambien mayúsculas) **(decisión local)** | `Node` |
@@ -144,7 +144,7 @@ Decisión del usuario: política por Espacio con override por carpeta heredado p
 
 - `VersioningPolicy(Enabled, MaxVersions?, MaxAgeDays?)`. Por defecto: `Enabled = true`, `MaxVersions = 10`, `MaxAgeDays = 90` (lo que se cumpla antes). Rangos: `MaxVersions` 1–1000, `MaxAgeDays` 1–3650; cualquiera de los dos puede ser null (sin límite por ese criterio) **(rangos y null: decisión local)**.
 - **Política efectiva** de un `File`: la del ancestro más cercano (por `NodeClosure`, `Depth` ascendente desde el padre) que tenga `NodeVersioningOverride`; si no hay ninguno, la del Espacio. El override sustituye la política completa, no campo a campo **(decisión local)**.
-- **Retención** (solo Versiones no actuales de `File` activos): una Versión no actual se purga si su posición entre las no actuales (orden por clave descendente) es mayor que `MaxVersions` **o** si `SupersededAt <= ahora - MaxAgeDays`. La edad se cuenta desde que dejó de ser actual, no desde la subida ([Q40](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- **Retención** (solo Versiones no actuales de `File` activos): una Versión no actual se purga si su posición entre las no actuales (orden por clave descendente) es mayor que `MaxVersions` **o** si `SupersededAt <= ahora - MaxAgeDays`. La edad se cuenta desde que dejó de ser actual (`SupersededAt`), no desde la subida (decisión del usuario en [Q40](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0021](../adr/0021-politica-de-versionado-por-espacio-con-override.md), aceptado).
 - **Nodos en la papelera**: la retención no se les aplica. Sus Versiones se purgan al vaciar la papelera o al caducar, no antes.
 - **Versionado desactivado** (`Enabled = false`): la nueva Versión **reemplaza** a la actual en la misma transacción (la fila anterior se borra, se descuenta de la cuota y su Blob queda para el GC tras la gracia). Si la Versión que llega no sería la actual (clave menor), se descarta sin guardarse (`Superseded`) **(decisión local)**. Las Versiones no actuales que ya existieran se purgan en la siguiente pasada de retención. La papelera sigue funcionando al borrar el Nodo.
 - **Papelera**: `TrashDays` por Espacio (30 por defecto, 1–3650). No admite override por carpeta **(decisión local)**.
@@ -155,7 +155,7 @@ Decisión del usuario: política por Espacio con override por carpeta heredado p
 Decisión del usuario (y Q3): tamaño **lógico**; cuentan todas las Versiones y la papelera, sin descontar la deduplicación; aviso al 80 %, bloqueo al 100 %; cuotas por Espacio y por usuario; la limpieza por retención y papelera libera cuota.
 
 - Cada `FileVersion` suma `Size` a dos contadores: `UsageCounter(Space, SpaceId)` y `UsageCounter(User, UploadedByUserId)` (el usuario propietario del principal que sube, arquitectura §5.5b).
-- `Space.QuotaBytes` y `UserQuota.QuotaBytes` son opcionales (null = sin límite). Al crear un usuario, su `UserQuota` toma `DefaultUserQuotaBytes` (null por defecto). El Espacio personal nace con `QuotaBytes = null`: lo limita la cuota del usuario ([Q47](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- `Space.QuotaBytes` y `UserQuota.QuotaBytes` son opcionales (null = sin límite). Al crear un usuario, su `UserQuota` toma `DefaultUserQuotaBytes` (null por defecto). El Espacio personal nace con `QuotaBytes = null`: lo limita la cuota del usuario (decisión del usuario en [Q47](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
 - **Comprobación** al crear una Versión (también al restaurar): en la misma transacción, `UsedBytes + Size <= QuotaBytes` para ambos contadores, con una actualización condicional atómica. Si no cabe: `507 quota_exceeded` indicando el ámbito (`space` o `user`) y nada se modifica.
 - **Umbrales** (`WarnedThreshold` guarda el último aviso emitido para ese contador) **(decisión local)**:
   - Al cruzar el 80 % con una Versión aceptada se publica `QuotaThresholdReached(…, 80)` y `WarnedThreshold = 80`.
@@ -332,13 +332,13 @@ interface IBlobStore {
 ```
 
 - Clave física `blobs/{hash[0..2]}/{hash[2..4]}/{hash}`; un único bucket físico del motor S3, `devicecloud-blobs` (arquitectura §3), que no es un Espacio ni lo ve el usuario.
-- Semántica de "no encontrado" y de borrado idempotente: la que fije la respuesta a la pregunta P1 del issue 0001. E2 asume la propuesta por defecto (`BlobNotFoundException` en `OpenReadAsync`, `DeleteAsync` idempotente) ([Q46](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- Semántica de "no encontrado" y de borrado idempotente: la propuesta P1/P2 del issue 0001 (`BlobNotFoundException` en `OpenReadAsync`, `DeleteAsync` idempotente, `ListAsync` sin paginación), que se mantiene hasta que S1 concluya (decisión del usuario en [Q46](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta con esa condición). Si S1 cambia el puerto, se registra en un ADR nuevo que complemente a ADR-0005 y se ajustan 0046, 0057 y 0063.
 - `PutAsync` es idempotente por hash: volver a subir el mismo contenido no es un error.
 - Las miniaturas se guardan como Blobs en el mismo almacén (CAS), referenciadas por `Thumbnail.ThumbBlobHash`.
 
 ### 3.3 Fachadas públicas (`DeviceCloud.Storage.Contracts`)
 
-Siguiendo el criterio por defecto de [Q8](../research/04-handoff-especificador.md#preguntas-abiertas): DTOs, fachadas que otros módulos pueden inyectar y eventos (§7). Sin entidades ni puertos de salida.
+Según la decisión del usuario en [Q8](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): DTOs, fachadas que otros módulos pueden inyectar y eventos (§7). Sin entidades ni puertos de salida.
 
 ```csharp
 // Para Ingest y Backup (E4): manifiestos, tus y DeleteMode = propagate.
@@ -372,7 +372,8 @@ public interface IDeviceRootProvisioning
     Task<DeviceRootResult> EnsureDeviceRootAsync(CurrentPrincipal principal, Guid deviceId, Guid parentNodeId, CancellationToken ct);
 }
 
-// Punto de extensión del GC para E10/E11 (retenciones de Blobs pendientes de réplica o export). Q45.
+// Punto de extensión del GC para E10/E11 (retenciones de Blobs pendientes de réplica o export). Q45 (resuelta):
+// E2 lo define sin implementaciones; E10/E11 lo implementan si necesitan retener Blobs.
 public interface IBlobHoldProvider
 {
     Task<bool> IsHeldAsync(string sha256, CancellationToken ct);
@@ -413,7 +414,7 @@ public interface IAuthorizationService
 | Persistencia EF Core + PostgreSQL | `DeviceCloud.Storage.Infrastructure` | `ISpaceRepository`, `INodeRepository`, `IFileVersionRepository`, `INodeVersioningOverrideRepository`, `IBlobIndex`, `IUsageCounterStore`, `IUserQuotaRepository`, `IThumbnailRepository`, `IStorageUnitOfWork`, `IMaintenanceLock` | `StorageDbContext`, esquema `storage`, migraciones del módulo. `NodeClosure` y operaciones atómicas con SQL explícito donde EF Core no llega |
 | **FileSystem** | `DeviceCloud.Adapters.BlobStore.FileSystem` | `IBlobStore` | Nace mínimo en 0001; E2 lo endurece (escritura atómica, `fsync`, limpieza de temporales) en 0046. Por defecto en tests y despliegue mínimo |
 | **S3** | `DeviceCloud.Adapters.BlobStore.S3` | `IBlobStore` | AWS SDK for .NET, path-style, perfiles SeaweedFS y RustFS. Esqueleto en 0001; producción en 0047, **tras la decisión de S1** (0002) |
-| Generador de miniaturas | `DeviceCloud.Storage.Infrastructure` | `IThumbnailGenerator` | Decisión del usuario ([Q41](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; sustituye la mención a ImageSharp de la [arquitectura §5.5b](../research/03-arquitectura-propuesta.md#55b-cuotas-y-miniaturas)): **SkiaSharp** (MIT) para JPEG, PNG y WebP (también codifica WebP); **Magick.NET** solo para HEIC y solo si el spike 0065 lo valida (licencia y tamaño a revisar en el spike) |
+| Generador de miniaturas | `DeviceCloud.Storage.Infrastructure` | `IThumbnailGenerator` | Decisión del usuario ([Q41](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; recogida también en la [arquitectura §5.5b](../research/03-arquitectura-propuesta.md#55b-cuotas-y-miniaturas)): **SkiaSharp** (MIT) para JPEG, PNG y WebP (también codifica WebP); **Magick.NET** solo para HEIC y solo si el spike 0065 lo valida (licencia y tamaño a revisar en el spike) |
 | Ajustes desde configuración | `DeviceCloud.Storage.Infrastructure` | `IStorageSettings` | `IOptionsMonitor` validado al arrancar (sección `Storage`) |
 | Publicador de eventos en proceso | `DeviceCloud.Storage.Infrastructure` | `IStorageEventPublisher` | Despacho tras el commit a los `IStorageEventHandler<T>` registrados; sin outbox ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
 | Autorización provisional | `DeviceCloud.Authorization.Application` / `Infrastructure` | `IAuthorizationService` | Reglas de §5.1; usa solo `Storage.Contracts` e `Identity.Contracts`. E3 la sustituye |
@@ -428,7 +429,7 @@ El Host elige el adaptador de `IBlobStore` por configuración (`Storage:BlobStor
 
 Las acciones son las de ADR-0007. Decisión del usuario ([Q37](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): el puerto `IAuthorizationService` es el **definitivo** y, hasta que E3 traiga ACL, grupos y `AdminAssignment`, tiene una implementación **provisional** con estas reglas, en orden. E3 sustituye la implementación sin tocar a los llamantes:
 
-1. **Token**: la acción debe estar en `ScopeActions` y el Nodo en el subárbol de algún `ScopeNodeIds` (por `NodeClosure`); si no, denegado. Después se evalúa como su usuario propietario (intersección). Un `scopeNodeId` que no existe no concede nada (Q24 sigue abierta para la validación en la emisión).
+1. **Token**: la acción debe estar en `ScopeActions` y el Nodo en el subárbol de algún `ScopeNodeIds` (por `NodeClosure`); si no, denegado. Después se evalúa como su usuario propietario (intersección). Un `scopeNodeId` que no existe no concede nada (la validación en la emisión la añade E3 en el issue 0088, Q24).
 2. **Dispositivo** (Sesión `Device`): `share`, `admin` y `token.issue` se deniegan siempre, también dentro de su `DeviceRoot`, igual que al cliente OAuth (decisión del usuario en [Q49](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta). El resto se evalúa como su usuario, pero solo dentro del subárbol de sus `DeviceRoot` (E4 añadirá los destinos de sus Jobs).
 3. **Cliente OAuth** (`CurrentPrincipal.SessionKind = OAuthClient`): `share`, `admin` y `token.issue` se deniegan siempre en ejecución directa ([Q26](../research/04-handoff-especificador.md#preguntas-abiertas): mismo límite que los Tokens de IA). E8 añadirá la aprobación humana fuera de banda y tendrá que definir con qué principal se ejecuta la acción aprobada (Q25/Q26); el resto se evalúa como su usuario.
 4. `superadmin`: permitido, y el acceso se audita si el Espacio no es suyo (ADR-0007: "siempre auditado").
@@ -442,7 +443,7 @@ Las operaciones **globales** (crear Espacios, cuotas, cambiar el propietario, el
 
 Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` / `user_not_manageable` en las operaciones globales) y se audita `storage.access.denied`. Los casos de uso comprueban los permisos aunque el endpoint tenga política (defensa en profundidad).
 
-> **Sustituido por E3** ([authorization.md](authorization.md)): el issue 0077 reemplaza la implementación provisional por la ACL heredable sin cambiar el contrato ni a los llamantes (desaparece la regla 6 y con ella el riesgo aceptado); 0078 fija los filtros de Tokens, Dispositivos y clientes OAuth; 0081 y 0082 cambian `StorageAdministrationPolicy` por `IAdministrationScope` (admin asignado) y añaden `CreatedByUserId` a `SpaceCreated` ([authorization.md §12.2](authorization.md#122-storage-issues-0081-y-0082)).
+> **Sustituido por E3** ([authorization.md](authorization.md)): el issue 0077 reemplaza la implementación provisional por la ACL heredable sin cambiar el contrato ni a los llamantes (desaparece la regla 6 y con ella el riesgo aceptado); 0078 fija los filtros de Tokens, Dispositivos y clientes OAuth; 0081 y 0082 cambian `StorageAdministrationPolicy` por `IAdministrationScope` (admin asignado; sus Espacios asignados incluyen los de sus usuarios asignados, [Q53](../research/04-handoff-especificador.md#preguntas-abiertas)) y añaden `CreatedByUserId` a `SpaceCreated` ([authorization.md §12.2](authorization.md#122-storage-issues-0081-y-0082)).
 
 ### 5.2 Tabla de casos de uso
 
@@ -455,7 +456,7 @@ Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` 
 | `SetSpaceQuota` | `spaceId`, `quotaBytes?` | - | `space_not_found`, `invalid_quota`, `space_not_manageable` | Global (`StorageAdministrationPolicy`) |
 | `ChangeSpaceOwner` | `spaceId`, `ownerUserId` | - | `space_not_found`, `owner_not_found`, `owner_not_active`, `personal_space_owner_fixed`, `space_not_manageable` | Global |
 | `SetSpaceVersioning` | `spaceId`, `enabled`, `maxVersions?`, `maxAgeDays?`, `confirm?` | - | `invalid_policy`, `confirmation_required` (con `affectedVersions`) | `admin` sobre el Nodo raíz |
-| `DeleteSpace` | `spaceId`, `confirmName` | - (estado `Deleting`; la purga sigue en segundo plano) | `space_not_found`, `confirmation_mismatch`, `personal_space_in_use`, `space_deleting`, `space_not_manageable` | Global ([Q48](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| `DeleteSpace` | `spaceId`, `confirmName` | - (estado `Deleting`; la purga sigue en segundo plano) | `space_not_found`, `confirmation_mismatch`, `personal_space_in_use`, `space_deleting`, `space_not_manageable` | Global (decisión del usuario en [Q48](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta: propuesta de 0068) |
 | `EnsurePersonalSpace` | `userId` | Espacio personal (idempotente) | `owner_not_found` | Sistema (evento `UserCreated`, reconciliación) |
 | `GetNode` | `nodeId` | Nodo, ruta (migas), Versión actual, política efectiva | `node_not_found` | `read` |
 | `ListChildren` | `nodeId`, `cursor?`, `limit?` | Página de hijos activos con resumen de su Versión actual | `node_not_found`, `not_a_folder` | `read` |
@@ -586,7 +587,7 @@ Ver §2.6. Además:
 Decisión del usuario: recalcula las referencias desde `FileVersion` (no se fía solo de `RefCount`), marca los huérfanos con fecha y los borra tras la gracia (`BlobGcGracePeriod`, 7 días por defecto). ADR-0004 exige el test de propiedades.
 
 **Mark** (una transacción por lote de hashes):
-- Referencias de un Blob = nº de `FileVersion` con ese `BlobHash` + nº de `Thumbnail` con ese `ThumbBlobHash` (+ retenciones de `IBlobHoldProvider` cuando E10/E11 las aporten, [Q45](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- Referencias de un Blob = nº de `FileVersion` con ese `BlobHash` + nº de `Thumbnail` con ese `ThumbBlobHash` (+ retenciones de `IBlobHoldProvider` cuando E10/E11 las aporten, [Q45](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
 - Sin referencias y `OrphanedAt` null → `OrphanedAt = ahora`. Con referencias y `OrphanedAt` no null → se limpia. `RefCount` se corrige al valor recalculado (y se registra la deriva).
 
 **Sweep** (por cada candidato con `OrphanedAt <= ahora - gracia`):
@@ -626,11 +627,11 @@ Decisión del usuario: solo imágenes (Q5); WebP de lado máximo 256 px (S) y 10
 
 ### 6.11 Usuarios desactivados: reacción y reasignación
 - **`UserDeactivated`**: Storage marca `OwnerInactiveSince` en los Espacios del usuario (no borra ni bloquea nada; sin credenciales, el usuario ya no puede operar). `GET /api/spaces?ownerInactive=true` los lista para el admin. **`UserReactivated`** limpia la marca y llama a `EnsurePersonalSpace` (§6.2) por si su Espacio personal se reasignó o eliminó. La reconciliación corrige marcas perdidas.
-- **Reasignación** (`POST /api/admin/users/{id}/spaces/reassign {toUserId}`): solo si el usuario está `Deactivated` y el destino `Active`. En una transacción, todos sus Espacios pasan al nuevo propietario; el personal pasa a `Kind = Shared` (conserva nombre y contenido) **(decisión local)**. Las Versiones conservan su autor; los contadores de usuario no cambian (la cuota de usuario cuenta lo que cada uno subió). Eventos `SpaceOwnerChanged`, auditoría `storage.user.spaces_reassigned`.
+- **Reasignación** (`POST /api/admin/users/{id}/spaces/reassign {toUserId}`): solo si el usuario está `Deactivated` y el destino `Active`. Desde E3, si incluye el Espacio personal o el destino es un usuario asignado al admin, la hace solo el superadmin (Q67 y revisión del PR #8; authorization.md §12.2). En una transacción, todos sus Espacios pasan al nuevo propietario; el personal pasa a `Kind = Shared` (conserva nombre y contenido) **(decisión local)**. Las Versiones conservan su autor; los contadores de usuario no cambian (la cuota de usuario cuenta lo que cada uno subió). Eventos `SpaceOwnerChanged`, auditoría `storage.user.spaces_reassigned`.
 - **Sin borrado definitivo** ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)): en el MVP un usuario solo se desactiva. Su fila en Identity se conserva, de modo que la autoría de sus Versiones (`UploadedByUserId`) y la auditoría siguen resolviéndose, y su `UserQuota` y su `UsageCounter(User)` se mantienen. Para liberar sus Espacios se reasignan (arriba) o se eliminan (§6.12). El borrado definitivo puede retomarse más adelante, fuera del MVP.
 
 ### 6.12 Eliminación de un Espacio
-1. `DELETE /api/spaces/{id}` con `confirmName` igual al nombre del Espacio. El Espacio personal solo si su dueño está desactivado (`personal_space_in_use`).
+1. `DELETE /api/spaces/{id}` con `confirmName` igual al nombre del Espacio. El Espacio personal solo si su dueño está desactivado (`personal_space_in_use`) y, desde E3, solo lo elimina el superadmin ([Q67](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; authorization.md §12.2).
 2. El Espacio pasa a `Deleting` (deja de aparecer en listados y rechaza operaciones).
 3. `ProcessSpaceDeletion` purga por lotes Nodos y Versiones (descuento de cuotas, eventos `FileVersionPurged` con motivo `SpaceDeleted`) y al final borra el Espacio, su Nodo raíz y su `UsageCounter`. Evento `SpaceDeleted`; auditoría `storage.space.deleted` (al pedirlo) y `storage.space.deletion_completed`.
 
@@ -738,9 +739,9 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 | `GET /api/spaces/{id}` | - | `200 {…, versioning, trashDays, usage: {usedBytes, quotaBytes, percent}}` | `403 node_action_denied`, `404 space_not_found` |
 | `PATCH /api/spaces/{id}` | `{name?, trashDays?}` | `204` | `400 invalid_name`, `400 invalid_trash_days`, `403`, `404`, `409 space_name_taken`, `409 space_deleting` |
 | `PUT /api/spaces/{id}/quota` | `{quotaBytes}` (null = sin límite) | `204` | `400 invalid_quota`, `403 space_not_manageable`, `404` |
-| `PUT /api/spaces/{id}/owner` | `{ownerUserId}` | `204` | `403 space_not_manageable`, `404 owner_not_found`, `409 owner_not_active`, `409 personal_space_owner_fixed` |
+| `PUT /api/spaces/{id}/owner` | `{ownerUserId}` | `204` | `403 space_not_manageable`, `403 cannot_take_ownership`, `403 owner_change_requires_superadmin`, `403 user_not_manageable` (E3, 0082; para un admin, antes que los `404`/`409` del destino), `404 owner_not_found`, `409 owner_not_active`, `409 personal_space_owner_fixed`, `409 space_owner_changed` |
 | `PUT /api/spaces/{id}/versioning` | `{enabled, maxVersions?, maxAgeDays?, confirm?}` | `204` | `400 invalid_policy`, `403`, `409 confirmation_required` (`affectedVersions`) |
-| `DELETE /api/spaces/{id}` | `{confirmName}` | `202` | `400 confirmation_mismatch`, `403 space_not_manageable`, `404`, `409 personal_space_in_use`, `409 space_deleting` |
+| `DELETE /api/spaces/{id}` | `{confirmName}` | `202` | `400 confirmation_mismatch`, `403 space_not_manageable`, `404`, `409 personal_space_in_use`, `409 space_deleting`, `409 space_owner_changed` (E3, 0081) |
 | `GET /api/spaces/{id}/trash` | `?cursor=&limit=` | `200 {items: [{nodeId, name, kind, originalPath, trashedAt, trashedBy, expiresAt, sizeBytes}], nextCursor}` | `403`, `404 space_not_found` |
 | `POST /api/spaces/{id}/trash/empty` | `{confirm: true}` | `200 {purgedRoots}` | `403`, `409 confirmation_required` |
 
@@ -773,7 +774,9 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 | `GET /api/me/storage` | - | `200 {usedBytes, quotaBytes, percent, spaces: [{id, name, kind, usedBytes, quotaBytes}]}` | `401` |
 | `GET /api/admin/users/{id}/storage` | - | `200 UserStorageSummary` | `403 user_not_manageable`, `404 user_not_found` |
 | `PUT /api/admin/users/{id}/quota` | `{quotaBytes}` | `204` | `400 invalid_quota`, `403 user_not_manageable`, `404` |
-| `POST /api/admin/users/{id}/spaces/reassign` | `{toUserId}` | `200 {reassignedSpaceIds}` | `403 user_not_manageable`, `404 user_not_found`, `409 user_not_deactivated`, `409 target_not_active`, `409 same_user` |
+| `POST /api/admin/users/{id}/spaces/reassign` | `{toUserId}` | `200 {reassignedSpaceIds}` | `403 user_not_manageable`, `403 cannot_take_ownership`, `403 owner_change_requires_superadmin`, `403 space_not_manageable` (E3, 0081; para un admin, las reglas del destino antes que `target_not_active` y que `space_not_manageable`), `404 user_not_found`, `409 user_not_deactivated`, `409 target_not_active`, `409 same_user`, `409 space_owner_changed` |
+
+`409 space_owner_changed` (E3): `PUT …/owner`, `DELETE /api/spaces/{id}` y `…/spaces/reassign` escriben de forma condicional sobre el propietario leído al empezar; si cambió entre medias, responden `409` sin aplicar nada, aunque la autorización no dependiera del propietario (authorization.md §7.6).
 | `POST /api/admin/storage/maintenance/{kind}` | - | `202 {runId}` | `403`, `404` (tipo desconocido), `409 maintenance_already_running` |
 | `GET /api/admin/storage/maintenance` | `?kind=` | `200 [MaintenanceRun]` | `403` |
 
@@ -797,7 +800,7 @@ MCP: E2 no expone tools. Las de ADR-0009 sobre el árbol (`list_nodes`, `get_ver
 
 | Pregunta | Efecto en E2 |
 |---|---|
-| [Q8](../research/04-handoff-especificador.md#preguntas-abiertas) | Se aplica la propuesta por defecto al contenido de `Storage.Contracts` |
-| [Q9](../research/04-handoff-especificador.md#preguntas-abiertas) | Los DTOs de la API REST viven en `DeviceCloud.Api` hasta que se decida; el protocolo con clientes (manifiestos) es de E4 |
-| [Q24](../research/04-handoff-especificador.md#preguntas-abiertas) | Los `scopeNodeIds` de un Token se evalúan en E2 (§5.1), pero su validación en la emisión sigue pendiente de E3 |
-| P1 y P2 del issue 0001 | Semántica de "no encontrado" y listado del motor ([Q46](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| [Q8](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: `Storage.Contracts` contiene los DTOs de entrada y salida de los casos de uso, las fachadas públicas y los eventos publicados (sin entidades, sin puertos de salida, sin referencias a otras capas del módulo) |
+| [Q9](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: en `Shared/DeviceCloud.Contracts` van solo los DTOs que consumen los clientes .NET, es decir, el protocolo de backup (manifiestos, Ejecuciones, Jobs para el agente y tus), sin referencias a código de servidor; los DTOs de la API REST de Storage, que solo usa la PWA, siguen en `DeviceCloud.Api`. El protocolo de backup es de E4 |
+| [Q24](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta en E3: los `scopeNodeIds` de un Token se evalúan en E2 (§5.1) y su validación en la emisión la añade el issue 0088 |
+| P1 y P2 del issue 0001 | Semántica de "no encontrado" y listado del motor: se mantiene la propuesta hasta que S1 concluya ([Q46](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta con esa condición) |

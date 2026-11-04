@@ -1,0 +1,88 @@
+namespace DeviceCloud.Architecture.Tests;
+
+/// <summary>
+/// Project-level dependency rules (ADR-0002). Evaluated on the csproj ProjectReference graph, so they have teeth
+/// even while the assemblies are still empty. The type-level equivalents live in <see cref="TypeDependencyRules"/>.
+/// </summary>
+public static class ProjectDependencyRules
+{
+    /// <summary>Returns null when the dependency is allowed, otherwise the reason it is forbidden.</summary>
+    public static string? Check(Component from, Component to)
+    {
+        if (to.Kind == ComponentKind.Host)
+            return "nothing may reference DeviceCloud.Host (composition root)";
+
+        switch (from.Kind)
+        {
+            case ComponentKind.ModuleLayer:
+                return CheckModuleLayer(from, to);
+
+            case ComponentKind.Inbound:
+                // Inbound adapters only call use cases (Application) and public Contracts.
+                if (to.Kind == ComponentKind.ModuleLayer && to.Layer is Layer.Domain or Layer.Infrastructure)
+                    return "inbound adapters may only call Application and Contracts of a module";
+                if (to.Kind is ComponentKind.Adapter or ComponentKind.Inbound or ComponentKind.Agent)
+                    return "inbound adapters must not depend on outbound or other inbound adapters";
+                return null;
+
+            case ComponentKind.Adapter:
+                if (to.Kind is ComponentKind.Inbound or ComponentKind.Adapter or ComponentKind.Agent)
+                    return "outbound adapters must not depend on inbound or other adapters";
+                if (to.Kind == ComponentKind.ModuleLayer)
+                {
+                    if (to.Layer == Layer.Infrastructure)
+                        return "adapters implement ports from Application; they must not use Infrastructure";
+                    if (to.Module != from.Module && to.Layer != Layer.Contracts)
+                        return $"adapter of module {from.Module} may reference only Contracts of module {to.Module}";
+                }
+                return null;
+
+            case ComponentKind.Agent:
+                // ADR-0011: the PC agent only knows the Client and the protocol Contracts.
+                return to.Kind is ComponentKind.SharedClient or ComponentKind.SharedContracts
+                    ? null
+                    : "DeviceCloud.Agent.Pc may reference only DeviceCloud.Client and DeviceCloud.Contracts";
+
+            case ComponentKind.SharedClient:
+            case ComponentKind.SharedContracts:
+                return to.Kind is ComponentKind.SharedContracts && from.Kind == ComponentKind.SharedClient
+                    ? null
+                    : "shared projects must not depend on server projects";
+
+            default:
+                return null; // Host (composition root) may reference everything.
+        }
+    }
+
+    private static string? CheckModuleLayer(Component from, Component to)
+    {
+        if (to.Kind is ComponentKind.Adapter or ComponentKind.Inbound or ComponentKind.Agent)
+            return "modules must not depend on adapters or inbound projects";
+
+        if (to.Kind == ComponentKind.ModuleLayer && to.Module != from.Module && to.Layer != Layer.Contracts)
+            return $"module {from.Module} may reference only Contracts of module {to.Module}";
+
+        if (to.Kind == ComponentKind.ModuleLayer && to.Module == from.Module)
+        {
+            return (from.Layer, to.Layer) switch
+            {
+                (Layer.Domain, Layer.Application or Layer.Infrastructure or Layer.Contracts) => "Domain must not depend on other layers",
+                (Layer.Application, Layer.Infrastructure) => "Application must not depend on Infrastructure",
+                (Layer.Contracts, Layer.Domain or Layer.Application or Layer.Infrastructure) => "Contracts must not depend on module internals",
+                _ => null,
+            };
+        }
+
+        return null;
+    }
+
+    public static IEnumerable<string> Violations(IEnumerable<(string From, string To)> edges)
+    {
+        foreach (var (f, t) in edges)
+        {
+            var reason = Check(Component.Parse(f), Component.Parse(t));
+            if (reason is not null)
+                yield return $"{f} -> {t}: {reason}";
+        }
+    }
+}

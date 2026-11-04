@@ -74,7 +74,7 @@ Especificación del módulo: [docs/modules/storage.md](../docs/modules/storage.m
 | [0043](02-almacenamiento/0043-exponer-los-ajustes-de-storage-con-valores-por-defecto.md) | Ajustes de Storage | S | 0042 |
 | [0044](02-almacenamiento/0044-persistir-espacios-y-nodos-con-nodeclosure-en-postgresql.md) | Persistencia de Espacios y Nodos con `NodeClosure` | M | 0017, 0041 |
 | [0045](02-almacenamiento/0045-persistir-versiones-blobs-overrides-y-contadores-de-uso.md) | Persistencia de Versiones, Blobs, overrides y contadores | M | 0042, 0044 |
-| [0046](02-almacenamiento/0046-endurecer-el-adaptador-filesystem-y-ampliar-la-suite-de-contrato-de-iblobstore.md) | Adaptador FileSystem endurecido y suite de contrato ampliada | M | 0001 |
+| [0046](02-almacenamiento/0046-endurecer-el-adaptador-filesystem-y-ampliar-la-suite-de-contrato-de-iblobstore.md) | Adaptador FileSystem endurecido y suite de contrato ampliada | M | 0001, 0043 |
 | [0047](02-almacenamiento/0047-completar-el-adaptador-s3-de-produccion-con-el-motor-elegido.md) | Adaptador S3 de producción (**tras S1**) | M | 0002, 0046 |
 | [0048](02-almacenamiento/0048-conectar-storage-con-identity-mediante-consultas-y-eventos.md) | Consultas y eventos entre Identity y Storage (`UserCreated`) | M | 0026, 0028, 0033 |
 | [0049](02-almacenamiento/0049-autorizar-acciones-sobre-nodos-con-una-politica-provisional.md) | Autorización provisional sobre Nodos (`IAuthorizationService`) | M | 0020, 0022, 0030, 0044, 0048 |
@@ -83,12 +83,12 @@ Especificación del módulo: [docs/modules/storage.md](../docs/modules/storage.m
 | [0052](02-almacenamiento/0052-crear-carpetas-listar-y-consultar-nodos.md) | Crear carpetas, listar y consultar Nodos | M | 0050 |
 | [0053](02-almacenamiento/0053-mover-y-renombrar-nodos-de-forma-atomica.md) | Mover y renombrar Nodos | M | 0052 |
 | [0054](02-almacenamiento/0054-crear-el-deviceroot-de-cada-dispositivo.md) | `DeviceRoot` automático | S | 0051, 0052 |
-| [0055](02-almacenamiento/0055-almacenar-blobs-y-crear-versiones-con-resolucion-de-conflictos.md) | Blobs y Versiones con conflictos entre Dispositivos | M | 0046, 0052 |
+| [0055](02-almacenamiento/0055-almacenar-blobs-y-crear-versiones-con-resolucion-de-conflictos.md) | Blobs y Versiones con conflictos entre Dispositivos | M | 0046, 0052, 0054 |
 | [0056](02-almacenamiento/0056-aplicar-cuotas-por-espacio-y-por-usuario.md) | Cuotas por Espacio y por usuario | M | 0055 |
 | [0057](02-almacenamiento/0057-descargar-contenido-y-consultar-el-historial-de-versiones.md) | Descarga con rangos e historial de Versiones | M | 0055 |
 | [0058](02-almacenamiento/0058-restaurar-y-borrar-versiones-anteriores.md) | Restaurar y borrar Versiones anteriores | S | 0056, 0057 |
 | [0059](02-almacenamiento/0059-configurar-la-politica-de-versionado-por-espacio-y-por-carpeta.md) | Política de versionado por Espacio y por carpeta | M | 0055 |
-| [0060](02-almacenamiento/0060-programar-los-trabajos-de-mantenimiento-y-aplicar-la-retencion.md) | Trabajos de mantenimiento y retención | M | 0056, 0059 |
+| [0060](02-almacenamiento/0060-programar-los-trabajos-de-mantenimiento-y-aplicar-la-retencion.md) | Trabajos de mantenimiento y retención | M | 0051, 0054, 0056, 0059 |
 | [0061](02-almacenamiento/0061-enviar-nodos-a-la-papelera-y-restaurarlos.md) | Papelera y restauración | M | 0053, 0055 |
 | [0062](02-almacenamiento/0062-vaciar-la-papelera-y-purgar-los-nodos-caducados.md) | Vaciado y caducidad de la papelera | M | 0060, 0061 |
 | [0063](02-almacenamiento/0063-recolectar-blobs-huerfanos-con-mark-and-sweep.md) | GC de Blobs (mark and sweep) | M | 0060 |
@@ -96,7 +96,8 @@ Especificación del módulo: [docs/modules/storage.md](../docs/modules/storage.m
 | [0065](02-almacenamiento/0065-validar-la-decodificacion-heic-y-elegir-la-biblioteca-de-imagenes.md) | Spike: HEIC y biblioteca de imágenes | S | - |
 | [0066](02-almacenamiento/0066-generar-miniaturas-de-imagenes-en-segundo-plano.md) | Miniaturas de imágenes en segundo plano | M | 0057, 0064, 0065 |
 | [0067](02-almacenamiento/0067-reaccionar-a-la-desactivacion-y-reactivacion-de-usuarios.md) | Reacción a la desactivación y reactivación de usuarios | S | 0050 |
-| [0068](02-almacenamiento/0068-eliminar-un-espacio-con-todo-su-contenido.md) | Eliminar un Espacio con su contenido | M | 0062 |
-| [0069](02-almacenamiento/0069-reasignar-los-espacios-de-un-usuario-desactivado.md) | Reasignar los Espacios de un usuario desactivado | S | 0056, 0057, 0067 |
-| [0070](02-almacenamiento/0070-borrar-definitivamente-un-usuario-desactivado.md) | Borrado definitivo de un usuario desactivado (**pendiente de Q42**) | M | 0068, 0069 |
-| [0071](02-almacenamiento/0071-verificar-la-cobertura-de-auditoria-de-storage.md) | Cobertura de auditoría de Storage | S | 0054, 0058, 0066, 0068, 0070 |
+| [0068](02-almacenamiento/0068-eliminar-un-espacio-con-todo-su-contenido.md) | Eliminar un Espacio con su contenido | M | 0051, 0062 |
+| [0069](02-almacenamiento/0069-reasignar-los-espacios-de-un-usuario-desactivado.md) | Reasignar los Espacios de un usuario desactivado | S | 0051, 0056, 0057, 0067 |
+| [0070](02-almacenamiento/0070-anadir-el-borrado-definitivo-de-usuarios-en-identity.md) | Borrado definitivo de usuarios en Identity: lápida e `IIdentityUserLifecycle` (**propuesta, pendiente de Q42**) | M | 0033, 0048 |
+| [0071](02-almacenamiento/0071-verificar-la-cobertura-de-auditoria-de-storage.md) | Cobertura de auditoría de Storage | S | 0054, 0058, 0066, 0068, 0069 |
+| [0072](02-almacenamiento/0072-borrar-definitivamente-un-usuario-desactivado.md) | Borrado definitivo de un usuario desactivado: orquestación en Storage (**propuesta, pendiente de Q42**) | M | 0068, 0069, 0070, 0071 |

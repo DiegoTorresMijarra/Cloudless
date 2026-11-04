@@ -46,6 +46,11 @@ Escenario: usuario inexistente o desactivado
   Cuando se ejecuta el comando
   Entonces termina con código distinto de 0 y ningún cambio
 
+Escenario: URL pública no configurada
+  Dado PublicUrls con "https://nas.lan" y "https://nube.ejemplo.org"
+  Cuando el operador ejecuta el comando con --user admin --public-url https://otra.ejemplo.org
+  Entonces termina con código distinto de 0, el mensaje public_url_not_configured y ningún cambio, y sin --public-url el enlace usa "https://nas.lan"
+
 Escenario: el enlace no aparece en los logs
   Dado una ejecución correcta del comando
   Cuando se revisan los logs estructurados del proceso

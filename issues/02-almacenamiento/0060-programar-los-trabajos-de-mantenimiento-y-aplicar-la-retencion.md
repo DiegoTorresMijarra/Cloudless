@@ -5,7 +5,7 @@ epica: E2 Almacenamiento
 tipo: feature
 tamaño: M
 adrs: [ADR-0004, ADR-0002, ADR-0006]
-depende_de: [0056, 0059]
+depende_de: [0051, 0054, 0056, 0059]
 estado: pendiente
 ---
 

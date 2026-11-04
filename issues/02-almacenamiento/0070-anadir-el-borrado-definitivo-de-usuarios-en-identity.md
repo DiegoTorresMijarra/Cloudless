@@ -1,76 +1,71 @@
 ---
 id: 0070
-titulo: Borrar definitivamente un usuario desactivado sin Espacios propios
+titulo: Añadir en Identity el borrado definitivo de usuarios con lápida
 epica: E2 Almacenamiento
 tipo: feature
 tamaño: M
-adrs: [ADR-0007, ADR-0008, ADR-0004]
-depende_de: [0068, 0069]
+adrs: [ADR-0008, ADR-0007]
+depende_de: [0033, 0048]
 estado: pendiente
 ---
 
 ## Contexto
-E1 desactiva sin borrar y deja a E2 el borrado definitivo. Propuesta por defecto de [Q42](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): solo el superadmin, solo usuarios desactivados sin Espacios propios, y una lápida en Identity que conserva la autoría. Ver [storage.md §6.11](../../docs/modules/storage.md#611-usuarios-desactivados-reacción-reasignación-y-borrado-definitivo).
+**Propuesta pendiente de decisión ([Q42](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); no se implementa hasta que el usuario la apruebe.**
+
+E1 desactiva sin borrar y deja a E2 el borrado definitivo. Este issue es la parte de Identity: una fachada que Storage invoca cuando sus requisitos se cumplen (la orquestación y el endpoint son de 0072). Propuesta por defecto: el usuario no se borra físicamente; queda una **lápida** que libera el nombre y conserva la autoría. Ver [storage.md §6.11](../../docs/modules/storage.md#611-usuarios-desactivados-reacción-reasignación-y-borrado-definitivo) e [identity.md §3.4](../../docs/modules/identity.md#34-contratos-públicos-devicecloudidentitycontracts).
 
 ## Alcance
-- Caso de uso `PurgeUser` en Storage (`DELETE /api/admin/users/{id}` con `confirmUserName`), solo `superadmin` con sesión interactiva.
-- Requisitos: usuario `Deactivated` (`409 user_not_deactivated`), sin Espacios propios activos ni en eliminación (`409 user_owns_spaces`).
-- Storage borra `UserQuota` y `UsageCounter(User)`; las Versiones conservan `UploadedByUserId`.
-- Fachada `IIdentityUserLifecycle.PurgeUserAsync` en `Identity.Contracts`, implementada en `Identity.Application`: revoca las Sesiones que queden, borra credenciales, Invitaciones, Códigos de vinculación, Dispositivos y Tokens, y deja la lápida (`UserStatus.Purged`, `UserName` = `deleted-<id>`, `DisplayName` conservado); evento `UserPurged`; auditoría `identity.user.purged`.
-- Idempotente: repetir la petición completa un borrado a medias.
-- `IIdentityQueries` devuelve las lápidas como "usuario eliminado" para mostrar la autoría.
-- Auditoría `storage.user.purged`.
+- Estado de usuario `Purged` en `Identity.Domain`: solo desde `Deactivated`; irreversible; un usuario `Purged` no se puede reactivar, gestionar ni autenticar.
+- Fachada `IIdentityUserLifecycle.PurgeUserAsync(userId)` en `Identity.Contracts`, implementada en `Identity.Application`. Hace lo siguiente:
+  - Exige el estado `Deactivated` (`user_not_deactivated`); sobre un usuario ya `Purged` no hace nada (idempotente).
+  - Revoca las Sesiones que queden con `IIdentityProvider.RevokeSessionsAsync`.
+  - Borra credenciales, Invitaciones, Códigos de vinculación, Dispositivos y Tokens.
+  - Deja la lápida: `Status = Purged`, `UserName = deleted-<id>` (libera el nombre) y `DisplayName` conservado.
+- Evento `UserPurged`; auditoría `identity.user.purged` (con el principal que lo pide, recibido como parámetro).
+- `IIdentityQueries` devuelve las lápidas como "usuario eliminado" (con su `DisplayName`) y `ListUsersAsync` las excluye salvo que se pidan.
 
 ## Fuera de alcance
-- Borrado de las entradas de auditoría del usuario (retención de auditoría, E3). Exportar los datos del usuario antes de borrarlo (no en los requisitos).
+- Endpoint, requisitos de Storage y borrado de `UserQuota` y contadores (0072). Retención de la auditoría (E3).
 
 ## Criterios de aceptación
 ```gherkin
-Escenario: borrado definitivo
-  Dado "lucia" desactivada, sin Espacios propios tras reasignarlos, con Dispositivos y Tokens revocados
-  Cuando el superadmin llama a DELETE /api/admin/users/{id} con confirmUserName "lucia"
-  Entonces responde 204, Identity conserva solo la lápida, el nombre "lucia" se puede volver a usar, su UserQuota desaparece y se audita storage.user.purged e identity.user.purged
+Escenario: lápida
+  Dado "lucia" Deactivated con Dispositivos y Tokens revocados
+  Cuando Storage llama a PurgeUserAsync de "lucia"
+  Entonces "lucia" queda Purged con UserName deleted-<id>, sin credenciales, Dispositivos ni Tokens, se publica UserPurged y se audita identity.user.purged
 
-Escenario: la autoría sobrevive
-  Dado Versiones subidas por "lucia" en un Espacio de "pablo"
-  Cuando se borra a "lucia"
-  Entonces las Versiones siguen existiendo y el historial muestra su DisplayName como usuario eliminado
-
-Escenario: usuario con Espacios
-  Dado "lucia" desactivada que aún es propietaria de "Viajes"
-  Cuando se intenta borrarla
-  Entonces responde 409 user_owns_spaces y nada cambia
+Escenario: el nombre se puede reutilizar
+  Dado "lucia" Purged
+  Cuando el superadmin crea un usuario "lucia"
+  Entonces responde 201
 
 Escenario: usuario activo
-  Dado "lucia" activa
-  Cuando se intenta borrarla
+  Dado "lucia" Active
+  Cuando se llama a PurgeUserAsync
+  Entonces falla con user_not_deactivated y nada cambia
+
+Escenario: idempotencia
+  Dado "lucia" ya Purged
+  Cuando se vuelve a llamar a PurgeUserAsync
+  Entonces termina sin error y sin cambios
+
+Escenario: una lápida no se reactiva ni se gestiona
+  Dado "lucia" Purged
+  Cuando el superadmin llama a POST /api/admin/users/{id}/reactivate
   Entonces responde 409 user_not_deactivated
 
-Escenario: confirmación incorrecta
-  Dado "lucia" desactivada sin Espacios
-  Cuando se envía confirmUserName "lucía"
-  Entonces responde 400 confirmation_mismatch
-
-Escenario: permiso denegado
-  Dado un admin
-  Cuando llama a DELETE /api/admin/users/{id} de un user desactivado
-  Entonces responde 403 y se audita storage.access.denied
-
-Escenario: fallo a mitad
-  Dado un IIdentityUserLifecycle que falla tras el paso de Storage
-  Cuando se repite la petición
-  Entonces el borrado se completa sin errores
+# La fachada no es accesible por HTTP: el permiso denegado del endpoint se cubre en 0072.
 ```
 
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Aplicación | Orquestación con fakes: orden, idempotencia, permisos, auditoría en ambos módulos |
-| Integración | Borrado real con PostgreSQL (esquemas `identity` y `storage`); reutilización del nombre; autoría en el historial |
-| Arquitectura | Storage solo usa `Identity.Contracts` para el borrado |
+| Dominio | Transiciones a `Purged` |
+| Aplicación | `PurgeUserAsync` con fakes: orden, idempotencia, evento y auditoría |
+| Integración | Lápida con PostgreSQL y el adaptador OpenIddict: Sesiones revocadas, filas borradas, nombre reutilizable |
 
 ## Notas de diseño
-- Toca el dominio de Identity (nuevo estado `Purged`): necesidad de E2 recogida en Q42 y en el PR.
+- Toca el dominio de Identity (E1) por una necesidad de E2; se registra en identity.md §3.4 y en el PR.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

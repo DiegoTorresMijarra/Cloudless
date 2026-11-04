@@ -16,7 +16,7 @@ Decisión del usuario: sin registro público; solo el admin o el superadmin crea
 - Casos de uso `CreateUser`, `ReissueActivationInvitation`, `InspectInvitation` y `AcceptInvitation`.
 - `POST /api/admin/users` (respuesta con `invitationUrl` y `expiresAt` una sola vez) y `POST /api/admin/users/{id}/invitation`.
 - `POST /api/invitations/inspect` y `POST /api/invitations/accept` (anónimos, con límite de peticiones).
-- Enlace `{PublicUrl}/invitation#<token>`: token de 256 bits en el fragmento; se guarda solo su SHA-256; caduca en `InvitationLifetime`.
+- Enlace `{PublicUrl}/invitation#<token>` (`{PublicUrl}` = primera entrada de `PublicUrls`, la canónica): token de 256 bits en el fragmento; se guarda solo su SHA-256; caduca en `InvitationLifetime`.
 - Reglas de rol de la creación según `UserManagementPolicy`: `superadmin` crea cualquier rol; `admin` solo `user`.
 - Auditoría `identity.user.created`, `identity.invitation.issued`, `identity.invitation.accepted`.
 - Políticas de autorización de la API: reutiliza `InteractiveSession` (`dc_kind = pwa`), que nace en 0023, y crea `AdminOrAbove` y `Superadmin`, reutilizables por el resto de E1; todas responden `403` + `identity.access.denied` al fallar. Los issues 0028 y 0030 comprueban que Dispositivos y Tokens reales también son rechazados.

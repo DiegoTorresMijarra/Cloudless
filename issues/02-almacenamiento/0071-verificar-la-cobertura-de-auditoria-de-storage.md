@@ -5,7 +5,7 @@ epica: E2 Almacenamiento
 tipo: test
 tamaño: S
 adrs: [ADR-0007, ADR-0017]
-depende_de: [0054, 0058, 0066, 0068, 0070]
+depende_de: [0054, 0058, 0066, 0068, 0069]
 estado: pendiente
 ---
 
@@ -13,7 +13,7 @@ estado: pendiente
 La arquitectura §4 exige auditar todas las mutaciones y ADR-0007 que el superadmin quede siempre auditado. Cada issue de E2 audita lo suyo; este issue comprueba la cobertura de conjunto y que no se filtra contenido. Ver [storage.md §7.2](../../docs/modules/storage.md#72-catálogo-de-auditoría-de-e2).
 
 ## Alcance
-- Test de integración que recorre todos los endpoints mutadores de §9 y las fachadas de §3.3 y comprueba que cada uno escribe su acción del catálogo de §7.2 con principal, `NodeId` (si aplica) y resultado.
+- Test de integración que recorre todos los endpoints mutadores de §9 (salvo `DELETE /api/admin/users/{id}`, que añade 0072 al mismo test) y las fachadas de §3.3 y comprueba que cada uno escribe su acción del catálogo de §7.2 con principal, `NodeId` (si aplica) y resultado.
 - Test que, para cada endpoint, provoca un `403` y comprueba `storage.access.denied`.
 - Test de lectura del superadmin en un Espacio ajeno → `storage.superadmin.access`.
 - Comprobación de que ningún `Details` contiene contenido de ficheros, rutas locales del Dispositivo ni secretos.

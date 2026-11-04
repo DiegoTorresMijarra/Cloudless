@@ -14,7 +14,7 @@ Sin correo, un usuario que olvida su contraseña depende de un admin. Este issue
 
 ## Alcance
 - `ChangeOwnPassword` (`POST /api/me/password`): exige la contraseña actual (un fallo cuenta para el bloqueo), aplica la política y guarda la nueva credencial **sin regenerar `SecurityStamp`**. Después llama a `IIdentityProvider.RevokeSessionsAsync` con filtro "este usuario, tipos `Pwa` y `OAuthClient`, excepto la Sesión actual" (`dc_session`). La Sesión actual sigue válida tal cual, sin reemitir tokens. Si la revocación falla: `500 session_revocation_failed` (la contraseña ya está cambiada) y auditoría del fallo con `identity.session.revocation_failed`.
-- `IssuePasswordReset` (`POST /api/admin/users/{id}/password-reset`): enlace `{PublicUrl}/invitation#<token>` con `Purpose = PasswordReset`; al aceptarlo (0025) se desbloquea la cuenta, se regenera `SecurityStamp` y se revocan todas las Sesiones `Pwa` y `OAuthClient` del usuario.
+- `IssuePasswordReset` (`POST /api/admin/users/{id}/password-reset`): enlace `{PublicUrl}/invitation#<token>` (primera entrada de `PublicUrls`) con `Purpose = PasswordReset`; al aceptarlo (0025) se desbloquea la cuenta, se regenera `SecurityStamp` y se revocan todas las Sesiones `Pwa` y `OAuthClient` del usuario.
 - `UnlockUser` (`POST /api/admin/users/{id}/unlock`).
 - Auditoría `identity.password.changed`, `identity.password.reset_issued`, `identity.user.unlocked`.
 

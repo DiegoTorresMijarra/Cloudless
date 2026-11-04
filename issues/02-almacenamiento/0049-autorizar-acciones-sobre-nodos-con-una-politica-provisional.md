@@ -15,7 +15,7 @@ ADR-0007 sitúa la autorización detrás de `IAuthorizationService`, pero la ACL
 ## Alcance
 - `IAuthorizationService` y `AuthorizationDecision` en `DeviceCloud.Authorization.Contracts`.
 - Implementación provisional en `Authorization.Application`/`Infrastructure`, que usa solo `Storage.Contracts` (`IStorageQueries`: ubicación del Nodo, ancestros, subárbol, `DeviceRoot` del Dispositivo) e `Identity.Contracts` (`IIdentityQueries`: rol del propietario). Reglas, en orden: Token (acción en `ScopeActions` y Nodo en el subárbol de `ScopeNodeIds`, después como su usuario), Dispositivo (como su usuario, solo en el subárbol de sus `DeviceRoot`), `superadmin`, propietario del Espacio, `admin` sobre Espacios de sí mismo o de usuarios `user`, denegado.
-- `IStorageQueries` en `Storage.Contracts` con su implementación (sobre 0044).
+- `IStorageQueries` en `Storage.Contracts` con su implementación (sobre 0044): `GetNodeLocationAsync`, `GetAncestorIdsAsync`, `IsInSubtreeAsync` y `ListDeviceRootIdsAsync`. `GetUserStorageSummaryAsync` lo añade 0056.
 - `StorageAdministrationPolicy` para las operaciones globales (sesión interactiva; `superadmin` sobre todo; `admin` sobre Espacios y usuarios cuyo propietario tiene rol `user`).
 - Denegación: `403 node_action_denied` en los endpoints de Nodos (y `space_not_manageable` / `user_not_manageable` en las operaciones globales).
 - Constantes `StorageAuditActions` en `Storage.Contracts` y registro de `storage.access.denied` y `storage.superadmin.access`.

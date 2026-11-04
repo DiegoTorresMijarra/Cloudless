@@ -5,7 +5,7 @@ epica: E2 Almacenamiento
 tipo: feature
 tamaño: M
 adrs: [ADR-0005, ADR-0017, ADR-0004]
-depende_de: [0001]
+depende_de: [0001, 0043]
 estado: pendiente
 ---
 
@@ -15,7 +15,7 @@ El spike S1 (issue 0001) define `IBlobStore`, su suite de contrato y un adaptado
 ## Alcance
 - Suite de contrato (`tests/Contracts`) ampliada con: dos `PutAsync` concurrentes del mismo hash dejan un objeto íntegro; un `PutAsync` interrumpido (cancelación a mitad) no deja un objeto visible ni corrupto; `ExistsAsync` no ve objetos a medio escribir; `DeleteAsync` mientras otro lector tiene abierto el flujo no corrompe la lectura en curso (o falla de forma limpia, según el motor); `ListAsync` durante escrituras no devuelve hashes parciales; lectura por rango en los bordes (primer byte, último byte, rango fuera del tamaño).
 - Adaptador FileSystem: escritura en fichero temporal del mismo directorio + `fsync` + renombrado atómico; diseño `blobs/{hh}/{hh}/{hash}` bajo `Storage:BlobStore:FileSystem:RootPath`; limpieza de temporales huérfanos al arrancar; `ListAsync` ignora temporales.
-- Registro del adaptador en el Host cuando `Provider = FileSystem`.
+- Registro del adaptador en el Host cuando `Storage:BlobStore:Provider = FileSystem` (ajuste de 0043).
 
 ## Fuera de alcance
 - Adaptador S3 de producción (0047). Cifrado (ADR-0014, fuera del MVP en el servidor salvo LUKS/SSE).

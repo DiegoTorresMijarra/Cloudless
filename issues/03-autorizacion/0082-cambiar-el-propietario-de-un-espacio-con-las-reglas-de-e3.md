@@ -3,7 +3,7 @@ id: 0082
 titulo: Cambiar el propietario de un Espacio con las reglas de E3
 epica: E3 Autorización
 tipo: feature
-tamaño: S
+tamaño: M
 adrs: [ADR-0007, ADR-0023]
 depende_de: [0077, 0081]
 estado: pendiente

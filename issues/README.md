@@ -56,7 +56,7 @@ Especificación del módulo: [docs/modules/identity.md](../docs/modules/identity
 | [0031](01-identidad/0031-listar-y-revocar-tokens.md) | Listado y revocación de Tokens | S | 0026, 0030 |
 | [0032](01-identidad/0032-registrar-manualmente-clientes-oauth.md) | Registro manual de clientes OAuth (revisar tras S2) | M | 0024, 0026, 0003, 0004 |
 | [0033](01-identidad/0033-desactivar-y-reactivar-usuarios.md) | Desactivación y reactivación de usuarios | M | 0026, 0029, 0031 |
-| [0034](01-identidad/0034-crear-la-suite-de-contrato-de-iidentityprovider.md) | Suite de contrato de `IIdentityProvider` (casos de clientes condicionados a 0032) | M | 0001, 0024, 0029 |
+| [0034](01-identidad/0034-crear-la-suite-de-contrato-de-iidentityprovider.md) | Suite de contrato de `IIdentityProvider` (casos de clientes condicionados a 0032) y credencial de Dispositivo: gracia, cadena única y Sesión vigente (Q33, movido desde 0029) | M | 0001, 0024, 0029 |
 | [0035](01-identidad/0035-crear-el-armazon-de-autenticacion-de-la-pwa.md) | PWA: armazón de autenticación | M | 0014, 0021, 0023, 0024, 0025, 0027 |
 | [0036](01-identidad/0036-crear-las-pantallas-de-administracion-de-usuarios.md) | PWA: administración de usuarios | M | 0027, 0033, 0035 |
 | [0037](01-identidad/0037-crear-las-pantallas-de-dispositivos-y-tokens.md) | PWA: Dispositivos y Tokens | M | 0029, 0031, 0035 |
@@ -118,7 +118,7 @@ Especificación del módulo: [docs/modules/authorization.md](../docs/modules/aut
 | [0079](03-autorizacion/0079-gestionar-las-asignaciones-de-admin.md) | Asignaciones de admin y `IAdministrationScope`, con los Espacios de los usuarios asignados (Q53) | M | 0048, 0050, 0076 |
 | [0080](03-autorizacion/0080-restringir-la-gestion-de-usuarios-del-admin-a-sus-asignados.md) | Gestión de usuarios del admin limitada a sus asignados (cierra Q19) | M | 0027, 0029, 0031, 0033, 0079 |
 | [0081](03-autorizacion/0081-restringir-la-administracion-global-de-espacios-al-admin-asignado.md) | Administración global de Espacios limitada al admin asignado | M | 0056, 0068, 0069, 0079 |
-| [0082](03-autorizacion/0082-cambiar-el-propietario-de-un-espacio-con-las-reglas-de-e3.md) | Cambio de propietario de un Espacio con las reglas de E3 | S | 0077, 0081 |
+| [0082](03-autorizacion/0082-cambiar-el-propietario-de-un-espacio-con-las-reglas-de-e3.md) | Cambio de propietario de un Espacio con las reglas de E3 | M | 0077, 0081 |
 | [0083](03-autorizacion/0083-gestionar-grupos-de-usuarios-planos.md) | Grupos de usuarios planos | M | 0079 |
 | [0084](03-autorizacion/0084-consultar-y-modificar-la-acl-de-un-nodo-con-share-limitado.md) | API de ACL con `share` limitado | M | 0052, 0077, 0083 |
 | [0085](03-autorizacion/0085-cortar-la-herencia-de-una-carpeta.md) | Marca «sin herencia» | S | 0053, 0084 |

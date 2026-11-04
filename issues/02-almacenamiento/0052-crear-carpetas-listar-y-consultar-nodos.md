@@ -68,6 +68,8 @@ Escenario: profundidad máxima
   Dado MaxNodeDepth 16 y una cadena de 16 carpetas
   Cuando se crea otra más profunda
   Entonces responde 400 max_depth_exceeded
+
+# Pendiente de diseño (storage.md §6.14, N2): EnsureFolderPathAsync bloquea de arriba abajo y no por Id. Antes de cerrar el issue, un test reproduce el escenario de fallo y pasa con la solución elegida.
 ```
 
 ## Tests requeridos
@@ -78,6 +80,7 @@ Escenario: profundidad máxima
 
 ## Notas de diseño
 - Cursor opaco (base64url del último `NormalizedName` + `Id`): decisión local.
+- **Pendiente de diseño**: N2 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

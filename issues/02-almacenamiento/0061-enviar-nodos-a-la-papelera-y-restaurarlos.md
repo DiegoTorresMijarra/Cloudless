@@ -86,6 +86,8 @@ Escenario: papelera contra alta de Versión sin interbloqueo
   Dado un File F bajo "Fotos" con Id(F) < Id("Fotos")
   Cuando DELETE /api/nodes/{Fotos} y un alta de Versión de F se cruzan (gancho de 0044)
   Entonces ninguna responde 500; la papelera responde 200 y el alta se crea antes (y queda en la papelera) o devuelve node_in_trash
+
+# Pendiente de diseño (storage.md §6.14, N1): claves foráneas y orden de bloqueo (FOR KEY SHARE implícito frente a FOR UPDATE por Id). Antes de cerrar el issue, un test reproduce el escenario de fallo y pasa con la solución elegida.
 ```
 
 ## Tests requeridos
@@ -96,6 +98,7 @@ Escenario: papelera contra alta de Versión sin interbloqueo
 
 ## Notas de diseño
 - `newName` en la restauración: decisión local (storage.md §6.7).
+- **Pendiente de diseño**: N1 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

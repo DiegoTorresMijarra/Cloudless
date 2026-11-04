@@ -16,7 +16,7 @@ ADR-0006 fija PostgreSQL con EF Core, un esquema por módulo, una tabla de claus
 - Puertos `ISpaceRepository`, `INodeRepository` e `IStorageUnitOfWork` en `Storage.Application` (firmas de §3.1).
 - `StorageDbContext` en `Storage.Infrastructure`, esquema `storage`, historial de migraciones propio, migración inicial con `Space`, `Node` y `NodeClosure`.
 - Restricciones: único `Space.NormalizedName`; único Espacio `Personal` por propietario; índice único parcial (`ParentId`, `NormalizedName`) donde `State = Active`; un único Nodo raíz por Espacio; único (`SpaceId`, `DeviceId`) entre `DeviceRoot` activos; concurrencia optimista por `xmin`.
-- `NodeClosure`: inserción al crear (copia de la del padre + `(n, n, 0)`), reescritura del subárbol al mover (borrar ancestros externos e insertar el producto cartesiano), consultas de ancestros por `Depth` y de pertenencia a subárbol.
+- `NodeClosure`: inserción al crear (copia de la del padre + `(n, n, 0)`), reescritura del subárbol al mover con `MoveAsync` (borrar ancestros externos e insertar el producto cartesiano), consultas de ancestros por `Depth` y de pertenencia a subárbol.
 - `LockTreeAsync` con `pg_advisory_xact_lock` sobre el Espacio.
 - Primitivas del protocolo de bloqueo de [storage.md §6.4](../../docs/modules/storage.md#64-crear-mover-y-renombrar-nodos): `LockParentForInsertAsync` (`FOR SHARE` del padre y comprobación de `Active` bajo el bloqueo), `LockForUpdateAsync` (una fila) y `LockSubtreeForUpdateAsync` (`FOR UPDATE` del subárbol en orden de `Id`); las operaciones de papelera cambian el estado con una sentencia posterior a la toma de bloqueos, que relee `NodeClosure`.
 - Columna `Node.PurgeStartedAt`.
@@ -87,6 +87,8 @@ Escenario: reintentos agotados
   Entonces se lanza StorageBusyException y un endpoint de prueba responde 503 storage_busy con Retry-After
 
 # Sin principal: el caso de permiso denegado no aplica a este issue.
+
+# Pendiente de diseño (storage.md §6.14, N1): claves foráneas y orden de bloqueo (FOR KEY SHARE implícito frente a FOR UPDATE por Id). Antes de cerrar el issue, un test reproduce el escenario de fallo y pasa con la solución elegida.
 ```
 
 ## Tests requeridos
@@ -99,6 +101,7 @@ Escenario: reintentos agotados
 ## Notas de diseño
 - SQL explícito para la reescritura de `NodeClosure` (EF Core no expresa bien el producto de ancestros por descendientes).
 - Sin claves foráneas hacia el esquema `identity` (decisión local, storage.md §2).
+- **Pendiente de diseño**: N1 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

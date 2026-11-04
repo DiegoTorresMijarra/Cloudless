@@ -52,6 +52,9 @@ Escenario: interrupción
   Dado una eliminación a medias por un reinicio
   Cuando vuelve a ejecutarse ProcessSpaceDeletion
   Entonces termina la purga y los contadores cuadran
+
+# Pendiente de diseño (storage.md §6.14, N4): eliminación de Espacio con Nodos Active y space_deleting sin comprobar bajo bloqueo. Antes de cerrar el issue, un test reproduce el escenario de fallo y pasa con la solución elegida.
+# Pendiente de diseño (storage.md §6.14, N5): contadores descontados dos veces con borrados solapados. Antes de cerrar el issue, un test reproduce el escenario de fallo y pasa con la solución elegida.
 ```
 
 ## Tests requeridos
@@ -62,6 +65,7 @@ Escenario: interrupción
 
 ## Notas de diseño
 - La propietaria de un Espacio no puede eliminarlo por sí misma en E2 (operación global): propuesta de Q48.
+- **Pendiente de diseño**: N4, N5 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

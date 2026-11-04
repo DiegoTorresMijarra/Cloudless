@@ -69,6 +69,8 @@ Escenario: el origen se borra mientras se generan las miniaturas
   Dado una tarea en curso para el Blob X y el sweep que pone X en Deleting antes del registro (forzado desde el harness)
   Cuando el trabajador intenta registrar las miniaturas
   Entonces no se crea ninguna fila Thumbnail y los WebP quedan huérfanos para el GC
+
+# Pendiente de diseño (storage.md §6.14, N7): reclamación de miniaturas abierta durante la generación. Antes de cerrar el issue, un test reproduce el escenario de fallo y pasa con la solución elegida.
 ```
 
 ## Tests requeridos
@@ -81,6 +83,7 @@ Escenario: el origen se borra mientras se generan las miniaturas
 ## Notas de diseño
 - Adaptador dentro de `Storage.Infrastructure`, sin proyecto nuevo (decisión local).
 - Las miniaturas no cuentan para la cuota (storage.md §2.6).
+- **Pendiente de diseño**: N7 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

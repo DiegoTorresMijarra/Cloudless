@@ -37,7 +37,8 @@ El hash viaja como **`sha256:<64 hex en minúsculas>`** (decisión del usuario; 
 - `Authorization: Bearer <access token>` de la **Sesión `Device`** del agente (vinculación de E1, identity.md §6.6). Una Sesión `Pwa`, `OAuthClient` o un Token reciben `403 device_session_required`.
 - Un Dispositivo revocado, en `relink_required` o de un usuario desactivado recibe `401` en la siguiente petición (E1). El agente refresca con su refresh token rotatorio y descarta la respuesta de un refresco cancelado por tiempo, como fija identity.md §6.5 para E6 y E7.
 - Respuestas de error en Problem Details (RFC 9457) con la extensión `code` (y `retryable` cuando aplica). `429` y `503` llevan `Retry-After`.
-- Límite de peticiones: **60 por minuto por Dispositivo** en los endpoints `/api/backup/*` (decisión del usuario, propuesta local configurable). Las peticiones tus y `/api/uploads/*` no cuentan para ese límite: las acota el máximo de 4 subidas simultáneas ([Q76](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- Límite de peticiones: **60 por minuto por Dispositivo** en los endpoints `/api/backup/*` (decisión del usuario, propuesta local configurable). Las peticiones tus y `/api/uploads/*` tienen un límite **aparte de 600 por minuto por Dispositivo que no cuenta los `PATCH`** (los `PATCH` los acota el máximo de 4 subidas simultáneas) ([Q76](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta provisional).
+- Solo el progreso mantiene viva una Ejecución (lotes, cierre, `replan`, `complete`, `PATCH` con bytes, `finalize`); consultar no cuenta. Una Ejecución se abandona tras 6 h sin progreso o 7 días abierta ([Q82](../research/04-handoff-especificador.md#preguntas-abiertas), provisional).
 
 ## 4. Endpoints
 
@@ -47,12 +48,13 @@ Sin cabecera de versión. Respuesta `200`:
 { "current": 1, "minimum": 1, "supported": [1],
   "limits": { "batchMaxEntries": 1000, "batchMaxBytes": 1048576, "planMaxEntries": 200000,
               "pathMaxChars": 1024, "pathMaxSegments": 64, "maxFileBytes": 10737418240,
-              "maxPatchBytes": 67108864, "maxConcurrentUploads": 4, "requestsPerMinute": 60 } }
+              "maxPatchBytes": 67108864, "maxConcurrentUploads": 4, "requestsPerMinute": 60,
+              "tusRequestsPerMinute": 600, "runInactivityMinutes": 360, "maxRunDays": 7 } }
 ```
 El agente ajusta su tamaño de lote y de trozo a estos límites.
 
 ### 4.2 `GET /api/backup/device/jobs`
-`If-None-Match` opcional. Respuesta `200` (o `304`) con `ETag`:
+`If-None-Match` opcional. Respuesta `200` (o `304`) con `ETag`, que cambia cuando se crea, edita, activa, desactiva o borra cualquier Job del Dispositivo o se pide «ejecutar ahora» (hash del conjunto de Jobs, backup.md §6.2):
 ```json
 { "deviceId": "…", "serverTime": "2026-11-04T10:00:00.000Z",
   "jobs": [ { "id": "…", "name": "Cámara", "revision": 3, "enabled": true,

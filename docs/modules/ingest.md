@@ -94,7 +94,9 @@ public interface IUploadRepository
     Task<Upload?> LockByTusResourceAsync(TusResourceId id, CancellationToken ct);
     Task<IReadOnlyList<Upload>> AddManyAsync(IReadOnlyList<Upload> uploads, CancellationToken ct);   // idempotente por (CorrelationId, GrantKey)
     Task UpdateAsync(Upload upload, CancellationToken ct);
-    Task<int> ActivateAsync(CorrelationId correlation, DateTimeOffset now, CancellationToken ct);   // Waiting -> Ready
+    // Waiting -> Ready y fija QuotaReservationId en la misma transacción (B1)
+    Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId reservation, DateTimeOffset now, CancellationToken ct);
+    Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct);              // Σ (Size − Offset) de las subidas abiertas (N11)
     Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct);
     Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct);  // recursos abiertos y bytes en staging
     Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct);
@@ -139,7 +141,8 @@ public interface IIngestUploads
 {
     // Idempotente por (CorrelationId, GrantKey): un reintento devuelve el mismo UploadId.
     Task<IReadOnlyList<RegisteredUpload>> RegisterAsync(IReadOnlyList<UploadGrant> grants, bool ready, CancellationToken ct);
-    Task<int> ActivateAsync(Guid correlationId, CancellationToken ct);                            // Waiting -> Ready; idempotente
+    // Waiting -> Ready y fija la reserva de cuota en todas, en una transacción; idempotente (revisión del PR #9, B1).
+    Task<int> ActivateAsync(Guid correlationId, Guid quotaReservationId, CancellationToken ct);
     Task<int> CancelAsync(Guid correlationId, string reason, CancellationToken ct);              // todas las no terminales
     Task<int> CancelUploadsAsync(IReadOnlyCollection<string> uploadIds, string reason, CancellationToken ct);
 }
@@ -215,23 +218,25 @@ Todos exigen una Sesión `Device` (`403 device_session_required` para cualquier 
 
 ### 6.1 Registro y activación (desde Backup)
 1. Al clasificar un lote, Backup llama a `RegisterAsync(grants, ready: false)`: se insertan las subidas en `Waiting`. Es idempotente por (`CorrelationId`, `GrantKey`): si la petición de Backup se repite, devuelve los mismos `uploadId`.
-2. Al terminar la fase de enlaces, `ActivateAsync(runId)` pasa todas a `Ready`. Un `replan` o una conversión de `link` a `upload` registra directamente en `Ready`.
+2. Al terminar la fase de enlaces, `ActivateAsync(runId, quotaReservationId)` fija la reserva de cuota en todas las subidas `Waiting` de la Ejecución y las pasa a `Ready`, en **una sola transacción**: ninguna subida queda `Ready` sin la reserva (revisión del PR #9, B1). Un `replan` o una conversión de `link` a `upload` registra directamente en `Ready` con la reserva en la concesión.
 3. Al terminar la Ejecución, `CancelAsync(runId, motivo)` cancela todas las no terminales y borra su staging.
+4. Las subidas `Waiting` o `Ready` que nadie usa caducan a los `UploadGrantMaxAge` (7 días, **propuesta local**, N8) aunque Backup no las cancele (§6.7).
 
 ### 6.2 Creación del recurso tus
 Decisión del usuario: la creación lleva el `uploadId` de la entrada; el servidor toma la ruta, el hash, el tamaño y el `mtime` de la entrada autorizada y rechaza metadatos que no coincidan. Los metadatos de ADR-0012 se conservan solo como comprobación.
 1. `POST /uploads` con `Tus-Resumable: 1.0.0`, `DeviceCloud-Protocol: 1`, `Upload-Length` y `Upload-Metadata` con `uploadId`, `runId`, `nodePath`, `sha256`, `size` y `mtime` (base64, formato tus). **Los seis son obligatorios** (`400 upload_metadata_missing`), para que un agente que se equivoque de entrada falle aquí y no tras subir 10 GiB **(decisión local, [Q79](../research/04-handoff-especificador.md#preguntas-abiertas))**.
 2. Bloquea la subida y comprueba: que existe y es del Dispositivo (`404`); el estado (`Waiting` → `409 upload_not_ready`; `Receiving` → `409 upload_in_progress` con la `Location` del recurso vivo, para que el agente reanude; terminal → `410 upload_gone`); que `runId` = `CorrelationId`, `nodePath` (comparación ordinal exacta con la ruta que el agente envió en el manifiesto) **(decisión local)**, `sha256`, `size` y `mtime` coinciden con la concesión (`400 upload_metadata_mismatch`, con el campo); que `Upload-Length` = `Size` (`400 upload_length_mismatch`); y `Size ≤ MaxFileBytes` (`413 file_too_large`).
-3. Límites del Dispositivo: recursos abiertos (`Receiving` + `Received` + `PendingRetry`) < `MaxOpenUploadsPerDevice` (`429 too_many_open_uploads`); bytes en staging del Dispositivo (suma de `Size` de esos recursos) + `Size` ≤ `MaxStagedBytesPerDevice` (`429 device_staging_limit`); espacio libre del volumen ≥ `StagingMinFreeBytes` + `Size` pendiente (`503 staging_full` con `Retry-After`) (**[Q77](../research/04-handoff-especificador.md#preguntas-abiertas)**).
-4. Crea el fichero de staging, fija `TusResourceId`, `StagingKey`, `Offset = 0`, `Receiving`, y responde `201` con `Location` y `Upload-Expires` (= `LastActivityAt + UploadInactivityExpiry`).
-5. Con `Size = 0` (fichero vacío, decisión del usuario) o con *creation-with-upload* que complete el fichero, se pasa directamente a la finalización (§6.4) en la misma petición.
+3. Límites del Dispositivo: recursos abiertos (`Receiving` + `Received` + `PendingRetry`) < `MaxOpenUploadsPerDevice` (`429 too_many_open_uploads`); bytes en staging del Dispositivo (suma de `Size` de esos recursos) + `Size` ≤ `MaxStagedBytesPerDevice` (`429 device_staging_limit`) (**[Q77](../research/04-handoff-especificador.md#preguntas-abiertas)**).
+4. **Reserva en el staging global** (revisión del PR #9, N11): bajo un bloqueo consultivo global de admisión, `espacio libre − Σ (Size − Offset) de las subidas abiertas − Size ≥ StagingMinFreeBytes`; si no, `503 staging_full` con `Retry-After`. Lo que falta por recibir de cada subida abierta queda así comprometido, de modo que muchas creaciones a la vez no pueden prometer más disco del que hay.
+5. Crea el fichero de staging, fija `TusResourceId`, `StagingKey`, `Offset = 0`, `Receiving`, y responde `201` con `Location` y `Upload-Expires` (= `LastActivityAt + UploadInactivityExpiry`).
+6. Con `Size = 0` (fichero vacío, decisión del usuario) o con *creation-with-upload* que complete el fichero, se pasa directamente a la finalización (§6.4) en la misma petición.
 
 ### 6.3 Transferencia y reanudación
 1. `PATCH /uploads/{tusId}` con `Upload-Offset` y `Content-Type: application/offset+octet-stream`. Un cuerpo de más de `MaxPatchBytes` (64 MiB) se rechaza (`413 patch_too_large`) antes de leerlo si `Content-Length` lo declara, y se corta al superarlo si no.
 2. Puerta de concurrencia: como mucho `MaxConcurrentPatchesPerDevice` (4) `PATCH` en curso por Dispositivo (`429 too_many_uploads` con `Retry-After: 1`). Es la regla de «4 subidas simultáneas por Dispositivo» (decisión del usuario) **(medida sobre los `PATCH` en curso: decisión local)**.
-3. Comprueba de nuevo `StagingMinFreeBytes` (`503 staging_full`).
+3. Comprueba que el volumen sigue teniendo al menos `StagingMinFreeBytes` libres (otro proceso del host podría haberlo llenado; `503 staging_full`).
 4. `AppendAsync(key, offset, cuerpo, min(MaxPatchBytes, Size − offset))`. Si la longitud real no es el `Upload-Offset` del cliente, `409` (tus). Si la conexión se corta, lo escrito se conserva y el agente lo descubre con `HEAD`.
-5. Transacción corta: `Offset`, `LastActivityAt`. Si `Offset = Size` → `Received` y finalización (§6.4) en la misma petición.
+5. Transacción corta: `Offset` y, si el `PATCH` escribió bytes, `LastActivityAt` (un `PATCH` vacío o un `HEAD` no cuentan como progreso, [Q82](../research/04-handoff-especificador.md#preguntas-abiertas)). Si `Offset = Size` → `Received` y finalización (§6.4) en la misma petición.
 6. Como mucho una vez por `ReservationExtendInterval` (15 min, **propuesta local**) por Ejecución, prorroga la reserva de cuota (`ExtendQuotaReservationAsync`), para que una subida larga sin peticiones de Backup no la deje caducar.
 
 ### 6.4 Finalización
@@ -241,7 +246,7 @@ Decisión del usuario: el servidor recalcula el SHA-256; si no coincide, descart
 3. **Blob**: `StoreBlobAsync(sha256, staging, size)` (reserva antes del PUT, storage.md §6.5). `Stored` o `AlreadyPresent` → sigue. `Unavailable` o `Busy` → hasta `StoreRetryAttempts` (3) reintentos con espera creciente (1, 4 y 16 s); si persiste → `PendingRetry(blob_unavailable | storage_busy)`, staging conservado, respuesta `503` con `Retry-After`; el agente reintenta con `POST /api/uploads/{uploadId}/finalize`.
 4. **Comprobación previa al alta** (transacción corta): relee la subida con el `FinalizeToken`; si tiene `CancelRequested` → `Cancelled`, borra el staging y responde `410 upload_gone`. Comprueba con `IIdentityQueries.GetDeviceSummaryAsync` que el Dispositivo sigue `Active`; si no → `Cancelled(device_not_active)` y `UploadFailed(device_not_active)`.
 5. **Carpetas y Versión**: `EnsureFolderPathAsync(principal, BaseNodeId, RelativeDirectory)` y `CommitVersionAsync(principal, {parent, FileName, sha256, size, sourceMTime, deviceId, quotaReservationId, reservedShareBytes})`. `Created`, `Unchanged` o `Superseded` → `Committed`; `QuotaExceeded`, `NameConflict`, `NodeInTrash`, `Denied` → `Failed(código)`; `BlobUnavailable` o `Busy` → `PendingRetry` (staging conservado).
-6. **Registro** (transacción corta, condicionada al `FinalizeToken`): estado final, `Result`, `VersionId`, `NodeId`, `FinishedAt`; después borra el staging (salvo en `PendingRetry`) y publica `UploadCommitted` o `UploadFailed`.
+6. **Registro** (transacción corta, condicionada al `FinalizeToken`): estado final, `Result`, `VersionId`, `NodeId`, `FinishedAt`; después borra el staging (salvo en `PendingRetry`) y publica `UploadCommitted` o `UploadFailed`. **Solo borra el staging si la actualización condicional afectó a la fila**, es decir, si su `FinalizeToken` seguía vigente: un finalizador cuyo *lease* venció y fue sustituido no borra el staging del nuevo (revisión del PR #9, N13). Lo mismo vale para el borrado del paso 2 (`HashMismatch`).
 7. Respuesta del último `PATCH` o de `finalize`: `204` con `Upload-Offset` y la cabecera `DeviceCloud-Upload-Result: created|unchanged|superseded` si se confirmó; el error correspondiente si no. Si el agente perdió la respuesta, `GET /api/uploads/{uploadId}` da el resultado.
 
 La finalización se ejecuta con un `CancellationToken` del servidor, no con el de la petición: si el agente se desconecta durante el hash o el `PUT`, el trabajo termina igual y el resultado queda consultable **(decisión local)**.
@@ -266,7 +271,7 @@ La finalización se ejecuta con un `CancellationToken` del servidor, no con el d
 
 | Trabajo | Frecuencia (**propuesta local**) | Qué hace |
 |---|---|---|
-| `ExpireInactiveUploads` | cada 15 min | `Receiving` con `LastActivityAt` anterior a `UploadInactivityExpiry` (24 h, decisión del usuario) → `Ready`, staging borrado (el recurso tus responde `404` desde entonces); `Received` o `PendingRetry` sin actividad en 24 h → `Failed(finalize_timeout)` y `UploadFailed`; `Finalizing` con el *lease* vencido → `Received` (si el staging existe) o `Failed` |
+| `ExpireInactiveUploads` | cada 15 min | `Receiving` con `LastActivityAt` anterior a `UploadInactivityExpiry` (24 h, decisión del usuario) → `Ready`, staging borrado (el recurso tus responde `404` desde entonces); `Received` o `PendingRetry` sin actividad en 24 h → `Failed(finalize_timeout)` y `UploadFailed`; `Finalizing` con el *lease* vencido → `Received` (si el staging existe) o `Failed`; `Waiting` o `Ready` creadas hace más de `UploadGrantMaxAge` (7 días) → `Cancelled(grant_expired)` (N8) |
 | `CleanStaging` | cada 1 h | Ficheros de staging sin subida viva (`IsStagingKeyLiveAsync`) y con la última escritura anterior a `StagingOrphanAge` (1 h) → borrados. Cubre las caídas entre crear el fichero y registrar la fila |
 
 ## 7. Contratos tus y REST
@@ -322,6 +327,7 @@ Expuestos por `IIngestSettings` (sección `Ingest`), validados al arrancar.
 | `StoreRetryAttempts` | 3 (1, 4 y 16 s) | 0–10 | Decisión local |
 | `ReservationExtendInterval` | 15 min | 1–120 min | Propuesta local |
 | `StagingOrphanAge` | 1 h | 5 min–7 días | Propuesta local |
+| `UploadGrantMaxAge` | 7 días | 1–30 días | Propuesta local (revisión del PR #9, N8) |
 | `Maintenance` (intervalos de §6.7) | §6.7 | 1 min–24 h | Propuesta local |
 
 ## 9. Seguridad
@@ -330,7 +336,7 @@ Expuestos por `IIngestSettings` (sección `Ingest`), validados al arrancar.
 |---|---|
 | Subir a la ruta de otra entrada o de otro Dispositivo | La ruta, el nombre, el `DeviceRoot`, el hash, el tamaño y el `mtime` salen de la concesión, nunca de los metadatos tus; `uploadId` aleatorio y ligado al Dispositivo; `404` si no es suyo |
 | Contenido distinto del declarado (fichero que cambia, agente defectuoso o malicioso) | SHA-256 recalculado en el servidor antes de guardar el Blob; `StoreBlobAsync` lo vuelve a comprobar (E2); tras 3 fallos, Backup omite la entrada |
-| Llenar el disco del servidor con staging | Tamaño máximo por fichero; `PATCH` máximo; recursos abiertos y bytes en staging por Dispositivo; espacio libre mínimo global (`503 staging_full`); caducidad a las 24 h y limpieza de huérfanos. El staging de un Dispositivo está además acotado por la reserva de cuota de su Ejecución (el tamaño de cada subida es el reservado) |
+| Llenar el disco del servidor con staging | Tamaño máximo por fichero; `PATCH` máximo; recursos abiertos y bytes en staging por Dispositivo; admisión que reserva en el staging global lo que falta por recibir y espacio libre mínimo (`503 staging_full`); caducidad a las 24 h y limpieza de huérfanos. El staging de un Dispositivo está además acotado por la reserva de cuota de su Ejecución (el tamaño de cada subida es el reservado) |
 | Agotar conexiones o CPU con muchas subidas | 4 `PATCH` simultáneos por Dispositivo; el cálculo del hash va fuera de las transacciones |
 | Bomba de reintentos de finalización | *Lease* único por subida; `finalize` sobre una subida `Committed` devuelve el resultado guardado sin trabajar |
 | Dispositivo revocado que sigue subiendo | `401` en la siguiente petición; comprobación del Dispositivo antes del alta |

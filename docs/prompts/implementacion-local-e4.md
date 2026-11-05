@@ -26,7 +26,7 @@ Lo mínimo que tiene que existir ya, además del esqueleto de la Fase 0 (soluci�
 | **B. Jobs, Ejecuciones y plan** | 0109–0114 | Lo anterior + E3: 0074–0078 (ACL definitiva y límites de Dispositivos) |
 | **C. Subidas y cierre de la Ejecución** | 0115–0119 | Lo anterior + spike 0005 (servidor tus de pruebas y versión de `tusdotnet`) |
 | **D. Borrados, corte por Dispositivo, trabajos periódicos, límites y consultas** | 0120–0127 | Lo anterior + E3: 0079 (`IAdministrationScope`, para la lectura de admins gestores en 0127) |
-| **E. Verificación** | 0128–0131 y 0133 | Lo anterior + E2: 0057, 0058, 0063 y 0064 (GC y su test de propiedades, que 0129 extiende) + E3: 0089 y 0090 (auditoría agregada y su consulta) |
+| **E. Verificación** | 0128–0131, 0133 y 0134 | Lo anterior + E2: 0057, 0058, 0063 y 0064 (GC y su test de propiedades, que 0129 extiende) + E3: 0089 y 0090 (auditoría agregada y su consulta) |
 | **F. Revisión con S3** | 0132 | Lo anterior + spike 0006 (medición en Android real, la ejecutas tú) |
 
 Ningún issue depende de otro de una fase posterior y todas las dependencias tienen número menor (comprobado con el mismo script). **No hacen falta** para E4: los spikes S2, S4 y S5 (0003, 0004, 0007–0010), E0 0011 y 0013–0015, 0002 y 0047 (motor S3 de producción: E4 funciona con el adaptador FileSystem), 0012 (salvo para añadir el volumen de staging al compose, ver 0105), 0027, 0032, 0034–0040, 0065–0067, 0069, 0071, 0073, 0080–0088 y 0091–0099.
@@ -35,8 +35,8 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - 0100 → 0101 → 0102: la reserva de cuota es un cambio del núcleo de Storage. Antes de seguir, la suite de 0055–0058 y la de 0064 tienen que pasar sin cambios (la regla de admisión nueva solo añade `ReservedBytes`).
 - 0103 antes que 0109 y 0112: `ValidateName`, `GetCurrentFilesAsync` e `IsBlobLinkableAsync` son la base de la validación y la clasificación.
 - 0111 crea `RunTerminator` (cancelar subidas, liberar la reserva, evento y auditoría); todos los caminos que terminan una Ejecución lo reutilizan.
-- 0115 crea el **cliente tus de pruebas**, que usan 0116–0118, 0124, 0130 y 0131.
-- 0129, 0130 y 0133 son de tests: hazlos en cuanto estén sus dependencias, no al final de todo. Si una propiedad o un intercalado falla, se corrige el issue que lo implementa.
+- 0115 crea el **cliente tus de pruebas**, que usan 0116–0118, 0124, 0131 y 0134.
+- 0129, 0130, 0133 y 0134 son de tests: hazlos en cuanto estén sus dependencias, no al final de todo. Si una propiedad o un intercalado falla, se corrige el issue que lo implementa.
 - 0132 no bloquea nada: los límites son configurables.
 
 **PRs**: si E1–E3 están completos, toda E4 (salvo 0132) va en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E4 y con su lista de issues cerrados. 0132, en su propio PR cuando tengas el resultado de 0006.
@@ -86,7 +86,7 @@ DC_PROPERTY_CASES=2000 dotnet test tests/Integration -c Release --filter Categor
 - Tests de arquitectura en verde; build sin avisos (`TreatWarningsAsErrors`).
 - Migraciones de los esquemas `backup` e `ingest` (y la de `storage` de 0100) incluidas y probadas con Testcontainers.
 - `docs/modules/backup.md`, `ingest.md`, `protocolo-backup.md` y `storage.md` al día con lo implementado; `issues/README.md` sin cambios de numeración.
-- Al cerrar la épica: las suites de 0055–0058 y 0064 siguen en verde con la reserva de cuota; 0129 (propiedades de la reserva), 0130 (intercalados de concurrencia de C1–C16 e I1–I8) y 0133 (seguridad y abuso, C10–C12) en verde; 0131 recorre el protocolo de extremo a extremo; las cifras de volumen de auditoría de 0128 están en el PR.
+- Al cerrar la épica: las suites de 0055–0058 y 0064 siguen en verde con la reserva de cuota; 0129 (propiedades de la reserva), 0130 (intercalados del plan), 0134 (intercalados de subidas y finalización, con I1–I8) y 0133 (seguridad y abuso, C10–C12) en verde; 0131 recorre el protocolo de extremo a extremo; las cifras de volumen de auditoría de 0128 están en el PR.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
 ## Preguntas abiertas que afectan a E4
@@ -97,8 +97,8 @@ DC_PROPERTY_CASES=2000 dotnet test tests/Integration -c Release --filter Categor
 | Q72 (reutilizar el `DeviceRoot` fuera de la carpeta elegida), Q73 (`write` además de `backup.manage`), Q74 (solo el propietario gestiona; admins gestores leen) | Propuestas por defecto en 0109 y 0127 |
 | Q75 (borrado masivo: todos los borrados y también orígenes pequeños) | Propuesta por defecto en 0121 |
 | Q76 (límite aparte de 600 por minuto para tus, sin contar los `PATCH`; provisional), Q77 (límites de staging por Dispositivo), Q79 (metadatos tus obligatorios) | Propuestas por defecto en 0115 y 0126; configurables |
-| Q78 (`CompletedWithErrors` limpia el atraso solo si alguna entrada se confirmó; provisional) | Propuesta conservadora en 0119 y 0125 |
-| Q82 (solo el progreso cuenta como actividad; `MaxRunDuration` de 7 días; provisional) | Propuesta conservadora en 0123; no implementes que el propietario del Espacio o el superadmin cancelen Ejecuciones ajenas sin que yo lo decida |
+| Q78 (`CompletedWithErrors` limpia el atraso solo si se confirmó algún `link` o subida, o si todo era `unchanged` sin ningún `denied`; provisional) | Propuesta conservadora en 0119 y 0125 |
+| Q82 (solo el progreso cuenta como actividad; `MaxRunDuration` de 7 días, que es un aviso y no un fallo grave; provisional) | Propuesta conservadora en 0123; no implementes que el propietario del Espacio o el superadmin cancelen Ejecuciones ajenas sin que yo lo decida |
 | Q80 (la parte reservada se respeta aunque baje la cuota) | Propuesta por defecto en 0101; la comprueba la propiedad 2 de 0129 |
 | Q81 (arquitectura §5.5b frente al `507` del plan) | No cambia la implementación: se aplica la decisión del usuario |
 | Q69 (forzar `RelinkRequired`), Q70 (Tokens y Dispositivos del superadmin) | No afectan a E4: el filtro de Dispositivo (alcance de sus `DeviceRoot`) se aplica antes que el rol |

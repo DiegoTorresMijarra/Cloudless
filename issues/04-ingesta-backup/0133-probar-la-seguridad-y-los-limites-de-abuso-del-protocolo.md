@@ -20,7 +20,7 @@ Segunda mitad del issue 0130 original, dividido en la revisión del PR #9 porque
 - Propiedades al final de cada caso: ningún Nodo fuera de los `DeviceRoot` del Dispositivo; ninguna respuesta `500`; el staging comprometido nunca supera el espacio disponible menos `StagingMinFreeBytes`.
 
 ## Fuera de alcance
-- Intercalados de concurrencia y pérdida de datos (0130).
+- Intercalados de concurrencia y pérdida de datos (0130, plan, y 0134, subidas y finalización).
 
 ## Criterios de aceptación
 ```gherkin

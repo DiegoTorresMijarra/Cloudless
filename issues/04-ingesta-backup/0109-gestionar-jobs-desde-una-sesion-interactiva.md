@@ -19,7 +19,7 @@ Decisiones del usuario: crear y editar Jobs (orígenes, destino, filtros, `Delet
 - Validación con el dominio de 0104 y nombres con `IStorageIngestion.ValidateName` (0103); unicidad de orígenes bajo el mismo `DeviceRoot` entre los Jobs del Dispositivo; límites de Jobs por Dispositivo y de orígenes por Job; Dispositivo revocado → `409 device_not_active`.
 - Endpoints de backup.md §7.1 para Jobs, con DTOs en `DeviceCloud.Api`: `GET /api/backup/jobs`, `POST /api/backup/jobs`, `GET /api/backup/jobs/{id}`, `PUT /api/backup/jobs/{id}`, `DELETE /api/backup/jobs/{id}`, `POST /api/backup/jobs/{id}/enable`, `POST /api/backup/jobs/{id}/disable` y `POST /api/backup/jobs/{id}/run-now`.
 - Auditoría `backup.job.*` sin `ClientPath`; denegaciones con `backup.access.denied`.
-- **Autorización con la semántica del Dispositivo** (revisión del PR #9, N5 y [Q72](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)): tras `EnsureDeviceRootAsync`, `backup.manage` y `write` sobre el `DeviceRoot` resultante (nuevo o reutilizado) con un principal de forma Dispositivo (`Type = Device`, `SessionKind = Device`, el usuario del Dispositivo), que no usa la base `AdminAssignment`; si falla, `403 node_action_denied` y el Job no se guarda.
+- **Autorización con la semántica del Dispositivo** (revisión del PR #9, N5 y [Q72](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)): **antes** de `EnsureDeviceRootAsync`, `backup.manage` y `write` con la semántica del Dispositivo: sobre su `DeviceRoot` en ese Espacio si ya existe (principal de forma Dispositivo: `Type = Device`, `SessionKind = Device`, el usuario del Dispositivo), o sobre la carpeta destino con la ACL del usuario sin la base `AdminAssignment` (principal de usuario no interactivo). Si falla, `403 node_action_denied` y **no se crea nada**. Tras crear el `DeviceRoot`, se repite con el principal de forma Dispositivo (R7).
 
 ## Fuera de alcance
 - Lectura de Jobs por el agente (0110). Cancelar la Ejecución activa al borrar un Job (0111). Lectura por admins gestores (0127). Pantallas (E5).
@@ -84,7 +84,7 @@ Escenario: permiso denegado sobre el Dispositivo de otro usuario
 Escenario: permiso denegado, el destino solo se alcanza como admin asignado (N5)
   Dado "marta", admin con AdminAssignment(marta, "Familia") insertada con el repositorio de 0076 y sin ACEs en "Familia", y su propio Dispositivo "Portátil"
   Cuando crea con su Sesión Pwa un Job del "Portátil" con destino "Familia/Copias"
-  Entonces responde 403 node_action_denied (su Dispositivo no tendría backup.manage ni write allí) y no se guarda el Job
+  Entonces responde 403 node_action_denied (su Dispositivo no tendría backup.manage ni write allí), no se guarda el Job y no se crea ningún DeviceRoot en "Familia"
 
 Escenario: permiso denegado, el DeviceRoot reutilizado ya no admite escritura (Q72)
   Dado el DeviceRoot del "Móvil" en "Familia/Copias" y la ACE de "lucia" en "Familia/Copias" cambiada a solo read, mientras conserva backup.manage y write en "Familia/Otros"

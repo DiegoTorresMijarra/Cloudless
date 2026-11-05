@@ -18,7 +18,7 @@ Decisión del usuario (**plan completo + reserva**): el agente envía todos los 
 - `Insufficient` → `Failed` (`quota_exceeded`), `507` con el déficit por ámbito (`scopes[]`: `scope`, `requiredBytes`, `availableBytes`, `missingBytes`), `RunTerminator` (cancela las subidas registradas, `BackupRunFailed`, auditoría).
 - `Reserved` → `Linking` con `QuotaReservationId` y `ReservedBytes`; respuesta `202 {phase: "linking"}` (la fase de enlaces la completa 0114).
 - Idempotencia: un cierre repetido en `Closing` recalcula la misma suma y recibe la misma reserva; en `Linking` o después responde con el estado actual.
-- `Busy` de Storage → `503 backup_busy` con `Retry-After`, sin cambiar la fase.
+- `Busy` de Storage → `503 backup_busy` con `Retry-After`, sin cambiar la fase. `Released` (la reserva de la Ejecución ya caducó o se liberó) → `Abandoned` (`reservation_released`) y `409 run_not_active`; `SpaceDeleting` → `Failed` (`space_deleting`) (revisión del PR #9, R8).
 
 ## Fuera de alcance
 - Crear las Versiones de `link`, activar las subidas y pasar a `Uploading` (0114). Borrados (0120).
@@ -59,6 +59,11 @@ Escenario: permiso denegado, cerrar la Ejecución de otro Dispositivo
   Dado una Ejecución del "PC" de "lucia"
   Cuando el "Móvil" llama a su plan/close
   Entonces responde 404 run_not_found y se audita backup.access.denied
+
+Escenario: error, la reserva de la Ejecución ya se liberó (R8)
+  Dado una Ejecución en Closing cuya reserva liberó ExpireQuotaReservations durante una caída larga
+  Cuando el agente repite el cierre
+  Entonces ReserveQuotaAsync devuelve Released sin crear otra reserva, la Ejecución queda Abandoned con endReason reservation_released y la respuesta es 409 run_not_active
 ```
 
 ## Tests requeridos

@@ -68,6 +68,11 @@ Escenario: permiso denegado al consumir fuera del alcance
   Dado un Dispositivo de "lucia" con su DeviceRoot (0054) y una reserva de R1 a su nombre
   Cuando confirma con esa reserva una Versión en una carpeta fuera de su DeviceRoot
   Entonces el resultado es Denied, la reserva no cambia y se audita storage.access.denied
+
+Escenario: error, reservar de nuevo tras la liberación (R8)
+  Dado la reserva de R1 liberada con ReleaseQuotaReservationAsync(BackupRun, R1)
+  Cuando se vuelve a llamar a ReserveQuotaAsync para R1
+  Entonces devuelve Released y no se crea ninguna reserva
 ```
 
 ## Tests requeridos

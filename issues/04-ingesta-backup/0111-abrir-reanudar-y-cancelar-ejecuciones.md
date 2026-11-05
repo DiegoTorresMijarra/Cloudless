@@ -17,9 +17,9 @@ Decisiones del usuario: como mucho **una Ejecución activa por Job** (abrir otra
 - `GetRun` y `GET /api/backup/runs/{id}` para el Dispositivo de la Ejecución (otro → `404 run_not_found`) y para el propietario en sesión interactiva.
 - `CancelRun` y `POST /api/backup/runs/{id}/cancel` desde el agente (`{failed, reason}` → `Cancelled` o `Failed`) o desde la PWA del propietario.
 - `DeleteJob` (0109) cancela la Ejecución activa (`job_deleted`).
-- `RunTerminator` (componente de aplicación): fuera de la transacción de Backup e idempotente, `IIngestUploads.CancelAsync(runId)`, `ReleaseQuotaReservationAsync` si hay reserva, evento `BackupRunFailed` (para `Failed`, `Cancelled` y `Abandoned`) o `BackupRunCompleted`, y auditoría `backup.run.finished`.
+- `RunTerminator` (componente de aplicación): fuera de la transacción de Backup e idempotente, `IIngestUploads.CancelAsync(runId)`, `ReleaseQuotaReservationAsync(BackupRun, runId)` siempre, por titular y sin comprobar antes si hay reserva (idempotente; R5), evento `BackupRunFailed` (para `Failed`, `Cancelled` y `Abandoned`) o `BackupRunCompleted`, y auditoría `backup.run.finished`.
 - Auditoría `backup.run.started` (no al reanudar).
-- Límite diario **atómico**: recuento e inserción en la misma transacción, serializada por Dispositivo con `pg_advisory_xact_lock` sobre el `DeviceId` (revisión del PR #9, N12).
+- Límite diario **atómico**: recuento e inserción en la misma transacción, serializada por Dispositivo con `pg_advisory_xact_lock(BackupDevice, hash(DeviceId))`, nivel 0 del orden de backup.md §6.14 (revisión del PR #9, N12 y R6).
 - `RunTerminator` libera la reserva **por titular** (`ReleaseQuotaReservationAsync(BackupRun, runId)`) y termina fijando `CleanupCompletedAt`; el evento y la auditoría son «como mucho una vez» (Q36, N8).
 
 ## Fuera de alcance

@@ -26,7 +26,7 @@ La reserva de cuota amplía el núcleo de Storage que más riesgo tiene: cuotas,
 - Semilla registrada y reproducible; número de casos acotado en CI y ampliable por variable de entorno.
 
 ## Fuera de alcance
-- Intercalados del protocolo HTTP (0130) y casos de seguridad y abuso (0133). Restauración, retención, papelera y purga dentro del modelo (cubiertas por 0064).
+- Intercalados del protocolo HTTP (0130 y 0134) y casos de seguridad y abuso (0133). Restauración, retención, papelera y purga dentro del modelo (cubiertas por 0064).
 
 ## Criterios de aceptación
 ```gherkin

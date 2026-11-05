@@ -68,7 +68,7 @@ Escenario: permiso denegado, el usuario no tiene delete en el destino compartido
 | Integración | PostgreSQL + Storage: borrado propagado, renombrado, movimiento concurrente del usuario (C8), commit concurrente del mismo `File` |
 
 ## Notas de diseño
-- Los borrados se aplican en la fase de enlaces, antes de las subidas (decisión local, backup.md §6.6): una ruta no puede estar a la vez como fichero y como borrado en el mismo plan (`conflicting_entries`, 0112).
+- Los borrados se aplican en la fase de enlaces, antes de las subidas (decisión local, backup.md §6.6): si una ruta está a la vez como fichero y como borrado en el mismo plan, gana el fichero y el borrado queda `ignored_conflicts_with_file` (0112, N10).
 - Todo lo borrado queda en la papelera, recuperable durante `TrashDays`.
 
 ## Definición de hecho

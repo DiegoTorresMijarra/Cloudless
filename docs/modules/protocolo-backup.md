@@ -92,8 +92,8 @@ Respuesta `200` (en el mismo orden):
   "entries": [ { "index": 0, "entryId": "…", "result": "upload", "uploadId": "q3Xb…" } ],
   "deletions": [ { "index": 0, "entryId": "…", "result": "accepted" } ] }
 ```
-- `result` de un fichero: `unchanged`, `link`, `upload` (con `uploadId`) o `error` (con `code`: `invalid_path`, `invalid_name`, `unknown_source`, `duplicate_entry`, `name_conflict`, `conflicting_entries`, `invalid_size`, `invalid_mtime`, `invalid_hash`, `max_depth_exceeded`). Puede llevar `warnings` (`future_mtime`).
-- `result` de un borrado: `accepted` (se resuelve al cerrar el plan), `ignored_keep_mode` o `error`.
+- `result` de un fichero: `unchanged`, `link`, `upload` (con `uploadId`) o `error` (con `code`: `invalid_path`, `invalid_name`, `unknown_source`, `duplicate_entry`, `name_conflict`, `invalid_size`, `invalid_mtime`, `invalid_hash`, `max_depth_exceeded`). Puede llevar `warnings` (`future_mtime`).
+- `result` de un borrado: `accepted` (se resuelve al cerrar el plan), `ignored_keep_mode`, `ignored_conflicts_with_file` (el plan tiene un fichero con la misma ruta normalizada: **gana el fichero**, llegue antes o después; backup.md §2.4) o `error`.
 - Reenviar el mismo `batchId` con el mismo cuerpo devuelve la misma respuesta (aunque el plan esté cerrado); con otro cuerpo, `409 batch_id_reused`. Un `batchId` nuevo con el plan cerrado: `409 plan_closed`.
 - Otros errores: `413 batch_too_large`, `413 plan_too_large`, `409 run_not_active`.
 - `link` y `upload` son una **instantánea**: el cierre puede convertir un `link` en `upload`.
@@ -172,6 +172,7 @@ Los errores **por entrada** del manifiesto (§4.5) no son respuestas HTTP: van e
 | Reintentos | Toda petición es idempotente (`batchId`, `close`, `replan`, `complete`, tus). Espera exponencial con jitter ante `429`/`503` y errores de red **(decisión local)** |
 | Consulta periódica | `GET /api/backup/device/jobs` con `If-None-Match`; en Android, con la periodicidad de WorkManager (mínimo 15 min, ADR-0010) |
 | Paralelismo | Como mucho 4 subidas tus en paralelo; un solo plan por Job |
+| Primera copia enorme | Si una Ejecución llega a `MaxRunDuration` (7 días, provisional, [Q82](../research/04-handoff-especificador.md#preguntas-abiertas)) sin terminar, el servidor la cierra como `abandoned` con `endReason: max_duration` y libera su reserva. Lo ya confirmado se conserva: el agente abre una Ejecución nueva y el plan siguiente sigue donde estaba (lo subido sale `unchanged`; lo que faltaba, `upload`). No es un fallo grave: el agente lo trata como «continuar» y E9 lo avisa como advertencia, no como error |
 
 ## 7. DTOs en `Shared/DeviceCloud.Contracts`
 

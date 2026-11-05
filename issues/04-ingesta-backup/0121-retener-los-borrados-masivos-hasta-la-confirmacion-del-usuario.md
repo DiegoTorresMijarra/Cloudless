@@ -19,7 +19,7 @@ Decisión del usuario: si en una Ejecución se borran **más de 100 ficheros o m
 - Trabajo `ExpirePendingDeletions` (cada hora; `kind = expire-pending-deletions` en `POST /api/admin/backup/maintenance/{kind}` cuando exista, 0123): `Pending` vencidos (`PendingDeletionExpiryDays`) → `Expired`, `backup.deletion.expired`.
 - `Stats.deletionPending` en el informe.
 - La decisión se toma una vez por Ejecución y se guarda en `BackupRun.MassDeletionDecision` con el `PendingDeletionId`, bajo el bloqueo de la Ejecución: un reintento de la fase de enlaces la reutiliza (un solo `PendingDeletion` y un solo evento, revisión del PR #9, N13).
-- Al confirmar se saltan los Nodos que una Ejecución posterior del Job vio en su ruta (`unchanged`, `link` o subida confirmada): `skipped: seen_by_later_run` (N9).
+- Al confirmar se saltan los Nodos que una Ejecución del Job con `StartedAt` posterior a `PendingDeletion.CreatedAt` vio con la misma `NormalizedKey` del **mismo origen** (entrada `unchanged`, `link` confirmado o subida confirmada): `skipped: seen_by_later_run` (N9, R11). Una Ejecución anterior o en curso cuando se creó el `PendingDeletion` no cuenta.
 
 ## Fuera de alcance
 - Pantalla de confirmación (E5). Envío del aviso (E9).

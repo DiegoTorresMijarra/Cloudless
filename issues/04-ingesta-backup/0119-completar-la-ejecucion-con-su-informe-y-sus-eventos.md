@@ -16,7 +16,7 @@ Decisiones del usuario: `BackupRun` guarda contadores (vistos, `unchanged`, `lin
 - `CompleteRun` y `POST /api/backup/runs/{id}/complete {clientIssues[]?}` en `Uploading` (`409 plan_not_finished` en `Planning`; idempotente si ya terminó bien).
 - Sincronización de las entradas `upload` sin resultado con `IIngestQueries.GetManyAsync` (eventos perdidos); las no completadas quedan `NotUploaded`.
 - `Stats` completos y `RunIssue` (hasta 1000, errores y avisos, rutas `<Origen>/<ruta>` y nunca `ClientPath`), con los `client_*` del agente dentro del mismo límite.
-- Estado `Completed` o `CompletedWithErrors`. `Job.LastSuccessfulRunAt` y `OverdueSince = null` con `Completed`, o con `CompletedWithErrors` si **al menos una entrada se confirmó** (`unchanged`, `link` o subida confirmada); si todas fallaron, el Job sigue atrasado ([Q78](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta conservadora provisional).
+- Estado `Completed` o `CompletedWithErrors`. `Job.LastSuccessfulRunAt` y `OverdueSince = null` con `Completed`, o con `CompletedWithErrors` si se confirmó **al menos un `link` o una subida**, o si no había entradas nuevas (todas `unchanged`) y ninguna terminó en `denied`; en otro caso el Job sigue atrasado ([Q78](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta conservadora provisional, R9).
 - `RunTerminator` (0111): cancela las subidas sin completar, libera la reserva, publica `BackupRunCompleted` y audita `backup.run.finished` con el resumen.
 - Respuesta con el informe (`RunReport` de 0108).
 
@@ -64,6 +64,11 @@ Escenario: todas las entradas fallan (Q78)
   Dado una Ejecución cuyas entradas acaban todas en error
   Cuando se completa
   Entonces el estado es completed_with_errors y LastSuccessfulRunAt no cambia
+
+Escenario: todo unchanged pero un borrado denegado (Q78)
+  Dado una Ejecución cuyas entradas de fichero son todas unchanged y con un borrado que terminó en denied
+  Cuando se completa
+  Entonces el estado es completed_with_errors y LastSuccessfulRunAt no cambia
 ```
 
 ## Tests requeridos
@@ -74,7 +79,7 @@ Escenario: todas las entradas fallan (Q78)
 
 ## Notas de diseño
 - `backup.run.finished` es el resumen por Ejecución que [Q43](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) dejaba a E4; no sustituye a la auditoría por Versión de Storage.
-- Regla del atraso de Q78 (provisional): `CompletedWithErrors` solo cuenta si alguna entrada se confirmó. La liberación de la reserva es por titular y la limpieza termina con `CleanupCompletedAt` (N8).
+- Regla del atraso de Q78 (provisional): `CompletedWithErrors` solo cuenta si se confirmó algún `link` o subida, o si todo era `unchanged` sin ningún `denied`. La liberación de la reserva es por titular y la limpieza termina con `CleanupCompletedAt` (N8).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

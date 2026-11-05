@@ -69,6 +69,11 @@ Escenario: limpieza interrumpida (N8)
   Dado una Ejecución Completed sin CleanupCompletedAt porque el proceso cayó tras el estado terminal
   Cuando corre ReconcileReservations
   Entonces sus subidas quedan Cancelled, su reserva Released y CleanupCompletedAt fijado
+
+Escenario: max_duration es un aviso (R10)
+  Dado una Ejecución cerrada por max_duration con 500 subidas confirmadas de 800
+  Cuando se publica BackupRunFailed y el agente abre otra Ejecución con el mismo plan
+  Entonces el evento lleva Severity Warning y las 500 confirmadas salen unchanged en el plan nuevo
 ```
 
 ## Tests requeridos

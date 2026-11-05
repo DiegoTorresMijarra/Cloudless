@@ -15,7 +15,7 @@ Decisión del usuario: las reservas se liberan cuando la Ejecución termina **o 
 ## Alcance
 - Trabajo `ExpireQuotaReservations` en `DeviceCloud.Jobs` (cada 15 min, propuesta local, con `IMaintenanceLock`): libera con motivo `Expired` las reservas `Active` con `ExpiresAt` vencido, una por transacción, con el orden de storage.md §6.4. Auditoría agregada `storage.quota.reservations_expired`.
 - `RecomputeUsage` (0056, 0060) recalcula también `ReservedBytes` desde las reservas `Active`, bajo el bloqueo del contador, y audita la deriva con `storage.usage.drift_corrected`.
-- `ProcessSpaceDeletion` (0068) libera las reservas `Active` del Espacio (motivo `SpaceDeleted`) antes de borrar su `UsageCounter`. `ReserveQuotaAsync` exige el Espacio `Active` bajo `FOR SHARE` (0101), así que no nacen reservas después; liberar y caducar toleran que falte el contador del Espacio (B4). `ReserveQuotaAsync` exige el Espacio `Active` bajo `FOR SHARE` (0101), así que no nacen reservas después; liberar y caducar toleran que falte el contador del Espacio (B4).
+- `ProcessSpaceDeletion` (0068) libera las reservas `Active` del Espacio (motivo `SpaceDeleted`) antes de borrar su `UsageCounter`. `ReserveQuotaAsync` exige el Espacio `Active` bajo `FOR SHARE` (0101), así que no nacen reservas después; liberar y caducar toleran que falte el contador del Espacio (B4).
 - `RunMaintenanceNow` admite `kind = reservations` (`POST /api/admin/storage/maintenance/reservations`).
 
 ## Fuera de alcance
@@ -47,21 +47,6 @@ Escenario: eliminar un Espacio libera sus reservas
   Dado un Espacio en Deleting con una reserva Active de R1
   Cuando ProcessSpaceDeletion termina
   Entonces la reserva queda Released con motivo SpaceDeleted y el contador del usuario descuenta lo que quedaba
-
-Escenario: error, reservar sobre un Espacio que se está eliminando (B4)
-  Dado un Espacio cuyo DELETE /api/spaces/{id} lo dejó en Deleting
-  Cuando se llama a ReserveQuotaAsync para R2 en ese Espacio
-  Entonces devuelve SpaceDeleting y no se crea ninguna reserva ni cambia ningún contador
-
-Escenario: reserva y eliminación del Espacio a la vez (B4)
-  Dado una ReserveQuotaAsync pausada antes de bloquear la fila Space (gancho) y un DELETE /api/spaces/{id} del mismo Espacio
-  Cuando ambas terminan
-  Entonces o la reserva se creó antes y ProcessSpaceDeletion la libera, o devuelve SpaceDeleting; al terminar ProcessSpaceDeletion no queda ninguna reserva Active del Espacio
-
-Escenario: liberar sin contador del Espacio
-  Dado una reserva Active de R3 cuyo UsageCounter(Space) ya no existe (borrado desde el harness)
-  Cuando se libera con ReleaseQuotaReservationAsync(BackupRun, R3)
-  Entonces queda Released y el contador del usuario descuenta lo que quedaba
 
 Escenario: error, reservar sobre un Espacio que se está eliminando (B4)
   Dado un Espacio cuyo DELETE /api/spaces/{id} lo dejó en Deleting

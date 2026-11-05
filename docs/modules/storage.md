@@ -308,7 +308,6 @@ public interface IQuotaReservationRepository
     IAsyncEnumerable<QuotaReservation> ListActiveAsync(ReservationHolderKind kind, DateTimeOffset createdBefore, CancellationToken ct);
     IAsyncEnumerable<QuotaReservation> ListActiveBySpaceAsync(SpaceId space, CancellationToken ct);
     Task<QuotaReservation?> GetAsync(QuotaReservationId id, CancellationToken ct);           // lectura sin bloqueo (N15)
-    Task<QuotaReservation?> GetAsync(QuotaReservationId id, CancellationToken ct);           // lectura sin bloqueo (N15)
     Task<long> SumActiveAsync(UsageScope scope, CancellationToken ct);
 }
 
@@ -727,7 +726,7 @@ La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato
 > **Ampliado por E4** (issue [0102](../../issues/04-ingesta-backup/0102-caducar-reservas-de-cuota-y-recalcular-lo-reservado.md)).
 - `ExpireQuotaReservations` (cada 15 min, **propuesta local**, con `IMaintenanceLock`): por cada reserva `Active` con `ExpiresAt` vencido, en su propia transacción y con el orden de §6.4 (contadores, después la reserva), la libera con motivo `Expired`. Es la red de seguridad si Backup no la libera (backup.md §6.12).
 - `RecomputeUsage` recalcula también `ReservedBytes` de cada contador como la suma de `RemainingBytes` de sus reservas `Active`, bajo el bloqueo del contador, y corrige la deriva (auditada como hasta ahora).
-- `ProcessSpaceDeletion` libera las reservas `Active` del Espacio (motivo `SpaceDeleted`) antes de borrar su `UsageCounter`; las del contador de usuario se descuentan igual. Como `ReserveQuotaAsync` exige el Espacio `Active` bajo `FOR SHARE` y la eliminación pasa a `Deleting` con la fila bloqueada, ninguna reserva puede nacer después de que empiece la eliminación (B4). Como `ReserveQuotaAsync` exige el Espacio `Active` bajo `FOR SHARE` y la eliminación pasa a `Deleting` con la fila bloqueada, ninguna reserva puede nacer después de que empiece la eliminación (B4).
+- `ProcessSpaceDeletion` libera las reservas `Active` del Espacio (motivo `SpaceDeleted`) antes de borrar su `UsageCounter`; las del contador de usuario se descuentan igual. Como `ReserveQuotaAsync` exige el Espacio `Active` bajo `FOR SHARE` y la eliminación pasa a `Deleting` con la fila bloqueada, ninguna reserva puede nacer después de que empiece la eliminación (B4).
 - Auditoría: una entrada agregada por pasada `storage.quota.reservations_expired` con el número de reservas y bytes liberados **(decisión local)**.
 
 ## 7. Eventos de dominio y auditoría

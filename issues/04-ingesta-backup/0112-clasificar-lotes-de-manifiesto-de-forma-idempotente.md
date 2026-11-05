@@ -15,10 +15,12 @@ Decisiones del usuario: lotes de hasta 1000 entradas y 1 MiB con un `batchId` de
 ## Alcance
 - `SubmitManifestBatch` y `POST /api/backup/runs/{id}/manifest`: límite de cuerpo antes de deserializar (`413 batch_too_large`), entradas por lote, plan máximo (`413 plan_too_large`), `Planning` + `Open` bajo bloqueo (`409 plan_closed`, `409 run_not_active`).
 - Idempotencia por `batchId`: mismo cuerpo canónico → respuesta guardada (también con el plan cerrado o la Ejecución terminada); otro cuerpo → `409 batch_id_reused`.
-- Validación por entrada: `unknown_source`, `invalid_path`, `invalid_name` (con `ValidateName`), `invalid_size`, `invalid_mtime`, `invalid_hash`, `max_depth_exceeded`, `duplicate_entry`, `name_conflict` (misma clave normalizada), `conflicting_entries` (fichero y borrado en la misma ruta); aviso `future_mtime`.
+- Validación por entrada: `unknown_source`, `invalid_path`, `invalid_name` (con `ValidateName`), `invalid_size`, `invalid_mtime`, `invalid_hash`, `max_depth_exceeded`, `duplicate_entry`, `name_conflict` (misma clave normalizada); aviso `future_mtime`.
 - Clasificación fuera de la transacción de la Ejecución: `GetCurrentFilesAsync` (`unchanged`) e `IsBlobLinkableAsync` con el usuario del Dispositivo (`link`, prueba de posesión de [Q71](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); el resto `upload`.
 - Registro de las subidas en Ingest en `Waiting` (`RegisterAsync`) con su `UploadGrant`; si al guardar el lote el plan ya no está `Open`, se cancelan (`CancelUploadsAsync`) y se responde `409 plan_closed` (backup.md §6.13, C4).
-- `EntryId` determinista (UUID v5 de `runId`, `batchId`, `RequestHash` y posición) usado como `GrantKey`; si otra petición guardó antes el mismo `batchId`, se devuelve su respuesta (mismo cuerpo) o se cancelan las subidas propias y se responde `409 batch_id_reused` (otro cuerpo) (backup.md §6.13, C16).
+- `EntryId` determinista (UUID v5 de `runId`, `batchId`, `RequestHash` y posición) usado como `GrantKey`.
+- Guardado (backup.md §6.4, paso 7; revisión del PR #9, B2, N6 y N7): bajo el bloqueo, **primero** se busca el lote por clave primaria; si existe con el mismo `RequestHash` se devuelve su respuesta **sin cancelar nada**; con otro, `409 batch_id_reused`. Si no existe, se revalidan las colisiones con las entradas guardadas (`duplicate_entry`/`name_conflict`, nunca `500` por el índice único). Cuando la petición no guarda su lote, cancela solo los `uploadId` registrados que no figuren en entradas guardadas.
+- Fichero y borrado con la misma clave: gana el fichero, en cualquier orden; el borrado queda `ignored_conflicts_with_file` (decisión local, N10).
 - Borrados: `accepted` con `DeleteMode = propagate` en la instantánea; `ignored_keep_mode` con `keep`. Se resuelven en 0120.
 - `LastActivityAt` y `ReservedShareBytes` de cada entrada (`size` para `link` y `upload`).
 
@@ -76,6 +78,21 @@ Escenario: permiso denegado, Ejecución de otro Dispositivo
   Dado una Ejecución del "PC" de "lucia"
   Cuando el "Móvil" envía un lote a ella
   Entonces responde 404 run_not_found y se audita backup.access.denied
+
+Escenario: copia tardía de un lote ya aceptado (B2)
+  Dado el lote B1 aceptado y una copia de B1 pausada antes de guardarse (gancho), y otro lote B5 aceptado entre medias
+  Cuando la copia continúa
+  Entonces recibe la respuesta guardada de B1 y ninguna subida de B1 queda Cancelled
+
+Escenario: error, dos lotes con la misma clave a la vez (N7)
+  Dado los lotes B6 con "2026/x.jpg" y B7 con "2026/X.JPG" que clasifican a la vez
+  Cuando ambos se guardan
+  Entonces uno acepta su entrada y el otro responde 200 con name_conflict para ella, sin ningún 500
+
+Escenario: fichero y borrado de la misma ruta (N10)
+  Dado un lote con el borrado de "2026/a.jpg" y otro posterior con el fichero "2026/a.jpg"
+  Cuando se envían
+  Entonces el fichero se acepta y el borrado queda ignored_conflicts_with_file
 ```
 
 ## Tests requeridos

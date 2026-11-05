@@ -14,8 +14,8 @@ Decisión del usuario: sin actividad en 6 h (propuesta local), la Ejecución pas
 
 ## Alcance
 - Trabajos en `DeviceCloud.Jobs` con `IBackupMaintenanceLock` y `BackupMaintenanceRun`:
-  - `AbandonInactiveRuns` (cada 15 min): Ejecuciones activas cuya última actividad —`max(LastActivityAt, IIngestQueries.GetLastActivityAsync(runId))`— es anterior a `RunInactivityTimeout` → `Abandoned`, con `RunTerminator`.
-  - `ReconcileReservations` (cada hora): `ListActiveQuotaReservationsAsync(BackupRun)`; libera (motivo `Reconciled`) las de Ejecuciones terminales o inexistentes; repite `CancelAsync` en Ingest para las Ejecuciones terminales con subidas no terminales.
+  - `AbandonInactiveRuns` (cada 15 min): Ejecuciones activas cuyo último **progreso** —`max(LastActivityAt, IIngestQueries.GetLastActivityAsync(runId))`, donde solo cuentan lotes, cierre, `replan`, `complete`, `PATCH` con bytes y `finalize`— es anterior a `RunInactivityTimeout`, o abiertas hace más de `MaxRunDuration` (7 días) → `Abandoned` (`inactive` o `max_duration`), con `RunTerminator` ([Q82](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta conservadora provisional).
+  - `ReconcileReservations` (cada hora): recorre las Ejecuciones terminales **sin `CleanupCompletedAt`** y repite la cancelación en Ingest y la liberación por titular (N8); además, `ListActiveQuotaReservationsAsync(BackupRun)` libera (motivo `Reconciled`) las de Ejecuciones terminales o inexistentes.
   - `PurgeRunEntries` (cada 24 h): borra las entradas y lotes de Ejecuciones terminadas hace más de `RunEntryRetentionDays`; conserva `Stats` y `RunIssue`.
 - Prórroga de la reserva por Backup con la actividad (`ExtendQuotaReservationAsync` cuando le queda menos de la mitad).
 - `POST /api/admin/backup/maintenance/{kind}` (solo `superadmin` en sesión interactiva; `409 maintenance_already_running`; `kind` = `abandon-runs`, `reconcile-reservations`, `purge-run-entries`, `reconcile-devices` y `expire-pending-deletions`, de 0121 y 0122; un tipo desconocido responde `404`) y `GET /api/admin/backup/maintenance`.
@@ -54,6 +54,21 @@ Escenario: permiso denegado al lanzar un trabajo a mano
   Dado un admin
   Cuando llama a POST /api/admin/backup/maintenance/abandon-runs
   Entonces responde 403 y se audita backup.access.denied
+
+Escenario: las lecturas no mantienen viva la Ejecución (Q82)
+  Dado una Ejecución sin progreso desde hace 7 h y un agente que llama a GET /api/backup/runs/{id} cada minuto
+  Cuando corre AbandonInactiveRuns
+  Entonces queda Abandoned con endReason inactive
+
+Escenario: duración máxima (Q82)
+  Dado una Ejecución abierta hace 8 días que sigue progresando
+  Cuando corre AbandonInactiveRuns
+  Entonces queda Abandoned con endReason max_duration y su reserva se libera
+
+Escenario: limpieza interrumpida (N8)
+  Dado una Ejecución Completed sin CleanupCompletedAt porque el proceso cayó tras el estado terminal
+  Cuando corre ReconcileReservations
+  Entonces sus subidas quedan Cancelled, su reserva Released y CleanupCompletedAt fijado
 ```
 
 ## Tests requeridos

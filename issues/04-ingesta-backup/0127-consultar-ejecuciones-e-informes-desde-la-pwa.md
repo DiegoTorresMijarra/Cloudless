@@ -17,6 +17,7 @@ E5 necesitará la API para mostrar Jobs, Ejecuciones, informes y el panel de sal
 - `ListJobs` y `GetJob` (0109) amplían la lectura a los admins gestores con `IAdministrationScope.CanManageUserAsync`; `?userId=` de un usuario no gestionado → `403 user_not_manageable`.
 - Fachada `IBackupQueries` (`GetDeviceSummaryAsync`, `ListActiveRunIdsAsync`).
 - Los admins gestores **no** pueden mutar (crear, editar, cancelar, confirmar borrados): `404` igual que cualquier otro usuario.
+- A quien no es el propietario del Dispositivo se le omite `clientPath` en los Jobs (decisión local, revisión del PR #9, N17).
 
 ## Fuera de alcance
 - Pantallas (E5).
@@ -52,6 +53,11 @@ Escenario: permiso denegado a un admin que no gestiona al usuario
   Dado un admin sin asignación sobre "lucia"
   Cuando llama a GET /api/backup/jobs?userId= de "lucia"
   Entonces responde 403 user_not_manageable y se audita backup.access.denied
+
+Escenario: el admin gestor no ve las rutas locales (N17)
+  Dado un admin con AdminAssignment(admin, "lucia") y un Job de "lucia" con clientPath "/home/lucia/Fotos"
+  Cuando llama a GET /api/backup/jobs/{id}
+  Entonces la respuesta no incluye clientPath
 ```
 
 ## Tests requeridos

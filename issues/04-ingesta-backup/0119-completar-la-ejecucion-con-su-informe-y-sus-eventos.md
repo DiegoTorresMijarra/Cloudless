@@ -16,7 +16,7 @@ Decisiones del usuario: `BackupRun` guarda contadores (vistos, `unchanged`, `lin
 - `CompleteRun` y `POST /api/backup/runs/{id}/complete {clientIssues[]?}` en `Uploading` (`409 plan_not_finished` en `Planning`; idempotente si ya terminó bien).
 - Sincronización de las entradas `upload` sin resultado con `IIngestQueries.GetManyAsync` (eventos perdidos); las no completadas quedan `NotUploaded`.
 - `Stats` completos y `RunIssue` (hasta 1000, errores y avisos, rutas `<Origen>/<ruta>` y nunca `ClientPath`), con los `client_*` del agente dentro del mismo límite.
-- Estado `Completed` o `CompletedWithErrors`; `Job.LastSuccessfulRunAt` y `OverdueSince = null` en ambos casos ([Q78](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Estado `Completed` o `CompletedWithErrors`. `Job.LastSuccessfulRunAt` y `OverdueSince = null` con `Completed`, o con `CompletedWithErrors` si **al menos una entrada se confirmó** (`unchanged`, `link` o subida confirmada); si todas fallaron, el Job sigue atrasado ([Q78](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta conservadora provisional).
 - `RunTerminator` (0111): cancela las subidas sin completar, libera la reserva, publica `BackupRunCompleted` y audita `backup.run.finished` con el resumen.
 - Respuesta con el informe (`RunReport` de 0108).
 
@@ -59,6 +59,11 @@ Escenario: permiso denegado, Ejecución de otro Dispositivo
   Dado una Ejecución del "PC" de "lucia"
   Cuando el "Móvil" llama a su complete
   Entonces responde 404 run_not_found y se audita backup.access.denied
+
+Escenario: todas las entradas fallan (Q78)
+  Dado una Ejecución cuyas entradas acaban todas en error
+  Cuando se completa
+  Entonces el estado es completed_with_errors y LastSuccessfulRunAt no cambia
 ```
 
 ## Tests requeridos
@@ -69,7 +74,7 @@ Escenario: permiso denegado, Ejecución de otro Dispositivo
 
 ## Notas de diseño
 - `backup.run.finished` es el resumen por Ejecución que [Q43](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) dejaba a E4; no sustituye a la auditoría por Versión de Storage.
-- `CompletedWithErrors` cuenta como Ejecución correcta para el atraso (decisión local, Q78).
+- Regla del atraso de Q78 (provisional): `CompletedWithErrors` solo cuenta si alguna entrada se confirmó. La liberación de la reserva es por titular y la limpieza termina con `CleanupCompletedAt` (N8).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

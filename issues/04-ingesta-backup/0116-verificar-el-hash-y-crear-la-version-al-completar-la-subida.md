@@ -20,6 +20,7 @@ Decisiones del usuario: el servidor recalcula el SHA-256; si no coincide, descar
 - Respuesta `460 hash_mismatch` (con middleware propio si la biblioteca tus no permite fijarla desde su evento de fin) y cabecera `DeviceCloud-Upload-Result` en el `204` final.
 - La finalización sigue aunque el agente se desconecte (token de cancelación del servidor).
 - Prórroga de la reserva de cuota como mucho una vez por `ReservationExtendInterval`.
+- El staging solo se borra si la actualización condicionada al `FinalizeToken` afectó a la fila: un finalizador sustituido tras vencer su *lease* no borra el staging del nuevo (revisión del PR #9, N13).
 
 ## Fuera de alcance
 - `GET /api/uploads/{uploadId}` y `POST …/finalize` (0117). `replan` en Backup (0118). *Lease* vencido y caducidad de `Received`/`PendingRetry` (0124).

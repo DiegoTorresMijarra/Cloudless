@@ -18,6 +18,8 @@ Decisión del usuario: si en una Ejecución se borran **más de 100 ficheros o m
 - Confirmar: bajo el bloqueo del `PendingDeletion`, comprueba `Pending`; fuera de esa transacción, `TrashFileUnderAsync` de cada Nodo con el principal **del usuario**; anota los que ya no aplican (`not_found`, `outside_source`, `denied`); `Confirmed`; `backup.deletion.confirmed`. Rechazar: `Rejected`, `backup.deletion.rejected`.
 - Trabajo `ExpirePendingDeletions` (cada hora; `kind = expire-pending-deletions` en `POST /api/admin/backup/maintenance/{kind}` cuando exista, 0123): `Pending` vencidos (`PendingDeletionExpiryDays`) → `Expired`, `backup.deletion.expired`.
 - `Stats.deletionPending` en el informe.
+- La decisión se toma una vez por Ejecución y se guarda en `BackupRun.MassDeletionDecision` con el `PendingDeletionId`, bajo el bloqueo de la Ejecución: un reintento de la fase de enlaces la reutiliza (un solo `PendingDeletion` y un solo evento, revisión del PR #9, N13).
+- Al confirmar se saltan los Nodos que una Ejecución posterior del Job vio en su ruta (`unchanged`, `link` o subida confirmada): `skipped: seen_by_later_run` (N9).
 
 ## Fuera de alcance
 - Pantalla de confirmación (E5). Envío del aviso (E9).
@@ -63,6 +65,16 @@ Escenario: permiso denegado a otro usuario
   Dado "pablo" con una Sesión Pwa
   Cuando consulta el PendingDeletion de un Job de "lucia"
   Entonces responde 404 pending_deletion_not_found
+
+Escenario: el fichero reaparece antes de confirmar (N9)
+  Dado un PendingDeletion con "DCIM/a.jpg" y una Ejecución posterior del Job que lo clasificó unchanged
+  Cuando "lucia" confirma
+  Entonces "DCIM/a.jpg" sigue activo y la respuesta lo lista con seen_by_later_run
+
+Escenario: un reintento del cierre no duplica el borrado masivo (N13)
+  Dado una fase de enlaces que creó el PendingDeletion y cayó antes de responder (gancho)
+  Cuando el agente repite el cierre
+  Entonces sigue habiendo un solo PendingDeletion y un solo MassDeletionPendingConfirmation
 ```
 
 ## Tests requeridos

@@ -19,6 +19,8 @@ Decisiones del usuario: como mucho **una Ejecución activa por Job** (abrir otra
 - `DeleteJob` (0109) cancela la Ejecución activa (`job_deleted`).
 - `RunTerminator` (componente de aplicación): fuera de la transacción de Backup e idempotente, `IIngestUploads.CancelAsync(runId)`, `ReleaseQuotaReservationAsync` si hay reserva, evento `BackupRunFailed` (para `Failed`, `Cancelled` y `Abandoned`) o `BackupRunCompleted`, y auditoría `backup.run.finished`.
 - Auditoría `backup.run.started` (no al reanudar).
+- Límite diario **atómico**: recuento e inserción en la misma transacción, serializada por Dispositivo con `pg_advisory_xact_lock` sobre el `DeviceId` (revisión del PR #9, N12).
+- `RunTerminator` libera la reserva **por titular** (`ReleaseQuotaReservationAsync(BackupRun, runId)`) y termina fijando `CleanupCompletedAt`; el evento y la auditoría son «como mucho una vez» (Q36, N8).
 
 ## Fuera de alcance
 - Lotes, cierre del plan, subidas y `complete` (0112 en adelante). Abandono por inactividad (0123).
@@ -69,6 +71,11 @@ Escenario: permiso denegado, Ejecución de otro Dispositivo
   Dado una Ejecución del "PC" de "lucia"
   Cuando el "Móvil" llama a GET /api/backup/runs/{id}
   Entonces responde 404 run_not_found y se audita backup.access.denied
+
+Escenario: límite diario con aperturas simultáneas (N12)
+  Dado el "Móvil" con 9 Ejecuciones creadas en las últimas 24 h y dos Jobs sin Ejecución activa
+  Cuando abre a la vez una Ejecución de cada Job
+  Entonces una responde 201 y la otra 429 run_limit_exceeded
 ```
 
 ## Tests requeridos

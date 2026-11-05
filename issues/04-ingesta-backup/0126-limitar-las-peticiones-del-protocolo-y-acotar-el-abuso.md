@@ -10,11 +10,11 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisiones del usuario (propuestas locales configurables): lote de manifiesto de 1000 entradas y 1 MiB; ruta de 1024 caracteres y 64 niveles; plan de 200 000 entradas; **60 peticiones de protocolo por minuto por Dispositivo**; 10 Ejecuciones abiertas por Dispositivo al día. Las peticiones tus no cuentan para las 60 por minuto: con trozos pequeños o muchos ficheros pequeños, ese límite haría impracticable la primera copia; las acota el máximo de 4 subidas simultáneas ([Q76](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta por defecto). Ver [backup.md §9](../../docs/modules/backup.md#9-ajustes) y [§10](../../docs/modules/backup.md#10-seguridad).
+Decisiones del usuario (propuestas locales configurables): lote de manifiesto de 1000 entradas y 1 MiB; ruta de 1024 caracteres y 64 niveles; plan de 200 000 entradas; **60 peticiones de protocolo por minuto por Dispositivo**; 10 Ejecuciones abiertas por Dispositivo al día. Las peticiones tus no cuentan para las 60 por minuto (con muchos ficheros pequeños ese límite haría impracticable la primera copia), pero tienen un límite **aparte** de 600 por minuto por Dispositivo que no cuenta los `PATCH`, acotados por las 4 subidas simultáneas ([Q76](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta conservadora provisional de la revisión del PR #9). Ver [backup.md §9](../../docs/modules/backup.md#9-ajustes) y [§10](../../docs/modules/backup.md#10-seguridad).
 
 ## Alcance
 - Limitador de ASP.NET Core (incluido en el framework) en `DeviceCloud.Api` para los endpoints `/api/backup/*` llamados con una Sesión `Device`, particionado por `DeviceId` y aplicado **después** de autenticar: `ProtocolRequestsPerMinute`; `429 rate_limited` con `Retry-After`.
-- Exentos: `/uploads` (tus) y `/api/uploads/*`.
+- Límite aparte para `/uploads` (tus, salvo `PATCH`) y `/api/uploads/*`: `TusRequestsPerMinute` (600) por `DeviceId`; `429 rate_limited` con `Retry-After`.
 - Prueba conjunta de los límites de 0111, 0112 y 0115 con ajustes reducidos.
 
 ## Fuera de alcance
@@ -32,7 +32,7 @@ Escenario: un Dispositivo no agota el límite de otro
   Cuando el "PC" de "lucia" llama a GET /api/backup/device/jobs
   Entonces responde 200
 
-Escenario: tus no cuenta (Q76)
+Escenario: tus no cuenta para el límite del protocolo (Q76)
   Dado el "Móvil" con 60 peticiones de protocolo en el último minuto
   Cuando envía un PATCH a una subida suya
   Entonces responde 204
@@ -46,6 +46,11 @@ Escenario: permiso denegado antes del limitador
   Dado un Token de "lucia"
   Cuando llama a POST /api/backup/runs
   Entonces responde 403 device_session_required y no consume el cupo de ningún Dispositivo
+
+Escenario: límite aparte de tus (Q76)
+  Dado TusRequestsPerMinute 600 y el "Móvil"
+  Cuando hace 601 creaciones POST /uploads en un minuto
+  Entonces la 601 responde 429 rate_limited, y un PATCH a una subida suya sigue respondiendo 204
 ```
 
 ## Tests requeridos
@@ -54,7 +59,7 @@ Escenario: permiso denegado antes del limitador
 | Integración | Limitador con `WebApplicationFactory` y reloj controlado; límites de abuso con ajustes reducidos |
 
 ## Notas de diseño
-- Alcance del límite (sin tus): [Q76](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+- Alcance de los límites (protocolo y tus por separado): [Q76](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), provisional.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

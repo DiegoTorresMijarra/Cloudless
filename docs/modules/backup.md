@@ -455,7 +455,7 @@ Decisión del usuario: un Dispositivo revocado o en `relink_required` corta sus 
 
 ### 6.13 Intercalados de concurrencia
 
-Estos intercalados se razonan aquí y se prueban en los issues 0129 (reserva de cuota) y 0130 (protocolo).
+Estos intercalados se razonan aquí y se prueban en los issues 0129 (reserva de cuota), 0130 (concurrencia del protocolo) y 0133 (seguridad y abuso, C10–C12).
 
 | # | Intercalado | Qué pasa | Por qué es seguro |
 |---|---|---|---|
@@ -611,7 +611,7 @@ Los límites de Ingest (tamaño de fichero, `PATCH`, caducidad, subidas simultá
 | Dominio | Validación de Jobs, orígenes, pautas (tabla de casos de cron simple, intervalo mínimo, zona horaria) y filtros; **propiedad** del intervalo nominal del cron (nunca menor que el hueco real mínimo); máquina de estados de la Ejecución (transiciones válidas e inválidas); clave normalizada de rutas (propiedad: idempotente, `..` siempre inválido, dos rutas con la misma clave colisionan); umbral de borrado masivo | `tests/Unit` |
 | Aplicación | Cada caso de uso con fakes de puertos y de las fachadas de Storage, Ingest, Identity y Authorization: camino feliz, cada código de error, permiso denegado y auditoría; idempotencia de lotes, cierre, `replan` y `complete`; manejadores de eventos idempotentes | `tests/Unit` |
 | Integración | Repositorios y migraciones con PostgreSQL; índice único de Ejecución activa bajo concurrencia; protocolo completo por HTTP con `WebApplicationFactory` + PostgreSQL + FileSystem y el **cliente tus de pruebas** (issue 0115); trabajos periódicos; manejadores de eventos de Identity e Ingest | `tests/Integration` |
-| Concurrencia y propiedades | **Reserva de cuota** frente a commits, caducidad, liberación, recálculo y GC (issue 0129, modelo con CsCheck o FsCheck); intercalados C1–C16 de §6.13 con ganchos de pausa (issue 0130) | `tests/Integration` |
+| Concurrencia y propiedades | **Reserva de cuota** frente a commits, caducidad, liberación, recálculo y GC (issue 0129, modelo con CsCheck o FsCheck); intercalados de concurrencia de §6.13 con ganchos de pausa (issue 0130) y casos de seguridad y abuso C10–C12 (issue 0133) | `tests/Integration` |
 | Contrato | Suites de `IUploadStagingStore` y del protocolo tus (ingest.md §10) | `tests/Contracts` |
 | Arquitectura | `Backup.Domain` sin EF Core ni ASP.NET Core; Backup solo usa los `Contracts` de otros módulos; Ingest no referencia `Backup.Contracts`; `Shared/DeviceCloud.Contracts` no referencia código de servidor | `tests/Architecture.Tests` |
 | E2E | Ninguno en E4 (sin pantallas). E5 cubre la PWA; E6 y E7, los agentes contra el servidor en contenedor | - |

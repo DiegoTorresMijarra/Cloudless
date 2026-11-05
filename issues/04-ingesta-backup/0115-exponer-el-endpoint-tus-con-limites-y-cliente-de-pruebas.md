@@ -13,9 +13,9 @@ estado: pendiente
 ADR-0012: subidas resumibles con tus en `/uploads`, autorizadas por token. Decisiones del usuario: la creación lleva el `uploadId` de la entrada y el servidor rechaza metadatos que no coincidan con la entrada autorizada; límites (propuestas locales a revisar con S3): fichero de 10 GiB, `PATCH` de 64 MiB, caducidad a las 24 h de inactividad, 4 subidas simultáneas por Dispositivo y staging con 5 GiB libres como mínimo (`503 staging_full`). Los tests usan `HttpClient` y un cliente tus de pruebas. El spike 0005 fija la versión de `tusdotnet`. Ver [ingest.md §6.2](../../docs/modules/ingest.md#62-creación-del-recurso-tus), [§6.3](../../docs/modules/ingest.md#63-transferencia-y-reanudación) y [§7.1](../../docs/modules/ingest.md#71-tus-uploads).
 
 ## Alcance
-- Adaptador tus en `DeviceCloud.Upload` con `tusdotnet` (versión de 0005 en `Directory.Packages.props`) y un almacén propio sobre los casos de uso `CreateUploadResource`, `AppendChunk`, `GetResourceOffset` y `TerminateResource`; tus 1.0.0 con `creation`, `creation-with-upload`, `expiration` y `termination`.
+- Adaptador tus en `DeviceCloud.Upload` con `tusdotnet` (versión de 0005 en `Directory.Packages.props`) y un almacén propio sobre los casos de uso `CreateUploadResource`, `AppendChunk`, `GetResourceOffset` y `TerminateResource`; tus 1.0.0 con `creation`, `creation-with-upload`, `expiration` y `termination`: `POST /uploads`, `PATCH /uploads/{tusId}`, `HEAD /uploads/{tusId}`, `DELETE /uploads/{tusId}` y `OPTIONS /uploads`.
 - Autenticación con Sesión `Device` (`403 device_session_required` si no) y filtro de versión de 0108 (salvo `OPTIONS`).
-- Creación: los seis metadatos obligatorios (`400 upload_metadata_missing`) comparados con la concesión (`400 upload_metadata_mismatch`), `Upload-Length` = `Size`, estado (`409 upload_not_ready`, `409 upload_in_progress` con `Location`, `410 upload_gone`), `413 file_too_large`, `429 too_many_open_uploads`, `429 device_staging_limit`, `503 staging_full` ([Q77](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), [Q79](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Creación: los seis metadatos obligatorios (`400 upload_metadata_missing`) comparados con la concesión (`400 upload_metadata_mismatch`), `Upload-Length` = `Size`, estado (`409 upload_not_ready`, `409 upload_in_progress` con `Location`, `410 upload_gone`), `413 file_too_large`, `429 too_many_open_uploads`, `429 device_staging_limit`, y la **reserva en el staging global** bajo un bloqueo consultivo de admisión (`libre − Σ (Size − Offset) de las subidas abiertas − Size ≥ StagingMinFreeBytes`, si no `503 staging_full`; revisión del PR #9, N11) ([Q77](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), [Q79](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 - `PATCH`: `413 patch_too_large`, puerta de 4 `PATCH` simultáneos por Dispositivo (`429 too_many_uploads`, `Retry-After`), espacio libre, offset (`409` de tus), `LastActivityAt`; al llegar a `Size`, la subida queda `Received` (la finalización llega en 0116).
 - `HEAD` con `Upload-Offset`, `Upload-Length` y `Upload-Expires`; `DELETE` devuelve la subida a `Ready` y borra el staging.
 - **Cliente tus de pruebas** en `tests/` sobre `HttpClient` (crear, enviar por trozos, `HEAD`, reanudar, terminar), sin dependencias nuevas.
@@ -71,6 +71,11 @@ Escenario: permiso denegado a una Sesión Pwa
   Dado "lucia" con una Sesión Pwa
   Cuando llama a POST /uploads
   Entonces responde 403 device_session_required
+
+Escenario: dos creaciones a la vez no prometen más disco del que hay (N11)
+  Dado un IUploadStagingStore de pruebas con StagingMinFreeBytes más 3 GiB libres
+  Cuando se crean a la vez dos subidas de 2 GiB
+  Entonces una se admite y la otra responde 503 staging_full
 ```
 
 ## Tests requeridos

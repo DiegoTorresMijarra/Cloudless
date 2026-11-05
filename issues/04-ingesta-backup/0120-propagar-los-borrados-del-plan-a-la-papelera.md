@@ -18,6 +18,7 @@ Decisiones del usuario: con `DeleteMode = propagate`, el agente envía una **lis
 - `TrashFileUnderAsync(principal del Dispositivo, fileNodeId, origen)`: `Trashed` → `trashed`; `NotFound` o `Missing` → `not_found` (no es error); `NotAFile` → aviso `not_a_file`; `OutsideAncestor` → aviso `outside_source`; `Denied` → error `denied`; `Busy` → se reintenta en la siguiente vuelta del cierre.
 - Mismo presupuesto de tiempo y *lease* que los enlaces (0114).
 - `Stats.deleted` y `Stats.deletionNotFound`, y sus incidencias, en el informe de 0119.
+- Los borrados con la misma clave que un fichero del plan ya llegan como `ignored_conflicts_with_file` desde 0112 y no se aplican (N10).
 
 ## Fuera de alcance
 - Umbral de borrado masivo y confirmación del usuario (0121).

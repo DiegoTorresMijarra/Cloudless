@@ -14,7 +14,7 @@ Decisión del usuario: el agente ejecuta la pauta y recoge «ejecutar ahora» en
 
 ## Alcance
 - Caso de uso `GetDeviceJobs` y `GET /api/backup/device/jobs` (DTO `DeviceJobsResponse` de 0108): Jobs no borrados del Dispositivo del principal, con `revision`, pauta, orígenes (con `clientPath`), filtros, `deleteMode`, `deviceRootNodeId` y `runRequested`.
-- `ETag` (máxima `Revision` + estado de «ejecutar ahora») y `304` con `If-None-Match`.
+- `ETag` = hash del conjunto ordenado (`JobId`, `Revision`, `Enabled`, `DeletedAt`, `RunRequestedAt`) de todos los Jobs del Dispositivo, incluidos los borrados (revisión del PR #9, B3: la máxima `Revision` no cambia al crear o borrar un Job), y `304` con `If-None-Match`.
 - `DeviceBackupState.LastContactAt` y `LastProtocolVersion`, como mucho una escritura por `LastContactWriteThrottle`.
 
 ## Fuera de alcance
@@ -51,6 +51,16 @@ Escenario: permiso denegado a una Sesión Pwa en el endpoint del agente
   Dado "lucia" con una Sesión Pwa
   Cuando llama a GET /api/backup/device/jobs
   Entonces responde 403 device_session_required y se audita backup.access.denied
+
+Escenario: Job nuevo con la ETag anterior (B3)
+  Dado la ETag de una respuesta con un Job de Revision 1
+  Cuando "lucia" crea otro Job del "Móvil" con POST /api/backup/jobs y el agente vuelve a llamar con esa ETag
+  Entonces responde 200 con los dos Jobs
+
+Escenario: Job borrado con la ETag anterior (B3)
+  Dado la ETag de una respuesta con dos Jobs
+  Cuando "lucia" borra uno con DELETE /api/backup/jobs/{id} y el agente vuelve a llamar con esa ETag
+  Entonces responde 200 con un solo Job
 ```
 
 ## Tests requeridos

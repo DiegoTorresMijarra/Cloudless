@@ -15,7 +15,7 @@ Decisión del usuario: tras reservar la cuota, el servidor crea las Versiones de
 ## Alcance
 - Fase `Linking` dentro de `ClosePlan`: *lease* (`LinkLeaseUntil`) para que dos peticiones no trabajen a la vez; lotes internos de `LinkBatchSize` hasta agotar `LinkTimeBudget`.
 - Por entrada `link`: `EnsureFolderPathAsync(principal, deviceRoot, "<Origen>/<carpetas>")` y `CommitVersionAsync` con la reserva y su parte. `Created`/`Unchanged`/`Superseded` → `Linked`; `BlobUnavailable` → conversión a `upload` con una concesión nueva en `Ready` (`GrantKey` = entrada + `:link`, idempotente) (`convertedToUpload`); `NameConflict`, `NodeInTrash`, `Denied`, `QuotaExceeded` → error por entrada; `Busy` → se reintenta en la siguiente vuelta.
-- Al terminar: `IIngestUploads.ActivateAsync(runId)` y después `Uploading`, `PlanPhase = Done`, `UploadsActivatedAt` (reintento seguro tras una caída).
+- Al terminar: `IIngestUploads.ActivateAsync(runId, quotaReservationId)` (fija la reserva en las subidas registradas al clasificar, revisión del PR #9, B1) y después `Uploading`, `PlanPhase = Done`, `UploadsActivatedAt` (reintento seguro tras una caída).
 - Respuestas `202 {phase: "linking", linked, remaining}` y `200 {phase: "uploading", pendingUploads, convertedToUpload}`.
 - `ListPendingUploads` y `GET /api/backup/runs/{id}/uploads` (paginado, como mucho 1000).
 - Prórroga de la reserva con la actividad (backup.md §6.12).
@@ -59,6 +59,11 @@ Escenario: permiso denegado, el usuario perdió write
   Dado un Job con destino en "Familia/Copias" y la ACE de "lucia" cambiada a solo read y backup.manage durante la fase
   Cuando se procesan las entradas link
   Entonces quedan con error denied, no se crea ninguna Versión y se audita storage.access.denied
+
+Escenario: con la cuota justa, ninguna subida se rechaza (B1)
+  Dado "lucia" con cuota de usuario 1 GB y 700 MB usados, y un plan de 300 MB solo de subidas cerrado con reserva
+  Cuando el plan pasa a Uploading y el harness confirma cada subida con CommitVersionAsync usando el QuotaReservationId y la parte que su subida tiene en Ingest (lo mismo que hará Ingest al finalizar)
+  Entonces todas las subidas tienen la reserva fijada, todas se confirman, UsedBytes llega a 1 GB, ReservedBytes vuelve a 0 y ninguna devuelve QuotaExceeded
 ```
 
 ## Tests requeridos

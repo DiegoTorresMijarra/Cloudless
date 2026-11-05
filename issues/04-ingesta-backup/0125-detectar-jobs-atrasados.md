@@ -14,7 +14,7 @@ Decisión del usuario: el servidor no dispara nada, pero detecta los Jobs atrasa
 
 ## Alcance
 - Trabajo `DetectOverdueJobs` (cada hora, con `IBackupMaintenanceLock`): Jobs activos de Dispositivos `Active` cuya referencia —`max(LastSuccessfulRunAt, CreatedAt, última activación)`— es anterior a `OverdueFactor` (3, propuesta local) × intervalo nominal (0104).
-- Un episodio por Job: `OverdueSince = ahora` y `BackupJobOverdue` solo si `OverdueSince` era null; se limpia con la siguiente Ejecución correcta (0119: `Completed` o `CompletedWithErrors`, [Q78](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Un episodio por Job: `OverdueSince = ahora` y `BackupJobOverdue` solo si `OverdueSince` era null; se limpia con la siguiente Ejecución correcta (0119: `Completed`, o `CompletedWithErrors` con al menos una entrada confirmada, [Q78](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), provisional).
 - `overdueSince` en las respuestas de Jobs (0109).
 - `kind = detect-overdue` en `POST /api/admin/backup/maintenance/{kind}` (0123).
 
@@ -33,7 +33,7 @@ Escenario: no se repite el aviso
   Cuando vuelve a correr DetectOverdueJobs
   Entonces no se publica otro evento
 
-Escenario: una Ejecución con errores limpia el atraso (Q78)
+Escenario: una Ejecución con errores y alguna entrada confirmada limpia el atraso (Q78)
   Dado el Job atrasado
   Cuando el agente completa una Ejecución completed_with_errors
   Entonces OverdueSince vuelve a null
@@ -52,6 +52,11 @@ Escenario: permiso denegado al lanzar la detección a mano
   Dado un usuario user
   Cuando llama a POST /api/admin/backup/maintenance/detect-overdue
   Entonces responde 403 y se audita backup.access.denied
+
+Escenario: una Ejecución en la que todo falla no limpia el atraso (Q78)
+  Dado el Job atrasado
+  Cuando el agente completa una Ejecución completed_with_errors sin ninguna entrada confirmada
+  Entonces OverdueSince no cambia
 ```
 
 ## Tests requeridos

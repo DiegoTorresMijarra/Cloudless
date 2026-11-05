@@ -13,7 +13,7 @@ estado: pendiente
 ADR-0012 exige limpiar las subidas abandonadas por caducidad. Decisión del usuario: una subida inactiva caduca a las 24 h (propuesta local a revisar con S3). Además, un proceso caído puede dejar ficheros de staging sin fila o finalizaciones con el *lease* vencido. Ver [ingest.md §6.7](../../docs/modules/ingest.md#67-trabajos-periódicos) y [§6.5](../../docs/modules/ingest.md#65-intercalados-de-concurrencia) (I2, I6).
 
 ## Alcance
-- `ExpireInactiveUploads` (cada 15 min, con `IIngestMaintenanceLock`): `Receiving` sin actividad en `UploadInactivityExpiry` → `Ready` con el staging borrado (el recurso tus responde `404` desde entonces); `Received` o `PendingRetry` sin actividad en 24 h → `Failed(finalize_timeout)` con `UploadFailed`; `Finalizing` con el *lease* vencido → `Received` (si el staging existe) o `Failed`. Cada subida se bloquea y se vuelve a comprobar antes de cambiarla.
+- `ExpireInactiveUploads` (cada 15 min, con `IIngestMaintenanceLock`): `Receiving` sin actividad en `UploadInactivityExpiry` → `Ready` con el staging borrado (el recurso tus responde `404` desde entonces); `Received` o `PendingRetry` sin actividad en 24 h → `Failed(finalize_timeout)` con `UploadFailed`; `Finalizing` con el *lease* vencido → `Received` (si el staging existe) o `Failed`; `Waiting` o `Ready` creadas hace más de `UploadGrantMaxAge` (7 días, propuesta local) → `Cancelled(grant_expired)` (revisión del PR #9, N8). Cada subida se bloquea y se vuelve a comprobar antes de cambiarla.
 - `CleanStaging` (cada hora): ficheros sin subida viva y con la última escritura anterior a `StagingOrphanAge` → borrados.
 - `IngestMaintenanceRun` con estadísticas.
 
@@ -51,6 +51,11 @@ Escenario: permiso denegado, el agente no puede reactivar una subida terminada
   Dado una subida Failed(finalize_timeout)
   Cuando el agente crea un recurso tus con su uploadId
   Entonces responde 410 upload_gone
+
+Escenario: concesión olvidada (N8)
+  Dado una subida Ready registrada hace 8 días cuya Ejecución nunca la canceló
+  Cuando corre ExpireInactiveUploads
+  Entonces queda Cancelled con grant_expired
 ```
 
 ## Tests requeridos

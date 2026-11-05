@@ -15,7 +15,7 @@ Ingest no conoce los Jobs: recibe de Backup una entrada de manifiesto autorizada
 ## Alcance
 - `IngestDbContext` (esquema `ingest`) y migraciones: `Upload` e `IngestMaintenanceRun`, con los índices de ingest.md §2.1 (único (`CorrelationId`, `GrantKey`), único `TusResourceId`).
 - `IUploadRepository`, `IIngestUnitOfWork` (reintento como en 0044) e `IIngestMaintenanceLock`.
-- Fachada `IIngestUploads`: `RegisterAsync` (idempotente por (`CorrelationId`, `GrantKey`), en `Waiting` o `Ready`), `ActivateAsync`, `CancelAsync` y `CancelUploadsAsync` (no terminales → `Cancelled`, `Finalizing` → `CancelRequested`; borran el staging de las canceladas).
+- Fachada `IIngestUploads`: `RegisterAsync` (idempotente por (`CorrelationId`, `GrantKey`), en `Waiting` o `Ready`), `ActivateAsync(correlationId, quotaReservationId)` (fija la reserva en todas las subidas `Waiting` y las pasa a `Ready` en **una** transacción, revisión del PR #9, B1), `CancelAsync` y `CancelUploadsAsync` (no terminales → `Cancelled`, `Finalizing` → `CancelRequested`; borran el staging de las canceladas).
 - Fachada `IIngestQueries`: `GetAsync`, `GetManyAsync`, `GetLastActivityAsync`.
 - Constantes `IngestAuditActions` y eventos `UploadCommitted` y `UploadFailed` en `Ingest.Contracts`, con `IIngestEventPublisher` e `IIngestEventHandler<T>`.
 - `IIngestSettings` con los valores de ingest.md §8, validados al arrancar.
@@ -33,8 +33,8 @@ Escenario: registro idempotente
 
 Escenario: activar las subidas de una Ejecución
   Dado tres subidas Waiting de R1 y una de R2
-  Cuando se llama a ActivateAsync(R1)
-  Entonces las tres de R1 pasan a Ready y la de R2 sigue Waiting
+  Cuando se llama a ActivateAsync(R1, Q1)
+  Entonces las tres de R1 pasan a Ready con QuotaReservationId Q1 y la de R2 sigue Waiting sin reserva
 
 Escenario: cancelar con una finalización en curso
   Dado una subida de R1 en Receiving con staging y otra en Finalizing
@@ -50,6 +50,11 @@ Escenario: permiso denegado entre módulos
   Dado un tipo de Ingest.Application que referencia DeviceCloud.Backup.Contracts
   Cuando se ejecutan los tests de arquitectura
   Entonces fallan: Ingest no puede conocer los Jobs
+
+Escenario: activación atómica con la reserva (B1)
+  Dado tres subidas Waiting de R1 y un fallo inyectado en el harness al actualizar la tercera
+  Cuando se llama a ActivateAsync(R1, Q1)
+  Entonces ninguna pasa a Ready; al repetir sin el fallo, las tres quedan Ready con Q1
 ```
 
 ## Tests requeridos

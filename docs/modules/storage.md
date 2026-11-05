@@ -168,6 +168,31 @@ Decisión del usuario (y Q3): tamaño **lógico**; cuentan todas las Versiones y
 - Las miniaturas no cuentan para la cuota.
 - Liberan cuota: purga por retención, borrado manual de una Versión, reemplazo sin versionado, vaciado o caducidad de la papelera y eliminación de un Espacio.
 - Un trabajo de **recálculo** compara los contadores con la suma real de `FileVersion` y corrige la deriva (auditada).
+- Desde E4, la admisión cuenta también lo **reservado** por las Ejecuciones de backup en curso (§2.7).
+
+### 2.7 Reservas de cuota (E4)
+
+> **Ampliado por E4** (issues [0100](../../issues/04-ingesta-backup/0100-modelar-y-persistir-las-reservas-de-cuota.md), [0101](../../issues/04-ingesta-backup/0101-reservar-cuota-y-consumir-la-reserva-al-crear-versiones.md) y [0102](../../issues/04-ingesta-backup/0102-caducar-reservas-de-cuota-y-recalcular-lo-reservado.md)). Decisión del usuario para E4: al cerrar el plan de una Ejecución, Backup reserva en los contadores del Espacio y del usuario lo que hay que subir o enlazar; si no cabe entero, la Ejecución se rechaza antes de transferir nada ([backup.md §2.5](backup.md#25-reserva-de-cuota)).
+
+```
+QuotaReservation(Id, HolderKind{BackupRun}, HolderId, SpaceId, UserId, ReservedBytes, RemainingBytes,
+                 State{Active|Released}, CreatedAt, ExpiresAt, ReleasedAt?,
+                 ReleaseReason?{Completed|Expired|SpaceDeleted|Reconciled})
+     -- único (HolderKind, HolderId): como mucho una reserva por titular (idempotencia)
+     -- índice (State, ExpiresAt)
+UsageCounter(…, ReservedBytes)
+     -- ReservedBytes = Σ RemainingBytes de las reservas Active de ese ámbito (invariante; lo comprueba el recálculo)
+```
+
+- **Admisión** de cualquier Versión nueva sin reserva (también restaurar): `UsedBytes + ReservedBytes + delta ≤ QuotaBytes` en ambos contadores (antes, sin `ReservedBytes`). Sin cuota (`null`), siempre cabe, pero la reserva se registra igual (la cuota se puede fijar durante la Ejecución) **(decisión local)**.
+- **Reservar** (`ReserveQuotaAsync`): en una transacción, bloquea la fila `Space` con `FOR SHARE` (nivel 2 de §6.4) y exige que esté `Active` (si está en `Deleting`: `SpaceDeleting`, `409 space_deleting`), para que ninguna reserva nazca sobre un Espacio cuya eliminación ya empezó y quede fantasma (revisión del PR #9, B4); después bloquea los dos contadores (nivel 5) y, si caben `bytes` en ambos, suma `ReservedBytes` e inserta la reserva (`RemainingBytes = bytes`). Si ya existe una reserva `Active` del mismo titular, la devuelve sin cambiar nada; si existe pero está `Released` (caducada o liberada), devuelve `Released` y **no** crea otra (revisión del PR #9, R8): para el titular eso significa que su Ejecución ya terminó. Si no cabe: `Insufficient` con, por ámbito, `requiredBytes`, `availableBytes = QuotaBytes − UsedBytes − ReservedBytes` y `missingBytes`.
+- **Consumir** (en `CommitVersionAsync` con `QuotaReservationId` y `ReservedShareBytes`): tras bloquear los contadores, bloquea la reserva (nivel 5 bis). Si está `Active` y es del mismo Espacio y del mismo usuario que sube, `consumo = min(ReservedShareBytes, RemainingBytes)`: resta `consumo` de `RemainingBytes` y del `ReservedBytes` de ambos contadores y suma el delta real a `UsedBytes`. La parte cubierta **no se vuelve a comprobar** contra la cuota (la reserva es una garantía; [Q80](../research/04-handoff-especificador.md#preguntas-abiertas)); solo el exceso (`delta − consumo`, si es positivo) se comprueba con la regla de admisión. Si la reserva no está `Active` o no corresponde, se usa la regla normal. Para saber si corresponde, la reserva se **lee sin bloquear** primero: si es de otro Espacio o de otro usuario, ni se bloquea ni se toca (un `QuotaReservationId` ajeno nunca toma un bloqueo `FOR UPDATE` sobre la reserva de otro, revisión del PR #9, N15); solo si coincide se bloquea y se vuelve a comprobar. Con el versionado desactivado, el delta es el neto de §2.6.
+- **Prorrogar** (`ExtendQuotaReservationAsync`): mueve `ExpiresAt` hacia delante (nunca hacia atrás); sin efecto si la reserva no está `Active`.
+- **Liberar** (`ReleaseQuotaReservationAsync`, idempotente, **por titular** (`HolderKind`, `HolderId`) y no por id, para que un titular que perdió el id tras una caída pueda liberar igualmente: revisión del PR #9, N8): bloquea los contadores y después la reserva; si está `Active`, resta `RemainingBytes` del `ReservedBytes` de ambos contadores y la marca `Released` con su motivo. Sin reserva del titular, no hace nada.
+- **Caducar**: `ExpireQuotaReservations` (§6.15) libera las reservas `Active` con `ExpiresAt` vencido (motivo `Expired`).
+- **Contador del Espacio ausente**: liberar y caducar toleran que el `UsageCounter(Space)` ya no exista (Espacio eliminado) y descuentan igualmente el del usuario (B4).
+- **Umbrales** (80 % y 100 %): solo cuentan `UsedBytes`; reservar no avisa **(decisión local)**.
+- **Consultas**: `GET /api/me/storage`, `GET /api/spaces/{id}` y `GET /api/admin/users/{id}/storage` añaden `reservedBytes`.
 
 ## 3. Puertos
 
@@ -268,6 +293,22 @@ public interface IUsageCounterStore
     Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct);
     Task SetWarnedAsync(UsageScope scope, DateTimeOffset? at, CancellationToken ct);
     Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct);      // desde FileVersion; devuelve la deriva corregida
+    // E4 (0100–0102): TryAddAsync cuenta ReservedBytes en la admisión; RecomputeAsync recalcula también ReservedBytes
+    // desde las reservas Active (§2.7).
+}
+
+// E4 (0100): reservas de cuota (§2.7). Siempre después de bloquear los contadores (nivel 5 bis de §6.4).
+public interface IQuotaReservationRepository
+{
+    Task<QuotaReservation?> FindByHolderAsync(ReservationHolder holder, CancellationToken ct);
+    Task<QuotaReservation?> LockAsync(QuotaReservationId id, CancellationToken ct);         // FOR UPDATE
+    Task AddAsync(QuotaReservation reservation, CancellationToken ct);
+    Task UpdateAsync(QuotaReservation reservation, CancellationToken ct);
+    IAsyncEnumerable<QuotaReservation> ListExpiredAsync(DateTimeOffset now, CancellationToken ct);
+    IAsyncEnumerable<QuotaReservation> ListActiveAsync(ReservationHolderKind kind, DateTimeOffset createdBefore, CancellationToken ct);
+    IAsyncEnumerable<QuotaReservation> ListActiveBySpaceAsync(SpaceId space, CancellationToken ct);
+    Task<QuotaReservation?> GetAsync(QuotaReservationId id, CancellationToken ct);           // lectura sin bloqueo (N15)
+    Task<long> SumActiveAsync(UsageScope scope, CancellationToken ct);
 }
 
 public interface IUserQuotaRepository
@@ -344,7 +385,7 @@ Según la decisión del usuario en [Q8](../research/04-handoff-especificador.md#
 // Para Ingest y Backup (E4): manifiestos, tus y DeleteMode = propagate.
 public interface IStorageIngestion
 {
-    Task<bool> IsBlobAvailableAsync(string sha256, CancellationToken ct);       // respuesta "link" del manifiesto
+    Task<bool> IsBlobAvailableAsync(string sha256, CancellationToken ct);       // Blob Present; desde E4 el "link" usa IsBlobLinkableAsync (prueba de posesión)
     Task<BlobStoreResult> StoreBlobAsync(string sha256, Stream content, long size, CancellationToken ct); // Stored | AlreadyPresent | Unavailable | Busy (reintentables); reserva, PUT y confirmación (§6.5)
     Task<FolderResult> EnsureFolderPathAsync(CurrentPrincipal principal, Guid baseNodeId, string relativePath, CancellationToken ct); // Ok | NameConflict | NodeInTrash | Denied | Busy
     Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct);
@@ -354,6 +395,24 @@ public interface IStorageIngestion
     Task<string?> GetCurrentHashAsync(Guid fileNodeId, CancellationToken ct);
     Task<TrashResult> TrashAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct); // Trashed | NotFound | AlreadyInTrash | Denied | Busy
     // Busy: se agotaron los reintentos de IStorageUnitOfWork (40P01/40001); el llamante reintenta más tarde.
+
+    // ---- Ampliado por E4 (backup.md §12.1) ----
+    // 0101: CommitVersionRequest añade QuotaReservationId? y ReservedShareBytes (consumo de la reserva, §2.7).
+    Task<QuotaReservationResult> ReserveQuotaAsync(QuotaReservationRequest request, CancellationToken ct);
+    // QuotaReservationRequest: HolderKind, HolderId, SpaceId, UserId, Bytes, ExpiresAt
+    // QuotaReservationResult: Reserved(ReservationId) | Insufficient(IReadOnlyList<QuotaShortfall>) | Released | SpaceDeleting | Busy
+    Task ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct);
+    Task ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct);   // idempotente, por titular
+    IAsyncEnumerable<QuotaReservationInfo> ListActiveQuotaReservationsAsync(string holderKind, DateTimeOffset createdBefore, CancellationToken ct);
+    // 0103: consultas y operaciones del protocolo de backup.
+    // Versión actual de los File activos en rutas relativas a un Nodo base (como mucho 1000 rutas; lectura sin bloqueos).
+    Task<IReadOnlyList<PathLookup>> GetCurrentFilesAsync(Guid baseNodeId, IReadOnlyList<string> relativePaths, CancellationToken ct);
+    // PathLookup: Missing | File(NodeId, Sha256, Size, SourceMTime) | NotAFile(Kind)
+    Task<bool> IsBlobLinkableAsync(string sha256, Guid userId, CancellationToken ct);   // Present y con alguna FileVersion de ese usuario
+    Task<TrashFileResult> TrashFileUnderAsync(CurrentPrincipal principal, Guid fileNodeId, Guid ancestorNodeId, CancellationToken ct);
+    // TrashFileResult: Trashed | NotFound | NotAFile | OutsideAncestor | AlreadyInTrash | Denied | Busy (comprobado bajo bloqueo)
+    Task<long> CountActiveFilesUnderAsync(Guid nodeId, CancellationToken ct);
+    NameValidationResult ValidateName(string name);                                       // reglas de §2.3: Ok(NormalizedName) | Invalid(reason)
 }
 
 // Para Authorization (E2 provisional y E3), E5, E8, E10.
@@ -523,7 +582,7 @@ Reglas transversales:
 2. Filas de **`Space`** (comprobación de estado bajo bloqueo, cambios de propietario, cuota o política, eliminación), en orden de `Id`.
 3. **Nodos**, siempre en orden ascendente de `Id` y con `LockNodesInOrderAsync` cuando son varios con modos distintos. Por ejemplo, el padre con `FOR SHARE` y el `File` con `FOR UPDATE` en el alta de Versión: si `Id(File) < Id(padre)`, primero el `File`. Los Nodos se localizan antes sin bloquear y, una vez bloqueados, se vuelve a comprobar su estado y su relación (que el `File` sigue activo y bajo ese padre); si ha cambiado, se vuelve a un *savepoint* anterior a los bloqueos y se repite la búsqueda (o se lanza un error reintentable).
 4. **Blobs**, en orden ascendente de hash (`LockManyAsync`); incluye las actualizaciones de `RefCount` (`AddReferenceAsync`, `RemoveReferenceAsync`) y el Blob de origen y los WebP de las miniaturas.
-5. **Contadores** (`UsageCounter`), en orden de (`ScopeType`, `ScopeId`).
+5. **Contadores** (`UsageCounter`), en orden de (`ScopeType`, `ScopeId`). **5 bis** (E4, §2.7): después de los contadores, la fila de la **reserva de cuota** (`QuotaReservation`); toda operación que la toca (reservar, consumir en el alta, prorrogar, liberar, caducar, recalcular) bloquea antes los dos contadores de su ámbito, localizándolos sin bloquear y comprobando de nuevo la reserva una vez bloqueados.
 6. Filas de miniaturas, cola y tablas sin contención (`Thumbnail`, `ThumbnailTask`, `StrayObject`, `MaintenanceRun`).
 
 Las operaciones de varias filas (lotes de purga, retención, eliminación de Espacio, mark) reúnen primero las claves de cada nivel, las ordenan y las bloquean en ese orden. `RunRetention`, `PurgeExpiredTrash`, `ProcessSpaceDeletion` y `CollectGarbage` pueden solaparse entre sí (cada uno solo se excluye a sí mismo con `IMaintenanceLock`); el orden global y el reintento lo cubren.
@@ -545,7 +604,7 @@ Las operaciones de varias filas (lotes de purga, retención, eliminación de Esp
 
 ### 6.5 Alta de Versión y conflictos entre dispositivos
 Flujo con Ingest (E4, ADR-0012 y ADR-0013); E2 aporta la fachada `IStorageIngestion`:
-1. Manifiesto: `GetCurrentHashAsync` da `unchanged`; `IsBlobAvailableAsync` da `link` (Blob `Present`); si no, `upload`.
+1. Manifiesto: `GetCurrentHashAsync` (en E4, `GetCurrentFilesAsync`) da `unchanged`; `IsBlobLinkableAsync` da `link` (Blob `Present` y con una Versión del usuario que sube, prueba de posesión de E4, [Q71](../research/04-handoff-especificador.md#preguntas-abiertas)); si no, `upload`.
 2. Al completar la subida tus, Ingest recalcula el SHA-256 y llama a `StoreBlobAsync`, que sigue un protocolo de **reserva antes del PUT**:
    1. Transacción: `IBlobIndex.ReserveAsync`. Sin fila → inserta `Pending`; `Pending` → renueva `ReservedAt`; `Present` → `AlreadyPresent` (fin, no hace falta subir); `Deleting` → `Unavailable` (el GC la está borrando; el cliente reintenta más tarde).
    2. `IBlobStore.PutAsync` (idempotente).
@@ -647,6 +706,7 @@ Viven en `DeviceCloud.Jobs` como `BackgroundService` con `PeriodicTimer`; solo l
 | `ReconcileWithIdentity` | al arrancar y cada 24 h | Espacios personales que faltan **solo de usuarios `Active` o `PendingActivation`** (§6.2); `DeviceRoot` de Dispositivos activos sin ninguno (activo o en la papelera, §6.3); marcas `OwnerInactiveSince` |
 | `ProcessSpaceDeletion` | cada 5 min si hay Espacios `Deleting` | §6.12 |
 | `ProcessThumbnails` | continuo (sondeo cada 5 s) | §6.10 |
+| `ExpireQuotaReservations` (E4) | cada 15 min | §6.15 |
 
 `POST /api/admin/storage/maintenance/{kind}` permite al `superadmin` lanzar uno a mano (`409 maintenance_already_running` si ya corre).
 
@@ -661,6 +721,13 @@ La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato
 | N4 | Eliminación de Espacio con Nodos `Active` | En `Deleting`, los Nodos siguen `Active` y `space_deleting` no se comprueba bajo bloqueo: un alta concurrente puede colgar un Nodo de una carpeta que el lote ya ha purgado (huérfano sin FK) | Comprobar el estado del Espacio bajo bloqueo de la fila `Space` (`FOR SHARE`, nivel 2 del orden global) en toda operación que cuelga algo, o que cada lote bloquee el subárbol entero | 0068 |
 | N5 | Contadores con borrados solapados | Retención, purga manual y eliminación de Espacio pueden borrar la misma `FileVersion`: si cada una descuenta por lo que *pensaba* borrar, el contador se descuenta dos veces | Descontar solo por las filas que cada operación borra de verdad (`DELETE … RETURNING Size, UploadedByUserId`) | 0062, 0068 |
 | N7 | Reclamación de miniaturas abierta durante la generación | `ProcessThumbnails` reclama con `FOR UPDATE SKIP LOCKED` y, si mantiene la transacción abierta mientras decodifica (hasta 60 s), retiene bloqueos y conexiones | Reclamación corta con *lease* (`LeasedUntil`, estado `Processing`) y confirmación, generación fuera de transacción, y registro de las miniaturas en una transacción aparte. Un *lease* vencido se vuelve a reclamar | 0066 |
+
+### 6.15 Reservas de cuota: caducidad, recálculo y eliminación de Espacios (E4)
+> **Ampliado por E4** (issue [0102](../../issues/04-ingesta-backup/0102-caducar-reservas-de-cuota-y-recalcular-lo-reservado.md)).
+- `ExpireQuotaReservations` (cada 15 min, **propuesta local**, con `IMaintenanceLock`): por cada reserva `Active` con `ExpiresAt` vencido, en su propia transacción y con el orden de §6.4 (contadores, después la reserva), la libera con motivo `Expired`. Es la red de seguridad si Backup no la libera (backup.md §6.12).
+- `RecomputeUsage` recalcula también `ReservedBytes` de cada contador como la suma de `RemainingBytes` de sus reservas `Active`, bajo el bloqueo del contador, y corrige la deriva (auditada como hasta ahora).
+- `ProcessSpaceDeletion` libera las reservas `Active` del Espacio (motivo `SpaceDeleted`) antes de borrar su `UsageCounter`; las del contador de usuario se descuentan igual. Como `ReserveQuotaAsync` exige el Espacio `Active` bajo `FOR SHARE` y la eliminación pasa a `Deleting` con la fila bloqueada, ninguna reserva puede nacer después de que empiece la eliminación (B4).
+- Auditoría: una entrada agregada por pasada `storage.quota.reservations_expired` con el número de reservas y bytes liberados **(decisión local)**.
 
 ## 7. Eventos de dominio y auditoría
 
@@ -701,6 +768,7 @@ Constantes en `Storage.Contracts` (`StorageAuditActions`). Todas llevan principa
 | `storage.gc.completed` / `storage.gc.blob_missing` | GC | Sistema |
 | `storage.quota.changed` / `storage.quota.exceeded` | Cambio de cuota / Versión rechazada por cuota | Usuario / quien sube |
 | `storage.usage.drift_corrected` | Recálculo con deriva | Sistema |
+| `storage.quota.reservations_expired` | Reservas de cuota caducadas (agregada por pasada, E4, §6.15) | Sistema |
 | `storage.space.owner_inactive` | Marca por `UserDeactivated` (y su limpieza) | Sistema |
 | `storage.user.spaces_reassigned` | Reasignación de los Espacios de un usuario desactivado | Superadmin / admin |
 | `storage.maintenance.triggered` | Lanzamiento manual de un trabajo | Superadmin |
@@ -803,4 +871,5 @@ MCP: E2 no expone tools. Las de ADR-0009 sobre el árbol (`list_nodes`, `get_ver
 | [Q8](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: `Storage.Contracts` contiene los DTOs de entrada y salida de los casos de uso, las fachadas públicas y los eventos publicados (sin entidades, sin puertos de salida, sin referencias a otras capas del módulo) |
 | [Q9](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: en `Shared/DeviceCloud.Contracts` van solo los DTOs que consumen los clientes .NET, es decir, el protocolo de backup (manifiestos, Ejecuciones, Jobs para el agente y tus), sin referencias a código de servidor; los DTOs de la API REST de Storage, que solo usa la PWA, siguen en `DeviceCloud.Api`. El protocolo de backup es de E4 |
 | [Q24](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta en E3: los `scopeNodeIds` de un Token se evalúan en E2 (§5.1) y su validación en la emisión la añade el issue 0088 |
+| E4 ([backup.md §12.1](backup.md#121-storage-issues-01000103)) | Amplía el contrato con las reservas de cuota (§2.7, §6.15) y las consultas del protocolo de backup (§3.3), en los issues 0100–0103. [Q71](../research/04-handoff-especificador.md#preguntas-abiertas) (prueba de posesión de `link`) y [Q80](../research/04-handoff-especificador.md#preguntas-abiertas) (garantía de la reserva) siguen abiertas |
 | P1 y P2 del issue 0001 | Semántica de "no encontrado" y listado del motor: se mantiene la propuesta hasta que S1 concluya ([Q46](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta con esa condición) |

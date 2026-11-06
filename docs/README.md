@@ -83,3 +83,4 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0023](adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md) | Precisiones de E3 al modelo de autorización (complementa a ADR-0007) | Aceptado |
 | [0024](adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md) | Tools MCP sensibles solo con aprobación humana (complementa a ADR-0009) | Aceptado |
 | [0025](adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md) | Control total del superadmin solo en Sesiones `Pwa` (complementa a ADR-0007 y ADR-0023) | Aceptado |
+| [0026](adr/0026-link-solo-con-prueba-de-posesion.md) | `link` solo con prueba de posesión (complementa a ADR-0004 y ADR-0013) | Aceptado |

@@ -106,4 +106,4 @@ Resueltas el 2026-11-06 (PR #10). Los issues ya recogen cada decisión:
 | ~~Q70~~ (superadmin solo en `Pwa`, [ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)) | Afecta a 0109: la autorización con la semántica del Dispositivo tampoco usa la base `Superadmin` (la aplica 0078, prerrequisito de la fase B) |
 | ~~Q69~~ (forzar `RelinkRequired`) | No afecta a E4: un Dispositivo forzado a `relink_required` se trata como cualquier otro (0122) |
 
-Las preguntas abiertas desde Q83 que tocan E4 están en la tabla del handoff. Si al implementar ves un problema, pregúntame antes de desviarte.
+Las preguntas que tocan E4 están resueltas hasta la Q84; las que se abran después estarán en la tabla del handoff. Si al implementar ves un problema, pregúntame antes de desviarte.

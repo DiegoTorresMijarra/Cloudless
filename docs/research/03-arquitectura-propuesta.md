@@ -127,7 +127,7 @@ AuditEntry(Id, At, Principal, Action, NodeId?, Details)
 
 ## 4. Autorización
 
-Evaluación de `Can(principal, action, node)`. El orden definitivo (primero los límites de Tokens, Dispositivos y Sesiones de clientes OAuth; después superadmin, propietario, admin asignado y ACL) y la inmunidad a `deny` del propietario y del admin asignado están en [ADR-0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md) y en [authorization.md §5.1](../modules/authorization.md#51-pasos); esta lista es el resumen de partida:
+Evaluación de `Can(principal, action, node)`. El orden definitivo (primero los límites de Tokens, Dispositivos y Sesiones de clientes OAuth; después superadmin, propietario, admin asignado y ACL) y la inmunidad a `deny` del propietario y del admin asignado están en [ADR-0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md) y en [authorization.md §5.1](../modules/authorization.md#51-pasos). El control total del superadmin y el del admin asignado solo valen en una Sesión `Pwa`; sus Tokens, Sesiones `OAuthClient` y Dispositivos se evalúan con la propiedad, la ACL y sus scopes ([ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [Q70](04-handoff-especificador.md#preguntas-abiertas)). Esta lista es el resumen de partida:
 
 1. `superadmin` → permitido (siempre auditado).
 2. `admin` → permitido si el espacio del nodo está entre sus espacios asignados: los asignados explícitamente y, de forma dinámica, los que tienen como propietario actual a un usuario asignado a ese admin, incluido su espacio personal y sus `DeviceRoot` ([Q53](04-handoff-especificador.md#preguntas-abiertas)).

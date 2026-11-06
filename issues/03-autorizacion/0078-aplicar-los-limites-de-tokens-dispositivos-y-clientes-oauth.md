@@ -4,7 +4,7 @@ titulo: Aplicar los límites de Tokens, Dispositivos y clientes OAuth en la reso
 epica: E3 Autorización
 tipo: feature
 tamaño: M
-adrs: [ADR-0007, ADR-0008, ADR-0009, ADR-0023]
+adrs: [ADR-0007, ADR-0008, ADR-0009, ADR-0023, ADR-0025]
 depende_de: [0054, 0077]
 estado: pendiente
 ---
@@ -17,6 +17,7 @@ ADR-0007: un Token nunca supera a su dueño (scopes ∩ usuario) y un Dispositiv
 - Punto de extensión `IDeviceReachContributor` en `Authorization.Contracts`, sin implementaciones (E4 aportará los destinos de los Jobs).
 - Sustituye los filtros conservados en 0077.
 - **Admins** (decisión del usuario en la revisión del PR #8, [ADR-0023](../../docs/adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md)): la base `AdminAssignment` (asignación explícita del Espacio o por su propietario, Q53) solo vale en una Sesión `Pwa`. Un Token, una Sesión `OAuthClient` o un Dispositivo de un admin pasan los filtros y se evalúan solo con la propiedad del Espacio, sus ACEs y sus scopes, nunca con el paso 6 de §5.1.
+- **Superadmin** (decisión del usuario en [Q70](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0025](../../docs/adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)): igual que el admin, su control total (base `Superadmin`, paso 4 de §5.1) solo vale en una Sesión `Pwa`. Un Token, una Sesión `OAuthClient` o un Dispositivo del superadmin se evalúan con la propiedad, la ACL y sus scopes, como los de cualquier usuario, y no auditan `storage.superadmin.access`.
 
 ## Fuera de alcance
 - Validación de los scopes al emitir un Token (0088). Aprobación humana de acciones sensibles pedidas por una IA (E8). Destinos de Jobs (E4).
@@ -67,6 +68,16 @@ Escenario: el Dispositivo y el cliente OAuth de un admin tampoco la usan
   Dado "marta" con "lucia" asignada, un Dispositivo de "marta" cuyo IDeviceReachContributor de prueba añade la raíz del Espacio personal de "lucia", y una Sesión OAuthClient de "marta"
   Cuando se autoriza read sobre esa raíz con cada uno
   Entonces ambos son Denied con NoAce
+
+Escenario: el Token, el cliente OAuth y el Dispositivo del superadmin no usan su rol (Q70)
+  Dado el superadmin sin ACEs en el Espacio "Lucía", un Token suyo con ScopeNodeIds [raíz de "Lucía"] y ScopeActions read, una Sesión OAuthClient suya y un Dispositivo suyo cuyo IDeviceReachContributor de prueba añade la raíz de "Lucía"
+  Cuando cada uno pide read sobre "Fotos" del Espacio "Lucía" (el Token por GET /api/nodes/{id})
+  Entonces el Token recibe 403 node_action_denied, la Sesión OAuthClient y el Dispositivo son Denied con NoAce, y no se audita storage.superadmin.access; con la Sesión Pwa del superadmin responde 200 y se audita storage.superadmin.access
+
+Escenario: el Token del superadmin con una ACE que le da acceso (Q70)
+  Dado una ACE del superadmin en "Fotos" del Espacio "Lucía" con Allow = read y el mismo Token
+  Cuando el Token llama a GET /api/nodes/{id} sobre "Fotos/2026"
+  Entonces responde 200 (decisión con Basis = Acl) y no se audita storage.superadmin.access
 ```
 
 ## Tests requeridos

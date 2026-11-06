@@ -4,7 +4,7 @@ titulo: Sustituir la política provisional de IAuthorizationService por la resol
 epica: E3 Autorización
 tipo: feature
 tamaño: M
-adrs: [ADR-0007, ADR-0002, ADR-0017, ADR-0023]
+adrs: [ADR-0007, ADR-0002, ADR-0017, ADR-0023, ADR-0025]
 depende_de: [0049, 0052, 0075, 0076]
 estado: pendiente
 ---
@@ -15,14 +15,14 @@ E2 creó el puerto definitivo `IAuthorizationService` con una implementación pr
 ## Alcance
 - Nueva implementación de `IAuthorizationService.AuthorizeAsync` en `Authorization.Application` sobre `AccessEvaluator` (0075), con los pasos de §5.1: ubicación con `IStorageQueries`, filtros por tipo de principal (en este issue se **conservan tal cual** las reglas de Token, Dispositivo y cliente OAuth de 0049; 0078 las sustituye por las definitivas), superadmin, propietario, admin asignado (`IAdminAssignmentRepository`: asignación `(admin, Espacio)` o, de forma dinámica, `(admin, usuario)` al propietario actual del Espacio si tiene rol `user`, leído con `IIdentityQueries`; [Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta, [ADR-0023](../../docs/adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md)) y ACL.
 - La regla 6 provisional («`admin` sobre Espacios de usuarios `user`») **desaparece**: un admin sin asignación se evalúa por ACL como cualquier usuario.
-- El paso 6 (admin asignado) solo se aplica cuando el principal es el usuario admin en una Sesión `Pwa` (decisión del usuario en la revisión del PR #8, ADR-0023); sus Tokens, Sesiones `OAuthClient` y Dispositivos nunca obtienen base `AdminAssignment`. Los escenarios de esos principales están en 0078.
+- El paso 6 (admin asignado) solo se aplica cuando el principal es el usuario admin en una Sesión `Pwa` (decisión del usuario en la revisión del PR #8, ADR-0023); sus Tokens, Sesiones `OAuthClient` y Dispositivos nunca obtienen base `AdminAssignment`. Igual el paso 4 (superadmin): solo con una Sesión `Pwa` del superadmin; sus Tokens, Sesiones `OAuthClient` y Dispositivos nunca obtienen base `Superadmin` (decisión del usuario en [Q70](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0025](../../docs/adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)). Los escenarios de esos principales están en 0078.
 - `AuthorizationBusyException` nueva en `Authorization.Contracts`. Ninguna llamada a `AuthorizeAsync` cambia; se añade su traducción en dos sitios compartidos: el manejador de errores de `DeviceCloud.Api` (`503 authorization_busy` con `Retry-After`) y el envoltorio común de las fachadas de `IStorageIngestion` (resultado `Busy`, el mismo que E2 promete para reintentos agotados).
 - Lectura consistente de §5.4: ancestros antes y después de la instantánea de la ACL (`ReadSnapshotAsync`), con `AncestorRecheckAttempts`; agotados, `AuthorizationBusyException` → `503 authorization_busy` con `Retry-After` en la API.
 - `AuthorizationDecision.Allowed` gana la propiedad `Basis` (aditiva); `AuditAsSuperadmin` conserva el significado de E2. `Denied` usa los motivos de §3.2.
 - Caché por petición `IAuthorizationRequestCache` (*scoped*) de §5.5.
 - Auditoría del acceso privilegiado del admin: `authorization.admin.access` con `SpaceId`, acción, Nodo y `Details.via` (`space` u `owner`) (Authorization la escribe; la agregación llega con 0089).
 - Constantes `AuthorizationAuditActions` en `Authorization.Contracts`.
-- Se retira la implementación provisional; su suite de tests de 0049 se conserva como regresión (salvo la regla 6, que cambia a propósito).
+- Se retira la implementación provisional; su suite de tests de 0049 se conserva como regresión (salvo la regla 6 y la base `Superadmin` fuera de la Sesión `Pwa`, que cambian a propósito).
 
 ## Fuera de alcance
 - Filtros definitivos de Token, Dispositivo y Sesiones (0078). API de ACL (0084). Agregación de auditoría (0089). `IAuthorizationQueries` (0086, 0094).
@@ -69,9 +69,9 @@ Escenario: el propietario deja de tener rol user (Q53)
   Cuando "marta" llama a GET /api/nodes/{id} sobre un Nodo del Espacio personal de "lucia"
   Entonces responde 403 node_action_denied
 
-Escenario: superadmin sin cambios respecto a E2
+Escenario: superadmin en Sesión Pwa sin cambios respecto a E2
   Dado el superadmin y el Espacio "Lucía"
-  Cuando llama a GET /api/nodes/{id} sobre "Fotos"
+  Cuando llama a GET /api/nodes/{id} sobre "Fotos" con su Sesión Pwa
   Entonces responde 200 y se audita storage.superadmin.access
 
 Escenario: una revocación se aplica en la siguiente petición
@@ -82,7 +82,7 @@ Escenario: una revocación se aplica en la siguiente petición
 Escenario: el contrato no cambia para los llamantes
   Dado la suite de tests de 0049
   Cuando se ejecuta contra la nueva implementación
-  Entonces pasa entera salvo los casos de la regla 6 provisional, que ahora esperan Denied, y las llamadas a AuthorizeAsync de Storage e Identity no cambian
+  Entonces pasa entera salvo los casos de la regla 6 provisional y los de Tokens, Sesiones OAuthClient o Dispositivos del superadmin en Espacios ajenos sin ACEs (Q70), que ahora esperan Denied, y las llamadas a AuthorizeAsync de Storage e Identity no cambian
 ```
 
 ## Tests requeridos

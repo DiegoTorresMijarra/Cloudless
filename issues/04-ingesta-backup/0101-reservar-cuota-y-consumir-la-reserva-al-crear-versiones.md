@@ -83,7 +83,7 @@ Escenario: error, reservar de nuevo tras la liberación (R8)
 
 ## Notas de diseño
 - `QuotaShortfall(Scope, RequiredBytes, AvailableBytes, MissingBytes)`; `AvailableBytes = QuotaBytes − UsedBytes − ReservedBytes` (nunca negativo).
-- Garantía de la reserva frente a una cuota que baja: [Q80](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+- Garantía de la reserva frente a una cuota que baja: decisión del usuario en [Q80](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta (la parte reservada se respeta aunque baje la cuota).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

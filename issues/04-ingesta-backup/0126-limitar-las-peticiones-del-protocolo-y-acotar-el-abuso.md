@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisiones del usuario (propuestas locales configurables): lote de manifiesto de 1000 entradas y 1 MiB; ruta de 1024 caracteres y 64 niveles; plan de 200 000 entradas; **60 peticiones de protocolo por minuto por Dispositivo**; 10 Ejecuciones abiertas por Dispositivo al día. Las peticiones tus no cuentan para las 60 por minuto (con muchos ficheros pequeños ese límite haría impracticable la primera copia), pero tienen un límite **aparte** de 600 por minuto por Dispositivo que no cuenta los `PATCH`, acotados por las 4 subidas simultáneas ([Q76](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta conservadora provisional de la revisión del PR #9). Ver [backup.md §9](../../docs/modules/backup.md#9-ajustes) y [§10](../../docs/modules/backup.md#10-seguridad).
+Decisiones del usuario (propuestas locales configurables): lote de manifiesto de 1000 entradas y 1 MiB; ruta de 1024 caracteres y 64 niveles; plan de 200 000 entradas; **60 peticiones de protocolo por minuto por Dispositivo**; 10 Ejecuciones abiertas por Dispositivo al día. Las peticiones tus no cuentan para las 60 por minuto (con muchos ficheros pequeños ese límite haría impracticable la primera copia), pero tienen un límite **aparte** de 600 por minuto por Dispositivo que no cuenta los `PATCH`, acotados por las 4 subidas simultáneas (decisión del usuario en [Q76](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; la cifra de 600 se revisa con S3 en 0132). Ver [backup.md §9](../../docs/modules/backup.md#9-ajustes) y [§10](../../docs/modules/backup.md#10-seguridad).
 
 ## Alcance
 - Limitador de ASP.NET Core (incluido en el framework) en `DeviceCloud.Api` para los endpoints `/api/backup/*` llamados con una Sesión `Device`, particionado por `DeviceId` y aplicado **después** de autenticar: `ProtocolRequestsPerMinute`; `429 rate_limited` con `Retry-After`.
@@ -59,7 +59,7 @@ Escenario: límite aparte de tus (Q76)
 | Integración | Limitador con `WebApplicationFactory` y reloj controlado; límites de abuso con ajustes reducidos |
 
 ## Notas de diseño
-- Alcance de los límites (protocolo y tus por separado): [Q76](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), provisional.
+- Alcance de los límites (Q76, resuelta): las 60 por minuto cubren `/api/backup/*`; tus y `/api/uploads/*` tienen su límite de 600 por minuto sin contar los `PATCH`. Las dos cifras son configurables.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

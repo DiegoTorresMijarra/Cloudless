@@ -14,14 +14,14 @@ Decisión del usuario: sin actividad en 6 h (propuesta local), la Ejecución pas
 
 ## Alcance
 - Trabajos en `DeviceCloud.Jobs` con `IBackupMaintenanceLock` y `BackupMaintenanceRun`:
-  - `AbandonInactiveRuns` (cada 15 min): Ejecuciones activas cuyo último **progreso** —`max(LastActivityAt, IIngestQueries.GetLastActivityAsync(runId))`, donde solo cuentan lotes, cierre, `replan`, `complete`, `PATCH` con bytes y `finalize`— es anterior a `RunInactivityTimeout`, o abiertas hace más de `MaxRunDuration` (7 días) → `Abandoned` (`inactive` o `max_duration`), con `RunTerminator` ([Q82](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta conservadora provisional).
+  - `AbandonInactiveRuns` (cada 15 min): Ejecuciones activas cuyo último **progreso** —`max(LastActivityAt, IIngestQueries.GetLastActivityAsync(runId))`, donde solo cuentan lotes, cierre, `replan`, `complete`, `PATCH` con bytes y `finalize`— es anterior a `RunInactivityTimeout`, o abiertas hace más de `MaxRunDuration` (7 días) → `Abandoned` (`inactive` o `max_duration`), con `RunTerminator` (decisión del usuario en [Q82](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta: solo cuenta el progreso real y `MaxRunDuration` = 7 días).
   - `ReconcileReservations` (cada hora): recorre las Ejecuciones terminales **sin `CleanupCompletedAt`** y repite la cancelación en Ingest y la liberación por titular (N8); además, `ListActiveQuotaReservationsAsync(BackupRun)` libera (motivo `Reconciled`) las de Ejecuciones terminales o inexistentes.
   - `PurgeRunEntries` (cada 24 h): borra las entradas y lotes de Ejecuciones terminadas hace más de `RunEntryRetentionDays`; conserva `Stats` y `RunIssue`.
 - Prórroga de la reserva por Backup con la actividad (`ExtendQuotaReservationAsync` cuando le queda menos de la mitad).
 - `POST /api/admin/backup/maintenance/{kind}` (solo `superadmin` en sesión interactiva; `409 maintenance_already_running`; `kind` = `abandon-runs`, `reconcile-reservations`, `purge-run-entries`, `reconcile-devices` y `expire-pending-deletions`, de 0121 y 0122; un tipo desconocido responde `404`) y `GET /api/admin/backup/maintenance`.
 
 ## Fuera de alcance
-- Caducidad de recursos tus y limpieza del staging (0124). Jobs atrasados (0125).
+- Caducidad de recursos tus y limpieza del staging (0124). Jobs atrasados (0125). Cancelación de una Ejecución por el `superadmin` para liberar cuota (Q82: 0127).
 
 ## Criterios de aceptación
 ```gherkin

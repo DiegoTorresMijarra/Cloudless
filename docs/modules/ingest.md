@@ -224,9 +224,9 @@ Todos exigen una Sesión `Device` (`403 device_session_required` para cualquier 
 
 ### 6.2 Creación del recurso tus
 Decisión del usuario: la creación lleva el `uploadId` de la entrada; el servidor toma la ruta, el hash, el tamaño y el `mtime` de la entrada autorizada y rechaza metadatos que no coincidan. Los metadatos de ADR-0012 se conservan solo como comprobación.
-1. `POST /uploads` con `Tus-Resumable: 1.0.0`, `DeviceCloud-Protocol: 1`, `Upload-Length` y `Upload-Metadata` con `uploadId`, `runId`, `nodePath`, `sha256`, `size` y `mtime` (base64, formato tus). **Los seis son obligatorios** (`400 upload_metadata_missing`), para que un agente que se equivoque de entrada falle aquí y no tras subir 10 GiB **(decisión local, [Q79](../research/04-handoff-especificador.md#preguntas-abiertas))**.
+1. `POST /uploads` con `Tus-Resumable: 1.0.0`, `DeviceCloud-Protocol: 1`, `Upload-Length` y `Upload-Metadata` con `uploadId`, `runId`, `nodePath`, `sha256`, `size` y `mtime` (base64, formato tus). **Los seis son obligatorios** (`400 upload_metadata_missing`), para que un agente que se equivoque de entrada falle aquí y no tras subir 10 GiB (decisión del usuario en [Q79](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
 2. Bloquea la subida y comprueba: que existe y es del Dispositivo (`404`); el estado (`Waiting` → `409 upload_not_ready`; `Receiving` → `409 upload_in_progress` con la `Location` del recurso vivo, para que el agente reanude; terminal → `410 upload_gone`); que `runId` = `CorrelationId`, `nodePath` (comparación ordinal exacta con la ruta que el agente envió en el manifiesto) **(decisión local)**, `sha256`, `size` y `mtime` coinciden con la concesión (`400 upload_metadata_mismatch`, con el campo); que `Upload-Length` = `Size` (`400 upload_length_mismatch`); y `Size ≤ MaxFileBytes` (`413 file_too_large`).
-3. Límites del Dispositivo: recursos abiertos (`Receiving` + `Received` + `PendingRetry`) < `MaxOpenUploadsPerDevice` (`429 too_many_open_uploads`); bytes en staging del Dispositivo (suma de `Size` de esos recursos) + `Size` ≤ `MaxStagedBytesPerDevice` (`429 device_staging_limit`) (**[Q77](../research/04-handoff-especificador.md#preguntas-abiertas)**).
+3. Límites del Dispositivo: recursos abiertos (`Receiving` + `Received` + `PendingRetry`) < `MaxOpenUploadsPerDevice` (`429 too_many_open_uploads`); bytes en staging del Dispositivo (suma de `Size` de esos recursos) + `Size` ≤ `MaxStagedBytesPerDevice` (`429 device_staging_limit`) (decisión del usuario en [Q77](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; cifras a revisar con S3).
 4. **Reserva en el staging global** (revisión del PR #9, N11): en **una sola transacción**, que toma el bloqueo consultivo de admisión (`pg_advisory_xact_lock(IngestStagingAdmission, 0)`, R6), comprueba `espacio libre − Σ (Size − Offset) de las subidas abiertas − Size ≥ StagingMinFreeBytes`; si no, `503 staging_full` con `Retry-After`. Lo que falta por recibir de cada subida abierta queda así comprometido, de modo que muchas creaciones a la vez no pueden prometer más disco del que hay.
 5. En esa **misma transacción** (con el bloqueo tomado), fija `TusResourceId`, `StagingKey`, `Offset = 0` y `Receiving`, de modo que la siguiente admisión ya cuenta esta subida (R6); tras el commit crea el fichero de staging (un fallo al crearlo devuelve la subida a `Ready`) y responde `201` con `Location` y `Upload-Expires` (= `LastActivityAt + UploadInactivityExpiry`).
 6. Con `Size = 0` (fichero vacío, decisión del usuario) o con *creation-with-upload* que complete el fichero, se pasa directamente a la finalización (§6.4) en la misma petición.
@@ -321,8 +321,8 @@ Expuestos por `IIngestSettings` (sección `Ingest`), validados al arrancar.
 | `MaxConcurrentPatchesPerDevice` | 4 | 1–32 | Usuario (propuesta local, a revisar con S3) |
 | `StagingMinFreeBytes` | 5 GiB | 1–100 GiB | Usuario (propuesta local) |
 | `Staging:RootPath` | `/data/staging` | - | Decisión local. En el compose del servidor va en un volumen propio: lo añade 0105 si el servidor ya está en el compose (issue 0012) o 0012 si se hace después |
-| `MaxOpenUploadsPerDevice` | 8 | 1–64 | Propuesta local ([Q77](../research/04-handoff-especificador.md#preguntas-abiertas)) |
-| `MaxStagedBytesPerDevice` | 20 GiB | 1 GiB–1 TiB | Propuesta local ([Q77](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| `MaxOpenUploadsPerDevice` | 8 | 1–64 | Usuario ([Q77](../research/04-handoff-especificador.md#preguntas-abiertas); propuesta local a revisar con S3) |
+| `MaxStagedBytesPerDevice` | 20 GiB | 1 GiB–1 TiB | Usuario ([Q77](../research/04-handoff-especificador.md#preguntas-abiertas); propuesta local a revisar con S3) |
 | `FinalizeLease` | 5 min (renovado cada minuto) | 1–60 min | Decisión local |
 | `StoreRetryAttempts` | 3 (1, 4 y 16 s) | 0–10 | Decisión local |
 | `ReservationExtendInterval` | 15 min | 1–120 min | Propuesta local |
@@ -357,6 +357,6 @@ Expuestos por `IIngestSettings` (sección `Ingest`), validados al arrancar.
 
 | Pregunta | Efecto en Ingest |
 |---|---|
-| Spike S3 (0005, 0006) | Revisar `MaxPatchBytes`, `UploadInactivityExpiry`, `MaxConcurrentPatchesPerDevice`, `MaxFileBytes` y la conveniencia del staging en S3 multipart con la medición en Android real (issue 0132) |
-| [Q77](../research/04-handoff-especificador.md#preguntas-abiertas) | Límites de staging por Dispositivo |
-| [Q79](../research/04-handoff-especificador.md#preguntas-abiertas) | Metadatos de ADR-0012 obligatorios en la creación |
+| Spike S3 (0005, 0006) | Revisar `MaxPatchBytes`, `UploadInactivityExpiry`, `MaxConcurrentPatchesPerDevice`, `MaxFileBytes`, `MaxOpenUploadsPerDevice`, `MaxStagedBytesPerDevice` y la conveniencia del staging en S3 multipart con la medición en Android real (issue 0132) |
+| [Q77](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: 8 subidas abiertas y 20 GiB de staging por Dispositivo; las cifras se revisan con S3 |
+| [Q79](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: metadatos de ADR-0012 obligatorios en la creación (`400 upload_metadata_missing`) |

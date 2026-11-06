@@ -3,20 +3,21 @@ id: 0127
 titulo: Consultar Ejecuciones, informes y el estado de los Dispositivos desde la PWA
 epica: E4 Ingesta y protocolo de backup
 tipo: feature
-tamaño: S
+tamaño: M
 adrs: [ADR-0007, ADR-0013, ADR-0023]
 depende_de: [0079, 0119]
 estado: pendiente
 ---
 
 ## Contexto
-E5 necesitará la API para mostrar Jobs, Ejecuciones, informes y el panel de salud («últimos backups por dispositivo», arquitectura §7). Lectura para el propietario y, en sesión interactiva, para el `superadmin` o el `admin` que gestiona a ese usuario ([Q74](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Ver [backup.md §5.1](../../docs/modules/backup.md#51-permisos) y [§7.1](../../docs/modules/backup.md#71-pwa-sesión-interactiva).
+E5 necesitará la API para mostrar Jobs, Ejecuciones, informes y el panel de salud («últimos backups por dispositivo», arquitectura §7). Lectura para el propietario y, en sesión interactiva, para el `superadmin` o el `admin` que gestiona a ese usuario (decisión del usuario en [Q74](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Única excepción a «solo leen»: el `superadmin` puede **cancelar cualquier Ejecución** para liberar la cuota que retiene (decisión del usuario en [Q82](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta); el propietario del Espacio de destino no puede. Ver [backup.md §5.1](../../docs/modules/backup.md#51-permisos) y [§7.1](../../docs/modules/backup.md#71-pwa-sesión-interactiva).
 
 ## Alcance
 - `ListRuns` (`GET /api/backup/jobs/{id}/runs`, paginado), `GetRun` desde la PWA, `GetRunIssues` (`GET /api/backup/runs/{id}/issues`) y `GET /api/backup/devices/{deviceId}/status`.
 - `ListJobs` y `GetJob` (0109) amplían la lectura a los admins gestores con `IAdministrationScope.CanManageUserAsync`; `?userId=` de un usuario no gestionado → `403 user_not_manageable`.
 - Fachada `IBackupQueries` (`GetDeviceSummaryAsync`, `ListActiveRunIdsAsync`).
-- Los admins gestores **no** pueden mutar (crear, editar, cancelar, confirmar borrados): `404` igual que cualquier otro usuario.
+- Los admins gestores **no** pueden mutar (crear, editar, cancelar, confirmar borrados): `404` igual que cualquier otro usuario. El `superadmin` tampoco, salvo cancelar.
+- **Cancelación por el `superadmin`** (Q82): `CancelRun` (`POST /api/backup/runs/{id}/cancel`, 0111) acepta al `superadmin` en **Sesión `Pwa`** sobre cualquier Ejecución activa: `Cancelled` con `EndReason = cancelled_by_superadmin`, `RunTerminator` de 0111 (subidas canceladas, reserva liberada, `BackupRunFailed` con `Severity = Warning`), `backup.run.finished` y además `backup.run.cancelled_by_superadmin` con `Details.reservedBytes`, el `DeviceId` y el usuario del Dispositivo. Con un Token o una Sesión `OAuthClient` del superadmin: `403 interactive_session_required`. El propietario del Espacio de destino y el admin gestor reciben `404 run_not_found`.
 - A quien no es el propietario del Dispositivo se le omite `clientPath` en los Jobs (decisión local, revisión del PR #9, N17).
 
 ## Fuera de alcance
@@ -49,6 +50,21 @@ Escenario: error, un admin gestor no puede cancelar
   Cuando llama a POST /api/backup/runs/{id}/cancel de una Ejecución de "lucia"
   Entonces responde 404 run_not_found y la Ejecución sigue activa
 
+Escenario: el superadmin cancela una Ejecución ajena para liberar cuota (Q82)
+  Dado una Ejecución en Uploading del "Móvil" de "lucia" con 5 GiB reservados en el Espacio "Familia" de "pablo"
+  Cuando el superadmin llama a POST /api/backup/runs/{id}/cancel con su Sesión Pwa
+  Entonces responde 204, la Ejecución queda Cancelled con endReason cancelled_by_superadmin, la reserva se libera, se publica BackupRunFailed con Severity Warning y se auditan backup.run.finished y backup.run.cancelled_by_superadmin
+
+Escenario: permiso denegado al superadmin sin Sesión Pwa (Q82)
+  Dado la misma Ejecución y un Token del superadmin
+  Cuando el Token llama a POST /api/backup/runs/{id}/cancel
+  Entonces responde 403 interactive_session_required y la Ejecución sigue activa
+
+Escenario: permiso denegado al propietario del Espacio de destino (Q82)
+  Dado la misma Ejecución y "pablo", propietario de "Familia", con Sesión Pwa
+  Cuando llama a POST /api/backup/runs/{id}/cancel
+  Entonces responde 404 run_not_found, la Ejecución sigue activa y se audita backup.access.denied
+
 Escenario: permiso denegado a un admin que no gestiona al usuario
   Dado un admin sin asignación sobre "lucia"
   Cuando llama a GET /api/backup/jobs?userId= de "lucia"
@@ -67,7 +83,8 @@ Escenario: el admin gestor no ve las rutas locales (N17)
 | Integración | Endpoints con PostgreSQL y principales reales (propietario, admin gestor, admin no gestor, superadmin) |
 
 ## Notas de diseño
-- Solo lectura para admins gestores: propuesta por defecto de Q74.
+- Solo lectura para admins gestores y para el superadmin: decisión del usuario en Q74. La cancelación por el superadmin es la excepción de Q82; el nombre `cancelled_by_superadmin` del `EndReason`, los `Details` de la auditoría y `Severity = Warning` son decisiones del agente.
+- **Tamaño**: pasa de S a M con la cancelación por el superadmin; se queda aquí porque reutiliza `CancelRun` y `RunTerminator` de 0111 y la misma comprobación de rol que la lectura.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

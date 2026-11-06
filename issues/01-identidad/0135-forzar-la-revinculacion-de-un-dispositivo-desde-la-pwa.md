@@ -16,9 +16,11 @@ estado: pendiente
 
 ## Alcance
 - Caso de uso `ForceDeviceRelink` y endpoint `POST /api/devices/{id}/force-relink` → `204`.
-- En una transacción: lectura del `Device`, actualización condicional `UPDATE … SET CredentialId = NULL WHERE Id = @device AND CredentialId = @leído AND RevokedAt IS NULL` y revocación de su Sesión (`IIdentityProvider.RevokeSessionsAsync` por Dispositivo). Auditoría `identity.device.relink_forced` con `TargetId` = el Dispositivo.
+- Lectura del `Device` y actualización condicional `UPDATE … SET CredentialId = NULL WHERE Id = @device AND CredentialId = @leído AND RevokedAt IS NULL`. Solo si afecta a una fila, se revoca **solo la Sesión `@leído`** (`IIdentityProvider.RevokeSessionsAsync` filtrado por esa Sesión), no todas las del Dispositivo: si entre la actualización y la revocación el propietario ya revinculó, la Sesión nueva no se toca (decisión del agente, revisión del PR #10). Auditoría `identity.device.relink_forced` con `TargetId` = el Dispositivo.
+- La revocación es idempotente: si falla tras la actualización, la Sesión `@leído` ya no es la vigente y `ValidateSessionAsync` la rechaza igualmente (identity.md §6.5); un reintento la revoca.
 - Permisos: solo el **propietario** del Dispositivo, con sesión interactiva (`InteractiveSession`). Un `admin` gestor o el `superadmin` reciben `404 device_not_found`, como al pedir un código de revinculación (0029); para cortar un Dispositivo ajeno siguen teniendo `RevokeDevice`.
-- Sin evento nuevo: las Ejecuciones abiertas del Dispositivo se cierran como en cualquier `relink_required` (reconciliación de backup.md §6.11, issue 0122).
+- Sin evento nuevo: las Ejecuciones abiertas del Dispositivo se cierran como en cualquier `relink_required` (reconciliación de backup.md §6.11, issue 0122), y si se revincula antes de la siguiente pasada, la Ejecución abierta antes de `RelinkedAt` se cierra al abrir la nueva o en esa pasada (0122).
+- Matriz de permisos de 0039: se añade `POST /api/devices/{id}/force-relink` (propietario `204`; otro usuario, admin gestor y superadmin `404 device_not_found`; Dispositivo, Token y Sesión `OAuthClient` `403 interactive_session_required`).
 - PWA (`/devices`, pantalla de 0037): acción «Este equipo no llegó a conectarse» en cada Dispositivo `active`, con confirmación que avisa de que un agente que sí tenga la credencial dejará de funcionar hasta revincularlo. Tras confirmar, la fila pasa a `relink_required` y muestra «Revincular» (0037).
 
 ## Fuera de alcance
@@ -52,7 +54,7 @@ Escenario: permiso denegado a otro usuario
   Entonces responde 404 device_not_found y se audita identity.access.denied
 
 Escenario: sin sesión interactiva
-  Dado el access token de otro Dispositivo de "diego" o un Token de "diego"
+  Dado el access token de otro Dispositivo de "diego", un Token de "diego" o una Sesión OAuthClient de "diego"
   Cuando llama a POST /api/devices/{id}/force-relink sobre "Portátil"
   Entonces responde 403 interactive_session_required
 
@@ -83,7 +85,9 @@ Escenario: la PWA ofrece la acción solo en Dispositivos activos
 - Solo el propietario (decisión del agente al aplicar Q69, coherente con 0029): forzar la revinculación solo sirve para pedir después un código de revinculación, que solo puede pedir el propietario. El admin gestor y el superadmin conservan `RevokeDevice`.
 - Código `409 device_not_active` y la actualización condicional sobre el `CredentialId` leído: decisión del agente, con el mismo patrón que las escrituras condicionales de Q64. Si otra operación cambió el estado entre la lectura y la escritura (una `reuse_detected` o una revocación), no se audita un forzado que no ha ocurrido.
 - **Tamaño**: M, porque incluye el endpoint y la acción de la PWA; se mantiene en un solo issue porque la acción de la PWA no se puede probar sin el endpoint y ambas partes son pequeñas.
-- Sin evento de dominio: Backup ya trata `RelinkRequired` con su reconciliación (0122), igual que tras una `reuse_detected`.
+- Sin evento de dominio: Backup ya trata `RelinkRequired` con su reconciliación (0122), igual que tras una `reuse_detected`, y compara `StartedAt` con `RelinkedAt` para no dejar al agente revinculado una Ejecución anterior.
+- Revocar solo la Sesión `@leído` en lugar de todas las del Dispositivo: decisión del agente (opción elegida frente a meter la revocación y la actualización condicional en la misma transacción, que dependería de que el almacén de OpenIddict comparta la transacción).
+- Con Q69, una sesión PWA robada puede llevar a `RelinkRequired` cualquier Dispositivo activo de su usuario y revincularlo; no es una escalada respecto a lo que esa sesión ya puede hacer (emitir Tokens). Sin mitigaciones nuevas (identity.md §6.6, punto 6).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

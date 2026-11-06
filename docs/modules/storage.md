@@ -402,7 +402,7 @@ public interface IStorageIngestion
     // QuotaReservationRequest: HolderKind, HolderId, SpaceId, UserId, Bytes, ExpiresAt
     // QuotaReservationResult: Reserved(ReservationId) | Insufficient(IReadOnlyList<QuotaShortfall>) | Released | SpaceDeleting | Busy
     Task ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct);
-    Task ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct);   // idempotente, por titular
+    Task<long> ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct);   // idempotente, por titular; devuelve los bytes liberados (0 si ya no estaba Active)
     IAsyncEnumerable<QuotaReservationInfo> ListActiveQuotaReservationsAsync(string holderKind, DateTimeOffset createdBefore, CancellationToken ct);
     // 0103: consultas y operaciones del protocolo de backup.
     // Versión actual de los File activos en rutas relativas a un Nodo base (como mucho 1000 rutas; lectura sin bloqueos).
@@ -463,6 +463,7 @@ public interface IAuthorizationService
 {
     Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct);
     // action ∈ catálogo de ADR-0007; AuthorizationDecision = Allowed(bool AuditAsSuperadmin) | Denied(reason)
+    // AuditAsSuperadmin: true solo con Basis = Superadmin (Sesión Pwa, ADR-0025)
 }
 ```
 
@@ -502,7 +503,7 @@ Las operaciones **globales** (crear Espacios, cuotas, cambiar el propietario, el
 
 Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` / `user_not_manageable` en las operaciones globales) y se audita `storage.access.denied`. Los casos de uso comprueban los permisos aunque el endpoint tenga política (defensa en profundidad).
 
-> **Sustituido por E3** ([authorization.md](authorization.md)): el issue 0077 reemplaza la implementación provisional por la ACL heredable sin cambiar el contrato ni a los llamantes (desaparece la regla 6 y con ella el riesgo aceptado); 0078 fija los filtros de Tokens, Dispositivos y clientes OAuth, y la regla 4 pasa a valer solo en Sesiones `Pwa` del superadmin ([Q70](../research/04-handoff-especificador.md#preguntas-abiertas), [ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)); 0081 y 0082 cambian `StorageAdministrationPolicy` por `IAdministrationScope` (admin asignado; sus Espacios asignados incluyen los de sus usuarios asignados, [Q53](../research/04-handoff-especificador.md#preguntas-abiertas)) y añaden `CreatedByUserId` a `SpaceCreated` ([authorization.md §12.2](authorization.md#122-storage-issues-0081-y-0082)).
+> **Sustituido por E3** ([authorization.md](authorization.md)): el issue 0077 reemplaza la implementación provisional por la ACL heredable sin cambiar el contrato ni a los llamantes (desaparece la regla 6 y con ella el riesgo aceptado); 0078 fija los filtros de Tokens, Dispositivos y clientes OAuth; 0077 y 0078 hacen que la regla 4 pase a valer solo en Sesiones `Pwa` del superadmin ([Q70](../research/04-handoff-especificador.md#preguntas-abiertas), [ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)); 0081 y 0082 cambian `StorageAdministrationPolicy` por `IAdministrationScope` (admin asignado; sus Espacios asignados incluyen los de sus usuarios asignados, [Q53](../research/04-handoff-especificador.md#preguntas-abiertas)) y añaden `CreatedByUserId` a `SpaceCreated` ([authorization.md §12.2](authorization.md#122-storage-issues-0081-y-0082)).
 
 ### 5.2 Tabla de casos de uso
 

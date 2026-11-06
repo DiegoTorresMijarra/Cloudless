@@ -2,7 +2,7 @@
 
 - Estado: Aceptado
 - Fecha: 2026-11-06
-- Complementa a [ADR-0007](0007-modelo-autorizacion-arbol-acl.md) y a [ADR-0023](0023-precisiones-de-e3-al-modelo-de-autorizacion.md) (no los sustituye ni cambia su decisión)
+- Precisa la regla 1.2 de [ADR-0023](0023-precisiones-de-e3-al-modelo-de-autorizacion.md) (y el rol `superadmin` de [ADR-0007](0007-modelo-autorizacion-arbol-acl.md)), que pasa a valer solo en Sesiones `Pwa`; el resto sigue vigente
 
 ## Contexto y problema
 [ADR-0007](0007-modelo-autorizacion-arbol-acl.md) da al `superadmin` todos los permisos. [ADR-0023](0023-precisiones-de-e3-al-modelo-de-autorizacion.md) fija el orden de evaluación: primero los filtros por tipo de principal; después el `superadmin` («permitido, auditado en Espacios ajenos»); después el propietario, el admin asignado y la ACL. Para el admin asignado, ADR-0023 limita su base a las Sesiones interactivas `Pwa`: un Token, una Sesión `OAuthClient` o un Dispositivo del admin se evalúan con la propiedad, la ACL y sus scopes.

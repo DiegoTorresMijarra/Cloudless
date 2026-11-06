@@ -209,8 +209,8 @@ public interface IAuthorizationQueries
 
 public abstract record AuthorizationDecision
 {
-    // AuditAsSuperadmin: sin cambios respecto a E2 (superadmin en un Espacio que no es suyo): el llamante audita
-    // storage.superadmin.access como hasta ahora. E3 añade Basis (propiedad init, valor por defecto Acl).
+    // AuditAsSuperadmin: true solo con Basis = Superadmin (Sesión Pwa, ADR-0025), es decir, superadmin en un Espacio
+    // que no es suyo: el llamante audita storage.superadmin.access. E3 añade Basis (propiedad init, valor por defecto Acl).
     public sealed record Allowed(bool AuditAsSuperadmin) : AuthorizationDecision { public DecisionBasis Basis { get; init; } }
     public sealed record Denied(DenialReason Reason) : AuthorizationDecision;
 }

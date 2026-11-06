@@ -64,6 +64,7 @@ Especificación del módulo: [docs/modules/identity.md](../docs/modules/identity
 | [0039](01-identidad/0039-probar-y-endurecer-la-seguridad-de-identidad.md) | Pruebas de seguridad de identidad | M | 0011, 0012, 0027, 0029, 0031, 0032, 0033 |
 | [0040](01-identidad/0040-recuperar-el-acceso-del-superadmin-con-un-comando-fuera-de-banda.md) | Recuperación del superadmin fuera de banda (Q32) | S | 0012, 0027 |
 | [0073](01-identidad/0073-bloquear-por-cuenta-y-direccion-de-origen-en-el-perfil-expuesto-a-internet.md) | Bloqueo por cuenta y dirección de origen, además de por cuenta, en el perfil Internet (Q32; proxies de confianza de Q35 en 0012) | M | 0012, 0019, 0023, 0027, 0036 |
+| [0135](01-identidad/0135-forzar-la-revinculacion-de-un-dispositivo-desde-la-pwa.md) | Forzar `RelinkRequired` desde la PWA cuando el agente no llegó a conectarse (Q69) | M | 0029, 0034, 0037 |
 
 ## E2 Almacenamiento (`02-almacenamiento/`)
 

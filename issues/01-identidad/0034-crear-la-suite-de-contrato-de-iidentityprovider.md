@@ -23,7 +23,7 @@ ADR-0017 exige una suite de contrato abstracta por puerto, incluido `IIdentityPr
 - **Credencial de Dispositivo** (movida desde 0029):
   - Gracia `DeviceRefreshReuseLeeway` (10 s por defecto, [Q33](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)) solo para Sesiones `Device`.
   - Canjes de un R1 ya canjeado dentro de la gracia **serializados por familia** (bloqueo de la fila de R1 o compare-and-swap sobre su «sucesor vigente»). Cada uno marca como canjeados (no revocados) **todos** los refresh emitidos antes desde R1. Si alguno ya se había canjeado de verdad, es reutilización: se revoca la familia y se llama a `OnRefreshTokenReuseDetectedAsync`, con lo que el Dispositivo pasa a `RelinkRequired`. Solo sobrevive la cadena más reciente (mecanismo: decisión del agente en la revisión del PR #8).
-  - `ValidateSessionAsync` de una Sesión `Device` exige `SessionId == Device.CredentialId` en el grant `refresh_token` y en la API, no en los grants de vinculación ni de revinculación. Lo que pasa si el agente pierde la respuesta del canje queda en [Q69](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+  - `ValidateSessionAsync` de una Sesión `Device` exige `SessionId == Device.CredentialId` en el grant `refresh_token` y en la API, no en los grants de vinculación ni de revinculación. Si el agente pierde la respuesta del canje, el propietario fuerza `RelinkRequired` desde la PWA y lo revincula ([Q69](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; issue 0135).
 
 ## Fuera de alcance
 - Adaptadores alternativos. Casos de uso de negocio (cubiertos por los tests de aplicación de cada issue).

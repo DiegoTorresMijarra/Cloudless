@@ -25,7 +25,7 @@ La credencial de un Dispositivo es un refresh token rotatorio de larga duración
 - Puertos: `IDeviceLinkCodeRepository.FindActiveAsync` e `InvalidateActiveForDeviceAsync`; columnas `DeviceLinkCode.TargetDeviceId` y `Device.RelinkedAt` (migración).
 
 ## Fuera de alcance
-- Revocación en cascada al desactivar el usuario (0033; invalida también los códigos de revinculación). Pantalla (0037). Cliente de revinculación en los agentes (E6, E7).
+- Revocación en cascada al desactivar el usuario (0033; invalida también los códigos de revinculación). Pantalla (0037). Cliente de revinculación en los agentes (E6, E7). Forzar `RelinkRequired` cuando el agente pierde la respuesta del canje ([Q69](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta: issue 0135).
 
 ## Criterios de aceptación
 ```gherkin

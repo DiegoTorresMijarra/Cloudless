@@ -64,6 +64,7 @@ Especificación del módulo: [docs/modules/identity.md](../docs/modules/identity
 | [0039](01-identidad/0039-probar-y-endurecer-la-seguridad-de-identidad.md) | Pruebas de seguridad de identidad | M | 0011, 0012, 0027, 0029, 0031, 0032, 0033 |
 | [0040](01-identidad/0040-recuperar-el-acceso-del-superadmin-con-un-comando-fuera-de-banda.md) | Recuperación del superadmin fuera de banda (Q32) | S | 0012, 0027 |
 | [0073](01-identidad/0073-bloquear-por-cuenta-y-direccion-de-origen-en-el-perfil-expuesto-a-internet.md) | Bloqueo por cuenta y dirección de origen, además de por cuenta, en el perfil Internet (Q32; proxies de confianza de Q35 en 0012) | M | 0012, 0019, 0023, 0027, 0036 |
+| [0135](01-identidad/0135-forzar-la-revinculacion-de-un-dispositivo-desde-la-pwa.md) | Forzar `RelinkRequired` desde la PWA cuando el agente no llegó a conectarse (Q69) | M | 0029, 0034, 0037 |
 
 ## E2 Almacenamiento (`02-almacenamiento/`)
 
@@ -163,13 +164,13 @@ Especificación: [docs/modules/backup.md](../docs/modules/backup.md) (Jobs, Ejec
 | [0118](04-ingesta-backup/0118-registrar-el-resultado-de-las-subidas-y-replanificar-tras-hash-mismatch.md) | Resultado de las subidas en la Ejecución y `replan` tras `hash_mismatch` | S | 0114, 0117 |
 | [0119](04-ingesta-backup/0119-completar-la-ejecucion-con-su-informe-y-sus-eventos.md) | Completar la Ejecución con su informe y sus eventos (Q78) | M | 0118 |
 | [0120](04-ingesta-backup/0120-propagar-los-borrados-del-plan-a-la-papelera.md) | Propagar los borrados del plan a la papelera | M | 0119 |
-| [0121](04-ingesta-backup/0121-retener-los-borrados-masivos-hasta-la-confirmacion-del-usuario.md) | Borrados masivos pendientes de confirmación (Q75) | M | 0120 |
+| [0121](04-ingesta-backup/0121-retener-los-borrados-masivos-hasta-la-confirmacion-del-usuario.md) | Borrados masivos pendientes de confirmación: más de 100, o más del 20 % de un origen con al menos 50 ficheros (Q75) | M | 0120 |
 | [0122](04-ingesta-backup/0122-cortar-las-ejecuciones-de-dispositivos-revocados-o-inactivos.md) | Cortar las Ejecuciones de Dispositivos revocados, en `relink_required` o de usuarios desactivados | M | 0033, 0119 |
 | [0123](04-ingesta-backup/0123-abandonar-ejecuciones-inactivas-y-reconciliar-las-reservas.md) | Abandono de Ejecuciones sin progreso o demasiado largas (Q82), reconciliación de reservas y purga de entradas | M | 0060, 0102, 0121, 0122 |
 | [0124](04-ingesta-backup/0124-caducar-subidas-inactivas-y-limpiar-el-staging.md) | Caducidad de subidas inactivas y limpieza del staging | S | 0060, 0117 |
 | [0125](04-ingesta-backup/0125-detectar-jobs-atrasados.md) | Jobs atrasados (`BackupJobOverdue`) | S | 0123 |
 | [0126](04-ingesta-backup/0126-limitar-las-peticiones-del-protocolo-y-acotar-el-abuso.md) | Límite de peticiones del protocolo por Dispositivo y límites de abuso (Q76) | S | 0112, 0115 |
-| [0127](04-ingesta-backup/0127-consultar-ejecuciones-e-informes-desde-la-pwa.md) | Ejecuciones, informes y estado de los Dispositivos desde la PWA | S | 0079, 0119 |
+| [0127](04-ingesta-backup/0127-consultar-ejecuciones-e-informes-desde-la-pwa.md) | Ejecuciones, informes y estado de los Dispositivos desde la PWA; cancelación de cualquier Ejecución por el superadmin (Q74, Q82) | M | 0079, 0119 |
 | [0128](04-ingesta-backup/0128-verificar-la-cobertura-de-auditoria-de-backup-e-ingest.md) | Cobertura y volumen de la auditoría de Backup e Ingest | S | 0090, 0121, 0122, 0123, 0127 |
 | [0129](04-ingesta-backup/0129-probar-las-propiedades-de-la-reserva-de-cuota-frente-a-commits-caducidad-y-gc.md) | Propiedades de la reserva de cuota frente a commits, caducidad y GC | M | 0064, 0102 |
 | [0130](04-ingesta-backup/0130-probar-los-intercalados-del-plan.md) | Intercalados de concurrencia del plan (C3, C4, C5, C16, N7) | M | 0114 |

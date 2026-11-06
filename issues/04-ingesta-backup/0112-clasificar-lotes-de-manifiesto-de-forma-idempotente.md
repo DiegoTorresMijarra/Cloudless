@@ -4,7 +4,7 @@ titulo: Clasificar lotes de manifiesto de forma idempotente
 epica: E4 Ingesta y protocolo de backup
 tipo: feature
 tamaño: M
-adrs: [ADR-0004, ADR-0012, ADR-0013]
+adrs: [ADR-0004, ADR-0012, ADR-0013, ADR-0026]
 depende_de: [0103, 0107, 0111]
 estado: pendiente
 ---
@@ -16,7 +16,7 @@ Decisiones del usuario: lotes de hasta 1000 entradas y 1 MiB con un `batchId` de
 - `SubmitManifestBatch` y `POST /api/backup/runs/{id}/manifest`: límite de cuerpo antes de deserializar (`413 batch_too_large`), entradas por lote, plan máximo (`413 plan_too_large`), `Planning` + `Open` bajo bloqueo (`409 plan_closed`, `409 run_not_active`).
 - Idempotencia por `batchId`: mismo cuerpo canónico → respuesta guardada (también con el plan cerrado o la Ejecución terminada); otro cuerpo → `409 batch_id_reused`.
 - Validación por entrada: `unknown_source`, `invalid_path`, `invalid_name` (con `ValidateName`), `invalid_size`, `invalid_mtime`, `invalid_hash`, `max_depth_exceeded`, `duplicate_entry`, `name_conflict` (misma clave normalizada); aviso `future_mtime`.
-- Clasificación fuera de la transacción de la Ejecución: `GetCurrentFilesAsync` (`unchanged`) e `IsBlobLinkableAsync` con el usuario del Dispositivo (`link`, prueba de posesión de [Q71](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); el resto `upload`.
+- Clasificación fuera de la transacción de la Ejecución: `GetCurrentFilesAsync` (`unchanged`) e `IsBlobLinkableAsync` con el usuario del Dispositivo (`link`, prueba de posesión de [Q71](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0026](../../docs/adr/0026-link-solo-con-prueba-de-posesion.md)); el resto `upload`.
 - Registro de las subidas en Ingest en `Waiting` (`RegisterAsync`) con su `UploadGrant`; si al guardar el lote el plan ya no está `Open`, se cancelan (`CancelUploadsAsync`) y se responde `409 plan_closed` (backup.md §6.13, C4).
 - `EntryId` determinista (UUID v5 de `runId`, `batchId`, `RequestHash` y posición) usado como `GrantKey`.
 - Guardado (backup.md §6.4, paso 7; revisión del PR #9, B2, N6 y N7): bajo el bloqueo, **primero** se busca el lote por clave primaria; si existe con el mismo `RequestHash` se devuelve su respuesta y se cancelan solo los `uploadId` propios que no figuren en entradas guardadas (nunca los de un lote aceptado; R3); con otro, `409 batch_id_reused`. Si no existe, se revalidan las colisiones con las entradas guardadas (`duplicate_entry`/`name_conflict`, nunca `500` por el índice único). Cuando la petición no guarda su lote, cancela solo los `uploadId` registrados que no figuren en entradas guardadas.

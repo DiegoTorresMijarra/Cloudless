@@ -4,7 +4,7 @@ titulo: Resolver los permisos efectivos en el dominio con tablas de verdad y un 
 epica: E3 Autorización
 tipo: feature
 tamaño: M
-adrs: [ADR-0007, ADR-0017, ADR-0023]
+adrs: [ADR-0007, ADR-0017, ADR-0023, ADR-0025]
 depende_de: [0074]
 estado: pendiente
 ---
@@ -53,6 +53,11 @@ Escenario: permiso denegado a un Token con una acción sensible
   Cuando se evalúa share sobre "Fotos"
   Entonces es Denied con SensitiveActionNotAllowed
 
+Escenario: el Token del superadmin no usa la base Superadmin (Q70)
+  Dado el superadmin, sin ACEs en el Espacio "Lucía" del que no es propietario, y un Token suyo con ScopeNodeIds ["Fotos"] y ScopeActions read
+  Cuando se evalúa read del Token, de una Sesión OAuthClient y de un Dispositivo del superadmin (con "Fotos" en su alcance) sobre "Fotos"
+  Entonces las tres son Denied con NoAce; con una Sesión Pwa del superadmin es Allowed con Basis = Superadmin
+
 Escenario: privado por defecto
   Dado un Espacio sin ACEs y "pablo" con rol user que no es su propietario
   Cuando se evalúa cualquier acción de "pablo" sobre cualquier Nodo del Espacio
@@ -62,12 +67,13 @@ Escenario: privado por defecto
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Dominio | Las cuatro tablas de verdad de authorization.md §5.2 como tests parametrizados, fila a fila, incluida la fila de la tabla A que limita la base `AdminAssignment` a la Sesión `Pwa` |
-| Dominio (propiedades) | CsCheck o FsCheck con árboles de hasta 20 niveles, 1–5 grupos y ACEs y marcas aleatorias: coincide con el oráculo; el propietario siempre tiene todo; añadir flags `deny` a una ACE existente, o una ACE sin `allow`, nunca concede; cortar la herencia nunca concede; Token ⊆ usuario ∩ scope; Dispositivo ⊆ usuario; las acciones sensibles nunca se conceden a Token, `OAuthClient` ni `Device`; un principal que no es un usuario en Sesión `Pwa` nunca obtiene base `AdminAssignment`; el resultado no depende del orden de las ACEs |
+| Dominio | Las cuatro tablas de verdad de authorization.md §5.2 como tests parametrizados, fila a fila, incluida la regla de la tabla A que limita las bases `Superadmin` y `AdminAssignment` a la Sesión `Pwa` |
+| Dominio (propiedades) | CsCheck o FsCheck con árboles de hasta 20 niveles, 1–5 grupos y ACEs y marcas aleatorias: coincide con el oráculo; el propietario siempre tiene todo; añadir flags `deny` a una ACE existente, o una ACE sin `allow`, nunca concede; cortar la herencia nunca concede; Token ⊆ usuario ∩ scope; Dispositivo ⊆ usuario; las acciones sensibles nunca se conceden a Token, `OAuthClient` ni `Device`; un principal que no es un usuario en Sesión `Pwa` nunca obtiene base `AdminAssignment` ni `Superadmin` (Q70); el resultado no depende del orden de las ACEs |
 
 ## Notas de diseño
 - El orden de los pasos es el de authorization.md §5.1: los filtros por tipo de principal van **antes** que el superadmin (como en E2), no después como en la arquitectura §4.
-- **La base `AdminAssignment` solo en Sesión `Pwa`** (decisión del usuario en la revisión del PR #8, ADR-0023) es una regla del dominio: `AccessEvaluator` ya recibe el tipo de principal y el `SessionKind`, y el oráculo la aplica igual. Para un Token, una Sesión `OAuthClient` o un Dispositivo de un admin, el paso 6 se salta y decide la ACL. La asimetría con el superadmin, cuyos Tokens y Sesiones `OAuthClient` conservan la base `Superadmin`, queda en [Q70](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), sin aplicar.
+- **La base `AdminAssignment` solo en Sesión `Pwa`** (decisión del usuario en la revisión del PR #8, ADR-0023) es una regla del dominio: `AccessEvaluator` ya recibe el tipo de principal y el `SessionKind`, y el oráculo la aplica igual. Para un Token, una Sesión `OAuthClient` o un Dispositivo de un admin, el paso 6 se salta y decide la ACL.
+- **La base `Superadmin` también solo en Sesión `Pwa`** (decisión del usuario en [Q70](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0025](../../docs/adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)): para un Token, una Sesión `OAuthClient` o un Dispositivo del superadmin, el paso 4 se salta y deciden la propiedad y la ACL, igual que para cualquier usuario. El oráculo la aplica igual.
 - «Quitar a un usuario de un grupo nunca concede» **no** es una propiedad del modelo (authorization.md §5.3); hay un test que documenta el contraejemplo.
 
 ## Definición de hecho

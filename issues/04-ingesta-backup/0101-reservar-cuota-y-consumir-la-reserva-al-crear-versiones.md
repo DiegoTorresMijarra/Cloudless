@@ -13,7 +13,7 @@ estado: pendiente
 Backup reserva la cuota al cerrar el plan, e Ingest y Backup la consumen al crear cada Versión. Decisión del usuario: la reserva dura hasta que se crea cada Versión o la Ejecución termina o caduca, y la Ejecución que no cabe entera se rechaza antes de transferir nada. Este issue añade la fachada de reserva a `IStorageIngestion` y el consumo en `CommitVersionAsync`, respetando el orden global de bloqueos. Ver [storage.md §2.7](../../docs/modules/storage.md#27-reservas-de-cuota-e4) y [backup.md §6.13](../../docs/modules/backup.md#613-intercalados-de-concurrencia) (C1–C3).
 
 ## Alcance
-- En `IStorageIngestion`: `ReserveQuotaAsync` (idempotente por titular; bloquea la fila `Space` con `FOR SHARE` y exige `Active`; `Reserved`, `Insufficient` con el déficit por ámbito, `SpaceDeleting` o `Busy`), `ExtendQuotaReservationAsync`, `ReleaseQuotaReservationAsync` **por titular** (idempotente, con motivo) y `ListActiveQuotaReservationsAsync`.
+- En `IStorageIngestion`: `ReserveQuotaAsync` (idempotente por titular; bloquea la fila `Space` con `FOR SHARE` y exige `Active`; `Reserved`, `Insufficient` con el déficit por ámbito, `SpaceDeleting` o `Busy`), `ExtendQuotaReservationAsync`, `ReleaseQuotaReservationAsync` **por titular** (idempotente, con motivo; devuelve los bytes que libera, 0 si la reserva ya no estaba `Active`, para la auditoría de Q82 en 0127) y `ListActiveQuotaReservationsAsync`.
 - `CommitVersionRequest` añade `QuotaReservationId?` y `ReservedShareBytes`. En el paso 6 de storage.md §6.5: tras bloquear los contadores, bloquea la reserva (nivel 5 bis), consume `min(ReservedShareBytes, RemainingBytes)` si está `Active` y coincide en Espacio y usuario, suma el delta real a `UsedBytes` sin volver a comprobar la parte cubierta y comprueba solo el exceso con la regla de admisión. Si no corresponde o no está `Active`, regla normal. La reserva se lee primero sin bloquear: una de otro Espacio o de otro usuario nunca se bloquea (N15).
 - `Unchanged` y `Superseded` no consumen nada.
 - Orden: reservar, consumir, prorrogar y liberar bloquean siempre los dos contadores (localizados sin bloquear) antes que la reserva, y la vuelven a comprobar bajo el bloqueo.
@@ -62,7 +62,7 @@ Escenario: reserva y commits concurrentes no superan la cuota
 Escenario: liberar es idempotente y va por titular
   Dado una reserva de R1 con 40 MB restantes
   Cuando se libera dos veces con ReleaseQuotaReservationAsync(BackupRun, R1)
-  Entonces ReservedBytes baja 40 MB una sola vez
+  Entonces ReservedBytes baja 40 MB una sola vez, la primera llamada devuelve 40 MB y la segunda 0
 
 Escenario: permiso denegado al consumir fuera del alcance
   Dado un Dispositivo de "lucia" con su DeviceRoot (0054) y una reserva de R1 a su nombre
@@ -83,7 +83,7 @@ Escenario: error, reservar de nuevo tras la liberación (R8)
 
 ## Notas de diseño
 - `QuotaShortfall(Scope, RequiredBytes, AvailableBytes, MissingBytes)`; `AvailableBytes = QuotaBytes − UsedBytes − ReservedBytes` (nunca negativo).
-- Garantía de la reserva frente a una cuota que baja: [Q80](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+- Garantía de la reserva frente a una cuota que baja: decisión del usuario en [Q80](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta (la parte reservada se respeta aunque baje la cuota).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

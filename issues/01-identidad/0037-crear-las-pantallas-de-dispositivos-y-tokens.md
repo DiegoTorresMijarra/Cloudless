@@ -18,7 +18,7 @@ Los usuarios vinculan Dispositivos y emiten Tokens desde la PWA (ADR-0008). Los 
 - Vista de administración de Dispositivos y Tokens de un usuario (desde el detalle de 0036) para `superadmin` y `admin`.
 
 ## Fuera de alcance
-- Selector de Nodos en el árbol (E5, cuando exista el explorador; en E1 se introducen identificadores). Cliente de vinculación en los agentes (E6, E7).
+- Selector de Nodos en el árbol (E5, cuando exista el explorador; en E1 se introducen identificadores). Cliente de vinculación en los agentes (E6, E7). Acción «Este equipo no llegó a conectarse», que fuerza `RelinkRequired` ([Q69](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta: issue 0135).
 
 ## Criterios de aceptación
 ```gherkin

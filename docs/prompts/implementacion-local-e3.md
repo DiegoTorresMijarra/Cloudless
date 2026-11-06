@@ -30,7 +30,7 @@ Lo mínimo que tiene que existir ya, además del esqueleto de la Fase 0 (soluci�
 Los cierres transitivos de estas fases están comprobados con un script tras la segunda revisión del PR #5: ningún issue depende de otro de una fase posterior y todas las dependencias tienen número menor (p. ej. 0094 depende de 0086 y de 0092 y por eso va en la fase C, después de 0092).
 
 Orden dentro de cada fase: el de la tabla de `issues/README.md` (respeta las dependencias declaradas en cada issue). Puntos de orden importantes:
-- 0074 → 0075 → 0076 → 0077: el dominio y el evaluador se prueban con tablas de verdad antes de tocar PostgreSQL; 0077 sustituye la implementación de 0049 y debe pasar su suite de tests (salvo la regla 6 provisional, que cambia a propósito).
+- 0074 → 0075 → 0076 → 0077: el dominio y el evaluador se prueban con tablas de verdad antes de tocar PostgreSQL; 0077 sustituye la implementación de 0049 y debe pasar su suite de tests (salvo la regla 6 provisional y la base `Superadmin` de los Tokens, Sesiones `OAuthClient` y Dispositivos del superadmin, Q70, que cambian a propósito).
 - 0079 antes que 0080, 0081 y 0083: `IAdministrationScope` es la base del alcance del admin.
 - 0089 antes que 0090, 0096 y 0098: las columnas y la agregación de auditoría.
 - 0084 antes que 0097 (concurrencia de la edición de la ACL), y 0097 antes de dar por buena la API de ACL.
@@ -95,13 +95,13 @@ DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=
 | ~~Q53~~ **Resuelta, cambia E3** (PR #8) | **La asignación de un usuario a un admin sí da acceso a sus Espacios**, de forma dinámica: el paso 6 de authorization.md §5.1 y `CanAdministerSpaceAsync` cuentan también los Espacios cuyo propietario actual es un usuario asignado (con rol `user`), incluidos el personal y sus `DeviceRoot`. Lo aplican 0075, 0077, 0079 (añade `IStorageQueries.ListSpaceIdsOwnedByAsync`), 0081, 0082 y 0090. Sin filas nuevas ni limpieza al retirar la asignación. Correcciones de la revisión del PR #8: la base `AdminAssignment` solo vale en Sesión `Pwa` (0077, 0078); un admin no cambia el propietario ni reasigna hacia un usuario que tiene asignado (`403 owner_change_requires_superadmin`, 0081, 0082); `DELETE` de una asignación de Espacio alcanzable por su propietario → `409 space_reachable_via_user` (0079); escrituras condicionales sobre el propietario (`409 space_owner_changed`); `via` en la clave de agregación (0089) |
 | ~~Q67~~ y ~~Q68~~ **Resueltas** (PR #8) | Eliminar o reasignar el Espacio personal lo hace solo el superadmin (0068, 0069, 0081). Nadie se quita a sí mismo de un grupo: `403 cannot_remove_self` (0083) |
 | ~~Q8~~, ~~Q9~~, ~~Q13~~, ~~Q17~~ **Resueltas** (PR #8) | `Contracts` de módulo con DTOs de casos de uso, fachadas y eventos; los DTOs REST de E3 siguen en `DeviceCloud.Api` (en `Shared/DeviceCloud.Contracts` solo va el protocolo de backup que consumen los clientes .NET, de E4); ajustes por configuración. Las reglas de paquetes por capa (Q13) llegan con el issue 0099 (E0), que no es prerrequisito de E3 |
+| ~~Q69~~ **Resuelta** (2026-11-06, PR #10: el propietario fuerza `RelinkRequired` desde la PWA) | No afecta a E3; es de E1 (issue nuevo 0135) |
+| ~~Q70~~ **Resuelta** (2026-11-06, PR #10; [ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)) | **El superadmin también pierde su base fuera de `Pwa`**: el paso 4 de authorization.md §5.1 solo se aplica a una Sesión `Pwa` del superadmin; sus Tokens, Sesiones `OAuthClient` y Dispositivos se evalúan con la propiedad, la ACL y sus scopes, sin auditar `storage.superadmin.access`. Lo aplican 0075 (tabla de verdad, oráculo y propiedades), 0077, 0078 y 0092 |
 
 ## Preguntas abiertas que siguen vivas y afectan a E3
 
 | Pregunta | Qué hacer al implementar |
 |---|---|
-| Q69 (forzar `RelinkRequired` desde la PWA cuando se pierde la respuesta de un vínculo) | No afecta a E3; es de E1 (0029) |
-| Q70 (Tokens, Sesiones `OAuthClient` y Dispositivos del superadmin con base `Superadmin`) | Mantener lo especificado: solo el admin pierde la base `AdminAssignment` fuera de `Pwa` (0075, 0077, 0078); no limitar al superadmin sin preguntar |
 | Q25 y Q26 (parte de E8), Q38 (se especifica en E5) | No afectan a la implementación de E3 más allá de lo especificado |
 
 Si al implementar una de estas propuestas ves un problema, pregúntame antes de desviarte.

@@ -13,7 +13,7 @@ Implementar los issues de `issues/04-ingesta-backup/` (0100–0133) siguiendo `d
 ## Antes de escribir código
 
 1. **Comprueba los prerrequisitos en el código, no en la documentación.** Para cada fase de abajo, verifica que existen los tipos, tablas y endpoints que nombran sus issues previos (p. ej. `IStorageIngestion` y el protocolo de reserva de Blobs de 0055, `UsageCounter` y `TryAddAsync` de 0045/0056, `IDeviceRootProvisioning` de 0054, `IAuthorizationService` definitivo de 0077/0078, `CurrentPrincipal.SessionKind` de 0022, `IIdentityQueries.GetDeviceSummaryAsync` de 0048, el proyecto `tests/Contracts` de 0001). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de E1, E2 ni E3 en esta sesión (una épica por PR).
-2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/backup.md`, `ingest.md` y `protocolo-backup.md` enteros; `docs/modules/storage.md` §2.6, §2.7, §3.3, §6.4, §6.5, §6.9 y §6.15; `docs/modules/authorization.md` §3.3 y §5.1; `docs/modules/identity.md` §3.4, §6.5, §6.6 y §7; ADR-0002, ADR-0004, ADR-0005, ADR-0006, ADR-0007, ADR-0012, ADR-0013, ADR-0017 y ADR-0023; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E3 de los que dependen; la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (Q71–Q82).
+2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/backup.md`, `ingest.md` y `protocolo-backup.md` enteros; `docs/modules/storage.md` §2.6, §2.7, §3.3, §6.4, §6.5, §6.9 y §6.15; `docs/modules/authorization.md` §3.3 y §5.1; `docs/modules/identity.md` §3.4, §6.5, §6.6 y §7; ADR-0002, ADR-0004, ADR-0005, ADR-0006, ADR-0007, ADR-0012, ADR-0013, ADR-0017, ADR-0023, ADR-0025 y ADR-0026; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E3 de los que dependen; la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (Q71–Q82, resueltas el 2026-11-06, y las abiertas desde Q83).
 3. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
 
 ## Prerrequisitos y orden por fases
@@ -29,7 +29,7 @@ Lo mínimo que tiene que existir ya, además del esqueleto de la Fase 0 (soluci�
 | **E. Verificación** | 0128–0131, 0133 y 0134 | Lo anterior + E2: 0057, 0058, 0063 y 0064 (GC y su test de propiedades, que 0129 extiende) + E3: 0089 y 0090 (auditoría agregada y su consulta) |
 | **F. Revisión con S3** | 0132 | Lo anterior + spike 0006 (medición en Android real, la ejecutas tú) |
 
-Ningún issue depende de otro de una fase posterior y todas las dependencias tienen número menor (comprobado con el mismo script). **No hacen falta** para E4: los spikes S2, S4 y S5 (0003, 0004, 0007–0010), E0 0011 y 0013–0015, 0002 y 0047 (motor S3 de producción: E4 funciona con el adaptador FileSystem), 0012 (salvo para añadir el volumen de staging al compose, ver 0105), 0027, 0032, 0034–0040, 0065–0067, 0069, 0071, 0073, 0080–0088 y 0091–0099.
+Ningún issue depende de otro de una fase posterior y todas las dependencias tienen número menor (comprobado con el mismo script). **No hacen falta** para E4: los spikes S2, S4 y S5 (0003, 0004, 0007–0010), E0 0011 y 0013–0015, 0002 y 0047 (motor S3 de producción: E4 funciona con el adaptador FileSystem), 0012 (salvo para añadir el volumen de staging al compose, ver 0105), 0027, 0032, 0034–0040, 0065–0067, 0069, 0071, 0073, 0080–0088, 0091–0099 y 0135 (forzar `RelinkRequired`, E1).
 
 Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden importantes:
 - 0100 → 0101 → 0102: la reserva de cuota es un cambio del núcleo de Storage. Antes de seguir, la suite de 0055–0058 y la de 0064 tienen que pasar sin cambios (la regla de admisión nueva solo añade `ReservedBytes`).
@@ -89,18 +89,21 @@ DC_PROPERTY_CASES=2000 dotnet test tests/Integration -c Release --filter Categor
 - Al cerrar la épica: las suites de 0055–0058 y 0064 siguen en verde con la reserva de cuota; 0129 (propiedades de la reserva), 0130 (intercalados del plan), 0134 (intercalados de subidas y finalización, con I1–I8) y 0133 (seguridad y abuso, C10–C12) en verde; 0131 recorre el protocolo de extremo a extremo; las cifras de volumen de auditoría de 0128 están en el PR.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
-## Preguntas abiertas que afectan a E4
+## Preguntas resueltas que afectan a E4
+
+Resueltas el 2026-11-06 (PR #10). Los issues ya recogen cada decisión:
 
 | Pregunta | Qué hacer al implementar |
 |---|---|
-| Q71 (`link` con prueba de posesión) | Implementar la propuesta por defecto (0103, 0112): `link` solo si el usuario del Dispositivo ya tiene una Versión con ese Blob. Si la resuelvo de otra forma antes, cambia solo `IsBlobLinkableAsync` |
-| Q72 (reutilizar el `DeviceRoot` fuera de la carpeta elegida), Q73 (`write` además de `backup.manage`), Q74 (solo el propietario gestiona; admins gestores leen) | Propuestas por defecto en 0109 y 0127 |
-| Q75 (borrado masivo: todos los borrados y también orígenes pequeños) | Propuesta por defecto en 0121 |
-| Q76 (límite aparte de 600 por minuto para tus, sin contar los `PATCH`; provisional), Q77 (límites de staging por Dispositivo), Q79 (metadatos tus obligatorios) | Propuestas por defecto en 0115 y 0126; configurables |
-| Q78 (`CompletedWithErrors` limpia el atraso solo si se confirmó algún `link` o subida, o si todo era `unchanged` sin ningún `denied`; provisional) | Propuesta conservadora en 0119 y 0125 |
-| Q82 (solo el progreso cuenta como actividad; `MaxRunDuration` de 7 días, que es un aviso y no un fallo grave; provisional) | Propuesta conservadora en 0123; no implementes que el propietario del Espacio o el superadmin cancelen Ejecuciones ajenas sin que yo lo decida |
-| Q80 (la parte reservada se respeta aunque baje la cuota) | Propuesta por defecto en 0101; la comprueba la propiedad 2 de 0129 |
-| Q81 (arquitectura §5.5b frente al `507` del plan) | No cambia la implementación: se aplica la decisión del usuario |
-| Q69 (forzar `RelinkRequired`), Q70 (Tokens y Dispositivos del superadmin) | No afectan a E4: el filtro de Dispositivo (alcance de sus `DeviceRoot`) se aplica antes que el rol |
+| ~~Q71~~ (`link` con prueba de posesión, [ADR-0026](../adr/0026-link-solo-con-prueba-de-posesion.md)) | `link` solo si el usuario del Dispositivo ya tiene una Versión con ese Blob; si no, `upload` (0103, 0112) |
+| ~~Q72~~ (reutilizar el `DeviceRoot` fuera de la carpeta elegida), ~~Q73~~ (`write` además de `backup.manage`), ~~Q74~~ (solo el propietario gestiona; superadmin y admins gestores leen) | Como está en 0109, 0121 y 0127 |
+| ~~Q75~~ (borrado masivo, **cambia**) | Más de 100 borrados, o más del 20 % de un origen con **al menos 50** ficheros; si se supera, todos los borrados de la Ejecución quedan pendientes. Tercer ajuste `MassDeletionMinSourceFiles` (0104, 0121) |
+| ~~Q76~~ (600 por minuto para tus y `/api/uploads/*`, sin contar los `PATCH`), ~~Q77~~ (8 subidas abiertas y 20 GiB de staging por Dispositivo), ~~Q79~~ (metadatos tus obligatorios) | Como está en 0115 y 0126; configurables y las cifras se revisan con S3 (0132) |
+| ~~Q78~~ (cuándo `CompletedWithErrors` limpia el atraso) | Como está en 0119 y 0125 |
+| ~~Q80~~ (la parte reservada se respeta aunque baje la cuota) | Como está en 0101; la comprueba la propiedad 2 de 0129 |
+| ~~Q81~~ (arquitectura §5.5b) | Ya describe el plan con reserva y el `507` previo; no cambia la implementación |
+| ~~Q82~~ (actividad y `MaxRunDuration`; cancelación por el superadmin) | Solo el progreso cuenta y `MaxRunDuration` = 7 días (0123). **Nuevo**: el `superadmin` en Sesión `Pwa` cancela cualquier Ejecución (`cancelled_by_superadmin`, auditoría `backup.run.cancelled_by_superadmin`, 0127); el propietario del Espacio no |
+| ~~Q70~~ (superadmin solo en `Pwa`, [ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)) | Afecta a 0109: la autorización con la semántica del Dispositivo tampoco usa la base `Superadmin` (la aplica 0078, prerrequisito de la fase B) |
+| ~~Q69~~ (forzar `RelinkRequired`) | No afecta a E4: un Dispositivo forzado a `relink_required` se trata como cualquier otro (0122) |
 
-Si al implementar una de estas propuestas ves un problema, pregúntame antes de desviarte.
+Las preguntas abiertas desde Q83 que tocan E4 están en la tabla del handoff. Si al implementar ves un problema, pregúntame antes de desviarte.

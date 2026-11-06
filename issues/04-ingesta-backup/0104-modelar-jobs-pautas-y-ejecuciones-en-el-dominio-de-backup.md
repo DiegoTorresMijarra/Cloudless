@@ -18,7 +18,7 @@ Primer issue del módulo Backup: el dominio puro, sin persistencia ni HTTP. Deci
 - `JobFilters`: `include`/`exclude` (hasta 50 patrones glob de hasta 256 caracteres con `*`, `**`, `?`), `maxFileSizeBytes`, `excludeHidden`; solo validación de sintaxis.
 - `BackupRun` con su máquina de estados y `PlanPhase{Open|Closing|Linking|Done}`: transiciones válidas de backup.md §2.3 e inválidas rechazadas; instantánea de `Revision` y `DeleteMode` al abrir.
 - `RelativePathKey`: estructura de la ruta (sin segmentos vacíos, ≤ `PathMaxChars`, ≤ `PathMaxSegments`) y clave normalizada a partir de los nombres ya normalizados por Storage (`ValidateName`, 0103, en la capa de aplicación).
-- `MassDeletionPolicy`: decide si un conjunto de borrados es masivo (más de N ficheros o más del P % de algún origen).
+- `MassDeletionPolicy`: decide si un conjunto de borrados es masivo: más de `MassDeletionMaxFiles` (100) ficheros en la Ejecución, o más del `MassDeletionMaxPercent` (20 %) de algún origen que tenga al menos `MassDeletionMinSourceFiles` (50) `File` activos (decisión del usuario en [Q75](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; las tres cifras son configurables).
 
 ## Fuera de alcance
 - Persistencia (0106). Casos de uso y API (0109 y siguientes).
@@ -60,10 +60,16 @@ Escenario: ruta con segmento vacío
   Cuando se construye RelativePathKey
   Entonces se rechaza con invalid_path
 
-Escenario: borrado masivo
-  Dado un origen con 40 File activos y 9 borrados en la Ejecución (más del 20 %)
-  Cuando se evalúa MassDeletionPolicy con 100 ficheros y 20 %
-  Entonces el conjunto es masivo
+Esquema del escenario: umbral de borrado masivo (Q75)
+  Dado <orígenes> y <borrados> borrados en la Ejecución
+  Cuando se evalúa MassDeletionPolicy con 100 ficheros, 20 % y un mínimo de 50 ficheros por origen
+  Entonces el conjunto <resultado>
+
+  Ejemplos:
+    | orígenes                                  | borrados           | resultado    |
+    | un origen con 200 File activos            | 60 (30 %)          | es masivo    |
+    | un origen con 10 File activos             | 5 (50 %)           | no es masivo |
+    | tres orígenes de 40 File activos cada uno | 101 entre los tres | es masivo    |
 
 Escenario: permiso denegado, solo el propietario modifica el Job
   Dado un Job del Dispositivo de "lucia"
@@ -74,7 +80,7 @@ Escenario: permiso denegado, solo el propietario modifica el Job
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Dominio | Tablas de casos de pautas, filtros, orígenes y rutas; **propiedad** del intervalo nominal del cron (nunca menor que el hueco mínimo real entre disparos); propiedad de la máquina de estados (desde un estado terminal no se sale); `MassDeletionPolicy` en los bordes (100 y 101 ficheros, 20 % y 20,1 %) |
+| Dominio | Tablas de casos de pautas, filtros, orígenes y rutas; **propiedad** del intervalo nominal del cron (nunca menor que el hueco mínimo real entre disparos); propiedad de la máquina de estados (desde un estado terminal no se sale); `MassDeletionPolicy` en los bordes (100 y 101 ficheros, 20 % y 20,1 %, orígenes de 49 y 50 ficheros) |
 
 ## Notas de diseño
 - Analizador de cron propio para no añadir dependencias (decisión local, backup.md §2.2). La zona horaria la aplica el agente; el servidor solo la usa para el atraso.

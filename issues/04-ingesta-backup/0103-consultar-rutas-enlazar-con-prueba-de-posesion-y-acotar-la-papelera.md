@@ -4,13 +4,13 @@ titulo: Consultar Versiones por ruta, enlazar con prueba de posesión y acotar l
 epica: E4 Ingesta y protocolo de backup
 tipo: feature
 tamaño: M
-adrs: [ADR-0004, ADR-0007, ADR-0013]
+adrs: [ADR-0004, ADR-0007, ADR-0013, ADR-0026]
 depende_de: [0052, 0055, 0061]
 estado: pendiente
 ---
 
 ## Contexto
-El manifiesto necesita saber, para una ruta relativa a un origen, si el `File` existe y qué hash tiene su Versión actual (`unchanged`), y si un Blob se puede enlazar (`link`). Los borrados de `DeleteMode = propagate` solo pueden tocar `File` bajo el origen del Job. Además, para que un Dispositivo no obtenga el contenido de otro usuario conociendo solo su hash, `link` exige que el usuario ya tenga una Versión con ese Blob ([Q71](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta por defecto). Ver [storage.md §3.3](../../docs/modules/storage.md#33-fachadas-públicas-devicecloudstoragecontracts) y [backup.md §10](../../docs/modules/backup.md#10-seguridad).
+El manifiesto necesita saber, para una ruta relativa a un origen, si el `File` existe y qué hash tiene su Versión actual (`unchanged`), y si un Blob se puede enlazar (`link`). Los borrados de `DeleteMode = propagate` solo pueden tocar `File` bajo el origen del Job. Además, para que un Dispositivo no obtenga el contenido de otro usuario conociendo solo su hash, `link` exige que el usuario ya tenga una Versión con ese Blob (decisión del usuario en [Q71](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0026](../../docs/adr/0026-link-solo-con-prueba-de-posesion.md)). Ver [storage.md §3.3](../../docs/modules/storage.md#33-fachadas-públicas-devicecloudstoragecontracts) y [backup.md §10](../../docs/modules/backup.md#10-seguridad).
 
 ## Alcance
 - `GetCurrentFilesAsync(baseNodeId, relativePaths)` (como mucho 1000 rutas): resuelve cada ruta por `NormalizedName` desde el Nodo base, solo Nodos activos, en una lectura sin bloqueos; devuelve `Missing`, `File(NodeId, Sha256, Size, SourceMTime)` o `NotAFile(Kind)`.
@@ -82,7 +82,7 @@ Escenario: permiso denegado al borrar fuera del alcance
 | Integración | PostgreSQL: resolución de 1000 rutas en una consulta; índice de la prueba de posesión; `TrashFileUnderAsync` contra un `MoveNode` concurrente y contra un `CommitVersion` del mismo `File` (sin `500`, sin Nodo activo bajo un padre en la papelera) |
 
 ## Notas de diseño
-- La prueba de posesión es la propuesta por defecto de Q71: el almacenamiento sigue deduplicando (si el contenido se sube, `StoreBlobAsync` devuelve `AlreadyPresent`); solo cambia que hay que transferir los bytes.
+- La prueba de posesión es la decisión de Q71 (ADR-0026): el almacenamiento sigue deduplicando (si el contenido se sube, `StoreBlobAsync` devuelve `AlreadyPresent`); solo cambia que hay que transferir los bytes.
 - `GetCurrentFilesAsync` es una instantánea: el alta de la Versión vuelve a comprobarlo todo bajo bloqueo (storage.md §6.5).
 
 ## Definición de hecho

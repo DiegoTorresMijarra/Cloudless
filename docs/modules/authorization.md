@@ -772,4 +772,4 @@ Storage filtra los hijos, la búsqueda, el ZIP y las migas con `IAuthorizationQu
 ### 14.3 Auditoría
 - `storage.node.moved` (Espacio de origen) y `storage.node.moved_in` (Espacio de destino) hacen que el movimiento entre Espacios lo vean en la consulta (§8.4) los admins de los dos Espacios.
 - El visor de la PWA (0166) usa `GET /api/admin/audit` sin cambios.
-- El ajuste `Audit:RetentionDays` pasa a ser de negocio (Settings, [settings.md §2](settings.md#2-catálogo-de-ajustes)).
+- `Audit:RetentionDays` **no** pasa a Settings: sigue siendo solo de configuración, con reinicio (decisión del usuario D1, 2026-11-07, revisión del PR #12; [settings.md §2](settings.md#2-catálogo-de-ajustes)).

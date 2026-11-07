@@ -1,25 +1,25 @@
 ---
 id: 0138
-titulo: Leer desde Settings los ajustes de negocio de Identity, Storage, Backup, Ingest y Audit
+titulo: Leer desde Settings los ajustes de negocio de Identity, Storage, Backup e Ingest
 epica: E5 PWA
 tipo: feature
 tamaño: M
 adrs: [ADR-0029, ADR-0022]
-depende_de: [0019, 0043, 0050, 0098, 0106, 0107, 0137]
+depende_de: [0019, 0043, 0050, 0106, 0107, 0137]
 estado: pendiente
 ---
 
 ## Contexto
-Cada módulo lee hoy sus ajustes de la configuración con su puerto (`IIdentitySettings`, `IStorageSettings`, `IBackupSettings`, `IIngestSettings` y los de Audit). Con [ADR-0029](../../docs/adr/0029-ajustes-de-negocio-en-base-de-datos.md), los ajustes de negocio del catálogo de [settings.md §2](../../docs/modules/settings.md#2-catálogo-de-ajustes) pasan a leerse de Settings sin cambiar los puertos ni a sus llamantes; los de infraestructura siguen en configuración.
+Cada módulo lee hoy sus ajustes de la configuración con su puerto (`IIdentitySettings`, `IStorageSettings`, `IBackupSettings` e `IIngestSettings`). Con [ADR-0029](../../docs/adr/0029-ajustes-de-negocio-en-base-de-datos.md), los ajustes de negocio del catálogo de [settings.md §2](../../docs/modules/settings.md#2-catálogo-de-ajustes) pasan a leerse de Settings sin cambiar los puertos ni a sus llamantes; los de infraestructura siguen en configuración.
 
 ## Alcance
-- Una `ISettingCatalogContribution` por módulo con sus entradas del catálogo (Storage, Backup, Identity, Ingest y Audit) y las `ISettingRuleContribution` de settings.md §2 (`MaxPatchBytes ≤ MaxFileBytes ≤ MaxStagedBytesPerDevice` y `≤ MaxStagedBytesPerUser`).
+- Una `ISettingCatalogContribution` por módulo con sus entradas del catálogo (Storage, Backup, Identity e Ingest) y las `ISettingRuleContribution` de settings.md §2 (`MaxPatchBytes ≤ MaxFileBytes ≤ MaxStagedBytesPerDevice` y `≤ MaxStagedBytesPerUser`).
 - Adaptadores de los puertos de ajustes de cada módulo: combinan `ISettingsReader` (negocio) con `IOptionsMonitor` (infraestructura) en un objeto tipado cacheado por `Revision`. Los valores de negocio dejan de validarse al arrancar en su módulo (los valida Settings); los de infraestructura, no.
 - Los ajustes nuevos de E5 que son de negocio: `Storage:Zip:MaxBytes`, `Storage:Zip:MaxFiles`, `Ingest:MaxConcurrentPatchesPerUser`, `Ingest:MaxOpenUploadsPerUser`, `Ingest:MaxStagedBytesPerUser` (los usan 0142 y 0146–0147).
 - Documentar en el `.env.example` de `deploy/` que esas variables solo siembran el valor inicial.
 
 ## Fuera de alcance
-- Ajustes que siguen en configuración (settings.md §2, «Fuera del catálogo»). Pantalla (0167).
+- Ajustes que siguen en configuración (settings.md §2, «Fuera del catálogo»), incluida la retención de la auditoría (`Audit:RetentionDays`), que solo se cambia por configuración y con reinicio (decisión del usuario D1, 2026-11-07). Pantalla (0167).
 
 ## Criterios de aceptación
 ```gherkin

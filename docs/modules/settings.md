@@ -48,13 +48,12 @@ Propuesta de catálogo **(pendiente de confirmación, [Q91](../research/04-hando
 | `Ingest:UploadInactivityExpiry` | Ingest | duración | 24 h | 1 h–7 días | Siguiente pasada de caducidad |
 | `Ingest:MaxConcurrentPatchesPerDevice` / `Ingest:MaxOpenUploadsPerDevice` / `Ingest:MaxStagedBytesPerDevice` | Ingest | entero / entero / bytes | 4 / 8 / 20 GiB | 1–32 / 1–64 / 1 GiB–1 TiB | Peticiones posteriores |
 | `Ingest:MaxConcurrentPatchesPerUser` / `Ingest:MaxOpenUploadsPerUser` / `Ingest:MaxStagedBytesPerUser` (E5, subida interactiva) | Ingest | entero / entero / bytes | 4 / 8 / 20 GiB (**propuesta local**) | 1–32 / 1–64 / 1 GiB–1 TiB | Igual ([ingest.md §12](ingest.md#12-subida-interactiva-desde-la-pwa-e5)) |
-| `Audit:RetentionDays` | Audit | entero (días) | 365 | 30–3650 | Siguiente pasada de retención ([authorization.md §8.5](authorization.md#85-retención)) |
 
 Reglas entre ajustes **(decisión local)**: `Ingest:MaxPatchBytes ≤ Ingest:MaxFileBytes`; `Ingest:MaxFileBytes ≤ Ingest:MaxStagedBytesPerDevice` y `≤ Ingest:MaxStagedBytesPerUser` (si no, un fichero máximo no cabría nunca en el staging); `Storage:Zip:MaxBytes` sin relación con los demás.
 
 **Qué no cambia al editar** **(decisión local)**: los valores por defecto solo afectan a lo que se crea después (un Espacio existente conserva su política y sus días de papelera; un usuario existente, su cuota). Bajar un límite no corta operaciones en curso: una subida ya creada conserva su tamaño admitido y una Ejecución ya cerrada conserva su decisión de borrado masivo.
 
-**Fuera del catálogo** (siguen en configuración, decisión local por ser seguridad o infraestructura): duraciones de tokens, Sesiones, Invitaciones y Códigos de vinculación; parámetros de Argon2; `LockoutScope`; límites de peticiones; `StagingMinFreeBytes` (protege el disco del servidor); intervalos de los trabajos de mantenimiento; límites del protocolo de backup (`ManifestBatchMaxEntries`, `PlanMaxEntries`…); todo lo de infraestructura.
+**Fuera del catálogo** (siguen en configuración). **Decisión del usuario (D1, 2026-11-07, revisión del PR #12)**: la retención de la auditoría (`Audit:RetentionDays`) **no** es un ajuste de negocio; solo se cambia por configuración (variable de entorno) y con reinicio. El resto, decisión local por ser seguridad o infraestructura: duraciones de tokens, Sesiones, Invitaciones y Códigos de vinculación; parámetros de Argon2; `LockoutScope`; límites de peticiones; `StagingMinFreeBytes` (protege el disco del servidor); intervalos de los trabajos de mantenimiento; límites del protocolo de backup (`ManifestBatchMaxEntries`, `PlanMaxEntries`…); todo lo de infraestructura.
 
 ## 3. Modelo de datos
 
@@ -163,7 +162,9 @@ Cualquier otro principal (un `admin`, un `user`, un Token, una Sesión `OAuthCli
 ### 7.1 Siembra al arrancar (`SeedSettings`)
 Decisión del usuario: la variable de entorno solo siembra el valor inicial; una vez editado manda la base de datos, y se avisa si difieren.
 1. Reúne las definiciones de todas las `ISettingCatalogContribution` registradas. Dos definiciones con la misma clave impiden arrancar (error de programación).
-2. Para cada definición lee el valor de la configuración (`ISettingsConfigurationSource`). Si existe y no es válido para su definición (tipo o rango), el Host **no arranca**, como hasta E4 con los valores de entorno **(decisión local)**.
+2. Para cada definición lee el valor de la configuración (`ISettingsConfigurationSource`). Si existe y no es válido para su definición (tipo o rango):
+   - si el ajuste **no** está editado (sin fila, o `Source ∈ {Default, Environment}`), el Host **no arranca**, como hasta E4 con los valores de entorno, porque ese valor sería el vigente **(decisión local)**;
+   - si el ajuste está `Edited`, el valor de la configuración no se usa: se escribe un **aviso en el log** con la clave y el motivo y el Host arranca con el de la base de datos (revisión del PR #12, N11; coherente con [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md): una vez editado, manda la base de datos).
 3. Sin fila: inserta con el valor de la configuración (`Source = Environment`) o el por defecto (`Source = Default`).
 4. Con fila y `Source ∈ {Default, Environment}` (nunca editada desde la PWA): si la configuración trae otro valor, lo actualiza (`Source = Environment`, `Version + 1`). Así, mientras nadie edite el ajuste, la configuración sigue mandando **(interpretación del agente de «solo siembra el valor inicial»)**.
 5. Con fila y `Source = Edited`: si la configuración trae un valor distinto del guardado, escribe un **aviso en el log** (`Warning`, con la clave y los dos valores; los ajustes de negocio no son secretos) y sigue con el de la base de datos.
@@ -174,7 +175,7 @@ Decisión del usuario: la variable de entorno solo siembra el valor inicial; una
 1. Política: superadmin en Sesión `Pwa` (el caso de uso lo vuelve a comprobar). `If-Match` obligatorio (`428`).
 2. Valida el tipo y el rango del valor (`400 invalid_setting_value`).
 3. Transacción: `ISettingsEditLock` (bloqueo consultivo de transacción: serializa todas las ediciones, son raras) → relee la fila → si `Version ≠ If-Match`, `412 setting_version_mismatch` con el valor actual → construye la instantánea propuesta con el valor nuevo y aplica las reglas entre ajustes sobre ella (así dos ediciones concurrentes de `MaxPatchBytes` y `MaxFileBytes` no pueden dejar una combinación inválida) → actualiza con `Source = Edited`, `UpdatedAt`, `UpdatedByUserId`, `Version + 1`.
-4. Tras el commit: recarga la instantánea, publica `SettingChanged` y audita `settings.changed` con `Details = {key, oldValue, newValue, oldSource}`.
+4. Tras el commit: recarga la instantánea, publica `SettingChanged`. La recarga es **monótona** (revisión del PR #12, N12): por cada clave, el valor leído solo sustituye al de memoria si su `Version` es mayor que la que hay en la instantánea, y el cambio de instantánea se hace con una comparación atómica de referencia; así dos recargas concurrentes que terminan en otro orden nunca dejan en memoria un valor más antiguo. Después audita `settings.changed` con `Details = {key, oldValue, newValue, oldSource}`.
 5. Los módulos ven el valor nuevo en la siguiente lectura de su puerto. Cada caso de uso lee la instantánea **una vez** al empezar y la usa entera, para no mezclar dos versiones de los ajustes en una operación **(decisión local)**.
 
 `ResetSetting` hace lo mismo con el valor de la configuración (o el por defecto) y `Source = Environment` (o `Default`), y audita `settings.reset`.

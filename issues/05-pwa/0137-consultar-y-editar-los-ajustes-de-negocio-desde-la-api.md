@@ -16,7 +16,7 @@ Decisión del usuario: solo el superadmin en Sesión `Pwa` edita los ajustes de 
 - Casos de uso `ListSettings`, `UpdateSetting` y `ResetSetting` (settings.md §6) con la política «superadmin en Sesión `Pwa`» (en el endpoint y otra vez en el caso de uso).
 - Endpoints `GET /api/admin/settings`, `PUT /api/admin/settings/{key}` (`If-Match` obligatorio) y `POST /api/admin/settings/{key}/reset` (settings.md §9).
 - Edición serializada con `ISettingsEditLock`, relectura, comparación de `Version` y reglas entre ajustes (`ISettingRuleContribution`) evaluadas sobre la instantánea propuesta.
-- Tras el commit: recarga de la instantánea, `SettingChanged` y auditoría `settings.changed` / `settings.reset` con `Details = {key, oldValue, newValue, oldSource}`; `settings.access.denied` en los `403`.
+- Tras el commit: recarga **monótona** de la instantánea (por clave, solo si la `Version` leída es mayor que la de memoria; cambio atómico de referencia; revisión del PR #12, N12), `SettingChanged` y auditoría `settings.changed` / `settings.reset` con `Details = {key, oldValue, newValue, oldSource}`; `settings.access.denied` en los `403`.
 - Código común `403 superadmin_required` para los endpoints solo de superadmin de E5.
 
 ## Fuera de alcance
@@ -43,6 +43,11 @@ Escenario: reglas entre ajustes con ediciones simultáneas
   Dado un catálogo de prueba con la regla "Test:Patch ≤ Test:File" y valores 10 y 100
   Cuando a la vez se edita Test:Patch a 90 y Test:File a 50
   Entonces solo una de las dos se aplica y la otra responde 400 invalid_setting_value; la combinación final cumple la regla
+
+Escenario: dos recargas concurrentes no dejan un valor antiguo
+  Dado dos ediciones seguidas de "Test:Limit" (versión 5 y versión 6) cuyas recargas de la instantánea se retrasan con un gancho de prueba para que la de la versión 5 termine la última
+  Cuando terminan las dos
+  Entonces ISettingsReader devuelve el valor de la versión 6
 
 Escenario: volver al valor del entorno
   Dado "Test:Limit" editado a 40 y Test__Limit=20 en la configuración

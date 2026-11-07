@@ -45,10 +45,15 @@ Escenario: editado, manda la base de datos y se avisa
   Cuando arranca el Host con Test__Limit=30
   Entonces la fila sigue en 50, ISettingsReader devuelve 50 y el log tiene un aviso Warning con la clave y los dos valores
 
-Escenario: error, configuración inválida impide arrancar
-  Dado Test__Limit=500 (fuera de rango)
+Escenario: error, configuración inválida impide arrancar si el ajuste no está editado
+  Dado Test__Limit=500 (fuera de rango) y la fila "Test:Limit" sin editar (o sin fila)
   Cuando arranca el Host
   Entonces no arranca y el mensaje nombra la clave y el rango
+
+Escenario: error, configuración inválida con el ajuste editado
+  Dado Test__Limit=500 (fuera de rango) y la fila "Test:Limit" = 50 con Source = Edited
+  Cuando arranca el Host
+  Entonces arranca con 50 y el log tiene un aviso Warning con la clave y el motivo (revisión del PR #12, N11)
 
 Escenario: valor guardado inválido tras un cambio de rango
   Dado la fila "Test:Limit" = 150 con Source = Edited y un catálogo cuyo rango es ahora 1–100
@@ -72,7 +77,8 @@ Escenario: permiso denegado, un módulo de dominio no puede depender de Settings
 ## Notas de diseño
 - La clave del catálogo coincide con la ruta de configuración (`Storage:DefaultTrashDays` ↔ `Storage__DefaultTrashDays`).
 - Mientras `Source` no sea `Edited`, la configuración sigue mandando en cada arranque (interpretación del agente de «solo siembra el valor inicial», settings.md §7.1).
-- La instantánea es inmutable; cada caso de uso de cualquier módulo la lee una vez al empezar.
+- La instantánea es inmutable; cada caso de uso de cualquier módulo la lee una vez al empezar. La recarga es monótona por `Version` de cada clave (settings.md §7.2, N12).
+- **Permiso denegado** (revisión del PR #12, N16): este issue no expone ningún endpoint ni caso de uso con principal (la siembra y la lectura son de sistema), así que no tiene un escenario de permiso denegado por usuario; el que hay es la regla de arquitectura. Los de usuario están en 0137 (admin, Token y superadmin fuera de `Pwa`).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

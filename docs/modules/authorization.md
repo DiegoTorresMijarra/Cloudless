@@ -25,9 +25,9 @@ En E3 también se amplía el módulo **Audit** (§8.3–§8.5): columnas propias
 | Rol global, estado de usuarios, Sesiones, Dispositivos y Tokens como credenciales | Identity (E1). Authorization lee el rol y el tipo de Sesión de `CurrentPrincipal` y consulta `IIdentityQueries` |
 | Reglas de gestión de usuarios por rol (un `admin` no gestiona admins; último superadmin…) | Identity, `UserManagementPolicy` (E1). E3 solo añade la condición «asignado» (§12.1) |
 | Destinos de los Jobs de un Dispositivo | Backup (E4). El punto de extensión `IDeviceReachContributor` (§3.3) se queda sin implementaciones: cada destino es un `DeviceRoot` del propio Dispositivo ([backup.md §2.2](backup.md#22-reglas-de-los-jobs)) |
-| Explorador, diálogo de compartir, pantalla de permisos efectivos y visor de auditoría en la PWA | E5. E3 solo crea las pantallas de grupos y asignaciones, que cuelgan de la administración de usuarios de E1 (issue 0095) |
+| Explorador, diálogo de compartir, pantalla de permisos efectivos y visor de auditoría en la PWA | E5. E3 solo crea las pantallas de grupos y asignaciones, que cuelgan de la administración de usuarios de E1 (issue 0095). **Especificado en E5**: [pwa.md](pwa.md) |
 | Aprobación humana de acciones sensibles pedidas por una IA (`share`, `admin`, `token.issue`) | Approvals y MCP (E8, [Q25/Q26](../research/04-handoff-especificador.md#preguntas-abiertas)) |
-| Mover Nodos entre Espacios | E5 ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta: se permitirá; E2 y E3 mantienen `409 cross_space_move_not_supported`) |
+| Mover Nodos entre Espacios | E5 ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta: se permitirá; E2 y E3 mantienen `409 cross_space_move_not_supported`). **Especificado en E5**: storage.md §12.1; lo que cambia en Authorization, §14 |
 | Edición de ajustes desde la PWA | Settings, con la administración de E5 ([Q17](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
 
 ### Términos del módulo
@@ -389,7 +389,7 @@ Regla del dominio para todas las filas «Evaluar» (revisión del PR #8, ADR-002
 - **Quitar a un usuario de un grupo puede darle acceso**: si una ACE de grupo con `deny` en un Nodo cercano era la decisora, al salir del grupo decide una ACE más lejana. Igual al borrar una ACE de grupo. Por eso las propiedades de §11 no incluyen «quitar de un grupo nunca concede».
 - **Añadir flags `deny` a una ACE existente, o añadir una ACE sin `allow`, nunca concede**. **Cortar la herencia nunca concede** acceso por ACL (solo quita ACEs de ancestros) y nunca afecta al propietario, al superadmin ni al admin asignado.
 - **Mover un Nodo cambia su herencia**: la marca «sin herencia» y las ACEs del propio Nodo y de su subárbol viajan con él (están ligadas al `NodeId`); lo heredado pasa a ser lo del nuevo destino. Quien tenga `move` sobre un Nodo y `write` en un destino donde tiene más permisos los obtiene sobre el Nodo movido. Riesgo aceptado y documentado (decisión del usuario en [Q54](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): E3 mantiene la regla de E2 (`move` sobre el Nodo y `write` sobre el destino) y `move` se concede con cuidado; de las plantillas, solo Editor y Gestor lo incluyen (§2.3).
-- **Enumeración**: E3 no cambia los listados de Storage. `ListChildren` exige `read` sobre la carpeta y muestra todos sus hijos, aunque alguno deniegue `read` o tenga la marca «sin herencia»; las migas de `GetNode` muestran los nombres de los ancestros aunque no se puedan leer. Si se filtran (con `IAuthorizationQueries.AuthorizeManyAsync`) y se recortan las migas lo decide E5 ([Q55](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Para llegar a lo compartido en Espacios ajenos sin `read` en su raíz, E3 ofrece `GET /api/me/shared` (§10.1).
+- **Enumeración**: E3 no cambia los listados de Storage. `ListChildren` exige `read` sobre la carpeta y muestra todos sus hijos, aunque alguno deniegue `read` o tenga la marca «sin herencia»; las migas de `GetNode` muestran los nombres de los ancestros aunque no se puedan leer. Si se filtran (con `IAuthorizationQueries.AuthorizeManyAsync`) y se recortan las migas lo decide E5 ([Q55](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Para llegar a lo compartido en Espacios ajenos sin `read` en su raíz, E3 ofrece `GET /api/me/shared` (§10.1). **Decidido en E5**: se filtran y se recortan ([storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)).
 
 ### 5.4 Consistencia de la lectura
 
@@ -399,6 +399,8 @@ Authorization no lee las tablas de Storage: los ancestros llegan por `IStorageQu
 3. `path₂ = GetAncestorIdsAsync(n)`. Si `path₂ ≠ path₁` (el Nodo se movió entre medias), se repite desde 1, como mucho `AncestorRecheckAttempts` veces; agotadas → `AuthorizationBusyException` (`503 authorization_busy`).
 
 Si `path` no cambió entre 1 y 3, la ACL leída en 2 se aplicó sobre un camino que existía en ese instante. Riesgo residual aceptado: un Nodo que se mueve y vuelve a su sitio exactamente durante la evaluación (ABA, milisegundos y dos movimientos).
+
+**Desde E5** un Nodo puede cambiar de Espacio ([storage.md §12.1](storage.md#121-mover-nodos-entre-espacios-q38)); como `path` incluye el Nodo raíz, un movimiento entre Espacios entre los pasos 1 y 3 cambia `path₂` y fuerza la repetición, y la ubicación (Espacio y propietario) se lee después de `path₁` (§14.2).
 
 El propietario (paso 5) sale de la lectura del paso 2 de §5.1 y decide solo; la asignación (paso 6) no depende del camino, porque un Nodo no cambia de Espacio en E2 y E3: depende del Espacio y de su propietario, leídos en ese mismo paso, y del rol actual del propietario (`IIdentityQueries`) cuando la asignación es por usuario (Q53). Si el propietario cambia durante la evaluación, la decisión corresponde al propietario leído, como en §7.10.
 
@@ -751,3 +753,28 @@ Columnas, agregación, retención y consulta de §8.3–§8.5. `IAuditLog` manti
 | [Q67](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: eliminar o reasignar el Espacio personal de un usuario desactivado lo hace solo el superadmin (§7.5, §12.2) |
 | [Q68](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: nadie se quita a sí mismo de un grupo (`403 cannot_remove_self`), superadmin incluido (§7.4) |
 | [Q70](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta ([ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)): la base `Superadmin` solo vale en Sesiones `Pwa`; los Tokens, Sesiones `OAuthClient` y Dispositivos del superadmin se evalúan con la propiedad, la ACL y sus scopes (§5.1 paso 4, tabla A y tabla B; issues 0075, 0077, 0078 y 0092) |
+| [Q38](../research/04-handoff-especificador.md#preguntas-abiertas), [Q55](../research/04-handoff-especificador.md#preguntas-abiertas) | Aplicadas en E5 (§14) |
+
+## 14. Ampliaciones de E5
+
+> **Ampliado por E5** (issues [0139](../../issues/05-pwa/0139-filtrar-listados-y-recortar-migas-por-permiso-de-lectura.md), [0144](../../issues/05-pwa/0144-mantener-la-acl-coherente-al-mover-entre-espacios.md), [0162](../../issues/05-pwa/0162-compartir-y-explicar-permisos-desde-la-pwa.md) y [0166](../../issues/05-pwa/0166-consultar-la-auditoria-desde-la-pwa.md)). Sin cambios en `IAuthorizationService` ni en el algoritmo de §5.1.
+
+### 14.1 Filtrado de listados (Q55)
+Storage filtra los hijos, la búsqueda, el ZIP y las migas con `IAuthorizationQueries.AuthorizeManyAsync` (0094) y con la base de la decisión sobre la carpeta (`Allowed.Basis`) para el atajo de [storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55). La enumeración de §5.3 deja de ser una consecuencia aceptada: lo que no se puede leer no aparece por su nombre.
+
+### 14.2 Movimiento entre Espacios (Q38)
+- **Base de la decisión**: Storage usa `Allowed.Basis` de la decisión de `move` para la regla anti-blanqueo (storage.md §12.1, regla 3; [Q86](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- **`NodeAcl.SpaceId`** (desnormalizado en 0076): el manejador de `NodeMoved` con `OldSpaceId ≠ NewSpaceId` actualiza el `SpaceId` de las filas `NodeAcl` del subárbol, que obtiene por páginas con `IStorageQueries.ListSubtreeNodeIdsAsync` (aditivo, storage.md §12.8). Es idempotente; si el evento se pierde (Q36, sin outbox), `ReconcileAcl` (§7.9) compara `NodeAcl.SpaceId` con `IStorageQueries.GetNodeLocationAsync` y lo corrige.
+- **Limpieza al eliminar un Espacio** (0091): mientras `NodeAcl.SpaceId` pueda estar desfasado, la limpieza por `SpaceDeleted` borra solo las filas cuyo Nodo ya no existe o sigue en ese Espacio según `GetNodeLocationAsync` (comprobación por lotes), nunca por el `SpaceId` desnormalizado a secas. Así no se pierde una ACE (y menos una con `deny`) de un subárbol que acaba de salir del Espacio eliminado **(decisión local)**.
+- **Consistencia de la lectura** (§5.4): la ubicación se lee después de `path₁` y la igualdad de `path₂`, que incluye el Nodo raíz, garantiza que el Nodo sigue en el mismo Espacio.
+- **Concurrencia**: Authorization no toma bloqueos de Storage (§7.10). Un `SetAce` concurrente con un movimiento entre Espacios ya lo cubre la doble lectura de §7.1 (paso 4): si el camino cambió, se repite con el nuevo.
+
+### 14.2 bis Regla del `404` en las rutas de Authorization (revisión del PR #12, N4)
+- `GET /api/nodes/{id}/permissions/mine` sin ningún permiso sobre el Nodo responde `404 node_not_found` en lugar de la lista vacía de §7.7, para no distinguir «existe sin acceso» de «no existe» ([Q90](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- `GET /api/nodes/{id}/acl`, `PUT`/`DELETE …/acl/entries/…`, `PUT …/acl/inheritance` y `GET …/permissions`: sin `read` sobre el Nodo, `404 node_not_found`; con `read` y sin `share` ni `admin`, `403 node_action_denied` como hasta ahora.
+- Lo aplica el traductor común de denegaciones de `DeviceCloud.Api` (issue 0139); el contrato de `IAuthorizationService` no cambia.
+
+### 14.3 Auditoría
+- `storage.node.moved` (Espacio de origen) y `storage.node.moved_in` (Espacio de destino) hacen que el movimiento entre Espacios lo vean en la consulta (§8.4) los admins de los dos Espacios.
+- El visor de la PWA (0166) usa `GET /api/admin/audit` sin cambios.
+- `Audit:RetentionDays` **no** pasa a Settings: sigue siendo solo de configuración, con reinicio (decisión del usuario D1, 2026-11-07, revisión del PR #12; [settings.md §2](settings.md#2-catálogo-de-ajustes)).

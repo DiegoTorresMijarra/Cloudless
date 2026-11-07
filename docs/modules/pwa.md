@@ -1,0 +1,269 @@
+# PWA (frontal)
+
+Épica: **E5 PWA** · ADRs: [0003](../adr/0003-stack-tecnologico.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0008](../adr/0008-identidad-puerto-openiddict.md), [0012](../adr/0012-protocolo-subida-tus.md), [0017](../adr/0017-estrategia-testing.md), [0018](../adr/0018-exposicion-red.md), [0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0027](../adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md), [0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md), [0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md) · Issues: [05-pwa](../../issues/README.md#e5-pwa-05-pwa) · Servidor: [storage.md §12](storage.md#12-ampliaciones-de-e5), [ingest.md §12](ingest.md#12-subida-interactiva-desde-la-pwa-e5), [backup.md §14](backup.md#14-ampliaciones-de-e5), [identity.md §12](identity.md#12-ampliaciones-de-e5), [authorization.md §14](authorization.md#14-ampliaciones-de-e5) y [settings.md](settings.md)
+
+> Este documento es el contrato del frontal para la épica E5. Las decisiones del usuario de la entrevista de E5 (2026-11-07) se aplican tal cual. Las que no salen de ellas ni de los ADRs están marcadas como **(decisión local)**; las cifras propias, como **propuesta local**. Las dudas abiertas enlazan a la tabla de [04-handoff-especificador.md](../research/04-handoff-especificador.md#preguntas-abiertas).
+
+## 1. Responsabilidad y límites
+
+La **PWA** (`src/Web/devicecloud-pwa`) es la interfaz de Device Cloud en el navegador, instalada como aplicación y empaquetada en el APK de Android. Hace:
+- **Explorador**: Espacios, carpetas y ficheros con migas, miniaturas, búsqueda por nombre, «Compartido conmigo», crear carpetas, renombrar, mover (también entre Espacios), enviar a la papelera, subir ficheros y carpetas, vista previa y descargas (también de carpetas en ZIP).
+- **Versiones** de un fichero: historial, descarga, restauración y borrado.
+- **Papelera** por Espacio: restaurar, purgar y vaciar.
+- **Compartir**: ACL de un Nodo con plantillas, marca «sin herencia» y explicación de permisos.
+- **Administración por rol**: usuarios, grupos y asignaciones (E1 y E3, ya especificadas), Espacios, cuotas (con las Ejecuciones que retienen cuota, Q84), auditoría, ajustes de negocio y panel de salud.
+- **Backup**: Jobs de cada Dispositivo, Ejecuciones e informes, y confirmación de borrados masivos.
+- **Cuenta**: perfil, contraseña y Sesiones (E1), y aviso y actividad de seguridad (Q62).
+
+**No** hace (y dónde se hace):
+
+| Fuera de la PWA de E5 | Dónde |
+|---|---|
+| Autorización: la PWA oculta lo que el usuario no puede hacer, pero quien decide es siempre el servidor | Authorization (E3) y cada caso de uso |
+| Armazón de autenticación, pantallas de usuarios, Dispositivos, Tokens, clientes OAuth, grupos y asignaciones | E1 (0035–0038, 0135) y E3 (0095), que ahora usan la tecnología de UI de [ADR-0027](../adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md) |
+| Motor de backup en el móvil, plugin Kotlin, selector de carpetas del Dispositivo | E7 (Capacitor). E6 para el agente PC |
+| Aprobaciones de acciones pedidas por una IA | E8 |
+| Notificaciones Web Push y su configuración | E9 |
+| Export a disco externo y réplica (y sus errores en el panel de salud) | E10 y E11 |
+| Enlaces públicos | Fuera del MVP (decisión del usuario): solo ACL a usuarios y grupos |
+| Funcionar sin conexión con datos | Fuera del MVP (decisión del usuario): solo el armazón está en caché |
+
+### Términos
+
+Se usan los del [glosario](../research/01-glosario.md). Además:
+
+| Término | Definición |
+|---|---|
+| **Subida interactiva** | Subida de un fichero desde la PWA por tus a través de Ingest ([ADR-0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md), [ingest.md §12](ingest.md#12-subida-interactiva-desde-la-pwa-e5)) |
+| **Política de conflicto** | Lo que hace la subida si ya existe el nombre: nueva Versión, mantener ambos u omitir ([storage.md §12.6](storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)) |
+| **Ticket de descarga** | URL de un solo propósito para que el navegador lea un contenido sin la cabecera `Authorization` ([storage.md §12.4](storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga)) |
+| **Ajuste de negocio** | Valor global editable por el superadmin ([settings.md](settings.md)) |
+
+## 2. Arquitectura del frontal
+
+### 2.1 Tecnología
+- Angular 22 (la versión del esqueleto de la Fase 0) con componentes *standalone*, *signals* y rutas con carga diferida por área. Sin NgRx ni otra biblioteca de estado **(decisión local)**.
+- **Tailwind CSS sin librería de componentes, con el Angular CDK** ([ADR-0027](../adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md)): `ScrollingModule` (listas y tablas virtuales), `Overlay` y `Dialog` (diálogos, menús, paneles), `DragDrop` y la API de arrastrar del navegador (subidas), `A11yModule` (`FocusTrap`, `LiveAnnouncer`, `FocusMonitor`).
+- `angular-auth-oidc-client` (Q22) para el login, como en 0035.
+- `@angular/localize` para los textos ([ADR-0027](../adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md)).
+- Cliente tus **propio**, sin dependencias, detrás de una interfaz (`TusUploader`), mientras no se apruebe otra cosa (**[Q85](../research/04-handoff-especificador.md#preguntas-abiertas)**).
+- Tests: Vitest (el del esqueleto) para unidad y Playwright con `@axe-core/playwright` para E2E (base de 0014).
+
+### 2.2 Estructura
+
+```
+src/app/
+  core/            auth (0035), http (interceptores, Problem Details, reintentos), i18n, a11y, conexión, tema
+  shared/ui/       componentes propios sobre el CDK: botón, campo, diálogo, confirmación, menú, aviso (toast),
+                   tabla virtual, migas, selector de carpeta, selector de principal, tamaño y fecha formateados
+  shared/api/      clientes tipados por área (nodes, spaces, uploads, acl, backup, admin…), solo HTTP
+  features/
+    explorer/      listado, migas, acciones, búsqueda, papelera, versiones, vista previa, compartir
+    upload/        cliente tus, cola, arrastrar, conflictos
+    backup/        Jobs, Ejecuciones, informes, borrados masivos
+    admin/         Espacios, cuotas, auditoría, ajustes, salud (más usuarios, grupos y clientes de E1/E3)
+    account/       cuenta (0035) y actividad de seguridad (0172)
+```
+
+Reglas **(decisión local)**, comprobadas por un test de la PWA (0152) que recorre el código: `features/*` no importan entre sí salvo `shared` y `core`; ningún componente llama a `HttpClient` directamente (solo `shared/api`); ninguna plantilla usa `[innerHTML]` y ningún fichero usa `bypassSecurityTrust*`.
+
+### 2.3 Estado y datos
+- **El servidor es la fuente de verdad.** Cada pantalla carga lo que necesita al entrar y tras cada mutación; no hay caché persistente de datos de la API (ni en el *service worker* ni en `localStorage`/`IndexedDB`). En memoria, cada área tiene un *store* con *signals* que se vacía al cerrar sesión **(decisión local)**.
+- **Listas paginadas por cursor** (hijos, búsqueda, papelera, auditoría, Ejecuciones): carga incremental al llegar al final de la lista virtual. Una página puede venir incompleta o vacía con `nextCursor` (listados filtrados, [storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)): la PWA sigue pidiendo mientras haya cursor y la lista visible no llene la pantalla.
+- **Acciones visibles**: la PWA pide `GET /api/nodes/{id}/permissions/mine` de la carpeta abierta y, al abrir el menú de un elemento, del elemento; con eso muestra u oculta acciones. Es solo una ayuda: el servidor vuelve a decidir **(decisión local: sin pedir permisos de cada hijo al listar)**.
+- **Concurrencia optimista**: las ediciones con `ETag` (ACL, Jobs, ajustes) envían `If-Match`; ante `412` la PWA recarga el recurso, muestra «Otra persona lo cambió; revisa los datos» y conserva lo que el usuario había escrito para que lo vuelva a aplicar.
+
+### 2.4 Autenticación y llamadas a la API
+- Armazón de 0035: Authorization Code + PKCE, **access token solo en memoria**, refresh rotatorio coordinado entre pestañas con Web Locks, interceptor que añade el *bearer* y reintenta una vez tras refrescar.
+- **Sin cookies de sesión para la API**: todas las llamadas llevan `Authorization`. Por eso no hace falta protección CSRF en la API (la cookie `__Host-dc.auth` de E1 es solo del flujo de autorización y ya exige *antiforgery*).
+- Contenido que el navegador carga por URL (vídeo, audio, PDF, descargas, ZIP): **tickets de descarga** ([storage.md §12.4](storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga), Q88). Miniaturas: con `Authorization` y como objeto local (`URL.createObjectURL` solo de respuestas `image/webp` del endpoint de miniaturas, que se revocan al salir de la carpeta).
+- Reintentos automáticos solo para lecturas idempotentes ante `503` (con `Retry-After`) y errores de red: hasta 3 con espera creciente **(decisión local)**. Las mutaciones no se reintentan solas salvo la subida tus, que es idempotente por diseño.
+
+## 3. Rutas y pantallas por rol
+
+«Todos» = cualquier usuario con Sesión `Pwa`. Las rutas de administración tienen *guard* por rol, pero el servidor es quien deniega.
+
+| Ruta | Pantalla | Quién | API principal | Issue |
+|---|---|---|---|---|
+| `/` | Redirige a `/files` | Todos | - | 0153 |
+| `/files` | Espacios visibles y acceso a «Compartido conmigo» | Todos | `GET /api/spaces`, `GET /api/me/storage` | 0154 |
+| `/files/:nodeId` | Carpeta: listado, migas, acciones, subida | Todos | `GET /api/nodes/{id}`, `…/children`, `…/permissions/mine` | 0154, 0155, 0158, 0159 |
+| `/files/:nodeId/search?q=` | Resultados de búsqueda en la carpeta o el Espacio | Todos | `GET /api/nodes/{id}/search` | 0156 |
+| `/shared` | Compartido conmigo | Todos | `GET /api/me/shared` | 0154 |
+| Panel sobre `/files/:nodeId` | Vista previa y galería | Todos | tickets, miniaturas | 0157 |
+| Panel sobre `/files/:nodeId` | Versiones de un fichero | Con `history` | `GET /api/nodes/{id}/versions` | 0160 |
+| Diálogo sobre `/files/:nodeId` | Compartir y «por qué» | Con `share` o `admin` | ACL y permisos (E3) | 0162 |
+| `/files/:nodeId/trash` | Papelera del Espacio | Todos (filtrada por `read`) | `GET /api/spaces/{id}/trash` | 0161 |
+| Panel global | Cola de subidas | Todos | `/uploads`, `/api/uploads/*` | 0158 |
+| `/devices` (E1) → `/devices/:deviceId/jobs` | Jobs del Dispositivo | Propietario (gestiona); superadmin y admin gestor (solo lectura) | `/api/backup/jobs` | 0169 |
+| `/jobs/:jobId` | Detalle del Job, Ejecuciones y borrados pendientes | Igual | `/api/backup/jobs/{id}/runs`, `…/pending-deletions` | 0170, 0171 |
+| `/runs/:runId` | Informe de una Ejecución | Igual | `/api/backup/runs/{id}`, `…/issues` | 0170 |
+| `/account` (E1) | Cuenta y actividad de seguridad | Todos | `/api/me/*` | 0172 |
+| `/admin/users`, grupos, asignaciones, clientes OAuth | E1 y E3 | admin, superadmin (clientes: superadmin) | E1, E3 | 0036, 0038, 0095 |
+| `/admin/spaces`, `/admin/spaces/:id` | Espacios: alta, edición, propietario, versionado, papelera, eliminación, reasignación | admin (asignados), superadmin | `/api/spaces/*`, `/api/admin/users/{id}/spaces/reassign` | 0163, 0164 |
+| `/admin/quotas` | Cuotas por Espacio y usuario; Ejecuciones que retienen cuota | admin (asignados), superadmin (reservas: solo superadmin) | cuotas (E2), `GET /api/admin/backup/active-reservations` | 0165 |
+| `/admin/audit` | Visor de auditoría | admin (su alcance), superadmin | `GET /api/admin/audit` | 0166 |
+| `/admin/settings` | Ajustes de negocio | superadmin | `/api/admin/settings` | 0167 |
+| `/admin/health` | Panel de salud | superadmin | `/api/admin/health/*` | 0168 |
+
+**Navegación** (0153): en pantallas anchas, barra lateral; en el móvil, barra inferior con Archivos, Dispositivos, Cuenta y, según el rol, Administración. El menú de administración muestra solo las entradas del rol (`GET /api/me`). Un `user` que navega a `/admin/*` vuelve al inicio con «No tienes permiso para ver esta página».
+
+**Superadmin y admin fuera de `Pwa`**: la PWA siempre es una Sesión `Pwa`, así que el superadmin y el admin asignado tienen aquí sus bases (auditadas). En el APK pasa lo mismo: la PWA empaquetada inicia sesión igual. La Sesión `Device` del motor de backup de Android no la usa la interfaz.
+
+## 4. Explorador
+
+- **Inicio** (`/files`): tarjetas de los Espacios visibles con uso y cuota (`GET /api/spaces`), el Espacio personal primero, y una entrada «Compartido conmigo».
+- **Carpeta**: lista virtual (CDK) con icono o miniatura S, nombre, tamaño, fecha de modificación y menú de acciones; selección múltiple con teclado (espacio, mayúsculas + flechas) y con toque largo en el móvil. Orden por nombre (el del servidor); ordenar por otra columna solo reordena lo cargado **(decisión local)**.
+- **Migas**: las de `GET /api/nodes/{id}` ([storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)); un tramo `{hidden: true}` se muestra como «…» sin enlace. Si `parentId` es null, el botón «subir un nivel» lleva a «Compartido conmigo».
+- **Acciones** (según `permissions/mine`): nueva carpeta (`write`), renombrar y mover (`move`; destino con el selector de carpeta, que lista los Espacios y carpetas con `write`), enviar a la papelera (`delete`), descargar (`read`), descargar carpeta en ZIP (`read`), Versiones (`history`), compartir (`share` o `admin`), subir (`write`).
+- **Mover entre Espacios** ([storage.md §12.1](storage.md#121-mover-nodos-entre-espacios-q38)): si el destino está en otro Espacio, la PWA lo dice antes («Se moverá a otro Espacio: cambian su cuota, su política de versionado y quién tiene acceso») y trata las respuestas: `409 confirmation_required` → diálogo con `affectedVersions` y `affectedTrashedNodes` y botón «Mover igualmente» (reenvía con `confirm: true`); `507 quota_exceeded` → «No cabe en el Espacio destino: faltan X»; `409 device_root_cross_space_move` → «Las carpetas de Dispositivo no se pueden mover a otro Espacio, ni se puede mover nada desde otro Espacio a una de ellas» (el selector de destino ya no ofrece carpetas de Dispositivo de otro Espacio, decisión del usuario D4); `403 move_requires_superadmin` → «Solo el superadmin puede mover este contenido a ese Espacio».
+- **Búsqueda**: campo en la barra de la carpeta; busca en la carpeta abierta (o en todo el Espacio desde su raíz) con el mínimo de caracteres que da `GET /api/storage/limits` (`searchMinChars`, 3 por defecto; N10) y 300 ms de espera tras teclear **(decisión local)**; resultados con su ruta recortada y enlace a la carpeta que los contiene.
+- **«Compartido conmigo»**: lista de `GET /api/me/shared` con quién lo comparte (`via`) y las acciones; abrir un elemento entra en el explorador por ese Nodo.
+
+## 5. Subida
+
+Decisiones del usuario: tus vía Ingest ([ADR-0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md)); arrastrar ficheros y carpetas; la PWA detecta los conflictos antes de subir.
+
+### 5.1 Flujo
+1. El usuario arrastra ficheros o carpetas a la carpeta abierta, o los elige con el botón (`<input type="file" multiple>` y, para carpetas, `webkitdirectory`). Las carpetas arrastradas se recorren con `DataTransferItem.webkitGetAsEntry()` (y `readEntries` en bucle hasta vaciarlo). Se ignoran los elementos que no son ficheros ni carpetas.
+2. Validación local: nombres con las reglas de E2 (sin `/`, control, `.`, `..`; 1–255 caracteres tras NFC), tamaño ≤ `maxFileBytes` (de `GET /api/uploads/limits`). Los inválidos se muestran en la cola con su motivo y no se suben.
+3. **Conflictos**: `POST /api/nodes/{id}/path-lookup` con las rutas (lotes de 1000). Por cada ruta existente, diálogo con las opciones de la tabla de abajo y la casilla «Aplicar a todos los conflictos»; por defecto, «Nueva Versión».
+4. **Registro**: `POST /api/uploads/interactive` por lotes de hasta `maxBatchItems`, con la política de cada fichero. Un `507 quota_exceeded` del lote → «No hay espacio: faltan X en el Espacio (o en tu cuota)» y no se sube nada de ese lote.
+5. **Transferencia**: la cola sube con el cliente tus (§5.3).
+6. **Resultado**: `GET /api/uploads/{uploadId}`; la carpeta se refresca. Si la Versión quedó como **no actual** (`isCurrent: false`, fichero más antiguo que el actual, [Q89](../research/04-handoff-especificador.md#preguntas-abiertas)), aviso con la acción «Hacerla actual» (`RestoreVersion`), que solo se ofrece si `GET /api/nodes/{id}/permissions/mine` del fichero incluye `restore` (revisión del PR #12, N15); si no, el aviso solo informa. Si el nombre final difiere (`finalName`), se muestra.
+7. Las carpetas vacías arrastradas se crean con `POST /api/nodes/{id}/folders` por niveles; un `409 name_conflict` con una carpeta existente se trata como «ya existe» **(decisión local)**.
+
+| Lo que hay en la ruta (`path-lookup`) | Opciones | Política enviada |
+|---|---|---|
+| Nada (`missing`) | - | `FailIfExists`: si alguien lo crea entre medias, el servidor responde `name_conflict` y el fichero vuelve al diálogo |
+| Un fichero legible (`file`) | Nueva Versión (por defecto) · Mantener ambos · Omitir | `AddVersion` · `CreateWithSuffix` · no se registra |
+| Una carpeta (`folder`) o un tramo intermedio que es un fichero (`blocked`) | Mantener ambos · Omitir | `CreateWithSuffix` · no se registra |
+| Algo que no se puede leer (`exists_hidden`) | Mantener ambos · Omitir (no se ofrece sobrescribir lo que no se ve) **(decisión local)** | `CreateWithSuffix` · no se registra |
+
+### 5.2 Cola
+- Concurrencia: 3 ficheros a la vez, como mucho `maxConcurrentPatches` **(propuesta local)**. Progreso por fichero y total, velocidad y tiempo restante estimado.
+- Pausar, reanudar y cancelar por fichero y por lote (`POST /api/uploads/{uploadId}/cancel`, `DELETE /api/uploads/interactive/{batchId}`).
+- Sin conexión, la cola se pausa y se reanuda al volver la conexión (§7). Al cerrar o recargar la página con subidas activas, el navegador pide confirmación (`beforeunload`): una subida no se reanuda tras recargar ([ingest.md §12.4](ingest.md#124-transferencia)).
+- Errores por fichero con su mensaje (§6) y «Reintentar» cuando tiene sentido (`503`, red, `name_conflict` → vuelve al diálogo, `quota_exceeded` → tras liberar espacio).
+
+### 5.3 Cliente tus
+Mientras [Q85](../research/04-handoff-especificador.md#preguntas-abiertas) no apruebe otra cosa, un cliente propio sin dependencias detrás de `TusUploader` **(decisión local, sustituible por `tus-js-client` sin tocar la cola)**:
+- `POST /uploads` con `Tus-Resumable: 1.0.0`, `Upload-Length` y `Upload-Metadata` con `uploadId` (y `size` y `mtime`); `Authorization` del interceptor.
+- `PATCH` por trozos de `min(maxPatchBytes, 8 MiB)` (**propuesta local**, pensada para el móvil) con `File.slice`.
+- Ante un error de red o un `5xx`: `HEAD` para conocer el desplazamiento y seguir desde ahí, con espera creciente (1, 2, 4… hasta 30 s) y como mucho 10 intentos seguidos sin avance. `409` (desplazamiento distinto) → `HEAD`. `404` del recurso (caducado) → crear otro con el mismo `uploadId`. `409 upload_in_progress` → usar la `Location` devuelta. `401` → refrescar el token y repetir. `429` y `503` → esperar `Retry-After`. `410 upload_gone` y `460` → error final.
+- La PWA no calcula el SHA-256 ([Q93](../research/04-handoff-especificador.md#preguntas-abiertas)).
+
+## 6. Errores (Problem Details `code`)
+
+Toda respuesta de error de la API es Problem Details con `code`. `core/http` lo traduce con un catálogo de mensajes en el fichero de traducción; un `code` desconocido muestra «Algo ha fallado ({code})» **(decisión local)**. Reglas generales:
+
+| Respuesta | Qué hace la PWA |
+|---|---|
+| `401` | Refresca el token y repite una vez; si vuelve a fallar, cierra la sesión y lleva a `/login` conservando la ruta |
+| `403 interactive_session_required` | No debería pasar en la PWA; se registra en la consola y se muestra «Esta acción no está disponible» |
+| `403` con otro `code` | Mensaje del `code` («No tienes permiso para…»); la pantalla no cambia |
+| `404` (`node_not_found`, `space_not_found`, `job_not_found`, `run_not_found`…) | «No existe o no tienes acceso»: el mismo texto para los dos casos, porque el servidor tampoco los distingue ([Q90](../research/04-handoff-especificador.md#preguntas-abiertas)). En una ruta, vuelve al nivel anterior visible |
+| `409 confirmation_required` | Diálogo de confirmación con los datos de la respuesta y reenvío con `confirm: true` |
+| Otros `409` | Mensaje del `code` y recarga del recurso |
+| `412` | §2.3 |
+| `413` | Mensaje con los límites de la respuesta (`zip_too_large`, `batch_too_large`, `file_too_large`) |
+| `429`, `503` | Reintento automático en lecturas (§2.4); en el resto, «El servidor está ocupado; inténtalo en X s» |
+| `507 quota_exceeded` | «No hay espacio en el Espacio (o en tu cuota): faltan X», según el ámbito y los bytes de la respuesta |
+| Sin respuesta | Aviso de conexión (§7) |
+
+Mensajes propios de E5 (además de los de E1–E4): `move_requires_superadmin`, `device_root_cross_space_move`, `move_too_large`, `purge_in_progress`, `space_deleting`, `search_query_too_short`, `zip_too_large`, `too_many_zip_downloads`, `content_ticket_invalid` (la vista previa caducó: se pide otro ticket una vez de forma transparente), `zip_scan_limit_exceeded`, `invalid_cursor` (la lista se recarga desde el principio), `name_conflict`, `too_many_registered_uploads`, `user_staging_limit`, `staging_full`, `invalid_client_path`, `invalid_setting_value`, `setting_version_mismatch`, `superadmin_required`, `run_not_manageable`, `pending_deletion_not_pending`, `notice_not_found`. Los textos van en el fichero de traducción y los comprueba un test unitario que recorre la lista de códigos de la documentación **(decisión local)**.
+
+**Nombres de usuario en los mensajes**: siempre por interpolación de Angular (escapada), nunca como HTML.
+
+## 7. Vista previa y descargas seguras
+
+Decisión del usuario: imagen (miniaturas de E2 y galería), vídeo y audio con los reproductores del navegador y `Range`, PDF con el visor del navegador; lo demás se descarga; el contenido de usuario se sirve de forma segura.
+
+| Tipo (lo decide el servidor por los primeros bytes) | Vista previa | Cómo |
+|---|---|---|
+| Imagen (JPEG, PNG, WebP; HEIC si 0065 lo valida) | Miniatura M en un panel con galería (anterior y siguiente entre las imágenes de la carpeta cargada), con precarga de la siguiente | `GET /api/nodes/{id}/thumbnail?size=m` con `Authorization` → objeto local. «Descargar original» con un ticket `attachment` |
+| Imagen sin miniatura (`thumbnail_not_available`) | Icono genérico y «Descargar» | - |
+| Vídeo, audio | `<video>` / `<audio>` con controles y `preload="metadata"` | Ticket `inline`; el navegador pide los rangos. Si el códec no se puede reproducir, «Descargar» |
+| PDF | Visor del navegador en una pestaña nueva (`noopener`) | Ticket `inline`. En el APK o en navegadores sin visor, se descarga |
+| Cualquier otro (también SVG y HTML) | Sin vista previa | Ticket `attachment` y descarga |
+
+- Un ticket `inline` se pide al abrir la vista previa y vive como mucho 1 h (decisión del usuario D3). Si la respuesta es `404 content_ticket_invalid` (caducado), la PWA pide otro sin molestar al usuario y, en vídeo y audio, vuelve a poner la fuente y sigue desde la posición en la que estaba; si el nuevo también falla, muestra «No existe o no tienes acceso».
+- Los tickets de descarga y de ZIP son de **un solo uso** y deben empezar en 60 s (D3): la PWA los pide justo antes de navegar a la URL y, si la descarga se corta, pide otro.
+- La PWA **nunca** crea un objeto local (`blob:`) a partir de contenido de usuario que no sea la miniatura WebP, nunca inserta contenido de usuario en el DOM como HTML y nunca lo pone en un `<iframe>` sin `sandbox` **(decisión local)**.
+- **Descargar un fichero**: ticket `attachment` y navegación a un enlace oculto con `download`.
+- **Descargar una carpeta** (ZIP): `POST /api/nodes/{id}/zip-tickets`; con `201`, navegación a la URL; con `413 zip_too_large`, diálogo: «La carpeta tiene al menos N ficheros y X GiB; el máximo para descargar en ZIP es M ficheros y Y GiB. Para copias grandes, usa el export a disco» (E10). `429 too_many_zip_downloads` → «Ya hay descargas en ZIP en curso». `413 zip_scan_limit_exceeded` → «La carpeta es demasiado grande para revisarla; usa el export a disco» (N3). Si se revoca la Sesión o el acceso a la carpeta durante la descarga, el servidor la corta (N2) y el navegador la muestra como fallida.
+
+## 8. Administración, compartir y cuenta
+
+- **Compartir** (0162): diálogo con las ACEs propias del Nodo y las heredadas (con su Nodo de origen si es legible), plantillas Lector, Editor y Gestor traducidas, edición fina de `allow` y `deny`, selector de usuarios y grupos (`GET /api/directory/principals`, desde 1 carácter, espera de 300 ms), interruptor «sin herencia» y pestaña «¿Por qué?» con la explicación de permisos de un principal (`GET /api/nodes/{id}/permissions`). Mensajes para `share_exceeds_own_permissions`, `ace_affects_self` y `acl_version_mismatch` (con `If-Match`).
+- **Espacios** (0163, 0164): listado de administración (los asignados al admin; todos para el superadmin) con uso, cuota, propietario y marca de propietario desactivado; alta, renombrado, cuota, cambio de propietario (`cannot_take_ownership`, `owner_change_requires_superadmin`), eliminación con el nombre escrito, reasignación de los Espacios de un usuario desactivado; política de versionado y `TrashDays` del Espacio y override por carpeta con la confirmación de endurecimiento (`affectedVersions`).
+- **Cuotas** (0165): cuotas por Espacio y por usuario con uso, reservado (`reservedBytes`) y porcentaje; para el superadmin, la sección «Ejecuciones que retienen cuota» por Espacio o por usuario ([backup.md §14.1](backup.md#141-ejecuciones-activas-con-reserva-de-cuota-q84)) con «Cancelar Ejecución» (confirmación que recuerda que el agente puede abrir otra y enlaza a ajustar la cuota o revocar el Dispositivo).
+- **Auditoría** (0166): filtros de 0090, lista virtual con carga por cursor y detalle de cada entrada como pares clave-valor en texto (nunca HTML).
+- **Ajustes** (0167): ajustes de negocio agrupados por módulo con su valor, el por defecto, el **origen** (por defecto, entorno, editado por quién y cuándo), aviso si la configuración difiere y si el valor guardado es inválido; edición con el rango del esquema y `If-Match`; «Volver al valor del entorno».
+- **Salud** (0168): tarjetas de disco del almacén de Blobs (o «no disponible» con S3, Q92) y del staging, trabajos de mantenimiento con su última ejecución, y Dispositivos con su última conexión, sus últimas Ejecuciones y sus Jobs atrasados (primero los más atrasados).
+- **Cuenta** (0172): tras iniciar sesión, si hay avisos de restablecimiento sin leer (Q62), diálogo que no se cierra con `Escape` ni pulsando fuera: «Tu contraseña la restableció {nombre} ({usuario}) el {fecha}. Si no lo pediste, cámbiala y avisa al superadmin», con «Entendido». En `/account`, sección «Actividad de seguridad» con los restablecimientos y el último cambio de contraseña.
+
+## 9. Backup: Jobs, Ejecuciones y borrados masivos
+
+- **Jobs** (0169): pestaña «Copias» en el detalle de cada Dispositivo. Solo el propietario crea, edita, activa, desactiva, pide «ejecutar ahora» y borra (Q74); el superadmin y el admin gestor ven los Jobs sin `clientPath` y sin botones de gestión.
+- **Formulario**: nombre; destino con el selector de carpeta; orígenes (nombre y ruta del Dispositivo **escrita a mano**, con la ayuda y la validación de formato de la plataforma, [backup.md §14.3](backup.md#143-formato-de-las-rutas-de-los-orígenes)); pauta por intervalo (mínimo 15 min) o cron simple con zona horaria (la del navegador por defecto); «solo Wi-Fi» y «solo cargando»; filtros (incluir, excluir, tamaño máximo, ocultos); `DeleteMode` con la explicación de `propagate` y del borrado masivo; activado. Al guardar, si `deviceRootReused`, aviso con `deviceRootPath`. Edición con `If-Match` (`revision`).
+- **Ejecuciones e informes** (0170): lista paginada por Job con estado, fechas, contadores y `endReason`; informe con `stats` e incidencias (rutas del servidor, nunca `clientPath`); estado del Dispositivo y aviso de Job atrasado. Cancelar una Ejecución activa: el propietario y el superadmin (Q82); el admin gestor ve el botón desactivado («Solo el propietario o el superadmin»), y si llega `403 run_not_manageable` se muestra ese texto.
+- **Borrados masivos** (0171): aviso en el Job cuando hay un borrado pendiente (solo el propietario lo ve, Q83); detalle con la lista paginada de rutas; «Enviar a la papelera» exige marcar «Entiendo que se enviarán N ficheros a la papelera» y confirmar; resultado con los enviados y los saltados (`seen_by_later_run`); «Rechazar» no toca nada. El superadmin y el admin gestor ven solo el contador `deletionPending` del informe.
+
+## 10. Sin conexión, *service worker*, accesibilidad e idioma
+
+### 10.1 *Service worker*
+Decisión del usuario: solo el armazón; sin conexión, «sin conexión».
+- `ngsw-config.json`: grupo `app` con el HTML, el JS y el CSS del build (`prefetch`); grupo `assets` limitado a las carpetas de recursos del build (`/assets/**`, `/media/**`), **sin** el patrón `/**/*.(png|jpg|webp…)` del esqueleto, que podría coincidir con rutas de la API; **sin `dataGroups`**; `navigationUrls` excluye `/api/**`, `/connect/**`, `/uploads/**` y `/.well-known/**`.
+- Indicador de conexión: `navigator.onLine` y los errores sin respuesta de `HttpClient` → banda «Sin conexión» y acciones que necesitan red desactivadas; la cola de subidas se pausa.
+- Nueva versión de la aplicación (`SwUpdate`): aviso «Hay una versión nueva» con «Recargar»; nunca recarga sola con subidas activas.
+
+### 10.2 Accesibilidad, diseño y temas
+Decisión del usuario: responsive pensado primero para el móvil; WCAG 2.1 AA básico (teclado, foco visible y contraste) comprobado con axe en los E2E; tema claro y oscuro según el sistema.
+- Todo se puede hacer con teclado: orden de tabulación lógico, foco visible (anillo de 2 px con contraste ≥ 3:1), diálogos con `FocusTrap` y devolución del foco, menús y listas con flechas, `Escape` cierra (salvo el aviso de Q62).
+- Alternativa al arrastrar: botones «Subir ficheros» y «Subir carpeta».
+- Contraste AA en los dos temas (paleta de Tailwind fijada en 0152); tamaño táctil mínimo de 44 × 44 px en el móvil **(propuesta local)**.
+- Anuncios para lectores de pantalla (`LiveAnnouncer`) del progreso y del fin de las subidas, de los errores y de los cambios de carpeta.
+- Etiquetas accesibles en los iconos; `lang="es"`.
+
+### 10.3 Idioma
+Solo español; todos los textos con `$localize` o `i18n` y un fichero de traducción `messages.es.xlf` (idioma de origen `es`). Fechas, tamaños y números con el formato de `es` **(decisión local)**.
+
+## 11. Estrategia de tests (ADR-0017)
+
+| Capa | Qué se prueba | Dónde |
+|---|---|---|
+| Unidad (Vitest) | Servicios de `shared/api`, *stores*, mapeo de Problem Details (todos los códigos de §6 tienen texto), cliente tus contra un servidor tus simulado (cortes, `409`, `404`, `401`, `Retry-After`), cola de subidas, decisión de conflictos (tabla de §5.1), validación de nombres y de rutas de orígenes por plataforma, saneado del nombre de descarga, *guards* por rol, reglas de estructura de §2.2 (sin `[innerHTML]` ni `bypassSecurityTrust*`) | `src/Web/devicecloud-pwa` |
+| E2E (Playwright, base de 0014) | Cada issue de pantalla, contra el servidor en contenedores, con datos creados por la API (usuarios, Espacios, ACEs, ficheros subidos con un cliente tus de pruebas en Node) | `tests/E2E` |
+| Accesibilidad | En cada pantalla de E5, `@axe-core/playwright` sin infracciones `serious` ni `critical` (WCAG 2.1 A y AA), en tema claro y oscuro (`colorScheme`), y recorridos con teclado de los flujos principales | `tests/E2E` |
+| Responsive | Proyectos de Playwright de escritorio (Chromium) y móvil (viewport de un Pixel) | `tests/E2E` |
+| Seguridad | Issue 0175: nombres de fichero con HTML y scripts, contenido HTML y SVG subido, cabeceras y CSP, tickets, caché del *service worker* sin datos de la API, fugas por listados, migas, búsqueda, ZIP, miniaturas y Problem Details | `tests/E2E` y `tests/Integration` |
+
+Cada issue de pantalla incluye sus escenarios de error y de permiso denegado en E2E.
+
+## 12. Seguridad del frontal
+
+| Amenaza | Mitigación |
+|---|---|
+| XSS por nombres de fichero, de carpeta, de usuario o de grupo | Solo interpolación de Angular (escapada); prohibidos `[innerHTML]` y `bypassSecurityTrust*` (test de 0152); CSP estricta de la PWA con **Trusted Types** (`require-trusted-types-for 'script'`, política de Angular) **(decisión local)** |
+| XSS por contenido subido (HTML, SVG) | Contenido servido con tipo deducido en el servidor, `nosniff`, CSP `sandbox` y `attachment` salvo la lista blanca ([storage.md §12.4](storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga)); la PWA nunca crea objetos locales ni `iframe` sin `sandbox` con ese contenido |
+| Robo del access token | Solo en memoria; nunca en la URL ni en el *service worker*. Los tickets de descarga dan acceso a un solo contenido, caducan pronto y se invalidan con la Sesión (Q88) |
+| CSRF | La API no usa cookies (solo `Authorization`); la cookie de E1 del flujo de autorización ya exige *antiforgery* |
+| Datos en caché tras cerrar sesión o en un equipo compartido | Sin `dataGroups`; *stores* en memoria que se vacían al cerrar sesión; miniaturas como objetos locales revocados |
+| Revelar la existencia de lo que no se puede leer | El servidor filtra y responde `404` (Q55, Q90); la PWA usa el mismo texto para `404` en todos los casos |
+| *Clickjacking* | CSP `frame-ancestors 'none'` en la PWA |
+| Abuso de la cola de subidas | Límites del servidor por usuario ([ingest.md §12](ingest.md#12-subida-interactiva-desde-la-pwa-e5)); concurrencia limitada en el cliente |
+
+**CSP de la PWA** (la sirve el Host, 0035; E5 la fija en 0152) **(decisión local; `style-src` corregido en la revisión del PR #12, N14)**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types angular angular#bundler`. `'unsafe-inline'` vale **solo para estilos**: Angular y el CDK (`Overlay`, posiciones de menús y diálogos, listas virtuales) ponen estilos en línea en los elementos, y un estilo no ejecuta código. Los **scripts** siguen estrictos: `script-src 'self'` sin `'unsafe-inline'` ni `'unsafe-eval'`, con Trusted Types; el build no inserta scripts en línea (sin el `onload` de `inlineCritical`, o con *nonce* si se activa).
+
+## 13. Dependencias abiertas
+
+| Pregunta | Efecto en la PWA |
+|---|---|
+| [Q85](../research/04-handoff-especificador.md#preguntas-abiertas) | Cliente tus propio (aplicado) frente a `tus-js-client` |
+| [Q88](../research/04-handoff-especificador.md#preguntas-abiertas) | Tickets de descarga para vídeo, audio, PDF, descargas y ZIP |
+| [Q89](../research/04-handoff-especificador.md#preguntas-abiertas) | Aviso «Hacerla actual» cuando una subida queda como Versión no actual |
+| [Q90](../research/04-handoff-especificador.md#preguntas-abiertas) | Mismo texto para «no existe» y «no tienes acceso» |
+| [Q91](../research/04-handoff-especificador.md#preguntas-abiertas) | Qué ajustes muestra la pantalla de ajustes |
+| [Q92](../research/04-handoff-especificador.md#preguntas-abiertas) | Disco del almacén de Blobs «no disponible» con el motor S3 |
+| [Q93](../research/04-handoff-especificador.md#preguntas-abiertas) | La PWA no calcula el hash de lo que sube |

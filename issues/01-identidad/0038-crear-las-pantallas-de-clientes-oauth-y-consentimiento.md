@@ -54,6 +54,7 @@ Escenario: redirect URI rechazada
 | E2E (Playwright) | Alta de cliente y flujo de consentimiento con un cliente OAuth de prueba |
 
 ## Notas de diseño
+- **Tecnología de UI** (decisión del usuario para E5, [ADR-0027](../../docs/adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md)): Tailwind CSS y el Angular CDK, sin librería de componentes; si [0152](../05-pwa/0152-crear-la-base-de-la-interfaz-con-tailwind-cdk-i18n-y-accesibilidad.md) ya existe, se usan sus componentes de `shared/ui`. El alcance de este issue no cambia.
 - Escapado de nombres alineado con la defensa ante inyección de ADR-0009.
 
 ## Definición de hecho

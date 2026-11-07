@@ -23,7 +23,7 @@
 | Árbol, Versiones, Blobs, cuotas y su reserva, papelera y GC | Storage, E2, a través de `IStorageIngestion`, `IStorageQueries` e `IDeviceRootProvisioning`. E4 amplía su contrato (§12.1, issues 0100–0103) |
 | Credencial y estado del Dispositivo (vinculación, revocación, `relink_required`) | Identity, E1 ([Q18](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Evaluación de permisos sobre Nodos | Authorization, E3 (`IAuthorizationService`) |
-| Pantallas de Jobs, Ejecuciones y confirmación de borrados masivos | E5. E4 deja la API |
+| Pantallas de Jobs, Ejecuciones y confirmación de borrados masivos | E5. E4 deja la API. **Especificado en E5**: [pwa.md](pwa.md); lo que E5 añade al servidor está en §14 |
 | Motor de backup del agente (escaneo, índice local, hash en el Dispositivo, cliente tus) y `DeviceCloud.Client` | E6 (PC) y E7 (Android). E4 fija el protocolo en [protocolo-backup.md](protocolo-backup.md) y los DTOs en `Shared/DeviceCloud.Contracts` |
 | Envío de avisos | Notifications, E9 (consume los eventos de §8.1) |
 | Tools MCP sobre Jobs | E8 (si se especifican) |
@@ -566,6 +566,8 @@ Las Versiones creadas por una Ejecución se auditan en Storage, una por Versión
 
 Expuestos por `IBackupSettings` (sección `Backup`), validados al arrancar.
 
+> **Desde E5** ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md)): `MassDeletionMaxFiles`, `MassDeletionMaxPercent` y `MassDeletionMinSourceFiles` son ajustes de negocio que se guardan en Settings y se editan desde la PWA; la configuración solo los siembra ([settings.md §2](settings.md#2-catálogo-de-ajustes)).
+
 | Ajuste | Por defecto | Rango | Origen |
 |---|---|---|---|
 | `ManifestBatchMaxEntries` | 1000 | 100–5000 | Usuario |
@@ -654,3 +656,41 @@ Un cambio aditivo: el resumen de `IIdentityQueries.GetDeviceSummaryAsync` incluy
 | [Q83](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: los borrados masivos pendientes solo los ve el propietario (0121); el superadmin y el admin gestor ven el contador `deletionPending` del informe |
 | [Q84](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: la consulta de las Ejecuciones activas con reserva por Espacio o usuario, para que el superadmin sepa cuáles cancelar, la especifica E5 con la pantalla de cuotas; E4 no cambia |
 | Spike S3 (0005, 0006) | Revisar los límites de tus y staging con la medición real (issue 0132) |
+| E5 (§14) | [Q84](../research/04-handoff-especificador.md#preguntas-abiertas) se especifica en §14.1; panel de salud en §14.2; formato de los orígenes en §14.3 |
+
+## 14. Ampliaciones de E5
+
+> **Ampliado por E5** (issues [0148](../../issues/05-pwa/0148-validar-el-formato-de-las-rutas-de-los-origenes-de-un-job.md), [0149](../../issues/05-pwa/0149-consultar-las-ejecuciones-activas-con-reserva-de-cuota.md) y [0150](../../issues/05-pwa/0150-exponer-los-datos-del-panel-de-salud.md)). Las pantallas de Jobs, Ejecuciones, informes y borrados masivos usan la API de §7.1 sin cambios ([pwa.md](pwa.md)).
+
+### 14.1 Ejecuciones activas con reserva de cuota (Q84)
+
+Decisión del usuario (Q84, 2026-11-07): consulta de las Ejecuciones activas con reserva de cuota por Espacio y por usuario, solo del superadmin en Sesión `Pwa`, en la pantalla de cuotas, con acceso a cancelar (Q82).
+
+- `GET /api/admin/backup/active-reservations?spaceId=&userId=` (como mucho uno de los dos; sin ninguno, todas). Solo superadmin en Sesión `Pwa`: `403 interactive_session_required` o `403 superadmin_required` (código común de E5, [settings.md §6](settings.md#6-casos-de-uso)), auditado como `backup.access.denied`. Un `admin` no la ve, tampoco para sus Espacios asignados (decisión del usuario: solo superadmin).
+- Caso de uso `ListActiveReservations`: pide a Storage las reservas `Active` del ámbito (`IStorageQueries.ListActiveQuotaReservationsByScopeAsync(spaceId?, userId?)`, aditivo, [storage.md §12.8](storage.md#128-cambios-de-contrato-y-api-de-e5)), se queda con las de titular `BackupRun` y las completa con la Ejecución (estado, Job, Dispositivo, inicio, última actividad) y los nombres del usuario y del Dispositivo (`IIdentityQueries`). Nunca devuelve `clientPath`.
+- Respuesta: `200 {items: [{runId, jobId, jobName, deviceId, deviceName, userId, userName, spaceId, spaceName, runState, startedAt, lastActivityAt, reservedBytes, remainingBytes, expiresAt}], totals: {remainingBytes}}`, ordenada por `remainingBytes` descendente. Una reserva cuya Ejecución ya terminó o no existe (la libera `ReconcileReservations` en su siguiente pasada, §6.12) aparece con `runState: "orphan"` y sin acción de cancelar **(decisión local)**.
+- Cancelar: la PWA usa `POST /api/backup/runs/{id}/cancel` (0127, Q82), que ya audita `backup.run.cancelled_by_superadmin` y libera la reserva. Cancelar no impide que el agente abra otra Ejecución (Q84): la pantalla lo recuerda y enlaza la cuota del Espacio o del usuario y la revocación del Dispositivo.
+- Consultar no se audita (lectura).
+
+### 14.2 Panel de salud: backups
+
+Decisión del usuario: panel de salud solo para el superadmin, sin réplica (E10 añade sus errores): disco del almacén de Blobs y del staging, trabajos de mantenimiento, últimos backups y Jobs atrasados por Dispositivo. Cada módulo expone su parte y la PWA las compone **(decisión local: sin un módulo de salud nuevo)**: Storage en [storage.md §12.7](storage.md#127-capacidad-del-almacén-de-blobs-panel-de-salud), Ingest en [ingest.md §12.11](ingest.md#1211-panel-de-salud-staging) y Backup aquí.
+
+- `GET /api/admin/health/backup?includeRevoked=false` (superadmin en Sesión `Pwa`, mismos `403`): `200 {devices: [{deviceId, deviceName, platform, status, userId, userName, lastContactAt?, jobs: [{jobId, name, enabled, lastRun?: {runId, state, startedAt, finishedAt?}, lastSuccessfulRunAt?, overdueSince?}]}], overdueJobs, maintenance: [{kind, lastRun?: {startedAt, finishedAt?, status}, running}]}`. Dispositivos de todos los usuarios (`IIdentityQueries.ListActiveDevicesAsync` y, con `includeRevoked`, también los revocados), ordenados por el Job atrasado más antiguo y después por `lastContactAt`.
+- Sin `clientPath` ni rutas. Lectura sin auditoría.
+- Fachada: `IBackupQueries` (§3.2) gana `GetHealthAsync()` (aditivo) para que el caso de uso no dependa del adaptador de entrada.
+
+### 14.3 Formato de las rutas de los orígenes
+
+Decisión del usuario: los orígenes de un Job son rutas del Dispositivo **escritas a mano** con validación de formato; el agente informa en la siguiente Ejecución si no existen; E6 y E7 podrán añadir un selector.
+
+- `CreateJob` y `UpdateJob` validan `ClientPath` según la **plataforma** del Dispositivo (`IIdentityQueries.GetDeviceSummaryAsync`) y responden `400 invalid_client_path` con `{source, platform}` **(reglas: decisión local)**:
+  - Común: de 1 a `PathMaxChars` (1024) caracteres; sin NUL ni caracteres de control; sin segmentos `.` ni `..`.
+  - `Windows`: absoluta con letra de unidad (`C:\…`) o UNC (`\\servidor\recurso\…`); sin `< > " | ? *` ni `:` fuera de la unidad; `\` o `/` como separador.
+  - `Linux`: absoluta (empieza por `/`).
+  - `Android`: absoluta (`/storage/…`, `/sdcard/…`) o URI `content://` del Storage Access Framework (para el selector de E7).
+- El servidor no sabe si la ruta existe: el agente lo informa al cerrar la Ejecución con la incidencia reservada `client_source_not_found` (gravedad `Error`, con el nombre del origen y sin la ruta), dentro de los `client_*` de §2.7. La anota [protocolo-backup.md §6](protocolo-backup.md#6-reglas-para-el-agente) para E6 y E7.
+- `ClientPath` sigue sin auditarse ni aparecer en eventos ni informes (§10).
+
+### 14.4 Eventos de Ingest
+`UploadCommitted` y `UploadFailed` ganan `Kind` (ingest.md §12.2); los manejadores de Backup ignoran los de `Kind = Interactive`.

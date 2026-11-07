@@ -1,6 +1,6 @@
 # Módulo Storage
 
-Épica: **E2 Almacenamiento** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0004](../adr/0004-versionado-en-dominio-cas.md), [0021](../adr/0021-politica-de-versionado-por-espacio-con-override.md), [0005](../adr/0005-motor-s3-puerto-blobstore.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0012](../adr/0012-protocolo-subida-tus.md), [0013](../adr/0013-motor-backup-incremental.md), [0014](../adr/0014-cifrado.md), [0017](../adr/0017-estrategia-testing.md), [0019](../adr/0019-export-disco-externo.md) · Issues: [02-almacenamiento](../../issues/README.md#e2-almacenamiento-02-almacenamiento)
+Épica: **E2 Almacenamiento** (ampliado por E4 en §2.7 y §6.15, y por E5 en §12) · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0004](../adr/0004-versionado-en-dominio-cas.md), [0021](../adr/0021-politica-de-versionado-por-espacio-con-override.md), [0005](../adr/0005-motor-s3-puerto-blobstore.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0012](../adr/0012-protocolo-subida-tus.md), [0013](../adr/0013-motor-backup-incremental.md), [0014](../adr/0014-cifrado.md), [0017](../adr/0017-estrategia-testing.md), [0019](../adr/0019-export-disco-externo.md) · Issues: [02-almacenamiento](../../issues/README.md#e2-almacenamiento-02-almacenamiento)
 
 > Este documento es el contrato del módulo para la épica E2. Las decisiones que no salen de los ADRs ni de las decisiones del usuario están marcadas como **(decisión local)** y se listan en el PR. Las dudas abiertas enlazan a la tabla de [04-handoff-especificador.md](../research/04-handoff-especificador.md#preguntas-abiertas).
 
@@ -25,14 +25,14 @@
 |---|---|
 | ACL heredable, grupos, admin delegado (`AdminAssignment`) y evaluación definitiva de `Can(principal, acción, Nodo)` | Authorization, E3. E2 usa una política provisional detrás del mismo puerto (§5.1, [Q37](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | Sesiones tus, staging, verificación del hash de la subida, manifiestos, Jobs y Ejecuciones | Ingest y Backup, E4. Storage les ofrece la fachada `IStorageIngestion` (§3.3) |
-| Explorador, historial de Versiones, papelera y administración de Espacios y cuotas en la PWA | E5 (E2 no tiene pantallas) |
+| Explorador, historial de Versiones, papelera y administración de Espacios y cuotas en la PWA | E5 (E2 no tiene pantallas). **Especificado en E5**: [pwa.md](pwa.md); lo que E5 añade al servidor está en §12 |
 | Tools MCP sobre el árbol (`delete_node`, `restore_version`…) y confirmación con MRTR | E8 |
 | Avisos al usuario (cuota al 80 %, disco lleno) | Notifications, E9 (Storage solo publica `QuotaThresholdReached`) |
 | Export a disco externo y réplica | E10 y E11 (consumen eventos y fachadas de Storage) |
 | El Dispositivo como principal: credencial y estado (vinculación, revocación, `relink_required`) | Identity, E1. Lo operativo (Jobs, Ejecuciones, última conexión) es de Backup, E4; Storage solo guarda el `DeviceRoot` como Nodo y se comunica con ambos por `Contracts` ([Q18](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
-| Mover Nodos entre Espacios distintos | E5 ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta: se permitirá como movimiento atómico de metadatos; E2 responde `409 cross_space_move_not_supported`) |
+| Mover Nodos entre Espacios distintos | E5 ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta: se permitirá como movimiento atómico de metadatos; E2 responde `409 cross_space_move_not_supported`). **Especificado en E5**: §12.1 |
 | Consulta y retención de la auditoría | Audit, E3 |
-| Edición de los ajustes desde la PWA | Settings, con la administración de E5 ([Q17](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
+| Edición de los ajustes desde la PWA | Settings, con la administración de E5 ([Q17](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta). **Especificado en E5**: [settings.md](settings.md) y §12.9 |
 
 ### Términos del módulo
 
@@ -113,7 +113,7 @@ Correspondencia con la [arquitectura §3](../research/03-arquitectura-propuesta.
 | Un `File` no tiene hijos. Un `DeviceRoot` no contiene otro `DeviceRoot` (`device_root_nesting`) **(decisión local)** | `Node` |
 | Unicidad de nombre: (`ParentId`, `NormalizedName`) entre Nodos `Active` (`name_conflict`). Un Nodo en la papelera no bloquea el nombre | `Node` + índice parcial |
 | Profundidad máxima `MaxNodeDepth` (128 por defecto) para acotar `NodeClosure` (`max_depth_exceeded`) **(decisión local)** | `TreePolicy` |
-| Mover: el destino es `Folder` o `DeviceRoot` activo del **mismo Espacio** (`cross_space_move_not_supported` en E2; mover entre Espacios se especifica en E5, [Q38](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta), no es el propio Nodo ni un descendiente (`invalid_move`) | `TreePolicy` (con los ancestros del destino) |
+| Mover: el destino es `Folder` o `DeviceRoot` activo del **mismo Espacio** (`cross_space_move_not_supported` en E2; mover entre Espacios se especifica en E5, [Q38](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta), no es el propio Nodo ni un descendiente (`invalid_move`). **Desde E5** el destino puede estar en otro Espacio con las reglas de §12.1 | `TreePolicy` (con los ancestros del destino) |
 | Mover y renombrar solo cambian `ParentId`, `Name`/`NormalizedName` y `NodeClosure`; nunca tocan Versiones ni Blobs | `INodeRepository.MoveAsync` |
 | Un Nodo `Trashed` no admite hijos nuevos, Versiones nuevas, mover ni renombrar (`node_in_trash`). Se garantiza también con operaciones concurrentes mediante el protocolo de bloqueo de §6.4 | `Node` + bloqueos de fila (§6.4) |
 | Las Versiones nuevas no cambian el `Name` del `File` (se conserva el de la primera subida aunque cambien mayúsculas) **(decisión local)** | `Node` |
@@ -518,10 +518,10 @@ Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` 
 | `SetSpaceVersioning` | `spaceId`, `enabled`, `maxVersions?`, `maxAgeDays?`, `confirm?` | - | `invalid_policy`, `confirmation_required` (con `affectedVersions`) | `admin` sobre el Nodo raíz |
 | `DeleteSpace` | `spaceId`, `confirmName` | - (estado `Deleting`; la purga sigue en segundo plano) | `space_not_found`, `confirmation_mismatch`, `personal_space_in_use`, `space_deleting`, `space_not_manageable` | Global (decisión del usuario en [Q48](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta: propuesta de 0068) |
 | `EnsurePersonalSpace` | `userId` | Espacio personal (idempotente) | `owner_not_found` | Sistema (evento `UserCreated`, reconciliación) |
-| `GetNode` | `nodeId` | Nodo, ruta (migas), Versión actual, política efectiva | `node_not_found` | `read` |
-| `ListChildren` | `nodeId`, `cursor?`, `limit?` | Página de hijos activos con resumen de su Versión actual | `node_not_found`, `not_a_folder` | `read` |
+| `GetNode` | `nodeId` | Nodo, ruta (migas), Versión actual, política efectiva | `node_not_found` | `read`. **E5**: migas recortadas (§12.2) |
+| `ListChildren` | `nodeId`, `cursor?`, `limit?` | Página de hijos activos con resumen de su Versión actual | `node_not_found`, `not_a_folder` | `read`. **E5**: solo los hijos con `read` (§12.2) |
 | `CreateFolder` | `parentId`, `name` | Nodo `Folder` | `node_not_found`, `parent_not_folder`, `node_in_trash`, `invalid_name`, `name_conflict`, `max_depth_exceeded` | `write` sobre el padre |
-| `MoveNode` / `RenameNode` | `nodeId`, `parentId?`, `name?`, `confirm?` | - | `node_not_found`, `invalid_name`, `name_conflict`, `invalid_move`, `parent_not_folder`, `cross_space_move_not_supported`, `root_node_immutable`, `device_root_nesting`, `max_depth_exceeded`, `node_in_trash`, `confirmation_required` (política más estricta en el destino, con `affectedVersions`) | `move` sobre el Nodo; además `write` sobre el destino al mover |
+| `MoveNode` / `RenameNode` | `nodeId`, `parentId?`, `name?`, `confirm?` | - | `node_not_found`, `invalid_name`, `name_conflict`, `invalid_move`, `parent_not_folder`, `cross_space_move_not_supported`, `root_node_immutable`, `device_root_nesting`, `max_depth_exceeded`, `node_in_trash`, `confirmation_required` (política más estricta en el destino, con `affectedVersions`). **E5** (§12.1): entre Espacios, sin `cross_space_move_not_supported` y con `move_requires_superadmin`, `device_root_cross_space_move`, `move_too_large`, `purge_in_progress`, `space_deleting` y `quota_exceeded` | `move` sobre el Nodo; además `write` sobre el destino al mover |
 | `EnsureDeviceRoot` | `deviceId`, `parentNodeId?` | `DeviceRoot` (idempotente por Espacio) | `device_not_found`, `node_not_found`, `parent_not_folder`, `device_root_nesting`, `device_root_in_trash` | Sistema (evento `DeviceLinked`); con `parentNodeId` (E4): `backup.manage` sobre el padre |
 | `StoreBlob` | `sha256`, contenido, `size` | `Stored` / `AlreadyPresent` | `hash_mismatch`, `blob_unavailable` (reintentable) | Interno (llamado por Ingest tras autorizar la subida) |
 | `CommitVersion` | `parentNodeId`, `name`, `sha256`, `size`, `sourceMTime`, `deviceId?` | `Created` / `Unchanged` / `Superseded` | `node_not_found`, `name_conflict` (existe un `Folder`), `node_in_trash`, `blob_unavailable`, `quota_exceeded` | `write` sobre el padre |
@@ -780,6 +780,8 @@ Constantes en `Storage.Contracts` (`StorageAuditActions`). Todas llevan principa
 
 Expuestos por `IStorageSettings`, leídos de configuración (sección `Storage`) y validados al arrancar (un valor fuera de rango impide arrancar el Host).
 
+> **Desde E5** ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md), §12.9): `DefaultVersioning`, `DefaultTrashDays` y `DefaultUserQuotaBytes` son ajustes de negocio que se guardan en Settings y se editan desde la PWA; la configuración solo los siembra. El resto de esta tabla sigue en configuración.
+
 | Ajuste | Por defecto | Rango | Origen |
 |---|---|---|---|
 | `DefaultVersioning` (`Enabled`, `MaxVersions`, `MaxAgeDays`) | `true`, 10, 90 | 1–1000, 1–3650 | Usuario (Q7) |
@@ -836,6 +838,8 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 
 No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IStorageIngestion`. Los tests de E2 crean Versiones con la fachada (harness de integración) **(decisión local)**.
 
+**Cambios de E5** en esta tabla (§12.8): `GET /api/nodes/{id}/children` filtra por `read`; `path` de `GET /api/nodes/{id}` admite `{hidden: true}`; `PATCH /api/nodes/{id}` mueve entre Espacios; las lecturas sin `read` responden `404` (Q90); nuevos `GET /api/nodes/{id}/search`, `POST /api/nodes/{id}/content-tickets`, `GET /api/content/{ticket}`, `POST /api/nodes/{id}/zip-tickets` y `POST /api/nodes/{id}/path-lookup`. La PWA sube por tus a través de Ingest ([ADR-0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md)).
+
 ### 9.3 Usuarios, cuotas y mantenimiento
 
 | Método y ruta | Request | Respuesta | Errores |
@@ -863,7 +867,7 @@ MCP: E2 no expone tools. Las de ADR-0009 sobre el árbol (`list_nodes`, `get_ver
 | Propiedades del GC | **Modelo con operaciones concurrentes** (reservar, PUT y confirmar Blob, confirmar Versión, purgar, retención, mark, sweep, reservas abandonadas, objetos sueltos, avance del reloj), incluido el intercalado explícito sweep/PUT de §6.9 contra la implementación real con PostgreSQL (Testcontainers) y el adaptador FileSystem: nunca se borra un Blob referenciado, toda Versión confirmada sigue siendo legible, todo huérfano pasada la gracia acaba borrado | `tests/Integration` (CsCheck o FsCheck) |
 | Integración | Repositorios y migraciones con PostgreSQL; unicidad de nombres y `NodeClosure` bajo concurrencia; protocolo de bloqueo y orden global de §6.4 (alta de Versión o creación de carpeta contra envío a la papelera, mover contra papelera, restaurar contra purga, alta de Versión contra purga, retención, purga y mark solapados) sin `500` y con reintento ante `40P01`; contadores de uso con commits concurrentes (sin superar la cuota); flujos HTTP con `WebApplicationFactory` + PostgreSQL + FileSystem; trabajos de mantenimiento; manejadores de eventos de Identity | `tests/Integration` |
 | Arquitectura | `Storage.Domain` sin EF Core ni ASP.NET Core; Storage solo usa `Identity.Contracts`, `Audit.Contracts` y `Authorization.Contracts` de otros módulos; la autorización provisional solo usa `Storage.Contracts` e `Identity.Contracts`; los adaptadores de BlobStore solo referencian Storage | `tests/Architecture.Tests` |
-| E2E | Ninguno en E2 (sin pantallas). E5 cubre el explorador | - |
+| E2E | Ninguno en E2 (sin pantallas). E5 cubre el explorador ([pwa.md §11](pwa.md#11-estrategia-de-tests-adr-0017)); los tests de servidor de E5 están en §12.10 | - |
 
 ## 11. Dependencias abiertas
 
@@ -874,3 +878,149 @@ MCP: E2 no expone tools. Las de ADR-0009 sobre el árbol (`list_nodes`, `get_ver
 | [Q24](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta en E3: los `scopeNodeIds` de un Token se evalúan en E2 (§5.1) y su validación en la emisión la añade el issue 0088 |
 | E4 ([backup.md §12.1](backup.md#121-storage-issues-01000103)) | Amplía el contrato con las reservas de cuota (§2.7, §6.15) y las consultas del protocolo de backup (§3.3), en los issues 0100–0103. [Q71](../research/04-handoff-especificador.md#preguntas-abiertas) (prueba de posesión de `link`, [ADR-0026](../adr/0026-link-solo-con-prueba-de-posesion.md)) y [Q80](../research/04-handoff-especificador.md#preguntas-abiertas) (garantía de la reserva) están resueltas tal como se aplicaron |
 | P1 y P2 del issue 0001 | Semántica de "no encontrado" y listado del motor: se mantiene la propuesta hasta que S1 concluya ([Q46](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta con esa condición) |
+| E5 (§12) | Mover entre Espacios ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas)), filtrado por `read` ([Q55](../research/04-handoff-especificador.md#preguntas-abiertas)), búsqueda, tickets de descarga, ZIP, conflictos de nombre y capacidad del almacén. Abiertas: [Q86](../research/04-handoff-especificador.md#preguntas-abiertas) (anti-blanqueo al mover), [Q87](../research/04-handoff-especificador.md#preguntas-abiertas) (`delete` en el origen), [Q88](../research/04-handoff-especificador.md#preguntas-abiertas) (tickets), [Q89](../research/04-handoff-especificador.md#preguntas-abiertas) (Versión más antigua desde la PWA), [Q90](../research/04-handoff-especificador.md#preguntas-abiertas) (`404` frente a `403`) y [Q92](../research/04-handoff-especificador.md#preguntas-abiertas) (capacidad con S3), con la propuesta aplicada de forma provisional |
+
+## 12. Ampliaciones de E5
+
+> **Ampliado por E5** (issues [0139](../../issues/05-pwa/0139-filtrar-listados-y-recortar-migas-por-permiso-de-lectura.md)–[0145](../../issues/05-pwa/0145-resolver-conflictos-de-nombre-al-crear-versiones-y-consultar-rutas.md), [0150](../../issues/05-pwa/0150-exponer-los-datos-del-panel-de-salud.md), [0173](../../issues/05-pwa/0173-probar-los-intercalados-del-movimiento-entre-espacios.md) y [0176](../../issues/05-pwa/0176-medir-el-rendimiento-de-listados-filtrados-busqueda-y-zip.md)). Decisiones del usuario para E5 (2026-11-07): mover entre Espacios ([Q38](../research/04-handoff-especificador.md#preguntas-abiertas)), filtrar y recortar por `read` ([Q55](../research/04-handoff-especificador.md#preguntas-abiertas)), búsqueda por nombre con índice trigram, descarga de carpetas en ZIP, vista previa con el contenido servido de forma segura y conflictos de nombre al subir desde la PWA ([ADR-0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md)). Lo que no sale de esas decisiones está marcado como **(decisión local)** o **propuesta local**.
+
+### 12.1 Mover Nodos entre Espacios (Q38)
+
+Sustituye a `409 cross_space_move_not_supported` de E2 (§2.2): `PATCH /api/nodes/{id}` con un `parentId` de otro Espacio mueve el subárbol. Sigue siendo un **movimiento atómico de metadatos**: no toca Blobs ni Versiones.
+
+**Reglas** (decisión del usuario salvo lo marcado):
+1. **Permisos**: `move` sobre el Nodo y `write` sobre el destino, como dentro de un Espacio (Q54).
+2. **`DeviceRoot`**: no se mueven entre Espacios un `DeviceRoot` ni un Nodo que esté dentro de un `DeviceRoot`. Tampoco un Nodo que **contenga** un `DeviceRoot`, porque lo arrastraría **(consecuencia aplicada por el agente)**. → `409 device_root_cross_space_move`. Dentro del mismo Espacio no cambia nada (Q44).
+3. **Anti-blanqueo** (regla 4 de [ADR-0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md), restricción de Q38): un admin no puede sacar un subárbol de un Espacio que alcanza por asignación hacia uno que conserve por otra vía. Regla aplicada, **pendiente de confirmación ([Q86](../research/04-handoff-especificador.md#preguntas-abiertas))**: si la decisión de `move` sobre el Nodo tiene base `AdminAssignment`, el Espacio destino debe tener **el mismo propietario actual** que el de origen; si no, `403 move_requires_superadmin`. Cubre los dos casos de Q38 (destino propio del admin o de un usuario que tiene asignado) y también un destino ajeno donde el admin tenga `write` por ACL. El superadmin (base `Superadmin`, solo en `Pwa`) puede mover, auditado. Quien mueve con base `Owner` o `Acl` no tiene esta restricción.
+4. **Cuota**: el **tamaño lógico del subárbol** (`S` = suma de `Size` de todas las Versiones de sus Nodos, también los que están en la papelera, que siguen contando, §2.6) tiene que caber en el Espacio destino: `UsedBytes + ReservedBytes + S ≤ QuotaBytes` de `UsageCounter(Space, destino)`. Si no, `507 quota_exceeded` con `scope = space`, `requiredBytes` y `availableBytes`. Si cabe, en la **misma transacción** se resta `S` del contador del Espacio de origen y se suma al del destino. La **cuota de usuario no cambia** (cada Versión sigue contando para quien la subió). La cuota se comprueba también para el superadmin **(decisión local)**. Los umbrales del 80 % y el 100 % se recalculan en los dos contadores (§2.6).
+5. **Reservas de cuota (E4)**: ninguna reserva se mueve. Las Ejecuciones de backup escriben bajo `DeviceRoot`, que no se mueven entre Espacios, así que ninguna reserva activa queda ligada a Nodos que cambien de Espacio.
+6. **Versionado y papelera**: si la política de versionado efectiva en el destino es más estricta, o si el destino tiene menos `TrashDays` y el subárbol tiene Nodos en la papelera que caducarían antes **(lo segundo: decisión local)**, la petición sin `confirm` responde `409 confirmation_required` con `affectedVersions` y `affectedTrashedNodes`, y no cambia nada (mismo criterio que §2.5).
+7. **Lo que viaja**: las ACEs del Nodo y de su subárbol, sus marcas «sin herencia» y sus overrides de versionado (todos ligados al `NodeId`). Lo heredado pasa a ser lo del destino (authorization.md §5.3). Los admins asignados al Espacio de origen dejan de alcanzar el subárbol y los del destino pasan a alcanzarlo.
+8. **Tamaño máximo**: como mucho `CrossSpaceMoveMaxNodes` Nodos (100 000, **propuesta local**, configuración) → `409 move_too_large`, para que una sola transacción no bloquee un árbol enorme.
+9. **Purga en curso**: si el subárbol contiene una raíz de papelera con `PurgeStartedAt` → `409 purge_in_progress` **(decisión local)**, para que un lote de purga no descuente del contador de un Espacio que ya no es el suyo.
+10. Un Espacio de origen o destino en `Deleting` → `409 space_deleting`.
+
+**Flujo** (una transacción, orden global de §6.4):
+1. Autorización antes de la transacción: `move` sobre el Nodo (guardando la base de la decisión) y `write` sobre el destino; regla 3.
+2. Nivel 1: `LockTreeAsync` de **los dos** Espacios, en orden ascendente de `SpaceId`.
+3. Nivel 2: filas `Space` de los dos con `FOR SHARE`, en orden de `Id`; ambos `Active`.
+4. Nivel 3: subárbol de origen `FOR UPDATE` y destino `FOR SHARE` con `LockNodesInOrderAsync`. Bajo los bloqueos se repiten las comprobaciones de §6.4 (destino activo, no descendiente, nombre, profundidad), las reglas 2, 8 y 9, y se calcula `S` con una sola consulta sobre las Versiones del subárbol: con los Nodos bloqueados no pueden entrar Versiones nuevas (`CommitVersion` bloquea el `File` y su padre).
+5. Regla 6 (`confirmation_required`).
+6. Nivel 5: los dos `UsageCounter(Space)` en orden de clave: `TryAddAsync(destino, S)` con la regla de admisión de §2.7 (si no cabe, `quota_exceeded` y se deshace) y `SubtractAsync(origen, S)`.
+7. `UPDATE Node SET SpaceId = destino` de todo el subárbol, reescritura de `NodeClosure` (§6.4) y `ParentId`/`Name`.
+8. Tras el commit: `NodeMoved` con `OldSpaceId` y `NewSpaceId` (campos nuevos y aditivos), `QuotaThresholdReached` si aplica, auditoría `storage.node.moved` con `SpaceId` = origen y `Details = {crossSpace: true, fromSpaceId, toSpaceId, movedNodes, bytes}`, más una segunda entrada `storage.node.moved_in` con `SpaceId` = destino, para que la vean los admins de los dos Espacios (authorization.md §8.4) **(decisión local)**, y, con base `Superadmin`, `storage.superadmin.access`.
+
+**Requisito para el resto de Storage** **(decisión local)**: hasta E5 el Espacio de un Nodo era inmutable. Desde E5, toda operación que cargue o descargue un contador (`CommitVersion`, restaurar, borrar una Versión, retención, purga) y `ReserveQuotaAsync` leen el `SpaceId` del Nodo **después** de bloquearlo, no antes. Lo comprueba 0173.
+
+**Consecuencia documentada** (decisión del usuario: `move` + `write`): quien tiene `move` sobre un subárbol ajeno y `write` en un Espacio suyo puede llevárselo, y el propietario de origen deja de tenerlo (como dentro de un Espacio con Q54, ahora además con el contenido). `move` se concede con cuidado (solo las plantillas Editor y Gestor). Si además debería exigirse `delete` en el origen queda en [Q87](../research/04-handoff-especificador.md#preguntas-abiertas).
+
+### 12.2 Listados filtrados, migas recortadas y `404` en lecturas sin acceso (Q55)
+
+Decisión del usuario: el servidor oculta en los listados los hijos sin `read` y las migas muestran «…» en lugar de los antepasados que no se pueden leer. A lo compartido se llega por «Compartido conmigo» (`GET /api/me/shared`, issue 0087). Sustituye a lo dicho en authorization.md §5.3 («E3 no cambia los listados»).
+
+- **`ListChildren`** devuelve solo los hijos activos sobre los que el principal tiene `read`, evaluados con `IAuthorizationQueries.AuthorizeManyAsync` (0094). **Atajo** **(decisión local)**: si la decisión de `read` sobre la carpeta tiene base `Owner`, `Superadmin` o `AdminAssignment`, todos los hijos son legibles (esas bases cubren el Espacio entero, son inmunes a `deny` y la carpeta ya pasó los filtros de Token o Dispositivo, cuyo alcance es un subárbol) y no se evalúan uno a uno.
+- **Paginación**: el cursor sigue siendo por `NormalizedName`. El servidor lee candidatos por bloques de `limit`, filtra y sigue hasta reunir `limit` visibles o haber examinado `ListFilterMaxScan` candidatos (5000, **propuesta local**); entonces devuelve lo reunido (quizá menos de `limit`, o ninguno) con `nextCursor` apuntando al último examinado. La respuesta no dice cuántos se ocultaron.
+- **Migas** (`GET /api/nodes/{id}`): `path` lleva cada antepasado legible como `{id, name}` y sustituye cada tramo consecutivo de antepasados sin `read` por un único `{hidden: true}`, sin id ni nombre **(formato: decisión local)**. `parentId` es `null` si el padre no es legible. El propio Nodo tiene que ser legible (si no, `404`).
+- **Papelera**: `GET /api/spaces/{id}/trash` ya filtra cada entrada por `read`; desde E5, su `originalPath` se recorta con la misma regla.
+- **Búsqueda** (§12.3), **ZIP** (§12.5) y miniaturas siguen la misma regla: nada que el principal no pueda leer aparece por su nombre ni por su ruta.
+- **`404` en lugar de `403`** (aplicado, **pendiente de confirmación: [Q90](../research/04-handoff-especificador.md#preguntas-abiertas)**): en los endpoints de Nodos, de contenido, de miniaturas, de Versiones y de la papelera, si al principal se le deniega la acción **y además no tiene `read`** sobre el Nodo, la respuesta es `404 node_not_found` (o `404 version_not_found`), la misma que si no existiera. Si tiene `read` pero no la acción, `403 node_action_denied`, como hasta ahora. `GET /api/spaces/{id}` sin `read` sobre el Nodo raíz responde `404 space_not_found`. La auditoría `storage.access.denied` se sigue registrando con el motivo real. Las operaciones globales de Espacios y usuarios (`space_not_manageable`, `user_not_manageable`) no cambian.
+- **Rendimiento**: con el atajo, el coste solo aparece para quien accede por ACL o con un Token. Lo mide 0176 sobre los objetivos de 0094 (lote de 500 hijos ≤ 100 ms p95); si no se cumplen, se reabre [Q56](../research/04-handoff-especificador.md#preguntas-abiertas) (caché global).
+
+### 12.3 Búsqueda por nombre
+
+Decisión del usuario: búsqueda por nombre («contiene») dentro de un Espacio o de una carpeta, con un índice trigram de PostgreSQL y resultados filtrados por `read`; sin búsqueda de contenido.
+
+- `GET /api/nodes/{id}/search?q=&cursor=&limit=`: busca en los descendientes activos del Nodo `id` (para todo un Espacio, su Nodo raíz). Exige `read` sobre `id` (regla del `404` de §12.2).
+- `q` se normaliza como `NormalizedName` (NFC y mayúsculas invariantes, §2.3) y se busca con «contiene» sobre `NormalizedName`, con los comodines de `LIKE` (`%`, `_`) y el carácter de escape escapados. Longitud de 3 a 100 caracteres tras normalizar (`400 search_query_too_short` / `400 search_query_too_long`): con menos de 3 el índice trigram no ayuda **(propuesta local)**.
+- Índice: migración con `CREATE EXTENSION IF NOT EXISTS pg_trgm` (extensión de confianza desde PostgreSQL 13: la crea el propietario de la base sin ser superusuario; incluida en la imagen oficial) y un índice GIN `gin_trgm_ops` sobre `Node.NormalizedName`, parcial para `State = Active`. El subárbol se acota con `NodeClosure (AncestorId = id)`.
+- Orden por (`NormalizedName`, `Id`) con cursor; `limit` ≤ 100. Filtro de `read` igual que en `ListChildren` (con su atajo); como mucho `SearchMaxScan` candidatos examinados por petición (2000, **propuesta local**), con página parcial y `nextCursor`.
+- Cada resultado: `{id, kind, name, parentId?, path, current?: {size, uploadedAt}}`, con `path` desde el Nodo `id` hasta el padre del resultado, recortado como las migas.
+- Las búsquedas no se auditan (son lecturas), salvo el acceso del superadmin a Espacios ajenos (`storage.superadmin.access`, agregado).
+
+### 12.4 Contenido servido de forma segura y tickets de descarga
+
+Decisión del usuario: el contenido de usuario se sirve de forma que un HTML o un SVG subido no ejecute nada en el origen de la PWA (CSP restrictiva, `nosniff`, `Content-Disposition` adecuado). La PWA guarda el access token solo en memoria, así que un `<video>`, un `<audio>`, el visor de PDF del navegador o una descarga no pueden enviar la cabecera `Authorization`. Para ellos, Storage emite **tickets de descarga** (aplicado, **pendiente de confirmación: [Q88](../research/04-handoff-especificador.md#preguntas-abiertas)**).
+
+**Término**: un **ticket de descarga** es un identificador aleatorio de un solo propósito que da acceso de solo lectura a **un** contenido (una Versión de un `File`, o un ZIP preparado) durante poco tiempo, ligado a la Sesión que lo pidió. No es un Token: no tiene scopes, no sirve para otra cosa y no se guarda en la base de datos.
+
+- `POST /api/nodes/{id}/content-tickets` `{versionId?, disposition: inline|attachment}` (solo Sesión `Pwa`; si no, `403 interactive_session_required`): exige `read` (Versión actual) o `history` (anterior), con la regla del `404`. Responde `201 {url: "/api/content/<ticket>", disposition, contentType, expiresAt}`. Si se pide `inline` para un tipo que no está en la lista blanca, el ticket se emite como `attachment`.
+- **Ticket**: 256 bits de `RandomNumberGenerator` en base64url. Se guarda solo su SHA-256 en un almacén **en memoria** (`IContentTicketStore`; el servidor es un único proceso; un reinicio los invalida) con el principal, la Sesión, el Nodo, la Versión, la disposición, el tipo, la fecha de creación y el último uso **(decisión local)**. Caducidad: `ContentTicket:IdleTimeout` sin uso (10 min) y `ContentTicket:MaxLifetime` desde su creación (8 h), **propuestas locales**. Como mucho `ContentTicket:MaxPerSession` (256) por Sesión; al superarlo se descarta el más antiguo.
+- `GET|HEAD /api/content/{ticket}` (sin cabecera `Authorization`: el ticket es la credencial): busca el ticket en tiempo constante; si no existe o caducó, `404 content_ticket_invalid`. En **cada** petición vuelve a comprobar que la Sesión sigue activa (`IIdentityQueries.IsSessionActiveAsync`, aditivo en E5, [identity.md §12](identity.md#12-ampliaciones-de-e5)) y vuelve a autorizar `read` o `history` con el principal guardado (si se deniega, `404 content_ticket_invalid` y el ticket se borra). Así una revocación de la Sesión o de una ACE corta también una reproducción en curso en su siguiente petición de rango. Admite `Range` (`206`, `416`), `If-Range` y `ETag` = hash.
+- **Tipos inline** (lista blanca, **decisión local**): el tipo se deduce de los **primeros bytes del Blob** en el servidor (nunca del nombre ni de lo que diga el cliente): JPEG, PNG, GIF, WebP; PDF (`%PDF-`); MP4/MOV/M4A (`ftyp`), WebM/Matroska, Ogg, MP3, WAV y FLAC. SVG, HTML, XML y cualquier otro tipo se sirven siempre como `application/octet-stream` con `attachment`.
+- **Cabeceras** en `GET /api/content/{ticket}` y en `GET /api/nodes/{id}/content` (que sigue existiendo con `Authorization` para clientes de API):
+  - `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer`, `Cache-Control: private, no-store`.
+  - `Content-Security-Policy: default-src 'none'; frame-ancestors 'self'; sandbox` para todo, **salvo** el PDF inline, que va sin `sandbox` porque algunos visores de PDF de los navegadores no funcionan en un documento aislado; el PDF se sirve con su tipo deducido de los bytes y `nosniff`, así que no se interpreta como HTML. Si un navegador objetivo no muestra el PDF, se descarga; no se relaja la CSP sin preguntar.
+  - `Content-Disposition: inline|attachment; filename="<ASCII>"; filename*=UTF-8''<codificado>`. El nombre ASCII sustituye por `_` los caracteres no ASCII, las comillas, `\`, `/`, `;` y los de control (incluidos CR y LF), para que un nombre de fichero no pueda inyectar cabeceras.
+- La ruta `/api/content/*` se **redacta** en los logs y en las trazas (sin el ticket), con la misma convención que los secretos de 0011 **(decisión local)**.
+- Las miniaturas (`GET /api/nodes/{id}/thumbnail`) son WebP generados por el servidor: la PWA las pide con `Authorization` y las muestra como objeto local. Llevan `nosniff` y `image/webp`.
+
+### 12.5 Descarga de carpetas en ZIP
+
+Decisión del usuario: ZIP **sin compresión** en **streaming** con los ficheros legibles; límite configurable; para más, el export de [ADR-0019](../adr/0019-export-disco-externo.md) (E10).
+
+- `POST /api/nodes/{id}/zip-tickets` (Sesión `Pwa`) sobre un `Folder`, `DeviceRoot` o Nodo raíz con `read` (regla del `404`): recorre el subárbol por niveles en una transacción de solo lectura `REPEATABLE READ`, con la regla de §12.2: solo entra en las carpetas legibles e incluye los `File` activos legibles con su Versión actual. Para en cuanto supera `Storage:Zip:MaxFiles` (10 000) o `Storage:Zip:MaxBytes` (20 GiB), **propuestas locales** del usuario, ajustes de negocio ([settings.md §2](settings.md#2-catálogo-de-ajustes)): `413 zip_too_large` con `{fileCount, totalBytes, maxFiles, maxBytes}` (los dos primeros como «al menos») y la sugerencia del export. Si cabe, emite un ticket de tipo ZIP con la lista preparada (rutas, hashes, tamaños y fechas), de **un solo uso** y que caduca si no empieza en `Zip:StartTimeout` (60 s) **(decisión local)**. Responde `201 {url, fileCount, totalBytes, expiresAt}`.
+- `GET /api/content/{ticket}` de un ticket ZIP: `application/zip`, `attachment; filename="<carpeta>.zip"`, sin `Range`. Escribe con `System.IO.Compression.ZipArchive` sobre el cuerpo de la respuesta (flujo no posicionable: descriptores de datos), `CompressionLevel.NoCompression`, nombres en UTF-8 y Zip64 cuando haga falta; sin dependencias nuevas. Para cada fichero, `IBlobStore.OpenReadAsync` y copia. Las carpetas legibles vacías van como entradas de directorio. La fecha de cada entrada es `SourceMTime`, limitada al rango de fechas del formato.
+- **Nombres dentro del ZIP**: cada segmento sale de un nombre de Nodo (sin `/`, `.` ni `..`, §2.3), pero E2 admite `\` y otros caracteres no válidos en Windows. Para que extraer el ZIP no pueda escribir fuera de la carpeta destino, se sustituyen por `_` los caracteres `\ / : * ? " < > |` y los de control, se quitan puntos y espacios finales, se antepone `_` a los nombres reservados de Windows (`CON`, `NUL`, `COM1`…) y las colisiones tras sustituir reciben ` (n)` **(decisión local)**.
+- **Límites de concurrencia** (configuración, **propuestas locales**): `Zip:MaxConcurrentPerUser` (2) y `Zip:MaxConcurrentGlobal` (4) descargas a la vez → `429 too_many_zip_downloads` con `Retry-After`, al pedir el ticket y al empezar a escribir.
+- **Coherencia**: la lista se fija al preparar el ticket. Un Blob no se borra mientras tenga referencias y, tras perderlas, hasta pasada la gracia del GC (7 días, §6.9), así que lo listado sigue legible durante la descarga. Si aun así falta un Blob (`blob_missing`), la descarga se corta (ya no se puede enviar un error) y se registra como en §6.9. Si el cliente se desconecta, se deja de leer.
+- **Auditoría**: `storage.zip.prepared` al emitir el ticket, con `NodeId`, `fileCount` y `totalBytes` **(decisión local: una descarga masiva sí se audita)**, más `storage.superadmin.access` si aplica.
+
+### 12.6 Conflictos de nombre al crear Versiones y consulta de rutas
+
+Decisión del usuario: la PWA detecta el conflicto antes de subir y ofrece «nueva Versión» (por defecto), «mantener ambos» (`nombre (1).ext`) u «omitir», con la opción de aplicar lo mismo a todos; el servidor resuelve las carreras de forma segura con las reglas de conflicto de E2.
+
+- `CommitVersionRequest` gana `NamePolicy` (aditivo; por defecto `AddVersion`, el comportamiento de E2 que siguen usando Backup y E4):
+  - `AddVersion`: E2 sin cambios (si existe el `File`, Versión nueva con la clave de orden de §2.4; si existe un `Folder` con ese nombre, `NameConflict`).
+  - `FailIfExists`: si bajo el bloqueo del padre existe un `File` o un `Folder` activo con ese nombre → `NameConflict(existingKind)`; si no, crea el `File`. Si la inserción choca con la restricción única (otro lo acaba de crear), también `NameConflict`. Lo usa la PWA para los ficheros que no tenían conflicto al comprobarlo, de modo que uno que aparezca entre medias vuelve al usuario en lugar de mezclarse.
+  - `CreateWithSuffix`: si el nombre está libre, lo usa; si no, prueba `base (1).ext`, `base (2).ext`… hasta `MaxSuffixAttempts` (1000, **decisión local**), cada intento con el *savepoint* y la restricción única de §6.5, así que dos subidas concurrentes nunca obtienen el mismo nombre. La extensión es lo que sigue al último `.` cuando no es el primer ni el último carácter (`.bashrc` → `.bashrc (1)`); si el nombre resultante supera 255 caracteres se recorta la base **(decisión local)**. Agotados → `NameConflict`.
+- `CommitVersionResult.Created` gana `FinalName` (aditivo).
+- **Versión más antigua que la actual**: con `AddVersion`, una Versión cuya `SourceMTime` es anterior a la de la actual se guarda como **no actual** (regla de §2.4, pensada para los backups). Se mantiene también para las subidas desde la PWA, que lo avisan y ofrecen restaurarla como actual con `RestoreVersion` (aplicado, **pendiente de confirmación: [Q89](../research/04-handoff-especificador.md#preguntas-abiertas)**).
+- **Consulta de rutas para la PWA**: `POST /api/nodes/{id}/path-lookup` `{paths: [...]}` (como mucho 1000 rutas relativas con `/`, validadas segmento a segmento con §2.3; error por entrada `invalid_path`) exige `write` sobre el Nodo base (con la regla del `404`). Responde por ruta `{path, status, nodeId?, size?, sourceMTime?}` con `status`: `missing`, `file`, `folder`, `blocked` (un segmento intermedio es un `File`) o `exists_hidden` (existe un Nodo que el principal no puede leer: se dice que existe, sin datos). Se apoya en una versión generalizada de `GetCurrentFilesAsync` (0103) que también devuelve carpetas. **Consecuencia aceptada** **(decisión local)**: quien tiene `write` en una carpeta puede saber qué nombres existen en ella aunque no pueda leerlos; ya lo revelaba `409 name_conflict` al crear una carpeta en E2.
+
+### 12.7 Capacidad del almacén de Blobs (panel de salud)
+
+- Puerto nuevo en `Storage.Application`, aparte de `IBlobStore` (cuyo contrato no cambia, Q46): `IBlobStoreCapacityProbe { Task<StorageCapacity?> GetAsync(CancellationToken ct); }` con `StorageCapacity(TotalBytes, FreeBytes)`.
+- Adaptador **FileSystem**: `DriveInfo` del directorio raíz. Adaptador **S3**: devuelve `null` («no disponible»), porque el protocolo S3 no da la capacidad del motor (aplicado, **pendiente de confirmación: [Q92](../research/04-handoff-especificador.md#preguntas-abiertas)**).
+- `GET /api/admin/health/storage` (superadmin en Sesión `Pwa`; si no, `403 interactive_session_required` o `403 superadmin_required`): `{blobStore: {provider, totalBytes?, freeBytes?, warn}, maintenance: [{kind, lastRun?: {startedAt, finishedAt, status}, running}], thumbnails: {pending, failed}}`. Aviso de disco con menos del `Health:FreeSpaceWarnPercent` libre (10 %, **propuesta local**).
+
+### 12.8 Cambios de contrato y API de E5
+
+| Cambio | Tipo | Issue |
+|---|---|---|
+| `PATCH /api/nodes/{id}` entre Espacios: desaparece `409 cross_space_move_not_supported`; nuevos `403 move_requires_superadmin`, `409 device_root_cross_space_move`, `409 move_too_large`, `409 purge_in_progress`, `409 space_deleting`, `507 quota_exceeded`; `409 confirmation_required` añade `affectedTrashedNodes` | Cambio de contrato | 0143 |
+| `NodeMoved` añade `OldSpaceId` y `NewSpaceId` | Aditivo | 0143 |
+| `GET /api/nodes/{id}/children` filtra por `read` y puede devolver páginas incompletas con `nextCursor` | Cambio de semántica | 0139 |
+| `GET /api/nodes/{id}`: `path` con `{hidden: true}`; `parentId` null si el padre no es legible | Cambio de contrato | 0139 |
+| `GET /api/spaces/{id}/trash`: `originalPath` recortado | Cambio de contrato | 0139 |
+| `404` en lugar de `403` en lecturas sin `read` (Q90) | Cambio de contrato | 0139 |
+| `GET /api/nodes/{id}/search` | Nuevo | 0140 |
+| `POST /api/nodes/{id}/content-tickets`, `GET` y `HEAD /api/content/{ticket}`; cabeceras de seguridad en `GET /api/nodes/{id}/content` | Nuevo / cabeceras | 0141 |
+| `POST /api/nodes/{id}/zip-tickets` | Nuevo | 0142 |
+| `CommitVersionRequest.NamePolicy`, `Created.FinalName`; `POST /api/nodes/{id}/path-lookup` | Aditivo / nuevo | 0145 |
+| `IStorageQueries.ListSubtreeNodeIdsAsync(rootId, cursor, limit)` (para Authorization, [authorization.md §14](authorization.md#14-ampliaciones-de-e5)) | Aditivo | 0144 |
+| `IStorageQueries.ListActiveQuotaReservationsByScopeAsync(spaceId?, userId?)` (para Backup, [backup.md §14](backup.md#14-ampliaciones-de-e5)) | Aditivo | 0149 |
+| `IBlobStoreCapacityProbe`; `GET /api/admin/health/storage` | Nuevo | 0150 |
+
+Códigos HTTP nuevos **(decisión local)**: `413 zip_too_large`, `429 too_many_zip_downloads`, `404 content_ticket_invalid`, `400 search_query_too_short`, `400 search_query_too_long`.
+
+### 12.9 Ajustes de E5
+
+Los de negocio pasan a Settings ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md), [settings.md §2](settings.md#2-catálogo-de-ajustes)): `DefaultVersioning`, `DefaultTrashDays`, `DefaultUserQuotaBytes`, `Zip:MaxBytes` y `Zip:MaxFiles`. El adaptador de `IStorageSettings` los lee de `ISettingsReader` (0138). Nuevos de configuración (**propuestas locales**):
+
+| Ajuste | Por defecto | Rango |
+|---|---|---|
+| `CrossSpaceMoveMaxNodes` | 100 000 | 1000–1 000 000 |
+| `ListFilterMaxScan` / `SearchMaxScan` | 5000 / 2000 | 500–50 000 / 200–20 000 |
+| `SearchMinChars` | 3 | 2–10 |
+| `ContentTicket:IdleTimeout` / `ContentTicket:MaxLifetime` / `ContentTicket:MaxPerSession` | 10 min / 8 h / 256 | 1–60 min / 10 min–24 h / 16–4096 |
+| `Zip:MaxConcurrentPerUser` / `Zip:MaxConcurrentGlobal` / `Zip:StartTimeout` | 2 / 4 / 60 s | 1–10 / 1–32 / 10–600 s |
+| `Health:FreeSpaceWarnPercent` | 10 | 1–50 |
+
+### 12.10 Tests de E5
+
+| Capa | Qué se prueba | Issue |
+|---|---|---|
+| Dominio | Reglas de mover entre Espacios (tabla: `DeviceRoot` dentro, fuera y contenido; base de la decisión × propietarios de origen y destino); sufijos ` (n)` (extensiones, nombres con punto inicial, longitud); saneado de nombres del ZIP (propiedad: ningún segmento contiene `\` ni `/`, ninguno es `..` y no hay dos entradas iguales); detección del tipo por los primeros bytes (tabla con HTML y SVG disfrazados de imagen) | 0141, 0142, 0143, 0145 |
+| Integración | Filtrado y recorte con ACEs `deny`, marca «sin herencia», Tokens y Dispositivos; páginas incompletas; `404` frente a `403`; búsqueda con el índice trigram (plan de consulta con `EXPLAIN`); tickets (caducidad, Sesión revocada, ACE revocada a mitad de una reproducción, `Range`); ZIP abierto con `ZipArchive` y con `unzip`, límites y concurrencia; mover entre Espacios con cuota, confirmaciones y auditoría | 0139–0145 |
+| Concurrencia | Mover entre Espacios frente a papelera, restaurar, purga, alta de Versión, subida interactiva, reserva de un backup, eliminación del Espacio de origen o destino y otro movimiento cruzado; dos `CreateWithSuffix` simultáneos con el mismo nombre | 0173, 0174 |
+| Rendimiento | Listado filtrado, migas, búsqueda y preparación del ZIP en árboles grandes | 0176 |

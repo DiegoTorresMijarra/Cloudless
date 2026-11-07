@@ -162,6 +162,7 @@ Los errores **por entrada** del manifiesto (§4.5) no son respuestas HTTP: van e
 | Rutas | `path` relativo al origen, con `/` como separador (el agente de Windows convierte `\`), sin segmentos vacíos, `.` ni `..`; cada segmento cumple las reglas de nombres de E2 (storage.md §2.3). Como mucho 1024 caracteres y 64 niveles |
 | Nombres que colisionan | Dos rutas que solo se distinguen por mayúsculas o normalización (NFC) son la misma para el servidor: la segunda recibe `name_conflict` y no se renombra |
 | Enlaces simbólicos | Ni se siguen ni se guardan; el agente puede anotarlos como `client_symlink_skipped` |
+| Origen inexistente (E5) | Los orígenes se escriben a mano en la PWA y el servidor solo valida su formato ([backup.md §14.3](backup.md#143-formato-de-las-rutas-de-los-orígenes)). Si la ruta de un origen no existe o no se puede leer, el agente lo anota al completar la Ejecución como `client_source_not_found` (gravedad `error`, con el nombre del origen y sin la ruta) y sigue con los demás orígenes; no lo trata como borrado de todos sus ficheros |
 | Permisos y atributos extendidos | No se envían ni se guardan |
 | Ficheros vacíos | Admitidos (`size: 0`; la subida tus tiene `Upload-Length: 0`) |
 | `mtime` | UTC, RFC 3339 con `Z` y milisegundos, tal cual lo da el sistema de ficheros. Las fechas futuras se admiten y se marcan en el informe |

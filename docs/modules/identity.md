@@ -411,7 +411,7 @@ Un *policy scheme* elige el esquema por el prefijo del bearer **(decisión local
 
 El restablecimiento por un admin (`IssuePasswordReset`) usa el mismo mecanismo con `Purpose = PasswordReset`; al aceptarlo se revocan todas las Sesiones `Pwa` del usuario.
 
-**Riesgo aceptado** (decisión del usuario en [Q62](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): un `admin` puede restablecer la contraseña de un usuario que tiene asignado (o fijar la de un usuario que él mismo crea con la Invitación) y actuar como él. No se impide; queda auditado (`identity.password.reset_issued`, `identity.invitation.issued` y el login posterior). Mitigaciones: la PWA (E5) avisará al usuario de que su contraseña la restableció un admin, y la consulta de auditoría de E3 (issue 0090) permite filtrar las acciones de un admin sobre los usuarios que él creó.
+**Riesgo aceptado** (decisión del usuario en [Q62](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): un `admin` puede restablecer la contraseña de un usuario que tiene asignado (o fijar la de un usuario que él mismo crea con la Invitación) y actuar como él. No se impide; queda auditado (`identity.password.reset_issued`, `identity.invitation.issued` y el login posterior). Mitigaciones: la PWA (E5) avisará al usuario de que su contraseña la restableció un admin, y la consulta de auditoría de E3 (issue 0090) permite filtrar las acciones de un admin sobre los usuarios que él creó. **Especificado en E5**: §12.1.
 
 ### 6.4 Login de la PWA (Authorization Code + PKCE)
 La PWA se sirve desde el mismo origen que la API: desde E1 el Host sirve la salida de `ng build` (decisión del usuario en [Q30](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; issue 0035); el contenedor nginx del issue 0014 queda solo como alternativa de pruebas. Cliente público `devicecloud-pwa`, sin secreto, PKCE `S256` obligatorio, `redirect_uri` exacta `{PublicUrl}/auth/callback` para cada URL pública configurada (ADR-0018 admite URL LAN y remota).
@@ -545,6 +545,8 @@ La escritura en auditoría se hace en su propia transacción justo después del 
 
 Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity`) con estos valores por defecto. Se validan al arrancar: un valor fuera de rango impide arrancar el Host con un mensaje claro.
 
+> **Desde E5** ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md)): `LockoutDuration` y `AccountLockoutThresholdInternet` son ajustes de negocio que se guardan en Settings y se editan desde la PWA; la configuración solo los siembra ([settings.md §2](settings.md#2-catálogo-de-ajustes)). El resto de esta tabla sigue en configuración.
+
 | Ajuste | Por defecto | Rango | Origen |
 |---|---|---|---|
 | `AccessTokenLifetime` | 15 min | 5–60 min | Usuario |
@@ -674,3 +676,36 @@ MCP: E1 no expone tools. `manage_user`, `set_acl`, `issue_token` y `configure_re
 | Arquitectura | `Identity.Domain` sin dependencias de EF Core, ASP.NET Core ni OpenIddict; el adaptador OpenIddict solo referencia `Identity.Application`/`Contracts`; Identity solo usa `Audit.Contracts` del módulo Audit | `tests/Architecture.Tests` |
 | E2E | PWA: primer arranque, login y logout, Invitación, cambio de contraseña, administración de usuarios, vinculación (código mostrado), Tokens (secreto mostrado una vez), clientes OAuth, redirección a login sin sesión | `tests/E2E` (Playwright, base de 0014) |
 | Seguridad | Enumeración, límite de peticiones, PKCE obligatorio, `redirect_uri` exacta, reutilización de refresh, secretos fuera de los logs, cookies y cabeceras | `tests/Integration` (issue 0039) |
+
+## 12. Ampliaciones de E5
+
+> **Ampliado por E5** (issues [0151](../../issues/05-pwa/0151-avisar-de-un-restablecimiento-de-contrasena-hecho-por-un-admin.md), [0172](../../issues/05-pwa/0172-mostrar-el-aviso-de-restablecimiento-y-la-actividad-de-seguridad.md) y [0141](../../issues/05-pwa/0141-servir-el-contenido-de-usuario-de-forma-segura-con-tickets-de-descarga.md)). Las pantallas de E1 (0035–0038) se construyen con Tailwind CSS y el Angular CDK ([ADR-0027](../adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md)); su alcance no cambia.
+
+### 12.1 Aviso de restablecimiento por un admin (Q62)
+
+Decisión del usuario (2026-11-07): tras el primer inicio de sesión después de un restablecimiento hecho por un admin, la PWA avisa con **quién y cuándo** hasta que el usuario lo marca como leído; también aparece en «Mi cuenta», en la actividad reciente de seguridad.
+
+```
+PasswordResetNotice(Id, UserId, InvitationId, IssuedByUserId?, IssuedAt, AcceptedAt,
+                    AcknowledgedAt?, AcknowledgedSessionId?)
+     -- IssuedByUserId null: restablecimiento por el comando de recuperación fuera de banda (0040)
+     -- índice (UserId, AcknowledgedAt)
+```
+
+- Se crea en la **misma transacción** que `AcceptInvitation` cuando la Invitación es de propósito `PasswordReset` y la generó otro usuario (un `admin` o un `superadmin`) o el comando de recuperación. Si el propio usuario se generó el enlace (un superadmin sobre sí mismo), no se crea **(decisión local)**.
+- `GET /api/me/security-notices` (Sesión `Pwa`): `200 [{id, kind: "password_reset_by_admin", issuedBy?: {id, userName, displayName}, issuedAt, acceptedAt}]` con los avisos sin leer. La PWA lo consulta tras cada inicio de sesión y muestra un diálogo que no se cierra sin marcarlo como leído.
+- `POST /api/me/security-notices/{id}/acknowledge` (Sesión `Pwa`, idempotente): fija `AcknowledgedAt` y la Sesión; audita `identity.security_notice.acknowledged`. Un aviso de otro usuario → `404 notice_not_found`.
+- `GET /api/me/security-activity` (Sesión `Pwa`): `200 {passwordChangedAt?, resets: [{issuedBy?, issuedAt, acceptedAt, acknowledgedAt?}]}` con los restablecimientos de los últimos 365 días (como mucho 20) **(propuesta local)**, leídos o no. No se pueden borrar.
+- Un Token, una Sesión `OAuthClient` o `Device` → `403 interactive_session_required`.
+- `issuedBy` se resuelve aunque ese admin esté desactivado (su fila se conserva, Q42).
+- **Límite conocido** (riesgo de Q62 aceptado): si el admin usa él mismo el enlace y entra como el usuario, el primer inicio de sesión es el suyo y puede marcar el aviso como leído. El restablecimiento sigue en la actividad de seguridad del usuario y en la auditoría (`identity.password.reset_issued`, `identity.security_notice.acknowledged` con la dirección de origen), y el usuario legítimo descubre que su contraseña ya no vale.
+
+### 12.2 Consulta de Sesión activa
+
+`IIdentityQueries.IsSessionActiveAsync(Guid sessionId)` (aditivo): `true` si la Sesión existe, no está revocada y su usuario está `Active`. La usan los tickets de descarga de Storage en cada petición ([storage.md §12.4](storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga)). Lectura sin bloqueos.
+
+### 12.3 Auditoría de E5
+
+| Acción | Cuándo | Principal |
+|---|---|---|
+| `identity.security_notice.acknowledged` | El usuario marca como leído un aviso de restablecimiento | Usuario |

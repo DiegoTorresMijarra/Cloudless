@@ -1,0 +1,232 @@
+# Módulo Settings
+
+Épica: **E5 PWA** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0017](../adr/0017-estrategia-testing.md), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md) · Issues: [05-pwa](../../issues/README.md#e5-pwa-05-pwa) (0136–0138, 0167)
+
+> Este documento es el contrato del módulo Settings para la épica E5. Aplica la decisión del usuario del 2026-11-07 sobre [Q17](../research/04-handoff-especificador.md#preguntas-abiertas), registrada en [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md). Las decisiones que no salen de los ADRs ni de las decisiones del usuario están marcadas como **(decisión local)**; las cifras propias, como **propuesta local**.
+
+## 1. Responsabilidad y límites
+
+**Settings** guarda los **ajustes de negocio** de la instancia: valores globales y por defecto que el superadmin puede cambiar desde la PWA sin reiniciar. Gestiona:
+- El **catálogo** de ajustes de negocio que aportan los módulos (clave, tipo, valor por defecto, rango y reglas).
+- Su **persistencia** en el esquema `settings`, su **siembra** desde la configuración al arrancar y el aviso cuando la configuración difiere de la base de datos.
+- La **lectura en caliente**: una instantánea en memoria que los módulos leen con su propio puerto de ajustes.
+- La **edición** por el superadmin, con validación, concurrencia optimista y auditoría del valor anterior y el nuevo.
+
+**No** hace (y dónde se hace):
+
+| Fuera de Settings | Dónde |
+|---|---|
+| Ajustes de infraestructura (cadena de conexión, motor de Blobs, rutas de disco, `ForwardedHeaders` y proxies, `PublicUrls`, claves, intervalos de los trabajos) | Configuración y variables de entorno, como hasta E4. Cada módulo los sigue validando al arrancar |
+| Administración de cada área: cuota de un Espacio o de un usuario, política de un Espacio o de una carpeta, usuarios, ACL | Su módulo (Storage, Identity, Authorization), como fija [ADR-0022](../adr/0022-once-modulos-con-notifications-y-settings.md) |
+| Decidir qué hace cada ajuste | El módulo dueño del ajuste, que lo lee con su puerto (`IStorageSettings`, `IIdentitySettings`, `IBackupSettings`, `IIngestSettings`, `IAuthorizationSettings`) |
+| Pantalla de ajustes | PWA ([pwa.md](pwa.md), issue 0167) |
+
+### Términos del módulo
+
+| Término | Definición |
+|---|---|
+| **Ajuste de negocio** | Valor global o por defecto que cambia el comportamiento de la instancia y que el superadmin puede editar desde la PWA. Se guarda en la base de datos |
+| **Ajuste de infraestructura** | Valor que describe el despliegue (conexiones, rutas, claves, red). Solo por configuración |
+| **Origen** | De dónde viene el valor vigente de un ajuste de negocio: `default` (valor por defecto del catálogo), `environment` (sembrado desde la configuración) o `edited` (editado desde la PWA) |
+| **Siembra** | Alta o actualización del valor de un ajuste de negocio a partir de la configuración al arrancar, mientras no se haya editado desde la PWA |
+
+## 2. Catálogo de ajustes
+
+Propuesta de catálogo **(pendiente de confirmación, [Q91](../research/04-handoff-especificador.md#preguntas-abiertas))**: solo las categorías que nombró el usuario. El resto de ajustes de E1–E4 siguen solo en configuración. La clave coincide con la ruta de configuración que la siembra (`Storage:DefaultTrashDays` ↔ variable de entorno `Storage__DefaultTrashDays`). Los rangos y valores por defecto son los ya especificados en cada módulo; los nuevos de E5 se marcan.
+
+| Clave | Módulo | Tipo | Por defecto | Rango | Se aplica a |
+|---|---|---|---|---|---|
+| `Storage:DefaultVersioning` (`Enabled`, `MaxVersions`, `MaxAgeDays`) | Storage | compuesto | `true`, 10, 90 | 1–1000 o null, 1–3650 o null | Espacios que se crean después ([storage.md §8](storage.md#8-ajustes)) |
+| `Storage:DefaultTrashDays` | Storage | entero (días) | 30 | 1–3650 | Espacios que se crean después |
+| `Storage:DefaultUserQuotaBytes` | Storage | bytes o null | null | ≥ 0 o null | Usuarios que se crean después |
+| `Storage:Zip:MaxBytes` (E5) | Storage | bytes | 20 GiB (**propuesta local**) | 1 GiB–1 TiB | Descargas en ZIP que empiezan después ([storage.md §12.5](storage.md#125-descarga-de-carpetas-en-zip)) |
+| `Storage:Zip:MaxFiles` (E5) | Storage | entero | 10 000 (**propuesta local**) | 100–1 000 000 | Igual |
+| `Backup:MassDeletionMaxFiles` / `Backup:MassDeletionMaxPercent` / `Backup:MassDeletionMinSourceFiles` | Backup | entero / porcentaje / entero | 100 / 20 / 50 | 1–100 000 / 1–100 / 1–100 000 | Cierres de plan posteriores ([backup.md §9](backup.md#9-ajustes)) |
+| `Identity:LockoutDuration` | Identity | duración | 15 min | 1 min–24 h | Bloqueos posteriores ([identity.md §8](identity.md#8-ajustes)) |
+| `Identity:AccountLockoutThresholdInternet` | Identity | entero | 50 | 20–500 | Igual; solo tiene efecto con `LockoutScope = AccountAndSourceAddress`, que sigue en configuración porque depende del proxy |
+| `Ingest:MaxFileBytes` / `Ingest:MaxPatchBytes` | Ingest | bytes | 10 GiB / 64 MiB | 1 MiB–1 TiB / 1–512 MiB | Subidas que se crean después; un `PATCH` usa el valor al empezar ([ingest.md §8](ingest.md#8-ajustes)) |
+| `Ingest:UploadInactivityExpiry` | Ingest | duración | 24 h | 1 h–7 días | Siguiente pasada de caducidad |
+| `Ingest:MaxConcurrentPatchesPerDevice` / `Ingest:MaxOpenUploadsPerDevice` / `Ingest:MaxStagedBytesPerDevice` | Ingest | entero / entero / bytes | 4 / 8 / 20 GiB | 1–32 / 1–64 / 1 GiB–1 TiB | Peticiones posteriores |
+| `Ingest:MaxConcurrentPatchesPerUser` / `Ingest:MaxOpenUploadsPerUser` / `Ingest:MaxStagedBytesPerUser` (E5, subida interactiva) | Ingest | entero / entero / bytes | 4 / 8 / 20 GiB (**propuesta local**) | 1–32 / 1–64 / 1 GiB–1 TiB | Igual ([ingest.md §12](ingest.md#12-subida-interactiva-desde-la-pwa-e5)) |
+| `Audit:RetentionDays` | Audit | entero (días) | 365 | 30–3650 | Siguiente pasada de retención ([authorization.md §8.5](authorization.md#85-retención)) |
+
+Reglas entre ajustes **(decisión local)**: `Ingest:MaxPatchBytes ≤ Ingest:MaxFileBytes`; `Ingest:MaxFileBytes ≤ Ingest:MaxStagedBytesPerDevice` y `≤ Ingest:MaxStagedBytesPerUser` (si no, un fichero máximo no cabría nunca en el staging); `Storage:Zip:MaxBytes` sin relación con los demás.
+
+**Qué no cambia al editar** **(decisión local)**: los valores por defecto solo afectan a lo que se crea después (un Espacio existente conserva su política y sus días de papelera; un usuario existente, su cuota). Bajar un límite no corta operaciones en curso: una subida ya creada conserva su tamaño admitido y una Ejecución ya cerrada conserva su decisión de borrado masivo.
+
+**Fuera del catálogo** (siguen en configuración, decisión local por ser seguridad o infraestructura): duraciones de tokens, Sesiones, Invitaciones y Códigos de vinculación; parámetros de Argon2; `LockoutScope`; límites de peticiones; `StagingMinFreeBytes` (protege el disco del servidor); intervalos de los trabajos de mantenimiento; límites del protocolo de backup (`ManifestBatchMaxEntries`, `PlanMaxEntries`…); todo lo de infraestructura.
+
+## 3. Modelo de datos
+
+Esquema PostgreSQL `settings` (ADR-0006, migraciones propias).
+
+```
+Setting(Key PK, ValueJson jsonb, Source{Default|Environment|Edited},
+        SeededValueJson jsonb?, UpdatedAt, UpdatedByUserId?, Version int)
+     -- Version: +1 en cada cambio (siembra, edición o restablecimiento); concurrencia optimista (If-Match)
+     -- SeededValueJson: último valor tomado de la configuración (para avisar si difiere)
+     -- UpdatedByUserId: solo con Source = Edited
+```
+
+- El valor se guarda como JSON del tipo del catálogo (entero, cadena ISO 8601 para duraciones, objeto para los compuestos) **(decisión local)**.
+- Las claves que no están en el catálogo actual (un ajuste retirado en una versión posterior) se conservan y se ignoran **(decisión local)**.
+
+## 4. Puertos
+
+### 4.1 Fachadas públicas (`DeviceCloud.Settings.Contracts`)
+
+Según [Q8](../research/04-handoff-especificador.md#preguntas-abiertas): DTOs, fachadas y eventos, sin lógica.
+
+```csharp
+// Cada módulo aporta sus ajustes de negocio. La implementa la Infrastructure del módulo y se registra en DI.
+public interface ISettingCatalogContribution
+{
+    IReadOnlyList<SettingDefinition> Definitions { get; }
+}
+
+public sealed record SettingDefinition(
+    string Key,                    // "Storage:DefaultTrashDays"
+    string Module,                 // "Storage"
+    SettingKind Kind,              // Integer | Bytes | Duration | Boolean | Percent | Composite
+    string DefaultValueJson,
+    string? MinValueJson, string? MaxValueJson, bool Nullable,
+    IReadOnlyList<SettingFieldDefinition>? Fields);   // solo para Composite
+
+// Reglas entre ajustes de un módulo (p. ej. MaxPatchBytes ≤ MaxFileBytes). Implementación en el módulo dueño.
+public interface ISettingRuleContribution
+{
+    IReadOnlyList<SettingRuleViolation> Check(ISettingsSnapshot proposed);
+}
+
+// Lectura en caliente para los adaptadores de I*Settings de cada módulo.
+public interface ISettingsReader
+{
+    ISettingsSnapshot Current { get; }       // instantánea inmutable; cambia de objeto tras cada edición
+}
+
+public interface ISettingsSnapshot
+{
+    long Revision { get; }
+    string GetJson(string key);              // valor vigente (el por defecto si el guardado es inválido, §7.1)
+}
+
+public interface ISettingsEventHandler<in TEvent> where TEvent : ISettingsEvent
+{
+    Task HandleAsync(TEvent @event, CancellationToken ct);
+}
+```
+
+### 4.2 Puertos de salida (en `DeviceCloud.Settings.Application`)
+
+```csharp
+public interface ISettingRepository
+{
+    Task<IReadOnlyList<SettingRecord>> ListAsync(CancellationToken ct);
+    Task<SettingRecord?> GetAsync(string key, CancellationToken ct);
+    Task<bool> InsertIfMissingAsync(SettingRecord record, CancellationToken ct);              // siembra (ON CONFLICT DO NOTHING)
+    Task<bool> UpdateIfVersionAsync(SettingRecord record, int expectedVersion, CancellationToken ct);   // false si cambió
+}
+
+public interface ISettingsEditLock { Task<IAsyncDisposable> AcquireAsync(CancellationToken ct); }  // pg_advisory_xact_lock(SettingsEdit, 0)
+public interface ISettingsConfigurationSource { string? GetConfiguredJson(SettingDefinition definition); }  // IConfiguration
+public interface ISettingsUnitOfWork { Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct); }
+public interface ISettingsEventPublisher { Task PublishAsync(ISettingsEvent @event, CancellationToken ct); }
+```
+
+### 4.3 Fachadas de otros módulos que usa Settings
+
+`CurrentPrincipal` (Identity.Contracts) e `IAuditLog` (Audit.Contracts). `Settings.Application` no referencia ningún otro `Contracts`; los módulos referencian `Settings.Contracts` desde su `Infrastructure` (el adaptador de su puerto de ajustes) y desde la composición, nunca desde `Domain` ni `Application` **(decisión local; regla de arquitectura en 0136)**.
+
+## 5. Adaptadores previstos
+
+| Adaptador | Proyecto | Puerto | Notas |
+|---|---|---|---|
+| Persistencia EF Core + PostgreSQL | `DeviceCloud.Settings.Infrastructure` | `ISettingRepository`, `ISettingsEditLock`, `ISettingsUnitOfWork` | `SettingsDbContext`, esquema `settings` |
+| Configuración | `DeviceCloud.Settings.Infrastructure` | `ISettingsConfigurationSource` | Lee `IConfiguration` con la clave del catálogo |
+| Instantánea en memoria | `DeviceCloud.Settings.Infrastructure` | `ISettingsReader` | *Singleton*; se recarga tras cada edición confirmada (proceso único, ADR-0002) |
+| Adaptadores de los puertos de cada módulo | `DeviceCloud.<Modulo>.Infrastructure` | `IStorageSettings`, `IIdentitySettings`, `IBackupSettings`, `IIngestSettings`, `IAuthorizationSettings` | Combinan `ISettingsReader` (negocio) con `IOptionsMonitor` (infraestructura) en un objeto tipado que se cachea por `Revision` (issue 0138) |
+| API REST | `DeviceCloud.Api` | casos de uso | §9 |
+
+## 6. Casos de uso
+
+| Caso de uso | Entrada | Salida | Errores | Permiso requerido |
+|---|---|---|---|---|
+| `SeedSettings` | - (al arrancar) | ajustes creados, actualizados y avisos | - | Sistema |
+| `ListSettings` | - | ajustes de negocio con valor, origen, por defecto, valor de la configuración, `envDiffers`, `invalid`, `version` y esquema | - | `superadmin` en Sesión `Pwa` |
+| `UpdateSetting` | `key`, `value`, `ifMatch` | `version` nueva | `setting_not_found`, `invalid_setting_value` (con la lista de reglas incumplidas), `setting_version_mismatch` (412), `setting_version_required` (428) | `superadmin` en Sesión `Pwa` |
+| `ResetSetting` | `key`, `ifMatch` | `version` nueva; valor de la configuración o, si no hay, el por defecto | `setting_not_found`, `invalid_setting_value` (el valor de la configuración incumple una regla con los demás), `setting_version_mismatch`, `setting_version_required` | `superadmin` en Sesión `Pwa` |
+
+Cualquier otro principal (un `admin`, un `user`, un Token, una Sesión `OAuthClient` o `Device`, o el superadmin fuera de `Pwa`) recibe `403 interactive_session_required` si no es una Sesión `Pwa` y `403 superadmin_required` si lo es pero no es superadmin, auditado como `settings.access.denied`. `superadmin_required` es el código común de E5 para los endpoints solo de superadmin (ajustes, panel de salud, Ejecuciones que retienen cuota) **(decisión local)**.
+
+## 7. Flujos
+
+### 7.1 Siembra al arrancar (`SeedSettings`)
+Decisión del usuario: la variable de entorno solo siembra el valor inicial; una vez editado manda la base de datos, y se avisa si difieren.
+1. Reúne las definiciones de todas las `ISettingCatalogContribution` registradas. Dos definiciones con la misma clave impiden arrancar (error de programación).
+2. Para cada definición lee el valor de la configuración (`ISettingsConfigurationSource`). Si existe y no es válido para su definición (tipo o rango), el Host **no arranca**, como hasta E4 con los valores de entorno **(decisión local)**.
+3. Sin fila: inserta con el valor de la configuración (`Source = Environment`) o el por defecto (`Source = Default`).
+4. Con fila y `Source ∈ {Default, Environment}` (nunca editada desde la PWA): si la configuración trae otro valor, lo actualiza (`Source = Environment`, `Version + 1`). Así, mientras nadie edite el ajuste, la configuración sigue mandando **(interpretación del agente de «solo siembra el valor inicial»)**.
+5. Con fila y `Source = Edited`: si la configuración trae un valor distinto del guardado, escribe un **aviso en el log** (`Warning`, con la clave y los dos valores; los ajustes de negocio no son secretos) y sigue con el de la base de datos.
+6. Valida las reglas entre ajustes (`ISettingRuleContribution`) sobre el conjunto resultante. Un valor guardado que ya no es válido (p. ej. tras cambiar un rango en una versión nueva) no impide arrancar: se usa el **valor por defecto** para ese ajuste, se registra un error en el log y `ListSettings` lo marca `invalid: true` para que el superadmin lo corrija **(decisión local)**.
+7. Carga la instantánea (`Revision = 1`).
+
+### 7.2 Edición (`UpdateSetting`)
+1. Política: superadmin en Sesión `Pwa` (el caso de uso lo vuelve a comprobar). `If-Match` obligatorio (`428`).
+2. Valida el tipo y el rango del valor (`400 invalid_setting_value`).
+3. Transacción: `ISettingsEditLock` (bloqueo consultivo de transacción: serializa todas las ediciones, son raras) → relee la fila → si `Version ≠ If-Match`, `412 setting_version_mismatch` con el valor actual → construye la instantánea propuesta con el valor nuevo y aplica las reglas entre ajustes sobre ella (así dos ediciones concurrentes de `MaxPatchBytes` y `MaxFileBytes` no pueden dejar una combinación inválida) → actualiza con `Source = Edited`, `UpdatedAt`, `UpdatedByUserId`, `Version + 1`.
+4. Tras el commit: recarga la instantánea, publica `SettingChanged` y audita `settings.changed` con `Details = {key, oldValue, newValue, oldSource}`.
+5. Los módulos ven el valor nuevo en la siguiente lectura de su puerto. Cada caso de uso lee la instantánea **una vez** al empezar y la usa entera, para no mezclar dos versiones de los ajustes en una operación **(decisión local)**.
+
+`ResetSetting` hace lo mismo con el valor de la configuración (o el por defecto) y `Source = Environment` (o `Default`), y audita `settings.reset`.
+
+## 8. Eventos y auditoría
+
+| Evento (`Settings.Contracts`) | Datos | Consumidores |
+|---|---|---|
+| `SettingChanged` | Key, Revision, ChangedByUserId? | Adaptadores de ajustes de los módulos (invalidar su caché tipada); E9 si quiere avisar |
+
+| Acción de auditoría | Cuándo | Principal |
+|---|---|---|
+| `settings.changed` | Edición de un ajuste (valor anterior y nuevo) | Superadmin |
+| `settings.reset` | Vuelta al valor de la configuración o al por defecto | Superadmin |
+| `settings.access.denied` | `403` en un caso de uso de Settings (agregado, E3 0089) | Cualquiera |
+
+La siembra y los avisos de diferencia van al log, no a la auditoría **(decisión local)**.
+
+## 9. API REST
+
+Prefijo `/api`. Errores en Problem Details con `code`.
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/admin/settings` | - | `200 [{key, module, kind, value, defaultValue, source, configuredValue?, envDiffers, invalid, updatedAt, updatedBy?: {id, userName}, version, schema: {min, max, nullable, unit, fields?}}]` | `403 interactive_session_required`, `403 superadmin_required` |
+| `PUT /api/admin/settings/{key}` | `{value}` + `If-Match: "<version>"` | `200 {version}` + `ETag` | `400 invalid_setting_value` (`errors: [{rule, message}]`), `403`, `404 setting_not_found`, `412 setting_version_mismatch` (`current`), `428 setting_version_required` |
+| `POST /api/admin/settings/{key}/reset` | `If-Match` | `200 {version, value, source}` | los mismos |
+
+La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado si hace falta) **(decisión local)**. Una clave de infraestructura o desconocida responde `404 setting_not_found` (no revela si existe en la configuración).
+
+## 10. Seguridad
+
+| Amenaza | Mitigación |
+|---|---|
+| Un admin, un Token, un cliente de IA o un Dispositivo cambia la configuración | Solo superadmin en Sesión `Pwa` (ADR-0025); `403` auditado. Las tools MCP de configuración son de E8 y pasan por aprobación humana (ADR-0024) |
+| Dejar la instancia inservible con un valor extremo (p. ej. `MaxFileBytes` de 1 MiB, bloqueo de 24 h) | Rangos por ajuste y reglas entre ajustes; auditoría con el valor anterior para deshacerlo; `ResetSetting` |
+| Edición concurrente que deja una combinación inválida | Bloqueo consultivo de edición, relectura y reglas sobre la instantánea propuesta; `If-Match` por clave |
+| Fuga de secretos por la pantalla de ajustes | Ningún secreto ni ajuste de infraestructura está en el catálogo; `404` para claves fuera de él |
+| Confusión entre entorno y base de datos | Origen visible, `envDiffers` en la API y aviso en el log al arrancar |
+
+## 11. Estrategia de tests (ADR-0017)
+
+| Capa | Qué se prueba | Dónde |
+|---|---|---|
+| Dominio / Aplicación | Validación por tipo y rango (tabla de casos); reglas entre ajustes; siembra en sus cuatro casos (sin fila, nunca editado con y sin cambio de configuración, editado con diferencia); valor guardado inválido → por defecto y `invalid`; edición con `If-Match` correcto, antiguo y ausente; permisos (superadmin en `Pwa`, superadmin con Token, admin, user); auditoría con valor anterior y nuevo | `tests/Unit` |
+| Integración | Migración y repositorio con PostgreSQL; siembra al arrancar el Host con variables de entorno; dos ediciones concurrentes de ajustes relacionados (una gana, la otra recibe `412` o `400`); propagación en caliente: un caso de uso de Storage usa el valor nuevo sin reiniciar | `tests/Integration` |
+| Arquitectura | `Settings.Domain` y `Settings.Application` sin EF Core ni ASP.NET Core; `Settings.Application` solo usa `Identity.Contracts` y `Audit.Contracts`; ningún `Domain` ni `Application` de otro módulo referencia `Settings.Contracts` | `tests/Architecture.Tests` |
+| E2E | Pantalla de ajustes (0167) | `tests/E2E` |
+
+## 12. Dependencias abiertas
+
+| Pregunta | Efecto |
+|---|---|
+| [Q17](../research/04-handoff-especificador.md#preguntas-abiertas) | Aplicada en E5 con [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md) |
+| [Q91](../research/04-handoff-especificador.md#preguntas-abiertas) | Catálogo exacto de ajustes editables (§2): propuesta aplicada de forma provisional |

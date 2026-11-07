@@ -22,7 +22,7 @@
 | Árbol, Blobs, Versiones, cuotas y GC | Storage, E2 (`IStorageIngestion`) |
 | Credencial y estado del Dispositivo | Identity, E1 |
 | Cliente tus de los agentes | E6 (`DeviceCloud.Client`) y E7 (plugin Kotlin). E4 solo incluye un cliente tus **de pruebas** (issue 0115) |
-| Subidas desde la PWA (arrastrar ficheros al explorador) | Fuera de E4. Si E5 las necesita, reutilizará este módulo con otro tipo de concesión |
+| Subidas desde la PWA (arrastrar ficheros al explorador) | Fuera de E4. Si E5 las necesita, reutilizará este módulo con otro tipo de concesión. **Especificado en E5**: subida interactiva, §12 ([ADR-0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md)) |
 
 ### Términos del módulo
 
@@ -200,7 +200,7 @@ Más las constantes `IngestAuditActions` (§7.4) y los eventos de §7.3. `Ingest
 
 ## 5. Casos de uso
 
-Todos exigen una Sesión `Device` (`403 device_session_required` para cualquier otro principal, auditado) y que la subida sea de ese Dispositivo (`404 upload_not_found` si no, sin revelar si existe; auditado como `ingest.access.denied`, agregado) **(decisión local)**, salvo las fachadas y los trabajos, que son de sistema.
+Desde E5, las subidas interactivas siguen las reglas de §12 en lugar de este párrafo. Para las de backup: todos exigen una Sesión `Device` (`403 device_session_required` para cualquier otro principal, auditado) y que la subida sea de ese Dispositivo (`404 upload_not_found` si no, sin revelar si existe; auditado como `ingest.access.denied`, agregado) **(decisión local)**, salvo las fachadas y los trabajos, que son de sistema.
 
 | Caso de uso | Entrada | Salida | Errores | Permiso |
 |---|---|---|---|---|
@@ -313,6 +313,8 @@ La Versión creada se audita en Storage (`storage.version.created`, una por Vers
 
 Expuestos por `IIngestSettings` (sección `Ingest`), validados al arrancar.
 
+> **Desde E5** ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md)): `MaxFileBytes`, `MaxPatchBytes`, `UploadInactivityExpiry`, `MaxConcurrentPatchesPerDevice`, `MaxOpenUploadsPerDevice` y `MaxStagedBytesPerDevice` son ajustes de negocio que se guardan en Settings y se editan desde la PWA; la configuración solo los siembra ([settings.md §2](settings.md#2-catálogo-de-ajustes)). Los nuevos de E5 están en §12.8.
+
 | Ajuste | Por defecto | Rango | Origen |
 |---|---|---|---|
 | `MaxFileBytes` | 10 GiB | 1 MiB–1 TiB | Usuario (propuesta local, a revisar con S3) |
@@ -359,4 +361,110 @@ Expuestos por `IIngestSettings` (sección `Ingest`), validados al arrancar.
 |---|---|
 | Spike S3 (0005, 0006) | Revisar `MaxPatchBytes`, `UploadInactivityExpiry`, `MaxConcurrentPatchesPerDevice`, `MaxFileBytes`, `MaxOpenUploadsPerDevice`, `MaxStagedBytesPerDevice` y la conveniencia del staging en S3 multipart con la medición en Android real (issue 0132) |
 | [Q77](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: 8 subidas abiertas y 20 GiB de staging por Dispositivo; las cifras se revisan con S3 |
-| [Q79](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: metadatos de ADR-0012 obligatorios en la creación (`400 upload_metadata_missing`) |
+| [Q79](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: metadatos de ADR-0012 obligatorios en la creación (`400 upload_metadata_missing`). En E5 sigue valiendo para las subidas de backup; las interactivas solo exigen `uploadId` (§12.4) |
+| [Q85](../research/04-handoff-especificador.md#preguntas-abiertas), [Q93](../research/04-handoff-especificador.md#preguntas-abiertas) | E5: cliente tus de la PWA sin dependencias y subida interactiva sin hash del cliente; propuestas aplicadas de forma provisional |
+
+## 12. Subida interactiva desde la PWA (E5)
+
+> **Ampliado por E5** ([ADR-0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md); issues [0146](../../issues/05-pwa/0146-registrar-subidas-interactivas-autorizadas-por-storage.md), [0147](../../issues/05-pwa/0147-recibir-subidas-interactivas-por-tus-y-finalizarlas.md) y [0174](../../issues/05-pwa/0174-probar-los-intercalados-de-la-subida-interactiva.md)). Decisión del usuario (2026-11-07): Ingest acepta una segunda clase de entrada, la subida interactiva autorizada por Storage (`write` sobre la carpeta destino), además de la entrada de manifiesto de Backup; comparte staging, recálculo de hash, límites y caducidad; la cuota se comprueba contando lo reservado por los backups; permite arrastrar ficheros y carpetas. Lo que no sale de ahí está marcado como **(decisión local)** o **propuesta local**.
+
+### 12.1 Dos clases de subida
+
+| | Backup (E4, sin cambios) | Interactiva (E5) |
+|---|---|---|
+| Quién la registra | Backup, al clasificar una entrada del plan (`IIngestUploads.RegisterAsync`) | El usuario de una Sesión `Pwa` (`POST /api/uploads/interactive`) |
+| Quién autoriza | Backup (`backup.manage` del Dispositivo) y Storage al crear la Versión | Storage: `write` sobre la carpeta destino al registrar y otra vez al crear la Versión |
+| Principal de tus | Sesión `Device` del Dispositivo | Sesión `Pwa` del mismo usuario |
+| Metadatos tus | Los seis de ADR-0012, obligatorios (Q79) | Solo `uploadId`; `size`, `mtime` y `sha256` se comparan si vienen |
+| Hash esperado | Obligatorio | Opcional ([Q93](../research/04-handoff-especificador.md#preguntas-abiertas)): si no viene, el SHA-256 recalculado es el del Blob |
+| Cuota | Reserva de la Ejecución | Sin reserva: comprobación previa no vinculante y regla normal de admisión al crear la Versión (cuenta lo reservado por los backups) |
+| Conflicto de nombre | `AddVersion` (E2) | Política elegida en la PWA: `AddVersion`, `CreateWithSuffix` o `FailIfExists` ([storage.md §12.6](storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)) |
+| Límites por | Dispositivo | Usuario |
+
+### 12.2 Modelo (cambios aditivos en `Upload`)
+
+```
+Upload(…, Kind{Backup|Interactive},
+       DeviceId?                -- obligatorio en Backup; null en Interactive
+       Sha256?                  -- obligatorio en Backup; en Interactive solo si el cliente lo dio
+       ComputedSha256?          -- hash recalculado en la finalización (Interactive)
+       NamePolicy?{AddVersion|FailIfExists|CreateWithSuffix}   -- solo Interactive
+       FinalName?, IsCurrent?)  -- resultado de una Interactive (nombre final y si quedó como Versión actual)
+     -- Interactive: CorrelationId = batchId aleatorio del registro; GrantKey = clientKey de la PWA;
+     --              BaseNodeId = carpeta destino; NodePath = ruta relativa dentro de la carpeta
+     -- índice nuevo: (UserId, Kind, State)
+```
+
+`QuotaReservationId` es siempre null en las interactivas. Los eventos `UploadCommitted` y `UploadFailed` ganan `Kind` (aditivo) y Backup ignora los de `Kind = Interactive` **(decisión local)**.
+
+### 12.3 Registro (`RegisterInteractiveUploads`)
+1. Solo una Sesión `Pwa` (`403 interactive_session_required` para Tokens, Sesiones `OAuthClient` y `Device`, auditado).
+2. Valida el lote: como mucho `InteractiveBatchMaxItems` (500, **propuesta local**) (`413 batch_too_large`); por elemento, `relativePath` con `/` y cada segmento con las reglas de nombres de E2 (`IStorageIngestion.ValidateName`), como mucho `PathMaxSegments` de Backup; `size` entre 0 y `MaxFileBytes`; `mtime` RFC 3339; `sha256` con el formato de E4 si viene; `namePolicy` válida; rutas repetidas en el lote (por clave normalizada) → `duplicate_entry`. Los errores son por elemento y no rechazan el lote.
+3. Autoriza con Storage (`IStorageIngestion.AuthorizeInteractiveUploadAsync(principal, parentNodeId)`, aditivo): la carpeta existe, es `Folder` o `DeviceRoot`, está activa, su Espacio no está en `Deleting` y el principal tiene `write` (con la regla del `404` de [storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)). Devuelve el Espacio. En la Sesión `Pwa`, las bases `Superadmin` y `AdminAssignment` se aplican y se auditan como en cualquier escritura.
+4. **Comprobación previa de cuota** (`IStorageIngestion.CheckQuotaAsync(spaceId, userId, bytes)`, aditivo, sin bloquear ni reservar): `UsedBytes + ReservedBytes + Σ size ≤ QuotaBytes` en el Espacio y en el usuario; si no, `507 quota_exceeded` para todo el lote con lo que falta por ámbito, antes de transferir nada. No es vinculante: al crear cada Versión se vuelve a comprobar. Usa el tamaño completo aunque el destino tenga el versionado desactivado (un reemplazo ocuparía menos); es conservador **(decisión local)**.
+5. Límite de subidas registradas sin terminar por usuario: `MaxRegisteredUploadsPerUser` (2000, **propuesta local**) → `429 too_many_registered_uploads`.
+6. Inserta las subidas en `Ready` (`Kind = Interactive`) con un `batchId` aleatorio de 128 bits. Responde `201 {batchId, items: [{clientKey, uploadId?, error?}]}`.
+
+### 12.4 Transferencia
+Igual que §6.2 y §6.3, con estas diferencias:
+- Principal: Sesión `Pwa` y `Upload.UserId` = su usuario, `Kind = Interactive`; si no, `404 upload_not_found` (nunca `403`), auditado como `ingest.access.denied`. Una Sesión `Device` con un `uploadId` interactivo, o una `Pwa` con uno de backup, reciben `404`.
+- La cabecera `DeviceCloud-Protocol` no se exige (es del protocolo de los agentes).
+- Metadatos: `uploadId` obligatorio (`400 upload_metadata_missing`); si vienen `size`, `mtime` o `sha256`, se comparan con la concesión (`400 upload_metadata_mismatch`); `runId` y `nodePath` se ignoran.
+- Límites por **usuario** en lugar de por Dispositivo: `MaxOpenUploadsPerUser` (`429 too_many_open_uploads`), `MaxStagedBytesPerUser` (`429 user_staging_limit`) y `MaxConcurrentPatchesPerUser` en la puerta de concurrencia (clave `user:<id>`, `429 too_many_uploads`). La admisión en el staging global (`503 staging_full`) es la misma para las dos clases.
+- Límite de peticiones: `InteractiveTusRequestsPerMinute` (600 por usuario en tus y `/api/uploads/*`, sin contar los `PATCH`, **propuesta local**), con el limitador de 0126 particionado por usuario.
+- La caducidad por inactividad (`UploadInactivityExpiry`) y la limpieza del staging (§6.7) son las mismas. Una subida interactiva `Ready` sin usar caduca a las `InteractiveGrantMaxAge` (24 h, **propuesta local**) → `Cancelled(grant_expired)`.
+- La PWA no reanuda una subida tras recargar la página: el navegador no puede volver a abrir el fichero sin que el usuario lo elija otra vez. Sí la reanuda tras un corte de red mientras la página sigue abierta (`HEAD` y `PATCH` desde el desplazamiento) **(decisión local)**.
+
+### 12.5 Finalización
+Igual que §6.4, con estas diferencias:
+1. **Hash**: si la concesión trae `Sha256` y el recalculado no coincide → `HashMismatch` (`460`); si no lo trae, el recalculado se guarda en `ComputedSha256` y es el del Blob.
+2. **Comprobación previa al alta**: `CancelRequested` como en §6.4; en lugar del estado del Dispositivo, el principal de la petición que finaliza tiene que ser una Sesión `Pwa` del mismo usuario (la autenticación ya rechaza Sesiones revocadas y usuarios desactivados).
+3. **Carpetas y Versión**: `EnsureFolderPathAsync(principal, BaseNodeId, RelativeDirectory)` y `CommitVersionAsync(principal, {parent, FileName, sha256, size, sourceMTime, deviceId: null, quotaReservationId: null, namePolicy})`. `Created` (con `FinalName` e `IsCurrent`), `Unchanged` o `Superseded` → `Committed`; `NameConflict` → `Failed(name_conflict)`; `QuotaExceeded`, `NodeInTrash`, `Denied` → `Failed`; `BlobUnavailable` o `Busy` → `PendingRetry`.
+4. La PWA lee el resultado con `GET /api/uploads/{uploadId}`, que para una subida interactiva añade `finalName`, `isCurrent`, `nodeId` y `versionId` **(decisión local: sin cabeceras nuevas en la respuesta tus)**.
+
+### 12.6 Intercalados de concurrencia
+
+| # | Intercalado | Qué pasa |
+|---|---|---|
+| I9 | Subida interactiva frente a la **reserva de un backup** en el mismo Espacio o del mismo usuario | La admisión del commit cuenta `ReservedBytes` y bloquea los contadores en el orden global (storage.md §6.4): nunca se supera la cuota. Si la reserva llegó entre la comprobación previa y el commit, la subida termina en `Failed(quota_exceeded)` y su staging se borra |
+| I10 | Carpeta destino enviada a la **papelera** durante la subida | El commit encuentra el padre en la papelera bajo el bloqueo (`NodeInTrash`) → `Failed(node_in_trash)`; nada queda colgado de un padre en la papelera |
+| I11 | Carpeta destino **movida a otro Espacio** durante la subida | El commit lee el Espacio del padre bajo su bloqueo (storage.md §12.1) y aplica la cuota del Espacio nuevo |
+| I12 | El **GC** está borrando el Blob con ese hash | `StoreBlobAsync` devuelve `Unavailable` → reintentos y `PendingRetry`, sin perder el staging (como I4) |
+| I13 | **Dos subidas con el mismo nombre** a la vez en la misma carpeta | `AddVersion`: dos Versiones, la actual según la clave de orden (§2.4 de storage.md); `FailIfExists`: una crea el `File` y la otra recibe `name_conflict`; `CreateWithSuffix`: nombres distintos (`foto (1).jpg`, `foto (2).jpg`) |
+| I14 | Se **revoca el `write`** del usuario durante la subida | `CommitVersionAsync` vuelve a autorizar → `Failed(denied)` y staging borrado |
+| I15 | Se **revoca la Sesión** o se desactiva el usuario | El siguiente `PATCH` responde `401`; la subida caduca por inactividad y su staging se limpia |
+| I16 | El superadmin **baja `MaxFileBytes`** durante la subida | La subida conserva el tamaño admitido al registrarla; el ajuste nuevo vale para las siguientes |
+
+### 12.7 API
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/uploads/limits` | - | `200 {maxFileBytes, maxPatchBytes, maxConcurrentPatches, maxBatchItems}` (los del principal: por Dispositivo o por usuario) | `401` |
+| `POST /api/uploads/interactive` | `{parentNodeId, items: [{clientKey, relativePath, size, mtime, namePolicy, sha256?}]}` | `201 {batchId, items: [{clientKey, uploadId?, error?: {code}}]}` | `400 invalid_batch`, `400 not_a_folder`, `403 interactive_session_required`, `403 node_action_denied`, `404 node_not_found`, `409 node_in_trash`, `409 space_deleting`, `413 batch_too_large`, `429 too_many_registered_uploads`, `507 quota_exceeded` |
+| `POST /api/uploads/{uploadId}/cancel` | - | `204` (idempotente) | `404 upload_not_found` |
+| `DELETE /api/uploads/interactive/{batchId}` | - | `204`: cancela las subidas no terminales del lote | `404` |
+| `GET /api/uploads/{uploadId}` y `POST /api/uploads/{uploadId}/finalize` | Como en §7.2 | Para una interactiva, además `finalName`, `isCurrent`, `nodeId`, `versionId` | Como en §7.2 |
+| `/uploads` (tus) | Como en §7.1 | | Además `429 user_staging_limit` |
+
+`POST /api/uploads/{uploadId}/cancel` y `DELETE /api/uploads/interactive/{batchId}` solo para subidas interactivas del propio usuario; con una de backup, `404`.
+
+### 12.8 Ajustes de E5
+Ajustes de negocio (Settings, [settings.md §2](settings.md#2-catálogo-de-ajustes)): los límites de tus de §8 y los nuevos `MaxConcurrentPatchesPerUser` (4), `MaxOpenUploadsPerUser` (8) y `MaxStagedBytesPerUser` (20 GiB), **propuestas locales** con las mismas cifras que por Dispositivo. De configuración (**propuestas locales**): `InteractiveBatchMaxItems` (500, rango 10–5000), `MaxRegisteredUploadsPerUser` (2000, 100–100 000), `InteractiveGrantMaxAge` (24 h, 1 h–7 días) e `InteractiveTusRequestsPerMinute` (600, 60–60 000).
+
+### 12.9 Auditoría
+Las Versiones se auditan en Storage (`storage.version.created`, principal usuario). `ingest.access.denied` cubre también los principales `Pwa` (`uploadId` ajeno o de la otra clase) e `ingest.upload.failed` las interactivas. Sin acciones nuevas.
+
+### 12.10 Tests
+| Capa | Qué se prueba |
+|---|---|
+| Dominio | Máquina de estados con `Kind`; comparación de metadatos opcionales; validación de un lote (tabla) |
+| Aplicación | Registro con cada error, permiso denegado (Token, Sesión `Device`, usuario sin `write`), comprobación previa de cuota; finalización con y sin hash del cliente y con cada `NamePolicy` |
+| Integración | Subida completa desde un cliente tus de pruebas con un bearer de Sesión `Pwa`; reanudación tras corte; límites por usuario; `uploadId` ajeno o de la otra clase → `404`; resultado con `finalName` |
+| Concurrencia | I9–I16 (issue 0174) |
+| Arquitectura | Ingest sigue sin referenciar `Backup.Contracts`; `DeviceCloud.Upload` solo llama a casos de uso de Ingest |
+
+### 12.11 Panel de salud: staging
+
+Parte de Ingest del panel de salud del superadmin ([backup.md §14.2](backup.md#142-panel-de-salud-backups), issue 0150):
+- `IUploadStagingStore` gana `GetCapacityAsync()` → `(TotalBytes, FreeBytes)` (aditivo; la suite de contrato de 0105 lo añade).
+- `GET /api/admin/health/ingest` (superadmin en Sesión `Pwa`; si no, `403 interactive_session_required` o `403 superadmin_required`): `200 {staging: {totalBytes, freeBytes, committedBytes, minFreeBytes, warn}, openUploads: {backup, interactive}, maintenance: [{kind, lastRun?: {startedAt, finishedAt?, status}, running}]}`. `committedBytes` es lo que falta por recibir de las subidas abiertas (`SumOutstandingStagingBytesAsync`, §6.2); `warn` cuando `freeBytes − committedBytes` baja de dos veces `StagingMinFreeBytes` **(propuesta local)**. Lectura sin auditoría.

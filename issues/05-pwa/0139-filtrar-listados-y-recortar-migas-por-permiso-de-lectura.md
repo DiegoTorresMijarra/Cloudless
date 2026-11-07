@@ -60,7 +60,7 @@ Escenario: permiso denegado con read responde 403
   Cuando llama a DELETE /api/nodes/{Recetas}
   Entonces responde 403 node_action_denied
 
-Escenario: un Token limitado a un subárbol
+Escenario: error, un Token fuera de su subárbol
   Dado un Token de "lucia" con scope "Lucía/Viajes" y read
   Cuando lista la raíz del Espacio "Lucía"
   Entonces responde 404 node_not_found (fuera de su alcance y sin read)

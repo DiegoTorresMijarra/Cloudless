@@ -1,0 +1,110 @@
+# Prompt de arranque — Implementación local de E5 PWA
+
+Prompt para la sesión de **implementación** de la épica E5 que el usuario lanza con Claude Code en su propia máquina (no en la nube). La especificación está en el PR de E5 ([epica-05.md](epica-05.md)). Copia el bloque de abajo tal cual en una sesión nueva, en la raíz del repositorio, sobre una rama creada desde `master` actualizado.
+
+---
+
+Vamos a **implementar** la épica **E5 PWA** de Device Cloud. No uses el agente `especificador`: esta sesión escribe código de producción y tests. La especificación ya está aprobada; si algo no cuadra, se pregunta, no se reinterpreta.
+
+## Objetivo
+
+Implementar los issues de `issues/05-pwa/` (0136–0177) siguiendo `docs/modules/pwa.md`, `docs/modules/settings.md` y las secciones «Ampliaciones de E5» de `storage.md` (§12), `ingest.md` (§12), `backup.md` (§14), `identity.md` (§12) y `authorization.md` (§14): ajustes de negocio en la base de datos, listados filtrados por `read`, búsqueda, tickets de descarga y contenido servido de forma segura, ZIP de carpetas, mover entre Espacios, conflictos de nombre, subida interactiva por tus, Ejecuciones que retienen cuota, panel de salud, aviso de restablecimiento y todas las pantallas de la PWA con Tailwind CSS y el Angular CDK. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde (integración para el servidor, E2E de Playwright con axe para las pantallas).
+
+## Antes de escribir código
+
+1. **Comprueba los prerrequisitos en el código, no en la documentación.** Para cada fase de abajo, verifica que existen los tipos, tablas, endpoints y pantallas que nombran sus issues previos (p. ej. `IAuthorizationQueries.AuthorizeManyAsync` de 0094, `IStorageIngestion` con la reserva de cuota de 0100–0103, el endpoint tus y el cliente tus de pruebas de 0115–0117, `IBackupQueries` de 0127, el armazón de la PWA de 0035, la base de E2E de 0014). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de otras épicas en esta sesión (una épica por PR).
+2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/pwa.md` y `settings.md` enteros; las secciones de E5 de `storage.md`, `ingest.md`, `backup.md`, `identity.md` y `authorization.md`, y además `storage.md` §2.6, §2.7, §6.4 y §6.5 y `ingest.md` §6; ADR-0002, ADR-0003, ADR-0007, ADR-0012, ADR-0017, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028 y ADR-0029; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E4 de los que dependen; la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (Q85–Q93 y las que se abran después).
+3. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
+
+## Prerrequisitos y orden por fases
+
+Lo mínimo que tiene que existir ya, además del esqueleto de la Fase 0 (solución, tests de arquitectura, CI, compose). La columna de prerrequisitos es el **cierre transitivo** de las dependencias declaradas en los issues, calculado con un script al especificar E5 (cada fase añade a lo de las anteriores):
+
+| Fase de E5 | Issues de E5 | Necesita implementado antes |
+|---|---|---|
+| **A. Ajustes de negocio** | 0136–0138 | Spike 0001 (proyecto `tests/Contracts`). E1: 0016–0026, 0028–0031 y 0033. E2: 0041–0046, 0048–0052, 0054–0056, 0059 y 0060. E3: 0089 y 0098. E4: 0104–0107 |
+| **B. Servidor de Storage** (filtrado, búsqueda, tickets, ZIP, mover entre Espacios, conflictos) | 0139–0145 | Lo anterior + E2: 0053, 0057, 0061, 0062 y 0068. E3: 0074–0079, 0083–0086, 0091, 0092 y 0094. E4: 0100, 0101 y 0103 |
+| **C. Subida interactiva, Backup e Identity** | 0146–0151 | Lo anterior + spike 0005 (versión de `tusdotnet`). E0: 0012. E1: 0027 y 0040. E4: 0102 y 0108–0127 |
+| **D. Base de la PWA y explorador** | 0152–0162 | Lo anterior + E0: 0014 (base de E2E). E1: 0035 (armazón de la PWA). E2: 0058 y 0063–0066. E3: 0087 |
+| **E. Administración, backup y cuenta en la PWA** | 0163–0172 | Lo anterior + E1: 0036 y 0037 (pantallas de usuarios y Dispositivos). E2: 0067 y 0069. E3: 0080–0082 y 0090 |
+| **F. Verificación** | 0173–0177 | Lo anterior + E4: 0129 y 0134 (modelo de propiedades de la reserva y ganchos de pausa) |
+
+Ningún issue depende de otro de una fase posterior, todas las dependencias tienen número menor y no hay ciclos (comprobado con el mismo script). **No hacen falta** para E5: los spikes S2, S4 y S5 y la medición 0006 (0002–0004, 0006–0010), 0047 (adaptador S3 de producción: E5 funciona con FileSystem; con S3, el panel de salud muestra el disco como «no disponible», Q92), E0 0011, 0013, 0015 y 0099, E1 0032, 0034, 0038, 0039, 0073 y 0135, E2 0071, E3 0088, 0093 y 0095–0097, y E4 0128 y 0130–0133.
+
+Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden importantes:
+- 0136 → 0137 → 0138: Settings primero; cuando 0138 cambie los adaptadores de ajustes de los módulos, las suites de Identity, Storage, Backup e Ingest tienen que seguir en verde sin cambios.
+- 0139 cambia contratos de E2: los escenarios de lectura de 0052, 0057 y 0061 que esperaban `403` pasan a `404` ([Q90](../research/04-handoff-especificador.md#preguntas-abiertas)). Actualiza esos tests en el mismo PR y dilo en la descripción.
+- 0143 hace mutable el Espacio de un Nodo: antes de cerrarlo, revisa que `CommitVersion`, restaurar, borrar Versiones, retención, purga y `ReserveQuotaAsync` leen el `SpaceId` tras bloquear (storage.md §12.1). 0144 tiene que ir justo después.
+- 0145 → 0146 → 0147: los conflictos de nombre antes de la subida interactiva.
+- 0152 instala Tailwind, el CDK, `@angular/localize` y `@axe-core/playwright` (si 0035 no instaló ya los dos primeros) y fija la CSP de la PWA; todas las pantallas lo usan.
+- 0173–0177 son de tests: hazlos en cuanto estén sus dependencias, no al final de todo. Si un intercalado o una prueba de seguridad falla, se corrige el issue que lo implementa.
+
+**PRs**: si E1–E4 están completos, toda E5 va en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E5 y con su lista de issues cerrados.
+
+## Reglas que aplican (de `CLAUDE.md` y ADR-0002)
+
+- Monolito modular hexagonal: por módulo `Domain`, `Application` (casos de uso y puertos), `Infrastructure` y `Contracts`. El dominio no referencia infraestructura ni frameworks web. Los adaptadores de entrada (`DeviceCloud.Api`, `DeviceCloud.Upload`, `DeviceCloud.Jobs`) solo llaman a casos de uso.
+- Los módulos se comunican solo por `Contracts` o eventos en proceso tras el commit (Q36). Solo las `Infrastructure` de los módulos referencian `Settings.Contracts`; `Settings.Application` solo usa `Identity.Contracts` y `Audit.Contracts`. **Ingest sigue sin referenciar `Backup.Contracts`**.
+- En Storage, el **orden global de bloqueos** de storage.md §6.4; el movimiento entre Espacios bloquea los dos Espacios por `SpaceId` y los dos contadores en orden de clave.
+- En la PWA: componentes *standalone* con *signals*, sin NgRx; `features/*` no se importan entre sí; nada de `[innerHTML]` ni `bypassSecurityTrust*`; access token solo en memoria; sin `dataGroups` en el *service worker*; todos los textos en el fichero de traducción.
+- Los tests de arquitectura (`tests/Architecture.Tests`) y el test de estructura de la PWA deben seguir en verde.
+- Vocabulario del glosario (Espacio, Nodo, Versión, Blob, Job, Ejecución, Subida interactiva, Ticket de descarga, Ajuste de negocio…). Código, identificadores y commits en inglés; documentación y textos de la PWA en español.
+- Conventional Commits (`feat:`, `test:`, `fix:`, `docs:`, `chore:`), agrupados por issue o por tema, terminando con las líneas de atribución que tengas configuradas.
+- Toda decisión que tomes y no esté en la documentación va al PR en una sección «Decisiones tomadas por el agente». Si cambia un contrato, actualiza el documento del módulo afectado en el mismo PR.
+
+## Límites
+
+- **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición, nunca con `sed`, y comprueba después que el H1 sigue intacto y que la tabla es contigua y sin duplicados.
+- No cambies el stack ni añadas dependencias NuGet o npm que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Aprobadas para E5 por ADR-0027: `tailwindcss` (con su integración en el build de Angular), `@angular/cdk`, `@angular/localize` y `@axe-core/playwright`. El cliente tus de la PWA es propio mientras Q85 no apruebe `tus-js-client`. El ZIP usa `System.IO.Compression`; la búsqueda, la extensión `pg_trgm` de PostgreSQL.
+- Las propuestas aplicadas de forma provisional (Q85–Q93) se implementan tal como están; si las cambio al revisar el PR, se ajusta en la misma rama.
+- No implementes nada de E6 en adelante: ni el agente PC ni la app Android (Capacitor, plugin Kotlin, selector de carpetas del Dispositivo), ni Web Push, ni MCP, ni export o réplica.
+
+## Cómo ejecutar build y tests en local
+
+Requisitos: .NET SDK 10 (`global.json`), Node 22 y npm, Docker Engine o Docker Desktop en marcha (Testcontainers y el stack de E2E lo usan por el socket local; no hace falta DinD).
+
+```bash
+dotnet restore DeviceCloud.slnx
+dotnet build DeviceCloud.slnx -c Release --no-restore
+dotnet test tests/Unit -c Release
+dotnet test tests/Architecture.Tests -c Release
+dotnet test tests/Integration -c Release                     # Testcontainers: postgres:17-alpine (rendimiento y volumen se omiten)
+dotnet test tests/Contracts -c Release                       # IBlobStore, IUploadStagingStore (con GetCapacityAsync), protocolo tus
+DC_RUN_PERFORMANCE=1 dotnet test tests/Integration -c Release --filter Category=Performance   # 0176 (y 0094), solo a mano
+DC_PROPERTY_CASES=2000 dotnet test tests/Integration -c Release --filter Category=Property    # 0174 con más casos, a mano
+
+cd src/Web/devicecloud-pwa && npm ci && npm test && npm run build    # Vitest, test de estructura y build de producción
+cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test   # stack con docker compose (base de 0014), axe incluido
+```
+
+- La primera ejecución de integración descarga `postgres:17-alpine`; puedes adelantarlo con `docker pull postgres:17-alpine`.
+- Si usas Docker sin root o Colima/Podman, configura `DOCKER_HOST` (y `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` si hace falta).
+- Los E2E crean sus datos por la API (usuarios, Espacios, ACEs, ficheros subidos con un cliente tus de pruebas en Node y Ejecuciones con un agente simulado por HTTP); cada test deja la base de datos como la encontró o usa nombres únicos.
+- Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`): build, unitarios, arquitectura, integración y frontend, y además `tests/Contracts`. El job `e2e` de la CI solo corre en `push` a la rama por defecto y a mano (0014): ejecútalo en local antes de abrir el PR.
+
+## Definición de hecho (por issue y para la épica)
+
+- Todos los escenarios Gherkin del issue cubiertos por tests automatizados, incluidos los de error y de permiso denegado, en las capas que pide su tabla «Tests requeridos». En las pantallas, axe sin infracciones `serious` ni `critical` en tema claro y oscuro.
+- Tests de arquitectura y test de estructura de la PWA en verde; build sin avisos (`TreatWarningsAsErrors`).
+- Migraciones de los esquemas `settings`, `storage` (índice trigram), `ingest` (subida interactiva) e `identity` (avisos de restablecimiento) incluidas y probadas con Testcontainers.
+- `docs/modules/pwa.md`, `settings.md` y las secciones de E5 de los módulos al día con lo implementado; `issues/README.md` sin cambios de numeración.
+- Al cerrar la épica: las suites de E1–E4 siguen en verde (salvo los `403` → `404` de 0139, actualizados y explicados); 0173 y 0174 (intercalados), 0175 (seguridad) y 0177 (auditoría) en verde; las cifras de 0176 están en el PR y en la fila de Q56.
+- PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
+
+## Preguntas que afectan a E5
+
+Las decisiones del usuario de E5 (2026-11-07) ya están en los issues: Q17 (ajustes de negocio en la base de datos, ADR-0029), Q38 (mover entre Espacios), Q55 (filtrar y recortar), Q62 (aviso de restablecimiento) y Q84 (Ejecuciones que retienen cuota). Abiertas al especificar E5, con la propuesta aplicada de forma provisional:
+
+| Pregunta | Qué hacer al implementar |
+|---|---|
+| Q85 (cliente tus de la PWA) | Cliente propio detrás de `TusUploader` (0158) |
+| Q86 (anti-blanqueo al mover) | Con base `AdminAssignment` en el origen, solo destinos del mismo propietario; si no, `403 move_requires_superadmin` (0143) |
+| Q87 (`delete` en el origen al mover entre Espacios) | No se exige; solo `move` + `write` (0143) |
+| Q88 (tickets de descarga) | Como en 0141 y 0142 |
+| Q89 (subida más antigua que la Versión actual) | Regla de E2; aviso y «Hacerla actual» en la PWA (0147, 0159) |
+| Q90 (`404` frente a `403`) | Como en 0139, actualizando los tests de E2 afectados |
+| Q91 (catálogo de ajustes) | El de settings.md §2 (0138) |
+| Q92 (disco con S3) | «No disponible» (0150) |
+| Q93 (hash del cliente opcional) | Como en 0146 y 0147; la PWA no calcula el hash |
+
+Si al implementar ves un problema, pregúntame antes de desviarte.

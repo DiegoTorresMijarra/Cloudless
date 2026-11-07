@@ -769,6 +769,11 @@ Storage filtra los hijos, la búsqueda, el ZIP y las migas con `IAuthorizationQu
 - **Consistencia de la lectura** (§5.4): la ubicación se lee después de `path₁` y la igualdad de `path₂`, que incluye el Nodo raíz, garantiza que el Nodo sigue en el mismo Espacio.
 - **Concurrencia**: Authorization no toma bloqueos de Storage (§7.10). Un `SetAce` concurrente con un movimiento entre Espacios ya lo cubre la doble lectura de §7.1 (paso 4): si el camino cambió, se repite con el nuevo.
 
+### 14.2 bis Regla del `404` en las rutas de Authorization (revisión del PR #12, N4)
+- `GET /api/nodes/{id}/permissions/mine` sin ningún permiso sobre el Nodo responde `404 node_not_found` en lugar de la lista vacía de §7.7, para no distinguir «existe sin acceso» de «no existe» ([Q90](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- `GET /api/nodes/{id}/acl`, `PUT`/`DELETE …/acl/entries/…`, `PUT …/acl/inheritance` y `GET …/permissions`: sin `read` sobre el Nodo, `404 node_not_found`; con `read` y sin `share` ni `admin`, `403 node_action_denied` como hasta ahora.
+- Lo aplica el traductor común de denegaciones de `DeviceCloud.Api` (issue 0139); el contrato de `IAuthorizationService` no cambia.
+
 ### 14.3 Auditoría
 - `storage.node.moved` (Espacio de origen) y `storage.node.moved_in` (Espacio de destino) hacen que el movimiento entre Espacios lo vean en la consulta (§8.4) los admins de los dos Espacios.
 - El visor de la PWA (0166) usa `GET /api/admin/audit` sin cambios.

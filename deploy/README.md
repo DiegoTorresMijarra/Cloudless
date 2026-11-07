@@ -31,6 +31,14 @@ El bloque `devicecloud-server` del final de `docker-compose.yml` está **comenta
 - Se activa cuando exista el servicio del servidor (issue 0012) y tras validar el procedimiento en el portátil real (spike S4, issues 0007 y 0008; material en `spikes/s4-usb-docker/`).
 - Requisito del host: el punto de montaje debe tener propagación `shared` (`findmnt -o TARGET,PROPAGATION /media`).
 
+## Proxy inverso y tickets de descarga
+
+La PWA descarga y reproduce el contenido con **tickets de descarga** que van en la ruta de `/api/content/{ticket}` (E5, [storage.md §12.4](../docs/modules/storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga)). Un ticket da acceso de lectura a un contenido mientras vive (de un solo uso para las descargas; hasta 1 h para la vista previa), así que **no debe quedar en ningún log**:
+
+- El servidor ya redacta `/api/content/*` en sus logs y trazas.
+- El proxy inverso del perfil `proxy` (Caddy, issue 0012) **no debe registrar la ruta ni la *query* de las peticiones a `/api/content/*`**: en su configuración de logs, filtrar esas peticiones o reemplazar el campo de la URI (en Caddy, un `log` con el filtro `uri` que sustituya `/api/content/*` por `/api/content/[redacted]`, o `log_skip` para esa ruta). Lo deja configurado 0012 cuando incorpore el perfil.
+- Si usas otro proxy (Nginx, Traefik, el de un router), aplica la misma regla. Es una nota a ADR-0018 (exposición de red), que no se edita.
+
 ## Observabilidad
 
 Cómo activar el exportador OTLP: pendiente del issue 0011, que lo documentará en esta página.

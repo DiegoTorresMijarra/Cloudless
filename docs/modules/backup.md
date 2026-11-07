@@ -404,7 +404,7 @@ Decisión del usuario: tras reservar, el servidor crea las Versiones de `link` p
 1. Toma un *lease* (`LinkLeaseUntil = ahora + 2 × LinkTimeBudget`) bajo el bloqueo de la Ejecución. Si otra petición tiene el *lease* vigente, responde `202` con el progreso sin trabajar.
 2. Procesa entradas `link` pendientes en lotes de `LinkBatchSize` (200) hasta agotar `LinkTimeBudget` (20 s) **(propuestas locales)**. Para cada una:
    1. `EnsureFolderPathAsync(principal, deviceRootId, "<Origen>/<carpetas>")` (crea el origen y las carpetas intermedias).
-   2. `CommitVersionAsync(principal, {parent, name, sha256, size, mtime, deviceId, quotaReservationId, reservedShareBytes})`.
+   2. `CommitVersionAsync(principal, {parent, name, sha256, size, mtime, deviceId, quotaReservationId, reservedShareBytes})`. **Desde E5** (decisión del usuario D5, 2026-11-07, [storage.md §12.6](storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)): si el `File` ya existe, Storage exige también `write` sobre él, con el principal del Dispositivo y bajo su bloqueo; si se deniega, `Denied` y la entrada termina en `denied`.
    3. Resultado: `Created` o `Unchanged` → `Linked`; `Superseded` → `Linked` (no cambia la actual, storage.md §2.5); `BlobUnavailable` (el Blob se borró o el GC lo está borrando) → la entrada pasa a `upload` con un `UploadGrant` nuevo (`convertedToUpload`); `NameConflict`, `NodeInTrash`, `Denied`, `QuotaExceeded` → error por entrada; `Busy` → se deja para la siguiente vuelta.
    4. Se guarda el resultado en Backup en una transacción corta por lote interno.
 3. Con todos los `link` hechos, aplica los **borrados** (§6.10): resuelve las rutas y decide si el conjunto es masivo con los `File` activos de cada origen **contados al cerrar el plan, antes de los `link`** (`SourceActiveFilesAtClose`, §6.5 paso 6, Q75), salvo que la Ejecución ya tenga `MassDeletionDecision` (reintento: se reutiliza, N13). Si no lo es, `TrashFileUnderAsync` uno a uno (con el mismo presupuesto de tiempo); si lo es, crea el `PendingDeletion` y publica `MassDeletionPendingConfirmation`.
@@ -694,3 +694,11 @@ Decisión del usuario: los orígenes de un Job son rutas del Dispositivo **escri
 
 ### 14.4 Eventos de Ingest
 `UploadCommitted` y `UploadFailed` ganan `Kind` (ingest.md §12.2); los manejadores de Backup ignoran los de `Kind = Interactive`.
+
+### 14.5 Jobs cuyo destino se mueve a otro Espacio
+Revisión del PR #12 (N6). Con E5 un Nodo puede cambiar de Espacio ([storage.md §12.1](storage.md#121-mover-nodos-entre-espacios-q38)), pero ni un `DeviceRoot`, ni lo que contiene, ni lo que lo contiene, y tampoco se mueve nada hacia dentro de uno (regla 2 y decisión del usuario D4). Por eso:
+- `DeviceRootNodeId` y `BackupJob.SpaceId` (el Espacio de ese `DeviceRoot`) nunca quedan desfasados: **no hace falta un manejador de `NodeMoved` en Backup**.
+- `TargetFolderNodeId` solo puede acabar en otro Espacio en el caso de Q72 (el `DeviceRoot` reutilizado está fuera de la carpeta elegida). Backup no lo usa para escribir ni para autorizar Ejecuciones (usa `DeviceRootNodeId`); solo lo muestra y, al editar el Job con un destino nuevo, vuelve a autorizar como en la creación. La PWA muestra la carpeta con su ruta actual (o «…» si ya no es legible).
+
+### 14.6 `targetFolderId` y la regla del `404`
+Revisión del PR #12 (N4): en `CreateJob` y `UpdateJob`, si se deniega `backup.manage` o `write` sobre `targetFolderId` y el usuario tampoco tiene `read` sobre esa carpeta, la respuesta es `404 node_not_found` en lugar de `403 node_action_denied` ([storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55), Q90). Lo implementa 0148.

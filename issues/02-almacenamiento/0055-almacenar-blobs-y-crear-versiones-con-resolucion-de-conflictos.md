@@ -105,6 +105,8 @@ Escenario: alta de Versión contra papelera con Id(File) menor que Id(padre)
 ## Notas de diseño
 - Las Versiones se crean en los tests de E2 con la fachada desde el harness de integración: no hay subida REST en E2 (decisión local, storage.md §9.2).
 - Las Versiones no cambian el `Name` del `File` (decisión local).
+- **Cambio de E5** (decisión del usuario D5, 2026-11-07, revisión del PR #12; [storage.md §12.6](../../docs/modules/storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)): todo `CommitVersion` sobre un `File` **existente** exige también `write` sobre ese `File`, autorizado bajo su bloqueo, además de `write` sobre el padre. Si este issue se implementa después de E5 hay que incluirlo; si se implementó antes, lo añade [0145](../05-pwa/0145-resolver-conflictos-de-nombre-al-crear-versiones-y-consultar-rutas.md) con este escenario:
+  `Dado un File "a.txt" con una ACE Deny = write de "pablo" sobre el fichero y Allow = write sobre su carpeta; Cuando se confirma una Versión de "a.txt" con el principal de "pablo"; Entonces el resultado es Denied y no se crea ninguna Versión`.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

@@ -5,7 +5,7 @@ epica: E5 PWA
 tipo: feature
 tamaño: M
 adrs: [ADR-0007, ADR-0025, ADR-0027]
-depende_de: [0056, 0149, 0163]
+depende_de: [0056, 0080, 0149, 0163]
 estado: pendiente
 ---
 

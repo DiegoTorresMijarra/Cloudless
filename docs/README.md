@@ -32,6 +32,10 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [modules/backup.md](modules/backup.md) | Documento técnico del módulo Backup (E4): Jobs, Ejecuciones, plan con reserva de cuota y borrados |
 | [modules/ingest.md](modules/ingest.md) | Documento técnico del módulo Ingest (E4): subidas tus, staging, verificación del hash y alta de Versiones |
 | [modules/protocolo-backup.md](modules/protocolo-backup.md) | Protocolo de backup entre agente y servidor, versión 1 (E4; lo consumen E6 y E7) |
+| [prompts/epica-05.md](prompts/epica-05.md) | Prompt de arranque de la épica E5 PWA (registro) |
+| [prompts/implementacion-local-e5.md](prompts/implementacion-local-e5.md) | Prompt de la sesión local de implementación de E5 (prerrequisitos por fases calculados por script, comandos y definición de hecho) |
+| [modules/pwa.md](modules/pwa.md) | Documento técnico de la PWA (E5): arquitectura del frontal, rutas por rol, estado, errores, subida, vista previa segura, accesibilidad y pruebas |
+| [modules/settings.md](modules/settings.md) | Documento técnico del módulo Settings (E5): ajustes de negocio en la base de datos, siembra desde el entorno y edición por el superadmin |
 
 ## Estructura del repositorio (tras la Fase 0)
 
@@ -45,7 +49,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
 | `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
-| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3 y E4](../issues/README.md) |
+| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4 y E5](../issues/README.md) |
 | `.github/workflows/ci.yml` | CI: build, unitarios y arquitectura, integración (socket o DinD), frontend |
 
 ## Orden de trabajo
@@ -84,3 +88,6 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0024](adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md) | Tools MCP sensibles solo con aprobación humana (complementa a ADR-0009) | Aceptado |
 | [0025](adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md) | Control total del superadmin solo en Sesiones `Pwa` (precisa ADR-0007 y ADR-0023) | Aceptado |
 | [0026](adr/0026-link-solo-con-prueba-de-posesion.md) | `link` solo con prueba de posesión (complementa a ADR-0004 y ADR-0013) | Aceptado |
+| [0027](adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md) | Frontal de la PWA con Tailwind CSS y Angular CDK, i18n preparado y *service worker* solo para el armazón (complementa a ADR-0003) | Aceptado |
+| [0028](adr/0028-subida-interactiva-desde-la-pwa-por-tus.md) | Subida interactiva desde la PWA por tus a través de Ingest (complementa a ADR-0012) | Aceptado |
+| [0029](adr/0029-ajustes-de-negocio-en-base-de-datos.md) | Ajustes de negocio en base de datos, editables desde la PWA (complementa a ADR-0022) | Aceptado |

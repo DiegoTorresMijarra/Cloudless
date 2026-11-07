@@ -14,7 +14,9 @@ Decisión del usuario: vista previa de imagen (miniaturas de E2 y galería), ví
 
 ## Alcance
 - Panel de vista previa sobre el explorador según la tabla de pwa.md §7: imagen con la miniatura M y galería entre las imágenes cargadas de la carpeta (flechas y deslizar), vídeo y audio con ticket `inline`, PDF en pestaña nueva con `noopener`, el resto con «Descargar».
-- Descarga de un fichero con ticket `attachment` y enlace oculto con `download`; nueva petición de ticket, una vez, ante `404 content_ticket_invalid`.
+- Descarga de un fichero con ticket `attachment` (de un solo uso, pedido justo antes de navegar, decisión del usuario D3) y enlace oculto con `download`.
+- Vista previa con ticket `inline` (como mucho 1 h, D3): ante `404 content_ticket_invalid`, nueva petición de ticket una vez y, en vídeo y audio, vuelta a la misma posición.
+- Diálogo para `413 zip_scan_limit_exceeded` (N3).
 - «Descargar como ZIP» de una carpeta con `POST /api/nodes/{id}/zip-tickets`; diálogo para `413 zip_too_large` con los límites y la sugerencia del export; mensaje para `429 too_many_zip_downloads`.
 - Garantías de pwa.md §7: ningún objeto local de contenido de usuario salvo la miniatura WebP, ningún `iframe` sin `sandbox`, ningún HTML de usuario en el DOM.
 
@@ -57,6 +59,11 @@ Escenario: ticket caducado
   Dado una vista previa de audio abierta y su ticket caducado por inactividad
   Cuando "lucia" pulsa reproducir
   Entonces la PWA pide otro ticket sin mostrar ningún error y el audio suena
+
+Escenario: vídeo de más de 1 h
+  Dado un vídeo reproduciéndose con un ticket inline que llega a su vida máxima de 1 h (reloj del servidor adelantado en el test)
+  Cuando el reproductor pide el siguiente rango
+  Entonces la PWA pide otro ticket y el vídeo sigue desde la misma posición
 ```
 
 ## Tests requeridos

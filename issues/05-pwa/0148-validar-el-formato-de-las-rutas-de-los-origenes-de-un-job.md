@@ -5,7 +5,7 @@ epica: E5 PWA
 tipo: feature
 tamaño: S
 adrs: [ADR-0010, ADR-0011, ADR-0013]
-depende_de: [0109]
+depende_de: [0109, 0139]
 estado: pendiente
 ---
 
@@ -14,6 +14,7 @@ Decisión del usuario: los orígenes de un Job son rutas del Dispositivo escrita
 
 ## Alcance
 - Validación de `ClientPath` en `CreateJob` y `UpdateJob` según la plataforma del Dispositivo (`IIdentityQueries.GetDeviceSummaryAsync`) con las reglas de backup.md §14.3; `400 invalid_client_path` con `{source, platform}`.
+- Regla del `404` en `targetFolderId` (revisión del PR #12, N4; [backup.md §14.6](../../docs/modules/backup.md#146-targetfolderid-y-la-regla-del-404)): si se deniega `backup.manage` o `write` sobre la carpeta destino y el usuario tampoco tiene `read`, `404 node_not_found` en lugar de `403 node_action_denied`.
 - Las mismas reglas como tabla de casos compartida con la validación de la PWA (0169), para que coincidan.
 - Código reservado `client_source_not_found` en las constantes del protocolo (`ProtocolErrorCodes`) y la regla de [protocolo-backup.md §6](../../docs/modules/protocolo-backup.md#6-reglas-para-el-agente) para E6 y E7.
 
@@ -46,6 +47,11 @@ Escenario: permiso denegado a quien no es el propietario
   Dado el superadmin en Sesión Pwa
   Cuando intenta crear un Job en el Dispositivo de "lucia"
   Entonces responde 404 device_not_found, como en 0109, sin validar la ruta
+
+Escenario: permiso denegado, destino sin read
+  Dado "lucia" sin ningún permiso sobre "Pablo/Copias"
+  Cuando crea un Job con targetFolderId = "Pablo/Copias"
+  Entonces responde 404 node_not_found, igual que con un id inexistente; con read y sin write respondería 403 node_action_denied
 ```
 
 ## Tests requeridos

@@ -22,19 +22,20 @@ Lo mínimo que tiene que existir ya, además del esqueleto de la Fase 0 (soluci�
 
 | Fase de E5 | Issues de E5 | Necesita implementado antes |
 |---|---|---|
-| **A. Ajustes de negocio** | 0136–0138 | Spike 0001 (proyecto `tests/Contracts`). E1: 0016–0026, 0028–0031 y 0033. E2: 0041–0046, 0048–0052, 0054–0056, 0059 y 0060. E3: 0089 y 0098. E4: 0104–0107 |
-| **B. Servidor de Storage** (filtrado, búsqueda, tickets, ZIP, mover entre Espacios, conflictos) | 0139–0145 | Lo anterior + E2: 0053, 0057, 0061, 0062 y 0068. E3: 0074–0079, 0083–0086, 0091, 0092 y 0094. E4: 0100, 0101 y 0103 |
-| **C. Subida interactiva, Backup e Identity** | 0146–0151 | Lo anterior + spike 0005 (versión de `tusdotnet`). E0: 0012. E1: 0027 y 0040. E4: 0102 y 0108–0127 |
-| **D. Base de la PWA y explorador** | 0152–0162 | Lo anterior + E0: 0014 (base de E2E). E1: 0035 (armazón de la PWA). E2: 0058 y 0063–0066. E3: 0087 |
-| **E. Administración, backup y cuenta en la PWA** | 0163–0172 | Lo anterior + E1: 0036 y 0037 (pantallas de usuarios y Dispositivos). E2: 0067 y 0069. E3: 0080–0082 y 0090 |
+| **A. Ajustes de negocio** | 0136–0138 | Spike 0001 (proyecto `tests/Contracts`). E1: 0016–0026, 0028–0031 y 0033. E2: 0041–0045 y 0048–0050. E4: 0104–0107 |
+| **B. Servidor de Storage** (revalidación del Espacio, filtrado, búsqueda, tickets, ZIP, mover entre Espacios, conflictos) | 0139–0145 y 0178 (0178 antes que 0143) | Lo anterior + spike 0005 (versión de `tusdotnet`). E2: 0046, 0051–0066 y 0068. E3: 0074–0079, 0083–0086, 0091, 0092 y 0094. E4: 0100, 0101, 0103 y 0108–0116 (la decisión D5 se aplica también al `link` y a la subida de los backups) |
+| **C. Subida interactiva, Backup e Identity** | 0146–0151 | Lo anterior + E0: 0012. E1: 0027 y 0040. E4: 0102 y 0117–0127 |
+| **D. Base de la PWA y explorador** | 0152–0162 | Lo anterior + E0: 0014 (base de E2E). E1: 0035 (armazón de la PWA). E3: 0087 |
+| **E. Administración, backup y cuenta en la PWA** | 0163–0172 | Lo anterior + E1: 0036 y 0037 (pantallas de usuarios y Dispositivos). E2: 0067 y 0069. E3: 0080–0082, 0089 y 0090 |
 | **F. Verificación** | 0173–0177 | Lo anterior + E4: 0129 y 0134 (modelo de propiedades de la reserva y ganchos de pausa) |
 
-Ningún issue depende de otro de una fase posterior, todas las dependencias tienen número menor y no hay ciclos (comprobado con el mismo script). **No hacen falta** para E5: los spikes S2, S4 y S5 y la medición 0006 (0002–0004, 0006–0010), 0047 (adaptador S3 de producción: E5 funciona con FileSystem; con S3, el panel de salud muestra el disco como «no disponible», Q92), E0 0011, 0013, 0015 y 0099, E1 0032, 0034, 0038, 0039, 0073 y 0135, E2 0071, E3 0088, 0093 y 0095–0097, y E4 0128 y 0130–0133.
+Ningún issue depende de otro de una fase posterior, todas las dependencias declaradas tienen número menor y no hay ciclos (comprobado con el mismo script, recalculado tras la revisión del PR #12). **Excepción de orden**: 0178 se creó en la revisión con el número siguiente libre y se implementa en la fase B **antes que 0143**; 0143 y 0173 lo dicen en sus notas en lugar de en `depende_de`. **No hacen falta** para E5: los spikes S2, S4 y S5 y la medición 0006 (0002–0004, 0006–0010), 0047 (adaptador S3 de producción: E5 funciona con FileSystem; con S3, el panel de salud muestra el disco como «no disponible», Q92), E0 0011, 0013, 0015 y 0099, E1 0032, 0034, 0038, 0039, 0073 y 0135, E2 0071, E3 0088, 0093 y 0095–0098, y E4 0128 y 0130–0133.
 
 Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden importantes:
 - 0136 → 0137 → 0138: Settings primero; cuando 0138 cambie los adaptadores de ajustes de los módulos, las suites de Identity, Storage, Backup e Ingest tienen que seguir en verde sin cambios.
 - 0139 cambia contratos de E2: los escenarios de lectura de 0052, 0057 y 0061 que esperaban `403` pasan a `404` ([Q90](../research/04-handoff-especificador.md#preguntas-abiertas)). Actualiza esos tests en el mismo PR y dilo en la descripción.
-- 0143 hace mutable el Espacio de un Nodo: antes de cerrarlo, revisa que `CommitVersion`, restaurar, borrar Versiones, retención, purga y `ReserveQuotaAsync` leen el `SpaceId` tras bloquear (storage.md §12.1). 0144 tiene que ir justo después.
+- 0178 antes que 0143: leer el `SpaceId` tras bloquear y revalidar el bloqueo de árbol (storage.md §12.11) en mover, papelera, restaurar, purgar, eliminar un Espacio y en todo camino que cargue contadores. 0143 hace mutable el Espacio de un Nodo y 0144 tiene que ir justo después.
+- 0145 cambia un contrato de E2 por decisión del usuario (D5): todo `CommitVersion` sobre un `File` existente exige también `write` sobre ese `File`, también en el backup. Actualiza los tests de 0055, 0114 y 0116 afectados y dilo en el PR.
 - 0145 → 0146 → 0147: los conflictos de nombre antes de la subida interactiva.
 - 0152 instala Tailwind, el CDK, `@angular/localize` y `@axe-core/playwright` (si 0035 no instaló ya los dos primeros) y fija la CSP de la PWA; todas las pantallas lo usan.
 - 0173–0177 son de tests: hazlos en cuanto estén sus dependencias, no al final de todo. Si un intercalado o una prueba de seguridad falla, se corrige el issue que lo implementa.
@@ -98,13 +99,15 @@ Las decisiones del usuario de E5 (2026-11-07) ya están en los issues: Q17 (ajus
 | Pregunta | Qué hacer al implementar |
 |---|---|
 | Q85 (cliente tus de la PWA) | Cliente propio detrás de `TusUploader` (0158) |
-| Q86 (anti-blanqueo al mover) | Con base `AdminAssignment` en el origen, solo destinos del mismo propietario; si no, `403 move_requires_superadmin` (0143) |
+| Q86 (anti-blanqueo al mover) | Con base `AdminAssignment` en el origen, solo destinos del mismo propietario; si no, `403 move_requires_superadmin`; la regla se repite bajo el bloqueo de las filas `Space` (0143) |
 | Q87 (`delete` en el origen al mover entre Espacios) | No se exige; solo `move` + `write` (0143) |
-| Q88 (tickets de descarga) | Como en 0141 y 0142 |
-| Q89 (subida más antigua que la Versión actual) | Regla de E2; aviso y «Hacerla actual» en la PWA (0147, 0159) |
-| Q90 (`404` frente a `403`) | Como en 0139, actualizando los tests de E2 afectados |
-| Q91 (catálogo de ajustes) | El de settings.md §2 (0138) |
+| ~~Q88~~ (tickets de descarga), **resuelta** en la revisión del PR #12 (D3) | Tickets `attachment` de un solo uso que empiezan en 60 s; `inline` de 1 h como mucho; el proxy no registra `/api/content/*` (0141, 0142, 0157) |
+| Q89 (subida más antigua que la Versión actual) | Regla de E2; aviso y «Hacerla actual» en la PWA solo con `restore` (0147, 0159) |
+| Q90 (`404` frente a `403`) | Como en 0139 y 0148, en todas las rutas que reciben un `nodeId` (también `permissions/mine`, el destino de `PATCH`, `/acl` y `targetFolderId`), actualizando los tests de E2 afectados |
+| Q91 (catálogo de ajustes) | El de settings.md §2, sin `Audit:RetentionDays` (D1) (0138) |
 | Q92 (disco con S3) | «No disponible» (0150) |
 | Q93 (hash del cliente opcional) | Como en 0146 y 0147; la PWA no calcula el hash |
+
+Decisiones del usuario en la revisión del PR #12 (2026-11-07), ya en los issues: **D1** `Audit:RetentionDays` solo por configuración (0138); **D2** `path-lookup` se corta en el primer segmento sin `read` y exige `write` en las carpetas intermedias (0145); **D3** tickets cortos (0141, 0142); **D4** no se mueve nada desde otro Espacio hacia dentro de un `DeviceRoot` (0143, 0155); **D5** `write` sobre el `File` existente en todo `CommitVersion`, también en el backup (0145, 0147).
 
 Si al implementar ves un problema, pregúntame antes de desviarte.

@@ -14,7 +14,7 @@ Operaciones del árbol desde el explorador sobre la API de E2 (0052, 0053, 0061)
 
 ## Alcance
 - «Nueva carpeta» (`write`), «Renombrar» (`move`) y «Enviar a la papelera» (`delete`) sobre uno o varios elementos, con los mensajes de `name_conflict`, `invalid_name`, `node_in_trash` y `root_node_immutable`.
-- **Selector de carpeta** de `shared/ui` (diálogo con los Espacios y las carpetas en las que el usuario tiene `write`, navegable con teclado), que reutilizan 0169 y 0163.
+- **Selector de carpeta** de `shared/ui` (diálogo con los Espacios y las carpetas en las que el usuario tiene `write`, navegable con teclado), que reutilizan 0169 y 0163. Al mover, no ofrece como destino un `DeviceRoot` (ni lo que contiene) de otro Espacio (decisión del usuario D4, 2026-11-07).
 - «Mover» con el selector; si el destino está en otro Espacio, aviso previo y tratamiento de `409 confirmation_required` (`affectedVersions`, `affectedTrashedNodes`, «Mover igualmente»), `507 quota_exceeded`, `409 device_root_cross_space_move`, `409 move_too_large`, `409 purge_in_progress` y `403 move_requires_superadmin`.
 - Arrastrar elementos a una carpeta de la lista o de las migas como atajo de mover (CDK `DragDrop`), con alternativa por teclado (menú «Mover a…»).
 

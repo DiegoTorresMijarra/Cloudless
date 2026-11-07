@@ -17,7 +17,9 @@ Decisión del usuario sobre [Q38](../../docs/research/04-handoff-especificador.m
 - Flujo de una transacción con el orden global: `LockTreeAsync` de los dos Espacios por `SpaceId`, filas `Space` `FOR SHARE`, subárbol `FOR UPDATE` y destino `FOR SHARE`, cálculo de `S` bajo bloqueo, contadores de los dos Espacios en orden de clave con la admisión de §2.7, `UPDATE` de `Node.SpaceId` del subárbol y reescritura de `NodeClosure`.
 - `409 confirmation_required` con `affectedVersions` y `affectedTrashedNodes`; `409 device_root_cross_space_move`, `409 move_too_large` (`CrossSpaceMoveMaxNodes`), `409 purge_in_progress`, `409 space_deleting` y `507 quota_exceeded`.
 - `NodeMoved` con `OldSpaceId` y `NewSpaceId`; auditoría `storage.node.moved` (Espacio de origen) y `storage.node.moved_in` (destino), y `storage.superadmin.access` con base `Superadmin`.
-- Requisito de §12.1: `CommitVersion`, restaurar, borrar una Versión, retención, purga y `ReserveQuotaAsync` leen el `SpaceId` del Nodo **después** de bloquearlo; revisar y corregir esos caminos.
+- Regla 2 con la **decisión del usuario D4 (2026-11-07)**: tampoco se mueve nada desde otro Espacio hacia dentro de un `DeviceRoot` (`409 device_root_cross_space_move`).
+- **Regla 3 repetida bajo el bloqueo** (revisión del PR #12, B4): en el nivel 2 (filas `Space` con `FOR SHARE`, que se serializan con el cambio de propietario) se releen los dos propietarios y se repite la regla 3 con la base de la decisión de `move`.
+- Revalidación del `SpaceId` tras bloquear (storage.md §12.11) en los dos Espacios, con la infraestructura de [0178](0178-revalidar-el-spaceid-tras-bloquear-y-el-bloqueo-de-arbol.md). El requisito de leer el `SpaceId` después de bloquear en el resto de Storage, que antes estaba aquí, pasa a 0178 (revisión del PR #12, B5 y N8).
 
 ## Fuera de alcance
 - `NodeAcl.SpaceId` y limpieza de la ACL (0144). Intercalados de concurrencia completos (0173). Pantalla (0155).
@@ -38,6 +40,16 @@ Escenario: política más estricta en el destino
   Dado "Fotos familia" con el versionado desactivado y "Viajes" con Versiones anteriores
   Cuando "lucia" mueve sin confirm
   Entonces responde 409 confirmation_required con affectedVersions; con confirm: true se mueve
+
+Escenario: error, mover hacia dentro de un DeviceRoot de otro Espacio
+  Dado "lucia" con la carpeta "Fotos familia/Álbum" y el DeviceRoot "Móvil de Lucía" en "Lucía"
+  Cuando mueve "Álbum" al DeviceRoot o a una carpeta dentro de él
+  Entonces responde 409 device_root_cross_space_move y nada cambia
+
+Escenario: permiso denegado, cambio de propietario entre la autorización y el bloqueo
+  Dado "marta" (admin) moviendo una carpeta de "Viajes Pablo" a "Pablo" (los dos de "pablo"), con el movimiento pausado tras autorizar
+  Cuando el superadmin cambia el propietario de "Pablo" a "marta" y se reanuda el movimiento
+  Entonces responde 403 move_requires_superadmin, nada cambia y se audita storage.access.denied
 
 Escenario: error, carpetas de Dispositivo
   Dado el DeviceRoot "Móvil de Lucía" y la carpeta "Lucía/Copias" que lo contiene
@@ -72,6 +84,7 @@ Escenario: auditoría en los dos Espacios
 | Integración | Los escenarios con PostgreSQL y la autorización de E3; `NodeClosure` y `SpaceId` del subárbol tras mover (propiedad de 0044: la clausura coincide con la calculada desde `ParentId`); umbrales del 80 % en los dos contadores; `409 move_too_large` con un límite bajo; recálculo de uso sin deriva tras varios movimientos cruzados |
 
 ## Notas de diseño
+- **Orden**: se implementa **después de [0178](0178-revalidar-el-spaceid-tras-bloquear-y-el-bloqueo-de-arbol.md)** (fase B de `implementacion-local-e5.md`). 0178 se creó en la revisión del PR #12 con el número siguiente libre y no figura en `depende_de` porque las dependencias declaradas solo apuntan a números menores.
 - La cuota se comprueba también para el superadmin (decisión local, storage.md §12.1).
 - Ninguna reserva de backup se mueve: las Ejecuciones escriben bajo `DeviceRoot`, que no cambian de Espacio.
 

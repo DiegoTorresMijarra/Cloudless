@@ -18,7 +18,7 @@ Decisiones del usuario para E5 ([ADR-0027](../../docs/adr/0027-frontal-pwa-con-t
 - `@angular/localize` con `messages.es.xlf`; ningún texto suelto en las plantillas.
 - `core/http`: traducción de Problem Details por `code` con el catálogo de pwa.md §6 (texto para cada código de la lista), reglas de `401`, `404`, `409 confirmation_required`, `412`, `429`/`503` con reintento de lecturas.
 - `ngsw-config.json` de pwa.md §10.1: grupo `assets` limitado a los recursos del build, sin `dataGroups`, `navigationUrls` sin la API; aviso de versión nueva.
-- CSP de la PWA de pwa.md §12 con Trusted Types y build sin estilos ni scripts en línea.
+- CSP de la PWA de pwa.md §12: `style-src 'self' 'unsafe-inline'` solo para estilos (el CDK y Angular los ponen en línea); scripts estrictos (`script-src 'self'`, sin `'unsafe-inline'` ni `'unsafe-eval'`) con Trusted Types y build sin scripts en línea (revisión del PR #12, N14).
 - Test de estructura (Vitest) que falla si una plantilla usa `[innerHTML]`, si algún fichero usa `bypassSecurityTrust*`, si un componente importa `HttpClient` o si `features/*` se importan entre sí.
 - En `tests/E2E`: `@axe-core/playwright` con un ayudante `expectNoA11yViolations(page)` (sin `serious` ni `critical`, WCAG 2.1 A y AA) y proyectos de escritorio y móvil, en tema claro y oscuro.
 

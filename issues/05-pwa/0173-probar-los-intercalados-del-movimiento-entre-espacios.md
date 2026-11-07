@@ -22,6 +22,8 @@ Tests de integración con PostgreSQL (Testcontainers), FileSystem y ganchos de p
 6. Mover frente a la eliminación del Espacio de origen o del destino.
 7. Dos movimientos cruzados (A→B y B→A) a la vez: sin interbloqueo fuera de los reintentos de `IStorageUnitOfWork`, sin ciclos.
 8. Mover frente a `SetAce` en el subárbol (doble lectura de authorization.md §7.1).
+9. **Cambio de propietario entre la autorización y el bloqueo** de un movimiento con base `AdminAssignment` (revisión del PR #12, B4): la regla 3 se repite bajo el bloqueo de las filas `Space` y el movimiento responde `403 move_requires_superadmin`.
+10. **`SpaceId` obsoleto en el bloqueo de árbol** (revisión del PR #12, B5, storage.md §12.11): una papelera, una restauración, una purga o un movimiento dentro del Espacio que leyeron el `SpaceId` antes de que un movimiento entre Espacios terminara revalidan bajo el bloqueo, vuelven al *savepoint* y repiten en el Espacio nuevo; sin dos operaciones sobre el mismo subárbol con bloqueos de árbol distintos.
 Al final de cada caso: `RecomputeUsage` sin deriva, `NodeClosure` coherente con `ParentId` y `SpaceId` de todo el subárbol igual al del Nodo raíz.
 
 ## Fuera de alcance
@@ -44,6 +46,16 @@ Escenario: error, el Espacio destino empieza a eliminarse
   Cuando se elimina el Espacio destino y se reanuda el movimiento
   Entonces responde 409 space_deleting y nada cambia
 
+Escenario: permiso denegado, cambio de propietario entre la autorización y el bloqueo
+  Dado "marta" (admin, con "pablo" asignado) moviendo una carpeta de "Viajes Pablo" a "Pablo", pausada tras autorizar con base admin_assignment
+  Cuando el superadmin cambia el propietario de "Pablo" a "marta" y se reanuda
+  Entonces responde 403 move_requires_superadmin y nada cambia
+
+Escenario: papelera con un SpaceId obsoleto
+  Dado un envío a la papelera de "Lucía/Viajes/2024" pausado tras leer su SpaceId y antes de LockTreeAsync
+  Cuando "lucia" mueve "Viajes" a "Fotos familia" y se reanuda la papelera
+  Entonces la papelera detecta que el Nodo ya está en "Fotos familia", vuelve al savepoint, bloquea el árbol de "Fotos familia" y termina; ningún Nodo activo queda bajo un padre en la papelera
+
 Escenario: permiso denegado, la ACL cambia durante el movimiento
   Dado un movimiento autorizado por la ACE de "pablo" en el origen y pausado antes de los bloqueos
   Cuando se quita esa ACE y se reanuda
@@ -56,6 +68,7 @@ Escenario: permiso denegado, la ACL cambia durante el movimiento
 | Integración | Los intercalados 1–8 y los escenarios, con comprobación final de uso, clausura y `SpaceId` |
 
 ## Notas de diseño
+- Necesita [0178](0178-revalidar-el-spaceid-tras-bloquear-y-el-bloqueo-de-arbol.md) implementado (fase B de `implementacion-local-e5.md`); no figura en `depende_de` porque tiene un número mayor (se creó en la revisión del PR #12).
 - Los ganchos de pausa siguen la técnica de 0130 y 0134.
 
 ## Definición de hecho

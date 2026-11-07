@@ -5,7 +5,7 @@ epica: E5 PWA
 tipo: test
 tamaño: M
 adrs: [ADR-0028, ADR-0004, ADR-0017]
-depende_de: [0129, 0134, 0147]
+depende_de: [0129, 0134, 0143, 0147]
 estado: pendiente
 ---
 

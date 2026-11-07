@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Q55 se resolvió filtrando y recortando, con la advertencia de vigilar el rendimiento con la medición de 0094 (lote de 500 hijos ≤ 100 ms p95). E5 añade la búsqueda con índice trigram y la preparación del ZIP, que recorren subárboles autorizando por lotes. Si no se cumplen los objetivos se reabre [Q56](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (caché global). Ver [storage.md §12.2](../../docs/modules/storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55).
+Q55 se resolvió filtrando y recortando, con la advertencia de vigilar el rendimiento con la medición de 0094. Objetivo único del listado (revisión del PR #12, N9, **propuesta local**): `ListChildren` de 500 hijos p95 ≤ 150 ms de extremo a extremo, que incluye los ≤ 100 ms p95 de `AuthorizeManyAsync` de 0094 (objetivo de E3 sobre una parte del camino). E5 añade la búsqueda con índice trigram y la preparación del ZIP, que recorren subárboles autorizando por lotes. Si no se cumplen los objetivos se reabre [Q56](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (caché global). Ver [storage.md §12.2](../../docs/modules/storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55).
 
 ## Alcance
 - Banco en `tests/Integration` con `Category=Performance` (omitido salvo `DC_RUN_PERFORMANCE=1`, como 0094) sobre los datos de 0094 (Espacio de 100 000 Nodos, profundidad 128, 10 000 ACEs, 50 grupos).

@@ -5,7 +5,7 @@ epica: E5 PWA
 tipo: feature
 tamaño: M
 adrs: [ADR-0007, ADR-0023, ADR-0025]
-depende_de: [0052, 0057, 0061, 0094]
+depende_de: [0052, 0057, 0061, 0066, 0094]
 estado: pendiente
 ---
 
@@ -18,6 +18,8 @@ Decisión del usuario sobre [Q55](../../docs/research/04-handoff-especificador.m
 - `ListTrash`: `originalPath` recortado con la misma regla.
 - **Regla del `404`** ([Q90](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), aplicada de forma provisional) en los endpoints de Nodos, contenido, miniaturas, Versiones y papelera: si se deniega la acción y el principal no tiene `read` sobre el Nodo, `404 node_not_found` (o `404 version_not_found`); con `read`, `403 node_action_denied`. `GET /api/spaces/{id}` sin `read` en la raíz → `404 space_not_found`. Implementada en un solo punto (el traductor de denegaciones de `DeviceCloud.Api` para Storage), con una segunda autorización de `read` solo cuando hay denegación. La auditoría `storage.access.denied` no cambia.
 - Ajuste de configuración `Storage:ListFilterMaxScan` (5000).
+- **Cursores opacos** (revisión del PR #12, B1): el cursor de `ListChildren` y de la papelera se cifra y autentica con `IDataProtector` (propósito por ruta, usuario, Nodo o Espacio de la consulta y caducidad `Storage:Cursor:Lifetime`, 1 h); `400 invalid_cursor` si está manipulado, es de otro usuario o de otra consulta, o caducó. El traductor común lo usa también la búsqueda (0140).
+- **Regla del `404` en todas las rutas con `nodeId`** (revisión del PR #12, N4; [storage.md §12.2](../../docs/modules/storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55) y [authorization.md §14.2 bis](../../docs/modules/authorization.md#142-bis-regla-del-404-en-las-rutas-de-authorization-revisión-del-pr-12-n4)): `GET …/permissions/mine` sin ningún permiso, el `parentId` destino de `PATCH /api/nodes/{id}`, `GET …/acl` y sus mutaciones y `GET …/permissions` responden `404 node_not_found` cuando no hay `read`.
 - Actualizar los escenarios de 0052, 0057 y 0061 que esperan `403` en lecturas de Nodos sin `read` (pasan a `404`).
 
 ## Fuera de alcance
@@ -59,6 +61,21 @@ Escenario: permiso denegado con read responde 403
   Dado "pablo" con Allow = read y sin delete sobre "Recetas"
   Cuando llama a DELETE /api/nodes/{Recetas}
   Entonces responde 403 node_action_denied
+
+Escenario: el cursor no contiene el nombre de un hijo oculto
+  Dado una carpeta en la que el último hijo examinado de la primera página es "Privado-2024", oculto para "pablo"
+  Cuando "pablo" recibe la primera página y se decodifica el cursor (base64 y cualquier otra codificación evidente)
+  Entonces el cursor no contiene "Privado-2024" ni "PRIVADO-2024", y sigue funcionando para pedir la página siguiente
+
+Escenario: error, cursor manipulado o de otro usuario
+  Dado un cursor válido de "pablo"
+  Cuando se cambia un carácter, o lo usa "lucia" en la misma carpeta
+  Entonces responde 400 invalid_cursor
+
+Escenario: permiso denegado sin read en permissions/mine y en el destino de un movimiento
+  Dado "pablo" sin ningún permiso sobre "Lucía/Privado"
+  Cuando llama a GET /api/nodes/{Privado}/permissions/mine y a PATCH /api/nodes/{su-carpeta} con parentId = Privado
+  Entonces las dos responden 404 node_not_found, igual que con un id inexistente
 
 Escenario: error, un Token fuera de su subárbol
   Dado un Token de "lucia" con scope "Lucía/Viajes" y read

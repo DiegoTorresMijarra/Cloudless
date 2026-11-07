@@ -17,7 +17,7 @@ Decisiones del usuario: la subida permite arrastrar ficheros y carpetas; la PWA 
 - Rutas relativas para las subidas de carpetas; carpetas vacías creadas con `POST /api/nodes/{id}/folders` por niveles.
 - `POST /api/nodes/{id}/path-lookup` por lotes de 1000 y diálogo de conflictos con las opciones de la tabla de pwa.md §5.1 según el estado (`file`, `folder`, `blocked`, `exists_hidden`), «Nueva Versión» por defecto y la casilla «Aplicar a todos los conflictos».
 - Política enviada por fichero (`FailIfExists`, `AddVersion`, `CreateWithSuffix`) y omitidos sin registrar.
-- Tras subir: aviso «Se guardó como versión anterior» con «Hacerla actual» (`RestoreVersion`) si `isCurrent` es false ([Q89](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); nombre final si cambió; `name_conflict` al final vuelve al diálogo.
+- Tras subir: aviso «Se guardó como versión anterior» con «Hacerla actual» (`RestoreVersion`) si `isCurrent` es false y `GET /api/nodes/{id}/permissions/mine` del fichero incluye `restore` (si no, el aviso solo informa; revisión del PR #12, N15) ([Q89](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); nombre final si cambió; `name_conflict` al final vuelve al diálogo.
 
 ## Fuera de alcance
 - Cliente tus y cola (0158).
@@ -42,7 +42,7 @@ Escenario: nueva Versión por defecto
 Escenario: fichero más antiguo que el actual
   Dado "foto.jpg" con Versión actual más reciente que el fichero local
   Cuando "lucia" lo sube como "Nueva Versión"
-  Entonces ve "Se guardó como versión anterior" y, con "Hacerla actual", pasa a ser la actual
+  Entonces ve "Se guardó como versión anterior" y, con "Hacerla actual", pasa a ser la actual; si "lucia" no tuviera restore sobre el fichero, el aviso aparecería sin ese botón
 
 Escenario: error, conflicto con una carpeta
   Dado "Docs" con la carpeta "notas"

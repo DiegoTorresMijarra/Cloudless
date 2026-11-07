@@ -13,7 +13,9 @@ estado: pendiente
 Decisión del usuario: descarga de carpetas como ZIP **sin compresión** en **streaming** con los ficheros legibles; límite configurable (propuesta local: 20 GiB o 10 000 ficheros); para más, el export de [ADR-0019](../../docs/adr/0019-export-disco-externo.md). Un ZIP enorme es una vía de denegación de servicio y de fuga (nombres de lo que no se puede leer, rutas que escapan al extraer). Ver [storage.md §12.5](../../docs/modules/storage.md#125-descarga-de-carpetas-en-zip).
 
 ## Alcance
-- `POST /api/nodes/{id}/zip-tickets` (Sesión `Pwa`, `read` con la regla del `404`): recorrido por niveles en una transacción de solo lectura `REPEATABLE READ`, solo por carpetas legibles y con los `File` activos legibles (atajo por base de 0139); corte al superar `Storage:Zip:MaxFiles` o `Storage:Zip:MaxBytes` (ajustes de negocio de 0138) con `413 zip_too_large`; ticket ZIP de un solo uso con la lista preparada y `Zip:StartTimeout`.
+- `POST /api/nodes/{id}/zip-tickets` (Sesión `Pwa`, `read` con la regla del `404`): recorrido por niveles en una transacción de solo lectura `REPEATABLE READ`, solo por carpetas legibles y con los `File` activos legibles (atajo por base de 0139); corte al superar `Storage:Zip:MaxFiles` o `Storage:Zip:MaxBytes` (ajustes de negocio de 0138) con `413 zip_too_large`; ticket ZIP de un solo uso con la lista preparada, que caduca si no empieza en 60 s (`ContentTicket:AttachmentStartTimeout`, decisión del usuario D3).
+- Límite de examen `Zip:MaxScan` (50 000 Nodos examinados, legibles o no) → `413 zip_scan_limit_exceeded` con `{scanned, maxScan}` (revisión del PR #12, N3).
+- Revalidación durante la descarga cada `Zip:RecheckEveryFiles` (100) ficheros o `Zip:RecheckEveryBytes` (256 MiB): `IsSessionActiveAsync` y `read` sobre la raíz con el principal guardado; si falla, se corta la descarga y se audita `storage.access.denied` (N2).
 - `GET /api/content/{ticket}` de un ticket ZIP: `ZipArchive` sobre el cuerpo, `NoCompression`, UTF-8, Zip64 cuando haga falta, carpetas vacías legibles como entradas de directorio, fecha = `SourceMTime` acotada al formato; sin `Range`.
 - Saneado de nombres de las entradas (storage.md §12.5) con sufijo ` (n)` para las colisiones.
 - Límites `Zip:MaxConcurrentPerUser` y `Zip:MaxConcurrentGlobal` → `429 too_many_zip_downloads` con `Retry-After`.
@@ -49,6 +51,16 @@ Escenario: error, demasiadas descargas a la vez
   Dado Zip:MaxConcurrentPerUser = 2 y dos descargas en curso de "lucia"
   Cuando pide una tercera
   Entonces responde 429 too_many_zip_downloads con Retry-After
+
+Escenario: error, demasiados Nodos que examinar
+  Dado Zip:MaxScan = 1000 y una carpeta con 5000 subcarpetas que "pablo" no puede leer y un fichero legible
+  Cuando "pablo" pide un ticket ZIP
+  Entonces responde 413 zip_scan_limit_exceeded con scanned ≥ 1000 sin recorrer el resto
+
+Escenario: permiso denegado durante la descarga
+  Dado Zip:RecheckEveryFiles = 10 y una descarga en curso de "pablo" de una carpeta de 50 ficheros compartida con él
+  Cuando "lucia" le quita la ACE tras el fichero 5
+  Entonces la descarga se corta antes del fichero 21, el ZIP recibido está incompleto y se audita storage.access.denied
 
 Escenario: el ticket ZIP es de un solo uso
   Dado un ticket ZIP ya usado

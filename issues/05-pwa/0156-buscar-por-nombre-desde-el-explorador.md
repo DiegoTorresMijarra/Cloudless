@@ -13,7 +13,7 @@ estado: pendiente
 Decisión del usuario: búsqueda por nombre («contiene») dentro de un Espacio o de una carpeta, con resultados filtrados por `read` (0140). Ver [pwa.md §4](../../docs/modules/pwa.md#4-explorador).
 
 ## Alcance
-- Campo de búsqueda en la barra de la carpeta: busca en la carpeta abierta (en todo el Espacio desde su raíz), con 3 caracteres como mínimo y 300 ms de espera tras teclear; ruta `/files/:nodeId/search?q=`.
+- Campo de búsqueda en la barra de la carpeta: busca en la carpeta abierta (en todo el Espacio desde su raíz), con el mínimo de caracteres de `GET /api/storage/limits` (`searchMinChars`, 3 por defecto; revisión del PR #12, N10) y 300 ms de espera tras teclear; ruta `/files/:nodeId/search?q=`.
 - Resultados en lista virtual con icono, nombre, ruta recortada (tramos ocultos como «…») y enlace a la carpeta que los contiene; carga por cursor con páginas incompletas.
 - Mensajes para `search_query_too_short` y para «Sin resultados».
 
@@ -50,7 +50,7 @@ Escenario: accesibilidad del buscador
 | E2E (Playwright) | Los escenarios |
 
 ## Notas de diseño
-- 300 ms de espera y el mínimo de 3 caracteres son decisiones locales que coinciden con `SearchMinChars`.
+- 300 ms de espera es decisión local; el mínimo no se fija en la PWA: lo lee de `GET /api/storage/limits` (0140).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

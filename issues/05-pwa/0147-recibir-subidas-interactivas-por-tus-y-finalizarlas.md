@@ -59,6 +59,11 @@ Escenario: permiso denegado, uploadId de otro usuario o de otra clase
   Cuando "pablo" en Sesión Pwa crea el recurso de la de "lucia", y "lucia" en Sesión Pwa crea el de la de backup
   Entonces ambas responden 404 upload_not_found y se audita ingest.access.denied
 
+Escenario: permiso denegado, nueva Versión de un fichero con deny write
+  Dado "pablo" con write por ACL en "Fotos familia/Docs" de "lucia" y Deny = write sobre "Docs/a.txt"
+  Cuando sube "a.txt" con AddVersion y termina el último PATCH
+  Entonces la subida queda Failed(denied), no se crea ninguna Versión y el staging se borra (decisión del usuario D5, 2026-11-07)
+
 Escenario: permiso denegado al finalizar por una ACE revocada
   Dado una subida de "pablo" a "Docs" y su write retirado antes del último PATCH
   Cuando termina

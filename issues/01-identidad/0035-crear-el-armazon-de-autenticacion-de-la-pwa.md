@@ -83,6 +83,7 @@ Escenario: refresco transparente
 | E2E (Playwright, base de 0014) | Todos los escenarios anteriores contra el stack en contenedores |
 
 ## Notas de diseño
+- **Tecnología de UI** (decisión del usuario para E5, [ADR-0027](../../docs/adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md)): Tailwind CSS sin librería de componentes, con el Angular CDK. Si este issue se implementa antes que [0152](../05-pwa/0152-crear-la-base-de-la-interfaz-con-tailwind-cdk-i18n-y-accesibilidad.md), instala Tailwind y el CDK con la configuración mínima; 0152 añade los temas, la i18n y los componentes compartidos. El alcance de este issue no cambia.
 - **Dependencia nueva** `angular-auth-oidc-client`, aprobada por el usuario en Q22.
 - Los textos de la PWA en español.
 

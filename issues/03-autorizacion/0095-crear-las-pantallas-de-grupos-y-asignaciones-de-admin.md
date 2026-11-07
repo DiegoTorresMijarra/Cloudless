@@ -63,6 +63,7 @@ Escenario: quitar un Espacio que el admin alcanza por su propietario
 
 ## Notas de diseño
 - Las pantallas reutilizan el armazón de 0035 y los componentes de 0036; sin bibliotecas nuevas.
+- **Tecnología de UI** (decisión del usuario para E5, [ADR-0027](../../docs/adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md)): Tailwind CSS y el Angular CDK, sin librería de componentes (son las únicas bibliotecas de UI; las instala 0035 o 0152); si [0152](../05-pwa/0152-crear-la-base-de-la-interfaz-con-tailwind-cdk-i18n-y-accesibilidad.md) ya existe, se usan sus componentes de `shared/ui`. El alcance de este issue no cambia.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

@@ -80,6 +80,7 @@ Escenario: un user no ve los Dispositivos de otros
 | E2E (Playwright) | Vinculación y revinculación con cliente HTTP de prueba, emisión y revocación de Token, acceso denegado |
 
 ## Notas de diseño
+- **Tecnología de UI** (decisión del usuario para E5, [ADR-0027](../../docs/adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md)): Tailwind CSS y el Angular CDK, sin librería de componentes; si [0152](../05-pwa/0152-crear-la-base-de-la-interfaz-con-tailwind-cdk-i18n-y-accesibilidad.md) ya existe, se usan sus componentes de `shared/ui`. El alcance de este issue no cambia.
 - El token y el código no se guardan en almacenamiento persistente del navegador.
 
 ## Definición de hecho

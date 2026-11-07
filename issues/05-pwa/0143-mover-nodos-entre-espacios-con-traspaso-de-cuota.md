@@ -1,0 +1,82 @@
+---
+id: 0143
+titulo: Mover Nodos entre Espacios con traspaso de cuota y regla anti-blanqueo (Q38)
+epica: E5 PWA
+tipo: feature
+tamaño: M
+adrs: [ADR-0004, ADR-0007, ADR-0021, ADR-0023, ADR-0025]
+depende_de: [0053, 0068, 0077, 0101]
+estado: pendiente
+---
+
+## Contexto
+Decisión del usuario sobre [Q38](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): movimiento atómico de metadatos; `move` en el origen y `write` en el destino; cuota del Espacio destino con el tamaño lógico del subárbol; traspaso entre los dos `UsageCounter(Space)` en la misma transacción (la cuota de usuario no cambia); las ACE propias viajan; confirmación si el versionado del destino es más estricto; regla anti-blanqueo de ADR-0023 (regla 4); no se mueven entre Espacios `DeviceRoot` ni Nodos dentro de un `DeviceRoot`. Sustituye a `409 cross_space_move_not_supported`. Respeta el orden global de bloqueos y la reserva de cuota de E4. Ver [storage.md §12.1](../../docs/modules/storage.md#121-mover-nodos-entre-espacios-q38).
+
+## Alcance
+- `MoveNode` con destino en otro Espacio: reglas 1–10 de storage.md §12.1 (incluida la regla 3 de [Q86](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), aplicada de forma provisional: con base `AdminAssignment` en el origen, el destino tiene que ser del mismo propietario; si no, `403 move_requires_superadmin`).
+- Flujo de una transacción con el orden global: `LockTreeAsync` de los dos Espacios por `SpaceId`, filas `Space` `FOR SHARE`, subárbol `FOR UPDATE` y destino `FOR SHARE`, cálculo de `S` bajo bloqueo, contadores de los dos Espacios en orden de clave con la admisión de §2.7, `UPDATE` de `Node.SpaceId` del subárbol y reescritura de `NodeClosure`.
+- `409 confirmation_required` con `affectedVersions` y `affectedTrashedNodes`; `409 device_root_cross_space_move`, `409 move_too_large` (`CrossSpaceMoveMaxNodes`), `409 purge_in_progress`, `409 space_deleting` y `507 quota_exceeded`.
+- `NodeMoved` con `OldSpaceId` y `NewSpaceId`; auditoría `storage.node.moved` (Espacio de origen) y `storage.node.moved_in` (destino), y `storage.superadmin.access` con base `Superadmin`.
+- Requisito de §12.1: `CommitVersion`, restaurar, borrar una Versión, retención, purga y `ReserveQuotaAsync` leen el `SpaceId` del Nodo **después** de bloquearlo; revisar y corregir esos caminos.
+
+## Fuera de alcance
+- `NodeAcl.SpaceId` y limpieza de la ACL (0144). Intercalados de concurrencia completos (0173). Pantalla (0155).
+
+## Criterios de aceptación
+```gherkin
+Escenario: mover una carpeta a otro Espacio
+  Dado "lucia", propietaria de "Lucía" (cuota 10 GB, 2 GB usados) y de "Fotos familia" (cuota 5 GB, 1 GB usado), y la carpeta "Lucía/Viajes" con Versiones por 1,5 GB (0,2 GB en la papelera)
+  Cuando "lucia" llama a PATCH /api/nodes/{Viajes} con parentId = raíz de "Fotos familia"
+  Entonces responde 204, "Viajes" y todo su subárbol están en "Fotos familia", el uso de "Lucía" baja a 0,5 GB, el de "Fotos familia" sube a 2,5 GB, la cuota de usuario de "lucia" no cambia y sus ACEs propias siguen en los mismos Nodos
+
+Escenario: error, no cabe en el destino
+  Dado "Fotos familia" con cuota 2 GB, 1 GB usado y 0,2 GB reservados por un backup
+  Cuando "lucia" mueve "Viajes" (1,5 GB)
+  Entonces responde 507 quota_exceeded con scope space y nada cambia
+
+Escenario: política más estricta en el destino
+  Dado "Fotos familia" con el versionado desactivado y "Viajes" con Versiones anteriores
+  Cuando "lucia" mueve sin confirm
+  Entonces responde 409 confirmation_required con affectedVersions; con confirm: true se mueve
+
+Escenario: error, carpetas de Dispositivo
+  Dado el DeviceRoot "Móvil de Lucía" y la carpeta "Lucía/Copias" que lo contiene
+  Cuando "lucia" intenta mover a otro Espacio el DeviceRoot, una carpeta de dentro y "Copias"
+  Entonces las tres responden 409 device_root_cross_space_move
+
+Escenario: permiso denegado, blanqueo por un admin
+  Dado "marta" (admin) con el Espacio "Viajes Pablo" asignado (propietario "pablo") y propietaria de "Marta"
+  Cuando "marta" mueve una carpeta de "Viajes Pablo" a "Marta"
+  Entonces responde 403 move_requires_superadmin, nada cambia y se audita storage.access.denied
+
+Escenario: un admin reorganiza los Espacios de un mismo propietario
+  Dado "marta" con "pablo" asignado, y "pablo" propietario de "Viajes Pablo" y de "Pablo"
+  Cuando "marta" mueve una carpeta de "Viajes Pablo" a "Pablo"
+  Entonces se mueve y se audita con base admin_assignment
+
+Escenario: permiso denegado sin write en el destino
+  Dado "pablo" con move en "Lucía/Viajes" y solo read en "Fotos familia"
+  Cuando mueve "Viajes" a "Fotos familia"
+  Entonces responde 403 node_action_denied
+
+Escenario: auditoría en los dos Espacios
+  Dado un movimiento correcto de "Lucía" a "Fotos familia"
+  Cuando se consulta la auditoría
+  Entonces hay storage.node.moved con SpaceId de "Lucía" y crossSpace = true, y storage.node.moved_in con SpaceId de "Fotos familia"
+```
+
+## Tests requeridos
+| Capa (ADR-0017) | Qué se prueba |
+|---|---|
+| Dominio | Reglas (tabla: `DeviceRoot` como Nodo, antepasado o descendiente; base de la decisión × propietarios de origen y destino; política y `TrashDays` del destino) |
+| Integración | Los escenarios con PostgreSQL y la autorización de E3; `NodeClosure` y `SpaceId` del subárbol tras mover (propiedad de 0044: la clausura coincide con la calculada desde `ParentId`); umbrales del 80 % en los dos contadores; `409 move_too_large` con un límite bajo; recálculo de uso sin deriva tras varios movimientos cruzados |
+
+## Notas de diseño
+- La cuota se comprueba también para el superadmin (decisión local, storage.md §12.1).
+- Ninguna reserva de backup se mueve: las Ejecuciones escriben bajo `DeviceRoot`, que no cambian de Espacio.
+
+## Definición de hecho
+- [ ] Criterios de aceptación cubiertos por tests automatizados
+- [ ] Tests de arquitectura en verde
+- [ ] Documentación del módulo actualizada si cambia un contrato
+- [ ] Sin decisiones nuevas sin registrar (ADR o nota en el PR)

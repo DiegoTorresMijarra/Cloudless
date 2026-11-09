@@ -39,7 +39,7 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - 0191 antes que los adaptadores (0193–0195): las suites de contrato se escriben contra los fakes y después los adaptadores reales las heredan.
 - 0196 → 0197 → 0198 → 0199: escaneo, salvaguardas de borrados, plan y subidas. Las salvaguardas de 0197 son la parte con más riesgo de pérdida de datos: sus tablas de casos van primero.
 - 0201 compone todo; 0202 (observador) va después y nunca cambia qué se borra.
-- 0207 decide si basta `conhost.exe --headless` o hace falta `devicecloud-agentw` (agente-pc.md §2.1) y lo anota en el PR. 0195 y 0207 aplican Q96 si Windows no deja crear la tarea sin administrador.
+- 0207 decide si basta `conhost.exe --headless` o hace falta `devicecloud-agentw` (agente-pc.md §2.1) y lo anota en el PR. 0195 y 0207 aplican Q96 (confirmada) si Windows no deja crear la tarea sin administrador.
 - 0212–0216 son de tests: hazlos en cuanto estén sus dependencias, no al final de todo. 0213 necesita un job `windows-latest` en la CI; 0212, la imagen del servidor de 0012.
 - **Issues de la revisión del PR #14** (0217–0220): tienen números mayores pero se implementan en su fase. 0217 (fase A) **cambia contratos de E2 y E3** por decisión del usuario U1: actualiza en el mismo PR los escenarios de 0049, 0053, 0086 y 0139 que usaban una Sesión `Device` contra `/api/nodes/*` (llevan una nota de cambio) y dilo en la descripción. 0218 (condiciones y papelera de Linux) y 0219 (log a ficheros) van en la fase E; hasta entonces, la composición de Linux usa `Unknown`, `NotAvailable` y el log de consola. 0220 (`unlink` y el borrado de datos de los instaladores) va en la fase F, después de 0207 y 0208. El arranque con `systemd --user` de Linux está en 0208.
 - **Decisiones del usuario de la revisión** (2026-11-09): U1 (API REST cerrada a las Sesiones `Device`, 0217), U2 (`restore --include-trash` en solo lectura, 0183–0185, 0204, 0205), U3 (firma minisign de los paquetes, 0207–0210) y U4 (reconciliación del índice cada 7 días y al cambiar el destino o el nombre de un origen, 0198).
@@ -60,8 +60,8 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 ## Límites
 
 - **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición, nunca con `sed`, y comprueba después que el H1 sigue intacto y que la tabla es contigua y sin duplicados.
-- No cambies el stack ni añadas dependencias NuGet, npm ni herramientas que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Propuestas aplicadas de forma provisional (Q94, pendiente de confirmación): `Microsoft.Data.Sqlite`, `System.Security.Cryptography.ProtectedData` y WiX Toolset (versión fijada tras revisar su licencia); el CLI, el *glob* y el log a ficheros sin dependencias; el cliente tus propio (Q95). `dpkg-deb`, `shellcheck` y `minisign` (U3) son herramientas del runner y del usuario, no dependencias del código. El agente no verifica firmas él mismo (no hay Ed25519 en .NET sin una dependencia nueva).
-- Las preguntas Q94–Q97 y Q99–Q102 y Q104 están **abiertas** con la propuesta conservadora aplicada: impleméntalas como dicen los issues y, si las resuelvo de otra forma al revisar el PR, se ajusta en la misma rama. Q98 y Q103 están resueltas.
+- No cambies el stack ni añadas dependencias NuGet, npm ni herramientas que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Aprobadas en Q94 (resuelta el 2026-11-09, [agente-pc.md §2.5](../modules/agente-pc.md#25-dependencias-aprobadas-q94)): `Microsoft.Data.Sqlite`, `System.Security.Cryptography.ProtectedData`, `System.CommandLine` (CLI, solo en `DeviceCloud.Agent.Pc`), `Microsoft.Extensions.FileSystemGlobbing` (filtros, solo en `Agent.Pc.Core` detrás de `JobFilterMatcher`) y WiX Toolset (versión fijada tras revisar su licencia); el log a ficheros sigue siendo propio y sin Serilog; el cliente tus es propio (Q95, confirmada). `dpkg-deb`, `shellcheck` y `minisign` (U3) son herramientas del runner y del usuario, no dependencias del código. El agente no verifica firmas él mismo (no hay Ed25519 en .NET sin una dependencia nueva).
+- Las preguntas Q94–Q104 están **todas resueltas** (Q98 y Q103 en la revisión del PR #14; las demás el 2026-11-09 en el PR #15): impleméntalas como dicen los issues.
 - No implementes nada de E7 en adelante: ni la app Android, ni el export a disco (E10), ni la lectura de iCloud, ni autoactualización, ni winget ni `.rpm`. La firma minisign de los paquetes sí (U3, 0209).
 
 ## Cómo ejecutar build y tests en local
@@ -100,20 +100,20 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 
 ## Preguntas que afectan a E6
 
-Las decisiones del usuario de E6 (2026-11-09) ya están en los issues. De las preguntas que se abrieron al especificar E6, Q98 y Q103 las resolvió el usuario en la revisión del PR #14 (U3 y U2); el resto siguen **abiertas** con la propuesta conservadora aplicada:
+Las decisiones del usuario de E6 (2026-11-09) ya están en los issues. Todas las preguntas que se abrieron al especificar E6 están resueltas: Q98 y Q103 en la revisión del PR #14 (U3 y U2) y las demás el 2026-11-09 en el PR #15. Solo **Q94** y **Q100** cambian lo que se había aplicado; las fases y las dependencias entre issues no cambian (Q100 cambia 0148 y 0169, que ya eran prerrequisitos de la fase F):
 
 | Pregunta | Qué hacer al implementar |
 |---|---|
-| Q94 (dependencias del agente) | `Microsoft.Data.Sqlite`, `ProtectedData` y WiX; CLI, *glob* y log sin dependencias (0186, 0192, 0195, 0196, 0201, 0203, 0207) |
-| Q95 (cliente tus) | Cliente propio en `DeviceCloud.Client`, probado con `TusServerContract` (0190) |
-| Q96 (tarea programada sin administrador) | Intentar la tarea; si Windows la deniega, clave `Run` de `HKCU` y aviso en `status` (0195, 0207, 0213) |
-| Q97 (descarga con sesión) | Catálogo, paquetes y firmas solo con Sesión `Pwa` o `Device`; la autenticidad la da la firma minisign (U3), no la sesión (0181, 0208, 0210) |
+| ~~Q94~~ (dependencias del agente), **resuelta: cambia** | `Microsoft.Data.Sqlite` (0192), `ProtectedData` (0195), `System.CommandLine` para el CLI (0203, y las órdenes de 0205 y 0220), `Microsoft.Extensions.FileSystemGlobbing` detrás de `JobFilterMatcher`, con la comparación propia para `?` y los casos de agente-pc.md §4.3 (0196), y WiX como herramienta (0207); log a ficheros propio sin Serilog (0219); `minisign` es una herramienta; lista de paquetes por proyecto en los tests de arquitectura (0186) |
+| ~~Q95~~ (cliente tus), **resuelta: confirmada** | Cliente propio en `DeviceCloud.Client`, probado con `TusServerContract` (0190) |
+| ~~Q96~~ (tarea programada sin administrador), **resuelta: confirmada** | Intentar la tarea; si Windows la deniega, clave `Run` de `HKCU` y aviso en `status`; nunca se pide administrador (0195, 0207, 0213) |
+| ~~Q97~~ (descarga con sesión), **resuelta: confirmada** | Catálogo, paquetes y firmas solo con Sesión `Pwa` o `Device`; la autenticidad la da la firma minisign (U3), no la sesión (0181, 0208, 0210) |
 | ~~Q98~~ (firma), **resuelta** (U3) | Firma minisign de MSI, `.deb` y `tar.gz`; clave privada del usuario fuera del repositorio; clave pública en la PWA, la documentación, `install.sh` y `devicecloud-agent version`; Authenticode opcional (0207–0210) |
-| Q99 (paquetes en la imagen) | Dentro de la imagen, en `/app/agent-packages` (0181, 0209) |
-| Q100 (unidades de red) | El agente las omite con `client_source_unsupported`; el servidor no cambia (0194, 0197) |
-| Q101 (`unlink`) | `POST /api/devices/me/unlink`: `relink_required` por defecto, `--revoke` revoca (0182, 0220) |
-| Q102 (fecha de lo restaurado) | Conserva la `SourceMTime` de la Versión y queda `Confirmed` en el índice si su hash es el de la Versión restaurada (N12) (0204) |
+| ~~Q99~~ (paquetes en la imagen), **resuelta: confirmada** | Dentro de la imagen, en `/app/agent-packages` (0181, 0209) |
+| ~~Q100~~ (unidades de red), **resuelta: cambia** | El servidor rechaza las rutas UNC al crear o editar un Job (`400 invalid_client_path` con `reason: "network_path_not_supported"`) y la PWA lo explica: lo implementa **E5** en 0148 y 0169, que son prerrequisito de la fase F; si ya están implementados sin esta regla, para y dímelo. El agente sigue omitiendo letras y montajes de red (y, por defensa, una ruta UNC ya guardada) con `client_source_unsupported` (0194, 0197, 0213) |
+| ~~Q101~~ (`unlink`), **resuelta: confirmada** | `POST /api/devices/me/unlink`: `relink_required` por defecto, `--revoke` revoca, `--local-only` solo borra lo local (0182, 0220) |
+| ~~Q102~~ (fecha de lo restaurado), **resuelta: confirmada** | Conserva la `SourceMTime` de la Versión y queda `Confirmed` en el índice si su hash es el de la Versión restaurada (N12) (0204) |
 | ~~Q103~~ (papelera), **resuelta** (U2) | `restore --include-trash` lista y descarga en solo lectura la papelera de sus `DeviceRoot` (0183–0185, 0204, 0205) |
-| Q104 (selector de carpetas) | Sin selector; `status` dice si cada origen existe |
+| ~~Q104~~ (selector de carpetas), **resuelta: confirmada** | Sin selector; `status` dice si cada origen existe |
 
 Si al implementar ves un problema, pregúntame antes de desviarte.

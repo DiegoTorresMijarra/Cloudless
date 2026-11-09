@@ -13,7 +13,7 @@ estado: pendiente
 Decisión del usuario para E6: **MSI por usuario sin admin** (WiX), binario .NET autocontenido; el instalador puede pedir la URL y el código; arranque al iniciar sesión con una tarea programada oculta. Ver [agente-pc.md §11.1](../../docs/modules/agente-pc.md#111-windows-msi-por-usuario).
 
 ## Alcance
-- Proyecto WiX (`installers/windows/`) con `Scope="perUser"`, versión de WiX fijada ([Q94](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), con revisión de su licencia), instalación en `%LOCALAPPDATA%\Programs\DeviceCloud Agent\`, carpeta en el `PATH` del usuario, *major upgrade*.
+- Proyecto WiX (`installers/windows/`) con `Scope="perUser"`, versión de WiX fijada ([Q94](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), aprobada como herramienta, con revisión de su licencia; [agente-pc.md §2.5](../../docs/modules/agente-pc.md#25-dependencias-aprobadas-q94)), instalación en `%LOCALAPPDATA%\Programs\DeviceCloud Agent\`, carpeta en el `PATH` del usuario, *major upgrade*.
 - Diálogo opcional de URL y código con la propiedad del código oculta (`Hidden`, `MsiHiddenProperties`); al final, `devicecloud-agent link` con el código por la **entrada estándar**, nunca en la línea de órdenes (revisión del PR #14, N11) (si falla, aviso y la instalación termina igual) y `devicecloud-agent startup enable`.
 - Actualizar: parada ordenada del proceso en segundo plano (orden por la cola y espera de 30 s, propuesta local), sustitución y arranque.
 - Desinstalar: parada, `startup disable`, binarios fuera; estado y credencial conservados. La casilla «Borrar también los datos del agente», que ejecuta antes `unlink`, la añade 0220.
@@ -28,7 +28,7 @@ Decisión del usuario para E6: **MSI por usuario sin admin** (WiX), binario .NET
 Escenario: instalación sin administrador
   Dado un usuario estándar de Windows sin elevación
   Cuando instala el MSI con msiexec /i … /qn SERVERURL=https://cloud.casa LINKCODE=XXXX-XXXX
-  Entonces no se pide elevación, el agente queda vinculado, la tarea (o la entrada Run de Q96) existe y el proceso en segundo plano corre sin ventana
+  Entonces no se pide elevación, el agente queda vinculado, la tarea (o la entrada Run de Q96, confirmada) existe y el proceso en segundo plano corre sin ventana
 
 Escenario: el código no queda en el log
   Dado la instalación anterior con registro detallado (/l*v)

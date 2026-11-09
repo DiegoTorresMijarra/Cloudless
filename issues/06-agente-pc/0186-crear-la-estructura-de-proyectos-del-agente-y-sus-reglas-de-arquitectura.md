@@ -16,7 +16,7 @@ La Fase 0 dejó `DeviceCloud.Agent.Pc` como un Worker Service vacío con `UseWin
 - Proyectos `DeviceCloud.Agent.Pc.Core`, `DeviceCloud.Agent.Pc.State.Sqlite`, `DeviceCloud.Agent.Pc.Platform.Windows` (TFM `net10.0-windows10.0.19041.0`) y `DeviceCloud.Agent.Pc.Platform.Linux` en `src/Agents/`, añadidos a `DeviceCloud.slnx`; carpetas `Backup/`, `Restore/`, `Scheduling/`, `Commands/`, `Updates/`, `Platform/` y `Export/` (vacía, reservada para E10) en `Core`.
 - `DeviceCloud.Agent.Pc` como raíz de composición y ejecutable `devicecloud-agent` (`AssemblyName`), sin `Microsoft.Extensions.Hosting.WindowsServices` y sin `AgentWorker.cs`; `Program` que distingue el CLI de `run --background` (sin lógica todavía).
 - Publicación autocontenida para `win-x64` y `linux-x64` en la CI normal (`dotnet publish`), como ya pedía 0013.
-- Reglas de [agente-pc.md §2.2](../../docs/modules/agente-pc.md#22-reglas-de-dependencia-tests-de-arquitectura) en `tests/Architecture.Tests`.
+- Reglas de [agente-pc.md §2.2](../../docs/modules/agente-pc.md#22-reglas-de-dependencia-tests-de-arquitectura) en `tests/Architecture.Tests`, incluida la lista de paquetes permitidos por proyecto de [§2.5](../../docs/modules/agente-pc.md#25-dependencias-aprobadas-q94) (Q94, resuelta el 2026-11-09): un paquete fuera de esa lista (y de los del *Generic Host* y sus abstracciones `Microsoft.Extensions.*` que la sección también permite) en un proyecto del agente, o uno aprobado en un proyecto que no le toca, hace fallar el test; `DeviceCloud.Client` sigue sin paquetes fuera de .NET. Los paquetes se añaden en el issue que los usa (0192, 0195, 0196, 0203).
 - Carpetas de tests `tests/Unit/Agent`, `tests/Unit/Client`, `tests/Contracts/Agent` e `tests/Integration/Agent`; categoría `Windows` para lo que solo corre en Windows (se omite en Linux).
 
 ## Fuera de alcance
@@ -43,6 +43,11 @@ Escenario: permiso denegado a APIs de plataforma en Core
   Dado un cambio de prueba que usa System.IO.File en Agent.Pc.Core
   Cuando se ejecutan los tests de arquitectura
   Entonces fallan con la regla de acceso al sistema de ficheros fuera de los adaptadores
+
+Escenario: error, paquete no aprobado (Q94)
+  Dado un cambio de prueba que añade Serilog a DeviceCloud.Agent.Pc o System.CommandLine a Agent.Pc.Core
+  Cuando se ejecutan los tests de arquitectura
+  Entonces fallan con el proyecto y el paquete no permitidos
 
 Escenario: sin servicio de Windows
   Dado el proyecto del agente

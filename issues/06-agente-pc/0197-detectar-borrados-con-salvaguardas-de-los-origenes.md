@@ -59,7 +59,7 @@ Escenario: permiso denegado en una subcarpeta
   Entonces ninguno de esos 20 es candidato a borrado
 
 Escenario: unidad de red
-  Dado un origen "\\nas\fotos"
+  Dado un origen en una letra de unidad de red o en un montaje cifs, cuya sonda da Unsupported
   Cuando se prepara la Ejecución
   Entonces no se escanea y se anota client_source_unsupported
 ```
@@ -72,7 +72,7 @@ Escenario: unidad de red
 
 ## Notas de diseño
 - La comprobación final con `StatAsync` evita borrar un fichero que reapareció entre el escaneo y el envío del lote.
-- Propuesta aplicada en [Q100](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): el servidor sigue aceptando rutas UNC en los orígenes; el agente las omite.
+- [Q100](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta el 2026-11-09 (cambia lo aplicado): el servidor **rechaza** las rutas UNC al crear o editar un Job (0148, [backup.md §14.3](../../docs/modules/backup.md#143-formato-de-las-rutas-de-los-orígenes)); el agente sigue omitiendo con `client_source_unsupported` las letras de unidad de red y los montajes de red, que el servidor no puede detectar, y, por defensa, una ruta UNC que ya estuviera guardada. Nada cambia en este issue salvo el ejemplo del escenario.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

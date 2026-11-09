@@ -2,7 +2,7 @@
 
 Épica: **E6 Agente PC** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0008](../adr/0008-identidad-puerto-openiddict.md), [0012](../adr/0012-protocolo-subida-tus.md), [0013](../adr/0013-motor-backup-incremental.md), [0017](../adr/0017-estrategia-testing.md), [0018](../adr/0018-exposicion-red.md), [0026](../adr/0026-link-solo-con-prueba-de-posesion.md), [0031](../adr/0031-agente-pc-como-proceso-del-usuario.md) (sustituye a [0011](../adr/0011-agente-pc-worker-service.md)), [0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md) · Issues: [06-agente-pc](../../issues/README.md#e6-agente-pc-06-agente-pc) · Documentos hermanos: [cliente-dotnet.md](cliente-dotnet.md) (`DeviceCloud.Client`), [protocolo-backup.md](protocolo-backup.md) (contrato con el servidor) y las secciones «Ampliaciones de E6» de [backup.md](backup.md#15-ampliaciones-de-e6), [identity.md](identity.md#13-ampliaciones-de-e6), [storage.md](storage.md#13-ampliaciones-de-e6), [authorization.md](authorization.md#15-ampliaciones-de-e6) y [pwa.md](pwa.md#14-ampliaciones-de-e6)
 
-> Las decisiones del usuario para E6 (entrevista del 2026-11-09, registro en [epica-06.md](../prompts/epica-06.md)) se aplican tal cual. Lo que no sale de ellas ni de los ADRs está marcado como **(decisión local)** o **propuesta local** (cifras a confirmar) y se lista en el PR. Las dudas abiertas enlazan a la tabla de [04-handoff-especificador.md](../research/04-handoff-especificador.md#preguntas-abiertas) (Q94–Q104).
+> Las decisiones del usuario para E6 (entrevista del 2026-11-09, registro en [epica-06.md](../prompts/epica-06.md)) se aplican tal cual. Lo que no sale de ellas ni de los ADRs está marcado como **(decisión local)** o **propuesta local** (cifras a confirmar) y se lista en el PR. Las dudas que se abrieron al especificar E6 enlazan a la tabla de [04-handoff-especificador.md](../research/04-handoff-especificador.md#preguntas-abiertas) (Q94–Q104) y están **todas resueltas**: Q98 y Q103 en la revisión del PR #14 y el resto el 2026-11-09 en el PR #15 (§18).
 
 ## 1. Responsabilidad y límites
 
@@ -21,11 +21,11 @@ El **agente PC** es el programa que hace los backups de un PC Windows o Linux co
 | Crear o editar Jobs, confirmar borrados masivos, ver el estado completo | PWA (E5): la Sesión `Device` solo lee sus Jobs ([backup.md §5.1](backup.md#51-permisos)) |
 | Export a disco externo conectado al PC | E10 ([ADR-0019](../adr/0019-export-disco-externo.md)); el agente queda preparado con módulos separados (§2.1) |
 | Lectura de la carpeta local de iCloud | Épica de importación (fuera del MVP) |
-| Unidades de red (UNC, letras de red, montajes NFS/SMB) como origen | Fuera del MVP: se omiten con `client_source_unsupported` ([Q100](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| Unidades de red (UNC, letras de red, montajes NFS/SMB) como origen | Fuera del MVP ([Q100](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): el servidor rechaza las rutas UNC al crear o editar un Job ([backup.md §14.3](backup.md#143-formato-de-las-rutas-de-los-orígenes)) y el agente omite con `client_source_unsupported` lo que el servidor no puede detectar (letras de red, montajes de red y, por defensa, una ruta UNC que ya estuviera guardada) |
 | Instantáneas (VSS, LVM, btrfs) para ficheros bloqueados | Fuera del MVP: se omiten y se reintentan (§4.6) |
 | UI local, icono de bandeja o puerto local | No existen (ADR-0031) |
 | Autoactualización | No existe: instala el usuario (§10) |
-| Selector de carpetas del Dispositivo en la PWA | Fuera de E6 ([Q104](../research/04-handoff-especificador.md#preguntas-abiertas)); `status` dice si cada origen existe |
+| Selector de carpetas del Dispositivo en la PWA | Fuera de E6 ([Q104](../research/04-handoff-especificador.md#preguntas-abiertas), confirmada); `status` dice si cada origen existe |
 | winget y `.rpm` | Después del MVP (ADR-0031) |
 | App Android | E7 (Kotlin; no reutiliza `DeviceCloud.Client`, sí el protocolo) |
 
@@ -52,7 +52,7 @@ ADR-0002 rige el servidor; el agente aplica las mismas reglas a su escala **(dec
 | `src/Shared/DeviceCloud.Contracts` | DTOs del protocolo (E4) y sus ampliaciones de E6 ([protocolo-backup.md §8](protocolo-backup.md#8-ampliaciones-de-e6)) | nada |
 | `src/Shared/DeviceCloud.Client` | Cliente .NET del protocolo: canal HTTP, credencial, protocolo de backup y restauración, tus ([cliente-dotnet.md](cliente-dotnet.md)) | `DeviceCloud.Contracts` |
 | `src/Agents/DeviceCloud.Agent.Pc.Core` | Dominio y casos de uso del agente: motor de backup (`Backup/`), restauración (`Restore/`), pauta (`Scheduling/`), estado local (puertos), órdenes locales (`Commands/`), actualización (`Updates/`) y los **puertos de plataforma** (§2.3). Carpeta `Export/` vacía reservada para E10 | `DeviceCloud.Client`, `DeviceCloud.Contracts` |
-| `src/Agents/DeviceCloud.Agent.Pc.State.Sqlite` | Adaptador del estado local (§3) con `Microsoft.Data.Sqlite` ([Q94](../research/04-handoff-especificador.md#preguntas-abiertas)) | `Core` |
+| `src/Agents/DeviceCloud.Agent.Pc.State.Sqlite` | Adaptador del estado local (§3) con `Microsoft.Data.Sqlite` (§2.5) | `Core` |
 | `src/Agents/DeviceCloud.Agent.Pc.Platform.Windows` | Adaptadores de Windows (§2.4). TFM `net10.0-windows10.0.19041.0` (necesario para la API de coste de la red) | `Core` |
 | `src/Agents/DeviceCloud.Agent.Pc.Platform.Linux` | Adaptadores de Linux (§2.4) | `Core` |
 | `src/Agents/DeviceCloud.Agent.Pc` | Raíz de composición y ejecutable único `devicecloud-agent`: el CLI (§8) y, con `devicecloud-agent run --background`, el proceso en segundo plano (*Generic Host*, `UseSystemd()` en Linux) | todos los anteriores |
@@ -68,6 +68,7 @@ Comprobadas en `tests/Architecture.Tests` (issue 0186):
 - `Agent.Pc.Core` no referencia `Platform.*`, `State.Sqlite`, `Microsoft.Data.Sqlite`, `System.Security.Cryptography.ProtectedData` ni APIs de Windows (`Microsoft.Win32`, WinRT); no usa `System.IO.File*`/`Directory*` fuera de los adaptadores (regla por espacio de nombres, con la excepción explícita de `Path`).
 - `Platform.Windows` y `Platform.Linux` no se referencian entre sí.
 - Ningún proyecto del agente referencia código de servidor.
+- Paquetes por proyecto según §2.5 (Q94): `System.CommandLine` solo en `DeviceCloud.Agent.Pc`; `Microsoft.Extensions.FileSystemGlobbing` solo en `Agent.Pc.Core`, y dentro de él solo en el espacio de nombres del envoltorio de filtros (`Backup.Filters`), sin usar `Matcher.Execute` ni `DirectoryInfoWrapper` (que leen el disco); `DeviceCloud.Client` sigue sin paquetes fuera de .NET.
 
 ### 2.3 Puertos de plataforma
 
@@ -148,12 +149,28 @@ Además: `TimeProvider` (reloj de pared y monotónico) y `IAgentStateStore` (§3
 | `IFileSystem` | API de .NET con rutas extendidas (`\\?\`) cuando hace falta; atributos `ReparsePoint` (enlaces simbólicos, *junctions*, puntos de montaje), `RecallOnDataAccess`/`RecallOnOpen`/`Offline` (marcadores de OneDrive y otros proveedores en la nube); identidad de la raíz = **GUID del volumen** (`GetVolumeNameForVolumeMountPoint`) y su número de serie, junto al `FileId`; `FileIdentityStable = false` en FAT/exFAT; `DriveInfo.DriveType` (`Network` → no admitido); restauración con manejadores abiertos con `FILE_FLAG_OPEN_REPARSE_POINT` que se mantienen abiertos mientras se escribe debajo | `lstat` vía `File.GetUnixFileMode`/`FileSystemInfo.LinkTarget`; identidad de la raíz = **UUID del sistema de ficheros** (el origen del montaje en `/proc/self/mountinfo`, resuelto contra los enlaces de `/dev/disk/by-uuid`, sin dependencias) más `st_ino`; `st_dev` no basta porque un *loop device* reutilizado conserva el número; `FileIdentityStable = false` en `vfat`, `exfat`, `msdos` y `ntfs3`/`fuseblk` (sus inodos cambian en cada montaje); `/proc/self/mountinfo` para tipos de red (`nfs`, `cifs`, `smb3`, `sshfs`, `fuse.sshfs`…) y puntos de montaje; restauración con `openat(dirfd, …, O_NOFOLLOW \| O_DIRECTORY)` y temporales con `O_CREAT \| O_EXCL \| O_NOFOLLOW` |
 | `ICredentialStore` | **DPAPI** del usuario (`ProtectedData`, `DataProtectionScope.CurrentUser`, con entropía adicional fija del producto) en `%LOCALAPPDATA%\DeviceCloud\Agent\credential.bin`; sustitución atómica con `File.Replace` y escritura con `FileOptions.WriteThrough` | Fichero JSON en `$XDG_CONFIG_HOME/devicecloud-agent/credential.json` (o `~/.config/…`) con modo **0600** creado así desde el principio (`UnixCreateMode`), carpeta 0700; escritura en temporal 0600, `fsync` del fichero, `rename`, `fsync` de la carpeta |
 | `IDeviceConditions` | Red: API WinRT de coste de la conexión (`NetworkCostType` `Unrestricted` = no medida); energía: `GetSystemPowerStatus` (`ACLineStatus` 1 = enchufado, 255 = desconocido) | Red: `nmcli -t -f GENERAL.METERED dev show` de la conexión por defecto (`no`/`no (guessed)` = no medida); sin NetworkManager, `Unknown`. Energía: `/sys/class/power_supply/*` (`type` `Mains` con `online` 1; sin batería, se considera enchufado) |
-| `IStartupRegistration` | Tarea programada **oculta** «DeviceCloud Agent» en la carpeta raíz del Programador con desencadenador **al iniciar sesión de este usuario**, «ejecutar solo si el usuario ha iniciado sesión», reinicio ante fallo cada 1 min hasta 3 veces (**propuesta local**) y sin límite de duración; fallback de [Q96](../research/04-handoff-especificador.md#preguntas-abiertas) | Unidad `devicecloud-agent.service` de `systemd --user` (`Restart=on-failure`, `Nice=19`, `IOSchedulingClass=idle`, `CPUSchedulingPolicy=idle`), `systemctl --user enable --now`; `loginctl enable-linger` solo si el usuario lo pide en la instalación |
+| `IStartupRegistration` | Tarea programada **oculta** «DeviceCloud Agent» en la carpeta raíz del Programador con desencadenador **al iniciar sesión de este usuario**, «ejecutar solo si el usuario ha iniciado sesión», reinicio ante fallo cada 1 min hasta 3 veces (**propuesta local**) y sin límite de duración; si Windows deniega la tarea a un usuario estándar, clave `Run` de `HKCU` con el mismo ejecutable y modo oculto, sin reinicio ante fallo, y aviso en `status`; **nunca se pide administrador** ([Q96](../research/04-handoff-especificador.md#preguntas-abiertas), confirmada) | Unidad `devicecloud-agent.service` de `systemd --user` (`Restart=on-failure`, `Nice=19`, `IOSchedulingClass=idle`, `CPUSchedulingPolicy=idle`), `systemctl --user enable --now`; `loginctl enable-linger` solo si el usuario lo pide en la instalación |
 | `IProcessEnvironment` | `PROCESS_MODE_BACKGROUND_BEGIN` (CPU, E/S y memoria en baja prioridad); fichero `agent.lock` abierto con `FileShare.None` **junto a la credencial**; `MachineGuid` de `HKLM\SOFTWARE\Microsoft\Cryptography` | `setpriority` a 19 e `ioprio_set` con `IOPRIO_CLASS_IDLE` (además de lo de la unidad); `flock(LOCK_EX \| LOCK_NB)` sobre `agent.lock` **junto a la credencial**; `/etc/machine-id` |
 | `ITrashBin` | `SHFileOperationW` con `FO_DELETE \| FOF_ALLOWUNDO \| FOF_NOCONFIRMATION \| FOF_SILENT \| FOF_NOERRORUI` (Papelera de reciclaje); en una unidad sin papelera, `NotAvailable` | Especificación *FreeDesktop Trash* en `$XDG_DATA_HOME/Trash` si el fichero está en el mismo sistema de ficheros, o `$topdir/.Trash-$uid`; si no se puede, `NotAvailable` |
 | `IChangeWatcher` | `FileSystemWatcher` con `IncludeSubdirectories` y búfer de 64 KiB | `FileSystemWatcher` (inotify); si se agota `max_user_watches`, se trata como desbordamiento |
 
-Ninguno de estos adaptadores añade paquetes salvo `System.Security.Cryptography.ProtectedData` en Windows ([Q94](../research/04-handoff-especificador.md#preguntas-abiertas)). Lo que necesita llamadas nativas usa `LibraryImport` **(decisión local)**.
+Ninguno de estos adaptadores añade paquetes salvo `System.Security.Cryptography.ProtectedData` en Windows (§2.5). Lo que necesita llamadas nativas usa `LibraryImport` **(decisión local)**.
+
+### 2.5 Dependencias aprobadas (Q94)
+
+Decisión del usuario ([Q94](../research/04-handoff-especificador.md#preguntas-abiertas), 2026-11-09). Ningún ADR enumera las dependencias del agente, así que la aprobación queda en esta tabla y en la fila de Q94, sin ADR nuevo **(decisión local**, ver la nota de abajo**)**. Las versiones se fijan en `Directory.Packages.props` (gestión central de paquetes) y la comprobación de paquetes por proyecto de los tests de arquitectura (§2.2, 0186, con 0099 si ya existe) prohíbe cualquier otra. Además de las de la tabla, siguen permitidos los paquetes del *Generic Host* que ya trae el esqueleto (`Microsoft.Extensions.Hosting` y `Microsoft.Extensions.Hosting.Systemd`, ADR-0031) y sus abstracciones `Microsoft.Extensions.*` (registro, configuración, inyección de dependencias) en `Core`.
+
+| Dependencia | Tipo | Proyecto | Para qué |
+|---|---|---|---|
+| `Microsoft.Data.Sqlite` | Paquete NuGet | `Agent.Pc.State.Sqlite` | Estado local e índice en SQLite (ADR-0031, §3; 0192) |
+| `System.Security.Cryptography.ProtectedData` | Paquete NuGet | `Agent.Pc.Platform.Windows` | DPAPI del usuario para la credencial (ADR-0031, §7.4; 0195) |
+| `System.CommandLine` (2.x estable) | Paquete NuGet | `DeviceCloud.Agent.Pc` (raíz de composición) | Análisis de argumentos, ayuda y validación de las órdenes del CLI (§8; 0203, 0205, 0220). La ayuda y los mensajes de error se traducen al español con los textos propios del CLI |
+| `Microsoft.Extensions.FileSystemGlobbing` | Paquete NuGet | `Agent.Pc.Core` | Patrones *glob* de los filtros de los Jobs, detrás del envoltorio `JobFilterMatcher` (§4.3; 0196) |
+| WiX Toolset | Herramienta de compilación (no se distribuye con el agente) | `installers/windows/` | MSI por usuario (ADR-0031, §11.1; 0207). Versión fijada al implementar tras revisar su licencia (desde la v6, cuota de mantenimiento para usos comerciales) |
+
+**Sin dependencia**: el log a ficheros sigue siendo un proveedor propio y mínimo sobre `Microsoft.Extensions.Logging` (sin Serilog; §15, 0219); `minisign` es una **herramienta** de la release y del usuario, no una dependencia del código (el agente no verifica firmas, §10); el cliente tus es propio sobre `HttpClient` (Q95, [cliente-dotnet.md §5](cliente-dotnet.md#5-cliente-tus)).
+
+**Por qué no hay ADR nuevo** **(decisión local)**: con Q85 hizo falta ADR-0030 porque ADR-0027 enumeraba las dependencias aprobadas de la PWA y dejaba las demás como pregunta, así que aprobar `tus-js-client` ampliaba la decisión de un ADR aceptado. ADR-0031 no enumera ni excluye dependencias del agente; las dos nuevas son paquetes de Microsoft de la familia de .NET, quedan detrás de límites locales (la raíz de composición y `JobFilterMatcher`) y se pueden sustituir sin tocar el resto. Basta con la fila de Q94 y esta sección, como con las demás decisiones de diseño reversibles y locales.
 
 ## 3. Estado local (SQLite)
 
@@ -257,7 +274,22 @@ Los del Job (`include`, `exclude`, `maxFileSizeBytes`, `excludeHidden`) y los de
 - Patrones glob sobre la ruta relativa con `/`: `*` (cualquier secuencia sin `/`), `**` (cualquier número de segmentos), `?` (un carácter). Sin `include`, todo entra; con `include`, solo lo que casa con alguno. `exclude` gana. Si los filtros del origen existen, sustituyen a los del Job para ese origen.
 - En Windows, sin distinguir mayúsculas (como su sistema de ficheros); en Linux, distinguiéndolas.
 - `excludeHidden`: nombre que empieza por `.`, y en Windows además el atributo `Hidden` o `System`.
-- Lo excluido por filtros **no es una incidencia** y **nunca** cuenta como borrado: si un fichero ya confirmado pasa a estar excluido (el usuario cambió los filtros), su entrada del índice se olvida sin enviar borrado (§4.7). Un Matcher propio, sin dependencias ([Q94](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- Lo excluido por filtros **no es una incidencia** y **nunca** cuenta como borrado: si un fichero ya confirmado pasa a estar excluido (el usuario cambió los filtros), su entrada del índice se olvida sin enviar borrado (§4.7).
+
+**Implementación con `Microsoft.Extensions.FileSystemGlobbing`** (decisión del usuario, [Q94](../research/04-handoff-especificador.md#preguntas-abiertas); el envoltorio y los casos aparte son **decisión local**). La biblioteca no cubre por completo la semántica de E4, así que se usa detrás de un envoltorio `JobFilterMatcher` en `Core` (`Backup/Filters/`), que es lo único que la conoce:
+
+| Semántica de E4 | ¿La cubre la biblioteca? | Qué hace `JobFilterMatcher` |
+|---|---|---|
+| `*` (cualquier secuencia sin `/`) y `**` (cualquier número de segmentos, también ninguno) | Sí | Se pasan tal cual a `Matcher` |
+| `?` (exactamente un carácter que no es `/`) | **No**: la biblioteca trata `?` como un carácter literal | Los patrones con `?` no van a la biblioteca: el envoltorio los compila a una comparación propia por segmentos (`?` = un carácter, `*` = cualquier secuencia dentro del segmento, `**` = cualquier número de segmentos), con la misma regla de mayúsculas. Un fichero casa con `include` (o con `exclude`) si casa con algún patrón de cualquiera de los dos caminos |
+| Mayúsculas: sin distinguir en Windows, distinguiéndolas en Linux | Sí, si se elige la comparación (por defecto **no** distingue) | `new Matcher(StringComparison.OrdinalIgnoreCase)` en Windows y `new Matcher(StringComparison.Ordinal)` en Linux, según la plataforma que da `IProcessEnvironment`; nunca el valor por defecto |
+| Sin `include`, todo entra | No (sin `AddInclude`, no casa nada) | Sin `include`, el envoltorio añade `**/*` |
+| `exclude` gana | Sí, con el modo por defecto (sin `preserveFilterOrder`) | No se activa `preserveFilterOrder` |
+| Evaluar rutas relativas sin leer el disco | Sí, con las sobrecargas `Match` (en memoria; si la ruta no es absoluta, la resuelve contra el directorio actual) | Llama a `Match(raízFicticia, rutasRelativas)` con una raíz fija y nunca a `Execute` ni a `DirectoryInfoWrapper` (regla de §2.2). El recorrido lo sigue haciendo `ScanEngine` con `IFileSystem` |
+| `[`, `]`, `{`, `}` y `!` | La biblioteca los trata como literales | Igual: E4 solo define `*`, `**` y `?`, así que son literales (también en la comparación propia) |
+| Un nombre de Linux con `\` (válido allí) | No garantizado: la biblioteca puede tratar `\` como separador | En Linux, una ruta relativa con `\` se evalúa solo con la comparación propia |
+
+Además, el envoltorio fija dos reglas que E4 no detallaba: un patrón de **`exclude`** que casa con una **carpeta** excluye todo su contenido (`exclude: ["tmp"]` deja fuera `tmp/x.jpg`, como hace la biblioteca), mientras que en **`include`** un patrón solo casa con ficheros; y `ScanEngine` puede **no descender** en una carpeta excluida así (`JobFilterMatcher.IsDirectoryExcluded`), que no cuenta como incompleta: sus entradas del índice se olvidan como cualquier excluido. Las dos reglas se comprueban con la misma tabla de casos en las dos plataformas (0196). `excludeHidden` y `maxFileSizeBytes` no son patrones y los aplica el envoltorio, no la biblioteca.
 
 ### 4.4 Prefiltro y hash
 
@@ -298,7 +330,7 @@ Decisión del usuario: un extraíble no montado se omite con `client_source_not_
    | Resultado | Condición | Qué pasa en esta Ejecución |
    |---|---|---|
    | `NotFound` | La raíz no existe, o la unidad no está montada | No se escanea; `client_source_not_found` (nombre del origen, sin ruta); sin borrados |
-   | `Unsupported` | Unidad de red (UNC, letra con `DriveType.Network`, montaje `nfs`/`cifs`/`smb3`/`sshfs`…) | No se escanea; `client_source_unsupported`; sin borrados ([Q100](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+   | `Unsupported` | Unidad de red: letra con `DriveType.Network`, montaje `nfs`/`cifs`/`smb3`/`sshfs`…, o una ruta UNC que ya estuviera guardada (desde Q100 el servidor rechaza las nuevas, [backup.md §14.3](backup.md#143-formato-de-las-rutas-de-los-orígenes)) | No se escanea; `client_source_unsupported`; sin borrados ([Q100](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
    | `Changed` | La identidad de la raíz no es la de la línea base. Identidad = **GUID o UUID del volumen** (Windows: GUID y número de serie; Linux: UUID del sistema de ficheros resuelto desde `mountinfo` y `/dev/disk/by-uuid`) más el `FileId`/`st_ino` de la raíz cuando el sistema de ficheros lo da estable. Casos: otro disco en la misma letra o punto de montaje (también con el mismo *loop device*), o la carpeta se borró y se volvió a crear (revisión del PR #14, B1) | Se escanea y se envían los ficheros, pero **sin borrados**; `client_source_changed`; la línea base se rehace con el escaneo (si es completo) |
    | `SuspiciousEmpty` | La raíz existe pero el escaneo no encuentra **ninguna** entrada y la línea base tiene al menos un fichero; o la raíz es un punto de montaje vacío (carpeta de montaje sin volumen) | Sin borrados; `client_source_suspicious_empty`; la línea base no cambia. `status` lo explica: si el origen se vació a propósito, sus ficheros solo se envían a la papelera del servidor **desde la PWA**; el agente nunca lo hará por su cuenta (N14) |
    | `Ok` | Lo demás | Normal |
@@ -419,7 +451,7 @@ La credencial es el refresh token rotatorio de la Sesión `Device` ([identity.md
 
 ### 7.3 Desvincular
 
-`devicecloud-agent unlink [--revoke] [--local-only]` ([Q101](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada):
+`devicecloud-agent unlink [--revoke] [--local-only]` ([Q101](../research/04-handoff-especificador.md#preguntas-abiertas), confirmada por el usuario el 2026-11-09):
 - Sin opciones: `POST /api/devices/me/unlink {revoke: false}` con la Sesión `Device` ([identity.md §13](identity.md#13-ampliaciones-de-e6)): el Dispositivo pasa a `relink_required` (se conserva con su `DeviceRoot`, sus Jobs y su historial, y se puede revincular). Después borra la credencial y el estado local y desregistra el arranque automático si se pide con `--disable-startup`.
 - `--revoke`: el Dispositivo queda revocado (no se puede revincular; un vínculo nuevo crea otro `Device`).
 - `--local-only` (sin red, o si el servidor no responde): borra la credencial local y avisa de que en la PWA el Dispositivo seguirá activo hasta que se fuerce la revinculación o se revoque.
@@ -446,6 +478,8 @@ La credencial es el refresh token rotatorio de la Sesión `Device` ([identity.md
 | `devicecloud-agent version` | Versión, plataforma y **clave pública de minisign** con la que se firman los paquetes (§10), para compararla con la de la PWA y la documentación | No |
 
 Sin `--password`, sin opciones que lean secretos de variables de entorno. El código de vinculación se puede pasar en la línea de órdenes (de un solo uso y 10 min), pero lo recomendado es omitirlo y escribirlo cuando lo pida (§7.1) **(decisión local)**.
+
+Las órdenes se definen con **`System.CommandLine`** (decisión del usuario, Q94, §2.5) en la raíz de composición: un `RootCommand` con un `Command` por orden, opciones y argumentos tipados y validación de combinaciones incompatibles. Las acciones solo construyen la orden local y la entregan a los casos de uso de `Core` (cola o primer plano, §8.2); los códigos de salida de §8.3 los fija el CLI, no la biblioteca (un error de análisis sale con `1`) **(decisión local)**.
 
 ### 8.2 Coordinación sin puerto: bloqueo de instancia y cola de órdenes
 
@@ -482,7 +516,7 @@ devicecloud-agent restore <ruta> [--root <nombre>] [--version <id>] [--at <fecha
 1. Cada segmento del nombre del servidor se **sanea** para el sistema local con las reglas del ZIP de E5 ([storage.md §12.5](storage.md#125-descarga-de-carpetas-en-zip)): en Windows se sustituyen por `_` `\ / : * ? " < > |` y los de control, se quitan puntos y espacios finales y se antepone `_` a los nombres reservados (`CON`, `NUL`, `COM1`…); en Linux solo `/` y NUL (que el servidor ya prohíbe). `.` y `..` nunca son nombres válidos. Dos nombres que colisionan tras sanear reciben ` (n)`. Todo cambio de nombre se anota.
 2. La ruta final se calcula con `Path.GetFullPath` y se comprueba que **empieza por la carpeta destino** seguida de un separador; si no, el elemento se rechaza (`path_outside_destination`) y se audita en el log como posible ataque.
 3. Ninguna carpeta entre la carpeta destino y el fichero puede ser un enlace simbólico, *junction* o punto de montaje, y la comprobación **no tiene ventana de carrera** (revisión del PR #14, N9): la ruta se recorre con **manejadores de carpeta** abiertos desde la carpeta destino, sin seguir enlaces (`openat` con `O_NOFOLLOW | O_DIRECTORY` en Linux; manejadores con `FILE_FLAG_OPEN_REPARSE_POINT` en Windows, que se comprueban y se **mantienen abiertos** mientras se escribe debajo), y las carpetas que faltan se crean relativas a esos manejadores. Si un nivel es un enlace, el elemento se rechaza (`reparse_point_in_path`).
-4. El contenido se descarga a un **temporal en la misma carpeta**, creado con `O_CREAT | O_EXCL | O_NOFOLLOW` (o su equivalente) con el nombre `.dc-restore-<aleatorio>.tmp`, que el escaneo excluye (§4.2). Se verifica que su SHA-256 es el de la Versión (si no, se reintenta una vez y después `hash_mismatch`), se fija su `mtime` a la `SourceMTime` de la Versión ([Q102](../research/04-handoff-especificador.md#preguntas-abiertas)) y se mueve al nombre final de forma atómica dentro del mismo manejador de carpeta (`CommitTempAsync`; con `replace` solo si se movió antes el existente a la papelera). Un corte deja como mucho el temporal, que se borra en la siguiente ejecución.
+4. El contenido se descarga a un **temporal en la misma carpeta**, creado con `O_CREAT | O_EXCL | O_NOFOLLOW` (o su equivalente) con el nombre `.dc-restore-<aleatorio>.tmp`, que el escaneo excluye (§4.2). Se verifica que su SHA-256 es el de la Versión (si no, se reintenta una vez y después `hash_mismatch`), se fija su `mtime` a la `SourceMTime` de la Versión ([Q102](../research/04-handoff-especificador.md#preguntas-abiertas), confirmada) y se mueve al nombre final de forma atómica dentro del mismo manejador de carpeta (`CommitTempAsync`; con `replace` solo si se movió antes el existente a la papelera). Un corte deja como mucho el temporal, que se borra en la siguiente ejecución.
 5. **Índice**: si la ruta restaurada está dentro de un origen de un Job, su `IndexEntry` queda `Confirmed` con el tamaño, el `mtime` y el hash de lo restaurado **siempre que el hash coincida con el de la Versión restaurada** (que ya está en el servidor), sea la actual o una anterior: así el siguiente backup no lo trata como cambio ni crea una Versión duplicada (revisión del PR #14, N12; [Q102](../research/04-handoff-especificador.md#preguntas-abiertas)). Si se restauró en su sitio una Versión anterior, en el servidor la actual sigue siendo la más reciente y en el equipo queda la anterior hasta que el fichero cambie; la reconciliación de §4.12 lo vuelve a enviar como `link`, que no crea nada nuevo (misma Versión, mismo Blob y misma fecha).
 - **Reanudable**: la orden guarda su plan en `RestoreItem`; si se interrumpe, `restore` con los mismos argumentos continúa (lo hecho se reconoce por el hash).
 - **Límites**: como mucho 4 descargas a la vez y el límite de peticiones de restauración del servidor (§13); páginas de 1000 entradas.
@@ -505,7 +539,7 @@ Decisión del usuario: como el APK de ADR-0010; el servidor sirve los instalador
 
 ### 11.1 Windows (MSI por usuario)
 
-- **MSI por usuario sin administrador** (WiX, `Scope="perUser"`), versión de WiX fijada en `Directory.Packages.props` o en la herramienta local ([Q94](../research/04-handoff-especificador.md#preguntas-abiertas)). Instala en `%LOCALAPPDATA%\Programs\DeviceCloud Agent\` y añade esa carpeta al `PATH` del usuario.
+- **MSI por usuario sin administrador** (WiX, `Scope="perUser"`), versión de WiX fijada en `Directory.Packages.props` o en la herramienta local ([Q94](../research/04-handoff-especificador.md#preguntas-abiertas), §2.5). Instala en `%LOCALAPPDATA%\Programs\DeviceCloud Agent\` y añade esa carpeta al `PATH` del usuario.
 - Antes de ejecutarlo, el usuario verifica su firma con `minisign` (§10); Authenticode es opcional.
 - Diálogo opcional «Conectar con el servidor» con URL y código: la propiedad del código se marca como oculta (`Hidden="yes"`, `MsiHiddenProperties`) para que **no aparezca en el log del instalador**; al final ejecuta `devicecloud-agent link` pasándole el código por la entrada estándar (no en la línea de órdenes) y, si falla, muestra el mensaje y termina la instalación igualmente (se puede vincular después).
 - Acción final: `devicecloud-agent startup enable` (tarea programada oculta, §2.4) y arranque del proceso en segundo plano.
@@ -577,13 +611,13 @@ Decisión del usuario: como el APK de ADR-0010; el servidor sirve los instalador
 
 Del agente, en `appsettings.json` junto al binario (no los cambia la PWA) **(propuestas locales, salvo `FullVerifyInterval`, que es decisión del usuario U4)**: `FullVerifyInterval` 7 días; `JobsPollInterval` 5 min; `ConditionRecheckInterval` 60 s; `InstanceLockPollInterval` 30 s; `CommandPollInterval` 5 s; `StopTimeout` 30 s; `CorruptStateCopiesKept` 2; `CredentialSaveRetryMax` 5 min; `FullScanMaxAge` 24 h; `HashParallelism` 1; `HashRereadAttempts` 3; `UploadChunkMaxBytes` 32 MiB; `TokenRequestTimeout` 4 s; `RequestTimeout` 100 s (los `PATCH`, sin límite total y con un tiempo máximo sin progreso de 60 s); `RateBudgetFraction` 0,8; `MaxConsecutiveFailures` 10; `UpdateCheckInterval` 24 h; `ClockSkewWarning` 5 min; `RestoreParallelism` 4; `Logging`: ficheros diarios en `logs/`, 10 MiB y 7 ficheros como mucho, nivel `Information`. Lo que manda el servidor (límites del protocolo, límite de ancho de banda) no se configura aquí.
 
-**Log**: proveedor propio de ficheros sobre `Microsoft.Extensions.Logging` (sin dependencias nuevas, [Q94](../research/04-handoff-especificador.md#preguntas-abiertas); issue 0219) más la consola (que en Linux recoge el *journal* de systemd).
+**Log**: proveedor propio y mínimo de ficheros sobre `Microsoft.Extensions.Logging`, sin Serilog ni otras dependencias ([Q94](../research/04-handoff-especificador.md#preguntas-abiertas), confirmado por el usuario; issue 0219) más la consola (que en Linux recoge el *journal* de systemd).
 
 ## 16. Estrategia de tests (ADR-0017)
 
 | Capa | Qué se prueba | Dónde |
 |---|---|---|
-| Dominio y aplicación del agente | Filtros (tabla de patrones), prefiltro, salvaguardas de §4.7 (tabla de sondas y casos: extraíble no montado, punto de montaje vacío, raíz cambiada, índice reconstruido, directorio incompleto, filtro nuevo), máquina de fases de `LocalRun`, pauta (intervalo, cron con zona horaria y cambio de hora, recuperación única, salto de reloj), condiciones (`Unknown` = cumplida), saneado de nombres de la restauración (propiedad: ningún resultado sale del destino) | `tests/Unit/Agent` con fakes de los puertos |
+| Dominio y aplicación del agente | Filtros (tabla de patrones de `JobFilterMatcher` en los dos modos de mayúsculas, con `?`, carpetas excluidas, literales y nombres de Linux con `\`, §4.3), prefiltro, salvaguardas de §4.7 (tabla de sondas y casos: extraíble no montado, punto de montaje vacío, raíz cambiada, índice reconstruido, directorio incompleto, filtro nuevo), máquina de fases de `LocalRun`, pauta (intervalo, cron con zona horaria y cambio de hora, recuperación única, salto de reloj), condiciones (`Unknown` = cumplida), saneado de nombres de la restauración (propiedad: ningún resultado sale del destino) | `tests/Unit/Agent` con fakes de los puertos |
 | Contrato por puerto | Suites abstractas de `IFileSystem`, `ICredentialStore`, `IDeviceConditions`, `IStartupRegistration`, `IProcessEnvironment`, `ITrashBin` e `IChangeWatcher`; cada adaptador hereda y las pasa en su plataforma (Linux en la CI normal, Windows en el runner de Windows) | `tests/Contracts/Agent` |
 | `DeviceCloud.Client` | Canal HTTP con un servidor falso (`HttpMessageHandler`): cabeceras, Problem Details, `Retry-After`, *backoff*, presupuesto, gracia del refresco y respuestas tardías descartadas; cliente tus contra la suite `TusServerContract` de E4 (0115) | `tests/Unit/Client`, `tests/Contracts` |
 | Integración del agente | Estado SQLite real (migraciones, `quick_check`, reconstrucción), motor completo contra el servidor en proceso (`WebApplicationFactory` + PostgreSQL de Testcontainers) | `tests/Integration/Agent` |
@@ -610,16 +644,18 @@ Lo que E6 añade al servidor está en la sección «Ampliaciones de E6» de cada
 
 ## 18. Dependencias y preguntas abiertas
 
-| Pregunta | Efecto en E6 (propuesta conservadora aplicada) |
+Todas resueltas: Q98 y Q103 en la revisión del PR #14 (U3 y U2) y las demás el 2026-11-09 en el PR #15. Solo Q94 y Q100 cambian lo aplicado.
+
+| Pregunta | Efecto en E6 (decisión del usuario) |
 |---|---|
-| [Q94](../research/04-handoff-especificador.md#preguntas-abiertas) | Dependencias: `Microsoft.Data.Sqlite`, `System.Security.Cryptography.ProtectedData` y WiX; CLI, *glob* y log sin dependencias (0186, 0192, 0195, 0207) |
-| [Q95](../research/04-handoff-especificador.md#preguntas-abiertas) | Cliente tus propio en `DeviceCloud.Client` (0190) |
-| [Q96](../research/04-handoff-especificador.md#preguntas-abiertas) | Si la tarea al iniciar sesión exige administrador, clave `Run` de `HKCU` (0195, 0207) |
-| [Q97](../research/04-handoff-especificador.md#preguntas-abiertas) | Descarga de paquetes solo con sesión (0181, 0210) |
+| [Q94](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta, cambia lo aplicado**: dependencias `Microsoft.Data.Sqlite`, `System.Security.Cryptography.ProtectedData`, `System.CommandLine` (CLI) y `Microsoft.Extensions.FileSystemGlobbing` (filtros, detrás de `JobFilterMatcher`), más WiX como herramienta; log propio sin Serilog; `minisign` como herramienta (§2.5, §4.3, §8.1; 0186, 0192, 0195, 0196, 0203, 0205, 0207, 0219, 0220) |
+| [Q95](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta, confirmada**: cliente tus propio en `DeviceCloud.Client` (0190) |
+| [Q96](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta, confirmada**: tarea programada y, si Windows la deniega, clave `Run` de `HKCU`; nunca se pide administrador (0195, 0207, 0213) |
+| [Q97](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta, confirmada**: catálogo y paquetes solo con Sesión `Pwa` o `Device` (0181, 0210) |
 | [Q98](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U3): firma minisign de los tres paquetes; Authenticode opcional (0208, 0209, 0210) |
-| [Q99](../research/04-handoff-especificador.md#preguntas-abiertas) | Paquetes dentro de la imagen del servidor (0209) |
-| [Q100](../research/04-handoff-especificador.md#preguntas-abiertas) | Unidades de red omitidas por el agente; el servidor sigue aceptando UNC (0197) |
-| [Q101](../research/04-handoff-especificador.md#preguntas-abiertas) | `unlink` deja el Dispositivo en `relink_required`; `--revoke` lo revoca (0182, 0220) |
-| [Q102](../research/04-handoff-especificador.md#preguntas-abiertas) | Lo restaurado conserva su fecha original y queda `Confirmed` si su hash es el de la Versión restaurada (0204) |
+| [Q99](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta, confirmada**: paquetes dentro de la imagen del servidor (0209) |
+| [Q100](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta, cambia lo aplicado**: el servidor rechaza las rutas UNC al crear o editar un Job (`400 invalid_client_path` con `reason: "network_path_not_supported"`, 0148) y la PWA lo explica (0169); el agente sigue omitiendo letras y montajes de red con `client_source_unsupported` (0194, 0197) |
+| [Q101](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta, confirmada**: `unlink` deja el Dispositivo en `relink_required`; `--revoke` lo revoca; `--local-only` solo borra lo local (0182, 0220) |
+| [Q102](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta, confirmada**: lo restaurado conserva la `SourceMTime` de la Versión y queda `Confirmed` si su hash es el de la Versión restaurada (N12) (0204) |
 | [Q103](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U2): `restore --include-trash` lee la papelera de sus `DeviceRoot` en solo lectura (0183, 0184, 0185, 0205) |
-| [Q104](../research/04-handoff-especificador.md#preguntas-abiertas) | Sin selector de carpetas del Dispositivo en E6 |
+| [Q104](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta, confirmada**: sin selector de carpetas del Dispositivo en E6 |

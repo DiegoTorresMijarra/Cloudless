@@ -49,7 +49,7 @@ Escenario: otro disco en la misma letra (B1)
   Entonces las identidades difieren (GUID del volumen distinto)
 
 Escenario: unidad de red
-  Dado un origen "\\servidor\recurso\docs" o una letra de unidad de red
+  Dado una letra de unidad de red o, por defensa, un origen "\\servidor\recurso\docs" guardado antes de que el servidor rechazara las rutas UNC (Q100)
   Cuando se sondea
   Entonces el resultado es Unsupported
 

@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Sale de 0201 en la revisión del PR #14 (N13). En Windows el proceso en segundo plano no tiene consola, así que hace falta un log a ficheros; en Linux la consola llega al *journal*. Propuesta aplicada en [Q94](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): proveedor propio, sin dependencias. Ver [agente-pc.md §15](../../docs/modules/agente-pc.md#15-ajustes-del-agente).
+Sale de 0201 en la revisión del PR #14 (N13). En Windows el proceso en segundo plano no tiene consola, así que hace falta un log a ficheros; en Linux la consola llega al *journal*. [Q94](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta el 2026-11-09: el log a ficheros sigue siendo un proveedor propio y mínimo, sin Serilog ni otras dependencias. Ver [agente-pc.md §15](../../docs/modules/agente-pc.md#15-ajustes-del-agente).
 
 ## Alcance
 - Proveedor de `Microsoft.Extensions.Logging` que escribe ficheros diarios en `logs/` de la carpeta de estado, como mucho 10 MiB por fichero y 7 ficheros (propuestas locales), modo 0600 en Linux.

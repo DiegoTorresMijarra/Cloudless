@@ -31,6 +31,7 @@ Cambia respecto a ADR-0011:
 - **Recursos**: CPU y E/S siempre en **baja prioridad**; límite de ancho de banda de subida opcional por Dispositivo, configurable desde la PWA.
 - **Empaquetado**: **MSI por usuario sin permisos de administrador** (WiX) en Windows; **`.deb`** y **`tar.gz`** con script de instalación en Linux; binario .NET **autocontenido**. winget y `.rpm` quedan para después del MVP.
 - **Actualización** como el APK de [ADR-0010](0010-agente-android-capacitor.md): el servidor publica los instaladores de la versión compatible con su SHA-256; el agente informa de su versión y avisa (en `status`, en el log y en la PWA) si hay versión nueva o si el protocolo deja de ser compatible (`426`). **No hay autoactualización**: instala el usuario.
+- **Firma de los paquetes con minisign** (decisión del usuario U3, 2026-11-09, revisión del PR #14; resuelve [Q98](../research/04-handoff-especificador.md#preguntas-abiertas)): el MSI, el `.deb` y el `tar.gz` llevan su firma `.minisig`. La clave privada la custodia el usuario fuera del repositorio; la pública se publica en la página de instalación de la PWA y en la documentación, y queda fija en el `install.sh` (que verifica con la herramienta `minisign` los paquetes que se instalen después con `--upgrade`) y en el agente, que la muestra con `devicecloud-agent version` para compararla. El agente no verifica firmas él mismo: .NET no trae Ed25519 y hacerlo exigiría una dependencia criptográfica nueva **(decisión del agente)**. Las instrucciones piden verificar la firma **antes** de extraer o ejecutar. Authenticode en el MSI es opcional. El SHA-256 del catálogo solo detecta corrupción, no falsificación.
 - **Restauración** por CLI desde los `DeviceRoot` del propio Dispositivo: [ADR-0032](0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md).
 
 ## Consecuencias
@@ -43,4 +44,5 @@ Cambia respecto a ADR-0011:
   - Sin UI local, el usuario depende de la PWA y del CLI para ver el estado.
   - Sin autoactualización, un agente puede quedarse en una versión antigua hasta que el protocolo deje de admitirla (`426`).
   - Si Windows no permite registrar la tarea al inicio de sesión sin administrador, hace falta otra vía ([Q96](../research/04-handoff-especificador.md#preguntas-abiertas)).
-- Implementación: [agente-pc.md](../modules/agente-pc.md), [cliente-dotnet.md](../modules/cliente-dotnet.md) e issues 0179–0216 ([06-agente-pc](../../issues/README.md#e6-agente-pc-06-agente-pc)).
+  - Firmar exige custodiar la clave de minisign y verificar exige la herramienta `minisign` en el equipo del usuario.
+- Implementación: [agente-pc.md](../modules/agente-pc.md), [cliente-dotnet.md](../modules/cliente-dotnet.md) e issues 0179–0220 ([06-agente-pc](../../issues/README.md#e6-agente-pc-06-agente-pc)).

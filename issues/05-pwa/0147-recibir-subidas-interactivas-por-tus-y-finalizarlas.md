@@ -15,7 +15,7 @@ La subida interactiva usa el mismo endpoint tus `/uploads`, el mismo staging y l
 ## Alcance
 - Creación del recurso tus para `Kind = Interactive`: principal `Pwa` y propietario de la subida (si no, `404`); sin `DeviceCloud-Protocol`; metadatos `uploadId` obligatorio y `size`, `mtime` y `sha256` comparados si vienen; `MaxOpenUploadsPerUser`, `MaxStagedBytesPerUser` (`429 user_staging_limit`) y admisión global en el staging.
 - `PATCH` con la puerta de concurrencia por usuario (`MaxConcurrentPatchesPerUser`).
-- Finalización: hash recalculado (con comparación solo si la concesión trae `Sha256`), `StoreBlobAsync`, `EnsureFolderPathAsync` y `CommitVersionAsync` con `NamePolicy` (0145) y sin reserva; resultados a estados de ingest.md §12.5.
+- Finalización: hash recalculado (con comparación solo si la concesión trae `Sha256`), `StoreBlobAsync`, `EnsureFolderPathAsync` y `CommitVersionAsync` con `NamePolicy` y `MakeCurrent = true` (0145) y sin reserva; resultados a estados de ingest.md §12.5. Con `MakeCurrent`, una «nueva Versión» de un fichero más antiguo que la actual pasa igualmente a ser la actual (decisión del usuario en [Q89](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta, 2026-11-07).
 - `GET /api/uploads/{uploadId}` y `POST /api/uploads/{uploadId}/finalize` para el propietario `Pwa` de una interactiva, con `finalName`, `isCurrent`, `nodeId` y `versionId`.
 - Límite `InteractiveTusRequestsPerMinute` por usuario en el limitador de 0126.
 
@@ -40,9 +40,14 @@ Escenario: mantener ambos al finalizar
   Entonces se crea "informe (1).pdf" y finalName lo indica
 
 Escenario: Versión más antigua que la actual
-  Dado "foto.jpg" con Versión actual de mtime 2024-05-01 y una subida con AddVersion y mtime 2023-01-01
+  Dado "foto.jpg" con Versión actual de mtime 2024-05-01 y una subida interactiva con AddVersion y mtime 2023-01-01
   Cuando termina
-  Entonces la Versión se guarda como no actual y GET /api/uploads/{uploadId} devuelve isCurrent false
+  Entonces la Versión nueva es la actual, con SourceMTime igual a la hora del commit (no 2023-01-01), GET /api/uploads/{uploadId} devuelve isCurrent true y la de 2024-05-01 queda como no actual con SupersededAt = ahora
+
+Escenario: reintento de la finalización
+  Dado una subida interactiva cuya Versión ya se confirmó con MakeCurrent
+  Cuando la finalización se repite (POST /api/uploads/{uploadId}/finalize)
+  Entonces no se crea otra Versión y GET /api/uploads/{uploadId} sigue devolviendo committed con isCurrent true
 
 Escenario: error, hash del cliente distinto
   Dado una subida registrada con sha256 que no coincide con el contenido
@@ -73,11 +78,12 @@ Escenario: permiso denegado al finalizar por una ACE revocada
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Aplicación | Finalización con cada resultado de `CommitVersionAsync` y cada `NamePolicy`; con y sin hash del cliente |
+| Aplicación | Finalización con cada resultado de `CommitVersionAsync` y cada `NamePolicy`; con y sin hash del cliente; `MakeCurrent = true` en todas las interactivas |
 | Integración | Los escenarios con el cliente tus de pruebas de 0115 usando un bearer de Sesión `Pwa`; la suite de contrato tus (0115) también contra una subida interactiva |
 
 ## Notas de diseño
 - Sin cabeceras nuevas en la respuesta tus: el resultado se lee con `GET /api/uploads/{uploadId}` (decisión local, ingest.md §12.5).
+- `Upload.IsCurrent` se conserva en el modelo (0146), aunque con `MakeCurrent` una interactiva confirmada siempre queda como actual (Q89).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

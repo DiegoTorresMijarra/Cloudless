@@ -16,7 +16,9 @@ E3 dejó la API de la ACL con plantillas, `share` limitado, marca «sin herencia
 - Diálogo «Compartir» (`share` o `admin`): ACEs propias y heredadas (`GET /api/nodes/{id}/acl`, con el Nodo de origen solo si es legible), plantillas Lector, Editor y Gestor traducidas, edición de `allow` y `deny` por acción, alta con el selector de usuarios y grupos (`GET /api/directory/principals`), quitar ACE, interruptor «sin herencia» (`PUT …/acl/inheritance`), todo con `If-Match` y recarga ante `412`.
 - Pestaña «¿Por qué?» con `GET /api/nodes/{id}/permissions?principalType=&principalId=`: acciones con su motivo, Nodo decisor y corte de herencia (con lo que la respuesta oculte cuando el actor no puede leer).
 - Mensajes de `share_exceeds_own_permissions`, `ace_affects_self`, `principal_not_active`, `acl_too_large` y `acl_version_mismatch`.
-- Aviso al conceder `move`: «Quien pueda mover también podrá llevárselo a un Espacio suyo» (consecuencia de Q54 y de mover entre Espacios).
+- Avisos al conceder `move` (consecuencia de Q54 y de mover entre Espacios; con la **decisión del usuario en [Q87](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)**, resuelta, 2026-11-07, sacar algo de su Espacio exige `move` **y `delete`**; textos: decisión local):
+  - ACE que concede `move` y `delete` (como las plantillas Editor y Gestor): «Quien pueda mover y borrar también podrá llevárselo a otro Espacio en el que pueda escribir».
+  - ACE que concede `move` sin `delete`: «Podrá reorganizarlo dentro de este Espacio, pero no sacarlo a otro».
 
 ## Fuera de alcance
 - Enlaces públicos (fuera del MVP). Grupos y asignaciones (0095).
@@ -47,6 +49,16 @@ Escenario: permiso denegado, una ACE sobre uno mismo
   Dado "pablo" con share sobre "Fotos"
   Cuando intenta editar su propia ACE
   Entonces la PWA no lo ofrece y, si se fuerza por la API, ve el mensaje de ace_affects_self
+
+Escenario: aviso al conceder move con y sin delete
+  Dado "lucia" propietaria de "Viajes" en el diálogo de compartir con "pablo"
+  Cuando elige la plantilla Editor, y después quita delete y deja move
+  Entonces primero ve "Quien pueda mover y borrar también podrá llevárselo a otro Espacio en el que pueda escribir" y después "Podrá reorganizarlo dentro de este Espacio, pero no sacarlo a otro"
+
+Escenario: permiso denegado, move sin delete en la explicación
+  Dado "lucia" que guarda para "pablo" una ACE con read, write y move (sin delete) sobre "Viajes"
+  Cuando abre "¿Por qué?" para "pablo"
+  Entonces ve move como permitida y delete como no permitida con el motivo "no lo concede la ACE", y el aviso del diálogo dice que podrá reorganizarlo pero no sacarlo a otro Espacio (el 403 del movimiento lo prueban 0143 y 0155)
 
 Escenario: accesibilidad del diálogo
   Dado el diálogo de compartir

@@ -21,7 +21,7 @@ Tests de integración con PostgreSQL (Testcontainers), FileSystem y ganchos de p
 5. Mover frente a la reserva de cuota de un backup en el Espacio destino (orden de contadores; nunca se supera la cuota).
 6. Mover frente a la eliminación del Espacio de origen o del destino.
 7. Dos movimientos cruzados (A→B y B→A) a la vez: sin interbloqueo fuera de los reintentos de `IStorageUnitOfWork`, sin ciclos.
-8. Mover frente a `SetAce` en el subárbol (doble lectura de authorization.md §7.1).
+8. Mover frente a `SetAce` en el subárbol (doble lectura de authorization.md §7.1), también una `SetAce` que retira `delete` en el origen (con la decisión del usuario en [Q87](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), mover entre Espacios exige `move` y `delete`).
 9. **Cambio de propietario entre la autorización y el bloqueo** de un movimiento con base `AdminAssignment` (revisión del PR #12, B4): la regla 3 se repite bajo el bloqueo de las filas `Space` y el movimiento responde `403 move_requires_superadmin`.
 10. **`SpaceId` obsoleto en el bloqueo de árbol** (revisión del PR #12, B5, storage.md §12.11): una papelera, una restauración, una purga o un movimiento dentro del Espacio que leyeron el `SpaceId` antes de que un movimiento entre Espacios terminara revalidan bajo el bloqueo, vuelven al *savepoint* y repiten en el Espacio nuevo; sin dos operaciones sobre el mismo subárbol con bloqueos de árbol distintos.
 Al final de cada caso: `RecomputeUsage` sin deriva, `NodeClosure` coherente con `ParentId` y `SpaceId` de todo el subárbol igual al del Nodo raíz.
@@ -60,12 +60,22 @@ Escenario: permiso denegado, la ACL cambia durante el movimiento
   Dado un movimiento autorizado por la ACE de "pablo" en el origen y pausado antes de los bloqueos
   Cuando se quita esa ACE y se reanuda
   Entonces el resultado corresponde a la ventana aceptada de authorization.md §5.5 y queda auditado; si se repite el movimiento después, responde 404 node_not_found
+
+Escenario: permiso denegado, se retira delete durante el movimiento
+  Dado un movimiento de "Lucía/Viajes" a "Pablo" autorizado por una ACE de "pablo" con read, move y delete en el origen y pausado antes de los bloqueos
+  Cuando "lucia" cambia la ACE a read y move (sin delete) y se reanuda
+  Entonces el resultado corresponde a la ventana aceptada de authorization.md §5.5 (sin 500 ni deriva de contadores); si se repite el movimiento después, responde 403 node_action_denied, se audita storage.access.denied con la acción delete y nada cambia
+
+Escenario: permiso denegado sin delete, sin tomar bloqueos
+  Dado "pablo" con read, write y move (sin delete) en "Lucía/Viajes" y un envío a la papelera de "Lucía/Viajes/2024" pausado tras LockTreeAsync de "Lucía"
+  Cuando "pablo" mueve "Viajes" a "Pablo"
+  Entonces responde 403 node_action_denied sin esperar al bloqueo de árbol (se deniega antes de la transacción) y, al reanudarse, la papelera termina sin reintentos
 ```
 
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Integración | Los intercalados 1–8 y los escenarios, con comprobación final de uso, clausura y `SpaceId` |
+| Integración | Los intercalados 1–10 y los escenarios, con comprobación final de uso, clausura y `SpaceId` |
 
 ## Notas de diseño
 - Necesita [0178](0178-revalidar-el-spaceid-tras-bloquear-y-el-bloqueo-de-arbol.md) implementado (fase B de `implementacion-local-e5.md`); no figura en `depende_de` porque tiene un número mayor (se creó en la revisión del PR #12).

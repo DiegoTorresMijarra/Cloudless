@@ -17,7 +17,7 @@ Decisiones del usuario: la subida permite arrastrar ficheros y carpetas; la PWA 
 - Rutas relativas para las subidas de carpetas; carpetas vacías creadas con `POST /api/nodes/{id}/folders` por niveles.
 - `POST /api/nodes/{id}/path-lookup` por lotes de 1000 y diálogo de conflictos con las opciones de la tabla de pwa.md §5.1 según el estado (`file`, `folder`, `blocked`, `exists_hidden`), «Nueva Versión» por defecto y la casilla «Aplicar a todos los conflictos».
 - Política enviada por fichero (`FailIfExists`, `AddVersion`, `CreateWithSuffix`) y omitidos sin registrar.
-- Tras subir: aviso «Se guardó como versión anterior» con «Hacerla actual» (`RestoreVersion`) si `isCurrent` es false y `GET /api/nodes/{id}/permissions/mine` del fichero incluye `restore` (si no, el aviso solo informa; revisión del PR #12, N15) ([Q89](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); nombre final si cambió; `name_conflict` al final vuelve al diálogo.
+- Tras subir: nombre final si cambió; `name_conflict` al final vuelve al diálogo. Con «Nueva Versión», lo subido **siempre** queda como la Versión actual, aunque el fichero local sea más antiguo (decisión del usuario en [Q89](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta, 2026-11-07; [storage.md §12.6](../../docs/modules/storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)): **no** hay aviso «Se guardó como versión anterior» ni acción «Hacerla actual» (se quita lo que añadió N15 en la revisión del PR #12).
 
 ## Fuera de alcance
 - Cliente tus y cola (0158).
@@ -42,7 +42,12 @@ Escenario: nueva Versión por defecto
 Escenario: fichero más antiguo que el actual
   Dado "foto.jpg" con Versión actual más reciente que el fichero local
   Cuando "lucia" lo sube como "Nueva Versión"
-  Entonces ve "Se guardó como versión anterior" y, con "Hacerla actual", pasa a ser la actual; si "lucia" no tuviera restore sobre el fichero, el aviso aparecería sin ese botón
+  Entonces lo subido pasa a ser la Versión actual, la vista previa muestra el contenido nuevo y no aparece ningún aviso de "versión anterior" ni la acción "Hacerla actual"
+
+Escenario: fichero más antiguo subido por quien no tiene restore
+  Dado "pablo" con write y sin restore sobre "Fotos familia/foto.jpg", cuya Versión actual es más reciente que el fichero local
+  Cuando "pablo" lo sube como "Nueva Versión"
+  Entonces lo subido pasa a ser la Versión actual (no hace falta restore) y la que era la actual queda como no actual
 
 Escenario: error, conflicto con una carpeta
   Dado "Docs" con la carpeta "notas"

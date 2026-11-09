@@ -13,7 +13,7 @@ Implementar los issues de `issues/05-pwa/` (0136–0177) siguiendo `docs/modules
 ## Antes de escribir código
 
 1. **Comprueba los prerrequisitos en el código, no en la documentación.** Para cada fase de abajo, verifica que existen los tipos, tablas, endpoints y pantallas que nombran sus issues previos (p. ej. `IAuthorizationQueries.AuthorizeManyAsync` de 0094, `IStorageIngestion` con la reserva de cuota de 0100–0103, el endpoint tus y el cliente tus de pruebas de 0115–0117, `IBackupQueries` de 0127, el armazón de la PWA de 0035, la base de E2E de 0014). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de otras épicas en esta sesión (una épica por PR).
-2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/pwa.md` y `settings.md` enteros; las secciones de E5 de `storage.md`, `ingest.md`, `backup.md`, `identity.md` y `authorization.md`, y además `storage.md` §2.6, §2.7, §6.4 y §6.5 y `ingest.md` §6; ADR-0002, ADR-0003, ADR-0007, ADR-0012, ADR-0017, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028 y ADR-0029; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E4 de los que dependen; la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (Q85–Q93 y las que se abran después).
+2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/pwa.md` y `settings.md` enteros; las secciones de E5 de `storage.md`, `ingest.md`, `backup.md`, `identity.md` y `authorization.md`, y además `storage.md` §2.6, §2.7, §6.4 y §6.5 y `ingest.md` §6; ADR-0002, ADR-0003, ADR-0007, ADR-0012, ADR-0017, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028, ADR-0029 y ADR-0030; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E4 de los que dependen; la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (Q85–Q93 y las que se abran después).
 3. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
 
 ## Prerrequisitos y orden por fases
@@ -37,7 +37,8 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - 0178 antes que 0143: leer el `SpaceId` tras bloquear y revalidar el bloqueo de árbol (storage.md §12.11) en mover, papelera, restaurar, purgar, eliminar un Espacio y en todo camino que cargue contadores. 0143 hace mutable el Espacio de un Nodo y 0144 tiene que ir justo después.
 - 0145 cambia un contrato de E2 por decisión del usuario (D5): todo `CommitVersion` sobre un `File` existente exige también `write` sobre ese `File`, también en el backup. Actualiza los tests de 0055, 0114 y 0116 afectados y dilo en el PR.
 - 0145 → 0146 → 0147: los conflictos de nombre antes de la subida interactiva.
-- 0152 instala Tailwind, el CDK, `@angular/localize` y `@axe-core/playwright` (si 0035 no instaló ya los dos primeros) y fija la CSP de la PWA; todas las pantallas lo usan.
+- 0152 instala Tailwind, el CDK, `@angular/localize` y `@axe-core/playwright` (si 0035 no instaló ya los dos primeros) y fija la CSP de la PWA; todas las pantallas lo usan. 0158 instala `tus-js-client` (ADR-0030, Q85) y solo lo importa su adaptador de `TusUploader`.
+- 0145 añade también `CommitVersionRequest.MakeCurrent` (Q89), que 0147 usa en todas las subidas interactivas; la suite de 0055 (backups, sin `MakeCurrent`) tiene que seguir en verde sin cambios.
 - 0173–0177 son de tests: hazlos en cuanto estén sus dependencias, no al final de todo. Si un intercalado o una prueba de seguridad falla, se corrige el issue que lo implementa.
 
 **PRs**: si E1–E4 están completos, toda E5 va en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E5 y con su lista de issues cerrados.
@@ -56,8 +57,8 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 ## Límites
 
 - **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición, nunca con `sed`, y comprueba después que el H1 sigue intacto y que la tabla es contigua y sin duplicados.
-- No cambies el stack ni añadas dependencias NuGet o npm que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Aprobadas para E5 por ADR-0027: `tailwindcss` (con su integración en el build de Angular), `@angular/cdk`, `@angular/localize` y `@axe-core/playwright`. El cliente tus de la PWA es propio mientras Q85 no apruebe `tus-js-client`. El ZIP usa `System.IO.Compression`; la búsqueda, la extensión `pg_trgm` de PostgreSQL.
-- Las propuestas aplicadas de forma provisional (Q85–Q93) se implementan tal como están; si las cambio al revisar el PR, se ajusta en la misma rama.
+- No cambies el stack ni añadas dependencias NuGet o npm que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Aprobadas para E5 por ADR-0027: `tailwindcss` (con su integración en el build de Angular), `@angular/cdk`, `@angular/localize` y `@axe-core/playwright`. Aprobada por ADR-0030 (Q85): `tus-js-client`, con versión exacta y solo detrás de `TusUploader`. El ZIP usa `System.IO.Compression`; la búsqueda, la extensión `pg_trgm` de PostgreSQL.
+- Las preguntas Q85–Q93 están resueltas (2026-11-07, PR #13); se implementan como dicen los issues. Si cambio algo al revisar el PR, se ajusta en la misma rama.
 - No implementes nada de E6 en adelante: ni el agente PC ni la app Android (Capacitor, plugin Kotlin, selector de carpetas del Dispositivo), ni Web Push, ni MCP, ni export o réplica.
 
 ## Cómo ejecutar build y tests en local
@@ -94,19 +95,19 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 
 ## Preguntas que afectan a E5
 
-Las decisiones del usuario de E5 (2026-11-07) ya están en los issues: Q17 (ajustes de negocio en la base de datos, ADR-0029), Q38 (mover entre Espacios), Q55 (filtrar y recortar), Q62 (aviso de restablecimiento) y Q84 (Ejecuciones que retienen cuota). Abiertas al especificar E5, con la propuesta aplicada de forma provisional:
+Las decisiones del usuario de E5 (2026-11-07) ya están en los issues: Q17 (ajustes de negocio en la base de datos, ADR-0029), Q38 (mover entre Espacios), Q55 (filtrar y recortar), Q62 (aviso de restablecimiento) y Q84 (Ejecuciones que retienen cuota). Las preguntas que se abrieron al especificar E5 están **todas resueltas** (Q88 en la revisión del PR #12; el resto el 2026-11-07, PR #13):
 
 | Pregunta | Qué hacer al implementar |
 |---|---|
-| Q85 (cliente tus de la PWA) | Cliente propio detrás de `TusUploader` (0158) |
-| Q86 (anti-blanqueo al mover) | Con base `AdminAssignment` en el origen, solo destinos del mismo propietario; si no, `403 move_requires_superadmin`; la regla se repite bajo el bloqueo de las filas `Space` (0143) |
-| Q87 (`delete` en el origen al mover entre Espacios) | No se exige; solo `move` + `write` (0143) |
+| ~~Q85~~ (cliente tus de la PWA), **resuelta: cambia** | `tus-js-client` detrás de `TusUploader`, con el adaptador de pwa.md §5.3 ([ADR-0030](../adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md)) (0158) |
+| ~~Q86~~ (anti-blanqueo al mover), **resuelta: confirmada** | Con base `AdminAssignment` en el origen (en la decisión de `move` o en la de `delete`), solo destinos del mismo propietario actual; si no, `403 move_requires_superadmin`; la regla se repite bajo el bloqueo de las filas `Space` (0143) |
+| ~~Q87~~ (`delete` en el origen al mover entre Espacios), **resuelta: cambia** | Entre Espacios se exige `move` + `delete` sobre el origen y `write` sobre el destino; dentro de un Espacio, como en E2 (0143, 0155, 0162, 0173) |
 | ~~Q88~~ (tickets de descarga), **resuelta** en la revisión del PR #12 (D3) | Tickets `attachment` de un solo uso que empiezan en 60 s; `inline` de 1 h como mucho; el proxy no registra `/api/content/*` (0141, 0142, 0157) |
-| Q89 (subida más antigua que la Versión actual) | Regla de E2; aviso y «Hacerla actual» en la PWA solo con `restore` (0147, 0159) |
-| Q90 (`404` frente a `403`) | Como en 0139 y 0148, en todas las rutas que reciben un `nodeId` (también `permissions/mine`, el destino de `PATCH`, `/acl` y `targetFolderId`), actualizando los tests de E2 afectados |
-| Q91 (catálogo de ajustes) | El de settings.md §2, sin `Audit:RetentionDays` (D1) (0138) |
-| Q92 (disco con S3) | «No disponible» (0150) |
-| Q93 (hash del cliente opcional) | Como en 0146 y 0147; la PWA no calcula el hash |
+| ~~Q89~~ (subida más antigua que la Versión actual), **resuelta: cambia** | `CommitVersionRequest.MakeCurrent` (0145), que Ingest pone en las subidas interactivas (0147): con «nueva Versión» siempre quedan como la actual; el backup sigue la regla de E2. Sin aviso ni «Hacerla actual» en la PWA (0159) |
+| ~~Q90~~ (`404` frente a `403`), **resuelta: confirmada** | Como en 0139 y 0148, en todas las rutas que reciben un `nodeId` (también `permissions/mine`, el destino de `PATCH`, `/acl` y `targetFolderId`), actualizando los tests de E2 afectados |
+| ~~Q91~~ (catálogo de ajustes), **resuelta: confirmada** | El de settings.md §2, sin `Audit:RetentionDays` (D1) (0138) |
+| ~~Q92~~ (disco con S3), **resuelta: confirmada** | «No disponible» hasta que S1 decida el motor (0150) |
+| ~~Q93~~ (hash del cliente opcional), **resuelta: confirmada** | Como en 0146 y 0147; la PWA no calcula el hash |
 
 Decisiones del usuario en la revisión del PR #12 (2026-11-07), ya en los issues: **D1** `Audit:RetentionDays` solo por configuración (0138); **D2** `path-lookup` se corta en el primer segmento sin `read` y exige `write` en las carpetas intermedias (0145); **D3** tickets cortos (0141, 0142); **D4** no se mueve nada desde otro Espacio hacia dentro de un `DeviceRoot` (0143, 0155); **D5** `write` sobre el `File` existente en todo `CommitVersion`, también en el backup (0145, 0147).
 

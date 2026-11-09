@@ -10,15 +10,17 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario sobre [Q38](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): movimiento atómico de metadatos; `move` en el origen y `write` en el destino; cuota del Espacio destino con el tamaño lógico del subárbol; traspaso entre los dos `UsageCounter(Space)` en la misma transacción (la cuota de usuario no cambia); las ACE propias viajan; confirmación si el versionado del destino es más estricto; regla anti-blanqueo de ADR-0023 (regla 4); no se mueven entre Espacios `DeviceRoot` ni Nodos dentro de un `DeviceRoot`. Sustituye a `409 cross_space_move_not_supported`. Respeta el orden global de bloqueos y la reserva de cuota de E4. Ver [storage.md §12.1](../../docs/modules/storage.md#121-mover-nodos-entre-espacios-q38).
+Decisión del usuario sobre [Q38](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): movimiento atómico de metadatos; `move` en el origen y `write` en el destino, y además `delete` en el origen por la decisión del usuario en [Q87](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-07); cuota del Espacio destino con el tamaño lógico del subárbol; traspaso entre los dos `UsageCounter(Space)` en la misma transacción (la cuota de usuario no cambia); las ACE propias viajan; confirmación si el versionado del destino es más estricto; regla anti-blanqueo de ADR-0023 (regla 4); no se mueven entre Espacios `DeviceRoot` ni Nodos dentro de un `DeviceRoot`. Sustituye a `409 cross_space_move_not_supported`. Respeta el orden global de bloqueos y la reserva de cuota de E4. Ver [storage.md §12.1](../../docs/modules/storage.md#121-mover-nodos-entre-espacios-q38).
 
 ## Alcance
-- `MoveNode` con destino en otro Espacio: reglas 1–10 de storage.md §12.1 (incluida la regla 3 de [Q86](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), aplicada de forma provisional: con base `AdminAssignment` en el origen, el destino tiene que ser del mismo propietario; si no, `403 move_requires_superadmin`).
+- `MoveNode` con destino en otro Espacio: reglas 1–10 de storage.md §12.1, incluidas:
+  - Regla 1 con la **decisión del usuario en [Q87](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)** (resuelta, 2026-11-07): `move` **y `delete`** sobre el Nodo y `write` sobre el destino. Sin `delete`, `403 node_action_denied` (o `404 node_not_found` si tampoco hay `read`, regla de 0139) y `storage.access.denied` con la acción `delete`. Dentro de un mismo Espacio no se pide `delete`.
+  - Regla 3 de [Q86](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta: confirmada): si la decisión de `move` o la de `delete` en el origen tiene base `AdminAssignment`, el destino tiene que ser del mismo propietario actual; si no, `403 move_requires_superadmin`.
 - Flujo de una transacción con el orden global: `LockTreeAsync` de los dos Espacios por `SpaceId`, filas `Space` `FOR SHARE`, subárbol `FOR UPDATE` y destino `FOR SHARE`, cálculo de `S` bajo bloqueo, contadores de los dos Espacios en orden de clave con la admisión de §2.7, `UPDATE` de `Node.SpaceId` del subárbol y reescritura de `NodeClosure`.
 - `409 confirmation_required` con `affectedVersions` y `affectedTrashedNodes`; `409 device_root_cross_space_move`, `409 move_too_large` (`CrossSpaceMoveMaxNodes`), `409 purge_in_progress`, `409 space_deleting` y `507 quota_exceeded`.
 - `NodeMoved` con `OldSpaceId` y `NewSpaceId`; auditoría `storage.node.moved` (Espacio de origen) y `storage.node.moved_in` (destino), y `storage.superadmin.access` con base `Superadmin`.
 - Regla 2 con la **decisión del usuario D4 (2026-11-07)**: tampoco se mueve nada desde otro Espacio hacia dentro de un `DeviceRoot` (`409 device_root_cross_space_move`).
-- **Regla 3 repetida bajo el bloqueo** (revisión del PR #12, B4): en el nivel 2 (filas `Space` con `FOR SHARE`, que se serializan con el cambio de propietario) se releen los dos propietarios y se repite la regla 3 con la base de la decisión de `move`.
+- **Regla 3 repetida bajo el bloqueo** (revisión del PR #12, B4): en el nivel 2 (filas `Space` con `FOR SHARE`, que se serializan con el cambio de propietario) se releen los dos propietarios y se repite la regla 3 con las bases de las decisiones de `move` y `delete`.
 - Revalidación del `SpaceId` tras bloquear (storage.md §12.11) en los dos Espacios, con la infraestructura de [0178](0178-revalidar-el-spaceid-tras-bloquear-y-el-bloqueo-de-arbol.md). El requisito de leer el `SpaceId` después de bloquear en el resto de Storage, que antes estaba aquí, pasa a 0178 (revisión del PR #12, B5 y N8).
 
 ## Fuera de alcance
@@ -67,9 +69,24 @@ Escenario: un admin reorganiza los Espacios de un mismo propietario
   Entonces se mueve y se audita con base admin_assignment
 
 Escenario: permiso denegado sin write en el destino
-  Dado "pablo" con move en "Lucía/Viajes" y solo read en "Fotos familia"
+  Dado "pablo" con move y delete en "Lucía/Viajes" y solo read en "Fotos familia"
   Cuando mueve "Viajes" a "Fotos familia"
   Entonces responde 403 node_action_denied
+
+Escenario: permiso denegado sin delete en el origen
+  Dado "pablo" con read, write y move (sin delete) por ACL en "Lucía/Viajes", y propietario de su Espacio "Pablo"
+  Cuando mueve "Viajes" a la raíz de "Pablo"
+  Entonces responde 403 node_action_denied, nada cambia (ni el subárbol ni los contadores de los dos Espacios) y se audita storage.access.denied con la acción delete
+
+Escenario: sin delete sí se mueve dentro del mismo Espacio
+  Dado "pablo" con read, write y move (sin delete) por ACL en "Lucía/Viajes" y write en "Lucía/Archivo"
+  Cuando mueve "Viajes" a "Lucía/Archivo"
+  Entonces se mueve como en E2: delete solo se exige al mover a otro Espacio
+
+Escenario: sin delete ni read, el origen no se revela
+  Dado "pablo" con move sobre "Lucía/Viajes" pero sin read ni delete (ACE con solo move) y write en "Pablo"
+  Cuando mueve "Viajes" a "Pablo"
+  Entonces responde 404 node_not_found
 
 Escenario: auditoría en los dos Espacios
   Dado un movimiento correcto de "Lucía" a "Fotos familia"
@@ -80,7 +97,7 @@ Escenario: auditoría en los dos Espacios
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Dominio | Reglas (tabla: `DeviceRoot` como Nodo, antepasado o descendiente; base de la decisión × propietarios de origen y destino; política y `TrashDays` del destino) |
+| Dominio | Reglas (tabla: `DeviceRoot` como Nodo, antepasado o descendiente; acciones concedidas en el origen (`move`, `delete`, `read`) × mismo u otro Espacio; base de las decisiones × propietarios de origen y destino; política y `TrashDays` del destino) |
 | Integración | Los escenarios con PostgreSQL y la autorización de E3; `NodeClosure` y `SpaceId` del subárbol tras mover (propiedad de 0044: la clausura coincide con la calculada desde `ParentId`); umbrales del 80 % en los dos contadores; `409 move_too_large` con un límite bajo; recálculo de uso sin deriva tras varios movimientos cruzados |
 
 ## Notas de diseño

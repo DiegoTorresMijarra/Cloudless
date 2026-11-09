@@ -91,3 +91,4 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0027](adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md) | Frontal de la PWA con Tailwind CSS y Angular CDK, i18n preparado y *service worker* solo para el armazón (complementa a ADR-0003) | Aceptado |
 | [0028](adr/0028-subida-interactiva-desde-la-pwa-por-tus.md) | Subida interactiva desde la PWA por tus a través de Ingest (complementa a ADR-0012) | Aceptado |
 | [0029](adr/0029-ajustes-de-negocio-en-base-de-datos.md) | Ajustes de negocio en base de datos, editables desde la PWA (complementa a ADR-0022) | Aceptado |
+| [0030](adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md) | Cliente tus de la PWA con `tus-js-client` detrás de `TusUploader` (complementa a ADR-0027 y ADR-0028) | Aceptado |

@@ -709,3 +709,28 @@ PasswordResetNotice(Id, UserId, InvitationId, IssuedByUserId?, IssuedAt, Accepte
 | Acción | Cuándo | Principal |
 |---|---|---|
 | `identity.security_notice.acknowledged` | El usuario marca como leído un aviso de restablecimiento | Usuario |
+
+## 13. Ampliaciones de E6
+
+> **Ampliado por E6** (2026-11-09; issue [0182](../../issues/06-agente-pc/0182-desvincular-el-dispositivo-desde-el-agente.md)). El agente PC ([agente-pc.md](agente-pc.md)) vincula, refresca y revincula con los flujos de §6.5 y §6.6 sin cambios; descarta la respuesta de un refresh cancelado por timeout y reintenta con el mismo refresh dentro de la gracia de 10 s ([agente-pc.md §7.2](agente-pc.md#72-refresco-rotatorio-gracia-y-persistencia-atómica)). Solo se añade la desvinculación desde el propio agente.
+
+### 13.1 Desvincular desde el agente
+
+Decisión del usuario: el CLI tiene `unlink`. Hasta E5, una Sesión `Device` solo podía revocar su propia Sesión (`POST /connect/revoke`), lo que dejaba el `Device` `Active` con una credencial muerta (el caso de Q69). Propuesta aplicada ([Q101](../research/04-handoff-especificador.md#preguntas-abiertas)):
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `POST /api/devices/me/unlink` | `{revoke: false \| true}` | `204` | `403 device_session_required`, `409 device_not_active` |
+
+- Solo con **Sesión `Device`** (política `DeviceSession`, 0108): actúa sobre **su** `Device` (el del claim `dc_device`), nunca sobre otro; un Token o una Sesión `Pwa` u `OAuthClient` reciben `403 device_session_required`.
+- `revoke: false` (por defecto) → caso de uso `ReleaseOwnDeviceCredential`: `CredentialId` pasa a null con una actualización condicional (`WHERE Id = @device AND CredentialId = @session AND RevokedAt IS NULL`, como Q64) y, solo si afecta a una fila, se revoca la Sesión actual. El `Device` queda en `RelinkRequired` y se puede **revincular sobre el mismo `Device`** (Q34) con su `DeviceRoot`, sus Jobs y su historial. Si no afecta a ninguna fila, `409 device_not_active`. Sin evento: Backup cierra sus Ejecuciones como en cualquier `relink_required` (backup.md §6.11).
+- `revoke: true` → `RevokeDevice` con el principal del Dispositivo: `RevokedAt`, `RevokedByUserId = null` (lo revocó el propio Dispositivo; la auditoría lo dice), Sesión revocada, código de revinculación vigente invalidado y `DeviceRevoked` publicado (Backup cancela sus Ejecuciones). Para volver hace falta un `Device` nuevo.
+- Auditoría `identity.device.unlinked` con `Details.revoke` y principal el Dispositivo.
+- **Respuesta perdida** (revisión del PR #14, N6): el agente no reintenta a ciegas; si repite la llamada y recibe `401` (su Sesión ya está revocada) o `409 device_not_active`, lo trata como éxito. El servidor no tiene que hacer nada especial: la segunda llamada falla así de forma natural.
+- **Riesgo aceptado**: una credencial de Dispositivo robada puede desvincularlo o revocarlo. Es una denegación de servicio sobre ese Dispositivo, menor que lo que ya puede hacer con su `DeviceRoot` (escribir y enviar a la papelera), y el propietario lo ve en la PWA y en la auditoría.
+
+### 13.2 Auditoría de E6
+
+| Acción | Cuándo | Principal |
+|---|---|---|
+| `identity.device.unlinked` | El agente desvincula su Dispositivo (`Details.revoke`) | Dispositivo |

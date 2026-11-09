@@ -69,6 +69,8 @@ Escenario: mis permisos con un Token
 ## Notas de diseño
 - `permissions/mine` no exige permiso y devuelve lista vacía sin acceso; un Nodo inexistente sigue dando `404 node_not_found` (mismo nivel de revelación que E2).
 
+- **Nota de cambio (E6, decisión del usuario U1, 2026-11-09)**: `GET /api/nodes/{id}/permissions/mine` deja de admitir una Sesión `Device` (`403 session_kind_not_allowed`, issue [0217](../06-agente-pc/0217-cerrar-la-api-rest-de-nodos-y-storage-a-las-sesiones-device.md)); sigue valiendo para Sesiones `Pwa`, Tokens y Sesiones `OAuthClient`. Ver [authorization.md §15](../../docs/modules/authorization.md#15-ampliaciones-de-e6).
+
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados
 - [ ] Tests de arquitectura en verde

@@ -230,3 +230,52 @@ Especificación: [docs/modules/pwa.md](../docs/modules/pwa.md) (frontal), [docs/
 | [0178](05-pwa/0178-revalidar-el-spaceid-tras-bloquear-y-el-bloqueo-de-arbol.md) | `SpaceId` tras bloquear y revalidación del bloqueo de árbol (revisión del PR #12, B5). **Se implementa en la fase B, antes que 0143** | M | 0053, 0061, 0062, 0068, 0101 |
 
 **«Pantallas (E5)» pendientes de E2–E4 y dónde se cubren**: 0050 y 0068 → 0163; 0056 → 0165; 0057 y 0058 → 0157 y 0160; 0059 → 0164; 0061 y 0062 → 0155 y 0161; 0066 → 0154 y 0157; 0084 y 0085 → 0162; 0086 → 0162; 0087 → 0154 y 0162; 0090 → 0166; 0109 → 0169; 0121 → 0171; 0127 → 0170 y 0168. Los issues de pantallas de E1 y E3 (0035–0038, 0095) siguen en sus épicas y solo cambian la tecnología de UI ([ADR-0027](../docs/adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md)).
+
+## E6 Agente PC (`06-agente-pc/`)
+
+Especificación: [docs/modules/agente-pc.md](../docs/modules/agente-pc.md) (agente), [docs/modules/cliente-dotnet.md](../docs/modules/cliente-dotnet.md) (`DeviceCloud.Client`), [protocolo-backup.md §8](../docs/modules/protocolo-backup.md#8-ampliaciones-de-e6) y las secciones «Ampliaciones de E6» de [backup.md §15](../docs/modules/backup.md#15-ampliaciones-de-e6), [identity.md §13](../docs/modules/identity.md#13-ampliaciones-de-e6), [storage.md §13](../docs/modules/storage.md#13-ampliaciones-de-e6), [authorization.md §15](../docs/modules/authorization.md#15-ampliaciones-de-e6) (sin cambios) y [pwa.md §14](../docs/modules/pwa.md#14-ampliaciones-de-e6). ADRs nuevos: [0031](../docs/adr/0031-agente-pc-como-proceso-del-usuario.md) (agente como proceso del usuario; sustituye a ADR-0011) y [0032](../docs/adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md) (restauración limitada a los `DeviceRoot`). Orden sugerido: el de la tabla. Fases para la implementación en local, con sus prerrequisitos calculados por script, en [docs/prompts/implementacion-local-e6.md](../docs/prompts/implementacion-local-e6.md): **A** servidor (0179–0185 y 0217), **B** base del agente y `DeviceCloud.Client` (0186–0192), **C** adaptadores de plataforma (0193–0195), **D** motor de backup y proceso en segundo plano (0196–0202), **E** CLI, restauración, avisos de versión, condiciones y papelera de Linux y log a ficheros (0203–0206, 0218 y 0219), **F** instaladores, release, PWA y `unlink` (0207–0211 y 0220) y **G** verificación (0212–0216). Los issues 0217–0220 salen de la revisión del PR #14 (decisión del usuario U1 y división de 0193, 0201 y 0203, N13); llevan los números siguientes libres, sin renumerar, y se implementan en la fase indicada.
+
+| # | Issue | Tamaño | Depende de |
+|---|---|---|---|
+| [0179](06-agente-pc/0179-guardar-el-limite-de-ancho-de-banda-de-subida-de-cada-dispositivo.md) | Límite de ancho de banda de subida por Dispositivo y entrega al agente | S | 0106, 0110, 0127 |
+| [0180](06-agente-pc/0180-registrar-la-version-del-agente-en-el-estado-del-dispositivo.md) | Versión del agente (cabecera `DeviceCloud-Agent`) y `426` anotado en el estado del Dispositivo | S | 0108, 0110, 0127, 0150 |
+| [0181](06-agente-pc/0181-publicar-el-catalogo-de-versiones-y-los-paquetes-del-agente.md) | Catálogo de versiones y descarga de paquetes del agente; `updateAvailable` (Q97, Q99) | M | 0108, 0180 |
+| [0182](06-agente-pc/0182-desvincular-el-dispositivo-desde-el-agente.md) | Desvincular desde el agente: `relink_required` o revocado (Q101) | S | 0029, 0108, 0135 |
+| [0183](06-agente-pc/0183-exponer-las-lecturas-de-storage-para-la-restauracion-desde-el-agente.md) | Lecturas de Storage para la restauración (`IStorageRestoreReads`; Q103) | M | 0057, 0058, 0139 |
+| [0184](06-agente-pc/0184-listar-los-deviceroot-su-contenido-y-sus-versiones-para-restaurar.md) | Restauración: `DeviceRoot`, listado y Versiones con comprobación explícita del `DeviceRoot` (ADR-0032) | M | 0108, 0110, 0183 |
+| [0185](06-agente-pc/0185-descargar-el-contenido-de-una-version-para-restaurar.md) | Restauración: contenido con `Range`, límites y auditoría agregada | M | 0126, 0184 |
+| [0186](06-agente-pc/0186-crear-la-estructura-de-proyectos-del-agente-y-sus-reglas-de-arquitectura.md) | Proyectos del agente sin servicio de Windows y reglas de arquitectura | S | 0108 |
+| [0187](06-agente-pc/0187-crear-el-canal-http-del-cliente-dotnet.md) | `DeviceCloud.Client`: canal HTTP, Problem Details, `Retry-After` y presupuesto | M | 0186 |
+| [0188](06-agente-pc/0188-gestionar-la-credencial-del-dispositivo-en-el-cliente.md) | `DeviceCloud.Client`: vinculación y refresco con gracia y persistencia antes de usar | M | 0028, 0034, 0182, 0187 |
+| [0189](06-agente-pc/0189-implementar-el-cliente-del-protocolo-de-backup-y-restauracion.md) | `DeviceCloud.Client`: protocolo de backup, restauración y catálogo | M | 0119, 0179, 0181, 0185, 0187 |
+| [0190](06-agente-pc/0190-implementar-el-cliente-tus-del-cliente-dotnet.md) | `DeviceCloud.Client`: cliente tus propio (Q95) | M | 0115, 0117, 0187 |
+| [0191](06-agente-pc/0191-definir-los-puertos-de-plataforma-del-agente-con-sus-suites-de-contrato.md) | Puertos de plataforma con suites de contrato y fakes | M | 0186 |
+| [0192](06-agente-pc/0192-guardar-el-estado-local-del-agente-en-sqlite-con-recuperacion.md) | Estado local en SQLite con `quick_check` y reconstrucción sin borrados | M | 0186 |
+| [0193](06-agente-pc/0193-implementar-los-adaptadores-de-plataforma-de-linux.md) | Linux: sistema de ficheros (UUID del volumen, manejadores de carpeta), observador, credencial 0600 y entorno del proceso (dividido en la revisión del PR #14: arranque en 0208, condiciones y papelera en 0218) | M | 0191 |
+| [0194](06-agente-pc/0194-implementar-el-sistema-de-ficheros-de-windows.md) | Sistema de ficheros de Windows (rutas largas, *junctions*, marcadores de la nube, bloqueos) | M | 0191 |
+| [0195](06-agente-pc/0195-implementar-secretos-energia-red-y-proceso-en-windows.md) | Windows: DPAPI, energía, red medida, tarea programada (Q96), prioridad y papelera | M | 0191 |
+| [0196](06-agente-pc/0196-escanear-los-origenes-con-filtros-prefiltro-y-hash.md) | Escaneo, filtros, prefiltro y SHA-256 en streaming | M | 0191, 0192 |
+| [0197](06-agente-pc/0197-detectar-borrados-con-salvaguardas-de-los-origenes.md) | Borrados con salvaguardas de origen no montado, cambiado o vacío (Q100) | M | 0196 |
+| [0198](06-agente-pc/0198-enviar-el-plan-de-la-ejecucion-y-cerrarlo.md) | Plan por lotes idempotentes y cierre | M | 0188, 0189, 0197 |
+| [0199](06-agente-pc/0199-subir-los-ficheros-y-completar-la-ejecucion.md) | Subidas, límite de ancho de banda, pausa por condiciones, `replan` y `complete` | M | 0145, 0190, 0198 |
+| [0200](06-agente-pc/0200-aplicar-la-pauta-y-las-condiciones-de-los-jobs.md) | Pauta, condiciones y reloj | M | 0189, 0191, 0192 |
+| [0201](06-agente-pc/0201-ejecutar-el-agente-en-segundo-plano-como-instancia-unica.md) | Proceso en segundo plano: instancia única, baja prioridad, cola de órdenes y logs | M | 0188, 0192, 0193, 0194, 0195, 0199, 0200 |
+| [0202](06-agente-pc/0202-acelerar-el-escaneo-con-filesystemwatcher.md) | `FileSystemWatcher` como acelerador | S | 0201 |
+| [0203](06-agente-pc/0203-crear-las-ordenes-link-status-unlink-y-run-now-del-cli.md) | CLI: base, `link` (código por la entrada estándar), `status`, `run-now`, `startup` y `version` (`unlink` pasa a 0220) | M | 0201 |
+| [0204](06-agente-pc/0204-restaurar-ficheros-de-forma-segura-en-el-equipo.md) | Restauración segura en el equipo (Q102) | M | 0189, 0191, 0192 |
+| [0205](06-agente-pc/0205-crear-la-orden-restore-del-cli.md) | CLI: `restore` | M | 0203, 0204 |
+| [0206](06-agente-pc/0206-avisar-de-versiones-nuevas-y-de-protocolo-no-admitido.md) | Aviso de versión nueva y de `426`, sin autoactualización | S | 0181, 0201 |
+| [0207](06-agente-pc/0207-crear-el-instalador-msi-por-usuario-para-windows.md) | MSI por usuario sin administrador (WiX, Q94) | M | 0195, 0203 |
+| [0208](06-agente-pc/0208-crear-los-paquetes-deb-y-tar-gz-para-linux.md) | `.deb` y `tar.gz` con unidad `systemd --user` | M | 0193, 0203 |
+| [0209](06-agente-pc/0209-publicar-los-paquetes-del-agente-en-la-release-y-en-la-imagen-del-servidor.md) | Paquetes en la release y en la imagen del servidor (Q98, Q99) | M | 0013, 0181, 0207, 0208 |
+| [0210](06-agente-pc/0210-mostrar-la-version-del-agente-y-la-pagina-de-instalacion-en-la-pwa.md) | PWA: versión del agente e instalación | M | 0037, 0169, 0181 |
+| [0211](06-agente-pc/0211-configurar-el-limite-de-subida-de-un-dispositivo-desde-la-pwa.md) | PWA: límite de subida del Dispositivo | S | 0169, 0179 |
+| [0212](06-agente-pc/0212-probar-el-agente-de-extremo-a-extremo-en-linux.md) | E2E del agente en Linux contra el servidor en contenedor | M | 0012, 0202, 0205, 0206 |
+| [0213](06-agente-pc/0213-probar-lo-especifico-de-windows-en-un-runner-de-windows.md) | Pruebas en el runner de Windows con un servidor falso | M | 0194, 0195, 0207 |
+| [0214](06-agente-pc/0214-probar-la-recuperacion-del-agente-tras-fallos.md) | Recuperación tras cortes, caídas, dos instancias y reloj | M | 0199, 0201, 0203 |
+| [0215](06-agente-pc/0215-probar-la-seguridad-del-agente.md) | Seguridad del agente (restauración hostil, credenciales, paquetes, DoS) | M | 0205, 0209, 0212 |
+| [0216](06-agente-pc/0216-verificar-la-cobertura-de-auditoria-de-e6.md) | Cobertura de auditoría de E6 | S | 0090, 0179, 0181, 0182, 0185 |
+| [0217](06-agente-pc/0217-cerrar-la-api-rest-de-nodos-y-storage-a-las-sesiones-device.md) | API REST de Nodos y Storage cerrada a las Sesiones `Device` (decisión del usuario U1; fase A) | M | 0086, 0108, 0139, 0185 |
+| [0218](06-agente-pc/0218-implementar-en-linux-las-condiciones-de-energia-y-red-y-la-papelera.md) | Linux: condiciones de energía y red y papelera (sale de 0193; fase E) | S | 0193, 0200, 0204 |
+| [0219](06-agente-pc/0219-escribir-el-log-del-agente-en-ficheros-con-redaccion-de-secretos.md) | Log a ficheros rotados con redacción de secretos (sale de 0201; fase E) | S | 0201 |
+| [0220](06-agente-pc/0220-crear-la-orden-unlink-del-cli-y-el-borrado-de-datos-de-los-instaladores.md) | CLI: `unlink` y borrado de datos de los instaladores (sale de 0203; fase F) | S | 0182, 0188, 0203, 0207, 0208 |

@@ -1,6 +1,6 @@
 # ADR-0011: Agente PC — .NET Worker Service
 
-- Estado: Propuesto
+- Estado: Sustituido por [ADR-0031](0031-agente-pc-como-proceso-del-usuario.md)
 - Fecha: 2026-11-04
 
 ## Contexto y problema

@@ -93,6 +93,8 @@ Escenario: error, un Token fuera de su subárbol
 - El formato `{hidden: true}` y el atajo por base son decisiones locales (storage.md §12.2).
 - La respuesta nunca dice cuántos hijos se ocultaron.
 
+- **Nota de cambio (E6, decisión del usuario U1, 2026-11-09)**: con el issue [0217](../06-agente-pc/0217-cerrar-la-api-rest-de-nodos-y-storage-a-las-sesiones-device.md), una Sesión `Device` ya no lista Nodos por la API REST (`403 session_kind_not_allowed`); las pruebas de integración de este issue con un Dispositivo pasan a comprobar el filtrado con el principal de forma Dispositivo en el caso de uso (el que usan las fachadas) y el rechazo en la ruta. Ver [storage.md §13.1](../../docs/modules/storage.md#131-api-rest-de-storage-cerrada-a-las-sesiones-device-u1).
+
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados
 - [ ] Tests de arquitectura en verde

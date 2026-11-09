@@ -702,3 +702,113 @@ Revisión del PR #12 (N6). Con E5 un Nodo puede cambiar de Espacio ([storage.md 
 
 ### 14.6 `targetFolderId` y la regla del `404`
 Revisión del PR #12 (N4): en `CreateJob` y `UpdateJob`, si se deniega `backup.manage` o `write` sobre `targetFolderId` y el usuario tampoco tiene `read` sobre esa carpeta, la respuesta es `404 node_not_found` en lugar de `403 node_action_denied` ([storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55), Q90). Lo implementa 0148.
+
+## 15. Ampliaciones de E6
+
+> **Ampliado por E6** (2026-11-09; issues [0179](../../issues/06-agente-pc/0179-guardar-el-limite-de-ancho-de-banda-de-subida-de-cada-dispositivo.md), [0180](../../issues/06-agente-pc/0180-registrar-la-version-del-agente-en-el-estado-del-dispositivo.md), [0181](../../issues/06-agente-pc/0181-publicar-el-catalogo-de-versiones-y-los-paquetes-del-agente.md), [0184](../../issues/06-agente-pc/0184-listar-los-deviceroot-su-contenido-y-sus-versiones-para-restaurar.md) y [0185](../../issues/06-agente-pc/0185-descargar-el-contenido-de-una-version-para-restaurar.md)). Lo operativo del Dispositivo vive en Backup (Q18), así que el límite de ancho de banda, la versión del agente, el catálogo de paquetes y los endpoints de restauración del protocolo van aquí **(decisión local)**. El agente está en [agente-pc.md](agente-pc.md) y el contrato, en [protocolo-backup.md §8](protocolo-backup.md#8-ampliaciones-de-e6).
+
+### 15.1 Ajustes del Dispositivo: límite de ancho de banda
+
+Decisión del usuario: límite de ancho de banda de **subida** opcional **por Dispositivo**, configurable desde la PWA.
+
+```
+DeviceBackupSettings(DeviceId PK, UserId, UploadBandwidthLimitBytesPerSecond?, Version,
+                     UpdatedAt, UpdatedByUserId)
+     -- sin fila = sin límite; Version: +1 en cada cambio (If-Match y ETag de los Jobs)
+```
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/backup/devices/{deviceId}/settings` | - | `200 {uploadBandwidthLimitBytesPerSecond, version}` | `403 interactive_session_required`, `404 device_not_found` |
+| `PUT /api/backup/devices/{deviceId}/settings` | `If-Match: "<version>"`, `{uploadBandwidthLimitBytesPerSecond: null \| entero}` | `204` | `400 invalid_bandwidth_limit`, `403 interactive_session_required`, `403 device_settings_not_manageable`, `404 device_not_found`, `409 device_not_active`, `412 revision_mismatch`, `428 revision_required` |
+
+- **Leer**: el propietario, y el `superadmin` o el `admin` que gestiona al usuario, en Sesión `Pwa` (como los Jobs, §5.1).
+- **Cambiar**: solo el **propietario** del Dispositivo en Sesión `Pwa` (como la gestión de Jobs, [Q74](../research/04-handoff-especificador.md#preguntas-abiertas)). Quien puede leerlo pero no es el propietario (superadmin, admin gestor) recibe `403 device_settings_not_manageable`, como `run_not_manageable`; cualquier otro, `404 device_not_found` **(decisión local)**. Un Dispositivo revocado: `409 device_not_active` (en `relink_required` sí se puede).
+- **Rango** (**propuesta local**): `null` (sin límite) o de 65 536 (64 KiB/s) a 1 073 741 824 (1 GiB/s) bytes por segundo; fuera, `400 invalid_bandwidth_limit`.
+- **Entrega al agente**: `GET /api/backup/device/jobs` devuelve `device.uploadBandwidthLimitBytesPerSecond` y su `ETag` incluye `DeviceBackupSettings.Version` ([protocolo-backup.md §8.1](protocolo-backup.md#81-ajustes-del-dispositivo-en-la-respuesta-de-jobs)); el agente lo recoge en su siguiente consulta (como mucho `JobsPollInterval`, 5 min).
+- **Aplicación**: la hace el agente sobre sus subidas tus; el servidor no limita el ancho de banda **(decisión local)**.
+- Auditoría `backup.device_settings.updated` con el valor anterior y el nuevo (§15.6).
+
+### 15.2 Versión del agente
+
+Decisión del usuario: el agente informa de su versión y la PWA la muestra.
+
+- `DeviceBackupState` gana `AgentProduct?`, `AgentVersion?`, `AgentOs?`, `AgentArch?`, `AgentReportedAt?`, `LastProtocolRejectedAt?` y `LastRejectedProtocolVersion?` (aditivo). La cabecera `DeviceCloud-Agent` ([protocolo-backup.md §8.2](protocolo-backup.md#82-versión-del-agente)) se guarda en la misma escritura limitada de `LastContactAt` (§6.2), y además en cuanto cambia la versión.
+- El filtro de versión del protocolo (0108), al responder `426`, anota `LastProtocolRejectedAt`, la versión rechazada y la cabecera `DeviceCloud-Agent` del Dispositivo (como mucho una escritura por minuto), para que la PWA pueda decir «este agente necesita actualizarse» aunque el agente ya no pueda usar el protocolo **(decisión local)**.
+- `GET /api/backup/devices/{deviceId}/status` (§7.1) y `IBackupQueries.GetDeviceSummaryAsync` ganan `agent: {product, version, os, arch, reportedAt}?`, `latestAgentVersion?` (del catálogo de §15.3 para su producto, sistema y arquitectura), `updateAvailable` (SemVer: la del catálogo es mayor que la del agente) y `protocolRejectedAt?` (aditivo). `GET /api/admin/health/backup` (§14.2) gana `agentVersion` y `updateAvailable` por Dispositivo.
+
+### 15.3 Catálogo de versiones y paquetes del agente
+
+Decisión del usuario: como el APK de ADR-0010, el servidor sirve los instaladores de la versión compatible; la instalación la hace el usuario.
+
+- **Origen de los paquetes** ([Q99](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada): la imagen del servidor lleva los paquetes de **su misma versión** en `Agent:PackagesPath` (`/app/agent-packages` por defecto), con un `release-manifest.json` que genera el pipeline de release (0209):
+  ```json
+  { "version": "1.4.2", "publishedAt": "2026-11-20T10:00:00Z", "protocol": { "current": 1, "minimum": 1 },
+    "packages": [ { "product": "devicecloud-agent-pc", "os": "windows", "arch": "x64", "kind": "msi",
+                    "fileName": "devicecloud-agent-1.4.2-win-x64.msi", "size": 71234567,
+                    "sha256": "sha256:9f86d0…",
+                    "signatureFileName": "devicecloud-agent-1.4.2-win-x64.msi.minisig" } ] }
+  ```
+- **Firma** (decisión del usuario U3, 2026-11-09, revisión del PR #14; resuelve Q98): cada paquete lleva su firma minisign (`.minisig`), que también se sirve por `GET /api/agent-releases/packages/{signatureFileName}` y aparece en el catálogo como `signatureUrl`. El servidor **no** verifica firmas ni es la fuente de confianza de la clave pública (un servidor comprometido podría cambiar ambas cosas): la clave pública fija está en la documentación, en el `install.sh` y en el agente, y la PWA la muestra para comodidad. El SHA-256 del catálogo solo sirve para detectar corrupción.
+- Puerto `IAgentReleaseCatalog` en `Backup.Application` (`GetAsync`, `OpenPackageAsync(fileName)`) con el adaptador `FileSystemAgentReleaseCatalog` en `Backup.Infrastructure`. Al arrancar, valida el manifiesto y **recalcula el SHA-256** de cada paquete (una vez, en segundo plano); un paquete que no existe o no coincide se **excluye** del catálogo, se registra como error y aparece en el panel de salud **(decisión local)**. Sin manifiesto (desarrollo), el catálogo está vacío.
+- `GET /api/agent-releases`: `200 {version, publishedAt, protocol: {current, minimum}, packages: [{product, os, arch, kind, fileName, size, sha256, downloadUrl, signatureUrl}], signingPublicKey}` con `downloadUrl = /api/agent-releases/packages/<fileName>` y `signingPublicKey` = la clave pública de minisign configurada en `Agent:SigningPublicKey` (solo para mostrarla). No exige `DeviceCloud-Protocol`.
+- `GET /api/agent-releases/packages/{fileName}`: el fichero, con `application/octet-stream`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `ETag` = su hash, `Content-Length` y `Range`. `fileName` tiene que coincidir **exactamente** con una entrada del catálogo (nunca se concatena con una ruta): si no, `404 package_not_found`.
+- **Quién** ([Q97](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada): cualquier usuario con Sesión `Pwa` o Sesión `Device`; un Token o una Sesión `OAuthClient` reciben `403 session_kind_not_allowed`, y sin sesión, `401`. La PWA descarga con `fetch` y la cabecera `Authorization` y guarda el fichero desde un `Blob` (sin tickets de descarga: no es contenido de usuario) **(decisión local)**.
+- **Límites** (**propuesta local**): `AgentPackageDownloadsPerMinute` (10 por usuario o Dispositivo) en la descarga (`429 rate_limited` con `Retry-After`). Consultar el catálogo cuenta en el límite general de la API.
+- Lectura sin auditoría.
+- E7 reutiliza el catálogo para el APK (`kind: "apk"`, `product: "devicecloud-android"`) sin cambiar el contrato.
+
+### 15.4 Restauración desde el agente
+
+Decisión del usuario y [ADR-0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md): el agente restaura por CLI, solo desde los `DeviceRoot` de su Dispositivo, de cualquier Versión.
+
+**¿Lo permite ya la autorización?** Sí, y ya lo limita: una Sesión `Device` solo alcanza el subárbol de sus `DeviceRoot` (más las raíces de `IDeviceReachContributor`, que no tiene implementaciones), se evalúa como su usuario y nunca ejerce acciones sensibles ([authorization.md §5.1](authorization.md#51-pasos), paso 3; [§15](authorization.md#15-ampliaciones-de-e6)). `read` e `history` no son sensibles. Lo que falta es un contrato del protocolo (los DTOs de la API REST de Storage no están en `Shared/DeviceCloud.Contracts`) y un límite que no dependa de que `IDeviceReachContributor` siga vacío: eso añade E6. Además, por decisión del usuario U1 (2026-11-09, revisión del PR #14), la API REST de Nodos y Storage se **cierra** a las Sesiones `Device` (issue 0217): estos endpoints son la única vía de lectura de un Dispositivo.
+
+**Papelera** (decisión del usuario U2, 2026-11-09; resuelve Q103): con `includeTrash`, `ListRestoreEntries` y `ListRestoreVersions` incluyen los Nodos en la papelera que cuelgan de un `DeviceRoot` activo del Dispositivo, y `OpenRestoreContent` descarga sus Versiones; nada sale de la papelera. Sin `includeTrash`, un Nodo en la papelera responde `404` como hasta ahora.
+
+Casos de uso nuevos (Sesión `Device`; si no, `403 device_session_required`), en `Backup.Application`:
+
+| Caso de uso | Qué hace | Errores |
+|---|---|---|
+| `ListRestoreRoots` | `IStorageQueries.ListDeviceRootIdsAsync(deviceId)` y, de cada uno, su ubicación (`GetNodeLocationAsync`): solo los **activos**, con el nombre del Espacio | - |
+| `ListRestoreEntries` | Comprueba que `rootNodeId` es uno de los `DeviceRoot` activos del Dispositivo; resuelve `path` segmento a segmento con `IStorageRestoreReads.ResolvePathAsync` y lista con `ListAsync` ([storage.md §13](storage.md#13-ampliaciones-de-e6)) | `404 node_not_found`, `400 invalid_path`, `400 invalid_cursor`, `400 invalid_at` |
+| `ListRestoreVersions` | Comprueba que el `File` está en el subárbol de un `DeviceRoot` activo del Dispositivo (`IsInSubtreeAsync`) y llama a `ListVersionsAsync` | `404 node_not_found`, `400 not_a_file` |
+| `OpenRestoreContent` | `IStorageQueries.GetVersionNodeIdAsync(versionId)` (aditivo); comprueba el subárbol igual (para un Nodo en la papelera, que cuelga de un `DeviceRoot` activo por su padre original); `OpenVersionAsync` con el principal del Dispositivo (`read` o `history`) | `404 version_not_found`, `416`, `429 too_many_downloads` |
+
+- La comprobación del `DeviceRoot` va **antes** de la autorización de Storage y, si falla, responde `404` igual que «no existe», y se audita `backup.access.denied` (agregado). Así el límite es explícito aunque algún día exista una implementación de `IDeviceReachContributor` **(decisión local)**.
+- `at`: fecha RFC 3339 no futura (`400 invalid_at`).
+- **Límites**: el listado y las Versiones cuentan en `ProtocolRequestsPerMinute`; el contenido, en la partición nueva `RestoreRequestsPerMinute` del limitador de 0126, con la puerta en memoria `MaxConcurrentRestoreDownloadsPerDevice` (el servidor es un único proceso, como la de los `PATCH` de Ingest). `GET /api/backup/protocol` publica ambos en `limits` (aditivo).
+- **Auditoría**: la descarga de contenido se audita como `backup.restore.content_read` **agregada** con el mecanismo de E3 (authorization.md §8.3) por Dispositivo y `DeviceRoot` y ventana, con el número de descargas y de bytes (no una entrada por fichero) **(decisión local)**. Listar no se audita.
+- Solo lectura: ningún caso de uso cambia nada en Storage ni en Backup, ni cuenta como progreso de una Ejecución.
+
+### 15.5 Ajustes de E6
+
+En configuración (sección `Backup`; no son ajustes de negocio) **(propuestas locales)**:
+
+| Ajuste | Por defecto | Rango |
+|---|---|---|
+| `RestoreRequestsPerMinute` | 600 por Dispositivo | 60–60 000 |
+| `MaxConcurrentRestoreDownloadsPerDevice` | 4 | 1–16 |
+| `RestoreListingPageMax` | 1000 | 100–5000 |
+| `Agent:PackagesPath` | `/app/agent-packages` | ruta |
+| `Agent:SigningPublicKey` | la clave pública de minisign del proyecto (U3) | clave minisign; solo se muestra |
+| `AgentPackageDownloadsPerMinute` | 10 por usuario o Dispositivo | 1–600 |
+| Límite de ancho de banda del Dispositivo | `null`; 64 KiB/s–1 GiB/s | fijo (validación del dominio) |
+
+### 15.6 Auditoría de E6
+
+| Acción | Cuándo | Principal |
+|---|---|---|
+| `backup.device_settings.updated` | El propietario cambia el límite de ancho de banda (`Details.old`, `Details.new`) | Usuario |
+| `backup.restore.content_read` | Descargas de contenido para restaurar, agregadas por Dispositivo, `DeviceRoot` y ventana (`Details.count`, `Details.bytes`) | Dispositivo |
+| `backup.access.denied` | Ya existía; ahora también un Nodo o Versión fuera de los `DeviceRoot` del Dispositivo en los endpoints de restauración, o un `PUT` de ajustes sin permiso | Cualquiera |
+
+La desvinculación desde el agente se audita en Identity (`identity.device.unlinked`, [identity.md §13](identity.md#13-ampliaciones-de-e6)).
+
+### 15.7 Tests de E6
+
+| Capa | Qué se prueba | Issue |
+|---|---|---|
+| Aplicación | Ajustes del Dispositivo (propietario, admin gestor, ajeno, revocado, rango, `If-Match`); versión del agente (cabecera válida, mal formada, `426`); catálogo (manifiesto válido, paquete que falta o no coincide, nombre fuera del catálogo); restauración (raíz ajena, Nodo fuera de los `DeviceRoot`, en la papelera, sin `history`, `at`) | 0179–0181, 0184, 0185 |
+| Integración | Endpoints con Sesiones `Device` de dos Dispositivos y Sesiones `Pwa`; `ETag` de los Jobs al cambiar el límite; descarga con `Range` y límites; auditoría agregada | 0179–0185 |
+| E2E | El agente real contra el servidor en contenedor | 0212 |

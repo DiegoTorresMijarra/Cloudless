@@ -1,0 +1,80 @@
+---
+id: 0200
+titulo: Aplicar la pauta y las condiciones de los Jobs leídos por pull
+epica: E6 Agente PC
+tipo: feature
+tamaño: M
+adrs: [ADR-0013, ADR-0031, ADR-0010]
+depende_de: [0189, 0191, 0192]
+estado: pendiente
+---
+
+## Contexto
+El servidor no dispara nada: el agente lee sus Jobs por *pull* y aplica su pauta (intervalo o cron simple con zona horaria) y sus condiciones. Decisión del usuario: «solo Wi-Fi» = conexión no medida, «solo cargando» = enchufado y, sin dato, cumplidas. Reloj del PC desajustado: no debe disparar ráfagas. Ver [agente-pc.md §5 y §13](../../docs/modules/agente-pc.md#5-pauta-y-condiciones).
+
+## Alcance
+- `JobsPoller`: consulta al arrancar, cada `JobsPollInterval` y tras cada Ejecución, con `If-None-Match`; copia en `JobCopy`; sin red sigue con la última copia.
+- `ScheduleEvaluator`: `interval` desde el inicio de la última Ejecución terminada; `cron` de 5 campos en la zona IANA del Job, con la recuperación de un solo disparo perdido; `runRequested`; salto del reloj de pared frente al monotónico.
+- `DueJobQueue`: un Job a la vez, por orden de vencimiento, sin abrir una Ejecución si ya hay una del mismo Job.
+- Condiciones antes de abrir (`Unknown` = cumplida) y desfase con `serverTime` (`StatusNote` si supera `ClockSkewWarning`).
+
+## Fuera de alcance
+- El proceso que lo hospeda (0201). `run-now` del CLI (0203).
+
+## Criterios de aceptación
+```gherkin
+Escenario: intervalo
+  Dado un Job con intervalMinutes 60 cuya última Ejecución empezó a las 10:00
+  Cuando el reloj de pruebas llega a las 11:00
+  Entonces el Job vence una vez
+
+Escenario: cron con cambio de hora
+  Dado un Job con cron "0 3 * * *" y timeZone "Europe/Madrid"
+  Cuando se evalúa la noche del cambio de hora de octubre
+  Entonces vence una sola vez a las 03:00 hora local
+
+Escenario: varios disparos perdidos se recuperan una vez
+  Dado un Job cada hora y el equipo apagado 5 h
+  Cuando el agente arranca
+  Entonces abre una sola Ejecución, no cinco
+
+Escenario: runRequested
+  Dado que la respuesta de Jobs trae runRequested true para "Fotos"
+  Cuando el agente la procesa
+  Entonces abre una Ejecución manual de "Fotos" aunque no le toque por la pauta
+
+Escenario: condición sin dato
+  Dado un Job con wifiOnly y IDeviceConditions que devuelve Unknown
+  Cuando vence
+  Entonces se ejecuta
+
+Escenario: error, condición no cumplida
+  Dado un Job con wifiOnly y la conexión medida
+  Cuando vence
+  Entonces no abre la Ejecución y la vuelve a evaluar en la siguiente comprobación
+
+Escenario: reloj desajustado
+  Dado un serverTime 2 h por delante del reloj local
+  Cuando llega la respuesta de Jobs
+  Entonces queda un StatusNote de desfase de reloj y no se disparan Ejecuciones de golpe
+
+Escenario: permiso denegado, Sesión inválida
+  Dado que el servidor responde 401 y el refresco invalid_grant
+  Cuando el poller consulta los Jobs
+  Entonces deja de consultar y el estado pasa a RelinkRequired
+```
+
+## Tests requeridos
+| Capa (ADR-0017) | Qué se prueba |
+|---|---|
+| Unidad | Evaluador con `FakeTimeProvider` (intervalo, cron, zonas y cambios de hora, recuperación, saltos de reloj) y cola de vencimientos |
+| Integración | Poller contra el servidor en proceso con `ETag` y «ejecutar ahora» desde la API de la PWA |
+
+## Notas de diseño
+- El analizador de cron del agente acepta exactamente la gramática que valida el servidor (backup.md §2.2); se comparte la tabla de casos de prueba con 0104.
+
+## Definición de hecho
+- [ ] Criterios de aceptación cubiertos por tests automatizados
+- [ ] Tests de arquitectura en verde
+- [ ] Documentación del módulo actualizada si cambia un contrato
+- [ ] Sin decisiones nuevas sin registrar (ADR o nota en el PR)

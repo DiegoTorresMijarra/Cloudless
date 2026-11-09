@@ -1,0 +1,81 @@
+---
+id: 0197
+titulo: Detectar los borrados con salvaguardas para orígenes no montados, cambiados o vacíos
+epica: E6 Agente PC
+tipo: feature
+tamaño: M
+adrs: [ADR-0013, ADR-0031]
+depende_de: [0196]
+estado: pendiente
+---
+
+## Contexto
+Decisión del usuario para E6: un extraíble no montado se omite con `client_source_not_found` y **nunca** se propagan sus borrados; lo mismo con cualquier origen que no exista o esté vacío de forma sospechosa; las unidades de red quedan fuera del MVP. Un índice rehecho no propaga borrados. Ver [agente-pc.md §4.7](../../docs/modules/agente-pc.md#47-borrados-y-salvaguardas-de-los-orígenes).
+
+## Alcance
+- Sonda de la raíz de cada origen y tabla de resultados de §4.7 (`NotFound`, `Unsupported`, `Changed`, `SuspiciousEmpty`, `Ok`) con sus incidencias (`client_source_not_found`, `client_source_unsupported`, `client_source_changed`, `client_source_suspicious_empty`).
+- Línea base por origen (`SourceState.Baseline`, `RootIdentity`): se fija o mantiene solo con un escaneo completo con sonda `Ok` (o `Changed`, que la rehace).
+- Candidatos a borrado: `Confirmed`, no vistos en un escaneo completo con sonda `Ok`, fuera de directorios incompletos, con `StatAsync` «no existe» justo antes de enviarlos; olvido sin borrado de lo que pasa a estar excluido, de los orígenes retirados del Job y de los `ClientPath` cambiados.
+- `deleteMode: keep` → sin borrados.
+
+## Fuera de alcance
+- Envío del plan y paso a `DeletionReported` (0198, 0199). Umbral de borrado masivo (lo aplica el servidor, 0121).
+
+## Criterios de aceptación
+```gherkin
+Escenario: borrado normal
+  Dado el origen "Docs" con línea base de 10 ficheros confirmados y deleteMode propagate
+  Cuando se borra uno en el disco y se escanea
+  Entonces ese fichero es el único candidato a borrado
+
+Escenario: extraíble no montado
+  Dado el origen "USB" = "E:\Fotos" con línea base de 500 ficheros y la unidad E: desconectada
+  Cuando se prepara la Ejecución
+  Entonces no hay candidatos a borrado de "USB", se anota client_source_not_found y el resto de orígenes sigue
+
+Escenario: otro disco en el mismo punto de montaje
+  Dado el origen "/media/lucia/disco" con línea base y otro disco montado ahora en la misma ruta
+  Cuando se escanea
+  Entonces la sonda devuelve Changed, se envían sus ficheros sin ningún borrado y se anota client_source_changed
+
+Escenario: origen vacío de forma sospechosa
+  Dado el origen "Docs" con línea base de 300 ficheros y la carpeta vacía en el disco
+  Cuando se escanea
+  Entonces no hay candidatos a borrado, se anota client_source_suspicious_empty y la línea base no cambia
+
+Escenario: índice reconstruido
+  Dado el estado reconstruido tras una corrupción (sin línea base)
+  Cuando se escanea un origen al que le faltan ficheros respecto al servidor
+  Entonces no hay candidatos a borrado
+
+Escenario: filtro nuevo no borra
+  Dado a.log confirmado y un filtro nuevo exclude ["*.log"]
+  Cuando se escanea
+  Entonces a.log se olvida del índice y no es candidato a borrado
+
+Escenario: permiso denegado en una subcarpeta
+  Dado la subcarpeta "Docs/privada" ilegible en este escaneo, con 20 ficheros confirmados en la línea base
+  Cuando se escanea
+  Entonces ninguno de esos 20 es candidato a borrado
+
+Escenario: unidad de red
+  Dado un origen "\\nas\fotos"
+  Cuando se prepara la Ejecución
+  Entonces no se escanea y se anota client_source_unsupported
+```
+
+## Tests requeridos
+| Capa (ADR-0017) | Qué se prueba |
+|---|---|
+| Unidad | Tabla de sondas y de candidatos con los fakes (cada fila de §4.7) |
+| Integración | Linux: punto de montaje vacío con un `tmpfs` o un directorio de montaje simulado y cambio de identidad de la raíz (borrar y recrear la carpeta) |
+
+## Notas de diseño
+- La comprobación final con `StatAsync` evita borrar un fichero que reapareció entre el escaneo y el envío del lote.
+- Propuesta aplicada en [Q100](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): el servidor sigue aceptando rutas UNC en los orígenes; el agente las omite.
+
+## Definición de hecho
+- [ ] Criterios de aceptación cubiertos por tests automatizados
+- [ ] Tests de arquitectura en verde
+- [ ] Documentación del módulo actualizada si cambia un contrato
+- [ ] Sin decisiones nuevas sin registrar (ADR o nota en el PR)

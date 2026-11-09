@@ -5,7 +5,7 @@ epica: E6 Agente PC
 tipo: feature
 tamaño: M
 adrs: [ADR-0012, ADR-0013, ADR-0031]
-depende_de: [0190, 0198]
+depende_de: [0145, 0190, 0198]
 estado: pendiente
 ---
 

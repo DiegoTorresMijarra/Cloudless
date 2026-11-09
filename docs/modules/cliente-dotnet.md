@@ -77,7 +77,7 @@ public interface ITusUploader                   // §5
 }
 ```
 
-`IUploadSource` abre el contenido de un fichero por desplazamiento (lo implementa el agente con su `IFileSystem`); `IBandwidthLimiter` es el *token bucket* del límite de subida del Dispositivo ([agente-pc.md §6](agente-pc.md#6-recursos-prioridad-y-ancho-de-banda)). Los errores del protocolo se lanzan como `ProtocolException(Status, Code, Retryable, RetryAfter, Problem)`, con `code` de `ProtocolErrorCodes`; un código desconocido se trata según su estado HTTP (protocolo-backup.md §2).
+`IUploadSource` abre el contenido de un fichero por desplazamiento (lo implementa el agente con su `IFileSystem`); `IBandwidthLimiter` es el limitador de cubo de fichas del límite de subida del Dispositivo ([agente-pc.md §6](agente-pc.md#6-recursos-prioridad-y-ancho-de-banda)). Los errores del protocolo se lanzan como `ProtocolException(Status, Code, Retryable, RetryAfter, Problem)`, con `code` de `ProtocolErrorCodes`; un código desconocido se trata según su estado HTTP (protocolo-backup.md §2).
 
 ## 3. Canal HTTP
 
@@ -88,7 +88,7 @@ Un `HttpClient` con `SocketsHttpHandler` y un `DelegatingHandler` por responsabi
 | `ServerSelectionHandler` | Elige la URL (principal y alternativas, por orden; cambia solo ante errores de red) |
 | `ProtocolHeadersHandler` | `DeviceCloud-Protocol: 1` en `/api/backup/*`, `/api/uploads/*` y `/uploads` (salvo `OPTIONS`); `DeviceCloud-Agent` en todas; `Accept: application/json` |
 | `AuthenticationHandler` | `Authorization: Bearer` con `IDeviceSession.GetAccessTokenAsync`; ante `401`, un solo refresco y un solo reintento |
-| `RateBudgetHandler` | Dos *token buckets* (`/api/backup/*` y transferencias) a `RateBudgetFraction` de los límites que publica `GET /api/backup/protocol` |
+| `RateBudgetHandler` | Dos limitadores de cubo de fichas (`/api/backup/*` y transferencias) a `RateBudgetFraction` de los límites que publica `GET /api/backup/protocol` |
 | `RetryHandler` | Reintenta solo peticiones idempotentes del protocolo (todas lo son, protocolo §6) ante errores de red, `429` y `503`: espera `Retry-After` como mínimo; si no viene, exponencial con *jitter* del 20 % (2 s → 5 min); nunca reintenta `4xx` salvo `429` |
 | `ProblemDetailsHandler` | Convierte las respuestas de error en `ProtocolException`; `426` marca la sesión como `ProtocolUnsupported` y ya no se envía nada salvo el catálogo de versiones |
 | `RedactionHandler` | Quita `Authorization`, `refresh_token`, `access_token`, `link_code` y los metadatos tus de los registros y trazas |

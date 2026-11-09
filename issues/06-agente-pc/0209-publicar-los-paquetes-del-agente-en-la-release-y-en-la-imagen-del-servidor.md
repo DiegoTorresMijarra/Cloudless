@@ -38,10 +38,10 @@ Escenario: error, un paquete no se construye
   Cuando se ejecuta el workflow de release
   Entonces no se publica la imagen ni la release
 
-Escenario: permisos mínimos del workflow
-  Dado el job de construcción del MSI
-  Cuando se revisan sus permisos
-  Entonces solo tiene contents: read; la publicación sigue siendo el único job con contents: write y packages: write
+Escenario: permiso denegado a los jobs de construcción
+  Dado los jobs que construyen el MSI y los paquetes de Linux, con solo contents: read
+  Cuando uno de ellos intenta publicar en GHCR o crear la release
+  Entonces falla por falta de permiso; la publicación sigue siendo el único job con contents: write y packages: write
 ```
 
 ## Tests requeridos

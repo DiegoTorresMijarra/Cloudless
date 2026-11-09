@@ -362,7 +362,7 @@ ADR-0031 (como ADR-0011): el escaneo es la fuente de verdad y el `FileSystemWatc
 ## 6. Recursos: prioridad y ancho de banda
 
 - **Baja prioridad siempre** (decisión del usuario): el proceso en segundo plano entra en modo de baja prioridad de CPU y E/S al arrancar (§2.4). El CLI no, salvo cuando ejecuta una orden en primer plano (§8.2), que también entra.
-- **Límite de subida por Dispositivo** (decisión del usuario): opcional, lo fija el propietario en la PWA ([backup.md §15.1](backup.md#151-ajustes-del-dispositivo-límite-de-ancho-de-banda)) y llega en la respuesta de Jobs. El agente lo aplica con un *token bucket* compartido por todas las subidas tus (bytes del cuerpo de los `PATCH`) con ráfaga de 1 s **(decisión local)**. Las descargas de la restauración no se limitan. El servidor no lo aplica: es para no saturar la conexión de casa **(decisión local)**.
+- **Límite de subida por Dispositivo** (decisión del usuario): opcional, lo fija el propietario en la PWA ([backup.md §15.1](backup.md#151-ajustes-del-dispositivo-límite-de-ancho-de-banda)) y llega en la respuesta de Jobs. El agente lo aplica con un limitador de cubo de fichas compartido por todas las subidas tus (bytes del cuerpo de los `PATCH`) con ráfaga de 1 s **(decisión local)**. Las descargas de la restauración no se limitan. El servidor no lo aplica: es para no saturar la conexión de casa **(decisión local)**.
 - **Límites del servidor**: el canal HTTP lleva un presupuesto propio por debajo de los límites que publica `GET /api/backup/protocol` (§13).
 
 ## 7. Credencial y sesión

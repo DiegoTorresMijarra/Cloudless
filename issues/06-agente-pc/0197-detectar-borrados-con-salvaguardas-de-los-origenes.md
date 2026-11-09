@@ -38,7 +38,7 @@ Escenario: otro disco en el mismo punto de montaje
   Cuando se escanea
   Entonces la sonda devuelve Changed, se envían sus ficheros sin ningún borrado y se anota client_source_changed
 
-Escenario: origen vacío de forma sospechosa
+Escenario: error, origen vacío de forma sospechosa
   Dado el origen "Docs" con línea base de 300 ficheros y la carpeta vacía en el disco
   Cuando se escanea
   Entonces no hay candidatos a borrado, se anota client_source_suspicious_empty y la línea base no cambia

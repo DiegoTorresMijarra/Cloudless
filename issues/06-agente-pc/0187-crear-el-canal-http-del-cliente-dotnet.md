@@ -13,7 +13,7 @@ estado: pendiente
 `DeviceCloud.Client` es el cliente .NET del protocolo de E4. Su canal HTTP aplica las reglas comunes del protocolo (cabecera de versión, Problem Details, `Retry-After`) y protege al servidor de un agente defectuoso (decisión del usuario: respetar `Retry-After` y los límites de E4). Ver [cliente-dotnet.md §3](../../docs/modules/cliente-dotnet.md#3-canal-http) y [agente-pc.md §13](../../docs/modules/agente-pc.md#13-reloj-red-y-servidor).
 
 ## Alcance
-- `DeviceCloudClientOptions` y la cadena de manejadores de cliente-dotnet.md §3: selección de URL (principal y alternativas), cabeceras `DeviceCloud-Protocol` y `DeviceCloud-Agent`, autenticación (con un `IDeviceSession` de prueba en este issue), presupuesto (dos *token buckets* al 80 % de los límites publicados), reintentos (`Retry-After` en segundos y en fecha, exponencial con *jitter* hasta 5 min, solo errores de red, `429` y `503`), Problem Details → `ProtocolException`, redacción de secretos.
+- `DeviceCloudClientOptions` y la cadena de manejadores de cliente-dotnet.md §3: selección de URL (principal y alternativas), cabeceras `DeviceCloud-Protocol` y `DeviceCloud-Agent`, autenticación (con un `IDeviceSession` de prueba en este issue), presupuesto (dos limitadores de cubo de fichas al 80 % de los límites publicados), reintentos (`Retry-After` en segundos y en fecha, exponencial con *jitter* hasta 5 min, solo errores de red, `429` y `503`), Problem Details → `ProtocolException`, redacción de secretos.
 - `426` marca el estado `ProtocolUnsupported` y bloquea las peticiones posteriores salvo el catálogo de versiones.
 - TLS: solo `https` (salvo *loopback*), raíz adicional opcional sin opción de desactivar la validación.
 

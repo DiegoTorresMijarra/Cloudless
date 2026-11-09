@@ -362,7 +362,8 @@ Expuestos por `IIngestSettings` (sección `Ingest`), validados al arrancar.
 | Spike S3 (0005, 0006) | Revisar `MaxPatchBytes`, `UploadInactivityExpiry`, `MaxConcurrentPatchesPerDevice`, `MaxFileBytes`, `MaxOpenUploadsPerDevice`, `MaxStagedBytesPerDevice` y la conveniencia del staging en S3 multipart con la medición en Android real (issue 0132) |
 | [Q77](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: 8 subidas abiertas y 20 GiB de staging por Dispositivo; las cifras se revisan con S3 |
 | [Q79](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: metadatos de ADR-0012 obligatorios en la creación (`400 upload_metadata_missing`). En E5 sigue valiendo para las subidas de backup; las interactivas solo exigen `uploadId` (§12.4) |
-| [Q85](../research/04-handoff-especificador.md#preguntas-abiertas), [Q93](../research/04-handoff-especificador.md#preguntas-abiertas) | E5: cliente tus de la PWA sin dependencias y subida interactiva sin hash del cliente; propuestas aplicadas de forma provisional |
+| [Q85](../research/04-handoff-especificador.md#preguntas-abiertas), [Q93](../research/04-handoff-especificador.md#preguntas-abiertas) | Resueltas (2026-11-07, PR #13): la PWA usa `tus-js-client` detrás de `TusUploader` ([ADR-0030](../adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md); el servidor no cambia) y la subida interactiva no exige el hash del cliente: el servidor recalcula el SHA-256 ([ADR-0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md)) |
+| [Q89](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta (2026-11-07, PR #13): la finalización de una subida interactiva confirma la Versión con `MakeCurrent = true`, así que con «nueva Versión» siempre queda como la actual (§12.5) |
 
 ## 12. Subida interactiva desde la PWA (E5)
 
@@ -376,7 +377,7 @@ Expuestos por `IIngestSettings` (sección `Ingest`), validados al arrancar.
 | Quién autoriza | Backup (`backup.manage` del Dispositivo) y Storage al crear la Versión | Storage: `write` sobre la carpeta destino al registrar y otra vez al crear la Versión |
 | Principal de tus | Sesión `Device` del Dispositivo | Sesión `Pwa` del mismo usuario |
 | Metadatos tus | Los seis de ADR-0012, obligatorios (Q79) | Solo `uploadId`; `size`, `mtime` y `sha256` se comparan si vienen |
-| Hash esperado | Obligatorio | Opcional ([Q93](../research/04-handoff-especificador.md#preguntas-abiertas)): si no viene, el SHA-256 recalculado es el del Blob |
+| Hash esperado | Obligatorio | Opcional ([Q93](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): si no viene, el SHA-256 recalculado es el del Blob |
 | Cuota | Reserva de la Ejecución | Sin reserva: comprobación previa no vinculante y regla normal de admisión al crear la Versión (cuenta lo reservado por los backups) |
 | Conflicto de nombre | `AddVersion` (E2) | Política elegida en la PWA: `AddVersion`, `CreateWithSuffix` o `FailIfExists` ([storage.md §12.6](storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)) |
 | Límites por | Dispositivo | Usuario |
@@ -419,7 +420,7 @@ Igual que §6.2 y §6.3, con estas diferencias:
 Igual que §6.4, con estas diferencias:
 1. **Hash**: si la concesión trae `Sha256` y el recalculado no coincide → `HashMismatch` (`460`); si no lo trae, el recalculado se guarda en `ComputedSha256` y es el del Blob.
 2. **Comprobación previa al alta**: `CancelRequested` como en §6.4; en lugar del estado del Dispositivo, el principal de la petición que finaliza tiene que ser una Sesión `Pwa` del mismo usuario (la autenticación ya rechaza Sesiones revocadas y usuarios desactivados).
-3. **Carpetas y Versión**: `EnsureFolderPathAsync(principal, BaseNodeId, RelativeDirectory)` y `CommitVersionAsync(principal, {parent, FileName, sha256, size, sourceMTime, deviceId: null, quotaReservationId: null, namePolicy})`. `Created` (con `FinalName` e `IsCurrent`), `Unchanged` o `Superseded` → `Committed`; `NameConflict` → `Failed(name_conflict)`; `QuotaExceeded`, `NodeInTrash`, `Denied` → `Failed`; `BlobUnavailable` o `Busy` → `PendingRetry`.
+3. **Carpetas y Versión**: `EnsureFolderPathAsync(principal, BaseNodeId, RelativeDirectory)` y `CommitVersionAsync(principal, {parent, FileName, sha256, size, sourceMTime, deviceId: null, quotaReservationId: null, namePolicy, makeCurrent: true})`. `makeCurrent` hace que una «nueva Versión» de un fichero más antiguo que la Versión actual pase igualmente a ser la actual (decisión del usuario en [Q89](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [storage.md §12.6](storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)); las subidas de backup nunca lo ponen. `Created` (con `FinalName` e `IsCurrent`, que en una interactiva siempre es `true`), `Unchanged` o `Superseded` → `Committed`; `NameConflict` → `Failed(name_conflict)`; `QuotaExceeded`, `NodeInTrash`, `Denied` → `Failed`; `BlobUnavailable` o `Busy` → `PendingRetry`.
 4. La PWA lee el resultado con `GET /api/uploads/{uploadId}`, que para una subida interactiva añade `finalName`, `isCurrent`, `nodeId` y `versionId` **(decisión local: sin cabeceras nuevas en la respuesta tus)**.
 
 ### 12.6 Intercalados de concurrencia

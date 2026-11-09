@@ -192,11 +192,11 @@ Especificación: [docs/modules/pwa.md](../docs/modules/pwa.md) (frontal), [docs/
 | [0140](05-pwa/0140-buscar-nodos-por-nombre-con-indice-trigram.md) | Búsqueda por nombre con índice trigram y límites para la PWA | M | 0138, 0139 |
 | [0141](05-pwa/0141-servir-el-contenido-de-usuario-de-forma-segura-con-tickets-de-descarga.md) | Contenido servido de forma segura y tickets de descarga cortos (Q88, D3) | M | 0024, 0057, 0066, 0139 |
 | [0142](05-pwa/0142-descargar-carpetas-como-zip-en-streaming-con-limites.md) | ZIP de carpetas en streaming con límites | M | 0138, 0141 |
-| [0143](05-pwa/0143-mover-nodos-entre-espacios-con-traspaso-de-cuota.md) | Mover entre Espacios con traspaso de cuota y anti-blanqueo (Q38, Q86) | M | 0053, 0068, 0077, 0101 |
+| [0143](05-pwa/0143-mover-nodos-entre-espacios-con-traspaso-de-cuota.md) | Mover entre Espacios con traspaso de cuota, `delete` en el origen y anti-blanqueo (Q38, Q86, Q87) | M | 0053, 0068, 0077, 0101 |
 | [0144](05-pwa/0144-mantener-la-acl-coherente-al-mover-entre-espacios.md) | ACL coherente al mover entre Espacios (`NodeAcl.SpaceId`, limpieza) | S | 0091, 0143 |
-| [0145](05-pwa/0145-resolver-conflictos-de-nombre-al-crear-versiones-y-consultar-rutas.md) | Conflictos de nombre al crear Versiones, `write` sobre el `File` existente (D5) y consulta de rutas (Q89, D2) | M | 0103, 0114, 0116, 0139 |
+| [0145](05-pwa/0145-resolver-conflictos-de-nombre-al-crear-versiones-y-consultar-rutas.md) | Conflictos de nombre al crear Versiones, `write` sobre el `File` existente (D5), `MakeCurrent` para las subidas interactivas (Q89) y consulta de rutas (D2) | M | 0103, 0114, 0116, 0139 |
 | [0146](05-pwa/0146-registrar-subidas-interactivas-autorizadas-por-storage.md) | Registro de subidas interactivas autorizadas por Storage (ADR-0028) | M | 0100, 0107, 0138, 0145 |
-| [0147](05-pwa/0147-recibir-subidas-interactivas-por-tus-y-finalizarlas.md) | tus y finalización de las subidas interactivas (Q93) | M | 0117, 0124, 0126, 0146 |
+| [0147](05-pwa/0147-recibir-subidas-interactivas-por-tus-y-finalizarlas.md) | tus y finalización de las subidas interactivas, siempre como Versión actual (Q89, Q93) | M | 0117, 0124, 0126, 0146 |
 | [0148](05-pwa/0148-validar-el-formato-de-las-rutas-de-los-origenes-de-un-job.md) | Formato de las rutas de los orígenes por plataforma y `404` en `targetFolderId` | S | 0109, 0139 |
 | [0149](05-pwa/0149-consultar-las-ejecuciones-activas-con-reserva-de-cuota.md) | Ejecuciones activas que retienen cuota (Q84) | S | 0102, 0127 |
 | [0150](05-pwa/0150-exponer-los-datos-del-panel-de-salud.md) | Datos del panel de salud: almacén, staging, mantenimiento y backups (Q92) | M | 0060, 0124, 0125, 0127 |
@@ -207,7 +207,7 @@ Especificación: [docs/modules/pwa.md](../docs/modules/pwa.md) (frontal), [docs/
 | [0155](05-pwa/0155-crear-renombrar-mover-y-enviar-a-la-papelera-desde-el-explorador.md) | PWA: crear, renombrar, mover (también entre Espacios) y papelera | M | 0143, 0154 |
 | [0156](05-pwa/0156-buscar-por-nombre-desde-el-explorador.md) | PWA: búsqueda por nombre | S | 0140, 0154 |
 | [0157](05-pwa/0157-previsualizar-y-descargar-ficheros-y-carpetas-de-forma-segura.md) | PWA: vista previa y descargas seguras, ZIP | M | 0141, 0142, 0154 |
-| [0158](05-pwa/0158-subir-ficheros-con-un-cliente-tus-y-una-cola-de-subidas.md) | PWA: cliente tus propio y cola de subidas (Q85) | M | 0147, 0154 |
+| [0158](05-pwa/0158-subir-ficheros-con-un-cliente-tus-y-una-cola-de-subidas.md) | PWA: cliente tus con `tus-js-client` (ADR-0030) y cola de subidas (Q85) | M | 0147, 0154 |
 | [0159](05-pwa/0159-arrastrar-ficheros-y-carpetas-y-resolver-conflictos-de-nombre.md) | PWA: arrastrar ficheros y carpetas y conflictos de nombre | M | 0145, 0158 |
 | [0160](05-pwa/0160-consultar-restaurar-y-borrar-versiones-desde-la-pwa.md) | PWA: Versiones | S | 0058, 0157 |
 | [0161](05-pwa/0161-gestionar-la-papelera-desde-la-pwa.md) | PWA: papelera | S | 0062, 0154 |

@@ -32,7 +32,7 @@
 
 ## 2. Catálogo de ajustes
 
-Propuesta de catálogo **(pendiente de confirmación, [Q91](../research/04-handoff-especificador.md#preguntas-abiertas))**: solo las categorías que nombró el usuario. El resto de ajustes de E1–E4 siguen solo en configuración. La clave coincide con la ruta de configuración que la siembra (`Storage:DefaultTrashDays` ↔ variable de entorno `Storage__DefaultTrashDays`). Los rangos y valores por defecto son los ya especificados en cada módulo; los nuevos de E5 se marcan.
+Catálogo **confirmado por el usuario ([Q91](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta, 2026-11-07)**: solo las categorías que nombró el usuario en sus ejemplos; la retención de la auditoría queda fuera (D1). Con esto queda resuelto el punto pendiente que anota [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md), que no se edita. El resto de ajustes de E1–E4 siguen solo en configuración. La clave coincide con la ruta de configuración que la siembra (`Storage:DefaultTrashDays` ↔ variable de entorno `Storage__DefaultTrashDays`). Los rangos y valores por defecto son los ya especificados en cada módulo; los nuevos de E5 se marcan.
 
 | Clave | Módulo | Tipo | Por defecto | Rango | Se aplica a |
 |---|---|---|---|---|---|
@@ -230,4 +230,4 @@ La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado 
 | Pregunta | Efecto |
 |---|---|
 | [Q17](../research/04-handoff-especificador.md#preguntas-abiertas) | Aplicada en E5 con [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md) |
-| [Q91](../research/04-handoff-especificador.md#preguntas-abiertas) | Catálogo exacto de ajustes editables (§2): propuesta aplicada de forma provisional |
+| [Q91](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta (2026-11-07, PR #13): el catálogo de §2 es el definitivo, solo las categorías de los ejemplos del usuario y sin `Audit:RetentionDays` (D1). El «punto pendiente» de ADR-0029 queda resuelto sin editar el ADR |

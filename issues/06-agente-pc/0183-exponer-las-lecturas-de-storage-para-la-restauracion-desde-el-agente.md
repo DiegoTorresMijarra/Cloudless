@@ -15,11 +15,11 @@ El agente restaura por CLI desde los `DeviceRoot` de su Dispositivo, de cualquie
 ## Alcance
 - Fachada `IStorageRestoreReads` en `Storage.Contracts`: `ResolvePathAsync`, `ListAsync` (hijos o subárbol aplanado, `at`, cursor opaco con `IDataProtector`, `RestoreListingMaxScan`), `ListVersionsAsync` y `OpenVersionAsync`.
 - `IStorageQueries.GetVersionNodeIdAsync` (aditivo, sin autorización).
-- Reglas: solo Nodos activos (Q103); `read` para la Versión actual y `history` para las anteriores; regla del `404` (Q90); una carpeta sin `read` corta su subárbol; «actual en `at`» = clave de orden mayor entre las Versiones con `UploadedAt ≤ at`.
+- Reglas: Nodos activos y, con `includeTrash`, también los de la papelera en **solo lectura** (decisión del usuario U2, 2026-11-09, revisión del PR #14; resuelve Q103); `read` para la Versión actual y `history` para las anteriores; regla del `404` (Q90); una carpeta sin `read` corta su subárbol; «actual en `at`» = clave de orden mayor entre las Versiones con `UploadedAt ≤ at`.
 - `storage.access.denied` en las denegaciones, como el resto de lecturas.
 
 ## Fuera de alcance
-- Endpoints del protocolo y comprobación del `DeviceRoot` (0184, 0185). Restaurar desde la papelera (Q103).
+- Endpoints del protocolo y comprobación del `DeviceRoot` (0184, 0185). Sacar Nodos de la papelera (sigue siendo de la PWA, 0161). Cerrar la API REST a las Sesiones `Device` (0217).
 
 ## Criterios de aceptación
 ```gherkin
@@ -38,10 +38,15 @@ Escenario: Versión creada con MakeCurrent
   Cuando se lista con at = día 8
   Entonces c.txt aparece con esa Versión
 
-Escenario: error, Nodo en la papelera
+Escenario: error, Nodo en la papelera sin includeTrash
   Dado Docs/2025 en la papelera
-  Cuando se resuelve ["Docs","2025"]
+  Cuando se resuelve ["Docs","2025"] sin includeTrash
   Entonces devuelve NotFound
+
+Escenario: papelera en solo lectura con includeTrash (U2)
+  Dado Docs/2025 en la papelera con b.txt dentro
+  Cuando se lista Docs recursivo con includeTrash y se abre la Versión actual de b.txt
+  Entonces aparecen Docs/2025 y Docs/2025/b.txt marcados trashed, el contenido se lee y Docs/2025 sigue en la papelera
 
 Escenario: permiso denegado, Versión anterior sin history
   Dado un Espacio compartido donde "lucia" tiene read pero no history sobre a.txt

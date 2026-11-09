@@ -88,6 +88,8 @@ Escenario: Token con un scopeNodeId inexistente
 - `Authorization.Application` → `Storage.Contracts` y `Storage.Application` → `Authorization.Contracts`: no hay ciclo de proyectos (los `Contracts` no referencian nada).
 - 403 y no 404 cuando el principal no puede ver el Nodo (plantilla de issue y E1); decisión local registrada.
 
+- **Nota de cambio (E6, decisión del usuario U1, 2026-11-09)**: la API REST de Nodos y Storage se cierra a las Sesiones `Device` (`403 session_kind_not_allowed`, issue [0217](../06-agente-pc/0217-cerrar-la-api-rest-de-nodos-y-storage-a-las-sesiones-device.md)). Los escenarios de este issue con un Dispositivo prueban `IAuthorizationService` (que no cambia); si el endpoint de prueba cuelga de un grupo de rutas de Storage, la Sesión `Device` recibirá ese `403` antes de autorizar. Ver [storage.md §13.1](../../docs/modules/storage.md#131-api-rest-de-storage-cerrada-a-las-sesiones-device-u1).
+
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados
 - [ ] Tests de arquitectura en verde

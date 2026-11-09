@@ -13,7 +13,7 @@ estado: pendiente
 Decisión del usuario para E6: un extraíble no montado se omite con `client_source_not_found` y **nunca** se propagan sus borrados; lo mismo con cualquier origen que no exista o esté vacío de forma sospechosa; las unidades de red quedan fuera del MVP. Un índice rehecho no propaga borrados. Ver [agente-pc.md §4.7](../../docs/modules/agente-pc.md#47-borrados-y-salvaguardas-de-los-orígenes).
 
 ## Alcance
-- Sonda de la raíz de cada origen y tabla de resultados de §4.7 (`NotFound`, `Unsupported`, `Changed`, `SuspiciousEmpty`, `Ok`) con sus incidencias (`client_source_not_found`, `client_source_unsupported`, `client_source_changed`, `client_source_suspicious_empty`).
+- Sonda de la raíz de cada origen con la identidad del volumen (UUID o GUID, revisión del PR #14, B1) y tabla de resultados de §4.7 (`NotFound`, `Unsupported`, `Changed`, `SuspiciousEmpty`, `Ok`) con sus incidencias (`client_source_not_found`, `client_source_unsupported`, `client_source_changed`, `client_source_suspicious_empty`).
 - Línea base por origen (`SourceState.Baseline`, `RootIdentity`): se fija o mantiene solo con un escaneo completo con sonda `Ok` (o `Changed`, que la rehace).
 - Candidatos a borrado: `Confirmed`, no vistos en un escaneo completo con sonda `Ok`, fuera de directorios incompletos, con `StatAsync` «no existe» justo antes de enviarlos; olvido sin borrado de lo que pasa a estar excluido, de los orígenes retirados del Job y de los `ClientPath` cambiados.
 - `deleteMode: keep` → sin borrados.
@@ -33,15 +33,15 @@ Escenario: extraíble no montado
   Cuando se prepara la Ejecución
   Entonces no hay candidatos a borrado de "USB", se anota client_source_not_found y el resto de orígenes sigue
 
-Escenario: otro disco en el mismo punto de montaje
-  Dado el origen "/media/lucia/disco" con línea base y otro disco montado ahora en la misma ruta
-  Cuando se escanea
-  Entonces la sonda devuelve Changed, se envían sus ficheros sin ningún borrado y se anota client_source_changed
+Escenario: otro sistema de ficheros en el mismo punto de montaje y el mismo loop device (B1)
+  Dado el origen "/mnt/disco" con línea base tomada sobre una imagen ext4 A montada con /dev/loop0
+  Cuando se desmonta A, se monta otra imagen ext4 B distinta con el mismo /dev/loop0 en "/mnt/disco" y se escanea
+  Entonces la sonda devuelve Changed (distinto UUID aunque st_dev coincida), se envían los ficheros de B sin ningún borrado y se anota client_source_changed
 
 Escenario: error, origen vacío de forma sospechosa
   Dado el origen "Docs" con línea base de 300 ficheros y la carpeta vacía en el disco
   Cuando se escanea
-  Entonces no hay candidatos a borrado, se anota client_source_suspicious_empty y la línea base no cambia
+  Entonces no hay candidatos a borrado, se anota client_source_suspicious_empty, la línea base no cambia y status explica que, si se vació a propósito, los ficheros se envían a la papelera desde la PWA
 
 Escenario: índice reconstruido
   Dado el estado reconstruido tras una corrupción (sin línea base)
@@ -68,7 +68,7 @@ Escenario: unidad de red
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
 | Unidad | Tabla de sondas y de candidatos con los fakes (cada fila de §4.7) |
-| Integración | Linux: punto de montaje vacío con un `tmpfs` o un directorio de montaje simulado y cambio de identidad de la raíz (borrar y recrear la carpeta) |
+| Integración | Linux: punto de montaje vacío con un `tmpfs` o un directorio de montaje simulado, cambio de identidad de la raíz (borrar y recrear la carpeta) y dos imágenes ext4 en el mismo *loop device* (en un runner con permisos de montaje; si no, con `mountinfo` y `/dev/disk/by-uuid` de prueba) |
 
 ## Notas de diseño
 - La comprobación final con `StatAsync` evita borrar un fichero que reapareció entre el escaneo y el envío del lote.

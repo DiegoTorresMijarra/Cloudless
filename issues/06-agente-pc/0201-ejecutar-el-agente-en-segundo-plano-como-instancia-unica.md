@@ -14,13 +14,14 @@ ADR-0031: el agente es un proceso del usuario sin puerto local; CPU y E/S siempr
 
 ## Alcance
 - `devicecloud-agent run --background`: *Generic Host* con `UseSystemd()` en Linux; composición de `Core`, `State.Sqlite`, la plataforma del sistema y `DeviceCloud.Client`.
-- Arranque: comprobación de usuario privilegiado (`--allow-privileged`), permisos de las carpetas de estado y credencial, bloqueo de instancia (si falla, sale con código 3), baja prioridad, estado local, reconstrucción de `AgentConfig` desde la credencial si hace falta, primer refresco.
-- Bucle: poller, cola de vencimientos, Ejecuciones; parada ordenada en un punto seguro (fin del `PATCH` en curso o del lote) con un tiempo máximo de 30 s.
-- Cola de órdenes (`LocalCommand` + `commands.signal` + consulta cada 5 s): ejecuta las órdenes del CLI; `Cancelled` desde el CLI se respeta.
-- Proveedor de log propio a ficheros diarios en `logs/` (10 MiB, 7 ficheros) más consola, con redacción de secretos ([Q94](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Arranque: comprobación de usuario privilegiado (`--allow-privileged`), permisos de las carpetas de estado y credencial, rechazo de carpetas en un sistema de ficheros de red, `machineId` de la credencial frente al de la máquina (si no coincide, no hace ninguna petición y pide revincular), bloqueo de instancia junto a la credencial, baja prioridad, estado local, reconstrucción de `AgentConfig` desde la credencial si hace falta, primer refresco (revisión del PR #14, N3).
+- **Bloqueo ocupado** (N2): `run --background` no sale; espera y lo vuelve a intentar cada `InstanceLockPollInterval` (30 s, propuesta local).
+- Bucle: poller, cola de vencimientos, Ejecuciones; parada ordenada en un punto seguro (fin del `PATCH` en curso o del lote) con un tiempo máximo de 30 s (propuesta local).
+- Cola de órdenes (`LocalCommand` + `commands.signal` + consulta cada 5 s, propuesta local): ejecuta las órdenes del CLI; `Cancelled` desde el CLI se respeta.
+- Log a la consola con redacción de secretos (el proveedor a ficheros llega en 0219, revisión del PR #14, N13).
 
 ## Fuera de alcance
-- Órdenes del CLI (0203, 0205). Observador de cambios (0202). Aviso de versiones (0206).
+- Órdenes del CLI (0203, 0205, 0220). Observador de cambios (0202). Aviso de versiones (0206). Log a ficheros (0219). Adaptadores reales de condiciones y papelera de Linux (0218): hasta entonces, la composición de Linux usa `Unknown` (condición cumplida) y `NotAvailable` (renombrado `.dc-replaced-<fecha>`).
 
 ## Criterios de aceptación
 ```gherkin
@@ -29,10 +30,15 @@ Escenario: arranque normal
   Cuando se lanza run --background
   Entonces toma agent.lock, entra en baja prioridad, refresca la credencial y consulta los Jobs
 
-Escenario: segunda instancia del mismo usuario
+Escenario: segunda instancia del mismo usuario espera (N2)
   Dado un proceso en segundo plano en marcha
   Cuando se lanza otro run --background del mismo usuario
-  Entonces el segundo sale con código 3 y "ya hay un agente en marcha" sin tocar el estado ni la credencial
+  Entonces el segundo no toca el estado ni la credencial, sigue vivo esperando y, al parar el primero, toma el bloqueo en menos de 30 s y continúa
+
+Escenario: error, credencial de otra máquina (N3)
+  Dado la carpeta de configuración copiada desde otro equipo (otro machine-id)
+  Cuando se lanza run --background
+  Entonces no hace ninguna petición al servidor y status pide revincular
 
 Escenario: dos usuarios del mismo PC
   Dado los usuarios "lucia" y "pedro" del mismo equipo, cada uno con su agente vinculado
@@ -63,7 +69,7 @@ Escenario: parada ordenada
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Integración | Host real en Linux con directorios temporales: bloqueo de instancia entre dos procesos, cola de órdenes, parada ordenada, redacción en los logs |
+| Integración | Host real en Linux con directorios temporales: bloqueo de instancia entre dos procesos (espera y relevo), cola de órdenes, parada ordenada, `machine-id` distinto, carpeta de estado en un montaje de red simulado, redacción en la consola |
 | Contrato | Lo de Windows se repite en 0213 |
 
 ## Notas de diseño

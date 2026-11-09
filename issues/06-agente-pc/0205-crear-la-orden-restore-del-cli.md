@@ -13,7 +13,7 @@ estado: pendiente
 Decisión del usuario: restaurar por CLI desde los `DeviceRoot` del Dispositivo, de cualquier Versión. Ver [agente-pc.md §9](../../docs/modules/agente-pc.md#9-restauración).
 
 ## Alcance
-- `devicecloud-agent restore <ruta> [--root] [--version] [--at] [--to | --in-place] [--overwrite] [--dry-run] [--list]` con las reglas de §9: ruta relativa al `DeviceRoot`, elección del `DeviceRoot` (error de uso con la lista si hay varios), carpeta nueva por defecto, `--in-place` con el `ClientPath` del origen, `--list` de carpetas y de Versiones, `--at` RFC 3339 o fecha local.
+- `devicecloud-agent restore <ruta> [--root] [--version] [--at] [--include-trash] [--to | --in-place] [--overwrite] [--dry-run] [--list]` con las reglas de §9 (`--include-trash`: decisión del usuario U2, 2026-11-09, revisión del PR #14; lista y descarga en solo lectura lo que está en la papelera de sus `DeviceRoot`): ruta relativa al `DeviceRoot`, elección del `DeviceRoot` (error de uso con la lista si hay varios), carpeta nueva por defecto, `--in-place` con el `ClientPath` del origen, `--list` de carpetas y de Versiones, `--at` RFC 3339 o fecha local.
 - Ejecución por la cola o en primer plano (0203), progreso, resumen (restaurados, ya iguales, saltados, sobrescritos, renombrados, fallidos) y código de salida 6 si hay fallidos u omitidos por error.
 
 ## Fuera de alcance
@@ -30,6 +30,11 @@ Escenario: restaurar una carpeta en una fecha
   Dado "Docs" con cambios a lo largo de un mes
   Cuando ejecuta restore Docs --at 2026-10-15 --to ./r
   Entonces cada fichero tiene la Versión que era la actual el 15 de octubre y los creados después no aparecen
+
+Escenario: restaurar desde la papelera en solo lectura (U2)
+  Dado "Docs/viejo.txt" en la papelera del servidor dentro del DeviceRoot
+  Cuando ejecuta restore Docs --list --include-trash y después restore Docs/viejo.txt --include-trash --to ./r
+  Entonces el listado marca viejo.txt como en la papelera, ./r/viejo.txt tiene su contenido y en el servidor sigue en la papelera
 
 Escenario: destino por defecto
   Dado ningún --to

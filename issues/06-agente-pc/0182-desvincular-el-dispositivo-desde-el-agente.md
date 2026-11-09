@@ -44,6 +44,11 @@ Escenario: permiso denegado a una Sesión Pwa
   Cuando llama a POST /api/devices/me/unlink
   Entonces responde 403 device_session_required
 
+Escenario: error, segunda llamada tras una respuesta perdida (N6)
+  Dado que el agente llamó a unlink con revoke false, el servidor lo aplicó y la respuesta se perdió
+  Cuando el agente repite la llamada con la misma Sesión
+  Entonces responde 401 (la Sesión ya está revocada), el Dispositivo sigue en relink_required y no se audita una segunda desvinculación
+
 Escenario: solo su propio Dispositivo
   Dado el "Móvil" y el "Portátil" de "lucia"
   Cuando el agente del "Móvil" llama a unlink

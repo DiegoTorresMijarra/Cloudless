@@ -13,14 +13,16 @@ estado: pendiente
 Decisión del usuario: restaurar no sobrescribe por defecto (carpeta nueva o salta lo que existe); `--overwrite` mueve el fichero reemplazado a la papelera del sistema si es posible; lo restaurado no cuenta como cambio si el hash coincide. Amenazas: path traversal, escritura fuera de la carpeta destino, enlaces y *junctions*. Ver [agente-pc.md §9](../../docs/modules/agente-pc.md#9-restauración).
 
 ## Alcance
-- `RestoreEngine` en `Core`: plan desde el listado (0189) guardado en `RestoreItem`; saneado de nombres por plataforma (`PathRules`) con colisiones ` (n)`; comprobación del prefijo tras `GetFullPath`; ningún enlace, *junction* ni punto de montaje en la ruta destino; carpetas creadas sin seguir enlaces.
-- Descarga a un temporal en la misma carpeta (4 a la vez), verificación del SHA-256 (un reintento), `mtime` = `SourceMTime` ([Q102](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), movimiento atómico.
+- `RestoreEngine` en `Core`: plan desde el listado (0189) guardado en `RestoreItem`, también con los Nodos en la papelera si se pidió `includeTrash` (decisión del usuario U2, 2026-11-09); saneado de nombres por plataforma (`PathRules`) con colisiones ` (n)`; comprobación del prefijo tras `GetFullPath`.
+- **Sin ventana de carrera** (revisión del PR #14, N9): la ruta destino se recorre con manejadores de carpeta abiertos sin seguir enlaces (`OpenDestinationRootAsync`, `OpenOrCreateChildDirectoryAsync`); rechazo de un destino que otros usuarios pueden escribir; temporal `.dc-restore-<aleatorio>.tmp` con `O_CREAT | O_EXCL | O_NOFOLLOW`.
+- Descarga al temporal (4 a la vez), verificación del SHA-256 (un reintento), `mtime` = `SourceMTime` ([Q102](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), movimiento atómico dentro del manejador de carpeta.
 - Lo que existe: se salta (o cuenta como restaurado si tiene el mismo hash); con `overwrite`, `ITrashBin` y, si no hay papelera, renombrado `.dc-replaced-<fecha>`.
-- Índice: solo si la ruta está en un origen y el hash coincide con la Versión actual del servidor.
+- Índice (N12): si la ruta está en un origen, `Confirmed` con lo restaurado siempre que el hash coincida con el de la **Versión restaurada** (actual o anterior), para no crear una Versión duplicada.
+- `--in-place` se serializa con las Ejecuciones del mismo Job (N10).
 - Reanudación con el mismo plan; limpieza de temporales huérfanos.
 
 ## Fuera de alcance
-- La orden y sus opciones (0205). Restaurar desde la papelera ([Q103](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- La orden y sus opciones (0205). Papelera real de Linux (0218; hasta entonces, el renombrado `.dc-replaced-<fecha>`). Sacar Nodos de la papelera en el servidor (PWA).
 
 ## Criterios de aceptación
 ```gherkin
@@ -58,6 +60,26 @@ Escenario: lo restaurado no se vuelve a subir
   Dado "a.txt" de un origen restaurado en su sitio con la Versión actual
   Cuando se ejecuta el siguiente backup
   Entonces "a.txt" no es candidato
+
+Escenario: Versión anterior restaurada en su sitio (N12)
+  Dado "a.txt" con Versiones V1 y V2 (actual) y V1 restaurada en su sitio con overwrite
+  Cuando se ejecuta el siguiente backup
+  Entonces "a.txt" no es candidato y en el servidor no aparece ninguna Versión nueva
+
+Escenario: error, enlace cambiado durante la restauración (N9)
+  Dado una restauración de "Docs" en curso con la carpeta destino/Docs ya abierta por el agente
+  Cuando otro proceso sustituye destino/Docs por un enlace a otra carpeta
+  Entonces los ficheros siguientes se escriben en la carpeta original o se rechazan, nunca en el destino del enlace
+
+Escenario: permiso denegado, destino escribible por otros (N9)
+  Dado una carpeta destino con escritura para todos los usuarios (sin sticky del propietario)
+  Cuando se restaura en ella
+  Entonces la restauración no empieza y explica por qué
+
+Escenario: in-place espera a la Ejecución del Job (N10)
+  Dado una Ejecución de "Docs" en curso
+  Cuando se pide restore Docs --in-place
+  Entonces la restauración espera a que termine la Ejecución y la pauta no abre otra de "Docs" hasta que acabe la restauración
 
 Escenario: permiso denegado en la carpeta destino
   Dado una carpeta destino sin permiso de escritura para el usuario

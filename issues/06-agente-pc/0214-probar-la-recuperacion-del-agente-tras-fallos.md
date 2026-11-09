@@ -43,8 +43,13 @@ Escenario: estado local borrado
 
 Escenario: dos instancias
   Dado el proceso en segundo plano en marcha
-  Cuando se lanza otro run --background y un link a la vez
-  Entonces el segundo sale con 3, el link se encola y el servidor no ve ninguna reutilización del refresh
+  Cuando se lanza otro run --background y un run-now --wait a la vez
+  Entonces el segundo proceso espera sin tocar nada (N2), el run-now se encola y el servidor no ve ninguna reutilización del refresh
+
+Escenario: error, disco lleno al guardar el refresh rotado (N4)
+  Dado una carpeta de credencial sin espacio libre cuando llega R2
+  Cuando el agente intenta guardarlo y se libera espacio 2 minutos después
+  Entonces no hace ninguna otra petición mientras tanto, guarda R2 al liberarse el espacio y sigue activo sin pasar a relink_required
 
 Escenario: salto del reloj
   Dado un Job cada hora

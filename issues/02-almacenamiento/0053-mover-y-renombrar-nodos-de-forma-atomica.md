@@ -95,6 +95,8 @@ Escenario: mover a una carpeta que se envía a la papelera a la vez
 ## Notas de diseño
 - El subárbol movido hereda la política de versionado del nuevo destino; la retención la aplica en su siguiente pasada (0060). Pedir confirmación cuando es más estricta es decisión local (storage.md §6.4).
 
+- **Nota de cambio (E6, decisión del usuario U1, 2026-11-09)**: con el issue [0217](../06-agente-pc/0217-cerrar-la-api-rest-de-nodos-y-storage-a-las-sesiones-device.md), el escenario «un Dispositivo no saca su DeviceRoot de su alcance» pasa a responder `403 session_kind_not_allowed` (la Sesión `Device` ya no puede usar `PATCH /api/nodes/{id}`) en lugar de `403 node_action_denied`; nada cambia igualmente. Ver [storage.md §13.1](../../docs/modules/storage.md#131-api-rest-de-storage-cerrada-a-las-sesiones-device-u1).
+
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados
 - [ ] Tests de arquitectura en verde

@@ -13,7 +13,7 @@ estado: pendiente
 Sin UI local, el estado completo del agente se ve en la PWA. Decisión del usuario: el servidor sirve los instaladores y la PWA muestra la versión del agente y si hay una nueva. Ver [pwa.md §14](../../docs/modules/pwa.md#14-ampliaciones-de-e6).
 
 ## Alcance
-- Ruta `/devices/install`: tarjetas por paquete del catálogo (versión, tamaño, SHA-256 con copiar), descarga con `fetch` + `Authorization` + `Blob` con progreso, instrucciones por plataforma (comprobar el hash, instalar, `startup enable`, `link`), botón «Generar código» de 0037 y la URL del servidor; catálogo vacío.
+- Ruta `/devices/install`: tarjetas por paquete del catálogo (versión, tamaño, SHA-256 y su firma `.minisig`), **clave pública de minisign** con botón de copiar (decisión del usuario U3, 2026-11-09, revisión del PR #14), descarga con `fetch` + `Authorization` + `Blob` con progreso, instrucciones por plataforma (**verificar la firma antes de extraer o ejecutar**, instalar, `startup enable`, `link` con el código por teclado), aviso de que el SHA-256 solo detecta corrupción y de comparar la clave con la de la documentación, botón «Generar código» de 0037 y la URL del servidor; catálogo vacío.
 - Sección «Agente» en el detalle del Dispositivo: versión, sistema, `reportedAt`, distintivo de versión nueva con enlace y aviso de protocolo rechazado.
 - Traducción de los `client_*` nuevos de E6 en el informe de 0170 y de los códigos de error nuevos.
 
@@ -25,7 +25,7 @@ Sin UI local, el estado completo del agente se ve en la PWA. Decisión del usuar
 Escenario: descargar el MSI
   Dado "lucia" en /devices/install con un catálogo de tres paquetes
   Cuando pulsa Descargar en el de Windows
-  Entonces el navegador guarda devicecloud-agent-<versión>-win-x64.msi y la página muestra su SHA-256
+  Entonces el navegador guarda devicecloud-agent-<versión>-win-x64.msi, la página ofrece su .minisig, muestra la clave pública y la orden minisign -Vm para verificarla antes de ejecutarlo
 
 Escenario: versión nueva en el detalle del Dispositivo
   Dado el "Portátil" con agente 1.4.2 y el catálogo 1.5.0

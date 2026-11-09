@@ -61,7 +61,8 @@ Escenario: permiso denegado al escribir un fichero protegido
 | Integración | Contra el servidor en proceso: subidas reales, `460` provocado modificando el fichero, cancelación desde la API de la PWA |
 
 ## Notas de diseño
-- Trozos de `min(maxPatchBytes, 32 MiB)` (propuesta local).
+- Trozos de `min(maxPatchBytes, 32 MiB, límite de ancho de banda × 60 s)`, como mínimo 256 KiB (propuesta local): con un límite, un `PATCH` no tarda más de unos 60 s (revisión del PR #14, N14).
+- El límite de ancho de banda lo aplica solo el agente, para no saturar la conexión de casa (decisión del agente, D4).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

@@ -13,7 +13,7 @@ estado: pendiente
 `DeviceCloud.Client` es el cliente .NET del protocolo de E4. Su canal HTTP aplica las reglas comunes del protocolo (cabecera de versión, Problem Details, `Retry-After`) y protege al servidor de un agente defectuoso (decisión del usuario: respetar `Retry-After` y los límites de E4). Ver [cliente-dotnet.md §3](../../docs/modules/cliente-dotnet.md#3-canal-http) y [agente-pc.md §13](../../docs/modules/agente-pc.md#13-reloj-red-y-servidor).
 
 ## Alcance
-- `DeviceCloudClientOptions` y la cadena de manejadores de cliente-dotnet.md §3: selección de URL (principal y alternativas), cabeceras `DeviceCloud-Protocol` y `DeviceCloud-Agent`, autenticación (con un `IDeviceSession` de prueba en este issue), presupuesto (dos limitadores de cubo de fichas al 80 % de los límites publicados), reintentos (`Retry-After` en segundos y en fecha, exponencial con *jitter* hasta 5 min, solo errores de red, `429` y `503`), Problem Details → `ProtocolException`, redacción de secretos.
+- `DeviceCloudClientOptions` y la cadena de manejadores de cliente-dotnet.md §3: selección de URL (principal y alternativas), cabeceras `DeviceCloud-Protocol` y `DeviceCloud-Agent`, autenticación (con un `IDeviceSession` de prueba en este issue), presupuesto (dos limitadores de cubo de fichas al 80 % de los límites publicados), reintentos (`Retry-After` en segundos y en fecha, exponencial con *jitter* hasta 5 min, solo errores de red, `429` y `503`, y solo para la **lista cerrada** de peticiones de agente-pc.md §13: fuera `/connect/token`, `POST /api/devices/me/unlink` y tus, revisión del PR #14, N6), Problem Details → `ProtocolException`, redacción de secretos.
 - `426` marca el estado `ProtocolUnsupported` y bloquea las peticiones posteriores salvo el catálogo de versiones.
 - TLS: solo `https` (salvo *loopback*), raíz adicional opcional sin opción de desactivar la validación.
 
@@ -41,6 +41,11 @@ Escenario: error, protocolo no admitido
   Dado un servidor falso que responde 426 protocol_unsupported con minimum 2
   Cuando el canal envía cualquier petición del protocolo
   Entonces lanza ProtocolException con code protocol_unsupported, el estado pasa a ProtocolUnsupported y las peticiones siguientes del protocolo fallan sin salir a la red
+
+Escenario: error, petición fuera de la lista de reintentos (N6)
+  Dado un servidor falso que corta la conexión tras recibir POST /api/devices/me/unlink y POST /connect/token
+  Cuando el canal envía cada una
+  Entonces ninguna se reintenta automáticamente y la excepción llega al llamante
 
 Escenario: error 4xx no se reintenta
   Dado un servidor falso que responde 409 run_not_active

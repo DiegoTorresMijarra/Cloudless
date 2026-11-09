@@ -15,6 +15,8 @@ Decisión del usuario: límite de ancho de banda de subida opcional por Disposit
 ## Alcance
 - Sección «Límite de subida» en el detalle del Dispositivo: «Sin límite», 1, 2, 5, 10, 20 y 50 Mbit/s y «Otro» (Mbit/s convertidos a bytes por segundo), validación con el rango del servidor, guardado con `If-Match`, aviso de que el agente lo recoge en su siguiente consulta.
 - Solo lectura para el superadmin y el admin gestor; mensajes de `invalid_bandwidth_limit`, `device_settings_not_manageable`, `device_not_active` y `412`.
+- Texto de ayuda junto a «Ejecutar ahora» (0169): el agente lo ejecuta aunque no se cumplan «solo Wi-Fi» y «solo cargando» (decisión del agente, revisión del PR #14, N14).
+- Texto de la sección: el límite lo aplica solo el agente, para no saturar la conexión de casa (decisión del agente, D4).
 
 ## Fuera de alcance
 - Lado servidor (0179) y aplicación en el agente (0199).

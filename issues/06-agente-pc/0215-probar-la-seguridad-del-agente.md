@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Amenazas que pidió atender el usuario: path traversal y escritura fuera del destino al restaurar, enlaces y *junctions*, credenciales legibles por otros usuarios, paquete falsificado, DoS al servidor por un agente defectuoso, credencial robada que lee otros Espacios. Ver [agente-pc.md §14](../../docs/modules/agente-pc.md#14-seguridad).
+Amenazas que pidió atender el usuario: path traversal y escritura fuera del destino al restaurar, enlaces y *junctions*, credenciales legibles por otros usuarios, paquete falsificado, DoS al servidor por un agente defectuoso, credencial robada que lee otros Espacios. La revisión del PR #14 añadió que el agente no se copie a sí mismo (B3) y la credencial copiada a otra máquina (N3). Que una Sesión `Device` no pueda usar `/api/nodes/*` (U1) lo prueba 0217, que tiene un número mayor. Ver [agente-pc.md §14](../../docs/modules/agente-pc.md#14-seguridad).
 
 ## Alcance
 - Batería de pruebas en `tests/Integration/Agent` y `tests/Agent.E2E` (Linux) con los escenarios de abajo; los de Windows se repiten en 0213 donde aplique.
@@ -37,14 +37,24 @@ Escenario: credencial legible por otros
   Entonces lo corrige a 0600 y lo anota; si no puede, no arranca
 
 Escenario: secretos fuera de los logs
-  Dado una sesión con link, refrescos, una Ejecución y una restauración
-  Cuando se buscan los secretos en logs, state.db y salida
-  Entonces no aparece ninguno
+  Dado una sesión con link (código por teclado), refrescos, una Ejecución y una restauración
+  Cuando se buscan los secretos en el log de consola, state.db, la salida y las líneas de órdenes de los procesos
+  Entonces no aparece ninguno (el log a ficheros se comprueba en 0219)
 
-Escenario: error, paquete alterado
-  Dado un tar.gz con un byte cambiado
-  Cuando se instala con install.sh --sha256 <hash de la PWA>
-  Entonces el script se niega
+Escenario: el agente no se sube a sí mismo (B3)
+  Dado un Job con el origen = la carpeta personal del usuario, que contiene la credencial, state.db y los logs del agente
+  Cuando se completa una Ejecución contra el servidor en contenedor
+  Entonces el árbol del servidor no contiene ninguno de esos ficheros
+
+Escenario: credencial copiada a otra máquina (N3)
+  Dado la carpeta de configuración copiada a otro equipo (otro machine-id)
+  Cuando arranca el agente allí
+  Entonces no hace ninguna petición con esa credencial y pide revincular
+
+Escenario: error, paquete con firma no válida (U3)
+  Dado un tar.gz de actualización con un byte cambiado
+  Cuando se instala con install.sh --upgrade
+  Entonces el script se niega antes de extraerlo (la firma minisign no coincide)
 
 Escenario: el agente no satura el servidor
   Dado un servidor que responde 503 con Retry-After 30 a todo

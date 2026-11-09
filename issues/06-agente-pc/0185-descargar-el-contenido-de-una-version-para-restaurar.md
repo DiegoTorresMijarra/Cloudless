@@ -48,10 +48,15 @@ Escenario: permiso denegado, Versión de otro Dispositivo
   Cuando el agente del "Portátil" la pide
   Entonces responde 404 version_not_found y se audita backup.access.denied
 
-Escenario: permiso denegado, fichero en la papelera
-  Dado a.txt enviado a la papelera
-  Cuando el agente pide su Versión actual
-  Entonces responde 404 version_not_found
+Escenario: fichero en la papelera en solo lectura (U2)
+  Dado a.txt enviado a la papelera dentro del DeviceRoot del "Portátil"
+  Cuando el agente pide su Versión actual (obtenida de un listado con includeTrash)
+  Entonces responde 200 con el contenido y a.txt sigue en la papelera
+
+Escenario: permiso denegado, DeviceRoot en la papelera
+  Dado el DeviceRoot del "Portátil" en el Espacio "Familia" enviado entero a la papelera
+  Cuando el agente pide una Versión de un fichero que cuelga de él
+  Entonces responde 404 version_not_found (solo cuentan los DeviceRoot activos)
 
 Escenario: auditoría agregada
   Dado el agente

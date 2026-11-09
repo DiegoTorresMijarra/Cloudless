@@ -13,7 +13,8 @@ estado: pendiente
 Decisiones del usuario para E6: normalización de rutas de Windows (mayúsculas, separadores, rutas largas `\\?\`) frente a las reglas de E4; enlaces simbólicos y *junctions* no se siguen; ficheros bloqueados omitidos con una incidencia y reintentados; unidades de red fuera del MVP. Ver [agente-pc.md §2.4, §4.5 y §4.6](../../docs/modules/agente-pc.md#45-rutas-y-nombres-frente-a-las-reglas-de-e4).
 
 ## Alcance
-- `IFileSystem` de Windows: rutas extendidas cuando hace falta, raíz normalizada (letra en mayúsculas, sin separador final), ruta relativa con `/`; atributos `ReparsePoint` (enlaces, *junctions*, puntos de montaje) no seguidos; `RecallOnDataAccess`, `RecallOnOpen` y `Offline` marcados como marcadores de la nube sin abrirlos; `FileId` y número de serie del volumen como identidad; sonda de la raíz (inexistente, `DriveType.Network` y UNC → `Unsupported`, unidad extraíble sin medio → `NotFound`); violación de uso compartido → `FileLockedException`; temporal en la misma carpeta y `File.Replace`/`File.Move` con `mtime`.
+- `IFileSystem` de Windows: rutas extendidas cuando hace falta, raíz normalizada (letra en mayúsculas, sin separador final), ruta relativa con `/`; atributos `ReparsePoint` (enlaces, *junctions*, puntos de montaje) no seguidos; `RecallOnDataAccess`, `RecallOnOpen` y `Offline` marcados como marcadores de la nube sin abrirlos; identidad de la raíz = **GUID del volumen** y su número de serie junto al `FileId` (revisión del PR #14, B1); `FileIdentityStable = false` en FAT/exFAT; sonda de la raíz (inexistente, `DriveType.Network` y UNC → `Unsupported`, unidad extraíble sin medio → `NotFound`); violación de uso compartido → `FileLockedException`.
+- Restauración con manejadores de carpeta abiertos con `FILE_FLAG_OPEN_REPARSE_POINT` y `FILE_FLAG_BACKUP_SEMANTICS`, comprobados (no son *reparse points*) y **mantenidos abiertos** mientras se escribe debajo; temporal con `CREATE_NEW` relativo al manejador (`NtCreateFile` con `RootDirectory`) y renombrado con `SetFileInformationByHandle(FileRenameInfo)`; rechazo de una carpeta destino con escritura para `Everyone`, `Users` o `Authenticated Users` (N9).
 - `PathRules` de Windows (nombres reservados, caracteres no válidos, sin distinguir mayúsculas) para la restauración.
 - `IChangeWatcher` con `FileSystemWatcher` y búfer de 64 KiB.
 
@@ -41,6 +42,11 @@ Escenario: error, fichero bloqueado
   Dado un fichero abierto por otro proceso con FileShare.None
   Cuando se llama a OpenReadAsync
   Entonces lanza FileLockedException
+
+Escenario: otro disco en la misma letra (B1)
+  Dado un origen "E:\Fotos" con línea base en un disco y otro disco con la misma estructura conectado después como E:
+  Cuando se sondea la raíz
+  Entonces las identidades difieren (GUID del volumen distinto)
 
 Escenario: unidad de red
   Dado un origen "\\servidor\recurso\docs" o una letra de unidad de red

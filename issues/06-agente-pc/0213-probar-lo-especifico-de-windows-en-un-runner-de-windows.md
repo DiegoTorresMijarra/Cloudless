@@ -52,6 +52,16 @@ Escenario: permiso denegado como administrador elevado
   Cuando arranca
   Entonces se niega a arrancar
 
+Escenario: error, junction en el destino de la restauración (0204, N9)
+  Dado una junction "Docs" dentro de la carpeta destino que apunta a C:\Windows
+  Cuando se restaura "Docs" en esa carpeta
+  Entonces ningún fichero se escribe bajo C:\Windows y los elementos se anotan reparse_point_in_path
+
+Escenario: junction creada durante la restauración (N9)
+  Dado una restauración de "Docs" en curso con el manejador de destino\Docs abierto
+  Cuando otro proceso intenta sustituir destino\Docs por una junction
+  Entonces la sustitución falla mientras el manejador está abierto o los ficheros siguen escribiéndose en la carpeta original, nunca en el destino de la junction
+
 Escenario: restaurar con nombres de Linux
   Dado una Versión cuyo nombre es "a:b?.txt" en el servidor falso
   Cuando se restaura

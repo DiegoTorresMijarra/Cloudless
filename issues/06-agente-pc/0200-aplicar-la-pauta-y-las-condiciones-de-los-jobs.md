@@ -14,7 +14,9 @@ El servidor no dispara nada: el agente lee sus Jobs por *pull* y aplica su pauta
 
 ## Alcance
 - `JobsPoller`: consulta al arrancar, cada `JobsPollInterval` y tras cada Ejecución, con `If-None-Match`; copia en `JobCopy`; sin red sigue con la última copia.
-- `ScheduleEvaluator`: `interval` desde el inicio de la última Ejecución terminada; `cron` de 5 campos en la zona IANA del Job, con la recuperación de un solo disparo perdido; `runRequested`; salto del reloj de pared frente al monotónico.
+- `ScheduleEvaluator`: `interval` desde el inicio de la última Ejecución terminada; `cron` de 5 campos en la zona IANA del Job, con la recuperación de un solo disparo perdido; `runRequested`. Los vencimientos van con el **reloj de pared** (o `CLOCK_BOOTTIME`); el monotónico solo detecta saltos, descontando la suspensión (revisión del PR #14, N8).
+- `runRequested` salta las condiciones, igual que `run-now` (decisión del agente, N14).
+- Vencimiento de la reconciliación de §4.12 (cada 7 días o con `FullVerifyRequired`), que sí respeta las condiciones.
 - `DueJobQueue`: un Job a la vez, por orden de vencimiento, sin abrir una Ejecución si ya hay una del mismo Job.
 - Condiciones antes de abrir (`Unknown` = cumplida) y desfase con `serverTime` (`StatusNote` si supera `ClockSkewWarning`).
 
@@ -39,9 +41,14 @@ Escenario: varios disparos perdidos se recuperan una vez
   Entonces abre una sola Ejecución, no cinco
 
 Escenario: runRequested
-  Dado que la respuesta de Jobs trae runRequested true para "Fotos"
+  Dado que la respuesta de Jobs trae runRequested true para "Fotos", un Job con wifiOnly, y la conexión medida
   Cuando el agente la procesa
-  Entonces abre una Ejecución manual de "Fotos" aunque no le toque por la pauta
+  Entonces abre una Ejecución manual de "Fotos" aunque no le toque por la pauta ni se cumpla wifiOnly
+
+Escenario: suspensión del equipo (N8)
+  Dado un Job cada hora cuya última Ejecución empezó a las 10:00 y el equipo suspendido de 10:30 a 12:00
+  Cuando el equipo despierta
+  Entonces el Job vence al despertar (el reloj de pared pasó de las 11:00) y se abre una sola Ejecución
 
 Escenario: condición sin dato
   Dado un Job con wifiOnly y IDeviceConditions que devuelve Unknown

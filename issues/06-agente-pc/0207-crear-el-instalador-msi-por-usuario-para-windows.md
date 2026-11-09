@@ -14,9 +14,10 @@ Decisión del usuario para E6: **MSI por usuario sin admin** (WiX), binario .NET
 
 ## Alcance
 - Proyecto WiX (`installers/windows/`) con `Scope="perUser"`, versión de WiX fijada ([Q94](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), con revisión de su licencia), instalación en `%LOCALAPPDATA%\Programs\DeviceCloud Agent\`, carpeta en el `PATH` del usuario, *major upgrade*.
-- Diálogo opcional de URL y código con la propiedad del código oculta (`Hidden`, `MsiHiddenProperties`); al final, `devicecloud-agent link` (si falla, aviso y la instalación termina igual) y `devicecloud-agent startup enable`.
-- Actualizar: parada ordenada del proceso en segundo plano (orden por la cola y espera de 30 s), sustitución y arranque.
-- Desinstalar: parada, `startup disable`, binarios fuera; estado y credencial conservados salvo la casilla «Borrar también los datos del agente», que ejecuta antes `unlink`.
+- Diálogo opcional de URL y código con la propiedad del código oculta (`Hidden`, `MsiHiddenProperties`); al final, `devicecloud-agent link` con el código por la **entrada estándar**, nunca en la línea de órdenes (revisión del PR #14, N11) (si falla, aviso y la instalación termina igual) y `devicecloud-agent startup enable`.
+- Actualizar: parada ordenada del proceso en segundo plano (orden por la cola y espera de 30 s, propuesta local), sustitución y arranque.
+- Desinstalar: parada, `startup disable`, binarios fuera; estado y credencial conservados. La casilla «Borrar también los datos del agente», que ejecuta antes `unlink`, la añade 0220.
+- **Firma** (decisión del usuario U3, 2026-11-09, revisión del PR #14): el MSI se firma con minisign en la release (0209); Authenticode es opcional. Las instrucciones del instalador y de la PWA piden verificar la firma antes de ejecutarlo.
 - Decidir con una prueba en el runner si basta `conhost.exe --headless` para ocultar la consola o hace falta `devicecloud-agentw` (agente-pc.md §2.1) y anotarlo en el PR.
 
 ## Fuera de alcance
@@ -31,8 +32,8 @@ Escenario: instalación sin administrador
 
 Escenario: el código no queda en el log
   Dado la instalación anterior con registro detallado (/l*v)
-  Cuando se busca el código en el log del instalador
-  Entonces no aparece
+  Cuando se busca el código en el log del instalador y en la línea de órdenes con la que se lanzó devicecloud-agent link
+  Entonces no aparece en ninguno de los dos
 
 Escenario: actualizar conserva el estado
   Dado el agente 1.4.2 vinculado con su índice

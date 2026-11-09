@@ -14,7 +14,7 @@ estado: pendiente
 
 ## Alcance
 - `IBackupProtocolClient`: protocolo, Jobs con `ETag` (`ConditionalResult` con `304`), abrir y leer Ejecuciones, lotes, cierre (`ClosePlanOutcome`: `Linking` con progreso, `Uploading`, `QuotaExceeded` con los ámbitos, `Incomplete` con `expected`/`received`), subidas pendientes (paginadas), `replan`, `complete`, `cancel`, estado y `finalize` de una subida.
-- `IRestoreClient`: raíces, listado paginado, Versiones y contenido con `Range` (comprobando que el `ETag` no cambia al reanudar).
+- `IRestoreClient`: raíces, listado paginado (con `includeTrash`, decisión del usuario U2, 2026-11-09), Versiones y contenido con `Range` (comprobando que el `ETag` no cambia al reanudar).
 - `IAgentReleaseClient`: catálogo.
 
 ## Fuera de alcance

@@ -13,7 +13,9 @@ estado: pendiente
 Regla de identity.md §6.5 para E6: el agente descarta la respuesta de un refresh cancelado por timeout y reintenta con el mismo refresh dentro de la gracia de 10 s de las Sesiones `Device`. Decisión del usuario: la persistencia del refresh rotado es atómica y, si un corte la pierde, `relink_required` y el flujo de revinculación de Q34/Q69. Ver [cliente-dotnet.md §4](../../docs/modules/cliente-dotnet.md#4-credencial-del-dispositivo) y [agente-pc.md §7](../../docs/modules/agente-pc.md#7-credencial-y-sesión).
 
 ## Alcance
-- `IDeviceSession` e `ICredentialSink`: vinculación con el grant de identity.md §6.6, refresco serializado, renovación por reloj monotónico (`expires_in`), `TokenRequestTimeout`, descarte de respuestas tardías, reintentos con el mismo refresh dentro de la gracia, persistencia antes de usar, estado `RelinkRequired` ante `invalid_grant`, `UnlinkAsync` con `POST /api/devices/me/unlink`.
+- `IDeviceSession` e `ICredentialSink`: vinculación con el grant de identity.md §6.6, refresco serializado, renovación por reloj monotónico (`expires_in`), `TokenRequestTimeout`, descarte de respuestas tardías, reintentos con el mismo refresh dentro de la gracia (como mucho 2 en 9 s, propuesta local), persistencia antes de usar, estado `RelinkRequired` ante `invalid_grant`, `UnlinkAsync` con `POST /api/devices/me/unlink` (un `401` o `409 device_not_active` al repetirla tras una respuesta perdida es éxito, N6).
+- **Persistencia que falla** (revisión del PR #14, N4): el refresh nuevo se conserva en memoria, no se hace ninguna otra petición y `PersistRotatedAsync` se reintenta con espera exponencial; estado `CredentialNotPersisted`.
+- **Conectividad y fallos de conexión** (N5): petición barata sin credencial (`GET /.well-known/openid-configuration`) antes de presentar un refresh; una petición que no llegó a salir (conexión rechazada, DNS, TLS) no cuenta como intento ni abre la gracia; solo un timeout después de enviarla.
 - Integración con el `AuthenticationHandler` de 0187: ante `401`, un refresco y un reintento.
 
 ## Fuera de alcance
@@ -36,10 +38,15 @@ Escenario: refresco contra el servidor real con respuesta perdida
   Cuando el cliente refresca
   Entonces obtiene un access token válido con el reintento y el Dispositivo sigue activo
 
-Escenario: error, la persistencia falla
-  Dado un ICredentialSink que lanza al persistir
+Escenario: error, la persistencia falla y se recupera (N4)
+  Dado un ICredentialSink que lanza al persistir las dos primeras veces y después funciona
   Cuando el cliente recibe R2
-  Entonces no usa el access token nuevo, pasa a un estado de error y no envía más peticiones
+  Entonces conserva R2 en memoria, no envía ninguna otra petición mientras tanto, reintenta el guardado con espera, lo guarda al tercer intento y solo entonces usa el access token nuevo
+
+Escenario: error, conexión rechazada al refrescar (N5)
+  Dado un servidor que rechaza la conexión (puerto cerrado) durante 30 s y después responde
+  Cuando el cliente necesita refrescar con R1
+  Entonces no presenta R1 mientras la comprobación de conectividad falla, no consume la gracia, y cuando vuelve el servidor canjea R1 una sola vez y sigue activo
 
 Escenario: permiso denegado, credencial reutilizada
   Dado un refresh R1 ya canjeado fuera de la gracia

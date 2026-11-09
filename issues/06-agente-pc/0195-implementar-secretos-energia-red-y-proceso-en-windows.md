@@ -16,7 +16,8 @@ Decisiones del usuario para E6 en Windows: credencial cifrada con **DPAPI del us
 - `ICredentialStore` con `ProtectedData` (`CurrentUser`, entropía fija del producto) en `%LOCALAPPDATA%\DeviceCloud\Agent\credential.bin`, escritura `WriteThrough` y `File.Replace`; `CheckAsync` de la ACL de la carpeta (sin `Everyone`, `Users` ni `Authenticated Users`).
 - `IDeviceConditions`: coste de la conexión con la API WinRT (`Unknown` si no hay perfil) y `GetSystemPowerStatus`.
 - `IStartupRegistration`: tarea oculta «DeviceCloud Agent» al iniciar sesión de este usuario, solo con sesión iniciada, reinicio ante fallo; si Windows deniega crearla sin administrador, la clave `Run` de `HKCU` ([Q96](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada) y lo anota en `status`.
-- `IProcessEnvironment`: `PROCESS_MODE_BACKGROUND_BEGIN`, `agent.lock` con `FileShare.None`, rutas de `%LOCALAPPDATA%`, detección de `SYSTEM` y de administrador elevado.
+- `IProcessEnvironment`: `PROCESS_MODE_BACKGROUND_BEGIN`, `agent.lock` con `FileShare.None` junto a la credencial (revisión del PR #14, N3), rutas de `%LOCALAPPDATA%`, `MachineGuid`, detección de `SYSTEM` y de administrador elevado.
+- Reinicio de la tarea ante fallo cada 1 min hasta 3 veces (propuesta local).
 - `ITrashBin` con `SHFileOperationW` y `FOF_ALLOWUNDO`.
 - Paquete `System.Security.Cryptography.ProtectedData` ([Q94](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 

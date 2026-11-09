@@ -17,6 +17,7 @@ Restauración por CLI solo desde los `DeviceRoot` del propio Dispositivo ([ADR-0
 - Casos de uso `ListRestoreRoots`, `ListRestoreEntries` y `ListRestoreVersions` y sus endpoints `GET /api/backup/device/restore/roots`, `POST /api/backup/device/restore/listing` y `GET /api/backup/device/restore/files/{nodeId}/versions` (Sesión `Device`, cabecera de protocolo, límite de `/api/backup/*`).
 - Comprobación de que `rootNodeId` o el `File` están bajo un `DeviceRoot` **activo** del Dispositivo antes de llamar a `IStorageRestoreReads`; si no, `404` y `backup.access.denied` agregado.
 - Validación de `path` (segmentos con las reglas de E2, `400 invalid_path`), `at` (RFC 3339 no futura, `400 invalid_at`) y `limit` ≤ `RestoreListingPageMax`.
+- `includeTrash` en el listado y en las Versiones: Nodos en la papelera que cuelgan de un `DeviceRoot` activo, marcados `trashed`, en solo lectura (decisión del usuario U2, 2026-11-09, revisión del PR #14; resuelve Q103).
 - `GET /api/backup/protocol` publica `restoreRequestsPerMinute` y `maxConcurrentRestoreDownloads` (aditivo).
 
 ## Fuera de alcance
@@ -33,6 +34,11 @@ Escenario: listar una carpeta y las Versiones de un fichero
   Dado el DeviceRoot personal con Docs/a.txt de tres Versiones
   Cuando el agente pide el listado de "Docs" sin recursive y después las Versiones de a.txt
   Entonces el listado trae a.txt con su Versión actual y versionCount 3, y las Versiones vienen las tres con isCurrent en la última
+
+Escenario: papelera con includeTrash (U2)
+  Dado Docs/viejo.txt enviado a la papelera en el DeviceRoot personal
+  Cuando el agente pide el listado de "Docs" sin includeTrash y después con includeTrash
+  Entonces la primera respuesta no trae viejo.txt y la segunda lo trae con trashed true, y viejo.txt sigue en la papelera
 
 Escenario: error, ruta inválida
   Dado el mismo DeviceRoot

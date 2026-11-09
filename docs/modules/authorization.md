@@ -780,3 +780,12 @@ Storage filtra los hijos, la búsqueda, el ZIP y las migas con `IAuthorizationQu
 - `storage.node.moved` (Espacio de origen) y `storage.node.moved_in` (Espacio de destino) hacen que el movimiento entre Espacios lo vean en la consulta (§8.4) los admins de los dos Espacios.
 - El visor de la PWA (0166) usa `GET /api/admin/audit` sin cambios.
 - `Audit:RetentionDays` **no** pasa a Settings: sigue siendo solo de configuración, con reinicio (decisión del usuario D1, 2026-11-07, revisión del PR #12; [settings.md §2](settings.md#2-catálogo-de-ajustes)).
+
+## 15. Ampliaciones de E6
+
+> **Revisado en E6** (2026-11-09): **sin cambios de contrato ni de algoritmo**. Esta sección registra el análisis que pedía la decisión del usuario sobre la restauración desde el agente ([ADR-0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md)).
+
+- **Qué permite hoy una Sesión `Device`** (§5.1): paso 3.1, nunca `share`, `admin` ni `token.issue` (Q49); paso 3.3, solo Nodos del subárbol de sus `DeviceRoot` (`ListDeviceRootIdsAsync`, en todos los Espacios) o de las raíces de `IDeviceReachContributor`, que **sigue sin implementaciones**; después se evalúa como su usuario (propiedad y ACL), sin las bases `Superadmin` ni `AdminAssignment` (ADR-0025). `read` e `history` no son sensibles: un Dispositivo ya puede leer y descargar cualquier Versión de sus `DeviceRoot` si su usuario puede. Es exactamente el alcance que pidió el usuario para `restore`; una credencial robada no alcanza el resto de Espacios.
+- **Qué añade E6** (fuera de Authorization): los endpoints de restauración de Backup comprueban **además** que el Nodo está bajo un `DeviceRoot` activo del propio Dispositivo antes de autorizar ([backup.md §15.4](backup.md#154-restauración-desde-el-agente)), para que el límite de `restore` no dependa de que `IDeviceReachContributor` siga vacío.
+- **Qué no cambia**: la API REST de Storage (`/api/nodes/*`) sigue aceptando una Sesión `Device` dentro de su alcance, como desde E3; el agente no la usa. Limitarla a las Sesiones `Pwa` y a los Tokens cambiaría contratos de E2 y E3 sin que lo haya pedido el usuario.
+- **Si una épica futura implementa `IDeviceReachContributor`** (por ejemplo, destinos fuera de los `DeviceRoot`), tendrá que decidir si la restauración del agente se amplía también; con E6 no se amplía.

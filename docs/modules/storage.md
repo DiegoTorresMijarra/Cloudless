@@ -1076,3 +1076,42 @@ Hasta E5, `LockTreeAsync(spaceId)` se tomaba con el `SpaceId` leído del Nodo **
 4. Las operaciones que cargan contadores leen el `SpaceId` después de bloquear el Nodo (§12.1, «Requisito»).
 
 Lo implementa el issue [0178](../../issues/05-pwa/0178-revalidar-el-spaceid-tras-bloquear-y-el-bloqueo-de-arbol.md), que se implementa **antes** que 0143 aunque tenga un número mayor (se creó en la revisión del PR #12 y no se renumeran los issues). Lo prueba 0173.
+
+## 13. Ampliaciones de E6
+
+> **Ampliado por E6** (2026-11-09; issue [0183](../../issues/06-agente-pc/0183-exponer-las-lecturas-de-storage-para-la-restauracion-desde-el-agente.md)). El agente PC restaura por CLI desde los `DeviceRoot` de su Dispositivo ([ADR-0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md)); Backup expone los endpoints del protocolo ([backup.md §15.4](backup.md#154-restauración-desde-el-agente)) y Storage, las lecturas. Ningún contrato existente cambia.
+
+Fachada nueva en `DeviceCloud.Storage.Contracts` (aditiva), con el mismo modelo de autorización que la API REST de §9 y §12 (cada lectura se autoriza con el principal que llega, regla del `404` de [Q90](../research/04-handoff-especificador.md#preguntas-abiertas)):
+
+```csharp
+public interface IStorageRestoreReads
+{
+    // Resuelve una ruta relativa segmento a segmento desde baseNodeId (nunca como cadena), con las reglas de nombres de §2.3.
+    // NotFound si un segmento no existe, está en la papelera o no es legible (read) para el principal.
+    Task<RestoreResolveResult> ResolvePathAsync(CurrentPrincipal principal, Guid baseNodeId,
+                                                IReadOnlyList<string> segments, CancellationToken ct);
+
+    // Hijos directos o subárbol aplanado (recursive) de nodeId: solo Nodos activos legibles (una carpeta sin read
+    // corta su subárbol, §12.2), con la Versión actual de cada File o, con at, la que era la actual en esa fecha.
+    Task<RestoreListingPage> ListAsync(CurrentPrincipal principal, Guid nodeId, bool recursive,
+                                       DateTimeOffset? at, string? cursor, int limit, CancellationToken ct);
+
+    // Versiones de un File activo: todas con history; solo la actual con read; NotFound sin read.
+    Task<RestoreVersionsResult> ListVersionsAsync(CurrentPrincipal principal, Guid fileNodeId, CancellationToken ct);
+
+    // Contenido de una Versión de un File activo: read para la actual, history para las anteriores.
+    // Found(openRead, size, contentHash, nodeId) | NotFound | BlobMissing
+    Task<VersionReadResult> OpenVersionAsync(CurrentPrincipal principal, Guid versionId, CancellationToken ct);
+}
+```
+
+Y en `IStorageQueries` (aditivo, sin autorización: lo usa Backup para comprobar el `DeviceRoot` antes de autorizar): `Task<Guid?> GetVersionNodeIdAsync(Guid versionId, CancellationToken ct)`.
+
+Reglas **(decisiones locales)**:
+- **Solo Nodos activos**: un `File` en la papelera, o bajo una carpeta en la papelera, no se lista ni se lee por esta fachada ([Q103](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada). La PWA sigue restaurando desde la papelera (0161).
+- **«La actual en la fecha `at`»**: entre las Versiones del `File` (no eliminadas) con `UploadedAt ≤ at`, la de **clave de orden mayor** (§2.4: `SourceMTime`, `UploadedAt`, `Id`). Es lo que el servidor consideraba la actual en ese momento, salvo las Versiones que ya purgó la retención; un `File` sin Versiones hasta `at` no aparece. Las Versiones creadas con `MakeCurrent` (Q89) ya guardan una clave mayor, así que la regla se cumple también para ellas.
+- **Orden y cursor**: el listado recursivo va por niveles (como el ZIP de §12.5) y, dentro de cada nivel, por (`ParentId`, `NormalizedName`); el cursor es opaco y protegido con `IDataProtector` como los de §12.2 (`400 invalid_cursor`). La lectura de cada página es una transacción corta de solo lectura: un listado largo puede ver cambios entre páginas (el agente lo tolera: restaura lo que lista).
+- **Límite de examen**: cada página examina como mucho `RestoreListingMaxScan` Nodos (10 000, **propuesta local**, configuración), legibles o no; si se alcanza sin llenar la página, devuelve lo que tenga con `nextCursor` (páginas incompletas, como §12.2).
+- **Contenido**: `OpenVersionAsync` devuelve un flujo de `IBlobStore.OpenReadAsync` con soporte de rangos; si el Blob falta, `BlobMissing` (`500 blob_missing`), registrado como en §6.9.
+- Las lecturas no se auditan en Storage: Backup audita la descarga agregada ([backup.md §15.6](backup.md#156-auditoría-de-e6)). Sí se audita `storage.access.denied` como en el resto de lecturas.
+- Tests: tabla de autorización (propietario, ACL con `read` sin `history`, Dispositivo dentro y fuera de su `DeviceRoot`, papelera), `at` con Versiones purgadas y con `MakeCurrent`, cursor manipulado, límite de examen (issue 0183).

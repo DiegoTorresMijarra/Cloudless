@@ -178,3 +178,61 @@ Los errores **por entrada** del manifiesto (§4.5) no son respuestas HTTP: van e
 ## 7. DTOs en `Shared/DeviceCloud.Contracts`
 
 Records inmutables en `DeviceCloud.Contracts.Backup.V1`, serializados con `System.Text.Json` en *camelCase* y enumeraciones como cadenas en *snake_case* **(decisión local)**: `ProtocolInfo`, `ProtocolLimits`, `DeviceJobsResponse`, `AgentJob`, `AgentJobSource`, `AgentSchedule`, `AgentFilters`, `OpenRunRequest`, `RunDto`, `ManifestBatchRequest`, `ManifestFileEntry`, `ManifestDeletionEntry`, `ManifestBatchResponse`, `FileEntryResult`, `DeletionEntryResult`, `ClosePlanRequest`, `ClosePlanResponse`, `QuotaShortfall`, `PendingUploadDto`, `ReplanRequest`, `ReplanResponse`, `CompleteRunRequest`, `ClientIssue`, `RunReport`, `RunStats`, `RunIssueDto`, `CancelRunRequest`, `UploadStatusDto`, `ProtocolErrorCodes` (constantes), `TusMetadataKeys` (constantes) y `ProtocolHeaders` (`DeviceCloud-Protocol`, `DeviceCloud-Protocol-Min`, `DeviceCloud-Protocol-Max`, `DeviceCloud-Upload-Result`), y el tipo `ContentHash` (parseo y formato de `sha256:<hex>`). Sin lógica de servidor ni referencias a otros proyectos de la solución. Los crea el issue 0108.
+
+## 8. Ampliaciones de E6
+
+> **Ampliado por E6** (2026-11-09; issues 0179–0185). Todo lo de esta sección es **aditivo** dentro de la versión 1 (§2: campos opcionales nuevos en las respuestas, una cabecera opcional y endpoints nuevos que un agente antiguo no llama), así que la versión del protocolo no cambia **(decisión local)**. Lo consume el agente PC ([agente-pc.md](agente-pc.md)) con [`DeviceCloud.Client`](cliente-dotnet.md); E7 podrá usarlo igual.
+
+### 8.1 Ajustes del Dispositivo en la respuesta de Jobs
+
+`GET /api/backup/device/jobs` (§4.2) gana el objeto `device`:
+```json
+{ "deviceId": "…", "serverTime": "…",
+  "device": { "uploadBandwidthLimitBytesPerSecond": 2097152 },
+  "jobs": [ … ] }
+```
+`null` = sin límite. La `ETag` incluye la versión de los ajustes del Dispositivo, así que cambia al editarlos ([backup.md §15.1](backup.md#151-ajustes-del-dispositivo-límite-de-ancho-de-banda)). El agente aplica el límite a sus subidas tus; el servidor no lo aplica.
+
+### 8.2 Versión del agente
+
+Cabecera **opcional** en cada petición del agente: `DeviceCloud-Agent: <producto>/<versión> (<sistema>; <arquitectura>)`, por ejemplo `devicecloud-agent-pc/1.4.2 (windows; x64)` **(formato: decisión local)**.
+- `<producto>` ∈ {`devicecloud-agent-pc`, `devicecloud-android`}; `<versión>` SemVer 2.0 sin metadatos de compilación; `<sistema>` ∈ {`windows`, `linux`, `android`}; `<arquitectura>` ∈ {`x64`, `arm64`}. Como mucho 128 caracteres.
+- Una cabecera mal formada **se ignora** (no es un error del protocolo: no puede impedir que un agente funcione) y se registra en el log del servidor como aviso, como mucho una vez por hora y Dispositivo.
+- El servidor la guarda con la última conexión del Dispositivo ([backup.md §15.2](backup.md#152-versión-del-agente)) y la PWA la muestra.
+
+### 8.3 Restauración (ADR-0032)
+
+Endpoints de la Sesión `Device` con `DeviceCloud-Protocol: 1`, solo lectura, limitados a los `DeviceRoot` **activos** del propio Dispositivo. Un Nodo o una Versión fuera de ellos, en la papelera o sin `read`/`history` responde `404` (nunca `403`), sin revelar si existe, y se audita `backup.access.denied` (agregado). Detalle del lado servidor en [backup.md §15.4](backup.md#154-restauración-desde-el-agente).
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/backup/device/restore/roots` | - | `200 {roots: [{nodeId, name, spaceId, spaceName, spaceKind}]}` | `403 device_session_required` |
+| `POST /api/backup/device/restore/listing` | `{rootNodeId, path, recursive, at?, cursor?, limit?}` (`path` relativo al `DeviceRoot` con `/`, `""` = el propio `DeviceRoot`; `limit` ≤ 1000) | `200 {base: {nodeId, kind, path}, items: [{nodeId, relativePath, kind, size?, sha256?, sourceMTime?, versionId?, versionCount?}], nextCursor}` | `400 invalid_path`, `400 invalid_cursor`, `400 invalid_at`, `404 node_not_found` |
+| `GET /api/backup/device/restore/files/{nodeId}/versions` | - | `200 {nodeId, path, versions: [{versionId, size, sha256, sourceMTime, uploadedAt, isCurrent, deviceId}]}` | `400 not_a_file`, `404 node_not_found` |
+| `GET /api/backup/device/restore/content/{versionId}` | `Range` opcional | `200`/`206` `application/octet-stream`, `ETag: "sha256:<hex>"`, `Content-Length`, `X-Content-Type-Options: nosniff` | `404 version_not_found`, `416 range_not_satisfiable`, `429 too_many_downloads`, `429 rate_limited`, `500 blob_missing` |
+
+- **Listado**: sin `recursive`, los hijos directos de `path` (carpetas y ficheros); con `recursive`, todo el subárbol aplanado en orden estable (carpetas antes que su contenido), incluidas las carpetas vacías. Solo Nodos activos legibles; una carpeta sin `read` corta su subárbol (regla de [storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)). `versionId`, `size`, `sha256` y `sourceMTime` son los de la Versión **actual** o, con `at`, los de la Versión que era la actual en esa fecha (la de clave de orden mayor entre las subidas hasta `at`); un `File` sin ninguna Versión hasta `at` no aparece. Si `path` es un `File`, la respuesta lo lista solo a él.
+- **Versiones** de un `File` (como `GET /api/nodes/{id}/versions`); exige `history` para listar las anteriores y, con solo `read`, devuelve solo la actual.
+- **Contenido**: `read` para la Versión actual y `history` para las anteriores. Siempre `application/octet-stream` con `attachment` (el agente no interpreta el contenido).
+- **Límites** (**propuestas locales**): el listado y las Versiones cuentan en las 60 peticiones por minuto de `/api/backup/*`; el contenido tiene un límite aparte de `RestoreRequestsPerMinute` (600 por minuto y Dispositivo) y como mucho `MaxConcurrentRestoreDownloadsPerDevice` (4) descargas a la vez (`429 too_many_downloads` con `Retry-After`). `GET /api/backup/protocol` los publica en `limits` (`restoreRequestsPerMinute`, `maxConcurrentRestoreDownloads`, aditivo).
+
+### 8.4 Incidencias del cliente
+
+`ClientIssueCodes` (constantes en `DeviceCloud.Contracts.Backup.V1`, aditivo) recoge los códigos `client_*` que el servidor acepta en `complete` (§4.11). E6 añade `client_source_unsupported`, `client_source_changed`, `client_source_suspicious_empty`, `client_file_locked`, `client_file_changing`, `client_cloud_placeholder_skipped`, `client_invalid_name` y `client_path_too_long` a los de E4 y E5 (`client_unreadable`, `client_symlink_skipped`, `client_too_large`, `client_source_not_found`). Significado en [agente-pc.md §4.10](agente-pc.md#410-incidencias-del-cliente-client_). El servidor los guarda como cualquier `client_*` y la PWA los traduce; un `client_*` desconocido se guarda y se muestra con su código.
+
+### 8.5 Catálogo de versiones del agente
+
+`GET /api/agent-releases` **no** exige `DeviceCloud-Protocol` (así un agente que recibe `426` puede saber qué instalar) y lo puede llamar cualquier Sesión `Pwa` o `Device`. Respuesta y descarga de paquetes en [backup.md §15.3](backup.md#153-catálogo-de-versiones-y-paquetes-del-agente). DTOs `AgentReleaseCatalog` y `AgentPackageDto` en `DeviceCloud.Contracts.Agent.V1`.
+
+### 8.6 Desvincular desde el agente
+
+`POST /api/devices/me/unlink {revoke}` con la Sesión `Device` ([identity.md §13](identity.md#13-ampliaciones-de-e6)). No exige `DeviceCloud-Protocol` (es de Identity), pero el agente la envía igual.
+
+### 8.7 Códigos nuevos
+
+| Código | HTTP | Qué hace el agente |
+|---|---|---|
+| `too_many_downloads` | 429 | Esperar `Retry-After` y descargar con menos paralelismo |
+| `invalid_at` | 400 | Error de uso del CLI (fecha no válida o futura) |
+| `version_not_found` | 404 | La Versión ya no existe o no es accesible: omitir el elemento |
+| `not_a_file` | 400 | Error del agente: pidió Versiones de una carpeta |

@@ -1079,7 +1079,17 @@ Lo implementa el issue [0178](../../issues/05-pwa/0178-revalidar-el-spaceid-tras
 
 ## 13. Ampliaciones de E6
 
-> **Ampliado por E6** (2026-11-09; issue [0183](../../issues/06-agente-pc/0183-exponer-las-lecturas-de-storage-para-la-restauracion-desde-el-agente.md)). El agente PC restaura por CLI desde los `DeviceRoot` de su Dispositivo ([ADR-0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md)); Backup expone los endpoints del protocolo ([backup.md §15.4](backup.md#154-restauración-desde-el-agente)) y Storage, las lecturas. Ningún contrato existente cambia.
+> **Ampliado por E6** (2026-11-09; issue [0183](../../issues/06-agente-pc/0183-exponer-las-lecturas-de-storage-para-la-restauracion-desde-el-agente.md)). El agente PC restaura por CLI desde los `DeviceRoot` de su Dispositivo ([ADR-0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md)); Backup expone los endpoints del protocolo ([backup.md §15.4](backup.md#154-restauración-desde-el-agente)) y Storage, las lecturas. **Cambio de contrato de E2** (decisión del usuario U1, 2026-11-09, revisión del PR #14; issue [0217](../../issues/06-agente-pc/0217-cerrar-la-api-rest-de-nodos-y-storage-a-las-sesiones-device.md)): la API REST de Storage se cierra a las Sesiones `Device` (§13.1).
+
+### 13.1 API REST de Storage cerrada a las Sesiones `Device` (U1)
+
+- **Rutas afectadas**: todas las de §9 y §12 que atiende Storage: `/api/spaces*`, `/api/nodes*` (también `…/content`, `…/thumbnail`, `…/versions`, `…/versioning`, `…/search`, `…/path-lookup`, `…/content-tickets`, `…/zip-tickets`), `/api/trash*`, `/api/me/storage`, `/api/me/shared`, `/api/storage/limits` y `/api/content/{ticket}`. Las de Authorization sobre Nodos (`/api/nodes/{id}/acl`, `…/permissions`, `…/permissions/mine`) se cierran igual ([authorization.md §15](authorization.md#15-ampliaciones-de-e6)).
+- **Respuesta**: `403 session_kind_not_allowed` (el código de E6 para un tipo de sesión no admitido, el mismo que usa el catálogo del agente) **antes de resolver el Nodo**, así que no revela si existe y es coherente con la regla del `404` de Q90, que solo aplica a principales que sí pueden usar la ruta. Se audita `storage.access.denied` (agregado). Un Token, una Sesión `Pwa` y una Sesión `OAuthClient` no cambian.
+- **Dónde**: una política de autorización del adaptador de entrada (`NotDeviceSession`) en los grupos de rutas de Storage y de Authorization, más una comprobación en los casos de uso que solo llama la API REST (defensa en profundidad). Las **fachadas** que Backup e Ingest llaman con el principal del Dispositivo (`IStorageIngestion`, `IStorageRestoreReads`, `IDeviceRootProvisioning`, `IStorageQueries`) **no** cambian: el protocolo de backup y el de restauración siguen funcionando.
+- **E4 y E5 no dependen de estas rutas**: el agente lee sus Jobs (`/api/backup/device/jobs`), informa de su versión (cabecera del protocolo) y sube por tus; el panel, el estado del Dispositivo y las pantallas de Jobs son de la PWA (Sesión `Pwa`). Comprobado en 0217 con una prueba que recorre todas las rutas registradas con una Sesión `Device`.
+- **Escenarios de E2, E3 y E5 afectados** (nota de cambio en cada issue, sin reescribirlos): 0049 (endpoint de prueba con un Dispositivo), 0053 (un Dispositivo intenta mover su `DeviceRoot` por `PATCH`), 0086 (`permissions/mine` para cualquier principal) y 0139 (pruebas de integración de listados con un Dispositivo).
+
+### 13.2 Lecturas para la restauración
 
 Fachada nueva en `DeviceCloud.Storage.Contracts` (aditiva), con el mismo modelo de autorización que la API REST de §9 y §12 (cada lectura se autoriza con el principal que llega, regla del `404` de [Q90](../research/04-handoff-especificador.md#preguntas-abiertas)):
 
@@ -1087,20 +1097,21 @@ Fachada nueva en `DeviceCloud.Storage.Contracts` (aditiva), con el mismo modelo 
 public interface IStorageRestoreReads
 {
     // Resuelve una ruta relativa segmento a segmento desde baseNodeId (nunca como cadena), con las reglas de nombres de §2.3.
-    // NotFound si un segmento no existe, está en la papelera o no es legible (read) para el principal.
+    // NotFound si un segmento no existe, no es legible (read) para el principal o está en la papelera sin includeTrash.
     Task<RestoreResolveResult> ResolvePathAsync(CurrentPrincipal principal, Guid baseNodeId,
-                                                IReadOnlyList<string> segments, CancellationToken ct);
+                                                IReadOnlyList<string> segments, bool includeTrash, CancellationToken ct);
 
-    // Hijos directos o subárbol aplanado (recursive) de nodeId: solo Nodos activos legibles (una carpeta sin read
-    // corta su subárbol, §12.2), con la Versión actual de cada File o, con at, la que era la actual en esa fecha.
-    Task<RestoreListingPage> ListAsync(CurrentPrincipal principal, Guid nodeId, bool recursive,
-                                       DateTimeOffset? at, string? cursor, int limit, CancellationToken ct);
+    // Hijos directos o subárbol aplanado (recursive) de nodeId: Nodos legibles (una carpeta sin read corta su subárbol,
+    // §12.2), activos y, con includeTrash, también en la papelera (marcados), con la Versión actual de cada File
+    // o, con at, la que era la actual en esa fecha.
+    Task<RestoreListingPage> ListAsync(CurrentPrincipal principal, Guid nodeId, bool recursive, DateTimeOffset? at,
+                                       bool includeTrash, string? cursor, int limit, CancellationToken ct);
 
-    // Versiones de un File activo: todas con history; solo la actual con read; NotFound sin read.
-    Task<RestoreVersionsResult> ListVersionsAsync(CurrentPrincipal principal, Guid fileNodeId, CancellationToken ct);
+    // Versiones de un File (activo, o en la papelera con includeTrash): todas con history; solo la actual con read; NotFound sin read.
+    Task<RestoreVersionsResult> ListVersionsAsync(CurrentPrincipal principal, Guid fileNodeId, bool includeTrash, CancellationToken ct);
 
-    // Contenido de una Versión de un File activo: read para la actual, history para las anteriores.
-    // Found(openRead, size, contentHash, nodeId) | NotFound | BlobMissing
+    // Contenido de una Versión de un File, activo o en la papelera: read para la actual, history para las anteriores.
+    // Found(openRead, size, contentHash, nodeId, trashed) | NotFound | BlobMissing. Solo lectura: nunca saca nada de la papelera.
     Task<VersionReadResult> OpenVersionAsync(CurrentPrincipal principal, Guid versionId, CancellationToken ct);
 }
 ```
@@ -1108,10 +1119,10 @@ public interface IStorageRestoreReads
 Y en `IStorageQueries` (aditivo, sin autorización: lo usa Backup para comprobar el `DeviceRoot` antes de autorizar): `Task<Guid?> GetVersionNodeIdAsync(Guid versionId, CancellationToken ct)`.
 
 Reglas **(decisiones locales)**:
-- **Solo Nodos activos**: un `File` en la papelera, o bajo una carpeta en la papelera, no se lista ni se lee por esta fachada ([Q103](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada). La PWA sigue restaurando desde la papelera (0161).
+- **Papelera en solo lectura** (decisión del usuario U2, 2026-11-09, revisión del PR #14; resuelve [Q103](../research/04-handoff-especificador.md#preguntas-abiertas)): sin `includeTrash`, un Nodo en la papelera (o bajo una carpeta en la papelera) no se lista ni se resuelve; con `includeTrash`, sí, marcado como tal, y se pueden leer sus Versiones y su contenido. Los permisos se evalúan sobre su posición original (su padre no cambia al ir a la papelera). Nada sale de la papelera: para eso sigue la PWA (0161). `OpenVersionAsync` lee una Versión de un Nodo en la papelera aunque no se pida `includeTrash`; quien decide si se admite es Backup (backup.md §15.4).
 - **«La actual en la fecha `at`»**: entre las Versiones del `File` (no eliminadas) con `UploadedAt ≤ at`, la de **clave de orden mayor** (§2.4: `SourceMTime`, `UploadedAt`, `Id`). Es lo que el servidor consideraba la actual en ese momento, salvo las Versiones que ya purgó la retención; un `File` sin Versiones hasta `at` no aparece. Las Versiones creadas con `MakeCurrent` (Q89) ya guardan una clave mayor, así que la regla se cumple también para ellas.
 - **Orden y cursor**: el listado recursivo va por niveles (como el ZIP de §12.5) y, dentro de cada nivel, por (`ParentId`, `NormalizedName`); el cursor es opaco y protegido con `IDataProtector` como los de §12.2 (`400 invalid_cursor`). La lectura de cada página es una transacción corta de solo lectura: un listado largo puede ver cambios entre páginas (el agente lo tolera: restaura lo que lista).
 - **Límite de examen**: cada página examina como mucho `RestoreListingMaxScan` Nodos (10 000, **propuesta local**, configuración), legibles o no; si se alcanza sin llenar la página, devuelve lo que tenga con `nextCursor` (páginas incompletas, como §12.2).
 - **Contenido**: `OpenVersionAsync` devuelve un flujo de `IBlobStore.OpenReadAsync` con soporte de rangos; si el Blob falta, `BlobMissing` (`500 blob_missing`), registrado como en §6.9.
 - Las lecturas no se auditan en Storage: Backup audita la descarga agregada ([backup.md §15.6](backup.md#156-auditoría-de-e6)). Sí se audita `storage.access.denied` como en el resto de lecturas.
-- Tests: tabla de autorización (propietario, ACL con `read` sin `history`, Dispositivo dentro y fuera de su `DeviceRoot`, papelera), `at` con Versiones purgadas y con `MakeCurrent`, cursor manipulado, límite de examen (issue 0183).
+- Tests: tabla de autorización (propietario, ACL con `read` sin `history`, Dispositivo dentro y fuera de su `DeviceRoot`, papelera con y sin `includeTrash`), `at` con Versiones purgadas y con `MakeCurrent`, cursor manipulado, límite de examen (issue 0183); rutas cerradas a la Sesión `Device` (issue 0217).

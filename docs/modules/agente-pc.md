@@ -77,14 +77,18 @@ En `Agent.Pc.Core/Platform`. Todas las rutas que cruzan un puerto son `LocalPath
 // Sistema de ficheros: lectura para el backup, escritura para la restauración.
 public interface IFileSystem
 {
-    Task<SourceRootProbe> ProbeSourceRootAsync(LocalPath root, CancellationToken ct);       // §4.7: existe, tipo de volumen, identidad, punto de montaje vacío
+    Task<SourceRootProbe> ProbeSourceRootAsync(LocalPath root, CancellationToken ct);       // §4.7: existe, tipo de volumen, identidad (con el UUID o GUID del volumen), punto de montaje vacío
     IAsyncEnumerable<FsEntry> EnumerateAsync(LocalPath directory, CancellationToken ct);    // sin seguir enlaces; FsEntry lleva tipo, tamaño, mtime UTC, atributos y FileId
     Task<FsEntry?> StatAsync(LocalPath path, CancellationToken ct);                         // lstat: null si no existe
+    Task<VolumeInfo> GetVolumeInfoAsync(LocalPath path, CancellationToken ct);              // tipo de sistema de ficheros, id del volumen, red o local,
+                                                                                            // FileIdentityStable (false en vfat/exFAT de Linux y FAT de Windows)
     Task<ReadHandle> OpenReadAsync(LocalPath path, CancellationToken ct);                   // lectura compartida; FileLockedException si el sistema lo bloquea
-    Task<WriteHandle> CreateTempForWriteAsync(LocalPath directory, CancellationToken ct);   // fichero temporal en la misma carpeta (para mover de forma atómica)
-    Task CommitTempAsync(WriteHandle temp, LocalPath target, bool replace, DateTimeOffset mtime, CancellationToken ct);
-    Task<bool> IsReparsePointOrSymlinkAsync(LocalPath path, CancellationToken ct);          // §9: comprobación de cada carpeta de la ruta destino
-    Task CreateDirectoryAsync(LocalPath path, CancellationToken ct);                        // sin seguir enlaces
+    // Restauración (§9): todo relativo a un manejador de carpeta abierto sin seguir enlaces,
+    // para que nadie pueda cambiar una carpeta de la ruta por un enlace entre la comprobación y la escritura.
+    Task<DirectoryHandle> OpenDestinationRootAsync(LocalPath root, CancellationToken ct);   // falla si la escriben otros usuarios o es un enlace
+    Task<DirectoryHandle> OpenOrCreateChildDirectoryAsync(DirectoryHandle parent, string name, CancellationToken ct); // O_NOFOLLOW|O_DIRECTORY / FILE_FLAG_OPEN_REPARSE_POINT
+    Task<WriteHandle> CreateTempAsync(DirectoryHandle dir, CancellationToken ct);           // O_CREAT|O_EXCL|O_NOFOLLOW, nombre .dc-restore-<aleatorio>.tmp
+    Task CommitTempAsync(WriteHandle temp, DirectoryHandle dir, string name, bool replace, DateTimeOffset mtime, CancellationToken ct);
     PathRules Rules { get; }                                                               // nombres válidos, sensibilidad a mayúsculas, separador
 }
 
@@ -116,9 +120,10 @@ public interface IStartupRegistration
 public interface IProcessEnvironment
 {
     void EnterLowPriority();
-    Task<IAsyncDisposable?> TryAcquireInstanceLockAsync(CancellationToken ct);              // null si otro proceso del usuario lo tiene
+    Task<IAsyncDisposable?> TryAcquireInstanceLockAsync(CancellationToken ct);              // null si otro proceso del usuario lo tiene; agent.lock junto a la credencial
     bool IsPrivilegedUser { get; }                                                          // root / SYSTEM / administrador elevado
-    AgentPaths Paths { get; }                                                               // carpetas de estado, configuración y logs (§3.1)
+    string MachineId { get; }                                                               // /etc/machine-id o MachineGuid (§7.4)
+    AgentPaths Paths { get; }                                                               // carpetas de estado, configuración, logs y binarios (§3.1)
 }
 
 // Papelera del sistema para la restauración con --overwrite (§9).
@@ -140,11 +145,11 @@ Además: `TimeProvider` (reloj de pared y monotónico) y `IAgentStateStore` (§3
 
 | Puerto | Windows | Linux |
 |---|---|---|
-| `IFileSystem` | API de .NET con rutas extendidas (`\\?\`) cuando hace falta; atributos `ReparsePoint` (enlaces simbólicos, *junctions*, puntos de montaje), `RecallOnDataAccess`/`RecallOnOpen`/`Offline` (marcadores de OneDrive y otros proveedores en la nube); `FileId` y número de serie del volumen como identidad; `DriveInfo.DriveType` (`Network` → no admitido) | `lstat` vía `File.GetUnixFileMode`/`FileSystemInfo.LinkTarget`; `st_dev`/`st_ino` como identidad; `/proc/self/mountinfo` para tipos de sistema de ficheros de red (`nfs`, `cifs`, `smb3`, `sshfs`, `fuse.sshfs`…) y puntos de montaje |
+| `IFileSystem` | API de .NET con rutas extendidas (`\\?\`) cuando hace falta; atributos `ReparsePoint` (enlaces simbólicos, *junctions*, puntos de montaje), `RecallOnDataAccess`/`RecallOnOpen`/`Offline` (marcadores de OneDrive y otros proveedores en la nube); identidad de la raíz = **GUID del volumen** (`GetVolumeNameForVolumeMountPoint`) y su número de serie, junto al `FileId`; `FileIdentityStable = false` en FAT/exFAT; `DriveInfo.DriveType` (`Network` → no admitido); restauración con manejadores abiertos con `FILE_FLAG_OPEN_REPARSE_POINT` que se mantienen abiertos mientras se escribe debajo | `lstat` vía `File.GetUnixFileMode`/`FileSystemInfo.LinkTarget`; identidad de la raíz = **UUID del sistema de ficheros** (el origen del montaje en `/proc/self/mountinfo`, resuelto contra los enlaces de `/dev/disk/by-uuid`, sin dependencias) más `st_ino`; `st_dev` no basta porque un *loop device* reutilizado conserva el número; `FileIdentityStable = false` en `vfat`, `exfat`, `msdos` y `ntfs3`/`fuseblk` (sus inodos cambian en cada montaje); `/proc/self/mountinfo` para tipos de red (`nfs`, `cifs`, `smb3`, `sshfs`, `fuse.sshfs`…) y puntos de montaje; restauración con `openat(dirfd, …, O_NOFOLLOW \| O_DIRECTORY)` y temporales con `O_CREAT \| O_EXCL \| O_NOFOLLOW` |
 | `ICredentialStore` | **DPAPI** del usuario (`ProtectedData`, `DataProtectionScope.CurrentUser`, con entropía adicional fija del producto) en `%LOCALAPPDATA%\DeviceCloud\Agent\credential.bin`; sustitución atómica con `File.Replace` y escritura con `FileOptions.WriteThrough` | Fichero JSON en `$XDG_CONFIG_HOME/devicecloud-agent/credential.json` (o `~/.config/…`) con modo **0600** creado así desde el principio (`UnixCreateMode`), carpeta 0700; escritura en temporal 0600, `fsync` del fichero, `rename`, `fsync` de la carpeta |
 | `IDeviceConditions` | Red: API WinRT de coste de la conexión (`NetworkCostType` `Unrestricted` = no medida); energía: `GetSystemPowerStatus` (`ACLineStatus` 1 = enchufado, 255 = desconocido) | Red: `nmcli -t -f GENERAL.METERED dev show` de la conexión por defecto (`no`/`no (guessed)` = no medida); sin NetworkManager, `Unknown`. Energía: `/sys/class/power_supply/*` (`type` `Mains` con `online` 1; sin batería, se considera enchufado) |
-| `IStartupRegistration` | Tarea programada **oculta** «DeviceCloud Agent» en la carpeta raíz del Programador con desencadenador **al iniciar sesión de este usuario**, «ejecutar solo si el usuario ha iniciado sesión», reinicio ante fallo cada 1 min hasta 3 veces y sin límite de duración; fallback de [Q96](../research/04-handoff-especificador.md#preguntas-abiertas) | Unidad `devicecloud-agent.service` de `systemd --user` (`Restart=on-failure`, `Nice=19`, `IOSchedulingClass=idle`, `CPUSchedulingPolicy=idle`), `systemctl --user enable --now`; `loginctl enable-linger` solo si el usuario lo pide en la instalación |
-| `IProcessEnvironment` | `PROCESS_MODE_BACKGROUND_BEGIN` (CPU, E/S y memoria en baja prioridad); fichero `agent.lock` abierto con `FileShare.None` en la carpeta de estado | `setpriority` a 19 e `ioprio_set` con `IOPRIO_CLASS_IDLE` (además de lo de la unidad); `flock(LOCK_EX \| LOCK_NB)` sobre `agent.lock` |
+| `IStartupRegistration` | Tarea programada **oculta** «DeviceCloud Agent» en la carpeta raíz del Programador con desencadenador **al iniciar sesión de este usuario**, «ejecutar solo si el usuario ha iniciado sesión», reinicio ante fallo cada 1 min hasta 3 veces (**propuesta local**) y sin límite de duración; fallback de [Q96](../research/04-handoff-especificador.md#preguntas-abiertas) | Unidad `devicecloud-agent.service` de `systemd --user` (`Restart=on-failure`, `Nice=19`, `IOSchedulingClass=idle`, `CPUSchedulingPolicy=idle`), `systemctl --user enable --now`; `loginctl enable-linger` solo si el usuario lo pide en la instalación |
+| `IProcessEnvironment` | `PROCESS_MODE_BACKGROUND_BEGIN` (CPU, E/S y memoria en baja prioridad); fichero `agent.lock` abierto con `FileShare.None` **junto a la credencial**; `MachineGuid` de `HKLM\SOFTWARE\Microsoft\Cryptography` | `setpriority` a 19 e `ioprio_set` con `IOPRIO_CLASS_IDLE` (además de lo de la unidad); `flock(LOCK_EX \| LOCK_NB)` sobre `agent.lock` **junto a la credencial**; `/etc/machine-id` |
 | `ITrashBin` | `SHFileOperationW` con `FO_DELETE \| FOF_ALLOWUNDO \| FOF_NOCONFIRMATION \| FOF_SILENT \| FOF_NOERRORUI` (Papelera de reciclaje); en una unidad sin papelera, `NotAvailable` | Especificación *FreeDesktop Trash* en `$XDG_DATA_HOME/Trash` si el fichero está en el mismo sistema de ficheros, o `$topdir/.Trash-$uid`; si no se puede, `NotAvailable` |
 | `IChangeWatcher` | `FileSystemWatcher` con `IncludeSubdirectories` y búfer de 64 KiB | `FileSystemWatcher` (inotify); si se agota `max_user_watches`, se trata como desbordamiento |
 
@@ -156,29 +161,36 @@ Ninguno de estos adaptadores añade paquetes salvo `System.Security.Cryptography
 
 | Qué | Windows | Linux |
 |---|---|---|
-| Estado (`state.db`, `agent.lock`, `logs/`) | `%LOCALAPPDATA%\DeviceCloud\Agent\` | `$XDG_STATE_HOME/devicecloud-agent/` (por defecto `~/.local/state/…`), modo 0700 |
-| Credencial | `%LOCALAPPDATA%\DeviceCloud\Agent\credential.bin` (DPAPI) | `$XDG_CONFIG_HOME/devicecloud-agent/credential.json` (0600, carpeta 0700) |
+| Estado (`state.db`, `logs/`) | `%LOCALAPPDATA%\DeviceCloud\Agent\` | `$XDG_STATE_HOME/devicecloud-agent/` (por defecto `~/.local/state/…`), modo 0700 |
+| Credencial, CA propia y bloqueo de instancia (`agent.lock`) | `%LOCALAPPDATA%\DeviceCloud\Agent\credential.bin` (DPAPI), `ca.pem`, `agent.lock` | `$XDG_CONFIG_HOME/devicecloud-agent/credential.json` (0600, carpeta 0700), `ca.pem`, `agent.lock` |
 | Binarios | `%LOCALAPPDATA%\Programs\DeviceCloud Agent\` (MSI por usuario) | `/opt/devicecloud-agent/` (`.deb`) o `~/.local/share/devicecloud-agent/` (`tar.gz`) |
 
-Al arrancar, el agente comprueba que las carpetas de estado y de credencial **no son legibles ni escribibles por otros usuarios** (Linux: modo; Windows: que la ACL no conceda acceso a `Everyone`, `Users` ni `Authenticated Users`). Si lo son, corrige los permisos si es el propietario y, si no puede, se niega a arrancar con un error claro **(decisión local)**. Tampoco arranca como `root`/`SYSTEM` ni elevado salvo con `--allow-privileged` (§14).
+El bloqueo de instancia va **junto a la credencial** (revisión del PR #14, N3): si alguien apunta `XDG_STATE_HOME` a otra carpeta, dos procesos con la misma credencial siguen excluyéndose.
+
+Al arrancar, el agente comprueba **(decisión local)**:
+- que las carpetas de estado y de credencial **no son legibles ni escribibles por otros usuarios** (Linux: modo; Windows: que la ACL no conceda acceso a `Everyone`, `Users` ni `Authenticated Users`). Si lo son, corrige los permisos si es el propietario y, si no puede, se niega a arrancar con un error claro;
+- que la carpeta de estado y la de la credencial **no están en un sistema de ficheros de red** (`GetVolumeInfoAsync`); si lo están, no arranca (SQLite y los bloqueos no son fiables ahí, y otra máquina podría usar la misma credencial) (N3);
+- que no corre como `root`/`SYSTEM` ni elevado, salvo con `--allow-privileged` (§14).
 
 ### 3.2 Tablas
 
-`state.db` en modo WAL, `synchronous=FULL`, `foreign_keys=ON` **(decisión local)**. Migraciones propias numeradas (`SchemaVersion`).
+`state.db` en modo WAL, `synchronous=FULL`, `foreign_keys=ON` y `secure_delete=ON` (lo borrado se sobrescribe, revisión del PR #14, B3) **(decisión local)**. Migraciones propias numeradas (`SchemaVersion`).
 
 ```
 AgentConfig(Key PK, Value)
      -- serverUrls (la principal y las alternativas, ADR-0018), deviceId, deviceName, platform,
-     -- linkedAt, credentialState{None|Active|RelinkRequired|Revoked}, caCertificatePath?,
+     -- linkedAt, credentialState{None|Active|RelinkRequired|Revoked},
      -- uploadBandwidthLimitBytesPerSecond? (de la respuesta de Jobs, backup.md §15.1)
+     -- (la CA propia y su huella viven con la credencial, §7.4, para sobrevivir a una reconstrucción)
 
 JobCopy(JobId PK, Revision, Enabled, Json, ReceivedAt)
      -- copia de la última respuesta de GET /api/backup/device/jobs, con su ETag en AgentConfig
 
-SourceState(JobId, SourceName, ClientPath, RootIdentity?, Baseline{None|Established},
-            LastScanAt?, LastScanComplete, LastProbe{Ok|NotFound|Unsupported|Changed|SuspiciousEmpty|Error},
-            IndexGeneration, PK(JobId, SourceName))
-     -- RootIdentity: (volumen, FileId | st_dev, st_ino) de la raíz del origen al fijar la línea base (§4.7)
+SourceState(JobId, SourcePosition, SourceName, ClientPath, DeviceRootNodeId, RootIdentity?, Baseline{None|Established},
+            LastScanAt?, LastScanComplete, LastFullVerifyAt?, FullVerifyRequired,
+            LastProbe{Ok|NotFound|Unsupported|Changed|SuspiciousEmpty|Error}, IndexGeneration, PK(JobId, SourceName))
+     -- RootIdentity: (GUID o UUID del volumen, FileId o st_ino) de la raíz del origen al fijar la línea base (§4.7)
+     -- DeviceRootNodeId y SourceName: los de la copia del Job con los que se confirmó el índice; si cambian, FullVerifyRequired (§4.12)
      -- IndexGeneration: se incrementa al reconstruir el índice (§3.3)
 
 IndexEntry(JobId, SourceName, RelativePath, Size, MTimeUtc, Sha256, FileIdentity?,
@@ -187,8 +199,11 @@ IndexEntry(JobId, SourceName, RelativePath, Size, MTimeUtc, Sha256, FileIdentity
      -- RelativePath: la del protocolo (con '/'), exacta, sin normalizar (la normalización la hace el servidor)
      -- Confirmed: el servidor la clasificó unchanged, confirmó el link o la subida (created/superseded)
 
-LocalRun(Id PK, JobId, JobRevision, ServerRunId?, Trigger, Phase{Scanning|Planning|Closing|Uploading|Completing|Done|Failed|Cancelled},
+LocalRun(Id PK, JobId, JobRevision, ServerRunId?, Trigger, Kind{Normal|FullVerify|Continuation},
+         Phase{Scanning|Planning|Closing|Uploading|Completing|Done|Failed|Cancelled},
          ScanId, StartedAt, FinishedAt?, EndReason?, Stats json)
+LocalPendingPlan(JobId, Seq, SourceName, RelativePath, Kind{File|Deletion}, Size?, MTimeUtc?, Sha256?, PK(JobId, Seq))
+     -- lo que queda pendiente de una Ejecución que no cupo en planMaxEntries (§4.8, N7)
 LocalRunBatch(LocalRunId, Seq, BatchId, EntryCount, DeletionCount, State{Pending|Accepted}, PK(LocalRunId, Seq))
      -- BatchId se genera y se guarda ANTES de enviar el lote: un reintento usa el mismo (idempotencia de E4)
 LocalRunEntry(LocalRunId, Seq, SourceName, RelativePath, Kind{File|Deletion}, Size?, MTimeUtc?, Sha256?,
@@ -210,7 +225,7 @@ Ningún secreto vive en `state.db` (la credencial está en su almacén, §7.4) s
 
 ### 3.3 Integridad y reconstrucción
 
-- Al arrancar: `PRAGMA quick_check`. Si falla, o la base no se abre, o la migración falla: se renombra `state.db` a `state.db.corrupt-<fecha>` (se conservan las dos últimas), se crea una base nueva, se reconstruye `AgentConfig` desde la credencial (que guarda `deviceId` y las URL, §7.4) y se pide de nuevo la lista de Jobs. **Todas** las fuentes quedan con `Baseline = None` e `IndexGeneration + 1` **(decisión local)**.
+- Al arrancar: `PRAGMA quick_check`. Si falla, o la base no se abre, o la migración falla: se renombra `state.db` a `state.db.corrupt-<fecha>` (se conservan las dos últimas, **propuesta local**), se crea una base nueva, se reconstruye `AgentConfig` desde la credencial (que guarda `deviceId`, las URL y la CA propia, §7.4) y se pide de nuevo la lista de Jobs. **Todas** las fuentes quedan con `Baseline = None` e `IndexGeneration + 1` **(decisión local)**.
 - Un índice perdido o reconstruido **nunca propaga borrados**: sin línea base no hay candidatos a borrado (§4.7). La primera Ejecución tras reconstruir envía todos los ficheros (el prefiltro no tiene datos): el servidor responde `unchanged` a lo que ya tiene, sin transferir nada. Si el plan supera `planMaxEntries`, se reparte entre varias Ejecuciones (§4.8).
 - Si la base es de una versión del esquema **más nueva** que el agente (instalación de una versión anterior), el agente no arranca y lo dice en `status` **(decisión local)**.
 
@@ -234,6 +249,7 @@ Un Job a la vez por Dispositivo **(decisión local)**: el agente ejecuta los Job
 - Por cada entrada, `FsEntry` con tipo, tamaño, `mtime` UTC, atributos e identidad de fichero; ninguna lectura de contenido en esta fase.
 - Un directorio que no se puede listar (permisos, error de E/S) se anota como `client_unreadable` con su ruta relativa, se marca su subárbol como **incompleto** en este escaneo y se sigue con el resto (§4.7: nada de lo que hay debajo se informa como borrado).
 - El escaneo de un origen es **completo** si se recorrió entero sin directorios incompletos; solo un escaneo completo fija o mantiene la línea base.
+- **El agente no se copia a sí mismo** (revisión del PR #14, B3): `ScanEngine` excluye siempre, sin incidencia y sin que los filtros del Job puedan cambiarlo, sus carpetas de estado, configuración, credencial, logs y binarios (`IProcessEnvironment.Paths`), aunque un origen las contenga (por ejemplo, `C:\Users\lucia` o `~`). Lo excluido así tampoco cuenta como borrado. Excluye también los temporales de la restauración (`.dc-restore-*.tmp`, §9) para no subir un fichero a medio escribir (N10).
 
 ### 4.3 Filtros
 
@@ -245,7 +261,7 @@ Los del Job (`include`, `exclude`, `maxFileSizeBytes`, `excludeHidden`) y los de
 
 ### 4.4 Prefiltro y hash
 
-- Prefiltro de ADR-0013: si la entrada del índice está `Confirmed` y tiene el mismo `Size` y el mismo `MTimeUtc` **exactos** (y, si el adaptador la da, la misma identidad de fichero), el fichero **no se lee ni se envía** en el plan **(identidad de fichero: decisión local; detecta un fichero sustituido por otro con el mismo tamaño y fecha)**. La comparación es por igualdad, no por «más nuevo», para que un `mtime` hacia atrás (restauración, reloj desajustado, copia con fecha original) también cuente como cambio.
+- Prefiltro de ADR-0013: si la entrada del índice está `Confirmed` y tiene el mismo `Size` y el mismo `MTimeUtc` **exactos** (y la misma identidad de fichero **solo si** el sistema de ficheros la declara estable, `VolumeInfo.FileIdentityStable`), el fichero **no se lee ni se envía** en el plan **(identidad de fichero: decisión local; detecta un fichero sustituido por otro con el mismo tamaño y fecha)**. En `vfat`/`exFAT` (memorias USB) los inodos cambian en cada montaje: allí no se usa, para no recalcular el hash de todo el disco cada vez que se conecta (revisión del PR #14, B1). La comparación es por igualdad, no por «más nuevo», para que un `mtime` hacia atrás (restauración, reloj desajustado, copia con fecha original) también cuente como cambio.
 - Los demás son **candidatos**: se calcula su SHA-256 en streaming con `IncrementalHash` y un búfer de 1 MiB, en baja prioridad (§6), como mucho `HashParallelism` (1, **propuesta local**) a la vez.
 - **Fichero que cambia mientras se lee**: tras calcular el hash se vuelve a hacer `stat`; si cambió el tamaño o el `mtime`, se repite (como mucho `HashRereadAttempts`, 3, **propuesta local**) y, si sigue cambiando, se omite como `client_file_changing` y se reintenta en la siguiente Ejecución. Si cambia **después** del hash, durante la subida, el servidor responde `460 hash_mismatch` y se sigue el flujo de E4 (§4.8).
 - Un fichero mayor que `limits.maxFileBytes` del servidor se omite como `client_too_large` sin leerlo; uno excluido por `maxFileSizeBytes` del filtro, sin incidencia (§4.3).
@@ -283,8 +299,8 @@ Decisión del usuario: un extraíble no montado se omite con `client_source_not_
    |---|---|---|
    | `NotFound` | La raíz no existe, o la unidad no está montada | No se escanea; `client_source_not_found` (nombre del origen, sin ruta); sin borrados |
    | `Unsupported` | Unidad de red (UNC, letra con `DriveType.Network`, montaje `nfs`/`cifs`/`smb3`/`sshfs`…) | No se escanea; `client_source_unsupported`; sin borrados ([Q100](../research/04-handoff-especificador.md#preguntas-abiertas)) |
-   | `Changed` | La identidad de la raíz (volumen + `FileId`, o `st_dev` + `st_ino`) no es la de la línea base: otro disco en la misma letra o punto de montaje, o la carpeta se borró y se volvió a crear | Se escanea y se envían los ficheros, pero **sin borrados**; `client_source_changed`; la línea base se rehace con el escaneo (si es completo) |
-   | `SuspiciousEmpty` | La raíz existe pero el escaneo no encuentra **ninguna** entrada y la línea base tiene al menos un fichero; o la raíz es un punto de montaje vacío (carpeta de montaje sin volumen) | Sin borrados; `client_source_suspicious_empty`; la línea base no cambia |
+   | `Changed` | La identidad de la raíz no es la de la línea base. Identidad = **GUID o UUID del volumen** (Windows: GUID y número de serie; Linux: UUID del sistema de ficheros resuelto desde `mountinfo` y `/dev/disk/by-uuid`) más el `FileId`/`st_ino` de la raíz cuando el sistema de ficheros lo da estable. Casos: otro disco en la misma letra o punto de montaje (también con el mismo *loop device*), o la carpeta se borró y se volvió a crear (revisión del PR #14, B1) | Se escanea y se envían los ficheros, pero **sin borrados**; `client_source_changed`; la línea base se rehace con el escaneo (si es completo) |
+   | `SuspiciousEmpty` | La raíz existe pero el escaneo no encuentra **ninguna** entrada y la línea base tiene al menos un fichero; o la raíz es un punto de montaje vacío (carpeta de montaje sin volumen) | Sin borrados; `client_source_suspicious_empty`; la línea base no cambia. `status` lo explica: si el origen se vació a propósito, sus ficheros solo se envían a la papelera del servidor **desde la PWA**; el agente nunca lo hará por su cuenta (N14) |
    | `Ok` | Lo demás | Normal |
 
 2. **Candidatos a borrado** (solo con `deleteMode: propagate` en la copia del Job): entradas del índice `Confirmed` de ese origen que **no** se vieron en un escaneo **completo** con sonda `Ok`, **y** cuyo `StatAsync` da «no existe» justo antes de enviar el lote (comprobación final, para no borrar algo que reapareció). No son candidatos:
@@ -303,9 +319,9 @@ Los renombrados no se detectan (E4): la ruta nueva va como fichero nuevo (normal
 Sigue el [protocolo §4](protocolo-backup.md#4-endpoints) con [`DeviceCloud.Client`](cliente-dotnet.md):
 - **Apertura**: `POST /api/backup/runs {jobId, trigger}` (`manual` si viene de `runRequested` o de `run-now`). Si responde `resumed: true`, el agente continúa por la fase del servidor (`GET /api/backup/runs/{id}`) y por su `LocalRun`; si su `LocalRun` no corresponde (otro `runId`), descarta el local y empieza el plan en esa Ejecución.
 - **Lotes**: de `min(limits.batchMaxEntries, 1000)` entradas y por debajo de `batchMaxBytes`; cada `batchId` (UUID v4) se **guarda antes** de enviarlo, y un reintento reenvía el mismo lote con el mismo `batchId` (E4 devuelve la respuesta guardada). `409 batch_id_reused` no debería ocurrir: si ocurre, el lote local se rehace con otro `batchId` y se registra un error del agente.
-- **Plan demasiado grande**: si los candidatos más los borrados superan `limits.planMaxEntries`, el agente envía en esta Ejecución los primeros `planMaxEntries` ficheros en un orden estable (por origen y ruta) **sin borrados**, la completa y pide una Ejecución de continuación en cuanto termine (contando en el límite diario de 10) **(decisión local)**.
+- **Plan demasiado grande**: si los candidatos más los borrados superan `limits.planMaxEntries`, el agente envía en esta Ejecución los primeros `planMaxEntries` ficheros en un orden estable (por origen y ruta) **sin borrados**, guarda **en `LocalPendingPlan` todo lo que queda** (ficheros con su hash y borrados), la completa y abre una Ejecución de continuación en cuanto termine (contando en el límite diario de 10). La continuación envía lo pendiente sin volver a escanear (si `LocalPendingPlan` se pierde, la siguiente Ejecución hace un escaneo completo). Si solo quedan borrados, se envían repartidos en lotes de la misma Ejecución, como cualquier plan; nunca hay una Ejecución vacía ni un bucle de continuaciones: una continuación que no avanza (0 entradas aceptadas) no abre otra **(decisión local, revisión del PR #14, N7)**.
 - **Cierre**: `POST …/plan/close` con los totales enviados. Con `202` repite con espera de 1–5 s (`Retry-After` si lo hay). Con `409 plan_incomplete` reenvía los lotes que falten según `received`. Con `507 quota_exceeded`, la Ejecución ya está `failed`: anota `missingBytes` en `status` y no reintenta hasta la siguiente pauta.
-- **Subidas**: las entradas `upload` (y las que lista `GET …/uploads` tras `convertedToUpload`) con como mucho `min(limits.maxConcurrentUploads, 4)` a la vez, trozos de `min(limits.maxPatchBytes, 32 MiB)` (**propuesta local**) y el límite de ancho de banda del Dispositivo (§6). El contenido se vuelve a leer del disco al subir: si cambió, el servidor responde `460`.
+- **Subidas**: las entradas `upload` (y las que lista `GET …/uploads` tras `convertedToUpload`) con como mucho `min(limits.maxConcurrentUploads, 4)` a la vez, trozos de `min(limits.maxPatchBytes, 32 MiB, límite de ancho de banda × 60 s)` (**propuesta local**; con un límite, un `PATCH` nunca tarda más de unos 60 s, por debajo del tiempo sin progreso del cliente, N14; como mínimo 256 KiB) y el límite de ancho de banda del Dispositivo (§6). El contenido se vuelve a leer del disco al subir: si cambió, el servidor responde `460`.
 - **`460 hash_mismatch`**: recalcula el hash y llama a `replan`; con `skipped`/`file_changing`, la deja para la siguiente Ejecución.
 - **Errores de subida**: `429` y `503` con `Retry-After`; `410 upload_gone` descarta; `404` del recurso caducado crea otro con el mismo `uploadId` desde 0; `409 upload_in_progress` reanuda en la `Location`; respuesta perdida del último `PATCH` → `GET /api/uploads/{uploadId}` y, si hace falta, `finalize`.
 - **Fin**: `POST …/complete` con las incidencias `client_*` (como mucho 1000, las primeras por orden de aparición; el resto solo se cuentan en el log). Ante un fallo propio irrecuperable (p. ej. el estado local corrupto a mitad de una Ejecución), `cancel` con `failed: true`.
@@ -350,26 +366,36 @@ ADR-0031 (como ADR-0011): el escaneo es la fuente de verdad y el `FileSystemWatc
 - Un escaneo parcial **nunca** fija la línea base ni produce borrados fuera de los directorios sucios listados enteros.
 - El observador no dispara Ejecuciones: la pauta manda.
 
+### 4.12 Reconciliación del índice con el servidor
+
+Decisión del usuario U4 (2026-11-09, revisión del PR #14, B2): el índice puede desviarse del servidor (un fichero enviado a la papelera desde la PWA sigue `Confirmed` en el agente y nunca se volvería a subir; un destino nuevo no tiene nada). Por eso, además del prefiltro, el agente hace una **Ejecución de reconciliación** (`LocalRun.Kind = FullVerify`) de un origen:
+- **cada `FullVerifyInterval` (7 días, decisión del usuario)** desde su última reconciliación (`SourceState.LastFullVerifyAt`);
+- **siempre que cambie el `deviceRootNodeId` del Job o el nombre del origen** en la copia de los Jobs (`SourceState.DeviceRootNodeId`, `SourceName` frente a la misma posición y el mismo `ClientPath`; `FullVerifyRequired`). Un cambio de `ClientPath` es otro origen: empieza sin línea base (§4.7).
+
+En la reconciliación, el agente envía el **plan completo** del origen: cada fichero del escaneo, con el tamaño y el `mtime` del escaneo y el **hash del índice** si el prefiltro dice que no cambió (sin releer el fichero), o el recalculado si cambió. El servidor responde por entrada como siempre: `unchanged` para lo que tiene, `link` para lo que el usuario ya tiene en otra ruta (sin transferir: es el caso normal cuando cambia el destino) y `upload` para lo que falta; las subidas releen el fichero (y un hash del índice desfasado acaba en `460` y `replan`). Los borrados siguen las reglas de §4.7. Un plan completo mayor que `planMaxEntries` sigue la regla de continuación de §4.8. Al cerrar con `200`, `LastFullVerifyAt = ahora` y `FullVerifyRequired = false`. Un cambio de nombre del origen mueve sus entradas del índice al nombre nuevo antes de enviar **(decisión local)**.
+
 ## 5. Pauta y condiciones
 
 - **Consulta de Jobs**: al arrancar, cada `JobsPollInterval` (5 min, **propuesta local**; en Android es la periodicidad de WorkManager) y al terminar cada Ejecución, con `If-None-Match`. La copia se guarda en `JobCopy`; sin red, el agente sigue con la última copia.
-- **Pauta `interval`**: la siguiente Ejecución vence `intervalMinutes` después del **inicio** de la última Ejecución terminada del Job (o del alta del Job en el agente); se mide con el reloj monotónico mientras el proceso vive y con el reloj de pared entre arranques.
+- **Pauta `interval`**: la siguiente Ejecución vence `intervalMinutes` después del **inicio** de la última Ejecución terminada del Job (o del alta del Job en el agente). Los vencimientos se calculan con el **reloj de pared** (o `CLOCK_BOOTTIME` en Linux, que cuenta el tiempo de suspensión), nunca con el monotónico, que se para mientras el equipo está suspendido. El monotónico solo sirve para **detectar** saltos del reloj de pared, descontando el tiempo suspendido (revisión del PR #14, N8) **(decisión local)**.
 - **Pauta `cron`**: cron simple de 5 campos evaluado en la zona `timeZone` del Job (IANA; .NET la resuelve en Windows con ICU). Un disparo perdido (equipo apagado, sesión cerrada) se recupera **una sola vez** al volver, no uno por cada disparo perdido **(decisión local)**.
-- **`runRequested`**: abre una Ejecución `manual` en cuanto la ve, salvo que ya haya una del mismo Job en curso (el servidor limpia la marca al abrirla, backup.md §6.3).
+- **`runRequested`**: abre una Ejecución `manual` en cuanto la ve, salvo que ya haya una del mismo Job en curso (el servidor limpia la marca al abrirla, backup.md §6.3). Como `run-now`, es una orden explícita del usuario: **salta las condiciones** de «solo Wi-Fi» y «solo cargando» **(decisión del agente, revisión del PR #14, N14)**. La PWA lo dice junto al botón «Ejecutar ahora».
+- **Reconciliación**: además vence una Ejecución de reconciliación de un origen cada 7 días o cuando cambian su destino o su nombre (§4.12); sigue las condiciones como cualquier Ejecución de la pauta.
 - **Condiciones** (decisión del usuario): «solo Wi-Fi» = conexión **no medida** (Ethernet o Wi-Fi no medida); «solo cargando» = **enchufado** a la corriente. Si el sistema no da el dato (`Unknown`), la condición se considera **cumplida**. Se comprueban antes de abrir la Ejecución y cada `ConditionRecheckInterval` (60 s, **propuesta local**) durante las subidas: si dejan de cumplirse, el agente **pausa** las transferencias (no cancela la Ejecución) y continúa al volver a cumplirse. Si la pausa supera el `runInactivityMinutes` del servidor, la Ejecución acaba `abandoned` y la siguiente continúa.
 - Un Job desactivado, borrado o con `job_disabled`/`job_target_unavailable`/`job_not_authorized` no se ejecuta; se vuelve a mirar en la siguiente consulta.
 
 ## 6. Recursos: prioridad y ancho de banda
 
 - **Baja prioridad siempre** (decisión del usuario): el proceso en segundo plano entra en modo de baja prioridad de CPU y E/S al arrancar (§2.4). El CLI no, salvo cuando ejecuta una orden en primer plano (§8.2), que también entra.
-- **Límite de subida por Dispositivo** (decisión del usuario): opcional, lo fija el propietario en la PWA ([backup.md §15.1](backup.md#151-ajustes-del-dispositivo-límite-de-ancho-de-banda)) y llega en la respuesta de Jobs. El agente lo aplica con un limitador de cubo de fichas compartido por todas las subidas tus (bytes del cuerpo de los `PATCH`) con ráfaga de 1 s **(decisión local)**. Las descargas de la restauración no se limitan. El servidor no lo aplica: es para no saturar la conexión de casa **(decisión local)**.
+- **Límite de subida por Dispositivo** (decisión del usuario): opcional, lo fija el propietario en la PWA ([backup.md §15.1](backup.md#151-ajustes-del-dispositivo-límite-de-ancho-de-banda)) y llega en la respuesta de Jobs. El agente lo aplica con un limitador de cubo de fichas compartido por todas las subidas tus (bytes del cuerpo de los `PATCH`) con ráfaga de 1 s **(decisión local)**. Las descargas de la restauración no se limitan. El límite **lo aplica solo el agente**, para no saturar la conexión de casa; el servidor no limita el ancho de banda **(decisión del agente, no del usuario; revisión del PR #14, D4)**.
 - **Límites del servidor**: el canal HTTP lleva un presupuesto propio por debajo de los límites que publica `GET /api/backup/protocol` (§13).
 
 ## 7. Credencial y sesión
 
 ### 7.1 Vinculación
 
-`devicecloud-agent link <url> <código> [--name <nombre>] [--alt-url <url>…] [--ca-cert <fichero>]`:
+`devicecloud-agent link <url> [<código>] [--name <nombre>] [--alt-url <url>…] [--ca-cert <fichero>]`:
+0. Si se omite el código, lo pide por la **entrada estándar** sin eco, para que no quede en la línea de órdenes del proceso (`/proc/<pid>/cmdline`, lista de procesos) ni en el historial de la consola (revisión del PR #14, N11). Es la forma recomendada en la ayuda y en la PWA; el instalador de Windows lo pasa por la entrada estándar.
 1. Valida la URL: solo `https` (salvo `http` a la dirección de *loopback*, para pruebas) **(decisión local)**; sin credenciales ni fragmento en la URL.
 2. `POST /connect/token` con el grant de vinculación (`urn:devicecloud:params:oauth:grant-type:device_link_code`, `client_id=devicecloud-agent`, `link_code`, `device_name` = `--name` o el nombre del equipo, `platform` = `windows` o `linux`) ([identity.md §6.6](identity.md#66-vinculación-de-dispositivos)).
 3. Guarda la credencial (§7.4) **antes** de cualquier otra cosa; después `deviceId` y las URL en `AgentConfig`.
@@ -377,14 +403,16 @@ ADR-0031 (como ADR-0011): el escaneo es la fuente de verdad y el `FileSystemWatc
 - `400 invalid_grant`: código inválido, caducado o usado (o, en una revinculación, Dispositivo que ya no está en `relink_required`). El agente no distingue y lo dice así.
 - **Respuesta perdida** (corte tras canjear): el código ya está usado y el Dispositivo queda `active` con una credencial que nadie tiene. El agente lo detecta (timeout o error de red tras enviar) y explica en `status` y en la salida: «Si el equipo aparece en la PWA, pulsa "Este equipo no llegó a conectarse" y revincúlalo con un código nuevo» (Q69, issue 0135).
 - **Revinculación** (Q34): el mismo comando con un código de revinculación; el servidor fija el `Device` y se conservan `deviceId`, `DeviceRoot`, Jobs e historial. El estado local se conserva si el `deviceId` devuelto es el mismo; si es otro (código normal en un equipo que ya estaba vinculado), el agente avisa, borra el índice y empieza sin línea base **(decisión local)**.
-- `--ca-cert`: certificado de una CA propia (perfil LAN de ADR-0018, p. ej. mkcert) que se añade como raíz de confianza **solo** para estas URL; se copia a la carpeta de configuración con permisos privados. No hay opción para desactivar la validación TLS **(decisión local)**.
+- `--ca-cert`: certificado de una CA propia (perfil LAN de ADR-0018, p. ej. mkcert) que se añade como raíz de confianza **solo** para estas URL; se copia como `ca.pem` junto a la credencial, con permisos privados, y su huella SHA-256 se guarda **en la credencial** (§7.4): así sobrevive a una reconstrucción de `state.db` y un `ca.pem` cambiado por otro no se acepta (N11). No hay opción para desactivar la validación TLS **(decisión local)**.
 
 ### 7.2 Refresco rotatorio, gracia y persistencia atómica
 
 La credencial es el refresh token rotatorio de la Sesión `Device` ([identity.md §6.5](identity.md#65-sesiones-y-refresh-rotatorio-con-detección-de-reutilización)); el access token (15 min) solo vive en memoria. Reglas:
 - **Un solo refrescador**: solo el propietario del estado refresca (§8.2); dentro del proceso, un `SemaphoreSlim` serializa los refrescos.
-- **Persistir antes de usar**: al recibir R2, se guarda con `ICredentialStore.SaveAsync` (temporal + `fsync` + renombrado atómico) **antes** de usar el access token nuevo o de soltar el semáforo. Si el guardado falla (disco lleno, permisos), el proceso se detiene con error: no sigue con un R2 que no podría recuperar.
-- **Timeout y gracia** (regla de identity.md §6.5): cada petición de refresco tiene `TokenRequestTimeout` (4 s, **propuesta local**, menor que la gracia de 10 s de `DeviceRefreshReuseLeeway`). Si se cancela por timeout, **se descarta** cualquier respuesta tardía (el `HttpClient` se cancela y su respuesta no se lee) y se reintenta **con el mismo R1** mientras quede gracia desde el primer envío (como mucho 2 reintentos dentro de 9 s). Nunca se usa un refresh de una respuesta tardía.
+- **Persistir antes de usar**: al recibir R2, se guarda con `ICredentialStore.SaveAsync` (temporal + `fsync` + renombrado atómico) **antes** de usar el access token nuevo o de soltar el semáforo. Si el guardado falla (disco lleno, permisos), el agente **conserva R2 en memoria** (es la única copia válida: R1 ya está canjeado), **no hace ninguna otra petición** al servidor y **reintenta el guardado** con espera exponencial (1 s, 2 s… hasta 5 min, **propuesta local**), con un `StatusNote` de error; al conseguirlo, sigue. Si el proceso muere antes, se pierde R2 y se aplica la regla del corte de luz (más abajo) (revisión del PR #14, N4).
+- **Conectividad antes de refrescar** (N5): antes de presentar un refresh, el agente comprueba que el servidor responde con una petición barata y sin efectos (`GET /.well-known/openid-configuration`, sin credencial). Si no responde, no gasta el refresh: espera con *backoff*.
+- **Fallo de conexión frente a timeout** (N5): si la petición de refresco **no llegó a salir** (conexión rechazada, DNS, TLS fallido antes de enviar el cuerpo), no consume la gracia ni cuenta como intento: se reintenta con el mismo R1 cuando vuelva la conexión, sin límite de tiempo. Solo un **timeout después de enviar** la petición abre la ventana de gracia.
+- **Timeout y gracia** (regla de identity.md §6.5): cada petición de refresco tiene `TokenRequestTimeout` (4 s, **propuesta local**, menor que la gracia de 10 s de `DeviceRefreshReuseLeeway`). Si se cancela por timeout después de enviarla, **se descarta** cualquier respuesta tardía (el `HttpClient` se cancela y su respuesta no se lee) y se reintenta **con el mismo R1** mientras quede gracia desde el primer envío (como mucho 2 reintentos dentro de 9 s, **propuesta local**). Nunca se usa un refresh de una respuesta tardía.
 - **Sin gracia**: si los reintentos agotan la gracia, el agente espera con *backoff* y lo intenta más tarde con R1. Si el primer intento llegó al servidor y rotó, ese canje tardío se considera reutilización: `invalid_grant` y el Dispositivo pasa a `relink_required` (aceptado: es el mismo resultado que un corte entre recibir y guardar).
 - **Corte de luz entre recibir y guardar R2**: al volver, el agente presenta R1. Dentro de la gracia (arranque muy rápido) el servidor lo trata como reintento; fuera, `invalid_grant` → `relink_required`. El agente lo muestra en `status` y en el log con el flujo de revinculación de Q34/Q69: «Revincula este equipo desde la PWA (Dispositivos → Revincular) y ejecuta `devicecloud-agent link <url> <código>`».
 - **`invalid_grant` o `401` tras refrescar**: `credentialState = RelinkRequired` (o `Revoked` si el refresco responde que el Dispositivo está revocado: el servidor no lo distingue, así que el agente dice «revocado o pendiente de revincular»), se detienen todas las peticiones al servidor (también la consulta de versiones de §10, que necesita sesión), y se espera a una orden `link`. Sin bucles de reintento contra `/connect/token`.
@@ -396,10 +424,11 @@ La credencial es el refresh token rotatorio de la Sesión `Device` ([identity.md
 - `--revoke`: el Dispositivo queda revocado (no se puede revincular; un vínculo nuevo crea otro `Device`).
 - `--local-only` (sin red, o si el servidor no responde): borra la credencial local y avisa de que en la PWA el Dispositivo seguirá activo hasta que se fuerce la revinculación o se revoque.
 - Antes de desvincular, cancela la Ejecución en curso (`cancel` con `reason: "user_stopped"`).
+- **Respuesta perdida** (N6): `unlink` no se reintenta a ciegas. Si se pierde la respuesta y el agente vuelve a llamar, un `401` (su Sesión ya está revocada) o un `409 device_not_active` significan que la primera llamada se aplicó: cuentan como **éxito** y se borra el estado local igual.
 
 ### 7.4 Almacén de secretos
 
-`StoredCredential` = {`refreshToken`, `deviceId`, `serverUrls`, `issuedAt`, `formatVersion`}. Windows: blob DPAPI de usuario con entropía adicional fija del producto (impide que otro programa del mismo usuario lo descifre «por casualidad», no a un atacante con su sesión; documentado). Linux: JSON en claro protegido por permisos 0600 y carpeta 0700 (sin llavero del sistema en el MVP, decisión del usuario). Nunca se escribe en el log, en `state.db`, en la salida del CLI ni en mensajes de error; el canal HTTP redacta `refresh_token`, `access_token`, `link_code` y `Authorization` de cualquier traza (§14).
+`StoredCredential` = {`refreshToken`, `deviceId`, `serverUrls`, `caCertificateSha256?`, `machineId`, `issuedAt`, `formatVersion`}. **`machineId`** (`/etc/machine-id` o `MachineGuid`) se fija al vincular; si al cargarla no coincide con el de la máquina, el agente **se niega a usarla** (no hace ninguna petición) y pide revincular: así una carpeta de perfil copiada a otro equipo, o restaurada desde una copia, no comparte credencial con el original (revisión del PR #14, N3). Windows: blob DPAPI de usuario con entropía adicional fija del producto (impide que otro programa del mismo usuario lo descifre «por casualidad», no a un atacante con su sesión; documentado). Linux: JSON en claro protegido por permisos 0600 y carpeta 0700 (sin llavero del sistema en el MVP, decisión del usuario). Nunca se escribe en el log, en `state.db`, en la salida del CLI ni en mensajes de error; el canal HTTP redacta `refresh_token`, `access_token`, `link_code` y `Authorization` de cualquier traza (§14).
 
 ## 8. CLI
 
@@ -407,21 +436,22 @@ La credencial es el refresh token rotatorio de la Sesión `Device` ([identity.md
 
 | Orden | Qué hace | Necesita servidor |
 |---|---|---|
-| `devicecloud-agent link <url> <código> [--name] [--alt-url…] [--ca-cert]` | Vincula o revincula (§7.1) | Sí |
-| `devicecloud-agent status [--json]` | Dispositivo y servidor, estado de la credencial, proceso en segundo plano en marcha o no, Jobs con su pauta, próxima Ejecución, última Ejecución y su resultado, orígenes (existen, no admitidos, sospechosos), avisos (`StatusNote`: actualización, `426`, `relink_required`, desfase de reloj, permisos), ruta del log | No (lee el estado local; con `--refresh` pide al propietario que consulte el servidor) |
+| `devicecloud-agent link <url> [<código>] [--name] [--alt-url…] [--ca-cert]` | Vincula o revincula (§7.1); sin código, lo pide por la entrada estándar | Sí |
+| `devicecloud-agent status [--json]` | Dispositivo y servidor, estado de la credencial, proceso en segundo plano en marcha o no, Jobs con su pauta, próxima Ejecución, última Ejecución y su resultado, orígenes (existen, no admitidos, cambiados, sospechosos; para `SuspiciousEmpty`, la explicación de §4.7), próxima reconciliación, avisos (`StatusNote`: actualización, `426`, `relink_required`, desfase de reloj, permisos), ruta del log | No (lee el estado local; con `--refresh` pide al propietario que consulte el servidor) |
 | `devicecloud-agent unlink [--revoke] [--local-only] [--disable-startup]` | §7.3 | Sí (salvo `--local-only`) |
 | `devicecloud-agent run-now [<nombre del Job>] [--wait]` | Abre ya una Ejecución `manual` de un Job (o de todos), sin esperar a la pauta ni a las condiciones de red y energía (es una orden explícita del usuario) **(decisión local)**; con `--wait`, muestra el progreso hasta el final | Sí |
 | `devicecloud-agent restore …` | §9 | Sí |
 | `devicecloud-agent run --background` | Proceso en segundo plano (lo usan la tarea programada y la unidad de systemd) | Sí |
 | `devicecloud-agent startup enable\|disable` | Registra o quita el arranque automático (lo usa el instalador) | No |
+| `devicecloud-agent version` | Versión, plataforma y **clave pública de minisign** con la que se firman los paquetes (§10), para compararla con la de la PWA y la documentación | No |
 
-Sin `--password`, sin opciones que lean secretos de variables de entorno ni de la línea de órdenes salvo el código de vinculación (de un solo uso y 10 min; queda en el historial de la consola: se documenta) **(decisión local)**.
+Sin `--password`, sin opciones que lean secretos de variables de entorno. El código de vinculación se puede pasar en la línea de órdenes (de un solo uso y 10 min), pero lo recomendado es omitirlo y escribirlo cuando lo pida (§7.1) **(decisión local)**.
 
 ### 8.2 Coordinación sin puerto: bloqueo de instancia y cola de órdenes
 
 No hay puerto ni *socket* local (ADR-0031) **(mecanismo: decisión local)**:
-- **Bloqueo de instancia** (`agent.lock`, §2.4): como mucho un propietario del estado por usuario y equipo. Dos instancias del proceso en segundo plano (p. ej. dos sesiones de Windows del mismo usuario, o la unidad de systemd y una ejecución a mano) → la segunda sale con «ya hay un agente en marcha» y código 3, sin tocar nada.
-- **Órdenes**: el CLI escribe una fila en `LocalCommand` y **toca** el fichero `commands.signal`; el propietario lo observa (y además consulta la tabla cada 5 s) y ejecuta la orden. El CLI muestra `Progress` leyendo la tabla y termina con su `Result`. `Ctrl+C` en el CLI pasa la orden a `Cancelled` y el propietario la para en un punto seguro.
+- **Bloqueo de instancia** (`agent.lock`, junto a la credencial, §3.1): como mucho un propietario del estado por credencial. Si `run --background` encuentra el bloqueo ocupado (otra sesión de Windows del mismo usuario, la unidad de systemd y una ejecución a mano, o un CLI que ejecuta una orden en primer plano), **no sale: espera**, sin tocar nada, y vuelve a intentarlo cada `InstanceLockPollInterval` (30 s, **propuesta local**); así, cuando el CLI termina o la otra sesión se cierra, el agente toma el relevo sin que nadie lo relance (revisión del PR #14, N2). Un **CLI** que encuentra el bloqueo ocupado y no puede encolar su orden sale con «ya hay un agente en marcha» y código 3.
+- **Órdenes**: el CLI escribe una fila en `LocalCommand` y **toca** el fichero `commands.signal`; el propietario lo observa (y además consulta la tabla cada 5 s, **propuesta local**) y ejecuta la orden. El CLI muestra `Progress` leyendo la tabla y termina con su `Result`. `Ctrl+C` en el CLI pasa la orden a `Cancelled` y el propietario la para en un punto seguro.
 - **Sin proceso en segundo plano**: el CLI intenta tomar el bloqueo. Si lo consigue, ejecuta la orden **él mismo en primer plano** (con la misma lógica y el mismo estado) y suelta el bloqueo al terminar. Así `link`, `restore` o `run-now --wait` funcionan aunque el agente no esté arrancado.
 - Solo el propietario usa la credencial: nunca hay dos procesos refrescando el mismo refresh token (lo que el servidor vería como reutilización).
 
@@ -434,26 +464,29 @@ No hay puerto ni *socket* local (ADR-0031) **(mecanismo: decisión local)**:
 Decisión del usuario (ADR-0032): **por CLI**, **solo desde los `DeviceRoot` de ese Dispositivo**, de **cualquier Versión**; **no sobrescribe por defecto**; `--overwrite` mueve el fichero reemplazado a la papelera del sistema si es posible; lo restaurado no cuenta como cambio si el hash coincide.
 
 ```
-devicecloud-agent restore <ruta> [--root <nombre>] [--version <id>] [--at <fecha>]
+devicecloud-agent restore <ruta> [--root <nombre>] [--version <id>] [--at <fecha>] [--include-trash]
                           [--to <carpeta> | --in-place] [--overwrite] [--dry-run] [--list]
 ```
+
+- `--include-trash` (decisión del usuario U2, 2026-11-09, revisión del PR #14): lista y descarga, **en solo lectura**, también lo que está en la papelera dentro de los `DeviceRoot` del Dispositivo (marcado como «en la papelera» en `--list`), sin sacarlo de ella en el servidor. Si en la misma ruta hay un Nodo activo y otro en la papelera, el de la papelera recibe ` (n)` al escribirse, como cualquier colisión.
 
 - `<ruta>`: ruta en el servidor **relativa al `DeviceRoot`** (`Documentos/2025/informe.pdf`, `Documentos`), con `/`. `--root` elige el `DeviceRoot` por nombre o Espacio si el Dispositivo tiene más de uno (un Job en un Espacio compartido); si hay varios y no se indica, error de uso con la lista.
 - `--list`: lista el contenido (o las Versiones de un fichero) sin restaurar nada.
 - `--version <id>`: una Versión concreta de un `File` (las de `--list`). `--at <fecha>`: para cada `File`, la Versión que era la actual en esa fecha ([backup.md §15.4](backup.md#154-restauración-desde-el-agente)). Por defecto, la Versión actual.
-- **Destino**: `--to <carpeta>`; si no se indica, una carpeta **nueva** `DeviceCloud-Restore-<aaaammdd-hhmmss>` en la carpeta actual. `--in-place` restaura en la ruta local del origen del que salió (mapeo `<Origen>/<ruta>` → `ClientPath` del origen en la copia actual del Job; si el origen ya no existe en ningún Job, error).
+- **Destino**: `--to <carpeta>`; si no se indica, una carpeta **nueva** `DeviceCloud-Restore-<aaaammdd-hhmmss>` en la carpeta actual. `--in-place` restaura en la ruta local del origen del que salió (mapeo `<Origen>/<ruta>` → `ClientPath` del origen en la copia actual del Job; si el origen ya no existe en ningún Job, error). Una restauración `--in-place` **se serializa** con las Ejecuciones del mismo Job: no empieza mientras haya una en curso, y la pauta no abre otra del Job hasta que termine (N10).
+- **Destino escribible por otros**: el agente rechaza una carpeta destino (o una carpeta ya existente de la ruta) que otros usuarios puedan escribir (Linux: modo o ACL con escritura para grupo u otros sin el bit *sticky* del propietario; Windows: ACL con escritura para `Everyone`, `Users` o `Authenticated Users`), porque otro usuario podría cambiar sus carpetas por enlaces entre medias (N9).
 - **Lo que ya existe**: sin `--overwrite`, se **salta** (anotado `exists`), salvo que tenga ya el mismo hash, que cuenta como restaurado. Con `--overwrite`, el fichero existente va a la **papelera del sistema** (`ITrashBin`); si no hay papelera disponible (unidad sin papelera, otro sistema de ficheros), se renombra a `<nombre>.dc-replaced-<aaaammdd-hhmmss>` junto al original y se anota: nunca se pierde el fichero reemplazado **(decisión local)**.
 - `--dry-run`: muestra lo que haría (restaurados, saltados, sobrescritos) sin escribir.
 
 **Escritura segura** (decisión local, amenazas de §14):
 1. Cada segmento del nombre del servidor se **sanea** para el sistema local con las reglas del ZIP de E5 ([storage.md §12.5](storage.md#125-descarga-de-carpetas-en-zip)): en Windows se sustituyen por `_` `\ / : * ? " < > |` y los de control, se quitan puntos y espacios finales y se antepone `_` a los nombres reservados (`CON`, `NUL`, `COM1`…); en Linux solo `/` y NUL (que el servidor ya prohíbe). `.` y `..` nunca son nombres válidos. Dos nombres que colisionan tras sanear reciben ` (n)`. Todo cambio de nombre se anota.
 2. La ruta final se calcula con `Path.GetFullPath` y se comprueba que **empieza por la carpeta destino** seguida de un separador; si no, el elemento se rechaza (`path_outside_destination`) y se audita en el log como posible ataque.
-3. Ninguna carpeta entre la carpeta destino y el fichero puede ser un enlace simbólico, *junction* o punto de montaje (`IsReparsePointOrSymlinkAsync` en cada nivel, también las que ya existían): si lo es, el elemento se rechaza (`reparse_point_in_path`). Las carpetas se crean sin seguir enlaces.
-4. El contenido se descarga a un **temporal en la misma carpeta**, se verifica que su SHA-256 es el de la Versión (si no, se reintenta una vez y después `hash_mismatch`), se fija su `mtime` a la `SourceMTime` de la Versión ([Q102](../research/04-handoff-especificador.md#preguntas-abiertas)) y se mueve al nombre final de forma atómica (`CommitTempAsync`; con `replace` solo si se movió antes el existente a la papelera). Un corte deja como mucho el temporal, que se borra en la siguiente ejecución.
-5. **Índice**: si la ruta restaurada está dentro de un origen de un Job, se actualiza su `IndexEntry` con el tamaño, el `mtime` y el hash **solo si** el hash coincide con la **Versión actual** del servidor (lo restaurado ya está en el servidor: `Confirmed`). Si es una Versión anterior, el índice no se toca y el siguiente backup lo envía como cambio (normalmente `link`, que E2 guarda como no actual por su fecha) ([Q102](../research/04-handoff-especificador.md#preguntas-abiertas)).
+3. Ninguna carpeta entre la carpeta destino y el fichero puede ser un enlace simbólico, *junction* o punto de montaje, y la comprobación **no tiene ventana de carrera** (revisión del PR #14, N9): la ruta se recorre con **manejadores de carpeta** abiertos desde la carpeta destino, sin seguir enlaces (`openat` con `O_NOFOLLOW | O_DIRECTORY` en Linux; manejadores con `FILE_FLAG_OPEN_REPARSE_POINT` en Windows, que se comprueban y se **mantienen abiertos** mientras se escribe debajo), y las carpetas que faltan se crean relativas a esos manejadores. Si un nivel es un enlace, el elemento se rechaza (`reparse_point_in_path`).
+4. El contenido se descarga a un **temporal en la misma carpeta**, creado con `O_CREAT | O_EXCL | O_NOFOLLOW` (o su equivalente) con el nombre `.dc-restore-<aleatorio>.tmp`, que el escaneo excluye (§4.2). Se verifica que su SHA-256 es el de la Versión (si no, se reintenta una vez y después `hash_mismatch`), se fija su `mtime` a la `SourceMTime` de la Versión ([Q102](../research/04-handoff-especificador.md#preguntas-abiertas)) y se mueve al nombre final de forma atómica dentro del mismo manejador de carpeta (`CommitTempAsync`; con `replace` solo si se movió antes el existente a la papelera). Un corte deja como mucho el temporal, que se borra en la siguiente ejecución.
+5. **Índice**: si la ruta restaurada está dentro de un origen de un Job, su `IndexEntry` queda `Confirmed` con el tamaño, el `mtime` y el hash de lo restaurado **siempre que el hash coincida con el de la Versión restaurada** (que ya está en el servidor), sea la actual o una anterior: así el siguiente backup no lo trata como cambio ni crea una Versión duplicada (revisión del PR #14, N12; [Q102](../research/04-handoff-especificador.md#preguntas-abiertas)). Si se restauró en su sitio una Versión anterior, en el servidor la actual sigue siendo la más reciente y en el equipo queda la anterior hasta que el fichero cambie; la reconciliación de §4.12 lo vuelve a enviar como `link`, que no crea nada nuevo (misma Versión, mismo Blob y misma fecha).
 - **Reanudable**: la orden guarda su plan en `RestoreItem`; si se interrumpe, `restore` con los mismos argumentos continúa (lo hecho se reconoce por el hash).
 - **Límites**: como mucho 4 descargas a la vez y el límite de peticiones de restauración del servidor (§13); páginas de 1000 entradas.
-- **Qué no se restaura**: Nodos en la papelera ([Q103](../research/04-handoff-especificador.md#preguntas-abiertas): se restauran antes desde la PWA), ni nada fuera de los `DeviceRoot` del Dispositivo (`404`). Los permisos y atributos extendidos no se guardaron, así que no se restauran.
+- **Qué no se restaura**: nada fuera de los `DeviceRoot` del Dispositivo (`404`); lo que está en la papelera, solo con `--include-trash` ([Q103](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Los permisos y atributos extendidos no se guardaron, así que no se restauran.
 
 ## 10. Actualización y compatibilidad
 
@@ -461,22 +494,29 @@ Decisión del usuario: como el APK de ADR-0010; el servidor sirve los instalador
 - El agente envía su versión en cada petición del protocolo con la cabecera `DeviceCloud-Agent: devicecloud-agent-pc/<versión> (<windows|linux>; <x64|arm64>)` ([protocolo-backup.md §8.2](protocolo-backup.md#82-versión-del-agente)).
 - Al arrancar y cada `UpdateCheckInterval` (24 h, **propuesta local**) consulta `GET /api/agent-releases` ([backup.md §15.3](backup.md#153-catálogo-de-versiones-y-paquetes-del-agente)). Si la versión publicada para su plataforma es mayor que la suya (SemVer), deja un `StatusNote` «Hay una versión nueva (x.y.z): descárgala desde la PWA (Dispositivos → Instalar el agente)» y lo escribe en el log una vez al día. La PWA lo muestra con los datos que guarda el servidor (`updateAvailable`).
 - **`426 protocol_unsupported`** en cualquier petición: el agente **deja de sincronizar** (no abre Ejecuciones ni sube), deja un `StatusNote` de error con `minimum`/`current` y sigue consultando solo el catálogo de versiones (que no exige la cabecera de protocolo) para poder decir qué versión instalar. Código de salida 5 en el CLI.
-- El agente **no descarga ni ejecuta** instaladores. La integridad la comprueba el usuario o el instalador: la PWA muestra el SHA-256 y el `install.sh` de Linux comprueba el que le pasa el usuario (`--sha256`, §11.2); la firma de los paquetes es [Q98](../research/04-handoff-especificador.md#preguntas-abiertas).
+- El agente **no descarga ni ejecuta** instaladores.
+- **Firma con minisign** (decisión del usuario U3, 2026-11-09, revisión del PR #14; resuelve [Q98](../research/04-handoff-especificador.md#preguntas-abiertas)): cada paquete (MSI, `.deb`, `tar.gz`) se publica con su firma `.minisig`. La clave privada la custodia el usuario fuera del repositorio. La pública:
+  - se muestra en la página de instalación de la PWA y en la documentación del despliegue;
+  - queda fija en el `install.sh`, que la usa para verificar con `minisign` el `tar.gz` de una actualización (`install.sh --upgrade <fichero>`) antes de extraerlo;
+  - y en el agente, que la muestra con `devicecloud-agent version`. El agente no verifica firmas él mismo: .NET no trae Ed25519 y haría falta una dependencia criptográfica nueva **(decisión del agente)**.
+- Las instrucciones piden **verificar la firma antes de extraer o ejecutar** el paquete (`minisign -Vm <paquete> -P <clave>`). El SHA-256 del catálogo solo sirve para detectar **corrupción** en la descarga, no falsificación (revisión del PR #14, N1). Authenticode en el MSI es opcional (si el usuario aporta un certificado).
 
 ## 11. Instalación y arranque
 
 ### 11.1 Windows (MSI por usuario)
 
 - **MSI por usuario sin administrador** (WiX, `Scope="perUser"`), versión de WiX fijada en `Directory.Packages.props` o en la herramienta local ([Q94](../research/04-handoff-especificador.md#preguntas-abiertas)). Instala en `%LOCALAPPDATA%\Programs\DeviceCloud Agent\` y añade esa carpeta al `PATH` del usuario.
-- Diálogo opcional «Conectar con el servidor» con URL y código: la propiedad del código se marca como oculta (`Hidden="yes"`, `MsiHiddenProperties`) para que **no aparezca en el log del instalador**; al final ejecuta `devicecloud-agent link` y, si falla, muestra el mensaje y termina la instalación igualmente (se puede vincular después).
+- Antes de ejecutarlo, el usuario verifica su firma con `minisign` (§10); Authenticode es opcional.
+- Diálogo opcional «Conectar con el servidor» con URL y código: la propiedad del código se marca como oculta (`Hidden="yes"`, `MsiHiddenProperties`) para que **no aparezca en el log del instalador**; al final ejecuta `devicecloud-agent link` pasándole el código por la entrada estándar (no en la línea de órdenes) y, si falla, muestra el mensaje y termina la instalación igualmente (se puede vincular después).
 - Acción final: `devicecloud-agent startup enable` (tarea programada oculta, §2.4) y arranque del proceso en segundo plano.
-- **Actualizar**: instalar el MSI nuevo encima (*major upgrade*): para el proceso en segundo plano (orden de parada por la cola de órdenes y espera de hasta 30 s a un punto seguro), sustituye los binarios y lo vuelve a arrancar. El estado y la credencial no se tocan.
+- **Actualizar**: instalar el MSI nuevo encima (*major upgrade*): para el proceso en segundo plano (orden de parada por la cola de órdenes y espera de hasta 30 s, **propuesta local**, a un punto seguro), sustituye los binarios y lo vuelve a arrancar. El estado y la credencial no se tocan.
 - **Desinstalar**: para el proceso, quita la tarea y los binarios; **conserva** el estado y la credencial (por si se reinstala), salvo que se marque «Borrar también los datos del agente», que ejecuta antes `unlink` **(decisión local)**.
 
 ### 11.2 Linux (`.deb` y `tar.gz`)
 
 - **`.deb`** (`amd64`): binario autocontenido en `/opt/devicecloud-agent/`, enlace `/usr/bin/devicecloud-agent`, unidad de usuario en `/usr/lib/systemd/user/devicecloud-agent.service` (no se activa para nadie al instalar). Cada usuario la activa con `devicecloud-agent startup enable` (que hace `systemctl --user enable --now`) **(decisión local)**.
-- **`tar.gz`** (`linux-x64`) con `install.sh` **sin root**: copia a `~/.local/share/devicecloud-agent/`, enlace en `~/.local/bin/`, unidad en `~/.config/systemd/user/`, `enable --now`; `--linger` ejecuta `loginctl enable-linger "$USER"` (si el sistema lo permite); `--server <url> --code <código>` vincula; `--sha256 <hash>` comprueba antes de instalar que el `tar.gz` tiene el SHA-256 que muestra la PWA (copiado de `/devices/install`; el script no tiene sesión para consultar el catálogo, Q97); `--uninstall` lo quita (conserva los datos salvo `--purge`, que ejecuta antes `unlink`).
+- **`tar.gz`** (`linux-x64`) con `install.sh` **sin root**: copia a `~/.local/share/devicecloud-agent/`, enlace en `~/.local/bin/`, unidad en `~/.config/systemd/user/`, `enable --now`; `--linger` ejecuta `loginctl enable-linger "$USER"` (si el sistema lo permite); `--server <url>` vincula y pide el código por la entrada estándar (no hay opción para pasarlo en la línea de órdenes, N11); `--upgrade <fichero.tar.gz>` verifica la firma `minisign` del paquete nuevo con la clave pública fija del script **antes de extraerlo** y, si no coincide o no está `minisign`, se niega; `--uninstall` lo quita (conserva los datos salvo `--purge`, que ejecuta antes `unlink`).
+- La primera instalación no se puede verificar con el propio script (está dentro del paquete): las instrucciones piden `minisign -Vm <paquete> -P <clave>` **antes de extraer** el `tar.gz` o de instalar el `.deb` (U3, N1).
 - Sin systemd de usuario (otras *init*): el agente funciona con `devicecloud-agent run --background` a mano; no se automatiza en el MVP.
 - `arm64` y `.rpm`: después del MVP.
 
@@ -498,7 +538,7 @@ Decisión del usuario: como el APK de ADR-0010; el servidor sirve los instalador
 
 ## 13. Reloj, red y servidor
 
-- **Reloj desajustado**: el agente compara su reloj con `serverTime` de la respuesta de Jobs; si difiere más de `ClockSkewWarning` (5 min, **propuesta local**), deja un `StatusNote` y lo escribe en el log. No corrige nada: los `mtime` se envían tal cual (el servidor anota los futuros), el prefiltro compara por igualdad (§4.4) y la caducidad del access token se mide con el reloj monotónico desde que se recibe (`expires_in`), nunca con `exp` frente al reloj local. Un salto del reloj de pared de más de 5 min (detectado frente al monotónico) recalcula la siguiente Ejecución de la pauta sin disparar Ejecuciones de golpe.
+- **Reloj desajustado**: el agente compara su reloj con `serverTime` de la respuesta de Jobs; si difiere más de `ClockSkewWarning` (5 min, **propuesta local**), deja un `StatusNote` y lo escribe en el log. No corrige nada: los `mtime` se envían tal cual (el servidor anota los futuros), el prefiltro compara por igualdad (§4.4) y la caducidad del access token se mide con el reloj monotónico desde que se recibe (`expires_in`), nunca con `exp` frente al reloj local (tras una suspensión, el token se da por caducado). Un salto del reloj de pared de más de 5 min (detectado frente al monotónico, descontando el tiempo suspendido, §5) recalcula la siguiente Ejecución de la pauta sin disparar Ejecuciones de golpe.
 - **DoS al servidor por un agente defectuoso** (decisión local, sobre los límites de E4):
   - Presupuesto propio: como mucho el 80 % de `requestsPerMinute` en `/api/backup/*` y de `tusRequestsPerMinute` en tus y `/api/uploads/*`, con un limitador en el canal HTTP.
   - `429` y `503`: espera `Retry-After` (como mínimo) y no reintenta antes. Sin `Retry-After`, espera exponencial con *jitter* (2 s, 4 s… hasta 5 min).
@@ -506,33 +546,38 @@ Decisión del usuario: como el APK de ADR-0010; el servidor sirve los instalador
   - Nunca más de una Ejecución abierta a la vez (§4.1) ni más de las 10 diarias del servidor (`429 run_limit_exceeded` se respeta hasta `Retry-After`).
   - `426`: deja de sincronizar (§10). `401`/`invalid_grant`: deja de llamar (§7.2).
 - **Varias URL** (ADR-0018): el agente prueba la URL principal y, ante error de red (no ante un error HTTP), las alternativas por orden; recuerda la última que funcionó.
+- **Qué se reintenta** (lista cerrada, revisión del PR #14, N6): solo las peticiones idempotentes del protocolo, con su clave de idempotencia de E4: `GET` de Jobs, Ejecuciones, subidas pendientes, restauración, catálogo y contenido; `POST /api/backup/runs` (devuelve la activa), lotes (mismo `batchId`), `plan/close`, `replans` (mismo cuerpo), `complete`, `cancel` y `finalize`. **No** se reintentan a ciegas: `/connect/token` (tiene sus reglas propias, §7.2), `POST /api/devices/me/unlink` (§7.3: un `401` o `409 device_not_active` tras una respuesta perdida es éxito) ni los `PATCH` y `POST` de tus, que solo se repiten **después de un `HEAD`** que dice dónde está el recurso.
 
 ## 14. Seguridad
 
 | Amenaza | Mitigación |
 |---|---|
 | Otro usuario del mismo PC lee la credencial | DPAPI de usuario (Windows); 0600 en carpeta 0700 (Linux); comprobación de permisos al arrancar y negativa a arrancar si son inseguros y no se pueden corregir (§3.1) |
+| `root` o un administrador del PC leen la credencial | **Riesgo aceptado** (revisión del PR #14, N11): quien administra el equipo puede leer el fichero 0600 o descifrar el DPAPI del usuario con su sesión. Con la decisión del usuario U1, esa credencial ya solo permite el protocolo de backup y el de restauración: subir copias y leer los `DeviceRoot` del Dispositivo (también su papelera), nunca la API REST de Nodos ni otros Espacios (ADR-0032). El propietario puede revocar el Dispositivo desde la PWA |
+| Credencial copiada a otra máquina (perfil copiado, restauración de una copia del equipo) | `machineId` en la credencial; el agente se niega a usarla en otra máquina y pide revincular (§7.4) |
 | El agente copia ficheros de otra cuenta del PC | Corre como el usuario (ADR-0031): solo lee lo que el sistema le deja; se niega a correr como `root`/`SYSTEM`/administrador elevado salvo `--allow-privileged` (§3.1) **(decisión local)** |
+| El agente se copia a sí mismo (credencial, `state.db`, logs) al servidor | Exclusión fija de sus carpetas en el escaneo, sin incidencia y sin que los filtros la cambien (§4.2, B3); `secure_delete` en `state.db` |
+| Restauración que sube un fichero a medio escribir | Temporales `.dc-restore-*.tmp` excluidos del escaneo; restauración `--in-place` serializada con las Ejecuciones del Job (§9, N10) |
 | Credencial en logs, trazas o salida | Redacción en el canal HTTP y en el proveedor de log; el código de vinculación nunca se escribe; tests que buscan los secretos en los logs (0215) |
 | Dos instancias del agente para el mismo usuario | Bloqueo de instancia (§8.2); solo el propietario refresca |
 | Corte entre recibir y guardar el refresh rotado | Persistir antes de usar, escritura atómica y durable; si se pierde, `relink_required` y revinculación (§7.2) |
 | Borrados propagados por un origen no montado, renombrado, cambiado o vacío | Sonda de la raíz, identidad de la raíz, línea base, escaneo completo y comprobación final con `stat` (§4.7); umbral de borrado masivo del servidor |
 | Índice perdido o corrupto | Reconstrucción sin línea base: nunca propaga borrados (§3.3) |
 | Enlaces simbólicos o *junctions* que sacan el escaneo del origen | No se siguen (§4.2) |
-| Path traversal o escritura fuera de la carpeta destino al restaurar | Nombres saneados, comprobación del prefijo tras `GetFullPath`, ningún enlace en la ruta, temporal en la misma carpeta y movimiento atómico (§9) |
+| Path traversal o escritura fuera de la carpeta destino al restaurar | Nombres saneados, comprobación del prefijo tras `GetFullPath`, recorrido con manejadores de carpeta sin seguir enlaces (sin ventana de carrera), temporal con `O_EXCL \| O_NOFOLLOW`, movimiento atómico y rechazo de destinos que otros usuarios pueden escribir (§9, N9) |
 | Sobrescribir datos del usuario al restaurar | Por defecto no sobrescribe; con `--overwrite`, papelera o copia renombrada (§9) |
 | Contenido restaurado alterado en tránsito o en el servidor | SHA-256 verificado contra la Versión antes de mover al nombre final (§9) |
-| Instalador o paquete falsificado | Paquetes solo desde el servidor por TLS, SHA-256 publicado en el catálogo y mostrado en la PWA; `install.sh --sha256`; firma: [Q98](../research/04-handoff-especificador.md#preguntas-abiertas) |
+| Instalador o paquete falsificado | **Firma minisign** de cada paquete, verificada antes de extraer o ejecutar con la clave pública publicada en la PWA y en la documentación y fija en `install.sh` (`--upgrade`); clave privada custodiada por el usuario fuera del repositorio (U3, §10). El SHA-256 del catálogo solo detecta corrupción |
 | Servidor suplantado (TLS) | Solo `https`; validación del sistema más, opcionalmente, una CA propia por servidor (`--ca-cert`); sin opción para desactivar la validación (§7.1) |
 | Agente defectuoso que satura el servidor | Presupuesto propio por debajo de los límites, `Retry-After`, *backoff*, parada ante `426` y `401` (§13); los límites de E4 en el servidor siguen siendo la defensa |
-| Credencial robada que lee el resto de Espacios | Restauración limitada a sus `DeviceRoot` (ADR-0032); sin acciones sensibles (Q49) |
+| Credencial robada que lee el resto de Espacios o usa la API REST | API REST de Nodos y Storage cerrada a las Sesiones `Device` (U1, `403 session_kind_not_allowed`, issue 0217); restauración limitada a sus `DeviceRoot` (ADR-0032); sin acciones sensibles (Q49) |
 | Fichero de órdenes manipulado por otro usuario | `state.db` y `commands.signal` en la carpeta privada del usuario (§3.1) |
 
 ## 15. Ajustes del agente
 
-Del agente, en `appsettings.json` junto al binario (no los cambia la PWA) **(propuestas locales)**: `JobsPollInterval` 5 min; `ConditionRecheckInterval` 60 s; `FullScanMaxAge` 24 h; `HashParallelism` 1; `HashRereadAttempts` 3; `UploadChunkMaxBytes` 32 MiB; `TokenRequestTimeout` 4 s; `RequestTimeout` 100 s (los `PATCH`, sin límite total y con un tiempo máximo sin progreso de 60 s); `RateBudgetFraction` 0,8; `MaxConsecutiveFailures` 10; `UpdateCheckInterval` 24 h; `ClockSkewWarning` 5 min; `RestoreParallelism` 4; `Logging`: ficheros diarios en `logs/`, 10 MiB y 7 ficheros como mucho, nivel `Information`. Lo que manda el servidor (límites del protocolo, límite de ancho de banda) no se configura aquí.
+Del agente, en `appsettings.json` junto al binario (no los cambia la PWA) **(propuestas locales, salvo `FullVerifyInterval`, que es decisión del usuario U4)**: `FullVerifyInterval` 7 días; `JobsPollInterval` 5 min; `ConditionRecheckInterval` 60 s; `InstanceLockPollInterval` 30 s; `CommandPollInterval` 5 s; `StopTimeout` 30 s; `CorruptStateCopiesKept` 2; `CredentialSaveRetryMax` 5 min; `FullScanMaxAge` 24 h; `HashParallelism` 1; `HashRereadAttempts` 3; `UploadChunkMaxBytes` 32 MiB; `TokenRequestTimeout` 4 s; `RequestTimeout` 100 s (los `PATCH`, sin límite total y con un tiempo máximo sin progreso de 60 s); `RateBudgetFraction` 0,8; `MaxConsecutiveFailures` 10; `UpdateCheckInterval` 24 h; `ClockSkewWarning` 5 min; `RestoreParallelism` 4; `Logging`: ficheros diarios en `logs/`, 10 MiB y 7 ficheros como mucho, nivel `Information`. Lo que manda el servidor (límites del protocolo, límite de ancho de banda) no se configura aquí.
 
-**Log**: proveedor propio de ficheros sobre `Microsoft.Extensions.Logging` (sin dependencias nuevas, [Q94](../research/04-handoff-especificador.md#preguntas-abiertas)) más la consola (que en Linux recoge el *journal* de systemd).
+**Log**: proveedor propio de ficheros sobre `Microsoft.Extensions.Logging` (sin dependencias nuevas, [Q94](../research/04-handoff-especificador.md#preguntas-abiertas); issue 0219) más la consola (que en Linux recoge el *journal* de systemd).
 
 ## 16. Estrategia de tests (ADR-0017)
 
@@ -545,7 +590,7 @@ Del agente, en `appsettings.json` junto al binario (no los cambia la PWA) **(pro
 | E2E en Linux (CI) | Agente real (adaptadores de Linux) contra la imagen del servidor en contenedor (Testcontainers): vincular, primera copia, incremental, borrados con `propagate` y masivos, cortes, `relink_required`, restauración, `426` | `tests/Agent.E2E` (issue 0212) |
 | Windows (runner `windows-latest`) | DPAPI, rutas largas y `\\?\`, *junctions* y enlaces, ficheros bloqueados, marcadores de la nube (simulados con atributos), tarea programada sin administrador, papelera, MSI por usuario, con un servidor falso | `tests/Contracts/Agent`, `tests/Agent.Windows` (issue 0213) |
 | Fallos | Muerte del proceso en cada fase, corte entre recibir y guardar el refresh, dos instancias, base corrupta (issue 0214) | `tests/Integration/Agent` |
-| Seguridad | Restauración con nombres hostiles, enlaces en el destino, permisos de la credencial, secretos en logs, paquete con hash distinto, respeto de `Retry-After` (issue 0215) | `tests/Integration/Agent`, `tests/Agent.E2E` |
+| Seguridad | Restauración con nombres hostiles, enlaces en el destino (también cambiados durante la restauración), destino escribible por otros, permisos de la credencial, credencial de otra máquina, el agente no se copia a sí mismo, secretos en logs, paquete con firma no válida, respeto de `Retry-After` (issue 0215); Sesión `Device` contra `/api/nodes/*` (issue 0217) | `tests/Integration/Agent`, `tests/Agent.E2E` |
 | Arquitectura | Reglas de §2.2 | `tests/Architecture.Tests` |
 
 ## 17. Ampliaciones del servidor
@@ -560,7 +605,7 @@ Lo que E6 añade al servidor está en la sección «Ampliaciones de E6» de cada
 | Desvincular desde el agente (`POST /api/devices/me/unlink`) | [identity.md §13](identity.md#13-ampliaciones-de-e6) | 0182 |
 | Lecturas de Storage para la restauración | [storage.md §13](storage.md#13-ampliaciones-de-e6) | 0183 |
 | Endpoints de restauración del protocolo | [backup.md §15.4](backup.md#154-restauración-desde-el-agente) y [protocolo-backup.md §8](protocolo-backup.md#8-ampliaciones-de-e6) | 0184, 0185 |
-| Autorización: sin cambios (análisis) | [authorization.md §15](authorization.md#15-ampliaciones-de-e6) | - |
+| API REST de Nodos y Storage cerrada a las Sesiones `Device` (U1) | [authorization.md §15](authorization.md#15-ampliaciones-de-e6) y [storage.md §13](storage.md#13-ampliaciones-de-e6) | 0217 |
 | Pantallas: instalar el agente, versión y límite de subida | [pwa.md §14](pwa.md#14-ampliaciones-de-e6) | 0210, 0211 |
 
 ## 18. Dependencias y preguntas abiertas
@@ -571,10 +616,10 @@ Lo que E6 añade al servidor está en la sección «Ampliaciones de E6» de cada
 | [Q95](../research/04-handoff-especificador.md#preguntas-abiertas) | Cliente tus propio en `DeviceCloud.Client` (0190) |
 | [Q96](../research/04-handoff-especificador.md#preguntas-abiertas) | Si la tarea al iniciar sesión exige administrador, clave `Run` de `HKCU` (0195, 0207) |
 | [Q97](../research/04-handoff-especificador.md#preguntas-abiertas) | Descarga de paquetes solo con sesión (0181, 0210) |
-| [Q98](../research/04-handoff-especificador.md#preguntas-abiertas) | Sin firma de paquetes en el MVP; SHA-256 publicado (0209) |
+| [Q98](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U3): firma minisign de los tres paquetes; Authenticode opcional (0208, 0209, 0210) |
 | [Q99](../research/04-handoff-especificador.md#preguntas-abiertas) | Paquetes dentro de la imagen del servidor (0209) |
 | [Q100](../research/04-handoff-especificador.md#preguntas-abiertas) | Unidades de red omitidas por el agente; el servidor sigue aceptando UNC (0197) |
-| [Q101](../research/04-handoff-especificador.md#preguntas-abiertas) | `unlink` deja el Dispositivo en `relink_required`; `--revoke` lo revoca (0182, 0203) |
-| [Q102](../research/04-handoff-especificador.md#preguntas-abiertas) | Lo restaurado conserva su fecha original (0204) |
-| [Q103](../research/04-handoff-especificador.md#preguntas-abiertas) | No se restaura desde la papelera (0183, 0184) |
+| [Q101](../research/04-handoff-especificador.md#preguntas-abiertas) | `unlink` deja el Dispositivo en `relink_required`; `--revoke` lo revoca (0182, 0220) |
+| [Q102](../research/04-handoff-especificador.md#preguntas-abiertas) | Lo restaurado conserva su fecha original y queda `Confirmed` si su hash es el de la Versión restaurada (0204) |
+| [Q103](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U2): `restore --include-trash` lee la papelera de sus `DeviceRoot` en solo lectura (0183, 0184, 0185, 0205) |
 | [Q104](../research/04-handoff-especificador.md#preguntas-abiertas) | Sin selector de carpetas del Dispositivo en E6 |

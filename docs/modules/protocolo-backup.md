@@ -202,16 +202,19 @@ Cabecera **opcional** en cada petición del agente: `DeviceCloud-Agent: <product
 
 ### 8.3 Restauración (ADR-0032)
 
-Endpoints de la Sesión `Device` con `DeviceCloud-Protocol: 1`, solo lectura, limitados a los `DeviceRoot` **activos** del propio Dispositivo. Un Nodo o una Versión fuera de ellos, en la papelera o sin `read`/`history` responde `404` (nunca `403`), sin revelar si existe, y se audita `backup.access.denied` (agregado). Detalle del lado servidor en [backup.md §15.4](backup.md#154-restauración-desde-el-agente).
+Endpoints de la Sesión `Device` con `DeviceCloud-Protocol: 1`, solo lectura, limitados a los `DeviceRoot` **activos** del propio Dispositivo. Un Nodo o una Versión fuera de ellos, sin `read`/`history`, o en la papelera sin `includeTrash`, responde `404` (nunca `403`), sin revelar si existe, y se audita `backup.access.denied` (agregado). Detalle del lado servidor en [backup.md §15.4](backup.md#154-restauración-desde-el-agente).
+
+Con la decisión del usuario U1 (2026-11-09, revisión del PR #14), estos endpoints y los del protocolo de backup son **lo único** que puede usar una Sesión `Device`, además de `/connect/token`, `/connect/revoke`, `POST /api/devices/me/unlink` y el catálogo de versiones (§8.5): la API REST de Nodos y Storage le responde `403 session_kind_not_allowed` ([authorization.md §15](authorization.md#15-ampliaciones-de-e6)).
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
 | `GET /api/backup/device/restore/roots` | - | `200 {roots: [{nodeId, name, spaceId, spaceName, spaceKind}]}` | `403 device_session_required` |
-| `POST /api/backup/device/restore/listing` | `{rootNodeId, path, recursive, at?, cursor?, limit?}` (`path` relativo al `DeviceRoot` con `/`, `""` = el propio `DeviceRoot`; `limit` ≤ 1000) | `200 {base: {nodeId, kind, path}, items: [{nodeId, relativePath, kind, size?, sha256?, sourceMTime?, versionId?, versionCount?}], nextCursor}` | `400 invalid_path`, `400 invalid_cursor`, `400 invalid_at`, `404 node_not_found` |
-| `GET /api/backup/device/restore/files/{nodeId}/versions` | - | `200 {nodeId, path, versions: [{versionId, size, sha256, sourceMTime, uploadedAt, isCurrent, deviceId}]}` | `400 not_a_file`, `404 node_not_found` |
+| `POST /api/backup/device/restore/listing` | `{rootNodeId, path, recursive, at?, includeTrash?, cursor?, limit?}` (`path` relativo al `DeviceRoot` con `/`, `""` = el propio `DeviceRoot`; `limit` ≤ 1000; `includeTrash` por defecto `false`) | `200 {base: {nodeId, kind, path}, items: [{nodeId, relativePath, kind, size?, sha256?, sourceMTime?, versionId?, versionCount?, trashed, trashedAt?}], nextCursor}` | `400 invalid_path`, `400 invalid_cursor`, `400 invalid_at`, `404 node_not_found` |
+| `GET /api/backup/device/restore/files/{nodeId}/versions` | `?includeTrash=` | `200 {nodeId, path, trashed, versions: [{versionId, size, sha256, sourceMTime, uploadedAt, isCurrent, deviceId}]}` | `400 not_a_file`, `404 node_not_found` |
 | `GET /api/backup/device/restore/content/{versionId}` | `Range` opcional | `200`/`206` `application/octet-stream`, `ETag: "sha256:<hex>"`, `Content-Length`, `X-Content-Type-Options: nosniff` | `404 version_not_found`, `416 range_not_satisfiable`, `429 too_many_downloads`, `429 rate_limited`, `500 blob_missing` |
 
 - **Listado**: sin `recursive`, los hijos directos de `path` (carpetas y ficheros); con `recursive`, todo el subárbol aplanado en orden estable (carpetas antes que su contenido), incluidas las carpetas vacías. Solo Nodos activos legibles; una carpeta sin `read` corta su subárbol (regla de [storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)). `versionId`, `size`, `sha256` y `sourceMTime` son los de la Versión **actual** o, con `at`, los de la Versión que era la actual en esa fecha (la de clave de orden mayor entre las subidas hasta `at`); un `File` sin ninguna Versión hasta `at` no aparece. Si `path` es un `File`, la respuesta lo lista solo a él.
+- **Papelera** (decisión del usuario U2, 2026-11-09; resuelve Q103): con `includeTrash`, el listado incluye también los Nodos en la papelera que cuelgan de los `DeviceRoot` activos del Dispositivo (marcados `trashed`), y sus Versiones y su contenido se pueden leer. Es **solo lectura**: nada sale de la papelera en el servidor. Un `DeviceRoot` que está él mismo en la papelera no se lista. El contenido de una Versión de un Nodo en la papelera se descarga por el mismo endpoint (la Versión identifica el Nodo; Backup comprueba que cuelga de un `DeviceRoot` activo).
 - **Versiones** de un `File` (como `GET /api/nodes/{id}/versions`); exige `history` para listar las anteriores y, con solo `read`, devuelve solo la actual.
 - **Contenido**: `read` para la Versión actual y `history` para las anteriores. Siempre `application/octet-stream` con `attachment` (el agente no interpreta el contenido).
 - **Límites** (**propuestas locales**): el listado y las Versiones cuentan en las 60 peticiones por minuto de `/api/backup/*`; el contenido tiene un límite aparte de `RestoreRequestsPerMinute` (600 por minuto y Dispositivo) y como mucho `MaxConcurrentRestoreDownloadsPerDevice` (4) descargas a la vez (`429 too_many_downloads` con `Retry-After`). `GET /api/backup/protocol` los publica en `limits` (`restoreRequestsPerMinute`, `maxConcurrentRestoreDownloads`, aditivo).
@@ -222,7 +225,7 @@ Endpoints de la Sesión `Device` con `DeviceCloud-Protocol: 1`, solo lectura, li
 
 ### 8.5 Catálogo de versiones del agente
 
-`GET /api/agent-releases` **no** exige `DeviceCloud-Protocol` (así un agente que recibe `426` puede saber qué instalar) y lo puede llamar cualquier Sesión `Pwa` o `Device`. Respuesta y descarga de paquetes en [backup.md §15.3](backup.md#153-catálogo-de-versiones-y-paquetes-del-agente). DTOs `AgentReleaseCatalog` y `AgentPackageDto` en `DeviceCloud.Contracts.Agent.V1`.
+`GET /api/agent-releases` **no** exige `DeviceCloud-Protocol` (así un agente que recibe `426` puede saber qué instalar) y lo puede llamar cualquier Sesión `Pwa` o `Device`. Respuesta y descarga de paquetes (cada paquete con su firma minisign `.minisig`, decisión del usuario U3) en [backup.md §15.3](backup.md#153-catálogo-de-versiones-y-paquetes-del-agente). DTOs `AgentReleaseCatalog` y `AgentPackageDto` en `DeviceCloud.Contracts.Agent.V1`.
 
 ### 8.6 Desvincular desde el agente
 
@@ -236,3 +239,4 @@ Endpoints de la Sesión `Device` con `DeviceCloud-Protocol: 1`, solo lectura, li
 | `invalid_at` | 400 | Error de uso del CLI (fecha no válida o futura) |
 | `version_not_found` | 404 | La Versión ya no existe o no es accesible: omitir el elemento |
 | `not_a_file` | 400 | Error del agente: pidió Versiones de una carpeta |
+| `session_kind_not_allowed` | 403 | Error del agente: llamó con su Sesión `Device` a una ruta que no es del protocolo (U1) |

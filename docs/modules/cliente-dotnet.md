@@ -38,7 +38,7 @@ public interface IDeviceSession                 // credencial y access token en 
     Task<LinkResult> LinkAsync(Uri server, string linkCode, string deviceName, string platform, CancellationToken ct);
     Task<string> GetAccessTokenAsync(CancellationToken ct);          // refresca si hace falta (§4)
     Task UnlinkAsync(bool revoke, CancellationToken ct);             // POST /api/devices/me/unlink y ClearAsync
-    DeviceSessionState State { get; }                                // None | Active | RelinkRequired | ProtocolUnsupported
+    DeviceSessionState State { get; }                                // None | Active | RelinkRequired | ProtocolUnsupported | CredentialNotPersisted
 }
 
 public interface IBackupProtocolClient          // protocolo-backup.md §4
@@ -60,7 +60,7 @@ public interface IBackupProtocolClient          // protocolo-backup.md §4
 public interface IRestoreClient                 // protocolo-backup.md §8.3
 {
     Task<IReadOnlyList<DeviceRootDto>> ListRootsAsync(CancellationToken ct);
-    IAsyncEnumerable<RestoreEntryDto> ListAsync(RestoreListingRequest request, CancellationToken ct);   // pagina por cursor
+    IAsyncEnumerable<RestoreEntryDto> ListAsync(RestoreListingRequest request, CancellationToken ct);   // pagina por cursor; includeTrash (U2)
     Task<IReadOnlyList<RestoreVersionDto>> ListVersionsAsync(Guid fileNodeId, CancellationToken ct);
     Task<Stream> OpenContentAsync(Guid versionId, long offset, CancellationToken ct);                    // Range; reanudable
 }
@@ -89,7 +89,7 @@ Un `HttpClient` con `SocketsHttpHandler` y un `DelegatingHandler` por responsabi
 | `ProtocolHeadersHandler` | `DeviceCloud-Protocol: 1` en `/api/backup/*`, `/api/uploads/*` y `/uploads` (salvo `OPTIONS`); `DeviceCloud-Agent` en todas; `Accept: application/json` |
 | `AuthenticationHandler` | `Authorization: Bearer` con `IDeviceSession.GetAccessTokenAsync`; ante `401`, un solo refresco y un solo reintento |
 | `RateBudgetHandler` | Dos limitadores de cubo de fichas (`/api/backup/*` y transferencias) a `RateBudgetFraction` de los límites que publica `GET /api/backup/protocol` |
-| `RetryHandler` | Reintenta solo peticiones idempotentes del protocolo (todas lo son, protocolo §6) ante errores de red, `429` y `503`: espera `Retry-After` como mínimo; si no viene, exponencial con *jitter* del 20 % (2 s → 5 min); nunca reintenta `4xx` salvo `429` |
+| `RetryHandler` | Reintenta ante errores de red, `429` y `503` **solo** las peticiones de una lista cerrada ([agente-pc.md §13](agente-pc.md#13-reloj-red-y-servidor), revisión del PR #14, N6): los `GET` y los `POST` idempotentes del protocolo con su clave de E4 (apertura de Ejecución, lotes con el mismo `batchId`, cierre, `replans`, `complete`, `cancel`, `finalize`). Quedan **fuera** `/connect/token` (reglas de §4), `POST /api/devices/me/unlink` y tus (que reintenta el propio `ITusUploader` tras un `HEAD`). Espera `Retry-After` como mínimo; si no viene, exponencial con *jitter* del 20 % (2 s → 5 min); nunca reintenta `4xx` salvo `429` |
 | `ProblemDetailsHandler` | Convierte las respuestas de error en `ProtocolException`; `426` marca la sesión como `ProtocolUnsupported` y ya no se envía nada salvo el catálogo de versiones |
 | `RedactionHandler` | Quita `Authorization`, `refresh_token`, `access_token`, `link_code` y los metadatos tus de los registros y trazas |
 
@@ -100,10 +100,12 @@ TLS: validación del sistema; si hay `ExtraTrustedRoot`, una cadena que termina 
 Reglas de [identity.md §6.5 y §6.6](identity.md#65-sesiones-y-refresh-rotatorio-con-detección-de-reutilización) aplicadas por el cliente:
 - **Vincular**: `POST /connect/token` con el grant de vinculación. La credencial recibida se pasa a `ICredentialSink.PersistRotatedAsync` antes de devolver el resultado.
 - **Refrescar**: serializado dentro del proceso (`SemaphoreSlim`); el access token se renueva cuando le queda menos de un tercio de `expires_in`, medido con el reloj monotónico desde que se recibió.
-- **Timeout**: cada petición de refresco tiene `TokenRequestTimeout`. Si se cancela, se **descarta** la respuesta tardía y se reintenta con el **mismo** refresh dentro de la gracia de 10 s del servidor, contada desde el primer envío (como mucho 2 reintentos). Después, espera con *backoff* y vuelve a intentarlo con el mismo refresh.
-- **Rotación**: el refresh nuevo se entrega a `PersistRotatedAsync` y **solo cuando vuelve sin error** se usa el access token nuevo y se libera el semáforo. Si la persistencia falla, el cliente pasa a un estado de error y no hace más peticiones.
+- **Conectividad** (N5): antes de presentar un refresh, una petición barata y sin credencial (`GET /.well-known/openid-configuration`); si no responde, no se presenta el refresh y se espera con *backoff*.
+- **Fallo de conexión frente a timeout** (N5): si la petición no llegó a salir (conexión rechazada, DNS, TLS antes de enviar el cuerpo), no cuenta como intento ni abre la gracia; se reintenta con el mismo refresh cuando vuelva la conexión. Solo un timeout **después de enviar** abre la ventana de gracia.
+- **Timeout**: cada petición de refresco tiene `TokenRequestTimeout`. Si se cancela después de enviarla, se **descarta** la respuesta tardía y se reintenta con el **mismo** refresh dentro de la gracia de 10 s del servidor, contada desde el primer envío (como mucho 2 reintentos, **propuesta local**). Después, espera con *backoff* y vuelve a intentarlo con el mismo refresh.
+- **Rotación**: el refresh nuevo se entrega a `PersistRotatedAsync` y **solo cuando vuelve sin error** se usa el access token nuevo y se libera el semáforo. Si la persistencia falla (N4), el cliente **conserva el refresh nuevo en memoria** (R1 ya está canjeado), no hace ninguna otra petición y reintenta `PersistRotatedAsync` con espera exponencial hasta conseguirlo; mientras, `State` es `CredentialNotPersisted`.
 - `400 invalid_grant` al refrescar → `RelinkRequired` (el servidor no distingue revocado y `relink_required`); ninguna petición más hasta un `LinkAsync` nuevo.
-- **Desvincular**: `POST /api/devices/me/unlink` y después `ClearAsync`.
+- **Desvincular**: `POST /api/devices/me/unlink` y después `ClearAsync`. Sin reintento automático; si se repite tras una respuesta perdida, un `401` o un `409 device_not_active` cuentan como éxito (N6).
 
 El cliente no sabe nada de procesos: el agente garantiza que solo un proceso lo usa a la vez ([agente-pc.md §8.2](agente-pc.md#82-coordinación-sin-puerto-bloqueo-de-instancia-y-cola-de-órdenes)).
 

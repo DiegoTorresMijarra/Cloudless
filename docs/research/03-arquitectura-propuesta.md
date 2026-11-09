@@ -77,8 +77,12 @@ src/
   Shared/
     DeviceCloud.Contracts/                 # DTOs y contratos del protocolo
     DeviceCloud.Client/                    # cliente .NET (agente PC)
-  Agents/
-    DeviceCloud.Agent.Pc/                  # Worker Service
+  Agents/                                  # E6: ver docs/modules/agente-pc.md §2.1 (ADR-0031)
+    DeviceCloud.Agent.Pc/                  # raíz de composición: CLI y proceso en segundo plano (devicecloud-agent)
+    DeviceCloud.Agent.Pc.Core/             # motor de backup, restauración, pauta y puertos de plataforma
+    DeviceCloud.Agent.Pc.State.Sqlite/     # estado local e índice (SQLite)
+    DeviceCloud.Agent.Pc.Platform.Windows/ # adaptadores de Windows
+    DeviceCloud.Agent.Pc.Platform.Linux/   # adaptadores de Linux
   Web/
     devicecloud-pwa/                       # Angular + Capacitor
       android/ + plugin Kotlin (devicecloud-backup)

@@ -746,10 +746,12 @@ Decisión del usuario: como el APK de ADR-0010, el servidor sirve los instalador
   { "version": "1.4.2", "publishedAt": "2026-11-20T10:00:00Z", "protocol": { "current": 1, "minimum": 1 },
     "packages": [ { "product": "devicecloud-agent-pc", "os": "windows", "arch": "x64", "kind": "msi",
                     "fileName": "devicecloud-agent-1.4.2-win-x64.msi", "size": 71234567,
-                    "sha256": "sha256:9f86d0…" } ] }
+                    "sha256": "sha256:9f86d0…",
+                    "signatureFileName": "devicecloud-agent-1.4.2-win-x64.msi.minisig" } ] }
   ```
+- **Firma** (decisión del usuario U3, 2026-11-09, revisión del PR #14; resuelve Q98): cada paquete lleva su firma minisign (`.minisig`), que también se sirve por `GET /api/agent-releases/packages/{signatureFileName}` y aparece en el catálogo como `signatureUrl`. El servidor **no** verifica firmas ni es la fuente de confianza de la clave pública (un servidor comprometido podría cambiar ambas cosas): la clave pública fija está en la documentación, en el `install.sh` y en el agente, y la PWA la muestra para comodidad. El SHA-256 del catálogo solo sirve para detectar corrupción.
 - Puerto `IAgentReleaseCatalog` en `Backup.Application` (`GetAsync`, `OpenPackageAsync(fileName)`) con el adaptador `FileSystemAgentReleaseCatalog` en `Backup.Infrastructure`. Al arrancar, valida el manifiesto y **recalcula el SHA-256** de cada paquete (una vez, en segundo plano); un paquete que no existe o no coincide se **excluye** del catálogo, se registra como error y aparece en el panel de salud **(decisión local)**. Sin manifiesto (desarrollo), el catálogo está vacío.
-- `GET /api/agent-releases`: `200 {version, publishedAt, protocol: {current, minimum}, packages: [{product, os, arch, kind, fileName, size, sha256, downloadUrl}]}` con `downloadUrl = /api/agent-releases/packages/<fileName>`. No exige `DeviceCloud-Protocol`.
+- `GET /api/agent-releases`: `200 {version, publishedAt, protocol: {current, minimum}, packages: [{product, os, arch, kind, fileName, size, sha256, downloadUrl, signatureUrl}], signingPublicKey}` con `downloadUrl = /api/agent-releases/packages/<fileName>` y `signingPublicKey` = la clave pública de minisign configurada en `Agent:SigningPublicKey` (solo para mostrarla). No exige `DeviceCloud-Protocol`.
 - `GET /api/agent-releases/packages/{fileName}`: el fichero, con `application/octet-stream`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `ETag` = su hash, `Content-Length` y `Range`. `fileName` tiene que coincidir **exactamente** con una entrada del catálogo (nunca se concatena con una ruta): si no, `404 package_not_found`.
 - **Quién** ([Q97](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada): cualquier usuario con Sesión `Pwa` o Sesión `Device`; un Token o una Sesión `OAuthClient` reciben `403 session_kind_not_allowed`, y sin sesión, `401`. La PWA descarga con `fetch` y la cabecera `Authorization` y guarda el fichero desde un `Blob` (sin tickets de descarga: no es contenido de usuario) **(decisión local)**.
 - **Límites** (**propuesta local**): `AgentPackageDownloadsPerMinute` (10 por usuario o Dispositivo) en la descarga (`429 rate_limited` con `Retry-After`). Consultar el catálogo cuenta en el límite general de la API.
@@ -760,7 +762,9 @@ Decisión del usuario: como el APK de ADR-0010, el servidor sirve los instalador
 
 Decisión del usuario y [ADR-0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md): el agente restaura por CLI, solo desde los `DeviceRoot` de su Dispositivo, de cualquier Versión.
 
-**¿Lo permite ya la autorización?** Sí, y ya lo limita: una Sesión `Device` solo alcanza el subárbol de sus `DeviceRoot` (más las raíces de `IDeviceReachContributor`, que no tiene implementaciones), se evalúa como su usuario y nunca ejerce acciones sensibles ([authorization.md §5.1](authorization.md#51-pasos), paso 3; [§15](authorization.md#15-ampliaciones-de-e6)). `read` e `history` no son sensibles. Lo que falta es un contrato del protocolo (los DTOs de la API REST de Storage no están en `Shared/DeviceCloud.Contracts`) y un límite que no dependa de que `IDeviceReachContributor` siga vacío: eso añade E6.
+**¿Lo permite ya la autorización?** Sí, y ya lo limita: una Sesión `Device` solo alcanza el subárbol de sus `DeviceRoot` (más las raíces de `IDeviceReachContributor`, que no tiene implementaciones), se evalúa como su usuario y nunca ejerce acciones sensibles ([authorization.md §5.1](authorization.md#51-pasos), paso 3; [§15](authorization.md#15-ampliaciones-de-e6)). `read` e `history` no son sensibles. Lo que falta es un contrato del protocolo (los DTOs de la API REST de Storage no están en `Shared/DeviceCloud.Contracts`) y un límite que no dependa de que `IDeviceReachContributor` siga vacío: eso añade E6. Además, por decisión del usuario U1 (2026-11-09, revisión del PR #14), la API REST de Nodos y Storage se **cierra** a las Sesiones `Device` (issue 0217): estos endpoints son la única vía de lectura de un Dispositivo.
+
+**Papelera** (decisión del usuario U2, 2026-11-09; resuelve Q103): con `includeTrash`, `ListRestoreEntries` y `ListRestoreVersions` incluyen los Nodos en la papelera que cuelgan de un `DeviceRoot` activo del Dispositivo, y `OpenRestoreContent` descarga sus Versiones; nada sale de la papelera. Sin `includeTrash`, un Nodo en la papelera responde `404` como hasta ahora.
 
 Casos de uso nuevos (Sesión `Device`; si no, `403 device_session_required`), en `Backup.Application`:
 
@@ -769,7 +773,7 @@ Casos de uso nuevos (Sesión `Device`; si no, `403 device_session_required`), en
 | `ListRestoreRoots` | `IStorageQueries.ListDeviceRootIdsAsync(deviceId)` y, de cada uno, su ubicación (`GetNodeLocationAsync`): solo los **activos**, con el nombre del Espacio | - |
 | `ListRestoreEntries` | Comprueba que `rootNodeId` es uno de los `DeviceRoot` activos del Dispositivo; resuelve `path` segmento a segmento con `IStorageRestoreReads.ResolvePathAsync` y lista con `ListAsync` ([storage.md §13](storage.md#13-ampliaciones-de-e6)) | `404 node_not_found`, `400 invalid_path`, `400 invalid_cursor`, `400 invalid_at` |
 | `ListRestoreVersions` | Comprueba que el `File` está en el subárbol de un `DeviceRoot` activo del Dispositivo (`IsInSubtreeAsync`) y llama a `ListVersionsAsync` | `404 node_not_found`, `400 not_a_file` |
-| `OpenRestoreContent` | `IStorageQueries.GetVersionNodeIdAsync(versionId)` (aditivo); comprueba el subárbol igual; `OpenVersionAsync` con el principal del Dispositivo (`read` o `history`) | `404 version_not_found`, `416`, `429 too_many_downloads` |
+| `OpenRestoreContent` | `IStorageQueries.GetVersionNodeIdAsync(versionId)` (aditivo); comprueba el subárbol igual (para un Nodo en la papelera, que cuelga de un `DeviceRoot` activo por su padre original); `OpenVersionAsync` con el principal del Dispositivo (`read` o `history`) | `404 version_not_found`, `416`, `429 too_many_downloads` |
 
 - La comprobación del `DeviceRoot` va **antes** de la autorización de Storage y, si falla, responde `404` igual que «no existe», y se audita `backup.access.denied` (agregado). Así el límite es explícito aunque algún día exista una implementación de `IDeviceReachContributor` **(decisión local)**.
 - `at`: fecha RFC 3339 no futura (`400 invalid_at`).
@@ -787,6 +791,7 @@ En configuración (sección `Backup`; no son ajustes de negocio) **(propuestas l
 | `MaxConcurrentRestoreDownloadsPerDevice` | 4 | 1–16 |
 | `RestoreListingPageMax` | 1000 | 100–5000 |
 | `Agent:PackagesPath` | `/app/agent-packages` | ruta |
+| `Agent:SigningPublicKey` | la clave pública de minisign del proyecto (U3) | clave minisign; solo se muestra |
 | `AgentPackageDownloadsPerMinute` | 10 por usuario o Dispositivo | 1–600 |
 | Límite de ancho de banda del Dispositivo | `null`; 64 KiB/s–1 GiB/s | fijo (validación del dominio) |
 

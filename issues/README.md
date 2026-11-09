@@ -197,7 +197,7 @@ Especificación: [docs/modules/pwa.md](../docs/modules/pwa.md) (frontal), [docs/
 | [0145](05-pwa/0145-resolver-conflictos-de-nombre-al-crear-versiones-y-consultar-rutas.md) | Conflictos de nombre al crear Versiones, `write` sobre el `File` existente (D5), `MakeCurrent` para las subidas interactivas (Q89) y consulta de rutas (D2) | M | 0103, 0114, 0116, 0139 |
 | [0146](05-pwa/0146-registrar-subidas-interactivas-autorizadas-por-storage.md) | Registro de subidas interactivas autorizadas por Storage (ADR-0028) | M | 0100, 0107, 0138, 0145 |
 | [0147](05-pwa/0147-recibir-subidas-interactivas-por-tus-y-finalizarlas.md) | tus y finalización de las subidas interactivas, siempre como Versión actual (Q89, Q93) | M | 0117, 0124, 0126, 0146 |
-| [0148](05-pwa/0148-validar-el-formato-de-las-rutas-de-los-origenes-de-un-job.md) | Formato de las rutas de los orígenes por plataforma y `404` en `targetFolderId` | S | 0109, 0139 |
+| [0148](05-pwa/0148-validar-el-formato-de-las-rutas-de-los-origenes-de-un-job.md) | Formato de las rutas de los orígenes por plataforma, rutas UNC rechazadas (Q100) y `404` en `targetFolderId` | S | 0109, 0139 |
 | [0149](05-pwa/0149-consultar-las-ejecuciones-activas-con-reserva-de-cuota.md) | Ejecuciones activas que retienen cuota (Q84) | S | 0102, 0127 |
 | [0150](05-pwa/0150-exponer-los-datos-del-panel-de-salud.md) | Datos del panel de salud: almacén, staging, mantenimiento y backups (Q92) | M | 0060, 0124, 0125, 0127 |
 | [0151](05-pwa/0151-avisar-de-un-restablecimiento-de-contrasena-hecho-por-un-admin.md) | Aviso de restablecimiento por un admin y actividad de seguridad (Q62) | S | 0027, 0040 |
@@ -218,7 +218,7 @@ Especificación: [docs/modules/pwa.md](../docs/modules/pwa.md) (frontal), [docs/
 | [0166](05-pwa/0166-consultar-la-auditoria-desde-la-pwa.md) | PWA: visor de auditoría | S | 0036, 0090, 0153 |
 | [0167](05-pwa/0167-editar-los-ajustes-de-negocio-desde-la-pwa.md) | PWA: ajustes de negocio con su origen | S | 0138, 0153 |
 | [0168](05-pwa/0168-mostrar-el-panel-de-salud.md) | PWA: panel de salud | S | 0150, 0153 |
-| [0169](05-pwa/0169-gestionar-los-jobs-de-un-dispositivo-desde-la-pwa.md) | PWA: Jobs de un Dispositivo con orígenes escritos a mano | M | 0037, 0127, 0148, 0155 |
+| [0169](05-pwa/0169-gestionar-los-jobs-de-un-dispositivo-desde-la-pwa.md) | PWA: Jobs de un Dispositivo con orígenes escritos a mano (sin rutas UNC, Q100) | M | 0037, 0127, 0148, 0155 |
 | [0170](05-pwa/0170-consultar-ejecuciones-e-informes-desde-la-pwa.md) | PWA: Ejecuciones, informes y cancelación | S | 0127, 0169 |
 | [0171](05-pwa/0171-confirmar-o-rechazar-borrados-masivos-desde-la-pwa.md) | PWA: confirmación de borrados masivos | S | 0121, 0170 |
 | [0172](05-pwa/0172-mostrar-el-aviso-de-restablecimiento-y-la-actividad-de-seguridad.md) | PWA: aviso de restablecimiento y actividad de seguridad (Q62) | S | 0151, 0152 |
@@ -254,14 +254,14 @@ Especificación: [docs/modules/agente-pc.md](../docs/modules/agente-pc.md) (agen
 | [0193](06-agente-pc/0193-implementar-los-adaptadores-de-plataforma-de-linux.md) | Linux: sistema de ficheros (UUID del volumen, manejadores de carpeta), observador, credencial 0600 y entorno del proceso (dividido en la revisión del PR #14: arranque en 0208, condiciones y papelera en 0218) | M | 0191 |
 | [0194](06-agente-pc/0194-implementar-el-sistema-de-ficheros-de-windows.md) | Sistema de ficheros de Windows (rutas largas, *junctions*, marcadores de la nube, bloqueos) | M | 0191 |
 | [0195](06-agente-pc/0195-implementar-secretos-energia-red-y-proceso-en-windows.md) | Windows: DPAPI, energía, red medida, tarea programada (Q96), prioridad y papelera | M | 0191 |
-| [0196](06-agente-pc/0196-escanear-los-origenes-con-filtros-prefiltro-y-hash.md) | Escaneo, filtros, prefiltro y SHA-256 en streaming | M | 0191, 0192 |
+| [0196](06-agente-pc/0196-escanear-los-origenes-con-filtros-prefiltro-y-hash.md) | Escaneo, filtros (`FileSystemGlobbing` con envoltorio, Q94), prefiltro y SHA-256 en streaming | M | 0191, 0192 |
 | [0197](06-agente-pc/0197-detectar-borrados-con-salvaguardas-de-los-origenes.md) | Borrados con salvaguardas de origen no montado, cambiado o vacío (Q100) | M | 0196 |
 | [0198](06-agente-pc/0198-enviar-el-plan-de-la-ejecucion-y-cerrarlo.md) | Plan por lotes idempotentes y cierre | M | 0188, 0189, 0197 |
 | [0199](06-agente-pc/0199-subir-los-ficheros-y-completar-la-ejecucion.md) | Subidas, límite de ancho de banda, pausa por condiciones, `replan` y `complete` | M | 0145, 0190, 0198 |
 | [0200](06-agente-pc/0200-aplicar-la-pauta-y-las-condiciones-de-los-jobs.md) | Pauta, condiciones y reloj | M | 0189, 0191, 0192 |
 | [0201](06-agente-pc/0201-ejecutar-el-agente-en-segundo-plano-como-instancia-unica.md) | Proceso en segundo plano: instancia única, baja prioridad, cola de órdenes y logs | M | 0188, 0192, 0193, 0194, 0195, 0199, 0200 |
 | [0202](06-agente-pc/0202-acelerar-el-escaneo-con-filesystemwatcher.md) | `FileSystemWatcher` como acelerador | S | 0201 |
-| [0203](06-agente-pc/0203-crear-las-ordenes-link-status-unlink-y-run-now-del-cli.md) | CLI: base, `link` (código por la entrada estándar), `status`, `run-now`, `startup` y `version` (`unlink` pasa a 0220) | M | 0201 |
+| [0203](06-agente-pc/0203-crear-las-ordenes-link-status-unlink-y-run-now-del-cli.md) | CLI: base con `System.CommandLine` (Q94), `link` (código por la entrada estándar), `status`, `run-now`, `startup` y `version` (`unlink` pasa a 0220) | M | 0201 |
 | [0204](06-agente-pc/0204-restaurar-ficheros-de-forma-segura-en-el-equipo.md) | Restauración segura en el equipo (Q102) | M | 0189, 0191, 0192 |
 | [0205](06-agente-pc/0205-crear-la-orden-restore-del-cli.md) | CLI: `restore` | M | 0203, 0204 |
 | [0206](06-agente-pc/0206-avisar-de-versiones-nuevas-y-de-protocolo-no-admitido.md) | Aviso de versión nueva y de `426`, sin autoactualización | S | 0181, 0201 |

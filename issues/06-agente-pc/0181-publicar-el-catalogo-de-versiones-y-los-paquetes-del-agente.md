@@ -73,7 +73,7 @@ Escenario: catálogo vacío
 
 ## Notas de diseño
 - `fileName` se busca en el diccionario del catálogo; nunca se combina con `Agent:PackagesPath` sin pasar por él.
-- Sin auditoría (lectura). La descarga desde la PWA usa `fetch` con `Authorization` (Q97, propuesta aplicada).
+- Sin auditoría (lectura). La descarga desde la PWA usa `fetch` con `Authorization` (Q97, confirmada por el usuario el 2026-11-09).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

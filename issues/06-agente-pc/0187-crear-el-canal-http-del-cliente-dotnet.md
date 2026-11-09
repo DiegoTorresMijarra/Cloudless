@@ -70,7 +70,7 @@ Escenario: secretos fuera de los logs
 | Integración | Conexión TLS con una CA de pruebas como raíz adicional (Kestrel en proceso) |
 
 ## Notas de diseño
-- Sin dependencias fuera de .NET ([Q95](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Sin dependencias fuera de .NET ([Q95](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), confirmada; los paquetes de Q94 son del agente, no del cliente).
 - El presupuesto se ajusta a `GET /api/backup/protocol`; hasta leerlo, usa los valores por defecto de E4 (60 y 600).
 
 ## Definición de hecho

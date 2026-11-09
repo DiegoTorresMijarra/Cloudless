@@ -716,7 +716,7 @@ PasswordResetNotice(Id, UserId, InvitationId, IssuedByUserId?, IssuedAt, Accepte
 
 ### 13.1 Desvincular desde el agente
 
-Decisión del usuario: el CLI tiene `unlink`. Hasta E5, una Sesión `Device` solo podía revocar su propia Sesión (`POST /connect/revoke`), lo que dejaba el `Device` `Active` con una credencial muerta (el caso de Q69). Propuesta aplicada ([Q101](../research/04-handoff-especificador.md#preguntas-abiertas)):
+Decisión del usuario: el CLI tiene `unlink`. Hasta E5, una Sesión `Device` solo podía revocar su propia Sesión (`POST /connect/revoke`), lo que dejaba el `Device` `Active` con una credencial muerta (el caso de Q69). Propuesta aplicada y confirmada por el usuario el 2026-11-09 ([Q101](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta):
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|

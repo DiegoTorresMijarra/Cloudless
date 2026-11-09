@@ -108,6 +108,7 @@ Las decisiones del usuario de E5 (2026-11-07) ya están en los issues: Q17 (ajus
 | ~~Q91~~ (catálogo de ajustes), **resuelta: confirmada** | El de settings.md §2, sin `Audit:RetentionDays` (D1) (0138) |
 | ~~Q92~~ (disco con S3), **resuelta: confirmada** | «No disponible» hasta que S1 decida el motor (0150) |
 | ~~Q93~~ (hash del cliente opcional), **resuelta: confirmada** | Como en 0146 y 0147; la PWA no calcula el hash |
+| ~~Q100~~ (unidades de red en los orígenes, de E6), **resuelta: cambia E5** (2026-11-09, PR #15) | El servidor rechaza las rutas UNC de Windows al crear o editar un Job (`400 invalid_client_path` con `reason: "network_path_not_supported"`; los demás errores de formato, `reason: "invalid_format"`) y la PWA lo explica en el formulario (0148, 0169; [backup.md §14.3](../modules/backup.md#143-formato-de-las-rutas-de-los-orígenes)) |
 
 Decisiones del usuario en la revisión del PR #12 (2026-11-07), ya en los issues: **D1** `Audit:RetentionDays` solo por configuración (0138); **D2** `path-lookup` se corta en el primer segmento sin `read` y exige `write` en las carpetas intermedias (0145); **D3** tickets cortos (0141, 0142); **D4** no se mueve nada desde otro Espacio hacia dentro de un `DeviceRoot` (0143, 0155); **D5** `write` sobre el `File` existente en todo `CommitVersion`, también en el backup (0145, 0147).
 

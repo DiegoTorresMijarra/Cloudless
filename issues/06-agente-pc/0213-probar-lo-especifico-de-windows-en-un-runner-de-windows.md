@@ -39,11 +39,11 @@ Escenario: fichero bloqueado y reintento
 
 Escenario: tarea programada sin administrador
   Dado el MSI instalado por el usuario estándar
-  Cuando se consulta el Programador de tareas (o HKCU Run, según Q96)
+  Cuando se consulta el Programador de tareas (o HKCU Run, según Q96, confirmada: nunca se pide administrador)
   Entonces existe la entrada del agente de ese usuario, oculta y al iniciar sesión
 
 Escenario: error, unidad de red
-  Dado un origen \\localhost\c$\datos
+  Dado un origen en la letra Z: asignada con net use a \\localhost\c$\datos (y, por defensa, un origen \\localhost\c$\datos guardado antes de que el servidor rechazara las rutas UNC, Q100)
   Cuando se ejecuta el backup
   Entonces se anota client_source_unsupported y no se envían borrados
 

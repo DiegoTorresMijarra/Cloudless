@@ -60,7 +60,7 @@ Escenario: dry-run
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Unidad | Análisis de argumentos y combinaciones incompatibles (`--version` con una carpeta, `--to` con `--in-place`) |
+| Unidad | Análisis de argumentos con `System.CommandLine` (Q94, base de 0203) y combinaciones incompatibles (`--version` con una carpeta, `--to` con `--in-place`) |
 | Integración | CLI real contra el servidor en proceso en Linux |
 
 ## Notas de diseño

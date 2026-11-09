@@ -8,7 +8,7 @@ Vamos a **implementar** la épica **E6 Agente PC** de Device Cloud. No uses el a
 
 ## Objetivo
 
-Implementar los issues de `issues/06-agente-pc/` (0179–0216) siguiendo `docs/modules/agente-pc.md`, `docs/modules/cliente-dotnet.md`, `protocolo-backup.md` §8 y las secciones «Ampliaciones de E6» de `backup.md` (§15), `identity.md` (§13), `storage.md` (§13) y `pwa.md` (§14): en el servidor, el límite de subida por Dispositivo, la versión del agente, el catálogo y la descarga de paquetes, la desvinculación desde el agente y los endpoints de restauración; en el cliente, `DeviceCloud.Client` y el agente PC como proceso del usuario (motor de backup, salvaguardas de borrados, pauta, credencial, CLI, restauración, avisos de versión); los instaladores (MSI por usuario, `.deb`, `tar.gz`) y su publicación; y las dos pantallas de la PWA. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde.
+Implementar los issues de `issues/06-agente-pc/` (0179–0220; 0217–0220 salen de la revisión del PR #14 y van en la fase que indica la tabla) siguiendo `docs/modules/agente-pc.md`, `docs/modules/cliente-dotnet.md`, `protocolo-backup.md` §8 y las secciones «Ampliaciones de E6» de `backup.md` (§15), `identity.md` (§13), `storage.md` (§13) y `pwa.md` (§14): en el servidor, el límite de subida por Dispositivo, la versión del agente, el catálogo y la descarga de paquetes, la desvinculación desde el agente y los endpoints de restauración; en el cliente, `DeviceCloud.Client` y el agente PC como proceso del usuario (motor de backup, salvaguardas de borrados, pauta, credencial, CLI, restauración, avisos de versión); los instaladores (MSI por usuario, `.deb`, `tar.gz`) y su publicación; y las dos pantallas de la PWA. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde.
 
 ## Antes de escribir código
 
@@ -22,12 +22,12 @@ Lo mínimo que tiene que existir ya, además del esqueleto de la Fase 0 (soluci�
 
 | Fase de E6 | Issues de E6 | Necesita implementado antes |
 |---|---|---|
-| **A. Servidor** (límite de subida, versión del agente, catálogo de paquetes, desvincular, restauración) | 0179–0185 | Spikes 0001 (proyecto `tests/Contracts`) y 0005 (versión de `tusdotnet`). E0: 0012 y 0014. E1: 0016–0031, 0033–0035, 0037 y 0135. E2: 0041–0046, 0048–0066 y 0068. E3: 0074–0079, 0083–0086, 0092 y 0094. E4: 0100–0127. E5: 0139 y 0150 |
+| **A. Servidor** (límite de subida, versión del agente, catálogo de paquetes, desvincular, restauración, API REST cerrada a las Sesiones `Device`) | 0179–0185 y 0217 | Spikes 0001 (proyecto `tests/Contracts`) y 0005 (versión de `tusdotnet`). E0: 0012 y 0014. E1: 0016–0031, 0033–0035, 0037 y 0135. E2: 0041–0046, 0048–0066 y 0068. E3: 0074–0079, 0083–0086, 0092 y 0094. E4: 0100–0127. E5: 0139 y 0150 |
 | **B. Base del agente y `DeviceCloud.Client`** | 0186–0192 | Lo anterior |
 | **C. Adaptadores de plataforma** (Linux y Windows) | 0193–0195 | Lo anterior |
 | **D. Motor de backup y proceso en segundo plano** | 0196–0202 | Lo anterior + E5: 0145 (`write` sobre el `File` existente, D5, que cambia el resultado de las subidas del backup) |
-| **E. CLI, restauración y avisos de versión** | 0203–0206 | Lo anterior |
-| **F. Instaladores, release y PWA** | 0207–0211 | Lo anterior + E0: 0013 (pipeline de release). E3: 0087. E5: 0143, 0148, 0152–0155 y 0169 (0143 exige antes 0178, que E5 implementa en su fase B aunque no figure en `depende_de`) |
+| **E. CLI, restauración, avisos de versión, condiciones y papelera de Linux y log a ficheros** | 0203–0206, 0218 y 0219 | Lo anterior |
+| **F. Instaladores, release, PWA y `unlink`** | 0207–0211 y 0220 | Lo anterior + E0: 0013 (pipeline de release). E3: 0087. E5: 0143, 0148, 0152–0155 y 0169 (0143 exige antes 0178, que E5 implementa en su fase B aunque no figure en `depende_de`) |
 | **G. Verificación** | 0212–0216 | Lo anterior + E3: 0089 y 0090 (auditoría completa y su consulta) |
 
 Ningún issue depende de otro de una fase posterior, todas las dependencias declaradas tienen número menor y no hay ciclos (comprobado con el mismo script). La hoja de ruta pone E5 entera antes de E6: lo de arriba es el **mínimo**; si E5 está completa, no hace falta comprobar issue a issue. **No hacen falta** para E6: los spikes S2, S4 y S5 y la medición 0006 (0002–0004, 0006–0010), 0047 (adaptador S3 de producción), E0 0011, 0015 y 0099, E1 0032, 0036, 0038–0040 y 0073, E2 0067, 0069 y 0071, E3 0080–0082, 0088, 0091, 0093 y 0095–0098, E4 0128–0134, y de E5 todo lo que no aparece en la tabla.
@@ -41,6 +41,8 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - 0201 compone todo; 0202 (observador) va después y nunca cambia qué se borra.
 - 0207 decide si basta `conhost.exe --headless` o hace falta `devicecloud-agentw` (agente-pc.md §2.1) y lo anota en el PR. 0195 y 0207 aplican Q96 si Windows no deja crear la tarea sin administrador.
 - 0212–0216 son de tests: hazlos en cuanto estén sus dependencias, no al final de todo. 0213 necesita un job `windows-latest` en la CI; 0212, la imagen del servidor de 0012.
+- **Issues de la revisión del PR #14** (0217–0220): tienen números mayores pero se implementan en su fase. 0217 (fase A) **cambia contratos de E2 y E3** por decisión del usuario U1: actualiza en el mismo PR los escenarios de 0049, 0053, 0086 y 0139 que usaban una Sesión `Device` contra `/api/nodes/*` (llevan una nota de cambio) y dilo en la descripción. 0218 (condiciones y papelera de Linux) y 0219 (log a ficheros) van en la fase E; hasta entonces, la composición de Linux usa `Unknown`, `NotAvailable` y el log de consola. 0220 (`unlink` y el borrado de datos de los instaladores) va en la fase F, después de 0207 y 0208. El arranque con `systemd --user` de Linux está en 0208.
+- **Decisiones del usuario de la revisión** (2026-11-09): U1 (API REST cerrada a las Sesiones `Device`, 0217), U2 (`restore --include-trash` en solo lectura, 0183–0185, 0204, 0205), U3 (firma minisign de los paquetes, 0207–0210) y U4 (reconciliación del índice cada 7 días y al cambiar el destino o el nombre de un origen, 0198).
 
 **PRs**: si E1–E5 están completos, toda E6 va en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E6 y con su lista de issues cerrados.
 
@@ -58,9 +60,9 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 ## Límites
 
 - **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición, nunca con `sed`, y comprueba después que el H1 sigue intacto y que la tabla es contigua y sin duplicados.
-- No cambies el stack ni añadas dependencias NuGet, npm ni herramientas que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Propuestas aplicadas de forma provisional (Q94, pendiente de confirmación): `Microsoft.Data.Sqlite`, `System.Security.Cryptography.ProtectedData` y WiX Toolset (versión fijada tras revisar su licencia); el CLI, el *glob* y el log a ficheros sin dependencias; el cliente tus propio (Q95). `dpkg-deb` y `shellcheck` son herramientas del runner, no dependencias del código.
-- Las preguntas Q94–Q104 están **abiertas** con la propuesta conservadora aplicada: impleméntalas como dicen los issues y, si las resuelvo de otra forma al revisar el PR, se ajusta en la misma rama.
-- No implementes nada de E7 en adelante: ni la app Android, ni el export a disco (E10), ni la lectura de iCloud, ni autoactualización, ni winget ni `.rpm`, ni firma de paquetes (Q98).
+- No cambies el stack ni añadas dependencias NuGet, npm ni herramientas que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Propuestas aplicadas de forma provisional (Q94, pendiente de confirmación): `Microsoft.Data.Sqlite`, `System.Security.Cryptography.ProtectedData` y WiX Toolset (versión fijada tras revisar su licencia); el CLI, el *glob* y el log a ficheros sin dependencias; el cliente tus propio (Q95). `dpkg-deb`, `shellcheck` y `minisign` (U3) son herramientas del runner y del usuario, no dependencias del código. El agente no verifica firmas él mismo (no hay Ed25519 en .NET sin una dependencia nueva).
+- Las preguntas Q94–Q97 y Q99–Q102 y Q104 están **abiertas** con la propuesta conservadora aplicada: impleméntalas como dicen los issues y, si las resuelvo de otra forma al revisar el PR, se ajusta en la misma rama. Q98 y Q103 están resueltas.
+- No implementes nada de E7 en adelante: ni la app Android, ni el export a disco (E10), ni la lectura de iCloud, ni autoactualización, ni winget ni `.rpm`. La firma minisign de los paquetes sí (U3, 0209).
 
 ## Cómo ejecutar build y tests en local
 
@@ -98,20 +100,20 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 
 ## Preguntas que afectan a E6
 
-Las decisiones del usuario de E6 (2026-11-09) ya están en los issues. Las preguntas que se abrieron al especificar E6 están **abiertas** con la propuesta conservadora aplicada:
+Las decisiones del usuario de E6 (2026-11-09) ya están en los issues. De las preguntas que se abrieron al especificar E6, Q98 y Q103 las resolvió el usuario en la revisión del PR #14 (U3 y U2); el resto siguen **abiertas** con la propuesta conservadora aplicada:
 
 | Pregunta | Qué hacer al implementar |
 |---|---|
 | Q94 (dependencias del agente) | `Microsoft.Data.Sqlite`, `ProtectedData` y WiX; CLI, *glob* y log sin dependencias (0186, 0192, 0195, 0196, 0201, 0203, 0207) |
 | Q95 (cliente tus) | Cliente propio en `DeviceCloud.Client`, probado con `TusServerContract` (0190) |
 | Q96 (tarea programada sin administrador) | Intentar la tarea; si Windows la deniega, clave `Run` de `HKCU` y aviso en `status` (0195, 0207, 0213) |
-| Q97 (descarga con sesión) | Catálogo y paquetes solo con Sesión `Pwa` o `Device`; `install.sh --sha256` (0181, 0208, 0210) |
-| Q98 (firma) | Sin firma en el MVP; SHA-256 del catálogo (0209) |
+| Q97 (descarga con sesión) | Catálogo, paquetes y firmas solo con Sesión `Pwa` o `Device`; la autenticidad la da la firma minisign (U3), no la sesión (0181, 0208, 0210) |
+| ~~Q98~~ (firma), **resuelta** (U3) | Firma minisign de MSI, `.deb` y `tar.gz`; clave privada del usuario fuera del repositorio; clave pública en la PWA, la documentación, `install.sh` y `devicecloud-agent version`; Authenticode opcional (0207–0210) |
 | Q99 (paquetes en la imagen) | Dentro de la imagen, en `/app/agent-packages` (0181, 0209) |
 | Q100 (unidades de red) | El agente las omite con `client_source_unsupported`; el servidor no cambia (0194, 0197) |
-| Q101 (`unlink`) | `POST /api/devices/me/unlink`: `relink_required` por defecto, `--revoke` revoca (0182, 0203) |
-| Q102 (fecha de lo restaurado) | Conserva la `SourceMTime` de la Versión (0204) |
-| Q103 (papelera) | Solo Nodos activos (0183, 0184) |
+| Q101 (`unlink`) | `POST /api/devices/me/unlink`: `relink_required` por defecto, `--revoke` revoca (0182, 0220) |
+| Q102 (fecha de lo restaurado) | Conserva la `SourceMTime` de la Versión y queda `Confirmed` en el índice si su hash es el de la Versión restaurada (N12) (0204) |
+| ~~Q103~~ (papelera), **resuelta** (U2) | `restore --include-trash` lista y descarga en solo lectura la papelera de sus `DeviceRoot` (0183–0185, 0204, 0205) |
 | Q104 (selector de carpetas) | Sin selector; `status` dice si cada origen existe |
 
 Si al implementar ves un problema, pregúntame antes de desviarte.

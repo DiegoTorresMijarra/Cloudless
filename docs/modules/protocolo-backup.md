@@ -240,3 +240,22 @@ Con la decisión del usuario U1 (2026-11-09, revisión del PR #14), estos endpoi
 | `version_not_found` | 404 | La Versión ya no existe o no es accesible: omitir el elemento |
 | `not_a_file` | 400 | Error del agente: pidió Versiones de una carpeta |
 | `session_kind_not_allowed` | 403 | Error del agente: llamó con su Sesión `Device` a una ruta que no es del protocolo (U1) |
+
+## 9. Ampliaciones de E7
+
+> **Ampliado por E7** (2026-11-10; issue 0221). Aditivo dentro de la versión 1, como §8: valores nuevos de una cabecera opcional, un código `client_*` nuevo y campos opcionales en el catálogo. La versión del protocolo no cambia. Lo consume la app Android ([app-android.md](app-android.md)) con su cliente Kotlin, que lee los mismos JSON (muestras compartidas en `tests/Fixtures/protocol-v1/`, issue 0225).
+
+### 9.1 Versión del agente y catálogo
+
+`DeviceCloud-Agent: devicecloud-android/<versión> (android; <arm64|x64|arm|x86>)` ([backup.md §16.1](backup.md#161-versión-del-agente)). El APK aparece en el catálogo (§8.5) con `arch: "universal"`, `kind: "apk"` y los campos opcionales `androidVersionCode`, `androidMinSdk` y `signingCertificateSha256` ([backup.md §16.2](backup.md#162-la-app-android-en-el-catálogo)).
+
+### 9.2 Incidencias del cliente
+
+`client_source_access_lost`: el agente perdió el permiso sobre el origen (en Android, árbol SAF revocado, permiso de medios denegado o parcial, o acceso a todos los archivos retirado). Como `client_source_not_found`: gravedad `error`, con el nombre del origen y sin la ruta, y **sin** borrados de ese origen en la Ejecución.
+
+### 9.3 Reglas para la app Android
+
+Las de §6, con estas precisiones ([app-android.md §4](app-android.md#4-orígenes)):
+- `clientPath` sigue el formato Android de [backup.md §14.3](backup.md#143-formato-de-las-rutas-de-los-orígenes): la URI de un árbol SAF, la URI de un **documento SAF** (fichero suelto, decisión del usuario U3 del 2026-11-10), una ruta absoluta de carpeta o de fichero (acceso a todos los archivos) o el origen especial **`content://media/external/file`** («Cámara y galería»). El servidor y la PWA lo guardan **byte a byte**, sin decodificar ni normalizar la URI. En un fichero suelto, `path` es su nombre.
+- En el origen «Cámara y galería», `path` es `interno/<RELATIVE_PATH><DISPLAY_NAME>` o `sd-<volumen>/<RELATIVE_PATH><DISPLAY_NAME>`, y `mtime` tiene precisión de segundos (`DATE_MODIFIED` de MediaStore, enviado con `.000Z`).
+- La consulta periódica de Jobs sigue la periodicidad de WorkManager (15 min como mínimo); «Ejecutar ahora» desde la PWA llega en la siguiente consulta.

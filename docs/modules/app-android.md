@@ -1,0 +1,602 @@
+# App Android (`devicecloud-pwa` en Capacitor y plugin `devicecloud-backup`)
+
+Épica: **E7 App Android** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0003](../adr/0003-stack-tecnologico.md), [0008](../adr/0008-identidad-puerto-openiddict.md), [0010](../adr/0010-agente-android-capacitor.md), [0012](../adr/0012-protocolo-subida-tus.md), [0013](../adr/0013-motor-backup-incremental.md), [0017](../adr/0017-estrategia-testing.md), [0018](../adr/0018-exposicion-red.md), [0026](../adr/0026-link-solo-con-prueba-de-posesion.md), [0027](../adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md), [0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md), [0030](../adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md), [0031](../adr/0031-agente-pc-como-proceso-del-usuario.md), [0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md), [0033](../adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md), [0034](../adr/0034-inicio-de-sesion-de-la-app-android-en-un-webview-aislado-sin-puente.md) · Issues: [07-app-android](../../issues/README.md#e7-app-android-07-app-android) · Documentos hermanos: [agente-pc.md](agente-pc.md) (el modelo de E6, que este documento cita en lugar de repetir), [protocolo-backup.md](protocolo-backup.md) (el contrato con el servidor) y las secciones «Ampliaciones de E7» de [identity.md](identity.md#14-ampliaciones-de-e7), [backup.md](backup.md#16-ampliaciones-de-e7), [protocolo-backup.md](protocolo-backup.md#9-ampliaciones-de-e7) y [pwa.md](pwa.md#15-ampliaciones-de-e7)
+
+> Las decisiones del usuario para E7 (entrevista del 2026-11-10, registro en [epica-07.md](../prompts/epica-07.md)) se aplican tal cual. Lo que no sale de ellas ni de los ADRs está marcado como **(decisión local)**, y las cifras propias como **propuesta local**. Lo que depende de medidas en un móvil real va marcado **«propuesta local, a revisar con S3»**: se especifica ya con cifras provisionales y se revisa con el spike S3 ([0006](../../issues/00-spikes/0006-medir-subida-de-5-gb-con-cortes-en-android-real.md)) en los issues 0258 y 0257. Las dudas abiertas enlazan a la tabla de [04-handoff-especificador.md](../research/04-handoff-especificador.md#preguntas-abiertas) (Q105–Q107). En la revisión independiente del PR #16 el usuario decidió U1–U4 (2026-11-10): inicio de sesión en un WebView aislado ([ADR-0034](../adr/0034-inicio-de-sesion-de-la-app-android-en-un-webview-aislado-sin-puente.md)), `keep` propuesto para «Cámara y galería», ficheros sueltos y `org.json` en el motor; se marcan como «decisión del usuario U*n*». Las decisiones U1–U4 de la revisión de E6 (PR #14) se citan como «U*n* de E6».
+
+## 1. Responsabilidad y límites
+
+La **app Android** es la misma PWA de E5 empaquetada con Capacitor 8 (target API 36, mínimo **API 29**) más el plugin Kotlin propio **`devicecloud-backup`**, que contiene el **motor de backup completo** ([ADR-0010](../adr/0010-agente-android-capacitor.md), [ADR-0033](../adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md)). Hace:
+- La **vinculación automática** del móvil como Dispositivo desde la app, con la Sesión `Pwa` del usuario, y la custodia de la credencial del Dispositivo **solo en el plugin** (§8).
+- Los **orígenes** de Android: árboles SAF, «Cámara y galería» por MediaStore y rutas directas con el acceso a todos los archivos, con sus salvaguardas de borrados (§4).
+- El **motor** de ADR-0013 con el protocolo de E4 y sus ampliaciones de E6: índice SQLite, prefiltro, SHA-256 en streaming, plan por lotes, cierre, cliente tus con reanudación, `replan`, `complete` y reconciliación semanal (§6).
+- La **ejecución en segundo plano** con la app cerrada: pauta con WorkManager, condiciones «solo Wi-Fi» y «solo cargando», servicio en primer plano `dataSync` o UIDT, Doze y reanudación (§7).
+- El **estado** de las copias del móvil dentro de la PWA a través del puente (§9), las **notificaciones locales** (§10) y el **aviso e instalación de actualizaciones** del APK sin autoactualización (§11).
+
+Angular solo configura y muestra el estado a través del puente; el motor funciona con la app cerrada (ADR-0010).
+
+**No** hace (y dónde se hace):
+
+| Fuera de la app Android de E7 | Dónde |
+|---|---|
+| Crear o editar Jobs, confirmar borrados masivos, ver Ejecuciones e informes | La PWA (E5), también dentro del APK: la Sesión `Device` solo lee sus Jobs ([backup.md §5.1](backup.md#51-permisos)) |
+| Restaurar desde el plugin | **No en E7** (decisión del usuario): se descarga desde la PWA con la Sesión del usuario; dentro del APK las descargas se abren en el navegador del sistema (§3.1) |
+| Web Push, consulta periódica de avisos del servidor, webhooks | E9 ([ADR-0020](../adr/0020-notificaciones.md)); E7 solo genera avisos locales de sus propias Ejecuciones (§10) |
+| Proveedores de documentos en la nube por SAF (Drive, OneDrive…) como origen | Fuera del MVP, como las unidades de red de E6: `client_source_unsupported` (§4.1) **(decisión local)** |
+| Autoactualización silenciosa | No existe: instala el usuario con el instalador del sistema (§11) |
+| Google Play, FCM | Fuera (ADR-0010, ADR-0020) |
+| Cliente `DeviceCloud.Client` | Es .NET; la app usa el **mismo protocolo** con su propio cliente Kotlin (§2) |
+
+### Términos
+
+Se usan los del [glosario](../research/01-glosario.md) (Dispositivo, Job, Ejecución, Origen, Pauta, Plan, Índice local, Manifiesto, Subida, `DeviceRoot`, Versión, SAF, WorkManager, UIDT) y los de [agente-pc.md §1](agente-pc.md#términos) (**línea base de un origen**, **paquete del agente**). Términos propios:
+
+| Término | Definición |
+|---|---|
+| **Motor** | El código Kotlin que hace el backup (`:engine` y los adaptadores del plugin). Corre en el proceso de la app aunque no haya ninguna pantalla abierta |
+| **Puente** | El canal de Capacitor entre la PWA (JavaScript del marco principal) y el plugin (`DeviceCloudBackup`). Solo transporta órdenes y estado (§9) |
+| **Concha** | El proyecto Android de la app (`:app`): `MainActivity`, configuración de Capacitor, CSP, navegación, actualización (§3) |
+| **Tramo** | Trozo de una Ejecución que corre dentro de un trabajo de WorkManager limitado en el tiempo y que deja todo guardado al terminar para que el siguiente tramo continúe (§7.3) |
+| **Confirmación nativa** | Diálogo de Android (no HTML) que el usuario acepta antes de una orden sensible del puente (§3.5) |
+| **Origen MediaStore** | El origen especial «Cámara y galería»: imágenes y vídeos que indexa MediaStore, en todos los volúmenes (§4.1) |
+
+## 2. Arquitectura de la app y del plugin
+
+ADR-0002 rige el servidor; la app aplica las mismas reglas a su escala, como el agente PC **(decisión local)**: el motor y sus casos de uso no dependen de Android, todo lo que toca el sistema es un puerto con su adaptador y cada puerto tiene una suite de contrato (ADR-0017).
+
+### 2.1 Piezas y módulos Gradle
+
+Todo vive en `src/Web/devicecloud-pwa/android/` (el proyecto de Capacitor, [arquitectura §2](../research/03-arquitectura-propuesta.md#estructura-de-solución-sugerida)) **(organización: decisión local)**:
+
+| Módulo | Tipo | Contenido | Depende de |
+|---|---|---|---|
+| `:engine` | Kotlin/JVM puro (sin el SDK de Android en el *classpath*) | Motor: modelo del índice, escaneo sobre puertos, filtros, salvaguardas, plan, cierre, subidas, reconciliación, pauta (cálculo de vencimientos), concesión de una sola Ejecución, credencial y sesión del Dispositivo, canal HTTP, cliente del protocolo y del catálogo, cliente tus, DTOs del protocolo (`app.devicecloud.engine.protocol.v1`) y los **puertos** (§2.3) | OkHttp, `kotlinx-coroutines-core` y `org.json:json` (§2.5) |
+| `:devicecloud-backup` | Biblioteca Android, plugin de Capacitor `DeviceCloudBackup` | Adaptadores de plataforma (§2.4), estado SQLite del *framework*, `Worker` y `JobService`, servicio en primer plano, notificaciones, instalador y **puente** (`DeviceCloudBackupPlugin`) | `:engine`, `@capacitor/android`, WorkManager |
+| `:app` | Aplicación (`applicationId` **`app.devicecloud.android`**, decisión local) | Concha: `MainActivity`, `capacitor.config`, `BridgeWebViewClient` propio (CSP, navegación), `AuthActivity` del inicio de sesión en su propio proceso (ADR-0034), configuración de seguridad de red y reglas de copia de seguridad | `:devicecloud-backup` |
+
+La PWA es la misma de `src/Web/devicecloud-pwa`, construida con la configuración `android` (§3.1) y copiada a los recursos de `:app` por `npx cap sync android`. En Angular, todo lo nativo pasa por `src/app/shared/native/` (envoltorio tipado del puente, §9); ninguna otra carpeta importa `@capacitor/*`.
+
+### 2.2 Reglas de dependencia
+
+Comprobadas en la CI (issue 0224):
+- `:engine` es un módulo JVM: **no puede** referenciar `android.*`, `androidx.*` ni Capacitor (lo impide el compilador). Solo admite las dependencias de §2.5.
+- Los adaptadores del plugin (`app.devicecloud.backup.platform`) no importan Capacitor ni `WebView`; solo el paquete `app.devicecloud.backup.bridge` los conoce (prueba que recorre los fuentes, sin dependencia nueva).
+- El puente no expone ningún tipo con secretos: los DTOs de `bridge` no tienen campos de token ni de credencial (prueba por reflexión de nombres de campo prohibidos: `token`, `refresh`, `credential`, `secret`, `password`).
+- La lista de dependencias resueltas de cada módulo se compara con `android/dependency-allowlist.txt`; una dependencia nueva hace fallar la CI hasta que se apruebe (Q105).
+- En la PWA, la prueba de estructura de 0152 se amplía: solo `shared/native` importa `@capacitor/*`.
+
+### 2.3 Puertos de plataforma
+
+En `:engine` (`app.devicecloud.engine.platform`) **(firmas: decisión local)**. Las rutas relativas que cruzan un puerto son las del protocolo (con `/`), ya calculadas por el adaptador.
+
+```kotlin
+// Un adaptador por tipo de origen (§4): SAF, MediaStore y ruta directa.
+interface SourceReader {
+    val kind: SourceKind                                         // Saf | MediaStore | Path
+    fun accepts(clientPath: String): Boolean
+    suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe   // §4.5: NotFound | AccessLost | Unsupported | Changed | Ok (+ volúmenes ausentes)
+    fun enumerate(source: SourceRef): Flow<SourceEntry>          // relativePath, size, mtimeUtc, hidden, virtual, volume; nunca lee contenido
+    suspend fun confirmMissing(source: SourceRef, relativePath: String, probe: ProbeCache): MissingCheck  // Missing | Present | Unknown; regla B2 de §4.5
+    suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle        // InputStream con tamaño y mtime al abrir
+}
+
+// Credencial del Dispositivo (§8.2).
+interface CredentialStore {
+    suspend fun load(): StoredCredential?                        // CredentialUnreadable si el Keystore no puede descifrar
+    suspend fun save(credential: StoredCredential)               // atómica y durable
+    suspend fun delete()
+}
+
+// Estado local (§5). Lo implementa el plugin con el SQLite del framework.
+interface EngineStateStore { /* transacciones sobre las tablas de §5.2 */ }
+
+// Red y energía (§7.2). Unknown = el sistema no da el dato.
+interface DeviceConditions {
+    fun unmeteredNetwork(): ConditionState                       // Met | NotMet | Unknown
+    fun externalPower(): ConditionState
+    fun batteryOptimizationExempt(): Boolean
+    fun powerSaveOrIdle(): Boolean                               // Doze o ahorro de batería, para el estado
+}
+
+// Programación y ejecución en segundo plano (§7).
+interface BackgroundScheduler {
+    fun ensurePeriodicTick(intervalMinutes: Int)                 // WorkManager periódico, único
+    fun enqueueRun(request: RunRequest)                          // trabajo único por Dispositivo, con restricciones
+    fun enqueueUserInitiatedRun(request: RunRequest)             // UIDT (API 34+) o servicio en primer plano desde la app visible
+}
+interface ExecutionContext {                                     // lo que el sistema da a un tramo en curso
+    val deadline: Deadline?                                      // fin del tramo o aviso de onTimeout
+    val stopSignal: StopSignal                                   // WorkManager onStopped, onTimeout, «Detener»
+    suspend fun promoteToForeground(progress: RunProgress): Boolean   // false si el sistema no lo permite
+    suspend fun reportProgress(progress: RunProgress)
+}
+
+interface Notifier { fun alert(alert: EngineAlert); fun clear(kind: AlertKind, key: String) }   // §10
+interface UpdateInstaller {                                      // §11
+    suspend fun inspectApk(file: LocalFile): ApkInspection        // paquete, versionCode, minSdk, certificados de firma
+    fun ownSigningCertificatesSha256(): Set<String>
+    suspend fun launchInstall(file: LocalFile): InstallLaunch    // NeedsUnknownSourcesPermission | Launched
+}
+interface AppEnvironment { val appVersion: String; val versionCode: Long; val abi: String; val sdkInt: Int; val paths: EnginePaths
+                           val processBootId: String                     // aleatorio por arranque del proceso (§7.6)
+                           val legacyExternalStorage: Boolean }         // API 29 con requestLegacyExternalStorage activo (§4.6)
+interface EngineClock { fun wallNow(): Instant; fun elapsedRealtime(): Duration }   // elapsedRealtime cuenta el tiempo dormido
+```
+
+### 2.4 Adaptadores (en `:devicecloud-backup`)
+
+| Puerto | Adaptador |
+|---|---|
+| `SourceReader` (SAF) | `DocumentsContract` sobre el árbol (`buildChildDocumentsUriUsingTree`), sin `DocumentFile` (una consulta por carpeta con las columnas necesarias); permisos persistentes con `takePersistableUriPermission` y comprobación en `persistedUriPermissions` (§4.3) |
+| `SourceReader` (MediaStore) | `MediaStore.Files` del volumen de cada elemento, filtrado por `MEDIA_TYPE` imagen y vídeo; `MediaStore.getExternalVolumeNames` y `MediaStore.getVersion(context, volumen)` (API 30+; en la API 29, `getVersion(context)` global); lectura con `openFileDescriptor` y `Os.fstat` al abrir (§4.4) |
+| `SourceReader` (Documento SAF) | `DocumentsContract` sobre la URI del documento con permiso persistente (§4.1) |
+| `SourceReader` (ruta directa) | `java.io.File` y `android.system.Os.lstat` con `MANAGE_EXTERNAL_STORAGE` (API 30+) o en el modo heredado de la API 29 (§4.6); volumen con `StorageManager.getStorageVolume(File)` y su UUID |
+| `CredentialStore` | `AndroidKeyStore` (AES-256-GCM) y fichero en `noBackupFilesDir` (§8.2) |
+| `EngineStateStore` | `SQLiteOpenHelper` del *framework* en `noBackupFilesDir/engine/state.db` (§5) |
+| `DeviceConditions` | `ConnectivityManager` (`NET_CAPABILITY_NOT_METERED` de la red por defecto), `BatteryManager`/`ACTION_BATTERY_CHANGED` (`EXTRA_PLUGGED`), `PowerManager.isIgnoringBatteryOptimizations`, `isDeviceIdleMode` y `isPowerSaveMode` |
+| `BackgroundScheduler`, `ExecutionContext` | WorkManager (`CoroutineWorker`, `setForeground` con tipo `dataSync`) y `JobScheduler` con `setUserInitiated(true)` para UIDT en API 34+ (§7.3) |
+| `Notifier` | `NotificationManagerCompat` con los canales de §10 |
+| `UpdateInstaller` | `PackageManager.getPackageArchiveInfo(…, GET_SIGNING_CERTIFICATES)` y `PackageInstaller` (sesión) |
+| `AppEnvironment`, `EngineClock` | `BuildConfig`, `Build.SUPPORTED_ABIS`, `SystemClock.elapsedRealtime()` |
+
+### 2.5 Dependencias (Q105)
+
+Ningún ADR enumera las dependencias de la app. Propuesta aplicada de forma provisional ([Q105](../research/04-handoff-especificador.md#preguntas-abiertas)), la mínima que exigen las decisiones ya tomadas:
+
+| Dependencia | Dónde | Por qué |
+|---|---|---|
+| Capacitor 8 (`@capacitor/core`, `@capacitor/android`, `@capacitor/cli`) | PWA y `:app` | ADR-0003, ADR-0010 |
+| `androidx.work:work-runtime-ktx` | `:devicecloud-backup` | WorkManager (ADR-0010); trae `kotlinx-coroutines` |
+| `com.squareup.okhttp3:okhttp` | `:engine` | `HttpURLConnection` no admite `PATCH`, que tus necesita; OkHttp es JVM puro y respeta la configuración de seguridad de red de Android |
+| `org.jetbrains.kotlinx:kotlinx-coroutines-core` | `:engine` | El motor usa corrutinas (`Flow`, `Mutex`, `NonCancellable`) y, al ser JVM, tiene que declararla de forma explícita (decisión del usuario U4, 2026-11-10) |
+| `org.json:json` | `:engine`, como `compileOnly` y `testImplementation` | JSON de los DTOs. En el APK se usa la copia de `org.json` que ya trae Android (el artefacto no entra en el APK, para no duplicar clases de la plataforma); en los tests JVM, el artefacto (decisión del usuario U4, 2026-11-10) |
+| `androidx.webkit` | `:app` | Ya la trae Capacitor; se usa para comprobar `WEB_MESSAGE_LISTENER` (§3.5) |
+| Tests: JUnit 4, Robolectric, AndroidX Test (`runner`, `core`, `ext-junit`), UI Automator, `okhttp3:mockwebserver` | Solo tests | Decisión del usuario (Robolectric, emulador); UI Automator para los selectores del sistema en el emulador |
+
+**Sin dependencia** (conservador): JSON con `org.json` (sin kotlinx.serialization ni Moshi), SQLite del *framework* (sin Room), cliente tus propio (como Q95 en E6), glob propio (§6.2), inicio de sesión sin AppAuth ni `@capacitor/browser`/`@capacitor/app` (un WebView propio de la concha, §3.3), sin `androidx.browser` (Custom Tabs). El emulador de la CI se lanza con el SDK de Android y un *script* propio, sin acciones de terceros. Las versiones se fijan en el catálogo de versiones de Gradle (`libs.versions.toml`) y en `package-lock.json`.
+
+## 3. La PWA dentro del APK
+
+### 3.1 Origen, carga y navegación
+
+Propuesta aplicada de forma provisional ([Q106](../research/04-handoff-especificador.md#preguntas-abiertas), ADR-0033):
+- La PWA se **empaqueta** en el APK y Capacitor la sirve desde su origen local **`https://localhost`** (`androidScheme: "https"`, `hostname: "localhost"`, sin `server.url`). Se construye con `ng build --configuration android`, que fija `runtime: 'capacitor'`.
+- La PWA del APK llama a la API del servidor **vinculado** por URL absoluta: `shared/api` recibe la URL base de un `InjectionToken` (`API_BASE_URL`), que en el navegador es `''` (mismo origen, como hasta ahora) y en el APK la da la concha (`getShellConfig()`, §9). El servidor admite CORS para ese origen ([identity.md §14.2](identity.md#142-cors-para-el-origen-de-la-app)).
+- **`allowNavigation` vacío**: cualquier navegación del marco principal fuera de `https://localhost` (enlaces, `window.open`, descargas con ticket) la abre el **navegador del sistema**, nunca el WebView. Así las descargas de E5 (tickets `attachment` de un solo uso, [storage.md §12.4](storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga)) se completan en el navegador y quedan en su carpeta de descargas.
+- **Marco principal solo en `https://localhost/`** (revisión del PR #16, N1): el `BridgeWebViewClient` de la concha deja cargar en el marco principal **solo** URL cuyo esquema, host y puerto sean exactamente `https://localhost` (puerto por defecto). Las URL `https` de otros orígenes se abren en el navegador del sistema; todo lo demás (`blob:`, `data:`, `javascript:`, `file:`, `content:`, `intent:`, `about:` salvo `about:blank` interno, otros esquemas) se **rechaza** sin abrir nada y se registra **(decisión local)**.
+- **Vista previa en el APK** (N2): `<img>`, `<video>` y `<audio>` del contenido de usuario llevan `crossorigin="anonymous"` (el servidor responde con CORS a los tickets de contenido, [identity.md §14.2](identity.md#142-cors-para-el-origen-de-la-app)); **no hay `iframe`** (`frame-src 'none'`): lo que E5 muestra en un `iframe sandbox` (texto, HTML, PDF) se abre en el navegador del sistema, y el **PDF siempre** ahí. `Cross-Origin-Resource-Policy` y `frame-ancestors` del servidor no cambian. La prueba de estructura de la PWA prohíbe en la plataforma nativa cualquier `iframe`, y en el navegador un `iframe` del mismo origen sin `sandbox` **(decisión local)**.
+- **Sin *service worker*** en el APK: los recursos ya están en el APK; `provideServiceWorker` solo se registra si no es la plataforma nativa **(decisión local)**.
+- **Versión**: la PWA del APK es la de la versión de la app. Al arrancar compara su versión con la del catálogo del servidor (`GET /api/agent-releases`, `version`): si el servidor es más nuevo, aviso «Actualiza la app» (§11); si es más antiguo, aviso «El servidor tiene una versión anterior: algunas funciones pueden fallar». No bloquea **(decisión local)**.
+
+### 3.2 CSP
+
+La CSP de E5 ([pwa.md §12](pwa.md#12-seguridad-del-frontal)) se mantiene, con las fuentes del servidor vinculado. Como la URL del servidor no se conoce al compilar, la **concha** añade la cabecera `Content-Security-Policy` a la respuesta del documento HTML en su `BridgeWebViewClient` (`shouldInterceptRequest` del `index.html`), con los orígenes exactos configurados **(decisión local)**:
+
+```
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: <servidores>;
+media-src 'self' <servidores>; connect-src 'self' <servidores>; font-src 'self'; object-src 'none';
+frame-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script';
+trusted-types angular angular#bundler
+```
+
+`<servidores>` son los orígenes (`https://host[:puerto]`) de la URL principal y las alternativas. Sin servidor configurado, la CSP no tiene `<servidores>` (la app solo muestra la pantalla de configuración). Si la cabecera no se pudiera inyectar en alguna versión del WebView, la prueba de 0244 falla y se usa una `<meta>` equivalente generada al arrancar (sin `frame-ancestors`, que no aplica dentro del APK).
+
+### 3.3 Inicio de sesión (ADR-0034)
+
+Decisión del usuario U1 (2026-11-10, revisión del PR #16; [ADR-0034](../adr/0034-inicio-de-sesion-de-la-app-android-en-un-webview-aislado-sin-puente.md), que sustituye en este punto la propuesta provisional de Q106):
+- Cliente OAuth de primera parte **`devicecloud-android`** ([identity.md §14.1](identity.md#141-cliente-oauth-devicecloud-android)): público, PKCE `S256`, `redirect_uri` exacta **`https://app.devicecloud.invalid/oauth/callback`** (dominio reservado que nunca resuelve), mismos *scopes* que la PWA y **Sesión `Pwa`**.
+- `angular-auth-oidc-client` (Q22) se configura con la autoridad del servidor vinculado y ese cliente. Al iniciar sesión, en lugar de navegar, la PWA pide al plugin `openAuthorization({url})`; el plugin solo acepta una URL cuyo origen sea uno de los servidores configurados, cuya ruta sea `/connect/authorize` y cuyos `client_id` y `redirect_uri` sean los de la app.
+- La concha abre **`AuthActivity`**: una Activity en su **propio proceso** (`android:process=":auth"`, `WebView.setDataDirectorySuffix("auth")`) con un `WebView` **sin** Capacitor ni ninguna interfaz JavaScript. Su almacén de cookies no se comparte con el WebView de Capacitor y se borra al terminar.
+- El servidor muestra su propia PWA en `/login` dentro de ese WebView (mismo flujo de E1: cookie `__Host-dc.auth` en el origen del servidor, bloqueo y política de contraseñas sin cambios). `shouldOverrideUrlLoading`, que también ve las redirecciones, compara cada URL con la `redirect_uri` **exacta** (esquema, host, puerto y ruta): si coincide, no la carga, devuelve `code` y `state` y cierra la Activity; si es de los orígenes del servidor, la deja cargar; cualquier otra se bloquea. El plugin emite `authCallback` con la URL reconstruida y la PWA llama a `checkAuth(url)`, que valida `state` y canjea el código en `/connect/token` (CORS) con el `code_verifier`. Cancelar (atrás) cierra la Activity sin resultado.
+- Ninguna otra app puede recibir el código: no hay esquema ni enlace que el sistema despache. Se aparta de RFC 8252 (agentes embebidos); por qué se acepta, en ADR-0034.
+- El refresh token de la Sesión `Pwa` lo guarda la biblioteca en el almacenamiento del WebView del origen `https://localhost`, que es privado de la app y está excluido de las copias de seguridad (§14). El *access token* sigue solo en memoria. El refresco entre pestañas con Web Locks sigue igual (hay una sola).
+- Cerrar sesión en la PWA revoca la Sesión `Pwa` (`POST /api/auth/logout`) y **no** toca la credencial del Dispositivo: las copias siguen.
+
+### 3.4 URL del servidor y certificados (Q107)
+
+- **Primera vez**: la PWA muestra «Conectar con tu servidor» y llama a `configureServer({url, altUrl?})`. El plugin valida `https` (o `http` solo a *loopback* en compilaciones de depuración), sin credenciales ni fragmento; comprueba que responde `/.well-known/openid-configuration` y muestra una **confirmación nativa** con el host. Las URL se guardan en el estado del plugin (no son secretas) y la concha recarga la PWA con la CSP nueva.
+- Cambiar de servidor con un Dispositivo vinculado exige desvincular antes (§8.5): el plugin lo rechaza con `server_change_requires_unlink`.
+- **Varias URL** (ADR-0018): la principal y una alternativa. El motor prueba la principal y, ante error de red (no HTTP), la alternativa, como E6. La PWA usa la que respondió al arrancar **(decisión local)**.
+- **Certificados** ([Q107](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada): `network_security_config.xml` confía en las CA del **sistema** y en las **instaladas por el usuario** (`<certificates src="user"/>`), con `cleartextTrafficPermitted="false"`. Así el perfil LAN con CA propia (mkcert) funciona instalando la CA en Ajustes de Android. No hay forma de desactivar la validación ni de aceptar errores TLS en el WebView (`onReceivedSslError` siempre cancela). Las compilaciones de depuración añaden en `<debug-overrides>` la CA de pruebas de la CI (§16).
+
+### 3.5 Puente: quién puede llamar al plugin
+
+Capacitor solo despacha llamadas al plugin que llegan por `addWebMessageListener` desde el **marco principal** y desde los orígenes permitidos (el de la app, más `server.url` y `allowNavigation`, que aquí no existen). Reglas **(decisión local)**:
+- `android.useLegacyBridge = false`. Si el WebView no admite `WEB_MESSAGE_LISTENER` (Capacitor caería a `addJavascriptInterface`, que expone el objeto también a los `iframe`), el plugin **se desactiva**: responde `bridge_unsupported` a todo salvo `getDeviceStatus`, y la app pide actualizar el WebView del sistema. Con la API 29 mínima y el WebView actualizable por la tienda del fabricante o por APK, es un caso raro.
+- Ninguna página del servidor puede invocar el plugin: no es el marco principal ni el origen de la app; en el APK no hay `iframe` (§3.1) y, si lo hubiera, Capacitor ignora los mensajes que no vienen del marco principal (`parent.androidBridge` desde un `iframe` no ejecuta nada; lo prueba 0256).
+- **Plugins incluidos de Capacitor** (N1) **(decisión local)**: `CapacitorHttp` y `CapacitorCookies` se **desactivan** en `capacitor.config` (`enabled: false`): la PWA usa `fetch` del WebView y no necesita compartir cookies. El plugin incluido **`WebView`** (`setServerBasePath`, `persistServerBasePath`) permitiría a un XSS cambiar la carpeta desde la que se sirve el origen de la app (por ejemplo, a una del almacenamiento compartido con el acceso a todos los archivos) y heredar el puente: la concha registra un plugin propio con el mismo nombre que responde `unimplemented` a esos métodos y, al arrancar, borra cualquier ruta base guardada, de modo que siempre se sirven los recursos del APK. 0244 comprueba que la sustitución funciona con la versión de Capacitor fijada; si no, se anota en el PR y se abre una pregunta.
+- **Confirmación nativa** (`AlertDialog`, no HTML) antes de `configureServer` (muestra el host), de **confirmar** un `link` (tras el canje muestra el nombre del Dispositivo, el host y la **cuenta dueña**, §8.1), de `unlink` y de la instalación de una actualización. Así un XSS en la PWA no puede vincular el móvil a otra cuenta ni a otro servidor sin que el usuario lo vea.
+- El puente **nunca** devuelve tokens ni la credencial; tampoco los acepta (la PWA no le pasa su *access token*): el plugin habla con el servidor con su propio cliente HTTP y su propia Sesión `Device`.
+- Las rutas que la concha abre desde una notificación (§10) son identificadores de una lista cerrada (`device-status`, `job-runs`, `pending-deletions`, `relink`, `update`) con parámetros validados (UUID); nunca una URL.
+
+## 4. Orígenes
+
+### 4.1 Tipos y `clientPath`
+
+`ClientPath` sigue el formato Android de E5 ([backup.md §14.3](backup.md#143-formato-de-las-rutas-de-los-orígenes), validado por 0148): ruta absoluta o URI `content://`. El servidor no cambia **(representación: decisión local)**:
+
+| Tipo | `clientPath` | Permiso | Qué copia |
+|---|---|---|---|
+| **Árbol SAF** | La URI del árbol tal como la devuelve `ACTION_OPEN_DOCUMENT_TREE`, p. ej. `content://com.android.externalstorage.documents/tree/primary%3ADCIM` | Permiso persistente de lectura sobre la URI | Todo el árbol, recursivo |
+| **Cámara y galería** (MediaStore) | Exactamente **`content://media/external/file`** | `READ_MEDIA_IMAGES` y `READ_MEDIA_VIDEO` (API 33+); `READ_EXTERNAL_STORAGE` (API 29–32) | Imágenes y vídeos de **todos** los volúmenes externos que indexa MediaStore |
+| **Documento SAF** (decisión del usuario U3, 2026-11-10) | La URI del documento tal como la devuelve `ACTION_OPEN_DOCUMENT`, p. ej. `content://com.android.externalstorage.documents/document/primary%3ADocuments%2Finforme.pdf` | Permiso persistente de lectura sobre la URI del documento | Ese fichero; la raíz del origen es el propio documento |
+| **Ruta directa** | Ruta absoluta de una carpeta o de un **fichero suelto** (U3), p. ej. `/storage/emulated/0/Documents` o `/storage/1A2B-3C4D/Fotos/a.jpg` | `MANAGE_EXTERNAL_STORAGE` («Acceso a todos los archivos», API 30+), que el usuario activa en Ajustes del sistema; en la API 29, el modo heredado (§4.6) | Todo el árbol (o el fichero), sin el límite de permisos persistentes de SAF y también donde SAF no deja elegir (raíz del almacenamiento, `Download`) |
+
+- **La URI se guarda byte a byte** (revisión del PR #16, N7): la PWA y el servidor guardan `clientPath` exactamente como lo devuelve el selector, sin decodificar ni normalizar (el validador de 0148 ya lo trata como texto opaco); el motor compara la URI por igualdad de cadena.
+- **Fichero suelto**: la ruta relativa en el protocolo es el **nombre** del fichero (`COLUMN_DISPLAY_NAME` o el último segmento de la ruta), como un fichero suelto de E6.
+- **Proveedores SAF admitidos**: solo `com.android.externalstorage.documents` (almacenamiento interno, tarjetas SD y memorias USB OTG). Un árbol o documento de otro proveedor (Drive, OneDrive, un proveedor de terceros) se omite con `client_source_unsupported`: leerlo descargaría cada fichero de la red **(decisión local, análoga a las unidades de red de E6)**. El **proveedor de descargas** (`com.android.providers.downloads.documents`) queda **excluido** también (N8): sus identificadores (`msf:`, `raw:`) no son estables ni dicen el volumen; la carpeta `Download` se copia como árbol del almacenamiento local o como ruta directa, y el selector rechaza un documento de ese proveedor pidiendo elegirlo desde el almacenamiento interno **(decisión local)**. Los documentos virtuales (`FLAG_VIRTUAL_DOCUMENT`) se omiten con `client_cloud_placeholder_skipped`.
+- **`/sdcard` y enlaces** (N8): en las rutas directas se **canoniza solo la raíz** del origen (`File.getCanonicalPath()`: `/sdcard/DCIM` → `/storage/emulated/0/DCIM`) al elegirla en el selector y en cada sonda; los enlaces que aparezcan **dentro** del origen siguen sin seguirse (`client_symlink_skipped`) **(decisión local)**.
+- **Perfiles de usuario de Android**: cada perfil (principal, secundario, de trabajo) tiene su propia instalación de la app, su estado, su Keystore y su almacenamiento (`/storage/emulated/<id de usuario>`), así que es **otro Dispositivo**. La app solo lee lo que Android expone a su perfil; una ruta escrita a mano de otro perfil da `client_source_not_found` **(decisión local)**.
+- Un `clientPath` que no casa con ningún tipo (por ejemplo, una ruta relativa guardada antes de E5) se omite con `client_source_not_found`.
+
+### 4.2 Selector
+
+Cuando la PWA edita los Jobs de **este** móvil (el Dispositivo del formulario es el del plugin, `getDeviceStatus().deviceId`), el formulario de orígenes de 0169 ofrece, además de escribir la ruta a mano (Q104 para el PC, resuelta aquí para Android):
+- **«Elegir carpeta…»**: `pickFolder()` abre `ACTION_OPEN_DOCUMENT_TREE`, toma el permiso persistente y devuelve `{clientPath, displayName, local}`. Con el acceso a todos los archivos activo y una carpeta de un volumen montado, el plugin devuelve en su lugar la **ruta directa** equivalente (`primary:DCIM` → `/storage/emulated/0/DCIM`) y suelta el permiso SAF, para no gastar uno de los permisos persistentes **(decisión local)**.
+- **«Elegir fichero…»** (U3): `pickDocument()` abre `ACTION_OPEN_DOCUMENT`, comprueba el proveedor (§4.1), toma el permiso persistente y devuelve `{clientPath, displayName}`. Con el acceso a todos los archivos activo, devuelve la ruta directa del fichero, como `pickFolder`.
+- **«Cámara y galería»**: pide el permiso de medios y añade el origen `content://media/external/file` con el nombre «Cámara y galería» (editable). Decisión del usuario U2 (2026-11-10): al añadirlo, el formulario **propone `keep`** y explica la diferencia con `propagate`: «Liberar espacio» de Google Fotos o la papelera de la galería borran del móvil fotos que siguen en el servidor, y con `propagate` también irían a la papelera del servidor. El usuario puede elegir `propagate`.
+- **«Ruta (acceso a todos los archivos)»**: carpeta o fichero; solo si el permiso está concedido; si no, el botón explica qué es y abre Ajustes (`ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`). Es la «opción avanzada» de la decisión del usuario, y solo se ofrece aquí, nunca en la configuración inicial (ADR-0033). En la **API 29** se ofrece solo si el modo heredado está activo (§4.6); si no, se oculta.
+- **Volver a conceder un permiso perdido** (N7): `pickFolder({regrantFor})` y `pickDocument({regrantFor})` abren el selector con `EXTRA_INITIAL_URI` = la URI del origen y solo aceptan el resultado si es **idéntico** byte a byte; así el origen conserva su `clientPath` y su línea base. Si el usuario elige otra cosa, el selector lo dice y no cambia nada (para cambiar de carpeta, se edita el origen y empieza sin línea base).
+
+Para otro Dispositivo, el formulario sigue con la ruta escrita a mano.
+
+### 4.3 Permisos y su pérdida
+
+| Caso | Detección | Qué pasa |
+|---|---|---|
+| Permiso SAF revocado (el usuario lo quita, se desinstala el proveedor, se borra la carpeta raíz del árbol), en un árbol o en un documento | La URI no está en `persistedUriPermissions` con lectura, o `SecurityException` al consultar | Sonda `AccessLost`; **sin borrados**; incidencia **`client_source_access_lost`** (nueva, §6.8); el estado del móvil pide volver a conceder el permiso (§4.2) |
+| Permiso de medios denegado | `checkSelfPermission` | `AccessLost` para el origen MediaStore |
+| Acceso **parcial** a fotos (API 34+, «seleccionar fotos»: `READ_MEDIA_VISUAL_USER_SELECTED` sin `READ_MEDIA_IMAGES`) | Comprobación de los tres permisos | Se copian solo los elementos visibles, **sin borrados** y con `client_source_access_lost`: con acceso parcial, todo lo no seleccionado parecería borrado **(decisión local)** |
+| Acceso a todos los archivos retirado (API 30+), o `READ_EXTERNAL_STORAGE` denegado o modo heredado inactivo (API 29) | `Environment.isExternalStorageManager()`; en la API 29, `checkSelfPermission` y `Environment.isExternalStorageLegacy()` | `AccessLost` para las rutas directas |
+
+Ninguna pérdida de permiso produce borrados ni cambia la línea base.
+
+### 4.4 Rutas relativas, nombres y fechas
+
+| Tipo | Ruta relativa en el protocolo | `mtime` |
+|---|---|---|
+| Árbol SAF | Nombres de documento (`COLUMN_DISPLAY_NAME`) unidos con `/` desde la raíz del árbol | `COLUMN_LAST_MODIFIED` (ms) |
+| MediaStore | **`interno/<RELATIVE_PATH><DISPLAY_NAME>`** para el volumen `external_primary` y **`sd-<volumen>/<RELATIVE_PATH><DISPLAY_NAME>`** para los demás (p. ej. `sd-1a2b-3c4d/DCIM/Camera/IMG_1.jpg`). MediaStore exige que `RELATIVE_PATH` empiece por una carpeta estándar (`DCIM/`, `Pictures/`, `Movies/`…), así que el prefijo no colisiona con carpetas del usuario **(decisión local)** | `DATE_MODIFIED` (**segundos**; se envía con `.000Z`); si falta, `DATE_ADDED` |
+| Ruta directa | Ruta respecto a la raíz, con `/` | `lstat` (ms, truncado) |
+
+- Las reglas de E4 de rutas y nombres son las de [agente-pc.md §4.5](agente-pc.md#45-rutas-y-nombres-frente-a-las-reglas-de-e4): segmentos de 1–255 caracteres tras NFC, sin control, como mucho 1024 caracteres y 64 niveles (`client_path_too_long`, `client_invalid_name`); dos nombres que solo difieren en mayúsculas o NFC los resuelve el servidor.
+- **Fuente de `size` y `mtime`** (revisión del PR #16, N6) **(decisión local)**: el prefiltro del escaneo y la comprobación que se repite **tras** el hash usan la **misma** fuente, para que no se vea un cambio que no existe: en SAF y en MediaStore, las columnas del proveedor (`COLUMN_SIZE`/`COLUMN_LAST_MODIFIED`; `SIZE`/`DATE_MODIFIED`), consultadas otra vez para la repetición; en las rutas directas, `lstat`. Además, al abrir el fichero para el hash se hace `Os.fstat` del descriptor (API 30+, o siempre en rutas directas): el **tamaño que va en el plan es el de los bytes leídos** al calcular el hash, y si no coincide con el de la fuente se repite el hash (como mucho 3 veces, §6.3).
+- **`mtime` fijo o poco fiable**: un documento SAF sin `COLUMN_LAST_MODIFIED`, o un elemento de MediaStore cuya `DATE_MODIFIED` no cambia aunque cambie el contenido, se trata siempre como candidato (se calcula su hash en cada Ejecución). Cuando su hash cambia respecto al del índice, se envía como `mtime` la **fecha en que el motor vio el cambio**, guardada en el índice (`IndexEntry.ChangeSeenAtUtc`), y no la del proveedor: así una secuencia A → B → A crea tres Versiones con fechas crecientes y la última no queda como `unchanged` frente a una anterior. Sin `mtime` del proveedor y sin cambio de hash, se reenvía la fecha guardada **(decisión local)**.
+- Enlaces simbólicos en rutas directas: no se siguen (`client_symlink_skipped`). Ficheros `IS_PENDING = 1` de MediaStore (se están escribiendo) se omiten sin incidencia y entran en la siguiente Ejecución.
+
+### 4.5 Identidad de la raíz y salvaguardas
+
+Las salvaguardas de E6 ([agente-pc.md §4.7](agente-pc.md#47-borrados-y-salvaguardas-de-los-orígenes)) se aplican igual: sin línea base no hay borrados; solo un escaneo **completo** con sonda `Ok` fija la línea base y produce candidatos; la comprobación final (`confirmMissing`) justo antes de enviar el lote; los excluidos se olvidan sin borrar; el umbral de borrado masivo lo aplica el servidor. Lo propio de Android **(mecanismo: decisión local)**:
+
+| Tipo | Identidad de la raíz | Sonda |
+|---|---|---|
+| Árbol SAF | (autoridad, id del documento raíz del árbol). Para el almacenamiento local, el id empieza por el volumen (`primary:` o `1A2B-3C4D:`) | `NotFound` si el volumen no está montado (`StorageManager.getStorageVolumes`, estado `mounted`) o la raíz no existe; `AccessLost` (§4.3); `Unsupported` si el proveedor no es local; `Changed` si la identidad no es la de la línea base; `SuspiciousEmpty` como en E6 |
+| Documento SAF (U3) | (autoridad, id del documento) | Como el árbol, con el documento como raíz: `NotFound` si su volumen no está montado o el documento no existe; `AccessLost` si se revocó el permiso. Un documento que no existe **nunca** se informa como borrado sin la regla B2 de abajo (volumen montado con la misma identidad, permiso concedido y carpeta padre listada sin el nombre); como un documento SAF no deja listar su carpeta padre, en la práctica su ausencia es `Unknown` y **un Documento SAF nunca produce borrados**; el estado del móvil dice que el documento falta **(decisión local)** |
+| MediaStore | Por **volumen**: (nombre del volumen, `MediaStore.getVersion(context, volumen)`, API 30+). La versión cambia cuando MediaStore **rehace su base de datos**. En la **API 29**, que solo tiene `getVersion(context)` (global), la identidad de todos los volúmenes es esa versión global: si cambia, `Changed` para todos | Por volumen: si el volumen no está en `getExternalVolumeNames()` (tarjeta extraída), sus entradas del índice **no** son candidatas (como `NotFound` solo para ese volumen); si su versión cambió, **`Changed` para ese volumen** (sin borrados, la línea base se rehace con el escaneo); `AccessLost` (§4.3); `SuspiciousEmpty` si un volumen con línea base no devuelve ningún elemento |
+| Ruta directa | (UUID del volumen de `StorageVolume.getUuid()`, o `primary`) + `st_ino` de la raíz canonizada (**propuesta local, a revisar con S3**: si el `st_ino` de la raíz no es estable en el almacenamiento emulado sobre FUSE, se usa solo el volumen). Para un fichero suelto, la raíz es el fichero | Como E6 en Linux |
+
+**Comprobación final de un borrado (regla B2, revisión del PR #16)** **(mecanismo: decisión local)**. `confirmMissing` devuelve **`Missing` solo si se cumplen las tres condiciones**; en cualquier otro caso devuelve `Unknown` (o `Present` si encuentra el fichero), y un `Unknown` **nunca** se informa como borrado (la entrada queda `Confirmed` y se vuelve a evaluar en la siguiente Ejecución):
+1. **Sonda nueva** de la raíz del origen y, en MediaStore, del volumen del elemento (cacheada por lote en `ProbeCache`, como mucho una por origen y volumen y lote) que da `Ok` con la **misma identidad** que la línea base.
+2. El **permiso** sigue concedido (SAF persistente, medios completo, acceso a todos los archivos o modo heredado).
+3. La **carpeta padre** existe y su listado **no** contiene el nombre; si el padre no existe, se sube por los antepasados hasta encontrar uno que exista y no contenga el siguiente segmento, y la **raíz** tiene que existir.
+
+En SAF, un `FileNotFoundException` o un error de E/S al consultar el documento **no** cuenta: sin las tres comprobaciones es `Unknown`. Así una tarjeta expulsada entre el escaneo y el envío del lote no produce borrados (la sonda nueva da `NotFound`). La misma regla vale para el agente PC ([agente-pc.md §19](agente-pc.md#19-ampliaciones-de-e7)).
+
+- **MediaStore que reindexa**: además del cambio de versión y de la regla anterior, `confirmMissing` de un elemento MediaStore vuelve a consultar MediaStore por volumen, `RELATIVE_PATH` y `DISPLAY_NAME` (incluidos los `IS_PENDING`) **y** comprueba con `File` que el fichero no sigue en el disco: la «carpeta padre» de la condición 3 es la carpeta del disco (`File(DATA).parentFile`), listada con `File.list()`. Ese acceso con `File` a las rutas de MediaStore está permitido con el permiso de medios **desde la API 30**; en la **API 29** solo con el modo heredado (§4.6), y sin él la comprobación devuelve `Unknown` (sin borrados de MediaStore). Un elemento enviado a la papelera de la galería (`IS_TRASHED`, se renombra a `.trashed-…`) sí cuenta como borrado.
+- **Tarjeta SD o USB extraída a mitad de escaneo**: los errores de E/S marcan el subárbol como incompleto (E6 §4.2): ningún borrado.
+- **Limitación aceptada**: SAF no da un identificador de fichero estable, así que una carpeta SAF borrada y vuelta a crear con el mismo nombre no se detecta como `Changed`; la cubren `SuspiciousEmpty` (si queda vacía) y el umbral de borrado masivo del servidor.
+- **Identidad de fichero**: no se usa en Android; el prefiltro es solo (tamaño, `mtime`) (ADR-0013) **(decisión local)**.
+
+### 4.6 Android 10 (API 29)
+
+Comprobado en la documentación de Android (revisión del PR #16, B3): `MediaStore.getVersion(context)` existe desde la API 29 y `getVersion(context, volumen)` desde la API 30; `MANAGE_EXTERNAL_STORAGE` aparece en Android 11 (API 30); el acceso con `File` a las rutas de los medios del almacenamiento compartido llega en la API 30, y en Android 10 la vía documentada es `android:requestLegacyExternalStorage="true"` con `READ_EXTERNAL_STORAGE` (el atributo se ignora en Android 11 o posterior cuando la app apunta a la API 30 o superior). Decisión **(del agente)**:
+- El manifiesto declara **`requestLegacyExternalStorage="true"`**. Solo tiene efecto en Android 10; en la API 30+ no cambia nada. Se comprueba en tiempo de ejecución con `Environment.isExternalStorageLegacy()`.
+- Con el modo heredado activo y `READ_EXTERNAL_STORAGE` concedido (el mismo permiso que pide «Cámara y galería» en la API 29), la comprobación final de MediaStore usa `File` como en la API 30+ y se ofrece la **ruta directa** («Ruta (acceso al almacenamiento)», con el mismo aviso de opción avanzada). Sin el modo heredado, la comprobación final de MediaStore devuelve `Unknown` (nunca hay borrados de MediaStore) y la ruta directa se oculta.
+- Por qué el modo heredado y no solo `Unknown`: mantiene `propagate` útil en Android 10 con la misma comprobación que en la API 30+, es la vía que documenta Android y no añade dependencias. El coste: en Android 10, el permiso de medios ya da lectura de todo el almacenamiento compartido; no da más de lo que la ruta directa daría en la API 30+, y la app sigue sin leer el almacenamiento de otras apps.
+- La identidad de MediaStore usa `getVersion(context)` global (§4.5).
+
+## 5. Estado local (SQLite)
+
+### 5.1 Ficheros
+
+Todo en el almacenamiento interno de la app, en `noBackupFilesDir` (excluido de la copia de seguridad de Android) **(decisión local)**:
+
+| Qué | Dónde |
+|---|---|
+| Estado e índice | `noBackupFilesDir/engine/state.db` (modo WAL, `synchronous=FULL`, `foreign_keys=ON`, `secure_delete=ON`) |
+| Credencial | `noBackupFilesDir/credential/credential.bin` (§8.2) |
+| Descargas de actualización | `noBackupFilesDir/updates/` (§11) |
+| Log | `noBackupFilesDir/logs/` (ficheros diarios, 5 MiB y 5 ficheros como mucho, con redacción de secretos; **propuesta local**) |
+
+### 5.2 Tablas
+
+Las de [agente-pc.md §3.2](agente-pc.md#32-tablas) con estos cambios: **no** existen `LocalCommand` ni `RestoreItem` (no hay CLI ni restauración); `SourceState` gana `Kind{SafTree|SafDocument|MediaStore|Path}`, `AccessState{Ok|Lost|Partial}` y `VolumeIdentities json` (MediaStore: versión por volumen, o global en la API 29); `IndexEntry` no usa `FileIdentity` y gana `ChangeSeenAtUtc?` (§4.4); y se añaden:
+
+```
+RunLease(Id PK = 1, OwnerId, OwnerBootId, Kind{Worker|UserInitiated|Foreground}, AcquiredAt, HeartbeatAt)
+     -- una sola Ejecución a la vez (§7.6); OwnerBootId = AppEnvironment.processBootId
+PendingUserRun(JobId PK, RequestedAt)
+     -- «Copiar ahora» que llegó con la concesión ocupada (§7.6)
+AlertState(Kind, Key, LastShownAt, PK(Kind, Key))
+     -- evita repetir avisos (§10)
+UpdateState(Key PK, Value)
+     -- versión publicada, fichero descargado, hash verificado (§11)
+```
+
+`AgentConfig` guarda además `appOrigin`, `serverUrls` y `lastServerVersion`. Ningún secreto vive en `state.db`.
+
+### 5.3 Integridad y reconstrucción
+
+Como [agente-pc.md §3.3](agente-pc.md#33-integridad-y-reconstrucción): `PRAGMA quick_check` al abrir; si falla, la base se renombra a `state.db.corrupt-<fecha>` (se conserva una, **propuesta local**), se crea otra, se reconstruye `AgentConfig` desde la credencial y **todas** las fuentes quedan sin línea base. Un índice perdido o rehecho **nunca** propaga borrados. Si la base es de un esquema más nuevo (se instaló un APK anterior a mano), el motor no arranca y el estado lo dice.
+
+## 6. Motor de backup
+
+### 6.1 Ciclo de una Ejecución
+
+El de [agente-pc.md §4.1](agente-pc.md#41-ciclo-de-una-ejecución): pauta o «copiar ahora» → condiciones → sonda y escaneo de cada origen → candidatos y borrados → apertura → lotes → cierre (repetir mientras `202`) → subidas tus con `replan` tras `460` → `complete` con las incidencias `client_*`. Un Job a la vez por Dispositivo. Cada paso guarda su progreso en `LocalRun*` antes de hablar con el servidor, para que el siguiente **tramo** (§7.3) continúe.
+
+### 6.2 Escaneo y filtros
+
+- Escaneo completo de cada origen en cada Ejecución (fuente de verdad, ADR-0013). Sin observador de cambios en E7: `FileObserver` no sirve para SAF ni MediaStore y la consulta de MediaStore ya es barata **(decisión local)**.
+- **El motor no se copia a sí mismo**: el almacenamiento interno de la app no es accesible como origen, y además se excluyen siempre `Android/data/app.devicecloud.android/` y `Android/media/app.devicecloud.android/` de las rutas directas (como B3 de E6).
+- **Filtros** del Job y de cada origen con la semántica de [agente-pc.md §4.3](agente-pc.md#43-filtros) (`*`, `**`, `?`, `exclude` gana, sin `include` entra todo, un `exclude` que casa con una carpeta excluye su subárbol, en `include` un patrón solo casa con ficheros, `[ ] { } !` literales). Implementación **propia** en `:engine` sin dependencias (`JobFilterMatcher`), probada con una **tabla de casos en JSON** compartida (`tests/Fixtures/job-filters/cases.json`) que también puede leer la suite de 0196 **(decisión local)**. En Android la comparación **no distingue mayúsculas**, como el almacenamiento emulado y FAT/exFAT **(decisión local)**. `excludeHidden`: nombre que empieza por `.`.
+
+### 6.3 Prefiltro y hash
+
+Como [agente-pc.md §4.4](agente-pc.md#44-prefiltro-y-hash), sin identidad de fichero: si la entrada del índice está `Confirmed` con el mismo tamaño y el mismo `mtime` exactos, no se lee. Los candidatos se leen en streaming con `MessageDigest` SHA-256 y un búfer de 1 MiB, de uno en uno (`HashParallelism` 1, **propuesta local**). Si el tamaño o el `mtime` cambian tras el hash (misma fuente que el prefiltro), o los bytes leídos no coinciden con el tamaño de la fuente, se repite hasta 3 veces y después `client_file_changing`; el tamaño del plan es el de los bytes leídos (§4.4). Un fichero mayor que `limits.maxFileBytes` se omite con `client_too_large` sin leerlo.
+
+### 6.4 Borrados
+
+Las reglas de [agente-pc.md §4.7](agente-pc.md#47-borrados-y-salvaguardas-de-los-orígenes) (candidatos, `keep`, `DeletionReported`, umbral del servidor) con las sondas de §4.5. Además, **ningún** borrado de un origen con `AccessState` distinto de `Ok`, de un volumen ausente, de un volumen MediaStore cuya versión cambió ni de un Documento SAF, y ningún borrado cuya comprobación final no dé `Missing` según la regla B2 de §4.5.
+
+### 6.5 Plan, cierre y subidas
+
+Como [agente-pc.md §4.8](agente-pc.md#48-plan-cierre-y-subidas) (lotes con `batchId` guardado antes de enviarlo, plan demasiado grande con `LocalPendingPlan` y continuación, cierre con `202`, `409 plan_incomplete`, `507`, subidas, `460` y `replan`, errores de tus, `abandoned` por `max_duration`). Cifras propias de Android (**propuesta local, a revisar con S3**): como mucho **2** subidas a la vez (`MaxParallelUploads`) y trozos de `min(limits.maxPatchBytes, 8 MiB, límite de ancho de banda × 60 s)`, con un mínimo de 256 KiB. El **límite de subida por Dispositivo** de E6 ([backup.md §15.1](backup.md#151-ajustes-del-dispositivo-límite-de-ancho-de-banda)) se aplica igual, con un limitador de cubo de fichas.
+
+### 6.6 Actualización del índice
+
+La tabla de [agente-pc.md §4.9](agente-pc.md#49-actualización-del-índice), sin cambios.
+
+### 6.7 Reconciliación del índice
+
+La de [agente-pc.md §4.12](agente-pc.md#412-reconciliación-del-índice-con-el-servidor) (decisión del usuario U4 de E6): cada **7 días** por origen y siempre que cambie el `deviceRootNodeId` del Job o el nombre del origen; plan completo con el hash del índice para lo que no cambió.
+
+### 6.8 Incidencias del cliente
+
+Los códigos de [agente-pc.md §4.10](agente-pc.md#410-incidencias-del-cliente-client_) que aplican en Android (`client_source_not_found`, `client_source_unsupported`, `client_source_changed`, `client_source_suspicious_empty`, `client_unreadable`, `client_file_changing`, `client_symlink_skipped`, `client_cloud_placeholder_skipped`, `client_invalid_name`, `client_path_too_long`, `client_too_large`) y uno **nuevo**, aditivo en el protocolo ([protocolo-backup.md §9.2](protocolo-backup.md#92-incidencias-del-cliente)):
+
+| Código | Cuándo |
+|---|---|
+| `client_source_access_lost` | La app perdió el permiso sobre el origen (SAF revocado, medios denegados o parciales, acceso a todos los archivos retirado). No hay borrados; el usuario tiene que volver a conceder el permiso |
+
+`client_file_locked` no aplica en Android.
+
+## 7. Ejecución en segundo plano
+
+Todo este apartado es **propuesta local, a revisar con S3** (estrategia de servicio en primer plano frente a UIDT, duración de los tramos, comportamiento en Doze, reanudación). Tras la revisión del PR #16 (B4) se separa en dos: la **mecánica** (tramos, `RunWorker`, «Copiar ahora» con servicio en primer plano o UIDT, señales de parada) la implementa **0242 con las cifras provisionales, sin esperar a S3**; la concesión de una sola Ejecución va antes, en 0232 (fase B); y el **ajuste** de la estrategia y de las cifras con el resultado de la medición lo hace **0258**, que sí depende de 0006 (después, 0257 lo comprueba en el móvil real).
+
+### 7.1 Pauta con WorkManager
+
+- Un **trabajo periódico único** (`devicecloud-tick`, `ExistingPeriodicWorkPolicy.KEEP`) cada `TickInterval` (15 min, el mínimo de WorkManager, ADR-0010) con red conectada. En cada tick: consulta de Jobs con `If-None-Match` (como `JobsPollInterval` de E6), cálculo de vencimientos con la pauta y, si hay un Job vencido, `enqueueRun`. WorkManager vuelve a programar el tick tras un reinicio del móvil o una actualización de la app.
+- **Pauta `interval` y `cron`**: el cálculo de [agente-pc.md §5](agente-pc.md#5-pauta-y-condiciones) (reloj de pared; disparos perdidos recuperados una sola vez; salto de reloj detectado con `elapsedRealtime`, que cuenta el tiempo dormido). Una pauta más frecuente que 15 min se aplica como 15 min.
+- **`runRequested`** (botón «Ejecutar ahora» de la PWA): abre una Ejecución `manual` en el siguiente tick (como mucho unos 15 min, o al momento si la app está abierta, porque la PWA llama a `refreshJobs()`), y **salta** las condiciones como en E6.
+- **«Copiar ahora» en la app** (`runNow` del puente): Ejecución `manual` **iniciada por el usuario** (§7.3), que también salta las condiciones.
+- La reconciliación semanal vence como cualquier Ejecución de la pauta.
+
+### 7.2 Condiciones
+
+Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_METERED`); «solo cargando» = enchufado (`EXTRA_PLUGGED` distinto de 0). `Unknown` cuenta como cumplida. El trabajo de la Ejecución se encola con las restricciones del Job vencido (`NetworkType.UNMETERED` o `CONNECTED`, `setRequiresCharging`), de modo que WorkManager espera a que se cumplan sin despertar la app. Durante las subidas se vuelven a comprobar cada 60 s: si dejan de cumplirse, el tramo **pausa** y termina en un punto seguro; WorkManager lo relanza cuando vuelvan a cumplirse.
+
+### 7.3 Tramos, servicio en primer plano y UIDT
+
+| Disparo | API | Cómo corre |
+|---|---|---|
+| Pauta, `runRequested` o continuación | Todas | `RunWorker` (WorkManager, único `devicecloud-run`). El tick lo encola con `ExistingWorkPolicy.KEEP` (si ya hay uno, no se duplica). Corre en **tramos** de como mucho `SliceMaxDuration` (8 min, por debajo de los 10 min de WorkManager): al llegar al límite termina en un punto seguro, guarda y encola el siguiente tramo con **`ExistingWorkPolicy.APPEND_OR_REPLACE`** sobre el mismo nombre, de modo que el siguiente tramo empiece después de que termine el actual y no lo descarte un `KEEP` mientras el actual sigue en marcha (revisión del PR #16, N4) **(decisión local)**. Si la app está exenta de la optimización de batería o está en primer plano, el tramo **se promueve** a servicio en primer plano `dataSync` (`setForeground`) y no tiene límite de 8 min |
+| «Copiar ahora» en la app | 34+ | **UIDT** (`JobScheduler` con `setUserInitiated(true)`, permiso `RUN_USER_INITIATED_JOBS`, restricción de red y notificación propia): sin el límite diario de `dataSync` |
+| «Copiar ahora» en la app | 29–33 | Servicio en primer plano `dataSync` arrancado con la app visible (permitido) |
+
+- **Límite de `dataSync` (API 35+)**: 6 h cada 24 h. Cuando el sistema llama a `onTimeout`, el **servicio en primer plano se para ya** (`stopForeground` y `stopSelf`, o el fin del trabajo promovido, dentro del propio `onTimeout`, sin esperar al motor), y el motor recibe la `StopSignal` y termina **fuera** del primer plano, en un punto seguro, en menos de 5 s; después el siguiente tramo sigue como trabajo normal (revisión del PR #16, N9; **propuesta local, a revisar con S3**). Nunca se pierde lo subido: cada trozo confirmado por el servidor ya está en su `Upload-Offset`.
+- **Punto seguro**: entre dos trozos tus (el `PATCH` en curso se cancela; al reanudar, `HEAD`), entre dos lotes ya guardados, o tras una transacción del índice. Nunca a mitad de una rotación del refresh (§8.3), que corre en un contexto no cancelable con su propio tiempo máximo.
+- **Promoción a primer plano denegada** (Android 12+ no deja arrancar un servicio en primer plano desde segundo plano sin exención): `promoteToForeground` devuelve `false` y el tramo sigue limitado a 8 min.
+
+### 7.4 Doze, cuotas y exención de batería
+
+- En **Doze** y con el móvil en reposo, WorkManager difiere los trabajos a las ventanas de mantenimiento y la red no está disponible para la app salvo en un servicio en primer plano. El backup avanza a ese ritmo; el estado del móvil muestra «Optimización de batería activa: las copias pueden retrasarse» con la fecha de la última Ejecución correcta.
+- **Exención opcional** (decisión del usuario): el estado del móvil la ofrece con un texto que explica el efecto («las copias podrán usar la red con el móvil en reposo y seguir en primer plano; consume algo más de batería») y, si el usuario acepta, `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (permiso `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). Nunca se pide sin que el usuario pulse el botón.
+- **Cuotas de *App Standby*** (los grupos de espera de Android) y fabricantes que matan procesos: la medición de S3 dice si hace falta algo más; mientras, el estado avisa si no hay ninguna Ejecución correcta en `3 ×` el intervalo del Job (el servidor ya marca el Job atrasado, [backup.md §6.12](backup.md#612-trabajos-periódicos)).
+- **«Forzar detención»** desde Ajustes cancela los trabajos programados hasta que el usuario abre la app; al abrirla, la concha vuelve a programar el tick.
+
+### 7.5 Cancelación de WorkManager y señales de parada
+
+`onStopped` de WorkManager (restricciones perdidas, cuota agotada, la app actualizada), `onTimeout`, la acción «Detener» de la notificación y `unlink` llegan al motor como la misma `StopSignal`. El motor termina en un punto seguro y **no** cancela la Ejecución en el servidor (salvo `unlink`, que la cancela con `user_stopped`): la siguiente apertura recibe `resumed: true` y continúa. Si el servidor la abandona por inactividad (6 h), la siguiente Ejecución sigue donde estaba (lo subido sale `unchanged`).
+
+### 7.6 Una sola Ejecución a la vez
+
+Dos trabajos pueden coincidir (un `RunWorker` de la pauta y un UIDT de «copiar ahora», o un tramo relanzado mientras el anterior aún termina). Regla **(decisión local)**, implementada en 0232 (fase B, antes que la pauta de 0241) y usada por 0242 y 0243:
+- `RunGate` en `:engine`: un `Mutex` del proceso más la fila `RunLease` en SQLite, tomada en una transacción `BEGIN IMMEDIATE`: quien no la obtiene termina sin hacer nada (el `RunWorker` con `Result.success()`, que no reintenta) y, si era «copiar ahora», la orden queda en `PendingUserRun` para que el dueño de la concesión ejecute ese Job a continuación.
+- **Dueño por arranque del proceso** (revisión del PR #16, N5): `OwnerBootId` es un identificador aleatorio que se genera al arrancar el proceso. Una concesión con otro `OwnerBootId` es de un proceso que ya murió y queda **libre al momento**, sin esperar a que caduque. Dentro del mismo arranque, el dueño renueva `HeartbeatAt` cada 30 s y una concesión sin renovar en 90 s se considera libre (un trabajo colgado) (**propuesta local**). 0255 mide que de la muerte del proceso a la reanudación pase menos de 1 min (**propuesta local**).
+- Solo el dueño de la concesión refresca la credencial en segundo plano; la consulta de Jobs del tick y el puente comparten el mismo `Mutex` de refresco (§8.3), así que nunca hay dos refrescos con el mismo refresh token.
+
+## 8. Credencial y sesión del Dispositivo
+
+### 8.1 Vinculación automática
+
+Decisión del usuario. Flujo **(mecanismo: decisión local)**:
+1. Con la Sesión `Pwa` iniciada y el plugin sin credencial, la PWA muestra «Hacer copia de este móvil» con el nombre propuesto (`Settings.Global.DEVICE_NAME` o el modelo) editable.
+2. La PWA pide `POST /api/devices/link-codes` con su Sesión `Pwa` ([identity.md §10.5](identity.md#105-dispositivos)).
+3. La PWA llama a `link({code, deviceName})`. El plugin canjea el código en `/connect/token` con el grant de vinculación (`client_id=devicecloud-agent`, `platform=android`) y **guarda la credencial antes de nada** (§8.2), en el estado **`LinkPendingConfirmation`**: el motor no lee Jobs ni copia nada todavía. El código solo pasa por el puente en esta llamada; el plugin no lo guarda.
+4. **Confirmación nativa tras el canje** (revisión del PR #16, N11): el plugin muestra «Este móvil se ha vinculado como "<nombre>" a la cuenta "<usuario>" en <host>. ¿Hacer copias para esta cuenta?», con el usuario dueño que devuelve la respuesta del canje (`dc_owner_user_name` y `dc_owner_display_name`, aditivo, [identity.md §14.3](identity.md#143-cuenta-dueña-en-la-respuesta-de-la-vinculación)). Si se acepta, el estado pasa a `Active` y el motor lee el protocolo y los Jobs. Si se rechaza (o se cierra el diálogo), el plugin desvincula con **`revoke`** (`POST /api/devices/me/unlink {revoke: true}`) y borra la credencial: un XSS no puede dejar el móvil copiando para otra cuenta sin que el usuario lo vea.
+5. La PWA muestra el Dispositivo vinculado y lleva a crear el primer Job (con el selector de §4.2).
+
+- `400 invalid_grant`: código caducado o usado; la PWA pide otro y repite sin que el usuario haga nada más.
+- **Respuesta perdida** (corte tras canjear): el plugin queda en `LinkOutcomeUnknown`. Como en E6, **elige el usuario** (N10): la PWA (con la Sesión `Pwa`) muestra la lista de sus Dispositivos Android activos y sin conexión, marcando como probable el que tiene ese nombre y se vinculó hace menos de 15 min (**propuesta local**); el usuario elige uno y pulsa «Terminar la vinculación», que hace `force-relink` (Q69, [identity.md §6.6](identity.md#66-vinculación-de-dispositivos)), pide un código de revinculación para ese Dispositivo y lo canjea (pasos 3 y 4). Si no elige ninguno, la PWA repite la vinculación normal.
+- Si la Sesión `Pwa` es de otro usuario que el dueño del Dispositivo vinculado, la PWA lo dice («Este móvil hace copias para otra cuenta») y no ofrece gestionar su credencial.
+
+### 8.2 Almacén de la credencial
+
+Decisión del usuario: clave AES en el Android Keystore, credencial cifrada en el almacenamiento privado, excluida de la copia de seguridad y de la transferencia entre dispositivos, sin biometría. Detalle **(decisión local)**:
+- Clave `devicecloud-credential-v1` en `AndroidKeyStore`: AES-256, `GCM/NoPadding`, `PURPOSE_ENCRYPT | PURPOSE_DECRYPT`, `setRandomizedEncryptionRequired(true)`, **sin** `setUserAuthenticationRequired` ni `setUnlockedDeviceRequired` (funciona con el móvil bloqueado), `setIsStrongBoxBacked(true)` si `FEATURE_STRONGBOX_KEYSTORE` existe (si falla, se crea en el TEE). Nunca exportable.
+- `credential.bin` = versión de formato + IV + texto cifrado de `StoredCredential` {`refreshToken`, `deviceId`, `serverUrls`, `issuedAt`, `formatVersion`} con los datos asociados `app.devicecloud.android/credential/v1`. Al estar la clave atada al móvil, una copia del fichero no sirve en otro equipo (el `machineId` de E6 no hace falta).
+- **Escritura atómica y durable**: temporal en la misma carpeta, `FileOutputStream.fd.sync()`, `rename` y `Os.fsync` de la carpeta.
+- **Credencial ilegible** (`KeyPermanentlyInvalidatedException`, Keystore restablecido, fichero corrupto): el motor no hace ninguna petición, borra el fichero y pasa a `RelinkRequired` local; la PWA ofrece revincular (§8.4).
+- El almacenamiento de credencial cifrada (CE) solo está disponible tras el **primer desbloqueo** después de arrancar el móvil: hasta entonces no hay copias (la app no es *direct boot aware*).
+- La credencial nunca se escribe en el log, en `state.db`, en el puente ni en un aviso; el canal HTTP redacta `refresh_token`, `access_token`, `link_code` y `Authorization`.
+
+### 8.3 Refresco rotatorio, gracia y persistencia atómica
+
+Las reglas de [agente-pc.md §7.2](agente-pc.md#72-refresco-rotatorio-gracia-y-persistencia-atómica) sin cambios: un solo refrescador (`Mutex` del proceso, §7.6); **persistir antes de usar** (si `save` falla, R2 se conserva en memoria, no se hace ninguna otra petición y se reintenta el guardado); conectividad comprobada antes de presentar el refresh; un fallo antes de enviar no abre la gracia; *timeout* de 4 s (`TokenRequestTimeout`, **propuesta local**) con la respuesta tardía **descartada** y hasta 2 reintentos con el mismo R1 dentro de la gracia de 10 s (`DeviceRefreshReuseLeeway`, a revisar con S3); fuera de la gracia, `invalid_grant` → `RelinkRequired`. Lo propio de Android:
+- El refresco corre en un contexto **no cancelable** (`withContext(NonCancellable)`) con su propio tiempo máximo: una `StopSignal` de WorkManager no lo corta entre recibir y guardar R2.
+- **Proceso matado entre recibir y guardar R2** (el sistema mata la app, se acaba la batería): al volver, el motor presenta R1; dentro de la gracia vale como reintento, fuera es `RelinkRequired` y aparece la notificación de revinculación (§10).
+
+### 8.4 Revinculación y revocación
+
+- **`relink_required`**: el motor deja de llamar al servidor y avisa (§10). En la app, con la Sesión `Pwa` del dueño, «Revincular» pide `POST /api/devices/link-codes {deviceId}` y canjea el código como en §8.1 (Q34): se conservan `deviceId`, `DeviceRoot`, Jobs, historial y el índice local.
+- **Revocado** (el servidor no lo distingue de `relink_required` al refrescar): la PWA consulta `GET /api/devices`; si está revocado, ofrece «Vincular como Dispositivo nuevo». Con un `deviceId` distinto, el motor borra el índice y empieza sin línea base (E6 §7.1).
+- La PWA avisa, como 0037, de que si sospecha un robo debe revocar en lugar de revincular (Q65).
+
+### 8.5 Desvincular
+
+`unlink({mode})` con confirmación nativa (Q101, como `devicecloud-agent unlink`): `relink` (por defecto) → `POST /api/devices/me/unlink {revoke: false}`; `revoke` → `{revoke: true}`; `local` → solo borra la credencial y el estado (sin red), avisando de que en la PWA seguirá activo. Antes cancela la Ejecución en curso (`user_stopped`) y cancela los trabajos de WorkManager; después borra credencial, índice y avisos. Respuesta perdida: un `401` o un `409 device_not_active` al repetir cuentan como éxito (N6 de E6).
+
+## 9. Puente: API del plugin
+
+Envoltorio tipado en `src/app/shared/native/device-cloud-backup.ts` (`registerPlugin('DeviceCloudBackup')`) **(firmas: decisión local)**. En el navegador (no nativo), el envoltorio responde `notAvailable` y la PWA oculta todo lo de este apartado.
+
+| Método | Qué hace | Confirmación nativa |
+|---|---|---|
+| `getShellConfig()` | `{configured, serverUrls, appVersion, versionCode}` | - |
+| `configureServer({url, altUrl?})` | §3.4 | Sí |
+| `openAuthorization({url})` | §3.3: abre `AuthActivity` (ADR-0034); evento `authCallback` | - |
+| `getDeviceStatus()` | Estado sin secretos: `credentialState` (`none`, `link_pending_confirmation`, `active`, `relink_required`, `link_outcome_unknown`, `credential_unreadable`, `protocol_unsupported`), `deviceId`, `deviceName`, Jobs con próxima y última Ejecución, orígenes con su sonda y permiso, avisos (`StatusNote`), batería, permiso de notificaciones, actualización disponible | - |
+| `link({code, deviceName})` | §8.1: canje y, después, confirmación con la cuenta dueña (si se rechaza, `revoke`) | Sí, tras el canje |
+| `unlink({mode})` | §8.5 | Sí |
+| `refreshJobs()` | Consulta de Jobs ahora (tras guardar un Job en la PWA o pulsar «Ejecutar ahora») | - |
+| `runNow({jobId?})` | §7.1 | - |
+| `stopRun()` | `StopSignal` en un punto seguro | - |
+| `pickFolder({regrantFor?})`, `pickDocument({regrantFor?})`, `requestMediaAccess()`, `getAllFilesAccess()`, `openAllFilesAccessSettings()` | §4.2, §4.3, §4.6 | Selector o diálogo del sistema |
+| `requestBatteryExemption()`, `requestNotificationPermission()`, `openNotificationSettings()` | §7.4, §10 | Diálogo del sistema |
+| `checkForUpdate()`, `downloadUpdate()`, `installUpdate()` | §11 | Sí (instalar) |
+
+Eventos: `statusChanged`, `runProgress {jobId, phase, files, bytes}`, `authCallback {url}`, `navigate {route, params}`. Errores con `code` estable (`bridge_unsupported`, `not_configured`, `server_change_requires_unlink`, `invalid_grant`, `link_outcome_unknown`, `network`, `cancelled_by_user`, `link_rejected` (el usuario rechazó la cuenta dueña y se revocó), `permission_denied`, `unsupported_provider`, `regrant_mismatch`, `update_signature_mismatch`, `update_hash_mismatch`, `unknown_sources_not_allowed`) que la PWA traduce.
+
+## 10. Notificaciones
+
+Decisión del usuario: la notificación obligatoria del servicio en primer plano con el progreso, y avisos locales cuando una Ejecución falla, cuando hay borrados masivos pendientes y cuando hay que revincular; canales configurables. Detalle **(decisión local)**:
+
+| Canal | Importancia | Qué |
+|---|---|---|
+| `backup_progress` «Copia en curso» | Baja | La del servicio en primer plano o del UIDT: Job, fase, ficheros y bytes; acción «Detener» (§7.5) |
+| `backup_alerts` «Avisos de copia» | Normal | Ejecución `failed` (incluida `quota_exceeded`) — como mucho una por Job cada 24 h —; borrados masivos pendientes (`deletions.pendingConfirmation > 0` al cerrar el plan), una por Ejecución, que abre la pantalla de confirmación de 0171; revinculación necesaria (una hasta que se resuelve); protocolo no admitido (`426`, «Actualiza la app»), una por versión |
+| `app_updates` «Actualizaciones» | Baja | Versión nueva disponible, una por versión (añadido por el agente: la decisión del usuario pedía que la app avise) |
+
+- `POST_NOTIFICATIONS` (API 33+) se pide desde el estado del móvil al activar las copias; si se deniega, el backup sigue y el estado lo dice.
+- **Pantalla bloqueada**: `VISIBILITY_PRIVATE` con una versión pública sin nombres de Job, rutas ni ficheros («Device Cloud: hay un aviso de copia»).
+- Al tocar un aviso, la concha abre la PWA en la ruta de §3.5 (lista cerrada, nunca una URL).
+- E9 añadirá los avisos del servidor (aprobaciones, consulta periódica) sobre estos mismos canales o los suyos.
+
+## 11. Actualización del APK
+
+Decisión del usuario: el servidor publica el APK de la versión compatible (catálogo de E6), la app avisa y, **antes de lanzar el instalador del sistema**, comprueba que el certificado de firma del APK descargado coincide con el suyo; sin autoactualización silenciosa. Flujo **(mecanismo: decisión local)**:
+1. **Comprobación**: al arrancar y cada `UpdateCheckInterval` (24 h, **propuesta local**) en el tick, `GET /api/agent-releases` con la Sesión `Device` (sin cabecera de protocolo). Hay versión nueva si existe un paquete `product: devicecloud-android`, `os: android`, `kind: apk` cuya versión SemVer es mayor que la de la app ([backup.md §16.2](backup.md#162-la-app-android-en-el-catálogo)). Aviso en el estado y en `app_updates`.
+2. **Descarga** (al pulsar «Descargar»): `GET /api/agent-releases/packages/{fileName}` con la Sesión `Device`, reanudable con `Range`, a `noBackupFilesDir/updates/`; se comprueba el **SHA-256** del catálogo (solo detecta corrupción, `update_hash_mismatch`).
+3. **Verificación**: `getPackageArchiveInfo(GET_SIGNING_CERTIFICATES)` del fichero: mismo `packageName`; **el conjunto de certificados de firma** (SHA-256 del DER) igual al de la app instalada (con `hasMultipleSigners`, todos; con rotación de clave, el historial de `SigningInfo`); `versionCode` mayor que el instalado; `minSdk` ≤ el del móvil. Si algo falla, `update_signature_mismatch` (o el motivo), se borra el fichero, se registra en el log y el estado lo explica: «El APK descargado no está firmado con la misma clave que esta app: no se instala».
+4. **Instalación** (al pulsar «Instalar», con confirmación nativa): si `canRequestPackageInstalls()` es `false`, se explica y se abre `ACTION_MANAGE_UNKNOWN_APP_SOURCES`; después se copia el fichero verificado a una sesión de `PackageInstaller` y se confirma; Android muestra su diálogo y vuelve a verificar la firma. Una actualización firmada con otra clave la rechaza también el sistema.
+- **`426 protocol_unsupported`**: el motor deja de sincronizar (como E6 §10), avisa y solo consulta el catálogo.
+- **minisign**: el APK se publica con su firma `.minisig` (decisión del usuario). La app no la verifica (Ed25519 no está en Android antes de la API 33, y la comprobación del certificado y el instalador ya garantizan la misma clave); minisign sirve para verificar la **primera instalación** en un PC, junto con la huella del certificado que muestran la PWA y la documentación ([pwa.md §15](pwa.md#15-ampliaciones-de-e7)) **(decisión del agente)**.
+
+## 12. Ciclo de vida y recuperación tras fallos
+
+Además de la tabla de [agente-pc.md §12](agente-pc.md#12-recuperación-tras-fallos) (a mitad de lotes, cierre, subida, último `PATCH`, `complete`, Ejecución cerrada en el servidor, revinculación):
+
+| Fallo | Qué pasa |
+|---|---|
+| Android mata el proceso a mitad de un tramo (memoria, batería, el usuario la quita de recientes) | WorkManager relanza el trabajo; el tramo continúa por su `LocalRun` (lotes con el mismo `batchId`, `HEAD` de la subida guardada); la concesión de §7.6 caduca a los 90 s |
+| … entre recibir y guardar el refresh rotado | §8.3: gracia o `relink_required` |
+| `onTimeout` del servicio `dataSync` | §7.3: punto seguro en menos de 5 s y continuación como trabajo normal |
+| WorkManager para el trabajo (`onStopped`) | §7.5: punto seguro, sin cancelar la Ejecución en el servidor |
+| Reinicio del móvil | WorkManager reprograma el tick; sin copias hasta el primer desbloqueo (§8.2) |
+| Actualización de la app | Mismo paquete: los trabajos y el estado se conservan; el motor migra el esquema si hace falta |
+| «Forzar detención» | Sin copias hasta abrir la app (§7.4) |
+| Permiso SAF revocado o tarjeta extraída a mitad de Ejecución | El origen queda incompleto o `AccessLost`: sin borrados; lo ya subido se conserva; las subidas que no pueden leer el fichero se omiten con `client_unreadable` |
+| MediaStore rehace su base | `Changed` en ese volumen: sin borrados; la línea base se rehace |
+| Keystore inutilizable | §8.2: credencial ilegible → revincular |
+| `state.db` corrupta | §5.3: sin línea base, sin borrados |
+
+## 13. Red, reloj y servidor
+
+Las reglas de [agente-pc.md §13](agente-pc.md#13-reloj-red-y-servidor) se aplican tal cual: aviso de reloj desajustado frente a `serverTime` (5 min, sin corregir nada; la caducidad del *access token* se mide con `elapsedRealtime`); **presupuesto propio** del 80 % de los límites de `GET /api/backup/protocol`; `429` y `503` respetan `Retry-After` y, sin él, espera exponencial con *jitter* hasta 5 min; tras 10 fallos seguidos, el Job espera al siguiente tick; nunca más de una Ejecución abierta ni de las 10 diarias; `426` y `401` paran; **lista cerrada** de peticiones que se reintentan (las idempotentes del protocolo; nunca `/connect/token` a ciegas, ni `unlink`, ni `PATCH`/`POST` de tus sin un `HEAD` antes). La política de reintentos de WorkManager es exponencial (30 s inicial, **propuesta local**) y solo se usa para fallos de red; un `429`/`503` reprograma el trabajo con `setInitialDelay` = `Retry-After`. El tick periódico nunca abre más de una Ejecución por pasada.
+
+## 14. Seguridad
+
+| Amenaza | Mitigación |
+|---|---|
+| Un fichero visto en la PWA (HTML, SVG, PDF) invoca el plugin | En el APK no hay `iframe` (`frame-src 'none'`): el contenido de usuario se ve en `<img>`/`<video>`/`<audio>` con `crossorigin="anonymous"` o en el navegador del sistema (PDF siempre); el marco principal solo carga `https://localhost/` y rechaza `blob:`, `data:`, `javascript:`, `file:`, `content:` e `intent:`; Capacitor solo despacha llamadas del **marco principal** y del origen de la app; sin puente heredado; `allowNavigation` vacío (§3.1, §3.5). Prueba en el emulador (0256) |
+| Un XSS cambia la carpeta desde la que se sirve la app (`WebView.setServerBasePath`) o usa `CapacitorHttp`/`CapacitorCookies` | `CapacitorHttp` y `CapacitorCookies` desactivados; el plugin `WebView` sustituido por uno que no cambia la ruta base, y la ruta base guardada se borra al arrancar (§3.5) |
+| El código de autorización o la cookie del inicio de sesión llegan a otra app o al WebView de la PWA | Inicio de sesión en `AuthActivity`, en otro proceso y con otro almacén de datos, sin puente; redirección capturada y comparada de forma exacta; la `redirect_uri` no resuelve (ADR-0034, §3.3) |
+| XSS en la PWA del APK | CSP estricta con Trusted Types y los orígenes exactos del servidor (§3.2); y aunque ocurriera, el puente no da tokens y lo sensible exige confirmación nativa (§3.5) |
+| La Sesión `Pwa` y la credencial del Dispositivo en el mismo proceso | Clientes HTTP distintos (WebView y OkHttp del motor), sin compartir cookies ni cabeceras; el puente no acepta ni devuelve tokens; la Sesión `Device` no sirve para la PWA (API REST cerrada a `Device`, U1 de E6) y la Sesión `Pwa` no la ve el motor; cerrar sesión no desvincula |
+| Robo de la credencial por otra app | Almacenamiento interno de la app; clave en el Keystore, no exportable; la credencial no sale del proceso |
+| `allowBackup` y extracción por `adb` | `android:allowBackup="false"`, `android:fullBackupContent="false"` (API ≤ 30) y `android:dataExtractionRules` que excluyen todo de `cloud-backup` y `device-transfer` (API 31+); `debuggable=false` en la compilación de publicación (sin `run-as`); el estado en `noBackupFilesDir`. Con una copia del fichero, la clave del Keystore no viaja |
+| Root o quien ejecuta código como la app | **Riesgo aceptado** (como `root` en E6): puede usar la credencial; con U1 de E6 solo sirve para subir copias y leer los `DeviceRoot` del Dispositivo ([ADR-0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md)); el propietario lo revoca desde la PWA |
+| Móvil con varios perfiles de usuario | Cada perfil es una instalación con su estado, su Keystore y su Dispositivo; la app solo lee lo que Android expone a su perfil (§4.1) |
+| APK falsificado | Comprobación del certificado de firma, del paquete y del `versionCode` antes de lanzar el instalador; Android rechaza una actualización con otra clave; SHA-256 solo para corrupción; minisign y huella del certificado para la primera instalación (§11) |
+| Borrados propagados por un permiso SAF revocado, una tarjeta SD extraída (también entre el escaneo y el lote) o MediaStore que reindexa | Sondas `AccessLost`, `NotFound` por volumen y `Changed` por versión de MediaStore; comprobación final con la regla B2 (sonda nueva con la misma identidad, permiso y carpeta padre listada; si no, `Unknown`), con MediaStore y con el disco; en la API 29 sin modo heredado, `Unknown`; un Documento SAF nunca produce borrados; línea base solo con escaneo completo; umbral de borrado masivo del servidor (§4.3, §4.5, §4.6, §6.4) |
+| Proceso matado a mitad de la rotación del refresh o de una subida | Persistir antes de usar en contexto no cancelable; `HEAD` y `Upload-Offset` al reanudar (§7.3, §8.3) |
+| Dos trabajos a la vez | `Mutex` y concesión en SQLite (§7.6) |
+| Servidor suplantado (TLS) | Solo `https`; CA del sistema y del usuario (Q107); sin aceptar errores TLS; sin texto en claro |
+| DoS al servidor | Presupuesto del 80 %, `Retry-After`, *backoff*, parada ante `426` y `401`, una Ejecución a la vez, tick único (§13); los límites de E4 en el servidor siguen siendo la defensa |
+| Vincular el móvil a otra cuenta u otro servidor sin que el usuario lo sepa | Confirmación nativa del host al configurar el servidor y, tras el canje, de la cuenta dueña (si se rechaza, se revoca el Dispositivo) (§3.5, §8.1); la URL del servidor solo cambia con el Dispositivo desvinculado (§3.4) |
+| Notificaciones en la pantalla bloqueada | Versión pública sin detalles (§10) |
+| Datos del WebView (refresh de la Sesión `Pwa`) | Almacenamiento privado de la app, excluido de las copias; rotación con detección de reutilización (E1) |
+
+## 15. Ajustes del motor
+
+Constantes del motor en `EngineSettings` (no las cambia la PWA) **(propuestas locales; las marcadas con S3, a revisar con S3; `FullVerifyInterval` es la decisión del usuario U4 de E6)**: `TickInterval` 15 min; `SliceMaxDuration` 8 min (S3); `OnTimeoutStopBudget` 5 s (S3); `MaxParallelUploads` 2 (S3); `UploadChunkMaxBytes` 8 MiB (S3); `ConditionRecheckInterval` 60 s; `HashParallelism` 1; `HashRereadAttempts` 3; `TokenRequestTimeout` 4 s (S3, con la gracia de 10 s); `RequestTimeout` 100 s (los `PATCH`, con 60 s sin progreso); `RunLeaseHeartbeat` 30 s y `RunLeaseExpiry` 90 s dentro del mismo arranque (otro arranque libera al momento); objetivo de reanudación tras la muerte del proceso, menos de 1 min (lo mide 0255); `LinkOutcomeCandidateWindow` 15 min (§8.1); `UseRootInodeIdentity` activado (S3, §4.5); `RateBudgetFraction` 0,8; `MaxConsecutiveFailures` 10; `WorkBackoffInitial` 30 s; `FullVerifyInterval` 7 días; `UpdateCheckInterval` 24 h; `ClockSkewWarning` 5 min; `FailedRunAlertMinInterval` 24 h; `CorruptStateCopiesKept` 1; log de 5 MiB × 5. Lo que manda el servidor (límites del protocolo, límite de ancho de banda) no se configura aquí.
+
+## 16. Estrategia de tests (ADR-0017)
+
+| Capa | Qué se prueba | Dónde |
+|---|---|---|
+| Motor (JVM) | Filtros (tabla JSON compartida), prefiltro, salvaguardas (cada fila de §4.5 y §4.3 con fakes: árbol revocado, volumen ausente, versión de MediaStore cambiada, acceso parcial, escaneo incompleto, índice rehecho), plan y continuaciones, máquina de fases, pauta (intervalo, cron con zona horaria, recuperación única, salto de reloj), condiciones (`Unknown` = cumplida), refresco (gracia, respuesta tardía descartada, persistir antes de usar, fallo de guardado), presupuesto y `Retry-After` | `android/engine/src/test` (JUnit con `mockwebserver`) |
+| Contrato por puerto | Suites abstractas de `SourceReader` (las tres variantes), `CredentialStore`, `EngineStateStore`, `DeviceConditions` y `UpdateInstaller`: las pasan los fakes (JVM) y los adaptadores reales (Robolectric donde sus *shadows* bastan; instrumentados en el emulador para SAF, MediaStore, Keystore y `PackageInstaller`) | `android/engine/src/testFixtures`, `android/devicecloud-backup/src/test` y `src/androidTest` |
+| Paridad del protocolo | Los DTOs Kotlin leen y escriben las muestras JSON que genera una prueba de .NET desde `Shared/DeviceCloud.Contracts` (`tests/Fixtures/protocol-v1/`) | `android/engine/src/test` y `tests/Unit` |
+| Integración en emulador (CI) | App de depuración en un emulador (API 36 en cada PR; API 29 en una ejecución diaria, **propuesta local**) contra la imagen del servidor en contenedor (alcanzable en `10.0.2.2`, con la CA de pruebas en `debug-overrides`): vincular, primera copia, incremental, borrados con `propagate` y masivos, permisos revocados, tarjeta virtual extraída, `relink_required`, `426`, actualización | `android/app/src/androidTest` (issue 0254) |
+| Fallos | Proceso matado en cada fase (`am kill`), `onStopped` forzado, Doze forzado (`dumpsys deviceidle force-idle`), dos trabajos, corte entre recibir y guardar el refresh, base corrupta | issue 0255 |
+| Seguridad | Puente desde contenido de usuario (HTML y SVG subidos y vistos en la PWA intentan `androidBridge.postMessage`), navegación `blob:` y `data:` en el marco principal, `parent.androidBridge` desde un `iframe`, `WebView.setServerBasePath`, aislamiento de la cookie del inicio de sesión, `adb backup` y `bmgr`, perfiles (`pm create-user`), APK con otra firma, CSP, notificaciones en la pantalla bloqueada, DoS | issue 0256 |
+| API 29 | Emulador con la API 29: identidad de MediaStore global, comprobación final con el modo heredado y sin él (`Unknown`), ruta directa oculta sin el modo heredado | issues 0234, 0235, 0238 y la ejecución diaria de 0254 |
+| PWA | Vitest del envoltorio del puente (`notAvailable` en el navegador), pantallas nuevas con Playwright en modo navegador simulando el puente, axe | `src/Web/devicecloud-pwa`, `tests/E2E` |
+| Móvil real (S3) | Ajuste de la estrategia con la medición (0258) y lista de comprobación de §16.1 | issues 0258 y 0257 (manual) |
+
+### 16.1 Lista de comprobación en el móvil real
+
+La ejecuta el usuario con el material de S3 (`spikes/s3-android/`) y la app de E7 en al menos un móvil con Android 15 o posterior, y anota los resultados en `docs/research/07-spike-s3-android.md` (que crea 0006):
+1. Primera copia grande iniciada desde la app (UIDT en API 34+): tiempo, batería, que no se corta a las 6 h.
+2. Copia de la pauta con la app cerrada, **sin** exención de batería, 24 h: cuántos tramos, cuánto avanza en Doze, si el fabricante mata el proceso.
+3. Lo mismo **con** exención: si los tramos se promueven a primer plano y cuánto dura `dataSync` hasta `onTimeout`; si el motor para en menos de 5 s.
+4. Cortes de red y modo avión a mitad de subida: reanudación sin repetir bytes confirmados.
+5. Matar la app (recientes y `am kill`) en cada fase: continuación.
+6. Revocar el permiso SAF, extraer la tarjeta SD y «borrar el almacenamiento» de MediaStore entre dos Ejecuciones: ningún borrado propagado.
+7. Estabilidad de `st_ino` de la raíz en rutas directas tras reiniciar (decide §4.5).
+8. Valores finales de `SliceMaxDuration`, `OnTimeoutStopBudget`, `MaxParallelUploads`, `UploadChunkMaxBytes`, `TokenRequestTimeout`, `UseRootInodeIdentity` y `DeviceRefreshReuseLeeway`, y si los límites de tus del servidor (0132) cambian.
+
+## 17. Ampliaciones del servidor y de la PWA
+
+| Qué | Dónde | Issue |
+|---|---|---|
+| La app en la cabecera `DeviceCloud-Agent`, el APK en el catálogo y la incidencia `client_source_access_lost` | [backup.md §16](backup.md#16-ampliaciones-de-e7) y [protocolo-backup.md §9](protocolo-backup.md#9-ampliaciones-de-e7) | 0221 |
+| Cliente OAuth `devicecloud-android` (ADR-0034) y cuenta dueña en la respuesta de la vinculación (N11) | [identity.md §14.1 y §14.3](identity.md#141-cliente-oauth-devicecloud-android) | 0222 |
+| CORS para el origen de la app (también en los tickets de contenido) | [identity.md §14.2](identity.md#142-cors-para-el-origen-de-la-app) | 0223 |
+| APK firmado en la release y en la imagen | [backup.md §16.3](backup.md#163-apk-en-la-release-y-en-la-imagen) | 0252 |
+| PWA dentro del APK, pantallas del móvil, APK en la página de instalación | [pwa.md §15](pwa.md#15-ampliaciones-de-e7) | 0244–0251, 0253 |
+
+Authorization, Storage, Ingest y Settings no cambian: el Dispositivo Android es un Dispositivo más (`Platform = Android`), con la misma API cerrada a las Sesiones `Device` (U1 de E6).
+
+## 18. Preguntas abiertas y dependencias
+
+| Pregunta | Propuesta aplicada (provisional) |
+|---|---|
+| [Q105](../research/04-handoff-especificador.md#preguntas-abiertas) | Dependencias de la app: Capacitor 8, WorkManager, OkHttp, `androidx.webkit`, `kotlinx-coroutines-core` y `org.json:json` en `:engine` (estas dos, decisión del usuario U4) y las de test (JUnit, Robolectric, AndroidX Test, UI Automator, `mockwebserver`); sin Room, kotlinx.serialization, Moshi, cliente tus de terceros, AppAuth, plugins oficiales de Capacitor ni `androidx.browser` (§2.5; 0224, 0226, 0231, 0245) |
+| [Q106](../research/04-handoff-especificador.md#preguntas-abiertas) | **Inicio de sesión resuelto** por el usuario (U1, [ADR-0034](../adr/0034-inicio-de-sesion-de-la-app-android-en-un-webview-aislado-sin-puente.md)). Sigue abierto solo el origen: PWA empaquetada en `https://localhost` con CORS solo para ese origen y solo con `Authorization` o ticket de contenido (§3.1; 0223, 0244) |
+| [Q107](../research/04-handoff-especificador.md#preguntas-abiertas) | Confiar en las CA del sistema y del usuario; sin texto en claro ni excepciones TLS (§3.4; 0244) |
+
+Dependencias de otras épicas: E4 (protocolo), E1 (vinculación, gracia, revinculación y `force-relink`: 0028, 0034, 0135), E5 (formato de las rutas 0148, PWA 0152–0153, Jobs 0169–0171, `write` sobre el `File` existente 0145) y la **fase A de E6** (límite de subida 0179, versión del agente 0180, catálogo 0181, `unlink` 0182 y la API cerrada a las Sesiones `Device` 0217); la publicación del APK reutiliza la de los paquetes del agente (0209). El spike **S3** (0006) solo bloquea el ajuste de la estrategia y de las cifras del segundo plano (0258) y la lista de comprobación en el móvil real (0257); la mecánica (0242) se implementa antes con las cifras provisionales (revisión del PR #16, B4).

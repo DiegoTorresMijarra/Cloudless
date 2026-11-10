@@ -659,3 +659,14 @@ Todas resueltas: Q98 y Q103 en la revisión del PR #14 (U3 y U2) y las demás el
 | [Q102](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta, confirmada**: lo restaurado conserva la `SourceMTime` de la Versión y queda `Confirmed` si su hash es el de la Versión restaurada (N12) (0204) |
 | [Q103](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U2): `restore --include-trash` lee la papelera de sus `DeviceRoot` en solo lectura (0183, 0184, 0185, 0205) |
 | [Q104](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta, confirmada**: sin selector de carpetas del Dispositivo en E6 |
+
+## 19. Ampliaciones de E7
+
+> **Nota de E7** (2026-11-10, revisión independiente del PR #16, hallazgo B2). Precisa la comprobación final de §4.7 (punto 2) sin cambiar el resto de la sección; aplica al issue [0197](../../issues/06-agente-pc/0197-detectar-borrados-con-salvaguardas-de-los-origenes.md), que lleva una nota de cambio.
+
+**Comprobación final de un borrado (regla B2)**. Hasta ahora, la comprobación final de un candidato a borrado era un `StatAsync` del fichero que diera «no existe». Ese `stat` no distingue un fichero borrado de un volumen desmontado **entre el escaneo y el envío del lote** (una memoria USB que se extrae en ese momento), así que podía informar como borrados todos los candidatos del lote. Desde E7, la misma regla que en la app Android ([app-android.md §4.5](app-android.md#45-identidad-de-la-raíz-y-salvaguardas)): un candidato solo se informa como borrado si se cumplen **las tres** condiciones; si no, es «no se sabe» y sigue `Confirmed` hasta la siguiente Ejecución:
+1. Una **sonda nueva** de la raíz del origen (`ProbeSourceRootAsync`, cacheada por lote: como mucho una por origen y lote) da `Ok` con la **misma identidad** que la línea base (GUID o UUID del volumen e identidad de la raíz).
+2. El agente sigue pudiendo leer la raíz (sin error de permisos).
+3. La **carpeta padre** del fichero existe y su listado no contiene el nombre; si el padre no existe, se sube por los antepasados hasta uno que exista y no contenga el siguiente segmento, y la raíz tiene que existir.
+
+Un error de E/S o de permisos en cualquiera de las tres comprobaciones cuenta como «no se sabe». Lo cubre el escenario «memoria extraída entre el escaneo y el lote» de la nota de 0197.

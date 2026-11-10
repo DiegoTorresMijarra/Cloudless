@@ -1,6 +1,6 @@
 # ADR-0010: Agente Android — Capacitor + plugin Kotlin (WorkManager, SAF)
 
-- Estado: Propuesto
+- Estado: Aceptado
 - Fecha: 2026-11-04
 
 ## Contexto y problema

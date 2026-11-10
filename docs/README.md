@@ -40,6 +40,9 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [prompts/implementacion-local-e6.md](prompts/implementacion-local-e6.md) | Prompt de la sesión local de implementación de E6 (prerrequisitos por fases calculados por script, comandos y definición de hecho) |
 | [modules/agente-pc.md](modules/agente-pc.md) | Documento técnico del agente PC (E6): proceso del usuario, puertos de plataforma, motor de backup, índice local, salvaguardas de borrados, CLI, restauración, actualización, recuperación tras fallos y seguridad |
 | [modules/cliente-dotnet.md](modules/cliente-dotnet.md) | Documento técnico de `DeviceCloud.Client` (E6): cliente .NET reutilizable del protocolo de backup, de la credencial del Dispositivo, de la restauración y de tus |
+| [prompts/epica-07.md](prompts/epica-07.md) | Prompt de arranque de la épica E7 App Android (registro) |
+| [prompts/implementacion-local-e7.md](prompts/implementacion-local-e7.md) | Prompt de la sesión local de implementación de E7 (prerrequisitos por fases calculados por script, qué espera a S3, comandos y definición de hecho) |
+| [modules/app-android.md](modules/app-android.md) | Documento técnico de la app Android (E7): PWA empaquetada con Capacitor, plugin `devicecloud-backup` y motor, orígenes SAF, MediaStore y acceso a todos los archivos con salvaguardas, segundo plano con WorkManager, `dataSync` y UIDT, credencial en el Keystore, puente, notificaciones, actualización del APK, recuperación, seguridad y tests |
 
 ## Estructura del repositorio (tras la Fase 0)
 
@@ -53,7 +56,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
 | `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
-| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4, E5 y E6](../issues/README.md) |
+| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4, E5, E6 y E7](../issues/README.md) |
 | `.github/workflows/ci.yml` | CI: build, unitarios y arquitectura, integración (socket o DinD), frontend |
 
 ## Orden de trabajo
@@ -75,7 +78,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0007](adr/0007-modelo-autorizacion-arbol-acl.md) | Autorización: árbol de nodos con ACL heredable | Propuesto |
 | [0008](adr/0008-identidad-puerto-openiddict.md) | Identidad detrás de puerto; OpenIddict embebido; tokens con scopes | Propuesto |
 | [0009](adr/0009-servidor-mcp.md) | Servidor MCP Streamable HTTP con confirmación humana | Propuesto |
-| [0010](adr/0010-agente-android-capacitor.md) | Agente Android: Capacitor + plugin Kotlin (WorkManager, SAF) | Propuesto |
+| [0010](adr/0010-agente-android-capacitor.md) | Agente Android: Capacitor + plugin Kotlin (WorkManager, SAF) | Aceptado (precisado por [ADR-0033](adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md)) |
 | [0011](adr/0011-agente-pc-worker-service.md) | Agente PC: .NET Worker Service | Sustituido por [ADR-0031](adr/0031-agente-pc-como-proceso-del-usuario.md) |
 | [0012](adr/0012-protocolo-subida-tus.md) | Subidas resumibles con tus | Propuesto |
 | [0013](adr/0013-motor-backup-incremental.md) | Motor de backup incremental a nivel de archivo | Propuesto |
@@ -98,3 +101,4 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0030](adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md) | Cliente tus de la PWA con `tus-js-client` detrás de `TusUploader` (complementa a ADR-0027 y ADR-0028) | Aceptado |
 | [0031](adr/0031-agente-pc-como-proceso-del-usuario.md) | Agente PC como proceso del usuario, con CLI e instaladores por usuario (sustituye a ADR-0011) | Aceptado |
 | [0032](adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md) | Restauración desde el agente limitada a los `DeviceRoot` del propio Dispositivo (complementa a ADR-0013 y ADR-0031) | Aceptado |
+| [0033](adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md) | App Android con la PWA empaquetada, el motor y la credencial del Dispositivo en el plugin (complementa a ADR-0010 y ADR-0008) | Aceptado (puntos pendientes: Q106, Q107) |

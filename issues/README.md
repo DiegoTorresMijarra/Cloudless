@@ -279,3 +279,47 @@ Especificación: [docs/modules/agente-pc.md](../docs/modules/agente-pc.md) (agen
 | [0218](06-agente-pc/0218-implementar-en-linux-las-condiciones-de-energia-y-red-y-la-papelera.md) | Linux: condiciones de energía y red y papelera (sale de 0193; fase E) | S | 0193, 0200, 0204 |
 | [0219](06-agente-pc/0219-escribir-el-log-del-agente-en-ficheros-con-redaccion-de-secretos.md) | Log a ficheros rotados con redacción de secretos (sale de 0201; fase E) | S | 0201 |
 | [0220](06-agente-pc/0220-crear-la-orden-unlink-del-cli-y-el-borrado-de-datos-de-los-instaladores.md) | CLI: `unlink` y borrado de datos de los instaladores (sale de 0203; fase F) | S | 0182, 0188, 0203, 0207, 0208 |
+
+## E7 App Android (`07-app-android/`)
+
+Especificación: [docs/modules/app-android.md](../docs/modules/app-android.md) (app, plugin `devicecloud-backup` y motor), [protocolo-backup.md §9](../docs/modules/protocolo-backup.md#9-ampliaciones-de-e7) y las secciones «Ampliaciones de E7» de [identity.md §14](../docs/modules/identity.md#14-ampliaciones-de-e7), [backup.md §16](../docs/modules/backup.md#16-ampliaciones-de-e7) y [pwa.md §15](../docs/modules/pwa.md#15-ampliaciones-de-e7); Authorization, Storage, Ingest y Settings no cambian. ADR nuevo: [0033](../docs/adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md) (PWA empaquetada y credencial del Dispositivo en el plugin; complementa a ADR-0010, que pasa a `Aceptado`). Orden sugerido: el de la tabla. Fases para la implementación en local, con sus prerrequisitos calculados por script, en [docs/prompts/implementacion-local-e7.md](../docs/prompts/implementacion-local-e7.md): **A** servidor (0221–0223), **B** base del proyecto Android y del motor (0224–0232), **C** adaptadores de plataforma (0233–0236), **D** motor de backup y pauta (0237–0241), **E** ejecución en segundo plano, que **espera a la medición S3** (0006) (0242–0243), **F** concha, puente y pantallas (0244–0250, no espera a S3), **G** actualización y publicación del APK (0251–0253) y **H** verificación (0254–0257; 0257 la ejecuta el usuario en su móvil).
+
+| # | Issue | Tamaño | Depende de |
+|---|---|---|---|
+| [0221](07-app-android/0221-admitir-la-app-android-en-la-version-del-agente-el-catalogo-y-las-incidencias.md) | La app Android en la versión del agente, el APK en el catálogo y `client_source_access_lost` | M | 0180, 0181 |
+| [0222](07-app-android/0222-registrar-el-cliente-oauth-de-la-app-android.md) | Cliente OAuth `devicecloud-android` con esquema privado (Q106) | S | 0022, 0024 |
+| [0223](07-app-android/0223-admitir-cors-para-el-origen-de-la-app-android.md) | CORS solo para el origen de la app y solo con `Authorization` (Q106) | S | 0022, 0115, 0147 |
+| [0224](07-app-android/0224-crear-el-proyecto-android-con-capacitor-y-sus-reglas-de-dependencia.md) | Proyecto Android con Capacitor 8, módulos Gradle, lista de dependencias (Q105) y reglas | M | 0152 |
+| [0225](07-app-android/0225-definir-los-dtos-del-protocolo-en-kotlin-con-muestras-compartidas.md) | DTOs del protocolo en Kotlin con muestras JSON generadas desde `DeviceCloud.Contracts` | M | 0108, 0179, 0181, 0221, 0224 |
+| [0226](07-app-android/0226-crear-el-canal-http-del-motor.md) | Canal HTTP del motor: cabeceras, Problem Details, `Retry-After`, presupuesto y redacción | M | 0225 |
+| [0227](07-app-android/0227-definir-los-puertos-de-plataforma-del-motor-con-sus-suites-de-contrato.md) | Puertos de plataforma con suites de contrato y dobles | M | 0224 |
+| [0228](07-app-android/0228-guardar-la-credencial-del-dispositivo-cifrada-con-el-android-keystore.md) | Credencial cifrada con el Android Keystore, escritura atómica | M | 0227 |
+| [0229](07-app-android/0229-vincular-refrescar-y-desvincular-el-dispositivo-desde-el-motor.md) | Vincular, refrescar con gracia (persistir antes de usar) y desvincular | M | 0028, 0034, 0182, 0226, 0228 |
+| [0230](07-app-android/0230-implementar-el-cliente-del-protocolo-de-backup-y-del-catalogo-en-kotlin.md) | Cliente del protocolo de backup y del catálogo en Kotlin | M | 0110, 0119, 0226 |
+| [0231](07-app-android/0231-implementar-el-cliente-tus-del-motor.md) | Cliente tus propio sobre OkHttp con reanudación y límite de subida | M | 0115, 0117, 0226 |
+| [0232](07-app-android/0232-guardar-el-estado-local-del-motor-en-sqlite-con-recuperacion.md) | Estado local en SQLite con `quick_check` y reconstrucción sin borrados | M | 0227 |
+| [0233](07-app-android/0233-leer-origenes-saf-con-permisos-persistentes.md) | Orígenes SAF con permisos persistentes, solo proveedores locales | M | 0227 |
+| [0234](07-app-android/0234-leer-camara-y-galeria-con-mediastore.md) | «Cámara y galería» con MediaStore: volúmenes, versión y acceso parcial | M | 0227 |
+| [0235](07-app-android/0235-leer-rutas-directas-con-el-acceso-a-todos-los-archivos.md) | Rutas directas con el acceso a todos los archivos | M | 0227 |
+| [0236](07-app-android/0236-implementar-condiciones-de-red-y-energia-notificaciones-y-entorno.md) | Condiciones de red y energía, exención de batería, canales de notificación y entorno | M | 0227 |
+| [0237](07-app-android/0237-escanear-los-origenes-con-filtros-prefiltro-y-hash.md) | Escaneo, filtros propios, prefiltro y SHA-256 en streaming | M | 0227, 0232 |
+| [0238](07-app-android/0238-detectar-borrados-con-las-salvaguardas-de-android.md) | Borrados con salvaguardas: SAF revocado, extraíble desmontado, MediaStore que reindexa | M | 0233, 0234, 0235, 0237 |
+| [0239](07-app-android/0239-enviar-el-plan-cerrarlo-y-reconciliar-el-indice.md) | Plan por lotes, cierre, continuaciones y reconciliación semanal (U4) | M | 0229, 0230, 0238 |
+| [0240](07-app-android/0240-subir-los-ficheros-y-completar-la-ejecucion.md) | Subidas, límite de subida, pausa por condiciones, `replan` y `complete` | M | 0145, 0231, 0239 |
+| [0241](07-app-android/0241-aplicar-la-pauta-con-workmanager-y-las-condiciones-de-los-jobs.md) | Pauta con un tick de WorkManager y las condiciones de los Jobs | M | 0230, 0232, 0236 |
+| [0242](07-app-android/0242-ejecutar-las-copias-en-segundo-plano-por-tramos-con-servicio-en-primer-plano-y-uidt.md) | Segundo plano por tramos, `dataSync`, UIDT y `onTimeout` (**espera a S3**) | M | 0006, 0240, 0241 |
+| [0243](07-app-android/0243-impedir-dos-ejecuciones-a-la-vez-y-reanudar-tras-la-muerte-del-proceso.md) | Una sola Ejecución a la vez y reanudación tras la muerte del proceso | M | 0242 |
+| [0244](07-app-android/0244-empaquetar-la-pwa-en-el-apk-con-csp-y-puente-limitado.md) | PWA empaquetada, CSP del servidor vinculado, puente limitado, copias de seguridad excluidas (Q106, Q107) | M | 0153, 0223, 0224 |
+| [0245](07-app-android/0245-iniciar-sesion-desde-la-app-en-el-navegador-del-sistema.md) | Inicio de sesión en el navegador del sistema (Q106) | M | 0035, 0222, 0244 |
+| [0246](07-app-android/0246-exponer-el-motor-a-la-pwa-con-el-puente-y-confirmaciones-nativas.md) | Puente del plugin sin secretos y con confirmaciones nativas | M | 0229, 0241, 0244 |
+| [0247](07-app-android/0247-vincular-revincular-y-desvincular-este-movil-desde-la-app.md) | Vinculación automática, revinculación y `unlink` desde la app | M | 0037, 0135, 0182, 0245, 0246 |
+| [0248](07-app-android/0248-elegir-los-origenes-del-movil-desde-el-formulario-de-jobs.md) | Selector de orígenes del móvil en el formulario de Jobs y permisos | M | 0148, 0169, 0233, 0234, 0235, 0246 |
+| [0249](07-app-android/0249-mostrar-el-estado-de-las-copias-del-movil-y-ofrecer-la-exencion-de-bateria.md) | «Este móvil»: estado de las copias y exención de batería opcional | M | 0236, 0241, 0246 |
+| [0250](07-app-android/0250-avisar-con-notificaciones-locales-de-fallos-borrados-masivos-y-revinculacion.md) | Notificaciones locales de fallos, borrados masivos y revinculación | M | 0170, 0171, 0236, 0241, 0246 |
+| [0251](07-app-android/0251-comprobar-descargar-y-verificar-el-apk-antes-de-instalarlo.md) | Actualización del APK con comprobación del certificado antes del instalador | M | 0221, 0230, 0246 |
+| [0252](07-app-android/0252-construir-firmar-y-publicar-el-apk-en-la-release-y-en-la-imagen.md) | APK firmado con la clave de Android y con minisign en la release y en la imagen | M | 0209, 0221, 0244 |
+| [0253](07-app-android/0253-mostrar-el-apk-y-los-dispositivos-android-en-la-pwa.md) | PWA: tarjeta del APK, Dispositivos Android y `client_source_access_lost` | S | 0170, 0210, 0221 |
+| [0254](07-app-android/0254-probar-la-app-de-extremo-a-extremo-en-un-emulador.md) | E2E en un emulador en la CI contra el servidor en contenedor | M | 0012, 0242, 0247, 0248 |
+| [0255](07-app-android/0255-probar-la-recuperacion-de-la-app-tras-fallos-y-doze.md) | Recuperación tras la muerte del proceso, WorkManager y Doze | M | 0243, 0254 |
+| [0256](07-app-android/0256-probar-la-seguridad-de-la-app-android.md) | Seguridad: puente, copias de seguridad, credencial, APK, perfiles y DoS | M | 0217, 0251, 0252, 0254 |
+| [0257](07-app-android/0257-medir-en-el-movil-real-y-ajustar-las-propuestas-locales.md) | Lista de comprobación de S3 en el móvil real y ajuste de cifras (**local, usuario**) | S | 0006, 0255 |

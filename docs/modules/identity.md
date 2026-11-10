@@ -734,3 +734,26 @@ Decisión del usuario: el CLI tiene `unlink`. Hasta E5, una Sesión `Device` sol
 | Acción | Cuándo | Principal |
 |---|---|---|
 | `identity.device.unlinked` | El agente desvincula su Dispositivo (`Details.revoke`) | Dispositivo |
+
+## 14. Ampliaciones de E7
+
+> **Ampliado por E7** (2026-11-10; issues [0222](../../issues/07-app-android/0222-registrar-el-cliente-oauth-de-la-app-android.md) y [0223](../../issues/07-app-android/0223-admitir-cors-para-el-origen-de-la-app-android.md)). La app Android ([app-android.md](app-android.md)) vincula, refresca, revincula y desvincula su Dispositivo con los flujos de §6.5, §6.6 y §13 sin cambios (grant de vinculación con `client_id=devicecloud-agent` y `platform=android`). Lo nuevo es que la PWA empaquetada en el APK inicia sesión como un cliente de primera parte propio y llama a la API desde otro origen. Es la propuesta aplicada de forma provisional en [Q106](../research/04-handoff-especificador.md#preguntas-abiertas) ([ADR-0033](../adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md), punto pendiente).
+
+### 14.1 Cliente OAuth `devicecloud-android`
+
+- Tercer cliente de **primera parte** sembrado al arrancar, como `devicecloud-pwa` y `devicecloud-agent` (§6.8: no se modifica desde la API): **público**, sin secreto, `authorization_code` + `refresh_token`, PKCE `S256` obligatorio, `redirect_uri` exacta **`app.devicecloud.android:/oauth/callback`** (esquema privado de RFC 8252 §7.1; el `applicationId` es decisión local de [app-android.md §2.1](app-android.md#21-piezas-y-módulos-gradle)), mismos *scopes* que la PWA (`openid profile offline_access dc.api`), sin consentimiento.
+- Crea **Sesiones `Pwa`** (es la misma PWA en otro contenedor): `dc_kind = pwa`, `PwaRefreshLifetime`, `RefreshReuseLeeway` = 0 s, control total del superadmin y acciones sensibles como cualquier Sesión `Pwa` (ADR-0025). La lista «Sesiones» de la cuenta muestra el cliente («App Android») para distinguirlas **(decisión local)**.
+- El flujo es el de §6.4 en el **navegador del sistema**: `/connect/authorize` redirige a la ruta `/login` de la PWA que sirve el propio servidor, la cookie `__Host-dc.auth` vive en el origen del servidor y, al terminar, el servidor redirige al esquema privado. Bloqueo, política de contraseñas y auditoría (`identity.login.*`) no cambian. Un `redirect_uri` distinto, sin PKCE o con `client_id` de la PWA y la redirección de la app responde con el error OAuth estándar (`invalid_request`), sin redirigir.
+- Riesgo aceptado: otra app del móvil puede registrar el mismo esquema privado y recibir un código; sin el `code_verifier`, que solo tiene la app que inició el flujo, no puede canjearlo (PKCE).
+
+### 14.2 CORS para el origen de la app
+
+- La PWA del APK se sirve desde `https://localhost` y llama a la API del servidor vinculado. El Host admite CORS **solo** para los orígenes de `Network:Cors:AppOrigins` (por defecto `["https://localhost"]`; vacío lo desactiva) **(decisión local)**.
+- **Solo** en las rutas que se autentican con `Authorization` o que no necesitan credencial: `/api/*` (salvo las de la cookie de autorización: `/api/auth/login` y `/api/auth/consent`), `/connect/token`, `/connect/revoke`, `/connect/userinfo`, `/.well-known/*` y `/uploads` (tus de la subida interactiva). **Nunca** en `/connect/authorize` ni en las rutas que usan la cookie `__Host-dc.auth`.
+- `Access-Control-Allow-Credentials` **no** se envía (la API no usa cookies, [pwa.md §2.4](pwa.md#24-autenticación-y-llamadas-a-la-api)); métodos `GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS`; cabeceras permitidas `Authorization`, `Content-Type`, `If-Match`, `If-None-Match` y las de tus (`Tus-Resumable`, `Upload-Length`, `Upload-Offset`, `Upload-Metadata`, `Upload-Defer-Length`); cabeceras expuestas `ETag`, `Location`, `Retry-After`, `Upload-Offset`, `Upload-Length`, `Upload-Expires`, `Tus-Resumable`, `Tus-Version`, `Tus-Extension`, `Tus-Max-Size`, `DeviceCloud-Upload-Result`; `Access-Control-Max-Age` 600 s.
+- Un origen que no está en la lista no recibe cabeceras CORS (el navegador bloquea la respuesta). Por qué no añade riesgo: sin cookies, una página de otro origen solo puede llamar a la API con un *bearer* que ya tenga; y una app nativa del móvil no está limitada por CORS.
+- El límite de peticiones y el resto de cabeceras de seguridad (§9) no cambian; las respuestas a la *preflight* no cuentan en los límites de la API.
+
+### 14.3 Auditoría de E7
+
+Sin acciones nuevas: el inicio de sesión desde la app se audita como cualquier `identity.login.*`, con el cliente en `Details.client`; la vinculación desde la app, como `identity.device.linked` con `platform: android`.

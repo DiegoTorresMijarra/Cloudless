@@ -293,3 +293,34 @@ Todas las preguntas de E5 están resueltas (Q88 en la revisión del PR #12; Q85�
 - **Orígenes vaciados**: en el informe, `client_source_suspicious_empty` explica que el agente no envía esos borrados y que, si el origen se vació a propósito, los ficheros se envían a la papelera desde el explorador.
 - Las incidencias `client_*` nuevas de E6 ([protocolo-backup.md §8.4](protocolo-backup.md#84-incidencias-del-cliente)) se traducen en el informe de una Ejecución (0170), con un texto que explica qué hacer (p. ej. `client_source_unsupported`: «Las unidades de red no se copian en esta versión»).
 - **Rutas de red en los orígenes** (Q100, decisión del usuario del 2026-11-09; cambia 0148 y 0169): el formulario de Jobs (§9) marca como no válida una ruta UNC (`\\servidor\recurso\…` o `//servidor/recurso/…`) en un Dispositivo Windows con el texto «Las unidades de red no se pueden copiar en esta versión: elige una carpeta de un disco del equipo», y el mismo texto se muestra si el servidor responde `400 invalid_client_path` con `reason: "network_path_not_supported"` ([backup.md §14.3](backup.md#143-formato-de-las-rutas-de-los-orígenes)). La ayuda del campo avisa de que una letra de unidad de red (`Z:\…`) no se puede detectar al guardar y que el agente la omitirá con `client_source_unsupported` en el informe.
+
+## 15. Ampliaciones de E7
+
+> **Ampliado por E7** (2026-11-10; issues 0244–0251 y 0253). La misma PWA se empaqueta en el APK con Capacitor ([app-android.md §3](app-android.md#3-la-pwa-dentro-del-apk), [ADR-0033](../adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md)). Las reglas de este documento siguen valiendo (Tailwind con el CDK, textos en el fichero de traducción, axe, *access token* solo en memoria, sin `[innerHTML]`). Lo que cambia o se añade:
+
+### 15.1 La PWA dentro del APK
+
+- **Configuración `android`** del build: `runtime: 'capacitor'`, sin *service worker*, URL base de la API desde la concha (`API_BASE_URL`, `''` en el navegador). Todo lo nativo pasa por `shared/native/` (envoltorio tipado del puente); la prueba de estructura de 0152 comprueba que ninguna otra carpeta importa `@capacitor/*`. En el navegador, el envoltorio responde `notAvailable` y las pantallas de este apartado no aparecen.
+- **Inicio de sesión** con el cliente `devicecloud-android` en el navegador del sistema ([identity.md §14.1](identity.md#141-cliente-oauth-devicecloud-android); provisional por [Q106](../research/04-handoff-especificador.md#preguntas-abiertas)): `angular-auth-oidc-client` con la autoridad del servidor vinculado; el plugin abre la URL de autorización y devuelve la redirección con el evento `authCallback`.
+- **CSP** con los orígenes exactos del servidor vinculado, que pone la concha ([app-android.md §3.2](app-android.md#32-csp)); `form-action 'none'`.
+- **Descargas y vista previa**: los enlaces con ticket `attachment` (descargas, ZIP, versiones) los abre el navegador del sistema; la vista previa `inline` sigue en `iframe sandbox` o en `<img>`/`<video>` del servidor. Restaurar en el móvil es descargar desde aquí (no hay restauración desde el plugin en E7).
+- **Versión**: aviso «Actualiza la app» si el servidor es más nuevo que la app, y «El servidor tiene una versión anterior» si es al revés ([app-android.md §3.1](app-android.md#31-origen-carga-y-navegación)).
+
+### 15.2 Pantallas nuevas (solo en el APK)
+
+| Ruta | Pantalla | API o puente | Issue |
+|---|---|---|---|
+| `/setup/server` | «Conectar con tu servidor»: URL principal y alternativa, ayuda sobre la CA propia del perfil LAN (Q107) | `configureServer` | 0244 |
+| `/this-device` | «Este móvil»: estado de la vinculación y de la credencial (sin secretos), Jobs con su próxima y última Ejecución, orígenes con su permiso y su sonda, avisos, batería (con la oferta opcional de la exención y su explicación), permiso de notificaciones, «Copiar ahora», «Detener», versión y actualización | `getDeviceStatus`, `runNow`, `stopRun`, `requestBatteryExemption`, `requestNotificationPermission`, `checkForUpdate`, `downloadUpdate`, `installUpdate`, `POST /api/devices/link-codes`, `GET /api/devices` | 0247, 0249, 0251 |
+| `/this-device/link` | Vinculación automática: nombre propuesto editable y confirmación (la confirma también un diálogo nativo); revinculación, «Terminar la vinculación» tras una respuesta perdida y «Vincular como Dispositivo nuevo» si está revocado | `link`, `POST /api/devices/link-codes`, `POST /api/devices/{id}/force-relink` | 0247 |
+| `/this-device/unlink` | Desvincular: «Revincular más tarde» (por defecto), «Revocar» y «Solo en este móvil» | `unlink` | 0247 |
+
+- **Formulario de Jobs** (0169) para **este** móvil: botones «Elegir carpeta…», «Cámara y galería» y «Ruta (acceso a todos los archivos)» ([app-android.md §4.2](app-android.md#42-selector)); para otros Dispositivos, la ruta a mano como hasta ahora. Al guardar un Job o pulsar «Ejecutar ahora», la PWA llama a `refreshJobs()` (0248).
+- Las rutas de notificación (`device-status`, `job-runs`, `pending-deletions`, `relink`, `update`) se traducen a estas pantallas y a las de Jobs (0170, 0171) (0250).
+
+### 15.3 Cambios en pantallas existentes
+
+- **Instalar el agente** (`/devices/install`, 0210): tarjeta del **APK** con versión, tamaño, SHA-256, firma `.minisig` y la **huella del certificado de firma** (`signingCertificateSha256`), con instrucciones para la primera instalación: descargar en el móvil, permitir «instalar apps desconocidas» para el navegador, y comprobar la huella con `apksigner verify --print-certs` o la firma con `minisign` en un PC (0253).
+- **Informe de una Ejecución** (0170): texto de `client_source_access_lost` («La app perdió el permiso sobre este origen: vuelve a elegir la carpeta o concede el acceso desde "Este móvil". No se ha borrado nada») (0253).
+- **Sección «Agente»** de un Dispositivo Android (0210): la misma, con producto `devicecloud-android` (0253).
+- Mensajes nuevos en la tabla de §6 para los códigos del puente ([app-android.md §9](app-android.md#9-puente-api-del-plugin)).

@@ -813,3 +813,34 @@ La desvinculación desde el agente se audita en Identity (`identity.device.unlin
 | Aplicación | Ajustes del Dispositivo (propietario, admin gestor, ajeno, revocado, rango, `If-Match`); versión del agente (cabecera válida, mal formada, `426`); catálogo (manifiesto válido, paquete que falta o no coincide, nombre fuera del catálogo); restauración (raíz ajena, Nodo fuera de los `DeviceRoot`, en la papelera, sin `history`, `at`) | 0179–0181, 0184, 0185 |
 | Integración | Endpoints con Sesiones `Device` de dos Dispositivos y Sesiones `Pwa`; `ETag` de los Jobs al cambiar el límite; descarga con `Range` y límites; auditoría agregada | 0179–0185 |
 | E2E | El agente real contra el servidor en contenedor | 0212 |
+
+## 16. Ampliaciones de E7
+
+> **Ampliado por E7** (2026-11-10; issues [0221](../../issues/07-app-android/0221-admitir-la-app-android-en-la-version-del-agente-el-catalogo-y-las-incidencias.md) y [0252](../../issues/07-app-android/0252-construir-firmar-y-publicar-el-apk-en-la-release-y-en-la-imagen.md)). La app Android ([app-android.md](app-android.md)) usa el protocolo de E4 y sus ampliaciones de E6 sin cambios de fondo: un Dispositivo Android es un Dispositivo más (`Platform = Android`). Solo se amplían, de forma aditiva, los valores de la versión del agente, el catálogo y las incidencias del cliente. Los Jobs, las Ejecuciones, el límite de subida y la API cerrada a las Sesiones `Device` (U1) no cambian.
+
+### 16.1 Versión del agente
+
+La cabecera `DeviceCloud-Agent` ([protocolo-backup.md §8.2](protocolo-backup.md#82-versión-del-agente)) admite además, para `devicecloud-android`, las arquitecturas **`arm`** (`armeabi-v7a`) y **`x86`** (`x86`), y `x64` (`x86_64`) y `arm64` (`arm64-v8a`) como hasta ahora; `<sistema>` = `android`. Ejemplo: `devicecloud-android/1.0.0 (android; arm64)`. El parser de 0180 acepta los valores nuevos (aditivo; uno desconocido se sigue ignorando como mal formado) **(decisión local)**.
+
+### 16.2 La app Android en el catálogo
+
+- El `release-manifest.json` y `GET /api/agent-releases` ([§15.3](#153-catálogo-de-versiones-y-paquetes-del-agente)) incluyen el APK como un paquete más: `product: "devicecloud-android"`, `os: "android"`, `arch: "universal"`, `kind: "apk"`, con su `.minisig` (decisión del usuario: el APK también se firma con minisign). Campos **opcionales nuevos** del paquete, solo para `kind: "apk"`: `androidVersionCode`, `androidMinSdk` (29) y `signingCertificateSha256` (huella SHA-256 del certificado de firma de Android, en hexadecimal con `:`), que la PWA muestra para comprobar la primera instalación (aditivo en `AgentPackageDto`).
+- `updateAvailable` y `latestAgentVersion` (§15.2) comparan por producto y sistema; un paquete con `arch: "universal"` vale para cualquier arquitectura del Dispositivo **(decisión local)**.
+- El adaptador del catálogo valida además que la entrada `apk` tiene `androidVersionCode` y `signingCertificateSha256`; si falta, el paquete se excluye como cualquier entrada inválida.
+- Sin cambios en quién descarga (Sesión `Pwa` o `Device`, Q97) ni en los límites.
+
+### 16.3 APK en la release y en la imagen
+
+El *pipeline* de release (0209) construye también el APK de la versión del tag, lo firma con la **clave de Android del usuario** (*keystore* y contraseñas como secretos cifrados de GitHub Actions, nunca en el repositorio, igual que la clave de minisign de 0209) con `apksigner` (esquemas v2 y v3), lo firma con **minisign** y lo añade al manifiesto y a `/app/agent-packages` de la imagen. Sin el secreto de la clave de Android, el *job* falla y no se publica nada **(mecanismo: decisión del agente, como 0209; alternativa documentada: firmar en local y subir el APK firmado antes de publicar)**.
+
+### 16.4 Incidencias del cliente
+
+`ClientIssueCodes` gana `client_source_access_lost` (la app perdió el permiso sobre el origen; sin borrados), con gravedad `error` como `client_source_not_found` ([protocolo-backup.md §9.2](protocolo-backup.md#92-incidencias-del-cliente)). Un servidor anterior ya lo guardaría como `client_*` desconocido; la PWA lo traduce (0253).
+
+### 16.5 Tests de E7
+
+| Capa | Qué se prueba | Issue |
+|---|---|---|
+| Aplicación | Cabecera con `android` y las arquitecturas nuevas; catálogo con APK (`universal`, campos de Android, entrada incompleta excluida); `updateAvailable` para un Dispositivo Android; `client_source_access_lost` aceptado en `complete` | 0221 |
+| CI | APK firmado en la release, verificado con `apksigner verify` y `minisign -Vm` | 0252 |
+| E2E | La app en el emulador contra el servidor en contenedor | 0254 |

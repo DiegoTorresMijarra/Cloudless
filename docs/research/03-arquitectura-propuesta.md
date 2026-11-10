@@ -85,7 +85,10 @@ src/
     DeviceCloud.Agent.Pc.Platform.Linux/   # adaptadores de Linux
   Web/
     devicecloud-pwa/                       # Angular + Capacitor
-      android/ + plugin Kotlin (devicecloud-backup)
+      android/                             # E7: ver docs/modules/app-android.md §2.1 (ADR-0010, ADR-0033)
+        engine/                            # motor de backup en Kotlin/JVM, sin Android
+        devicecloud-backup/                # plugin de Capacitor: adaptadores de plataforma y puente
+        app/                               # concha: MainActivity, CSP, navegación, actualización
 tests/
   Contracts/                               # suites de contrato por puerto
   Unit/  Integration/  E2E/

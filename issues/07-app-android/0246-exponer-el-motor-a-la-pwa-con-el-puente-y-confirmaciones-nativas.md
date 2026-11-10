@@ -5,7 +5,7 @@ epica: E7 App Android
 tipo: feature
 tamaño: M
 adrs: [ADR-0010, ADR-0033]
-depende_de: [0229, 0241, 0244]
+depende_de: [0229, 0241, 0242, 0244]
 estado: pendiente
 ---
 
@@ -14,7 +14,8 @@ ADR-0010: Angular solo configura y muestra el estado a través del puente del pl
 
 ## Alcance
 - `DeviceCloudBackupPlugin` (paquete `bridge`) con los métodos de §9 que no son de otros issues: `getShellConfig`, `getDeviceStatus`, `link`, `unlink`, `refreshJobs`, `runNow`, `stopRun`, y los eventos `statusChanged`, `runProgress` y `navigate`.
-- **Confirmación nativa** (`AlertDialog`) antes de `configureServer`, `link` (nombre y host) y `unlink`; si el usuario cancela, `cancelled_by_user`.
+- **Confirmación nativa** (`AlertDialog`) antes de `configureServer` (host) y `unlink`, y **tras el canje** de `link` con el nombre, el host y la **cuenta dueña** (revisión del PR #16, N11): si se acepta, `confirmLink`; si se rechaza o se cierra, `rejectLink` (revoca el Dispositivo) y el puente responde `link_rejected`. Al cancelar `configureServer` o `unlink`, `cancelled_by_user`.
+- `runNow` y `stopRun` usan la mecánica de 0242.
 - DTOs del puente sin secretos (comprobado por la prueba de 0224) y códigos de error estables.
 - Envoltorio tipado en `src/app/shared/native/device-cloud-backup.ts`; en el navegador responde `notAvailable`.
 
@@ -31,7 +32,12 @@ Escenario: estado sin secretos
 Escenario: vincular con confirmación nativa
   Dado un código de vinculación válido
   Cuando la PWA llama a link con "Pixel de Lucía"
-  Entonces aparece un diálogo nativo con el nombre y el host y, al aceptar, el móvil queda vinculado
+  Entonces tras el canje aparece un diálogo nativo con el nombre, el host y la cuenta «Lucía» y, al aceptar, el móvil queda vinculado y empieza a leer sus Jobs
+
+Escenario: permiso denegado a otra cuenta en la confirmación
+  Dado un código generado por otra cuenta (por ejemplo, desde un XSS)
+  Cuando la PWA llama a link y el diálogo muestra la cuenta «Pablo» y el usuario la rechaza
+  Entonces el Dispositivo se revoca, se borra la credencial y el puente responde link_rejected
 
 Escenario: error, el usuario cancela la confirmación
   Dado el diálogo nativo de unlink

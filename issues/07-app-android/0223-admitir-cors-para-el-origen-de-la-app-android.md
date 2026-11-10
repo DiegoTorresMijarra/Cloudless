@@ -1,11 +1,11 @@
 ---
 id: 0223
-titulo: Admitir CORS para el origen de la app Android solo en las rutas que se autentican con Authorization
+titulo: Admitir CORS para el origen de la app Android solo en las rutas que se autentican con Authorization o con un ticket de contenido
 epica: E7 App Android
 tipo: feature
 tamaño: S
 adrs: [ADR-0018, ADR-0033]
-depende_de: [0022, 0115, 0147]
+depende_de: [0022, 0115, 0141, 0147]
 estado: pendiente
 ---
 
@@ -14,7 +14,7 @@ La PWA del APK llama a la API desde `https://localhost` (propuesta provisional d
 
 ## Alcance
 - Ajuste de infraestructura `Network:Cors:AppOrigins` (por defecto `["https://localhost"]`; vacío desactiva CORS), validado al arrancar (orígenes absolutos sin ruta).
-- Política CORS en el Host para `/api/*` (salvo `/api/auth/login` y `/api/auth/consent`), `/connect/token`, `/connect/revoke`, `/connect/userinfo`, `/.well-known/*` y `/uploads`; nunca en `/connect/authorize`.
+- Política CORS en el Host para `/api/*` (salvo `/api/auth/login` y `/api/auth/consent`), `/connect/token`, `/connect/revoke`, `/connect/userinfo`, `/.well-known/*`, `/uploads` y, solo `GET`/`HEAD`, los tickets de contenido `/api/content/*` (0141; revisión del PR #16, N2: la PWA del APK los carga con `crossorigin="anonymous"`), con `Range` permitida y `Content-Range`, `Accept-Ranges` y `Content-Length` expuestas; nunca en `/connect/authorize`. `Cross-Origin-Resource-Policy` y `frame-ancestors` no cambian.
 - Sin `Access-Control-Allow-Credentials`; métodos, cabeceras permitidas y expuestas (incluidas las de tus y `DeviceCloud-Upload-Result`) y `Access-Control-Max-Age` 600 s de identity.md §14.2.
 - Las *preflight* no cuentan en los límites de peticiones.
 
@@ -32,6 +32,11 @@ Escenario: subida tus desde la app
   Dado una subida interactiva registrada por "lucia" desde la app
   Cuando la PWA del APK hace POST /uploads y PATCH con Origin https://localhost
   Entonces las respuestas exponen Location, Upload-Offset y DeviceCloud-Upload-Result al JavaScript
+
+Escenario: vídeo con ticket desde la app
+  Dado un ticket inline de un vídeo de "lucia"
+  Cuando la PWA del APK lo carga con <video crossorigin="anonymous"> y Range bytes=0-
+  Entonces la respuesta 206 lleva Access-Control-Allow-Origin https://localhost y expone Content-Range, sin Access-Control-Allow-Credentials
 
 Escenario: error, origen no permitido
   Dado AppOrigins por defecto

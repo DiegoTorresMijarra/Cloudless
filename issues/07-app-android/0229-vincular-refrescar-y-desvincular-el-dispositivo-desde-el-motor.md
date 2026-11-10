@@ -5,7 +5,7 @@ epica: E7 App Android
 tipo: feature
 tamaño: M
 adrs: [ADR-0008, ADR-0010, ADR-0033]
-depende_de: [0028, 0034, 0182, 0226, 0228]
+depende_de: [0028, 0034, 0182, 0222, 0226, 0228]
 estado: pendiente
 ---
 
@@ -13,9 +13,9 @@ estado: pendiente
 La credencial del Dispositivo es el refresh token rotatorio de su Sesión `Device`. Reglas de [identity.md §6.5](../../docs/modules/identity.md#65-sesiones-y-refresh-rotatorio-con-detección-de-reutilización) y de E6 ([agente-pc.md §7.2](../../docs/modules/agente-pc.md#72-refresco-rotatorio-gracia-y-persistencia-atómica)), aplicadas en Android ([app-android.md §8](../../docs/modules/app-android.md#8-credencial-y-sesión-del-dispositivo)).
 
 ## Alcance
-- `DeviceSession` en `:engine`: `link(code, deviceName)` con el grant de vinculación (`client_id=devicecloud-agent`, `platform=android`), guardando la credencial **antes** de devolver; `accessToken()` con refresco cuando queda menos de un tercio de `expires_in` (medido con `elapsedRealtime`); `unlink(mode)` con `POST /api/devices/me/unlink` (`relink`/`revoke`) o solo local.
+- `DeviceSession` en `:engine`: `link(code, deviceName)` con el grant de vinculación (`client_id=devicecloud-agent`, `platform=android`), guardando la credencial **antes** de devolver, en el estado `LinkPendingConfirmation` (sin leer Jobs ni copiar) y devolviendo la cuenta dueña (`dc_owner_user_name`, `dc_owner_display_name`, 0222); `confirmLink()` pasa a `Active` y `rejectLink()` desvincula con `revoke` y borra la credencial (revisión del PR #16, N11); `accessToken()` con refresco cuando queda menos de un tercio de `expires_in` (medido con `elapsedRealtime`); `unlink(mode)` con `POST /api/devices/me/unlink` (`relink`/`revoke`) o solo local.
 - Refresco: `Mutex` único; conectividad comprobada antes de presentar el refresh; un fallo antes de enviar no abre la gracia; `TokenRequestTimeout` 4 s con la respuesta tardía **descartada** y hasta 2 reintentos con el mismo R1 dentro de la gracia; **persistir antes de usar** en un contexto no cancelable; si el guardado falla, R2 en memoria, ninguna otra petición y reintentos del guardado.
-- Estados: `None`, `Active`, `RelinkRequired`, `LinkOutcomeUnknown` (respuesta del canje perdida), `CredentialUnreadable`, `ProtocolUnsupported`, `CredentialNotPersisted`.
+- Estados: `None`, `LinkPendingConfirmation`, `Active`, `RelinkRequired`, `LinkOutcomeUnknown` (respuesta del canje perdida), `CredentialUnreadable`, `ProtocolUnsupported`, `CredentialNotPersisted`.
 - `invalid_grant` o `401` tras refrescar → `RelinkRequired` y ninguna petición más hasta otra vinculación. Credencial ilegible (0228) → se borra y `RelinkRequired`.
 - Revinculación con otro `deviceId` → el motor borra el índice y empieza sin línea base.
 
@@ -27,7 +27,12 @@ La credencial del Dispositivo es el refresh token rotatorio de su Sesión `Devic
 Escenario: vincular
   Dado un código de vinculación válido de "lucia"
   Cuando el motor llama a link con el nombre "Pixel de Lucía"
-  Entonces la credencial queda guardada antes de leer el protocolo y los Jobs, y el estado es Active
+  Entonces la credencial queda guardada, el estado es LinkPendingConfirmation con la cuenta dueña "lucia" y no se lee ningún Job hasta confirmLink, que pasa a Active
+
+Escenario: permiso denegado por el usuario a la cuenta dueña
+  Dado un móvil en LinkPendingConfirmation con la cuenta dueña "pablo"
+  Cuando se llama a rejectLink
+  Entonces el motor llama a POST /api/devices/me/unlink con revoke true, borra la credencial y el estado vuelve a None
 
 Escenario: respuesta perdida del refresco dentro de la gracia
   Dado R1 vigente y un servidor que rota a R2 pero cuya respuesta tarda 6 s

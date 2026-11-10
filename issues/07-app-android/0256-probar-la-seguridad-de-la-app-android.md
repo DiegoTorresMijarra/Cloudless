@@ -13,7 +13,8 @@ estado: pendiente
 Amenazas de [app-android.md §14](../../docs/modules/app-android.md#14-seguridad): contenido de usuario que invoca el plugin, `allowBackup` y `adb`, la credencial del Dispositivo y la Sesión `Pwa` en el mismo proceso, un APK falsificado, varios perfiles y DoS al servidor.
 
 ## Alcance
-- Puente: HTML, SVG y PDF subidos y vistos en la PWA del APK que intentan `androidBridge.postMessage`, `window.open` o navegar el marco principal; el plugin no recibe nada y el WebView sigue en `https://localhost`.
+- Puente: HTML, SVG y PDF subidos y abiertos desde la PWA del APK (se abren en el navegador del sistema) y una página de prueba que intenta `androidBridge.postMessage`, `window.open` o navegar el marco principal a `blob:`, `data:`, `javascript:` o `intent:`; un `iframe` de prueba inyectado en la compilación de depuración que llama a `parent.androidBridge.postMessage`; `WebView.setServerBasePath` y `CapacitorHttp` desde JavaScript (revisión del PR #16, N1). El plugin no recibe nada y el WebView sigue en `https://localhost`.
+- Inicio de sesión (ADR-0034): la cookie `__Host-dc.auth` no aparece en el WebView de Capacitor; una redirección casi igual no devuelve código; ninguna otra app instalada recibe el código (una app de prueba que registra el antiguo esquema privado no recibe nada).
 - Copias: `adb backup`, `bmgr backupnow` y transferencia simulada (`bmgr` con transporte de pruebas) sin datos de la app; compilación de publicación sin `run-as`.
 - Credencial y Sesiones: ni el puente ni el WebView exponen la credencial (búsqueda en el almacenamiento del WebView, en el log y en los eventos); la Sesión `Device` contra rutas de la PWA → `403 session_kind_not_allowed`; cerrar sesión en la PWA no desvincula.
 - APK: actualización con otra firma rechazada antes del instalador (0251) y por el sistema.
@@ -30,6 +31,16 @@ Escenario: un fichero visto en la PWA no invoca el plugin
   Dado un HTML subido con un script que llama a androidBridge.postMessage para unlink
   Cuando se abre su vista previa en la app
   Entonces el plugin no registra ninguna llamada y el móvil sigue vinculado
+
+Escenario: navegación blob en el marco principal
+  Dado la PWA del APK con una página de prueba
+  Cuando intenta location.href = URL.createObjectURL(new Blob([html], {type: "text/html"}))
+  Entonces la navegación se rechaza y el plugin no recibe ninguna llamada
+
+Escenario: el puente desde un iframe
+  Dado un iframe del mismo origen inyectado en la compilación de depuración
+  Cuando llama a parent.androidBridge.postMessage para unlink
+  Entonces Capacitor no despacha la llamada y el móvil sigue vinculado
 
 Escenario: permiso denegado a la copia de seguridad
   Dado la app vinculada

@@ -13,7 +13,8 @@ estado: pendiente
 Decisión del usuario: suites de contrato para los puertos de plataforma (ADR-0017). Los puertos están en [app-android.md §2.3](../../docs/modules/app-android.md#23-puertos-de-plataforma); los adaptadores reales llegan en 0228, 0232–0236 y 0251.
 
 ## Alcance
-- Interfaces en `:engine` (`app.devicecloud.engine.platform`): `SourceReader`, `CredentialStore`, `EngineStateStore`, `DeviceConditions`, `BackgroundScheduler`, `ExecutionContext`, `Notifier`, `UpdateInstaller`, `AppEnvironment` y `EngineClock`, con sus tipos (`SourceProbe`, `SourceEntry`, `MissingCheck`, `RootIdentity`, `ConditionState`, `StopSignal`…).
+- Interfaces en `:engine` (`app.devicecloud.engine.platform`): `SourceReader`, `CredentialStore`, `EngineStateStore`, `DeviceConditions`, `BackgroundScheduler`, `ExecutionContext`, `Notifier`, `UpdateInstaller`, `AppEnvironment` y `EngineClock`, con sus tipos (`SourceProbe`, `SourceEntry`, `MissingCheck` con tres valores `Missing | Present | Unknown`, `ProbeCache`, `RootIdentity`, `ConditionState`, `StopSignal`…); `AppEnvironment` con `processBootId` y `legacyExternalStorage`.
+- La suite de `SourceReader` comprueba la **regla B2** (revisión del PR #16): `confirmMissing` solo devuelve `Missing` si una sonda nueva (cacheada por lote) da `Ok` con la misma identidad, el permiso sigue y la carpeta padre existe sin el nombre; en cualquier otro caso, `Unknown`.
 - Dobles en `testFixtures` de `:engine`: sistema de ficheros en memoria con volúmenes montables, permisos revocables, versión de MediaStore y fallos de E/S inyectables; credencial en memoria con fallo de guardado; reloj controlable; planificador que registra lo encolado.
 - Suites abstractas de contrato de `SourceReader`, `CredentialStore`, `EngineStateStore`, `DeviceConditions` y `UpdateInstaller`, que pasan los dobles.
 
@@ -50,7 +51,17 @@ Escenario: permiso denegado al guardar la credencial
 Escenario: comprobación final de un borrado
   Dado un fichero que reaparece entre la enumeración y confirmMissing
   Cuando se llama a confirmMissing
-  Entonces responde que existe
+  Entonces responde Present
+
+Escenario: error, volumen desmontado al comprobar
+  Dado un fichero de la línea base y su volumen desmontado después de enumerar
+  Cuando se llama a confirmMissing
+  Entonces responde Unknown y nunca Missing
+
+Escenario: borrado confirmado
+  Dado la raíz con la misma identidad, el permiso concedido y la carpeta padre sin el nombre
+  Cuando se llama a confirmMissing
+  Entonces responde Missing
 ```
 
 ## Tests requeridos

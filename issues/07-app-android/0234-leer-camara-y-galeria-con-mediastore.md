@@ -14,9 +14,9 @@ Decisión del usuario: «cámara y galería» vía MediaStore como origen especi
 
 ## Alcance
 - `MediaStoreSourceReader`: `accepts` solo `content://media/external/file`; consulta por volumen de `MediaStore.getExternalVolumeNames()` filtrando `MEDIA_TYPE` imagen y vídeo; ruta `interno/<RELATIVE_PATH><DISPLAY_NAME>` (`external_primary`) o `sd-<volumen>/…`; `mtime` de `DATE_MODIFIED` en segundos (o `DATE_ADDED`); `IS_PENDING = 1` se omite.
-- `probe` por volumen: permiso de medios ausente → `AccessLost`; acceso **parcial** (API 34+) → enumera lo visible con `AccessState = Partial`; volumen de la línea base ausente → sus entradas fuera de los candidatos; `MediaStore.getVersion(context, volumen)` distinta de la de la línea base → `Changed` para ese volumen.
-- `confirmMissing`: nueva consulta por volumen, `RELATIVE_PATH` y `DISPLAY_NAME` (incluidos los pendientes) **y** `File(DATA).exists()`; si alguna dice que existe, no es un borrado. Un elemento en la papelera de la galería cuenta como borrado.
-- `openRead` con `openInputStream` de la URI del elemento.
+- `probe` por volumen: permiso de medios ausente → `AccessLost`; acceso **parcial** (API 34+) → enumera lo visible con `AccessState = Partial`; volumen de la línea base ausente → sus entradas fuera de los candidatos; `MediaStore.getVersion(context, volumen)` (API 30+) distinta de la de la línea base → `Changed` para ese volumen. En la **API 29**, `getVersion(context)` global: si cambia, `Changed` para todos los volúmenes (revisión del PR #16, B3).
+- `confirmMissing` con la **regla B2**: sonda nueva del volumen (cacheada por lote) con la misma identidad y el permiso completo; nueva consulta por volumen, `RELATIVE_PATH` y `DISPLAY_NAME` (incluidos los pendientes); y la carpeta del disco (`File(DATA).parentFile`, o el primer antepasado que exista) listada con `File.list()` sin el nombre. Si algo falla o no se puede comprobar, `Unknown`. El acceso con `File` está permitido con el permiso de medios desde la API 30; en la **API 29**, solo con el modo heredado (`requestLegacyExternalStorage` y `Environment.isExternalStorageLegacy()`); sin él, `Unknown` (ningún borrado de MediaStore). Un elemento en la papelera de la galería cuenta como borrado.
+- `size` y `mtime` de las columnas `SIZE` y `DATE_MODIFIED`, consultadas otra vez para la comprobación tras el hash (N6); `openRead` con `openFileDescriptor` y, en la API 30+, `Os.fstat` al abrir; el tamaño del plan es el de los bytes leídos. Si `DATE_MODIFIED` no cambia pero el hash sí, el motor usa como `mtime` la fecha en que vio el cambio (0237).
 
 ## Fuera de alcance
 - Pedir el permiso (0248). Decidir los borrados (0238).
@@ -51,7 +51,22 @@ Escenario: acceso parcial a fotos
 Escenario: fichero aún en el disco aunque MediaStore no lo liste
   Dado un elemento de la línea base que no aparece en la consulta pero cuyo fichero existe
   Cuando se llama a confirmMissing
-  Entonces responde que existe
+  Entonces responde Present
+
+Escenario: error, volumen desmontado al comprobar
+  Dado una foto de sd-1a2b-3c4d en la línea base y la tarjeta expulsada después de enumerar
+  Cuando se llama a confirmMissing
+  Entonces la sonda nueva da el volumen ausente y la respuesta es Unknown
+
+Escenario: API 29 sin modo heredado
+  Dado un emulador con la API 29 y Environment.isExternalStorageLegacy() falso
+  Cuando se llama a confirmMissing de una foto borrada
+  Entonces responde Unknown y la identidad usa getVersion(context) global
+
+Escenario: API 29 con modo heredado
+  Dado un emulador con la API 29, el modo heredado activo y READ_EXTERNAL_STORAGE concedido
+  Cuando se borra una foto y se llama a confirmMissing
+  Entonces responde Missing tras listar su carpeta con File
 ```
 
 ## Tests requeridos
@@ -59,11 +74,12 @@ Escenario: fichero aún en el disco aunque MediaStore no lo liste
 |---|---|
 | Contrato | Suite de `SourceReader` en el emulador con medios insertados por la prueba |
 | Unidad (Robolectric) | Rutas por volumen, `mtime`, `IS_PENDING`, tipos filtrados |
-| Integración (emulador) | Tarjeta virtual, cambio de versión, permiso denegado y parcial (API 34+), `confirmMissing` con el fichero presente |
+| Integración (emulador) | Tarjeta virtual (también entre la enumeración y `confirmMissing`), cambio de versión, permiso denegado y parcial (API 34+), `confirmMissing` con el fichero presente; emulador con la API 29 con y sin modo heredado |
 
 ## Notas de diseño
 - Prefijos `interno/` y `sd-<volumen>/` y precisión de segundos: decisión local de app-android.md §4.4.
 - El permiso `READ_EXTERNAL_STORAGE` se declara con `maxSdkVersion="32"`.
+- API 29 y modo heredado: decisión del agente, justificada en [app-android.md §4.6](../../docs/modules/app-android.md#46-android-10-api-29).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

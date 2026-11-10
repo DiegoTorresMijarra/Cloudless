@@ -15,7 +15,8 @@ La PWA de E5 no tiene Capacitor (Fase 0). E7 la empaqueta con Capacitor 8 (targe
 ## Alcance
 - Capacitor 8 en `src/Web/devicecloud-pwa` (`@capacitor/core`, `@capacitor/cli`, `@capacitor/android`) y el proyecto `android/` con tres módulos: `:engine` (Kotlin/JVM sin el SDK de Android), `:devicecloud-backup` (biblioteca Android, plugin `DeviceCloudBackup` vacío) y `:app` (`applicationId` `app.devicecloud.android`, `minSdk` 29, `targetSdk` 36).
 - Configuración `android` del build de Angular y `npx cap sync android`.
-- Catálogo de versiones de Gradle (`libs.versions.toml`) con las dependencias de [app-android.md §2.5](../../docs/modules/app-android.md#25-dependencias-q105) (Q105) y `android/dependency-allowlist.txt`; tarea `checkDependencyAllowlist` que falla si un módulo resuelve una dependencia fuera de la lista.
+- Catálogo de versiones de Gradle (`libs.versions.toml`) con las dependencias de [app-android.md §2.5](../../docs/modules/app-android.md#25-dependencias-q105) (Q105) y `android/dependency-allowlist.txt`; tarea `checkDependencyAllowlist` que falla si un módulo resuelve una dependencia fuera de la lista. En `:engine`: OkHttp, `kotlinx-coroutines-core` (declarada de forma explícita) y `org.json:json` como `compileOnly` y `testImplementation`, para que el APK use el `org.json` de Android sin duplicar clases (decisión del usuario U4, 2026-11-10).
+- `capacitor.config` con `CapacitorHttp` y `CapacitorCookies` desactivados (revisión del PR #16, N1).
 - Reglas de §2.2: `:engine` sin Android; prueba que recorre los fuentes y falla si un paquete de `platform` importa Capacitor o `WebView`, o si un tipo de `bridge` tiene un campo con un nombre prohibido (`token`, `refresh`, `credential`, `secret`, `password`).
 - Prueba de estructura de la PWA (0152): solo `shared/native` importa `@capacitor/*`.
 - *Job* `android` en la CI (`ubuntu-latest`): JDK, SDK de Android, `./gradlew check` (compilación, tests JVM y Robolectric, lista de dependencias) y `assembleDebug`.
@@ -39,6 +40,11 @@ Escenario: error, dependencia no aprobada
   Dado que alguien añade com.squareup.moshi:moshi a :engine
   Cuando la CI ejecuta checkDependencyAllowlist
   Entonces falla e indica el módulo y la dependencia
+
+Escenario: org.json no entra en el APK
+  Dado :engine con org.json:json como compileOnly
+  Cuando se construye el APK
+  Entonces el APK no contiene las clases del artefacto org.json y los tests JVM de :engine las encuentran
 
 Escenario: permiso denegado al puente para exponer secretos
   Dado un DTO del paquete bridge con un campo refreshToken

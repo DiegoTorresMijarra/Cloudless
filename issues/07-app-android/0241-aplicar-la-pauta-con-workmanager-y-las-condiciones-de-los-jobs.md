@@ -17,6 +17,7 @@ ADR-0010: programación con WorkManager (mínimo 15 min) y las restricciones «s
 - Adaptador `WorkManagerScheduler` en el plugin: trabajo periódico único `devicecloud-tick` (15 min, red conectada, `KEEP`) que consulta los Jobs con `If-None-Match` y encola `devicecloud-run` (`KEEP`) con las restricciones del Job vencido (`UNMETERED` o `CONNECTED`, `setRequiresCharging`); política de reintento exponencial de 30 s solo para fallos de red; `Retry-After` como retraso inicial.
 - Inicialización: la concha y el arranque del proceso vuelven a asegurar el tick (tras «forzar detención» o una actualización).
 - `refreshJobs()` para que el puente pida los Jobs al momento.
+- El tick no abre Ejecuciones si `RunGate` (0232) está ocupado: encola `devicecloud-run` con `KEEP` y el trabajo comprobará la concesión al empezar.
 
 ## Fuera de alcance
 - Lo que hace el trabajo de la Ejecución (tramos, primer plano, UIDT: 0242).

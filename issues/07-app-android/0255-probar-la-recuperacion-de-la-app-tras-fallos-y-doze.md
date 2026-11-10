@@ -15,6 +15,7 @@ Lo que Android hace a una app en segundo plano: matar el proceso, parar trabajos
 ## Alcance
 - Sobre el *job* de 0254: proceso matado (`am kill`, `am force-stop` y reapertura) en cada fase (escaneo, lotes, cierre, subida, tras el último `PATCH`, `complete`); trabajo parado (restricción perdida, `onStopped`); Doze forzado (`dumpsys deviceidle force-idle`) y salida; `onTimeout` simulado; dos trabajos a la vez; corte entre recibir y guardar el refresh (punto de inyección de pruebas en la compilación de depuración); base corrupta; reinicio del emulador.
 - Comprobación en el servidor tras cada caso: sin duplicados, sin borrados indebidos, la Ejecución termina o continúa.
+- Medida de **muerte → reanudación**: desde `am kill` durante una subida hasta el primer `PATCH` del tramo relanzado, menos de 1 min (**propuesta local**; la concesión del arranque anterior queda libre al momento, revisión del PR #16, N5).
 
 ## Fuera de alcance
 - Medidas reales en el móvil del usuario (0257).
@@ -25,6 +26,11 @@ Escenario: proceso matado en cada fase
   Dado una Ejecución de 200 ficheros
   Cuando se mata el proceso en cada una de las seis fases y WorkManager lo relanza
   Entonces la Ejecución termina completed sin Versiones duplicadas
+
+Escenario: reanudación rápida tras la muerte del proceso
+  Dado una subida en curso
+  Cuando se mata el proceso con am kill
+  Entonces el tramo relanzado toma la concesión al momento y el primer PATCH llega en menos de 1 min
 
 Escenario: Doze
   Dado una copia en tramos y el emulador en Doze forzado

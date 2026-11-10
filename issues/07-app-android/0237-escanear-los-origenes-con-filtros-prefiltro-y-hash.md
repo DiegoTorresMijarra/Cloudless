@@ -18,6 +18,8 @@ Motor de ADR-0013: escaneo como fuente de verdad, prefiltro por (tamaño, `mtime
 - Tabla de casos en `tests/Fixtures/job-filters/cases.json` (con la columna de mayúsculas por plataforma) que lee la suite Kotlin; si 0196 ya existe, su suite puede leerla también.
 - Prefiltro: `Confirmed` con el mismo tamaño y `mtime` exactos → no se lee. Hash de los candidatos con `MessageDigest` y búfer de 1 MiB, de uno en uno; si el tamaño o el `mtime` cambian tras el hash, hasta 3 intentos y después `client_file_changing`; mayor que `maxFileBytes` → `client_too_large` sin leer.
 - Reglas de rutas de E4 (`client_path_too_long`, `client_invalid_name`).
+- **Fuente de `size` y `mtime`** (revisión del PR #16, N6; [app-android.md §4.4](../../docs/modules/app-android.md#44-rutas-relativas-nombres-y-fechas)): la misma para el prefiltro y para la comprobación tras el hash; el tamaño del plan es el de los bytes leídos (si no coincide con el de la fuente, se repite el hash). Con `mtime` ausente o que no cambia, el fichero es siempre candidato y, cuando su hash cambia, se envía como `mtime` la fecha en que se vio el cambio, guardada en `IndexEntry.ChangeSeenAtUtc`.
+- Orígenes de fichero suelto (Documento SAF y ruta directa a un fichero): una sola entrada con el nombre del fichero.
 
 ## Fuera de alcance
 - Borrados y salvaguardas (0238). Envío del plan (0239).
@@ -48,6 +50,16 @@ Escenario: permiso denegado al leer un fichero
   Dado un fichero que falla con SecurityException al abrirlo
   Cuando se calcula su hash
   Entonces se anota client_unreadable y el escaneo sigue
+
+Escenario: contenido A → B → A con mtime que no cambia
+  Dado un elemento de MediaStore con DATE_MODIFIED fijo, confirmado con el hash de A
+  Cuando su contenido pasa a B y en otra Ejecución vuelve a A
+  Entonces cada cambio de hash se envía con la fecha en que se vio (guardada en ChangeSeenAtUtc), creciente, y el último A no queda como unchanged frente al primero
+
+Escenario: el tamaño del plan es el leído
+  Dado un fichero cuya columna SIZE dice 1000 y del que se leen 1200 bytes
+  Cuando se calcula su hash
+  Entonces se repite el hash y, si sigue sin coincidir, se omite con client_file_changing
 
 Escenario: fichero demasiado grande
   Dado un fichero mayor que limits.maxFileBytes

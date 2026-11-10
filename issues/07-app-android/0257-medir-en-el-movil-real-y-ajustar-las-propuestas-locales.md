@@ -16,6 +16,7 @@ Decisión del usuario: las medidas de batería, Doze y límites de servicios en 
 - Ejecutar los 8 puntos de §16.1 con la app de E7 en al menos un móvil con Android 15 o posterior, con y sin exención de batería, con el material de `spikes/s3-android/`.
 - Anotar los resultados en `docs/research/07-spike-s3-android.md` (que crea 0006), con el modelo y la versión.
 - Ajustar `SliceMaxDuration`, `OnTimeoutStopBudget`, `MaxParallelUploads`, `UploadChunkMaxBytes`, `TokenRequestTimeout`, `UseRootInodeIdentity` y, si hace falta, proponer cambios a `DeviceRefreshReuseLeeway` y a los límites de tus (0132) como preguntas abiertas.
+- **Orden**: se ejecuta **después de 0258** (ajuste con la medición de 0006), aunque no lo declare en `depende_de`, porque la numeración solo admite dependencias a números menores (0258 se creó en la revisión del PR #16) **(excepción de orden documentada)**.
 
 ## Fuera de alcance
 - Cambiar la estrategia de ADR-0010 sin pregunta.

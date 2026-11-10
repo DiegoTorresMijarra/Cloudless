@@ -68,8 +68,8 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 ## Límites
 
 - **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición, nunca con `sed`, y comprueba después que el H1 sigue intacto y que la tabla es contigua y sin duplicados.
-- No cambies el stack ni añadas dependencias Gradle, npm, herramientas ni acciones de CI que no estén en los ADRs, en las preguntas resueltas o en la propuesta de Q105 sin preguntarme antes. Mientras Q105 siga abierta, usa solo las de [app-android.md §2.5](../modules/app-android.md#25-dependencias-q105).
-- Q105, Q106 (solo el origen de la PWA y CORS) y Q107 tienen la propuesta conservadora aplicada de forma provisional: impleméntalas así salvo que las haya resuelto de otra forma (mira la tabla del handoff). Las decisiones del usuario de la revisión del PR #16 (U1–U4, 2026-11-10) ya están en los issues: inicio de sesión en un WebView aislado (ADR-0034), `keep` propuesto para «Cámara y galería», ficheros sueltos y `org.json:json` con `kotlinx-coroutines-core` en `:engine`.
+- No cambies el stack ni añadas dependencias Gradle, npm, herramientas ni acciones de CI que no estén en los ADRs, en las preguntas resueltas o en la lista de Q105 (resuelta) sin preguntarme antes. Usa solo las de [app-android.md §2.5](../modules/app-android.md#25-dependencias-q105).
+- Q105, Q106 y Q107 están resueltas (PR #17) tal como estaban aplicadas: impleméntalas así. Las decisiones del usuario de la revisión del PR #16 (U1–U4, 2026-11-10) ya están en los issues: inicio de sesión en un WebView aislado (ADR-0034), `keep` propuesto para «Cámara y galería», ficheros sueltos y `org.json:json` con `kotlinx-coroutines-core` en `:engine`.
 - No implementes nada de E8 en adelante: ni Web Push, ni la consulta periódica de avisos del servidor (E9), ni restauración desde la app, ni autoactualización silenciosa, ni Google Play.
 
 ## Cómo ejecutar build y tests en local
@@ -109,7 +109,7 @@ Las decisiones del usuario de E7 (2026-11-10) ya están en los issues. Estas pre
 | Pregunta | Qué hacer al implementar |
 |---|---|
 | Q105 (dependencias de la app) | Solo Capacitor 8, WorkManager, OkHttp, `androidx.webkit`, `kotlinx-coroutines-core` y `org.json:json` (`compileOnly`) en `:engine` (estas dos, decisión del usuario U4) y, en tests, JUnit, Robolectric, AndroidX Test, UI Automator y `mockwebserver`; lista de dependencias permitidas en la CI (0224) |
-| Q106 (origen de la PWA en el APK) | **Inicio de sesión resuelto** (U1, ADR-0034: Activity propia con WebView aislado, 0222, 0245). Abierto solo el origen: PWA empaquetada en `https://localhost` y CORS solo para ese origen, con `Authorization` o ticket de contenido (0223, 0244) |
+| Q106 (origen de la PWA en el APK) | **Resuelta**: inicio de sesión con U1 (ADR-0034: Activity propia con WebView aislado, 0222, 0245) y origen confirmado en el PR #17: PWA empaquetada en `https://localhost` y CORS solo para ese origen, con `Authorization` o ticket de contenido (0223, 0244) |
 | Q107 (CA del usuario) | `network_security_config` con CA del sistema y del usuario, sin texto en claro ni excepciones TLS (0226, 0244) |
 
 Si al implementar ves un problema, pregúntame antes de desviarte.

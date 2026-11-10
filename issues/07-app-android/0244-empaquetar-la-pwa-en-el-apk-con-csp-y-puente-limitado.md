@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-La PWA del APK se sirve desde `https://localhost` y llama al servidor vinculado (propuesta provisional de Q106). Ningún contenido de usuario mostrado en la PWA puede invocar el plugin. Certificados según Q107. Ver [app-android.md §3](../../docs/modules/app-android.md#3-la-pwa-dentro-del-apk) y [pwa.md §15.1](../../docs/modules/pwa.md#151-la-pwa-dentro-del-apk).
+La PWA del APK se sirve desde `https://localhost` y llama al servidor vinculado (Q106, resuelta en el PR #17). Ningún contenido de usuario mostrado en la PWA puede invocar el plugin. Certificados según Q107. Ver [app-android.md §3](../../docs/modules/app-android.md#3-la-pwa-dentro-del-apk) y [pwa.md §15.1](../../docs/modules/pwa.md#151-la-pwa-dentro-del-apk).
 
 ## Alcance
 - `capacitor.config`: `androidScheme: "https"`, `hostname: "localhost"`, sin `server.url`, `allowNavigation` vacío, `android.useLegacyBridge: false`, `webContentsDebuggingEnabled: false` en publicación.

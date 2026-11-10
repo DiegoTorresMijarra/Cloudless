@@ -256,6 +256,6 @@ Con la decisión del usuario U1 (2026-11-09, revisión del PR #14), estos endpoi
 ### 9.3 Reglas para la app Android
 
 Las de §6, con estas precisiones ([app-android.md §4](app-android.md#4-orígenes)):
-- `clientPath` sigue el formato Android de [backup.md §14.3](backup.md#143-formato-de-las-rutas-de-los-orígenes): la URI de un árbol SAF, una ruta absoluta (acceso a todos los archivos) o el origen especial **`content://media/external/file`** («Cámara y galería»).
+- `clientPath` sigue el formato Android de [backup.md §14.3](backup.md#143-formato-de-las-rutas-de-los-orígenes): la URI de un árbol SAF, la URI de un **documento SAF** (fichero suelto, decisión del usuario U3 del 2026-11-10), una ruta absoluta de carpeta o de fichero (acceso a todos los archivos) o el origen especial **`content://media/external/file`** («Cámara y galería»). El servidor y la PWA lo guardan **byte a byte**, sin decodificar ni normalizar la URI. En un fichero suelto, `path` es su nombre.
 - En el origen «Cámara y galería», `path` es `interno/<RELATIVE_PATH><DISPLAY_NAME>` o `sd-<volumen>/<RELATIVE_PATH><DISPLAY_NAME>`, y `mtime` tiene precisión de segundos (`DATE_MODIFIED` de MediaStore, enviado con `.000Z`).
 - La consulta periódica de Jobs sigue la periodicidad de WorkManager (15 min como mínimo); «Ejecutar ahora» desde la PWA llega en la siguiente consulta.

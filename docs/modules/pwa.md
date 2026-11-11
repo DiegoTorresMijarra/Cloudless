@@ -329,7 +329,7 @@ Todas las preguntas de E5 están resueltas (Q88 en la revisión del PR #12; Q85�
 
 > **Ampliado por E8** (2026-11-11; issues [0292](../../issues/08-mcp/0292-crear-la-bandeja-de-aprobaciones-en-la-pwa.md)–[0294](../../issues/08-mcp/0294-gestionar-las-conexiones-de-ia-desde-la-pwa.md) y [0301](../../issues/08-mcp/0301-elegir-la-aprobacion-fuera-de-banda-al-emitir-tokens-de-ia-en-la-pwa.md)). Decisiones del usuario: bandeja de aprobaciones con contador (push y webhooks son de E9), consentimiento con la selección de alcance ([ADR-0035](../adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md)) y aprobación solo por el dueño en Sesión `Pwa` ([ADR-0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md)). Las reglas de este documento siguen valiendo; en particular, todo texto que venga de una IA, de un cliente OAuth o de un nombre de fichero se pinta como texto (sin `[innerHTML]`, 0152). Servidor: [approvals.md §10](approvals.md#10-api-rest) e [identity.md §15](identity.md#15-ampliaciones-de-e8).
 >
-> **Resoluciones del usuario del 2026-11-11** (después del PR #18): la contraseña al aprobar operaciones sensibles (Q117, [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)) y el rechazo de solicitudes ajenas por el superadmin con aviso al dueño (Q113) los implementa [0306](../../issues/08-mcp/0306-pedir-la-contrasena-y-mostrar-los-rechazos-del-superadmin-en-la-bandeja.md) (§16.2); el alta de clientes OAuth confidenciales con el secreto mostrado una vez y su rotación (Q118), [0309](../../issues/08-mcp/0309-dar-de-alta-clientes-confidenciales-y-rotar-su-secreto-en-la-pwa.md) (§16.6).
+> **Resoluciones del usuario del 2026-11-11** (después del PR #18): la contraseña al aprobar operaciones sensibles (Q117, [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)) y el rechazo de solicitudes ajenas por el superadmin con aviso al dueño (Q113) los implementa [0306](../../issues/08-mcp/0306-pedir-la-contrasena-y-mostrar-los-rechazos-del-superadmin-en-la-bandeja.md) (§16.2); el alta de clientes OAuth confidenciales con el secreto mostrado una vez y su rotación (Q118), [0309](../../issues/08-mcp/0309-dar-de-alta-clientes-confidenciales-en-la-pwa.md) (§16.6).
 
 ### 16.1 Rutas nuevas
 
@@ -340,7 +340,7 @@ Todas las preguntas de E5 están resueltas (Q88 en la revisión del PR #12; Q85�
 | `/consent` (E1) | Consentimiento con la selección de carpetas y acciones | Usuario que autoriza | `GET /api/auth/consent/{requestId}`, `POST /api/auth/consent` | 0293 |
 | `/account/connections` | Conexiones de IA: clientes con su alcance, último uso y Sesiones; editar el alcance y «exigir aprobación fuera de banda»; revocar; cómo conectar un cliente (URL de `/mcp`) | Todos | `/api/me/connections` | 0294 |
 | Tokens (E1, 0037) | Emisión de un Token de IA con la casilla «Exigir aprobación fuera de banda», marcada por defecto, y su cambio en Tokens ya emitidos (U3) | Todos | `POST /api/tokens`, `PATCH /api/tokens/{id}` | 0301 |
-| `/admin/oauth-clients` (E1, 0038) | Alta con el tipo de cliente (público o confidencial), secreto mostrado una vez y «Rotar secreto» (Q118) | Superadmin | `POST /api/admin/oauth-clients`, `POST …/{clientId}/secret` | 0309 |
+| `/admin/oauth-clients` (E1, 0038) | Alta con el tipo de cliente (público o confidencial), secreto mostrado una vez y «Rotar secreto» (Q118) | Superadmin | `POST /api/admin/oauth-clients`, `POST …/{clientId}/secret` | 0309, 0310 |
 
 ### 16.2 Bandeja de aprobaciones
 - **Contador** en la navegación (barra lateral y barra inferior, 0153) con `GET /api/approvals/summary`, que se pide al entrar, al volver a la pestaña (`visibilitychange`) y cada 60 s mientras la PWA está visible (**propuesta local**); sin *polling* con la pestaña oculta. E9 añadirá el aviso por Web Push.
@@ -380,8 +380,9 @@ Todas las preguntas de E5 están resueltas (Q88 en la revisión del PR #12; Q85�
 | `client_type_immutable` | «El tipo de cliente no se puede cambiar; registra otro» (Q118) |
 
 ### 16.6 Clientes OAuth confidenciales (Q118)
-Amplía `/admin/oauth-clients` de 0038 (issue [0309](../../issues/08-mcp/0309-dar-de-alta-clientes-confidenciales-y-rotar-su-secreto-en-la-pwa.md); servidor en [identity.md §15.9](identity.md#159-clientes-oauth-confidenciales-q118)):
+Amplía `/admin/oauth-clients` de 0038 (issue [0309](../../issues/08-mcp/0309-dar-de-alta-clientes-confidenciales-en-la-pwa.md); servidor en [identity.md §15.9](identity.md#159-clientes-oauth-confidenciales-q118)):
 - El alta tiene un selector «Tipo de cliente»: «Público (aplicaciones de escritorio o de línea de órdenes, sin secreto)», por defecto, o «Confidencial (servicios web que guardan un secreto, como el conector de claude.ai)». Con «Confidencial», las `redirect_uri` de *loopback* se marcan como no admitidas antes de enviar.
 - Tras el alta de un confidencial, un panel muestra el `client_id` y el **secreto** con «Copiar» y el aviso «No se volverá a mostrar. Si lo pierdes, rota el secreto». El secreto no se guarda en el *store* y desaparece al cerrar el panel, como el de los Tokens (0037).
-- El listado muestra el tipo y, en los confidenciales, la fecha de la última rotación; «Rotar secreto» pide confirmación avisando de que el secreto anterior deja de valer al momento y de que se cerrarán todas las conexiones del cliente, y muestra el secreto nuevo en el mismo panel.
+- La regla de *loopback* se aplica también al editar las `redirectUris` de un confidencial (N5).
+- El listado muestra el tipo y, en los confidenciales, la fecha de la última rotación; «Rotar secreto» (issue [0310](../../issues/08-mcp/0310-rotar-el-secreto-de-los-clientes-oauth-confidenciales.md), rotación sin solape decidida por el usuario, D3) pide confirmación avisando de que el secreto anterior deja de valer al momento y de que se cerrarán todas las conexiones del cliente, y muestra el secreto nuevo en el mismo panel.
 

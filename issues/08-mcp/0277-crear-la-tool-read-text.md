@@ -17,7 +17,9 @@ Decisión del usuario: `read_text` solo para tipos de texto y hasta 1 MiB por ll
 ## Alcance
 - Caso de uso `ReadTextContent` en Storage: autoriza `read` o `history`; decide la codificación y si es texto por la **cabecera** del fichero (UTF-8 con o sin BOM, UTF-16 con BOM, sin firma binaria de la lista de 0141); lee el tramo con un rango de `IBlobStore` (como mucho `length + 3` bytes); ajusta inicio y final a un límite de carácter válido; valida el tramo; devuelve `{text, encoding, size, offset, endOffset, hasMore}`.
 - Tool `read_text(nodeId, versionId?, offset?, length?)` con `Mcp:ReadText:MaxBytes` (1 MiB, tamaño máximo de un tramo), `length` entre 4 KiB y `MaxBytes`, `nextOffset` cuando `hasMore`, y el envoltorio de 0268 (aviso fijo y bloque con nonce).
-- Presupuesto `Mcp:ReadText:MaxBytesPerHourPerCredential` (64 MiB, propuesta local) en el limitador de 0266; `offset` y `bytesRead` en `mcp.tool.called`.
+- Presupuesto `Mcp:ReadText:MaxBytesPerHourPerCredential` (64 MiB, propuesta local) en el limitador de 0266, con **reserva atómica de `length` antes de leer y devolución de la diferencia al terminar** (revisión del PR #19, N2; mcp.md §6.1); `offset` y `bytesRead` en `mcp.tool.called`.
+- Argumento `expectedVersionId` (decisión del usuario del 2026-11-11, D4): si la Versión actual ya no es esa, `version_changed` con `{versionId, size}` y la IA vuelve a empezar desde 0. Sin permisos nuevos.
+- `offset` negativo o no entero → `invalid_arguments` (N2).
 
 ## Fuera de alcance
 - Búsqueda dentro del contenido; lectura por líneas en lugar de bytes.
@@ -62,6 +64,21 @@ Escenario: presupuesto de lectura
   Dado un Token que ya leyó 64 MiB con read_text en la última hora
   Cuando pide otro tramo
   Entonces devuelve rate_limited con retryAfterSeconds y mcp.rate_limited queda auditado
+
+Escenario: la Versión cambia entre tramos
+  Dado un Token que leyó el primer tramo de "Docs/log.txt" y recibió versionId V1
+  Y después se sube una Versión nueva V2 de "log.txt"
+  Cuando pide el siguiente tramo con offset = nextOffset y expectedVersionId V1
+  Entonces devuelve version_changed con versionId V2 y su size, sin texto, y al volver a leer desde offset 0 con expectedVersionId V2 recibe el contenido de V2
+
+Escenario: reserva atómica del presupuesto
+  Dado un Token al que le quedan 1,5 MiB de presupuesto en la hora
+  Cuando lanza a la vez dos read_text con length 1 MiB
+  Entonces uno lee y el otro devuelve rate_limited sin leer el Blob, y tras el primero se devuelve al presupuesto la diferencia entre 1 MiB y los bytes realmente devueltos
+
+Escenario: offset inválido
+  Cuando llama con offset -1 o con offset 10.5
+  Entonces devuelve invalid_arguments con el campo offset y no lee el Blob
 
 Escenario: Versión anterior sin history
   Dado un Token con [read] y una Versión anterior de "notas.txt"

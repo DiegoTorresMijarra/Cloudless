@@ -72,6 +72,7 @@ Escenario: nunca directo
 | Integración | Aprobación de extremo a extremo con el agente simulado de E4 |
 
 ## Notas de diseño
+- **Cambio de la revisión del PR #19** (decisión del usuario D1, 2026-11-11, [ADR-0037](../../docs/adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)): aprobar `backup.create_job` y `backup.update_job` exige reautenticación con la contraseña; `backup.delete_job` y `backup.cancel_run`, no. La marca `RequiresReauthentication` y su comprobación las añade [0304](0304-exigir-la-reautenticacion-al-aprobar-operaciones-sensibles.md), sin cambiar los escenarios de este issue.
 - No usa MRTR: depende de 0272 y 0280 (que trae 0275), no de 0284 (N18). Necesita la ejecución de 0300 (excepción de orden, ver 0272).
 - `UpdateJob` gana `enabled?` para que `backup.update_job` sea un único caso de uso en una transacción (N7). El nombre del Job y de los orígenes van en `aiText` (N5). Avisos de N4 según [backup.md §17.2](../../docs/modules/backup.md#172-operaciones-aprobables-de-backup).
 - La API REST de Jobs no cambia; las operaciones llaman a los casos de uso de E4 con el aprobador en Sesión `Pwa`.

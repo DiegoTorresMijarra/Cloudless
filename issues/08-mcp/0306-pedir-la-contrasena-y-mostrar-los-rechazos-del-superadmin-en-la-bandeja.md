@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Dos resoluciones del usuario (2026-11-11) sobre la misma pantalla, la bandeja de aprobaciones de [0292](0292-crear-la-bandeja-de-aprobaciones-en-la-pwa.md): [Q117](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), aprobar una operación sensible pide la contraseña ([ADR-0037](../../docs/adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)); y [Q113](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), el superadmin puede rechazar solicitudes ajenas y el dueño lo ve en su bandeja. Ver [pwa.md §16.2](../../docs/modules/pwa.md#162-bandeja-de-aprobaciones).
+Dos resoluciones del usuario (2026-11-11) sobre la misma pantalla, la bandeja de aprobaciones de [0292](0292-crear-la-bandeja-de-aprobaciones-en-la-pwa.md): [Q117](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), aprobar una operación sensible (y, por D1 de la revisión del PR #19, crear o editar un Job) pide la contraseña ([ADR-0037](../../docs/adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)); y [Q113](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), el superadmin puede rechazar solicitudes ajenas y el dueño lo ve en su bandeja. Ver [pwa.md §16.2](../../docs/modules/pwa.md#162-bandeja-de-aprobaciones).
 
 ## Alcance
 - Diálogo de aprobación con campo de contraseña cuando el detalle trae `requiresReauthentication`: `POST /api/auth/reauthenticate` y después `POST …/approve` con `reauthProof`; contraseña y prueba solo en el componente, borradas al cerrar.
@@ -37,9 +37,23 @@ Escenario: cuenta bloqueada
   Entonces la PWA muestra el aviso con los minutos de espera y cierra el diálogo
 
 Escenario: aprobación no sensible
-  Dado una solicitud de delete_node
+  Dado una solicitud de delete_node o de delete_backup_job
   Cuando "ana" la aprueba
   Entonces el diálogo no pide contraseña
+
+Escenario: crear un Job pide la contraseña
+  Dado una solicitud de create_backup_job (decisión del usuario D1, 2026-11-11)
+  Cuando "ana" abre el diálogo de aprobación
+  Entonces el diálogo pide la contraseña y, con la correcta, el Job se crea y la solicitud aparece como hecha
+
+Escenario: prueba rechazada por el servidor
+  Cuando approve responde 403 reauthentication_invalid
+  Entonces la PWA vacía el campo, muestra «Vuelve a escribir tu contraseña para aprobar» y no da la solicitud por aprobada
+
+Escenario: la aprobación falla después de gastar la prueba
+  Dado que la PWA obtuvo una prueba válida
+  Cuando approve responde 409 approval_not_pending, 409 approval_stale o 412 approval_version_mismatch
+  Entonces la PWA descarta la prueba, recarga el detalle y, si la solicitud sigue pendiente, el siguiente «Aprobar» vuelve a pedir la contraseña
 
 Escenario: el superadmin rechaza una ajena
   Dado el superadmin en el detalle de una solicitud de "luis"
@@ -65,7 +79,7 @@ Escenario: la contraseña no se guarda
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
 | Unitarios (Vitest) | Diálogo con y sin contraseña, limpieza de la contraseña y la prueba, mensajes, aviso |
-| E2E (Playwright + axe) | Aprobación sensible con contraseña, contraseña incorrecta, rechazo del superadmin y aviso al dueño, en tema claro y oscuro |
+| E2E (Playwright + axe) | Aprobación sensible y de Job con contraseña, contraseña incorrecta, prueba rechazada, fallo tras gastar la prueba, rechazo del superadmin y aviso al dueño, en tema claro y oscuro |
 
 ## Notas de diseño
 - Tailwind y el CDK (ADR-0027); textos en el fichero de traducción. Se agrupan Q113 y Q117 porque cambian el mismo diálogo y la misma bandeja.

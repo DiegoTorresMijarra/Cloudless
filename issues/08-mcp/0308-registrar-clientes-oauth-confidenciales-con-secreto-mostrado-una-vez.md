@@ -1,11 +1,11 @@
 ---
 id: 0308
-titulo: Registrar clientes OAuth confidenciales con secreto mostrado una vez y rotar su secreto
+titulo: Registrar clientes OAuth confidenciales con secreto mostrado una vez y autenticarlos con PKCE
 epica: E8 MCP
 tipo: feature
 tamaño: M
 adrs: [ADR-0008, ADR-0035, ADR-0018]
-depende_de: [0032, 0261]
+depende_de: [0011, 0032, 0261]
 estado: pendiente
 ---
 
@@ -16,13 +16,13 @@ Decisión del usuario sobre [Q118](../../docs/research/04-handoff-especificador.
 - `clientType` (`public` por defecto \| `confidential`) en `RegisterOAuthClient` y `POST /api/admin/oauth-clients`; con `confidential`, secreto `dc_cs_…` de 256 bits en `201 {clientId, clientSecret}` con `no-store`.
 - Aplicación de OpenIddict con `ClientType = confidential` y `ClientSecret` (OpenIddict guarda el hash PBKDF2 y compara en tiempo constante); `Requirements.Features.ProofKeyForCodeExchange` en todos los clientes de terceros.
 - Autenticación del cliente en `/connect/token` y `/connect/revoke` con `client_secret_basic` o `client_secret_post`; `token_endpoint_auth_methods_supported` en los metadatos; `401 invalid_client` auditado `identity.oauth_client.authentication_failed` (agregado).
-- `redirect_uri` solo `https` para los confidenciales; `clientType` inmutable (`400 client_type_immutable`).
-- Rotación `POST /api/admin/oauth-clients/{clientId}/secret` sin solape: sustituye el hash, revoca las Sesiones del cliente, conserva las concesiones; `identity.oauth_client.secret_rotated`.
-- `clientType` y `secretRotatedAt` en el listado.
-- El prefijo `dc_cs_` en la limpieza de logs de 0011/0039.
+- Solo los *grants* `authorization_code` y `refresh_token`, con consentimiento con alcance y concesión como los públicos (§15.2); cualquier otro *grant*, como `client_credentials`, `400 unauthorized_client` (revisión del PR #19, N4).
+- `redirect_uri` solo `https` para los confidenciales, al registrar **y en `PATCH redirectUris`** (N5); `clientType` inmutable (`400 client_type_immutable`).
+- `clientType` y `secretRotatedAt` (fecha del alta) en el listado.
+- El prefijo `dc_cs_` en la limpieza de logs de 0011.
 
 ## Fuera de alcance
-- La pantalla (0309). `private_key_jwt` y `client_secret_jwt`. *Client ID Metadata Documents* (S2).
+- La pantalla (0309). La rotación del secreto ([0310](0310-rotar-el-secreto-de-los-clientes-oauth-confidenciales.md), sale de este issue en la revisión del PR #19, N11). `private_key_jwt` y `client_secret_jwt`. *Client ID Metadata Documents* (S2).
 
 ## Criterios de aceptación
 ```gherkin
@@ -44,23 +44,39 @@ Escenario: sin secreto, secreto erróneo o sin PKCE
   Cuando canjea el código sin secreto, con un secreto incorrecto o sin code_verifier
   Entonces responde 401 invalid_client (los dos primeros) o 400 invalid_grant / invalid_request (sin PKCE) y se audita el fallo
 
-Escenario: permiso denegado: un admin registra o rota
-  Dado un usuario con rol admin, o un Token del superadmin
-  Cuando llama a POST /api/admin/oauth-clients con confidential o a …/secret
+Escenario: permiso denegado: un admin registra un confidencial
+  Dado un usuario con rol admin en su Sesión Pwa
+  Cuando llama a POST /api/admin/oauth-clients con clientType confidential
   Entonces responde 403 y se audita identity.access.denied
 
-Escenario: rotar el secreto
-  Dado el cliente confidencial con Sesiones activas
-  Cuando el superadmin rota el secreto
-  Entonces responde 200 con un secreto nuevo, el anterior deja de valer al instante (invalid_client), las Sesiones del cliente quedan revocadas, las concesiones siguen y se audita identity.oauth_client.secret_rotated
+Escenario: permiso denegado: credenciales que no son una Sesión Pwa
+  Dado una API key del superadmin, o una Sesión OAuthClient del superadmin con dc.api
+  Cuando llama a POST /api/admin/oauth-clients con clientType confidential
+  Entonces responde 403 interactive_session_required y se audita identity.access.denied
 
-Escenario: rotar un cliente que no es confidencial
-  Cuando el superadmin rota el secreto de un cliente público, de devicecloud-pwa o de un cliente deshabilitado
-  Entonces responde 409 client_not_confidential, 409 client_is_first_party o 409 client_disabled
+Escenario: un Token de IA en la API REST
+  Dado un Token de IA (dc_ai_) del superadmin
+  Cuando llama a POST /api/admin/oauth-clients
+  Entonces responde 401 invalid_token con code token_kind_not_allowed (U1)
+
+Escenario: client_credentials no está permitido
+  Dado el cliente confidencial con su secreto
+  Cuando pide /connect/token con grant_type client_credentials y client_secret_basic
+  Entonces responde 400 unauthorized_client y no se emite ningún token
+
+Escenario: un confidencial pasa por el consentimiento
+  Dado el cliente confidencial y "ana" sin concesión con él
+  Cuando el cliente inicia /connect/authorize con PKCE y resource
+  Entonces "ana" llega a /consent, elige carpetas y acciones, y la Sesión OAuthClient resultante queda ligada a esa concesión
 
 Escenario: loopback en un confidencial y cambio de tipo
   Cuando registra un confidencial con redirect http://127.0.0.1/cb, o envía clientType en un PATCH
   Entonces responde 400 invalid_redirect_uri (reason loopback_not_allowed_for_confidential) o 400 client_type_immutable
+
+Escenario: loopback al editar un confidencial
+  Dado el cliente confidencial registrado con https://claude.ai/api/mcp/auth_callback
+  Cuando el superadmin envía PATCH con redirectUris ["http://localhost:8080/cb"]
+  Entonces responde 400 invalid_redirect_uri con reason loopback_not_allowed_for_confidential y las redirectUris no cambian
 
 Escenario: los clientes públicos no cambian
   Dado un cliente público registrado como en E1
@@ -71,12 +87,13 @@ Escenario: los clientes públicos no cambian
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Aplicación | Alta, validación de `redirectUris` por tipo, rotación y permisos con fakes |
+| Aplicación | Alta y edición, validación de `redirectUris` por tipo y permisos con fakes |
 | Contrato | La suite de `IIdentityProvider` (0034) gana los casos de cliente confidencial si 0034 ya existe |
-| Integración | Flujo OAuth completo con OpenIddict y PostgreSQL: `client_secret_basic`, `client_secret_post`, secreto erróneo, rotación con Sesiones vivas, logs sin secretos |
+| Integración | Flujo OAuth completo con OpenIddict y PostgreSQL: consentimiento, `client_secret_basic`, `client_secret_post`, secreto erróneo, `client_credentials`, logs sin secretos |
 
 ## Notas de diseño
-- Rotación sin solape y `https` obligatorio: decisiones del agente y locales, justificadas en identity.md §15.9.
+- `https` obligatorio: decisión local, justificada en identity.md §15.9.
+- Depende de 0011 para la limpieza de secretos de los logs (revisión del PR #19, N6, decisión del agente: ver 0303); 0039 no hace falta.
 - **A revisar con S2** (0003, 0299): que el conector de claude.ai complete el flujo con este cliente.
 
 ## Definición de hecho

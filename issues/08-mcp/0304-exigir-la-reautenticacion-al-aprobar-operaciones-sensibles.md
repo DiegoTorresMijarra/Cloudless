@@ -1,6 +1,6 @@
 ---
 id: 0304
-titulo: Exigir una prueba de reautenticación al aprobar las operaciones sensibles
+titulo: Exigir una prueba de reautenticación al aprobar las operaciones sensibles y la creación o edición de Jobs
 epica: E8 MCP
 tipo: feature
 tamaño: S
@@ -10,14 +10,14 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario sobre [Q117](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-11), [ADR-0037](../../docs/adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md): aprobar `set_acl`, `issue_token`, `manage_user` (y `configure_replication` cuando exista) exige la contraseña otra vez; el resto de aprobaciones no. Approvals lo comprueba consumiendo la prueba que emite Identity ([0303](0303-emitir-y-consumir-pruebas-de-reautenticacion-con-la-contrasena.md)). Ver [approvals.md §3.2 y §6.2](../../docs/modules/approvals.md#62-aprobar).
+Decisión del usuario sobre [Q117](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-11), [ADR-0037](../../docs/adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md): aprobar `set_acl`, `issue_token`, `manage_user`, `configure_replication` (cuando exista) y, por D1 (2026-11-11), `create_backup_job` y `update_backup_job` exige la contraseña otra vez; el resto de aprobaciones no. Approvals lo comprueba consumiendo la prueba que emite Identity ([0303](0303-emitir-y-consumir-pruebas-de-reautenticacion-con-la-contrasena.md)). Ver [approvals.md §3.2 y §6.2](../../docs/modules/approvals.md#62-aprobar).
 
 ## Alcance
-- `IApprovalOperation.RequiresReauthentication` (miembro por defecto `false`, aditivo) y `true` en `authorization.set_ace`, `authorization.remove_ace`, `identity.issue_token` e `identity.manage_user`; la constante reservada `replication.configure` (0291) queda documentada como sensible.
+- `IApprovalOperation.RequiresReauthentication` (miembro por defecto `false`, aditivo) y `true` en `authorization.set_ace`, `authorization.remove_ace`, `identity.issue_token`, `identity.manage_user` y, por **decisión del usuario del 2026-11-11** (revisión del PR #19, D1), `backup.create_job` y `backup.update_job`; la constante reservada `replication.configure` (0291) queda en la lista cerrada como sensible. `backup.delete_job` y `backup.cancel_run` no la exigen.
 - Paso 4 bis de `ApproveRequest`: `reauthProof` en el cuerpo de `POST /api/approvals/{id}/approve`; sin él, `403 reauthentication_required`; con él, `IReauthenticationVerifier.ConsumeAsync(aprobador, "approval", id, proof)` justo antes de la transición, y `403 reauthentication_invalid` con `reason` si no vale. La solicitud sigue `Pending` en los dos casos.
 - `GET /api/approvals/{id}` devuelve `requiresReauthentication`.
 - Columna `Reauthenticated` y `Details.reauthenticated` en `approvals.request.approved`.
-- Test de catálogo: la lista cerrada de operaciones sensibles exige reautenticación y ninguna otra la exige (amplía el de 0291).
+- Test de catálogo con la **lista cerrada** (`authorization.set_ace`, `authorization.remove_ace`, `identity.issue_token`, `identity.manage_user`, `replication.configure`, `backup.create_job`, `backup.update_job`): todas exigen reautenticación y ninguna otra la exige (amplía el de 0291).
 
 ## Fuera de alcance
 - Emitir la prueba (0303) y el diálogo de la PWA (0306). Rechazar (nunca la pide).
@@ -45,9 +45,14 @@ Escenario: permiso denegado: prueba de otro usuario
   Entonces responde 403 reauthentication_invalid con reason other_session y se audita identity.reauthentication.proof_rejected
 
 Escenario: operación no sensible
-  Dado una solicitud storage.trash_node Pending
+  Dado una solicitud storage.trash_node o backup.delete_job Pending
   Cuando "ana" la aprueba sin reauthProof
   Entonces se aprueba como hasta ahora y requiresReauthentication es false en el detalle
+
+Escenario: crear un Job pide la contraseña
+  Dado una solicitud backup.create_job Pending de la IA de "ana" para su portátil
+  Cuando "ana" la aprueba sin reauthProof
+  Entonces responde 403 reauthentication_required, el Job no se crea y requiresReauthentication es true en el detalle; con una prueba válida para esa solicitud, se crea
 
 Escenario: la prueba se gasta aunque la aprobación falle después
   Dado una solicitud set_acl que caduca entre el detalle y la aprobación

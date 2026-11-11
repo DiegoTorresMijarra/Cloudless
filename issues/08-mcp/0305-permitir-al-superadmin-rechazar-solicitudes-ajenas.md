@@ -44,9 +44,14 @@ Escenario: permiso denegado: un admin no rechaza las de sus usuarios
   Entonces responde 404 approval_not_found y se audita approvals.access.denied
 
 Escenario: fuera de la Sesión Pwa
-  Dado un Token de IA del superadmin
+  Dado una API key del superadmin, o una Sesión OAuthClient del superadmin con dc.api
   Cuando llama a POST /api/approvals/{id}/reject sobre una solicitud ajena
-  Entonces responde 403 interactive_session_required
+  Entonces responde 403 interactive_session_required y la solicitud sigue Pending
+
+Escenario: un Token de IA en la API REST
+  Dado un Token de IA (dc_ai_) del superadmin
+  Cuando llama a POST /api/approvals/{id}/reject
+  Entonces responde 401 invalid_token con code token_kind_not_allowed (U1) y la solicitud sigue Pending
 
 Escenario: carrera con el dueño
   Cuando el superadmin rechaza y "ana" aprueba la misma solicitud a la vez

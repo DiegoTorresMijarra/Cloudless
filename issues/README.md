@@ -324,3 +324,51 @@ Especificación: [docs/modules/app-android.md](../docs/modules/app-android.md) (
 | [0256](07-app-android/0256-probar-la-seguridad-de-la-app-android.md) | Seguridad: puente, copias de seguridad, credencial, APK, perfiles y DoS | M | 0217, 0251, 0252, 0254 |
 | [0257](07-app-android/0257-medir-en-el-movil-real-y-ajustar-las-propuestas-locales.md) | Lista de comprobación de S3 en el móvil real y ajuste de cifras (**local, usuario**; después de 0258) | S | 0006, 0255 |
 | [0258](07-app-android/0258-ajustar-la-estrategia-y-las-cifras-del-segundo-plano-con-s3.md) | Ajuste de la estrategia y las cifras del segundo plano con la medición S3 (**espera a S3**; sale de dividir 0242 en la revisión del PR #16, B4; va antes que 0257) | S | 0006, 0242 |
+
+## E8 MCP (`08-mcp/`)
+
+Especificación: [docs/modules/mcp.md](../docs/modules/mcp.md) (adaptador MCP, catálogo de tools, MRTR, OAuth para MCP, límites, auditoría y seguridad), [docs/modules/approvals.md](../docs/modules/approvals.md) (módulo Approvals) y las secciones «Ampliaciones de E8» de [identity.md §15](../docs/modules/identity.md#15-ampliaciones-de-e8), [authorization.md §16](../docs/modules/authorization.md#16-ampliaciones-de-e8), [storage.md §14](../docs/modules/storage.md#14-ampliaciones-de-e8), [backup.md §17](../docs/modules/backup.md#17-ampliaciones-de-e8), [settings.md §13](../docs/modules/settings.md#13-ampliaciones-de-e8) y [pwa.md §16](../docs/modules/pwa.md#16-ampliaciones-de-e8); Ingest no cambia. [ADR-0009](../docs/adr/0009-servidor-mcp.md) pasa a `Aceptado` y lo complementan los ADRs nuevos [0035](../docs/adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md) (concesión de alcance por cliente OAuth y audiencia del recurso MCP, Q25) y [0036](../docs/adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md) (aprobaciones ejecutadas con el principal del dueño en su Sesión `Pwa`, Q26). Lo que depende de **S2** (registro de clientes, MRTR real, versión del SDK, Tasks) es provisional y «a revisar con S2»: 0264, 0283 y 0299 dependen directamente de los spikes 0003 o 0004, 0259 y 0261 a través de 0032, y el resto de E8, salvo 0269 y 0270, de forma transitiva. **0279 espera además a [Q108](../docs/research/04-handoff-especificador.md#preguntas-abiertas)** (biblioteca de EXIF). Orden sugerido: el de la tabla. Fases para la implementación en local, con sus prerrequisitos calculados por script, en [docs/prompts/implementacion-local-e8.md](../docs/prompts/implementacion-local-e8.md): **A** concesión y OAuth para MCP (0259–0263), **B** adaptador MCP base (0264–0268), **C** Approvals (0269–0274), **D** tools de consulta (0275–0280), **E** operación directa (0281–0282), **F** confirmación y escritura (0283–0286), **G** solo con aprobación (0287–0291), **H** PWA (0292–0294), **I** verificación (0295–0298) y **J** clientes reales (0299, **local, usuario**).
+
+| # | Issue | Tamaño | Depende de |
+|---|---|---|---|
+| [0259](08-mcp/0259-modelar-la-concesion-de-cliente-y-cargar-su-alcance-en-la-sesion.md) | Concesión de cliente (Q25) y su alcance en cada Sesión `OAuthClient`; principal de una credencial de IA | M | 0024, 0030, 0032 |
+| [0260](08-mcp/0260-pedir-el-alcance-en-el-consentimiento-de-los-clientes-de-terceros.md) | Consentimiento con selección de carpetas y acciones (también con `dc.api`, Q115) | M | 0088, 0259 |
+| [0261](08-mcp/0261-anadir-el-scope-dc-mcp-con-indicadores-de-recurso-y-audiencia.md) | Scope `dc.mcp`, indicadores de recurso (RFC 8707) y audiencia del recurso MCP | M | 0022, 0032, 0259 |
+| [0262](08-mcp/0262-aplicar-el-alcance-de-la-concesion-en-authorization.md) | Filtro de alcance de la concesión en Authorization (`OutOfClientGrant`) | S | 0078, 0092, 0259 |
+| [0263](08-mcp/0263-gestionar-las-conexiones-de-ia-del-usuario.md) | API de conexiones de IA del usuario | M | 0260 |
+| [0264](08-mcp/0264-crear-el-adaptador-mcp-sin-estado-con-su-catalogo-y-su-interruptor.md) | Adaptador MCP sin estado, catálogo anotado, `Mcp:Enabled` y reglas de arquitectura (**a revisar con S2**) | M | 0003, 0138 |
+| [0265](08-mcp/0265-autenticar-las-llamadas-a-mcp-con-audiencia-y-metadatos-de-recurso.md) | Autenticación en `/mcp` (Tokens `dc_ai_` y audiencia MCP) y metadatos de recurso protegido | M | 0030, 0261, 0262, 0264 |
+| [0266](08-mcp/0266-limitar-peticiones-concurrencia-y-coste-en-mcp.md) | Límites de peticiones, concurrencia y coste por Token o conexión | M | 0265 |
+| [0267](08-mcp/0267-auditar-toda-llamada-mcp-con-el-contexto-de-auditoria.md) | Auditoría de toda llamada MCP y contexto de auditoría | M | 0089, 0265 |
+| [0268](08-mcp/0268-dar-forma-comun-a-las-respuestas-de-las-tools.md) | Respuestas comunes: regla del `404`, nombres saneados y datos no confiables | M | 0139, 0265 |
+| [0269](08-mcp/0269-modelar-el-dominio-de-las-solicitudes-de-aprobacion.md) | Dominio de las solicitudes de aprobación: estados, caducidad y huellas | S | - |
+| [0270](08-mcp/0270-persistir-las-solicitudes-de-aprobacion.md) | Persistencia de Approvals con transiciones condicionales y deduplicación | M | 0269 |
+| [0271](08-mcp/0271-solicitar-aprobaciones-con-operaciones-aprobables.md) | Solicitar aprobaciones: operaciones aprobables, límites y deduplicación | M | 0020, 0030, 0259, 0270 |
+| [0272](08-mcp/0272-aprobar-y-rechazar-solicitudes-con-el-principal-del-dueno.md) | Aprobar y rechazar: solo el dueño en Sesión `Pwa`, ejecución con su principal (Q26) | M | 0262, 0267, 0271 |
+| [0273](08-mcp/0273-consultar-las-solicitudes-de-aprobacion.md) | Consultar las solicitudes: bandeja, contador y vista del superadmin | M | 0139, 0271 |
+| [0274](08-mcp/0274-caducar-cancelar-y-reconciliar-las-solicitudes-de-aprobacion.md) | Caducidad, cancelación por credencial revocada, interrumpidas y purga | S | 0272 |
+| [0275](08-mcp/0275-crear-las-tools-de-navegacion-del-arbol.md) | Tools de navegación: `list_roots`, `list_children`, `get_node`, `list_versions`, `storage_usage` | M | 0057, 0266, 0267, 0268 |
+| [0276](08-mcp/0276-crear-la-tool-de-busqueda-por-nombre.md) | Tool `search_files` | S | 0140, 0275 |
+| [0277](08-mcp/0277-crear-la-tool-read-text.md) | Tool `read_text` (texto, 1 MiB, dato no confiable) | M | 0141, 0275 |
+| [0278](08-mcp/0278-crear-la-tool-get-metadata-sin-exif.md) | Tool `get_metadata` y puerto de EXIF con adaptador nulo | S | 0141, 0275 |
+| [0279](08-mcp/0279-leer-el-exif-sin-ubicacion-en-get-metadata.md) | EXIF sin ubicación salvo petición explícita (**espera a Q108**) | M | 0278 |
+| [0280](08-mcp/0280-crear-las-tools-de-consulta-de-backup.md) | Tools de consulta de backup para el dueño del Dispositivo | M | 0127, 0275 |
+| [0281](08-mcp/0281-crear-las-tools-de-operacion-directa-sobre-el-arbol.md) | Tools `create_folder`, `move_node` (mismo Espacio, Q110), `restore_version`, `restore_from_trash` | M | 0053, 0058, 0061, 0275 |
+| [0282](08-mcp/0282-crear-la-tool-run-backup-job.md) | Tool `run_backup_job` («ejecutar ahora») | S | 0110, 0280 |
+| [0283](08-mcp/0283-emitir-y-canjear-tokens-de-confirmacion-mrtr.md) | Tokens de confirmación MRTR firmados y de un solo uso (**a revisar con S2**) | M | 0004, 0268, 0270 |
+| [0284](08-mcp/0284-confirmar-las-tools-destructivas-en-dos-capas.md) | Destructivas en dos capas: `delete_node`, `delete_version`, `purge_trash` | M | 0062, 0272, 0281, 0283 |
+| [0285](08-mcp/0285-crear-la-tool-write-file.md) | Tool `write_file` (10 MiB, cuota, D5, conflictos; reemplazo sin versionado confirmado) | M | 0145, 0284 |
+| [0286](08-mcp/0286-consultar-y-cancelar-aprobaciones-desde-la-ia.md) | Tools `get_approval` y `cancel_approval` | S | 0273, 0274, 0275 |
+| [0287](08-mcp/0287-pedir-cambios-de-acl-por-aprobacion.md) | `set_acl` por aprobación | M | 0084, 0284 |
+| [0288](08-mcp/0288-pedir-la-emision-de-tokens-por-aprobacion.md) | `issue_token` por aprobación, sin secreto para la IA | M | 0088, 0284 |
+| [0289](08-mcp/0289-pedir-la-gestion-de-usuarios-por-aprobacion.md) | `manage_user` por aprobación (Q111) | M | 0027, 0033, 0080, 0284 |
+| [0290](08-mcp/0290-pedir-la-gestion-de-jobs-y-la-cancelacion-de-ejecuciones-por-aprobacion.md) | Jobs y cancelación de Ejecuciones por aprobación (Q109) | M | 0109, 0127, 0280, 0284 |
+| [0291](08-mcp/0291-preparar-la-aprobacion-de-replica-y-blindar-el-catalogo-de-sensibles.md) | Hueco de `configure_replication` para E10/E11 y catálogo de sensibles blindado | S | 0287, 0288, 0289, 0290 |
+| [0292](08-mcp/0292-crear-la-bandeja-de-aprobaciones-en-la-pwa.md) | PWA: bandeja de aprobaciones con contador | M | 0153, 0272, 0273 |
+| [0293](08-mcp/0293-pedir-el-alcance-en-la-pantalla-de-consentimiento.md) | PWA: consentimiento con selección de alcance | M | 0038, 0155, 0260 |
+| [0294](08-mcp/0294-gestionar-las-conexiones-de-ia-desde-la-pwa.md) | PWA: conexiones de IA | M | 0037, 0263, 0293 |
+| [0295](08-mcp/0295-probar-el-contrato-mcp-con-el-cliente-del-sdk.md) | Contrato MCP con el cliente del SDK | M | 0012, 0276, 0277, 0278, 0282, 0285, 0286, 0291 |
+| [0296](08-mcp/0296-probar-la-seguridad-de-mcp-y-aprobaciones.md) | Seguridad de MCP y aprobaciones | M | 0266, 0295 |
+| [0297](08-mcp/0297-probar-de-extremo-a-extremo-consentimiento-y-bandeja.md) | E2E: consentimiento, bandeja y conexiones | M | 0014, 0292, 0293, 0294 |
+| [0298](08-mcp/0298-cubrir-la-auditoria-de-e8.md) | Cobertura de auditoría de E8 | S | 0090, 0291, 0295 |
+| [0299](08-mcp/0299-probar-con-dos-clientes-mcp-reales.md) | Dos clientes MCP reales y revisión de lo provisional de S2 (**local, usuario**) | S | 0004, 0295, 0297 |

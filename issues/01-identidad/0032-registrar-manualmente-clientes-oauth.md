@@ -75,6 +75,7 @@ Escenario: modificar un cliente de primera parte
 ## Notas de diseño
 - Solo el `superadmin` registra clientes porque son configuración global (requisito 11); confirmado por el usuario en Q16.
 - No hay clientes confidenciales en E1 (decisión local).
+- **Cambio de E8** (2026-11-11, decisión del usuario sobre Q25, [ADR-0035](../../docs/adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md)): el consentimiento de un cliente de terceros pide además las carpetas y acciones que se conceden y crea una **concesión de cliente** ligada a la Sesión (también con `dc.api`, [Q115](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); y `dc.mcp` se añade a los scopes permitidos. Lo implementan [0259](../08-mcp/0259-modelar-la-concesion-de-cliente-y-cargar-su-alcance-en-la-sesion.md), [0260](../08-mcp/0260-pedir-el-alcance-en-el-consentimiento-de-los-clientes-de-terceros.md) y [0261](../08-mcp/0261-anadir-el-scope-dc-mcp-con-indicadores-de-recurso-y-audiencia.md); los escenarios de este issue no cambian, salvo que «aprueba el consentimiento» incluye elegir al menos una carpeta y una acción ([identity.md §15](../../docs/modules/identity.md#15-ampliaciones-de-e8)).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

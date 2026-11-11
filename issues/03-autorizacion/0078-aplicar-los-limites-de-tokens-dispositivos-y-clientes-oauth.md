@@ -87,6 +87,7 @@ Escenario: el Token del superadmin con una ACE que le da acceso (Q70)
 | Integración | Principales reales de E1 (Sesión PWA, Sesión `OAuthClient` de prueba, Dispositivo vinculado, Token) contra endpoints de Storage con PostgreSQL |
 
 ## Notas de diseño
+- **Cambio de E8** (2026-11-11, Q25, [ADR-0035](../../docs/adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md)): el filtro de alcance (paso 3.2) se aplica también a las Sesiones `OAuthClient`, con el alcance de su concesión y `Denied(OutOfClientGrant)`; lo implementa [0262](../08-mcp/0262-aplicar-el-alcance-de-la-concesion-en-authorization.md) ([authorization.md §16.1](../../docs/modules/authorization.md#161-alcance-de-las-sesiones-oauthclient)). Los escenarios de este issue no cambian.
 - Q49 resuelta por el usuario: regla firme, la Sesión `Device` no ejerce acciones sensibles en ningún Nodo, tampoco en su `DeviceRoot` (ya lo hacía la política provisional de 0049).
 - La decisión sobre una acción sensible no consulta la ACL: se deniega antes (no revela si el usuario la tendría).
 

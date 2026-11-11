@@ -13,11 +13,13 @@ estado: pendiente
 Decisión del usuario sobre [Q25](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-11): un cliente OAuth de IA tiene el alcance (carpetas y acciones) que el usuario elige en el consentimiento, como un Token de IA. Ese alcance se guarda en una **concesión de cliente** por usuario y cliente y se lee en cada petición. Ver [identity.md §15.1 y §15.4](../../docs/modules/identity.md#151-concesión-de-cliente-q25) y [ADR-0035](../../docs/adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md). **A revisar con S2**: depende de 0032, que sigue condicionado a los spikes 0003 y 0004.
 
 ## Alcance
-- Agregado `ClientGrant` (Identity.Domain) con sus reglas: `ScopeNodeIds` no vacío y como mucho `Identity:ClientGrantMaxNodes` (50); `ScopeActions` no vacío, del catálogo de ADR-0007, sin `share`, `admin` ni `token.issue`; una vigente por (usuario, cliente); `Version` para concurrencia optimista.
+- Agregado `ClientGrant` (Identity.Domain) con sus reglas: `ScopeNodeIds` no vacío y como mucho `Identity:ClientGrantMaxNodes` (50); `ScopeActions` no vacío, del catálogo de ADR-0007, sin `share`, `admin` ni `token.issue`; `GrantedScopes` (scopes OAuth consentidos, N2); `RequireOutOfBandApproval` (U3); una vigente por (usuario, cliente); `Version` para concurrencia optimista.
+- `Token` gana `RequireOutOfBandApproval` (decisión del usuario U3, 2026-11-11): `POST /api/tokens` acepta `requireOutOfBandApproval`, `true` por defecto para `kind = ai` (se ignora en `api_key`); `PATCH /api/tokens/{id}` `{requireOutOfBandApproval}` para el propietario en Sesión `Pwa`, auditado `identity.token.updated`. La pantalla es 0301.
+- **Migración** (decisión del usuario U6, 2026-11-11): las Sesiones `OAuthClient` de clientes de terceros sin concesión (las de E1) se revocan al aplicar la migración, con `identity.session.revoked` agregado (`reason = grant_migration`); su cliente vuelve a consentir.
 - Puerto `IClientGrantRepository` y su adaptador EF Core en el esquema `identity` (índice único parcial `(UserId, ClientId) WHERE RevokedAt IS NULL`), con migración.
 - Claim `dc_grant` en los access tokens de las Sesiones `OAuthClient` de terceros y propiedad en la autorización de OpenIddict.
 - `ValidateSessionAsync`: para `OAuthClient`, exige concesión vigente del mismo usuario y cliente; devuelve `GrantScope` en el `SessionSubject`; actualiza `LastUsedAt` como mucho una vez por minuto.
-- `CurrentPrincipal` (Identity.Contracts, aditivo): `ClientId?`, `GrantId?` y `Scope` también para `OAuthClient`.
+- `CurrentPrincipal` (Identity.Contracts, aditivo): `ClientId?`, `GrantId?`, `RequireOutOfBandApproval`, `CredentialExpiresAt?` y `Scope` también para `OAuthClient`.
 - `IIdentityQueries.GetAiCredentialPrincipalAsync(AiCredentialRef)` (aditivo): principal actual de un Token `Ai` o de una concesión vigente, o `null`.
 - Revocación en cascada: desactivar el usuario y deshabilitar el cliente revocan sus concesiones; revocar una concesión revoca las Sesiones de ese usuario con ese cliente. Eventos `ClientGrantRevoked` y `OAuthClientDisabled`; auditoría `identity.client_grant.revoked`.
 
@@ -61,6 +63,26 @@ Escenario: deshabilitar el cliente o desactivar al usuario
   Dado concesiones de "ana" y de "luis" con "cli-ia"
   Cuando el superadmin deshabilita "cli-ia"
   Entonces las dos concesiones quedan revocadas con reason client_disabled y se publica OAuthClientDisabled
+
+Escenario: Token de IA con aprobación fuera de banda por defecto
+  Dado "ana" con Sesión Pwa
+  Cuando emite un Token de tipo ai sin indicar requireOutOfBandApproval
+  Entonces el Token tiene RequireOutOfBandApproval true y el CurrentPrincipal de ese Token lo lleva
+
+Escenario: desactivar la opción
+  Dado ese Token
+  Cuando "ana" envía PATCH /api/tokens/{id} con requireOutOfBandApproval false
+  Entonces responde 204, se audita identity.token.updated y la siguiente petición del Token lleva RequireOutOfBandApproval false
+
+Escenario: cambiar la opción de un Token ajeno
+  Dado un Token de "luis"
+  Cuando "ana" envía PATCH /api/tokens/{id}
+  Entonces responde 404 token_not_found y se audita identity.access.denied
+
+Escenario: migración de las Sesiones de E1
+  Dado una Sesión OAuthClient de "cli-ia" creada en E1 sin concesión
+  Cuando se aplica la migración de E8
+  Entonces la Sesión queda revocada, su refresh token falla con invalid_grant y hay una entrada identity.session.revoked con reason grant_migration
 
 Escenario: principal actual de una credencial de IA
   Dado un Token de tipo ai vigente de "ana" y otro de tipo api_key

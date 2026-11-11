@@ -56,6 +56,26 @@ Escenario: repetición de la confirmación
   Cuando se reenvía 10 veces en paralelo con los mismos argumentos
   Entonces ninguna ejecuta
 
+Escenario: token de confirmación fresco en paralelo
+  Dado un Token con RequireOutOfBandApproval false y un requestState recién emitido para delete_node sobre "Casa/Fotos/a.jpg"
+  Cuando el cliente lo envía 10 veces en paralelo con los mismos argumentos y confirm true
+  Entonces delete_node se ejecuta exactamente una vez y las otras 9 devuelven confirmation_invalid con reason replayed
+
+Escenario: saltarse la confirmación por la API REST
+  Dado un Token dc_ai_ de "ana" con [read, delete] sobre "Casa"
+  Cuando llama a DELETE /api/nodes/{id} de "Casa/Fotos"
+  Entonces responde 401 invalid_token con code token_kind_not_allowed y "Fotos" sigue en su sitio
+
+Escenario: agente desatendido
+  Dado un cliente que contesta MRTR solo y un Token de IA emitido con los valores por defecto
+  Cuando llama a delete_node
+  Entonces recibe approval_required y nada se borra sin la aprobación en la PWA
+
+Escenario: escritura que expulsa historial
+  Dado "notas.txt" con MaxVersions 3 y 3 Versiones no actuales
+  Cuando una IA sin humano llama a write_file con new_version o a restore_version
+  Entonces no se pierde ninguna Versión sin la confirmación en dos capas
+
 Escenario: DoS
   Cuando un Token lanza 50 read_text concurrentes de ficheros de 1 MiB
   Entonces como mucho 4 se ejecutan a la vez para esa credencial, el resto recibe rate_limited y el servidor sigue respondiendo a otras credenciales

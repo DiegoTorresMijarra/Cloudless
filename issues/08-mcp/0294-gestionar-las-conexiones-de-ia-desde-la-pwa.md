@@ -44,6 +44,15 @@ Escenario: carpeta que ya no existe
   Cuando abre la lista
   Entonces esa carpeta aparece como «Ya no existe»
 
+Escenario: exigir aprobación fuera de banda
+  Cuando "ana" marca «Exigir aprobación fuera de banda» en la conexión de "cli-ia" y guarda
+  Entonces la PWA envía PUT con requireOutOfBandApproval true e If-Match
+
+Escenario: permiso denegado: conexión ajena
+  Dado que la API responde 404 grant_not_found al editar una conexión (p. ej. revocada en otra pestaña o de otro usuario por un enlace manipulado)
+  Cuando "ana" guarda
+  Entonces la PWA muestra «Esta conexión ya no existe» y la quita de la lista
+
 Escenario: URL de conexión
   Cuando abre «Cómo conectar»
   Entonces ve "https://nube.casa/mcp" con un botón «Copiar»

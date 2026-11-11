@@ -13,7 +13,9 @@ estado: pendiente
 ADR-0009: las destructivas piden confirmación humana en dos capas: MRTR para los clientes que lo soporten y, si no, una solicitud de aprobación que el dueño aprueba en la PWA y que se ejecuta con su principal (ADR-0036). Ver [mcp.md §4.3 y §5](../../docs/modules/mcp.md#5-confirmación-de-las-acciones-destructivas) y [storage.md §14.1](../../docs/modules/storage.md#141-casos-de-uso-para-mcp).
 
 ## Alcance
-- Tools `delete_node(nodeId)`, `delete_version(nodeId, versionId)` y `purge_trash(nodeId)`: autorizan con el principal de la IA antes de pedir nada; con MRTR, confirmación de 0283; sin MRTR, solicitud de aprobación y respuesta `approval_required` (mcp.md §5.4).
+- Tools `delete_node(nodeId)`, `delete_version(nodeId, versionId)` y `purge_trash(nodeId)`: autorizan con el principal de la IA antes de pedir nada; con MRTR y sin «exigir aprobación fuera de banda», confirmación de 0283; sin MRTR o con esa opción (U3, `CurrentPrincipal.RequireOutOfBandApproval`), solicitud de aprobación y respuesta `approval_required` (mcp.md §5.4). Ayudante común de las dos capas que reutilizan 0285 y 0302.
+- La huella de una carpeta objetivo incluye el número de ficheros activos de su subárbol (N6).
+- Necesita la ejecución de 0300 (excepción de orden, ver 0272).
 - Casos de uso `DescribeTrashTarget` y `DescribeVersionTarget` (texto y huella) y operaciones aprobables `storage.trash_node`, `storage.delete_version` y `storage.purge_trashed_node` (`TwoLayer`) en Storage.
 - Textos de confirmación con las plantillas de mcp.md §5.5.
 
@@ -23,7 +25,7 @@ ADR-0009: las destructivas piden confirmación humana en dos capas: MRTR para lo
 ## Criterios de aceptación
 ```gherkin
 Escenario: borrar con MRTR
-  Dado un cliente con MRTR y un Token con [read, delete] sobre "Casa/Fotos"
+  Dado un cliente con MRTR y un Token con [read, delete] sobre "Casa/Fotos" y RequireOutOfBandApproval false
   Cuando llama a delete_node sobre "Fotos/2024" (1234 ficheros)
   Entonces recibe input_required con el texto «Enviar a la papelera la carpeta «2024» de «Casa» (contiene 1234 ficheros)» y, al confirmar, la carpeta va a la papelera una vez
 
@@ -36,6 +38,11 @@ Escenario: cliente sin MRTR
   Dado un cliente sin MRTR y el mismo Token
   Cuando llama a delete_node
   Entonces recibe {status: approval_required, approvalId, approvalUrl, expiresAt} sin error y la carpeta sigue en su sitio
+
+Escenario: credencial que exige aprobación fuera de banda
+  Dado un cliente con MRTR y un Token de IA con [read, delete] y RequireOutOfBandApproval true (el valor por defecto)
+  Cuando llama a delete_node
+  Entonces recibe approval_required, nunca input_required
 
 Escenario: aprobada por el dueño
   Dado esa solicitud

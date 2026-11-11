@@ -46,6 +46,11 @@ Escenario: cancelar
   Cuando T llama a cancel_approval
   Entonces queda Cancelled, se audita approvals.request.cancelled y "ana" ya no la ve como pendiente
 
+Escenario: permiso denegado: credencial de otro usuario
+  Dado una solicitud Pending del Token T de "ana"
+  Cuando un Token de IA de "luis" llama a cancel_approval con su id
+  Entonces devuelve approval_not_found, la solicitud sigue Pending y se audita approvals.access.denied
+
 Escenario: cancelar lo ya decidido
   Cuando T cancela una solicitud Rejected
   Entonces devuelve approval_not_pending
@@ -58,6 +63,7 @@ Escenario: cancelar lo ya decidido
 | Integración | Tools con el cliente del SDK |
 
 ## Notas de diseño
+- Necesita la ejecución de 0300 para los escenarios con solicitudes ejecutadas (excepción de orden, ver 0272).
 - `get_approval` es barata y no cuenta como cara (0266).
 
 ## Definición de hecho

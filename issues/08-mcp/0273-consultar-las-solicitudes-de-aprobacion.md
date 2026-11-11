@@ -15,7 +15,8 @@ La bandeja de la PWA lista las solicitudes del usuario con un contador; el super
 ## Alcance
 - `GET /api/approvals` (`status`, `scope=mine|all`, cursor opaco con `IDataProtector` como los de E5), `GET /api/approvals/summary` y `GET /api/approvals/{id}` con `ETag`.
 - El detalle llama a `DescribeAsync` de la operación con el principal del aprobador (rutas recortadas como las migas, Q55) y devuelve `paramsHash`, `version` y `canDecide`.
-- Solo Sesión `Pwa`; `scope=all` solo superadmin.
+- Solo Sesión `Pwa`; `scope=all` solo superadmin. La lectura por el superadmin de solicitudes ajenas se audita `approvals.superadmin.access`, agregado (N17).
+- El detalle devuelve `viewHash`, `aiText` y `similarInterrupted` (N5, N6, N7).
 - Lectura de una solicitud caducada al vuelo: se muestra como `Expired` aunque el trabajo de 0274 no haya pasado.
 
 ## Fuera de alcance
@@ -39,7 +40,12 @@ Escenario: solicitud ajena
 
 Escenario: superadmin
   Cuando el superadmin pide GET /api/approvals?scope=all y el detalle de una de "luis"
-  Entonces las ve con el dueño y canDecide false
+  Entonces las ve con el dueño y canDecide false, y se audita approvals.superadmin.access (agregado)
+
+Escenario: texto de la IA aparte
+  Dado una solicitud cuyo PrepareAsync devolvió aiText [{label: "Nombre del Job", value: "Copia «urgente»"}]
+  Cuando "ana" pide el detalle
+  Entonces aiText viene aparte del summary, y el summary no contiene "urgente"
 
 Escenario: scope=all sin ser superadmin
   Cuando "ana" pide GET /api/approvals?scope=all

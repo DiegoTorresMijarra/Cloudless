@@ -18,6 +18,7 @@ El módulo Approvals (uno de los once de [ADR-0022](../../docs/adr/0022-once-mod
 - `ParamsHash`: JSON canónico de RFC 8785 y SHA-256 en hexadecimal (`CanonicalJson`).
 - Objeto de valor de la huella de objetivos (comparación por igualdad).
 - `RequesterKind` (`Token` \| `ClientGrant`) y `OwnerUserId`.
+- `Interrupted → Succeeded | Failed` permitido si llega el resultado de esa ejecución; `ExecutingInstanceId` en la transición a `Executing`; `AiText` (texto libre de la IA, aparte del resumen) (revisión del PR #18, N5 y N7).
 
 ## Fuera de alcance
 - Persistencia (0270), casos de uso (0271–0274), tokens de confirmación (0283).
@@ -43,6 +44,11 @@ Escenario: huella de parámetros estable
   Dado {"b":1,"a":"x"} y {"a":"x","b":1.0}
   Cuando se calcula ParamsHash
   Entonces los dos dan el mismo hash, y {"a":"y","b":1} da otro
+
+Escenario: resultado tardío de una interrumpida
+  Dado una solicitud Interrupted
+  Cuando llega el resultado Succeeded de su ejecución
+  Entonces pasa a Succeeded; y una Rejected no admite ese paso
 
 Escenario: Failed lleva su código
   Cuando una ejecución termina en Failed sin código

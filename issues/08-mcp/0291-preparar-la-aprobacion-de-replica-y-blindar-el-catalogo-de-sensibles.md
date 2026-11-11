@@ -36,6 +36,11 @@ Escenario: configure_replication aún no existe
   Cuando un cliente llama a configure_replication
   Entonces recibe el error JSON-RPC de tool desconocida y no se crea ninguna solicitud
 
+Escenario: permiso denegado: una tool sensible no ejecuta aunque la IA tenga el permiso
+  Dado una Sesión OAuthClient de "ana", propietaria de "Casa", con concesión [Casa] y [read, write, delete]
+  Cuando llama a set_acl, issue_token, manage_user, create_backup_job, update_backup_job, delete_backup_job o cancel_backup_run con argumentos válidos
+  Entonces cada una devuelve approval_required, ninguna cambia nada y ninguna entrada de auditoría de los módulos aparece antes de aprobar
+
 Escenario: operación sin tool
   Dado una operación ApprovalOnly registrada sin tool (fixture)
   Cuando se ejecuta el test de registro

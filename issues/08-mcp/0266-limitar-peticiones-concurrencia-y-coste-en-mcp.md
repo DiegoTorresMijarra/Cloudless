@@ -16,6 +16,7 @@ Decisión del usuario: límite de peticiones por Token o conexión. Las tools de
 - Particiones del *rate limiter* por credencial (TokenId, o UsuarioId + ClientId para las Sesiones `OAuthClient`) y por usuario dueño, creadas solo tras autenticar.
 - `Mcp:RateLimit:RequestsPerMinute` (120) y `…PerUser` (240) → `429` HTTP con `Retry-After`.
 - Clase de coste «cara» (`search_files`, `read_text`, `get_metadata`, `write_file`): `ExpensiveCallsPerMinute` (20) y `MaxConcurrentExpensiveCalls` global (8); `MaxConcurrentCallsPerCredential` (4); `WriteFile:MaxBytesPerHourPerCredential` (256 MiB); `ToolTimeout` (30 s). Resultado de tool `rate_limited`, `busy` o `timeout` con `retryAfterSeconds`.
+- Límite de `401` por dirección de origen (`Mcp:RateLimit:UnauthorizedPerMinutePerAddress`, 30): reutiliza el *rate limiter* y la partición por dirección de E1 (IPv4 completa, IPv6 /64, `ForwardedHeaders` de confianza; 0019, 0023, Q35); al superarlo, `429` con `Retry-After` antes de validar la credencial (revisión del PR #18, N14).
 - Auditoría agregada `mcp.rate_limited` y métricas.
 - Ajustes de configuración validados al arrancar.
 
@@ -55,8 +56,13 @@ Escenario: presupuesto de escritura
   Entonces el tercero devuelve rate_limited y no se guarda nada
 
 Escenario: peticiones anónimas
-  Cuando llegan 1000 peticiones sin credencial
-  Entonces todas reciben 401 y no se crea ninguna partición
+  Cuando llegan 20 peticiones sin credencial desde una dirección
+  Entonces todas reciben 401 y no se crea ninguna partición por credencial
+
+Escenario: muchos 401 desde una dirección
+  Dado UnauthorizedPerMinutePerAddress 30
+  Cuando una dirección envía 31 peticiones con tokens inválidos en un minuto
+  Entonces la 31.ª recibe 429 con Retry-After sin validar el token, y otra dirección sigue recibiendo 401
 ```
 
 ## Tests requeridos

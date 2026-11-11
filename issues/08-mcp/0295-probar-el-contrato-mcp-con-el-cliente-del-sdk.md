@@ -46,6 +46,10 @@ Escenario: aprobación de extremo a extremo
   Cuando llama a delete_node, el test aprueba la solicitud como "ana" por la API y el cliente llama a get_approval
   Entonces get_approval devuelve succeeded y el Nodo está en la papelera
 
+Escenario: argumentos inválidos
+  Cuando el cliente llama a get_node con nodeId "x" o a manage_user con operation "change_role"
+  Entonces recibe isError true con code invalid_arguments (no un error JSON-RPC -32602), y la instantánea del catálogo recoge ese contrato
+
 Escenario: sensibles siempre por aprobación
   Cuando el cliente llama a cada tool ApprovalOnly con argumentos válidos
   Entonces todas devuelven approval_required y nada cambia hasta aprobar
@@ -57,6 +61,7 @@ Escenario: sensibles siempre por aprobación
 | Contrato MCP | Lo anterior, en la CI |
 
 ## Notas de diseño
+- Necesita la ejecución de 0300 (excepción de orden, ver 0272). Los casos MRTR usan un Token con `requireOutOfBandApproval = false`; uno con el valor por defecto comprueba que va siempre por aprobación (U3). `move_node` lo cubre 0302, que añade sus casos a esta suite.
 - Si el cliente del SDK fijado en S2 no admite MRTR, el caso MRTR usa un cliente HTTP mínimo que construye las peticiones JSON-RPC a mano **(decisión local)**.
 
 ## Definición de hecho

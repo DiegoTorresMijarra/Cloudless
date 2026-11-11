@@ -14,6 +14,7 @@ El spike S2 (0003, 0004) prueba un servidor de juguete; este issue repite la pru
 
 ## Alcance
 - Lista de comprobación en `docs/research/06-spike-s2-mcp.md` (sección nueva «Verificación con E8»): registro del cliente por el superadmin, consentimiento con alcance, `resource` enviado, tools de consulta, `write_file`, `delete_node` con MRTR (o aprobación si el cliente no lo soporta), una tool sensible por aprobación, revocación de la conexión.
+- Además (revisión del PR #18, N12): cliente nativo con *loopback* y **puerto aleatorio** (RFC 8252 §7.3) contra una `redirect_uri` `http://127.0.0.1/…` registrada sin puerto; **conector de claude.ai** con `client_id` y secreto introducidos a mano, *callback* `https://claude.ai/api/mcp/auth_callback` y el servidor en el perfil Internet (si exige un cliente confidencial, se anota en [Q118](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); y, si S2 lo recomendó, *Client ID Metadata Documents*.
 - Tabla de resultados por cliente y versión; si algo contradice lo especificado, pregunta abierta nueva en el handoff (sin cambiar ADR-0009, ADR-0035 ni ADR-0036).
 
 ## Fuera de alcance

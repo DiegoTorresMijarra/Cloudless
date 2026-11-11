@@ -5,7 +5,7 @@ epica: E8 MCP
 tipo: feature
 tamaño: M
 adrs: [ADR-0024, ADR-0036, ADR-0023, ADR-0025]
-depende_de: [0027, 0033, 0080, 0284]
+depende_de: [0027, 0033, 0080, 0272, 0275]
 estado: pendiente
 ---
 
@@ -46,7 +46,7 @@ Escenario: no se revela si existe
 
 Escenario: operación no admitida
   Cuando pide operation change_role
-  Entonces devuelve error de argumentos (-32602) por el esquema de la tool
+  Entonces devuelve isError true con code invalid_arguments y no se crea solicitud
 
 Escenario: desactivarse a sí mismo
   Cuando la IA de "admin1" pide deactivate de "admin1" y lo aprueba
@@ -60,6 +60,8 @@ Escenario: desactivarse a sí mismo
 | Integración | Aprobación de extremo a extremo con PostgreSQL |
 
 ## Notas de diseño
+- No usa MRTR: depende de 0272 y 0275, no de 0284 (N18). Necesita la ejecución de 0300 (excepción de orden, ver 0272).
+- El `userName` y el `displayName` que escribe la IA van en `aiText`, no en el resumen (N5); a la IA, `user_not_found` le llega como `execution_failed`.
 - El superadmin que aprueba usa su Sesión `Pwa` con sus reglas de siempre; ningún Token ni Sesión `OAuthClient` gestiona usuarios directamente.
 
 ## Definición de hecho

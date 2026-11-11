@@ -64,6 +64,7 @@ Escenario: el humano rechaza
 | Integración | Flujo MRTR con el cliente del SDK y PostgreSQL; reinicio del Host con el anillo de Data Protection persistido |
 
 ## Notas de diseño
+- Los Tokens de IA de estos escenarios se emiten con `requireOutOfBandApproval = false`; con el valor por defecto (`true`, U3) las tools nunca piden MRTR (lo prueba 0284).
 - Si el SDK fijado en S2 serializa `requestState` de otra forma, se adapta el ayudante, no el contrato de Approvals.
 
 ## Definición de hecho

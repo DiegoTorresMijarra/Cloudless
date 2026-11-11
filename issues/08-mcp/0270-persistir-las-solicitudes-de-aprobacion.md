@@ -13,7 +13,7 @@ estado: pendiente
 Las decisiones concurrentes (dos aprobaciones, aprobar y caducar, aprobar y cancelar) se resuelven con actualizaciones condicionales en PostgreSQL, y las solicitudes repetidas con un índice único parcial. Ver [approvals.md §2.1, §3.1 y §7](../../docs/modules/approvals.md#7-concurrencia-y-cambios-entre-la-solicitud-y-la-aprobación).
 
 ## Alcance
-- `ApprovalsDbContext` en el esquema `approvals` con migraciones propias: tablas `ApprovalRequest` y `ConfirmationNonce`, índices de approvals.md §2.1 (incluido el único parcial `(RequesterCredentialId, Operation, ParamsHash) WHERE Status = 'Pending'`).
+- `ApprovalsDbContext` en el esquema `approvals` con migraciones propias: tablas `ApprovalRequest` (con `AiTextJson` y `ExecutingInstanceId`) y `ConfirmationNonce`, índices de approvals.md §2.1 (incluido el único parcial `(RequesterCredentialId, Operation, ParamsHash) WHERE Status = 'Pending'`).
 - `IApprovalRepository` (incluidos `TryTransitionAsync`, `ExpireDueAsync`, `MarkInterruptedAsync`, `PurgeFinishedAsync`) y `IConfirmationNonceStore` (`TryConsumeAsync` con `ON CONFLICT DO NOTHING`).
 - `IApprovalsUnitOfWork`, `IApprovalsSettings` (sección `Approvals`, validada al arrancar) y publicador de eventos (Q36).
 - Reglas de arquitectura del módulo (como las de los demás).
@@ -47,6 +47,11 @@ Escenario: nonce de un solo uso
   Dado un nonce J
   Cuando se consume dos veces, también tras reiniciar el Host
   Entonces la primera devuelve true y la segunda false
+
+Escenario: tiempo límite incoherente
+  Dado Approvals:ExecutionTimeout = 8 min y Approvals:ExecutingStaleAfter = 10 min
+  Cuando arranca el Host
+  Entonces no arranca: ExecutionTimeout tiene que ser como mucho la mitad de ExecutingStaleAfter
 
 Escenario: ajuste fuera de rango
   Dado Approvals:Lifetime = 2 días

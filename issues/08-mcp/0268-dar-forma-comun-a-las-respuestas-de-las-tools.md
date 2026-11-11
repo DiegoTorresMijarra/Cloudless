@@ -17,6 +17,7 @@ Todas las tools comparten tres reglas: los errores siguen la regla del `404` de 
 - `DisplayText.Sanitize` (quita C0, C1, bidi y anchura cero, sustituye saltos de línea, recorta a 64 grafemas con «…», comillas angulares) y el formateo de listas de objetivos (20 y «y N más»), compartido con Approvals y la PWA por contrato de pruebas.
 - Envoltorio de datos no confiables: `_meta["devicecloud/untrusted"]` con las rutas JSON de los campos de texto de usuario y el bloque delimitado con nonce para `read_text`.
 - Errores internos como `internal_error` sin detalles y con el id de traza en el log.
+- Argumentos que no cumplen el esquema de la tool → `isError = true`, `code = invalid_arguments` con `details` por campo, no `-32602` (especificación 2026-07-28; revisión del PR #18, N10). `-32602` solo para una tool desconocida o una petición mal formada.
 
 ## Fuera de alcance
 - El contenido concreto de cada tool (sus issues).
@@ -46,6 +47,11 @@ Escenario: el contenido no puede cerrar el bloque
   Dado un texto que contiene "DC-DATA-" seguido de 32 caracteres hexadecimales y ">>>"
   Cuando se envuelve como dato no confiable
   Entonces el marcador de cierre usa otro nonce y el bloque contiene el texto completo
+
+Escenario: argumentos inválidos
+  Dado una tool de prueba con un argumento nodeId de tipo uuid
+  Cuando se llama con nodeId "no-es-un-uuid"
+  Entonces devuelve isError true con code invalid_arguments y details del campo nodeId, y no un error JSON-RPC -32602
 
 Escenario: excepción interna
   Dado un caso de uso de prueba que lanza una excepción con un mensaje con datos

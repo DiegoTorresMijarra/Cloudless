@@ -5,7 +5,7 @@ epica: E8 MCP
 tipo: feature
 tamaño: M
 adrs: [ADR-0024, ADR-0036, ADR-0023, ADR-0007]
-depende_de: [0084, 0284]
+depende_de: [0084, 0272, 0275]
 estado: pendiente
 ---
 
@@ -37,7 +37,12 @@ Escenario: Nodo fuera del alcance de la IA
 
 Escenario: no revela si el usuario existe
   Cuando pide set_acl con principal {type: user, name: "noexiste"}
-  Entonces recibe approval_required igual que con un usuario real; al aprobar, termina failed con principal_not_found
+  Entonces recibe approval_required igual que con un usuario real; el detalle de la PWA muestra «no existe»; al aprobar, termina failed con principal_not_found para "ana" y get_approval da a la IA execution_failed
+
+Escenario: resumen para el aprobador
+  Dado una solicitud set_acl para el usuario "pepe" (displayName "Pepe García") con allow [read, share]
+  Cuando "ana" abre el detalle
+  Entonces ve «pepe» y «Pepe García» resueltos, y share aparece destacado como acción que da poder para compartir
 
 Escenario: share limitado
   Dado "ana" con read y share (sin write) sobre una carpeta de "luis" incluida en el alcance del Token
@@ -61,6 +66,8 @@ Escenario: la ACL cambió entre medias
 | Integración | Tool y aprobación de extremo a extremo con PostgreSQL |
 
 ## Notas de diseño
+- No usa MRTR: depende de 0272 y 0275, no de 0284, para no depender del MRTR de 0283–0284 ni de su spike 0004 por esa vía (revisión del PR #18, N18); el registro de clientes OAuth (0032, a través de 0259) sigue condicionado a S2. Necesita la ejecución de 0300 (excepción de orden, ver 0272).
+- Detalle para el aprobador (N5): el principal resuelto con `userName` y `displayName`, o «no existe»; `share` y `admin` destacados si están en `allow`. A la IA, un principal inexistente le llega como `execution_failed`.
 - El resumen dice «Dar a «Familia» (grupo) los permisos Ver y descargar sobre «Fotos»» con los nombres saneados; en la PWA se muestra además el principal resuelto.
 
 ## Definición de hecho

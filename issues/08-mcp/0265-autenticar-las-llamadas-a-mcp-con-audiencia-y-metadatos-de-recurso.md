@@ -15,8 +15,8 @@ estado: pendiente
 ## Alcance
 - Política `McpCredential` y esquema de autenticación de `/mcp` (con `AddMcp` del SDK o un manejador propio) que reutiliza el *policy scheme* del Host: `dc_ai_` → `ValidateToken` (tipo `Ai`); JWT → validación de OpenIddict con audiencias = recursos MCP y `dc_kind = oauth_client`.
 - `dc_ak_…`, JWT de Sesiones `Pwa` o `Device`, JWT sin la audiencia MCP o sin concesión → `401`.
-- `401` con `WWW-Authenticate: Bearer realm="mcp", resource_metadata="…"` y `error="invalid_token"` si había credencial.
-- `GET /.well-known/oauth-protected-resource/mcp` (y en la raíz) con `resource` de la `PublicUrl` de la petición.
+- `401` con `WWW-Authenticate: Bearer realm="mcp", scope="dc.mcp", resource_metadata="…"` y `error="invalid_token"` si había credencial (N11).
+- `GET /.well-known/oauth-protected-resource/mcp` con `resource` de la `PublicUrl` de la petición; **sin** alias en la raíz (N11).
 - Auditoría `mcp.access.denied` (agregada) con `reason`.
 - Nota en la guía de despliegue: Caddy reenvía `/mcp` y los metadatos.
 
@@ -37,7 +37,11 @@ Escenario: Sesión OAuthClient con audiencia MCP
 
 Escenario: sin credencial
   Cuando se llama a /mcp sin Authorization
-  Entonces responde 401 con WWW-Authenticate que incluye resource_metadata="https://nube.casa/.well-known/oauth-protected-resource/mcp"
+  Entonces responde 401 con WWW-Authenticate que incluye scope="dc.mcp" y resource_metadata="https://nube.casa/.well-known/oauth-protected-resource/mcp"
+
+Escenario: sin alias en la raíz
+  Cuando se pide GET /.well-known/oauth-protected-resource
+  Entonces responde 404
 
 Escenario: API key
   Dado un Token dc_ak_ vigente

@@ -10,11 +10,11 @@ estado: pendiente
 ---
 
 ## Contexto
-Con [Q25](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) el consentimiento de E1 (0032) deja de ser un sí o un no: el usuario elige las carpetas (Nodos) y las acciones que concede al cliente, con las reglas de emisión de un Token de IA. Se aplica a todos los clientes de terceros, también a los que solo piden `dc.api` ([Q115](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada). Ver [identity.md §15.2](../../docs/modules/identity.md#152-consentimiento-con-selección-de-alcance). **A revisar con S2** (registro de clientes).
+Con [Q25](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) el consentimiento de E1 (0032) deja de ser un sí o un no: el usuario elige las carpetas (Nodos) y las acciones que concede al cliente, con las reglas de emisión de un Token de IA. Se aplica a todos los clientes de terceros, también a los que solo piden `dc.api` (decisión del usuario U6, 2026-11-11; resuelve [Q115](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). El consentimiento también elige «exigir aprobación fuera de banda» (U3) y guarda los scopes consentidos (`GrantedScopes`, N2). Ver [identity.md §15.2](../../docs/modules/identity.md#152-consentimiento-con-selección-de-alcance). **A revisar con S2** (registro de clientes).
 
 ## Alcance
 - `GET /api/auth/consent/{requestId}` (cookie `__Host-dc.auth`): cliente (`clientId`, `displayName`, `redirectHost`, quién lo registró y cuándo), scopes y recurso pedidos, y la concesión vigente si existe (con nombres y rutas recortadas).
-- `POST /api/auth/consent` gana `scopeNodeIds[]`, `scopeActions[]` e `ifMatch?`; valida con `ITokenScopeValidator` (0088) y las reglas de `ClientGrant`; crea o actualiza la concesión y emite el código con `dc_grant`.
+- `POST /api/auth/consent` gana `scopeNodeIds[]`, `scopeActions[]`, `requireOutOfBandApproval?` (por defecto `false`) e `ifMatch?`; valida con `ITokenScopeValidator` (0088) y las reglas de `ClientGrant`; crea o actualiza la concesión y emite el código con `dc_grant`.
 - Consentimiento **recordado** mientras la concesión siga vigente y los scopes pedidos sean un subconjunto de los ya consentidos.
 - Auditoría `identity.client_grant.created`, `identity.client_grant.updated` (alcance antes y después) e `identity.consent.denied`.
 
@@ -57,10 +57,14 @@ Escenario: consentimiento recordado
   Cuando "cli-ia" vuelve a pedir autorización con openid y dc.api
   Entonces se emite el código sin redirigir a /consent
 
-Escenario: el cliente pide más que lo consentido
-  Dado esa concesión
+Escenario: el cliente pide un scope que no está en GrantedScopes
+  Dado esa concesión con GrantedScopes [openid, dc.api]
   Cuando "cli-ia" pide además offline_access
-  Entonces se redirige a /consent con la concesión vigente como punto de partida
+  Entonces se redirige a /consent con la concesión vigente como punto de partida y, al aprobar, GrantedScopes pasa a [openid, dc.api, offline_access]
+
+Escenario: exigir aprobación fuera de banda
+  Cuando "ana" aprueba con requireOutOfBandApproval true
+  Entonces la concesión lo guarda y el CurrentPrincipal de sus Sesiones lleva RequireOutOfBandApproval true
 
 Escenario: edición concurrente
   Dado la concesión en la versión 3 y otra pestaña que ya la pasó a la 4

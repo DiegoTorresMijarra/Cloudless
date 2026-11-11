@@ -1,24 +1,22 @@
 ---
 id: 0281
-titulo: Crear las tools de operación directa sobre el árbol (create_folder, move_node, restore_version, restore_from_trash)
+titulo: Crear las tools de operación directa sobre el árbol (create_folder, restore_from_trash)
 epica: E8 MCP
 tipo: feature
-tamaño: M
+tamaño: S
 adrs: [ADR-0009, ADR-0007, ADR-0023]
-depende_de: [0053, 0058, 0061, 0275]
+depende_de: [0052, 0061, 0275]
 estado: pendiente
 ---
 
 ## Contexto
-Las operaciones reversibles se ejecutan sin confirmación, dentro de los permisos efectivos de la IA (ADR-0024: el resto del catálogo no cambia). `move_node` solo dentro del mismo Espacio: mover entre Espacios cambia cuota, política y acceso ([Q110](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada). Ver [mcp.md §4.2](../../docs/modules/mcp.md#42-operación-directa).
+Las operaciones reversibles que no amplían quién ve el contenido se ejecutan sin confirmación, dentro de los permisos efectivos de la IA (ADR-0024: el resto del catálogo no cambia). Tras la revisión del PR #18, `restore_version` pasa a 0285 (puede expulsar Versiones, U2) y `move_node` a 0302 (puede llevar contenido a un destino más compartido, U5); los dos pueden pedir confirmación en dos capas. Ver [mcp.md §4.2](../../docs/modules/mcp.md#42-operación-directa).
 
 ## Alcance
-- Tools `create_folder(parentId, name)`, `move_node(nodeId, newParentId?, newName?)`, `restore_version(nodeId, versionId)` y `restore_from_trash(nodeId, newName?)` sobre `CreateFolder`, `MoveNode`/`RenameNode`, `RestoreVersion` y `RestoreFromTrash`.
-- `move_node` con destino en otro Espacio → `cross_space_move_not_allowed` antes de llamar al caso de uso (con la regla del `404` sobre `newParentId`).
-- `confirmation_required` de `MoveNode` (política más estricta en el destino) → la tool lo devuelve como error con `affectedVersions`; sin MRTR en E8 **(decisión local: es una confirmación de política, no una acción destructiva)**.
+- Tools `create_folder(parentId, name)` y `restore_from_trash(nodeId, newName?)` sobre `CreateFolder` y `RestoreFromTrash`.
 
 ## Fuera de alcance
-- Destructivas (0284), escritura de contenido (0285).
+- Destructivas (0284), escritura de contenido y `restore_version` (0285), `move_node` (0302).
 
 ## Criterios de aceptación
 ```gherkin
@@ -33,27 +31,19 @@ Escenario: crear sin write
   Entonces devuelve node_action_denied y se audita storage.access.denied
 
 Escenario: nombre en conflicto
+  Dado un Token con [read, write] sobre "Casa/Docs" y la carpeta "Casa/Docs/2026" ya creada
   Cuando crea "2026" otra vez
   Entonces devuelve name_conflict
 
-Escenario: mover dentro del Espacio
-  Dado un Token con [read, write, move] sobre "Casa"
-  Cuando mueve "Casa/Docs/a.txt" a "Casa/Archivo"
-  Entonces el fichero queda en "Casa/Archivo"
-
-Escenario: mover a otro Espacio
-  Dado el mismo Token con alcance también sobre el Espacio "Trabajo"
-  Cuando mueve "Casa/Docs/a.txt" a "Trabajo/Docs"
-  Entonces devuelve cross_space_move_not_allowed y no se mueve nada
-
-Escenario: destino fuera del alcance
-  Cuando mueve a una carpeta fuera de su alcance
+Escenario: padre fuera del alcance
+  Dado un Token con [read, write] sobre "Casa/Docs"
+  Cuando llama a create_folder bajo "Casa/Fotos"
   Entonces devuelve node_not_found
 
-Escenario: restaurar una Versión
-  Dado un Token con [read, history, restore] y "notas.txt" con dos Versiones
-  Cuando llama a restore_version con la anterior
-  Entonces se crea una Versión actual nueva con ese contenido
+Escenario: restaurar desde la papelera
+  Dado un Token con [read, write, restore] sobre "Casa" y "Casa/Docs/viejo.txt" en la papelera
+  Cuando llama a restore_from_trash
+  Entonces el fichero vuelve a "Casa/Docs" y se audita storage.node.restored
 
 Escenario: restaurar desde la papelera sin write en el padre
   Dado un Token con [restore] pero sin write sobre el padre original
@@ -61,14 +51,15 @@ Escenario: restaurar desde la papelera sin write en el padre
   Entonces devuelve node_action_denied
 
 Escenario: Espacio que se está eliminando
-  Cuando opera sobre un Nodo de un Espacio en estado Deleting
+  Dado un Token con [read, write] sobre el Espacio "Viejo", que está en estado Deleting
+  Cuando llama a create_folder en su raíz
   Entonces devuelve space_deleting
 ```
 
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Integración | Cada tool con el cliente del SDK: camino feliz, sin permiso, fuera del alcance, errores del caso de uso, entre Espacios |
+| Integración | Cada tool con el cliente del SDK: camino feliz, sin permiso, fuera del alcance, errores del caso de uso |
 
 ## Notas de diseño
 - Sin cambios en Storage: las tools usan los casos de uso de E2 y E5 tal cual.

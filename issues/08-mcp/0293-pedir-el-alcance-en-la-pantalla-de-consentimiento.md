@@ -37,6 +37,10 @@ Escenario: nombre malicioso
   Cuando se muestra
   Entonces aparece como texto, sin U+202E y recortado a 64 grafemas
 
+Escenario: exigir aprobación fuera de banda
+  Cuando "ana" marca «Exigir que apruebe en Device Cloud las acciones destructivas» y aprueba
+  Entonces la PWA envía requireOutOfBandApproval true; la casilla aparece desmarcada por defecto
+
 Escenario: sin alcance
   Cuando no elige ninguna carpeta
   Entonces «Aprobar» está deshabilitado

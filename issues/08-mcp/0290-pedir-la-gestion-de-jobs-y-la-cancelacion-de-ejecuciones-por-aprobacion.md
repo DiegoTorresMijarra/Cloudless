@@ -5,7 +5,7 @@ epica: E8 MCP
 tipo: feature
 tamaño: M
 adrs: [ADR-0036, ADR-0013, ADR-0023]
-depende_de: [0109, 0127, 0280, 0284]
+depende_de: [0109, 0127, 0272, 0280]
 estado: pendiente
 ---
 
@@ -26,6 +26,11 @@ Escenario: crear un Job por aprobación
   Dado un Token de IA de "ana" con [read] sobre "Casa" y su Dispositivo "Portátil"
   Cuando pide create_backup_job con destino "Casa/Portátil", el origen "Documentos" con clientPath "C:\\Users\\ana\\Documents" y pauta diaria
   Entonces recibe approval_required; al aprobar "ana", el Job existe y backup.job.created tiene principal "ana" y Details.approvalId
+
+Escenario: avisos del resumen
+  Dado un Token de IA de "ana" con [read] sobre "Casa", destino del Job
+  Cuando pide create_backup_job con el origen "C:\\Users\\ana\\.ssh"
+  Entonces el resumen destaca «La IA que lo pide podrá leer lo que copie este Job» y avisa de que ese origen suele contener credenciales
 
 Escenario: Dispositivo de otro usuario
   Cuando pide create_backup_job para un Dispositivo de "luis"
@@ -67,6 +72,8 @@ Escenario: nunca directo
 | Integración | Aprobación de extremo a extremo con el agente simulado de E4 |
 
 ## Notas de diseño
+- No usa MRTR: depende de 0272 y 0280 (que trae 0275), no de 0284 (N18). Necesita la ejecución de 0300 (excepción de orden, ver 0272).
+- `UpdateJob` gana `enabled?` para que `backup.update_job` sea un único caso de uso en una transacción (N7). El nombre del Job y de los orígenes van en `aiText` (N5). Avisos de N4 según [backup.md §17.2](../../docs/modules/backup.md#172-operaciones-aprobables-de-backup).
 - La API REST de Jobs no cambia; las operaciones llaman a los casos de uso de E4 con el aprobador en Sesión `Pwa`.
 
 ## Definición de hecho

@@ -16,6 +16,7 @@ Una IA pide una acción que necesita a un humano: Approvals valida con la operac
 - `IApprovalOperation` y tipos asociados en `Approvals.Contracts` (approvals.md §3.2); registro en DI por operación (nombre único: dos registros con el mismo nombre hacen fallar el arranque).
 - `IApprovalsFacade.RequestAsync` y caso de uso `RequestApproval`: solo credenciales de IA (Token `Ai` o Sesión `OAuthClient` con concesión); canonicaliza y calcula el hash; deduplica; límites `MaxPendingPerCredential` (10) y `MaxPendingPerUser` (50); `PrepareAsync` con el principal de la IA; guarda con `ExpiresAt` a 1 h; audita `approvals.request.created`; publica `ApprovalRequested`.
 - `RequesterLabel`: nombre del Token o `displayName` del cliente, guardado tal cual.
+- `aiText` de `PrepareAsync` guardado aparte del resumen (N5); `similarInterruptedId` si hay una equivalente `Interrupted` en las últimas 24 h (N7).
 - Una operación de prueba (`test.noop`, solo en tests) para probar el mecanismo sin depender de otros módulos.
 
 ## Fuera de alcance
@@ -52,6 +53,11 @@ Escenario: API key
   Dado un Token de tipo api_key
   Cuando se llama a RequestAsync
   Entonces se rechaza con token_kind_not_allowed
+
+Escenario: solicitud igual a una interrumpida
+  Dado una solicitud de T con test.noop {"x":1} que quedó Interrupted hace 2 horas
+  Cuando T vuelve a pedir test.noop {"x":1}
+  Entonces se crea una solicitud nueva con similarInterruptedId apuntando a la interrumpida
 
 Escenario: operación desconocida
   Cuando se pide la operación "nada.existe"

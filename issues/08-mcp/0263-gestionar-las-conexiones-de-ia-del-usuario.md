@@ -13,7 +13,7 @@ estado: pendiente
 El usuario tiene que poder ver, reducir, ampliar y revocar lo que concedió a cada cliente de IA, con efecto inmediato. Ver [identity.md §15.5](../../docs/modules/identity.md#155-conexiones-de-ia).
 
 ## Alcance
-- `GET /api/me/connections`, `PUT /api/me/connections/{grantId}` (con `If-Match`) y `DELETE /api/me/connections/{grantId}`, solo con Sesión `Pwa`.
+- `GET /api/me/connections`, `PUT /api/me/connections/{grantId}` (con `If-Match`; alcance y `requireOutOfBandApproval`, U3) y `DELETE /api/me/connections/{grantId}`, solo con Sesión `Pwa`.
 - Validación del alcance como en el consentimiento (0260). Revocar revoca también las Sesiones de ese usuario con ese cliente.
 - Rutas de los Nodos recortadas como las migas; Nodos que ya no existen marcados `missing`.
 - Auditoría `identity.client_grant.updated` y `identity.client_grant.revoked`.
@@ -32,6 +32,10 @@ Escenario: reducir el alcance
   Dado la concesión de "cli-ia" con [read, write] en la versión 2
   Cuando "ana" envía PUT con If-Match "2" y scopeActions [read]
   Entonces responde 200 con version 3, se audita identity.client_grant.updated con antes y después, y la siguiente llamada de "cli-ia" con write recibe node_action_denied
+
+Escenario: exigir aprobación fuera de banda
+  Cuando "ana" envía PUT con If-Match y requireOutOfBandApproval true
+  Entonces responde 200 y el CurrentPrincipal de la siguiente petición de "cli-ia" lleva RequireOutOfBandApproval true (su efecto en las tools lo prueba 0284)
 
 Escenario: revocar
   Cuando "ana" envía DELETE sobre la concesión de "cli-ia"

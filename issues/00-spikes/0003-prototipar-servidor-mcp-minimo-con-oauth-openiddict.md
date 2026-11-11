@@ -16,6 +16,7 @@ ADR-0009 fija el SDK oficial de C# y OAuth con scopes; ADR-0008 fija OpenIddict.
 - Proyecto de spike en `spikes/s2-mcp/` (fuera de la solución de producción): ASP.NET Core con `ModelContextProtocol.AspNetCore` (versión exacta registrada), modo sin estado, endpoint `/mcp`, una tool de solo lectura (`list_children` con datos falsos).
 - OpenIddict embebido como servidor de autorización: metadatos (`/.well-known/oauth-authorization-server`, `oauth-protected-resource`), PKCE, scopes por acción.
 - Estrategias de registro sin DCR a evaluar y documentar: cliente preregistrado con `client_id` público, Client ID Metadata Documents, y registro manual desde la PWA. Cuál soporta cada cliente MCP real.
+- **Lista de comprobación añadida en la revisión del PR #18 de E8 (N12)**: clientes nativos con *loopback* y puerto aleatorio (RFC 8252 §7.3); el conector de claude.ai, que pide `client_id` y secreto a mano, usa el *callback* `https://claude.ai/api/mcp/auth_callback` y necesita el servidor accesible desde Internet (perfil 3 de ADR-0018), y si funciona con un cliente público sin secreto o exige uno confidencial ([Q118](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); y los Client ID Metadata Documents como alternativa al registro manual.
 - Documento `docs/research/06-spike-s2-mcp.md` con el flujo observado, errores y recomendación.
 
 ## Fuera de alcance

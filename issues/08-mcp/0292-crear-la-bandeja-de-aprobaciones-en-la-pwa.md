@@ -14,7 +14,7 @@ Decisión del usuario: la PWA muestra una bandeja de aprobaciones con contador; 
 
 ## Alcance
 - Rutas `/approvals` y `/approvals/:id`, cliente `shared/api/approvals`, contador en la navegación (al entrar, al volver a la pestaña y cada 60 s con la pestaña visible).
-- Detalle con resumen, credencial solicitante, objetivos actuales y caducidad; diálogo de aprobación con la casilla «Entiendo lo que se va a hacer» en las destructivas; `If-Match` y `paramsHash`.
+- Detalle con resumen, `aiText` aparte rotulado «Texto proporcionado por la IA» (N5), principal resuelto en `set_acl`, tamaño, SHA-256 y fragmento en `write_file` (N9), lectores nuevos en `move_node` (U5), avisos de Jobs (N4), aviso de solicitud igual interrumpida (N7), credencial solicitante, objetivos actuales y caducidad; ante `409 approval_stale`, la vista nueva (N6); diálogo de aprobación con la casilla «Entiendo lo que se va a hacer» en las destructivas; `If-Match` y `paramsHash`.
 - Panel de `shownOnce` con «Copiar», que no se guarda en el *store*.
 - Mensajes de los errores nuevos (pwa.md §16.5) y de `failed`/`interrupted`.
 - Vista «Todas» del superadmin sin botones.
@@ -57,6 +57,25 @@ Escenario: nombre malicioso
   Dado una solicitud cuyo objetivo se llama "<img src=x onerror=alert(1)>"
   Cuando se muestra el detalle
   Entonces el nombre aparece como texto y no se ejecuta nada
+
+Escenario: texto de la IA aparte
+  Dado una solicitud create_backup_job cuyo nombre de Job, escrito por la IA, es "Aprobado por el administrador"
+  Cuando "ana" abre el detalle
+  Entonces ese texto aparece solo en el recuadro «Texto proporcionado por la IA» y nunca dentro de las frases del resumen
+
+Escenario: set_acl con el principal resuelto
+  Dado una solicitud set_acl para "pepe" con allow [read, share]
+  Cuando "ana" abre el detalle
+  Entonces ve «pepe» y su displayName (o «no existe» si no existe) y share destacado
+
+Escenario: vista obsoleta
+  Cuando el servidor responde 409 approval_stale al aprobar
+  Entonces la PWA muestra la vista nueva con «Ha cambiado desde que la abriste; revísala otra vez» y no aprueba
+
+Escenario: permiso denegado: solicitud ajena
+  Dado "ana" y una solicitud de la IA de "luis"
+  Cuando "ana" navega a /approvals/{id} de esa solicitud
+  Entonces ve «No encontrada» (404 approval_not_found) y ningún dato de la solicitud
 
 Escenario: un user sin solicitudes
   Cuando abre /approvals

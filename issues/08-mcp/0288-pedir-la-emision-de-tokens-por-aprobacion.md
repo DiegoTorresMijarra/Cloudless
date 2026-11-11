@@ -65,6 +65,7 @@ Escenario: el secreto no se filtra
 | Integración | Aprobación de extremo a extremo; búsqueda del secreto en BD, auditoría y logs |
 
 ## Notas de diseño
+- **Cambio de Q117** (decisión del usuario del 2026-11-11, [ADR-0037](../../docs/adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)): aprobar `identity.issue_token` exige reautenticación con la contraseña; la marca `RequiresReauthentication` y su comprobación las añade [0304](0304-exigir-la-reautenticacion-al-aprobar-operaciones-sensibles.md), sin cambiar los escenarios de este issue.
 - No usa MRTR: depende de 0272 y 0275, no de 0284 (N18). Necesita la ejecución de 0300 (excepción de orden, ver 0272).
 - Revisión del PR #18 (N3): `expiresAt` ≤ la caducidad de la credencial que pide (`expiration_exceeds_requester`); para una concesión, el máximo de E1 (`ApiTokenMaxLifetime`). `kind` es `ai` por defecto; con `api_key`, el resumen avisa «Esta API key valdrá en la API REST, donde nada pide confirmación; no vale en MCP» (U1). El Token `ai` emitido nace con `requireOutOfBandApproval` true salvo que la petición diga otra cosa (U3). El nombre del Token va en `aiText` (N5).
 - El Token emitido tiene como propietario al aprobador (la sesión que ejecuta), que es el dueño de la IA.

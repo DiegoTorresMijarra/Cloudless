@@ -1,8 +1,10 @@
 # Módulo Approvals
 
-Épica: **E8 MCP** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0009](../adr/0009-servidor-mcp.md), [0017](../adr/0017-estrategia-testing.md), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md), [0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md) · Issues: [08-mcp](../../issues/README.md#e8-mcp-08-mcp) (0269–0274, 0283, 0286, 0292 y 0300) · Documento hermano: [mcp.md](mcp.md)
+Épica: **E8 MCP** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0009](../adr/0009-servidor-mcp.md), [0017](../adr/0017-estrategia-testing.md), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md), [0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md), [0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md) · Issues: [08-mcp](../../issues/README.md#e8-mcp-08-mcp) (0269–0274, 0283, 0286, 0292, 0300, 0304–0307) · Documento hermano: [mcp.md](mcp.md)
 
 > Este documento es el contrato del módulo Approvals para la épica E8. **Approvals ya figura entre los once módulos** de [ADR-0022](../adr/0022-once-modulos-con-notifications-y-settings.md) (y entre los diez de ADR-0002), con su proyecto `DeviceCloud.Approvals.*` creado vacío en la Fase 0: no hace falta un ADR para añadirlo. Las decisiones sobre su comportamiento (quién aprueba, con qué principal se ejecuta, caducidad) son del usuario (2026-11-11) y se registran en [ADR-0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md). Lo que no sale de ellas está marcado como **(decisión local)**; las cifras propias, como **propuesta local**.
+
+> **Resoluciones del usuario del 2026-11-11** (después del PR #18): **Q113**, el superadmin puede **rechazar** solicitudes ajenas como freno de emergencia, sin poder aprobarlas (§5, §6.3; issue [0305](../../issues/08-mcp/0305-permitir-al-superadmin-rechazar-solicitudes-ajenas.md)); ADR-0036 la marcaba como provisional y no se edita. **Q117**, aprobar las operaciones sensibles exige una prueba de reautenticación con la contraseña ([ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md); §3.2, §6.2; issue [0304](../../issues/08-mcp/0304-exigir-la-reautenticacion-al-aprobar-operaciones-sensibles.md)). **Q114**, si el cliente soporta la extensión Tasks de MCP, una solicitud se devuelve como una tarea cuyo estado es el de la solicitud (§6.7; issue [0307](../../issues/08-mcp/0307-devolver-las-aprobaciones-como-tareas-mcp.md)). **Q109** se confirma sin cambios.
 
 ## 1. Responsabilidad y límites
 
@@ -46,7 +48,11 @@ ApprovalRequest(Id uuid v7, OwnerUserId, RequesterKind{Token|ClientGrant}, Reque
                 Operation, ParamsJson jsonb, ParamsHash, TargetsJson jsonb, TargetNodeIds uuid[],
                 Summary, AiTextJson jsonb?, Status, CreatedAt, ExpiresAt,
                 DecidedAt?, DecidedByUserId?, DecidedSessionId?, ExecutingSince?, ExecutingInstanceId?, FinishedAt?,
-                ResultJson jsonb?, FailureCode?, McpCallId?, Version int)
+                ResultJson jsonb?, FailureCode?, McpCallId?, Version int,
+                DecidedBySuperadmin bool, OwnerAcknowledgedAt?, Reauthenticated bool, DeliveredAsTask bool)
+     -- DecidedBySuperadmin: la rechazó el superadmin sin ser el dueño (Q113); OwnerAcknowledgedAt: el dueño vio el aviso
+     -- Reauthenticated: la aprobación presentó una prueba de reautenticación válida (Q117)
+     -- DeliveredAsTask: se devolvió a la IA como tarea de la extensión Tasks (Q114, §6.7)
      -- AiTextJson: texto libre escrito por la IA ([{label, value}], saneado), que la PWA muestra aparte (N5)
      -- ExecutingInstanceId: id de la instancia del proceso que ejecuta (generado al arrancar el Host) (N7)
      -- RequesterCredentialId: TokenId o ClientGrantId. RequesterLabel: nombre del Token o del cliente (tal cual; se sanea al mostrar)
@@ -115,7 +121,7 @@ public interface IApprovalsEventPublisher { Task PublishAsync(IApprovalsEvent @e
 public interface IApprovalsUnitOfWork { Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct); }
 ```
 
-Además: `TimeProvider`, `IAuditLog` (Audit.Contracts) y `IIdentityQueries` (Identity.Contracts).
+Además: `TimeProvider`, `IAuditLog` (Audit.Contracts), `IIdentityQueries` e `IReauthenticationVerifier` (Identity.Contracts; el segundo, para Q117: [identity.md §15.10](identity.md#1510-reautenticación-para-aprobar-q117)).
 
 ### 3.2 Operaciones aprobables
 
@@ -126,6 +132,7 @@ public interface IApprovalOperation
 {
     string Operation { get; }                          // "storage.trash_node", "authorization.set_ace", "backup.create_job"…
     ApprovalOperationKind Kind { get; }                // TwoLayer (también admite MRTR) | ApprovalOnly
+    bool RequiresReauthentication => false;            // Q117 / ADR-0037: true en las sensibles (aditivo, miembro por defecto)
 
     // Con el principal de la IA, al pedirla: valida los parámetros, comprueba que la IA puede pedirla
     // (en TwoLayer, que tiene la acción; en ApprovalOnly, que cada objetivo está en su alcance y le es legible)
@@ -161,13 +168,15 @@ Operaciones de E8:
 | `backup.create_job`, `backup.update_job`, `backup.delete_job`, `backup.cancel_run` | Backup | `ApprovalOnly` | `create_backup_job`, `update_backup_job`, `delete_backup_job`, `cancel_backup_run` |
 | `replication.configure` | Replication | `ApprovalOnly` | `configure_replication` (**E10/E11**; E8 solo deja el contrato) |
 
+**Reautenticación** ([Q117](../research/04-handoff-especificador.md#preguntas-abiertas), [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)): devuelven `RequiresReauthentication = true` `authorization.set_ace`, `authorization.remove_ace`, `identity.issue_token`, `identity.manage_user`, `replication.configure` y, por **decisión del usuario del 2026-11-11** (revisión del PR #19, D1), `backup.create_job` y `backup.update_job`; las demás (incluidas `backup.delete_job` y `backup.cancel_run`), `false`. Un test de catálogo con esta **lista cerrada** (0304) falla si una operación de la lista no la exige o si una de las otras la exige sin estar en la lista.
+
 ### 3.3 Fachada pública (`DeviceCloud.Approvals.Contracts`)
 
 ```csharp
 public interface IApprovalsFacade      // la usan el adaptador MCP y la API REST
 {
     Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
-                                             string? mcpCallId, CancellationToken ct);
+                                             string? mcpCallId, CancellationToken ct, bool deliverAsTask = false); // deliverAsTask: Q114, §6.7
     // RequestApprovalResult = Created(ApprovalSummary) | Existing(ApprovalSummary) | Rejected(code) | TooMany(retryAfter)
     Task<ApprovalSummary?> GetForRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);
     Task<CancelResult> CancelByRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);
@@ -198,17 +207,19 @@ Más los eventos de §9 y su interfaz de manejadores `IApprovalsEventHandler<T>`
 | `GetApprovalForRequester` | `approvalId` | resumen con resultado redactado | `approval_not_found` | La misma credencial solicitante |
 | `CancelApproval` | `approvalId` | - | `approval_not_found`, `approval_not_pending` | La misma credencial solicitante |
 | `ListApprovals` | `status?`, `scope` (`mine` \| `all`), `cursor?` | página | `superadmin_required` (con `all`) | Sesión `Pwa`; `all` solo superadmin |
-| `GetApprovalSummaryCount` | - | `{pending}` | - | Sesión `Pwa` (las suyas) |
-| `GetApproval` | `approvalId` | detalle con `DescribeAsync` del aprobador, `viewHash`, `aiText`, `version`, `paramsHash` | `approval_not_found` | Sesión `Pwa`: el dueño; el superadmin, de cualquiera (sin poder decidir; auditado `approvals.superadmin.access`, N17) |
-| `ApproveRequest` | `approvalId`, `version` (`If-Match`), `paramsHash`, `viewHash` | `{status, result, shownOnce?}` | `approval_not_found`, `approval_owner_only` (superadmin sobre una ajena), `approval_version_mismatch` (412), `approval_version_required` (428), `approval_params_mismatch`, `approval_stale` (la vista cambió: hay que revisar de nuevo), `approval_not_pending`, `approval_expired`, y como resultado `Failed`: los de §7 | Sesión `Pwa` del **dueño** |
-| `RejectRequest` | `approvalId`, `version` | - | `approval_not_found`, `approval_owner_only`, `approval_version_mismatch`, `approval_not_pending`, `approval_expired` | Sesión `Pwa` del dueño |
+| `GetApprovalSummaryCount` | - | `{pending, rejectedBySuperadmin}` (`rejectedBySuperadmin`: las suyas rechazadas por el superadmin sin aviso visto, Q113) | - | Sesión `Pwa` (las suyas) |
+| `GetApproval` | `approvalId` | detalle con `DescribeAsync` del aprobador, `viewHash`, `aiText`, `version`, `paramsHash`, `requiresReauthentication` (Q117), `canDecide`, `canReject` | `approval_not_found` | Sesión `Pwa`: el dueño; el superadmin, de cualquiera (sin poder aprobar las ajenas, solo rechazarlas; auditado `approvals.superadmin.access`, N17) |
+| `ApproveRequest` | `approvalId`, `version` (`If-Match`), `paramsHash`, `viewHash`, `reauthProof?` | `{status, result, shownOnce?}` | `approval_not_found`, `approval_owner_only` (superadmin sobre una ajena), `approval_version_mismatch` (412), `approval_version_required` (428), `approval_params_mismatch`, `approval_stale` (la vista cambió: hay que revisar de nuevo), `reauthentication_required` y `reauthentication_invalid` (403, Q117), `approval_not_pending`, `approval_expired`, y como resultado `Failed`: los de §7 | Sesión `Pwa` del **dueño**; en las operaciones con `RequiresReauthentication`, además una prueba de reautenticación válida (ADR-0037) |
+| `RejectRequest` | `approvalId`, `version` | - | `approval_not_found`, `approval_version_mismatch`, `approval_not_pending`, `approval_expired` | Sesión `Pwa` del dueño, o del **superadmin** sobre cualquier solicitud (freno de emergencia, Q113). Nunca pide reautenticación |
+| `AcknowledgeApprovalNotice` | `approvalId` | - (fija `OwnerAcknowledgedAt` si la rechazó el superadmin; si no, no hace nada) | `approval_not_found` | Sesión `Pwa` del dueño (Q113) |
 | `IssueConfirmation` / `RedeemConfirmation` | tool, `paramsHash`, token | token / `Valid` \| `Invalid(reason)` | - | Credencial de IA |
 | `ExpireApprovals`, `MarkInterruptedApprovals`, `CancelApprovalsOfInactiveCredentials`, `PurgeApprovals`, `PurgeConfirmationNonces` | - | estadísticas | - | Sistema (trabajos) |
 
 Reglas transversales:
 - Un `admin` no ve ni decide las solicitudes de los usuarios que gestiona (no son suyas) **(decisión local)**; la auditoría de E3 sí le muestra las entradas de su alcance.
-- El superadmin solo **ve** las de otros: ni aprueba ni rechaza ([Q113](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada). Para cortar a una IA ajena tiene la desactivación del usuario y la deshabilitación del cliente OAuth.
-- Una solicitud ajena responde `404 approval_not_found` (regla del `404`), salvo al superadmin, que la ve y recibe `403 approval_owner_only` si intenta decidirla.
+- El superadmin **ve** las de otros y puede **rechazarlas** como freno de emergencia, pero nunca aprobarlas (**decisión del usuario del 2026-11-11, resuelve [Q113](../research/04-handoff-especificador.md#preguntas-abiertas)**). Rechazar no ejecuta nada. Solo en su Sesión `Pwa` ([ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)); se audita `approvals.request.rejected_by_superadmin` y el dueño ve el aviso en su bandeja (§6.3). Para cortar del todo a una IA ajena sigue teniendo la desactivación del usuario y la deshabilitación del cliente OAuth. ADR-0036 decía «tampoco las rechaza (provisional, Q113)»; no se edita, y esta resolución lo concreta.
+- Un `admin` sigue sin ver ni rechazar las solicitudes de los usuarios que gestiona: el freno es solo del superadmin **(decisión local, como hasta ahora)**.
+- Una solicitud ajena responde `404 approval_not_found` (regla del `404`), salvo al superadmin, que la ve, puede rechazarla y recibe `403 approval_owner_only` si intenta aprobarla.
 
 ## 6. Flujos
 
@@ -226,13 +237,22 @@ Reglas transversales:
 2. `POST /api/approvals/{id}/approve` con `If-Match: "<version>"` y `{paramsHash, viewHash}`. Comprueba Sesión `Pwa` y que el aprobador es el **dueño**.
 3. `paramsHash` distinto del guardado → `409 approval_params_mismatch` (la pantalla mostraba otra cosa).
 4. **Vista obsoleta** (N6): se recalcula `DescribeAsync` con el aprobador; si su `viewHash` no coincide con el enviado (p. ej. cambió el número de ficheros de la carpeta objetivo), `409 approval_stale` con la vista nueva; la solicitud sigue `Pending` y el humano la revisa otra vez.
+4 bis. **Reautenticación** (decisión del usuario del 2026-11-11, resuelve [Q117](../research/04-handoff-especificador.md#preguntas-abiertas); [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)): si la operación tiene `RequiresReauthentication`, el cuerpo tiene que traer `reauthProof`, que la PWA obtuvo con `POST /api/auth/reauthenticate` ([identity.md §15.10](identity.md#1510-reautenticación-para-aprobar-q117)) con `purpose = approval` y `targetId` = el id de la solicitud. Sin ella → `403 reauthentication_required`. Con ella, `IReauthenticationVerifier.ConsumeAsync(aprobador, "approval", id, proof)`: si no vale (desconocida, caducada, ya usada, de otra Sesión o de otra solicitud) → `403 reauthentication_invalid` con `reason`. En los dos casos la solicitud sigue `Pending` y no se ejecuta nada. La prueba se consume aquí, justo antes de la transición: si después la transición falla (`409`, `412`), la PWA tiene que pedir la contraseña otra vez **(decisión local: consumir antes de transicionar evita que una prueba sirva dos veces)**. Las operaciones sin `RequiresReauthentication` ignoran `reauthProof`.
 5. **Transición condicional** `Pending → Executing` (con `ExecutingInstanceId` de esta instancia) con la versión y `ExpiresAt > ahora`. Si no afecta a ninguna fila, se relee: caducada → la marca `Expired` y `409 approval_expired`; otro estado → `409 approval_not_pending`; otra versión → `412`.
 6. **Revalidación** (§7, issue 0300): credencial solicitante vigente; **`PrepareAsync` otra vez con su principal actual**, que tiene que dar `Ok` (revalida la acción, el alcance y `scope_exceeds_requester`, N1); la huella actual (`FingerprintAsync`) coincide con la guardada. Si algo falla → `Failed(code)`, sin ejecutar, y la respuesta `200 {status: "failed", failureCode}`.
 7. **Ejecución** con `ExecuteAsync(approver)` dentro del contexto de auditoría con `approvalId` (§8), en una transacción o un único caso de uso y con `Approvals:ExecutionTimeout` (N7). El resultado `Public` se guarda en `ResultJson`; `ShownOnce` solo viaja en esta respuesta y nunca se guarda ni se audita.
-8. `Executing → Succeeded | Failed` (condicional por `Status ∈ {Executing, Interrupted}`). Audita `approvals.request.approved` y `approvals.request.executed` o `approvals.request.failed`; publica `ApprovalDecided`.
+8. `Executing → Succeeded | Failed` (condicional por `Status ∈ {Executing, Interrupted}`). Audita `approvals.request.approved` (con `Details.reauthenticated`) y `approvals.request.executed` o `approvals.request.failed`; publica `ApprovalDecided`.
 
 ### 6.3 Rechazar
-`POST /api/approvals/{id}/reject` con `If-Match`: `Pending → Rejected`, auditado y con evento. Mismos errores que aprobar.
+`POST /api/approvals/{id}/reject` con `If-Match`: `Pending → Rejected`, auditado y con evento. Mismos errores que aprobar, salvo los de reautenticación (rechazar nunca la pide).
+
+**Freno de emergencia del superadmin** (decisión del usuario del 2026-11-11, resuelve [Q113](../research/04-handoff-especificador.md#preguntas-abiertas); issue [0305](../../issues/08-mcp/0305-permitir-al-superadmin-rechazar-solicitudes-ajenas.md)):
+- El superadmin, en su Sesión `Pwa`, puede rechazar una solicitud `Pending` de cualquier usuario con la misma transición condicional (`If-Match`). Rechazar nunca ejecuta nada. Aprobarla sigue respondiendo `403 approval_owner_only`.
+- La fila guarda `DecidedByUserId` = el superadmin y `DecidedBySuperadmin = true`. Se audita **`approvals.request.rejected_by_superadmin`** (principal: el superadmin; `Details`: dueño, operación, credencial solicitante y cliente) en lugar de `approvals.request.rejected`, y se publica `ApprovalDecided` con `DecidedBySuperadmin = true` (E9 podrá avisar al dueño por Web Push).
+- **Aviso al dueño en su bandeja**: `GET /api/approvals/summary` cuenta en `rejectedBySuperadmin` las suyas rechazadas por el superadmin con `OwnerAcknowledgedAt` nulo; la lista y el detalle dicen «Rechazada por el superadmin «nombre» el …». Al abrir el detalle, la PWA llama a `POST /api/approvals/{id}/acknowledge` (idempotente), que fija `OwnerAcknowledgedAt`.
+- La IA ve `status: rejected` en `get_approval` (o la tarea terminada, §6.7), sin saber quién la rechazó **(decisión local: no revela la intervención del superadmin a la IA)**.
+- Si el superadmin es el dueño, es un rechazo normal (`approvals.request.rejected`, sin aviso).
+- Carreras: gana la primera transición, como entre dueño e IA (§7).
 
 ### 6.4 Cancelar desde la IA
 `cancel_approval`: `Pending → Cancelled` si la credencial es la solicitante; si no, `approval_not_found`.
@@ -248,6 +268,13 @@ Todos idempotentes y por lotes.
 - `IssueConfirmation(requester, tool, paramsHash)`: `ConfirmationPayload(Jti = uuid v4, CredentialId, Tool, ParamsHash, IssuedAt)` protegido con `IConfirmationProtector` y vida `Mcp:Confirmation:Lifetime` (5 min, **propuesta local**). Es el `requestState` de `InputRequiredException`. Se audita dentro de `mcp.tool.called` (`outcome = confirmation_requested`).
 - `RedeemConfirmation`: firma y caducidad (`Unprotect`); misma credencial (el mismo Token o la misma concesión), misma tool y mismo `ParamsHash` que la llamada actual; y `TryConsumeAsync(Jti)` (un solo uso, también tras reiniciar el proceso). Cualquier fallo → `Invalid(reason)` con `reason` ∈ `bad_signature`, `expired`, `other_credential`, `other_tool`, `params_changed`, `replayed`.
 - No sirve para operaciones `ApprovalOnly`: el adaptador nunca pide confirmación MRTR para ellas.
+
+### 6.7 Solicitudes como tareas de MCP (Q114)
+Decisión del usuario del 2026-11-11 (resuelve [Q114](../research/04-handoff-especificador.md#preguntas-abiertas)); el protocolo está en [mcp.md §5.7](mcp.md#57-aprobaciones-como-tareas-extensión-tasks-q114) e issue [0307](../../issues/08-mcp/0307-devolver-las-aprobaciones-como-tareas-mcp.md).
+- **El estado de la tarea es la propia solicitud**: no hay tabla de tareas. El id de la tarea es el `Id` de la solicitud y su estado se deriva de `Status` en cada consulta. `DeliveredAsTask` marca las que se entregaron así (para la auditoría y para que `tasks/get` solo responda por ellas) **(decisión local)**.
+- Approvals no sabe nada de MCP: el adaptador usa `IApprovalsFacade` (`RequestAsync` con `deliverAsTask: true`, `GetForRequesterAsync`, `CancelByRequesterAsync`). `RequestAsync` gana ese parámetro de forma aditiva.
+- La solicitud se confirma en la base de datos antes de devolver la tarea (la consistencia fuerte que pide el SDK a un almacén de tareas), y sus transiciones ya son condicionales e idempotentes en los estados finales.
+- El aislamiento lo da la credencial: en modo sin estado no hay sesión MCP que separe las tareas, así que una tarea solo la ve la credencial que la pidió (la misma regla que `get_approval`).
 
 ## 7. Concurrencia y cambios entre la solicitud y la aprobación
 
@@ -284,7 +311,7 @@ Decisión del usuario (2026-11-11), [ADR-0036](../adr/0036-aprobaciones-ejecutad
 | Evento | Datos | Consumidores |
 |---|---|---|
 | `ApprovalRequested` | ApprovalId, OwnerUserId, Operation, ExpiresAt | E9 (aviso al dueño) |
-| `ApprovalDecided` | ApprovalId, OwnerUserId, Status | E9 |
+| `ApprovalDecided` | ApprovalId, OwnerUserId, Status, DecidedBySuperadmin (aditivo, Q113) | E9 |
 | `ApprovalExpired` | ApprovalId, OwnerUserId | E9 |
 
 ### 9.2 Catálogo de auditoría (`ApprovalsAuditActions`)
@@ -292,7 +319,8 @@ Decisión del usuario (2026-11-11), [ADR-0036](../adr/0036-aprobaciones-ejecutad
 | Acción | Cuándo | Principal |
 |---|---|---|
 | `approvals.request.created` | Alta (`Details`: operación, `paramsHash`, credencial, cliente, `mcpCallId`) | La credencial de IA |
-| `approvals.request.approved` / `approvals.request.rejected` | Decisión | El dueño (Sesión `Pwa`) |
+| `approvals.request.approved` / `approvals.request.rejected` | Decisión (`approved` lleva `Details.reauthenticated`, Q117) | El dueño (Sesión `Pwa`) |
+| `approvals.request.rejected_by_superadmin` | El superadmin rechaza una solicitud ajena (Q113; `Details`: dueño, operación, credencial, cliente) | Superadmin (Sesión `Pwa`) |
 | `approvals.request.executed` / `approvals.request.failed` | Fin de la ejecución (`failureCode`) | El dueño |
 | `approvals.request.cancelled` | Por la credencial o por credencial no vigente (`reason`) | La credencial o Sistema |
 | `approvals.request.expired` / `approvals.request.interrupted` | Trabajos (agregado por pasada) | Sistema |
@@ -308,12 +336,13 @@ Prefijo `/api`, Problem Details con `code`. Todas exigen **Sesión `Pwa`** (`403
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
 | `GET /api/approvals` | `?status=&scope=mine\|all&cursor=` | `200 {items: [ApprovalListItem], nextCursor}` | `403 superadmin_required` (con `all`) |
-| `GET /api/approvals/summary` | - | `200 {pending}` | - |
+| `GET /api/approvals/summary` | - | `200 {pending, rejectedBySuperadmin}` | - |
 | `GET /api/approvals/{id}` | - | `200 ApprovalDetail` + `ETag: "<version>"` | `404 approval_not_found` |
-| `POST /api/approvals/{id}/approve` | `If-Match`, `{paramsHash, viewHash}` | `200 {status, result?, failureCode?, shownOnce?}` + `Cache-Control: no-store` | `403 approval_owner_only`, `404`, `409 approval_params_mismatch`, `409 approval_stale` (con la vista nueva), `409 approval_not_pending`, `409 approval_expired`, `412 approval_version_mismatch`, `428 approval_version_required` |
-| `POST /api/approvals/{id}/reject` | `If-Match` | `204` | `403 approval_owner_only`, `404`, `409 approval_not_pending`, `409 approval_expired`, `412`, `428` |
+| `POST /api/approvals/{id}/approve` | `If-Match`, `{paramsHash, viewHash, reauthProof?}` | `200 {status, result?, failureCode?, shownOnce?}` + `Cache-Control: no-store` | `403 approval_owner_only`, `403 reauthentication_required`, `403 reauthentication_invalid` (con `reason`), `404`, `409 approval_params_mismatch`, `409 approval_stale` (con la vista nueva), `409 approval_not_pending`, `409 approval_expired`, `412 approval_version_mismatch`, `428 approval_version_required` |
+| `POST /api/approvals/{id}/reject` | `If-Match` | `204` | `404`, `409 approval_not_pending`, `409 approval_expired`, `412`, `428` (el superadmin puede rechazar las ajenas, Q113) |
+| `POST /api/approvals/{id}/acknowledge` | - | `204` (idempotente) | `404 approval_not_found` (solo el dueño) |
 
-`ApprovalDetail`: `{id, operation, status, summary, aiText?: [{label, value}], requester: {kind, label, clientId?}, createdAt, expiresAt, decidedAt?, decidedBy?, view: <DescribeAsync>, viewHash, similarInterrupted?: {id, at}, result?, failureCode?, paramsHash, version, canDecide}`. `summary`, `aiText`, `label` y los nombres de `view` son texto plano que la PWA nunca interpreta como HTML; `aiText` se muestra aparte, rotulado «texto proporcionado por la IA» (N5).
+`ApprovalDetail`: `{id, operation, status, summary, aiText?: [{label, value}], requester: {kind, label, clientId?}, createdAt, expiresAt, decidedAt?, decidedBy?: {userName, displayName, isSuperadmin}, rejectedBySuperadmin, view: <DescribeAsync>, viewHash, similarInterrupted?: {id, at}, result?, failureCode?, paramsHash, version, canDecide, canReject, requiresReauthentication}`. `canDecide` es `true` solo para el dueño con la solicitud `Pending`; `canReject`, para el dueño y para el superadmin (Q113); `requiresReauthentication` dice a la PWA que pida la contraseña al aprobar (Q117). `summary`, `aiText`, `label` y los nombres de `view` son texto plano que la PWA nunca interpreta como HTML; `aiText` se muestra aparte, rotulado «texto proporcionado por la IA» (N5).
 
 ## 11. Ajustes
 
@@ -336,7 +365,8 @@ Configuración (sección `Approvals`), validada al arrancar:
 - **Inyección en la bandeja**: el resumen lo genera el servidor con nombres saneados ([mcp.md §5.5](mcp.md#55-textos-de-confirmación-y-resúmenes)); `RequesterLabel` y los nombres se muestran escapados; la PWA no usa `[innerHTML]` (0152).
 - **Secretos**: `ShownOnce` solo en la respuesta de la aprobación, con `Cache-Control: no-store`; nunca en `ResultJson`, en la auditoría ni en los logs.
 - **Confirmación MRTR**: un solo uso aunque se reinicie el proceso (nonce en BD), firma con Data Protection, ligada a tool, parámetros y credencial (§6.6).
-- **Sesiones `Pwa` robadas**: pueden aprobar lo que pida la IA del mismo usuario, pero ya podían hacer lo mismo directamente desde la PWA; no hay escalada ([Q117](../research/04-handoff-especificador.md#preguntas-abiertas): sin reautenticación al aprobar, propuesta aplicada).
+- **Sesiones `Pwa` robadas**: para aprobar una operación sensible (`set_acl`, `issue_token`, `manage_user`, `configure_replication`, y crear o editar Jobs por D1) hace falta además la contraseña, con una prueba de reautenticación de un solo uso ligada a la Sesión y a la solicitud (decisión del usuario del 2026-11-11, resuelve [Q117](../research/04-handoff-especificador.md#preguntas-abiertas); [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)). Las demás aprobaciones no la piden: lo que ejecutan ya lo podía hacer directamente esa Sesión desde la PWA. El segundo factor queda como evolución futura.
+- **Freno de emergencia**: el superadmin puede rechazar las solicitudes de cualquiera sin poder aprobarlas (Q113); rechazar nunca ejecuta nada, se audita y el dueño lo ve en su bandeja.
 
 ## 13. Estrategia de tests (ADR-0017)
 
@@ -345,5 +375,7 @@ Configuración (sección `Approvals`), validada al arrancar:
 | Dominio | Máquina de estados (tabla de transiciones permitidas y prohibidas), caducidad, huella de parámetros (propiedad: dos JSON equivalentes dan el mismo hash; cualquier cambio de valor, otro) | 0269 |
 | Aplicación | Cada caso de uso con fakes: dueño, superadmin, admin, otra credencial; límites; deduplicación; revalidación (cada fila de §7) | 0271–0274 |
 | Integración | Repositorio y transiciones condicionales con PostgreSQL; carreras reales (dos aprobaciones, aprobar y caducar, aprobar y cancelar) con tareas concurrentes; tokens de confirmación con reinicio del proceso | 0270, 0272, 0283 |
-| Contrato MCP | Aprobación de extremo a extremo desde una tool | 0295 |
-| E2E | Bandeja de la PWA | 0297 |
+| Contrato MCP | Aprobación de extremo a extremo desde una tool; solicitudes como tareas con un cliente con Tasks | 0295, 0307 |
+| Aplicación e integración | Reautenticación: prueba ausente, caducada, usada, de otra Sesión o de otra solicitud; catálogo de `RequiresReauthentication` | 0304 |
+| Aplicación e integración | Rechazo del superadmin, aviso al dueño y carrera con la aprobación del dueño | 0305 |
+| E2E | Bandeja de la PWA, contraseña al aprobar y aviso de rechazo del superadmin | 0297, 0306 |

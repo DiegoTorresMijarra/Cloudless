@@ -27,7 +27,7 @@ El **adaptador MCP** (`src/Server/Inbound/DeviceCloud.Mcp`) expone Device Cloud 
 | Avisos de aprobaciones pendientes por Web Push y webhooks | E9 (consume los eventos de Approvals) |
 | Tool `configure_replication` | E10/E11, sobre el mecanismo de aprobación de E8 (§4.5) |
 | Recursos (*resources*) y *prompts* de MCP | No se exponen en E8: solo tools **(decisión local)** |
-| Tareas de larga duración (extensión Tasks) | No se usan en E8: ninguna tool dura más que su tiempo límite; las aprobaciones se consultan por su id ([Q114](../research/04-handoff-especificador.md#preguntas-abiertas), a revisar con S2) |
+| Tareas de larga duración (extensión Tasks) | En E8 solo para las **aprobaciones**: si la petición declara la extensión Tasks en su `_meta`, una tool que acaba en solicitud de aprobación devuelve una tarea (§5.7; decisión del usuario, resuelve [Q114](../research/04-handoff-especificador.md#preguntas-abiertas); lo que depende de los clientes, a revisar con S2). Las tools de larga duración (import, réplica) las deciden E10/E11 |
 
 ### Términos
 
@@ -107,11 +107,11 @@ Decisión del usuario (2026-11-11), registrada en [ADR-0035](../adr/0035-concesi
 - **Registro de clientes** sin DCR (manual por el superadmin, 0032; S2 puede proponer *Client ID Metadata Documents*): si cambia, se revisan 0032, 0260 y 0293 antes de implementarlos.
 - **Soporte real de MRTR** en los clientes: si ningún cliente lo soporta, las destructivas van siempre por aprobación (§5.3); no cambia el diseño.
 - **Versión del SDK** y su forma de servir los metadatos y de devolver `InputRequiredResult`.
-- **Tasks** ([Q114](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- **Tasks** (resuelta [Q114](../research/04-handoff-especificador.md#preguntas-abiertas), §5.7): que los clientes reales declaren la extensión en el `_meta` de cada petición, cómo muestran una tarea en `working` y con qué frecuencia consultan; y la API exacta de `CallToolWithAlternateHandler` y de los *handlers* de `tasks/*` en la versión del SDK.
 - **Envío de `resource`** por los clientes reales: si alguno no lo envía, `invalid_target`; no se relaja la audiencia sin preguntar.
 - **Clientes reales** (revisión del PR #18, N12; lista de comprobación de 0003 y 0299):
   - clientes nativos con *loopback* y **puerto aleatorio** (RFC 8252 §7.3): la `redirect_uri` registrada `http://127.0.0.1/…` tiene que aceptar cualquier puerto, como ya dice E1 (0032);
-  - el **conector de claude.ai**: `client_id` y **secreto** introducidos a mano, *callback* `https://claude.ai/api/mcp/auth_callback` y servidor alcanzable desde Internet (perfil 3 de ADR-0018). E1 solo admite clientes públicos sin secreto: si el conector exige un cliente confidencial, hace falta decidirlo ([Q118](../research/04-handoff-especificador.md#preguntas-abiertas));
+  - el **conector de claude.ai**: `client_id` y **secreto** introducidos a mano, *callback* `https://claude.ai/api/mcp/auth_callback` y servidor alcanzable desde Internet (perfil 3 de ADR-0018). Resuelto por el usuario ([Q118](../research/04-handoff-especificador.md#preguntas-abiertas), 2026-11-11): el superadmin puede registrar **clientes confidenciales** con secreto generado por el servidor, mostrado una vez y guardado solo como hash, `client_secret_basic` o `client_secret_post` y PKCE obligatorio ([identity.md §15.9](identity.md#159-clientes-oauth-confidenciales-q118), 0308); S2 y 0299 comprueban que el conector completa el flujo;
   - ***Client ID Metadata Documents*** como alternativa al registro manual, a valorar con S2.
 - Cualquier desmentido de S2 sobre lo especificado aquí se registra en un **ADR nuevo**; ADR-0009, ADR-0035 y ADR-0036 no se editan para cambiar su decisión.
 
@@ -131,7 +131,7 @@ Todos los identificadores de Nodo de los argumentos siguen la regla del `404` (�
 | `search_files` | sí/no/sí | `nodeId`, `query`, `cursor?`, `limit?` (≤ 50) | Búsqueda de [storage.md §12.3](storage.md#123-búsqueda-por-nombre) | `read` sobre `nodeId` | `node_not_found`, `search_query_too_short`, `search_query_too_long`, `invalid_cursor`, `rate_limited` |
 | `list_versions` | sí/no/sí | `nodeId` | `ListVersions` | `history` | `node_not_found`, `not_a_file`, `node_action_denied` |
 | `storage_usage` | sí/no/sí | - | `GetMyStorage` reducido: solo uso, reserva y cuota del usuario, **sin** la lista de Espacios **(decisión local: minimizar lo que ve un alcance parcial)** | Cualquier credencial (datos de su dueño) | - |
-| `read_text` | sí/no/sí | `nodeId`, `versionId?` | `ReadTextContent` (Storage, nuevo, §6.1) | `read` (actual) o `history` (anterior) | `node_not_found`, `version_not_found`, `not_a_file`, `not_text`, `content_too_large`, `blob_missing`, `rate_limited` |
+| `read_text` | sí/no/sí | `nodeId`, `versionId?`, `offset?` (por defecto 0), `length?` (4 KiB–1 MiB, por defecto 1 MiB), `expectedVersionId?` | `ReadTextContent` (Storage, nuevo, §6.1) | `read` (actual) o `history` (anterior) | `node_not_found`, `version_not_found`, `not_a_file`, `not_text`, `offset_out_of_range`, `version_changed`, `invalid_arguments`, `blob_missing`, `rate_limited` |
 | `get_metadata` | sí/no/sí | `nodeId`, `versionId?`, `includeLocation?` (por defecto `false`) | `GetFileMetadata` (Storage, nuevo, §6.2) | `read` o `history` | `node_not_found`, `version_not_found`, `not_a_file`, `rate_limited` |
 | `backup_status` | sí/no/sí | `deviceId?` | `GetBackupOverview` (Backup, nuevo, [backup.md §17.1](backup.md#171-lectura-y-ejecutar-ahora-desde-una-ia)) | Dueño del Dispositivo y `read` sobre su `DeviceRoot` dentro del alcance | `device_not_found` |
 | `list_backup_runs` | sí/no/sí | `jobId`, `cursor?` | `ListRuns` | Igual, sobre el `DeviceRoot` del Job | `job_not_found` |
@@ -143,7 +143,7 @@ Todos los identificadores de Nodo de los argumentos siguen la regla del `404` (�
 | Tool | L/D/I | Argumentos | Caso de uso | Permiso | Confirmación | Errores |
 |---|---|---|---|---|---|---|
 | `create_folder` | no/no/no | `parentId`, `name` | `CreateFolder` | `write` sobre el padre | - | `node_not_found`, `parent_not_folder`, `node_in_trash`, `invalid_name`, `name_conflict`, `max_depth_exceeded`, `node_action_denied` |
-| `move_node` | no/**sí**/no | `nodeId`, `newParentId?`, `newName?` | `MoveNode` / `RenameNode` **solo dentro del mismo Espacio** ([Q110](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada) | `move` sobre el Nodo y `write` sobre el destino | **2 capas** si en el destino hay principales con `read` que no lo tenían sobre el origen (§5.6, U5) | los de `MoveNode` y `cross_space_move_not_allowed` |
+| `move_node` | no/**sí**/no | `nodeId`, `newParentId?`, `newName?` | `MoveNode` / `RenameNode` **solo dentro del mismo Espacio** ([Q110](../research/04-handoff-especificador.md#preguntas-abiertas), confirmada por el usuario) | `move` sobre el Nodo y `write` sobre el destino | **2 capas** si en el destino hay principales con `read` que no lo tenían sobre el origen (§5.6, U5) | los de `MoveNode` y `cross_space_move_not_allowed` |
 | `restore_version` | no/**sí**/no | `nodeId`, `versionId` | `RestoreVersion` | `restore` | **2 capas** si la Versión nueva haría que la retención expulsara alguna Versión (§5.1, U2) | `version_not_found`, `version_already_current`, `quota_exceeded`, `node_in_trash` |
 | `restore_from_trash` | no/no/no | `nodeId`, `newName?` | `RestoreFromTrash` | `restore` y `write` sobre el padre original | - | los de `RestoreFromTrash` |
 | `write_file` | no/**sí**/no | `parentId`, `name`, `content`, `encoding` (`utf8` \| `base64`), `onConflict` (`fail` por defecto \| `new_version` \| `keep_both`) | `WriteInlineFile` (Storage, nuevo, §6.3) | `write` sobre el padre y, con `new_version`, `write` sobre el `File` (D5). **Nunca dentro de un `DeviceRoot`** (U4) | **2 capas** si `new_version` reemplaza la actual de un `File` con el versionado desactivado o haría que la retención expulsara alguna Versión (U2) | `name_conflict`, `content_too_large`, `invalid_content`, `quota_exceeded`, `node_in_trash`, `invalid_name`, `node_action_denied`, `device_root_read_only_for_ai`, `rate_limited` |
@@ -163,7 +163,7 @@ Todos los identificadores de Nodo de los argumentos siguen la regla del `404` (�
 ### 4.4 Backup (decisión del usuario)
 - La IA **consulta** Jobs, Ejecuciones e informes (`backup_status`, `list_backup_runs`, `get_backup_run`) y puede pedir **«ejecutar ahora»** (`run_backup_job`) sin aprobación.
 - **Crear, editar y borrar Jobs** pasa por aprobación del dueño (§4.5), coherente con [Q74](../research/04-handoff-especificador.md#preguntas-abiertas).
-- **Cancelar Ejecuciones**: solo por aprobación (`cancel_backup_run`). **Confirmar o rechazar borrados masivos**: no se expone a la IA; ve el contador `deletionPending` y la remite a la PWA. Opción conservadora elegida por el agente ([Q109](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- **Cancelar Ejecuciones**: solo por aprobación del dueño (`cancel_backup_run`). **Confirmar o rechazar borrados masivos**: no se expone a la IA; ve el contador `deletionPending` y la remite a la PWA. Opción conservadora elegida por el agente y **confirmada por el usuario** el 2026-11-11 ([Q109](../research/04-handoff-especificador.md#preguntas-abiertas)).
 - A la IA nunca se le devuelve `clientPath` (rutas locales del equipo) ni la lista de rutas de un borrado masivo **(decisión local: minimización)**; sí los nombres de los orígenes y las rutas relativas de las incidencias, como dato no confiable.
 - Solo Dispositivos del **dueño** de la credencial (Q74): los de otros usuarios responden `device_not_found` / `job_not_found` / `run_not_found`, aunque el dueño sea su admin gestor o el superadmin (sin Sesión `Pwa` no hay lectura de gestor).
 
@@ -174,11 +174,13 @@ La tool **nunca** ejecuta: valida con el principal de la IA, crea una solicitud 
 |---|---|---|---|---|---|
 | `set_acl` | no/sí/no | `nodeId`, `principal: {type: user\|group, name}`, `allow[]`, `deny[]` o `remove: true` | `authorization.set_ace` / `authorization.remove_ace` (Authorization) | `nodeId` en el alcance y con `read`; acciones del catálogo; el principal **no** se resuelve para la IA (no le revela si existe) | `SetAce` / `RemoveAce` con el `share` limitado (ADR-0023). El detalle de la PWA muestra al aprobador el `userName` y el `displayName` resueltos (o «no existe») y destaca `share` y `admin` si están en `allow` (N5) |
 | `issue_token` | no/no/no | `name`, `kind` (`ai` por defecto \| `api_key`), `scopeNodeIds[]`, `scopeActions[]`, `expiresAt`, `requireOutOfBandApproval?` | `identity.issue_token` (Identity) | Cada Nodo en el alcance de la IA y con `read`; acciones ⊆ `ScopeActions` de la IA (`scope_exceeds_requester`); sin acciones sensibles; `expiresAt` ≤ la caducidad de la credencial que pide (un Token: su `ExpiresAt`; una concesión: el máximo de E1, `ApiTokenMaxLifetime`) (`expiration_exceeds_requester`) (N3) | `IssueToken` (valida `token.issue`, Q24). El **secreto solo lo ve el aprobador**, una vez. Con `kind = api_key`, el resumen avisa de forma explícita: «Esta API key valdrá en la API REST, donde nada pide confirmación; no vale en MCP» (U1, N3) |
-| `manage_user` | no/sí/no | `operation` (`create` \| `deactivate` \| `reactivate` \| `unlock` \| `update_profile`), `userName`, `displayName?` | `identity.manage_user` (Identity) | El dueño tiene rol `admin` o `superadmin` (si no, `user_management_not_allowed`); `create` solo con rol `user`; no se comprueba si el usuario existe | `CreateUser`, `DeactivateUser`, `ReactivateUser`, `UnlockUser`, `UpdateUserProfile`. El enlace de la Invitación solo lo ve el aprobador ([Q111](../research/04-handoff-especificador.md#preguntas-abiertas): sin cambio de rol ni restablecimiento de contraseña) |
+| `manage_user` | no/sí/no | `operation` (`create` \| `deactivate` \| `reactivate` \| `unlock` \| `update_profile`), `userName`, `displayName?` | `identity.manage_user` (Identity) | El dueño tiene rol `admin` o `superadmin` (si no, `user_management_not_allowed`); `create` solo con rol `user`; no se comprueba si el usuario existe | `CreateUser`, `DeactivateUser`, `ReactivateUser`, `UnlockUser`, `UpdateUserProfile`. El enlace de la Invitación solo lo ve el aprobador ([Q111](../research/04-handoff-especificador.md#preguntas-abiertas), confirmada por el usuario: sin cambio de rol ni restablecimiento de contraseña) |
 | `create_backup_job` | no/no/no | los de `POST /api/backup/jobs` | `backup.create_job` (Backup) | Dispositivo del dueño; `targetFolderId` en el alcance con `read` | `CreateJob` (Q72, Q73, Q100). El resumen destaca «La IA que lo pide podrá leer lo que copie este Job» si el destino está en su alcance, y avisa de los orígenes con rutas conocidas como sensibles ([backup.md §17.2](backup.md#172-operaciones-aprobables-de-backup), N4) |
 | `update_backup_job` | no/sí/no | `jobId`, `revision`, cambios, `enabled?` | `backup.update_job` (Backup) | Job de un Dispositivo del dueño, `DeviceRoot` en el alcance; destino nuevo en el alcance | `UpdateJob` con `enabled` en el mismo caso de uso (una sola transacción, N7); los mismos avisos que `create_backup_job` |
 | `delete_backup_job` | no/sí/no | `jobId` | `backup.delete_job` (Backup) | Igual | `DeleteJob` |
 | `cancel_backup_run` | no/sí/no | `runId` | `backup.cancel_run` (Backup) | Ejecución de un Dispositivo del dueño, `DeviceRoot` en el alcance | `CancelRun` como propietario |
+
+**Reautenticación** (decisión del usuario del 2026-11-11, resuelve [Q117](../research/04-handoff-especificador.md#preguntas-abiertas); [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)): aprobar `set_acl`, `issue_token`, `manage_user`, `configure_replication` (cuando exista), `create_backup_job` y `update_backup_job` (estas dos, decisión del usuario del 2026-11-11 en la revisión del PR #19, D1) pide al dueño su contraseña otra vez ([approvals.md §6.2](approvals.md#62-aprobar)); `delete_backup_job` y `cancel_backup_run` no la piden. Para la IA no cambia nada: recibe `approval_required` (o una tarea, §5.7) como siempre.
 
 **`configure_replication`** (ADR-0024): la tool la añaden **E10/E11**. E8 deja preparado el mecanismo: una operación aprobable más (`replication.configure`) registrada por el módulo Replication con [`IApprovalOperation`](approvals.md#32-operaciones-aprobables), sin cambios en Approvals ni en el adaptador; y un test de catálogo (0291) que falla si una tool sensible (`manage_user`, `set_acl`, `issue_token`, `configure_replication` o cualquiera marcada `ApprovalOnly`) tiene un camino de ejecución directa.
 
@@ -186,6 +188,7 @@ La tool **nunca** ejecuta: valida con el principal de la IA, crea una solicitud 
 - `get_approval(approvalId)` devuelve `{approvalId, operation, status, createdAt, expiresAt, decidedAt?, result?, failureCode?}`; `result` es el resultado **redactado** (sin secretos). Solo de la misma credencial (el mismo Token, o la misma concesión de la conexión); si no, `approval_not_found`.
 - `cancel_approval(approvalId)`: la credencial retira su solicitud `Pending`.
 - No hay tool para listar todas las solicitudes del usuario **(decisión local: una IA solo conoce las suyas)**.
+- Si la petición que creó la solicitud declaraba la extensión Tasks, la misma información llega por `tasks/get` y la retirada por `tasks/cancel` (§5.7); `get_approval` y `cancel_approval` siguen disponibles para todos los clientes.
 
 ## 5. Confirmación de las acciones destructivas
 
@@ -223,6 +226,7 @@ Resultado sin error (`isError = false`) **(decisión local: no es un fallo, es e
 ```
 - Si ya hay una solicitud `Pending` de la misma credencial con la misma operación y el mismo hash de parámetros, se devuelve esa (deduplicación, [approvals.md §6.1](approvals.md#61-solicitar)).
 - Límites de solicitudes pendientes → `too_many_pending_approvals` con `retryAfterSeconds`.
+- Si la petición declara la extensión Tasks en su `_meta`, en lugar de esta respuesta recibe una tarea (§5.7).
 
 ### 5.5 Textos de confirmación y resúmenes
 Los genera el servidor desde plantillas en español, nunca la IA (decisión de ADR-0009: escapar y truncar):
@@ -242,18 +246,55 @@ Decisión del usuario (2026-11-11, revisión del PR #18): si mover o escribir ll
   Con lectores nuevos, confirmación en dos capas. El texto MRTR dice cuántas personas ganarían acceso, sin nombres (no revela el directorio a la IA, que también puede leer ese texto); el detalle de la aprobación en la PWA lista los nombres saneados, como mucho 20 y «y N más».
 - **`write_file`**: el servidor no puede saber de forma fiable que el contenido procede de una carpeta menos compartida que la IA leyó antes: MCP es sin estado, no ve la conversación, una credencial puede servir a varias conversaciones y el contenido puede llegar por nombres, metadatos o el propio modelo. **No se intenta adivinar** (riesgo aceptado, documentado en §11): `write_file` no hace el cálculo de lectores nuevos. Lo acotan el alcance de la credencial (la IA solo escribe donde se le concedió) y la auditoría de las lecturas y escrituras de cada llamada.
 
+### 5.7 Aprobaciones como tareas (extensión Tasks, Q114)
+Decisión del usuario del 2026-11-11 (resuelve [Q114](../research/04-handoff-especificador.md#preguntas-abiertas)): si la **petición** declara la extensión **Tasks** (`io.modelcontextprotocol/tasks`), una tool que acaba en una solicitud de aprobación devuelve una **tarea** que se completa al aprobar, rechazar o caducar. Si la petición no la declara, nada cambia: `approval_required` y `get_approval` (§5.4, §4.6). Lo implementa [0307](../../issues/08-mcp/0307-devolver-las-aprobaciones-como-tareas-mcp.md); el estado vive en Approvals ([approvals.md §6.7](approvals.md#67-solicitudes-como-tareas-de-mcp-q114)).
+
+**Lo que ofrece el SDK** (documentación de `ModelContextProtocol` consultada el 2026-11-11, **a revisar con S2** con la versión que fije 0003): el paquete de la extensión (`ModelContextProtocol.Extensions.Tasks`) se activa con `WithTasks(IMcpTaskStore)`, que conecta `tasks/get`, `tasks/update` y `tasks/cancel` al almacén y anuncia la extensión en las capacidades. El SDK trae `InMemoryMcpTaskStore` solo para desarrollo; en modo **sin estado** pide que el almacén sea **único y compartido** entre peticiones (o externo), con consistencia fuerte al crear, transiciones finales idempotentes, y **sin aislamiento por sesión** (no hay `Mcp-Session-Id`). Estados de una tarea: `working`, `input_required`, `completed`, `cancelled` y `failed`; un resultado de tool con `isError` termina como `completed`, y `failed` queda para los errores JSON-RPC. Por defecto, `WithTasks` lleva **cualquier** tool a segundo plano cuando el cliente la pide como tarea. La alternativa del SDK es `CallToolWithAlternateHandler`, que en cada llamada elige entre un `CallToolResult` inmediato y un `CreateTaskResult` (excluyente con `WithTasks`; entonces el servidor sirve él mismo `tasks/get`, `tasks/update` y `tasks/cancel`).
+
+**Especificación 2026-07-28 (SEP-2663)** (revisión del PR #19, B2): **decide el servidor**. El cliente declara la extensión **en cada petición**, en `_meta["io.modelcontextprotocol/clientCapabilities"].extensions`; el servidor **no debe** devolver `CreateTaskResult` a una petición que no la declare (el SDK lo hace cumplir). No hay declaración por tool ni memoria entre peticiones: lo que declaró una petición anterior no cuenta.
+
+**Lo que hace Device Cloud**:
+- **Cuándo hay tarea**: solo si **la petición** declara la extensión en su `_meta` **y** la tool acaba en una solicitud de aprobación: las de §4.5 y las de dos capas cuando van por aprobación (sin MRTR o con «exigir aprobación fuera de banda»). Todas las demás llamadas, incluidas las de dos capas que van por MRTR, responden **siempre de forma síncrona**, aunque la petición declare Tasks. Nunca se ejecuta una tool en segundo plano: no hay tools largas en E8 **(decisión local)**.
+- **Validar antes de crear**: la tool autoriza y llama a `PrepareAsync` con el principal de la IA antes de devolver la tarea; un error (`node_not_found`, `too_many_pending_approvals`…) llega como resultado normal de la tool, sin tarea.
+- **Id y estado**: el id de la tarea es el `approvalId`. Correspondencia (**decisión local**):
+
+  | Solicitud | Tarea |
+  |---|---|
+  | `Pending`, `Executing` | `working`, con `statusMessage` = el mensaje de §5.4 y `approvalUrl` en `_meta` |
+  | `Succeeded` | `completed`, con el resultado **redactado** de `get_approval` como resultado de la tool |
+  | `Failed`, `Interrupted` | `completed` con `isError = true` y `code = execution_failed` (con `failureCode`) o `approval_interrupted` |
+  | `Rejected`, `Expired` | `completed` con `isError = true` y `code = approval_rejected` o `approval_expired` |
+  | `Cancelled` | `cancelled` |
+
+  No se usa `input_required`: en la extensión significa que el **cliente** tiene que responder con `tasks/update`, y aquí quien responde es el dueño en la PWA, fuera de la conversación **(decisión local; a revisar con S2 si algún cliente real solo avisa al humano con `input_required`)**.
+- **`tasks/get`**: lo responde `GetForRequesterAsync`; solo la credencial que la pidió (el mismo Token o la misma concesión; otra concesión del mismo usuario no la ve). El resultado es el redactado: nunca el secreto de un Token emitido ni el enlace de una Invitación. Una tarea de otra credencial, o un id que no es de una solicitud entregada como tarea, responde igual que una que no existe (regla del `404`). Sugiere `pollInterval` = `Mcp:Tasks:PollInterval` (10 s, **propuesta local**) y su `ttl` es el tiempo que se conserva la solicitud (`Approvals:RetentionDays`).
+- **`tasks/cancel`**: `CancelByRequesterAsync`: una `Pending` pasa a `Cancelled`; en otro estado, error de tarea no cancelable con `code = approval_not_pending` y la solicitud no cambia (la forma exacta del error JSON-RPC, **a revisar con S2**).
+- **`tasks/update`**: no se usa (no hay `inputRequests`); responde error. `tasks/list` no se ofrece (una IA solo conoce sus solicitudes).
+- **Mecanismo** (revisión del PR #19, B2; la API exacta, **a revisar con S2** con la versión que fije 0003): `CallToolWithAlternateHandler`, que devuelve el `CreateTaskResult` solo cuando se cumplen las dos condiciones, y *handlers* propios de `tasks/get` y `tasks/cancel` (y `tasks/update` con error) que delegan en `IApprovalsFacade`. **No** se usa `WithTasks`, porque llevaría cualquier tool a segundo plano, ni `InMemoryMcpTaskStore`; no se guarda nada en memoria entre peticiones.
+- **Límites y auditoría**: `tasks/get` cuenta en `RequestsPerMinute`, no como tool cara, y no se audita (solo métricas), como `tools/list`; la llamada que crea la tarea se audita en `mcp.tool.called` con `outcome = approval_requested` y `asTask: true`; la retirada se audita en Approvals (`approvals.request.cancelled`).
+
 ## 6. Contenido
 
 ### 6.1 `read_text` (decisión del usuario)
 - Solo **texto**: el tipo se decide por los **bytes** del Blob, no por el nombre: UTF-8 válido (con o sin BOM) o UTF-16 con BOM, sin bytes nulos fuera de UTF-16 y sin coincidir con ninguna firma binaria de la lista de E5 ([storage.md §12.4](storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga)) **(decisión local)**. Si no, `not_text`.
-- Hasta **1 MiB** (`Mcp:ReadText:MaxBytes`, **propuesta local** del usuario). Un fichero mayor → `content_too_large` con `{size, maxBytes}`, sin devolver una parte ([Q116](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada).
-- Lee con `IBlobStore.OpenReadAsync` como mucho `MaxBytes + 1` bytes (nunca el fichero entero si es mayor) y devuelve el texto como **dato no confiable** (§7.2), con `{nodeId, versionId, size, encoding}`.
+- **Por tramos** (decisión del usuario del 2026-11-11, resuelve [Q116](../research/04-handoff-especificador.md#preguntas-abiertas)): `offset` y `length` en **bytes** del contenido del Blob (BOM incluido). Por defecto `offset = 0` y `length = Mcp:ReadText:MaxBytes` (**1 MiB**, **propuesta local** del usuario); `length` entre 4 KiB y `MaxBytes` (si no, `invalid_arguments`); un `offset` negativo o que no sea un entero también da `invalid_arguments` (revisión del PR #19, N2). El mínimo de 4 KiB garantiza que todo tramo contiene al menos un carácter completo y que la lectura encadenada siempre avanza **(decisión local)**. Ya no hay `content_too_large`: un fichero mayor se lee desde el principio y la respuesta dice que hay más.
+- **Respuesta**: el texto como **dato no confiable** (§7.2) y `{nodeId, versionId, encoding, size, offset, endOffset, hasMore, nextOffset?}`: `size` es el tamaño total del fichero; `offset` y `endOffset` (exclusivo) delimitan los bytes realmente devueltos tras ajustar los cortes; `hasMore = endOffset < size`; con `hasMore`, `nextOffset = endOffset`. Leer de nuevo con `offset = nextOffset` continúa sin perder ni repetir caracteres.
+- **Versión esperada** (decisión del usuario del 2026-11-11, revisión del PR #19, D4/N1): argumento opcional `expectedVersionId`. La IA pasa en cada tramo siguiente el `versionId` que recibió en el primero; si la Versión actual del `File` ya no es esa (alguien subió otra entre tramos), la tool responde `version_changed` con `{versionId, size}` de la actual, sin devolver texto, y la IA vuelve a empezar desde `offset = 0`. Así nunca se mezclan tramos de dos Versiones. No hace falta ningún permiso nuevo (`read`, como siempre). Con `versionId` explícito no aplica: una Versión concreta no cambia.
+- **Cortes en un límite de carácter válido** (**decisión del agente**): la codificación se decide por la **cabecera** del fichero (BOM y firmas binarias del detector de E5, que lee siempre los primeros bytes aunque el tramo empiece más adelante), no por el tramo.
+  - UTF-8: el **inicio** avanza, si cae en un byte de continuación (`10xxxxxx`) o dentro del BOM, hasta el siguiente byte inicial (como mucho 3 bytes; más de 3 continuaciones seguidas → `not_text`). El **final**, si no es el final del fichero, retrocede hasta antes de la última secuencia multibyte incompleta. Así cada tramo es UTF-8 válido por sí mismo.
+  - UTF-16 con BOM: el inicio se alinea al siguiente par de bytes desde el BOM y salta un sustituto bajo (`DC00`–`DFFF`) huérfano; el final se alinea hacia abajo y no corta un par sustituto (deja fuera un sustituto alto `D800`–`DBFF` final).
+  - El tramo se valida entero (UTF-8 válido y sin bytes nulos, o UTF-16 bien formado); si no, `not_text`, aunque el principio del fichero fuera texto.
+- **`offset` fuera del fichero**: `offset ≥ size` con `size > 0` → `offset_out_of_range` con `{size}`. Un fichero vacío con `offset = 0` devuelve texto vacío y `hasMore = false`.
+- Lee con `IBlobStore.OpenReadAsync` y un **rango**: la cabecera del detector y, del tramo, como mucho `length + 3` bytes (para poder ajustar el final); nunca el fichero entero.
+- **Coste** (decisión del usuario): cada tramo es una llamada cara (`ExpensiveCallsPerMinute`) y sus bytes cuentan en `Mcp:ReadText:MaxBytesPerHourPerCredential` (64 MiB por hora, **propuesta local**), §8.
+- **Reserva del presupuesto** (revisión del PR #19, N2; **decisión del agente**): antes de leer, la tool **reserva `length` de forma atómica** en la ventana de la credencial; si no queda bastante, `rate_limited` con `retryAfterSeconds` sin leer nada. Al terminar **devuelve la diferencia** entre lo reservado y los bytes realmente devueltos (también si la llamada falla). Se elige reservar y devolver en lugar de recortar `length` a lo que quede porque: las llamadas concurrentes de una credencial (hasta 4) no pueden pasarse del presupuesto; la IA recibe exactamente el tramo que pidió o un error claro, en vez de tramos más cortos sin explicación; y puede reintentar con un `length` menor.
+- **Auditoría**: cada tramo cuenta como una lectura: `mcp.tool.called` registra `offset` y `bytesRead` (§9), y el `NodeId` y la Versión leídos.
 - Versión anterior: `history` (como `DownloadContent`).
 
 ### 6.2 `get_metadata` (decisión del usuario)
 - Siempre: Nodo (`id`, `kind`, `name`, `path` recortada), Versión (`versionId`, `size`, `sha256`, `sourceMTime`, `uploadedAt`, autor como tipo y nombre visible), tipo deducido de los bytes, y en imágenes, ancho y alto (SkiaSharp, ya aprobado en Q41).
 - **EXIF** de las imágenes (fecha de captura, cámara, orientación, exposición…) **sin la ubicación GPS** salvo `includeLocation: true` explícito; con él, latitud, longitud y altitud. Se audita `includeLocation` en `mcp.tool.called` **(decisión local)**.
-- La lectura de EXIF necesita una biblioteca; [Q108](../research/04-handoff-especificador.md#preguntas-abiertas) propone `MetadataExtractor` (Apache-2.0). **Propuesta aplicada**: sin dependencia nueva hasta que el usuario la apruebe; el puerto `IImageMetadataReader` existe con un adaptador que devuelve `exif: null, exifStatus: "unavailable"` (0278) y el adaptador real es el issue 0279.
+- La lectura de EXIF usa **`MetadataExtractor`** (Apache-2.0), aprobada por el usuario el 2026-11-11 ([Q108](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta), **solo** en `Storage.Infrastructure` detrás del puerto `IImageMetadataReader` ([storage.md §14.2](storage.md#142-exif-q108)). 0278 crea el puerto con un adaptador nulo (`exif: null, exifStatus: "unavailable"`) y 0279, el adaptador real, que ya no espera a ninguna respuesta.
 - Los valores de texto del EXIF (modelo, comentario, autor) son datos no confiables y se sanean como los nombres.
 
 ### 6.3 `write_file` (decisión del usuario)
@@ -300,7 +341,9 @@ Límites por **credencial** (Token, o conexión = usuario + cliente, para que ab
 | `Mcp:MaxRequestBodyBytes` | 16 MiB | 1–64 MiB | `413` HTTP |
 | `Mcp:RateLimit:UnauthorizedPerMinutePerAddress` | 30 por dirección de origen | 5–1000 | Respuestas `401` de `/mcp`: al superarlo, `429` con `Retry-After` antes de validar la credencial. Misma partición por dirección que los límites de E1 (IPv4 completa, IPv6 /64, `ForwardedHeaders` de confianza; [identity.md §9](identity.md#9-seguridad)) y el mismo *rate limiter* (revisión del PR #18, N14) |
 | `Mcp:SharingDelta:MaxPrincipals` | 200 | 10–5000 | Candidatos examinados para los lectores nuevos de `move_node` (§5.6) |
-| `Mcp:ReadText:MaxBytes` / `Mcp:WriteFile:MaxBytes` | 1 MiB / 10 MiB | 64 KiB–8 MiB / 1–64 MiB | Decisión del usuario (cifras: propuesta local) |
+| `Mcp:ReadText:MaxBytes` / `Mcp:WriteFile:MaxBytes` | 1 MiB / 10 MiB | 64 KiB–8 MiB / 1–64 MiB | Decisión del usuario (cifras: propuesta local). `MaxBytes` de `read_text` es el tamaño máximo de un **tramo** (Q116) |
+| `Mcp:ReadText:MaxBytesPerHourPerCredential` | 64 MiB | 1 MiB–1 GiB | Bytes devueltos por `read_text` en una hora por credencial (Q116): `rate_limited` con `retryAfterSeconds` |
+| `Mcp:Tasks:PollInterval` | 10 s | 2–60 s | `pollInterval` sugerido en las tareas de aprobación (Q114, §5.7) |
 
 - Las búsquedas usan además `SearchMaxScan` y los listados `ListFilterMaxScan` de E5; `limit` se acota (§4.1).
 - Las solicitudes de aprobación tienen sus propios límites ([approvals.md §11](approvals.md#11-ajustes)).
@@ -313,7 +356,7 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 
 | Acción | Cuándo | Principal | `Details` |
 |---|---|---|---|
-| `mcp.tool.called` | Toda llamada a `tools/call`, una entrada por llamada (no se agrega) | Token, o usuario con `client` | `tool`, `outcome` (`succeeded`, `failed`, `denied`, `confirmation_requested`, `approval_requested`, `cancelled_by_user`), `code?`, `durationMs`, `paramsHash`, `client?`, `tokenId?`, `sessionId?`, `approvalId?`, `includeLocation?`; `NodeId` = el objetivo principal. **Nunca** el contenido de `write_file` ni los argumentos completos |
+| `mcp.tool.called` | Toda llamada a `tools/call`, una entrada por llamada (no se agrega) | Token, o usuario con `client` | `tool`, `outcome` (`succeeded`, `failed`, `denied`, `confirmation_requested`, `approval_requested`, `cancelled_by_user`), `code?`, `durationMs`, `paramsHash`, `client?`, `tokenId?`, `sessionId?`, `approvalId?`, `includeLocation?`, `asTask?` (Q114), `offset?` y `bytesRead?` (`read_text`, Q116); `NodeId` = el objetivo principal. **Nunca** el contenido de `write_file` ni los argumentos completos |
 | `mcp.access.denied` | `401` en `/mcp` con credencial (agregado, §8.3 de authorization.md) | La credencial si se pudo identificar; si no, `Anonymous` | `reason` (`invalid_token`, `token_kind_not_allowed`, `wrong_audience`, `no_grant`, `user_inactive`) |
 | `mcp.rate_limited` | Límite superado (agregado) | La credencial | `limit` |
 | `mcp.confirmation.rejected` | Token de confirmación inválido, reutilizado o de otros argumentos | La credencial | `reason` |
@@ -346,6 +389,8 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 | **Escalada por aprobación**: el aprobador tiene más permisos que la IA | Solo aprueba el dueño de la credencial; los objetivos tienen que estar en el alcance de la IA y serle legibles al pedir y al aprobar; `issue_token` no puede pedir más alcance que el de la IA ([ADR-0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md)) | 0272, 0288, 0296 |
 | **Solicitud manipulada** entre la petición y la aprobación (TOCTOU) | Parámetros inmutables con hash canónico; el aprobador envía el hash que vio y la versión; huella de los objetivos comprobada al ejecutar; credencial vigente | 0272, 0296 |
 | **Reutilización del token de confirmación** | Firma, caducidad de 5 min, nonce de un solo uso guardado en BD, ligado a tool, hash de argumentos y credencial | 0283, 0296 |
+| **Sesión `Pwa` robada** que aprueba lo que pide una IA | Las operaciones sensibles, y crear o editar Jobs (D1), exigen reautenticación con la contraseña al aprobar (Q117, [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)); el superadmin puede rechazar solicitudes ajenas como freno de emergencia (Q113) | 0304, 0305 |
+| **Lectura masiva** de ficheros grandes por tramos | Presupuesto de bytes de `read_text` por hora y credencial con reserva atómica (N2), cada tramo como llamada cara y auditado (Q116); `expectedVersionId` evita mezclar tramos de dos Versiones (D4) | 0277, 0296 |
 | **DoS** por tools caras | Límites por credencial y por usuario, concurrencia, presupuesto de escritura, tamaños de lectura y escritura, tiempo límite, límites de examen de E5, límite de solicitudes pendientes (§8) | 0266, 0296 |
 | **Fuga de datos** de otros usuarios | Todo pasa por los casos de uso con filtrado por `read` y migas recortadas; `storage_usage` sin lista de Espacios; backup solo del dueño y sin `clientPath`; `set_acl` y `manage_user` no resuelven principales al pedir; secretos solo al aprobador | 0275, 0280, 0296 |
 | **`404` frente a `403`** (Q90) | Traductor común para todos los identificadores de los argumentos (§7.1) | 0268, 0296 |
@@ -360,7 +405,8 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 | Arquitectura | Reglas de §2.2; ninguna tool `ApprovalOnly` con ejecución directa | `tests/Architecture.Tests` (0264, 0291) |
 | Unidad | `DisplayText.Sanitize` (tabla con controles, bidi, anchura cero, emojis compuestos, truncado por grafemas); detección de texto por bytes; envoltorio de datos no confiables (propiedad: ningún contenido cierra el bloque); traductor de errores (tabla `404`/`403`) | `tests/Unit` |
 | Aplicación | Cada caso de uso nuevo con fakes (camino feliz, cada error, permiso denegado, auditoría) | `tests/Unit` |
-| **Contrato MCP** | Cliente MCP del SDK contra el servidor en contenedor (Testcontainers): `tools/list` con anotaciones (instantánea), cada tool con Token y con Sesión `OAuthClient`, alcance, `404`/`403`, MRTR completo, aprobación de extremo a extremo, `401` con `resource_metadata`, audiencia | `tests/Contracts` (0295) |
+| **Contrato MCP** | Cliente MCP del SDK contra el servidor en contenedor (Testcontainers): `tools/list` con anotaciones (instantánea), cada tool con Token y con Sesión `OAuthClient`, alcance, `404`/`403`, MRTR completo, aprobación de extremo a extremo, `401` con `resource_metadata`, audiencia; aprobaciones como tareas con un cliente que anuncia Tasks | `tests/Contracts` (0295, 0307) |
+| Unidad | Cortes de los tramos de `read_text` (propiedad: concatenar los tramos encadenados reproduce el texto entero, para cualquier `length` y cualquier mezcla de caracteres de 1 a 4 bytes, y de pares sustitutos en UTF-16) | `tests/Unit` (0277) |
 | Integración | Autenticación y audiencias con OpenIddict y PostgreSQL; límites; auditoría | `tests/Integration` |
 | Seguridad | §11 entera | `tests/Integration` (0296) |
 | E2E | Consentimiento, bandeja de aprobaciones y conexiones de IA con Playwright y un cliente MCP de pruebas | `tests/E2E` (0297) |
@@ -371,12 +417,14 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 | Pregunta | Efecto |
 |---|---|
 | S2 (0003, 0004) | Versión del SDK, registro de clientes, soporte real de MRTR, `resource` en los clientes reales y metadatos; 0264, 0283 y 0299 dependen de S2 directamente, 0259 y 0261 a través de 0032, y el resto de E8, salvo 0269 y 0270, de forma transitiva |
-| [Q108](../research/04-handoff-especificador.md#preguntas-abiertas) | Biblioteca de EXIF (0279) |
-| [Q109](../research/04-handoff-especificador.md#preguntas-abiertas) | Cancelar Ejecuciones solo por aprobación; borrados masivos no expuestos |
-| [Q110](../research/04-handoff-especificador.md#preguntas-abiertas) | `move_node` solo dentro del Espacio |
-| [Q111](../research/04-handoff-especificador.md#preguntas-abiertas) | Operaciones de `manage_user` |
+| [Q108](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: `MetadataExtractor` aprobada solo en `Storage.Infrastructure` (0279 deja de esperar) |
+| [Q109](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta (confirmada): cancelar Ejecuciones solo por aprobación; borrados masivos no expuestos |
+| [Q110](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta (confirmada): `move_node` solo dentro del Espacio |
+| [Q111](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta (confirmada): operaciones de `manage_user` |
 | [Q112](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta (U1): API keys solo en la API REST y Tokens de IA solo en `/mcp` |
+| [Q113](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: el superadmin puede rechazar solicitudes ajenas (0305, 0306) |
+| [Q114](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: aprobaciones como tareas si la petición declara Tasks en su `_meta` (§5.7, 0307; lo que depende de los clientes, a revisar con S2) |
 | [Q115](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta (U6): concesión con alcance para toda conexión OAuth de terceros |
-| [Q118](../research/04-handoff-especificador.md#preguntas-abiertas) | Clientes confidenciales para el conector de claude.ai |
-| [Q114](../research/04-handoff-especificador.md#preguntas-abiertas) | Sin Tasks en E8 |
-| [Q116](../research/04-handoff-especificador.md#preguntas-abiertas) | `read_text` sin lectura parcial |
+| [Q116](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: `read_text` por tramos con `offset` y `length` (§6.1, 0277) |
+| [Q117](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: reautenticación al aprobar operaciones sensibles (ADR-0037, 0303, 0304, 0306, 0311; también crear y editar Jobs, D1) |
+| [Q118](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: clientes OAuth confidenciales (0308, 0309, 0310); S2 y 0299 comprueban el conector de claude.ai |

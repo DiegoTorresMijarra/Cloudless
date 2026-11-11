@@ -90,6 +90,7 @@ Escenario: un user sin solicitudes
 
 ## Notas de diseño
 - Tailwind y el CDK (ADR-0027); textos en el fichero de traducción.
+- **Cambios de Q113 y Q117** (decisiones del usuario del 2026-11-11): el botón «Rechazar» del superadmin en las solicitudes ajenas con el aviso al dueño, y el campo de contraseña al aprobar operaciones sensibles ([ADR-0037](../../docs/adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)), los añade [0306](0306-pedir-la-contrasena-y-mostrar-los-rechazos-del-superadmin-en-la-bandeja.md) sobre esta pantalla. Este issue se implementa tal como está; el escenario «superadmin … sin botones» pasa a «sin “Aprobar”» con 0306.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

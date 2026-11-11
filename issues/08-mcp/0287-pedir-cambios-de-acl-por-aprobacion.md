@@ -66,6 +66,7 @@ Escenario: la ACL cambió entre medias
 | Integración | Tool y aprobación de extremo a extremo con PostgreSQL |
 
 ## Notas de diseño
+- **Cambio de Q117** (decisión del usuario del 2026-11-11, [ADR-0037](../../docs/adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)): aprobar `authorization.set_ace` y `authorization.remove_ace` exige reautenticación con la contraseña; la marca `RequiresReauthentication` y su comprobación las añade [0304](0304-exigir-la-reautenticacion-al-aprobar-operaciones-sensibles.md), sin cambiar los escenarios de este issue.
 - No usa MRTR: depende de 0272 y 0275, no de 0284, para no depender del MRTR de 0283–0284 ni de su spike 0004 por esa vía (revisión del PR #18, N18); el registro de clientes OAuth (0032, a través de 0259) sigue condicionado a S2. Necesita la ejecución de 0300 (excepción de orden, ver 0272).
 - Detalle para el aprobador (N5): el principal resuelto con `userName` y `displayName`, o «no existe»; `share` y `admin` destacados si están en `allow`. A la IA, un principal inexistente le llega como `execution_failed`.
 - El resumen dice «Dar a «Familia» (grupo) los permisos Ver y descargar sobre «Fotos»» con los nombres saneados; en la PWA se muestra además el principal resuelto.

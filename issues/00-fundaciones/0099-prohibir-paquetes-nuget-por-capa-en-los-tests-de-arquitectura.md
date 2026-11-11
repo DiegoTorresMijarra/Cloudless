@@ -71,6 +71,7 @@ Escenario: paquete de servidor en Shared
 
 ## Notas de diseño
 - La lista concreta de paquetes prohibidos es una **decisión local** a partir de las dependencias aprobadas en los ADRs y en Q21, Q22 y Q28; se registra en el PR y se amplía con cada paquete nuevo que se apruebe.
+- **Ampliación de E8** (Q108, resuelta el 2026-11-11): [0279](../08-mcp/0279-leer-el-exif-sin-ubicacion-en-get-metadata.md) añade a `PackageDependencyRules` una regla **por proyecto**: `MetadataExtractor*` y `XmpCore*` solo en `DeviceCloud.Storage.Infrastructure`. No cambia el alcance de este issue.
 - Se lee el XML de los csproj (sin `dotnet list package`) para no depender de una restauración previa, igual que la regla de proyectos.
 - En este issue el escenario de «permiso denegado» de la plantilla no aplica: no hay principales ni Nodos; su equivalente es el canario que debe fallar.
 

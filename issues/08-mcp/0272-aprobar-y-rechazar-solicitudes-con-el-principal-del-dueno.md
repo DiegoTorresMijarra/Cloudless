@@ -81,6 +81,8 @@ Escenario: rechazar una ajena
 | Integración | Endpoints con PostgreSQL; carreras reales (doble aprobación, aprobar y caducar con reloj controlado, aprobar y cancelar) con un ejecutor de prueba |
 
 ## Notas de diseño
+- **Cambio de Q113** (decisión del usuario del 2026-11-11, [Q113](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) resuelta): el superadmin **puede rechazar** solicitudes ajenas como freno de emergencia (sigue sin poder aprobarlas). Este issue implementa la decisión del dueño tal como está; la excepción del superadmin en `reject`, su auditoría y el aviso al dueño los añade [0305](0305-permitir-al-superadmin-rechazar-solicitudes-ajenas.md). El escenario «el superadmin no aprueba en nombre de otro» no cambia.
+- **Cambio de Q117** (decisión del usuario del 2026-11-11, [ADR-0037](../../docs/adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)): aprobar las operaciones sensibles exige una prueba de reautenticación; lo añade [0304](0304-exigir-la-reautenticacion-al-aprobar-operaciones-sensibles.md) como paso 4 bis, sin cambiar los escenarios de este issue (que usa `test.noop`, no sensible).
 - Dividido en la revisión del PR #18 (N18): este issue decide; 0300 revalida y ejecuta. Los issues que necesitan la ejecución real (0284–0299) se implementan después de 0300 aunque no lo declaren, porque solo se admiten dependencias a números menores (**excepción de orden documentada**, como 0178 en E5).
 
 ## Definición de hecho

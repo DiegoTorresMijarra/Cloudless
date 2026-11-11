@@ -47,6 +47,9 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [modules/mcp.md](modules/mcp.md) | Documento técnico del adaptador MCP (E8): Streamable HTTP sin estado, credenciales y audiencia, concesión de alcance, catálogo de tools con anotaciones, confirmación MRTR o aprobación, contenido, datos no confiables, límites, auditoría, seguridad y tests de contrato MCP |
 | [modules/approvals.md](modules/approvals.md) | Documento técnico del módulo Approvals (E8): solicitudes de aprobación, estados, caducidad, ejecución con el principal del dueño, concurrencia, tokens de confirmación y bandeja |
 | [modules/app-android.md](modules/app-android.md) | Documento técnico de la app Android (E7): PWA empaquetada con Capacitor, plugin `devicecloud-backup` y motor, orígenes SAF, MediaStore y acceso a todos los archivos con salvaguardas, segundo plano con WorkManager, `dataSync` y UIDT, credencial en el Keystore, puente, notificaciones, actualización del APK, recuperación, seguridad y tests |
+| [prompts/epica-09.md](prompts/epica-09.md) | Prompt de arranque de la épica E9 Notificaciones (registro) |
+| [prompts/implementacion-local-e9.md](prompts/implementacion-local-e9.md) | Prompt de la sesión local de implementación de E9 (prerrequisitos por fases calculados por script, comandos y definición de hecho) |
+| [modules/notifications.md](modules/notifications.md) | Documento técnico del módulo Notifications (E9): catálogo de tipos y destinatarios, avisos con plantillas mínimas y enlace, centro de avisos, canales y preferencias, cola de entregas con reintentos y desactivación, Web Push con VAPID, webhooks ntfy y JSON firmado con HMAC, destinos salientes contra el SSRF con lista permitida, canal Android con la Sesión del Dispositivo, privacidad, auditoría y tests |
 
 ## Estructura del repositorio (tras la Fase 0)
 
@@ -60,7 +63,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
 | `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
-| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4, E5, E6, E7 y E8](../issues/README.md) |
+| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4, E5, E6, E7, E8 y E9](../issues/README.md) |
 | `.github/workflows/ci.yml` | CI: build, unitarios y arquitectura, integración (socket o DinD), frontend |
 
 ## Orden de trabajo
@@ -92,7 +95,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0017](adr/0017-estrategia-testing.md) | Estrategia de testing por capas y adaptadores | Propuesto |
 | [0018](adr/0018-exposicion-red.md) | Exposición de red configurable (LAN / VPN / proxy) | Propuesto |
 | [0019](adr/0019-export-disco-externo.md) | Export a disco externo (PC o servidor) para recuperación ante desastre | Propuesto |
-| [0020](adr/0020-notificaciones.md) | Notificaciones: Web Push, notificación local Android y webhooks | Propuesto |
+| [0020](adr/0020-notificaciones.md) | Notificaciones: Web Push, notificación local Android y webhooks | Aceptado (precisado por [ADR-0038](adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md), que lo sustituye solo en Telegram y UnifiedPush, y por [ADR-0039](adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md)) |
 | [0021](adr/0021-politica-de-versionado-por-espacio-con-override.md) | Política de versionado por Espacio con override por carpeta (complementa a ADR-0004) | Aceptado |
 | [0022](adr/0022-once-modulos-con-notifications-y-settings.md) | Once módulos, con Notifications y Settings (complementa a ADR-0002) | Aceptado |
 | [0023](adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md) | Precisiones de E3 al modelo de autorización (complementa a ADR-0007) | Aceptado |
@@ -110,3 +113,5 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0035](adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md) | Concesión de alcance por usuario y cliente OAuth, con audiencia del recurso MCP (complementa a ADR-0008 y ADR-0009; Q25) | Aceptado |
 | [0036](adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md) | Aprobaciones fuera de banda ejecutadas con el principal del dueño en su Sesión `Pwa` (complementa a ADR-0009 y ADR-0024; Q26). Lo que marcaba como provisional (Q109, Q113) lo resolvió el usuario en el PR #19, sin editarlo | Aceptado (complementado por [ADR-0037](adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)) |
 | [0037](adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md) | Reautenticación con contraseña para aprobar operaciones sensibles (complementa a ADR-0036 y ADR-0008; Q117) | Aceptado |
+| [0038](adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md) | Canales de avisos, webhooks sin Telegram y destinos salientes protegidos con lista permitida (precisa ADR-0020 y lo sustituye solo en Telegram y UnifiedPush; complementa a ADR-0027 y ADR-0029) | Aceptado |
+| [0039](adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md) | Avisos del servidor en Android con la Sesión del Dispositivo, limitados a su canal (complementa a ADR-0020, ADR-0033 y ADR-0038) | Propuesto (pendiente de Q120) |

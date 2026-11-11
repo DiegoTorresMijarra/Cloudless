@@ -384,3 +384,44 @@ Especificación: [docs/modules/mcp.md](../docs/modules/mcp.md) (adaptador MCP, c
 | [0309](08-mcp/0309-dar-de-alta-clientes-confidenciales-en-la-pwa.md) | PWA: alta de clientes confidenciales con el secreto una vez (Q118) | S | 0038, 0308 |
 | [0310](08-mcp/0310-rotar-el-secreto-de-los-clientes-oauth-confidenciales.md) | Rotación sin solape del secreto de los confidenciales, con su botón en la PWA (Q118, D3; sale de 0308) | S | 0308, 0309 |
 | [0311](08-mcp/0311-purgar-las-pruebas-de-reautenticacion-y-limitar-su-emision.md) | Purga diaria de las pruebas de reautenticación y partición propia de su límite de peticiones (Q117; sale de 0303) | S | 0060, 0303 |
+
+## E9 Notificaciones (`09-notificaciones/`)
+
+Especificación: [docs/modules/notifications.md](../docs/modules/notifications.md) (módulo Notifications: catálogo de tipos, avisos, centro de avisos, canales, cola de entregas, Web Push, webhooks, política de destinos salientes y canal Android) y las secciones «Ampliaciones de E9» de [identity.md §16](../docs/modules/identity.md#16-ampliaciones-de-e9), [storage.md §15](../docs/modules/storage.md#15-ampliaciones-de-e9), [ingest.md §13](../docs/modules/ingest.md#13-ampliaciones-de-e9), [backup.md §18](../docs/modules/backup.md#18-ampliaciones-de-e9), [approvals.md §14](../docs/modules/approvals.md#14-ampliaciones-de-e9), [settings.md §14](../docs/modules/settings.md#14-ampliaciones-de-e9), [pwa.md §17](../docs/modules/pwa.md#17-ampliaciones-de-e9) y [app-android.md §19](../docs/modules/app-android.md#19-ampliaciones-de-e9); Authorization no cambia. [ADR-0020](../docs/adr/0020-notificaciones.md) pasa a `Aceptado`, lo precisa [ADR-0038](../docs/adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md) (sin Telegram ni UnifiedPush, destinos salientes protegidos con lista permitida) y [ADR-0039](../docs/adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md) (`Propuesto`, Q120) fija la credencial del *feed* de Android. Preguntas abiertas Q119–Q126 con la propuesta conservadora aplicada de forma provisional. Fases para la implementación en local, con sus prerrequisitos calculados por script, en [docs/prompts/implementacion-local-e9.md](../docs/prompts/implementacion-local-e9.md): **A** dominio, persistencia y política de destinos (0312–0315), **B** registro de avisos y centro de avisos (0316–0324 y 0335), **C** canales y envío (0325–0333), **D** PWA (0336–0339), **E** Android (0334, 0340 y 0341) y **F** verificación (0342–0345). 0335 y 0334 tienen número menor que la fase en la que van, sin excepción de dependencias: ninguna dependencia apunta a una fase posterior.
+
+| # | Issue | Tamaño | Depende de |
+|---|---|---|---|
+| [0312](09-notificaciones/0312-modelar-el-dominio-de-notifications.md) | Dominio: catálogo de tipos, avisos, canales, entregas y preferencias | M | - |
+| [0313](09-notificaciones/0313-persistir-notifications-en-postgresql.md) | Persistencia, cola con *lease*, deduplicación y reglas de arquitectura | M | 0312 |
+| [0314](09-notificaciones/0314-modelar-la-politica-de-destinos-salientes-contra-ssrf.md) | Política de destinos salientes contra el SSRF | M | 0312 |
+| [0315](09-notificaciones/0315-guardar-la-lista-permitida-de-destinos-privados-como-ajuste-de-negocio.md) | Lista permitida como ajuste de negocio (tipo nuevo en Settings) | S | 0137, 0138, 0314 |
+| [0316](09-notificaciones/0316-registrar-avisos-con-plantillas-deduplicacion-y-limites.md) | Registrar avisos: plantillas saneadas, enlaces, deduplicación, agregación y topes | M | 0020, 0048, 0313 |
+| [0317](09-notificaciones/0317-avisar-de-aprobaciones-pendientes-y-de-su-resultado.md) | Avisos de aprobaciones pendientes y de su resultado | S | 0274, 0305, 0316 |
+| [0318](09-notificaciones/0318-avisar-de-backups-fallidos-completados-atrasados-y-borrados-masivos.md) | Avisos de backup: fallidas o con errores, completadas, atrasados y borrados masivos | M | 0121, 0125, 0316 |
+| [0319](09-notificaciones/0319-publicar-en-identity-la-revinculacion-necesaria-y-el-restablecimiento-de-contrasena.md) | Identity publica `DeviceRelinkRequired` y `PasswordResetIssued` | S | 0024, 0027, 0040, 0135, 0182 |
+| [0320](09-notificaciones/0320-avisar-de-revinculacion-y-restablecimiento-y-reaccionar-a-usuarios-y-dispositivos.md) | Avisos de revinculación y restablecimiento; desactivación, cambio de rol y revocación | M | 0033, 0316, 0319 |
+| [0321](09-notificaciones/0321-avisar-de-la-cuota-al-80-y-al-100.md) | Avisos de cuota al 80 % y al 100 % | S | 0056, 0316 |
+| [0322](09-notificaciones/0322-detectar-el-disco-del-almacen-y-del-staging-casi-lleno.md) | Disco del almacén y del staging casi lleno, con histéresis | M | 0150 |
+| [0323](09-notificaciones/0323-publicar-los-fallos-de-los-trabajos-de-mantenimiento.md) | Eventos de mantenimiento fallido en Storage, Ingest y Backup | S | 0060, 0123, 0124 |
+| [0324](09-notificaciones/0324-avisar-al-superadmin-de-los-eventos-del-sistema.md) | Avisos del sistema para los superadmins, sin datos ajenos | M | 0318, 0322, 0323 |
+| [0325](09-notificaciones/0325-gestionar-canales-y-preferencias-de-avisos.md) | API de canales y preferencias, solo Sesión `Pwa` y solo los propios | M | 0316 |
+| [0326](09-notificaciones/0326-despachar-la-cola-de-entregas-con-reintentos-y-desactivacion.md) | Despachador: *lease*, reintentos, caducidad y desactivación del canal | M | 0325 |
+| [0327](09-notificaciones/0327-crear-la-suite-de-contrato-de-inotificationchannel.md) | Suite de contrato de `INotificationChannel` con receptor y servicio push falsos | M | 0001, 0326 |
+| [0328](09-notificaciones/0328-proteger-las-conexiones-salientes-con-la-ip-validada.md) | Conexiones salientes a la IP validada, sin redirecciones ni proxy | M | 0315, 0327 |
+| [0329](09-notificaciones/0329-dar-de-alta-webhooks-con-secreto-hmac-mostrado-una-vez.md) | Alta de webhooks, secreto HMAC una vez y rotación con solape | M | 0314, 0325 |
+| [0330](09-notificaciones/0330-enviar-webhooks-ntfy-y-json-firmado.md) | Envío de webhooks ntfy y JSON firmado | M | 0328, 0329 |
+| [0331](09-notificaciones/0331-generar-y-rotar-las-claves-vapid.md) | Claves VAPID: generación, protección y rotación | S | 0022, 0137, 0313 |
+| [0332](09-notificaciones/0332-registrar-suscripciones-web-push-ligadas-a-la-sesion.md) | Suscripciones Web Push con *endpoint* validado y ligadas a la Sesión | M | 0141, 0314, 0325, 0331 |
+| [0333](09-notificaciones/0333-enviar-web-push-cifrado-con-vapid.md) | Envío de Web Push cifrado con VAPID (Q119) | M | 0328, 0332 |
+| [0334](09-notificaciones/0334-crear-el-canal-android-y-su-feed-con-la-sesion-del-dispositivo.md) | Canal Android y su *feed* con la Sesión `Device` (ADR-0039, Q120) | M | 0108, 0326 |
+| [0335](09-notificaciones/0335-consultar-el-centro-de-avisos-desde-la-api.md) | API del centro de avisos y retención de 30 días | S | 0316 |
+| [0336](09-notificaciones/0336-crear-el-centro-de-avisos-en-la-pwa.md) | PWA: centro de avisos con contador | M | 0153, 0335 |
+| [0337](09-notificaciones/0337-activar-web-push-en-el-navegador.md) | PWA: Web Push en el navegador con `SwPush` | M | 0152, 0332, 0336 |
+| [0338](09-notificaciones/0338-configurar-preferencias-y-canales-en-la-pwa.md) | PWA: preferencias y canales, secreto del webhook una vez | M | 0329, 0336 |
+| [0339](09-notificaciones/0339-mostrar-los-avisos-del-sistema-y-la-lista-permitida-al-superadmin.md) | PWA: estadísticas, rotación VAPID y lista permitida del superadmin | S | 0167, 0315, 0331, 0338 |
+| [0340](09-notificaciones/0340-consultar-los-avisos-del-servidor-desde-el-plugin.md) | Plugin: consulta del *feed* y notificaciones «Avisos del servidor» | M | 0241, 0246, 0250, 0334 |
+| [0341](09-notificaciones/0341-activar-los-avisos-en-este-movil-desde-la-pwa-del-apk.md) | PWA del APK: «Avisos en este móvil» | S | 0249, 0338, 0340 |
+| [0342](09-notificaciones/0342-probar-la-seguridad-de-los-avisos.md) | Seguridad: SSRF, *endpoints* falsos, inyección, fugas, permisos y tormenta | M | 0324, 0330, 0333, 0334, 0335 |
+| [0343](09-notificaciones/0343-probar-de-extremo-a-extremo-los-avisos-en-la-pwa.md) | E2E de los avisos en la PWA | M | 0014, 0337, 0338, 0339 |
+| [0344](09-notificaciones/0344-cubrir-la-auditoria-de-e9.md) | Cobertura de auditoría de E9 | S | 0090, 0315, 0329, 0331, 0332, 0334 |
+| [0345](09-notificaciones/0345-probar-los-avisos-del-servidor-en-el-emulador.md) | Avisos del servidor en el emulador | S | 0254, 0341 |

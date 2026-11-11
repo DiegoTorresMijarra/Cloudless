@@ -32,6 +32,9 @@ Vocabulario del dominio. El agente especificador debe usar estos términos de fo
 | **Ajuste de negocio** | Valor global o por defecto (cuotas por defecto, papelera, retención, umbrales, límites) que el superadmin edita desde la PWA y se guarda en la base de datos; la configuración solo lo siembra. Ver [settings.md](../modules/settings.md) y [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md). |
 | **Borrado masivo pendiente** | Borrados de una ejecución que superan el umbral (más de 100 ficheros o más del 20 % de un origen) y esperan la confirmación del usuario. |
 | **Job atrasado** | Job activo sin ejecución correcta durante varias veces su intervalo; el servidor lo detecta y avisa, pero no dispara nada. |
+| **Aviso** (*Notice*) | Mensaje mínimo para un usuario sobre algo que ha pasado (tipo, gravedad, título, resumen y enlace profundo a la PWA), sin nombres de ficheros ni rutas. Ver [notifications.md](../modules/notifications.md#términos-del-módulo). |
+| **Canal de avisos** | Destino de un usuario por el que salen sus avisos: Web Push de un navegador, el canal Android de un Dispositivo o un webhook (ntfy o JSON firmado con HMAC). Ver [ADR-0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md). |
+| **Centro de avisos** | Lista de avisos de un usuario en la PWA, con contador de no leídas e historial de 30 días. |
 | **Destino de réplica** | Configuración de una nube externa (S3, Drive, OneDrive…) a la que se replica un espacio o carpeta de forma programada. |
 | **Import/Export** | Operación puntual de migración desde/hacia otra nube o un fichero de exportación (Takeout, export de Apple). |
 

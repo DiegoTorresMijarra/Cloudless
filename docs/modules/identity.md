@@ -929,3 +929,19 @@ ReauthenticationProof(Id uuid v7, UserId, SessionId, Purpose, TargetId uuid, Pro
 - La prueba no cambia la Sesión ni emite tokens: no hay *step-up* de OIDC (`prompt=login`, `max_age`, `auth_time`); ADR-0037 explica por qué.
 - **Segundo factor**: evolución futura, fuera del MVP. Cuando exista, `Reauthenticate` podrá pedirlo antes de emitir la prueba sin cambiar `IReauthenticationVerifier` ni la API de Approvals.
 - **Riesgo aceptado**: quien tenga una Sesión `Pwa` robada puede bloquear la cuenta probando contraseñas aquí, igual que con el cambio de contraseña de E1; la recuperación es la de E1 (0027, 0040).
+
+## 16. Ampliaciones de E9
+
+> **Ampliado por E9** (2026-11-11; issue [0319](../../issues/09-notificaciones/0319-publicar-en-identity-la-revinculacion-necesaria-y-el-restablecimiento-de-contrasena.md)). Notifications ([notifications.md](notifications.md)) avisa de la revinculación necesaria y del restablecimiento de contraseña por un admin, que hasta ahora no tenían evento. Cambios aditivos en `DeviceCloud.Identity.Contracts`; ningún caso de uso cambia su respuesta.
+
+### 16.1 Eventos nuevos
+
+| Evento | Datos | Cuándo | Consumidores |
+|---|---|---|---|
+| `DeviceRelinkRequired` | DeviceId, UserId, Reason{`reuse_detected`, `released_by_agent`, `forced_by_owner`}, At | Tras el commit de la transición a `RelinkRequired`: reutilización de un refresh (§6.5), `unlink` con `revoke: false` desde el agente (§13.1) y `ForceDeviceRelink` (Q69) | E9 (no avisa con `forced_by_owner`: lo hizo el propio dueño) |
+| `PasswordResetIssued` | UserId, IssuedByUserId?, InvitationId, At | `IssuePasswordReset` cuando quien lo emite **no** es el propio usuario, y `RecoverAccess` (con `IssuedByUserId` nulo) | E9 (`security.password_reset`, aviso obligatorio) |
+
+- Se publican con `IIdentityEventPublisher` tras el commit (Q36); si se pierden, no hay reconciliación (como los eventos de Backup, «como mucho una vez»). El aviso de Q62 en la PWA (§12.1) sigue existiendo y no depende de ellos.
+- El aviso sale **al emitir** el enlace, antes de que nadie lo use: así el usuario legítimo se entera aunque el admin use el enlace él mismo (riesgo de Q62).
+- Notifications consume también `UserDeactivated` (desactiva sus canales), `UserRoleChanged` (quita los avisos del sistema a quien deja de ser superadmin) y `DeviceRevoked` (borra el canal Android), y usa `IsSessionActiveAsync` (§12.2) para las suscripciones Web Push.
+- La Sesión `Device` gana un único uso nuevo fuera del protocolo: el *feed* del canal Android de su propio Dispositivo ([ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md), [notifications.md §9](notifications.md#9-canal-android)); la API REST de Nodos y Storage sigue cerrada (U1).

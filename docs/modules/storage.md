@@ -1164,3 +1164,20 @@ Reglas **(decisiones locales)**:
 | `Storage:Metadata:MaxHeaderBytes` | 1 MiB | 64 KiB–16 MiB | Propuesta local |
 
 Los tamaños máximos de `read_text` (por tramo) y `write_file` son ajustes del adaptador MCP ([mcp.md §8](mcp.md#8-límites-y-dos)), que los pasa a los casos de uso.
+
+## 15. Ampliaciones de E9
+
+> **Ampliado por E9** (2026-11-11; issues [0321](../../issues/09-notificaciones/0321-avisar-de-la-cuota-al-80-y-al-100.md), [0322](../../issues/09-notificaciones/0322-detectar-el-disco-del-almacen-y-del-staging-casi-lleno.md) y [0323](../../issues/09-notificaciones/0323-publicar-los-fallos-de-los-trabajos-de-mantenimiento.md)). Notifications ([notifications.md](notifications.md)) consume `QuotaThresholdReached` sin cambios y dos eventos nuevos. Cambios aditivos.
+
+### 15.1 Disco del almacén casi lleno
+
+- Trabajo nuevo `CheckBlobStoreCapacity` (cada 15 min, **propuesta local**, en `DeviceCloud.Jobs` con `IMaintenanceLock`): lee `IBlobStoreCapacityProbe` (§12.7). Si el porcentaje libre baja de `Health:FreeSpaceWarnPercent` (10 %) y no hay un episodio abierto, abre uno y publica **`BlobStoreCapacityLow(TotalBytes, FreeBytes, FreePercent, At)`**. El episodio se cierra cuando el libre supera el umbral más 5 puntos (histéresis, **decisión local**), para no avisar en cada pasada al rondar el umbral.
+- Estado del episodio en una fila nueva `CapacityAlertState(Store PK, OpenSince?, LastCheckedAt)` del esquema `storage`. Con el motor S3 la sonda devuelve `null` (Q92): no hay evento.
+
+### 15.2 Fallos de mantenimiento
+
+- Cuando un `MaintenanceRun` (§6.13) termina en `Failed`, Storage publica **`StorageMaintenanceFailed(Kind, RunId, FailedAt, ErrorCode)`** tras guardar la fila. `ErrorCode` es un código estable (`blob_store_unavailable`, `timeout`, `unexpected`), nunca el mensaje de la excepción ni rutas.
+
+### 15.3 Cuotas
+
+- `QuotaThresholdReached` no cambia. Notifications resuelve el destinatario: ámbito `User`, ese usuario; ámbito `Space`, el propietario actual del Espacio, con `IStorageQueries` (nombre y nodo raíz del Espacio para el enlace). Si la fachada no tiene ya esa consulta, se añade `GetSpaceSummaryAsync(spaceId)` → `(OwnerUserId, Name, RootNodeId, State)` (aditivo).

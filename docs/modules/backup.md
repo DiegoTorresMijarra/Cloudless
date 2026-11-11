@@ -882,3 +882,11 @@ En `Backup.Application` ([approvals.md §3.2](approvals.md#32-operaciones-aproba
 |---|---|---|
 | Aplicación | Tabla de la credencial de IA × Dispositivo propio o ajeno × `DeviceRoot` dentro o fuera del alcance × acción (`read`, `backup.manage`); sin `clientPath`; superadmin y admin gestor con Token reciben `404` | 0280, 0282 |
 | Aplicación | Operaciones aprobables: `PrepareAsync` rechaza Dispositivos ajenos y destinos fuera del alcance; `ExecuteAsync` con un aprobador que ya no es propietario o con `revision` cambiada falla | 0290 |
+
+## 18. Ampliaciones de E9
+
+> **Ampliado por E9** (2026-11-11; issues [0318](../../issues/09-notificaciones/0318-avisar-de-backups-fallidos-completados-atrasados-y-borrados-masivos.md) y [0323](../../issues/09-notificaciones/0323-publicar-los-fallos-de-los-trabajos-de-mantenimiento.md)). Notifications ([notifications.md](notifications.md)) consume los eventos de §8.1 **sin cambios**: `BackupRunFailed` (con `Severity = Error` o `EndReason = cancelled_by_superadmin`) y `BackupRunCompleted` (con `CompletedWithErrors`, o con `Completed` si el usuario activó ese tipo) avisan al propietario del Dispositivo; `BackupJobOverdue`, al propietario y, agregado, a los superadmins; `MassDeletionPendingConfirmation`, solo al propietario (Q83), con enlace a la pantalla del Job y sin acción en el mensaje.
+
+- Evento nuevo **`BackupMaintenanceFailed(Kind, RunId, FailedAt, ErrorCode)`**: un `BackupMaintenanceRun` (§2.1) que termina en `Failed`. Código estable, sin rutas.
+- Los avisos usan el **nombre del Dispositivo** (de `IIdentityQueries`), nunca el nombre del Job ni de los orígenes (los puede escribir una IA, N5 de E8) ni `clientPath`; el motivo sale de `EndReason` con un catálogo cerrado.
+- Los eventos siguen siendo «como mucho una vez» (N8): Notifications no reconcilia.

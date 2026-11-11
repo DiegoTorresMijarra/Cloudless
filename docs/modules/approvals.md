@@ -379,3 +379,11 @@ Configuración (sección `Approvals`), validada al arrancar:
 | Aplicación e integración | Reautenticación: prueba ausente, caducada, usada, de otra Sesión o de otra solicitud; catálogo de `RequiresReauthentication` | 0304 |
 | Aplicación e integración | Rechazo del superadmin, aviso al dueño y carrera con la aprobación del dueño | 0305 |
 | E2E | Bandeja de la PWA, contraseña al aprobar y aviso de rechazo del superadmin | 0297, 0306 |
+
+## 14. Ampliaciones de E9
+
+> **Ampliado por E9** (2026-11-11; issue [0317](../../issues/09-notificaciones/0317-avisar-de-aprobaciones-pendientes-y-de-su-resultado.md)). Notifications ([notifications.md](notifications.md)) avisa al **dueño** de las solicitudes pendientes (`ApprovalRequested`) y de su resultado cuando no lo decidió él: rechazo del superadmin (Q113), caducidad (`ApprovalExpired`) e interrupción.
+
+- **Cambio aditivo**: `MarkInterruptedApprovals` (§6.5) publica `ApprovalDecided` con `Status = Interrupted` por cada solicitud que marca. Los demás eventos no cambian.
+- El aviso nombra la operación con una etiqueta de un catálogo cerrado de Notifications; **nunca** `Summary`, `AiTextJson`, `RequesterLabel` ni parámetros. El enlace lleva a `/approvals/{id}` y **no permite aprobar** (ADR-0020): aprobar sigue exigiendo la Sesión `Pwa` del dueño y, en las sensibles, la contraseña (ADR-0037).
+- La bandeja y su contador (pwa.md §16.2) no cambian; el centro de avisos suma su contador al de la bandeja en la navegación.

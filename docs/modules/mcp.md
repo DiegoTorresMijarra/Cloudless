@@ -337,7 +337,7 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 
 | Pregunta | Efecto |
 |---|---|
-| S2 (0003, 0004) | Versión del SDK, registro de clientes, soporte real de MRTR, `resource` en los clientes reales y metadatos; issues 0264, 0265, 0283 y 0299 dependen de S2 |
+| S2 (0003, 0004) | Versión del SDK, registro de clientes, soporte real de MRTR, `resource` en los clientes reales y metadatos; 0264, 0283 y 0299 dependen de S2 directamente, 0259 y 0261 a través de 0032, y el resto de E8, salvo 0269 y 0270, de forma transitiva |
 | [Q108](../research/04-handoff-especificador.md#preguntas-abiertas) | Biblioteca de EXIF (0279) |
 | [Q109](../research/04-handoff-especificador.md#preguntas-abiertas) | Cancelar Ejecuciones solo por aprobación; borrados masivos no expuestos |
 | [Q110](../research/04-handoff-especificador.md#preguntas-abiertas) | `move_node` solo dentro del Espacio |

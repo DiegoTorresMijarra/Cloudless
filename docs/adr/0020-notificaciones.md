@@ -1,6 +1,6 @@
 # ADR-0020: Notificaciones — Web Push, notificación local Android y webhooks
 
-- Estado: Propuesto
+- Estado: Aceptado (precisado por [ADR-0038](0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md), que lo sustituye solo en Telegram y UnifiedPush, y por [ADR-0039](0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md))
 - Fecha: 2026-11-04
 
 ## Contexto y problema

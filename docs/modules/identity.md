@@ -483,7 +483,7 @@ La credencial del Dispositivo **es** su refresh token rotatorio; no hay secreto 
 
 ### 6.8 Registro manual de clientes OAuth
 1. El `superadmin` registra un cliente en la PWA (`POST /api/admin/oauth-clients`) con nombre, `redirectUris` (HTTPS, o `http://127.0.0.1`/`http://localhost` con cualquier puerto para clientes nativos) y scopes permitidos.
-2. Se crea un cliente **público** (sin secreto), PKCE `S256` obligatorio, solo `authorization_code` y `refresh_token`, con consentimiento obligatorio. Se devuelve el `client_id`, que el usuario copia en su cliente MCP.
+2. Se crea un cliente **público** (sin secreto), PKCE `S256` obligatorio, solo `authorization_code` y `refresh_token`, con consentimiento obligatorio. Se devuelve el `client_id`, que el usuario copia en su cliente MCP. **Cambio de Q118** (decisión del usuario, 2026-11-11): el superadmin puede registrar también clientes **confidenciales**, con un secreto que genera el servidor, se muestra una vez y se guarda solo como hash, y con PKCE igualmente obligatorio; detalle en [§15.9](#159-clientes-oauth-confidenciales-q118). La decisión local de E1 «sin clientes confidenciales» deja de valer.
 3. Deshabilitar el cliente revoca todas sus Sesiones. Los clientes de primera parte (`devicecloud-pwa`, `devicecloud-agent`) se siembran al arrancar y no se pueden modificar desde la API.
 4. Decisión del usuario en [Q16](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta: registro **manual** solo por el `superadmin` (nunca por un `admin`) y **sin DCR**. El spike S2 (issues 0003 y 0004) puede concluir que los clientes MCP reales necesitan otro mecanismo (p. ej. Client ID Metadata Documents): el issue 0032 **se revisa con la conclusión de S2 antes de implementarse**. Scopes OAuth de acciones y restricción por Nodo para clientes MCP: se deciden en E8 con el resultado de S2 ([Q25](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta con esa condición).
 
@@ -663,6 +663,8 @@ La ruta `POST /devices/register` de la [arquitectura §6](../research/03-arquite
 | `PATCH /api/admin/oauth-clients/{clientId}` | `{displayName?, redirectUris?, allowedScopes?}` | `204` | `409 client_is_first_party`, `404 client_not_found` |
 | `POST /api/admin/oauth-clients/{clientId}/disable` | - | `204` | `409 client_is_first_party`, `404 client_not_found` |
 
+E8 amplía esta tabla con los clientes confidenciales y la rotación de su secreto ([§15.9](#159-clientes-oauth-confidenciales-q118), Q118).
+
 MCP: E1 no expone tools. `manage_user`, `set_acl`, `issue_token` y `configure_replication` (ADR-0009) se especifican en E8 y, por [Q26](../research/04-handoff-especificador.md#preguntas-abiertas), solo se ejecutan tras una aprobación humana fuera de banda (Approvals), nunca directamente con un Token ni con una Sesión `OAuthClient`. La discrepancia con el catálogo de ADR-0009 la resuelve [ADR-0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md), que lo complementa sin editarlo.
 
 ## 11. Estrategia de tests (ADR-0017)
@@ -765,7 +767,7 @@ Sin acciones nuevas: el inicio de sesión desde la app se audita como cualquier 
 
 ## 15. Ampliaciones de E8
 
-> **Ampliado por E8** (2026-11-11; issues [0259](../../issues/08-mcp/0259-modelar-la-concesion-de-cliente-y-cargar-su-alcance-en-la-sesion.md)–[0263](../../issues/08-mcp/0263-gestionar-las-conexiones-de-ia-del-usuario.md) y [0301](../../issues/08-mcp/0301-elegir-la-aprobacion-fuera-de-banda-al-emitir-tokens-de-ia-en-la-pwa.md); revisión del PR #18 con las decisiones del usuario U1, U3 y U6). Decisión del usuario sobre [Q25](../research/04-handoff-especificador.md#preguntas-abiertas): el usuario elige en el consentimiento las carpetas y las acciones que concede a un cliente OAuth, como al emitir un Token de IA. Registrada en [ADR-0035](../adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md). El adaptador MCP está en [mcp.md](mcp.md). **A revisar con S2**: el registro de clientes (0032 sigue condicionado a 0003 y 0004) y que los clientes MCP reales envían `resource`.
+> **Ampliado por E8** (2026-11-11; issues [0259](../../issues/08-mcp/0259-modelar-la-concesion-de-cliente-y-cargar-su-alcance-en-la-sesion.md)–[0263](../../issues/08-mcp/0263-gestionar-las-conexiones-de-ia-del-usuario.md) y [0301](../../issues/08-mcp/0301-elegir-la-aprobacion-fuera-de-banda-al-emitir-tokens-de-ia-en-la-pwa.md); revisión del PR #18 con las decisiones del usuario U1, U3 y U6). Decisión del usuario sobre [Q25](../research/04-handoff-especificador.md#preguntas-abiertas): el usuario elige en el consentimiento las carpetas y las acciones que concede a un cliente OAuth, como al emitir un Token de IA. Registrada en [ADR-0035](../adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md). El adaptador MCP está en [mcp.md](mcp.md). **A revisar con S2**: el registro de clientes (0032 sigue condicionado a 0003 y 0004) y que los clientes MCP reales envían `resource`. Las resoluciones del usuario del 2026-11-11 añaden los clientes OAuth **confidenciales** ([Q118](../research/04-handoff-especificador.md#preguntas-abiertas), §15.9, issues [0308](../../issues/08-mcp/0308-registrar-clientes-oauth-confidenciales-y-rotar-su-secreto.md) y [0309](../../issues/08-mcp/0309-dar-de-alta-clientes-confidenciales-y-rotar-su-secreto-en-la-pwa.md)) y la **reautenticación** para aprobar operaciones sensibles ([Q117](../research/04-handoff-especificador.md#preguntas-abiertas), §15.10, [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md), issue [0303](../../issues/08-mcp/0303-emitir-y-consumir-pruebas-de-reautenticacion-con-la-contrasena.md)).
 
 ### 15.1 Concesión de cliente (Q25)
 
@@ -840,12 +842,18 @@ Solo **Sesión `Pwa`** (`403 interactive_session_required` para Tokens, `OAuthCl
 | `identity.client_grant.revoked` | Revocación por el usuario, por desactivación o por deshabilitar el cliente (`Details.reason`) | Usuario / admin / Sistema |
 | `identity.consent.denied` | El usuario deniega un consentimiento | Usuario |
 | `identity.token.updated` | El propietario cambia `requireOutOfBandApproval` de un Token (U3) | Usuario |
+| `identity.oauth_client.registered` (ampliada) | Alta de un cliente: `Details.clientType` (`public` \| `confidential`) (Q118) | Superadmin |
+| `identity.oauth_client.secret_rotated` | Rotación del secreto de un cliente confidencial (Q118) | Superadmin |
+| `identity.oauth_client.authentication_failed` | Un cliente confidencial no se autentica en `/connect/token` o `/connect/revoke` (agregado por cliente y dirección de origen) (Q118) | Anónimo (`Details.clientId`) |
+| `identity.reauthentication.succeeded` / `identity.reauthentication.failed` | Reautenticación para aprobar (Q117); `Details`: `purpose`, `targetId` y, si falla, `reason` (`bad_password`, `locked`) | Usuario |
+| `identity.reauthentication.proof_rejected` | Approvals presenta una prueba que no vale (agregado; `Details.reason`) (Q117) | Usuario |
 
 ### 15.7 Ajustes de E8
 
 | Ajuste | Por defecto | Rango | Origen |
 |---|---|---|---|
 | `Identity:ClientGrantMaxNodes` | 50 | 1–500 | Propuesta local |
+| `Identity:Reauthentication:ProofLifetime` | 5 min | 1–15 min | Propuesta local (Q117: «ventana corta») |
 
 ### 15.8 Cambios en issues de E1
 
@@ -854,3 +862,64 @@ Solo **Sesión `Pwa`** (`403 interactive_session_required` para Tokens, `OAuthCl
 - [0030](../../issues/01-identidad/0030-emitir-y-validar-tokens-opacos-con-scopes.md): un Token de IA solo vale en `/mcp` y la API REST lo rechaza (U1, lo implementa 0261); los Tokens de IA ganan `RequireOutOfBandApproval` (U3, 0259). Nota de cambio en el issue.
 - [0037](../../issues/01-identidad/0037-crear-las-pantallas-de-dispositivos-y-tokens.md): la emisión de Tokens de IA muestra la casilla «Exigir aprobación fuera de banda», marcada por defecto (lo implementa 0301).
 - [0078](../../issues/03-autorizacion/0078-aplicar-los-limites-de-tokens-dispositivos-y-clientes-oauth.md) (E3): el filtro de alcance se aplica también a las Sesiones `OAuthClient` (lo implementa 0262). Nota de cambio en el issue.
+- [0032](../../issues/01-identidad/0032-registrar-manualmente-clientes-oauth.md) y [0038](../../issues/01-identidad/0038-crear-las-pantallas-de-clientes-oauth-y-consentimiento.md) otra vez (Q118, 2026-11-11): desaparece «sin clientes confidenciales»; los confidenciales y la rotación del secreto los implementan 0308 (servidor) y 0309 (pantalla de alta con el secreto mostrado una vez). Nota de cambio en los dos issues; sus escenarios no cambian.
+
+### 15.9 Clientes OAuth confidenciales (Q118)
+
+Decisión del usuario (2026-11-11; resuelve [Q118](../research/04-handoff-especificador.md#preguntas-abiertas)): el superadmin puede registrar clientes **confidenciales**, por ejemplo para el conector remoto de claude.ai, que pide introducir a mano un `client_id` y un secreto. Cambia la decisión local de E1 «sin clientes confidenciales» (§6.8, 0032). [ADR-0008](../adr/0008-identidad-puerto-openiddict.md) no restringe el tipo de cliente, así que no hace falta un ADR nuevo **(decisión del agente)**. Lo implementa [0308](../../issues/08-mcp/0308-registrar-clientes-oauth-confidenciales-y-rotar-su-secreto.md); la pantalla, [0309](../../issues/08-mcp/0309-dar-de-alta-clientes-confidenciales-y-rotar-su-secreto-en-la-pwa.md).
+
+- **Alta**: `POST /api/admin/oauth-clients` gana `clientType` (`public` por defecto \| `confidential`). Con `confidential`, el servidor genera el secreto, lo devuelve **una sola vez** en `201 {clientId, clientSecret}` con `Cache-Control: no-store` y no lo vuelve a mostrar. Formato **(decisión local)**: `dc_cs_` seguido de 256 bits aleatorios (`RandomNumberGenerator`) en base64url, para que la limpieza de logs de 0011 y 0039 lo reconozca como los Tokens.
+- **Solo como hash**: el adaptador lo entrega a OpenIddict como `ClientSecret` de una aplicación con `ClientType = confidential`; `OpenIddictApplicationManager` lo guarda derivado con PBKDF2 (sal aleatoria) y lo compara en tiempo constante (`ValidateClientSecretAsync`). Sin dependencias nuevas. El secreto nunca va a la auditoría, a los logs ni a la respuesta de `GET`.
+- **Autenticación en `/connect/token` y `/connect/revoke`**: obligatoria para los confidenciales, con **`client_secret_basic`** o **`client_secret_post`** (OpenIddict admite los dos). No se ofrecen `client_secret_jwt` ni `private_key_jwt` (no hay claves de cliente registradas) **(decisión local)**. Los metadatos anuncian `token_endpoint_auth_methods_supported` = `none`, `client_secret_basic` y `client_secret_post`. Sin secreto o con un secreto incorrecto → `401 invalid_client` (error OAuth estándar), auditado `identity.oauth_client.authentication_failed` (agregado) y contado en el límite de peticiones de `/connect/token` por dirección (§8).
+- **PKCE `S256` sigue siendo obligatorio** también para los confidenciales (`Requirements.Features.ProofKeyForCodeExchange` en cada cliente, además del requisito global de E1), como recomienda la especificación MCP 2026-07-28.
+- **`redirect_uri`**: un cliente confidencial solo admite `https` (sin *loopback*): un cliente nativo no puede guardar un secreto **(decisión local)**. Si no, `400 invalid_redirect_uri` con `reason: "loopback_not_allowed_for_confidential"`.
+- **El tipo no cambia**: `clientType` se fija al registrar; `PATCH` con `clientType` responde `400 client_type_immutable`. Para pasar de público a confidencial se registra otro cliente y se deshabilita el anterior **(decisión local)**.
+- **Rotación sin solape** (**decisión del agente**): `POST /api/admin/oauth-clients/{clientId}/secret` genera un secreto nuevo, **sustituye el hash al momento** (el anterior deja de valer) y **revoca todas las Sesiones del cliente** (`RevokeSessionsAsync` con filtro por cliente); las concesiones (§15.1) se conservan, así que los usuarios vuelven a autorizar sin repetir el consentimiento. Responde `200 {clientSecret, rotatedAt}` con `no-store`. Por qué sin solape: OpenIddict guarda un solo secreto por cliente (`UpdateAsync(application, secret)`); un periodo de solape exigiría un segundo hash y sobrescribir la validación del gestor de OpenIddict, más código propio en una zona delicada, y en un servidor doméstico el superadmin que rota es el mismo que actualiza el secreto en el cliente. Si se rota porque el secreto se filtró, revocar las Sesiones corta también a quien lo tuviera.
+- **Errores de la rotación**: `404 client_not_found`, `409 client_is_first_party`, `409 client_not_confidential`, `409 client_disabled`; solo `superadmin` en Sesión `Pwa` (`403` y `identity.access.denied` para los demás).
+- **Listado**: `GET /api/admin/oauth-clients` añade `clientType` y `secretRotatedAt?` (fecha del alta o de la última rotación, en las propiedades del cliente, como quién lo registró).
+- Deshabilitar, el consentimiento con alcance (§15.2), las concesiones y la regla «nunca `dc.api` y `dc.mcp` juntos» (§15.3) no cambian.
+- **A revisar con S2**: que el conector de claude.ai complete el flujo con un cliente confidencial, con `client_secret_basic` o `client_secret_post`, y envíe `resource` (0003, 0299).
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `POST /api/admin/oauth-clients` | `{displayName, redirectUris[], allowedScopes[], clientType?}` | `201 {clientId, clientSecret?}` (`clientSecret` solo con `confidential`, una vez) | Los de §10.7 y `400 invalid_redirect_uri` (`reason: loopback_not_allowed_for_confidential`) |
+| `PATCH /api/admin/oauth-clients/{clientId}` | Igual que en §10.7 | `204` | Los de §10.7 y `400 client_type_immutable` |
+| `POST /api/admin/oauth-clients/{clientId}/secret` | - | `200 {clientSecret, rotatedAt}` | `404 client_not_found`, `409 client_is_first_party`, `409 client_not_confidential`, `409 client_disabled`, `403` |
+
+### 15.10 Reautenticación para aprobar (Q117)
+
+Decisión del usuario (2026-11-11; resuelve [Q117](../research/04-handoff-especificador.md#preguntas-abiertas)), registrada en [ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md): aprobar `set_acl`, `issue_token`, `manage_user` y, cuando exista, `configure_replication` pide la contraseña otra vez. El resto de aprobaciones no la pide. Identity emite una **prueba de reautenticación** que Approvals consume ([approvals.md §6.2](approvals.md#62-aprobar)). Lo implementa [0303](../../issues/08-mcp/0303-emitir-y-consumir-pruebas-de-reautenticacion-con-la-contrasena.md).
+
+| Término | Definición |
+|---|---|
+| **Prueba de reautenticación** | Valor aleatorio de un solo uso y de vida corta que Identity entrega tras volver a comprobar la contraseña del usuario de una Sesión `Pwa`, ligado a esa Sesión, a un propósito y a un objetivo (la solicitud de aprobación) |
+
+```
+ReauthenticationProof(Id uuid v7, UserId, SessionId, Purpose, TargetId uuid, ProofHash, CreatedAt, ExpiresAt, ConsumedAt?)
+     -- ProofHash: SHA-256 de la prueba (se muestra una vez, como los Tokens)
+     -- Purpose: "approval" (único en E8)
+     -- índice (UserId, CreatedAt); purga diaria de las caducadas hace más de 24 h
+```
+
+- **Emitir**: `POST /api/auth/reauthenticate` `{password, purpose: "approval", targetId}`, solo con **Sesión `Pwa`** (`403 interactive_session_required` para Tokens y Sesiones `OAuthClient` o `Device`). Caso de uso `Reauthenticate`:
+  1. Si la cuenta está bloqueada (por cuenta o, en el perfil Internet, por el par cuenta y dirección de 0073), `403 account_locked` con `retryAfterSeconds`, sin verificar la contraseña **(código: decisión local; el usuario ya está autenticado, así que no hay enumeración que evitar)**.
+  2. Verifica la contraseña normalizada con Argon2id como `AuthenticatePassword` (§6.4), con rehash si cambian los parámetros. Un fallo → `400 invalid_current_password` (el código de `ChangeOwnPassword`) y **cuenta para el bloqueo** de E1 igual que un inicio de sesión fallido; al quinto fallo se bloquea la cuenta y se audita `identity.user.locked`. Un acierto reinicia los contadores, como el inicio de sesión.
+  3. Crea la prueba (256 bits aleatorios en base64url; se guarda su SHA-256) con `ExpiresAt = ahora + Identity:Reauthentication:ProofLifetime` (5 min, **propuesta local**) y responde `200 {reauthProof, expiresAt}` con `Cache-Control: no-store`.
+  - No comprueba que `targetId` exista ni sea del usuario: lo comprueba Approvals al consumirla, y una prueba para una solicitud ajena no sirve para nada **(decisión local)**.
+  - Límite de peticiones: el del inicio de sesión (`RateLimits`, 10 por minuto y dirección, §8), en una partición propia.
+  - Se audita `identity.reauthentication.succeeded` o `identity.reauthentication.failed`.
+- **Consumir**: contrato nuevo en `DeviceCloud.Identity.Contracts`, que usa Approvals:
+  ```csharp
+  public interface IReauthenticationVerifier
+  {
+      // Consume la prueba si es de este usuario y de esta Sesión, del propósito y el objetivo dados, no ha caducado y no se usó.
+      // Una sola actualización condicional (UPDATE … SET ConsumedAt = @ahora WHERE ProofHash = @h AND ConsumedAt IS NULL AND ExpiresAt > @ahora).
+      Task<ReauthenticationCheck> ConsumeAsync(CurrentPrincipal principal, string purpose, Guid targetId,
+                                               string proof, CancellationToken ct);
+  }
+  // ReauthenticationCheck = Valid | Invalid(reason)   reason ∈ unknown, expired, consumed, other_session, other_target
+  ```
+  Un `Invalid` se audita `identity.reauthentication.proof_rejected` (agregado) y Approvals responde `403 reauthentication_invalid` con el `reason`.
+- La prueba no cambia la Sesión ni emite tokens: no hay *step-up* de OIDC (`prompt=login`, `max_age`, `auth_time`); ADR-0037 explica por qué.
+- **Segundo factor**: evolución futura, fuera del MVP. Cuando exista, `Reauthenticate` podrá pedirlo antes de emitir la prueba sin cambiar `IReauthenticationVerifier` ni la API de Approvals.
+- **Riesgo aceptado**: quien tenga una Sesión `Pwa` robada puede bloquear la cuenta probando contraseñas aquí, igual que con el cambio de contraseña de E1; la recuperación es la de E1 (0027, 0040).

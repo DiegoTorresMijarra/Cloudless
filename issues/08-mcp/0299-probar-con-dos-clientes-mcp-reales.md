@@ -14,7 +14,8 @@ El spike S2 (0003, 0004) prueba un servidor de juguete; este issue repite la pru
 
 ## Alcance
 - Lista de comprobación en `docs/research/06-spike-s2-mcp.md` (sección nueva «Verificación con E8»): registro del cliente por el superadmin, consentimiento con alcance, `resource` enviado, tools de consulta, `write_file`, `delete_node` con MRTR (o aprobación si el cliente no lo soporta), una tool sensible por aprobación, revocación de la conexión.
-- Además (revisión del PR #18, N12): cliente nativo con *loopback* y **puerto aleatorio** (RFC 8252 §7.3) contra una `redirect_uri` `http://127.0.0.1/…` registrada sin puerto; **conector de claude.ai** con `client_id` y secreto introducidos a mano, *callback* `https://claude.ai/api/mcp/auth_callback` y el servidor en el perfil Internet (si exige un cliente confidencial, se anota en [Q118](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); y, si S2 lo recomendó, *Client ID Metadata Documents*.
+- Además (revisión del PR #18, N12): cliente nativo con *loopback* y **puerto aleatorio** (RFC 8252 §7.3) contra una `redirect_uri` `http://127.0.0.1/…` registrada sin puerto; **conector de claude.ai** con `client_id` y secreto introducidos a mano, *callback* `https://claude.ai/api/mcp/auth_callback` y el servidor en el perfil Internet, registrado como **cliente confidencial** ([Q118](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta: [0308](0308-registrar-clientes-oauth-confidenciales-y-rotar-su-secreto.md)), incluida una rotación del secreto; y, si S2 lo recomendó, *Client ID Metadata Documents*.
+- Además (resoluciones del 2026-11-11): con un cliente que anuncie la extensión **Tasks**, una tool sensible devuelve una tarea que se completa al aprobar en la PWA ([Q114](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), [0307](0307-devolver-las-aprobaciones-como-tareas-mcp.md)); se anota cómo muestra el cliente una tarea en `working` y si haría falta `input_required`; y aprobar `set_acl` pide la contraseña (Q117, [0306](0306-pedir-la-contrasena-y-mostrar-los-rechazos-del-superadmin-en-la-bandeja.md)).
 - Tabla de resultados por cliente y versión; si algo contradice lo especificado, pregunta abierta nueva en el handoff (sin cambiar ADR-0009, ADR-0035 ni ADR-0036).
 
 ## Fuera de alcance
@@ -50,6 +51,7 @@ Escenario: prueba fallida o inconcluyente
 
 ## Notas de diseño
 - Propuesta de clientes: los del spike 0004.
+- **Excepción de orden** (como 0300): este issue se ejecuta después de 0303–0309, que salen de las resoluciones del 2026-11-11 y tienen número mayor; no se declaran en `depende_de` porque solo se admiten dependencias a números menores.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

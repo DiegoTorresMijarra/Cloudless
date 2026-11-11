@@ -324,3 +324,49 @@ Todas las preguntas de E5 están resueltas (Q88 en la revisión del PR #12; Q85�
 - **Informe de una Ejecución** (0170): texto de `client_source_access_lost` («La app perdió el permiso sobre este origen: vuelve a elegir la carpeta o concede el acceso desde "Este móvil". No se ha borrado nada») (0253).
 - **Sección «Agente»** de un Dispositivo Android (0210): la misma, con producto `devicecloud-android` (0253).
 - Mensajes nuevos en la tabla de §6 para los códigos del puente ([app-android.md §9](app-android.md#9-puente-api-del-plugin)).
+
+## 16. Ampliaciones de E8
+
+> **Ampliado por E8** (2026-11-11; issues [0292](../../issues/08-mcp/0292-crear-la-bandeja-de-aprobaciones-en-la-pwa.md)–[0294](../../issues/08-mcp/0294-gestionar-las-conexiones-de-ia-desde-la-pwa.md) y [0301](../../issues/08-mcp/0301-elegir-la-aprobacion-fuera-de-banda-al-emitir-tokens-de-ia-en-la-pwa.md)). Decisiones del usuario: bandeja de aprobaciones con contador (push y webhooks son de E9), consentimiento con la selección de alcance ([ADR-0035](../adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md)) y aprobación solo por el dueño en Sesión `Pwa` ([ADR-0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md)). Las reglas de este documento siguen valiendo; en particular, todo texto que venga de una IA, de un cliente OAuth o de un nombre de fichero se pinta como texto (sin `[innerHTML]`, 0152). Servidor: [approvals.md §10](approvals.md#10-api-rest) e [identity.md §15](identity.md#15-ampliaciones-de-e8).
+
+### 16.1 Rutas nuevas
+
+| Ruta | Pantalla | Quién | API principal | Issue |
+|---|---|---|---|---|
+| `/approvals` | Bandeja de aprobaciones: pendientes primero, con su caducidad; filtro por estado; el superadmin además «Todas» (solo lectura) | Todos (las suyas); superadmin (todas) | `GET /api/approvals`, `GET /api/approvals/summary` | 0292 |
+| `/approvals/:id` | Detalle: qué pide la IA (resumen del servidor), quién la pide (Token o cliente, con su nombre), objetivos con su estado actual y rutas recortadas, caducidad; «Aprobar» y «Rechazar» | El dueño; el superadmin la ve sin botones | `GET`, `POST …/approve`, `POST …/reject` | 0292 |
+| `/consent` (E1) | Consentimiento con la selección de carpetas y acciones | Usuario que autoriza | `GET /api/auth/consent/{requestId}`, `POST /api/auth/consent` | 0293 |
+| `/account/connections` | Conexiones de IA: clientes con su alcance, último uso y Sesiones; editar el alcance y «exigir aprobación fuera de banda»; revocar; cómo conectar un cliente (URL de `/mcp`) | Todos | `/api/me/connections` | 0294 |
+| Tokens (E1, 0037) | Emisión de un Token de IA con la casilla «Exigir aprobación fuera de banda», marcada por defecto, y su cambio en Tokens ya emitidos (U3) | Todos | `POST /api/tokens`, `PATCH /api/tokens/{id}` | 0301 |
+
+### 16.2 Bandeja de aprobaciones
+- **Contador** en la navegación (barra lateral y barra inferior, 0153) con `GET /api/approvals/summary`, que se pide al entrar, al volver a la pestaña (`visibilitychange`) y cada 60 s mientras la PWA está visible (**propuesta local**); sin *polling* con la pestaña oculta. E9 añadirá el aviso por Web Push.
+- **Detalle** (revisión del PR #18): el resumen del servidor; **aparte**, en un recuadro rotulado «Texto proporcionado por la IA», los textos libres que escribió la IA (`aiText`: nombres de Jobs, de Tokens, de ficheros o carpetas nuevos, nombres visibles…) (N5); en `set_acl`, el principal resuelto con su `userName` y su `displayName` o «no existe», y `share` y `admin` destacados si se conceden; en `write_file`, el tamaño, el SHA-256 y un fragmento saneado (N9); en `move_node`, los lectores nuevos (U5); en Jobs, los avisos de N4; y, si existe, el aviso de una solicitud igual interrumpida (N7).
+- **Aprobar** abre un diálogo de confirmación que repite el resumen y, en las operaciones destructivas, exige marcar «Entiendo lo que se va a hacer» **(decisión local)**. Envía `If-Match` con la versión, el `paramsHash` y el `viewHash` del detalle cargado. Ante `409 approval_stale`, muestra la vista nueva con «Ha cambiado desde que la abriste; revísala otra vez» y no aprueba (N6). Respuestas: `409 approval_expired` → «Ha caducado; la IA tendrá que pedirla otra vez»; `409 approval_not_pending` o `412` → recarga el detalle («Ya se decidió en otro sitio»); resultado `failed` → el motivo traducido (p. ej. `approval_target_changed`: «Lo que se iba a cambiar ha cambiado desde la petición; no se ha hecho nada»); `interrupted` → «No sabemos si se completó: comprueba el resultado».
+- **Secretos mostrados una vez** (`shownOnce`): el secreto de un Token emitido o el enlace de una Invitación aparecen en un panel con «Copiar» y el aviso de que no se volverán a mostrar ni los verá la IA; no se guardan en el *store* tras cerrar el panel.
+- **Superadmin**: la pestaña «Todas» lista las de todos con el dueño; el detalle de una ajena no tiene botones (`canDecide = false`).
+- Un `user` sin solicitudes ve la bandeja vacía con una explicación breve de qué es.
+
+### 16.3 Consentimiento
+- Amplía `/consent` de 0038: arriba, el **cliente** (nombre saneado y truncado, `client_id`, dominio de la `redirect_uri`, quién lo registró y cuándo); en medio, la **selección de alcance** con el selector de carpetas de 0155 limitado a las que tienen `token.issue` (consulta `permissions/mine`) y casillas de acciones agrupadas («Ver y descargar», «Ver Versiones anteriores», «Crear y modificar», «Mover y renombrar», «Enviar a la papelera», «Restaurar», «Gestionar copias de seguridad»); abajo, el aviso fijo de lo que **nunca** podrá hacer sin una aprobación aparte.
+- Casilla «Exigir que apruebe en Device Cloud las acciones destructivas (recomendado si el cliente funciona sin supervisión)», desmarcada por defecto en el consentimiento (U3).
+- Con una concesión vigente, la pantalla parte de su alcance. «Aprobar» queda deshabilitado sin al menos una carpeta y una acción.
+- Errores del servidor (`grant_scope_required`, `forbidden_scope_action`, `invalid_scope`, `node_action_denied`) marcan el campo con el motivo.
+
+### 16.4 Conexiones de IA
+- Lista de concesiones con el cliente, las carpetas (rutas recortadas; las que ya no existen, marcadas), las acciones, el último uso y el número de Sesiones activas.
+- **Editar** abre el mismo selector que el consentimiento (`PUT` con `If-Match`; ante `412`, recarga y conserva lo elegido, §2.3). **Revocar** pide confirmación y avisa de que el cliente tendrá que volver a pedir acceso y de que sus solicitudes pendientes se cancelarán.
+- **Cómo conectar**: la URL de `/mcp` (la `PublicUrl` canónica y las demás de `GET /api/me`/configuración pública) con botón de copiar y una explicación breve de las dos formas: un cliente OAuth registrado por el superadmin o un Token de IA (enlace a la pantalla de Tokens de 0037).
+
+### 16.5 Errores nuevos (tabla de §6)
+
+| `code` | Mensaje |
+|---|---|
+| `approval_expired` | «La solicitud ha caducado» |
+| `approval_not_pending` | «La solicitud ya se ha decidido» |
+| `approval_params_mismatch` | «La solicitud ha cambiado; vuelve a abrirla» |
+| `approval_stale` | «Ha cambiado desde que la abriste; revísala otra vez» |
+| `approval_owner_only` | «Solo su dueño puede decidir esta solicitud» |
+| `grant_scope_required` | «Elige al menos una carpeta y una acción» |
+| `grant_version_mismatch` | «Otra persona cambió esta conexión; revisa los datos» |
+

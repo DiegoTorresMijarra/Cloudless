@@ -231,3 +231,15 @@ La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado 
 |---|---|
 | [Q17](../research/04-handoff-especificador.md#preguntas-abiertas) | Aplicada en E5 con [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md) |
 | [Q91](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta (2026-11-07, PR #13): el catálogo de §2 es el definitivo, solo las categorías de los ejemplos del usuario y sin `Audit:RetentionDays` (D1). El «punto pendiente» de ADR-0029 queda resuelto sin editar el ADR |
+
+## 13. Ampliaciones de E8
+
+> **Ampliado por E8** (2026-11-11; issue [0264](../../issues/08-mcp/0264-crear-el-adaptador-mcp-sin-estado-con-su-catalogo-y-su-interruptor.md)). Decisión del usuario: `/mcp` activo en todos los perfiles, con un **ajuste de negocio** del superadmin para desactivarlo ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md)). Es la única entrada nueva del catálogo de §2; el resto de ajustes de E8 (límites, tamaños, caducidad de las aprobaciones) son de configuración, como los demás límites de peticiones.
+
+| Clave | Módulo | Tipo | Por defecto | Rango | Se aplica a |
+|---|---|---|---|---|---|
+| `Mcp:Enabled` | Mcp (adaptador) | booleano | `true` | - | La petición siguiente a `/mcp` y a sus metadatos de recurso protegido ([mcp.md §2.3](mcp.md#23-interruptor-y-exposición)) |
+
+- El adaptador MCP aporta su definición con `ISettingCatalogContribution` como un módulo más (la registra `DeviceCloud.Mcp`, que lee el valor con `ISettingsReader`) **(decisión local: el adaptador de entrada puede referenciar `Settings.Contracts`; la regla de arquitectura de 0136 se amplía en 0264)**.
+- Desactivarlo no revoca Tokens ni concesiones ni cancela solicitudes de aprobación: solo corta las llamadas nuevas. La pantalla de ajustes (0167) lo muestra sin cambios en su código, porque es genérica.
+- Se audita como cualquier edición (`settings.changed` con el valor anterior y el nuevo).

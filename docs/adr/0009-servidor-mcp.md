@@ -1,6 +1,6 @@
 # ADR-0009: Servidor MCP Streamable HTTP con confirmación humana
 
-- Estado: Propuesto
+- Estado: Aceptado
 - Fecha: 2026-11-04
 
 ## Contexto y problema

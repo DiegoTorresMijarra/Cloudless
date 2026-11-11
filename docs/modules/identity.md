@@ -762,3 +762,95 @@ Revisión del PR #16 (N11) **(decisión local; cambio aditivo)**: la app confirm
 ### 14.4 Auditoría de E7
 
 Sin acciones nuevas: el inicio de sesión desde la app se audita como cualquier `identity.login.*`, con el cliente en `Details.client`; la vinculación desde la app, como `identity.device.linked` con `platform: android`.
+
+## 15. Ampliaciones de E8
+
+> **Ampliado por E8** (2026-11-11; issues [0259](../../issues/08-mcp/0259-modelar-la-concesion-de-cliente-y-cargar-su-alcance-en-la-sesion.md)–[0263](../../issues/08-mcp/0263-gestionar-las-conexiones-de-ia-del-usuario.md) y [0301](../../issues/08-mcp/0301-elegir-la-aprobacion-fuera-de-banda-al-emitir-tokens-de-ia-en-la-pwa.md); revisión del PR #18 con las decisiones del usuario U1, U3 y U6). Decisión del usuario sobre [Q25](../research/04-handoff-especificador.md#preguntas-abiertas): el usuario elige en el consentimiento las carpetas y las acciones que concede a un cliente OAuth, como al emitir un Token de IA. Registrada en [ADR-0035](../adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md). El adaptador MCP está en [mcp.md](mcp.md). **A revisar con S2**: el registro de clientes (0032 sigue condicionado a 0003 y 0004) y que los clientes MCP reales envían `resource`.
+
+### 15.1 Concesión de cliente (Q25)
+
+```
+ClientGrant(Id, UserId, ClientId, ScopeNodeIds uuid[], ScopeActions text[], GrantedScopes text[],
+            RequireOutOfBandApproval bool,
+            CreatedAt, UpdatedAt, LastUsedAt?, RevokedAt?, RevokedByUserId?, Version int)
+     -- GrantedScopes: scopes OAuth consentidos; pedir cualquier otro exige consentir de nuevo (N2)
+     -- RequireOutOfBandApproval: «exigir aprobación fuera de banda» (U3); se elige en el consentimiento, false por defecto
+     -- como mucho una vigente (RevokedAt null) por (UserId, ClientId): índice único parcial
+     -- ScopeNodeIds no vacío; ScopeActions no vacío, del catálogo de ADR-0007, sin share, admin ni token.issue
+     -- Version: concurrencia optimista (If-Match en §15.5)
+```
+
+- Reglas: las mismas que un Token de IA ([§2.3](#23-reglas-de-dominio) y [Q24](../research/04-handoff-especificador.md#preguntas-abiertas)): cada Nodo existe y está activo (`invalid_scope`) y el usuario tiene `token.issue` sobre él (`node_action_denied`), con `ITokenScopeValidator` (0088); sin caducidad propia: la limita la Sesión (`PwaRefreshLifetime`, deslizante) **(decisión local)**. Como mucho `Identity:ClientGrantMaxNodes` (50, **propuesta local**) Nodos.
+- **Toda Sesión `OAuthClient` de un cliente de terceros va ligada a una concesión vigente** (claim `dc_grant` y propiedad de la autorización de OpenIddict). Se aplica también a los clientes que solo piden `dc.api`: toda conexión OAuth de terceros elige su alcance en el consentimiento (**decisión del usuario U6, 2026-11-11**, revisión del PR #18; resuelve [Q115](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- **Migración**: al desplegar E8, una migración revoca las Sesiones `OAuthClient` de clientes de terceros que no tengan concesión (las de E1); sus refresh tokens fallan con `invalid_grant` y el cliente vuelve a pedir consentimiento, ya con la selección de alcance. Se audita `identity.session.revoked` agregado con `Details.reason = grant_migration` (0259).
+- Puerto nuevo `IClientGrantRepository` (`GetActiveAsync(userId, clientId)`, `GetAsync(id)`, `ListActiveByUserAsync`, `AddAsync`, `UpdateIfVersionAsync`, `RevokeAsync`, `RevokeAllByClientAsync`, `RevokeAllByUserAsync`), en el esquema `identity`.
+- `ValidateSessionAsync` (tabla de [§6.5](#65-sesiones-y-refresh-rotatorio-con-detección-de-reutilización)) añade a la fila `OAuthClient`: **concesión vigente** con el id de `dc_grant`, del mismo usuario y cliente. Si no, la Sesión se revoca (`400 invalid_grant` al refrescar, `401` en la API). Devuelve el alcance actual en el `SessionSubject` (`GrantScope`). `LastUsedAt` de la concesión se actualiza como mucho una vez por minuto.
+- **Revocar** una concesión revoca las Sesiones de ese usuario con ese cliente (`RevokeSessionsAsync` con filtro usuario + cliente). **Cambiar** su alcance no revoca nada: se aplica en la petición siguiente, porque el alcance se lee de la base de datos.
+- Desactivar el usuario (§6.9) revoca sus concesiones; deshabilitar el cliente (§6.8) revoca las de ese cliente.
+
+### 15.2 Consentimiento con selección de alcance
+
+Cambia el consentimiento de E1 (0032, 0038) para los clientes de terceros (los de primera parte no piden consentimiento):
+1. `/connect/authorize` de un cliente de terceros redirige a `/consent` de la PWA con un `requestId` (como en E1).
+2. `GET /api/auth/consent/{requestId}` (cookie `__Host-dc.auth`) **(nuevo)**: `200 {client: {clientId, displayName, redirectHost, registeredBy: {userName, displayName}, registeredAt}, scopes: [...], resource?, existingGrant?: {scopeNodeIds, scopeActions, nodes: [{id, name, path}]}}`. `404 consent_request_invalid` si no existe, caducó o es de otro usuario.
+3. El usuario elige carpetas (con el selector de carpetas de la PWA, que solo ofrece las que tienen `token.issue`), acciones y si exige aprobación fuera de banda. `POST /api/auth/consent` gana `{requestId, approve, scopeNodeIds[], scopeActions[], requireOutOfBandApproval?, ifMatch?}` (`requireOutOfBandApproval` es `false` si no llega; U3):
+   - `approve = false` → `access_denied`, como en E1.
+   - `approve = true` sin alcance → `400 grant_scope_required`; con acciones sensibles → `400 forbidden_scope_action`; Nodo inexistente o inactivo → `400 invalid_scope`; sin `token.issue` → `403 node_action_denied` (sin `read`, `404 node_not_found`, Q90).
+   - Crea la concesión o actualiza la vigente (`If-Match` con su versión; `412 grant_version_mismatch` si cambió), y emite el código con `dc_grant`.
+4. **Recordado**: si el usuario ya tiene una concesión vigente con ese cliente y los scopes pedidos son un subconjunto de sus `GrantedScopes`, `/connect/authorize` emite el código sin mostrar el consentimiento **(decisión local, la de E1)**. Cualquier scope que no esté en `GrantedScopes` exige consentir de nuevo, y al aprobar se guarda la unión (N2). Revocar la concesión obliga a consentir otra vez.
+5. **Claridad** (consentimiento engañoso): el nombre del cliente se sanea como los nombres de MCP ([mcp.md §5.5](mcp.md#55-textos-de-confirmación-y-resúmenes)) y se muestra junto al `client_id`, al **dominio** de la `redirect_uri` y a quién lo registró y cuándo; el alcance se lista por carpeta con su ruta completa y por acción en lenguaje claro; y siempre aparece el aviso de que el cliente no podrá compartir, administrar, emitir Tokens, gestionar usuarios ni Jobs sin una aprobación aparte en la PWA. Lo hace la pantalla (0293).
+6. Se audita `identity.client_grant.created` o `identity.client_grant.updated` con el alcance antes y después, y `identity.consent.denied` al denegar.
+
+### 15.3 Scope `dc.mcp`, indicadores de recurso y audiencias
+
+- Scope nuevo **`dc.mcp`**: acceso al recurso MCP. Se puede incluir en `allowedScopes` de un cliente de terceros (0032). Los clientes de primera parte no lo tienen.
+- **Recurso MCP**: `{PublicUrl}/mcp` para cada entrada de `PublicUrls`. Con `dc.mcp`, el parámetro `resource` (RFC 8707) es obligatorio en `/connect/authorize` y en `/connect/token` y tiene que ser uno de esos URIs (si no, `invalid_target`); el access token lleva ese URI en `aud` (`SetResources` de OpenIddict). Sin `dc.mcp`, un `resource` de MCP también es `invalid_target`.
+- Un cliente de terceros no puede tener `dc.mcp` y `dc.api` a la vez en `allowedScopes`: registrarlo o editarlo así responde `400 invalid_scope` (0032, 0261); por tanto tampoco puede pedirlos juntos (`invalid_scope`) (**decisión del usuario U1, 2026-11-11**).
+- **API REST**: rechaza (`401`) los access tokens cuya `aud` contiene un recurso MCP. `/mcp` rechaza los que no lo contienen ([mcp.md §3.1](mcp.md#31-credenciales-admitidas)).
+- **Tokens de IA solo en `/mcp`** (**decisión del usuario U1, 2026-11-11**, revisión del PR #18; resuelve [Q112](../research/04-handoff-especificador.md#preguntas-abiertas)). El *policy scheme* de §6.1 cambia: el manejador de Tokens opacos de `DeviceCloud.Api` solo acepta `dc_ak_…`; un bearer `dc_ai_…` en cualquier ruta de `/api/*` responde `401 invalid_token` con `WWW-Authenticate: Bearer error="invalid_token"`, `code = token_kind_not_allowed` en el cuerpo y auditoría `identity.access.denied` agregada con `reason = token_kind_not_allowed`. `/mcp` hace lo simétrico con `dc_ak_…`. **Cambia el contrato de E1** (0030: el escenario «usar el token» con `GET /api/me` y un Token `ai` pasa a responder `401`; nota de cambio en el issue). Una IA que necesite la API REST usa una API key o un cliente OAuth con `dc.api`.
+- Metadatos del servidor de autorización: `scopes_supported` añade `dc.mcp`; se anuncia el soporte de `resource`.
+- El canje por `refresh_token` conserva el recurso de la autorización original; pedir otro recurso al refrescar es `invalid_target`.
+
+### 15.4 Principal de una credencial de IA
+
+- **«Exigir aprobación fuera de banda»** (**decisión del usuario U3, 2026-11-11**): `Token` gana `RequireOutOfBandApproval` (aditivo). `POST /api/tokens` acepta `requireOutOfBandApproval`, que por defecto es **`true` para `kind = ai`** y no aplica a `api_key` (que no vale en `/mcp`); `PATCH /api/tokens/{id}` `{requireOutOfBandApproval}` (Sesión `Pwa` del propietario, `404 token_not_found` si es ajeno, auditado `identity.token.updated`) lo cambia. En una concesión se elige en el consentimiento (§15.2) y en las conexiones (§15.5).
+- `CurrentPrincipal` gana, de forma aditiva, `ClientId?` (Sesiones `OAuthClient`), `GrantId?`, `RequireOutOfBandApproval` (de su Token o de su concesión) y `CredentialExpiresAt?` (el `ExpiresAt` de su Token; para una concesión, null: `issue_token` aplica entonces `ApiTokenMaxLifetime`, N3); `Scope` (`TokenScope`) pasa a rellenarse también para las Sesiones `OAuthClient` con el alcance de la concesión. Una Sesión `OAuthClient` de terceros sin concesión no llega a construirse (`401`).
+- `IIdentityQueries.GetAiCredentialPrincipalAsync(AiCredentialRef credential)` (aditivo; `AiCredentialRef` = `Token(TokenId)` o `ClientGrant(GrantId)`): devuelve el `CurrentPrincipal` **actual** de esa credencial si sigue vigente (Token no revocado ni caducado, de tipo `Ai`; concesión vigente; dueño `Active`), o `null`. Lo usa Approvals para revalidar al aprobar ([approvals.md §6.2](approvals.md#62-aprobar)). Para una concesión, el principal es el de su usuario con `SessionKind = OAuthClient` y sin `SessionId` **(decisión local)**.
+- Eventos nuevos (`DeviceCloud.Identity.Contracts`): `ClientGrantRevoked(GrantId, UserId, ClientId)` y `OAuthClientDisabled(ClientId)`, que consume Approvals; `TokenRevoked` ya existe (consumidor previsto: E8).
+
+### 15.5 Conexiones de IA
+
+Solo **Sesión `Pwa`** (`403 interactive_session_required` para Tokens, `OAuthClient` y `Device`):
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/me/connections` | - | `200 [{grantId, client: {clientId, displayName, redirectHost}, scopeNodeIds, scopeActions, nodes: [{id, name, path}], createdAt, updatedAt, lastUsedAt, activeSessions, version}]` | - |
+| `PUT /api/me/connections/{grantId}` | `If-Match`, `{scopeNodeIds[], scopeActions[], requireOutOfBandApproval}` | `200 {version}` | los de §15.2 paso 3, `404 grant_not_found`, `412 grant_version_mismatch`, `428 grant_version_required` |
+| `DELETE /api/me/connections/{grantId}` | - | `204` (revoca la concesión y sus Sesiones) | `404 grant_not_found` |
+
+- Una concesión de otro usuario → `404 grant_not_found` (también para admin y superadmin) **(decisión local: las conexiones son del usuario; el superadmin corta un cliente deshabilitándolo)**.
+- Las rutas de `nodes` se recortan como las migas ([storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)); un Nodo que ya no existe aparece como `{id, missing: true}`.
+- La lista de Tokens de E1 (`GET /api/tokens`) no cambia: los Tokens de IA se gestionan allí.
+
+### 15.6 Auditoría de E8
+
+| Acción | Cuándo | Principal |
+|---|---|---|
+| `identity.client_grant.created` / `identity.client_grant.updated` | Consentimiento o edición (`Details`: cliente, alcance antes y después) | Usuario |
+| `identity.client_grant.revoked` | Revocación por el usuario, por desactivación o por deshabilitar el cliente (`Details.reason`) | Usuario / admin / Sistema |
+| `identity.consent.denied` | El usuario deniega un consentimiento | Usuario |
+| `identity.token.updated` | El propietario cambia `requireOutOfBandApproval` de un Token (U3) | Usuario |
+
+### 15.7 Ajustes de E8
+
+| Ajuste | Por defecto | Rango | Origen |
+|---|---|---|---|
+| `Identity:ClientGrantMaxNodes` | 50 | 1–500 | Propuesta local |
+
+### 15.8 Cambios en issues de E1
+
+- [0032](../../issues/01-identidad/0032-registrar-manualmente-clientes-oauth.md): el consentimiento crea una concesión con alcance (lo implementa 0260); `dc.mcp` entre los scopes permitidos (0261). Nota de cambio en el issue.
+- [0038](../../issues/01-identidad/0038-crear-las-pantallas-de-clientes-oauth-y-consentimiento.md): la pantalla `/consent` gana la selección de alcance (lo implementa 0293). Nota de cambio en el issue.
+- [0030](../../issues/01-identidad/0030-emitir-y-validar-tokens-opacos-con-scopes.md): un Token de IA solo vale en `/mcp` y la API REST lo rechaza (U1, lo implementa 0261); los Tokens de IA ganan `RequireOutOfBandApproval` (U3, 0259). Nota de cambio en el issue.
+- [0037](../../issues/01-identidad/0037-crear-las-pantallas-de-dispositivos-y-tokens.md): la emisión de Tokens de IA muestra la casilla «Exigir aprobación fuera de banda», marcada por defecto (lo implementa 0301).
+- [0078](../../issues/03-autorizacion/0078-aplicar-los-limites-de-tokens-dispositivos-y-clientes-oauth.md) (E3): el filtro de alcance se aplica también a las Sesiones `OAuthClient` (lo implementa 0262). Nota de cambio en el issue.

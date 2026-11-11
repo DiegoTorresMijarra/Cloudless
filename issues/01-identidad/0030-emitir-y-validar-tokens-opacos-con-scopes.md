@@ -68,6 +68,7 @@ Escenario: un Token intenta gestionar usuarios
 | Integración | Emisión y uso por HTTP con PostgreSQL; ningún log contiene el token |
 
 ## Notas de diseño
+- **Cambio de E8** (decisión del usuario U1, 2026-11-11, revisión del PR #18; [ADR-0035](../../docs/adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md)): un Token de IA (`dc_ai_…`) **solo vale en `/mcp`**; la API REST lo rechaza con `401 invalid_token` (`code = token_kind_not_allowed`). Cambia el contrato: el escenario «usar el token» se cumple con una API key (`dc_ak_…`); con un Token `ai`, `GET /api/me` responde `401`. Lo implementa [0261](../08-mcp/0261-anadir-el-scope-dc-mcp-con-indicadores-de-recurso-y-audiencia.md). Además (U3), los Tokens `ai` ganan `requireOutOfBandApproval`, `true` por defecto ([0259](../08-mcp/0259-modelar-la-concesion-de-cliente-y-cargar-su-alcance-en-la-sesion.md)).
 - SHA-256 basta porque el secreto es aleatorio de 256 bits (no es una contraseña).
 - El prefijo `dc_` permite al *policy scheme* elegir el manejador y a los escáneres de secretos detectar fugas.
 

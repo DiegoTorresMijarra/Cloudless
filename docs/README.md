@@ -42,6 +42,10 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [modules/cliente-dotnet.md](modules/cliente-dotnet.md) | Documento técnico de `DeviceCloud.Client` (E6): cliente .NET reutilizable del protocolo de backup, de la credencial del Dispositivo, de la restauración y de tus |
 | [prompts/epica-07.md](prompts/epica-07.md) | Prompt de arranque de la épica E7 App Android (registro) |
 | [prompts/implementacion-local-e7.md](prompts/implementacion-local-e7.md) | Prompt de la sesión local de implementación de E7 (prerrequisitos por fases calculados por script, qué espera a S3, comandos y definición de hecho) |
+| [prompts/epica-08.md](prompts/epica-08.md) | Prompt de arranque de la épica E8 MCP (registro) |
+| [prompts/implementacion-local-e8.md](prompts/implementacion-local-e8.md) | Prompt de la sesión local de implementación de E8 (prerrequisitos por fases calculados por script, qué espera a S2 y a Q108, comandos y definición de hecho) |
+| [modules/mcp.md](modules/mcp.md) | Documento técnico del adaptador MCP (E8): Streamable HTTP sin estado, credenciales y audiencia, concesión de alcance, catálogo de tools con anotaciones, confirmación MRTR o aprobación, contenido, datos no confiables, límites, auditoría, seguridad y tests de contrato MCP |
+| [modules/approvals.md](modules/approvals.md) | Documento técnico del módulo Approvals (E8): solicitudes de aprobación, estados, caducidad, ejecución con el principal del dueño, concurrencia, tokens de confirmación y bandeja |
 | [modules/app-android.md](modules/app-android.md) | Documento técnico de la app Android (E7): PWA empaquetada con Capacitor, plugin `devicecloud-backup` y motor, orígenes SAF, MediaStore y acceso a todos los archivos con salvaguardas, segundo plano con WorkManager, `dataSync` y UIDT, credencial en el Keystore, puente, notificaciones, actualización del APK, recuperación, seguridad y tests |
 
 ## Estructura del repositorio (tras la Fase 0)
@@ -56,7 +60,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
 | `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
-| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4, E5, E6 y E7](../issues/README.md) |
+| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4, E5, E6, E7 y E8](../issues/README.md) |
 | `.github/workflows/ci.yml` | CI: build, unitarios y arquitectura, integración (socket o DinD), frontend |
 
 ## Orden de trabajo
@@ -77,7 +81,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0006](adr/0006-persistencia-metadatos-postgresql.md) | Metadatos en PostgreSQL con EF Core | Propuesto |
 | [0007](adr/0007-modelo-autorizacion-arbol-acl.md) | Autorización: árbol de nodos con ACL heredable | Propuesto |
 | [0008](adr/0008-identidad-puerto-openiddict.md) | Identidad detrás de puerto; OpenIddict embebido; tokens con scopes | Propuesto |
-| [0009](adr/0009-servidor-mcp.md) | Servidor MCP Streamable HTTP con confirmación humana | Propuesto |
+| [0009](adr/0009-servidor-mcp.md) | Servidor MCP Streamable HTTP con confirmación humana | Aceptado (complementado por [ADR-0024](adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md), [ADR-0035](adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md) y [ADR-0036](adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md); lo dependiente de S2, provisional, y cualquier desmentido de S2 irá en un ADR nuevo, sin editar este) |
 | [0010](adr/0010-agente-android-capacitor.md) | Agente Android: Capacitor + plugin Kotlin (WorkManager, SAF) | Aceptado (precisado por [ADR-0033](adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md)) |
 | [0011](adr/0011-agente-pc-worker-service.md) | Agente PC: .NET Worker Service | Sustituido por [ADR-0031](adr/0031-agente-pc-como-proceso-del-usuario.md) |
 | [0012](adr/0012-protocolo-subida-tus.md) | Subidas resumibles con tus | Propuesto |
@@ -103,3 +107,5 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0032](adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md) | Restauración desde el agente limitada a los `DeviceRoot` del propio Dispositivo (complementa a ADR-0013 y ADR-0031) | Aceptado |
 | [0033](adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md) | App Android con la PWA empaquetada, el motor y la credencial del Dispositivo en el plugin (complementa a ADR-0010 y ADR-0008) | Aceptado; el inicio de sesión lo sustituye [ADR-0034](adr/0034-inicio-de-sesion-de-la-app-android-en-un-webview-aislado-sin-puente.md) (los puntos pendientes Q106 y Q107 se resolvieron en el PR #17 sin cambios) |
 | [0034](adr/0034-inicio-de-sesion-de-la-app-android-en-un-webview-aislado-sin-puente.md) | Inicio de sesión de la app Android en una Activity propia con un WebView aislado y sin puente (sustituye a ADR-0033 solo en ese punto) | Aceptado |
+| [0035](adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md) | Concesión de alcance por usuario y cliente OAuth, con audiencia del recurso MCP (complementa a ADR-0008 y ADR-0009; Q25) | Aceptado |
+| [0036](adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md) | Aprobaciones fuera de banda ejecutadas con el principal del dueño en su Sesión `Pwa` (complementa a ADR-0009 y ADR-0024; Q26) | Aceptado |

@@ -82,6 +82,7 @@ Escenario: un user no ve los Dispositivos de otros
 ## Notas de diseño
 - **Tecnología de UI** (decisión del usuario para E5, [ADR-0027](../../docs/adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md)): Tailwind CSS y el Angular CDK, sin librería de componentes; si [0152](../05-pwa/0152-crear-la-base-de-la-interfaz-con-tailwind-cdk-i18n-y-accesibilidad.md) ya existe, se usan sus componentes de `shared/ui`. El alcance de este issue no cambia.
 - El token y el código no se guardan en almacenamiento persistente del navegador.
+- **Cambio de E8** (decisiones del usuario U1 y U3, 2026-11-11, revisión del PR #18): al emitir un Token de IA, la pantalla muestra la casilla «Exigir aprobación fuera de banda», marcada por defecto, y explica que un Token de IA solo vale para conectar un cliente MCP y una API key solo para la API REST. Lo implementa [0301](../08-mcp/0301-elegir-la-aprobacion-fuera-de-banda-al-emitir-tokens-de-ia-en-la-pwa.md).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

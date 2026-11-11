@@ -1,6 +1,6 @@
 # Módulo Approvals
 
-Épica: **E8 MCP** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0009](../adr/0009-servidor-mcp.md), [0017](../adr/0017-estrategia-testing.md), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md), [0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md) · Issues: [08-mcp](../../issues/README.md#e8-mcp-08-mcp) (0269–0274, 0283, 0286, 0292) · Documento hermano: [mcp.md](mcp.md)
+Épica: **E8 MCP** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0009](../adr/0009-servidor-mcp.md), [0017](../adr/0017-estrategia-testing.md), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md), [0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md) · Issues: [08-mcp](../../issues/README.md#e8-mcp-08-mcp) (0269–0274, 0283, 0286, 0292 y 0300) · Documento hermano: [mcp.md](mcp.md)
 
 > Este documento es el contrato del módulo Approvals para la épica E8. **Approvals ya figura entre los once módulos** de [ADR-0022](../adr/0022-once-modulos-con-notifications-y-settings.md) (y entre los diez de ADR-0002), con su proyecto `DeviceCloud.Approvals.*` creado vacío en la Fase 0: no hace falta un ADR para añadirlo. Las decisiones sobre su comportamiento (quién aprueba, con qué principal se ejecuta, caducidad) son del usuario (2026-11-11) y se registran en [ADR-0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md). Lo que no sale de ellas está marcado como **(decisión local)**; las cifras propias, como **propuesta local**.
 
@@ -44,9 +44,11 @@ Esquema PostgreSQL `approvals` (ADR-0006, migraciones propias).
 ApprovalRequest(Id uuid v7, OwnerUserId, RequesterKind{Token|ClientGrant}, RequesterCredentialId,
                 RequesterSessionId?, ClientId?, RequesterLabel,
                 Operation, ParamsJson jsonb, ParamsHash, TargetsJson jsonb, TargetNodeIds uuid[],
-                Summary, Status, CreatedAt, ExpiresAt,
-                DecidedAt?, DecidedByUserId?, DecidedSessionId?, ExecutingSince?, FinishedAt?,
+                Summary, AiTextJson jsonb?, Status, CreatedAt, ExpiresAt,
+                DecidedAt?, DecidedByUserId?, DecidedSessionId?, ExecutingSince?, ExecutingInstanceId?, FinishedAt?,
                 ResultJson jsonb?, FailureCode?, McpCallId?, Version int)
+     -- AiTextJson: texto libre escrito por la IA ([{label, value}], saneado), que la PWA muestra aparte (N5)
+     -- ExecutingInstanceId: id de la instancia del proceso que ejecuta (generado al arrancar el Host) (N7)
      -- RequesterCredentialId: TokenId o ClientGrantId. RequesterLabel: nombre del Token o del cliente (tal cual; se sanea al mostrar)
      -- ParamsJson canónico; ParamsHash = SHA-256 hexadecimal de ParamsJson (RFC 8785)
      -- TargetsJson: huella de objetivos (§1); TargetNodeIds para filtrar y auditar
@@ -64,7 +66,7 @@ ConfirmationNonce(Jti uuid PK, CredentialId, ExpiresAt)
 ```
 Pending ──aprobar──▶ Executing ──▶ Succeeded
    │                    │      └──▶ Failed(code)
-   │                    └──(caída del proceso)──▶ Interrupted
+   │                    └──(caída o plazo vencido)──▶ Interrupted ──(llega el resultado)──▶ Succeeded | Failed
    ├──rechazar──▶ Rejected
    ├──cancelar (credencial)──▶ Cancelled
    ├──credencial no vigente──▶ Cancelled(requester_revoked)
@@ -73,7 +75,8 @@ Pending ──aprobar──▶ Executing ──▶ Succeeded
 
 - Solo `Pending` admite decisiones. Las transiciones desde `Pending` son **actualizaciones condicionales** (`WHERE Id = @id AND Status = 'Pending' AND Version = @v [AND ExpiresAt > @ahora]`), de modo que dos decisiones concurrentes nunca ganan las dos.
 - `Failed` lleva `FailureCode`: `approval_target_changed`, `requester_revoked`, `out_of_requester_scope`, `node_action_denied`, `quota_exceeded`, `name_conflict`, `busy`… o el código del caso de uso.
-- `Interrupted`: `Executing` sin terminar durante más de `Approvals:ExecutingStaleAfter` (10 min, **propuesta local**). El resultado es desconocido; la PWA lo dice así.
+- `Interrupted`: `Executing` de una instancia del proceso que ya no existe (al arrancar, el Host marca así las de otras instancias), o de la instancia actual sin terminar durante más de `Approvals:ExecutingStaleAfter` (10 min, **propuesta local**). El resultado es desconocido; la PWA lo dice así. Si después llega el resultado de esa ejecución (solo posible en la instancia actual), pasa a `Succeeded` o `Failed` (revisión del PR #18, N7).
+- **Aviso de solicitud equivalente**: si al pedir una solicitud existe otra de la misma credencial, operación y hash en `Interrupted` en las últimas 24 h, la nueva lleva `similarInterruptedId` y la PWA avisa «Una solicitud igual quedó interrumpida el …; comprueba si ya se hizo antes de aprobar» (N7).
 - Las solicitudes terminadas se purgan a los `Approvals:RetentionDays` (90 días, **propuesta local**); la auditoría las conserva según su propia retención.
 
 ## 3. Puertos
@@ -136,12 +139,15 @@ public interface IApprovalOperation
     // Huella actual de los objetivos, para compararla con la guardada antes de ejecutar.
     Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct);
 
-    // Con el principal del aprobador: ejecuta con los casos de uso de la PWA.
+    // Con el principal del aprobador: ejecuta con los casos de uso de la PWA, en UNA transacción o con UN único
+    // caso de uso que haga todos los pasos (p. ej. UpdateJob con enabled), con Approvals:ExecutionTimeout (N7).
     // Public: resultado que verá la IA (sin secretos). ShownOnce: secretos que solo ve el aprobador en esta respuesta.
     Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct);
 }
 
-// ApprovalPreparation = Ok(IReadOnlyList<Guid> targetNodeIds, JsonElement targets, string summary) | Rejected(code)
+// ApprovalPreparation = Ok(IReadOnlyList<Guid> targetNodeIds, JsonElement targets, string summary, JsonElement? aiText) | Rejected(code)
+//   PrepareAsync se llama al pedir Y OTRA VEZ al aprobar, con el principal ACTUAL de la credencial (N1).
+// ApprovalView incluye ViewHash: SHA-256 de lo que se muestra al aprobador (para detectar una vista obsoleta, N6).
 // ApprovalExecution   = Succeeded(JsonElement Public, JsonElement? ShownOnce) | Failed(code, JsonElement? details)
 ```
 
@@ -149,7 +155,7 @@ Operaciones de E8:
 
 | Operación | Módulo | Clase | Tool |
 |---|---|---|---|
-| `storage.trash_node`, `storage.delete_version`, `storage.purge_trashed_node`, `storage.write_inline_file` | Storage | `TwoLayer` | `delete_node`, `delete_version`, `purge_trash`, `write_file` (reemplazo sin versionado) |
+| `storage.trash_node`, `storage.delete_version`, `storage.purge_trashed_node`, `storage.write_inline_file`, `storage.restore_version`, `storage.move_node` | Storage | `TwoLayer` | `delete_node`, `delete_version`, `purge_trash`, `write_file` (reemplazo sin versionado o expulsión de Versiones), `restore_version` (expulsión), `move_node` (destino más compartido) |
 | `authorization.set_ace`, `authorization.remove_ace` | Authorization | `ApprovalOnly` | `set_acl` |
 | `identity.issue_token`, `identity.manage_user` | Identity | `ApprovalOnly` | `issue_token`, `manage_user` |
 | `backup.create_job`, `backup.update_job`, `backup.delete_job`, `backup.cancel_run` | Backup | `ApprovalOnly` | `create_backup_job`, `update_backup_job`, `delete_backup_job`, `cancel_backup_run` |
@@ -193,8 +199,8 @@ Más los eventos de §9 y su interfaz de manejadores `IApprovalsEventHandler<T>`
 | `CancelApproval` | `approvalId` | - | `approval_not_found`, `approval_not_pending` | La misma credencial solicitante |
 | `ListApprovals` | `status?`, `scope` (`mine` \| `all`), `cursor?` | página | `superadmin_required` (con `all`) | Sesión `Pwa`; `all` solo superadmin |
 | `GetApprovalSummaryCount` | - | `{pending}` | - | Sesión `Pwa` (las suyas) |
-| `GetApproval` | `approvalId` | detalle con `DescribeAsync` del aprobador, `version`, `paramsHash` | `approval_not_found` | Sesión `Pwa`: el dueño; el superadmin, de cualquiera (sin poder decidir) |
-| `ApproveRequest` | `approvalId`, `version` (`If-Match`), `paramsHash` | `{status, result, shownOnce?}` | `approval_not_found`, `approval_owner_only` (superadmin sobre una ajena), `approval_version_mismatch` (412), `approval_version_required` (428), `approval_params_mismatch`, `approval_not_pending`, `approval_expired`, y como resultado `Failed`: los de §7 | Sesión `Pwa` del **dueño** |
+| `GetApproval` | `approvalId` | detalle con `DescribeAsync` del aprobador, `viewHash`, `aiText`, `version`, `paramsHash` | `approval_not_found` | Sesión `Pwa`: el dueño; el superadmin, de cualquiera (sin poder decidir; auditado `approvals.superadmin.access`, N17) |
+| `ApproveRequest` | `approvalId`, `version` (`If-Match`), `paramsHash`, `viewHash` | `{status, result, shownOnce?}` | `approval_not_found`, `approval_owner_only` (superadmin sobre una ajena), `approval_version_mismatch` (412), `approval_version_required` (428), `approval_params_mismatch`, `approval_stale` (la vista cambió: hay que revisar de nuevo), `approval_not_pending`, `approval_expired`, y como resultado `Failed`: los de §7 | Sesión `Pwa` del **dueño** |
 | `RejectRequest` | `approvalId`, `version` | - | `approval_not_found`, `approval_owner_only`, `approval_version_mismatch`, `approval_not_pending`, `approval_expired` | Sesión `Pwa` del dueño |
 | `IssueConfirmation` / `RedeemConfirmation` | tool, `paramsHash`, token | token / `Valid` \| `Invalid(reason)` | - | Credencial de IA |
 | `ExpireApprovals`, `MarkInterruptedApprovals`, `CancelApprovalsOfInactiveCredentials`, `PurgeApprovals`, `PurgeConfirmationNonces` | - | estadísticas | - | Sistema (trabajos) |
@@ -210,19 +216,20 @@ Reglas transversales:
 1. El adaptador MCP llama a `RequestAsync` con el principal de la IA.
 2. Se canonicalizan los parámetros (RFC 8785) y se calcula `ParamsHash`.
 3. **Deduplicación**: si la credencial ya tiene una `Pending` con la misma operación y el mismo hash, se devuelve esa (`Existing`).
-4. **Límites**: `Approvals:MaxPendingPerCredential` (10) y `Approvals:MaxPendingPerUser` (50), **propuestas locales** → `too_many_pending_approvals` con `retryAfterSeconds` (hasta la caducidad más cercana).
+4. **Límites**: `Approvals:MaxPendingPerCredential` (10) y `Approvals:MaxPendingPerUser` (50), **propuestas locales** → `too_many_pending_approvals` con `retryAfterSeconds` (hasta la caducidad más cercana). Además, como mucho 2 `storage.write_inline_file` pendientes por credencial (`write_too_many_pending`, [mcp.md §6.3](mcp.md#63-write_file-decisión-del-usuario), N9). Si hay una equivalente en `Interrupted` en las últimas 24 h, se marca `similarInterruptedId` (§2.2).
 5. `PrepareAsync` de la operación con el principal de la IA: valida y devuelve huella de objetivos y resumen, o `Rejected(code)` con la regla del `404`.
 6. Inserta con `ExpiresAt = ahora + Approvals:Lifetime` (**1 hora**, decisión del usuario). Si choca con el índice de deduplicación (carrera), relee y devuelve la existente.
 7. Audita `approvals.request.created` y publica `ApprovalRequested` (E9 avisará).
 
 ### 6.2 Aprobar
 1. La PWA muestra el detalle (`GetApproval`, con `DescribeAsync` del aprobador: estado actual de los objetivos, rutas recortadas) y el `paramsHash`.
-2. `POST /api/approvals/{id}/approve` con `If-Match: "<version>"` y `{paramsHash}`. Comprueba Sesión `Pwa` y que el aprobador es el **dueño**.
+2. `POST /api/approvals/{id}/approve` con `If-Match: "<version>"` y `{paramsHash, viewHash}`. Comprueba Sesión `Pwa` y que el aprobador es el **dueño**.
 3. `paramsHash` distinto del guardado → `409 approval_params_mismatch` (la pantalla mostraba otra cosa).
-4. **Transición condicional** `Pending → Executing` con la versión y `ExpiresAt > ahora`. Si no afecta a ninguna fila, se relee: caducada → la marca `Expired` y `409 approval_expired`; otro estado → `409 approval_not_pending`; otra versión → `412`.
-5. **Revalidación** (§7): credencial solicitante vigente; cada objetivo sigue en su alcance y le es legible; la huella actual (`FingerprintAsync`) coincide con la guardada. Si algo falla → `Failed(code)`, sin ejecutar, y la respuesta `200 {status: "failed", failureCode}`.
-6. **Ejecución** con `ExecuteAsync(approver)` dentro del contexto de auditoría con `approvalId` (§8). El resultado `Public` se guarda en `ResultJson`; `ShownOnce` solo viaja en esta respuesta y nunca se guarda ni se audita.
-7. `Executing → Succeeded | Failed` (condicional por `Status = Executing`). Audita `approvals.request.approved` y `approvals.request.executed` o `approvals.request.failed`; publica `ApprovalDecided`.
+4. **Vista obsoleta** (N6): se recalcula `DescribeAsync` con el aprobador; si su `viewHash` no coincide con el enviado (p. ej. cambió el número de ficheros de la carpeta objetivo), `409 approval_stale` con la vista nueva; la solicitud sigue `Pending` y el humano la revisa otra vez.
+5. **Transición condicional** `Pending → Executing` (con `ExecutingInstanceId` de esta instancia) con la versión y `ExpiresAt > ahora`. Si no afecta a ninguna fila, se relee: caducada → la marca `Expired` y `409 approval_expired`; otro estado → `409 approval_not_pending`; otra versión → `412`.
+6. **Revalidación** (§7, issue 0300): credencial solicitante vigente; **`PrepareAsync` otra vez con su principal actual**, que tiene que dar `Ok` (revalida la acción, el alcance y `scope_exceeds_requester`, N1); la huella actual (`FingerprintAsync`) coincide con la guardada. Si algo falla → `Failed(code)`, sin ejecutar, y la respuesta `200 {status: "failed", failureCode}`.
+7. **Ejecución** con `ExecuteAsync(approver)` dentro del contexto de auditoría con `approvalId` (§8), en una transacción o un único caso de uso y con `Approvals:ExecutionTimeout` (N7). El resultado `Public` se guarda en `ResultJson`; `ShownOnce` solo viaja en esta respuesta y nunca se guarda ni se audita.
+8. `Executing → Succeeded | Failed` (condicional por `Status ∈ {Executing, Interrupted}`). Audita `approvals.request.approved` y `approvals.request.executed` o `approvals.request.failed`; publica `ApprovalDecided`.
 
 ### 6.3 Rechazar
 `POST /api/approvals/{id}/reject` con `If-Match`: `Pending → Rejected`, auditado y con evento. Mismos errores que aprobar.
@@ -232,7 +239,7 @@ Reglas transversales:
 
 ### 6.5 Trabajos periódicos (`DeviceCloud.Jobs`)
 - `ExpireApprovals` cada minuto: `Pending` con `ExpiresAt ≤ ahora` → `Expired` (también se hace al leer); evento `ApprovalExpired`.
-- `MarkInterruptedApprovals` cada 5 min: `Executing` más antiguo que `ExecutingStaleAfter` → `Interrupted`.
+- `MarkInterruptedApprovals`: **al arrancar**, todo `Executing` cuyo `ExecutingInstanceId` no es el de la instancia actual → `Interrupted` (el proceso es único, ADR-0002, así que esa instancia murió); y cada 5 min, `Executing` de la instancia actual más antiguo que `ExecutingStaleAfter` → `Interrupted` (N7).
 - `CancelApprovalsOfInactiveCredentials` cada 5 min y al recibir `TokenRevoked`, `ClientGrantRevoked`, `UserDeactivated` u `OAuthClientDisabled` de Identity: `Pending` cuya credencial ya no está vigente → `Cancelled(requester_revoked)`. La reconciliación periódica cubre los eventos perdidos (sin outbox, Q36).
 - `PurgeApprovals` y `PurgeConfirmationNonces` diarios.
 Todos idempotentes y por lotes.
@@ -253,7 +260,9 @@ Todos idempotentes y por lotes.
 | **Objetivos cambiados** (movidos, renombrados, enviados a la papelera, nueva Versión actual) | La huella no coincide → `Failed(approval_target_changed)`; la IA tiene que pedirla otra vez con el estado nuevo. Evita aprobar «borrar X» y borrar lo que ahora ocupa su lugar |
 | **Parámetros distintos de los vistos** | `approval_params_mismatch` (§6.2 paso 3) |
 | Credencial revocada, concesión retirada, Token caducado o dueño desactivado | `Failed(requester_revoked)` al aprobar; las pendientes se cancelan por el trabajo de §6.5 |
-| El objetivo salió del alcance de la IA (concesión reducida, ACE retirada) | `Failed(out_of_requester_scope)` |
+| El objetivo salió del alcance de la IA (concesión reducida, ACE retirada) | `PrepareAsync` repetido con el principal actual da `Rejected` → `Failed(out_of_requester_scope)` (N1) |
+| La IA perdió la acción que pedía (concesión reducida) o, en `issue_token`, una acción que pedía para el Token nuevo | `PrepareAsync` repetido → `Failed(node_action_denied)` o `Failed(scope_exceeds_requester)` (N1) |
+| Cambió lo que se mostró pero no la identidad de los objetivos (nº de ficheros de una carpeta) | `409 approval_stale`; sigue `Pending` hasta que el humano la revise otra vez (N6) |
 | El aprobador perdió el permiso | El caso de uso deniega → `Failed(node_action_denied)` (o el código del caso de uso) |
 | Caída del proceso durante la ejecución | `Interrupted` (§2.2) |
 | Dos solicitudes iguales a la vez | Índice único parcial: una se inserta, la otra devuelve la existente |
@@ -288,6 +297,7 @@ Decisión del usuario (2026-11-11), [ADR-0036](../adr/0036-aprobaciones-ejecutad
 | `approvals.request.cancelled` | Por la credencial o por credencial no vigente (`reason`) | La credencial o Sistema |
 | `approvals.request.expired` / `approvals.request.interrupted` | Trabajos (agregado por pasada) | Sistema |
 | `approvals.access.denied` | `403`/`404` en la API de aprobaciones (agregado) | Cualquiera |
+| `approvals.superadmin.access` | El superadmin lee el detalle o la lista con `scope=all` de solicitudes ajenas (agregado por solicitud y ventana, como `storage.superadmin.access`; N17) | Superadmin |
 
 `SpaceId` y `NodeId` se rellenan con el primer objetivo, para que la consulta de E3 muestre la solicitud al admin del Espacio **(decisión local)**. Nunca se auditan secretos ni `ShownOnce`.
 
@@ -300,10 +310,10 @@ Prefijo `/api`, Problem Details con `code`. Todas exigen **Sesión `Pwa`** (`403
 | `GET /api/approvals` | `?status=&scope=mine\|all&cursor=` | `200 {items: [ApprovalListItem], nextCursor}` | `403 superadmin_required` (con `all`) |
 | `GET /api/approvals/summary` | - | `200 {pending}` | - |
 | `GET /api/approvals/{id}` | - | `200 ApprovalDetail` + `ETag: "<version>"` | `404 approval_not_found` |
-| `POST /api/approvals/{id}/approve` | `If-Match`, `{paramsHash}` | `200 {status, result?, failureCode?, shownOnce?}` + `Cache-Control: no-store` | `403 approval_owner_only`, `404`, `409 approval_params_mismatch`, `409 approval_not_pending`, `409 approval_expired`, `412 approval_version_mismatch`, `428 approval_version_required` |
+| `POST /api/approvals/{id}/approve` | `If-Match`, `{paramsHash, viewHash}` | `200 {status, result?, failureCode?, shownOnce?}` + `Cache-Control: no-store` | `403 approval_owner_only`, `404`, `409 approval_params_mismatch`, `409 approval_stale` (con la vista nueva), `409 approval_not_pending`, `409 approval_expired`, `412 approval_version_mismatch`, `428 approval_version_required` |
 | `POST /api/approvals/{id}/reject` | `If-Match` | `204` | `403 approval_owner_only`, `404`, `409 approval_not_pending`, `409 approval_expired`, `412`, `428` |
 
-`ApprovalDetail`: `{id, operation, status, summary, requester: {kind, label, clientId?}, createdAt, expiresAt, decidedAt?, decidedBy?, view: <DescribeAsync>, result?, failureCode?, paramsHash, version, canDecide}`. `summary`, `label` y los nombres de `view` son texto plano que la PWA nunca interpreta como HTML.
+`ApprovalDetail`: `{id, operation, status, summary, aiText?: [{label, value}], requester: {kind, label, clientId?}, createdAt, expiresAt, decidedAt?, decidedBy?, view: <DescribeAsync>, viewHash, similarInterrupted?: {id, at}, result?, failureCode?, paramsHash, version, canDecide}`. `summary`, `aiText`, `label` y los nombres de `view` son texto plano que la PWA nunca interpreta como HTML; `aiText` se muestra aparte, rotulado «texto proporcionado por la IA» (N5).
 
 ## 11. Ajustes
 
@@ -314,6 +324,7 @@ Configuración (sección `Approvals`), validada al arrancar:
 | `Approvals:Lifetime` | 1 h | 5 min–24 h | Usuario (1 hora); rango: decisión local |
 | `Approvals:MaxPendingPerCredential` / `Approvals:MaxPendingPerUser` | 10 / 50 | 1–100 / 1–1000 | Propuesta local |
 | `Approvals:ExecutingStaleAfter` | 10 min | 1–60 min | Propuesta local |
+| `Approvals:ExecutionTimeout` | 2 min | 10 s–10 min | Propuesta local. El Host no arranca si no es como mucho la mitad de `ExecutingStaleAfter` (N7) |
 | `Approvals:RetentionDays` | 90 | 7–3650 | Propuesta local |
 | `Approvals:Maintenance:Interval` | 1 min | 10 s–10 min | Propuesta local |
 

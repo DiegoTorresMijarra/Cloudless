@@ -8,7 +8,7 @@ Vamos a **implementar** la épica **E8 MCP** de Device Cloud. No uses el agente 
 
 ## Objetivo
 
-Implementar los issues de `issues/08-mcp/` (0259–0299) siguiendo `docs/modules/mcp.md`, `docs/modules/approvals.md` y las secciones «Ampliaciones de E8» de `identity.md` (§15), `authorization.md` (§16), `storage.md` (§14), `backup.md` (§17), `settings.md` (§13) y `pwa.md` (§16): la concesión de cliente con su alcance, el consentimiento con selección de carpetas y acciones, el scope `dc.mcp` con indicadores de recurso y audiencia, el filtro de alcance de las Sesiones `OAuthClient`, el adaptador MCP sin estado con su catálogo anotado, su autenticación, sus límites, su auditoría y sus respuestas comunes, el módulo Approvals, las tools de consulta, de operación, destructivas (MRTR o aprobación) y solo por aprobación, la bandeja de aprobaciones, el consentimiento y las conexiones de IA en la PWA, y las pruebas de contrato MCP, de seguridad y E2E. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde (0299 es manual y la ejecuta el usuario).
+Implementar los issues de `issues/08-mcp/` (0259–0302; 0300–0302 salen de la revisión independiente del PR #18) siguiendo `docs/modules/mcp.md`, `docs/modules/approvals.md` y las secciones «Ampliaciones de E8» de `identity.md` (§15), `authorization.md` (§16), `storage.md` (§14), `backup.md` (§17), `settings.md` (§13) y `pwa.md` (§16): la concesión de cliente con su alcance, el consentimiento con selección de carpetas y acciones, el scope `dc.mcp` con indicadores de recurso y audiencia, el filtro de alcance de las Sesiones `OAuthClient`, el adaptador MCP sin estado con su catálogo anotado, su autenticación, sus límites, su auditoría y sus respuestas comunes, el módulo Approvals, las tools de consulta, de operación, destructivas (MRTR o aprobación) y solo por aprobación, la bandeja de aprobaciones, el consentimiento y las conexiones de IA en la PWA, y las pruebas de contrato MCP, de seguridad y E2E. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde (0299 es manual y la ejecuta el usuario).
 
 ## Antes de escribir código
 
@@ -25,16 +25,16 @@ Lo mínimo que tiene que existir ya, además del esqueleto de la Fase 0 (soluci�
 |---|---|---|
 | **A. Concesión y OAuth para MCP** (concesión de cliente, consentimiento con alcance, `dc.mcp` con `resource` y audiencia, filtro en Authorization, API de conexiones) | 0259–0263 | **Spikes 0003 y 0004 (S2)** y 0001 (proyecto `tests/Contracts`). E1: 0016–0026 y 0028–0033. E2: 0041–0045 y 0048–0054. E3: 0074–0079, 0083–0086, 0088 y 0092 |
 | **B. Adaptador MCP base** (SDK sin estado, catálogo anotado, `Mcp:Enabled`, autenticación y metadatos de recurso protegido, límites, auditoría y respuestas comunes) | 0264–0268 | Lo anterior + E2: 0046 y 0055–0066. E3: 0089 y 0094. E4: 0104–0107. E5: 0136–0139 |
-| **C. Approvals** (dominio, persistencia, solicitar, aprobar con el principal del dueño, consultar, caducar) | 0269–0274 | Lo anterior (0269 y 0270 no dependen de nada y se pueden adelantar) |
+| **C. Approvals** (dominio, persistencia, solicitar, aprobar, revalidar y ejecutar con el principal del dueño, consultar, caducar) | 0269–0272, **0300**, 0273–0274 | Lo anterior (0269 y 0270 no dependen de nada y se pueden adelantar) |
 | **D. Tools de consulta** (navegación, búsqueda, `read_text`, `get_metadata`, EXIF, backup) | 0275–0280 | Lo anterior + spike 0005 (versión de `tusdotnet`, por E4). E4: 0100, 0101, 0103, 0108–0119 y 0127. E5: 0140 y 0141. **0279 espera además a Q108** |
-| **E. Operación directa** (`create_folder`, `move_node`, restaurar, `run_backup_job`) | 0281–0282 | Lo anterior |
-| **F. Confirmación y escritura** (tokens de confirmación MRTR, destructivas en dos capas, `write_file`, `get_approval` y `cancel_approval`) | 0283–0286 | Lo anterior + E5: 0145 |
+| **E. Operación directa** (`create_folder`, `restore_from_trash`, `run_backup_job`) | 0281–0282 | Lo anterior |
+| **F. Confirmación y escritura** (tokens de confirmación MRTR, destructivas en dos capas, `write_file` y `restore_version` con expulsión de Versiones, `get_approval` y `cancel_approval`, `move_node` con destino más compartido) | 0283–0286 y **0302** | Lo anterior + E5: 0145 |
 | **G. Solo con aprobación** (`set_acl`, `issue_token`, `manage_user`, Jobs y cancelación de Ejecuciones, hueco de `configure_replication`) | 0287–0291 | Lo anterior + E1: 0027. E3: 0080 |
-| **H. PWA** (bandeja de aprobaciones, consentimiento con alcance, conexiones de IA) | 0292–0294 | Lo anterior + E0: 0012 y 0014. E1: 0035, 0037 y 0038. E2: 0068. E3: 0087. E5: 0143 y 0152–0155 (0143 exige antes 0178, que E5 implementa en su fase B aunque no figure en `depende_de`) |
+| **H. PWA** (bandeja de aprobaciones, consentimiento con alcance, conexiones de IA, aprobación fuera de banda en los Tokens de IA) | 0292–0294 y **0301** | Lo anterior + E0: 0012 y 0014. E1: 0035, 0037 y 0038. E2: 0068. E3: 0087. E5: 0143 y 0152–0155 (0143 exige antes 0178, que E5 implementa en su fase B aunque no figure en `depende_de`) |
 | **I. Verificación** (contrato MCP, seguridad, E2E, cobertura de auditoría) | 0295–0298 | Lo anterior + E3: 0090 |
 | **J. Clientes reales** — **local, usuario** | 0299 | Lo anterior. La ejecuto yo con dos clientes MCP reales |
 
-Ningún issue depende de otro de una fase posterior, todas las dependencias declaradas tienen número menor y no hay ciclos (comprobado con el mismo script). La hoja de ruta pone E1–E7 antes de E8: lo de arriba es el **mínimo**; si E1–E5 están completas, no hace falta comprobar issue a issue. **No hacen falta** para E8: los spikes 0002 y 0006–0010, E0 0011, 0013, 0015 y 0099, E1 0034, 0036, 0039, 0040, 0073 y 0135, E2 0047, 0067, 0069 y 0071, E3 0081, 0082, 0091, 0093 y 0095–0098, E4 0102, 0120–0126 y 0128–0134, E5 0142, 0144, 0146–0151 y 0156–0178 (salvo 0178 como prerrequisito de 0143), y E6 y E7 enteras.
+Ningún issue depende de otro de una fase posterior, todas las dependencias declaradas tienen número menor y no hay ciclos (comprobado con el mismo script, también tras la revisión del PR #18). **Excepción de orden**: 0300 sale de dividir 0272 en la revisión y tiene número mayor; se implementa justo después de 0272 y antes que 0273, y lo necesitan 0284–0299 aunque no lo declaren (solo se admiten dependencias a números menores). La hoja de ruta pone E1–E7 antes de E8: lo de arriba es el **mínimo**; si E1–E5 están completas, no hace falta comprobar issue a issue. **No hacen falta** para E8: los spikes 0002 y 0006–0010, E0 0011, 0013, 0015 y 0099, E1 0034, 0036, 0039, 0040, 0073 y 0135, E2 0047, 0067, 0069 y 0071, E3 0081, 0082, 0091, 0093 y 0095–0098, E4 0102, 0120–0126 y 0128–0134, E5 0142, 0144, 0146–0151 y 0156–0178 (salvo 0178 como prerrequisito de 0143), y E6 y E7 enteras.
 
 ### Qué depende de S2 y de Q108
 
@@ -45,8 +45,8 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - **A antes que B**: la autenticación de `/mcp` (0265) necesita la audiencia (0261) y el filtro de alcance (0262).
 - 0264 fija el catálogo completo (29 tools) con sus anotaciones y una instantánea; cada issue de tools sustituye su esqueleto. Si al implementar una tool cambias su esquema, actualiza la instantánea en el mismo PR y dilo.
 - 0268 antes que cualquier tool: el traductor de la regla del `404`, `DisplayText.Sanitize` y el envoltorio de datos no confiables los usan todas.
-- 0272 (aprobar y ejecutar) antes que las operaciones aprobables (0284, 0287–0290). Las operaciones se registran en cada módulo; Approvals no referencia ningún módulo para ejecutarlas.
-- 0283 antes que 0284 y 0285: ninguna tool destructiva ejecuta sin confirmación ni aprobación.
+- 0272 (aprobar) y 0300 (revalidar y ejecutar) antes que las operaciones aprobables (0284, 0285, 0287–0290, 0302). Las operaciones se registran en cada módulo; Approvals no referencia ningún módulo para ejecutarlas. 0287–0290 no usan MRTR y no dependen de 0283–0284 (aunque, como todo E8, sí de S2 a través del registro de clientes de 0032), así que se pueden hacer antes que la fase F si hace falta.
+- 0283 antes que 0284, 0285 y 0302: ninguna tool destructiva ejecuta sin confirmación ni aprobación. Las pruebas de MRTR usan Tokens con `requireOutOfBandApproval = false`, porque por defecto los Tokens de IA van siempre por aprobación (U3).
 - 0291 al final de G: falla si una tool sensible tiene camino de ejecución directa.
 
 **PRs**: si E1–E5 y S2 están completos, las fases A–I van en una rama y un PR; 0299, en otro cuando lo haya ejecutado yo. Si no, un PR por fase, cada uno solo con issues de E8 y con su lista de issues cerrados.
@@ -104,11 +104,14 @@ Las decisiones del usuario de E8 (2026-11-11) ya están en los issues. Estas pre
 | Q109 (Ejecuciones y borrados masivos) | Cancelar Ejecuciones solo por aprobación (0290); los borrados masivos no se exponen (0280) |
 | Q110 (`move_node` entre Espacios) | Solo dentro del mismo Espacio (`cross_space_move_not_allowed`, 0281) |
 | Q111 (`manage_user`) | `create` (rol `user`), `deactivate`, `reactivate`, `unlock` y `update_profile` (0289) |
-| Q112 (API keys en `/mcp`) | Solo Tokens `dc_ai_` (0265) |
+| Q112 (API keys en `/mcp`) | **Resuelta** (U1): solo Tokens `dc_ai_` en `/mcp` (0265) y la API REST rechaza los `dc_ai_` (0261) |
 | Q113 (superadmin y solicitudes ajenas) | Solo las ve; ni aprueba ni rechaza (0272, 0292) |
 | Q114 (Tasks) | Sin Tasks; `get_approval` por id (0286) |
-| Q115 (concesión también con `dc.api`) | Toda Sesión `OAuthClient` de terceros con concesión (0259, 0260) |
+| Q115 (concesión también con `dc.api`) | **Resuelta** (U6): toda Sesión `OAuthClient` de terceros con concesión; las de E1 sin concesión se revocan en la migración (0259, 0260) |
 | Q116 (`read_text` de más de 1 MiB) | `content_too_large`, sin lectura parcial (0277) |
 | Q117 (reautenticación al aprobar) | No se pide (0272) |
+| Q118 (clientes confidenciales para el conector de claude.ai) | Solo clientes públicos; se comprueba con S2 y en 0299 |
+
+Decisiones del usuario de la revisión independiente del PR #18 (2026-11-11), ya en los issues: **U1** Token de IA solo en `/mcp` (0261, 0265); **U2** confirmación si `write_file` o `restore_version` expulsan Versiones (0285); **U3** «exigir aprobación fuera de banda», por defecto en los Tokens de IA (0259, 0260, 0263, 0284, 0293, 0294, 0301); **U4** `write_file` prohibido en un `DeviceRoot` (0285); **U5** `move_node` hacia un destino más compartido con confirmación (0302); **U6** concesión con alcance también con `dc.api` (0259, 0260).
 
 Si al implementar ves un problema, pregúntame antes de desviarte.

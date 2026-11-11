@@ -825,5 +825,20 @@ Storage filtra los hijos, la búsqueda, el ZIP y las migas con `IAuthorizationQu
 - La consulta de §8.4 admite el filtro `approvalId` (sobre `Details`, con un índice de expresión) **(decisión local)**.
 
 ### 16.4 Auditoría
-- Acciones nuevas de otros módulos visibles en la consulta: `mcp.*` ([mcp.md §9](mcp.md#9-auditoría)) y `approvals.*` ([approvals.md §9.2](approvals.md#92-catálogo-de-auditoría-approvalsauditactions)). Se agregan (§8.3) `mcp.access.denied`, `mcp.rate_limited` y `approvals.access.denied`; `mcp.tool.called` **no** se agrega (una entrada por llamada, decisión de ADR-0009).
+- Acciones nuevas de otros módulos visibles en la consulta: `mcp.*` ([mcp.md §9](mcp.md#9-auditoría)) y `approvals.*` ([approvals.md §9.2](approvals.md#92-catálogo-de-auditoría-approvalsauditactions)). Se agregan (§8.3) `mcp.access.denied`, `mcp.rate_limited`, `approvals.access.denied` y `approvals.superadmin.access` (revisión del PR #18, N17); `mcp.tool.called` **no** se agrega (una entrada por llamada, decisión de ADR-0009).
 - El alcance del admin en la consulta (§8.4) no cambia: ve las entradas MCP de sus Espacios asignados y de sus usuarios asignados.
+
+### 16.5 Lectores nuevos de un destino (U5)
+Decisión del usuario U5 (2026-11-11, revisión del PR #18): `move_node` desde una IA pide confirmación si el destino es más compartido que el origen ([mcp.md §5.6](mcp.md#56-destino-más-compartido-u5)). Consulta nueva en `IAuthorizationQueries` (aditiva):
+
+```csharp
+// Usuarios que tendrían read sobre el Nodo en destParentId y no lo tienen hoy en su sitio. Sin efectos.
+Task<NewReadersResult> GetNewReadersAsync(Guid nodeId, Guid destParentId, int maxCandidates, CancellationToken ct);
+// NewReadersResult(IReadOnlyList<PrincipalRef> NewReaders, bool Truncated)   // Truncated → tratar como «hay lectores nuevos»
+```
+
+- **Candidatos**: usuarios con una ACE propia, o miembros de un grupo con una ACE, que incluya `read` en `allow` en algún Nodo de la cadena de herencia de `destParentId` (hasta la raíz o el primer corte de herencia, incluido), activos. Se excluyen el propietario del Espacio, los admins asignados y los superadmins: el movimiento es dentro del mismo Espacio (Q110), así que su acceso no cambia **(decisión local)**.
+- **Decisión exacta por candidato**: `read` efectivo como ese usuario en Sesión `Pwa` (el algoritmo de §5.1, con los `deny` y los cortes) sobre `destParentId` y sobre el Nodo en su posición actual. Es lector nuevo si lo tiene en el destino y no en el origen. Un usuario que en el origen solo lee por una ACE propia del Nodo movido (que viaja con él) no cuenta como nuevo.
+- **Acotado**: como mucho `maxCandidates` (`Mcp:SharingDelta:MaxPrincipals`, 200); si hay más, `Truncated = true`. Una sola consulta de ACEs de la cadena (`GetSliceAsync`) y la evaluación en lote de 0094 con la caché por petición.
+- **Conservador**: ante cualquier duda (truncado, tiempo límite, `AuthorizationBusyException`), el llamante pide confirmación.
+- Lo implementa 0302.

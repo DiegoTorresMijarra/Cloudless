@@ -844,3 +844,38 @@ El *pipeline* de release (0209) construye también el APK de la versión del tag
 | Aplicación | Cabecera con `android` y las arquitecturas nuevas; catálogo con APK (`universal`, campos de Android, entrada incompleta excluida); `updateAvailable` para un Dispositivo Android; `client_source_access_lost` aceptado en `complete` | 0221 |
 | CI | APK firmado en la release, verificado con `apksigner verify` y `minisign -Vm` | 0252 |
 | E2E | La app en el emulador contra el servidor en contenedor | 0254 |
+
+## 17. Ampliaciones de E8
+
+> **Ampliado por E8** (2026-11-11; issues [0280](../../issues/08-mcp/0280-crear-las-tools-de-consulta-de-backup.md), [0282](../../issues/08-mcp/0282-crear-la-tool-run-backup-job.md) y [0290](../../issues/08-mcp/0290-pedir-la-gestion-de-jobs-y-la-cancelacion-de-ejecuciones-por-aprobacion.md)). Decisión del usuario (2026-11-11): la IA **consulta** Jobs, Ejecuciones e informes y puede pedir **«ejecutar ahora»**; crear, editar y borrar Jobs pasa por **aprobación** del dueño, coherente con [Q74](../research/04-handoff-especificador.md#preguntas-abiertas). Cancelar Ejecuciones, solo por aprobación; los borrados masivos no se exponen a la IA (opción conservadora elegida por el agente, [Q109](../research/04-handoff-especificador.md#preguntas-abiertas)). **La API REST de §7.1 no cambia**: sigue exigiendo Sesión `Pwa`.
+
+### 17.1 Lectura y «ejecutar ahora» desde una IA
+
+**Cambio en los permisos de §5.1 (solo en los casos de uso, no en la API REST)**: además de la sesión interactiva, los casos de uso `ListJobs`, `GetJob`, `ListRuns`, `GetRun`, `GetRunIssues`, `RequestRunNow` y el nuevo `GetBackupOverview` aceptan una **credencial de IA** (Token `Ai` o Sesión `OAuthClient` con concesión), que solo los alcanza a través del adaptador MCP, con estas reglas:
+- Solo Dispositivos **del dueño** de la credencial (Q74). Uno de otro usuario → `404 device_not_found` / `job_not_found` / `run_not_found`, aunque el dueño sea su admin gestor o el superadmin: sin Sesión `Pwa` no hay lectura de gestor (ADR-0023, ADR-0025).
+- **Alcance**: lectura con `read` sobre el `DeviceRoot` del Job (o, en `GetBackupOverview`, de cada Job que se lista) con el principal de la IA; sin él, el Job no aparece (o `404`). «Ejecutar ahora» con `backup.manage` sobre ese `DeviceRoot` (`403 node_action_denied` con `read`, `404` sin él).
+- **Minimización**: a la IA no se le devuelven `clientPath`, la lista de rutas de un borrado masivo pendiente ni `ListPendingDeletions` / `GetPendingDeletion` (que siguen siendo solo del propietario en Sesión `Pwa`, Q83); sí `deletionPending` como contador.
+- `GetBackupOverview` (nuevo): `{devices: [{deviceId, name, platform, status, lastContactAt, jobs: [{jobId, name, enabled, schedule, sources: [{name}], targetNodeId, lastRun?: {runId, status, startedAt, finishedAt, stats}, overdueSince?, deletionPending}]}]}`, de los Dispositivos activos o en `relink_required` del dueño. Lee con `IIdentityQueries.ListActiveDevicesAsync` y el estado de §14.2.
+- `RequestRunNow` con una credencial de IA se audita `backup.job.run_requested` con el principal de la IA (Token o usuario con `client`).
+
+### 17.2 Operaciones aprobables de Backup
+
+En `Backup.Application` ([approvals.md §3.2](approvals.md#32-operaciones-aprobables)), todas `ApprovalOnly`:
+
+| Operación | `PrepareAsync` (principal de la IA) | `ExecuteAsync` (aprobador en Sesión `Pwa`) |
+|---|---|---|
+| `backup.create_job` | Valida el cuerpo como `POST /api/backup/jobs` (nombres, pauta, filtros, rutas con Q100); Dispositivo del dueño; `targetFolderId` en el alcance con `read` | `CreateJob` (Q72, Q73) |
+| `backup.update_job` | Job de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read`; destino nuevo, igual; `revision` obligatoria | `UpdateJob` con esa `revision` (si cambió, `Failed(revision_mismatch)`) y `SetJobEnabled` si cambia `enabled` |
+| `backup.delete_job` | Igual que `update_job` | `DeleteJob` |
+| `backup.cancel_run` | Ejecución activa de un Dispositivo del dueño, `DeviceRoot` en el alcance con `read` | `CancelRun` como propietario |
+
+- La huella de objetivos de un Job es (`JobId`, `Revision`, `TargetNodeId`, `Enabled`) y la de una Ejecución, (`RunId`, `Status`) **(decisión local)**.
+- El resumen (`Summary`) muestra el Dispositivo, el nombre del Job, los orígenes **con su `clientPath`** (el aprobador es el dueño del equipo) y la pauta, saneados.
+- La auditoría de la ejecución es la de §8.2 (`backup.job.created`…) con el aprobador como principal y el `approvalId` del contexto ([authorization.md §16.3](authorization.md#163-contexto-de-auditoría)).
+
+### 17.3 Tests de E8
+
+| Capa | Qué se prueba | Issue |
+|---|---|---|
+| Aplicación | Tabla de la credencial de IA × Dispositivo propio o ajeno × `DeviceRoot` dentro o fuera del alcance × acción (`read`, `backup.manage`); sin `clientPath`; superadmin y admin gestor con Token reciben `404` | 0280, 0282 |
+| Aplicación | Operaciones aprobables: `PrepareAsync` rechaza Dispositivos ajenos y destinos fuera del alcance; `ExecuteAsync` con un aprobador que ya no es propietario o con `revision` cambiada falla | 0290 |

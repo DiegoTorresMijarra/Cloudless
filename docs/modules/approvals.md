@@ -1,0 +1,338 @@
+# Módulo Approvals
+
+Épica: **E8 MCP** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0009](../adr/0009-servidor-mcp.md), [0017](../adr/0017-estrategia-testing.md), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0023](../adr/0023-precisiones-de-e3-al-modelo-de-autorizacion.md), [0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md) · Issues: [08-mcp](../../issues/README.md#e8-mcp-08-mcp) (0269–0274, 0283, 0286, 0292) · Documento hermano: [mcp.md](mcp.md)
+
+> Este documento es el contrato del módulo Approvals para la épica E8. **Approvals ya figura entre los once módulos** de [ADR-0022](../adr/0022-once-modulos-con-notifications-y-settings.md) (y entre los diez de ADR-0002), con su proyecto `DeviceCloud.Approvals.*` creado vacío en la Fase 0: no hace falta un ADR para añadirlo. Las decisiones sobre su comportamiento (quién aprueba, con qué principal se ejecuta, caducidad) son del usuario (2026-11-11) y se registran en [ADR-0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md). Lo que no sale de ellas está marcado como **(decisión local)**; las cifras propias, como **propuesta local**.
+
+## 1. Responsabilidad y límites
+
+**Approvals** guarda y resuelve las peticiones de una IA que necesitan a un humano. Gestiona:
+- Las **solicitudes de aprobación**: alta con el principal de la IA, deduplicación, límites, consulta, aprobación o rechazo por el dueño, cancelación por la propia credencial, caducidad y ejecución.
+- La **ejecución** de la acción aprobada con el principal del aprobador en su Sesión `Pwa`, a través de las **operaciones aprobables** que registra cada módulo.
+- Los **tokens de confirmación** de MRTR: emisión firmada y canje de un solo uso (capa 1 de ADR-0009).
+- Sus eventos (para Notifications, E9) y su auditoría.
+
+**No** hace (y dónde se hace):
+
+| Fuera de Approvals | Dónde |
+|---|---|
+| Qué hace cada operación, sus validaciones y sus permisos | El módulo dueño, con una implementación de `IApprovalOperation` que llama a sus casos de uso (§3.2) |
+| Evaluar permisos | Authorization (`IAuthorizationService`) |
+| Tools MCP y protocolo MRTR | Adaptador MCP ([mcp.md](mcp.md)) |
+| Saber si una credencial sigue vigente | Identity (`IIdentityQueries`, [identity.md §15.4](identity.md#154-principal-de-una-credencial-de-ia)) |
+| Bandeja de aprobaciones | PWA ([pwa.md §16](pwa.md#16-ampliaciones-de-e8)) |
+| Avisos por Web Push y webhooks | Notifications (E9) |
+
+### Términos del módulo
+
+| Término | Definición |
+|---|---|
+| **Solicitud de aprobación** (*ApprovalRequest*) | Petición persistente de una credencial de IA para ejecutar una operación con unos parámetros, que su dueño aprueba o rechaza en la PWA |
+| **Operación aprobable** | Acción con nombre estable (`storage.trash_node`, `authorization.set_ace`…) que un módulo sabe validar, describir y ejecutar (§3.2) |
+| **Credencial solicitante** | El Token de IA o la concesión de cliente que pidió la solicitud. Su **dueño** es el único que puede aprobarla |
+| **Huella de parámetros** | SHA-256 del JSON canónico (RFC 8785) de los parámetros. Identifica lo que se aprueba |
+| **Huella de objetivos** | Estado de los Nodos (u otros objetos) afectados al pedir la solicitud: id, padre, nombre normalizado, estado y Versión actual. Si cambia antes de aprobar, la ejecución se aborta |
+| **Token de confirmación** | Valor firmado y de un solo uso que liga una confirmación MRTR a una tool, unos parámetros y una credencial (§6.6) |
+
+## 2. Modelo de datos
+
+Esquema PostgreSQL `approvals` (ADR-0006, migraciones propias).
+
+### 2.1 Tablas
+
+```
+ApprovalRequest(Id uuid v7, OwnerUserId, RequesterKind{Token|ClientGrant}, RequesterCredentialId,
+                RequesterSessionId?, ClientId?, RequesterLabel,
+                Operation, ParamsJson jsonb, ParamsHash, TargetsJson jsonb, TargetNodeIds uuid[],
+                Summary, Status, CreatedAt, ExpiresAt,
+                DecidedAt?, DecidedByUserId?, DecidedSessionId?, ExecutingSince?, FinishedAt?,
+                ResultJson jsonb?, FailureCode?, McpCallId?, Version int)
+     -- RequesterCredentialId: TokenId o ClientGrantId. RequesterLabel: nombre del Token o del cliente (tal cual; se sanea al mostrar)
+     -- ParamsJson canónico; ParamsHash = SHA-256 hexadecimal de ParamsJson (RFC 8785)
+     -- TargetsJson: huella de objetivos (§1); TargetNodeIds para filtrar y auditar
+     -- Summary: texto generado por el servidor con nombres saneados (mcp.md §5.5)
+     -- ResultJson: resultado REDACTADO (sin secretos) que ve la IA
+     -- índice único parcial (RequesterCredentialId, Operation, ParamsHash) WHERE Status = 'Pending'  (deduplicación)
+     -- índices (OwnerUserId, Status, CreatedAt), (Status, ExpiresAt), (Status, ExecutingSince)
+
+ConfirmationNonce(Jti uuid PK, CredentialId, ExpiresAt)
+     -- tokens de confirmación ya canjeados (§6.6); se purgan al caducar
+```
+
+### 2.2 Estados
+
+```
+Pending ──aprobar──▶ Executing ──▶ Succeeded
+   │                    │      └──▶ Failed(code)
+   │                    └──(caída del proceso)──▶ Interrupted
+   ├──rechazar──▶ Rejected
+   ├──cancelar (credencial)──▶ Cancelled
+   ├──credencial no vigente──▶ Cancelled(requester_revoked)
+   └──ExpiresAt vencido──▶ Expired
+```
+
+- Solo `Pending` admite decisiones. Las transiciones desde `Pending` son **actualizaciones condicionales** (`WHERE Id = @id AND Status = 'Pending' AND Version = @v [AND ExpiresAt > @ahora]`), de modo que dos decisiones concurrentes nunca ganan las dos.
+- `Failed` lleva `FailureCode`: `approval_target_changed`, `requester_revoked`, `out_of_requester_scope`, `node_action_denied`, `quota_exceeded`, `name_conflict`, `busy`… o el código del caso de uso.
+- `Interrupted`: `Executing` sin terminar durante más de `Approvals:ExecutingStaleAfter` (10 min, **propuesta local**). El resultado es desconocido; la PWA lo dice así.
+- Las solicitudes terminadas se purgan a los `Approvals:RetentionDays` (90 días, **propuesta local**); la auditoría las conserva según su propia retención.
+
+## 3. Puertos
+
+### 3.1 Puertos de salida (en `DeviceCloud.Approvals.Application`)
+
+```csharp
+public interface IApprovalRepository
+{
+    Task<ApprovalRequest?> GetAsync(Guid id, CancellationToken ct);
+    Task<ApprovalRequest?> FindPendingDuplicateAsync(Guid credentialId, string operation, string paramsHash, CancellationToken ct);
+    Task<int> CountPendingAsync(Guid? credentialId, Guid? ownerUserId, CancellationToken ct);
+    Task<bool> TryAddAsync(ApprovalRequest request, CancellationToken ct);      // false si choca con el índice de deduplicación
+    // Transición condicional; false si el estado, la versión o la caducidad no son los esperados.
+    Task<bool> TryTransitionAsync(Guid id, int expectedVersion, ApprovalTransition transition, CancellationToken ct);
+    Task<ApprovalPage> ListAsync(ApprovalQuery query, CancellationToken ct);   // por dueño o todas (superadmin), estado, cursor
+    Task<int> ExpireDueAsync(DateTimeOffset now, int batch, CancellationToken ct);
+    Task<int> MarkInterruptedAsync(DateTimeOffset executingBefore, int batch, CancellationToken ct);
+    Task<int> PurgeFinishedAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct);
+}
+
+public interface IConfirmationNonceStore
+{
+    Task<bool> TryConsumeAsync(Guid jti, Guid credentialId, DateTimeOffset expiresAt, CancellationToken ct); // INSERT … ON CONFLICT DO NOTHING
+    Task<int> PurgeExpiredAsync(DateTimeOffset now, CancellationToken ct);
+}
+
+public interface IConfirmationProtector              // Data Protection, propósito "Approvals.Confirmation.v1"
+{
+    string Protect(ConfirmationPayload payload, TimeSpan lifetime);
+    ConfirmationPayload? Unprotect(string token);    // null si la firma no vale o caducó
+}
+
+public interface IApprovalsSettings { ApprovalsSettingsSnapshot Current { get; } }
+public interface IApprovalsEventPublisher { Task PublishAsync(IApprovalsEvent @event, CancellationToken ct); }
+public interface IApprovalsUnitOfWork { Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct); }
+```
+
+Además: `TimeProvider`, `IAuditLog` (Audit.Contracts) y `IIdentityQueries` (Identity.Contracts).
+
+### 3.2 Operaciones aprobables
+
+Contrato en `DeviceCloud.Approvals.Contracts`. Cada módulo implementa las suyas en su `Application` (llaman a sus casos de uso) y las registra en DI, igual que `ISettingCatalogContribution` **(decisión local)**. Approvals no referencia ningún otro módulo para ejecutarlas.
+
+```csharp
+public interface IApprovalOperation
+{
+    string Operation { get; }                          // "storage.trash_node", "authorization.set_ace", "backup.create_job"…
+    ApprovalOperationKind Kind { get; }                // TwoLayer (también admite MRTR) | ApprovalOnly
+
+    // Con el principal de la IA, al pedirla: valida los parámetros, comprueba que la IA puede pedirla
+    // (en TwoLayer, que tiene la acción; en ApprovalOnly, que cada objetivo está en su alcance y le es legible)
+    // y devuelve la huella de objetivos y el resumen. Nunca revela lo que la IA no puede ver.
+    Task<ApprovalPreparation> PrepareAsync(CurrentPrincipal requester, JsonElement parameters, CancellationToken ct);
+
+    // Con el principal del aprobador (Sesión Pwa): estado ACTUAL para la pantalla de detalle
+    // (rutas recortadas, principal resuelto en set_acl…), sin ejecutar nada.
+    Task<ApprovalView> DescribeAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct);
+
+    // Huella actual de los objetivos, para compararla con la guardada antes de ejecutar.
+    Task<JsonElement> FingerprintAsync(JsonElement parameters, CancellationToken ct);
+
+    // Con el principal del aprobador: ejecuta con los casos de uso de la PWA.
+    // Public: resultado que verá la IA (sin secretos). ShownOnce: secretos que solo ve el aprobador en esta respuesta.
+    Task<ApprovalExecution> ExecuteAsync(CurrentPrincipal approver, JsonElement parameters, CancellationToken ct);
+}
+
+// ApprovalPreparation = Ok(IReadOnlyList<Guid> targetNodeIds, JsonElement targets, string summary) | Rejected(code)
+// ApprovalExecution   = Succeeded(JsonElement Public, JsonElement? ShownOnce) | Failed(code, JsonElement? details)
+```
+
+Operaciones de E8:
+
+| Operación | Módulo | Clase | Tool |
+|---|---|---|---|
+| `storage.trash_node`, `storage.delete_version`, `storage.purge_trashed_node`, `storage.write_inline_file` | Storage | `TwoLayer` | `delete_node`, `delete_version`, `purge_trash`, `write_file` (reemplazo sin versionado) |
+| `authorization.set_ace`, `authorization.remove_ace` | Authorization | `ApprovalOnly` | `set_acl` |
+| `identity.issue_token`, `identity.manage_user` | Identity | `ApprovalOnly` | `issue_token`, `manage_user` |
+| `backup.create_job`, `backup.update_job`, `backup.delete_job`, `backup.cancel_run` | Backup | `ApprovalOnly` | `create_backup_job`, `update_backup_job`, `delete_backup_job`, `cancel_backup_run` |
+| `replication.configure` | Replication | `ApprovalOnly` | `configure_replication` (**E10/E11**; E8 solo deja el contrato) |
+
+### 3.3 Fachada pública (`DeviceCloud.Approvals.Contracts`)
+
+```csharp
+public interface IApprovalsFacade      // la usan el adaptador MCP y la API REST
+{
+    Task<RequestApprovalResult> RequestAsync(CurrentPrincipal requester, string operation, JsonElement parameters,
+                                             string? mcpCallId, CancellationToken ct);
+    // RequestApprovalResult = Created(ApprovalSummary) | Existing(ApprovalSummary) | Rejected(code) | TooMany(retryAfter)
+    Task<ApprovalSummary?> GetForRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);
+    Task<CancelResult> CancelByRequesterAsync(CurrentPrincipal requester, Guid approvalId, CancellationToken ct);
+    Task<string> IssueConfirmationAsync(CurrentPrincipal requester, string tool, string paramsHash, CancellationToken ct);
+    Task<ConfirmationRedemption> RedeemConfirmationAsync(CurrentPrincipal requester, string tool, string paramsHash,
+                                                         string token, CancellationToken ct);
+}
+```
+
+Más los eventos de §9 y su interfaz de manejadores `IApprovalsEventHandler<T>` (mecanismo de Q36).
+
+## 4. Adaptadores previstos
+
+| Adaptador | Proyecto | Puerto | Notas |
+|---|---|---|---|
+| Persistencia EF Core + PostgreSQL | `DeviceCloud.Approvals.Infrastructure` | `IApprovalRepository`, `IConfirmationNonceStore`, `IApprovalsUnitOfWork` | `ApprovalsDbContext`, esquema `approvals` |
+| Firma de tokens de confirmación | `DeviceCloud.Approvals.Infrastructure` | `IConfirmationProtector` | `IDataProtector` con límite de tiempo (`ToTimeLimitedDataProtector`), anillo de Data Protection en PostgreSQL (Q28); sin dependencias nuevas |
+| Ajustes desde configuración | `DeviceCloud.Approvals.Infrastructure` | `IApprovalsSettings` | `IOptionsMonitor` validado al arrancar (§11) |
+| Publicador de eventos en proceso | `DeviceCloud.Approvals.Infrastructure` | `IApprovalsEventPublisher` | Tras el commit, sin outbox (Q36) |
+| API REST | `DeviceCloud.Api` | casos de uso | §10 |
+| Trabajos | `DeviceCloud.Jobs` | casos de uso | Caducidad, interrumpidas, credenciales no vigentes y purga (§6.5) |
+
+## 5. Casos de uso
+
+| Caso de uso | Entrada | Salida | Errores | Permiso requerido |
+|---|---|---|---|---|
+| `RequestApproval` | operación, parámetros, `mcpCallId?` | solicitud nueva o la pendiente igual | `unknown_operation`, los de `PrepareAsync`, `too_many_pending_approvals` | Credencial de IA (Token `Ai` o Sesión `OAuthClient` con concesión). Una Sesión `Pwa` o `Device` → `403 interactive_session_not_allowed` **(decisión local: la PWA ejecuta directamente)** |
+| `GetApprovalForRequester` | `approvalId` | resumen con resultado redactado | `approval_not_found` | La misma credencial solicitante |
+| `CancelApproval` | `approvalId` | - | `approval_not_found`, `approval_not_pending` | La misma credencial solicitante |
+| `ListApprovals` | `status?`, `scope` (`mine` \| `all`), `cursor?` | página | `superadmin_required` (con `all`) | Sesión `Pwa`; `all` solo superadmin |
+| `GetApprovalSummaryCount` | - | `{pending}` | - | Sesión `Pwa` (las suyas) |
+| `GetApproval` | `approvalId` | detalle con `DescribeAsync` del aprobador, `version`, `paramsHash` | `approval_not_found` | Sesión `Pwa`: el dueño; el superadmin, de cualquiera (sin poder decidir) |
+| `ApproveRequest` | `approvalId`, `version` (`If-Match`), `paramsHash` | `{status, result, shownOnce?}` | `approval_not_found`, `approval_owner_only` (superadmin sobre una ajena), `approval_version_mismatch` (412), `approval_version_required` (428), `approval_params_mismatch`, `approval_not_pending`, `approval_expired`, y como resultado `Failed`: los de §7 | Sesión `Pwa` del **dueño** |
+| `RejectRequest` | `approvalId`, `version` | - | `approval_not_found`, `approval_owner_only`, `approval_version_mismatch`, `approval_not_pending`, `approval_expired` | Sesión `Pwa` del dueño |
+| `IssueConfirmation` / `RedeemConfirmation` | tool, `paramsHash`, token | token / `Valid` \| `Invalid(reason)` | - | Credencial de IA |
+| `ExpireApprovals`, `MarkInterruptedApprovals`, `CancelApprovalsOfInactiveCredentials`, `PurgeApprovals`, `PurgeConfirmationNonces` | - | estadísticas | - | Sistema (trabajos) |
+
+Reglas transversales:
+- Un `admin` no ve ni decide las solicitudes de los usuarios que gestiona (no son suyas) **(decisión local)**; la auditoría de E3 sí le muestra las entradas de su alcance.
+- El superadmin solo **ve** las de otros: ni aprueba ni rechaza ([Q113](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada). Para cortar a una IA ajena tiene la desactivación del usuario y la deshabilitación del cliente OAuth.
+- Una solicitud ajena responde `404 approval_not_found` (regla del `404`), salvo al superadmin, que la ve y recibe `403 approval_owner_only` si intenta decidirla.
+
+## 6. Flujos
+
+### 6.1 Solicitar
+1. El adaptador MCP llama a `RequestAsync` con el principal de la IA.
+2. Se canonicalizan los parámetros (RFC 8785) y se calcula `ParamsHash`.
+3. **Deduplicación**: si la credencial ya tiene una `Pending` con la misma operación y el mismo hash, se devuelve esa (`Existing`).
+4. **Límites**: `Approvals:MaxPendingPerCredential` (10) y `Approvals:MaxPendingPerUser` (50), **propuestas locales** → `too_many_pending_approvals` con `retryAfterSeconds` (hasta la caducidad más cercana).
+5. `PrepareAsync` de la operación con el principal de la IA: valida y devuelve huella de objetivos y resumen, o `Rejected(code)` con la regla del `404`.
+6. Inserta con `ExpiresAt = ahora + Approvals:Lifetime` (**1 hora**, decisión del usuario). Si choca con el índice de deduplicación (carrera), relee y devuelve la existente.
+7. Audita `approvals.request.created` y publica `ApprovalRequested` (E9 avisará).
+
+### 6.2 Aprobar
+1. La PWA muestra el detalle (`GetApproval`, con `DescribeAsync` del aprobador: estado actual de los objetivos, rutas recortadas) y el `paramsHash`.
+2. `POST /api/approvals/{id}/approve` con `If-Match: "<version>"` y `{paramsHash}`. Comprueba Sesión `Pwa` y que el aprobador es el **dueño**.
+3. `paramsHash` distinto del guardado → `409 approval_params_mismatch` (la pantalla mostraba otra cosa).
+4. **Transición condicional** `Pending → Executing` con la versión y `ExpiresAt > ahora`. Si no afecta a ninguna fila, se relee: caducada → la marca `Expired` y `409 approval_expired`; otro estado → `409 approval_not_pending`; otra versión → `412`.
+5. **Revalidación** (§7): credencial solicitante vigente; cada objetivo sigue en su alcance y le es legible; la huella actual (`FingerprintAsync`) coincide con la guardada. Si algo falla → `Failed(code)`, sin ejecutar, y la respuesta `200 {status: "failed", failureCode}`.
+6. **Ejecución** con `ExecuteAsync(approver)` dentro del contexto de auditoría con `approvalId` (§8). El resultado `Public` se guarda en `ResultJson`; `ShownOnce` solo viaja en esta respuesta y nunca se guarda ni se audita.
+7. `Executing → Succeeded | Failed` (condicional por `Status = Executing`). Audita `approvals.request.approved` y `approvals.request.executed` o `approvals.request.failed`; publica `ApprovalDecided`.
+
+### 6.3 Rechazar
+`POST /api/approvals/{id}/reject` con `If-Match`: `Pending → Rejected`, auditado y con evento. Mismos errores que aprobar.
+
+### 6.4 Cancelar desde la IA
+`cancel_approval`: `Pending → Cancelled` si la credencial es la solicitante; si no, `approval_not_found`.
+
+### 6.5 Trabajos periódicos (`DeviceCloud.Jobs`)
+- `ExpireApprovals` cada minuto: `Pending` con `ExpiresAt ≤ ahora` → `Expired` (también se hace al leer); evento `ApprovalExpired`.
+- `MarkInterruptedApprovals` cada 5 min: `Executing` más antiguo que `ExecutingStaleAfter` → `Interrupted`.
+- `CancelApprovalsOfInactiveCredentials` cada 5 min y al recibir `TokenRevoked`, `ClientGrantRevoked`, `UserDeactivated` u `OAuthClientDisabled` de Identity: `Pending` cuya credencial ya no está vigente → `Cancelled(requester_revoked)`. La reconciliación periódica cubre los eventos perdidos (sin outbox, Q36).
+- `PurgeApprovals` y `PurgeConfirmationNonces` diarios.
+Todos idempotentes y por lotes.
+
+### 6.6 Token de confirmación de MRTR
+- `IssueConfirmation(requester, tool, paramsHash)`: `ConfirmationPayload(Jti = uuid v4, CredentialId, Tool, ParamsHash, IssuedAt)` protegido con `IConfirmationProtector` y vida `Mcp:Confirmation:Lifetime` (5 min, **propuesta local**). Es el `requestState` de `InputRequiredException`. Se audita dentro de `mcp.tool.called` (`outcome = confirmation_requested`).
+- `RedeemConfirmation`: firma y caducidad (`Unprotect`); misma credencial (el mismo Token o la misma concesión), misma tool y mismo `ParamsHash` que la llamada actual; y `TryConsumeAsync(Jti)` (un solo uso, también tras reiniciar el proceso). Cualquier fallo → `Invalid(reason)` con `reason` ∈ `bad_signature`, `expired`, `other_credential`, `other_tool`, `params_changed`, `replayed`.
+- No sirve para operaciones `ApprovalOnly`: el adaptador nunca pide confirmación MRTR para ellas.
+
+## 7. Concurrencia y cambios entre la solicitud y la aprobación
+
+| Caso | Qué pasa |
+|---|---|
+| **Doble aprobación** (dos pestañas o dos dispositivos del dueño) | La transición condicional deja ganar a una; la otra recibe `409 approval_not_pending` (o `412` si la versión cambió). La operación se ejecuta una sola vez |
+| Aprobar y rechazar a la vez | Igual: gana la primera transición |
+| **Aprobar algo caducado** | `ExpiresAt > ahora` está en la condición; `409 approval_expired`. Aunque la PWA tenga la pantalla abierta desde antes, no se ejecuta |
+| Aprobar mientras la IA cancela | Gana la primera transición; la IA ve `approval_not_pending` o la aprobación ve `approval_not_pending` |
+| **Objetivos cambiados** (movidos, renombrados, enviados a la papelera, nueva Versión actual) | La huella no coincide → `Failed(approval_target_changed)`; la IA tiene que pedirla otra vez con el estado nuevo. Evita aprobar «borrar X» y borrar lo que ahora ocupa su lugar |
+| **Parámetros distintos de los vistos** | `approval_params_mismatch` (§6.2 paso 3) |
+| Credencial revocada, concesión retirada, Token caducado o dueño desactivado | `Failed(requester_revoked)` al aprobar; las pendientes se cancelan por el trabajo de §6.5 |
+| El objetivo salió del alcance de la IA (concesión reducida, ACE retirada) | `Failed(out_of_requester_scope)` |
+| El aprobador perdió el permiso | El caso de uso deniega → `Failed(node_action_denied)` (o el código del caso de uso) |
+| Caída del proceso durante la ejecución | `Interrupted` (§2.2) |
+| Dos solicitudes iguales a la vez | Índice único parcial: una se inserta, la otra devuelve la existente |
+
+La comprobación de la huella y la ejecución no son atómicas entre sí (la ejecución usa los bloqueos y las comprobaciones de cada caso de uso, que vuelven a autorizar bajo bloqueo); la huella evita aprobar algo que ya cambió, y el caso de uso evita ejecutar algo que deja de estar permitido **(decisión local)**.
+
+## 8. Ejecución con el principal del aprobador ([Q26](../research/04-handoff-especificador.md#preguntas-abiertas))
+
+Decisión del usuario (2026-11-11), [ADR-0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md):
+- La operación se ejecuta con el `CurrentPrincipal` del aprobador tal como llega a la API: usuario, Sesión `Pwa`, su rol actual. Los casos de uso son los mismos que usa la PWA, con sus reglas (share limitado, `UserManagementPolicy`, Q74…). Si no tiene permiso, falla.
+- **Nadie gana permisos que no tenía**: la IA no ejecuta, y el humano solo hace lo que podía hacer en la PWA. Además, los objetivos están acotados por el alcance de la credencial solicitante (§6.2, paso 5).
+- La auditoría de la acción la firma el aprobador (principal `User`, Sesión `Pwa`) y lleva en `Details` el `approvalId`, la operación, el tipo de credencial solicitante y su id, y el cliente, gracias al contexto de auditoría ([authorization.md §16.3](authorization.md#163-contexto-de-auditoría)). La entrada `approvals.request.executed` enlaza las dos.
+- Un superadmin o un admin asignado que aprueba lo que pidió su propia IA usa sus bases en Sesión `Pwa` (auditadas como siempre), pero solo sobre objetivos que su IA podía ver.
+
+## 9. Eventos y auditoría
+
+### 9.1 Eventos (`DeviceCloud.Approvals.Contracts`)
+
+| Evento | Datos | Consumidores |
+|---|---|---|
+| `ApprovalRequested` | ApprovalId, OwnerUserId, Operation, ExpiresAt | E9 (aviso al dueño) |
+| `ApprovalDecided` | ApprovalId, OwnerUserId, Status | E9 |
+| `ApprovalExpired` | ApprovalId, OwnerUserId | E9 |
+
+### 9.2 Catálogo de auditoría (`ApprovalsAuditActions`)
+
+| Acción | Cuándo | Principal |
+|---|---|---|
+| `approvals.request.created` | Alta (`Details`: operación, `paramsHash`, credencial, cliente, `mcpCallId`) | La credencial de IA |
+| `approvals.request.approved` / `approvals.request.rejected` | Decisión | El dueño (Sesión `Pwa`) |
+| `approvals.request.executed` / `approvals.request.failed` | Fin de la ejecución (`failureCode`) | El dueño |
+| `approvals.request.cancelled` | Por la credencial o por credencial no vigente (`reason`) | La credencial o Sistema |
+| `approvals.request.expired` / `approvals.request.interrupted` | Trabajos (agregado por pasada) | Sistema |
+| `approvals.access.denied` | `403`/`404` en la API de aprobaciones (agregado) | Cualquiera |
+
+`SpaceId` y `NodeId` se rellenan con el primer objetivo, para que la consulta de E3 muestre la solicitud al admin del Espacio **(decisión local)**. Nunca se auditan secretos ni `ShownOnce`.
+
+## 10. API REST
+
+Prefijo `/api`, Problem Details con `code`. Todas exigen **Sesión `Pwa`** (`403 interactive_session_required` a Tokens y Sesiones `OAuthClient` o `Device`, que usan MCP).
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/approvals` | `?status=&scope=mine\|all&cursor=` | `200 {items: [ApprovalListItem], nextCursor}` | `403 superadmin_required` (con `all`) |
+| `GET /api/approvals/summary` | - | `200 {pending}` | - |
+| `GET /api/approvals/{id}` | - | `200 ApprovalDetail` + `ETag: "<version>"` | `404 approval_not_found` |
+| `POST /api/approvals/{id}/approve` | `If-Match`, `{paramsHash}` | `200 {status, result?, failureCode?, shownOnce?}` + `Cache-Control: no-store` | `403 approval_owner_only`, `404`, `409 approval_params_mismatch`, `409 approval_not_pending`, `409 approval_expired`, `412 approval_version_mismatch`, `428 approval_version_required` |
+| `POST /api/approvals/{id}/reject` | `If-Match` | `204` | `403 approval_owner_only`, `404`, `409 approval_not_pending`, `409 approval_expired`, `412`, `428` |
+
+`ApprovalDetail`: `{id, operation, status, summary, requester: {kind, label, clientId?}, createdAt, expiresAt, decidedAt?, decidedBy?, view: <DescribeAsync>, result?, failureCode?, paramsHash, version, canDecide}`. `summary`, `label` y los nombres de `view` son texto plano que la PWA nunca interpreta como HTML.
+
+## 11. Ajustes
+
+Configuración (sección `Approvals`), validada al arrancar:
+
+| Ajuste | Por defecto | Rango | Origen |
+|---|---|---|---|
+| `Approvals:Lifetime` | 1 h | 5 min–24 h | Usuario (1 hora); rango: decisión local |
+| `Approvals:MaxPendingPerCredential` / `Approvals:MaxPendingPerUser` | 10 / 50 | 1–100 / 1–1000 | Propuesta local |
+| `Approvals:ExecutingStaleAfter` | 10 min | 1–60 min | Propuesta local |
+| `Approvals:RetentionDays` | 90 | 7–3650 | Propuesta local |
+| `Approvals:Maintenance:Interval` | 1 min | 10 s–10 min | Propuesta local |
+
+## 12. Seguridad
+
+- **Escalada por aprobación**: el aprobador es el dueño de la credencial y los objetivos están acotados por el alcance de la IA (§6.2, §8). Un usuario con más permisos no puede aprobar la solicitud de la IA de otro.
+- **TOCTOU**: parámetros inmutables con hash, `If-Match`, huella de objetivos y revalidación de la credencial (§7).
+- **Spam en la bandeja**: límites de pendientes y deduplicación (§6.1); caducidad de 1 hora.
+- **Inyección en la bandeja**: el resumen lo genera el servidor con nombres saneados ([mcp.md §5.5](mcp.md#55-textos-de-confirmación-y-resúmenes)); `RequesterLabel` y los nombres se muestran escapados; la PWA no usa `[innerHTML]` (0152).
+- **Secretos**: `ShownOnce` solo en la respuesta de la aprobación, con `Cache-Control: no-store`; nunca en `ResultJson`, en la auditoría ni en los logs.
+- **Confirmación MRTR**: un solo uso aunque se reinicie el proceso (nonce en BD), firma con Data Protection, ligada a tool, parámetros y credencial (§6.6).
+- **Sesiones `Pwa` robadas**: pueden aprobar lo que pida la IA del mismo usuario, pero ya podían hacer lo mismo directamente desde la PWA; no hay escalada ([Q117](../research/04-handoff-especificador.md#preguntas-abiertas): sin reautenticación al aprobar, propuesta aplicada).
+
+## 13. Estrategia de tests (ADR-0017)
+
+| Capa | Qué se prueba | Issue |
+|---|---|---|
+| Dominio | Máquina de estados (tabla de transiciones permitidas y prohibidas), caducidad, huella de parámetros (propiedad: dos JSON equivalentes dan el mismo hash; cualquier cambio de valor, otro) | 0269 |
+| Aplicación | Cada caso de uso con fakes: dueño, superadmin, admin, otra credencial; límites; deduplicación; revalidación (cada fila de §7) | 0271–0274 |
+| Integración | Repositorio y transiciones condicionales con PostgreSQL; carreras reales (dos aprobaciones, aprobar y caducar, aprobar y cancelar) con tareas concurrentes; tokens de confirmación con reinicio del proceso | 0270, 0272, 0283 |
+| Contrato MCP | Aprobación de extremo a extremo desde una tool | 0295 |
+| E2E | Bandeja de la PWA | 0297 |

@@ -1126,3 +1126,34 @@ Reglas **(decisiones locales)**:
 - **Contenido**: `OpenVersionAsync` devuelve un flujo de `IBlobStore.OpenReadAsync` con soporte de rangos; si el Blob falta, `BlobMissing` (`500 blob_missing`), registrado como en §6.9.
 - Las lecturas no se auditan en Storage: Backup audita la descarga agregada ([backup.md §15.6](backup.md#156-auditoría-de-e6)). Sí se audita `storage.access.denied` como en el resto de lecturas.
 - Tests: tabla de autorización (propietario, ACL con `read` sin `history`, Dispositivo dentro y fuera de su `DeviceRoot`, papelera con y sin `includeTrash`), `at` con Versiones purgadas y con `MakeCurrent`, cursor manipulado, límite de examen (issue 0183); rutas cerradas a la Sesión `Device` (issue 0217).
+
+## 14. Ampliaciones de E8
+
+> **Ampliado por E8** (2026-11-11; issues [0275](../../issues/08-mcp/0275-crear-las-tools-de-navegacion-del-arbol.md), [0277](../../issues/08-mcp/0277-crear-la-tool-read-text.md)–[0279](../../issues/08-mcp/0279-leer-el-exif-sin-ubicacion-en-get-metadata.md), [0284](../../issues/08-mcp/0284-confirmar-las-tools-destructivas-en-dos-capas.md) y [0285](../../issues/08-mcp/0285-crear-la-tool-write-file.md)). El adaptador MCP ([mcp.md](mcp.md)) llama a los casos de uso de §5.2 y de E5 sin cambios en su autorización: un Token de IA o una Sesión `OAuthClient` se evalúan con `IAuthorizationService` (con el filtro de alcance de [authorization.md §16.1](authorization.md#161-alcance-de-las-sesiones-oauthclient)) y la regla del `404` de §12.2. La API REST de Storage no cambia. Se añaden casos de uso para lo que MCP necesita y la API no tenía.
+
+### 14.1 Casos de uso para MCP
+
+| Caso de uso | Entrada | Salida | Errores | Permiso |
+|---|---|---|---|---|
+| `ListAccessibleRoots` | (principal) | Raíces del alcance: para un Token o una Sesión `OAuthClient`, sus `ScopeNodeIds` existentes, activos y con `read`, con `{id, kind, name, spaceName, path}` (ruta recortada) | - | `read` sobre cada una; las que no se pueden leer no aparecen. Una Sesión `Pwa` o `Device` → `403 session_kind_not_allowed` **(decisión local: solo para credenciales con alcance)** |
+| `ReadTextContent` | `nodeId`, `versionId?`, `maxBytes` | `{text, encoding, size, versionId}` | `node_not_found`, `version_not_found`, `not_a_file`, `not_text`, `content_too_large` (`{size, maxBytes}`), `blob_missing` | `read` (actual) o `history` (anterior), con la regla del `404` |
+| `GetFileMetadata` | `nodeId`, `versionId?`, `includeLocation` | Nodo, Versión, tipo deducido de los bytes, dimensiones y EXIF (§14.2) | `node_not_found`, `version_not_found`, `not_a_file`, `blob_missing` | Igual |
+| `WriteInlineFile` | `parentId`, `name`, contenido (≤ `maxBytes`), `namePolicy`, `confirmReplace` | `{nodeId, versionId, finalName, isCurrent, replacedWithoutVersioning}` o `ConfirmationRequired(summary)` | los de `CommitVersion` y §12.6, `content_too_large`, `quota_exceeded` | `write` sobre el padre y, si el `File` existe, `write` sobre él (D5) |
+| `DescribeTrashTarget` / `DescribeVersionTarget` | `nodeId` / `nodeId`, `versionId` | Datos para el texto de confirmación (nombre, Espacio, nº de ficheros del subárbol con `CountActiveFilesUnderAsync`, fecha de la Versión) y huella de objetivos | `node_not_found` | `read` |
+
+- **`ReadTextContent`**: lee con `IBlobStore.OpenReadAsync` como mucho `maxBytes + 1` bytes; si hay más, `content_too_large` sin leer el resto. Texto: UTF-8 válido (con o sin BOM) o UTF-16 con BOM, sin bytes nulos en UTF-8 y sin firma binaria conocida (reutiliza el detector de tipos de §12.4) **(decisión local)**. No se audita (lectura); lo audita el adaptador MCP en `mcp.tool.called`.
+- **`WriteInlineFile`**: el contenido llega ya decodificado (≤ 10 MiB, [mcp.md §6.3](mcp.md#63-write_file-decisión-del-usuario)); calcula el SHA-256 en memoria, llama a `StoreBlob` y después a `CommitVersion` con `NamePolicy` (`FailIfExists`, `CreateWithSuffix` o `AddVersion`) y, con `AddVersion`, `MakeCurrent = true` (Q89). Cuota sin reserva, como la subida interactiva (§2.6). Si `AddVersion` va a sustituir la Versión actual de un `File` cuya política efectiva tiene el versionado **desactivado** y no llega `confirmReplace`, devuelve `ConfirmationRequired` antes de guardar nada; la comprobación se repite bajo el bloqueo del `File` en `CommitVersion` (si la política cambió entre medias, también `ConfirmationRequired`) **(decisión local)**. El autor de la Versión es el principal (Token o usuario con cliente). Se audita `storage.version.created` como cualquier alta.
+- **Operaciones aprobables de Storage** ([approvals.md §3.2](approvals.md#32-operaciones-aprobables)), en `Storage.Application`: `storage.trash_node` (`TrashNode`), `storage.delete_version` (`DeleteVersion` con `confirm: true`), `storage.purge_trashed_node` (`PurgeTrashedNode` con `confirm: true`) y `storage.write_inline_file` (`WriteInlineFile` con `confirmReplace: true`; los parámetros guardan el contenido en base64 y su hash, hasta 10 MiB) **(decisión local)**. `PrepareAsync` autoriza la acción con el principal de la IA; `ExecuteAsync`, con el aprobador. La huella de objetivos es (`NodeId`, `ParentId`, `NormalizedName`, `State`, Versión actual) de cada objetivo.
+
+### 14.2 EXIF ([Q108](../research/04-handoff-especificador.md#preguntas-abiertas))
+- Puerto nuevo `IImageMetadataReader` en `Storage.Application`: `Task<ImageMetadata?> ReadAsync(Stream content, string detectedType, CancellationToken ct)` con `ImageMetadata(Width?, Height?, TakenAt?, CameraMake?, CameraModel?, Orientation?, ExposureTime?, FNumber?, Iso?, FocalLength?, Software?, Location?: {Latitude, Longitude, Altitude?})`. Lee como mucho los primeros `Storage:Metadata:MaxHeaderBytes` (1 MiB, **propuesta local**) del Blob.
+- Adaptadores: el **nulo** (devuelve `null`; `exifStatus = "unavailable"`), que se registra mientras Q108 no se resuelva (0278), y el que use la biblioteca que apruebe el usuario (0279; propuesta: `MetadataExtractor`, Apache-2.0). Las dimensiones salen de SkiaSharp (Q41) con cualquiera de los dos.
+- **Ubicación**: `GetFileMetadata` quita `Location` salvo `includeLocation = true` (decisión del usuario: «sin la ubicación GPS salvo petición explícita»). Los textos de EXIF se sanean como los nombres (`DisplayText.Sanitize`, [mcp.md §5.5](mcp.md#55-textos-de-confirmación-y-resúmenes)).
+
+### 14.3 Ajustes de E8
+
+| Ajuste | Por defecto | Rango | Origen |
+|---|---|---|---|
+| `Storage:Metadata:MaxHeaderBytes` | 1 MiB | 64 KiB–16 MiB | Propuesta local |
+
+Los tamaños máximos de `read_text` y `write_file` son ajustes del adaptador MCP ([mcp.md §8](mcp.md#8-límites-y-dos)), que los pasa a los casos de uso.

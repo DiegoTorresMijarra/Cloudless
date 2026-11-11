@@ -790,3 +790,40 @@ Storage filtra los hijos, la búsqueda, el ZIP y las migas con `IAuthorizationQu
 - **Qué cambia (decisión del usuario U1, 2026-11-09, revisión del PR #14)**: la API REST de Nodos y Storage se **cierra** a las Sesiones `Device`. Un Dispositivo solo puede usar el protocolo de backup (E4) y el de restauración (E6), más `/connect/token`, `/connect/revoke`, `POST /api/devices/me/unlink` y el catálogo de versiones del agente. En Authorization afecta a `/api/nodes/{id}/acl`, `…/permissions` y `…/permissions/mine` (§10): una Sesión `Device` recibe `403 session_kind_not_allowed` antes de resolver el Nodo (no revela si existe, coherente con Q90), auditado como `authorization.access.denied` (agregado). Lo implementa el issue [0217](../../issues/06-agente-pc/0217-cerrar-la-api-rest-de-nodos-y-storage-a-las-sesiones-device.md); las rutas de Storage están en [storage.md §13.1](storage.md#131-api-rest-de-storage-cerrada-a-las-sesiones-device-u1).
 - **Qué no cambia**: `IAuthorizationService` sigue evaluando una Sesión `Device` como hasta ahora (pasos 3.1 y 3.3), porque las fachadas que llaman Backup, Ingest y Storage con el principal del Dispositivo (alta de Versiones, papelera de `propagate`, lecturas de la restauración) lo necesitan. Los escenarios de 0078 y 0092 sobre el servicio siguen igual. Con U1, lo que garantiza ADR-0032 es que una credencial robada solo sube backups por el protocolo y lee sus `DeviceRoot`.
 - **Si una épica futura implementa `IDeviceReachContributor`** (por ejemplo, destinos fuera de los `DeviceRoot`), tendrá que decidir si la restauración del agente se amplía también; con E6 no se amplía.
+
+## 16. Ampliaciones de E8
+
+> **Ampliado por E8** (2026-11-11; issues [0262](../../issues/08-mcp/0262-aplicar-el-alcance-de-la-concesion-en-authorization.md), [0267](../../issues/08-mcp/0267-auditar-toda-llamada-mcp-con-el-contexto-de-auditoria.md) y [0287](../../issues/08-mcp/0287-pedir-cambios-de-acl-por-aprobacion.md)). `IAuthorizationService` no cambia de firma. Cambia el paso 3.2 de §5.1 para las Sesiones `OAuthClient` (decisión del usuario sobre [Q25](../research/04-handoff-especificador.md#preguntas-abiertas), [ADR-0035](../adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md)) y se resuelve con qué principal se ejecuta una acción aprobada ([Q26](../research/04-handoff-especificador.md#preguntas-abiertas), [ADR-0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md)).
+
+### 16.1 Alcance de las Sesiones `OAuthClient`
+- **Paso 3.2 ampliado**: se aplica a un **Token** y a una **Sesión `OAuthClient`**. Para la Sesión, `ScopeNodeIds` y `ScopeActions` son los de su concesión, que llegan en `CurrentPrincipal.Scope` ([identity.md §15.4](identity.md#154-principal-de-una-credencial-de-ia)). Si `a ∉ ScopeActions` o `n` no está en el subárbol de algún `ScopeNodeIds` → `Denied(OutOfClientGrant)` (valor nuevo de `DenialReason`, aditivo).
+- Una Sesión `OAuthClient` con `Scope = null` (no debería existir: Identity no la construye) → `Denied(OutOfClientGrant)` para todo Nodo: **falla cerrada** **(decisión local)**.
+- El paso 3.1 (acciones sensibles) no cambia y se evalúa antes. Superados los filtros, la Sesión se evalúa como su usuario sin las bases `Superadmin` ni `AdminAssignment` (ADR-0023, ADR-0025), como hasta ahora.
+- Tabla A de §5.2, filas nuevas:
+
+  | Principal | `SessionKind` | `a` sensible | Alcance | Resultado |
+  |---|---|---|---|---|
+  | Usuario | `OAuthClient` | no, `a ∉ ScopeActions` de la concesión | - | `Denied(OutOfClientGrant)` |
+  | Usuario | `OAuthClient` | no, `a ∈ ScopeActions` | `n` fuera de `ScopeNodeIds` | `Denied(OutOfClientGrant)` |
+  | Usuario | `OAuthClient` | no, `a ∈ ScopeActions` | `n` dentro | Evaluar |
+  | Usuario | `OAuthClient` sin concesión | cualquiera | - | `Denied(OutOfClientGrant)` |
+
+  Sustituyen a la fila «Usuario · `OAuthClient` · no · - · Evaluar».
+- `IAuthorizationQueries` (`AuthorizeManyAsync`, `GetEffectiveActionsAsync`) aplica el mismo filtro. El atajo de los listados de E5 ([storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)) sigue valiendo: la carpeta ya pasó el filtro y el alcance es un subárbol.
+- Los llamantes traducen `OutOfClientGrant` como cualquier `Denied`: `403 node_action_denied`, o `404` sin `read` (Q90).
+- La validación del alcance al consentir usa `ITokenScopeValidator` sin cambios (`token.issue` sobre cada Nodo, Q24).
+
+### 16.2 Principal de una acción aprobada (Q26)
+- Decisión del usuario (2026-11-11): la acción aprobada se ejecuta con el `CurrentPrincipal` del **aprobador** en su Sesión `Pwa`, que es siempre el dueño de la credencial de IA que la pidió. Authorization **no** necesita un principal nuevo ni una excepción al paso 3.1: el aprobador es un usuario en Sesión `Pwa` y se evalúa como tal (con sus bases, auditadas).
+- Approvals comprueba además, con el principal **actual** de la credencial de IA (`GetAiCredentialPrincipalAsync`), que cada Nodo objetivo sigue en su alcance y le es legible (`read`), al pedir y al aprobar ([approvals.md §6.2](approvals.md#62-aprobar)).
+- **`set_acl` por aprobación** (0287): la operación `authorization.set_ace` / `authorization.remove_ace` llama a `SetAce` / `RemoveAce` con el aprobador; aplican el `share` limitado y la regla de ACEs propias (ADR-0023, reglas 5 y 6). El principal de la ACE (`{type, name}`) se resuelve con el directorio en `DescribeAsync` y `ExecuteAsync` (aprobador), nunca en `PrepareAsync` (IA), para no revelar a la IA si un usuario o un grupo existen **(decisión local)**. La marca «sin herencia» no se expone a la IA.
+
+### 16.3 Contexto de auditoría
+- Interfaz nueva en `Audit.Contracts` (aditiva): `IAuditContext` (*scoped*) con `Set(string key, string value)` para un conjunto cerrado de claves: `client`, `mcpCallId`, `approvalId`, `approvalOperation`, `requesterKind`, `requesterId`. El adaptador de `IAuditLog` copia esas claves a `Details` de **toda** entrada escrita en el mismo ámbito de petición, sin pisar las que ya trae el registro **(decisión local)**.
+- Lo rellenan el adaptador MCP (cada llamada) y Approvals (la ejecución de una solicitud). Así `storage.node.trashed`, `authorization.ace.set` o `backup.job.created` llevan el `approvalId` y el cliente sin que cada módulo lo pase a mano.
+- `authorization.admin.access` y `storage.superadmin.access` de una ejecución aprobada llevan también el `approvalId` (siguen agregándose por su clave de §8.3, que no cambia).
+- La consulta de §8.4 admite el filtro `approvalId` (sobre `Details`, con un índice de expresión) **(decisión local)**.
+
+### 16.4 Auditoría
+- Acciones nuevas de otros módulos visibles en la consulta: `mcp.*` ([mcp.md §9](mcp.md#9-auditoría)) y `approvals.*` ([approvals.md §9.2](approvals.md#92-catálogo-de-auditoría-approvalsauditactions)). Se agregan (§8.3) `mcp.access.denied`, `mcp.rate_limited` y `approvals.access.denied`; `mcp.tool.called` **no** se agrega (una entrada por llamada, decisión de ADR-0009).
+- El alcance del admin en la consulta (§8.4) no cambia: ve las entradas MCP de sus Espacios asignados y de sus usuarios asignados.

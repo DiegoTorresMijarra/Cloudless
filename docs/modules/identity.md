@@ -929,3 +929,31 @@ ReauthenticationProof(Id uuid v7, UserId, SessionId, Purpose, TargetId uuid, Pro
 - La prueba no cambia la Sesión ni emite tokens: no hay *step-up* de OIDC (`prompt=login`, `max_age`, `auth_time`); ADR-0037 explica por qué.
 - **Segundo factor**: evolución futura, fuera del MVP. Cuando exista, `Reauthenticate` podrá pedirlo antes de emitir la prueba sin cambiar `IReauthenticationVerifier` ni la API de Approvals.
 - **Riesgo aceptado**: quien tenga una Sesión `Pwa` robada puede bloquear la cuenta probando contraseñas aquí, igual que con el cambio de contraseña de E1; la recuperación es la de E1 (0027, 0040).
+
+## 16. Ampliaciones de E9
+
+> **Ampliado por E9** (2026-11-11; issue [0319](../../issues/09-notificaciones/0319-publicar-en-identity-la-revinculacion-necesaria-y-el-restablecimiento-de-contrasena.md)). Notifications ([notifications.md](notifications.md)) avisa de la revinculación necesaria y del restablecimiento de contraseña por un admin, que hasta ahora no tenían evento. Cambios aditivos en `DeviceCloud.Identity.Contracts`; ningún caso de uso cambia su respuesta.
+
+### 16.1 Eventos nuevos
+
+| Evento | Datos | Cuándo | Consumidores |
+|---|---|---|---|
+| `DeviceRelinkRequired` | DeviceId, UserId, Reason{`reuse_detected`, `released_by_agent`, `forced_by_owner`}, At | Tras el commit de la transición a `RelinkRequired`: reutilización de un refresh (§6.5), `unlink` con `revoke: false` desde el agente (§13.1) y `ForceDeviceRelink` (Q69) | E9 (no avisa con `forced_by_owner`: lo hizo el propio dueño) |
+| `PasswordResetIssued` | UserId, IssuedByUserId?, InvitationId, At | `IssuePasswordReset` cuando quien lo emite **no** es el propio usuario, y `RecoverAccess` (con `IssuedByUserId` nulo) | E9 (`security.password_reset`, aviso obligatorio) |
+
+- Se publican con `IIdentityEventPublisher` tras el commit (Q36). **Si se pierden, los repara la reconciliación de Notifications** (decisión del usuario U1, 2026-11-14, revisión del PR #20; [notifications.md §7.5](notifications.md#75-reconciliación)), con las consultas de §16.2. El aviso de Q62 en la PWA (§12.1) sigue existiendo y no depende de ellos.
+- El aviso sale **al emitir** el enlace, antes de que nadie lo use: así el usuario legítimo se entera aunque el admin use el enlace él mismo (riesgo de Q62).
+- Notifications consume también `UserDeactivated` (desactiva sus canales), `UserRoleChanged` (quita los avisos del sistema a quien deja de ser superadmin) y `DeviceRevoked` (borra el canal Android), y usa `IsSessionActiveAsync` (§12.2) para las suscripciones Web Push.
+- La Sesión `Device` gana un único uso nuevo fuera del protocolo: el *feed* del canal Android de su propio Dispositivo ([ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md), aceptado por el usuario U3 el 2026-11-14; [notifications.md §9](notifications.md#9-canal-android)), que **amplía** la lista de rutas de U1 de E6; la API REST de Nodos y Storage sigue cerrada.
+
+### 16.2 Consultas para Notifications
+
+Aditivas en `IIdentityQueries` (issues [0319](../../issues/09-notificaciones/0319-publicar-en-identity-la-revinculacion-necesaria-y-el-restablecimiento-de-contrasena.md) y [0346](../../issues/09-notificaciones/0346-reconciliar-los-avisos-con-el-estado-vigente-de-los-modulos.md)):
+
+| Consulta | Devuelve | Para qué |
+|---|---|---|
+| `ListDevicesInRelinkRequiredAsync(since)` | `(DeviceId, UserId, RelinkRequiredAt, Reason)` de los Dispositivos en `RelinkRequired` desde `since` | Reconciliación de `device.relink_required` |
+| `ListPasswordResetsIssuedAsync(since)` | `(InvitationId, UserId, IssuedByUserId?, IssuedAt)` de las Invitaciones `PasswordReset` emitidas por otro usuario o por la recuperación | Reconciliación de `security.password_reset` |
+| `GetSessionStateAsync(sessionId)` | `(Active, RevokedAt?)` | Web Push: no enviar a una Sesión cerrada, salvo los avisos de seguridad creados antes de cerrarse (N7) |
+
+- Para la primera, `Device` gana las columnas `RelinkRequiredAt` y `RelinkRequiredReason` (`reuse_detected`, `released_by_agent`, `forced_by_owner`), que se fijan en la misma transacción que la transición y se limpian al revincular **(decisión local)**.

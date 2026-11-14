@@ -18,6 +18,8 @@ Decisión del usuario U1 (2026-11-09, revisión del PR #14): además de los endp
 - Prueba de tabla de rutas: recorre todos los endpoints registrados con una Sesión `Device` y comprueba que solo responden algo distinto de `401`/`403` los de la lista permitida: `/connect/token`, `/connect/revoke`, `GET /api/backup/protocol`, `/api/backup/device/*`, las rutas del protocolo bajo `/api/backup/runs*`, `/api/uploads/*`, `/uploads`, `POST /api/devices/me/unlink` y `/api/agent-releases*`.
 - Nota de cambio en los issues afectados de E2, E3 y E5 (0049, 0053, 0086, 0139), sin reescribirlos.
 
+> **Nota de cambio de E9** (decisión del usuario U3, 2026-11-14, revisión independiente del PR #20; [ADR-0039](../../docs/adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md)): la lista de rutas que admite una Sesión `Device` se **amplía** con `GET /api/notifications/device-feed` y `POST /api/notifications/device-feed/ack` (el *feed* del canal Android de su Dispositivo). Las demás rutas de `/api/notifications/*` le responden `403 session_kind_not_allowed`. La prueba de tabla de rutas de este issue no cambia aquí: la amplía [0334](../09-notificaciones/0334-crear-el-canal-android-y-su-feed-con-la-sesion-del-dispositivo.md).
+
 ## Fuera de alcance
 - Cambiar `IAuthorizationService` (no cambia: lo siguen usando las fachadas). Las rutas de Identity, Backup e Ingest que ya exigen una sesión interactiva siguen con su código actual (`interactive_session_required`).
 

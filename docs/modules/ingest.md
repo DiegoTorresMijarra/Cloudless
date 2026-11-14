@@ -469,3 +469,10 @@ Las Versiones se auditan en Storage (`storage.version.created`, principal usuari
 Parte de Ingest del panel de salud del superadmin ([backup.md §14.2](backup.md#142-panel-de-salud-backups), issue 0150):
 - `IUploadStagingStore` gana `GetCapacityAsync()` → `(TotalBytes, FreeBytes)` (aditivo; la suite de contrato de 0105 lo añade).
 - `GET /api/admin/health/ingest` (superadmin en Sesión `Pwa`; si no, `403 interactive_session_required` o `403 superadmin_required`): `200 {staging: {totalBytes, freeBytes, committedBytes, minFreeBytes, warn}, openUploads: {backup, interactive}, maintenance: [{kind, lastRun?: {startedAt, finishedAt?, status}, running}]}`. `committedBytes` es lo que falta por recibir de las subidas abiertas (`SumOutstandingStagingBytesAsync`, §6.2); `warn` cuando `freeBytes − committedBytes` baja de dos veces `StagingMinFreeBytes` **(propuesta local)**. Lectura sin auditoría.
+
+## 13. Ampliaciones de E9
+
+> **Ampliado por E9** (2026-11-11; issues [0322](../../issues/09-notificaciones/0322-detectar-el-disco-del-almacen-y-del-staging-casi-lleno.md) y [0323](../../issues/09-notificaciones/0323-publicar-los-fallos-de-los-trabajos-de-mantenimiento.md)). Eventos nuevos para los avisos del sistema de [notifications.md](notifications.md); cambios aditivos en `DeviceCloud.Ingest.Contracts`.
+
+- **Staging casi lleno**: trabajo `CheckStagingCapacity` (cada 15 min, **propuesta local**) con la misma regla que `warn` del panel de salud (§12.11). Al entrar en aviso sin episodio abierto publica **`StagingCapacityLow(TotalBytes, FreeBytes, CommittedBytes, At)`**; el episodio se cierra cuando `freeBytes − committedBytes` supera tres veces `StagingMinFreeBytes` (histéresis, **decisión local**). Estado en `IngestCapacityAlertState(OpenSince?, LastCheckedAt)`.
+- **Mantenimiento fallido**: un `IngestMaintenanceRun` que termina en `Failed` publica **`IngestMaintenanceFailed(Kind, RunId, FailedAt, ErrorCode)`**, con un código estable y sin rutas del staging.

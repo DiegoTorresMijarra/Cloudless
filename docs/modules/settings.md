@@ -243,3 +243,16 @@ La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado 
 - El adaptador MCP aporta su definición con `ISettingCatalogContribution` como un módulo más (la registra `DeviceCloud.Mcp`, que lee el valor con `ISettingsReader`) **(decisión local: el adaptador de entrada puede referenciar `Settings.Contracts`; la regla de arquitectura de 0136 se amplía en 0264)**.
 - Desactivarlo no revoca Tokens ni concesiones ni cancela solicitudes de aprobación: solo corta las llamadas nuevas. La pantalla de ajustes (0167) lo muestra sin cambios en su código, porque es genérica.
 - Se audita como cualquier edición (`settings.changed` con el valor anterior y el nuevo).
+
+## 14. Ampliaciones de E9
+
+> **Ampliado por E9** (2026-11-11; issues [0315](../../issues/09-notificaciones/0315-guardar-la-lista-permitida-de-destinos-privados-como-ajuste-de-negocio.md) y [0339](../../issues/09-notificaciones/0339-mostrar-los-avisos-del-sistema-y-la-lista-permitida-al-superadmin.md)). Decisión del usuario (ADR-0038): las direcciones privadas, locales o de *loopback* de los webhooks solo se admiten si el **superadmin** las añade a una **lista permitida**, que es un ajuste de negocio ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md)).
+
+| Clave | Módulo | Tipo | Por defecto | Rango | Se aplica a |
+|---|---|---|---|---|---|
+| `Notifications:WebhookPrivateAllowlist` | Notifications | **lista de destinos** (tipo nuevo): `[{cidr, ports: [int], note?}]` | vacía | ≤ 32 entradas; cada CIDR entero dentro de `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `127.0.0.0/8`, `fc00::/7` o `::1/128`; puertos 1–65535, al menos uno, sin repetir; `note` ≤ 80 caracteres | El envío siguiente de cualquier webhook ([notifications.md §8.6](notifications.md#86-destinos-salientes-ssrf)) |
+
+- **Tipo nuevo** `destination-list` en el catálogo, con su validación y su esquema en `GET /api/admin/settings` (`schema.fields`). Errores con las reglas incumplidas (`invalid_setting_value`): `cidr_invalid`, `cidr_not_private` (incluye enlace local, multidifusión y demás rangos que nunca se admiten), `ports_required`, `port_out_of_range`, `too_many_entries`. La CIDR se guarda normalizada (dirección de red).
+- La siembra desde el entorno acepta JSON en `Notifications__WebhookPrivateAllowlist`. No es un secreto.
+- Lo aporta Notifications con `ISettingCatalogContribution` y lo lee con `ISettingsReader`. La pantalla genérica de ajustes (0167) no sabe editar listas: 0339 añade el editor de este tipo.
+- Edición solo del superadmin en Sesión `Pwa`, auditada con el valor anterior y el nuevo (`settings.changed`), como cualquier ajuste.

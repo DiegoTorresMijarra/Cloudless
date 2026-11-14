@@ -1088,6 +1088,7 @@ Lo implementa el issue [0178](../../issues/05-pwa/0178-revalidar-el-spaceid-tras
 - **Dónde**: una política de autorización del adaptador de entrada (`NotDeviceSession`) en los grupos de rutas de Storage y de Authorization, más una comprobación en los casos de uso que solo llama la API REST (defensa en profundidad). Las **fachadas** que Backup e Ingest llaman con el principal del Dispositivo (`IStorageIngestion`, `IStorageRestoreReads`, `IDeviceRootProvisioning`, `IStorageQueries`) **no** cambian: el protocolo de backup y el de restauración siguen funcionando.
 - **E4 y E5 no dependen de estas rutas**: el agente lee sus Jobs (`/api/backup/device/jobs`), informa de su versión (cabecera del protocolo) y sube por tus; el panel, el estado del Dispositivo y las pantallas de Jobs son de la PWA (Sesión `Pwa`). Comprobado en 0217 con una prueba que recorre todas las rutas registradas con una Sesión `Device`.
 - **Escenarios de E2, E3 y E5 afectados** (nota de cambio en cada issue, sin reescribirlos): 0049 (endpoint de prueba con un Dispositivo), 0053 (un Dispositivo intenta mover su `DeviceRoot` por `PATCH`), 0086 (`permissions/mine` para cualquier principal) y 0139 (pruebas de integración de listados con un Dispositivo).
+- **Ampliación de E9** (decisión del usuario U3, 2026-11-14, revisión del PR #20; [ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md)): la lista de rutas que admite una Sesión `Device` gana `GET /api/notifications/device-feed` y `POST /api/notifications/device-feed/ack` (el *feed* del canal Android de su Dispositivo, [notifications.md §9](notifications.md#9-canal-android)). El resto de rutas de Notifications le responde `403 session_kind_not_allowed`. La prueba de tabla de rutas de 0217 la amplía 0334.
 
 ### 13.2 Lecturas para la restauración
 
@@ -1164,3 +1165,20 @@ Reglas **(decisiones locales)**:
 | `Storage:Metadata:MaxHeaderBytes` | 1 MiB | 64 KiB–16 MiB | Propuesta local |
 
 Los tamaños máximos de `read_text` (por tramo) y `write_file` son ajustes del adaptador MCP ([mcp.md §8](mcp.md#8-límites-y-dos)), que los pasa a los casos de uso.
+
+## 15. Ampliaciones de E9
+
+> **Ampliado por E9** (2026-11-11; issues [0321](../../issues/09-notificaciones/0321-avisar-de-la-cuota-al-80-y-al-100.md), [0322](../../issues/09-notificaciones/0322-detectar-el-disco-del-almacen-y-del-staging-casi-lleno.md) y [0323](../../issues/09-notificaciones/0323-publicar-los-fallos-de-los-trabajos-de-mantenimiento.md)). Notifications ([notifications.md](notifications.md)) consume `QuotaThresholdReached` sin cambios y dos eventos nuevos. Cambios aditivos.
+
+### 15.1 Disco del almacén casi lleno
+
+- Trabajo nuevo `CheckBlobStoreCapacity` (cada 15 min, **propuesta local**, en `DeviceCloud.Jobs` con `IMaintenanceLock`): lee `IBlobStoreCapacityProbe` (§12.7). Si el porcentaje libre baja de `Health:FreeSpaceWarnPercent` (10 %) y no hay un episodio abierto, abre uno y publica **`BlobStoreCapacityLow(TotalBytes, FreeBytes, FreePercent, At)`**. El episodio se cierra cuando el libre supera el umbral más 5 puntos (histéresis, **decisión local**), para no avisar en cada pasada al rondar el umbral.
+- Estado del episodio en una fila nueva `CapacityAlertState(Store PK, OpenSince?, LastCheckedAt)` del esquema `storage`. Con el motor S3 la sonda devuelve `null` (Q92): no hay evento.
+
+### 15.2 Fallos de mantenimiento
+
+- Cuando un `MaintenanceRun` (§6.13) termina en `Failed`, Storage publica **`StorageMaintenanceFailed(Kind, RunId, FailedAt, ErrorCode)`** tras guardar la fila. `ErrorCode` es un código estable (`blob_store_unavailable`, `timeout`, `unexpected`), nunca el mensaje de la excepción ni rutas.
+
+### 15.3 Cuotas
+
+- `QuotaThresholdReached` no cambia. Notifications resuelve el destinatario: ámbito `User`, ese usuario; ámbito `Space`, el propietario actual del Espacio, con `IStorageQueries` (nombre y nodo raíz del Espacio para el enlace). Si la fachada no tiene ya esa consulta, se añade `GetSpaceSummaryAsync(spaceId)` → `(OwnerUserId, Name, RootNodeId, State)` (aditivo).

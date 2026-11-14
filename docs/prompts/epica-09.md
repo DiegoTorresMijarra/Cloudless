@@ -2,6 +2,17 @@
 
 Registro de cómo se especificó la épica E9. La lanzó el orquestador local como subagente `especificador`, en una rama `epica-09` creada desde `origin/master` con la Fase 0, E1–E8 y las resoluciones de preguntas abiertas hasta Q118 (PR #19) ya integradas. El usuario dio sus decisiones por adelantado en el propio prompt (entrevista del 2026-11-11) y pidió que la sesión no se detuviera a preguntar: lo que no estaba decidido y no era un detalle técnico menor se registró como pregunta abierta con la opción conservadora por defecto, aplicada de forma provisional (Q119–Q126). La sesión se interrumpió una vez por el límite de uso y se retomó sobre la misma rama sin repetir trabajo. Consultó con `ctx7` la documentación del protocolo Web Push (`web-push-libs/web-push`: `TTL`, `Urgency`, `Topic` de 32 caracteres, VAPID) y del *service worker* de Angular (`SwPush`, formato `notification` con `data.onActionClick`, `pushSubscriptionChanges`); no encontró en `ctx7` ninguna biblioteca .NET de Web Push, de ahí Q119. Pasó [ADR-0020](../adr/0020-notificaciones.md) a `Aceptado` (solo su línea de estado), creó [ADR-0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md) (precisa ADR-0020: sin Telegram ni UnifiedPush, destinos salientes protegidos con lista permitida) y [ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md) (`Propuesto`: credencial del *feed* de Android), el documento [notifications.md](../modules/notifications.md), las secciones «Ampliaciones de E9» de Identity, Storage, Ingest, Backup, Approvals, Settings, la PWA y la app Android, y los issues 0312–0345. La implementación la hace el usuario en local con [implementacion-local-e9.md](implementacion-local-e9.md).
 
+En la revisión independiente del PR #20 el usuario decidió (2026-11-14):
+- **U1**: reconciliación periódica de los avisos; issue 0346.
+- **U2**: «Ocultar nombres» por defecto en los webhooks públicos; resuelve Q126.
+- **U3**: *feed* de Android con la Sesión `Device`, que amplía las rutas de U1 de E6. ADR-0039 pasa a `Aceptado` y se resuelve Q120.
+- **U4**: la lista permitida excluye los servicios del despliegue.
+
+La sesión aplicó además:
+- **B1**: sin reutilizar conexiones.
+- **B2**: «solo `https`» y la lista de servicios push, provisionales en ADR-0038.
+- **N2–N14**, con la división de 0316 y 0342 en 0347 y 0348.
+
 ---
 
 Vamos a especificar **solo la épica E9 «Notificaciones»** de Device Cloud (`C:\Users\diego\Develop\Cloudless`). Es una sesión de especificación: documentación, issues y ADRs nuevos, sin código de negocio. El usuario no está disponible: lo que no esté decidido abajo y no sea un detalle técnico menor va como pregunta abierta con su propuesta por defecto (la conservadora). No pidas confirmación; termina el trabajo.

@@ -17,6 +17,10 @@ Decisión del usuario: la resolución DNS se valida en cada envío (contra el *D
   - `SocketsHttpHandler.ConnectCallback`: resuelve el host, valida todas las direcciones con `IOutboundDestinationPolicy` y la lista permitida vigente, y abre el *socket* contra una IP admitida; TLS con el nombre de la URL.
   - `UseProxy = false`, `AllowAutoRedirect = false`, sin cookies, `ConnectTimeout` 5 s, tiempo total 10 s, cuerpo leído como mucho 4 KiB y descartado.
 - Auditoría agregada `notifications.delivery.blocked` con host y motivo.
+- **Cambios de la revisión del PR #20**:
+  - **B1**: sin reutilizar conexiones. `PooledConnectionLifetime = TimeSpan.Zero` y `Connection: close`, sin HTTP/2 multiplexado, para que cada envío pase por `ConnectCallback` con la política y la lista vigentes. Justificación en [notifications.md §8.6](../../docs/modules/notifications.md#86-destinos-salientes-ssrf).
+  - **N11**: resolvedor DNS y conector de *sockets* (`IOutboundSocketConnector`) inyectables.
+  - **U4** (decisión del usuario, 2026-11-14): cálculo de las direcciones de los servicios del despliegue (PostgreSQL y `BlobStore:S3:Endpoint`) al arrancar y cada 5 min.
 
 ## Fuera de alcance
 - Formatos de webhook (0330) y Web Push (0333).
@@ -42,6 +46,21 @@ Escenario: permiso denegado, privada sin lista permitida
   Cuando un webhook apunta a un receptor en 10.0.0.5
   Entonces el resultado es Failed(destination_not_allowed) y se audita notifications.delivery.blocked con el host
 
+Escenario: dos envíos seguidos con un cambio de DNS entre ellos (B1)
+  Dado un primer envío a un nombre que resuelve a 93.184.216.34 y llega
+  Cuando el DNS de pruebas pasa a 127.0.0.1 y se envía otra vez al mismo nombre de inmediato
+  Entonces el conector de sockets se llama dos veces y el segundo envío se rechaza con destination_not_allowed sin conexión a 127.0.0.1
+
+Escenario: dos envíos seguidos con un cambio de la lista permitida entre ellos (B1)
+  Dado un primer envío entregado a https://10.0.0.5:8443/ permitido
+  Cuando el superadmin quita la entrada y se envía otra vez de inmediato
+  Entonces el segundo abre conexión nueva y se rechaza con destination_not_allowed
+
+Escenario: permiso denegado, servicio del despliegue (U4)
+  Dado 10.0.0.0/8 en la lista permitida y la cadena de conexión de PostgreSQL apuntando a un nombre que resuelve a 10.0.0.3
+  Cuando un webhook apunta a https://10.0.0.3/
+  Entonces se rechaza con forbidden_address sin conexión
+
 Escenario: lista permitida
   Dado {cidr: 10.0.0.5/32, ports: [8443]} en la lista
   Cuando el webhook apunta a https://10.0.0.5:8443/
@@ -59,7 +78,7 @@ Escenario: error, DNS que no resuelve
 | Arquitectura | El adaptador solo referencia `Notifications.Application` y `Notifications.Domain`; nadie más lo referencia salvo el Host |
 
 ## Notas de diseño
-- El resolvedor es un puerto interno del adaptador para poder sustituirlo en los tests.
+- El resolvedor y el conector de *sockets* son puertos internos del adaptador para poder sustituirlos en los tests (N11): el conector cuenta las conexiones y registra la `IPEndPoint` de cada una.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

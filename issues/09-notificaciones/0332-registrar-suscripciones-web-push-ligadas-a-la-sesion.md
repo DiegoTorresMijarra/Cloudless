@@ -16,7 +16,8 @@ Una suscripción Web Push la crea el navegador y la envía la PWA; el *endpoint*
 - `PUT /api/notifications/channels/web-push` idempotente por *endpoint*: `https`, puerto 443, host en `AllowedEndpointHosts` ([Q122](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), política con propósito `WebPush`, claves válidas.
 - Vínculo con el usuario y la Sesión `Pwa` (Q124); traspaso del *endpoint* a la Sesión actual y borrado del de otro usuario.
 - `POST …/web-push/unregister {endpoint}`: solo las del propio usuario, idempotente.
-- Comprobación de la Sesión (`IsSessionActiveAsync`) antes de cada envío (en 0333) y `PurgeStaleWebPush`.
+- Comprobación de la Sesión (`GetSessionStateAsync`, aditiva en Identity) antes de cada envío (en 0326 y 0333) y `PurgeStaleWebPush`.
+- **Cambio de la revisión del PR #20 (N13)**: `renewOnly: true` para la renovación al arrancar. Solo renueva si el *endpoint* ya es del usuario actual; si no, `409 subscription_not_owned` sin cambios. El traspaso entre usuarios solo ocurre al activar de forma explícita.
 - Límite `MaxWebPushChannels` (10).
 
 ## Fuera de alcance
@@ -38,8 +39,13 @@ Escenario: error, claves inválidas
 
 Escenario: navegador compartido
   Dado el endpoint E registrado por "ana"
-  Cuando "pedro" inicia sesión en ese navegador y registra E
+  Cuando "pedro" inicia sesión en ese navegador y activa «Avisos en este navegador» (registro explícito, sin renewOnly)
   Entonces la suscripción pasa a "pedro" y "ana" deja de recibir por E
+
+Escenario: permiso denegado, renovación de una suscripción de otro (N13)
+  Dado el endpoint E registrado por "ana"
+  Cuando "pedro" inicia sesión en ese navegador y la PWA envía E con renewOnly true
+  Entonces responde 409 subscription_not_owned y E sigue siendo de "ana"
 
 Escenario: permiso denegado, baja de la suscripción de otro
   Cuando "pedro" pide unregister de un endpoint de "ana" que no es el suyo

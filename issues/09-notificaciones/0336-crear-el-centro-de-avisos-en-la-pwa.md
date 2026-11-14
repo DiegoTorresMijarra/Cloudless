@@ -16,6 +16,7 @@ Decisión del usuario: centro de avisos en la PWA con contador de no leídas, ma
 - Ruta `/notifications`: lista virtual por fecha, no leídos destacados, gravedad con icono y texto (no solo color), «Marcar todo como leído», carga incremental por cursor.
 - Campana en la navegación (0153) con la suma de no leídos y del contador de la bandeja de aprobaciones si existe; refresco al entrar, al volver a la pestaña y cada 60 s con la pestaña visible.
 - Abrir un aviso: construye la ruta desde `route` y `params` (lista cerrada) y lo marca leído; una ruta desconocida no navega.
+- **Cambio de la revisión del PR #20 (N6)**: ruta `/notifications/:noticeId` sin pantalla propia, destino de Web Push. Pide el aviso (`GET …/inbox/{id}`), lo marca leído y redirige a su enlace; si no existe o es de otro usuario, muestra el texto común de «no existe» y lleva a `/notifications`.
 - Textos como interpolación de Angular (sin `[innerHTML]`).
 
 ## Fuera de alcance
@@ -32,6 +33,11 @@ Escenario: inyección
   Dado un aviso cuyo resumen contiene "<img src=x onerror=alert(1)>"
   Cuando se muestra
   Entonces se ve como texto y no se ejecuta nada
+
+Escenario: enlace de Web Push (N6)
+  Dado un aviso approval.pending sin leer de "ana"
+  Cuando "ana" abre /notifications/{noticeId}
+  Entonces el aviso queda leído y la PWA navega a /approvals/{approvalId}
 
 Escenario: ruta desconocida
   Dado un aviso con route "otra"

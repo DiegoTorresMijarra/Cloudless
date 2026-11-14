@@ -37,9 +37,14 @@ Escenario: permiso denegado, el superadmin sobre canales ajenos
   Entonces responde 404 channel_not_found
 
 Escenario: permiso denegado fuera de Pwa
-  Dado una API key, una Sesión OAuthClient o una Sesión Device de "ana"
+  Dado una API key o una Sesión OAuthClient de "ana"
   Cuando llama a GET /api/notifications/channels
   Entonces responde 403 interactive_session_required
+
+Escenario: permiso denegado a una Sesión Device (U3)
+  Dado la Sesión Device del "Móvil" de "ana"
+  Cuando llama a GET /api/notifications/channels o a PATCH sobre un canal suyo
+  Entonces responde 403 session_kind_not_allowed, el código de E6, y se audita notifications.access.denied
 
 Escenario: tipo del sistema para un usuario
   Cuando "ana" (user) activa system.disk_low en un canal

@@ -14,7 +14,9 @@ Decisión del usuario: ntfy con plantilla predefinida y JSON genérico firmado c
 
 ## Alcance
 - `INotificationChannel` `Webhook` en `DeviceCloud.Adapters.Notifications.Http`:
-  - ntfy: `POST` a la raíz con `{topic, title, message, priority, tags, click, markdown: false}` y `Bearer` opcional; sin `actions`.
+  - ntfy: `POST` a la URL configurada **sin su último segmento** (N9; admite servidores con ruta base) con `{topic, title, message, priority, tags, click, markdown: false}` y `Bearer` opcional; sin `actions`.
+  - Firma con el formato exacto de [notifications.md §8.5](../../docs/modules/notifications.md#85-webhooks) (N8): clave = bytes UTF-8 de `dc_whs_…`, mensaje = `t.deliveryId.cuerpo`, hexadecimal en minúsculas, con el vector de prueba publicado.
+  - Cada envío con conexión nueva (B1, 0328).
   - JSON: cuerpo `version 1`, cabeceras `DeviceCloud-Delivery`, `DeviceCloud-Event`, `DeviceCloud-Signature: t=…,v1=…` (dos `v1` durante el solape).
 - `HideNames` aplicado al enviar. Enlace absoluto con la `PublicUrl` canónica.
 - Hereda la suite de 0327.
@@ -40,7 +42,22 @@ Escenario: solape de rotación
 
 Escenario: ntfy
   Cuando se entrega a https://ntfy.ejemplo.org/mi-tema
-  Entonces el receptor recibe POST / con topic "mi-tema", click al enlace profundo, markdown false y sin actions
+  Entonces el receptor recibe POST / con topic "mi-tema", click al enlace profundo, markdown false, sin actions y, con hideNames (destino público, U2), sin el nombre del Dispositivo
+
+Escenario: vector de prueba de la firma (N8)
+  Dado el secreto dc_whs_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8, t 1763107200, deliveryId 0193a7b2-5c1e-7d3f-8a90-1b2c3d4e5f60 y el cuerpo {"version":1,"type":"notifications.test"}
+  Cuando se firma
+  Entonces v1 es 0a106c22f8d526d1c8ba635bc5da45cc99ea7cfb523b0cf597e98485a3b56a0f
+
+Escenario: ntfy con ruta base (N9)
+  Dado un canal ntfy con la URL https://casa.ejemplo.org/ntfy/mi-tema
+  Cuando se entrega
+  Entonces el receptor recibe POST /ntfy/ con topic "mi-tema"
+
+Escenario: dos envíos seguidos con un cambio de DNS entre ellos (B1)
+  Dado un webhook JSON entregado a un nombre público
+  Cuando el DNS de pruebas pasa a una dirección privada no permitida y se entrega el siguiente aviso de inmediato
+  Entonces el segundo envío abre conexión nueva y queda Failed(destination_not_allowed) sin llegar a la dirección privada
 
 Escenario: inyección
   Dado un Dispositivo llamado "**negrita** [x](javascript:alert(1))"

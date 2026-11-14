@@ -16,6 +16,7 @@ Web Push para la PWA en navegador y escritorio. La implementación usa primitiva
 - `INotificationChannel` `WebPush` en `DeviceCloud.Adapters.Notifications.Http`: `aes128gcm` con `ECDiffieHellman` P-256, HKDF y `AesGcm`; JWT ES256 con `aud`, `exp` ≤ 12 h y `sub`; cabeceras `TTL`, `Urgency` y `Topic`.
 - Carga útil ≤ 2 KiB con el formato del *service worker* de Angular (`notification`, `tag`, `data.noticeId`, `data.onActionClick.default` con `navigateLastFocusedOrOpen` y ruta relativa); sin `actions` ni `sendRequest`.
 - Respuestas: `404`/`410` → `SubscriptionGone`; `413` → `Failed(payload_too_large)`.
+- **Cambio de la revisión del PR #20 (N6)**: el enlace de la carga es siempre `/notifications/{noticeId}`, que en la PWA marca el aviso como leído y redirige (0336). Cada envío con conexión nueva (B1, 0328).
 - Hereda la suite de 0327.
 
 ## Fuera de alcance
@@ -47,7 +48,7 @@ Escenario: error, carga demasiado grande
 
 Escenario: el enlace no es una URL externa
   Cuando se inspecciona la carga
-  Entonces onActionClick.default.url es una ruta relativa de la lista cerrada y no hay sendRequest ni actions
+  Entonces onActionClick.default.url es /notifications/{noticeId} (N6) y no hay sendRequest ni actions
 ```
 
 ## Tests requeridos

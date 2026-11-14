@@ -5,7 +5,7 @@ epica: E9 Notificaciones
 tipo: feature
 tamaño: M
 adrs: [ADR-0039, ADR-0033, ADR-0038]
-depende_de: [0108, 0326]
+depende_de: [0108, 0217, 0326]
 estado: pendiente
 ---
 
@@ -17,6 +17,9 @@ Decisión del usuario: sin UnifiedPush, el plugin consulta periódicamente. Deci
 - Entregas `Available` para el canal, sin los `backup.*` ni `device.relink_required` del propio Dispositivo.
 - `GET /api/notifications/device-feed?after=` y `POST …/ack` con la política `DeviceSession`; 20 por página, ruta del plugin y parámetros UUID; `no-store`; 12 peticiones por hora.
 - Caducidad a los 3 días sin contar como fallo; `DeviceRevoked` borra el canal.
+- **Cambio de la revisión del PR #20 (decisión del usuario U3, 2026-11-14, resuelve Q120; ADR-0039 `Aceptado`)**:
+  - Las dos rutas del *feed* **amplían la lista de rutas de U1 de E6**. La prueba de tabla de rutas de 0217 se amplía aquí con `GET /api/notifications/device-feed` y `POST /api/notifications/device-feed/ack` (nota de cambio en 0217).
+  - Las demás rutas de `/api/notifications/*` responden a una Sesión `Device` con `403 session_kind_not_allowed`, el código de E6.
 
 ## Fuera de alcance
 - Plugin (0340) y PWA del APK (0341).
@@ -44,6 +47,11 @@ Escenario: permiso denegado, acuse de entregas ajenas
 Escenario: error, Dispositivo no Android o ajeno
   Cuando "ana" crea el canal para su "Portátil" Windows o para un Dispositivo de "pedro"
   Entonces responde 400 device_not_android o 404 device_not_found
+
+Escenario: tabla de rutas de una Sesión Device ampliada (U3)
+  Dado la prueba de 0217 que recorre todas las rutas registradas con una Sesión Device
+  Cuando se ejecuta con E9
+  Entonces solo responden algo distinto de 401/403 las rutas de la lista de U1 más las dos del feed, y GET /api/notifications/channels y /preferences responden 403 session_kind_not_allowed
 
 Escenario: límite
   Cuando el plugin pide el feed 13 veces en una hora

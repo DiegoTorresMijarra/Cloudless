@@ -1,6 +1,6 @@
 ---
 id: 0316
-titulo: Registrar avisos con plantillas saneadas, enlaces de lista cerrada, deduplicación, agregación y límites por usuario
+titulo: Registrar avisos con plantillas saneadas, enlaces de lista cerrada, deduplicación y agregación
 epica: E9 Notificaciones
 tipo: feature
 tamaño: M
@@ -13,10 +13,10 @@ estado: pendiente
 Decisión del usuario: contenido mínimo y con enlace, sin nombres de ficheros ni rutas; cada usuario solo recibe lo suyo. `RecordNotice` es el caso de uso común que llaman los manejadores de eventos (0317–0324). Ver [notifications.md §7](../../docs/modules/notifications.md#7-registro-de-avisos).
 
 ## Alcance
-- `RecordNotice(type, recipients, data, sourceKey)`: comprueba que el destinatario está activo (`IIdentityQueries`) y que el tipo está activado (§2.3); rellena la plantilla de §7.2; aplica `GroupKey` y `RenotifyAfter` (§7.4); crea aviso y entregas `Pending` (o `Available` en Android) en **una** transacción para cada canal `Active` del usuario con el tipo activado; despierta al despachador.
+- `RecordNotice(type, recipients, data, sourceKey)`: inserta primero `NoticeSource(SourceKey)` y, si ya existía, no toca nada (tampoco un aviso agregado, N5); comprueba que el destinatario está activo (`IIdentityQueries`) y que el tipo está activado (§2.3); rellena la plantilla de §7.2; aplica `GroupKey` y `RenotifyAfter` (§7.4); crea aviso y entregas `Pending` (o `Available` en Android) en **una** transacción para cada canal `Active` del usuario con el tipo activado; despierta al despachador.
 - Plantillas en español en recursos del servidor con variables por nombre; `DisplayText.Sanitize` y recorte a 40 grafemas; título ≤ 80 y resumen ≤ 200.
 - Catálogo cerrado de etiquetas de operaciones aprobables, de `EndReason` y de trabajos de mantenimiento.
-- Tope `MaxExternalDeliveriesPerUserPerHour` y `SendDigests` (`notifications.digest`).
+- **Cambio de la revisión del PR #20 (N12)**: el tope por usuario y el *digest* salen a [0347](0347-limitar-los-avisos-por-usuario-y-enviar-el-resumen.md).
 - Destinatarios: el admin gestor no recibe avisos de sus asignados ([Q123](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
 
 ## Fuera de alcance
@@ -53,10 +53,10 @@ Escenario: tipo desactivado
   Cuando se registra
   Entonces no se crea nada
 
-Escenario: tope por hora
-  Dado "ana" con 30 avisos con entregas en la última hora
-  Cuando se registra el 31
-  Entonces queda solo en el centro de avisos y SendDigests envía después un notifications.digest
+Escenario: evento repetido dentro de un grupo agregado (N5)
+  Dado un aviso backup.run_failed del Job J con Count 2, formado por las Ejecuciones R1 y R2
+  Cuando llega otra vez el evento de R2 (o la reconciliación lo vuelve a registrar)
+  Entonces Count sigue en 2, el resumen no cambia y no se crean entregas
 
 Escenario: error, destinatario desactivado
   Dado "ana" desactivada
@@ -67,7 +67,7 @@ Escenario: error, destinatario desactivado
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Aplicación | Cada fila de §7.2 con fakes; saneado (tabla con controles, bidi, anchura cero, longitud); agregación y tope |
+| Aplicación | Cada fila de §7.2 con fakes; saneado (tabla con controles, bidi, anchura cero, longitud); agregación e idempotencia con avisos agregados |
 | Integración | Transacción única de aviso y entregas con PostgreSQL |
 
 ## Notas de diseño

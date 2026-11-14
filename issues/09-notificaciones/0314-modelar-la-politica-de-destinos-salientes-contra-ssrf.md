@@ -17,6 +17,9 @@ Decisión del usuario: por defecto solo destinos `https` públicos; privados, lo
   - `CheckUrl(url, purpose)`: absoluta, `https`, sin `userinfo` ni fragmento, ≤ 2048, host DNS válido (IDN a *punycode*, sin punto final) o IP literal canónica; rechaza `2130706433`, `0x7f.1`, `017.0.0.1`, `127.1`.
   - `CheckAddress(ip, port, purpose, allowlist)`: clases de la tabla de §8.6 (pública, privada y local, nunca), extracción de la IPv4 de las mapeadas, NAT64 y 6to4; Teredo e IPv4 compatible rechazadas; puertos públicos de `Notifications:Webhook:PublicPorts`; lista permitida solo para `Webhook`, nunca para `WebPush`.
   - `CheckResolution(addresses, port, …)`: rechaza si **alguna** dirección no se admite.
+- **Cambios de la revisión del PR #20**:
+  - **N2**: orden de evaluación de §8.6 (`::1` y `::` antes que `::/96`), SIIT `::ffff:0:0:0/96` y, en «Nunca», `fd00:ec2::254/128` y `100.100.100.200/32`, que ganan a sus rangos privados.
+  - **U4** (decisión del usuario, 2026-11-14): las direcciones de los servicios del despliegue (`DeploymentServices` en `AllowlistSnapshot`) se rechazan siempre, aunque la lista permitida las contenga.
 - Motivos estables (`not_https`, `userinfo_not_allowed`, `non_canonical_ip`, `private_address_not_allowlisted`, `forbidden_address`, `port_not_allowed`…) sin las direcciones resueltas.
 
 ## Fuera de alcance
@@ -53,6 +56,20 @@ Escenario: respuesta DNS mixta
 Escenario: error, formas numéricas no canónicas y credenciales
   Cuando se comprueban https://2130706433/, https://0x7f.1/ y https://u:p@ejemplo.org/
   Entonces se rechazan con non_canonical_ip y userinfo_not_allowed
+
+Escenario: precedencia en IPv6 (N2)
+  Cuando se comprueban ::1, :: y ::7f00:1
+  Entonces ::1 es loopback (rechazada sin lista permitida), :: es Nunca y ::7f00:1 (IPv4 compatible) es Nunca
+
+Escenario: SIIT y metadatos (N2)
+  Dada la lista permitida con 100.64.0.0/10 y fc00::/7
+  Cuando se comprueban ::ffff:0:a00:5, 100.100.100.200 y fd00:ec2::254
+  Entonces la primera se evalúa como 10.0.0.5 y las dos últimas se rechazan con forbidden_address
+
+Escenario: permiso denegado, servicios del despliegue (U4)
+  Dada la lista permitida con 10.0.0.0/8 y los servicios del despliegue en 10.0.0.3 (PostgreSQL) y 10.0.0.4 (motor de Blobs)
+  Cuando se comprueban 10.0.0.3:443 y 10.0.0.4:9000
+  Entonces se rechazan con forbidden_address; 10.0.0.9:443 se admite
 
 Escenario: Web Push nunca usa la lista permitida
   Dada la entrada 10.0.0.0/8 en la lista permitida

@@ -18,6 +18,7 @@ Decisión del usuario: webhooks ntfy y JSON genérico firmado con HMAC, configur
 - Secreto `dc_whs_` de 32 bytes en la respuesta del alta (`json`) con `Cache-Control: no-store`.
 - `POST …/{id}/secret`: rotación con `WebhookSecretOverlap` (24 h); `PUT …/{id}/destination`.
 - Límite `MaxWebhookChannels` (5).
+- **Cambio de la revisión del PR #20 (decisión del usuario U2, 2026-11-14)**: «Ocultar nombres» (`HideNames`) se activa por defecto si el destino es público y se desactiva si está en la lista permitida; se recalcula al cambiar el destino de clase. Después el usuario lo cambia por canal.
 
 ## Fuera de alcance
 - Envío y firma (0330).
@@ -45,6 +46,10 @@ Escenario: permiso denegado fuera de Pwa
 Escenario: rotación con solape
   Cuando rota el secreto
   Entonces recibe el nuevo una vez y previousValidUntil a 24 h; se audita notifications.webhook.secret_rotated
+
+Escenario: ocultar nombres por defecto (U2)
+  Cuando "ana" da de alta un webhook a https://ntfy.sh/tema y otro a https://192.168.1.20:8443/ permitido
+  Entonces el primero nace con hideNames true y el segundo con hideNames false; ella puede cambiarlo con PATCH
 
 Escenario: rotar en ntfy
   Cuando rota el secreto de un canal ntfy

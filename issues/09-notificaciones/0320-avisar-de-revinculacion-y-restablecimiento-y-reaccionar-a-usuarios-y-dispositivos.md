@@ -16,7 +16,7 @@ Decisión del usuario: avisar de la revinculación necesaria y del restablecimie
 - `DeviceRelinkRequired` → `device.relink_required` al propietario, salvo `forced_by_owner`.
 - `PasswordResetIssued` → `security.password_reset` (obligatorio, `Critical`, sin el nombre del admin en el mensaje).
 - `UserDeactivated` → canales `Disabled(user_deactivated)` y entregas pendientes `Dropped`; `UserReactivated` no los reactiva.
-- `UserRoleChanged` saliendo de superadmin → se quitan los `system.*` de sus canales y preferencias.
+- `UserRoleChanged` saliendo de superadmin → se quitan los `system.*` de sus canales y preferencias y sus entregas `system.*` pendientes pasan a `Dropped` (N14, revisión del PR #20).
 - `DeviceRevoked` → se borra el canal Android del Dispositivo.
 
 ## Fuera de alcance
@@ -44,6 +44,11 @@ Escenario: degradación de un superadmin
   Dado un superadmin con un webhook con system.disk_low
   Cuando pasa a admin
   Entonces su canal pierde system.disk_low y el siguiente BlobStoreCapacityLow no le llega
+
+Escenario: entregas del sistema pendientes al degradar (N14)
+  Dado un superadmin con dos entregas system.disk_low Pending por un destino caído
+  Cuando pasa a admin
+  Entonces las dos entregas pasan a Dropped y no se envían
 
 Escenario: usuario desactivado
   Cuando se publica UserDeactivated de "ana"

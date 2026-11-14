@@ -14,9 +14,9 @@ Web Push para la PWA en navegador y escritorio. El *service worker* de Angular r
 
 ## Alcance
 - «Avisos en este navegador» en `/account/notifications`: permiso con gesto del usuario, `GET …/web-push/key`, `SwPush.requestSubscription`, `PUT …/channels/web-push`.
-- Al arrancar con sesión: reenviar la suscripción; si su clave difiere de la del servidor, darse de baja y suscribirse otra vez; atender `pushSubscriptionChanges`.
+- Al arrancar con sesión: reenviar la suscripción con `renewOnly: true` y, ante `409 subscription_not_owned`, `SwPush.unsubscribe()` y ofrecer «Avisos en este navegador» (N13, revisión del PR #20); si su clave difiere de la del servidor, darse de baja y suscribirse otra vez; atender `pushSubscriptionChanges`.
 - Cerrar sesión: `unregister` y `SwPush.unsubscribe()` antes de revocar la Sesión.
-- `notificationClicks`: navegar y marcar leído `data.noticeId`.
+- `notificationClicks` con la PWA abierta: navegar a `/notifications/{noticeId}` (0336, N6).
 - `ngsw-config.json` sigue sin `dataGroups` (la prueba de 0152 no cambia).
 
 ## Fuera de alcance
@@ -33,6 +33,11 @@ Escenario: rotación de la clave
   Dado una suscripción con la clave antigua
   Cuando el servidor devuelve otra clave al arrancar
   Entonces la PWA se da de baja y se vuelve a suscribir con la nueva
+
+Escenario: permiso denegado, navegador compartido al iniciar sesión (N13)
+  Dado un navegador con la suscripción de "ana"
+  Cuando "pedro" inicia sesión en él y la PWA arranca
+  Entonces el servidor responde 409 subscription_not_owned, la PWA se da de baja en el navegador y muestra «Avisos en este navegador» desactivado para "pedro"
 
 Escenario: cerrar sesión
   Cuando "ana" cierra sesión

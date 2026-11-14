@@ -13,7 +13,7 @@ estado: pendiente
 Decisión del usuario: cola en base de datos que sobrevive a reinicios. Ver [notifications.md §3](../../docs/modules/notifications.md#3-modelo-de-datos) y §8.1.
 
 ## Alcance
-- Esquema `notifications` con migraciones propias: tablas de §3.1 e índices (`SourceKey` único, `(RecipientUserId, GroupKey)` parcial sin leer, `(State, NextAttemptAt)` parcial, `EndpointHash` único, `AndroidChannel.DeviceId` único).
+- Esquema `notifications` con migraciones propias: tablas de §3.1, incluida `NoticeSource(SourceKey PK, NoticeId)` (N5, revisión del PR #20), e índices ( `(RecipientUserId, GroupKey)` parcial sin leer, `(State, NextAttemptAt)` parcial, `EndpointHash` único, `AndroidChannel.DeviceId` único).
 - `IDeliveryStore.ClaimAsync(batch, lease, owner)` con `FOR UPDATE SKIP LOCKED`; liberación de *leases* vencidos.
 - `ISecretProtector` con Data Protection (propósitos `DeviceCloud.Notifications.v1.<campo>`); un valor no desprotegible devuelve `null`.
 - Reglas de arquitectura: `Notifications.Domain`/`Application` sin EF Core ni ASP.NET Core; `Notifications.Application` solo con los `Contracts` de [§4.3](../../docs/modules/notifications.md#43-fachadas-y-eventos-de-otros-módulos-que-usa-notifications); ningún `Domain` ni `Application` de otro módulo referencia `Notifications.Contracts`.
@@ -24,8 +24,8 @@ Decisión del usuario: cola en base de datos que sobrevive a reinicios. Ver [not
 ## Criterios de aceptación
 ```gherkin
 Escenario: deduplicación por SourceKey
-  Cuando se insertan dos avisos con el mismo SourceKey
-  Entonces solo queda uno y la segunda inserción informa de que ya existía
+  Cuando se registran dos veces en NoticeSource el mismo SourceKey
+  Entonces solo queda una fila y la segunda inserción informa de que ya existía, sin error
 
 Escenario: dos despachadores reclaman a la vez
   Dadas 100 entregas Pending

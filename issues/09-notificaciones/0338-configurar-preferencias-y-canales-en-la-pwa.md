@@ -17,6 +17,7 @@ Decisión del usuario: canales configurables por usuario y por tipo de evento; w
 - Por canal: nombre, tipos, «Ocultar nombres», «Probar», «Reactivar», «Borrar», con `If-Match` (412 → recarga conservando lo elegido).
 - Alta de webhook (ntfy o JSON firmado) con mensajes de error de §17.6; panel del secreto una vez con instrucciones de verificación; «Rotar secreto».
 - La URL guardada solo como `displayUrl`.
+- «Ocultar nombres» marcado por defecto en los webhooks a destinos públicos y desmarcado en los de la lista permitida (decisión del usuario U2, 2026-11-14).
 
 ## Fuera de alcance
 - Web Push (0337), canal del móvil (0341), lista permitida (0339).
@@ -35,6 +36,10 @@ Escenario: permiso denegado, tipos del sistema
   Dado "ana" (user)
   Cuando abre la pantalla
   Entonces no ve la sección «Avisos del sistema»
+
+Escenario: ocultar nombres en un webhook público (U2)
+  Cuando "ana" da de alta un webhook a https://ntfy.sh/tema
+  Entonces el canal aparece con «Ocultar nombres» marcado y puede desmarcarlo
 
 Escenario: obligatorio
   Cuando mira security.password_reset

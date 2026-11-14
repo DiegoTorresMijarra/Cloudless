@@ -2,7 +2,18 @@
 
 Épica: **E9 Notificaciones** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0017](../adr/0017-estrategia-testing.md), [0018](../adr/0018-exposicion-red.md), [0020](../adr/0020-notificaciones.md), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0027](../adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md), [0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md), [0033](../adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md), [0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md), [0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md), [0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md) · Issues: [09-notificaciones](../../issues/README.md#e9-notificaciones-09-notificaciones) (0312–0345)
 
-> Este documento es el contrato del módulo Notifications para la épica E9. Las decisiones del usuario de la entrevista de E9 (2026-11-11) se aplican tal cual y se registran en [ADR-0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md); [ADR-0020](../adr/0020-notificaciones.md) pasa a `Aceptado`. La credencial con la que el plugin Android consulta los avisos es una decisión del agente, conservadora, en [ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md) (`Propuesto`, [Q120](../research/04-handoff-especificador.md#preguntas-abiertas)). Lo que no sale de esas decisiones está marcado como **(decisión local)**; las cifras propias, como **propuesta local**. Las preguntas abiertas de E9 son Q119–Q126.
+> Este documento es el contrato del módulo Notifications para la épica E9. Las decisiones del usuario de la entrevista de E9 (2026-11-11) se aplican tal cual y se registran en [ADR-0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md); [ADR-0020](../adr/0020-notificaciones.md) pasa a `Aceptado`. La credencial con la que el plugin Android consulta los avisos la propuso el agente y la aceptó el usuario en la revisión independiente del PR #20 (U3, 2026-11-14; [ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md), `Aceptado`, resuelve [Q120](../research/04-handoff-especificador.md#preguntas-abiertas)). Lo que no sale de esas decisiones está marcado como **(decisión local)**; las cifras propias, como **propuesta local**. Las preguntas abiertas de E9 son Q119–Q126; Q120 y Q126 ya están resueltas.
+
+> **Revisión independiente del PR #20** (2026-11-14). Decisiones del usuario:
+> - **U1**: reconciliación periódica `ReconcileNotices` en lugar de «como mucho una vez» (§7.5; issue [0346](../../issues/09-notificaciones/0346-reconciliar-los-avisos-con-el-estado-vigente-de-los-modulos.md)).
+> - **U2**: «Ocultar nombres» activado por defecto en los webhooks a destinos públicos (§7.2; resuelve Q126).
+> - **U3**: *feed* de Android con la Sesión `Device`, que amplía la lista de rutas de U1 de E6 (§9; resuelve Q120).
+> - **U4**: la lista permitida excluye siempre los servicios propios del despliegue (§8.6).
+>
+> Hallazgos aplicados:
+> - **B1**: sin reutilizar conexiones (§8.6).
+> - **B2**: ADR-0038 marca como provisionales `https` y la lista de servicios push.
+> - **N2–N14**: N2 rangos IPv6; N3 caducidades sin respuesta; N4 reparto por usuario; N5 `NoticeSource`; N6 enlace de Web Push; N7 avisos de seguridad tras revocar la Sesión; N8 vector HMAC; N9 ntfy con ruta base; N11 conector inyectable; N12 issues divididos (0347 y 0348); N13 reenvío de la suscripción; N14 entregas del sistema al cambiar de rol.
 
 ## 1. Responsabilidad y límites
 
@@ -109,10 +120,13 @@ WebhookChannel(ChannelId PK/FK, Format{Ntfy|Json}, UrlProtected, DestinationHost
                NtfyTokenProtected?, SecretProtected?, SecretCreatedAt?, PreviousSecretProtected?, PreviousSecretValidUntil?)
      -- DisplayUrl: esquema, host, puerto y la ruta enmascarada («https://ntfy.sh/…»)
 
-Notice(Id, RecipientUserId, Type, Severity, GroupKey, SourceKey UNIQUE, Title, Body, Link jsonb {route, params},
+Notice(Id, RecipientUserId, Type, Severity, GroupKey, Title, Body, Link jsonb {route, params},
        Count int, DataJson jsonb, CreatedAt, UpdatedAt, LastNotifiedAt?, ReadAt?, ExpiresAt)
-     -- SourceKey: clave del evento de origen por destinatario (p. ej. "ApprovalRequested:<id>:<user>"); hace idempotente el manejador
      -- GroupKey: clave de agregación (§7.4); índice (RecipientUserId, GroupKey) WHERE ReadAt IS NULL
+NoticeSource(SourceKey PK, NoticeId, RecordedAt)
+     -- SourceKey: clave del hecho de origen por destinatario (p. ej. "approval.pending:<approvalId>:<userId>");
+     -- se inserta en la misma transacción que crea o agrega el aviso, también cuando el hecho se suma a un aviso
+     -- agregado: un evento repetido o la reconciliación (§7.5) no vuelven a contar (N5). Purga a los 90 días
      -- índices (RecipientUserId, CreatedAt DESC), (RecipientUserId) WHERE ReadAt IS NULL, (ExpiresAt)
 
 Delivery(Id, NoticeId, ChannelId, State, Attempts int, NextAttemptAt, LeaseUntil?, LeaseOwner?,
@@ -187,6 +201,11 @@ Solo DTOs de los casos de uso para los adaptadores de entrada (API y Jobs). **Si
 | Settings | `ISettingsReader` y `ISettingCatalogContribution` | Lista permitida ([settings.md §14](settings.md#14-ampliaciones-de-e9)) |
 | Audit | `IAuditLog` | §12 |
 
+**Consultas de la reconciliación** (U1, §7.5), aditivas en cada `Contracts`:
+- `IApprovalsQueries.ListPendingAsync(createdAfter)` → `(ApprovalId, OwnerUserId, Operation, CreatedAt, ExpiresAt)` ([approvals.md §14](approvals.md#14-ampliaciones-de-e9)).
+- `IBackupQueries.ListPendingMassDeletionsAsync(createdAfter)` y `ListOverdueJobsAsync(overdueAfter)` ([backup.md §18](backup.md#18-ampliaciones-de-e9)).
+- `IIdentityQueries.ListDevicesInRelinkRequiredAsync(since)`, con el motivo, `ListPasswordResetsIssuedAsync(since)` y `GetSessionStateAsync(sessionId)` → `(Active, RevokedAt?)` ([identity.md §16](identity.md#16-ampliaciones-de-e9)).
+
 `Notifications.Application` referencia solo esos `Contracts` (regla de arquitectura de 0313). La etiqueta legible de una operación aprobable (`storage.trash_node` → «enviar a la papelera») sale de un **catálogo cerrado propio** de Notifications, no de Approvals ni de la IA **(decisión local)**; una operación sin etiqueta se muestra como «una operación».
 
 ## 5. Adaptadores previstos
@@ -205,11 +224,12 @@ El canal **Android** no tiene adaptador saliente: es una entrega que el plugin r
 
 ## 6. Casos de uso
 
-Todos los de usuario exigen **Sesión `Pwa`** (`403 interactive_session_required` a Tokens, Sesiones `OAuthClient` y `Device`; ADR-0025) y actúan solo sobre **lo del propio usuario**: un canal o un aviso de otro usuario responde `404` (también para el superadmin, que no gestiona canales ajenos), auditado como `notifications.access.denied`. Ninguna tool MCP los expone.
+Todos los de usuario exigen **Sesión `Pwa`** (`403 interactive_session_required` a Tokens y Sesiones `OAuthClient`; una Sesión `Device` recibe `403 session_kind_not_allowed`, el código de E6, decisión del usuario U3 del 2026-11-14; ADR-0025) y actúan solo sobre **lo del propio usuario**: un canal o un aviso de otro usuario responde `404` (también para el superadmin, que no gestiona canales ajenos), auditado como `notifications.access.denied`. Ninguna tool MCP los expone.
 
 | Caso de uso | Entrada | Salida | Errores | Permiso |
 |---|---|---|---|---|
-| `RecordNotice` | tipo, destinatario(s), datos, `SourceKey` | avisos y entregas | - (se registran en log) | Sistema (manejadores) |
+| `RecordNotice` | tipo, destinatario(s), datos, `SourceKey` | avisos y entregas | - (se registran en log) | Sistema (manejadores y reconciliación) |
+| `ReconcileNotices` | - (cada 5 min) | avisos creados | - | Sistema (§7.5) |
 | `ListInbox` / `GetInboxSummary` | `cursor`, `unreadOnly` | avisos / `{unread}` | - | Usuario |
 | `MarkNoticeRead` / `MarkAllNoticesRead` | `id` / `upTo` | - | `notice_not_found` | Usuario |
 | `GetPreferences` / `UpdatePreferences` | `[{type, enabled}]`, `If-Match` | versión | `notification_type_mandatory`, `notification_type_not_allowed`, `preferences_version_mismatch` (412), `preferences_version_required` (428) | Usuario (los `system.*`, superadmin) |
@@ -234,9 +254,9 @@ Todos los de usuario exigen **Sesión `Pwa`** (`403 interactive_session_required
 ### 7.1 Suscripción a los eventos
 
 - Manejadores `I<Modulo>EventHandler<T>` (mecanismo de Q36): se ejecutan en proceso, **tras el commit** del caso de uso de origen. Solo escriben en la base de datos (aviso y entregas en **una** transacción) y despiertan al despachador; nunca hacen HTTP **(decisión local)**. Si fallan, se registra y el caso de uso de origen no se entera.
-- **Idempotentes**: `SourceKey` único por evento y destinatario; un evento repetido no duplica.
-- **Sin reconciliación**: si el proceso cae entre el commit de origen y el despacho, el aviso se pierde, igual que Backup decidió para sus eventos («como mucho una vez», N8 de E4) **(decisión local)**. Lo que importa sigue visible en la PWA (bandeja de aprobaciones, panel de salud, Jobs).
-- Reacciones sin aviso (`IIdentityEventHandler`): `UserDeactivated` → canales `Disabled(user_deactivated)` y entregas pendientes `Dropped` (al reactivar no se reactivan solos); `UserRoleChanged` saliendo de superadmin → se quitan los `system.*` de sus canales y preferencias; `DeviceRevoked` → se borra el canal Android de ese Dispositivo.
+- **Idempotentes**: `NoticeSource.SourceKey` único por hecho de origen y destinatario; un evento repetido no duplica ni suma a un aviso agregado (N5).
+- **Con reconciliación** (decisión del usuario U1, 2026-11-14, revisión del PR #20; sustituye a «como mucho una vez»): si el proceso cae entre el commit de origen y el manejador, o el manejador falla por un error transitorio de la base de datos, `ReconcileNotices` (§7.5) crea el aviso a partir del estado vigente de los módulos.
+- Reacciones sin aviso (`IIdentityEventHandler`): `UserDeactivated` → canales `Disabled(user_deactivated)` y entregas pendientes `Dropped` (al reactivar no se reactivan solos); `UserRoleChanged` saliendo de superadmin → se quitan los `system.*` de sus canales y preferencias y sus entregas `system.*` pendientes pasan a `Dropped` (N14); `DeviceRevoked` → se borra el canal Android de ese Dispositivo.
 
 ### 7.2 Plantillas, saneado y contenido
 
@@ -263,7 +283,7 @@ Decisión del usuario: **contenido mínimo y con enlace**. Los textos los genera
 Reglas:
 - **Variables**: solo `{dispositivo}` (nombre del Dispositivo), `{espacio}` (nombre del Espacio), `{canal}` (nombre del canal), etiquetas de catálogos cerrados (`{operación}`, `{motivo}` de `EndReason`, `{trabajo}`, `{módulo}`) y números. **Nunca** nombres de ficheros o carpetas, rutas, `clientPath`, nombres de Jobs ni de orígenes (los puede escribir una IA, N5 de E8), `RequesterLabel`, `aiText`, nombres de usuario de otros ni contenido.
 - **Saneado** de las variables de texto con `DisplayText.Sanitize` de E8 ([mcp.md §5.5](mcp.md#55-textos-de-confirmación-y-resúmenes)): sin controles, bidireccionales ni anchura cero, saltos de línea a espacio, recorte a 40 grafemas (**propuesta local**) y entre comillas angulares. Título ≤ 80 y resumen ≤ 200 caracteres tras rellenar (**propuesta local**).
-- Con `HideNames` en el canal (§8.5), `{dispositivo}`, `{espacio}` y `{canal}` se sustituyen por «un Dispositivo», «un Espacio», «un canal» al **enviar** por ese canal ([Q126](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- Con `HideNames` en el canal (§8.5), `{dispositivo}`, `{espacio}` y `{canal}` se sustituyen por «un Dispositivo», «un Espacio», «un canal» al **enviar** por ese canal. **Valor por defecto** (decisión del usuario U2, 2026-11-14, resuelve [Q126](../research/04-handoff-especificador.md#preguntas-abiertas)): activado en los webhooks cuyo destino es **público** (p. ej. `ntfy.sh`); desactivado en Web Push, en Android y en los webhooks a destinos de la lista permitida. Se calcula al crear el canal y al cambiar su destino de clase (público o permitido); después el usuario lo cambia por canal.
 - **Escapado por formato**: el texto viaja siempre como dato (JSON serializado con `System.Text.Json`, `markdown: false` en ntfy, `Notification` del navegador y de Android como texto plano, interpolación de Angular en la PWA). Ninguna plantilla se evalúa con datos del usuario (sin `string.Format` sobre texto ajeno: las variables se insertan por nombre en una plantilla fija).
 - **`system.*`** sin nombres de Dispositivos, usuarios ni Espacios: solo recuentos y el enlace al panel de salud **(decisión local)**.
 
@@ -289,7 +309,7 @@ Webhooks: URL absoluta con la `PublicUrl` canónica (identity.md §8). Web Push:
 
 ### 7.4 Deduplicación, agregación y límites
 
-- **Deduplicación** por `SourceKey` (§3.1).
+- **Deduplicación** por `NoticeSource.SourceKey` (§3.1): se comprueba e inserta antes de agregar, en la misma transacción; si ya existe, no se toca el aviso (ni `Count` ni entregas), aunque el aviso esté agregado (N5).
 - **Agregación** por `GroupKey` mientras el aviso anterior del grupo **no está leído**: en vez de otro aviso, se actualiza el existente (`Count`, resumen, `UpdatedAt`) y solo se crean entregas nuevas si pasó `RenotifyAfter` desde `LastNotifiedAt` **(propuestas locales)**:
 
 | Tipo | `GroupKey` | `RenotifyAfter` |
@@ -303,27 +323,46 @@ Webhooks: URL absoluta con la `PublicUrl` canónica (identity.md §8). Web Push:
 | `system.maintenance_failed` | por módulo y trabajo | 24 h |
 | `system.backups_overdue` | por superadmin, ventana de 1 h | 24 h |
 
-- **Tope por usuario**: como mucho `MaxExternalDeliveriesPerUserPerHour` (30, **propuesta local**) avisos con entregas externas por hora. Pasado el tope, los avisos solo van al centro de avisos (`UserNotificationState.SuppressedCount`) y `SendDigests` (cada 15 min) envía un único `notifications.digest` por los canales cuando vuelve a haber margen.
+- **Tope por usuario** (issue [0347](../../issues/09-notificaciones/0347-limitar-los-avisos-por-usuario-y-enviar-el-resumen.md), que sale de dividir 0316, N12): como mucho `MaxExternalDeliveriesPerUserPerHour` (30, **propuesta local**) avisos con entregas externas por hora. Pasado el tope, los avisos solo van al centro de avisos (`UserNotificationState.SuppressedCount`) y `SendDigests` (cada 15 min) envía un único `notifications.digest` por los canales cuando vuelve a haber margen.
 - **Tope por canal**: `MaxDeliveriesPerChannelPerHour` (60, **propuesta local**); el exceso se pospone a la hora siguiente.
 - **Tormenta de eventos**: el manejador hace una inserción idempotente y barata; la agregación por `GroupKey` y los dos topes acotan lo que sale. Un `TopicId` estable por grupo (§8.4) permite al servicio push sustituir lo no entregado.
+
+### 7.5 Reconciliación
+
+Decisión del usuario U1 (2026-11-14, revisión del PR #20; issue [0346](../../issues/09-notificaciones/0346-reconciliar-los-avisos-con-el-estado-vigente-de-los-modulos.md)): un trabajo periódico repara los avisos perdidos entre el commit de origen y el manejador.
+
+- `ReconcileNotices` en `DeviceCloud.Jobs`, cada `ReconcileInterval` (5 min, **propuesta local**), con un bloqueo para no solaparse. Recorre los **estados vigentes** creados dentro de `ReconcileWindow` (24 h, **propuesta local**; así un despliegue nuevo no avisa de estados antiguos) y llama a `RecordNotice` con la **misma `SourceKey`** que el manejador del evento:
+
+| Estado vigente | Consulta | Tipo | `SourceKey` |
+|---|---|---|---|
+| Solicitudes `Pending` | `IApprovalsQueries.ListPendingAsync` | `approval.pending` | `approval.pending:<approvalId>:<owner>` |
+| Borrados masivos `Pending` | `IBackupQueries.ListPendingMassDeletionsAsync` | `backup.mass_deletion_pending` | `backup.mass_deletion_pending:<pendingDeletionId>` |
+| Dispositivos en `RelinkRequired` (salvo `forced_by_owner`) | `IIdentityQueries.ListDevicesInRelinkRequiredAsync` | `device.relink_required` | `device.relink_required:<deviceId>:<relinkRequiredAt>` |
+| Jobs con `OverdueSince` | `IBackupQueries.ListOverdueJobsAsync` | `backup.job_overdue` (y el agregado del sistema) | `backup.job_overdue:<jobId>:<overdueSince>` |
+| Invitaciones `PasswordReset` emitidas por otro usuario o por la recuperación | `IIdentityQueries.ListPasswordResetsIssuedAsync` | `security.password_reset` | `security.password_reset:<invitationId>` |
+
+- **Idempotente**, también con los avisos agregados (N5): si la `SourceKey` ya está en `NoticeSource`, no cambia nada. Una solicitud que ya no está `Pending` no aparece y no se avisa.
+- Los resultados (`approval.result`, Ejecuciones fallidas, cuota, disco, mantenimiento) **no** se reconcilian: no son estados vigentes que se puedan consultar después. Siguen siendo «como mucho una vez» **(decisión local)**.
+- Un fallo del trabajo se registra y se reintenta en la pasada siguiente; la `SourceKey` evita duplicados aunque una pasada se corte a mitad.
 
 ## 8. Envío
 
 ### 8.1 Cola y despachador
 
 - `DispatchNotifications` (`BackgroundService` en `DeviceCloud.Jobs`): cada 5 s o al recibir `IDispatchSignal.Wake()`, reclama hasta 50 entregas `Pending` con `NextAttemptAt ≤ ahora` (`FOR UPDATE SKIP LOCKED`), las pasa a `Sending` con `LeaseUntil = ahora + 2 min` y las envía con concurrencia 4 y como mucho 2 a la vez por host de destino **(propuestas locales)**.
+- **Reparto entre usuarios** (N4): el lote se reclama **por turnos entre destinatarios** (las entregas se numeran por usuario en orden de `NextAttemptAt` y se toman primero las de número 1 de cada usuario, después las de número 2…), y como mucho `PerUserConcurrency` (2, **propuesta local**) entregas de un mismo usuario están en `Sending` a la vez. Así un usuario con un destino lento o una tormenta propia no retrasa a los demás.
 - Al arrancar y cada minuto, las `Sending` con el *lease* vencido vuelven a `Pending` (el proceso cayó a mitad). Por eso la entrega es **al menos una vez**: el receptor deduplica con `DeviceCloud-Delivery` (webhooks) y el servicio push con el `Topic`.
-- Antes de cada envío se relee el canal: si ya no está `Active`, la entrega pasa a `Dropped`; en Web Push, si la Sesión `Pwa` de la suscripción ya no está activa (`IsSessionActiveAsync`), se borra la suscripción y la entrega queda `Dropped` ([Q124](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- Antes de cada envío se relee el canal: si ya no está `Active`, la entrega pasa a `Dropped`; en Web Push, si la Sesión `Pwa` de la suscripción ya no está activa (`GetSessionStateAsync`), se borra la suscripción y la entrega queda `Dropped` ([Q124](../research/04-handoff-especificador.md#preguntas-abiertas)). **Excepción para `security.*`** (N7): si la Sesión se revocó **después** de crearse el aviso (`RevokedAt > Notice.CreatedAt`, p. ej. al aceptar el restablecimiento que el propio aviso anuncia), la entrega se envía igualmente y la suscripción se borra después.
 
 ### 8.2 Reintentos
 
-- **Reintentables**: errores de red y DNS, tiempo agotado, `408`, `425`, `429` y `5xx`. Espera `min(30 s × 2^(n−1), 30 min)` con ±20 % de azar; `Retry-After` se respeta hasta 30 min **(propuestas locales)**.
+- **Reintentables**: errores de red y DNS, tiempo agotado, `408`, `425`, `429` y `5xx`. Espera `min(30 s × 2^(n−1), 30 min)` con ±20 % de azar; `Retry-After` se respeta hasta 30 min **(propuestas locales)**. Si el intento anterior **también** acabó en tiempo agotado, el factor pasa de 2 a 4 (N4): un destino que no contesta deja de ocupar el despachador antes.
 - **Definitivos**: el resto de `4xx`, `3xx` (`redirect_not_allowed`), destino no permitido (`destination_not_allowed`), TLS inválido (`tls_failed`), carga demasiado grande.
 - **Caducidad**: `ExpiresAt` = `CreatedAt` + `DeliveryMaxAge` (6 h, **propuesta local**: «unas horas»); en `approval.pending`, como mucho la caducidad de la solicitud. Vencida → `Expired`.
 
 ### 8.3 Desactivación automática
 
-`ConsecutiveFailedDeliveries` cuenta las entregas que acaban `Failed` o `Expired`; una `Delivered` lo pone a 0. Al llegar a `ChannelDisableAfterFailures` (5, **propuesta local**): el canal pasa a `Disabled(too_many_failures)`, sus entregas pendientes a `Dropped`, se crea `notifications.channel_disabled` (solo en el centro de avisos) y se audita `notifications.channel.auto_disabled`. El usuario lo reactiva desde la PWA, que ofrece «Probar» antes. Las entregas Android no cuentan (§9).
+`ConsecutiveFailedDeliveries` cuenta las entregas que acaban `Failed` o `Expired`; una `Delivered` lo pone a 0. **Excepciones** (N3): un `Expired` en el que **ningún intento obtuvo respuesta HTTP** del destino (solo errores de red, DNS o tiempo agotado) no cuenta, porque puede ser la red de casa o del servidor; tampoco cuenta un `Expired` mientras hay un **corte general**, es decir, cuando en la última hora todos los destinos distintos contactados (al menos 3) fallaron por red **(decisión local)**. Los `Failed` definitivos (`destination_not_allowed`, `tls_failed`, `4xx`) cuentan siempre. Al llegar a `ChannelDisableAfterFailures` (5, **propuesta local**): el canal pasa a `Disabled(too_many_failures)`, sus entregas pendientes a `Dropped`, se crea `notifications.channel_disabled` (solo en el centro de avisos) y se audita `notifications.channel.auto_disabled`. El usuario lo reactiva desde la PWA, que ofrece «Probar» antes. Las entregas Android no cuentan (§9).
 
 ### 8.4 Web Push
 
@@ -332,9 +371,10 @@ Webhooks: URL absoluta con la `PublicUrl` canónica (identity.md §8). Web Push:
 - **Suscripción**: `PUT /api/notifications/channels/web-push` con la `PushSubscription` del navegador. Validación:
   - `endpoint`: `https`, puerto 443, host cuyo sufijo está en `Notifications:WebPush:AllowedEndpointHosts` (**configuración**; por defecto `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `notify.windows.com`, `push.apple.com`; [Q122](../research/04-handoff-especificador.md#preguntas-abiertas)) y política de destinos con propósito `WebPush` (solo direcciones públicas; la lista permitida no aplica). ≤ 2048 caracteres.
   - `p256dh`: punto P-256 sin comprimir válido (65 bytes); `auth`: 16 bytes. Si no, `400 invalid_push_subscription` con `reason` (`endpoint_not_allowed`, `invalid_keys`).
-  - La suscripción queda ligada al **usuario y a la Sesión `Pwa`** que la registra (Q124). Si el mismo `endpoint` ya existe (el mismo navegador), se **traspasa** a la Sesión actual y, si era de otro usuario, se borra la de aquel: un navegador recibe los avisos solo de quien inició sesión en él la última vez **(decisión local)**. Una suscripción de otro usuario nunca se puede borrar ni leer por id.
+  - La suscripción queda ligada al **usuario y a la Sesión `Pwa`** que la registra (Q124). Al **activar** «Avisos en este navegador» de forma explícita, si el mismo `endpoint` ya existe (el mismo navegador), se **traspasa** a la Sesión actual y, si era de otro usuario, se borra la de aquel: un navegador recibe los avisos solo de quien los activó en él la última vez **(decisión local)**. Una suscripción de otro usuario nunca se puede borrar ni leer por id.
+  - **Renovación al arrancar** (N13): la PWA envía la suscripción con `renewOnly: true`. Solo si el *endpoint* ya está registrado **para el usuario actual** se renueva (`LastSeenAt` y la Sesión); si no (no existe o es de otro usuario), responde `409 subscription_not_owned` sin cambiar nada, y la PWA hace `SwPush.unsubscribe()` y ofrece «Avisos en este navegador». Así iniciar sesión en un navegador compartido nunca se queda con la suscripción de otro sin un gesto explícito.
   - Al cerrar sesión, la PWA llama a `POST /api/notifications/channels/web-push/unregister` y a `SwPush.unsubscribe()`.
-- **Envío**: cifrado `aes128gcm` (RFC 8291) y cabecera `Authorization: vapid t=<JWT>, k=<clave>` (RFC 8292) con `aud` = origen del *endpoint*, `exp` ≤ 12 h y `sub` = `Notifications:WebPush:Subject` (configuración; por defecto la `PublicUrl` canónica, `https:` o `mailto:`). Cabeceras `TTL` (segundos hasta `ExpiresAt`), `Urgency` (`high` para `Critical` y `approval.pending`, `normal` el resto) y `Topic` (≤ 32 caracteres base64url: hash del `GroupKey`). Carga útil ≤ 2 KiB con el formato del *service worker* de Angular: `{"notification": {"title", "body", "tag", "data": {"noticeId", "onActionClick": {"default": {"operation": "navigateLastFocusedOrOpen", "url": "/approvals/…"}}}}}`, sin `actions` ni `sendRequest`, `requireInteraction` solo en `Critical` **(decisión local)**.
+- **Envío**: cifrado `aes128gcm` (RFC 8291) y cabecera `Authorization: vapid t=<JWT>, k=<clave>` (RFC 8292) con `aud` = origen del *endpoint*, `exp` ≤ 12 h y `sub` = `Notifications:WebPush:Subject` (configuración; por defecto la `PublicUrl` canónica, `https:` o `mailto:`). Cabeceras `TTL` (segundos hasta `ExpiresAt`), `Urgency` (`high` para `Critical` y `approval.pending`, `normal` el resto) y `Topic` (≤ 32 caracteres base64url: hash del `GroupKey`). Carga útil ≤ 2 KiB con el formato del *service worker* de Angular: `{"notification": {"title", "body", "tag", "data": {"noticeId", "onActionClick": {"default": {"operation": "navigateLastFocusedOrOpen", "url": "/notifications/<noticeId>"}}}}}`, sin `actions` ni `sendRequest`, `requireInteraction` solo en `Critical` **(decisión local)**. El enlace de Web Push es siempre **`/notifications/{noticeId}`** (N6): esa ruta de la PWA marca el aviso como leído y redirige a su enlace de la lista cerrada (§7.3), aunque la PWA no estuviera abierta al tocar la notificación.
 - **Respuestas**: `201`/`2xx` → `Delivered`; `404`/`410` → `Gone` (se borra la suscripción, sin contar como fallo); `413` → `Failed(payload_too_large)`; el resto según §8.2. El cuerpo de la respuesta se lee como mucho 4 KiB y se descarta.
 - `PurgeStaleWebPush` (diario): suscripciones con `ExpirationTime` vencido o sin `LastSeenAt` (la PWA lo renueva al arrancar) en `WebPushStaleDays` (90, **propuesta local**).
 - En el APK no hay *service worker* (E7): el móvil usa el canal Android (§9). Safari en iOS solo admite Web Push con la PWA instalada.
@@ -343,19 +383,23 @@ Webhooks: URL absoluta con la `PublicUrl` canónica (identity.md §8). Web Push:
 
 - **Alta** (`POST /api/notifications/channels/webhooks`): `format` = `ntfy` o `json`; `url` validada con la política de destinos (§8.6) **al guardar**, para dar el error al momento, y **otra vez en cada envío**, que es la que manda. Errores: `400 invalid_webhook_url` (`reason`: `not_absolute`, `not_https`, `userinfo_not_allowed`, `fragment_not_allowed`, `invalid_host`, `non_canonical_ip`, `too_long`) y `400 webhook_destination_not_allowed` (`reason`: `private_address_not_allowlisted`, `forbidden_address`, `port_not_allowed`, `dns_failed`). Los motivos no incluyen las direcciones resueltas **(decisión local)**.
 - La URL, el token de ntfy y el secreto se guardan protegidos; la API solo devuelve `DisplayUrl` (esquema, host, puerto y «/…»). Nunca van a logs ni a la auditoría (solo el host).
-- **ntfy**: `POST` a la raíz del servidor de ntfy con JSON `{topic, title, message, priority, tags, click, markdown: false}`, donde `topic` es el último segmento de la URL configurada (`https://ntfy.sh/mi-tema`) y `click` el enlace profundo; prioridad 5 (`Critical`), 4 (`Warning`), 3 (`Info`); `Authorization: Bearer <token>` si el tema está protegido. Sin `actions` (nunca aprobar desde el mensaje).
+- **ntfy**: `POST` a la URL configurada **sin su último segmento** (N9: `https://ntfy.sh/mi-tema` → `https://ntfy.sh/`; con ruta base, `https://casa.ejemplo.org/ntfy/mi-tema` → `https://casa.ejemplo.org/ntfy/`) con JSON `{topic, title, message, priority, tags, click, markdown: false}`, donde `topic` es ese último segmento y `click` el enlace profundo; prioridad 5 (`Critical`), 4 (`Warning`), 3 (`Info`); `Authorization: Bearer <token>` si el tema está protegido. Sin `actions` (nunca aprobar desde el mensaje).
 - **JSON genérico firmado**: `POST` a la URL con `Content-Type: application/json` y cuerpo `{"version": 1, "deliveryId", "noticeId", "type", "severity", "title", "body", "link", "count", "createdAt"}`. Cabeceras:
   - `DeviceCloud-Delivery: <deliveryId>` (igual en los reintentos: el receptor deduplica con ella);
   - `DeviceCloud-Event: <tipo>`;
   - `DeviceCloud-Signature: t=<segundos Unix>,v1=<hex>` con `v1 = HMAC-SHA256(secreto, "<t>.<deliveryId>.<cuerpo>")`; cada intento lleva su `t`. Durante el solape de una rotación lleva **dos** `v1` (nueva y anterior).
+  - **Formato exacto** (N8): la **clave** son los bytes UTF-8 del secreto tal como se muestra, con su prefijo (`dc_whs_…`); el **mensaje**, los bytes UTF-8 de `t` en decimal, un punto, el `deliveryId` en minúsculas con guiones, un punto y el cuerpo **byte a byte** tal como se envió; el resultado, en hexadecimal en minúsculas. Vector de prueba (también en la pantalla del canal y en los tests de 0330):
+    - secreto `dc_whs_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8` (los bytes 0–31 en base64url);
+    - `t` = `1763107200`, `deliveryId` = `0193a7b2-5c1e-7d3f-8a90-1b2c3d4e5f60`, cuerpo `{"version":1,"type":"notifications.test"}`;
+    - `v1` = `0a106c22f8d526d1c8ba635bc5da45cc99ea7cfb523b0cf597e98485a3b56a0f`.
   - El receptor debe rechazar `t` con más de 5 minutos de diferencia y los `deliveryId` repetidos (protección contra la repetición; documentado en la pantalla del canal).
 - **Secreto**: 32 bytes aleatorios generados por el servidor, mostrado **una vez** como `dc_whs_<base64url>` con `Cache-Control: no-store`. **Rotación** con solape de `WebhookSecretOverlap` (24 h, **propuesta local**): el nuevo se muestra una vez y el anterior sigue firmando en paralelo hasta `PreviousSecretValidUntil`. Auditada `notifications.webhook.secret_rotated`.
 - **Gotify** no acepta este JSON sin un intermediario (Home Assistant u otro) ([Q125](../research/04-handoff-especificador.md#preguntas-abiertas)). Home Assistant: *webhook trigger* con la URL `https://…/api/webhook/<id>`.
-- **`HideNames`** por canal (§7.2), desactivado por defecto ([Q126](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- **`HideNames`** por canal (§7.2): activado por defecto si el destino es público y desactivado si está en la lista permitida (decisión del usuario U2, 2026-11-14, resuelve [Q126](../research/04-handoff-especificador.md#preguntas-abiertas)).
 
 ### 8.6 Destinos salientes (SSRF)
 
-Decisión del usuario (ADR-0038): por defecto solo `https` públicos; privados, locales o *loopback* solo con la **lista permitida** del superadmin; DNS validado en cada envío; sin redirecciones. Reglas **(detalle: decisión local)**, en el dominio (`OutboundDestinationPolicy`, 0314):
+Decisión del usuario (ADR-0038): por defecto solo `https` públicos; privados, locales o *loopback* solo con la **lista permitida** del superadmin; DNS validado en cada envío; sin redirecciones. Además (decisión del usuario U4, 2026-11-14), la lista permitida **nunca** alcanza los servicios propios del despliegue. Reglas **(detalle: decisión local)**, en el dominio (`OutboundDestinationPolicy`, 0314):
 
 **URL**
 - Absoluta, esquema `https` ([Q121](../research/04-handoff-especificador.md#preguntas-abiertas)); sin `user:pass@` ni fragmento; ≤ 2048 caracteres.
@@ -368,11 +412,31 @@ Decisión del usuario (ADR-0038): por defecto solo `https` públicos; privados, 
 |---|---|---|
 | Pública | El resto de la unidifusión global | Sí, solo en los puertos `Notifications:Webhook:PublicPorts` (por defecto 443) |
 | Privada y local | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` (CGNAT, Tailscale), `fc00::/7` (ULA), `127.0.0.0/8` y `::1` (*loopback*) | Solo si una entrada de la lista permitida la contiene **y** el puerto está en sus puertos |
-| Nunca | `0.0.0.0/8`, `::/128`, `255.255.255.255/32`, multidifusión (`224.0.0.0/4`, `ff00::/8`), enlace local (`169.254.0.0/16`, con los metadatos de nube, y `fe80::/10`), reservadas (`240.0.0.0/4`, `192.0.0.0/24`, `198.18.0.0/15`, documentación `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `fec0::/10`, IPv4 compatible `::/96`, Teredo `2001::/32` | No, ni con la lista permitida |
-| Con IPv4 dentro | IPv4 mapeada `::ffff:0:0/96`, NAT64 `64:ff9b::/96` y `64:ff9b:1::/48`, 6to4 `2002::/16` | Se extrae la IPv4 y se evalúa como tal |
+| Nunca | `0.0.0.0/8`, `::/128`, `255.255.255.255/32`, multidifusión (`224.0.0.0/4`, `ff00::/8`), enlace local (`169.254.0.0/16`, con los metadatos de nube, y `fe80::/10`), metadatos de nube en rangos privados (`fd00:ec2::254/128` de AWS, `100.100.100.200/32` de Alibaba), reservadas (`240.0.0.0/4`, `192.0.0.0/24`, `198.18.0.0/15`, documentación `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `fec0::/10`, IPv4 compatible `::/96` (salvo `::1` y `::`, ver el orden), Teredo `2001::/32` | No, ni con la lista permitida |
+| Servicios del despliegue | Direcciones de la base de datos y del motor de Blobs (U4) | No, ni con la lista permitida |
+| Con IPv4 dentro | IPv4 mapeada `::ffff:0:0/96`, SIIT `::ffff:0:0:0/96`, NAT64 `64:ff9b::/96` y `64:ff9b:1::/48`, 6to4 `2002::/16` | Se extrae la IPv4 y se evalúa como tal |
+
+**Orden de evaluación** (N2): se aplica la **primera** regla que coincide.
+1. `::1/128` → *loopback* (Privada y local) y `::/128` → Nunca. Van antes que `::/96`.
+2. Prefijos con IPv4 dentro: se extrae la IPv4 y se vuelve a empezar con ella.
+3. Nunca, incluidos los `/128` y `/32` de metadatos, que ganan a sus rangos privados (`fd00:ec2::254` está dentro de `fc00::/7` y `100.100.100.200` dentro de `100.64.0.0/10`).
+4. Servicios del despliegue.
+5. Privada y local.
+6. Pública.
+
+**Servicios del despliegue** (decisión del usuario U4, 2026-11-14):
+- Al arrancar y cada 5 min **(propuesta local)**, el adaptador calcula las direcciones de los servicios propios desde la configuración: el host de la cadena de conexión de PostgreSQL y el `BlobStore:S3:Endpoint` (si el motor es S3), resueltos por DNS.
+- Esas direcciones (con todos sus puertos) se rechazan siempre con `forbidden_address` (motivo interno `deployment_service`), aunque una entrada de la lista permitida las contenga. Así un `10.0.0.0/8` permitido no abre la base de datos ni el motor de Blobs del contenedor de al lado.
+- Si un servicio del despliegue comparte IP con un destino legítimo (por ejemplo, todo en la red del host), ese destino no se puede usar; la PWA del superadmin lo explica al editar la lista.
 
 **Conexión** (`DeviceCloud.Adapters.Notifications.Http`)
 - `SocketsHttpHandler` con `ConnectCallback`: resuelve el host **en cada intento**, aplica la tabla, elige una dirección admitida y abre el *socket* **contra esa IP**; TLS (SNI y validación del certificado) sigue usando el nombre de la URL. Así no hay hueco entre validar y conectar (*DNS rebinding*).
+- **Sin reutilizar conexiones** (B1, **decisión local**): el `SocketsHttpHandler` tiene `PooledConnectionLifetime = TimeSpan.Zero` y cada petición lleva además `Connection: close` (HTTP/1.1) y se envía con `HttpVersionPolicy.RequestVersionOrLower` sin HTTP/2 multiplexado. Cada envío abre conexión nueva y, por tanto, pasa por `ConnectCallback` con la política y la lista vigentes. Se descartan las otras dos opciones:
+  - revalidar el `RemoteEndPoint` de una conexión reutilizada: `SocketsHttpHandler` no ofrece un gancho al reutilizar del grupo de conexiones, y habría que reimplementar el grupo;
+  - un *handler* por envío: el mismo efecto con más coste y más riesgo de agotar *sockets*.
+
+  El coste (un saludo TLS por envío) es asumible con los topes de §7.4 y la concurrencia de §8.1. Un test comprueba que dos envíos seguidos al mismo host llaman dos veces a `ConnectCallback`.
+- **Puntos de inyección para los tests** (N11): el resolvedor DNS y el **conector de *sockets*** (`IOutboundSocketConnector`, que abre la conexión a una `IPEndPoint`) son interfaces internas del adaptador, sustituibles en los tests de 0328 para simular *rebinding*, comprobar a qué IP se conecta y contar conexiones sin red real.
 - `UseProxy = false` (una variable `HTTPS_PROXY` no puede saltarse la política); `AllowAutoRedirect = false` (un `3xx` es `Failed(redirect_not_allowed)`); sin cookies; `ConnectTimeout` 5 s y tiempo total 10 s; cuerpo de respuesta leído como mucho 4 KiB y descartado; solo se guardan el estado HTTP y un código propio.
 - Certificados: los de la CA del contenedor. Un destino de la lista permitida con CA propia necesita añadir esa CA al contenedor (infraestructura, como el perfil LAN de ADR-0018).
 - Bloqueos: se auditan agregados (`notifications.delivery.blocked`, con host y motivo, sin la URL).
@@ -381,7 +445,9 @@ Decisión del usuario (ADR-0038): por defecto solo `https` públicos; privados, 
 
 ## 9. Canal Android
 
-Decisión del usuario: sin UnifiedPush; el plugin consulta con WorkManager (mínimo 15 min) y al abrir la app. Credencial: **Sesión `Device`, limitada al canal Android de ese Dispositivo** ([ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md), [Q120](../research/04-handoff-especificador.md#preguntas-abiertas)).
+Decisión del usuario: sin UnifiedPush; el plugin consulta con WorkManager (mínimo 15 min) y al abrir la app. Credencial: **Sesión `Device`, limitada al canal Android de ese Dispositivo** ([ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md); aceptada por el usuario, U3 del 2026-11-14, que resuelve [Q120](../research/04-handoff-especificador.md#preguntas-abiertas)).
+
+**Ampliación de la lista de rutas de U1 de E6** (U3): las dos rutas del *feed* (`GET /api/notifications/device-feed` y `POST /api/notifications/device-feed/ack`) se **añaden** a la lista de rutas que admite una Sesión `Device` ([storage.md §13.1](storage.md#131-api-rest-de-storage-cerrada-a-las-sesiones-device-u1), [authorization.md §15](authorization.md#15-ampliaciones-de-e6)); la prueba de tabla de rutas de 0217 se amplía en 0334. El resto de rutas de Notifications responde a una Sesión `Device` con `403 session_kind_not_allowed`, el código de E6.
 
 - **Alta** desde la PWA del APK, con la Sesión `Pwa`: `POST /api/notifications/channels/android {deviceId, enabledTypes?}`. El Dispositivo tiene que ser del usuario (`404 device_not_found`), `Android` (`400 device_not_android`) y `Active` (`409 device_not_active`); uno por Dispositivo (`409 channel_already_exists`).
 - **Entregas**: al crear un aviso, el canal Android recibe una entrega `Available` (sin intentos). No se le entregan `backup.*` ni `device.relink_required` **de su propio Dispositivo** (ya los avisa el motor, E7) **(decisión local)**.
@@ -402,12 +468,13 @@ Decisión del usuario: centro de avisos en la PWA con contador de no leídas, ma
 
 ## 11. API REST
 
-Prefijo `/api`, Problem Details con `code`. Salvo el *feed*, todas exigen **Sesión `Pwa`** (`403 interactive_session_required`); las de administración, además, superadmin (`403 superadmin_required`). Límite de peticiones de configuración: 30 por minuto y usuario (**propuesta local**, `429`).
+Prefijo `/api`, Problem Details con `code`. Salvo el *feed*, todas exigen **Sesión `Pwa`** (`403 interactive_session_required` a Tokens y Sesiones `OAuthClient`; `403 session_kind_not_allowed` a una Sesión `Device`, U3); las de administración, además, superadmin (`403 superadmin_required`). Límite de peticiones de configuración: 30 por minuto y usuario (**propuesta local**, `429`).
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
 | `GET /api/notifications/inbox` | `?cursor=&unreadOnly=` | `200 {items: [{id, type, severity, title, body, link: {route, params, path}, count, createdAt, updatedAt, readAt?}], nextCursor}` | - |
 | `GET /api/notifications/inbox/summary` | - | `200 {unread}` | - |
+| `GET /api/notifications/inbox/{id}` | - | `200` con el aviso (para `/notifications/{noticeId}`, N6) | `404 notice_not_found` |
 | `POST /api/notifications/inbox/{id}/read` | - | `204` (idempotente) | `404 notice_not_found` |
 | `POST /api/notifications/inbox/read-all` | `{upTo}` | `204` | - |
 | `GET /api/notifications/preferences` | - | `200 {types: [{type, audience, enabled, defaultEnabled, mandatory}], version}` + `ETag` | - |
@@ -420,7 +487,7 @@ Prefijo `/api`, Problem Details con `code`. Salvo el *feed*, todas exigen **Sesi
 | `PUT /api/notifications/channels/webhooks/{id}/destination` | `{url, ntfyAccessToken?}` + `If-Match` | `200 {version}` | los anteriores, `404`, `412`, `428` |
 | `POST /api/notifications/channels/webhooks/{id}/secret` | - | `200 {secret, previousValidUntil}` + `no-store` | `404`, `409 webhook_not_signed` |
 | `GET /api/notifications/web-push/key` | - | `200 {publicKey, keyId}` | - |
-| `PUT /api/notifications/channels/web-push` | `{endpoint, keys: {p256dh, auth}, expirationTime?, label?}` | `200`/`201 {channel}` | `400 invalid_push_subscription`, `409 channel_limit_reached` |
+| `PUT /api/notifications/channels/web-push` | `{endpoint, keys: {p256dh, auth}, expirationTime?, label?, renewOnly?}` | `200`/`201 {channel}` | `400 invalid_push_subscription`, `409 channel_limit_reached`, `409 subscription_not_owned` (con `renewOnly`, N13) |
 | `POST /api/notifications/channels/web-push/unregister` | `{endpoint}` | `204` (idempotente; solo las del propio usuario) | - |
 | `POST /api/notifications/channels/android` | `{deviceId, enabledTypes?}` | `201 {channel}` | `404 device_not_found`, `400 device_not_android`, `409 device_not_active`, `409 channel_already_exists` |
 | `GET /api/notifications/device-feed` | `?after=` | `200 {items, cursor}` + `no-store` | **Sesión `Device`**: `403 device_session_required`, `429` |
@@ -466,7 +533,9 @@ Configuración (sección `Notifications`), validada al arrancar; solo la lista p
 | `AndroidDeliveryMaxAge` / `DeviceFeedRequestsPerHour` | 3 días / 12 | 1–14 días / 4–120 | Propuesta local |
 | `WebhookSecretOverlap` | 24 h | 0–7 días | Propuesta local |
 | `VapidRetiringDays` / `WebPushStaleDays` | 30 / 90 | 1–180 / 7–365 | Propuesta local |
-| `Dispatch` (`Interval`, `BatchSize`, `Concurrency`, `PerHostConcurrency`, `Lease`) | 5 s, 50, 4, 2, 2 min | - | Propuesta local |
+| `Dispatch` (`Interval`, `BatchSize`, `Concurrency`, `PerHostConcurrency`, `PerUserConcurrency`, `Lease`) | 5 s, 50, 4, 2, 2, 2 min | - | Propuesta local (`PerUserConcurrency` 1–2, N4) |
+| `ReconcileInterval` / `ReconcileWindow` | 5 min / 24 h | 1–60 min / 1 h–7 días | Propuesta local (U1) |
+| `DeploymentServicesRefresh` | 5 min | 1–60 min | Propuesta local (U4) |
 
 ## 14. Privacidad y seguridad
 
@@ -486,18 +555,23 @@ Configuración (sección `Notifications`), validada al arrancar; solo la lista p
 | **DoS**: tormenta de eventos o un destino lento | Inserción idempotente, agregación, topes por usuario y canal, *digest*, concurrencia por host, tiempos cortos, desactivación tras fallos (§7.4, §8) |
 | Credencial de Dispositivo robada leyendo avisos | Solo los del canal Android de ese Dispositivo, con contenido mínimo (ADR-0039) |
 | Respuestas del destino que exfiltran datos internos | Cuerpo descartado; solo estado HTTP y código propio |
-| Avisos tras cerrar sesión en un equipo compartido | Baja de la suscripción al cerrar sesión y comprobación de la Sesión antes de enviar (Q124) |
+| Avisos tras cerrar sesión en un equipo compartido | Baja de la suscripción al cerrar sesión, comprobación de la Sesión antes de enviar (Q124) y renovación solo si la suscripción ya era del usuario actual (N13) |
+| Conexión reutilizada hacia una IP que la política ya no admite | Sin reutilizar conexiones: cada envío pasa por `ConnectCallback` (B1) |
+| Lista permitida que abre la base de datos o el motor de Blobs | Servicios del despliegue excluidos siempre (U4) |
+| Avisos perdidos por una caída entre el commit y el manejador | `ReconcileNotices` con la misma `SourceKey` (U1) |
+| Un usuario o un destino lento acapara el despachador | Turnos entre usuarios, concurrencia por usuario y espera que crece más deprisa con los tiempos agotados (N4) |
 
 ## 15. Estrategia de tests (ADR-0017)
 
 | Capa | Qué se prueba | Issue |
 |---|---|---|
 | Dominio | Catálogo (destinatarios, obligatorios, `system.*`), preferencias de dos niveles, máquina de estados de la entrega, agregación por `GroupKey`; política de destinos con tabla de verdad y propiedades (toda IPv6 con IPv4 dentro se clasifica como esa IPv4; ninguna dirección «Nunca» se admite con ninguna lista permitida) | 0312, 0314 |
-| Aplicación | `RecordNotice` con cada evento (destinatarios, plantillas, saneado, sin nombres de ficheros), topes y *digest*; permisos de cada caso de uso (dueño, otro usuario, admin, superadmin, Token, `OAuthClient`, `Device`) | 0316–0325, 0329, 0332, 0334, 0335 |
-| Integración | Persistencia y reclamo concurrente con PostgreSQL; despachador con reinicio del proceso (*lease*), reintentos y desactivación; *feed* Android con la Sesión `Device` | 0313, 0326, 0334 |
+| Aplicación | `RecordNotice` con cada evento (destinatarios, plantillas, saneado, sin nombres de ficheros), idempotencia con avisos agregados, topes y *digest*; permisos de cada caso de uso (dueño, otro usuario, admin, superadmin, Token, `OAuthClient`, `Device`) | 0316–0325, 0329, 0332, 0334, 0335, 0347 |
+| Integración | Persistencia y reclamo concurrente con PostgreSQL; despachador con reinicio del proceso (*lease*), turnos por usuario, reintentos y desactivación; reconciliación tras un reinicio entre el commit de origen y el manejador; *feed* Android con la Sesión `Device` | 0313, 0326, 0334, 0346 |
 | Contrato | Suite de `INotificationChannel` (entrega, reintento, definitivo, `Gone`, tiempo agotado, no sigue redirecciones) contra un receptor de pruebas en contenedor y un servicio push falso | 0327, 0330, 0333 |
 | Web Push | Cifrado con los vectores de prueba de RFC 8291 (apéndice A) y JWT VAPID verificable | 0333 |
-| Seguridad | SSRF de extremo a extremo con un DNS falso (rebinding, respuestas mixtas, mapeadas, NAT64), redirecciones, proxy de entorno, *endpoints* push falsos, inyección en plantillas, fugas, permisos, tormenta de eventos | 0342 |
+| Seguridad | SSRF de extremo a extremo con un DNS falso (rebinding, respuestas mixtas, mapeadas, SIIT, NAT64, metadatos, servicios del despliegue), conexiones no reutilizadas, redirecciones, proxy de entorno y *endpoints* push falsos | 0342 |
+| Seguridad | Inyección en plantillas, fugas, permisos de toda la API y tormenta de eventos | 0348 |
 | E2E | Centro de avisos, preferencias, webhook de pruebas, Web Push con suscripción simulada; axe | 0343 |
 | Android | *Feed* y notificaciones en el emulador contra el servidor en contenedor | 0340, 0345 |
 | Arquitectura | `Notifications.Domain`/`Application` sin EF Core ni ASP.NET Core; `Application` solo con los `Contracts` de §4.3; nadie referencia `Notifications.Contracts` salvo los adaptadores de entrada y el Host; `DeviceCloud.Adapters.Notifications.Http` solo implementa puertos de Notifications | 0313, 0328 |
@@ -507,12 +581,12 @@ Configuración (sección `Notifications`), validada al arrancar; solo la lista p
 | Pregunta | Propuesta aplicada (provisional) |
 |---|---|
 | [Q119](../research/04-handoff-especificador.md#preguntas-abiertas) | Web Push con primitivas de .NET, sin biblioteca nueva (0333) |
-| [Q120](../research/04-handoff-especificador.md#preguntas-abiertas) | *Feed* del canal Android con la Sesión `Device` (ADR-0039; 0334, 0340) |
+| [Q120](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U3, 2026-11-14): *feed* del canal Android con la Sesión `Device`, que amplía las rutas de U1 de E6 (ADR-0039 `Aceptado`; 0334, 0340) |
 | [Q121](../research/04-handoff-especificador.md#preguntas-abiertas) | Solo `https`, también para la lista permitida (0314) |
 | [Q122](../research/04-handoff-especificador.md#preguntas-abiertas) | Hosts de servicios push en una lista cerrada de configuración (0332) |
 | [Q123](../research/04-handoff-especificador.md#preguntas-abiertas) | El admin gestor no recibe avisos de sus asignados (0316) |
 | [Q124](../research/04-handoff-especificador.md#preguntas-abiertas) | Suscripción Web Push ligada a la Sesión `Pwa` (0332, 0337) |
 | [Q125](../research/04-handoff-especificador.md#preguntas-abiertas) | Sin plantilla de Gotify (0330) |
-| [Q126](../research/04-handoff-especificador.md#preguntas-abiertas) | Nombres del propio usuario incluidos, con «ocultar nombres» por canal (0316, 0329) |
+| [Q126](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U2, 2026-11-14): «Ocultar nombres» activado por defecto en los webhooks a destinos públicos y desactivado en Web Push, Android y destinos de la lista permitida (0329, 0338) |
 
 Dependencias de otras épicas: E1 (Sesiones, restablecimiento, revinculación, eventos de usuario), E2 (cuotas, mantenimiento), E3 (auditoría agregada), E4 (eventos de backup, política `DeviceSession`, mantenimiento), E5 (Settings, panel de salud, PWA base), E7 (plugin: tick, puente, canales y rutas de notificación) y E8 (Approvals). No espera a ningún spike salvo los que ya piden esas épicas.

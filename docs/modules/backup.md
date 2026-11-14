@@ -889,4 +889,7 @@ En `Backup.Application` ([approvals.md §3.2](approvals.md#32-operaciones-aproba
 
 - Evento nuevo **`BackupMaintenanceFailed(Kind, RunId, FailedAt, ErrorCode)`**: un `BackupMaintenanceRun` (§2.1) que termina en `Failed`. Código estable, sin rutas.
 - Los avisos usan el **nombre del Dispositivo** (de `IIdentityQueries`), nunca el nombre del Job ni de los orígenes (los puede escribir una IA, N5 de E8) ni `clientPath`; el motivo sale de `EndReason` con un catálogo cerrado.
-- Los eventos siguen siendo «como mucho una vez» (N8): Notifications no reconcilia.
+- **Reconciliación** (decisión del usuario U1, 2026-11-14, revisión del PR #20; sustituye a «como mucho una vez» para los avisos): `ReconcileNotices` de Notifications ([notifications.md §7.5](notifications.md#75-reconciliación)) recrea los avisos de los borrados masivos `Pending` y de los Jobs con `OverdueSince` con dos consultas aditivas en `IBackupQueries`:
+  - `ListPendingMassDeletionsAsync(createdAfter)` → `(PendingDeletionId, JobId, DeviceId, UserId, FileCount, CreatedAt, ExpiresAt)`;
+  - `ListOverdueJobsAsync(overdueAfter)` → `(JobId, DeviceId, UserId, OverdueSince)`.
+  Los avisos de Ejecuciones terminadas no se reconcilian. La publicación de los eventos de §8.1 no cambia (sigue siendo como mucho una vez, N8).

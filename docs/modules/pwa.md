@@ -394,6 +394,7 @@ Amplía `/admin/oauth-clients` de 0038 (issue [0309](../../issues/08-mcp/0309-da
 
 | Ruta | Pantalla | Quién | API principal | Issue |
 |---|---|---|---|---|
+| `/notifications/:noticeId` | Sin pantalla propia: marca el aviso como leído y redirige a su enlace (destino de Web Push, N6) | Todos | `POST /api/notifications/inbox/{id}/read`, `GET /api/notifications/inbox/{id}` | 0336 |
 | `/notifications` | Centro de avisos: lista por fecha con no leídos destacados, «Marcar todo como leído», enlace de cada aviso | Todos | `GET /api/notifications/inbox`, `…/summary`, `…/read` | 0336 |
 | `/account/notifications` | Avisos: tipos activados (con los obligatorios fijos), «Avisos en este navegador», webhooks (ntfy y JSON firmado), canal de este móvil (solo en el APK), tipos por canal, «Probar», reactivar, borrar, «Ocultar nombres», rotar el secreto | Todos (los tipos `system.*`, solo el superadmin) | `/api/notifications/preferences`, `/api/notifications/channels*` | 0337, 0338, 0341 |
 | `/admin/notifications` | Estadísticas de entrega, rotación de las claves VAPID y enlace a la lista permitida | Superadmin | `/api/admin/notifications/*` | 0339 |
@@ -405,15 +406,16 @@ Amplía `/admin/oauth-clients` de 0038 (issue [0309](../../issues/08-mcp/0309-da
 
 ### 17.3 Web Push en el navegador (*service worker*)
 - Complementa a [ADR-0027](../adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md) (ADR-0038): el *service worker* de Angular recibe el *push* y muestra la notificación (`notification` y `data.onActionClick`); sigue **sin** `dataGroups` ni caché de la API.
-- «Avisos en este navegador» pide el permiso con un gesto del usuario, obtiene la clave (`GET …/web-push/key`), llama a `SwPush.requestSubscription({serverPublicKey})` y envía la suscripción con `PUT …/channels/web-push`. Al arrancar con sesión iniciada, si hay suscripción, la vuelve a enviar (renueva `LastSeenAt` y la liga a la Sesión nueva, Q124); si su clave no coincide con la del servidor (rotación), se da de baja y se vuelve a suscribir; atiende `SwPush.pushSubscriptionChanges`.
+- «Avisos en este navegador» pide el permiso con un gesto del usuario, obtiene la clave (`GET …/web-push/key`), llama a `SwPush.requestSubscription({serverPublicKey})` y envía la suscripción con `PUT …/channels/web-push`. Al arrancar con sesión iniciada, si hay suscripción, la vuelve a enviar con `renewOnly: true` (renueva `LastSeenAt` y la liga a la Sesión nueva, Q124) **solo si el servidor confirma que ya era del usuario actual**; si responde `409 subscription_not_owned` (era de otro usuario o ya no existe), hace `SwPush.unsubscribe()` y ofrece «Avisos en este navegador» (N13, revisión del PR #20). Si su clave no coincide con la del servidor (rotación), se da de baja y se vuelve a suscribir; atiende `SwPush.pushSubscriptionChanges`.
 - **Cerrar sesión**: antes de revocar la Sesión, `POST …/web-push/unregister` y `SwPush.unsubscribe()`.
-- `SwPush.notificationClicks` con la PWA abierta: navega a la ruta y marca leído el aviso de `data.noticeId`.
+- El enlace de una notificación Web Push es siempre `/notifications/{noticeId}` (N6): esa ruta marca el aviso como leído y redirige a su enlace de la lista cerrada; un aviso de otro usuario o inexistente muestra el texto común de «no existe» y lleva al centro de avisos. `SwPush.notificationClicks` con la PWA abierta hace lo mismo.
 - Permiso denegado o navegador sin soporte (o el APK, sin *service worker*): la opción aparece desactivada con la explicación; en el APK se ofrece el canal del móvil (§17.5).
 
 ### 17.4 Webhooks
 - Alta con formato (ntfy o JSON firmado), URL y, en ntfy, el token opcional. Errores de §8.5 de notifications.md con el motivo traducido (p. ej. `private_address_not_allowlisted`: «Esa dirección es de una red privada: pide al superadmin que la añada a la lista permitida»).
 - En JSON firmado, el secreto se muestra **una vez** en un panel con «Copiar» y las instrucciones de verificación (firma `v1`, marca de tiempo de 5 minutos, `DeviceCloud-Delivery` para descartar repetidos); no se guarda en el *store* y desaparece al cerrar el panel, como los Tokens (0037). «Rotar secreto» avisa del solape de 24 h.
 - La URL guardada solo se ve como `displayUrl`.
+- «Ocultar nombres» aparece marcado por defecto si el destino es público y desmarcado si está en la lista permitida, con el texto «Los avisos llegarán sin los nombres de tus Dispositivos y Espacios» (decisión del usuario U2, 2026-11-14).
 
 ### 17.5 En el APK
 - «Avisos en este móvil» crea el canal Android del Dispositivo vinculado (`deviceId` de `getDeviceStatus`) y pide `POST_NOTIFICATIONS` si falta. Rutas de notificación nuevas en la lista cerrada de la concha: `approval`, `approvals`, `inbox`, `files`, `account`, `health`, `notification-settings` ([app-android.md §19](app-android.md#19-ampliaciones-de-e9)).

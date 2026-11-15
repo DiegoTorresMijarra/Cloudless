@@ -412,7 +412,7 @@ Especificación: [docs/modules/notifications.md](../docs/modules/notifications.m
 | [0330](09-notificaciones/0330-enviar-webhooks-ntfy-y-json-firmado.md) | Envío de webhooks ntfy y JSON firmado | M | 0328, 0329 |
 | [0331](09-notificaciones/0331-generar-y-rotar-las-claves-vapid.md) | Claves VAPID: generación, protección y rotación | S | 0022, 0137, 0313 |
 | [0332](09-notificaciones/0332-registrar-suscripciones-web-push-ligadas-a-la-sesion.md) | Suscripciones Web Push con *endpoint* validado y ligadas a la Sesión | M | 0141, 0314, 0325, 0331 |
-| [0333](09-notificaciones/0333-enviar-web-push-cifrado-con-vapid.md) | Envío de Web Push cifrado con VAPID (Q119) | M | 0328, 0332 |
+| [0333](09-notificaciones/0333-enviar-web-push-cifrado-con-vapid.md) | Envío de Web Push cifrado con VAPID con `Lib.Net.Http.WebPush` (Q119) | M | 0099, 0328, 0332 |
 | [0334](09-notificaciones/0334-crear-el-canal-android-y-su-feed-con-la-sesion-del-dispositivo.md) | Canal Android y su *feed* con la Sesión `Device`, que amplía las rutas de U1 de E6 (ADR-0039, U3) | M | 0108, 0217, 0326 |
 | [0335](09-notificaciones/0335-consultar-el-centro-de-avisos-desde-la-api.md) | API del centro de avisos y retención de 30 días | S | 0316 |
 | [0336](09-notificaciones/0336-crear-el-centro-de-avisos-en-la-pwa.md) | PWA: centro de avisos con contador | M | 0153, 0335 |

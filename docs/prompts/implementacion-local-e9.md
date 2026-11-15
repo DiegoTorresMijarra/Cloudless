@@ -25,7 +25,7 @@ La columna de prerrequisitos es el **cierre transitivo** de las dependencias dec
 |---|---|---|
 | **A. Dominio, persistencia y política de destinos** | 0312–0315 | Spike 0001 (proyecto `tests/Contracts`). E1: 0016–0026, 0028–0031 y 0033. E2: 0041–0045 y 0048–0050. E4: 0104–0107. E5: 0136–0138 |
 | **B. Registro de avisos, centro de avisos y reconciliación** (eventos de Approvals, Backup, Identity, Storage e Ingest; avisos del sistema; API del centro de avisos; reconciliación periódica; tope y resumen) | 0316–0324, **0335**, **0346** y **0347** | Lo anterior + **spikes 0003 y 0004 (S2, a través de E8)** y 0005. E0: 0012 y 0014. E1: 0027, 0032, 0034, 0035, 0037, 0040 y 0135. E2: 0046, 0051–0066 y 0068. E3: 0074–0079, 0083–0086, 0092 y 0094. E4: 0100–0103, 0108–0125 y 0127. E5: 0139 y 0150. E6: 0182. E8: 0259, 0269–0274 y 0305 |
-| **C. Canales y envío** (API de canales y preferencias, despachador, suite de contrato, conexiones protegidas, webhooks, VAPID, Web Push) | 0325–0333 | Lo anterior + E5: 0141 |
+| **C. Canales y envío** (API de canales y preferencias, despachador, suite de contrato, conexiones protegidas, webhooks, VAPID, Web Push) | 0325–0333 | Lo anterior + E0: 0099 (regla de paquetes por proyecto para `Lib.Net.Http.WebPush`, Q119). E5: 0141 |
 | **D. PWA** (centro de avisos, Web Push, preferencias y canales, pantallas del superadmin) | 0336–0339 | Lo anterior + E5: 0152, 0153 y 0167 |
 | **E. Android** (canal y *feed*, consulta del plugin, «Avisos en este móvil») | **0334**, 0340 y 0341 | Lo anterior + E3: 0087. E4: 0126. E5: 0143 (que exige antes 0178, como en E5), 0145–0148, 0154, 0155 y 0169–0171. E6: 0179–0181, 0183–0185 y **0217** (0334 amplía su tabla de rutas). E7: 0221–0242, 0244, 0246, 0249 y 0250 |
 | **F. Verificación** (seguridad de los destinos y del contenido, E2E, auditoría, emulador) | 0342–0345 y **0348** | Lo anterior + E3: 0089 y 0090. E7: 0245, 0247, 0248 y 0254 |
@@ -59,7 +59,7 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 ## Límites
 
 - **No edites ningún ADR.** Si discrepas, añade una fila a la tabla de preguntas abiertas del handoff (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición y comprueba después que el H1 sigue intacto y que la tabla es contigua y sin duplicados.
-- No añadas dependencias NuGet, npm, herramientas ni acciones de CI sin preguntarme. E9 no aprueba ninguna (Q119: Web Push con primitivas de .NET; Angular ya trae `@angular/service-worker`).
+- No añadas dependencias NuGet, npm, herramientas ni acciones de CI sin preguntarme. E9 solo aprueba `Lib.Net.Http.WebPush` (Q119, resuelta) en `DeviceCloud.Adapters.Notifications.Http`; Angular ya trae `@angular/service-worker`).
 - No implementes nada de E10 en adelante.
 
 ## Cómo ejecutar build y tests en local
@@ -89,13 +89,13 @@ cd android && ./gradlew test connectedDebugAndroidTest                          
 
 | Pregunta | Qué hacer al implementar (si sigue abierta) |
 |---|---|
-| Q119 (biblioteca de Web Push) | Primitivas de .NET y vectores de RFC 8291 (0333) |
+| Q119 (biblioteca de Web Push) | **Resuelta**: `Lib.Net.Http.WebPush` con el `HttpClient` del adaptador; vectores de RFC 8291 en la suite (0333) |
 | Q120 (credencial del *feed* de Android) | **Resuelta** (U3, 2026-11-14): *feed* con la Sesión `Device` limitado a su canal, que amplía las rutas de U1 de E6 (0334, 0340, 0341; ADR-0039 `Aceptado`) |
-| Q121 (`http` en la lista permitida) | Solo `https` (0314) |
-| Q122 (servicios push admitidos) | Lista cerrada de hosts en configuración (0332) |
-| Q123 (avisos al admin gestor) | No recibe avisos de sus asignados (0316) |
-| Q124 (Web Push ligado a la Sesión) | Suscripción borrada al terminar la Sesión (0332, 0337) |
-| Q125 (Gotify) | Sin plantilla (0330) |
+| Q121 (`http` en la lista permitida, **resuelta** sin cambios) | Solo `https` (0314) |
+| Q122 (servicios push admitidos, **resuelta** sin cambios) | Lista cerrada de hosts en configuración (0332) |
+| Q123 (avisos al admin gestor, **resuelta** sin cambios) | No recibe avisos de sus asignados (0316) |
+| Q124 (Web Push ligado a la Sesión, **resuelta** sin cambios) | Suscripción borrada al terminar la Sesión (0332, 0337) |
+| Q125 (Gotify, **resuelta** sin cambios) | Sin plantilla (0330) |
 | Q126 (nombres en webhooks) | **Resuelta** (U2, 2026-11-14): «Ocultar nombres» activado por defecto en los webhooks a destinos públicos (0329, 0338) |
 
 Decisiones del usuario de la revisión independiente del PR #20 (2026-11-14), ya en los issues:

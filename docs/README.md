@@ -49,6 +49,9 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [modules/app-android.md](modules/app-android.md) | Documento técnico de la app Android (E7): PWA empaquetada con Capacitor, plugin `devicecloud-backup` y motor, orígenes SAF, MediaStore y acceso a todos los archivos con salvaguardas, segundo plano con WorkManager, `dataSync` y UIDT, credencial en el Keystore, puente, notificaciones, actualización del APK, recuperación, seguridad y tests |
 | [prompts/epica-09.md](prompts/epica-09.md) | Prompt de arranque de la épica E9 Notificaciones (registro) |
 | [prompts/implementacion-local-e9.md](prompts/implementacion-local-e9.md) | Prompt de la sesión local de implementación de E9 (prerrequisitos por fases calculados por script, comandos y definición de hecho) |
+| [prompts/epica-10.md](prompts/epica-10.md) | Prompt de arranque de la épica E10 Export a disco externo (registro) |
+| [prompts/implementacion-local-e10.md](prompts/implementacion-local-e10.md) | Prompt de la sesión local de implementación de E10 (prerrequisitos por fases calculados por script, qué espera a S4, comandos y definición de hecho) |
+| [modules/replication.md](modules/replication.md) | Documento técnico del módulo Replication (E10): Destinos de export en el servidor y en los PCs, perfiles, puerto de Destinos, formato del disco v1 con marcador y manifiesto, nombres codificados, inventario en una instantánea, copia incremental, papelera del disco, volcado sin secretos, verificación, reconstrucción del servidor, protocolo del agente, MCP y aprobaciones, avisos, panel de salud, riesgos y tests |
 | [modules/notifications.md](modules/notifications.md) | Documento técnico del módulo Notifications (E9): catálogo de tipos y destinatarios, avisos con plantillas mínimas y enlace, centro de avisos, canales y preferencias, cola de entregas con reintentos y desactivación, Web Push con VAPID, webhooks ntfy y JSON firmado con HMAC, destinos salientes contra el SSRF con lista permitida, canal Android con la Sesión del Dispositivo, privacidad, auditoría y tests |
 
 ## Estructura del repositorio (tras la Fase 0)
@@ -63,7 +66,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
 | `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
-| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4, E5, E6, E7, E8 y E9](../issues/README.md) |
+| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4, E5, E6, E7, E8, E9 y E10](../issues/README.md) |
 | `.github/workflows/ci.yml` | CI: build, unitarios y arquitectura, integración (socket o DinD), frontend |
 
 ## Orden de trabajo
@@ -90,11 +93,11 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0012](adr/0012-protocolo-subida-tus.md) | Subidas resumibles con tus | Propuesto |
 | [0013](adr/0013-motor-backup-incremental.md) | Motor de backup incremental a nivel de archivo | Propuesto |
 | [0014](adr/0014-cifrado.md) | Cifrado en reposo + réplica cifrada; E2E futuro | Propuesto |
-| [0015](adr/0015-replica-nube-externa.md) | Réplica a nube externa tras puerto (S3 desarrollado, fuera de MVP) | Propuesto |
+| [0015](adr/0015-replica-nube-externa.md) | Réplica a nube externa tras puerto (S3 desarrollado, fuera de MVP) | Propuesto (complementado por [ADR-0040](adr/0040-puerto-minimo-de-destinos-de-export-y-replica.md), que concreta la firma del puerto) |
 | [0016](adr/0016-import-export-nubes.md) | Import/export: Takeout, Apple, Drive, OneDrive | Propuesto |
 | [0017](adr/0017-estrategia-testing.md) | Estrategia de testing por capas y adaptadores | Propuesto |
 | [0018](adr/0018-exposicion-red.md) | Exposición de red configurable (LAN / VPN / proxy) | Propuesto |
-| [0019](adr/0019-export-disco-externo.md) | Export a disco externo (PC o servidor) para recuperación ante desastre | Propuesto |
+| [0019](adr/0019-export-disco-externo.md) | Export a disco externo (PC o servidor) para recuperación ante desastre | Aceptado (E10, 2026-11-23; complementado por [ADR-0040](adr/0040-puerto-minimo-de-destinos-de-export-y-replica.md), [ADR-0041](adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md) y [ADR-0042](adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md)) |
 | [0020](adr/0020-notificaciones.md) | Notificaciones: Web Push, notificación local Android y webhooks | Aceptado (precisado por [ADR-0038](adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md), que lo sustituye solo en Telegram y UnifiedPush, y por [ADR-0039](adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md)) |
 | [0021](adr/0021-politica-de-versionado-por-espacio-con-override.md) | Política de versionado por Espacio con override por carpeta (complementa a ADR-0004) | Aceptado |
 | [0022](adr/0022-once-modulos-con-notifications-y-settings.md) | Once módulos, con Notifications y Settings (complementa a ADR-0002) | Aceptado |
@@ -115,3 +118,6 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0037](adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md) | Reautenticación con contraseña para aprobar operaciones sensibles (complementa a ADR-0036 y ADR-0008; Q117) | Aceptado |
 | [0038](adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md) | Canales de avisos, webhooks sin Telegram y destinos salientes protegidos con lista permitida (precisa ADR-0020 y lo sustituye solo en Telegram y UnifiedPush; complementa a ADR-0027 y ADR-0029) | Aceptado (Q121 y Q122, que dejaban provisionales «solo `https`» y la lista cerrada de servicios push, se resolvieron en el PR #21 sin cambios) |
 | [0039](adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md) | Avisos del servidor en Android con la Sesión del Dispositivo, limitados a su canal (complementa a ADR-0020, ADR-0033 y ADR-0038; amplía las rutas de U1 de E6) | Aceptado (U3, 2026-11-14; resuelve Q120) |
+| [0040](adr/0040-puerto-minimo-de-destinos-de-export-y-replica.md) | Puerto mínimo de Destinos de export y réplica, con sesión por Ejecución (complementa a ADR-0015; Q29) | Aceptado |
+| [0041](adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md) | Export en el PC ejecutado por el agente con la Sesión del Dispositivo (complementa a ADR-0019, ADR-0031 y ADR-0032; amplía las rutas de U1 de E6) | Aceptado (decisión del usuario del 2026-11-23; mecanismo propuesto por el agente) |
+| [0042](adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md) | Volcado de la base de datos sin secretos y reconstrucción del servidor desde un export (complementa a ADR-0019, ADR-0008 y ADR-0037; Q28) | Aceptado (también excluye los hashes de contraseña: decisión del usuario U1 en la revisión del PR #22, resuelve Q127) |

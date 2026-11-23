@@ -259,3 +259,39 @@ Las de §6, con estas precisiones ([app-android.md §4](app-android.md#4-orígen
 - `clientPath` sigue el formato Android de [backup.md §14.3](backup.md#143-formato-de-las-rutas-de-los-orígenes): la URI de un árbol SAF, la URI de un **documento SAF** (fichero suelto, decisión del usuario U3 del 2026-11-10), una ruta absoluta de carpeta o de fichero (acceso a todos los archivos) o el origen especial **`content://media/external/file`** («Cámara y galería»). El servidor y la PWA lo guardan **byte a byte**, sin decodificar ni normalizar la URI. En un fichero suelto, `path` es su nombre.
 - En el origen «Cámara y galería», `path` es `interno/<RELATIVE_PATH><DISPLAY_NAME>` o `sd-<volumen>/<RELATIVE_PATH><DISPLAY_NAME>`, y `mtime` tiene precisión de segundos (`DATE_MODIFIED` de MediaStore, enviado con `.000Z`).
 - La consulta periódica de Jobs sigue la periodicidad de WorkManager (15 min como mínimo); «Ejecutar ahora» desde la PWA llega en la siguiente consulta.
+
+## 10. Ampliaciones de E10
+
+> **Ampliado por E10** (2026-11-23; issues [0374](../../issues/10-export-disco/0374-abrir-a-la-sesion-device-los-destinos-y-volumenes-del-export.md), [0376](../../issues/10-export-disco/0376-abrir-ejecuciones-de-export-del-pc-con-inventario-filtrado.md) y [0377](../../issues/10-export-disco/0377-servir-el-contenido-del-export-al-agente-con-reautorizacion.md)). Export a un disco conectado al PC ([ADR-0041](../adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md)). **Aditivo** dentro de la versión 1, como §8: endpoints nuevos que un agente antiguo no llama y campos opcionales en `limits`. Lado servidor en [replication.md §10.2](replication.md#102-protocolo-del-agente-sesión-device); DTOs en `DeviceCloud.Contracts.Export.V1`.
+
+### 10.1 Rutas de la Sesión `Device`
+Con U1 de E6 (y su ampliación de E9), una Sesión `Device` puede usar además `/api/replication/device/*` y nada más de Replication (`/api/exports/*` → `403 session_kind_not_allowed`). Cabecera `DeviceCloud-Protocol: 1`; las demás Sesiones reciben `403 device_session_required`.
+
+| Método y ruta | Request | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/replication/device/targets` | `If-None-Match` | `200`/`304` `{targets: [{targetId, name, state, registrationId, marker?, profile: {versions, roots: [{nodeId, displayPath}]}, trigger, cron?, timeZoneId?, onConnectMinIntervalMinutes, verification: {mode, samplePercent, minFiles}, diskTrashDays, nameProfile?, diskIdentity?, runRequested}]}` con `ETag` | - |
+| `PUT /api/replication/device/volumes` | `{volumes: [{volumeKey, label?, fsType, fsUuid?, totalBytes, freeBytes, removable, marker?: {targetId, registrationId, status}}]}` (≤ 32) | `204` | `400 invalid_volumes` |
+| `POST /api/replication/device/targets/{id}/marker` | `{volumeKey, fsUuid?, fsType, totalBytes, nameProfile}` | `200` Destino `Active` | `404 target_not_found`, `409 target_not_pending` |
+| `POST /api/replication/device/runs` | `{targetId, trigger: manual\|on_connect\|scheduled, requestId}` | `202 {runId, state}` | `404 target_not_found`, `409 target_disabled`, `409 export_run_active` (con `runId`), `429 too_many_export_runs` |
+| `GET /api/replication/device/runs/{id}` | - | `200 {runId, targetId, state, endReason?, inventoryItemCount?, consistentAt?}` | `404 run_not_found` |
+| `GET /api/replication/device/runs/{id}/items` | `?cursor&limit` (≤ 1000) | `200 {items: [{seq, kind, nodeId, versionId?, pathSegments, sha256?, size?, sourceMTime?, isCurrent, placement}], nextCursor}` | `404 run_not_found`, `409 export_run_not_ready`, `409 export_run_not_active`, `400 invalid_cursor` |
+| `GET /api/replication/device/runs/{id}/content/{versionId}` | `Range` opcional | `200`/`206` `application/octet-stream`, `ETag: "sha256:<hex>"` | `404 content_not_in_inventory`, `404 version_not_found` (sin `read`/`history` o purgada), `416`, `429 too_many_downloads`, `429 rate_limited`, `500 blob_missing` |
+| `POST /api/replication/device/runs/{id}/progress` | `{filesWritten, bytesWritten, filesSkipped}` | `204` | `409 export_run_not_active` |
+| `POST /api/replication/device/runs/{id}/issues` | `{batchId, issues: [{code, severity, relativePath?, versionId?}]}` (≤ 200) | `204` | `409 export_run_not_active` |
+| `POST /api/replication/device/runs/{id}/complete` | `{state: completed\|completed_with_errors\|failed\|interrupted, endReason?, stats, verification, diskFreeBytes, diskTotalBytes}` | `200` informe | `409 export_run_not_active` |
+| `POST /api/replication/device/runs/{id}/cancel` | `{reason}` | `200` | `409 export_run_not_active` |
+
+- `pathSegments` llega sin codificar (nombres de Storage); el agente aplica el perfil de nombres del disco ([replication.md §5.4](replication.md#54-nombres-y-rutas-en-el-disco)). Los antepasados que el usuario no puede leer ya vienen recortados (`Compartido/…`).
+- **Límites** (**propuestas locales**): `targets`, `volumes`, `marker`, `runs`, `items`, `progress`, `issues`, `complete` y `cancel` cuentan en las 60 peticiones por minuto de `/api/backup/*`; el contenido, en `exportContentRequestsPerMinute` (600) con como mucho `maxConcurrentExportDownloads` (4) a la vez. `GET /api/backup/protocol` los publica en `limits` (aditivo).
+
+### 10.2 Códigos nuevos
+
+| Código | HTTP | Qué hace el agente |
+|---|---|---|
+| `target_not_found` | 404 | Olvidar el Destino (lo quitaron o es de otro Dispositivo) |
+| `target_disabled` / `target_not_pending` | 409 | No exportar; esperar a la siguiente consulta |
+| `export_run_active` | 409 | Seguir con la Ejecución activa que indica la respuesta si es suya; si no, esperar |
+| `export_run_not_ready` | 409 | Esperar el inventario (consultar cada 10 s) |
+| `export_run_not_active` | 409 | Parar: la Ejecución terminó (cancelada desde la PWA, interrumpida por inactividad) |
+| `content_not_in_inventory` | 404 | Error del agente: pidió algo fuera del inventario |
+| `too_many_export_runs` | 429 | Esperar `Retry-After` |

@@ -893,3 +893,12 @@ En `Backup.Application` ([approvals.md §3.2](approvals.md#32-operaciones-aproba
   - `ListPendingMassDeletionsAsync(createdAfter)` → `(PendingDeletionId, JobId, DeviceId, UserId, FileCount, CreatedAt, ExpiresAt)`;
   - `ListOverdueJobsAsync(overdueAfter)` → `(JobId, DeviceId, UserId, OverdueSince)`.
   Los avisos de Ejecuciones terminadas no se reconcilian. La publicación de los eventos de §8.1 no cambia (sigue siendo como mucho una vez, N8).
+
+## 19. Ampliaciones de E10
+
+> **Ampliado por E10** (2026-11-23; issues [0367](../../issues/10-export-disco/0367-limitar-el-export-para-que-no-degrade-los-backups.md), [0398](../../issues/10-export-disco/0398-reiniciar-backup-ingest-notifications-replication-y-storage-tras-restaurar.md), [0374](../../issues/10-export-disco/0374-abrir-a-la-sesion-device-los-destinos-y-volumenes-del-export.md) y [0388](../../issues/10-export-disco/0388-anadir-el-export-al-panel-de-salud.md)). Cambios aditivos; los Jobs, las Ejecuciones de backup y el protocolo de backup no cambian.
+
+- **Panel de salud** (§14.2: «E10 añade sus errores»): la PWA compone una sección «Export a disco» con `GET /api/admin/health/replication` ([replication.md §12.3](replication.md#123-panel-de-salud)), que expone Replication con su propia fachada; Backup no la agrega **(decisión local: sin módulo de salud, como en E5)**.
+- **Prioridad de los backups** (decisión del usuario: un export enorme no puede degradar los backups): consulta nueva en `IBackupQueries`, `CountActiveUploadingRunsAsync()` → número de Ejecuciones en `Uploading`; Replication baja su velocidad de lectura mientras sea mayor que cero ([replication.md §9.8](replication.md#98-prioridad-y-límites-dos)).
+- **Protocolo**: las rutas del export del agente (`/api/replication/device/*`) son de Replication pero comparten la política `DeviceSession`, la cabecera `DeviceCloud-Protocol` y el limitador de 0126 (partición nueva `ExportContentRequestsPerMinute`); `GET /api/backup/protocol` publica sus límites en `limits` (`exportContentRequestsPerMinute`, `maxConcurrentExportDownloads`, aditivo). Contrato en [protocolo-backup.md §10](protocolo-backup.md#10-ampliaciones-de-e10).
+- **Reconstrucción** (ADR-0042): paso de reinicio (orden 30) que pasa las Ejecuciones `Planning` y `Uploading` a `Abandoned` con `EndReason = server_restored`, libera sus reservas de cuota y deja las `PendingDeletion` `Pending` como están (el usuario las confirma o rechaza al volver). Backup no tiene tablas con secretos; `ClientPath` viaja en el volcado como dato del usuario.

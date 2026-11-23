@@ -1182,3 +1182,47 @@ Los tamaños máximos de `read_text` (por tramo) y `write_file` son ajustes del 
 ### 15.3 Cuotas
 
 - `QuotaThresholdReached` no cambia. Notifications resuelve el destinatario: ámbito `User`, ese usuario; ámbito `Space`, el propietario actual del Espacio, con `IStorageQueries` (nombre y nodo raíz del Espacio para el enlace). Si la fachada no tiene ya esa consulta, se añade `GetSpaceSummaryAsync(spaceId)` → `(OwnerUserId, Name, RootNodeId, State)` (aditivo).
+
+## 16. Ampliaciones de E10
+
+> **Ampliado por E10** (2026-11-23; issues [0356](../../issues/10-export-disco/0356-exponer-en-storage-las-lecturas-del-export.md), [0371](../../issues/10-export-disco/0371-importar-los-blobs-del-export-y-reconciliar-los-que-falten.md) y [0398](../../issues/10-export-disco/0398-reiniciar-backup-ingest-notifications-replication-y-storage-tras-restaurar.md)). Replication ([replication.md](replication.md)) recorre el árbol y lee Blobs para el export a disco y reconstruye el índice al restaurar. Cambios aditivos; la API REST de Storage no cambia.
+
+### 16.1 Lecturas del export
+
+Fachada nueva en `DeviceCloud.Storage.Contracts`, **sin principal**: la usa solo Replication (test de arquitectura: ningún otro módulo la referencia), que decide antes quién puede exportar ([replication.md §6](replication.md#6-casos-de-uso)) y, en los Destinos de un PC, filtra con `AuthorizeManyAsUserAsync` de Authorization.
+
+```csharp
+public interface IStorageExportReads
+{
+    // Abre una transacción REPEATABLE READ de solo lectura y, si se pide, exporta su instantánea (pg_export_snapshot)
+    // para que pg_dump use la misma. La transacción vive hasta Dispose (como mucho InventoryMaxDuration).
+    Task<IExportSnapshot> BeginSnapshotAsync(bool exportSnapshotId, CancellationToken ct);
+    // IExportSnapshot: SnapshotId?, TakenAt, IAsyncDisposable
+
+    // Recorre por niveles (como el ZIP de §12.5) los Espacios Active (roots null = todos) o los subárboles de roots,
+    // dentro de la instantánea. Por cada carpeta pide al filtro (si lo hay) qué hijos se pueden leer antes de bajar.
+    IAsyncEnumerable<ExportInventoryEntry> ReadInventoryAsync(IExportSnapshot snapshot, ExportInventoryRequest request, CancellationToken ct);
+    // ExportInventoryRequest(Roots?, IncludeNonCurrentVersions, IncludeTrashed, IExportReadFilter? Filter)
+    // ExportInventoryEntry(Kind{Folder|File|Version}, NodeId, SpaceId, SpaceName, PathSegments, VersionId?, Sha256?, Size?,
+    //                      SourceMTime?, UploadedAt?, IsCurrent, Trashed)
+
+    Task<BlobReadResult> OpenBlobAsync(string sha256, long offset, CancellationToken ct);   // Found(stream, size) | Missing
+}
+```
+
+- El inventario solo lleva lo que tiene una Versión cuyo Blob está `Present`; los Nodos en la papelera solo con `IncludeTrashed` (Versiones al CAS del disco).
+- `OpenBlobAsync` usa `IBlobStore.OpenReadAsync` con rangos; un Blob que falta se registra como `blob_missing` (§6.9).
+- **Sin retención en el GC** (decisión del usuario, E10; [Q45](../research/04-handoff-especificador.md#preguntas-abiertas)): Replication **no** implementa `IBlobHoldProvider`; §6.9 no cambia. La gracia del GC (7 días) es mayor que la duración máxima de una Ejecución de export (72 h).
+- Los eventos de §7.1 que la tabla atribuía a E10 (`NodeMoved`, `FileVersionCreated`…) **no** se consumen: el export compara su inventario con el manifiesto del disco en cada Ejecución. Replication solo consume `SpaceDeleted` y `NodePurged` para quitar raíces de los perfiles **(decisión local)**.
+
+### 16.2 Volcado
+
+Storage no tiene tablas con secretos: no aporta exclusiones al catálogo de ADR-0042. Las miniaturas y sus tareas viajan en el volcado aunque sus Blobs no viajen al disco: la reconstrucción las reencola (§16.3).
+
+### 16.3 Reconstrucción
+
+Fachada nueva `IStorageDisasterRecovery` en `Storage.Contracts`, que solo usa el comando `restore-from-export` ([replication.md §8](replication.md#8-reconstrucción-del-servidor)):
+- `ListPresentBlobsAsync(cursor)`: hashes y tamaños de los Blobs `Present` del índice restaurado.
+- `ImportBlobAsync(sha256, stream, size)`: `IBlobStore.PutAsync` comprobando el hash (`HashMismatch` si no coincide).
+- `ReconcileMissingBlobsAsync(IReadOnlySet<string> missing)`: borra las Versiones cuyo Blob falta (si era la actual, pasa a serlo la de clave mayor restante, §2.4; un `File` sin Versiones se purga, como en la papelera), borra las filas `Thumbnail` sin Blob y deja su `ThumbnailTask` en `Pending`, borra del índice los Blobs sin contenido y recalcula `UsageCounter` (`RecomputeUsage`). Devuelve los recuentos para el informe. Sin eventos `FileVersionPurged` (no hay consumidores que tengan que reaccionar en un servidor recién reconstruido) **(decisión local)**.
+- Paso de reinicio (`IPostRestoreStep`): reencola las tareas de miniaturas de las Versiones actuales de imágenes que no tengan las suyas.

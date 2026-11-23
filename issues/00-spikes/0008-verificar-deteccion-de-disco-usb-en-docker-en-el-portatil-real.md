@@ -57,6 +57,7 @@ Escenario: spike fallido o inconcluyente
 
 ## Notas de diseño
 - Si Docker es rootless, la propagación puede no ser posible: documentar la alternativa (servicio systemd que monte en una ruta fija).
+- **Propuesta de E10** (revisión del PR #22, U3; no cambia el alcance de este spike): si se puede, probar también a montar `/dev/disk/by-uuid` del host **en solo lectura** dentro del contenedor y anotar si el servidor obtiene así el UUID del sistema de ficheros de cada disco. Mientras no haya UUID, los Destinos del servidor usan la identidad de reserva (tipo y tamaño) y no tienen disparo «al conectar» ([replication.md §9.1](../../docs/modules/replication.md#91-detección-de-discos-en-el-servidor-a-revisar-con-s4), 0360).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

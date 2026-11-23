@@ -957,3 +957,36 @@ Aditivas en `IIdentityQueries` (issues [0319](../../issues/09-notificaciones/031
 | `GetSessionStateAsync(sessionId)` | `(Active, RevokedAt?)` | Web Push: no enviar a una Sesión cerrada, salvo los avisos de seguridad creados antes de cerrarse (N7) |
 
 - Para la primera, `Device` gana las columnas `RelinkRequiredAt` y `RelinkRequiredReason` (`reuse_detected`, `released_by_agent`, `forced_by_owner`), que se fijan en la misma transacción que la transición y se limpian al revincular **(decisión local)**.
+
+## 17. Ampliaciones de E10
+
+> **Ampliado por E10** (2026-11-23; issues [0358](../../issues/10-export-disco/0358-ampliar-la-reautenticacion-con-el-proposito-export-dump.md), [0359](../../issues/10-export-disco/0359-catalogar-las-tablas-con-secretos-y-excluirlas-del-volcado.md) y [0372](../../issues/10-export-disco/0372-definir-los-pasos-de-reinicio-y-reiniciar-identity-y-approvals.md)). Aplica la decisión del usuario sobre [Q28](../research/04-handoff-especificador.md#preguntas-abiertas) (§9: «E10 decide si el volcado excluye o cifra esas tablas»), registrada en [ADR-0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md). Cambios aditivos.
+
+### 17.1 Tablas de Identity en el volcado
+
+Identity aporta con `IDumpExclusionContribution` ([replication.md §3.3](replication.md#33-fachadas-públicas-devicecloudreplicationcontracts)):
+
+| Tabla | Decisión |
+|---|---|
+| Anillo de Data Protection y claves de firma y cifrado de OpenIddict (0022) | **Excluidas** (decisión del usuario). Se regeneran en el primer arranque del servidor reconstruido |
+| `oidc_tokens`, `oidc_authorizations` | **Excluidas**: Sesiones y refresh tokens no sobreviven a la reconstrucción |
+| `DeviceLinkCode` | **Excluida**: hash de un código corto, invertible por fuerza bruta |
+| `ReauthenticationProof` | **Excluida**: vida de 5 minutos |
+| `UserCredential`, **todos los `Kind`** (Argon2id; `Totp` y `Passkey` reservados) | **Excluida** (decisión del usuario U1, revisión del PR #22, resuelve [Q127](../research/04-handoff-especificador.md#preguntas-abiertas)). Un TOTP futuro sería un secreto compartido: queda excluido con el resto |
+| `LoginLockout` | **Excluida**: estado transitorio, con direcciones de origen |
+| `Token` (`SecretHash`, `Prefix`), `Invitation` (`TokenHash`), `oidc_applications` (`ClientSecret`) | **Incluidas, con esas columnas en la lista explícita de permitidas**: solo guardan hashes de secretos de 256 bits (o PBKDF2 de ellos); se revocan o invalidan al restaurar |
+| `User`, `Device`, `ClientGrant`, `Installation` | Incluidas (sin columnas sensibles). `Device.CredentialId` apunta a una Sesión de `oidc_authorizations` (excluida): es una **referencia resuelta** por el paso de reinicio, que la pone a `null` |
+
+### 17.2 Reinicio tras reconstruir
+
+Paso `IPostRestoreStep` de Identity (orden 10, issue 0372), idempotente y en una transacción:
+- Todos los `Token` sin `RevokedAt` → revocados con `RevokedByUserId` nulo y motivo `restored_from_export` en la auditoría.
+- Todos los `Device` no revocados → `CredentialId = null` (estado `RelinkRequired`) con `RelinkRequiredAt = ahora` y `RelinkRequiredReason = restored_from_export` (valor nuevo). No publica `DeviceRelinkRequired` uno a uno: la reconciliación de Notifications (`ListDevicesInRelinkRequiredAsync`, §16.2) crea los avisos `device.relink_required` **(decisión local)**. El dueño revincula sobre el mismo `Device` (Q34) desde la PWA.
+- `Invitation` vigentes → `InvalidatedAt = ahora`; los usuarios `PendingActivation` necesitan una Invitación nueva.
+- Las concesiones de cliente (`ClientGrant`) se conservan: el cliente vuelve a pedir consentimiento solo si cambia de alcance; sus Sesiones ya no existen.
+- **Contraseñas** (U1): ningún usuario tiene `UserCredential` tras restaurar, así que nadie inicia sesión con contraseña. Los usuarios `Active` siguen `Active` (no pasan a `PendingActivation`: conservan su rol, sus Espacios y su auditoría). El superadmin ejecuta `identity recover --user <superadmin>` en el contenedor (§9, 0040), que emite un enlace de restablecimiento aunque no haya credencial, fija su contraseña y emite desde la PWA Invitaciones `PasswordReset` al resto (las mismas de E1; el aviso `security.password_reset` les llega por la reconciliación de E9) **(decisión local: sin pantalla nueva; la PWA de administración de usuarios ya permite emitirlas)**.
+- Auditoría `identity.restore.reset` con los recuentos.
+
+### 17.3 Reautenticación para el volcado
+
+ADR-0037 define el propósito `approval`. E10 añade **`export_dump`** ([ADR-0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md), punto 6): `POST /api/auth/reauthenticate {password, purpose: "export_dump", targetId}` con las mismas reglas (solo Sesión `Pwa` con `Authorization: Bearer`, Argon2id, bloqueo de E1, límite de peticiones, prueba `dc_rp_` de 5 minutos y un solo uso). `targetId` es el Destino o, al registrarlo, el candidato. Replication la consume con `IReauthenticationVerifier.ConsumeAsync(principal, "export_dump", targetId, proof)`. Un propósito desconocido → `400 invalid_purpose`.

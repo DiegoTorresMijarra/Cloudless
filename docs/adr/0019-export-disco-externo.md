@@ -1,6 +1,6 @@
 # ADR-0019: Export a disco externo (PC o servidor) para recuperación ante desastre
 
-- Estado: Propuesto
+- Estado: Aceptado
 - Fecha: 2026-11-04
 
 ## Contexto y problema

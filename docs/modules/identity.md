@@ -1,6 +1,6 @@
 # Módulo Identity
 
-Épica: **E1 Identidad** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0008](../adr/0008-identidad-puerto-openiddict.md), [0009](../adr/0009-servidor-mcp.md), [0017](../adr/0017-estrategia-testing.md), [0018](../adr/0018-exposicion-red.md) · Issues: [01-identidad](../../issues/README.md#e1-identidad-01-identidad)
+Épica: **E1 Identidad** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0008](../adr/0008-identidad-puerto-openiddict.md), [0009](../adr/0009-servidor-mcp.md), [0017](../adr/0017-estrategia-testing.md), [0018](../adr/0018-exposicion-red.md), [0046](../adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md) · Issues: [01-identidad](../../issues/README.md#e1-identidad-01-identidad)
 
 > Este documento es el contrato del módulo para la épica E1. Las decisiones que no salen de los ADRs ni de las decisiones del usuario están marcadas como **(decisión local)** y se listan en el PR. Las dudas abiertas enlazan a la tabla de [04-handoff-especificador.md](../research/04-handoff-especificador.md#preguntas-abiertas).
 
@@ -581,7 +581,7 @@ Expuestos por `IIdentitySettings`, leídos de configuración (sección `Identity
 - **Riesgo residual del cambio de contraseña (B1 de la revisión de E1)**: si falla la revocación tras cambiar la propia contraseña (`500 session_revocation_failed`), las demás Sesiones `Pwa` y `OAuthClient` del usuario **siguen vivas** hasta que el usuario las cierre desde la cuenta (la PWA se lo ofrece) o caduquen. Se acepta porque la contraseña ya está cambiada, el fallo se audita (`identity.session.revocation_failed`) y regenerar el `SecurityStamp` cerraría también la Sesión actual.
 - **Transporte**: TLS fuera de la LAN (ADR-0018); cabeceras `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` en respuestas con secretos.
 - **Logs**: nunca contraseñas, tokens, códigos, enlaces de Invitación ni cabeceras `Authorization` (refuerza la convención de 0011). Hay un test que lo comprueba (issue 0039). Única excepción, por diseño: el código de instalación de §6.2, que se escribe en la salida estándar (no por `ILogger`) solo mientras el primer arranque está pendiente.
-- **Claves de firma y cifrado de OpenIddict y anillo de Data Protection**: se generan en el primer arranque y se guardan en PostgreSQL (las claves de OpenIddict, protegidas con Data Protection; el anillo, con `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore`, dependencia aprobada). Decisión del usuario en [Q28](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; E10 decide si el dump de BD del export (ADR-0019) excluye o cifra esas tablas.
+- **Claves de firma y cifrado de OpenIddict y anillo de Data Protection**: se generan en el primer arranque y se guardan en PostgreSQL (las claves de OpenIddict, protegidas con Data Protection; el anillo, con `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore`, dependencia aprobada). Decisión del usuario en [Q28](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; E10 las excluye del volcado ([ADR-0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md), §17). **El anillo se cifra en reposo con un certificado de la instalación** (`ProtectKeysWithCertificate`), montado como secreto fuera del volumen de PostgreSQL; sin él, o con otro, el Host no arranca (decisión del usuario en [Q133](../research/04-handoff-especificador.md#preguntas-abiertas), [ADR-0046](../adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md); detalle en §19).
 - **Segundo factor**: no en E1. `UserCredential.Kind` y el flujo de login (que devuelve un `GrantDecision`) permiten añadir un paso adicional sin romper el contrato.
 
 ## 10. API REST
@@ -969,6 +969,7 @@ Identity aporta con `IDumpExclusionContribution` ([replication.md §3.3](replica
 | Tabla | Decisión |
 |---|---|
 | Anillo de Data Protection y claves de firma y cifrado de OpenIddict (0022) | **Excluidas** (decisión del usuario). Se regeneran en el primer arranque del servidor reconstruido |
+| Certificado del anillo ([ADR-0046](../adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md), Q133) | **No es una tabla**: está fuera de la base de datos y del volumen, montado como secreto; nunca va al volcado, a los exports ni a la réplica (nota de referencia, §19.6). El servidor reconstruido genera el suyo al instalarse |
 | `oidc_tokens`, `oidc_authorizations` | **Excluidas**: Sesiones y refresh tokens no sobreviven a la reconstrucción |
 | `DeviceLinkCode` | **Excluida**: hash de un código corto, invertible por fuerza bruta |
 | `ReauthenticationProof` | **Excluida**: vida de 5 minutos |
@@ -1006,3 +1007,84 @@ Identity no añade tablas al catálogo de exclusiones en E11 ni cambia su paso d
 ### 18.3 Nombre de aplicación fijo de Data Protection
 
 **Nota de cambio** (revisión del PR #23; afecta también a E1 y a E9): el anillo de Data Protection se configura con `SetApplicationName("DeviceCloud")` **fijo**. Sin él, el aislamiento por defecto depende de la ruta de la aplicación, y mover el contenedor o cambiar su ruta de instalación dejaría ilegibles todos los secretos protegidos: las claves de OpenIddict y las cookies (E1, 0022), los secretos de los webhooks y las claves VAPID (E9) y la clave maestra y las credenciales de la réplica (E11, que entonces marcaría sus Destinos `Disabled(secrets_unreadable)`). Lo aplica la configuración de Data Protection de Identity; 0405 lo comprueba con un test que cambia la ruta de contenido y relee un secreto.
+
+## 19. Cifrado del anillo en reposo (Q133)
+
+> **Ampliado por la resolución de [Q133](../research/04-handoff-especificador.md#preguntas-abiertas)** (2026-11-23, decisión del usuario; [ADR-0046](../adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md)). Issues [0022](../../issues/01-identidad/0022-configurar-openiddict-como-servidor-de-autorizacion.md) (cifrado y fallo si falta el certificado), [0448](../../issues/01-identidad/0448-generar-el-certificado-del-anillo-en-la-instalacion-y-comprobarlo-al-arrancar.md) (generación, montaje, comprobación del anillo y rotación), [0449](../../issues/11-replica/0449-regenerar-las-claves-tras-perder-el-certificado-del-anillo.md) (certificado perdido) y [0450](../../issues/11-replica/0450-probar-el-robo-de-la-base-de-datos-y-que-el-certificado-no-se-exporta.md) (robo de la base de datos y exclusión del certificado). Cambia la configuración de Data Protection de E1; los contratos de los módulos no cambian. Cifras: **propuesta local**.
+
+### 19.1 Configuración
+
+`AddDataProtection().SetApplicationName("DeviceCloud").PersistKeysToDbContext<…>().ProtectKeysWithCertificate(actual).UnprotectKeysWithAnyCertificate(actual, anteriores…)`, en el adaptador `DeviceCloud.Adapters.Identity.OpenIddict`. El actual también va en la lista de descifrado para no depender del almacén X509 del contenedor (ADR-0046, punto 1).
+
+| Ajuste | Por defecto | Notas |
+|---|---|---|
+| `DataProtection:CertificatePath` | `/run/secrets/dataprotection_cert` | PFX con clave privada, sin contraseña (ADR-0046, punto 2). Obligatorio en todos los entornos; los tests generan uno efímero |
+| `DataProtection:PreviousCertificatePaths` | vacía | Certificados anteriores, solo para descifrar (rotación, §19.4) |
+
+Certificado (propuesta local): autofirmado, RSA de 3072 bits, `CN=DeviceCloud Data Protection`, uso `KeyEncipherment`, 100 años de validez.
+
+### 19.2 Instalación
+
+`deploy/init-secrets.sh` ejecuta una vez, antes del primer `docker compose up`, el comando del contenedor `devicecloud-server keyring create-certificate --out /out/dataprotection.pfx` con `deploy/secrets/` montado en `/out`:
+- crea el PFX con `CertificateRequest` y no sobrescribe uno existente (`certificate_exists`, código distinto de 0);
+- imprime la huella SHA-1 y la SHA-256 del fichero y recomienda guardar una copia fuera del servidor (gestor de contraseñas o soporte cifrado, nunca junto a los discos de export ni en la nube de la réplica).
+
+El compose monta `deploy/secrets/dataprotection.pfx` como el secreto `dataprotection_cert`, de solo lectura y fuera del volumen `postgres-data`. `deploy/secrets/` está en `.gitignore`. Lo especifica 0448 y lo documenta en `deploy/README.md`.
+
+### 19.3 Comprobaciones al arrancar
+
+Antes de arrancar los servicios alojados y antes de que nada llame a Data Protection (de modo que no se cree ninguna clave), el Host comprueba lo siguiente. Si algo falla, **no arranca**: código de salida distinto de 0 y un mensaje en la salida de error con el código, las huellas implicadas y el enlace a la guía. Nunca regenera en silencio.
+
+| Comprobación | Código | Issue |
+|---|---|---|
+| El certificado actual existe, se lee, es RSA y tiene clave privada (también cada anterior) | `certificate_missing`, `certificate_invalid` | 0022 |
+| Toda clave del anillo está cifrada con `CertificateXmlEncryptor` | `key_ring_unencrypted_key` | 0448 |
+| La huella de cada clave está entre los certificados montados y la clave se descifra (se fuerza el descriptor de cada `IKey`) | `key_ring_certificate_mismatch` | 0448 |
+| El anillo no está vacío si hay claves de OpenIddict guardadas | `key_ring_missing` | 0448 |
+
+Al arrancar bien, el log (no la auditoría) registra la huella y la caducidad del actual y avisa de cada anterior que ya no usa ninguna clave.
+
+### 19.4 Caducidad y rotación
+
+- Un certificado caducado sigue cifrando y descifrando (`CertificateXmlEncryptor` no comprueba fechas ni cadena). 0448 lo prueba. No hay aviso de caducidad.
+- La rotación es manual (ADR-0046, punto 7):
+  - se genera otro certificado con `keyring create-certificate`, se monta como actual y el anterior pasa a `PreviousCertificatePaths`;
+  - las claves nuevas se cifran con el actual y las antiguas siguen cifradas con el anterior;
+  - el anterior se conserva mientras alguna clave lo use, en la práctica siempre. Retirarlo es perderlo (§19.5).
+
+### 19.5 Certificado perdido
+
+Procedimiento (0449; guía en `deploy/README.md`):
+1. Generar un certificado nuevo y montarlo.
+2. Ejecutar `devicecloud-server keyring reset --lost-certificate`:
+   - comprueba que el anillo no se descifra (`key_ring_readable` si se descifra);
+   - vacía las tablas del catálogo de exclusiones de ADR-0042 salvo `UserCredential` y `LoginLockout`;
+   - ejecuta los pasos de reinicio con el origen `KeyRingReset`;
+   - es reanudable;
+   - audita `identity.keyring.reset` con los recuentos.
+3. Arrancar.
+
+Para Identity, el paso de reinicio de §17.2 se aplica igual, con el motivo `key_ring_reset` en lugar de `restored_from_export`:
+- Tokens revocados;
+- Dispositivos en `RelinkRequired` (`RelinkRequiredReason = key_ring_reset`, valor nuevo);
+- Invitaciones vigentes invalidadas.
+
+Las Sesiones y los refresh tokens desaparecen con `oidc_tokens` y `oidc_authorizations`, y las claves de OpenIddict se regeneran al arrancar. Los usuarios **conservan su contraseña** y entran sin `identity recover`.
+
+### 19.6 Volcado, exports y réplica
+
+El certificado no está en ninguna tabla: el anillo solo guarda, en cada clave cifrada, la parte pública y la huella, y está excluido del volcado. La clasificación de secretos de ADR-0042 (§17.1 y [replication.md §7.2](replication.md#72-cómo)) lleva una nota de referencia «Certificado del anillo: fuera de la base de datos y del volumen; nunca se exporta». No es una entrada de `IDumpExclusionContribution`, porque no hay tabla que excluir. El código del export y de la réplica no lee `/run/secrets`. Un servidor reconstruido desde un export o desde la réplica genera su propio certificado al instalarse; no necesita el antiguo.
+
+### 19.7 Riesgo residual
+
+El robo del host entero con el disco sin cifrar, o `root` en el host en marcha, da la base de datos y el certificado juntos. La mitigación sigue siendo el cifrado del disco del host (LUKS, [ADR-0014](../adr/0014-cifrado.md)).
+
+### 19.8 Tests (ADR-0017)
+
+| Capa | Qué se prueba | Issue |
+|---|---|---|
+| Integración | Las filas del anillo en PostgreSQL llevan `encryptedSecret` y ningún `masterKey` en claro; reinicio con el mismo certificado; Host sin certificado o sin clave privada que no arranca; descifrado en un proceso nuevo con el certificado cargado de un fichero | 0022 |
+| Integración | Certificado equivocado, clave en claro y anillo vacío con claves de OpenIddict: no arranca y el anillo no cambia; certificado caducado que sigue descifrando; rotación con un anterior; comando de generación que no sobrescribe | 0448 |
+| Integración | `keyring reset` y sus efectos en todos los módulos, reanudación y negativa con el anillo legible | 0449 |
+| Seguridad | Copia de la base de datos entera en un servidor con otro certificado; certificado ausente del volcado, del export y de la réplica | 0450 |
+| Configuración | `KeyManagementOptions.XmlEncryptor` es un `CertificateXmlEncryptor` en el Host compuesto | 0022 |

@@ -8,7 +8,7 @@ Vamos a **implementar** la épica **E11 Réplica** de Device Cloud. No uses el a
 
 ## Objetivo
 
-Implementar los issues de `issues/11-replica/` (0399–0447) siguiendo `docs/modules/replication.md` §18 y las secciones «Ampliaciones de E11» de `storage.md` (§17), `identity.md` (§18), `notifications.md` (§18), `mcp.md` (§15), `approvals.md` (§16), `pwa.md` (§19), `settings.md` (§16) y `backup.md` (§20). Eso incluye:
+Implementar los issues de `issues/11-replica/` (0399–0447, y 0449–0450, añadidos al resolver Q133) siguiendo `docs/modules/replication.md` §18 y las secciones «Ampliaciones de E11» de `storage.md` (§17), `identity.md` (§18), `notifications.md` (§18), `mcp.md` (§15), `approvals.md` (§16), `pwa.md` (§19), `settings.md` (§16) y `backup.md` (§20). Eso incluye:
 - la réplica **cifrada** a S3, con la clave maestra y el kit de recuperación;
 - el adaptador S3 genérico y su suite de contrato contra el motor local;
 - el estado de réplica en el servidor, los vínculos con pauta, el manifiesto cifrado, la papelera remota y Object Lock;
@@ -30,13 +30,13 @@ Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por 
    - el GC de Storage (0063, 0064).
 
    Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de otras épicas en esta sesión (una épica por PR).
-2. **Preguntas de E11**: Q129–Q132 están resueltas (revisión del PR #23); **Q133** (proteger el anillo de Data Protection en reposo) sigue abierta: comprueba en `docs/research/04-handoff-especificador.md` si ya tiene respuesta; si no, aplica la opción provisional (tabla del final) y avísame.
+2. **Preguntas de E11**: Q129–Q132 están resueltas (revisión del PR #23). **Q133** (proteger el anillo de Data Protection en reposo) también está resuelta: el anillo se cifra con un certificado de la instalación ([ADR-0046](../adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md)). Lo hacen 0022 y 0448 de E1, y E11 añade la fase J (0449, 0450).
 3. **Spike S1**: comprueba si 0001 y 0002 tienen resultado. 0001 crea el proyecto `tests/Contracts` (ya lo pedía E10). **0411** (suite del adaptador S3 contra el motor elegido) no se cierra hasta que 0002 decida el motor. Mientras, puedes desarrollar y probar contra cualquiera de los dos perfiles del compose (`seaweedfs`, `rustfs`). Lo que el motor no admita (por ejemplo Object Lock) se omite con `Skip` y su motivo, nunca en verde silencioso.
 4. **Sin proveedores reales**: ningún test ni comando de esta sesión se conecta a AWS, Backblaze B2, Wasabi ni Cloudflare R2 (decisión del usuario). Los perfiles quedan documentados sin probar.
 5. Lee, en este orden:
    - `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`;
    - `docs/modules/replication.md` entero (E10 y §18) y las secciones de E11 de los demás módulos;
-   - ADR-0002, ADR-0004, ADR-0005, **ADR-0014**, **ADR-0015**, ADR-0017, ADR-0024, ADR-0025, ADR-0035, ADR-0036, ADR-0037, ADR-0038, ADR-0040, ADR-0042, **ADR-0043**, **ADR-0044** y **ADR-0045**;
+   - ADR-0002, ADR-0004, ADR-0005, **ADR-0014**, **ADR-0015**, ADR-0017, ADR-0024, ADR-0025, ADR-0035, ADR-0036, ADR-0037, ADR-0038, ADR-0040, ADR-0042, **ADR-0043**, **ADR-0044**, **ADR-0045** y **ADR-0046**;
    - la plantilla `docs/templates/issue.md`;
    - los issues de la fase que vayas a implementar y los de otras épicas de los que dependen.
 6. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
@@ -56,6 +56,7 @@ La columna de prerrequisitos es el **cierre transitivo** de las dependencias dec
 | **G. Eventos, avisos, salud y MCP** | 0432–0436 | Lo anterior + **spikes 0003 y 0004 (S2, a través de E8)** y 0005. E0: 0014. E1: 0032, 0034, 0035, 0037, 0040 y 0135. E3: 0080, 0088 y 0089. E4: 0100–0103 y 0108–0127. E5: 0150. E6: 0182, 0184, 0185 y 0217. E8: 0259, 0261, 0262, 0264–0268, 0271–0275, 0280, 0287–0291, 0300, 0304 y 0305. E9: 0317–0320, 0322–0324 y 0346. E10: 0374–0376 y 0384–0388 |
 | **H. PWA** | 0437–0442 | Lo anterior + E5: 0152, 0153, 0167 y 0168. E8: 0292 y 0306. E9: 0329, 0331, 0335, 0336, 0338 y 0339. E10: 0389–0391 |
 | **I. Verificación** | 0443–0447 | Lo anterior + E3: 0090. E10: 0377 y 0396 |
+| **J. Certificado del anillo** (Q133, añadida después) | 0449–0450 | Lo anterior + E1: **0448** (sus dependencias, 0012, 0022 y 0040, ya están en las fases anteriores) |
 
 Comprobado con el mismo script:
 - todas las dependencias declaradas tienen número menor y existen;
@@ -81,10 +82,11 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - 0424 → 0425 → 0426: reconectar y conectar siempre reconcilian, y la reconexión usa el relevo de 0425.
 - 0426 antes que 0430: los pasos de reinicio de los Destinos S3 los necesita la reconstrucción.
 - 0434 antes que 0435 y 0436: las superficies de E10 solo para `LocalDisk` antes de añadir las de la réplica.
+- 0448 (E1) antes de la fase J. Hasta que exista, los tests usan el certificado efímero de 0022: el anillo va cifrado desde el principio.
 
 **Renumeración** (revisión del PR #23): el tramo 0413–0447 se renumeró al dividir issues; los números de este documento y de `issues/README.md` son los vigentes.
 
-**PRs**: si E1–E10 están completas, las fases A–I van en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E11 y con su lista de issues cerrados.
+**PRs**: si E1–E10 están completas (con 0448 de E1), las fases A–J van en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E11 y con su lista de issues cerrados.
 
 ## Reglas que aplican (de `CLAUDE.md`, ADR-0002, ADR-0025, ADR-0038 y ADR-0043 a ADR-0045)
 
@@ -147,7 +149,7 @@ El motor S3 local se levanta con Testcontainers (imagen del compose). Los tests 
 - `docs/modules/replication.md` §18 y las secciones de E11 al día con lo implementado; `issues/README.md` sin cambios de numeración.
 - Al cerrar la épica:
   - las suites de E1–E10 siguen en verde;
-  - 0411 (contrato contra el motor de S1), 0431 (reconstrucción desde la réplica), 0443 y 0444 (seguridad), 0445 (costes y límites) y 0446 (E2E) en verde.
+  - 0411 (contrato contra el motor de S1), 0431 (reconstrucción desde la réplica), 0443, 0444 y 0450 (seguridad), 0445 (costes y límites), 0446 (E2E) y 0449 (certificado perdido) en verde.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
 ## Preguntas que afectan a E11
@@ -158,7 +160,7 @@ El motor S3 local se levanta con Testcontainers (imagen del compose). Los tests 
 | Q130 (`http` para un S3 de casa) | **Resuelta**: solo `https`, también en la lista permitida de la réplica (0402, 0412) |
 | Q131 (`admin` y la réplica) | **Resuelta**: la acción `admin` sobre un Nodo no configura su réplica; solo el superadmin (0412, 0414) |
 | Q132 (quién restaura desde la réplica) | **Resuelta** (U3): `restore` + `read`; Nodos purgados con la regla conservadora; contenido siempre desde la réplica (0428, 0429, 0440) |
-| Q133 (anillo de Data Protection en reposo) | **Abierta**: provisional, no hacer nada en E11; el riesgo queda documentado (0443) |
+| Q133 (anillo de Data Protection en reposo) | **Resuelta** (cambia lo aplicado): anillo cifrado con el certificado de la instalación ([ADR-0046](../adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md); 0022 y 0448 de E1). En E11: 0405 y 0443 ajustados, 0449 (certificado perdido) y 0450 (robo de la base de datos y exclusión del certificado) |
 | Q29, Q45 (resueltas) | Aplicadas en ADR-0044: estado de réplica en el servidor y `IBlobHoldProvider` acotado |
 
 Si al implementar ves un problema, pregúntame antes de desviarte.

@@ -18,8 +18,11 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [setup/cloud-setup.sh](setup/cloud-setup.sh) | Setup script del entorno cloud de Claude Code |
 | [prompts/sesion-setup.md](prompts/sesion-setup.md) | Pasos manuales y prompt de la sesión de verificación del entorno |
 | [prompts/fase-0.md](prompts/fase-0.md) | Prompt de arranque de la Fase 0 (especificador) |
+| [prompts/implementacion-local-e0.md](prompts/implementacion-local-e0.md) | Prompt de la sesión local de implementación de lo pendiente de E0 (0011–0015 y 0099: orden por fases, qué espera a S1 y S4, comandos y definición de hecho) |
 | [prompts/epica-01.md](prompts/epica-01.md) | Prompt de arranque de la épica E1 Identidad (registro) |
+| [prompts/implementacion-local-e1.md](prompts/implementacion-local-e1.md) | Prompt de la sesión local de implementación de E1 (prerrequisitos por fases calculados por script, qué espera a S1 y S2, comandos y definición de hecho) |
 | [prompts/epica-02.md](prompts/epica-02.md) | Prompt de arranque de la épica E2 Almacenamiento (registro) |
+| [prompts/implementacion-local-e2.md](prompts/implementacion-local-e2.md) | Prompt de la sesión local de implementación de E2 (prerrequisitos por fases calculados por script, qué espera a S1, comandos y definición de hecho) |
 | [prompts/epica-03.md](prompts/epica-03.md) | Prompt de arranque de la épica E3 Autorización (registro) |
 | [prompts/implementacion-local-e3.md](prompts/implementacion-local-e3.md) | Prompt de la sesión local de implementación de E3 (prerrequisitos, orden por fases, comandos y definición de hecho) |
 | [prompts/epica-04.md](prompts/epica-04.md) | Prompt de arranque de la épica E4 Ingesta y protocolo de backup (registro) |

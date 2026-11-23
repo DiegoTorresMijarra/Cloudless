@@ -105,7 +105,7 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
   - el AWS SDK for .NET (`AWSSDK.S3`) solo en `DeviceCloud.Adapters.BlobStore.S3` (ADR-0005, 0047);
   - Testcontainers para PostgreSQL y para las imágenes del motor de Blobs del compose.
 
-  Para los tests de propiedades, la biblioteca que haya elegido E1 (CsCheck o FsCheck); si E1 no eligió ninguna, pregúntame.
+  Para los tests de propiedades, **CsCheck** (aprobada por el usuario el 2026-11-23); si E1 aún no la añadió al CPM, añádela solo en los proyectos de test.
 - **No anticipes cambios de épicas posteriores**: las notas de cambio de los issues de E2 dicen qué issue los aplica, y aquí se implementa lo que dicen sus escenarios:
   - `CommitVersion` sobre un `File` existente exige también `write` sobre él (D5): lo añade 0145 (E5), salvo que E5 ya esté implementado (nota de 0055);
   - `404` en lugar de `403` en lecturas sin `read` (Q90), filtrado de listados y migas (Q55), mover entre Espacios (Q38), búsqueda, tickets de descarga y ZIP: E5 (storage.md §12);
@@ -160,7 +160,7 @@ Todas las preguntas de la tabla del handoff que tocan E2 están resueltas y los 
 | Q45 (`IBlobHoldProvider`) | **Resuelta**: punto de extensión sin implementaciones en E2 (0063); la primera la añade E11 |
 | Q46 (semántica del puerto) | **Resuelta con condición**: la propuesta P1/P2 de 0001 hasta que S1 concluya (0046, 0057, 0063) |
 | Q47, Q48, Q67 (cuotas y eliminación) | **Resueltas**: el Espacio personal sin cuota propia, limitado por la del usuario; eliminar o reasignar el Espacio personal, solo el superadmin (0051, 0056, 0068, 0069) |
-| Biblioteca de tests de propiedades | La que elija E1 ([implementacion-local-e1.md](implementacion-local-e1.md)); E2 la usa en 0041, 0042, 0044 y 0064 |
+| Biblioteca de tests de propiedades | **CsCheck**, aprobada por el usuario el 2026-11-23 (ver [implementacion-local-e1.md](implementacion-local-e1.md)); E2 la usa en 0041, 0042, 0044 y 0064 |
 | E2 sin S1 (hueco) | Sin 0001 solo caben las fases A–C. Propuesta por defecto: cerrar un primer PR con A–C y esperar a 0001 para el resto, sin crear el proyecto `tests/Contracts` desde E2 |
 | ADR-0011 citado en 0054 (sustituido por ADR-0031) | No cambia el alcance de 0054: el `DeviceRoot` se crea al vincular, sea cual sea el agente |
 

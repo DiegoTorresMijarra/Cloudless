@@ -843,3 +843,33 @@ Task<NewReadersResult> GetNewReadersAsync(Guid nodeId, Guid destParentId, int ma
 - **Acotado**: como mucho `maxCandidates` (`Mcp:SharingDelta:MaxPrincipals`, 200); si hay más, `Truncated = true`. Una sola consulta de ACEs de la cadena (`GetSliceAsync`) y la evaluación en lote de 0094 con la caché por petición.
 - **Conservador**: ante cualquier duda (truncado, tiempo límite, `AuthorizationBusyException`), el llamante pide confirmación.
 - Lo implementa 0302.
+
+## 17. Ampliaciones de E10
+
+> **Ampliado por E10** (2026-11-23; issues [0357](../../issues/10-export-disco/0357-evaluar-permisos-como-el-usuario-sin-bases-privilegiadas.md), [0365](../../issues/10-export-disco/0365-confirmar-la-ejecucion-con-manifiesto-volcado-y-kit-de-recuperacion.md) y [0374](../../issues/10-export-disco/0374-abrir-a-la-sesion-device-los-destinos-y-volumenes-del-export.md)). El **algoritmo** de §5 no cambia y `IDeviceReachContributor` sigue sin implementaciones ([ADR-0041](../adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md)). Cambios aditivos.
+
+### 17.1 Evaluar como el usuario sin bases privilegiadas
+
+Decisión del usuario: el dueño de un PC exporta solo lo que puede leer, con el filtrado de E3 y E5, y **los admins no tienen un permiso especial de export**; las bases del superadmin solo valen en Sesión `Pwa` (ADR-0025). En `IAuthorizationQueries` (aditivo):
+
+```csharp
+// Evalúa action ∈ {read, history} como el usuario userId en una Sesión no interactiva: pasos 1, 2, 5, 7 y 8 de §5.1
+// (propiedad y ACL), sin los pasos 4 (Superadmin) y 6 (AdminAssignment) ni los filtros por tipo de principal.
+// Otra acción → ArgumentException. Usuario no Active → Denied(UserInactive).
+Task<AuthorizationDecision> AuthorizeAsUserAsync(Guid userId, string action, Guid nodeId, CancellationToken ct);
+Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsUserAsync(Guid userId, string action,
+                                                                               IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
+```
+
+- Es la misma evaluación que recibe hoy un Dispositivo de ese usuario **dentro** de sus `DeviceRoot` (§15), sin el filtro de alcance: el alcance lo comprueba Replication de forma explícita (Destino, Ejecución e inventario).
+- Solo la usa Replication (test de arquitectura). No audita `authorization.admin.access` ni `storage.superadmin.access` (no hay bases privilegiadas); las denegaciones las audita el llamante.
+- La evaluación en lote reutiliza la de 0094 con la caché por petición.
+
+### 17.2 ACL en el manifiesto del servidor
+
+Fachada nueva `IAuthorizationExportReads.ReadAclEntriesAsync(IReadOnlyCollection<Guid> spaceIds, string? cursor, int limit)` → `(NodeId, PrincipalType, PrincipalId, PrincipalName, Allow, Deny, InheritanceCut)`, sin principal: la usa solo Replication para el manifiesto de los Destinos del **servidor** (informativa; la ACL exacta viaja en el volcado). Los Destinos del PC no llevan ACL.
+
+### 17.3 Rutas y Sesión `Device`
+
+- **Ampliación de U1 de E6** (ADR-0041): la lista de rutas que admite una Sesión `Device` gana las de `/api/replication/device/*` ([replication.md §10.2](replication.md#102-protocolo-del-agente-sesión-device)). Las de `/api/exports/*` le responden `403 session_kind_not_allowed`, como las de Storage, Authorization y Notifications. La prueba de tabla de rutas de 0217 la amplía 0374.
+- Las tablas de Authorization no tienen secretos: no aporta exclusiones al volcado ni pasos de reinicio.

@@ -590,3 +590,38 @@ Configuración (sección `Notifications`), validada al arrancar; solo la lista p
 | [Q126](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U2, 2026-11-14): «Ocultar nombres» activado por defecto en los webhooks a destinos públicos y desactivado en Web Push, Android y destinos de la lista permitida (0329, 0338) |
 
 Dependencias de otras épicas: E1 (Sesiones, restablecimiento, revinculación, eventos de usuario), E2 (cuotas, mantenimiento), E3 (auditoría agregada), E4 (eventos de backup, política `DeviceSession`, mantenimiento), E5 (Settings, panel de salud, PWA base), E7 (plugin: tick, puente, canales y rutas de notificación) y E8 (Approvals). No espera a ningún spike salvo los que ya piden esas épicas.
+
+## 17. Ampliaciones de E10
+
+> **Ampliado por E10** (2026-11-23; issues [0359](../../issues/10-export-disco/0359-catalogar-las-tablas-con-secretos-y-excluirlas-del-volcado.md), [0372](../../issues/10-export-disco/0372-reiniciar-credenciales-y-estados-vivos-tras-restaurar.md) y [0387](../../issues/10-export-disco/0387-avisar-de-exports-fallidos-atrasados-y-discos-casi-llenos.md)). Decisión del usuario: se añaden al catálogo el export **fallido o con errores**, el export **programado atrasado** y el **disco casi lleno**; el éxito solo queda en el centro de avisos y en el informe. Cambios aditivos: nada de lo anterior cambia.
+
+### 17.1 Tipos nuevos
+
+| Tipo | Origen (evento de Replication) | Destinatario | Por defecto | Gravedad | Enlace |
+|---|---|---|---|---|---|
+| `export.run_failed` | `ExportRunFinished` con `Failed`, `CompletedWithErrors` o `Interrupted` (no con `Cancelled`) | Destino de un PC: el dueño del Dispositivo. Destino del servidor: los superadmins activos | Activado | `Warning` (`Critical` con `marker_mismatch` o `dump_failed`) | `export-run` |
+| `export.run_completed` | `ExportRunFinished` con `Completed` | Igual | Activado, **solo centro de avisos** (nunca sale por canales) | `Info` | `export-run` |
+| `export.overdue` | `ExportOverdue` | Igual | Activado | `Warning` | `export-target` |
+| `export.disk_low` | `ExportDiskLow` | Igual | Activado | `Warning` | `export-target` |
+
+- Los Destinos del servidor son de la instancia: sus avisos van a todos los superadmins activos, como los `system.*`, y nombran el disco (lo nombró un superadmin) sin datos de ficheros. Los del PC solo al dueño; el admin gestor no los recibe (Q123).
+- Un aviso de un Destino `Retired` ya no se crea; `ExportTargetRetired` cierra sus episodios.
+
+### 17.2 Plantillas y enlaces
+
+| Tipo | Título | Resumen |
+|---|---|---|
+| `export.run_failed` | «Export fallido» / «Export con errores» / «Export interrumpido» | «El export a {disco} falló: {motivo}» / «El export a {disco} terminó con {n} errores» / «El export a {disco} se interrumpió: {motivo}» |
+| `export.run_completed` | «Export completado» | «Export a {disco} completado: {n} ficheros escritos» |
+| `export.overdue` | «Export atrasado» | «El disco {disco} lleva {d} días sin conectarse para su export programado» |
+| `export.disk_low` | «Disco de export casi lleno» | «Al disco {disco} le quedan {libre} libres ({p} %)» |
+
+- `{disco}` es el nombre del Destino, saneado como `{canal}` (§7.2) y sustituido por «un disco» con «Ocultar nombres». `{motivo}` sale de un catálogo cerrado de `EndReason` (`disk_full` «disco lleno», `disk_disconnected` «disco desconectado», `marker_mismatch` «disco no reconocido», `dump_failed`, `dump_tool_too_old`, `unsupported_format`, `inactivity`, `max_duration`, `server_restarted`…). Nunca rutas ni nombres de ficheros.
+- Enlaces nuevos de la lista cerrada de §7.3: `export-target` → `/exports/{targetId}` y `export-run` → `/exports/runs/{runId}`. En el plugin Android, ambos van a `inbox` (sin pantallas de export en el APK) **(decisión local)**.
+- Agregación (§7.4): `export.run_failed` por Destino con `RenotifyAfter` de 24 h, y una Ejecución `Completed` del Destino cierra el grupo; `export.overdue` y `export.disk_low` por Destino y episodio, 24 h; `export.run_completed` por Destino, sin entregas.
+- **Reconciliación** (§7.5): recrea `export.run_failed` (Ejecuciones terminadas en la ventana), `export.overdue` y `export.disk_low` con `IReplicationQueries` ([replication.md §3.3](replication.md#33-fachadas-públicas-devicecloudreplicationcontracts)). `NoticeSource`: `export.run_failed:<runId>:<userId>`, `export.overdue:<targetId>:<overdueSince>:<userId>`, `export.disk_low:<targetId>:<diskLowSince>:<userId>`.
+
+### 17.3 Volcado y reconstrucción
+
+- Notifications aporta al catálogo de exclusiones de ADR-0042 `VapidKey`, `WebPushSubscription` y `WebhookChannel` (secretos protegidos con el anillo de Data Protection, que no viaja).
+- Paso de reinicio tras reconstruir (orden 50): los `NotificationChannel` de tipo `Webhook` pasan a `Disabled` con el motivo nuevo **`secret_unreadable`** (que §3.1 ya preveía para un anillo perdido) y el usuario los borra y vuelve a crear; los de tipo `WebPush` se borran (sus suscripciones no viajan; la PWA las vuelve a registrar al iniciar sesión, Q124); las entregas `Pending` pasan a `Dropped`. Las claves VAPID se generan en el primer arranque, como en una instalación nueva (0331). El centro de avisos y las preferencias se conservan.

@@ -36,6 +36,14 @@ Vocabulario del dominio. El agente especificador debe usar estos términos de fo
 | **Canal de avisos** | Destino de un usuario por el que salen sus avisos: Web Push de un navegador, el canal Android de un Dispositivo o un webhook (ntfy o JSON firmado con HMAC). Ver [ADR-0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md). |
 | **Centro de avisos** | Lista de avisos de un usuario en la PWA, con contador de no leídas e historial de 30 días. |
 | **Destino de réplica** | Configuración de una nube externa (S3, Drive, OneDrive…) a la que se replica un espacio o carpeta de forma programada. |
+| **Destino de export** | Disco externo registrado como Destino de tipo `LocalDisk`, conectado al servidor o a un PC con el agente, que se reconoce por su marcador. En el código, `ReplicationTarget`. Ver [replication.md](../modules/replication.md#términos-del-módulo) y [ADR-0019](../adr/0019-export-disco-externo.md). |
+| **Marcador** | Fichero `DeviceCloud-Export/.devicecloud-target.json` que escribe el registro de un Destino de export y que lo identifica al volver a conectar el disco. Sin secretos. |
+| **Perfil de export** | Alcance (servidor completo, Espacios o una selección de carpetas y ficheros), Versiones (solo la actual o también las anteriores) y volcado de la base de datos de un Destino de export; cada ejecución manual lo puede sobrescribir. |
+| **Ejecución de export** | Una pasada de export a un Destino: inventario, copia incremental, papelera del disco, verificación e informe. En el código, `ExportRun`. |
+| **Inventario** | Lista de carpetas, ficheros y Versiones de una Ejecución de export, tomada de una instantánea al empezar; es lo único que esa Ejecución puede copiar. |
+| **Manifiesto del export** | `.devicecloud/manifest.sqlite` del disco: lo que hay en él (ficheros, Versiones, hashes, nombres codificados, papelera) y sus Ejecuciones. No confundir con el Manifiesto del protocolo de backup. |
+| **Papelera del disco** | `.devicecloud/trash/` del disco: ficheros borrados en el servidor, sustituidos o fuera de alcance y Versiones purgadas, hasta su purga (30 días por defecto). |
+| **Volcado** | Copia de la base de datos (`db-dump/`) que solo lleva el export de servidor completo, sin las tablas con secretos. Permite reconstruir un servidor. Ver [ADR-0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md). |
 | **Import/Export** | Operación puntual de migración desde/hacia otra nube o un fichero de exportación (Takeout, export de Apple). |
 
 ## Identidad y permisos

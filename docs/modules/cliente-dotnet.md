@@ -130,3 +130,28 @@ Implementación propia sobre `HttpClient` de tus 1.0.0 con las extensiones que e
 | Contrato | El cliente tus contra `TusServerContract` (E4, 0115) en sus dos implementaciones (Device Cloud y `tusdotnet` de referencia) | `tests/Contracts` |
 | Integración | Protocolo completo contra el servidor en proceso (`WebApplicationFactory` + PostgreSQL), con Sesiones `Device` reales | `tests/Integration/Client` |
 | Arquitectura | `DeviceCloud.Client` solo referencia `DeviceCloud.Contracts` y ningún paquete fuera de .NET | `tests/Architecture.Tests` |
+
+## 8. Ampliaciones de E10
+
+> **Ampliado por E10** (2026-11-23; issue [0378](../../issues/10-export-disco/0378-anadir-el-cliente-de-export-a-devicecloud-client.md)). El export a un disco del PC ([ADR-0041](../adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md)) usa endpoints del protocolo ([protocolo-backup.md §10](protocolo-backup.md#10-ampliaciones-de-e10)). El cliente sigue sin dependencias fuera de .NET: el formato del disco vive en la biblioteca aparte `DeviceCloud.Export.LocalDisk`, no aquí.
+
+```csharp
+public interface IExportClient                  // protocolo-backup.md §10
+{
+    Task<ConditionalResult<DeviceExportTargetsResponse>> GetTargetsAsync(string? etag, CancellationToken ct);
+    Task ReportVolumesAsync(ReportVolumesRequest request, CancellationToken ct);
+    Task ConfirmMarkerAsync(Guid targetId, ConfirmMarkerRequest request, CancellationToken ct);
+    Task<ExportRunDto> OpenRunAsync(OpenExportRunRequest request, CancellationToken ct);           // idempotente por requestId
+    Task<ExportRunDto> GetRunAsync(Guid runId, CancellationToken ct);
+    IAsyncEnumerable<ExportItemDto> ListItemsAsync(Guid runId, CancellationToken ct);              // pagina por cursor
+    Task<Stream> OpenContentAsync(Guid runId, Guid versionId, long offset, CancellationToken ct);  // Range; ETag estable
+    Task SendProgressAsync(Guid runId, ExportProgressRequest request, CancellationToken ct);
+    Task SendIssuesAsync(Guid runId, ExportIssuesRequest request, CancellationToken ct);
+    Task CompleteAsync(Guid runId, CompleteExportRunRequest request, CancellationToken ct);
+    Task CancelAsync(Guid runId, CancelExportRunRequest request, CancellationToken ct);
+}
+```
+
+- `RetryHandler` añade a su lista cerrada los `GET` del export y los `POST` idempotentes (`runs` con `requestId`, `progress`, `complete`, `cancel`); `issues` lleva un `batchId` y también se reintenta. `ConfirmMarkerAsync` no se reintenta solo (lo repite el ciclo del agente).
+- `RateBudgetHandler` gana un cubo para el contenido del export con `limits.exportContentRequestsPerMinute`.
+- Tests: manejadores y mapeo de los códigos nuevos con un servidor falso (`tests/Unit/Client`); protocolo completo contra el servidor en proceso (`tests/Integration/Client`).

@@ -256,3 +256,19 @@ La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado 
 - La siembra desde el entorno acepta JSON en `Notifications__WebhookPrivateAllowlist`. No es un secreto.
 - Lo aporta Notifications con `ISettingCatalogContribution` y lo lee con `ISettingsReader`. La pantalla genérica de ajustes (0167) no sabe editar listas: 0339 añade el editor de este tipo.
 - Edición solo del superadmin en Sesión `Pwa`, auditada con el valor anterior y el nuevo (`settings.changed`), como cualquier ajuste.
+
+## 15. Ampliaciones de E10
+
+> **Ampliado por E10** (2026-11-23; issue [0361](../../issues/10-export-disco/0361-registrar-editar-y-dar-de-baja-destinos-del-servidor.md)). Decisión del usuario: la papelera del disco se purga a los **30 días, configurable por disco**, y la verificación por defecto relee el **1 % (mínimo 100 ficheros)**; el atraso del export programado es una propuesta local. Los valores por defecto son **ajustes de negocio** ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md)) que se copian a cada Destino al crearlo; después se editan por Destino ([replication.md §13](replication.md#13-ajustes)).
+
+| Clave | Módulo | Tipo | Por defecto | Rango | Se aplica a |
+|---|---|---|---|---|---|
+| `Replication:Export:DefaultDiskTrashDays` | Replication | entero (días) | 30 | 0–3650 | Destinos que se crean después |
+| `Replication:Export:DefaultVerifySamplePercent` | Replication | porcentaje decimal | 1 (**propuesta local**) | 0,1–100 | Igual |
+| `Replication:Export:DefaultVerifyMinFiles` | Replication | entero | 100 (**propuesta local**) | 1–100 000 | Igual |
+| `Replication:Export:DefaultOverdueAfterDays` | Replication | entero (días) | 7 (**propuesta local**) | 1–365 | Igual |
+| `Replication:Export:DiskLowFreePercent` | Replication | porcentaje | 10 (**propuesta local**) | 1–50 | La siguiente comprobación de cualquier Destino |
+
+- Los aporta Replication con `ISettingCatalogContribution` y los lee con `ISettingsReader`; la pantalla genérica (0167) los muestra sin cambios (tipos ya existentes; el decimal usa el tipo porcentaje con un decimal **(decisión local)**).
+- El resto de ajustes de E10 (punto de montaje, límites, duraciones, rutas de `pg_dump`) son de **infraestructura** y siguen en configuración.
+- Los ajustes de negocio viajan en el volcado (ADR-0029); Settings no tiene secretos ni pasos de reinicio.

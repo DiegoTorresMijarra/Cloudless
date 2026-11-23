@@ -670,3 +670,62 @@ Todas resueltas: Q98 y Q103 en la revisión del PR #14 (U3 y U2) y las demás el
 3. La **carpeta padre** del fichero existe y su listado no contiene el nombre; si el padre no existe, se sube por los antepasados hasta uno que exista y no contenga el siguiente segmento, y la raíz tiene que existir.
 
 Un error de E/S o de permisos en cualquiera de las tres comprobaciones cuenta como «no se sabe». Lo cubre el escenario «memoria extraída entre el escaneo y el lote» de la nota de 0197.
+
+## 20. Ampliaciones de E10
+
+> **Ampliado por E10** (2026-11-23; issues [0379](../../issues/10-export-disco/0379-detectar-volumenes-y-marcadores-en-el-agente.md)–[0383](../../issues/10-export-disco/0383-reaccionar-a-dispositivos-revocados-y-perdida-de-lectura.md), [0393](../../issues/10-export-disco/0393-probar-nombres-y-rutas-en-windows-y-sistemas-de-ficheros-reales.md) y [0394](../../issues/10-export-disco/0394-probar-de-extremo-a-extremo-el-export-en-el-pc.md)). Decisión del usuario: el disco y el alcance se configuran **desde la PWA**; el agente solo **ejecuta**: detecta el marcador, consulta la configuración y descarga por endpoints propios de la Sesión `Device` ([ADR-0041](../adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md)). Módulo del servidor: [replication.md](replication.md). Lo de E6 no cambia; la carpeta `Export/` reservada en `Agent.Pc.Core` (§2.1) se llena.
+
+### 20.1 Proyectos
+
+| Proyecto | Contenido |
+|---|---|
+| `Agent.Pc.Core/Export/` | Casos de uso: consulta de Destinos (con la de Jobs), informe de volúmenes, escritura del marcador, disparos, motor de export, verificación, órdenes del CLI. Puertos `IVolumeWatcher` e `IExportDiskAccess` |
+| `src/Agents/DeviceCloud.Agent.Pc.Export` (nuevo) | Adaptador de `IExportDiskAccess` sobre la biblioteca compartida `DeviceCloud.Export.LocalDisk` ([replication.md §4](replication.md#4-adaptadores-previstos)), que trae `Microsoft.Data.Sqlite` (ya aprobado en Q94). `Core` no la referencia (regla de §2.2) |
+| `Platform.Windows` / `Platform.Linux` | `IVolumeWatcher` e `IExportFileSystem` (el puerto de E/S de la biblioteca) con los manejadores de carpeta sin seguir enlaces que ya usa la restauración (§9) |
+
+Reglas de arquitectura nuevas (0379): `Agent.Pc.Export` solo referencia `Core` y la biblioteca; la biblioteca no referencia nada del agente ni del servidor.
+
+### 20.2 Puertos nuevos
+
+```csharp
+public interface IVolumeWatcher
+{
+    // Volúmenes montados y accesibles por el usuario, con su identidad (GUID/serie en Windows, UUID en Linux),
+    // tipo de sistema de ficheros, etiqueta, tamaño, libre, si es extraíble, y el marcador si lo hay (leído sin seguir enlaces).
+    Task<IReadOnlyList<VolumeInfoDto>> ListAsync(CancellationToken ct);
+}
+
+public interface IExportDiskAccess
+{
+    Task<MarkerWriteResult> WriteMarkerAsync(LocalPath volumeRoot, ExportMarker marker, CancellationToken ct);
+    Task<ExportDiskSessionResult> OpenSessionAsync(LocalPath volumeRoot, Guid targetId, Guid registrationId, CancellationToken ct);
+    // La sesión expone las mismas operaciones que IReplicaSession del servidor (ADR-0040), sin volcado ni ACL.
+}
+```
+
+- **Windows**: `DriveInfo` de las unidades `Removable` y `Fixed` que no son la del sistema, más los puntos de montaje en carpetas; identidad con el GUID del volumen (como `ProbeSourceRootAsync`). **Linux**: `/proc/self/mountinfo` bajo `/media`, `/run/media` y `/mnt` (configurable), del usuario o escribibles por él; identidad con el UUID de `/dev/disk/by-uuid`. Sondeo cada 30 s (**propuesta local**), sin servicios del sistema.
+- No se exporta a unidades de red (como los orígenes, Q100) ni a la unidad del sistema.
+
+### 20.3 Ciclo
+
+1. Con la consulta de Jobs (`JobsPollInterval`), `GET /api/replication/device/targets` (con `ETag`) y, si cambió la lista de volúmenes, `PUT …/volumes`.
+2. Un Destino `PendingMarker` cuyo volumen está conectado: escribe el marcador que da el servidor (temporal y renombrado, sin seguir enlaces) y lo confirma con la identidad del volumen.
+3. Disparo (§20.4): `POST …/runs`; espera el inventario (`Preparing`) consultando cada 10 s; lo recorre por páginas; abre la sesión sobre el disco (bloqueo, formato, temporales) y aplica el motor de [replication.md §9.3](replication.md#93-ejecución-de-export-en-el-servidor) (pasos 4–9, sin volcado ni ACL) descargando con `…/content/{versionId}` (`Range`, reanudable dentro de la Ejecución, SHA-256 comprobado antes de renombrar); latido cada 60 s; incidencias por lotes; `complete`.
+4. **Disco extraído a mitad**: error de E/S → `cancel` con `disk_disconnected` (el servidor lo deja `Interrupted`) y la siguiente Ejecución sigue por hash. **Agente detenido** (cierre de sesión de Windows): el servidor la marca `Interrupted(inactivity)`; al arrancar, el agente libera el bloqueo del disco si es suyo.
+5. **Sin `read`** a mitad (`404` en el contenido): incidencia `content_not_found`, el fichero no se escribe y, si estaba en el disco, va a la papelera del disco (`out_of_scope`).
+6. **`401`** (revocado, `relink_required`): para, como el backup (§7). Un Destino `Disabled` deja de recibir disparos.
+
+### 20.4 Disparos y CLI
+- **Al conectar**: el volumen aparece con el marcador `Valid` del Destino (comparando identidad); respeta `OnConnectMinInterval` que da el servidor.
+- **Programado**: el agente aplica el cron del Destino con su zona, como la pauta de los Jobs (§5), y lanza una Ejecución en cuanto el disco esté conectado con una ocurrencia pendiente.
+- **Manual**: `runRequested` del servidor (PWA o MCP) o el CLI.
+- Las condiciones de red y energía de los Jobs **no** se aplican al export **(decisión local)**; sí la baja prioridad de CPU y E/S (§6).
+- **CLI** (aditivo): `devicecloud-agent export list` (Destinos, conexión, último resultado) y `devicecloud-agent export run <nombre> [--wait]` (Ejecución manual); código de salida `7` si el disco no está conectado. No se configura nada desde el CLI.
+
+### 20.5 Seguridad
+- Toda escritura dentro de `<volumen>/DeviceCloud-Export/` con manejadores de carpeta abiertos sin seguir enlaces (como la restauración, N9); un enlace o *junction* en la ruta → incidencia `unsafe_path`. A diferencia de la restauración, **no** se rechaza un disco que otros usuarios pueden escribir (FAT y exFAT no tienen permisos y son el formato recomendado): la protección son los manejadores **(decisión local)**.
+- Un marcador de otro Destino, de otro Dispositivo o con otra identidad de volumen **no** dispara nada (`IdentityMismatch`, informado al servidor). El agente nunca escribe en un volumen sin el marcador de un Destino suyo, salvo el propio marcador de un Destino `PendingMarker`.
+- La credencial no cambia (ADR-0041): con ella solo se lee el inventario de una Ejecución de un Destino del propio Dispositivo.
+
+### 20.6 Tests
+Motor contra el servidor en proceso con un disco en un directorio temporal (`tests/Integration/Agent`); suite de contrato de `IExportFileSystem` y de `IReplicaSession` en Windows y Linux; Windows: rutas largas, reservados, *junctions* en `DeviceCloud-Export`, exFAT en un VHD si el runner lo permite (0393); E2E en Linux con un `tmpfs` como disco (0394).

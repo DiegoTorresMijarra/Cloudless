@@ -433,3 +433,39 @@ Amplía `/admin/oauth-clients` de 0038 (issue [0309](../../issues/08-mcp/0309-da
 | `notification_type_mandatory` | «Este aviso no se puede desactivar» |
 | `device_not_android` / `channel_already_exists` | «Este Dispositivo no es un móvil Android» / «Este móvil ya tiene sus avisos activados» |
 
+## 18. Ampliaciones de E10
+
+> **Ampliado por E10** (2026-11-23; issues [0389](../../issues/10-export-disco/0389-crear-las-pantallas-de-destinos-de-export-en-la-pwa.md)–[0391](../../issues/10-export-disco/0391-mostrar-el-export-en-el-panel-de-salud-y-los-avisos-de-la-pwa.md)). Servidor: [replication.md](replication.md). Las reglas de este documento siguen valiendo (Tailwind con el CDK, textos en el fichero de traducción, axe, *access token* solo en memoria, sin `[innerHTML]`).
+
+### 18.1 Rutas nuevas
+
+| Ruta | Pantalla | Quién | API principal | Issue |
+|---|---|---|---|---|
+| `/exports` | Discos de export: lista con estado, conexión, último export, atraso y espacio libre | Todos (cada uno los de sus PCs); superadmin, también los del servidor | `GET /api/exports/targets` | 0389 |
+| `/exports/new` | Alta en pasos: ubicación (servidor solo para el superadmin; PCs propios Windows o Linux) → disco detectado → alcance (selector de Espacios, carpetas y ficheros con las reglas de E5) → Versiones → volcado (solo servidor completo) → disparo y pauta → verificación y papelera → **aviso de export en claro** con casilla obligatoria → contraseña si lleva volcado | Igual | `GET /api/exports/candidates`, `POST /api/exports/targets`, `POST /api/auth/reauthenticate` | 0389 |
+| `/exports/:targetId` | Detalle y edición, «Exportar ahora» (con perfil sobrescrito opcional), «Verificar todo», desactivar, dar de baja, adoptar un disco no reconocido, Ejecuciones | Dueño del Destino o superadmin (servidor) | `/api/exports/targets/{id}*` | 0389, 0390 |
+| `/exports/runs/:runId` | Informe: estado, motivo, recuentos, verificación, nombres codificados, incidencias por páginas | Igual | `GET /api/exports/runs/{id}`, `…/issues` | 0390 |
+| `/admin/health` (0168) | Sección «Export a disco» | Superadmin | `GET /api/admin/health/replication` | 0391 |
+
+**Navegación**: «Discos de export» dentro de Dispositivos (barra lateral y barra inferior); en el APK no aparece (Android no exporta en el MVP) **(decisión local)**.
+
+### 18.2 Aviso de export en claro
+Decisión del usuario: al registrar el disco, un panel destacado dice «Este export se guarda **sin cifrar**: quien tenga el disco podrá abrir todos los ficheros que copies. Te recomendamos cifrar el volumen con BitLocker (Windows), VeraCrypt o LUKS (Linux) antes de usarlo.» con enlace a la guía y una casilla «Lo entiendo» que habilita «Registrar». Con volcado, añade: «El volcado incluye la base de datos (usuarios, permisos, auditoría y hashes de contraseñas), sin claves ni Sesiones.»
+
+### 18.3 Reautenticación
+Con volcado (registrar, activarlo, *override* que lo añade, adoptar), la PWA pide la contraseña con el diálogo de 0306 y `purpose: "export_dump"`; el resto del flujo es el de la aprobación de operaciones sensibles (la prueba solo vive en memoria y se descarta al usarla).
+
+### 18.4 Errores nuevos (tabla de §6)
+
+| `code` | Mensaje |
+|---|---|
+| `disk_not_connected` | «El disco no está conectado» |
+| `disk_already_registered` | «Este disco ya está registrado como otro destino de export» |
+| `export_run_active` | «Ya hay un export en curso en este disco» |
+| `invalid_profile` | «La configuración no es válida» con los motivos traducidos (`dump_requires_full_server`: «El volcado solo es posible con el servidor completo»…) |
+| `plaintext_not_acknowledged` | «Confirma que has leído el aviso de export sin cifrar» |
+| `device_not_eligible` | «Ese Dispositivo no puede exportar (revocado, pendiente de revincular o Android)» |
+| `export_disks_not_configured` | «El servidor no tiene configurada una carpeta de discos externos» |
+| `target_disabled` | «El destino está desactivado» con el motivo |
+| `too_many_export_runs` | «Hay demasiados exports en curso; inténtalo más tarde» |
+

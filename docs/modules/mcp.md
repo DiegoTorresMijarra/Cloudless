@@ -435,18 +435,23 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 
 ### 14.1 Qué Destinos ve una IA
 
-**Provisional, [Q128](../research/04-handoff-especificador.md#preguntas-abiertas)** (opción conservadora): un Destino es **visible** para una credencial de IA si está en un **Dispositivo PC del dueño** de la credencial (Q74, como los Jobs), no está `Retired` y **todas** las raíces de su perfil están en el alcance de la credencial y le son legibles (`read`, con el filtro del Token o de la concesión). Los Destinos del **servidor** nunca son visibles: su gestión es del superadmin, que solo la tiene en Sesión `Pwa` (ADR-0025), y ningún alcance de IA cubre «servidor completo». Un Destino no visible responde `target_not_found` (regla del `404`).
+**Decisión del usuario U2** (revisión del PR #22, resuelve [Q128](../research/04-handoff-especificador.md#preguntas-abiertas)): se aplican las **reglas de E8**. Un Destino no `Retired` es **visible** para una credencial de IA si **todas** las raíces de su perfil están en el alcance de la credencial (ADR-0035) y le son legibles (`read`, con el filtro del Token o de la concesión), evaluadas como su usuario **sin bases privilegiadas** (ADR-0025), y además:
+- **Destino de un PC**: el Dispositivo es del dueño de la credencial (Q74, como los Jobs);
+- **Destino del servidor de alcance parcial** (Espacios o selección): el dueño de la credencial es **superadmin**;
+- **Destino de servidor completo**: **nunca** visible ni lanzable, porque ningún alcance de IA cubre «servidor completo» (y con él, nunca el volcado).
+
+Un Destino no visible responde `target_not_found` (regla del `404`). Las raíces de un Destino visible siempre se devuelven todas (son legibles por definición).
 
 ### 14.2 Tools nuevas
 
 | Tool | L/D/I | Argumentos | Caso de uso | Permiso | Confirmación | Errores |
 |---|---|---|---|---|---|---|
-| `list_export_targets` | sí/no/sí | `deviceId?` | `ListExportTargets` reducido a los visibles (§14.1): `{targetId, name, deviceId, deviceName, state, connected, profile: {roots: [{nodeId, name}], versions}, trigger, lastRun?, lastSuccessfulRunAt?, overdue, diskLow, freeBytes?}` | Visible | - | `device_not_found` |
-| `list_export_candidates` | sí/no/sí | `deviceId` | Volúmenes que informó el agente (para `configure_replication`) | Dispositivo PC del dueño | - | `device_not_found` |
+| `list_export_targets` | sí/no/sí | `deviceId?`, `location?` (`device` \| `server`) | `ListExportTargets` reducido a los visibles (§14.1), con las raíces filtradas por `AuthorizeManyAsUserAsync`: `{targetId, name, location, deviceId?, deviceName?, state, connected, profile: {roots: [{nodeId, name}], versions}, trigger, lastRun?, lastSuccessfulRunAt?, overdue, diskLow, freeBytes?}` | Visible | - | `device_not_found` |
+| `list_export_candidates` | sí/no/sí | `deviceId?` o `location: server` | Volúmenes que informó el agente o candidatos del servidor (para `configure_replication`); estos, solo si el dueño es superadmin. Sin `registeredTargetName` de Destinos no visibles | Dispositivo PC del dueño / superadmin | - | `device_not_found`, `superadmin_required` |
 | `list_export_runs` | sí/no/sí | `targetId`, `cursor?` | `ListExportRuns` | Visible | - | `target_not_found`, `invalid_cursor` |
 | `get_export_run` | sí/no/sí | `runId` | `GetExportRun` + las 50 primeras incidencias (códigos y rutas relativas como dato no confiable) | Visible | - | `run_not_found` |
 | `run_export` | no/no/sí | `targetId` | `RequestExportRun` con el **perfil por defecto**, sin *override* (`Trigger = Mcp`) **(decisión local)** | Visible | - | `target_not_found`, `target_disabled`, `export_run_active`, `device_not_active` |
-| `configure_replication` | no/sí/no | `operation` (`register` \| `update` \| `unregister`), `deviceId`, `candidateId?`, `targetId?`, `name?`, `profile?: {roots[], versions}`, `trigger?`, `schedule?`, `verification?`, `diskTrashDays?` | `replication.configure` (aprobación, §14.3) | Dispositivo PC del dueño; cada raíz nueva en el alcance con `read` | **Aprobación** con reautenticación | `invalid_profile`, `candidate_not_found`, `target_not_found` |
+| `configure_replication` | no/sí/no | `operation` (`register` \| `update` \| `unregister`), `location` (`device` \| `server`), `deviceId?`, `candidateId?`, `targetId?`, `name?`, `profile?: {roots[], versions}`, `trigger?`, `schedule?`, `verification?`, `diskTrashDays?` | `replication.configure` (aprobación, §14.3) | Dispositivo PC del dueño, o dueño superadmin para el servidor; cada raíz en el alcance con `read` | **Aprobación** con reautenticación (y `export_dump` si añade el volcado) | `invalid_profile` (`full_server_not_allowed_for_ai`), `candidate_not_found`, `target_not_found`, `superadmin_required`, `disk_registered_elsewhere` |
 
 - `run_export` se considera operación directa (como `run_backup_job`): no borra nada en el servidor ni da a la IA acceso a lo que se escribe. Lo que puede mover a la papelera del disco lo decide el perfil que eligió un humano.
 - Ninguna tool devuelve rutas del equipo (`DeviceCloud-Export` y la letra de unidad o el punto de montaje no se exponen) **(decisión local: minimización, como `clientPath`)**.
@@ -454,8 +459,9 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 
 ### 14.3 `configure_replication`
 
-- Operación `replication.configure` (`ApprovalOnly`, `RequiresReauthentication = true`; ya está en la lista cerrada de ADR-0037 y de 0304). `PrepareAsync` con el principal de la IA valida el Dispositivo, el candidato o el Destino visible, las raíces (en su alcance y con `read`) y el perfil (sin volcado ni «servidor completo», imposibles en un PC); los objetivos son las raíces y, en `update`/`unregister`, las raíces actuales. `ExecuteAsync` llama a `RegisterDeviceTarget`, `UpdateTarget` o `UnregisterTarget` con el dueño en su Sesión `Pwa` (ADR-0036), con `acknowledgePlaintext = true` porque el resumen lo muestra.
-- Resumen (texto del servidor, nombres saneados): «Registrar el disco «{etiqueta}» del PC {dispositivo} para exportar {n} carpetas ({versiones}). El disco quedará sin cifrar. La IA que lo pide podrá lanzar este export.» El nombre que proponga la IA para el Destino va en `aiText` (N5 de E8).
+- Operación `replication.configure` (`ApprovalOnly`, `RequiresReauthentication = true`; ya está en la lista cerrada de ADR-0037 y de 0304). `PrepareAsync` con el principal de la IA valida el Dispositivo (PC del dueño) o, en el servidor, que el dueño es superadmin; el candidato o el Destino visible; las raíces nuevas y actuales (en su alcance y legibles sin bases); y el perfil: «servidor completo» se rechaza (`full_server_not_allowed_for_ai`), así que el volcado nunca llega por esta vía. Los objetivos son las raíces. `ExecuteAsync` llama a `RegisterServerTarget`, `RegisterDeviceTarget`, `UpdateTarget` o `UnregisterTarget` con el dueño en su Sesión `Pwa` (ADR-0036), con `acknowledgePlaintext = true` porque el resumen lo muestra.
+- **Volcado** (U2): si una operación añadiera el volcado, la aprobación exigiría además una prueba `export_dump` para ese Destino (ADR-0037, ADR-0042), consumida justo antes de ejecutar. Con la regla anterior es inalcanzable hoy; queda como defensa en profundidad y con su test.
+- Resumen (texto del servidor, nombres saneados): «Registrar el disco «{etiqueta}» del PC {dispositivo}» o «del servidor» «para exportar {n} carpetas ({versiones}). El disco quedará sin cifrar. La IA que lo pide podrá lanzar este export.» El nombre que proponga la IA para el Destino va en `aiText` (N5 de E8).
 - Huella de objetivos: `(TargetId, Version)` del Destino y la de cada raíz (como `storage.move_node`).
 
 ### 14.4 Auditoría y límites

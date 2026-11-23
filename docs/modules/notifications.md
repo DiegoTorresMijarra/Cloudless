@@ -593,7 +593,7 @@ Dependencias de otras épicas: E1 (Sesiones, restablecimiento, revinculación, e
 
 ## 17. Ampliaciones de E10
 
-> **Ampliado por E10** (2026-11-23; issues [0359](../../issues/10-export-disco/0359-catalogar-las-tablas-con-secretos-y-excluirlas-del-volcado.md), [0372](../../issues/10-export-disco/0372-reiniciar-credenciales-y-estados-vivos-tras-restaurar.md) y [0387](../../issues/10-export-disco/0387-avisar-de-exports-fallidos-atrasados-y-discos-casi-llenos.md)). Decisión del usuario: se añaden al catálogo el export **fallido o con errores**, el export **programado atrasado** y el **disco casi lleno**; el éxito solo queda en el centro de avisos y en el informe. Cambios aditivos: nada de lo anterior cambia.
+> **Ampliado por E10** (2026-11-23; issues [0359](../../issues/10-export-disco/0359-catalogar-las-tablas-con-secretos-y-excluirlas-del-volcado.md), [0398](../../issues/10-export-disco/0398-reiniciar-backup-ingest-notifications-replication-y-storage-tras-restaurar.md) y [0387](../../issues/10-export-disco/0387-avisar-de-exports-fallidos-atrasados-y-discos-casi-llenos.md)). Decisión del usuario: se añaden al catálogo el export **fallido o con errores**, el export **programado atrasado** y el **disco casi lleno**; el éxito solo queda en el centro de avisos y en el informe. Cambios aditivos: nada de lo anterior cambia.
 
 ### 17.1 Tipos nuevos
 

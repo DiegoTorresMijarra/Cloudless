@@ -14,7 +14,8 @@ El contenedor monta `/media` con `rslave` (ADR-0019). La detección depende del 
 
 ## Alcance
 - `IServerDiskScanner` en el adaptador LocalDisk: lee `/proc/self/mountinfo`, decodifica escapes, toma solo los **puntos de montaje** bajo `MountRoot` (prefijo con separador) de los tipos admitidos; abre cada uno por segmentos sin seguir enlaces; lee el marcador (fichero regular, ≤ 64 KiB).
-- Identidad: `fsUuid` si se puede obtener en el contenedor; si no, tipo y tamaño (a revisar con S4).
+- Identidad: `fsUuid` si se puede obtener en el contenedor; si no, la **identidad de reserva** (tipo y tamaño), decisión del usuario U3 (revisión del PR #22), con su **riesgo residual** documentado en replication.md §14 y §15. `hasFsUuid` en el candidato y en el Destino; mientras un Destino del servidor no tenga `fsUuid`, **no** se dispara «al conectar» (0366).
+- Estado `RegisteredElsewhere` para un marcador `Valid` de otro Destino no `Retired` de esta instancia en otra ubicación.
 - Trabajo `ScanServerDisks` (cada 30 s) que actualiza `ServerDiskCandidate`, el estado de conexión de los Destinos, `MarkerStatus` (tabla de §5.2) y audita `replication.target.marker_mismatch` (`IdentityMismatch`, `Duplicate`).
 - `MountRoot` vacío → detección desactivada (`export_disks_not_configured`); `MountRoot = /` → el Host no arranca.
 
@@ -43,6 +44,16 @@ Escenario: marcador copiado
   Cuando corre la detección
   Entonces MarkerStatus = IdentityMismatch, no se dispara nada y se audita replication.target.marker_mismatch
 
+Escenario: sin UUID en el contenedor
+  Dado un contenedor sin /dev/disk/by-uuid
+  Cuando se detecta un disco con un marcador válido
+  Entonces el Destino queda conectado con hasFsUuid = false y la identidad de reserva
+
+Escenario: disco registrado en un PC
+  Dado un disco con el marcador Valid de un Destino del portátil de "ana"
+  Cuando se conecta al servidor
+  Entonces el candidato queda RegisteredElsewhere y no se exporta
+
 Escenario: error, spike inconcluyente
   Dado un entorno sin CAP_SYS_ADMIN
   Cuando corre el test de montaje en caliente
@@ -56,7 +67,7 @@ Escenario: error, spike inconcluyente
 | Integración | Montaje en caliente con `tmpfs` y `rslave` (mecanismo de 0007), enlaces, marcador duplicado |
 
 ## Notas de diseño
-- Al terminar 0008, actualizar este issue y `replication.md §9.1` con la identidad real y el procedimiento; si S4 es inconcluyente, pregunta abierta sin tocar ADR-0019.
+- Al terminar 0008 (que probará montar `/dev/disk/by-uuid` en solo lectura), actualizar este issue y `replication.md §9.1` con la identidad real y el procedimiento; si S4 es inconcluyente, pregunta abierta sin tocar ADR-0019.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

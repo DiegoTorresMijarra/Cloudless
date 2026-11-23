@@ -5,7 +5,7 @@ epica: E10 Export a disco externo
 tipo: feature
 tamaño: M
 adrs: [ADR-0041, ADR-0032]
-depende_de: [0376]
+depende_de: [0367, 0376]
 estado: pendiente
 ---
 
@@ -15,6 +15,7 @@ Cada descarga vuelve a autorizar: un usuario que pierde `read` a mitad deja de r
 ## Alcance
 - `GET /api/replication/device/runs/{id}/content/{versionId}` con `Range` y `ETag`: Destino del Dispositivo, Ejecución activa, Versión en el inventario (`404 content_not_in_inventory`), `AuthorizeAsUserAsync(read | history)` ahora (`404 version_not_found`), `OpenBlobAsync`.
 - Partición `ExportContentRequestsPerMinute` (600) del limitador de 0126 y `MaxConcurrentExportDownloadsPerDevice` (4); publicados en `GET /api/backup/protocol` (`limits`).
+- El contenido pasa por el **mismo `IExportThrottle` de la instancia** que el export del servidor (0367): los bytes de todos los PCs y del servidor suman en un único cubo, que baja de velocidad mientras haya backups en `Uploading`.
 - `POST …/complete` con recuentos, verificación y espacio libre; estado final y evento `ExportRunFinished`.
 - Auditoría `replication.export.content_read` agregada por Ejecución y ventana; `replication.access.denied` agregada.
 
@@ -39,6 +40,11 @@ Escenario: permiso denegado, fuera del inventario
 Escenario: límites
   Cuando el agente abre una quinta descarga a la vez
   Entonces 429 too_many_downloads con Retry-After
+
+Escenario: limitador único
+  Dados dos PCs descargando y un export del servidor a la vez, sin backups en curso
+  Cuando se mide el total leído del almacén de Blobs
+  Entonces no supera MaxReadBytesPerSecond, y baja a ThrottledReadBytesPerSecond en cuanto empieza un backup en Uploading
 
 Escenario: error, Ejecución cancelada desde la PWA
   Cuando el agente pide contenido de una Ejecución Cancelled

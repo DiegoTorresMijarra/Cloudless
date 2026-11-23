@@ -14,7 +14,8 @@ Decisión del usuario: el dueño de un PC exporta solo lo que puede leer; los ad
 
 ## Alcance
 - `AuthorizeAsUserAsync` y `AuthorizeManyAsUserAsync` en `IAuthorizationQueries`: solo `read` e `history`; propiedad y ACL, sin `Superadmin` ni `AdminAssignment`; usuario no `Active` → `Denied(UserInactive)`.
-- Evaluación en lote con la de 0094 y la caché por petición.
+- Valor nuevo `Denied(UserInactive)` en `DenialReason` (aditivo).
+- Evaluación en lote con la de 0094. La clave de la caché lleva el **modo** (`AsUserWithoutBases`), así que nunca se mezcla con la evaluación de la Sesión `Pwa` del mismo usuario; en trabajos sin petición HTTP, el ámbito de la caché es un nivel del recorrido.
 - Test de arquitectura: solo Replication la usa.
 
 ## Fuera de alcance
@@ -41,6 +42,15 @@ Escenario: deny en una subcarpeta
   Dada una ACE de "luis" con allow read en "Compartida" y deny read en "Compartida/Privado"
   Cuando se evalúan en lote las dos carpetas como luis
   Entonces la primera Allowed y la segunda Denied
+
+Escenario: caché separada por modo
+  Dado el superadmin, que en su Sesión Pwa puede leer el Espacio de "ana"
+  Cuando en la misma petición se evalúa antes su Sesión Pwa y después AuthorizeAsUserAsync
+  Entonces la segunda devuelve Denied sin reutilizar la decisión cacheada
+
+Escenario: usuario desactivado
+  Cuando se evalúa como un usuario desactivado
+  Entonces Denied(UserInactive)
 
 Escenario: error, acción no admitida
   Cuando se pide write

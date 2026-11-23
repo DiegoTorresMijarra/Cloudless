@@ -16,6 +16,7 @@ ADR-0019: los nombres no válidos en el sistema de ficheros destino se codifican
 - Perfiles `WindowsCompatible` y `Posix`, elegidos por tipo de sistema de ficheros.
 - Codificación reversible (`%XX`, reservados con `_`, punto o espacio finales), NFC, sufijo estable ` (~n)` ante colisiones (también por plegado de mayúsculas), recorte de segmentos > 255 con `~<8 hex>` conservando la extensión, aviso `path_long_for_windows` (> 240) y paso al CAS con `path_too_long`.
 - Tabla `name_encodings` y asignación estable entre Ejecuciones.
+- Tamaño máximo de fichero del sistema de ficheros (FAT32: 4 GiB − 1): `file_too_large_for_fs`, el fichero se omite y no se reintenta mientras no cambie su hash o el disco.
 - Raíces de un Destino del PC bajo `Compartido/` cuando sus antepasados no son legibles (las rutas ya recortadas llegan del servidor).
 
 ## Fuera de alcance
@@ -46,6 +47,11 @@ Escenario: error, ruta que no cabe
   Dada una ruta de 5000 bytes en el perfil Posix
   Cuando se calcula su sitio
   Entonces va al CAS con la incidencia path_too_long
+
+Escenario: fichero demasiado grande para FAT32
+  Dado un disco vfat y un fichero de 5 GiB
+  Cuando se planifica dos Ejecuciones seguidas
+  Entonces las dos lo omiten con file_too_large_for_fs sin intentar escribirlo
 
 Escenario: perfil POSIX
   Dado el perfil Posix y el nombre "a:b"

@@ -2,7 +2,7 @@
 
 Épica: **E10 Export a disco externo** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0004](../adr/0004-versionado-en-dominio-cas.md), [0005](../adr/0005-motor-s3-puerto-blobstore.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0014](../adr/0014-cifrado.md), [0015](../adr/0015-replica-nube-externa.md), [0016](../adr/0016-import-export-nubes.md), [0017](../adr/0017-estrategia-testing.md), [0019](../adr/0019-export-disco-externo.md) (ahora `Aceptado`), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0031](../adr/0031-agente-pc-como-proceso-del-usuario.md), [0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md), [0035](../adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md), [0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md), [0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md), [0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md), [0040](../adr/0040-puerto-minimo-de-destinos-de-export-y-replica.md), [0041](../adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md), [0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md) · Issues: [10-export-disco](../../issues/README.md#e10-export-a-disco-externo-10-export-disco)
 
-> Este documento es el contrato del módulo Replication para la épica E10. Las decisiones del usuario de la entrevista de E10 (2026-11-23, registro en [epica-10.md](../prompts/epica-10.md)) se aplican tal cual. Lo que no sale de ellas ni de los ADRs está marcado como **(decisión local)**; las cifras propias, como **propuesta local**. Lo que depende del spike **S4** (detección del disco en el contenedor, [0007](../../issues/00-spikes/0007-validar-propagacion-rslave-con-hot-plug-simulado-en-la-nube.md) y [0008](../../issues/00-spikes/0008-verificar-deteccion-de-disco-usb-en-docker-en-el-portatil-real.md), pendientes) está marcado **«a revisar con S4»**. Las preguntas abiertas de E10 son [Q127 y Q128](../research/04-handoff-especificador.md#preguntas-abiertas).
+> Este documento es el contrato del módulo Replication para la épica E10. Las decisiones del usuario de la entrevista de E10 (2026-11-23, registro en [epica-10.md](../prompts/epica-10.md)) se aplican tal cual. Lo que no sale de ellas ni de los ADRs está marcado como **(decisión local)**; las cifras propias, como **propuesta local**. Lo que depende del spike **S4** (detección del disco en el contenedor, [0007](../../issues/00-spikes/0007-validar-propagacion-rslave-con-hot-plug-simulado-en-la-nube.md) y [0008](../../issues/00-spikes/0008-verificar-deteccion-de-disco-usb-en-docker-en-el-portatil-real.md), pendientes) está marcado **«a revisar con S4»**. Las preguntas abiertas de E10, [Q127 y Q128](../research/04-handoff-especificador.md#preguntas-abiertas), las resolvió el usuario en la revisión del PR #22 (U1 y U2), junto con la identidad del disco del servidor mientras S4 no dé el UUID (U3).
 
 ## 1. Responsabilidad y límites
 
@@ -57,7 +57,7 @@ ReplicationInstance(Id = 1, InstanceId uuid, CreatedAt)
 
 ReplicationTarget(Id, Kind{LocalDisk}, Name, NormalizedName, Location{Server|Device}, DeviceId?, OwnerUserId,
                   State{PendingMarker|Active|Disabled|Retired}, DisabledReason?{device_revoked|owner_deactivated|
-                  by_owner|scope_empty}, RegistrationId uuid,
+                  by_owner|scope_empty|server_restored}, RegistrationId uuid,
                   ScopeKind{FullServer|Nodes}, VersionsMode{Current|All}, IncludeDbDump bool, Encrypt bool,
                   Trigger{Manual|OnConnect|Scheduled}, CronExpression?, TimeZoneId?,
                   VerifyMode{Sample|Full}, VerifySamplePercent numeric, VerifyMinFiles int,
@@ -71,6 +71,8 @@ ReplicationTarget(Id, Kind{LocalDisk}, Name, NormalizedName, Location{Server|Dev
      -- único (DeviceId) o (Location = Server) con el mismo DiskIdentity.fsUuid entre los no Retired
      -- Encrypt siempre false en E10 (decisión del usuario); el dominio rechaza true
      -- ServerMountPath: ruta relativa a MountRoot del disco conectado (solo Location = Server)
+     -- owner_deactivated solo con Location = Device (los Destinos del servidor son de la instancia)
+     -- como mucho MaxTargetsPerDevice (5) no Retired por Dispositivo (propuesta local)
 
 ReplicationBinding(Id, TargetId, RootNodeId?, Mode{Current|WithVersions}, Position, CreatedAt)
      -- una fila por raíz del perfil por defecto; RootNodeId null ⇔ ScopeKind = FullServer (y es la única)
@@ -87,17 +89,21 @@ ExportRun(Id, TargetId, Kind{Export|Verify}, Trigger{Manual|OnConnect|Scheduled|
 
 ExportRunItem(RunId, Seq, Kind{Folder|File|Version}, NodeId, VersionId?, SpaceId, PathSegments text[],
               Sha256?, Size?, SourceMTime?, IsCurrent bool, Trashed bool, Placement{Tree|Cas})
-     -- inventario (§9.3); PK (RunId, Seq); índice (RunId, VersionId). Se purga InventoryRetention tras el fin
+     -- inventario (§9.3); PK (RunId, Seq); índice (RunId, VersionId). Se borra al terminar la Ejecución
+     -- (en la misma transacción que su estado final); nunca el de una Ejecución activa
 
 ExportRunIssue(RunId, Seq, Code, Severity{Error|Warning}, RelativePath?, NodeId?, VersionId?, At)
      -- como mucho IssueListMax (1000) por Ejecución; las demás solo suman en Stats
 
 ServerDiskCandidate(Id, MountPath, FsType, FsUuid?, Label?, TotalBytes, FreeBytes, MarkerTargetId?,
-                    MarkerStatus{None|Valid|Unknown|Stale|IdentityMismatch|Duplicate|Invalid}, FirstSeenAt, LastSeenAt)
+                    MarkerStatus{None|Valid|RegisteredElsewhere|Unknown|Stale|IdentityMismatch|Duplicate|Invalid},
+                    FirstSeenAt, LastSeenAt)
+RestoreProgress(Id = 1, DumpRunId, LastCompletedStep, StartedAt, UpdatedAt)
+     -- progreso de restore-from-export (§8.1); copia también en un fichero junto a los datos del servidor
 DeviceExportVolume(DeviceId, VolumeKey, Label?, FsType, FsUuid?, TotalBytes, FreeBytes, MarkerTargetId?,
                    MarkerStatus, ReportedAt)    -- PK (DeviceId, VolumeKey); lo reemplaza cada informe del agente
 
-ReplicationMaintenanceRun(Id, Kind{ScanServerDisks|ScheduleExports|DetectOverdue|AbandonRuns|PurgeInventories},
+ReplicationMaintenanceRun(Id, Kind{ScanServerDisks|ScheduleExports|DetectOverdue|AbandonRuns|PurgeOrphanInventories},
                           StartedAt, FinishedAt?, Status{Running|Succeeded|Failed}, Stats jsonb)
 ```
 
@@ -129,7 +135,7 @@ PendingMarker ──marcador escrito y confirmado──▶ Active ──baja─�
 ```
 
 - `PendingMarker`: registrado, falta escribir el marcador (el servidor lo escribe en el acto; en el PC, el agente en su siguiente consulta). Caduca a las 24 h (**propuesta local**).
-- `Disabled(device_revoked)` es definitivo (un Dispositivo revocado no vuelve, E1); `owner_deactivated` vuelve a `Active` al reactivar al usuario; `scope_empty` cuando todas las raíces se purgaron (`NodePurged`) o se eliminó su Espacio.
+- `Disabled(device_revoked)` es definitivo (un Dispositivo revocado no vuelve, E1); `owner_deactivated` (solo Destinos de un PC) vuelve a `Active` al reactivar al usuario; `scope_empty` cuando todas las raíces se purgaron (`NodePurged`) o se eliminó su Espacio; `server_restored` lo pone la reconstrucción a **todos** los Destinos (§8.1) y solo se sale de él reactivando a mano.
 - `Connected` y `MarkerStatus` se actualizan con cada detección (servidor, §9.1) o informe del agente (§9.4).
 
 ### 2.4 Estados de la Ejecución de export
@@ -140,9 +146,9 @@ Preparing ──inventario listo──▶ Running ──copia terminada──▶
     └──────────────┬───────────────┴──────────────────────────────┴──▶ Failed(reason) | Interrupted(reason) | Cancelled
 ```
 
-- `Failed`: no se pudo hacer la Ejecución (`disk_full`, `marker_mismatch`, `dump_failed`, `dump_tool_too_old`, `unsupported_format`, `disk_locked`, `inventory_failed`, `unexpected`).
+- `Failed`: no se pudo hacer la Ejecución (`disk_full`, `marker_mismatch`, `dump_failed`, `dump_timeout`, `dump_tool_too_old`, `unsupported_format`, `disk_locked`, `inventory_failed`, `unexpected`).
 - `Interrupted`: se cortó a mitad sin culpa del contenido (`disk_disconnected`, `server_restarted`, `agent_stopped`, `inactivity`, `max_duration`). Lo escrito y registrado en el manifiesto queda; la siguiente Ejecución sigue de forma incremental (§9.7).
-- `CompletedWithErrors`: terminó, pero algún elemento falló (`blob_missing`, `path_too_long` sin hueco en el CAS, `verify_mismatch`, `content_not_found` en el PC…).
+- `CompletedWithErrors`: terminó, pero algún elemento falló (`blob_missing`, `file_too_large_for_fs`, `unsafe_path`, `verify_mismatch`, `content_not_found` en el PC…).
 - `Cancelled`: la canceló su dueño (PWA, agente o, en el servidor, un superadmin).
 
 ## 3. Puertos
@@ -273,7 +279,8 @@ ADR-0019, con los nombres fijados aquí **(decisión local)**:
 
 | Resultado | Condición | Efecto |
 |---|---|---|
-| `Valid` | `targetId` de un Destino no `Retired` de esta instancia, mismo `registrationId`, misma ubicación (servidor, o el Dispositivo que lo informa) y misma identidad del sistema de ficheros (`fsUuid`, o tipo y tamaño si no hay UUID) | Conectado; disparo «al conectar» si toca |
+| `Valid` | `targetId` de un Destino no `Retired` de esta instancia, mismo `registrationId`, misma ubicación (servidor, o el Dispositivo que lo informa) y misma identidad del sistema de ficheros (`fsUuid`, o tipo y tamaño si no hay UUID) | Conectado; disparo «al conectar» si toca (en el servidor, solo con `fsUuid`, §9.1) |
+| `RegisteredElsewhere` | Marcador `Valid` de **otro** Destino no `Retired` de esta instancia, en otra ubicación (otro Dispositivo, o el servidor frente a un PC) | Ni se exporta ni se puede registrar: `409 disk_registered_elsewhere`. El nombre de ese otro Destino solo se muestra a quien lo puede ver |
 | `Unknown` | Otra instancia o un Destino que no existe | Se muestra como candidato con marcador ajeno; registrarlo pide confirmación y reescribe el marcador |
 | `Stale` | `registrationId` distinto o Destino `Retired` | Igual que `Unknown` |
 | `IdentityMismatch` | Todo coincide salvo la identidad del sistema de ficheros: un **marcador copiado o falsificado** en otro disco | **No se exporta**. Se audita `replication.target.marker_mismatch`, el Destino lo muestra y, si había un disparo, la Ejecución acaba `Failed(marker_mismatch)` (aviso). El dueño puede **adoptar** el disco desde la PWA (§6) |
@@ -312,12 +319,13 @@ Decisión de ADR-0019: los nombres no válidos en el sistema de ficheros destino
 - **Mayúsculas**: Storage ya impide dos hermanos activos que solo difieran en mayúsculas (`NormalizedName`), pero la codificación puede crear una colisión (`a:b` → `a%3Ab` junto a un `a%3Ab` real) o el sistema de ficheros puede plegar distinto que `ToUpperInvariant`. Ante cualquier colisión en el disco, el segundo (orden de `NodeId`) recibe ` (~n)` antes de la extensión; la asignación se guarda y se mantiene en las Ejecuciones siguientes.
 - **Longitud de un segmento**: si tras codificar supera 255 unidades UTF-16 (o 255 bytes en `Posix`), se recorta la base y se añade `~<8 hex del SHA-256 del nombre original>` conservando la extensión.
 - **Longitud de la ruta**: los Destinos del servidor (Linux) admiten hasta `PATH_MAX` (4096 bytes); el agente de Windows escribe con rutas extendidas (`\\?\`). Una ruta relativa de más de `WindowsReadablePathChars` (240, **propuesta local**, para que `X:\DeviceCloud-Export\` + ruta quepa en `MAX_PATH`) se escribe igual pero se anota como aviso `path_long_for_windows` en el informe. Si la ruta no cabe en el sistema de ficheros, el contenido va al CAS (`versions/{hh}/{hash}`) con `placement = cas` y el aviso `path_too_long`; con perfil «solo la Versión actual» también, para no perder el fichero.
+- **Tamaño máximo de fichero** (FAT32: 4 GiB − 1): un fichero que el sistema de ficheros no admite no se intenta escribir; se registra `file_too_large_for_fs` (error) y se omite en esta y en las siguientes Ejecuciones mientras no cambie su hash o el disco, sin reintentos sin fin. No hay hueco en el CAS (está en el mismo sistema de ficheros) **(decisión local)**.
 
 ### 5.5 Escritura, papelera y bloqueo
 
 - **Escritura atómica**: cada fichero se escribe en `.devicecloud/tmp/<aleatorio>.part` (creado con `O_CREAT|O_EXCL|O_NOFOLLOW`), se calcula su SHA-256 mientras se escribe y se compara con el esperado, `fsync`, se fija su `mtime` a la `SourceMTime` de la Versión y se **renombra** a su sitio dentro del mismo manejador de carpeta; después se registra en el manifiesto (en lotes de 100 ficheros o 30 s, **propuesta local**). Un fichero renombrado y no registrado (corte entre los dos pasos) se reconoce en la siguiente Ejecución por su hash (§9.7).
 - **Sin escapar de la carpeta**: toda ruta se recorre desde el manejador de `DeviceCloud-Export/` por segmentos, sin seguir enlaces simbólicos, *junctions* ni puntos de montaje (`openat` con `O_NOFOLLOW|O_DIRECTORY` en Linux; `FILE_FLAG_OPEN_REPARSE_POINT` en Windows, como la restauración de E6). Un segmento que resulte ser un enlace o un fichero donde se esperaba una carpeta → incidencia `unsafe_path` y ese elemento no se escribe.
-- **Papelera del disco** (decisión del usuario): lo que deja de estar en el inventario (borrado o movido en el servidor, fuera del alcance, sin `read` en un PC) y la Versión actual que se sustituye con perfil «solo la actual» se **mueven** (renombrado, sin copia) a `.devicecloud/trash/<aaaammdd-runId>/<ruta>`; con perfil «también las anteriores», la Versión sustituida pasa al CAS en vez de a la papelera. Los Blobs del CAS que ya no referencia ninguna Versión del inventario (purgadas en el servidor) también van a la papelera. Se purgan pasados `DiskTrashDays` (30 por defecto, por Destino), al **final de una Ejecución confirmada**, nunca si el hash está en `dump_blobs`. Con `DiskTrashDays = 0` se borran en el acto.
+- **Papelera del disco** (decisión del usuario): lo que deja de estar en el inventario (borrado o movido en el servidor, fuera del alcance, sin `read` en un PC) y la Versión actual que se sustituye con perfil «solo la actual» se **mueven** (renombrado, sin copia) a `.devicecloud/trash/<aaaammdd-runId>/<ruta>`; con perfil «también las anteriores», la Versión sustituida pasa al CAS en vez de a la papelera. Los Blobs del CAS que ya no referencia ninguna Versión del inventario (purgadas en el servidor) también van a la papelera. Se purgan pasados `DiskTrashDays` (30 por defecto, por Destino) en un **único momento**: al final de una Ejecución confirmada, después de reescribir `dump_blobs`, y nunca si el hash está en `dump_blobs`. Con `DiskTrashDays = 0` se purga todo lo que no está en `dump_blobs` en ese mismo momento (no «en el acto» al moverlo) **(decisión local)**.
 - **Movidos y renombrados en el servidor**: si un `NodeId` cambia de ruta con el mismo hash, el fichero se **renombra** en el disco en vez de copiarse otra vez **(decisión local)**.
 - **Bloqueo del disco**: `.devicecloud/lock` creado con `O_EXCL`, con la Ejecución, el equipo y un latido cada 60 s; uno sin latido desde `DiskLockStaleAfter` (10 min, **propuesta local**) se puede tomar. Junto con el índice único de §2.1, impide dos exports a la vez sobre el mismo disco, también desde dos procesos o dos equipos.
 
@@ -327,11 +335,11 @@ Decisión de ADR-0019: los nombres no válidos en el sistema de ficheros destino
 
 | Caso de uso | Entrada | Salida | Errores | Permiso |
 |---|---|---|---|---|
-| `ListExportTargets` | - | Destinos visibles: del servidor (superadmin) y de sus Dispositivos | - | Superadmin Pwa: todos los del servidor y los suyos; resto: los de sus Dispositivos |
+| `ListExportTargets` | - | Destinos visibles: del servidor (superadmin) y de sus Dispositivos. Cada raíz del perfil se filtra con `AuthorizeManyAsUserAsync` como el usuario que llama: las que no puede leer salen como «sin acceso» (solo el id, sin nombre ni ruta) **(decisión local)** | - | Superadmin Pwa: todos los del servidor y los suyos; resto: los de sus Dispositivos |
 | `ListServerDiskCandidates` | - | Candidatos del servidor (§9.1) | `export_disks_not_configured` | Superadmin Pwa |
 | `ListDeviceDiskCandidates` | `deviceId` | Volúmenes que informó el agente | `device_not_found` | Dueño Pwa |
-| `RegisterServerTarget` | nombre, `candidateId`, perfil, disparo, verificación, papelera, atraso, `acknowledgePlaintext`, `reauthProof?` | Destino `Active` (marcador escrito) | `candidate_not_found`, `disk_not_connected`, `disk_already_registered`, `target_name_taken`, `invalid_profile`, `invalid_schedule`, `plaintext_not_acknowledged`, `reauthentication_required`, `reauthentication_invalid`, `marker_write_failed` | Superadmin Pwa; con volcado, reautenticación `export_dump` (§7.4) |
-| `RegisterDeviceTarget` | `deviceId`, `candidateId`, nombre, perfil (sin volcado), disparo, verificación, papelera, atraso, `acknowledgePlaintext` | Destino `PendingMarker` | Los anteriores y `device_not_eligible` (revocado, `relink_required`, Android), `404 node_not_found` | Dueño Pwa; `read` sobre cada raíz como el usuario sin bases (ADR-0041) |
+| `RegisterServerTarget` | nombre, `candidateId`, perfil, disparo, verificación, papelera, atraso, `acknowledgePlaintext`, `reauthProof?` | Destino `Active` (marcador escrito) | `candidate_not_found`, `disk_not_connected`, `disk_already_registered`, `disk_registered_elsewhere`, `target_name_taken`, `foreign_marker_not_confirmed`, `invalid_profile`, `invalid_schedule`, `plaintext_not_acknowledged`, `reauthentication_required`, `reauthentication_invalid`, `marker_write_failed` | Superadmin Pwa; con volcado, reautenticación `export_dump` (§7.4) |
+| `RegisterDeviceTarget` | `deviceId`, `candidateId`, nombre, perfil (sin volcado), disparo, verificación, papelera, atraso, `acknowledgePlaintext` | Destino `PendingMarker` | Los anteriores, `device_not_eligible` (revocado, `relink_required`, Android), `too_many_targets` (`MaxTargetsPerDevice`) y `404 node_not_found` | Dueño Pwa; `read` sobre cada raíz como el usuario sin bases (ADR-0041) |
 | `UpdateTarget` | `targetId`, `If-Match`, cambios | Destino | `target_not_found`, `412 precondition_failed`, los de validación | Superadmin Pwa (servidor) / dueño Pwa (PC); activar el volcado exige reautenticación |
 | `UnregisterTarget` | `targetId` | `204`; Destino `Retired`. No toca el disco (el marcador queda `Stale`) | `target_not_found`, `export_run_active` | Igual |
 | `DisableTarget` / `EnableTarget` | `targetId` | Destino | `target_not_found`, `target_retired`, `device_not_eligible` | Igual |
@@ -357,8 +365,11 @@ Solo en un Destino del servidor con perfil «servidor completo» y volcado (deci
 ```json
 { "format": 1, "runId": "…", "consistentAt": "…", "sha256": "…", "bytes": 123,
   "postgres": {"server": "17.6", "pgDump": "17.6"}, "app": {"version": "1.3.0", "migrations": {"identity": "…", "storage": "…"}},
-  "excludedTables": ["identity.DataProtectionKeys", "…"], "blobCount": 1234 }
+  "excludedTables": ["identity.DataProtectionKeys", "…"], "blobCount": 1234, "missingBlobs": ["<sha256>", "…"] }
 ```
+
+- **Blobs que faltan**: el volcado se confirma cuando se han intentado copiar **todos los Blobs del inventario**, aunque alguno falte en el servidor (`blob_missing`); los que faltan van en `missingBlobs` y la restauración los trata como Versiones sin contenido (§8.1, paso 5) **(decisión local)**.
+- **Límites** (ADR-0042, punto 4): `nice`/`ionice` solo afectan al proceso `pg_dump`, no al proceso del servidor de PostgreSQL que lee los datos; la transacción de la instantánea retiene el horizonte de VACUUM y la cortaría un `idle_in_transaction_session_timeout` del servidor (la transacción del inventario hace una consulta trivial cada minuto mientras espera al volcado). `DumpMaxDuration` (2 h, **propuesta local**, la misma cota que la instantánea) → `Failed(dump_timeout)`.
 
 ### 7.3 Versión de `pg_dump`
 - La imagen del servidor lleva el cliente de PostgreSQL de la **misma versión mayor** que la imagen `postgres` del compose (hoy 17) **(decisión local; lo añade 0363 al Dockerfile de 0012)**.
@@ -370,21 +381,23 @@ Registrar con volcado, activarlo, lanzar con un *override* que lo añade o adopt
 ## 8. Reconstrucción del servidor
 
 ### 8.1 Comando
-`devicecloud-server restore-from-export <ruta a DeviceCloud-Export> [--dry-run] [--json]`, en el contenedor del servidor con el disco montado, como `identity recover` (no levanta la API). Pasos ([ADR-0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md)):
+`devicecloud-server restore-from-export <ruta a DeviceCloud-Export> [--dry-run] [--json] [--new-instance-id]`, en el contenedor del servidor con el disco montado, como `identity recover` (no levanta la API). Pasos ([ADR-0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md)):
 
-1. **Comprobaciones** (sin escribir nada): estructura y marcador; `manifestFormat` admitido; Ejecución del volcado confirmada; SHA-256 del volcado; base de datos **vacía** (sin esquemas de la aplicación) y almacén de Blobs **vacío** (`restore_target_not_empty`); versión de la aplicación del volcado ≤ la actual (`export_from_newer_version`); versión mayor de PostgreSQL del servidor ≥ la del volcado y `pg_restore` ≥ la del volcado (`restore_postgres_too_old`). Con `--dry-run` termina aquí con un informe de lo que haría (Blobs encontrados y que faltan).
+**Progreso y reanudación** **(decisión local)**: el comando guarda el `runId` del volcado y el último paso terminado en un fichero de progreso (`restore-progress.json` junto a los datos del servidor, escrito de forma atómica) y, desde el paso 2, también en `RestoreProgress`. Al arrancar: sin progreso, o con progreso de **otro** volcado, aplica la comprobación de destino vacío del paso 1; con progreso del **mismo** volcado, se salta esa comprobación y sigue desde el paso siguiente al último terminado (los pasos 3–6 son idempotentes). Al terminar, el progreso queda como `completed` y una segunda ejecución no hace nada.
+
+1. **Comprobaciones** (sin escribir nada): estructura y marcador; `manifestFormat` admitido; Ejecución del volcado confirmada; SHA-256 del volcado; si no hay progreso del mismo volcado, base de datos **vacía** (sin esquemas de la aplicación) y almacén de Blobs **vacío** (`restore_target_not_empty`); versión de la aplicación del volcado ≤ la actual (`export_from_newer_version`); versión mayor de PostgreSQL del servidor ≥ la del volcado y `pg_restore` ≥ la del volcado (`restore_postgres_too_old`). Con `--dry-run` termina aquí con un informe de lo que haría (Blobs encontrados y que faltan).
 2. `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges`.
 3. Migraciones pendientes de cada módulo (las mismas del arranque).
 4. **Blobs**: por cada `Blob` `Present`, busca su contenido por hash en el disco con el manifiesto (árbol, `versions/`, papelera del disco), lo lee comprobando el SHA-256 y lo guarda con `IBlobStore.PutAsync`. 4 en paralelo; reanudable (lo ya guardado se salta con `ExistsAsync`).
 5. **Lo que falta** ([storage.md §16.3](storage.md#163-reconstrucción)): Versiones sin Blob se borran (si era la actual, pasa a serlo la siguiente por la clave de §2.4 de Storage; un `File` sin Versiones se purga), miniaturas sin Blob se reencolan, Blobs sin contenido se borran del índice, contadores recalculados. Todo queda en el informe.
-6. **Pasos de reinicio** (`IPostRestoreStep`, en orden): Identity (Tokens revocados con motivo `restored_from_export`, Dispositivos en `relink_required` con ese motivo, Invitaciones invalidadas), Approvals (`Pending` → `Expired`, `Executing` → `Interrupted`), Backup (Ejecuciones activas → `Abandoned(server_restored)`, reservas liberadas), Ingest (subidas → caducadas), Notifications (canales webhook `Disabled(secret_unreadable)`, canales Web Push borrados, entregas pendientes descartadas), Replication (Ejecuciones activas → `Interrupted(server_restored)`; el Destino del disco de origen sigue registrado), Storage (tareas de miniaturas).
+6. **Pasos de reinicio** (`IPostRestoreStep`, en orden): Identity (Tokens revocados con motivo `restored_from_export`, Dispositivos en `relink_required` con ese motivo y `CredentialId = null`, Invitaciones invalidadas; sin credenciales de usuario, que no viajan), Approvals (`Pending` → `Expired`, `Executing` → `Interrupted`), Backup (Ejecuciones activas → `Abandoned(server_restored)`, reservas liberadas), Ingest (subidas → caducadas), Notifications (canales webhook `Disabled(secret_unreadable)`, canales Web Push borrados, entregas pendientes descartadas), Replication (Ejecuciones activas → `Interrupted(server_restored)`; **todos** los Destinos → `Disabled(server_restored)`, también el del disco de origen, para que ningún disparo pise su volcado bueno; con `--new-instance-id`, `InstanceId` nuevo), Storage (tareas de miniaturas).
 7. Informe `restore-report.json` (también en la salida) y auditoría `replication.restore.completed` (principal Sistema) con los recuentos. El anillo de Data Protection, las claves de OpenIddict y las claves VAPID se generan en el primer arranque normal.
 
 ### 8.2 Qué cambia para los usuarios
-Todos vuelven a iniciar sesión (con su contraseña, Q127); los Dispositivos se revinculan (aviso `device.relink_required` por la reconciliación de E9); los Tokens y las conexiones de IA se emiten de nuevo; los webhooks se reconfiguran y Web Push se vuelve a activar; los cursores y tickets antiguos no valen. Las ACL, los Jobs, los Espacios, las cuotas, los ajustes y la auditoría se conservan.
+Las contraseñas **no** viajan (decisión del usuario U1, revisión del PR #22, resuelve [Q127](../research/04-handoff-especificador.md#preguntas-abiertas)): el superadmin entra con `identity recover --user <superadmin>` (enlace de restablecimiento en la salida estándar, [identity.md §9](identity.md#9-seguridad)) y emite desde la PWA Invitaciones `PasswordReset` al resto de usuarios; cada uno fija su contraseña nueva con su enlace. Los Dispositivos se revinculan (aviso `device.relink_required` por la reconciliación de E9); los Tokens y las conexiones de IA se emiten de nuevo; los webhooks se reconfiguran y Web Push se vuelve a activar; los Destinos de export se reactivan a mano; los cursores y tickets antiguos no valen. Las ACL, los Jobs, los Espacios, las cuotas, los ajustes y la auditoría se conservan.
 
 ### 8.3 Kit de recuperación
-`recovery-kit.txt` (y `docs/setup/recuperacion-desde-export.md`, que crea 0373): qué es el disco, fecha y Ejecución del volcado, versión de la aplicación y de PostgreSQL con las que se hizo, pasos para levantar un servidor nuevo con esa versión, montar el disco y ejecutar el comando, qué no incluye (claves, Sesiones, secretos de canales) y qué hacer después (revincular, rotar los secretos de los clientes OAuth confidenciales). **Sin secretos.**
+`recovery-kit.txt` (y `docs/setup/recuperacion-desde-export.md`, que crea 0373): qué es el disco, fecha y Ejecución del volcado, versión de la aplicación y de PostgreSQL con las que se hizo, pasos para levantar un servidor nuevo con esa versión, montar el disco y ejecutar el comando (y cómo repetirlo si se corta), qué no incluye (claves, Sesiones, **contraseñas**, secretos de canales) y qué hacer después: `identity recover` para el superadmin, Invitaciones `PasswordReset` para el resto, revincular los Dispositivos, reactivar los Destinos, rotar los secretos de los clientes OAuth confidenciales. Advierte de que, si el servidor original sigue en marcha, hay que usar `--new-instance-id` para no tener dos servidores con el mismo `InstanceId` reclamando los mismos discos. **Sin secretos.**
 
 ## 9. Flujos
 
@@ -392,11 +405,12 @@ Todos vuelven a iniciar sesión (con su contraseña, Q127); los Dispositivos se 
 - El contenedor monta el directorio del host `MountRoot` (`/media` por defecto) con propagación `rslave` y en lectura y escritura (ADR-0019, issue 0012, spike S4). `ScanServerDisks` (cada 30 s, **propuesta local**) lee `/proc/self/mountinfo` y toma los puntos de montaje **bajo** `MountRoot` (prefijo con separador, tras decodificar los escapes `\040`), de los tipos admitidos (`ext4`, `exfat`, `ntfs`, `ntfs3`, `fuseblk`, `vfat`, `btrfs`, `xfs`; `tmpfs` solo en tests).
 - **Solo puntos de montaje**: nunca un directorio vacío de `MountRoot` (si el disco se desmonta, su carpeta suele quedarse y escribir en ella llenaría el disco del host) **(decisión local)**. `MountRoot` se resuelve una vez al arrancar y no puede ser `/`.
 - Cada candidato se abre desde `MountRoot` por segmentos sin seguir enlaces; `DeviceCloud-Export` tiene que ser una carpeta real y el marcador un fichero regular.
-- **Identidad**: `fsUuid` del sistema de ficheros si el contenedor lo puede obtener; si no, tipo y tamaño. Cómo obtenerlo dentro del contenedor lo decide **S4** (0008).
+- **Identidad** (decisión del usuario U3, revisión del PR #22): `fsUuid` del sistema de ficheros si el contenedor lo puede obtener; si no, la **identidad de reserva** (tipo y tamaño). Cómo obtener el UUID dentro del contenedor lo decide **S4** (0008 probará montar `/dev/disk/by-uuid` en solo lectura). Con la identidad de reserva, un marcador copiado a otro disco del mismo tipo y tamaño pasa por `Valid` (**riesgo residual**, §14 y §15). Por eso, **mientras un Destino del servidor no tenga `fsUuid`, su disparo «al conectar» queda desactivado**: el manual y el programado sí funcionan (exigen un humano o una pauta, no basta con enchufar un disco).
 - Actualiza `ServerDiskCandidate` y, para los marcadores `Valid`, `Connected`, `ServerMountPath`, `FreeBytes`, `TotalBytes` del Destino. Un Destino que deja de verse pasa a `Connected = false`.
 
 ### 9.2 Registro
-- **Servidor**: el superadmin elige un candidato sin marcador (o con uno `Unknown`/`Stale`, confirmando que lo sustituye); el caso de uso escribe el marcador de forma atómica, crea el manifiesto vacío y deja el Destino `Active`. Si ya hay un `DeviceCloud-Export/` con otro manifiesto, lo conserva (lo reutiliza el incremental si es de esta instancia; si no, mueve el árbol existente a la papelera del disco en la primera Ejecución).
+- **Servidor**: el superadmin elige un candidato sin marcador, o con uno `Unknown`/`Stale` confirmando que lo sustituye (`foreign_marker_not_confirmed` si no lo confirma); un candidato `RegisteredElsewhere` se rechaza con `disk_registered_elsewhere`. El caso de uso escribe el marcador de forma atómica, crea el manifiesto vacío y deja el Destino `Active`.
+- **Carpeta ajena** **(decisión local)**: nunca se reutiliza un manifiesto con otro `targetId`. Si el disco ya tiene un `DeviceCloud-Export/` que no es de este Destino (marcador `Unknown` o `Stale`, o manifiesto de otro `targetId`), se **renombra** a `DeviceCloud-Export.previo-<aaaammdd-hhmmss>/` y se crea uno nuevo; la carpeta renombrada no se purga nunca de forma automática (la PWA lo avisa al registrar).
 - **PC**: el dueño elige un volumen que informó el agente; el Destino queda `PendingMarker` y el agente escribe el marcador y lo confirma (§10.2), con la identidad del volumen.
 - **Aviso en claro** (decisión del usuario): la PWA muestra «El export se guarda sin cifrar: cualquiera con el disco podrá leer los ficheros. Cifra el volumen con BitLocker, VeraCrypt o LUKS» y el alta exige `acknowledgePlaintext`.
 
@@ -404,11 +418,11 @@ Todos vuelven a iniciar sesión (con su contraseña, Q127); los Dispositivos se 
 1. **Arranque**: `RequestExportRun` (o un disparo, §9.5) crea la Ejecución `Preparing` si el Destino está `Active`, conectado con marcador `Valid` y sin otra activa; `ExportWorker` (en `DeviceCloud.Jobs`, como mucho `MaxConcurrentServerExports` = 1, **propuesta local**) la toma.
 2. **Sesión**: `OpenSessionAsync` (bloqueo del disco, formato, temporales borrados).
 3. **Inventario** en una transacción `REPEATABLE READ` de solo lectura de Storage (`IStorageExportReads.BeginSnapshotAsync`): Espacios del alcance (servidor completo: todos los `Active`), carpetas y `File` activos con su Versión actual y, con «también las anteriores», todas las Versiones no actuales y las de los Nodos en la papelera (al CAS). Sin filtro de permisos (lo pidió un superadmin). Se guarda en `ExportRunItem` por lotes; `ConsistentAt` = hora de la instantánea. Con volcado, `pg_dump --snapshot` arranca dentro de esa transacción, que sigue abierta hasta que termina el volcado.
-4. **Papelera vencida**: purga de la papelera del disco (§5.5).
-5. **Copia** por orden: Versiones actuales del árbol, después el CAS, y dentro de cada grupo por Espacio y ruta. Para cada elemento: si el manifiesto ya tiene esa ruta con ese hash → nada; mismo `NodeId` en otra ruta con el mismo hash → renombrar; si no, leer el Blob (`OpenBlobAsync`, con `IExportThrottle`) y escribirlo (§5.5); la Versión sustituida va al CAS o a la papelera.
-6. **Lo que sobra**: rutas del manifiesto que no están en el inventario → papelera del disco con su motivo.
+4. *(Sin paso: la purga de la papelera del disco se hace una sola vez, al final del paso 8, §5.5.)*
+5. **Copia** por orden: Versiones actuales del árbol, después el CAS, y dentro de cada grupo por Espacio y ruta. Para cada elemento: si el manifiesto ya tiene esa ruta con ese hash → nada; mismo `NodeId` en otra ruta con el mismo hash → renombrar; si no, leer el Blob (`OpenBlobAsync`, con el `IExportThrottle` de la instancia) y escribirlo (§5.5); la Versión sustituida va al CAS o a la papelera.
+6. **Lo que sobra**: rutas del manifiesto que no están en el inventario → papelera del disco con su motivo. Con un ***override* más estrecho** que el perfil por defecto, solo se consideran las rutas que caen **dentro de las raíces del *override***: lo que cubre el perfil por defecto y queda fuera del *override* no se toca **(decisión local)**.
 7. **Metadatos**: `spaces`, `nodes`, `versions` y (servidor) `acl` en el manifiesto; `recovery-kit.txt` y `README.txt`.
-8. **Confirmación**: si hay volcado y todos los Blobs que referencia están en el disco, se coloca `db-dump/` y se reescribe `dump_blobs`; `CommitAsync` marca la Ejecución confirmada en el manifiesto. Sin la confirmación, el volcado anterior sigue siendo el bueno (y sus Blobs siguen en el disco: nada de lo que referencia se ha purgado).
+8. **Confirmación**: si hay volcado, cuando se han intentado copiar **todos los Blobs del inventario** (los que faltan en el servidor quedan en `missingBlobs`, §7.2), se coloca `db-dump/` y se reescribe `dump_blobs`; `CommitAsync` marca la Ejecución confirmada en el manifiesto; después se purga la papelera vencida respetando `dump_blobs`. Sin la confirmación, el volcado anterior sigue siendo el bueno (sus Blobs siguen en el disco: nada de lo que referencia se ha purgado) y el panel de salud muestra `dumpStaleSince`. Un *override* sin volcado nunca toca el volcado anterior.
 9. **Verificación** (§9.6) y **informe**; estado final, evento `ExportRunFinished`, auditoría.
 
 Una Versión que cambia **durante** la Ejecución no entra en esta: la instantánea fija lo que se copia y el siguiente export lo recoge. Un Blob purgado y recogido por el GC entre la instantánea y su copia (solo si la Ejecución dura más que la gracia de 7 días del GC; `MaxRunDuration` es de 72 h, **propuesta local**) da `blob_missing` y la Ejecución termina `CompletedWithErrors`.
@@ -422,7 +436,7 @@ Una Versión que cambia **durante** la Ejecución no entra en esta: la instantá
 ### 9.5 Disparos
 Decisión del usuario: manual, al conectar o programado («en la siguiente ventana con el disco conectado»), por disco.
 - **Manual**: PWA o MCP (§11). En el servidor, la Ejecución se crea en el acto; en el PC, `RunRequestedAt` llega al agente en su siguiente consulta.
-- **Al conectar**: cuando el disco pasa a conectado con marcador `Valid` y la última Ejecución empezó hace más de `OnConnectMinInterval` (1 h, **propuesta local**, para no repetir con conexiones intermitentes).
+- **Al conectar**: cuando el disco pasa a conectado con marcador `Valid` y la última Ejecución empezó hace más de `OnConnectMinInterval` (1 h, **propuesta local**, para no repetir con conexiones intermitentes). En los Destinos del **servidor**, solo si el Destino tiene `fsUuid` (U3, §9.1); sin él, el alta y la edición rechazan `Trigger = OnConnect` con `invalid_profile` (`on_connect_requires_fs_uuid`) y la PWA muestra la opción desactivada con la explicación.
 - **Programado**: cada ocurrencia del cron (zona del Destino) fija `ScheduleDueSince` si estaba vacío; con el disco conectado y `ScheduleDueSince` fijado, se lanza **una** Ejecución (las ocurrencias perdidas no se acumulan) y al terminar `Completed` o `CompletedWithErrors` se limpia. En el servidor lo hace `ScheduleExports` (cada minuto); en el PC lo calcula el agente con la pauta que recibe (como los Jobs de E4) y el servidor solo calcula el atraso.
 - **Atrasado** (decisión del usuario: «disco sin conectar desde hace N días»): `DetectExportOverdue` (cada hora) marca `OverdueSince` en los Destinos programados con `ScheduleDueSince` más antiguo que `OverdueAfterDays` (7, **propuesta local**) y publica `ExportOverdue` una vez por episodio; se cierra al completar una Ejecución.
 
@@ -444,8 +458,9 @@ Decisión del usuario: por defecto, releer y comprobar el hash del **1 % de lo e
 
 ### 9.8 Prioridad y límites (DoS)
 Decisión del usuario: un export enorme no puede degradar los backups. **Propuestas locales**:
-- Lectura de Blobs con un cubo de fichas: `MaxReadBytesPerSecond` (64 MiB/s) y `ThrottledReadBytesPerSecond` (8 MiB/s) mientras haya Ejecuciones de backup en `Uploading` (`IBackupQueries.CountActiveUploadingRunsAsync`, consultado cada 30 s).
-- Un export del servidor a la vez; como mucho `MaxActiveDeviceExportRuns` (8) Ejecuciones del PC activas en la instancia (`429 too_many_export_runs`) y una por Destino.
+- **Un único limitador para toda la instancia** (`IExportThrottle`, cubo de fichas *singleton*), compartido por el export del servidor y por el endpoint de contenido del PC: `MaxReadBytesPerSecond` (64 MiB/s) en total, que baja a `ThrottledReadBytesPerSecond` (8 MiB/s) mientras haya Ejecuciones de backup en `Uploading` (`IBackupQueries.CountActiveUploadingRunsAsync`, consultado cada 30 s). Así varios PCs exportando a la vez no suman más que un export del servidor **(decisión local)**.
+- Un export del servidor a la vez; como mucho `MaxActiveDeviceExportRuns` (8) Ejecuciones del PC activas en la instancia, `MaxActiveExportRunsPerUser` (2) por usuario, una por Destino y `MaxRunOpensPerTargetPerHour` (6) aperturas por Destino y hora (`429 too_many_export_runs` con `Retry-After`); como mucho `MaxTargetsPerDevice` (5) Destinos por Dispositivo (`409 too_many_targets`).
+- El inventario se **borra al terminar** su Ejecución (no se guarda una semana); `PurgeOrphanInventories` (diario) borra los de Ejecuciones terminadas que quedaran por una caída.
 - Inventario por lotes de 1000 con *keyset*; la transacción de la instantánea dura como mucho `InventoryMaxDuration` (2 h) y no bloquea escrituras (solo lectura `REPEATABLE READ`).
 - `pg_dump` con `nice 19` e `ionice -c3`.
 - Endpoints del PC: `ExportContentRequestsPerMinute` (600 por Dispositivo, partición propia del limitador de 0126), `MaxConcurrentExportDownloadsPerDevice` (4), páginas de inventario de como mucho 1000 en las 60 peticiones por minuto de `/api/backup/*`. El agente exporta en baja prioridad de CPU y E/S (ADR-0031).
@@ -460,7 +475,7 @@ Problem Details con `code`. Fechas RFC 3339. `If-Match` con la `Version` del Des
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
 | `GET /api/exports/targets` | - | `200 {targets: [{id, name, location, deviceId?, deviceName?, state, disabledReason?, connected, markerStatus?, freeBytes?, totalBytes?, profile: {scope: {kind, roots: [{nodeId, name, path}]}, versions, dbDump}, trigger, schedule?, verification, diskTrashDays, overdueAfterDays, lastRun?, lastSuccessfulRunAt?, overdueSince?, diskLow, version}]}` | `403` |
-| `GET /api/exports/candidates?location=server` / `?deviceId=` | - | `200 {candidates: [{candidateId, label?, fsType, totalBytes, freeBytes, nameProfile, markerStatus, registeredTargetName?}]}` | `403 superadmin_required`, `404 device_not_found`, `409 export_disks_not_configured` |
+| `GET /api/exports/candidates?location=server` / `?deviceId=` | - | `200 {candidates: [{candidateId, label?, fsType, totalBytes, freeBytes, nameProfile, hasFsUuid, markerStatus, registeredTargetName?}]}`; `registeredTargetName` solo si quien llama puede ver ese Destino | `403 superadmin_required`, `404 device_not_found`, `409 export_disks_not_configured` |
 | `POST /api/exports/targets` | `{name, location: {kind: "server"} \| {kind: "device", deviceId}, candidateId, profile, trigger, schedule?, verification?, diskTrashDays?, overdueAfterDays?, acknowledgePlaintext, reauthProof?}` | `201` Destino | §6 |
 | `PATCH /api/exports/targets/{id}` | cambios, `reauthProof?` | `200` | §6 |
 | `DELETE /api/exports/targets/{id}` | - | `204` | §6 |
@@ -493,15 +508,18 @@ Problem Details con `code`. Fechas RFC 3339. `If-Match` con la `Version` del Des
 
 ### 10.3 Códigos nuevos
 
-`target_not_found` (404), `run_not_found` (404), `candidate_not_found` (404), `target_name_taken` (409), `disk_already_registered` (409), `disk_not_connected` (409), `export_run_active` (409), `export_run_not_active` (409), `target_disabled` (409), `target_retired` (409), `marker_not_mismatched` (409), `marker_write_failed` (409), `export_disks_not_configured` (409), `device_not_eligible` (409), `invalid_profile` (400, con `reasons`), `invalid_schedule` (400), `plaintext_not_acknowledged` (400), `reauthentication_required` (403), `too_many_export_runs` (429), `content_not_in_inventory` (404, sin revelar si existe). Códigos de fin e incidencias: §2.4 y §9.
+`target_not_found` (404), `run_not_found` (404), `candidate_not_found` (404), `target_name_taken` (409), `disk_already_registered` (409), `disk_not_connected` (409), `export_run_active` (409), `export_run_not_active` (409), `target_disabled` (409), `target_retired` (409), `marker_not_mismatched` (409), `marker_write_failed` (409), `export_disks_not_configured` (409), `device_not_eligible` (409), `invalid_profile` (400, con `reasons`), `invalid_schedule` (400), `plaintext_not_acknowledged` (400), `reauthentication_required` (403), `too_many_export_runs` (429), `content_not_in_inventory` (404, sin revelar si existe), `disk_registered_elsewhere` (409), `foreign_marker_not_confirmed` (409), `too_many_targets` (409), `target_not_pending` (409), `export_run_not_ready` (409), `invalid_volumes` (400), `invalid_cursor` (400), `invalid_purpose` (400, Identity), `precondition_failed` (412), `session_kind_not_allowed` (403), `device_session_required` (403), `interactive_session_required` (403), `superadmin_required` (403), `node_not_found` y `device_not_found` (404), `version_not_found` (404), `too_many_downloads` (429), `blob_missing` (500). Motivos de `invalid_profile`: `full_server_server_only`, `dump_requires_full_server`, `scope_empty`, `scope_too_many_roots`, `scope_node_not_found`, `scope_nested`, `encryption_not_available`, `on_connect_requires_fs_uuid`, `full_server_not_allowed_for_ai`. Códigos del comando de reconstrucción: `restore_target_not_empty`, `export_from_newer_version`, `restore_postgres_too_old`, `dump_checksum_mismatch`. Códigos de fin e incidencias: §2.4 y §9 (`disk_full`, `disk_disconnected`, `marker_mismatch`, `dump_failed`, `dump_timeout`, `dump_tool_too_old`, `unsupported_format`, `disk_locked`, `inventory_failed`, `server_restarted`, `inactivity`, `max_duration`, `server_restored`, `blob_missing`, `hash_mismatch`, `unsafe_path`, `path_too_long`, `path_long_for_windows`, `file_too_large_for_fs`, `verify_mismatch`, `content_not_found`, `dump_not_committed`).
 
 ## 11. MCP y aprobaciones
 
 Decisión del usuario: tools para **consultar** los discos registrados y el estado o el historial de los exports y para **lanzar** el export de un disco ya registrado y conectado, con las reglas de alcance de E8 ([ADR-0035](../adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md)); registrar discos o cambiar el alcance o el perfil va por `configure_replication` con aprobación humana ([ADR-0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md)). Detalle en [mcp.md §14](mcp.md#14-ampliaciones-de-e10) y [approvals.md §15](approvals.md#15-ampliaciones-de-e10).
-- **Qué Destinos ve una IA** (**provisional, [Q128](../research/04-handoff-especificador.md#preguntas-abiertas)**): solo los de **Dispositivos PC del dueño** de la credencial cuyas raíces estén **todas** en el alcance de la credencial y le sean legibles (`read` con su filtro). Los Destinos del **servidor** (y con ellos el export completo y el volcado) no se ven ni se lanzan desde MCP: son control del superadmin, que [ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md) limita a la Sesión `Pwa`, y un alcance de IA no puede cubrir «servidor completo».
-- **Lanzar**: `run_export` usa el **perfil por defecto**, sin *override* (cambiarlo sería cambiar el alcance) **(decisión local)**.
-- **`configure_replication`**: operación aprobable `replication.configure` (`ApprovalOnly`, `RequiresReauthentication = true`, ya en la lista cerrada de ADR-0037) con `register`, `update` y `unregister` sobre Destinos de PCs del dueño. Al pedirla, cada raíz nueva tiene que estar en el alcance de la IA y serle legible; al aprobarla se ejecuta `RegisterDeviceTarget`/`UpdateTarget`/`UnregisterTarget` con el dueño en su Sesión `Pwa` (ADR-0036). El resumen avisa: «El disco quedará sin cifrar» y «La IA que lo pide podrá lanzar este export».
-- **Registrar un disco con volcado** no es posible por MCP (solo servidor). En la PWA exige reautenticación (§7.4, ADR-0042): es la respuesta a «decide si registrar un disco con volcado es sensible».
+- **Qué Destinos ve una IA** (decisión del usuario U2, revisión del PR #22, resuelve [Q128](../research/04-handoff-especificador.md#preguntas-abiertas): **reglas de E8**). Un Destino no `Retired` es **visible** para una credencial de IA (Token `dc_ai_` o Sesión `OAuthClient` con concesión) si **todas** sus raíces están en el alcance de la credencial (ADR-0035) y son legibles por ella con su filtro, evaluadas como su usuario **sin bases privilegiadas** (ADR-0025), y además:
+  - **Destino de un PC**: el Dispositivo es del dueño de la credencial (Q74);
+  - **Destino del servidor de alcance parcial** (Espacios o selección): el dueño de la credencial es **superadmin**;
+  - **Destino de servidor completo** (y por tanto con volcado): **nunca** visible ni lanzable por MCP, porque ningún alcance de IA cubre «servidor completo».
+- **Lanzar**: `run_export` sobre un Destino visible, con el **perfil por defecto** y sin *override* (cambiarlo sería cambiar el alcance) **(decisión local)**. No hay aprobación: escribe en un disco que la IA no lee y no da acceso a nada nuevo.
+- **`configure_replication`**: operación aprobable `replication.configure` (`ApprovalOnly`, `RequiresReauthentication = true`, ya en la lista cerrada de ADR-0037) con `register`, `update` y `unregister` sobre Destinos de PCs del dueño y, si el dueño es superadmin, Destinos del **servidor** de alcance parcial. Al pedirla, cada raíz (nueva y actual) tiene que estar en el alcance de la IA y serle legible; `FullServer` se rechaza al pedirla (`invalid_profile`: `full_server_not_allowed_for_ai`). Al aprobarla se ejecuta `RegisterServerTarget`/`RegisterDeviceTarget`/`UpdateTarget`/`UnregisterTarget` con el dueño en su Sesión `Pwa` (ADR-0036). Si la operación **añade el volcado**, la aprobación exige además una prueba `export_dump` para ese Destino (ADR-0037, ADR-0042); con la regla anterior es hoy inalcanzable (el volcado exige servidor completo), pero queda como defensa en profundidad. El resumen avisa: «El disco quedará sin cifrar» y «La IA que lo pide podrá lanzar este export».
+- **Registrar un disco con volcado**: no es posible por MCP; en la PWA exige reautenticación (§7.4, ADR-0042): es la respuesta a «decide si registrar un disco con volcado es sensible».
 
 ## 12. Eventos y auditoría
 
@@ -516,7 +534,7 @@ Decisión del usuario: tools para **consultar** los discos registrados y el esta
 
 Se publican tras el commit (Q36). **Disco casi lleno**: al terminar una Ejecución, o al detectar el disco, si el libre baja de `DiskLowFreePercent` (10 %) se abre un episodio (`DiskLowSince`) y se publica una vez; se cierra al superar el umbral más 5 puntos (histéresis, como Storage en E9). La reconciliación de Notifications usa `IReplicationQueries` (§3.3).
 
-Consume: `DeviceRevoked` (→ `Disabled(device_revoked)`, cancela su Ejecución), `UserDeactivated`/`UserReactivated` (→ `owner_deactivated` y vuelta), `SpaceDeleted` y `NodePurged` (quita las raíces; sin raíces → `Disabled(scope_empty)`).
+Consume: `DeviceRevoked` (→ `Disabled(device_revoked)`, cancela su Ejecución), `UserDeactivated`/`UserReactivated` (→ `owner_deactivated` y vuelta, solo en los Destinos de un PC; los del servidor no cambian), `SpaceDeleted` y `NodePurged` (quita las raíces; sin raíces → `Disabled(scope_empty)`).
 
 ### 12.2 Catálogo de auditoría (`ReplicationAuditActions`)
 
@@ -534,7 +552,7 @@ Consume: `DeviceRevoked` (→ `Disabled(device_revoked)`, cancela su Ejecución)
 Una Ejecución de export del servidor no audita cada fichero: la entrada `started`/`finished` es la de toda la Ejecución (decisión del usuario: «auditoría de cada export»).
 
 ### 12.3 Panel de salud
-`GET /api/admin/health/replication` (superadmin en Sesión `Pwa`): `{targets: [{targetId, name, location, ownerUserName?, deviceName?, state, connected, markerStatus?, lastRun?: {runId, state, endReason?, finishedAt, errorCount}, lastSuccessfulRunAt?, overdueSince?, diskLow, freeBytes?}], failing, overdue, diskLow, dumpTool: {pgDump, server, compatible}}`. Sin rutas ni nombres de ficheros. Lectura sin auditoría. Lo compone la PWA con el resto del panel ([backup.md §19](backup.md#19-ampliaciones-de-e10)).
+`GET /api/admin/health/replication` (superadmin en Sesión `Pwa`): `{targets: [{targetId, name, location, ownerUserName?, deviceName?, state, connected, markerStatus?, lastRun?: {runId, state, endReason?, finishedAt, errorCount}, lastSuccessfulRunAt?, overdueSince?, diskLow, freeBytes?, hasFsUuid, dumpStaleSince?}], failing, overdue, diskLow, dumpTool: {pgDump, server, compatible}}`. `dumpStaleSince`: en un Destino con volcado, el fin de la primera Ejecución no confirmada desde el último volcado confirmado (el disco guarda un volcado más viejo que lo exportado después). Sin rutas ni nombres de ficheros. Lectura sin auditoría. Lo compone la PWA con el resto del panel ([backup.md §19](backup.md#19-ampliaciones-de-e10)).
 
 ### 12.4 Avisos
 Tipos nuevos del catálogo de Notifications ([notifications.md §17](notifications.md#17-ampliaciones-de-e10)): `export.run_failed` (fallido o con errores), `export.overdue`, `export.disk_low` y `export.run_completed` (el éxito, **solo en el centro de avisos**, decisión del usuario). Destinatarios: el dueño del Dispositivo para los Destinos del PC; los superadmins activos para los del servidor.
@@ -550,7 +568,7 @@ Tipos nuevos del catálogo de Notifications ([notifications.md §17](notificatio
 | `Replication:Export:DefaultOverdueAfterDays` | 7 | 1–365 | Propuesta local |
 | `Replication:Export:DiskLowFreePercent` | 10 | 1–50 | Propuesta local |
 
-**Configuración** (sección `Replication`, propuestas locales salvo que se diga): `LocalDisk:MountRoot` (`/media`; vacío = sin discos en el servidor), `LocalDisk:AllowedFsTypes`, `LocalDisk:ScanInterval` (30 s), `MaxScopeRoots` (50), `MarkerPendingTimeout` (24 h), `OnConnectMinInterval` (1 h), `MaxConcurrentServerExports` (1), `MaxActiveDeviceExportRuns` (8), `MaxReadBytesPerSecond` (64 MiB/s), `ThrottledReadBytesPerSecond` (8 MiB/s), `MinFreeBytesMargin` (1 GiB), `MaxRunDuration` (72 h), `DeviceRunInactivity` (30 min), `InventoryMaxDuration` (2 h), `InventoryRetention` (7 días), `IssueListMax` (1000), `DiskLockStaleAfter` (10 min), `WindowsReadablePathChars` (240), `ExportContentRequestsPerMinute` (600), `MaxConcurrentExportDownloadsPerDevice` (4), `PgDumpPath`/`PgRestorePath`.
+**Configuración** (sección `Replication`, propuestas locales salvo que se diga): `LocalDisk:MountRoot` (`/media`; vacío = sin discos en el servidor), `LocalDisk:AllowedFsTypes`, `LocalDisk:ScanInterval` (30 s), `MaxScopeRoots` (50), `MarkerPendingTimeout` (24 h), `OnConnectMinInterval` (1 h), `MaxConcurrentServerExports` (1), `MaxActiveDeviceExportRuns` (8), `MaxActiveExportRunsPerUser` (2), `MaxRunOpensPerTargetPerHour` (6), `MaxTargetsPerDevice` (5), `MaxReadBytesPerSecond` (64 MiB/s, para toda la instancia), `ThrottledReadBytesPerSecond` (8 MiB/s), `MinFreeBytesMargin` (1 GiB), `MaxRunDuration` (72 h), `DeviceRunInactivity` (30 min), `InventoryMaxDuration` (2 h), `DumpMaxDuration` (2 h), `IssueListMax` (1000), `DiskLockStaleAfter` (10 min), `WindowsReadablePathChars` (240), `ExportContentRequestsPerMinute` (600), `MaxConcurrentExportDownloadsPerDevice` (4), `PgDumpPath`/`PgRestorePath`.
 
 ## 14. Riesgos y casos límite
 
@@ -563,11 +581,16 @@ Tipos nuevos del catálogo de Notifications ([notifications.md §17](notificatio
 | Disco lleno | Estimación previa, orden de copia, parada limpia con margen, `Failed(disk_full)` y aviso; `export.disk_low` | §9.7, §12.1; 0368, 0386 |
 | Dos exports a la vez sobre el mismo disco | Índice único por Destino + bloqueo con latido en el disco + un Destino por disco | §2.1, §5.5; 0354, 0366 |
 | Marcador falsificado o copiado a otro disco | Identidad del sistema de ficheros y `registrationId`; `IdentityMismatch` no exporta y se audita; adopción explícita del dueño. Riesgo residual: una copia completa del disco (con su UUID) se acepta; quien la tiene ya tiene los datos | §5.2; 0360, 0379, 0392 |
+| **Disco del servidor sin `fsUuid`** (U3, mientras S4 no lo resuelva) | **Riesgo residual**: con la identidad de reserva (tipo y tamaño), un marcador copiado a otro disco del mismo tipo y tamaño pasa por `Valid`. Mitigación: el disparo «al conectar» de esos Destinos queda desactivado; manual y programado siguen. 0008 probará montar `/dev/disk/by-uuid` en solo lectura | §9.1, §9.5; 0360 |
+| Disco ya registrado en otra ubicación | `RegisteredElsewhere`: ni se exporta ni se registra (`disk_registered_elsewhere`); nunca se reutiliza un manifiesto de otro `targetId`; una carpeta ajena se renombra a `DeviceCloud-Export.previo-<fecha>/` sin purga automática | §5.2, §9.2; 0361 |
+| Ejecución con *override* más estrecho | Solo manda a la papelera lo que cae dentro de las raíces del *override* | §9.3, paso 6; 0364 |
+| Servidor reconstruido que pisa el volcado bueno del disco de origen | Todos los Destinos quedan `Disabled(server_restored)` hasta que el superadmin los reactiva | §8.1; 0398 |
+| Restauración cortada a mitad | Progreso guardado (volcado y último paso); se reanuda sin volver a exigir el destino vacío | §8.1; 0370 |
 | Path traversal o enlaces en `/media` | Solo puntos de montaje bajo `MountRoot`; recorrido por manejadores sin seguir enlaces; marcador fichero regular y acotado | §9.1, §5.5; 0360, 0392 |
 | Usuario que pierde `read` entre dos exports | Inventario filtrado en cada Ejecución; contenido reautorizado en cada descarga; lo que ya estaba en el disco va a la papelera del disco (`out_of_scope`) | §9.4; 0376, 0377, 0383 |
 | Dispositivo revocado | Destinos `Disabled(device_revoked)`; Ejecución cancelada; la Sesión recibe `401` | §12.1; 0383 |
 | Nombres y rutas: `MAX_PATH`, reservados, mayúsculas, NFC/NFD | Perfil de nombres por disco, codificación reversible registrada, sufijos estables, NFC, CAS para lo que no cabe | §5.4; 0353, 0393 |
-| Un export enorme degrada los backups | Cubo de fichas con bajada si hay backups subiendo, un export de servidor a la vez, `pg_dump` en baja prioridad, límites del PC | §9.8; 0367, 0377 |
+| Un export enorme degrada los backups | Un único cubo de fichas para toda la instancia (servidor y PCs) con bajada si hay backups subiendo, un export de servidor a la vez, cupos por usuario y por Destino, `pg_dump` en baja prioridad (sin efecto sobre el proceso del servidor de PostgreSQL, documentado), inventarios borrados al terminar | §9.8; 0367, 0376, 0377 |
 | Auditoría de cada export | `started`/`finished` por Ejecución, descargas agregadas, gestión y marcadores | §12.2; 0396 |
 | Versión de `pg_dump` frente al servidor | Misma versión mayor en la imagen; comprobación antes de cada volcado y al restaurar | §7.3, §8.1; 0363, 0370 |
 | Formato y versión del manifiesto | `manifestFormat`/`layoutFormat`; uno mayor no se toca; migración con copia de seguridad | §5.3; 0352 |
@@ -579,7 +602,8 @@ Tipos nuevos del catálogo de Notifications ([notifications.md §17](notificatio
 
 | Amenaza | Mitigación |
 |---|---|
-| Robo del disco | Export en claro (decisión del usuario): aviso al registrar y recomendación de cifrar el volumen; sin secretos en el disco (ADR-0042); hashes Argon2id de las contraseñas (Q127) |
+| Robo del disco | Export en claro (decisión del usuario): aviso al registrar y recomendación de cifrar el volumen; sin secretos ni hashes de contraseña en el disco (ADR-0042, U1) |
+| Disco ajeno con un marcador copiado conectado al servidor | `fsUuid` cuando lo hay; sin él, **riesgo residual** aceptado (U3) y sin disparo «al conectar»: hace falta además una orden manual o una pauta, y acceso físico al servidor |
 | Credencial de Dispositivo robada | Solo lee el alcance de sus Destinos, por Ejecución e inventario, con los permisos actuales del usuario (ADR-0041); sin API REST; auditado |
 | Sesión `Pwa` robada del superadmin que ordena un volcado | Reautenticación `export_dump` (§7.4) y aviso de seguridad en la auditoría; además hace falta acceso físico al disco |
 | IA que exfiltra por un export | MCP solo lanza Destinos de PCs del dueño con perfil por defecto y raíces en su alcance; configurar va por aprobación con contraseña (§11); la IA nunca lee el disco |
@@ -597,7 +621,7 @@ Tipos nuevos del catálogo de Notifications ([notifications.md §17](notificatio
 | Aplicación | Casos de uso con *fakes*: permisos (superadmin Pwa, dueño, admin, otro usuario, Token, Sesión `Device`), reautenticación, *override*, `export_run_active` | 0361, 0366, 0375 |
 | Integración | PostgreSQL de Testcontainers: inventario en instantánea con escrituras concurrentes, `pg_dump --snapshot` con exclusiones, catálogo de tablas con secretos sobre los modelos de EF Core de todos los módulos, protocolo del agente con Sesiones `Device` reales, límites, auditoría | 0359, 0362, 0363, 0376, 0377 |
 | Detección (S4) | Montaje en caliente con `tmpfs` y `rslave` (mecanismo de 0007), punto de montaje vacío, enlaces | 0360 |
-| Recuperación (E2E) | Servidor con datos → export completo con volcado → servidor nuevo vacío → `restore-from-export` → mismos usuarios, árbol, Versiones, ACL y Jobs; credenciales reiniciadas; volcado sin secretos | 0373 |
+| Recuperación (E2E) | Servidor con datos y un Dispositivo vinculado → export completo con volcado → servidor nuevo vacío → `restore-from-export` (también cortado y reanudado) → mismos usuarios, árbol, Versiones, ACL y Jobs; contraseñas por `identity recover` e Invitaciones; credenciales reiniciadas; Destinos `Disabled(server_restored)`; volcado sin secretos | 0370, 0372, 0373, 0398 |
 | Agente | Motor de export contra el servidor en contenedor con un disco simulado; Windows (rutas largas, reservados, *junctions*) | 0381, 0393, 0394 |
 | PWA | Playwright: alta con aviso en claro y contraseña, lanzar, informe, panel de salud | 0395 |
 | Seguridad | Marcador copiado, `IdentityMismatch`, enlaces en `/media`, nombres hostiles, Sesión `Device` fuera de su Destino, pérdida de `read` a mitad, secretos en el disco | 0392 |
@@ -607,8 +631,9 @@ Tipos nuevos del catálogo de Notifications ([notifications.md §17](notificatio
 
 | Pregunta | Efecto en E10 |
 |---|---|
-| [Q127](../research/04-handoff-especificador.md#preguntas-abiertas) | Hashes Argon2id de las contraseñas en el volcado: **incluidos** de forma provisional (0359, 0372) |
-| [Q128](../research/04-handoff-especificador.md#preguntas-abiertas) | MCP solo para Destinos de PCs del dueño; los del servidor, solo desde la PWA (provisional; 0384, 0385) |
+| [Q127](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U1, revisión del PR #22): los hashes de contraseña (`UserCredential`, todos los `Kind`) se **excluyen**; tras reconstruir, `identity recover` y Invitaciones `PasswordReset` (0359, 0372, 0373) |
+| [Q128](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U2, revisión del PR #22): reglas de E8; Destinos del servidor de alcance parcial visibles para credenciales de un superadmin; servidor completo nunca por MCP (§11; 0384, 0385) |
+| S4 sin `fsUuid` | **Decisión del usuario U3** (revisión del PR #22): identidad de reserva como riesgo residual y sin disparo «al conectar» en los Destinos del servidor sin `fsUuid` (§9.1; 0360) |
 | [Q28](../research/04-handoff-especificador.md#preguntas-abiertas), [Q29](../research/04-handoff-especificador.md#preguntas-abiertas), [Q45](../research/04-handoff-especificador.md#preguntas-abiertas) | Resueltas antes de E10; E10 las aplica en ADR-0042, ADR-0040 y §1 (sin `IBlobHoldProvider`) |
 
 **Spike S4** (0007, 0008, pendientes): la detección en el servidor (0360) usa el mecanismo de 0007 en sus tests; el procedimiento real, la identidad del disco dentro del contenedor y el bloque `rslave` del compose (0012) dependen de 0008, y la validación en el portátil real es 0397. Por las dependencias declaradas, de las fases C en adelante todo depende de forma transitiva de 0007 (a través de 0360, que se ejecuta en la nube), pero **solo 0397 espera a 0008**, el spike local: el export del PC y la reconstrucción se pueden implementar y probar antes de que el usuario ejecute S4 en el portátil.

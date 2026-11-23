@@ -863,7 +863,9 @@ Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsUserAsync(
 
 - Es la misma evaluación que recibe hoy un Dispositivo de ese usuario **dentro** de sus `DeviceRoot` (§15), sin el filtro de alcance: el alcance lo comprueba Replication de forma explícita (Destino, Ejecución e inventario).
 - Solo la usa Replication (test de arquitectura). No audita `authorization.admin.access` ni `storage.superadmin.access` (no hay bases privilegiadas); las denegaciones las audita el llamante.
-- La evaluación en lote reutiliza la de 0094 con la caché por petición.
+- **`Denied(UserInactive)`**: valor nuevo de `DenialReason` (aditivo), para un usuario que no está `Active` (desactivado o pendiente de activación). Los llamantes lo traducen como cualquier `Denied` (`404` en las lecturas, Q90).
+- **Caché** (§5.5): la clave lleva el **modo** de evaluación (`AsUserWithoutBases`) además del usuario, la acción y el Nodo, de modo que una decisión «como el usuario sin bases» nunca se reutiliza para su Sesión `Pwa` ni al revés. En los trabajos sin petición HTTP (el inventario del PC, en `DeviceCloud.Jobs`), el ámbito de la caché es **un nivel del recorrido** (se crea y se descarta por lote), no la Ejecución entera, para que un cambio de ACL a mitad de un inventario largo se vea en el nivel siguiente **(decisión local)**.
+- La evaluación en lote reutiliza la de 0094.
 
 ### 17.2 ACL en el manifiesto del servidor
 

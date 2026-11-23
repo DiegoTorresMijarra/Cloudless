@@ -8,13 +8,13 @@ Vamos a **implementar** la épica **E10 Export a disco externo** de Device Cloud
 
 ## Objetivo
 
-Implementar los issues de `issues/10-export-disco/` (0349–0397) siguiendo `docs/modules/replication.md` y las secciones «Ampliaciones de E10» de `storage.md` (§16), `identity.md` (§17), `authorization.md` (§17), `ingest.md` (§14), `backup.md` (§19), `notifications.md` (§17), `approvals.md` (§15), `mcp.md` (§14), `settings.md` (§15), `pwa.md` (§18), `agente-pc.md` (§20), `cliente-dotnet.md` (§8) y `protocolo-backup.md` (§10): el módulo Replication con su puerto de Destinos, la biblioteca del formato de disco v1, la detección de discos en el servidor, el export incremental con papelera del disco, el volcado sin secretos, la verificación, la reconstrucción del servidor, el export en el PC con el agente, las tools MCP y `configure_replication`, los avisos, el panel de salud, las pantallas de la PWA y las pruebas de seguridad, de Windows y de extremo a extremo. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde (0397 es manual).
+Implementar los issues de `issues/10-export-disco/` (0349–0398) siguiendo `docs/modules/replication.md` y las secciones «Ampliaciones de E10» de `storage.md` (§16), `identity.md` (§17), `authorization.md` (§17), `ingest.md` (§14), `backup.md` (§19), `notifications.md` (§17), `approvals.md` (§15), `mcp.md` (§14), `settings.md` (§15), `pwa.md` (§18), `agente-pc.md` (§20), `cliente-dotnet.md` (§8) y `protocolo-backup.md` (§10): el módulo Replication con su puerto de Destinos, la biblioteca del formato de disco v1, la detección de discos en el servidor, el export incremental con papelera del disco, el volcado sin secretos, la verificación, la reconstrucción del servidor, el export en el PC con el agente, las tools MCP y `configure_replication`, los avisos, el panel de salud, las pantallas de la PWA y las pruebas de seguridad, de Windows y de extremo a extremo. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde (0397 es manual).
 
 ## Antes de escribir código
 
 1. **Comprueba los prerrequisitos en el código, no en la documentación.** Para cada fase de abajo, verifica que existen los tipos, tablas, endpoints y pantallas que nombran sus issues previos (p. ej. `IStorageRestoreReads` de 0183, la evaluación en lote de 0094, la reautenticación de 0303, la persistencia de Notifications de 0313 y de Approvals de 0270, el Dockerfile de 0012, la política `DeviceSession` y la tabla de rutas de 0217, `DeviceCloud.Client` de 0187–0190, los adaptadores de plataforma de 0193–0195, el CLI de 0203, el adaptador MCP de 0264 y el hueco de `configure_replication` de 0291, el panel de salud de 0150 y 0168). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de otras épicas en esta sesión (una épica por PR).
-2. **Preguntas abiertas Q127 y Q128**: compruébalas en `docs/research/04-handoff-especificador.md`. Si siguen abiertas, implementa la propuesta aplicada (la conservadora) y dilo en el PR; si las resolví de otra forma, sigue mi resolución. **Q127** afecta a 0359 y 0372 (hashes de contraseña en el volcado); **Q128**, a 0384 y 0385 (MCP solo para Destinos de PCs).
-3. **Spike S4**: comprueba si 0007 y 0008 tienen resultado. 0360 necesita el mecanismo de 0007 para sus tests; la identidad del disco dentro del contenedor y el procedimiento real salen de 0008. Si 0008 no tiene resultado, implementa la identidad de reserva (tipo y tamaño) y deja anotado en 0360 que se revisa con S4.
+2. **Q127 y Q128 están resueltas** (revisión del PR #22): las contraseñas no viajan en el volcado (U1: 0359, 0372, 0373) y MCP sigue las reglas de E8, con Destinos del servidor de alcance parcial para las credenciales de un superadmin y nunca el servidor completo (U2: 0384, 0385). Comprueba en `docs/research/04-handoff-especificador.md` si hay preguntas nuevas.
+3. **Spike S4**: comprueba si 0007 y 0008 tienen resultado. 0360 necesita el mecanismo de 0007 para sus tests; la identidad del disco dentro del contenedor y el procedimiento real salen de 0008. Mientras 0008 no dé el UUID (por ejemplo, montando `/dev/disk/by-uuid` en solo lectura), implementa la **identidad de reserva** (tipo y tamaño) como riesgo residual documentado y deja **desactivado el disparo «al conectar»** de los Destinos del servidor sin `fsUuid` (decisión del usuario U3; 0360, 0361, 0366, 0389).
 4. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/replication.md` entero; las secciones de E10 de los demás módulos; ADR-0002, ADR-0004, ADR-0005, ADR-0014, ADR-0015, ADR-0017, **ADR-0019**, ADR-0024, ADR-0025, ADR-0031, ADR-0032, ADR-0035, ADR-0036, ADR-0037, ADR-0038, **ADR-0040**, **ADR-0041** y **ADR-0042**; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de otras épicas de los que dependen.
 5. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
 
@@ -27,13 +27,13 @@ La columna de prerrequisitos es el **cierre transitivo** de las dependencias dec
 | **A. Dominio, puerto y formato del disco** | 0349–0355 | Spike 0001 (proyecto `tests/Contracts`). E0: 0099 (paquetes por proyecto, para `Microsoft.Data.Sqlite` en la biblioteca) |
 | **B. Ampliaciones de Storage, Authorization e Identity y catálogo de secretos** | 0356–0359 | Lo anterior + E0: 0011. E1: 0016–0031 y 0033. E2: 0041–0046 y 0048–0066. E3: 0074–0079, 0083–0086, 0092 y 0094. E5: 0139. E6: 0183. E8: 0269, 0270 y 0303. E9: 0312 y 0313 |
 | **C. Export en el servidor** | 0360–0369 | Lo anterior + **spike 0007** (nube). E0: 0012. E4: 0104–0107. E5: 0136–0138 |
-| **D. Reconstrucción** | 0370–0373 | Lo anterior (nada nuevo) |
+| **D. Reconstrucción** | 0370–0373 y **0398** | Lo anterior (nada nuevo) |
 | **E. Export en el PC** | 0374–0383 | Lo anterior + spike 0005. E0: 0014. E1: 0034, 0035, 0037 y 0135. E2: 0068. E4: 0100–0103 y 0108–0127. E5: 0145 y 0150. E6: 0179–0201, 0203 y **0217** (0374 amplía su tabla de rutas) |
 | **F. MCP, aprobaciones, avisos y salud** | 0384–0388 | Lo anterior + **spikes 0003 y 0004 (S2, a través de E8)**. E1: 0032 y 0040. E3: 0080, 0088 y 0089. E8: 0259, 0261, 0262, 0264–0268, 0271–0275, 0280, 0287–0291, 0300, 0304 y 0305. E9: 0316–0320 y 0346 |
 | **G. PWA** | 0389–0391 | Lo anterior + E5: 0152, 0153 y 0168. E8: 0292 y 0306. E9: 0314, 0325, 0329, 0335, 0336 y 0338 |
 | **H. Verificación** | 0392–0397 | Lo anterior + **spike 0008** (local, solo para 0397). E3: 0090. E6: 0202, 0204–0207, 0212 y 0213 |
 
-Ninguna dependencia declarada apunta a una fase posterior, todas tienen número menor y no hay ciclos (comprobado con el mismo script). Lo de arriba es el **mínimo**; si E1–E9 están completas, no hace falta comprobar issue a issue.
+Ninguna dependencia declarada apunta a una fase posterior, todas tienen número menor y no hay ciclos (comprobado con el mismo script). **Excepción de orden**: 0398 (sale de dividir 0372 en la revisión del PR #22, sin renumerar) se implementa **antes** que 0373, que lo necesita aunque no pueda declararlo por tener número menor. Lo de arriba es el **mínimo**; si E1–E9 están completas, no hace falta comprobar issue a issue.
 
 ### Qué depende de spikes
 
@@ -47,6 +47,8 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - 0352 → 0353 → 0354 antes de que nadie escriba en un disco (servidor o agente).
 - 0359 antes que 0363: ningún volcado sin el catálogo de exclusiones y su test.
 - 0365 antes que 0370: no hay reconstrucción sin un volcado confirmado coherente.
+- 0372 → 0398 → 0373: los pasos de reinicio completos antes de la prueba de extremo a extremo.
+- 0367 antes que 0377: el contenido del PC usa el mismo limitador de la instancia.
 - 0357 antes que 0375 y 0376: ninguna lectura del PC sin la evaluación como el usuario sin bases.
 
 **PRs**: si E1–E9 están completas, las fases A–H van en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E10 y con su lista de issues cerrados.
@@ -55,7 +57,8 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 
 - Monolito modular hexagonal: el motor del export vive en `Replication.Application` y solo usa puertos y fachadas `Contracts`; `IStorageExportReads`, `IStorageDisasterRecovery`, `AuthorizeAsUserAsync` e `IAuthorizationExportReads` solo los referencia Replication (tests de arquitectura).
 - La biblioteca `DeviceCloud.Export.LocalDisk` no referencia código de servidor ni del agente; `Agent.Pc.Core` no la referencia (la usa `Agent.Pc.Export`).
-- Nunca se escribe fuera de `DeviceCloud-Export/`, nunca se siguen enlaces, nunca se escribe en un directorio de `MountRoot` que no sea un punto de montaje.
+- Nunca se escribe fuera de `DeviceCloud-Export/`, nunca se siguen enlaces, nunca se escribe en un directorio de `MountRoot` que no sea un punto de montaje, nunca se reutiliza un manifiesto de otro `targetId`.
+- Tras restaurar, todos los Destinos quedan `Disabled(server_restored)`; la restauración es reanudable.
 - En el disco no queda ningún secreto: catálogo de exclusiones con su test, sin ACL en los Destinos del PC, marcador y kit sin secretos.
 - El export del PC lee solo el inventario de su Ejecución, filtrado por `read`/`history` como el usuario sin bases y reautorizado en cada descarga. La API REST sigue cerrada a la Sesión `Device`.
 - Las bases del superadmin solo en Sesión `Pwa`; los admins no tienen permiso especial de export; el volcado pide la contraseña (`export_dump`).
@@ -98,8 +101,9 @@ Los tests que montan sistemas de ficheros (`tmpfs`, imágenes de bucle) necesita
 
 | Pregunta | Qué hacer al implementar (si sigue abierta) |
 |---|---|
-| Q127 (hashes de contraseña en el volcado) | Incluir `UserCredential` en el volcado (0359) y no pedir restablecer contraseñas al restaurar (0372) |
-| Q128 (MCP y Destinos del servidor) | Las tools solo ven y lanzan Destinos de PCs del dueño; los del servidor, solo desde la PWA (0384, 0385) |
+| Q127 (hashes de contraseña en el volcado) | **Resuelta** (U1): excluir `UserCredential` entera (0359); tras restaurar, `identity recover` e Invitaciones `PasswordReset` (0372, 0373) |
+| Q128 (MCP y Destinos del servidor) | **Resuelta** (U2): reglas de E8; Destinos del servidor de alcance parcial para credenciales de un superadmin, nunca el servidor completo; `configure_replication` también para el servidor (0384, 0385) |
+| S4 sin UUID (U3) | Identidad de reserva como riesgo residual y sin «al conectar» en los Destinos del servidor sin `fsUuid` (0360, 0366) |
 | Q28, Q29, Q45 (resueltas antes de E10) | Aplicadas en ADR-0042 (volcado sin claves), ADR-0040 (puerto) y sin `IBlobHoldProvider` (storage.md §16.1) |
 
 Si al implementar ves un problema, pregúntame antes de desviarte.

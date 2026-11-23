@@ -13,7 +13,7 @@ estado: pendiente
 Decisión del usuario: un export enorme no puede degradar los backups. Ver [replication.md §9.8](../../docs/modules/replication.md#98-prioridad-y-límites-dos).
 
 ## Alcance
-- `IExportThrottle` (cubo de fichas) con `MaxReadBytesPerSecond` (64 MiB/s) y `ThrottledReadBytesPerSecond` (8 MiB/s) mientras `IBackupQueries.CountActiveUploadingRunsAsync()` > 0 (consulta nueva en Backup, cada 30 s).
+- `IExportThrottle` **único para toda la instancia** (cubo de fichas *singleton*, compartido después por el endpoint de contenido del PC, 0377) con `MaxReadBytesPerSecond` (64 MiB/s en total) y `ThrottledReadBytesPerSecond` (8 MiB/s) mientras `IBackupQueries.CountActiveUploadingRunsAsync()` > 0 (consulta nueva en Backup, cada 30 s).
 - Un export del servidor a la vez (`MaxConcurrentServerExports`); `MaxRunDuration` (72 h) → `Interrupted(max_duration)`.
 - Cifras como configuración (**propuestas locales**).
 

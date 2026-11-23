@@ -15,6 +15,7 @@ Decisión del usuario: disco y alcance se configuran desde la PWA; la PWA avisa 
 ## Alcance
 - Rutas `/exports`, `/exports/new` y `/exports/:targetId` (detalle y edición, desactivar, baja, adoptar) y entrada «Discos de export» en Dispositivos.
 - Asistente de alta: ubicación (servidor solo para el superadmin; PCs propios Windows o Linux), disco detectado, alcance con el selector de E5, Versiones, volcado (solo servidor completo), disparo y pauta, verificación y papelera, aviso en claro con casilla obligatoria (§18.2), contraseña con el diálogo de 0306 (`export_dump`) si lleva volcado.
+- Revisión del PR #22 ([pwa.md §18.1](../../docs/modules/pwa.md#181-rutas-nuevas)): «Al conectar» desactivado con su explicación en los discos del servidor sin `fsUuid` (U3); raíces «sin acceso»; aviso de la carpeta previa que se renombra; «Reactivar» en los Destinos `Disabled(server_restored)`.
 - Errores nuevos de §18.4; axe sin infracciones `serious` ni `critical`.
 
 ## Fuera de alcance
@@ -35,6 +36,11 @@ Escenario: volcado con contraseña
   Dado el superadmin registrando un disco del servidor con volcado
   Cuando llega al final
   Entonces la PWA pide su contraseña y, con una incorrecta, muestra el error de 0306 sin registrar
+
+Escenario: al conectar sin UUID
+  Dado un disco del servidor con hasFsUuid = false
+  Cuando el superadmin llega al paso del disparo
+  Entonces «Al conectar» aparece desactivado con la explicación y puede elegir manual o programado
 
 Escenario: permiso denegado, usuario normal y el servidor
   Dado "luis" (user)

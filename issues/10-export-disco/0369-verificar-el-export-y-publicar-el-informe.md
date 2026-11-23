@@ -16,7 +16,8 @@ Decisión del usuario: releer y comprobar el hash del 1 % de lo escrito (mínimo
 - Muestra al azar entre lo escrito en la Ejecución según `VerifySamplePercent` y `VerifyMinFiles` del Destino (todos si hay menos), más el volcado entero si se escribió; con `VerifyMode = Full`, todo el manifiesto.
 - Ejecución `Verify` (`RequestVerifyRun`): recorre árbol, CAS y volcado.
 - `verify_mismatch` → `corrupt = 1` en el manifiesto, `CompletedWithErrors`; la siguiente Ejecución reescribe lo corrupto.
-- Informe: `Stats` con la verificación, `EndReason`, incidencias por páginas; purga del inventario a los 7 días (`PurgeInventories`).
+- Informe: `Stats` con la verificación, `EndReason`, incidencias por páginas.
+- El inventario (`ExportRunItem`) se **borra al terminar** la Ejecución, en la misma transacción que su estado final; nunca el de una Ejecución activa. `PurgeOrphanInventories` (diario) borra los que quedaran por una caída.
 
 ## Fuera de alcance
 - Pantalla del informe (0390).
@@ -37,6 +38,10 @@ Escenario: corrupción detectada
   Cuando se verifica
   Entonces la Ejecución acaba CompletedWithErrors con verify_mismatch y la siguiente lo reescribe
 
+Escenario: inventario borrado al terminar
+  Cuando una Ejecución acaba en cualquier estado final
+  Entonces su inventario ya no está y el de otra Ejecución activa sigue intacto
+
 Escenario: permiso denegado, verificación ajena
   Cuando "luis" pide la verificación completa de un Destino de otro usuario
   Entonces 404 target_not_found
@@ -49,7 +54,7 @@ Escenario: error, disco desconectado durante la verificación completa
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
 | Aplicación | Tamaño de la muestra (tabla), elección al azar con semilla |
-| Integración | Corrupción inyectada en un directorio temporal; purga del inventario |
+| Integración | Corrupción inyectada en un directorio temporal; borrado del inventario al terminar y de los huérfanos |
 
 ## Notas de diseño
 - En Windows la relectura puede venir de la caché (limitación documentada en §9.6).

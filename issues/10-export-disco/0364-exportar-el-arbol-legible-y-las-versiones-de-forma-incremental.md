@@ -13,7 +13,8 @@ estado: pendiente
 Núcleo del motor del export en el servidor: [replication.md §9.3](../../docs/modules/replication.md#93-ejecución-de-export-en-el-servidor), pasos 4–6, y [§5.5](../../docs/modules/replication.md#55-escritura-papelera-y-bloqueo).
 
 ## Alcance
-- Purga de la papelera vencida al empezar.
+- Sin purga al empezar: la papelera del disco se purga una sola vez, al confirmar (0365).
+- Con un *override* más estrecho que el perfil por defecto, el paso «lo que sobra» solo considera las rutas dentro de las raíces del *override*.
 - Copia por orden (Versiones actuales del árbol, después el CAS; por Espacio y ruta): sin cambios → nada; mismo `NodeId` en otra ruta con el mismo hash → renombrar; si no, leer el Blob con `OpenBlobAsync` y escribir. La Versión actual sustituida va al CAS (Versiones «todas») o a la papelera del disco (solo la actual).
 - Lo que sobra (borrado o movido en el servidor, fuera de alcance, Versiones purgadas) → papelera del disco con su motivo.
 - Un fichero del árbol modificado a mano (otro hash que el manifiesto) se reescribe desde el servidor y la copia del usuario va a la papelera del disco.
@@ -33,6 +34,11 @@ Escenario: borrado en el servidor
   Dado un fichero exportado que se envía a la papelera en el servidor
   Cuando se exporta otra vez con Versiones "actual"
   Entonces el fichero se mueve a .devicecloud/trash/ con motivo deleted y se purga a los 30 días
+
+Escenario: override más estrecho
+  Dado un Destino con perfil por defecto "Fotos" y "Documentos" ya exportados
+  Cuando se lanza una Ejecución con override solo de "Fotos/2026"
+  Entonces solo se escribe "Fotos/2026", nada de "Documentos" ni del resto de "Fotos" va a la papelera del disco y el volcado anterior no cambia
 
 Escenario: renombrado en el servidor
   Cuando se renombra una carpeta con 500 ficheros en el servidor

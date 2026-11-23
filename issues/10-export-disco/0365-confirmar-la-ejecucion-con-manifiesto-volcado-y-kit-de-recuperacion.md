@@ -14,8 +14,9 @@ El volcado tiene que ser coherente con los Blobs del disco: solo se coloca al co
 
 ## Alcance
 - Metadatos en el manifiesto: `spaces`, `nodes`, `versions` y, en el servidor, `acl` con `IAuthorizationExportReads.ReadAclEntriesAsync` (fachada nueva de Authorization, sin principal, solo para Replication).
-- Confirmación: si hay volcado y todos los Blobs del inventario están en el disco (árbol, CAS o papelera), coloca `db-dump/` y reescribe `dump_blobs`; `CommitAsync`; si falta alguno, no coloca el volcado y la Ejecución acaba `CompletedWithErrors` con `dump_not_committed`.
-- `recovery-kit.txt` y `README.txt` regenerados (sin secretos).
+- Confirmación: si hay volcado, cuando se han intentado copiar **todos los Blobs del inventario**, coloca `db-dump/` y reescribe `dump_blobs`, aunque alguno falte en el servidor (`blob_missing`): los que faltan se anotan en `dump-info.json` (`missingBlobs`) y la Ejecución acaba `CompletedWithErrors`. `CommitAsync`. Después, la **única** purga de la papelera vencida, respetando `dump_blobs`.
+- Si la Ejecución no llega a confirmar (fallo, corte), el volcado anterior se queda y `dumpStaleSince` del Destino toma la hora de fin de esa Ejecución (panel de salud, 0388); se limpia al confirmar otro volcado. Incidencia `dump_not_committed` en esa Ejecución.
+- `recovery-kit.txt` y `README.txt` regenerados (sin secretos), con lo que cambió en la revisión del PR #22: las contraseñas no viajan (`identity recover` e Invitaciones `PasswordReset`), los Destinos quedan desactivados tras restaurar, el comando se puede repetir si se corta y `--new-instance-id` si el servidor original sigue en marcha.
 - Relectura del marcador antes de confirmar (`Failed(marker_mismatch)` si cambió).
 
 ## Fuera de alcance
@@ -31,7 +32,12 @@ Escenario: volcado coherente
 Escenario: Ejecución interrumpida
   Dado un volcado confirmado anterior
   Cuando la Ejecución nueva se corta antes de confirmar
-  Entonces db-dump/ conserva el anterior y todos los Blobs que referencia siguen en el disco
+  Entonces db-dump/ conserva el anterior, todos los Blobs que referencia siguen en el disco y el Destino tiene dumpStaleSince
+
+Escenario: Blob que falta en el servidor
+  Dado un Blob del inventario que falta en el motor
+  Cuando termina la copia
+  Entonces el volcado se confirma, dump-info.json lo lista en missingBlobs y la Ejecución acaba CompletedWithErrors
 
 Escenario: Destino del PC sin ACL
   Dado un Destino de un PC

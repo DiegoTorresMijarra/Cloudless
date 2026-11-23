@@ -17,6 +17,8 @@ ADR-0042: volcado en formato *custom* desde la misma instantánea, sin los datos
 - `GetToolInfoAsync`: versiones de `pg_dump` y del servidor; `Failed(dump_tool_too_old)` si la mayor de `pg_dump` es menor.
 - Dockerfile del servidor (de 0012): cliente de PostgreSQL de la misma versión mayor que la imagen `postgres` del compose (hoy 17).
 - `dump-info.json` (§7.2). Error del proceso → `Failed(dump_failed)` sin colocar nada.
+- `DumpMaxDuration` (2 h, **propuesta local**) → se mata el proceso y `Failed(dump_timeout)`. Mientras el volcado corre, la transacción de la instantánea hace una consulta trivial cada minuto para no caer en un `idle_in_transaction_session_timeout` del servidor.
+- Limitaciones documentadas en replication.md §7.2: `nice`/`ionice` no afectan al proceso del servidor de PostgreSQL y la instantánea retiene el horizonte de VACUUM mientras dura.
 
 ## Fuera de alcance
 - Colocar el volcado al confirmar (0365), restaurarlo (0370).
@@ -36,6 +38,15 @@ Escenario: error, pg_dump antiguo
   Dado pg_dump 16 frente a un servidor 17
   Cuando empieza una Ejecución con volcado
   Entonces acaba Failed(dump_tool_too_old) sin escribir el volcado
+
+Escenario: volcado demasiado largo
+  Dado un DumpMaxDuration de 1 s en el test
+  Cuando el volcado lo supera
+  Entonces el proceso se detiene, la Ejecución acaba Failed(dump_timeout) y la transacción de la instantánea se cierra
+
+Escenario: contraseñas fuera del volcado
+  Cuando se restaura el volcado en una base vacía
+  Entonces la tabla de credenciales de usuario está vacía
 
 Escenario: permiso denegado, secretos en el log
   Cuando corre pg_dump

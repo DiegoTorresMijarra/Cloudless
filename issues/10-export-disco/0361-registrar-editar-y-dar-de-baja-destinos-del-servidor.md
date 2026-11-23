@@ -5,7 +5,7 @@ epica: E10 Export a disco externo
 tipo: feature
 tamaño: M
 adrs: [ADR-0019, ADR-0025, ADR-0042, ADR-0029]
-depende_de: [0138, 0350, 0358, 0360]
+depende_de: [0138, 0350, 0357, 0358, 0360]
 estado: pendiente
 ---
 
@@ -14,7 +14,11 @@ Decisión del usuario: el superadmin registra y lanza el export a discos conecta
 
 ## Alcance
 - `ListServerDiskCandidates`, `RegisterServerTarget`, `UpdateTarget`, `UnregisterTarget`, `DisableTarget`/`EnableTarget`, `AdoptDisk` y `ListExportTargets` para la ubicación servidor, con sus rutas de `/api/exports/*`.
-- Escritura atómica del marcador y del manifiesto vacío; sustitución de un marcador `Unknown`/`Stale` solo con confirmación.
+- Escritura atómica del marcador y del manifiesto vacío; sustitución de un marcador `Unknown`/`Stale` solo con confirmación (`foreign_marker_not_confirmed`); un candidato `RegisteredElsewhere` → `409 disk_registered_elsewhere`.
+- Nunca se reutiliza un manifiesto de otro `targetId`: un `DeviceCloud-Export/` ajeno se renombra a `DeviceCloud-Export.previo-<aaaammdd-hhmmss>/` y no se purga de forma automática.
+- `registeredTargetName` en los candidatos solo si quien llama puede ver ese Destino.
+- `Trigger = OnConnect` en un Destino del servidor sin `fsUuid` → `invalid_profile` (`on_connect_requires_fs_uuid`), decisión del usuario U3.
+- `GET /api/exports/targets` filtra las raíces con `AuthorizeManyAsUserAsync` (0357) y muestra «sin acceso» las ilegibles.
 - `acknowledgePlaintext` obligatorio; reautenticación `export_dump` al registrar con volcado, activarlo o adoptar un disco con volcado.
 - Valores por defecto desde los ajustes de negocio nuevos (`Replication:Export:*`, aportados con `ISettingCatalogContribution`).
 - Rutas cerradas a la Sesión `Device` (`403 session_kind_not_allowed`) y a Tokens y Sesiones `OAuthClient` (`403 interactive_session_required`); auditoría `replication.target.*`.
@@ -50,6 +54,21 @@ Escenario: error, disco ya registrado
   Dado un candidato con el marcador Valid de otro Destino
   Cuando se registra
   Entonces 409 disk_already_registered
+
+Escenario: disco registrado en otro sitio
+  Dado un candidato RegisteredElsewhere por un Destino del portátil de "ana"
+  Cuando el superadmin lo registra
+  Entonces 409 disk_registered_elsewhere, sin el nombre del Destino si no puede verlo
+
+Escenario: carpeta ajena
+  Dado un disco con un DeviceCloud-Export de otra instancia
+  Cuando el superadmin confirma el registro
+  Entonces la carpeta se renombra a DeviceCloud-Export.previo-<fecha> y se crea una nueva
+
+Escenario: al conectar sin UUID
+  Dado un candidato con hasFsUuid = false
+  Cuando se registra con Trigger OnConnect
+  Entonces 400 invalid_profile con on_connect_requires_fs_uuid
 
 Escenario: baja sin tocar el disco
   Cuando se da de baja un Destino sin Ejecución activa

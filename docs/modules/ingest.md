@@ -479,6 +479,6 @@ Parte de Ingest del panel de salud del superadmin ([backup.md §14.2](backup.md#
 
 ## 14. Ampliaciones de E10
 
-> **Ampliado por E10** (2026-11-23; issue [0372](../../issues/10-export-disco/0372-reiniciar-credenciales-y-estados-vivos-tras-restaurar.md)). Solo la reconstrucción del servidor ([replication.md §8](replication.md#8-reconstrucción-del-servidor)); el resto de Ingest no cambia.
+> **Ampliado por E10** (2026-11-23; issue [0398](../../issues/10-export-disco/0398-reiniciar-backup-ingest-notifications-replication-y-storage-tras-restaurar.md)). Solo la reconstrucción del servidor ([replication.md §8](replication.md#8-reconstrucción-del-servidor)); el resto de Ingest no cambia.
 - Ingest no tiene tablas con secretos: sus filas viajan en el volcado, pero el **staging no** (es un fichero temporal del servidor, no va al disco de export).
 - Paso de reinicio (orden 40): toda `Upload` no terminada pasa a caducada (`UploadExpired`, sin eventos uno a uno) y el staging del servidor nuevo empieza vacío; el agente vuelve a crear sus subidas desde 0 (`404` en el `HEAD` de tus, [cliente-dotnet.md §5](cliente-dotnet.md#5-cliente-tus)).

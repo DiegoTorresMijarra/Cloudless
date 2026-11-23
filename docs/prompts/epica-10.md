@@ -1,6 +1,6 @@
 # Prompt de arranque — Épica E10 Export a disco externo
 
-Registro de cómo se especificó la épica E10. La lanzó el orquestador local como subagente `especificador`, en una rama `epica-10` creada desde `origin/master` con la Fase 0, E1–E9 y las resoluciones de preguntas abiertas hasta Q126 (PR #21) ya integradas. El usuario dio sus decisiones por adelantado en el propio prompt (entrevista del 2026-11-23) y pidió que la sesión no se detuviera a preguntar: lo que no estaba decidido y no era un detalle técnico menor se registró como pregunta abierta con la opción conservadora aplicada de forma provisional (**Q127** y **Q128**). La sesión pasó [ADR-0019](../adr/0019-export-disco-externo.md) a `Aceptado` (solo su línea de estado), creó [ADR-0040](../adr/0040-puerto-minimo-de-destinos-de-export-y-replica.md) (puerto mínimo de Destinos, complementa a ADR-0015), [ADR-0041](../adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md) (export en el PC con la Sesión del Dispositivo, que amplía las rutas de U1 de E6, como ADR-0039) y [ADR-0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md) (volcado sin secretos y reconstrucción, que aplica Q28), el documento [replication.md](../modules/replication.md), las secciones «Ampliaciones de E10» de Storage, Identity, Authorization, Ingest, Backup, Notifications, Approvals, MCP, Settings, la PWA, el agente PC, `DeviceCloud.Client` y el protocolo, y los issues 0349–0397. La implementación la hace el usuario en local con [implementacion-local-e10.md](implementacion-local-e10.md).
+Registro de cómo se especificó la épica E10. La lanzó el orquestador local como subagente `especificador`, en una rama `epica-10` creada desde `origin/master` con la Fase 0, E1–E9 y las resoluciones de preguntas abiertas hasta Q126 (PR #21) ya integradas. El usuario dio sus decisiones por adelantado en el propio prompt (entrevista del 2026-11-23) y pidió que la sesión no se detuviera a preguntar: lo que no estaba decidido y no era un detalle técnico menor se registró como pregunta abierta con la opción conservadora aplicada de forma provisional (**Q127** y **Q128**). La sesión pasó [ADR-0019](../adr/0019-export-disco-externo.md) a `Aceptado` (solo su línea de estado), creó [ADR-0040](../adr/0040-puerto-minimo-de-destinos-de-export-y-replica.md) (puerto mínimo de Destinos, complementa a ADR-0015), [ADR-0041](../adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md) (export en el PC con la Sesión del Dispositivo, que amplía las rutas de U1 de E6, como ADR-0039) y [ADR-0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md) (volcado sin secretos y reconstrucción, que aplica Q28), el documento [replication.md](../modules/replication.md), las secciones «Ampliaciones de E10» de Storage, Identity, Authorization, Ingest, Backup, Notifications, Approvals, MCP, Settings, la PWA, el agente PC, `DeviceCloud.Client` y el protocolo, y los issues 0349–0397 (0398 salió de la revisión del PR #22). La implementación la hace el usuario en local con [implementacion-local-e10.md](implementacion-local-e10.md).
 
 ## Decisiones del usuario (2026-11-23)
 
@@ -20,12 +20,31 @@ Registro de cómo se especificó la épica E10. La lanzó el orquestador local c
 | 12 | Implementación local | Sí, con la parte del disco en el servidor condicionada a S4 |
 | 13 | ADR-0019 | Pasa a `Aceptado` (solo su línea de estado) |
 
+## Revisión del PR #22 (2026-11-23)
+
+Decisiones del usuario:
+- **U1** (resuelve Q127): los hashes de contraseña (`UserCredential`, todos los `Kind`) se **excluyen** del volcado; tras reconstruir, el superadmin entra con `identity recover` y emite Invitaciones `PasswordReset` al resto.
+- **U2** (resuelve Q128): MCP con las **reglas de E8**. Un Destino del servidor de alcance parcial se ve y se lanza si la credencial es de un superadmin y todas sus raíces están en su alcance y son legibles sin bases privilegiadas; el de servidor completo, nunca. `configure_replication` también vale para Destinos del servidor (se ejecuta al aprobar, en la Sesión `Pwa` del superadmin) y, si añade el volcado, exige la reautenticación `export_dump`.
+- **U3** (S4): identidad de reserva (tipo y tamaño) como riesgo residual mientras no haya `fsUuid`; sin disparo «al conectar» en esos Destinos del servidor; 0008 probará montar `/dev/disk/by-uuid` en solo lectura.
+
+Correcciones aplicadas por la sesión:
+- restauración reanudable con progreso;
+- *override* más estrecho que no toca lo de fuera;
+- Destinos `Disabled(server_restored)` tras restaurar;
+- volcado confirmado aunque falten Blobs (`missingBlobs`) y `dumpStaleSince` en el panel de salud;
+- estado `RegisteredElsewhere`, carpeta ajena renombrada y nombres de Destinos ajenos ocultos;
+- limitador único para toda la instancia;
+- inventarios borrados al terminar, cupos por usuario, por Destino y por Dispositivo;
+- catálogo de secretos por columna, con test de claves foráneas;
+- 0372 dividido en 0372 y **0398**, sin renumerar;
+- correcciones menores: purga única de la papelera del disco, `owner_deactivated` solo en el PC, límites del volcado con `dump_timeout`, códigos completos, `Denied(UserInactive)`, raíces «sin acceso», `file_too_large_for_fs`, clave de caché por modo, `--new-instance-id`.
+
 ## Cómo se aplicaron (resumen)
 
 - Vocabulario: se reutilizan Destino (de ADR-0015) y Ejecución; se añaden al glosario **Destino de export**, **Marcador**, **Perfil de export**, **Ejecución de export**, **Inventario**, **Manifiesto del export**, **Papelera del disco** y **Volcado**.
 - Decisión 1 y 2 → ADR-0041: endpoints `/api/replication/device/*`, inventario por Ejecución filtrado por `read`/`history` como el usuario **sin bases privilegiadas** (consulta nueva de Authorization) y reautorización en cada descarga; `IAuthorizationService` e `IDeviceReachContributor` no cambian.
-- Decisión 3 → ADR-0042: catálogo de exclusiones por módulo con un test que falla si aparece un secreto sin clasificar; hashes de contraseña incluidos de forma provisional (**Q127**).
-- Decisión 8 → MCP solo para Destinos de PCs del dueño (**Q128**, provisional); registrar con volcado (solo en el servidor, nunca por MCP) pide la contraseña con un propósito nuevo de la reautenticación de ADR-0037 (`export_dump`).
+- Decisión 3 → ADR-0042: catálogo de exclusiones por módulo y por columna, con tests que fallan si aparece un secreto o una clave foránea sin clasificar; los hashes de contraseña, excluidos (Q127, U1).
+- Decisión 8 → MCP con las reglas de E8 (Q128, U2); registrar con volcado (solo en el servidor, nunca por MCP) pide la contraseña con un propósito nuevo de la reautenticación de ADR-0037 (`export_dump`).
 - Tabla de riesgos y casos límite en [replication.md §14](../modules/replication.md#14-riesgos-y-casos-límite).
 
 ## Prompt (resumen del encargo)

@@ -13,7 +13,7 @@ estado: pendiente
 El panel de salud de E5 deja a E10 añadir sus errores ([backup.md §14.2](../../docs/modules/backup.md#142-panel-de-salud-backups)). Ver [replication.md §12.3](../../docs/modules/replication.md#123-panel-de-salud).
 
 ## Alcance
-- `GET /api/admin/health/replication` con `GetReplicationHealth`: Destinos de la instancia (servidor y PCs de todos) con estado, conexión, marcador, última Ejecución, atraso, disco casi lleno y espacio libre; recuentos; compatibilidad de `pg_dump`.
+- `GET /api/admin/health/replication` con `GetReplicationHealth`: Destinos de la instancia (servidor y PCs de todos) con estado, conexión, marcador, última Ejecución, atraso, disco casi lleno, espacio libre, `hasFsUuid` y `dumpStaleSince` (volcado del disco más viejo que el último export, 0365); recuentos; compatibilidad de `pg_dump`.
 - Sin rutas ni nombres de ficheros; sin auditoría de la lectura.
 
 ## Fuera de alcance
@@ -25,6 +25,10 @@ Escenario: panel
   Dado un Destino del servidor con la última Ejecución Failed(disk_full) y uno de un PC atrasado
   Cuando el superadmin pide el panel
   Entonces ve los dos con su motivo y failing = 1, overdue = 1
+
+Escenario: volcado viejo
+  Dado un Destino con volcado cuya última Ejecución acabó Failed(disk_full)
+  Entonces el panel muestra su dumpStaleSince
 
 Escenario: compatibilidad de pg_dump
   Dado pg_dump 16 y PostgreSQL 17

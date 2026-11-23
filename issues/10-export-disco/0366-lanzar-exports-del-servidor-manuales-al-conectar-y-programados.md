@@ -14,7 +14,8 @@ Decisión de ADR-0019: disparo configurable por disco (manual, al conectar, prog
 
 ## Alcance
 - `RequestExportRun` con `override` opcional (mismas reglas del perfil; añadir el volcado exige reautenticación `export_dump`) y `RequestVerifyRun`; `CancelExportRun`; consultas `ListExportRuns`, `GetExportRun`, `ListExportRunIssues`.
-- Al conectar: la detección (0360) dispara si el marcador es `Valid` y pasó `OnConnectMinInterval` (1 h).
+- Al conectar: la detección (0360) dispara si el marcador es `Valid`, el Destino tiene `fsUuid` (decisión del usuario U3: sin él, «al conectar» queda desactivado en el servidor) y pasó `OnConnectMinInterval` (1 h).
+- Ningún disparo automático en un Destino `Disabled` (también `server_restored`).
 - Programado: trabajo `ScheduleExports` (cada minuto) con el cron y la zona del Destino; `ScheduleDueSince`; una sola Ejecución por ventanas acumuladas; se limpia al terminar `Completed` o `CompletedWithErrors`.
 - Auditoría `replication.export.started`, `.finished` y `.cancelled`.
 
@@ -32,6 +33,11 @@ Escenario: al conectar con reconexiones
   Dado un Destino "al conectar" que terminó una Ejecución hace 20 minutos
   Cuando el disco se desconecta y se vuelve a conectar
   Entonces no se lanza otra Ejecución
+
+Escenario: al conectar sin UUID
+  Dado un Destino del servidor heredado con Trigger OnConnect y sin fsUuid
+  Cuando se conecta su disco
+  Entonces no se lanza nada; el manual y el programado sí funcionan
 
 Escenario: override con volcado
   Dado un Destino de servidor completo sin volcado

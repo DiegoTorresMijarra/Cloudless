@@ -13,7 +13,7 @@ estado: pendiente
 Casos límite de [replication.md §12.1 y §14](../../docs/modules/replication.md#14-riesgos-y-casos-límite).
 
 ## Alcance
-- Manejadores en Replication: `DeviceRevoked` → `Disabled(device_revoked)` (definitivo) y Ejecución activa `Cancelled`; `UserDeactivated` → `Disabled(owner_deactivated)`, `UserReactivated` → `Active`; `SpaceDeleted` y `NodePurged` → quitar raíces y, sin raíces, `Disabled(scope_empty)`.
+- Manejadores en Replication: `DeviceRevoked` → `Disabled(device_revoked)` (definitivo) y Ejecución activa `Cancelled`; `UserDeactivated` → `Disabled(owner_deactivated)` y `UserReactivated` → `Active`, **solo en los Destinos de un PC** (`Location = Device`; los del servidor son de la instancia y no cambian); `SpaceDeleted` y `NodePurged` → quitar raíces y, sin raíces, `Disabled(scope_empty)`.
 - Reconciliación diaria por si se perdió un evento.
 - Pérdida de `read` entre exports: cubierta por el inventario (0376) y la papelera del disco (0381); aquí, prueba de extremo a extremo en el servidor.
 
@@ -30,6 +30,10 @@ Escenario: Dispositivo revocado
 Escenario: raíz purgada
   Dado un Destino cuya única raíz se purga de la papelera
   Entonces el Destino queda Disabled(scope_empty)
+
+Escenario: superadmin desactivado
+  Dado un Destino del servidor registrado por un superadmin que se desactiva
+  Entonces el Destino sigue Active
 
 Escenario: permiso denegado, rehabilitar un Destino revocado
   Cuando "ana" intenta activar un Destino Disabled(device_revoked)

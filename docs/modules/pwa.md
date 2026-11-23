@@ -449,6 +449,13 @@ Amplía `/admin/oauth-clients` de 0038 (issue [0309](../../issues/08-mcp/0309-da
 
 **Navegación**: «Discos de export» dentro de Dispositivos (barra lateral y barra inferior); en el APK no aparece (Android no exporta en el MVP) **(decisión local)**.
 
+**Revisión del PR #22**:
+- **«Al conectar» en el servidor** (U3): si el candidato o el Destino del servidor no tiene `fsUuid` (`hasFsUuid = false`), la opción aparece **desactivada** con el texto «No disponible: el servidor no puede identificar este disco de forma segura. Usa el disparo manual o programado.» El manual y el programado funcionan.
+- **Raíces sin acceso**: en la lista y en el detalle, una raíz que quien mira no puede leer se muestra como «sin acceso» (sin nombre ni ruta).
+- **Disco con carpeta previa**: al registrar un disco con un `DeviceCloud-Export/` ajeno, el asistente avisa «Hay una copia anterior en este disco: se renombrará a DeviceCloud-Export.previo-<fecha> y no se borrará».
+- **Tras reconstruir**: los Destinos `Disabled(server_restored)` muestran «Desactivado tras restaurar el servidor: reactívalo cuando hayas comprobado el disco» con el botón «Reactivar».
+- **Panel de salud**: un Destino con `dumpStaleSince` muestra «El volcado del disco es del {fecha}: el último export no se completó».
+
 ### 18.2 Aviso de export en claro
 Decisión del usuario: al registrar el disco, un panel destacado dice «Este export se guarda **sin cifrar**: quien tenga el disco podrá abrir todos los ficheros que copies. Te recomendamos cifrar el volumen con BitLocker (Windows), VeraCrypt o LUKS (Linux) antes de usarlo.» con enlace a la guía y una casilla «Lo entiendo» que habilita «Registrar». Con volcado, añade: «El volcado incluye la base de datos (usuarios, permisos, auditoría y hashes de contraseñas), sin claves ni Sesiones.»
 
@@ -468,4 +475,7 @@ Con volcado (registrar, activarlo, *override* que lo añade, adoptar), la PWA pi
 | `export_disks_not_configured` | «El servidor no tiene configurada una carpeta de discos externos» |
 | `target_disabled` | «El destino está desactivado» con el motivo |
 | `too_many_export_runs` | «Hay demasiados exports en curso; inténtalo más tarde» |
+| `disk_registered_elsewhere` | «Este disco ya está registrado como destino de export en otro equipo» (con el nombre solo si puedes ver ese destino) |
+| `foreign_marker_not_confirmed` | «Este disco tiene un export de otro servidor o de un destino dado de baja: confirma que quieres sustituirlo» |
+| `too_many_targets` | «Este Dispositivo ya tiene el máximo de discos de export» |
 

@@ -14,7 +14,7 @@ El volcado referencia Blobs que están en el árbol, en el CAS o en la papelera 
 
 ## Alcance
 - `IStorageDisasterRecovery` en `Storage.Contracts` (solo la usa el comando): `ListPresentBlobsAsync`, `ImportBlobAsync` (comprueba el hash) y `ReconcileMissingBlobsAsync`.
-- Búsqueda del contenido por hash con el manifiesto (árbol, `versions/`, papelera) leyendo por manejadores sin seguir enlaces y validando las rutas del manifiesto como relativas y seguras; 4 en paralelo; reanudable con `ExistsAsync`.
+- Búsqueda del contenido por hash con el manifiesto (árbol, `versions/`, papelera) leyendo por manejadores sin seguir enlaces y validando las rutas del manifiesto como relativas y seguras; 4 en paralelo; reanudable con `ExistsAsync` y con el progreso del comando (0370): los pasos 4 y 5 se marcan terminados en `RestoreProgress`. Los `missingBlobs` de `dump-info.json` cuentan como faltantes sin buscarlos.
 - Reconciliación: Versiones sin Blob borradas (la actual pasa a la de clave mayor restante; un `File` sin Versiones se purga), miniaturas sin Blob reencoladas, Blobs sin contenido fuera del índice, contadores recalculados; informe `restore-report.json`.
 
 ## Fuera de alcance

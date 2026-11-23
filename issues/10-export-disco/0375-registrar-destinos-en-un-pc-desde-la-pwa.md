@@ -14,7 +14,7 @@ Decisión del usuario: el dueño de un Dispositivo PC registra el export a un di
 
 ## Alcance
 - `ListDeviceDiskCandidates` y `RegisterDeviceTarget` (`PendingMarker`), y la ubicación PC en `UpdateTarget`, `UnregisterTarget`, `Disable`/`Enable`, `AdoptDisk` y `ListExportTargets`.
-- Validación: Dispositivo propio, `Active`, Windows o Linux (`device_not_eligible`); perfil sin volcado ni servidor completo; cada raíz con `AuthorizeAsUserAsync(read)` (si no, `404 node_not_found`); `acknowledgePlaintext`.
+- Validación: Dispositivo propio, `Active`, Windows o Linux (`device_not_eligible`); como mucho `MaxTargetsPerDevice` (5, **propuesta local**) Destinos no `Retired` por Dispositivo (`409 too_many_targets`); volumen `RegisteredElsewhere` → `409 disk_registered_elsewhere`; perfil sin volcado ni servidor completo; cada raíz con `AuthorizeAsUserAsync(read)` (si no, `404 node_not_found`); `acknowledgePlaintext`.
 - Rutas de las raíces recortadas para la PWA y el agente según las migas de E5 (`Compartido/…`).
 
 ## Fuera de alcance
@@ -39,6 +39,11 @@ Escenario: permiso denegado, admin sobre su usuario asignado
 Escenario: permiso denegado, volcado en un PC
   Cuando "ana" pide volcado o servidor completo
   Entonces 400 invalid_profile
+
+Escenario: demasiados Destinos
+  Dado el portátil de "ana" con 5 Destinos
+  Cuando registra otro
+  Entonces 409 too_many_targets
 
 Escenario: error, Dispositivo Android
   Cuando se elige el móvil de "ana"

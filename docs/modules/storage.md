@@ -1185,7 +1185,7 @@ Los tamaños máximos de `read_text` (por tramo) y `write_file` son ajustes del 
 
 ## 16. Ampliaciones de E10
 
-> **Ampliado por E10** (2026-11-23; issues [0356](../../issues/10-export-disco/0356-exponer-en-storage-las-lecturas-del-export.md), [0371](../../issues/10-export-disco/0371-importar-los-blobs-del-export-y-reconciliar-los-que-falten.md) y [0372](../../issues/10-export-disco/0372-reiniciar-credenciales-y-estados-vivos-tras-restaurar.md)). Replication ([replication.md](replication.md)) recorre el árbol y lee Blobs para el export a disco y reconstruye el índice al restaurar. Cambios aditivos; la API REST de Storage no cambia.
+> **Ampliado por E10** (2026-11-23; issues [0356](../../issues/10-export-disco/0356-exponer-en-storage-las-lecturas-del-export.md), [0371](../../issues/10-export-disco/0371-importar-los-blobs-del-export-y-reconciliar-los-que-falten.md) y [0398](../../issues/10-export-disco/0398-reiniciar-backup-ingest-notifications-replication-y-storage-tras-restaurar.md)). Replication ([replication.md](replication.md)) recorre el árbol y lee Blobs para el export a disco y reconstruye el índice al restaurar. Cambios aditivos; la API REST de Storage no cambia.
 
 ### 16.1 Lecturas del export
 

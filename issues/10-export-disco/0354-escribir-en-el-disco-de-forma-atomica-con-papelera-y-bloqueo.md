@@ -15,7 +15,7 @@ Decisión del usuario: lo borrado en el servidor y las Versiones purgadas van a 
 ## Alcance
 - Sesión de disco de la biblioteca (`LocalDiskSession`) sobre `IExportFileSystem`: temporal en `.devicecloud/tmp/` con `O_EXCL|O_NOFOLLOW`, SHA-256 al escribir y comparación con el esperado, `fsync`, `mtime` = `SourceMTime`, renombrado dentro del manejador de carpeta y registro en el manifiesto por lotes (100 ficheros o 30 s).
 - Recorrido de rutas por segmentos sin seguir enlaces; `unsafe_path` si un segmento es un enlace o un fichero.
-- Movimiento al CAS o a la papelera del disco (sin copia), renombrado de movidos en el servidor por `NodeId`, purga de la papelera pasados `DiskTrashDays` respetando `dump_blobs`, `DiskTrashDays = 0` borra en el acto.
+- Movimiento al CAS o a la papelera del disco (sin copia), renombrado de movidos en el servidor por `NodeId`, purga de la papelera pasados `DiskTrashDays` respetando **siempre** `dump_blobs`, en un único momento (al final de una Ejecución confirmada, después de reescribir `dump_blobs`); con `DiskTrashDays = 0`, en ese mismo momento y también respetando `dump_blobs`, nunca «en el acto».
 - Bloqueo `.devicecloud/lock` con `O_EXCL`, latido cada 60 s y toma de uno caducado (10 min); vaciado de `tmp/` al abrir.
 - Rehash de ficheros que existen en el disco sin fila en el manifiesto (corte entre renombrar y registrar).
 
@@ -33,6 +33,11 @@ Escenario: papelera con volcado protegido
   Dados en la papelera del disco un fichero de hace 45 días cuyo hash está en dump_blobs y otro de hace 45 días que no
   Cuando se purga con DiskTrashDays = 30
   Entonces solo se borra el segundo
+
+Escenario: papelera a cero días con volcado
+  Dado DiskTrashDays = 0 y un fichero movido a la papelera cuyo hash está en dump_blobs
+  Cuando termina la Ejecución confirmada
+  Entonces ese fichero sigue en la papelera y el resto se purga
 
 Escenario: dos sesiones sobre el mismo disco
   Dado un bloqueo con latido de hace 2 minutos

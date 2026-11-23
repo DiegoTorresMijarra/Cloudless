@@ -4,7 +4,7 @@ titulo: Probar que los secretos de la réplica no se filtran y que el endpoint n
 epica: E11 Réplica
 tipo: test
 tamaño: M
-adrs: [ADR-0043, ADR-0044, ADR-0038, ADR-0042]
+adrs: [ADR-0043, ADR-0044, ADR-0038, ADR-0042, ADR-0046]
 depende_de: [0406, 0427, 0430]
 estado: pendiente
 ---
@@ -21,7 +21,7 @@ Tabla de amenazas de [replication.md §18.24](../../docs/modules/replication.md#
   - baja.
 
   Ninguno contiene la clave (Base32, hex, Base64) ni la clave secreta del proveedor; la respuesta del alta lleva `no-store`.
-- **Robo del volcado frente a robo de la base de datos**: con un volcado no se puede descifrar `ReplicationTargetSecret` (está vacía); el test documenta que con la base de datos entera sí, como riesgo residual de [Q133](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (comprueba que el anillo está en la misma base de datos, para que el día que se resuelva Q133 el test cambie).
+- **Robo del volcado**: con un volcado no se puede descifrar `ReplicationTargetSecret` (está vacía). El robo de la base de datos entera ya no es un riesgo residual: [Q133](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) se resolvió cifrando el anillo con un certificado de la instalación ([ADR-0046](../../docs/adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md)), y lo prueba [0450](0450-probar-el-robo-de-la-base-de-datos-y-que-el-certificado-no-se-exporta.md), que reutiliza el buscador de secretos de este issue. Este issue ya no comprueba que el anillo esté en claro en la misma base de datos.
 - **SSRF**: endpoints a *loopback*, enlace local y metadatos, IPv6 con IPv4 dentro, nombres que cambian de IP entre validar y conectar, redirecciones `3xx`, el motor de Blobs propio y la base de datos, todo rechazado sin peticiones; también desde `TestReplicaConnection` con un `targetId` y otro endpoint (exige `replica_key`) y desde `restore-from-replica`.
 
 ## Fuera de alcance
@@ -61,6 +61,7 @@ Escenario: motor de Blobs propio
 
 ## Notas de diseño
 - La búsqueda de la clave cubre también los mensajes de excepción y los *stack traces* capturados.
+- El buscador de secretos se escribe reutilizable (patrones configurables), porque 0450 lo usa para buscar el certificado del anillo **(decisión local, Q133)**.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

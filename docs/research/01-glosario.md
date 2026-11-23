@@ -35,7 +35,17 @@ Vocabulario del dominio. El agente especificador debe usar estos términos de fo
 | **Aviso** (*Notice*) | Mensaje mínimo para un usuario sobre algo que ha pasado (tipo, gravedad, título, resumen y enlace profundo a la PWA), sin nombres de ficheros ni rutas. Ver [notifications.md](../modules/notifications.md#términos-del-módulo). |
 | **Canal de avisos** | Destino de un usuario por el que salen sus avisos: Web Push de un navegador, el canal Android de un Dispositivo o un webhook (ntfy o JSON firmado con HMAC). Ver [ADR-0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md). |
 | **Centro de avisos** | Lista de avisos de un usuario en la PWA, con contador de no leídas e historial de 30 días. |
-| **Destino de réplica** | Configuración de una nube externa (S3, Drive, OneDrive…) a la que se replica un espacio o carpeta de forma programada. |
+| **Destino de réplica** | Configuración de una nube externa (S3, Drive, OneDrive…) a la que se replica un espacio o carpeta de forma programada. En E11, un Destino de tipo `S3`: un prefijo dentro de un contenedor del proveedor, cifrado con su clave maestra. Ver [replication.md §18](../modules/replication.md#18-ampliaciones-de-e11-réplica-a-s3). |
+| **Contenedor del proveedor** | Recurso de un servicio compatible con S3 que agrupa los objetos y que el usuario crea en su proveedor. Término técnico del proveedor, no un Espacio. En el código, `ContainerName`. |
+| **Vínculo de réplica** | Qué se replica a un Destino de réplica y cuándo: una raíz (Espacio, carpeta o servidor completo), un modo (solo la Versión actual o también las anteriores) y una pauta (diaria por defecto). En el código, `ReplicationBinding`. |
+| **Ejecución de réplica** | Una pasada de un vínculo a su Destino: inventario, subida cifrada incremental, papelera remota, metadatos, verificación y confirmación. En el código, `ExportRun` con `Kind = Replicate`. |
+| **Estado de réplica** | Lo que el servidor sabe que hay en el proveedor (objetos, Nodos, Versiones, confirmaciones), en tablas del esquema `replication`; se corrige reconciliando con el proveedor. En el código, `ReplicaState` (tablas `Replica*`). |
+| **Papelera remota** | Marca de lo borrado, purgado, sustituido o fuera de alcance en una réplica; sus objetos se borran del proveedor al vencer (30 días por defecto, por Destino). |
+| **Retención de Blobs** | Anotación de Replication que impide al GC borrar un Blob purgado en el servidor antes de llegar a un Destino de réplica activo, durante 14 días como mucho y con tope por Destino. |
+| **Clave maestra del Destino** | Clave aleatoria de 256 bits de un Destino de réplica de la que se derivan sus claves de cifrado y de nombres. Ver [ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md). |
+| **Conexión en solo lectura** | Modo de un Destino de réplica conectado a una réplica existente sin tomar el relevo: no escribe nada en el proveedor ni tiene Ejecuciones; sirve para explorar, restaurar Nodos y hacer simulacros de recuperación. |
+| **Relevo** | Paso de una réplica de un servidor a otro al conectarla o reconectarla: el marcador recibe un identificador de registro nuevo y las confirmaciones del servidor anterior dejan de aceptarse. |
+| **Kit de recuperación de la réplica** | Texto y QR con la clave maestra y los datos de un Destino de réplica, que se entrega una sola vez al superadmin. No confundir con el `recovery-kit.txt` del export a disco, que no lleva secretos. |
 | **Destino de export** | Disco externo registrado como Destino de tipo `LocalDisk`, conectado al servidor o a un PC con el agente, que se reconoce por su marcador. En el código, `ReplicationTarget`. Ver [replication.md](../modules/replication.md#términos-del-módulo) y [ADR-0019](../adr/0019-export-disco-externo.md). |
 | **Marcador** | Fichero `DeviceCloud-Export/.devicecloud-target.json` que escribe el registro de un Destino de export y que lo identifica al volver a conectar el disco. Sin secretos. |
 | **Perfil de export** | Alcance (servidor completo, Espacios o una selección de carpetas y ficheros), Versiones (solo la actual o también las anteriores) y volcado de la base de datos de un Destino de export; cada ejecución manual lo puede sobrescribir. |
@@ -78,7 +88,7 @@ Vocabulario del dominio. El agente especificador debe usar estos términos de fo
 | `move` | Mover y renombrar |
 | `history` | Ver y descargar versiones anteriores |
 | `share` | Gestionar la ACL del nodo |
-| `admin` | Administrar el nodo (retención, réplica) |
+| `admin` | Administrar el nodo (retención, réplica). Réplica: solo el superadmin (E11, decisión del usuario; [Q131](04-handoff-especificador.md#preguntas-abiertas)) |
 | `backup.manage` | Crear y editar jobs de backup que apuntan al nodo |
 | `token.issue` | Emitir tokens con scope limitado a ese nodo |
 

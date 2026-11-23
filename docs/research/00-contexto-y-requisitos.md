@@ -77,6 +77,8 @@ Móviles / PCs ──backup──▶ Servidor casero (almacén local, fuente de 
 | Export a disco externo | En el PC o en el servidor. Disparo configurable por disco (manual, al conectar, programado). Alcance: servidor completo, espacios o selección de carpetas/ficheros; con o sin versiones |
 | Borrado en origen | Configurable por job (propagar como borrado a la papelera, o conservar) |
 
+> **Nota (2026-11-23)**: el cifrado de la réplica externa deja de ser opcional: en la entrevista de E11 el usuario decidió que el cifrado es **obligatorio** en toda réplica a la nube, con una clave maestra aleatoria por Destino y un kit de recuperación entregado una sola vez ([ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md), que sustituye parcialmente a ADR-0014). El export a disco externo sigue en claro por defecto.
+
 ### Nubes externas
 | Tema | Decisión |
 |---|---|

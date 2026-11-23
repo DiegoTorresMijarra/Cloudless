@@ -479,3 +479,70 @@ Con volcado (registrar, activarlo, *override* que lo añade, adoptar), la PWA pi
 | `foreign_marker_not_confirmed` | «Este disco tiene un export de otro servidor o de un destino dado de baja: confirma que quieres sustituirlo» |
 | `too_many_targets` | «Este Dispositivo ya tiene el máximo de discos de export» |
 
+## 19. Ampliaciones de E11
+
+> **Ampliado por E11** (2026-11-23, con la revisión del PR #23; issues [0437](../../issues/11-replica/0437-crear-la-ui-generica-de-destinos-y-el-alta-s3-con-test-de-conexion.md)–[0442](../../issues/11-replica/0442-mostrar-la-replica-en-el-panel-de-salud-y-los-avisos-de-la-pwa.md)). Servidor: [replication.md §18](replication.md#18-ampliaciones-de-e11-réplica-a-s3). Decisión del usuario: **UI genérica de Destinos por tipo de adaptador** (ADR-0015): alta, edición, test de conexión y estado. Las reglas de este documento siguen valiendo.
+
+### 19.1 Rutas nuevas
+
+Todas solo para el **superadmin** (guarda de ruta por rol; un usuario o admin que llega por URL ve «No tienes acceso»), salvo las de **restauración** (`/replicas/:targetId/browse`, `/replicas/restores/:jobId` y la acción «Restaurar desde la réplica» del explorador de E5), que admiten a cualquier usuario con las reglas de [replication.md §18.16](replication.md#1816-restauración) (U3, revisión del PR #23).
+
+| Ruta | Pantalla | API principal | Issue |
+|---|---|---|---|
+| `/replicas` | Destinos de réplica: estado, proveedor (host), kit confirmado, vínculos con su última Ejecución y atraso, retenciones | `GET /api/replication/targets` | 0437 |
+| `/replicas/new` | Alta en pasos, dibujada con el **descriptor** del tipo (`GET /api/replication/target-kinds`): tipo → perfil (con «sin probar» en los de proveedores) → conexión (endpoint, región, direcciones, contenedor, prefijo, credenciales) → **test de conexión** (pasos con su estado) → papelera remota, Object Lock (modo `Governance` por defecto, `Compliance` en «Opciones avanzadas»; solo si el test lo ve admitido y la función está disponible, si no «No disponible en esta versión»), ventana, ancho de banda → contraseña (`replica_key`) → **kit**, que llega en la misma respuesta del alta | `POST …/test-connection`, `POST /api/replication/targets` | 0437, 0438 |
+| `/replicas/connect` | Conectar una réplica existente: conexión, test (debe encontrar el marcador), kit (pegado o desde un fichero), **modo**: «Solo lectura (consultar, restaurar, simulacro)» por defecto o «Tomar el relevo», confirmación si es de otra instancia y si la réplica va por delante (U5), contraseña | Igual con `mode: readonly \| attach` | 0441 |
+| `/replicas/:targetId` | Detalle y edición (mismo formulario del descriptor), vínculos, «Replicar ahora», «Reconciliar», «Verificar todo» (con el volumen estimado), «Comprobar mi kit», desactivar, reconectar, «Cambiar la clave», dar de baja | `/api/replication/targets/{id}*` | 0437, 0439, 0441 |
+| «Restaurar desde la réplica» en el detalle de un fichero o carpeta de E5 | Destinos con copia y sus Versiones; abre el explorador en ese Nodo | `GET /api/replication/nodes/{nodeId}/copies` | 0440 |
+| `/replicas/:targetId/bindings/new` · `/:bindingId` | Vínculo: raíz con el selector de Espacios y carpetas de E5, modo, pauta (intervalo o cron con zona; «Diaria» por defecto), volcado solo con servidor completo (contraseña `export_dump`) | `…/bindings` | 0439 |
+| `/replicas/runs/:runId` | Informe de una Ejecución de réplica (el de E10 con peticiones por tipo y bytes subidos) | `GET /api/exports/runs/{id}` | 0439 |
+| `/replicas/:targetId/browse` | Explorador de la réplica: Espacios, carpetas y ficheros con su estado frente al servidor y la fecha de purga remota (a un usuario, solo lo que podría restaurar); Versiones de un fichero; selección y «Restaurar en…» con el selector de carpeta | `…/browse`, `…/restores` | 0440 |
+| `/replicas/restores/:jobId` | Progreso e informe de una restauración | `GET /api/replication/restores/{id}` | 0440 |
+| `/admin/health` (0168) | Sección «Réplica» | `GET /api/admin/health/replication` | 0442 |
+
+**Navegación**: «Réplica» en Administración, solo para el superadmin; los usuarios llegan a la restauración desde el detalle del Nodo; en el APK no aparece **(decisión local, como los discos de export)**. El alta de un disco externo sigue en `/exports/new`; la lista genérica de tipos lo enlaza.
+
+### 19.2 Formulario genérico
+- Cada campo del descriptor se dibuja con su tipo. Los `secret` son de solo escritura: al editar se muestran como «Configurado» con «Cambiar»; nunca se precargan ni se guardan en el estado de la aplicación más allá del envío.
+- Los cambios de conexión o credenciales piden el test de conexión correcto y la contraseña antes de «Guardar».
+- Textos de ayuda del descriptor en el fichero de traducción por clave (el servidor manda claves, no textos) **(decisión local)**.
+
+### 19.3 Kit de recuperación
+- Tras el alta, con el kit que trae la **misma respuesta** (una sola contraseña), una pantalla a pantalla completa:
+  - el kit en texto (monoespaciado), el QR (SVG del servidor, como imagen) y los botones «Descargar .txt», «Copiar» e «Imprimir»;
+  - el aviso «Esta clave se muestra **una sola vez**. Sin ella no podrás recuperar la réplica si pierdes el servidor. Guárdala fuera del servidor»;
+  - el **grupo 10** resaltado en el kit y un campo «Escribe el grupo 10 de la clave para confirmar que la has guardado».
+- No se puede salir sin confirmar sin pasar por un diálogo que explica que el Destino no replicará y que, si se pierde el kit antes de confirmarlo, habrá que generar una clave nueva.
+- El kit vive solo en memoria del componente; se borra al confirmar o al salir. Nunca va a `localStorage`, al *service worker* ni a los registros de la consola.
+- Si el Destino está `PendingKit` (se perdió la respuesta del alta), la pantalla ofrece «Generar una clave nueva» (contraseña, `POST …/kit`) y, tras hacerlo, avisa: «Descarta cualquier copia del kit anterior: ya no sirve».
+- «Comprobar mi kit» (detalle del Destino): pegar o subir un kit guardado y ver si corresponde a este Destino, sin que el servidor muestre la clave.
+
+### 19.4 Avisos de riesgo
+- **Object Lock** (U1): al activarlo, cambiar de modo o alargar la papelera con él activo, la PWA pide la contraseña (`replica_key`) y muestra la **fecha de fin de la retención** de lo subido y el coste. `Governance`: «Durante {d} días nada de la réplica se podrá borrar salvo con credenciales con permiso especial; renovar la retención cuesta peticiones». `Compliance` (avanzado, como mucho 90 días): «Durante {d} días nada de la réplica se podrá borrar, ni siquiera tú ni el proveedor, y pagarás ese almacenamiento hasta el {fecha}». Si la función no está disponible en esta versión, el campo aparece desactivado con «No disponible en esta versión».
+- **Réplica por delante** (U5): al conectar con relevo o reconectar, si la última confirmación remota es posterior al estado local: «Otro servidor sigue escribiendo en esta réplica (última confirmación del {fecha}). Si la tomas, ese servidor dejará de replicar aquí. Si solo quieres consultar o restaurar, conéctala en solo lectura» y una casilla obligatoria.
+- **Reconectar tras restaurar**: «La réplica tiene {n} elementos más recientes que este servidor; con la primera réplica pasarán a la papelera remota durante {d} días, desde donde los puedes restaurar» y el botón «Replicar ahora» por vínculo.
+- **Baja borrando lo remoto**: escribir el nombre del Destino y la contraseña; con Object Lock, aviso de que terminará cuando venzan las retenciones.
+- **Wasabi**: el aviso de coste mínimo de almacenamiento del perfil.
+
+### 19.5 Errores nuevos (tabla de §6)
+
+| `code` | Mensaje |
+|---|---|
+| `invalid_endpoint` | «La dirección del proveedor no es válida» con el motivo |
+| `destination_not_allowed` | «Esa dirección no está permitida. Las direcciones de tu red necesitan una entrada en la lista permitida de la réplica» |
+| `replica_prefix_in_use` | «Ese contenedor y prefijo ya los usa otro destino» |
+| `remote_not_empty` | «Ya hay una réplica en ese prefijo: usa «Conectar una réplica existente»» |
+| `remote_not_found` | «No hay ninguna réplica en ese prefijo» |
+| `foreign_replica_not_confirmed` | «Esa réplica es de otro servidor: confirma que este servidor toma el relevo» |
+| `kit_mismatch` | «Ese kit no corresponde a esta réplica» |
+| `kit_confirmation_mismatch` | «El grupo no coincide con el de la clave» |
+| `kit_not_confirmed` | «Confirma primero que has guardado el kit» |
+| `object_lock_not_supported` | «El contenedor no tiene Object Lock activado» |
+| `target_requires_reconnect` | «Hay que reconectar este destino con sus credenciales y su kit» |
+| `restore_too_large` | «La restauración supera el máximo por operación» |
+| `manual_run_required` | «Lanza la primera réplica a mano tras reconectar» |
+| `remote_ahead_not_confirmed` | «Otro servidor sigue escribiendo en esta réplica: confirma que quieres tomarla o conéctala en solo lectura» |
+| `object_lock_unavailable` | «Object Lock no está disponible en esta versión» |
+| `lifecycle_expires_objects` | «El contenedor tiene reglas que borran objetos de la réplica: quítalas antes de continuar» |
+| `too_many_kit_checks` | «Demasiadas comprobaciones del kit; inténtalo más tarde» |
+

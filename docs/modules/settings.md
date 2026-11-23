@@ -272,3 +272,23 @@ La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado 
 - Los aporta Replication con `ISettingCatalogContribution` y los lee con `ISettingsReader`; la pantalla genérica (0167) los muestra sin cambios (tipos ya existentes; el decimal usa el tipo porcentaje con un decimal **(decisión local)**).
 - El resto de ajustes de E10 (punto de montaje, límites, duraciones, rutas de `pg_dump`) son de **infraestructura** y siguen en configuración.
 - Los ajustes de negocio viajan en el volcado (ADR-0029); Settings no tiene secretos ni pasos de reinicio.
+
+## 16. Ampliaciones de E11
+
+> **Ampliado por E11** (2026-11-23; issues [0402](../../issues/11-replica/0402-extraer-la-politica-de-destinos-salientes-a-una-biblioteca-comun.md), [0412](../../issues/11-replica/0412-dar-de-alta-destinos-s3-con-el-kit-y-el-test-de-conexion.md) y [0420](../../issues/11-replica/0420-retener-en-el-gc-los-blobs-purgados-antes-de-replicarse.md)). Decisiones del usuario: papelera remota de **30 días** configurable por Destino, retención de **14 días** y pauta **diaria** por defecto. Los demás valores son **propuesta local**. Los valores por defecto se copian al Destino o al vínculo al crearlos ([replication.md §18.21](replication.md#1821-ajustes)).
+
+| Clave | Módulo | Tipo | Por defecto | Rango | Se aplica a |
+|---|---|---|---|---|---|
+| `Replication:Replica:DefaultRemoteTrashDays` | Replication | entero (días) | 30 | 1–3650 | Destinos S3 que se crean después |
+| `Replication:Replica:BlobHoldDays` | Replication | entero (días) | 14 | 1–90 | Retenciones nuevas |
+| `Replication:Replica:MaxHeldBytesPerTarget` | Replication | tamaño | 20 GiB | 1 GiB–10 TiB | La siguiente retención |
+| `Replication:Replica:MaxHeldBlobsPerTarget` | Replication | entero | 100 000 | 100–10 000 000 | Igual |
+| `Replication:Replica:DefaultBindingIntervalHours` | Replication | entero (horas) | 24 | 1–168 | Vínculos que se crean después |
+| `Replication:Replica:DefaultVerifySampleObjects` | Replication | entero | 100 | 0–10 000 | Destinos S3 que se crean después |
+| `Replication:Replica:DefaultVerifyDeepSampleObjects` | Replication | entero | 5 | 0–100 | Igual |
+| `Replication:Replica:DefaultVerifyRotationDays` | Replication | entero (días) | 30 (revisión del PR #23) | 7–365 | Igual |
+| `Replication:Replica:S3PrivateAllowlist` | Replication | lista de CIDR con puertos (tipo de 0315) | vacía | hasta 32 entradas, cada una dentro de «Privada y local» | La siguiente conexión (como mucho a los 5 min, por la reutilización de conexiones) |
+
+- Los aporta Replication con `ISettingCatalogContribution`; la pantalla genérica (0167) los muestra con tipos existentes. La lista permitida usa el mismo editor que la de Notifications (0339), en su propia sección «Réplica».
+- El resto (límites, tiempos, tamaños de parte) es de **infraestructura** y sigue en configuración.
+- Viajan en el volcado; ninguno es secreto.

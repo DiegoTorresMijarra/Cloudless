@@ -1,6 +1,6 @@
 # ADR-0015: Réplica a destinos externos tras un puerto (S3 desarrollado, fuera de pruebas del MVP)
 
-- Estado: Propuesto
+- Estado: Sustituido parcialmente por [ADR-0043](0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md) (cifrado obligatorio en lugar de opcional por vínculo) y [ADR-0044](0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md) (retención acotada en el GC en lugar de sin límite) (E11, 2026-11-23; el resto sigue vigente, complementado por [ADR-0040](0040-puerto-minimo-de-destinos-de-export-y-replica.md) y [ADR-0045](0045-restauracion-desde-la-replica-y-relevo-entre-servidores.md))
 - Fecha: 2026-11-04
 
 ## Contexto y problema

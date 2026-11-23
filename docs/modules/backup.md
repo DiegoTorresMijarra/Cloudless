@@ -905,7 +905,7 @@ En `Backup.Application` ([approvals.md §3.2](approvals.md#32-operaciones-aproba
 
 ## 20. Ampliaciones de E11
 
-> **Ampliado por E11** (2026-11-23; issues [0419](../../issues/11-replica/0419-disparar-la-replica-por-pauta-ventana-y-ancho-de-banda.md) y [0429](../../issues/11-replica/0429-publicar-los-eventos-de-la-replica-y-anadirla-al-panel-de-salud.md)). Sin cambios en Backup.
+> **Ampliado por E11** (2026-11-23; issues [0421](../../issues/11-replica/0421-disparar-la-replica-por-pauta-ventana-y-ancho-de-banda.md) y [0432](../../issues/11-replica/0432-publicar-los-eventos-de-la-replica-y-anadirla-al-panel-de-salud.md)). Sin cambios en Backup.
 
-- **Panel de salud**: la PWA añade una sección «Réplica» con el campo `replicas` de `GET /api/admin/health/replication` ([replication.md §18.20](replication.md#1820-eventos-auditoría-avisos-y-panel-de-salud)): Destinos S3 con su estado, kit, credenciales rechazadas, reconciliación, retenciones y Blobs liberados, y vínculos con su última Ejecución y atraso. Los errores de la réplica van ahí (decisión del usuario). Backup no la agrega (como en E10).
+- **Panel de salud**: la PWA añade una sección «Réplica» con el campo `replicas` de `GET /api/admin/health/replication` ([replication.md §18.20](replication.md#1820-eventos-auditoría-avisos-y-panel-de-salud)): Destinos S3 con su estado, modo de acceso, kit, Object Lock, credenciales rechazadas, proveedor por detrás, reconciliación, retenciones y Blobs liberados, y vínculos con su última Ejecución y atraso; y el estado del GC frente a las retenciones (`gcHolds`, modo seguro). Los errores de la réplica van ahí (decisión del usuario). Backup no la agrega (como en E10).
 - **Prioridad de los backups**: la réplica lee los Blobs con el mismo `IExportThrottle` de E10, que baja de velocidad con `CountActiveUploadingRunsAsync()` > 0 (decisión del usuario: el limitador compartido evita degradar los backups). Sin consultas nuevas.

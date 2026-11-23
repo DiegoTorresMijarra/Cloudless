@@ -399,9 +399,10 @@ Configuración (sección `Approvals`), validada al arrancar:
 
 ## 16. Ampliaciones de E11
 
-> **Ampliado por E11** (2026-11-23; issue [0432](../../issues/11-replica/0432-configurar-vinculos-de-replica-por-aprobacion-con-configure-replication.md)). Sin cambios de contrato en Approvals.
+> **Ampliado por E11** (2026-11-23; issue [0436](../../issues/11-replica/0436-configurar-vinculos-de-replica-por-aprobacion-con-configure-replication.md)). Sin cambios de contrato en Approvals.
 
 - **`replication.configure`** admite las operaciones `add_binding`, `update_binding` y `remove_binding` sobre **Destinos S3** existentes cuando el dueño de la credencial es superadmin (decisión del usuario: las mismas reglas que E10). `PrepareAsync` comprueba que el Destino existe y no está `Retired`, que cada raíz está en el alcance de la IA y le es legible sin bases, y rechaza el servidor completo (`full_server_not_allowed_for_ai`). `ExecuteAsync` llama a `AddBinding`, `UpdateBinding` o `RemoveBinding` con el dueño en su Sesión `Pwa` (ADR-0036), tras la reautenticación de la aprobación (ADR-0037, ya exigida para `replication.configure`). Si una operación añadiera el volcado, se exigiría además `export_dump` en `extraReauthProofs`, como en E10 (inalcanzable con la regla anterior; defensa en profundidad).
+- Las operaciones de E10 (`register`, `update`, `unregister`) solo aceptan Destinos `LocalDisk`: con un Destino S3, `PrepareAsync` responde `target_not_found` (revisión del PR #23, issue 0434).
 - Crear Destinos S3, cambiar su conexión o credenciales, el kit, reconectar y borrar lo remoto **no** son operaciones aprobables: solo en la PWA, porque las credenciales y la clave no pueden pasar por una IA **(decisión local)**.
 - Huella de objetivos: `(TargetId, Version)` del Destino, `(BindingId, Version)` del vínculo y la de cada raíz.
 - La pantalla de detalle de la bandeja muestra el Destino, el host del proveedor, la raíz con su ruta, el modo y la pauta, y el aviso «Se subirá cifrada al proveedor; la IA que lo pide podrá lanzar esta réplica».

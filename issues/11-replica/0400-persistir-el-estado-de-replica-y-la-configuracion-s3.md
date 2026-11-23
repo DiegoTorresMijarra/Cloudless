@@ -14,6 +14,7 @@ ADR-0044 guarda el estado de réplica del S3 en el servidor (ADR-0040 lo anticip
 
 ## Alcance
 - Migración del esquema `replication`: columnas nuevas de `ReplicationTarget`, `ReplicationBinding` y `ExportRun`; tablas `S3TargetSettings`, `ReplicationTargetSecret`, `ReplicaObject`, `ReplicaStrayObject`, `ReplicaStaleVersion`, `ReplicaSpace`, `ReplicaNode`, `ReplicaVersion`, `ReplicaAcl`, `ReplicaCommit`, `ReplicaDumpBlob`, `ReplicaLease`, `ReplicaMultipartUpload`, `ReplicaBlobHold`, `ReplicaRestoreJob`, `ReplicaRestoreIssue`; `RestoreProgress` con `SourceKind` y `SourceDescriptor`.
+- Incluye lo que añadió la revisión del PR #23: `AccessMode`, `ObjectLockMode`, `ConditionalWrites`, `ChecksumMode`, `VerifyRotationDays` y `VerifyCursor`, `ProviderBehindSince`, `ConsecutiveFailures` y `RetryNotBefore` del vínculo, `RegistrationId` de `ReplicaCommit`, los antepasados, el nombre y `WasCurrent` de `ReplicaBlobHold` y `RequestedAsSuperadmin` de `ReplicaRestoreJob`.
 - Índices: `ReplicaObject (TargetId, State, PurgeAfter)`, `ReplicaBlobHold (Sha256, ExpiresAt)`, `ReplicaNode (TargetId, ParentNodeId)`, `ReplicaVersion (TargetId, NodeId)`, único `S3TargetSettings (Endpoint normalizado, ContainerName, Prefix)` entre los no `Retired`.
 - Repositorios con lecturas por lotes con *keyset* y escritura por lotes (100 filas) del estado de réplica; la aplicación de una confirmación en **una** transacción.
 - Arrendamiento: `TryAcquireLeaseAsync` (inserción o toma de uno caducado en una sola sentencia), `HeartbeatAsync` (falla si ya no es suyo), `ReleaseAsync`.

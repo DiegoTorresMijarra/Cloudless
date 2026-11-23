@@ -13,7 +13,7 @@ estado: pendiente
 ADR-0044 (punto 4) añade al puerto de ADR-0040, de forma aditiva, `IReplicaReader` (capacidad `Readback`) para la reconciliación, la restauración y la reconstrucción. El S3 no tiene árbol legible. Ver [replication.md §18.5](../../docs/modules/replication.md#185-puertos).
 
 ## Alcance
-- `IReplicaReader` e `IReplicaReaderFactory` en `Replication.Application`; capacidad `Readback` en `TargetCapabilities`.
+- `IReplicaReader` e `IReplicaReaderFactory` en `Replication.Application`; capacidad `Readback` en `TargetCapabilities`. El lector lista por área con `startAfter` y, con versionado, lista las **versiones** de un objeto y lee una versión concreta (U2 de la revisión del PR #23), para recuperar la última que descifra.
 - Adaptador **en memoria** de referencia con `ContentAddressedVersions`, `DbDump`, `Trash`, `Encryption` y `Readback` y **sin** `ReadableTree`, que guarda su estado de réplica fuera del medio (como el S3).
 - `ReplicationTargetContract` ampliada: un adaptador sin `ReadableTree` lanza `NotSupportedException` en `PutTreeFileAsync`/`MoveTreeFileAsync`; `Readback` devuelve lo escrito; sesión exclusiva por arrendamiento; reapertura tras una caída a mitad de un `PutBlobAsync` (no queda nada visible); purga con hashes protegidos; listado del CAS remoto.
 - La suite se parametriza por capacidades: cada adaptador ejecuta solo los casos de lo que declara.
@@ -37,6 +37,11 @@ Escenario: escritura interrumpida
   Dado un PutBlobAsync cancelado a mitad
   Cuando se lista el CAS con el lector
   Entonces ese Blob no aparece
+
+Escenario: versión anterior legible
+  Dado un adaptador con versionado y un objeto cuya versión actual está corrupta
+  Cuando se listan sus versiones y se lee la anterior por su identificador
+  Entonces el contenido es el que se escribió antes
 
 Escenario: LocalDisk sigue en verde
   Cuando se ejecuta la suite ampliada con el adaptador LocalDisk de E10

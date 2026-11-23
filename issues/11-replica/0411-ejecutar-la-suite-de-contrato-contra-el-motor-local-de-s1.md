@@ -15,8 +15,10 @@ Decisión del usuario: los tests de contrato del adaptador corren contra el moto
 ## Alcance
 - Clase `S3ReplicationTargetContractTests` que hereda `ReplicationTargetContract` (0401) con el motor elegido en un contenedor de Testcontainers (imagen fijada por 0002), un contenedor y prefijo por test.
 - El otro motor como perfil **informativo** (no bloquea la CI).
-- Casos propios del S3: idempotencia por nombre HMAC, multiparte cortada y reanudada, subidas huérfanas abortadas, purga por lotes, listado paginado, Object Lock (si el motor lo admite; si no, `Skip` con el motivo y la versión de la imagen).
-- Transporte de prueba sin TLS hacia la red de Docker; la política de destinos salientes se prueba aparte (0402, 0438).
+- Casos propios del S3: idempotencia por nombre HMAC, multiparte cortada y reanudada, subidas huérfanas abortadas, purga por lotes, listado paginado con `start-after`, lectura por versión, escrituras condicionales, Object Lock (si el motor lo admite; si no, `Skip` con el motivo y la versión de la imagen).
+- **Checksums** (revisión del PR #23): con `ChecksumMode = WhenRequired`, ninguna petición lleva checksums que el motor no pida; `DeleteObjects` y la retención llevan el `Content-MD5` o checksum que la API exige; la integridad se comprueba por SHA-256 y no por ETag (también en multiparte).
+- **Disponibilidad de Object Lock** (U2): si los casos de Object Lock pasan en verde contra el motor elegido, este issue pone `ObjectLockAvailable = true`; si se omiten, queda en `false` y la PWA lo muestra «No disponible en esta versión».
+- Transporte de prueba sin TLS hacia la red de Docker; la política de destinos salientes se prueba aparte (0402, 0443).
 - Tabla de capacidades medidas del motor (Object Lock, `DeleteObjects`, `ListParts`) anotada en la guía de 0410.
 
 ## Fuera de alcance
@@ -33,6 +35,16 @@ Escenario: capacidad no admitida
   Dado un motor sin Object Lock
   Cuando se ejecuta la suite
   Entonces los casos de Object Lock salen como omitidos con el motivo, nunca en verde
+
+Escenario: checksums solo cuando hacen falta
+  Dado el motor elegido y ChecksumMode = WhenRequired
+  Cuando se sube un objeto simple y uno multiparte y se borran por lotes
+  Entonces las subidas no llevan cabeceras de checksum del SDK, el borrado por lotes sí lleva el que exige la API, y la integridad se comprueba por SHA-256
+
+Escenario: Object Lock no disponible
+  Dado un motor sin Object Lock
+  Cuando termina la suite
+  Entonces ObjectLockAvailable sigue en false
 
 Escenario: S1 sin decidir
   Dado que 0002 no ha decidido el motor

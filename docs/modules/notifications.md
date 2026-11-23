@@ -628,7 +628,7 @@ Dependencias de otras épicas: E1 (Sesiones, restablecimiento, revinculación, e
 
 ## 18. Ampliaciones de E11
 
-> **Ampliado por E11** (2026-11-23; issues [0402](../../issues/11-replica/0402-extraer-la-politica-de-destinos-salientes-a-una-biblioteca-comun.md) y [0430](../../issues/11-replica/0430-avisar-de-replicas-fallidas-atrasadas-credenciales-rechazadas-y-blobs-liberados.md)). Decisión del usuario: se añaden al catálogo la réplica **fallida o con errores**, la réplica **atrasada**, las **credenciales rechazadas** y los **Blobs liberados** al vencer la retención; la política de destinos salientes de ADR-0038 vale también para los endpoints S3 ([ADR-0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md), punto 9). Cambios aditivos.
+> **Ampliado por E11** (2026-11-23; issues [0402](../../issues/11-replica/0402-extraer-la-politica-de-destinos-salientes-a-una-biblioteca-comun.md) y [0433](../../issues/11-replica/0433-avisar-de-replicas-fallidas-atrasadas-credenciales-rechazadas-y-blobs-liberados.md)). Decisión del usuario: se añaden al catálogo la réplica **fallida o con errores**, la réplica **atrasada**, las **credenciales rechazadas** y los **Blobs liberados** al vencer la retención; la política de destinos salientes de ADR-0038 vale también para los endpoints S3 ([ADR-0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md), punto 9). Cambios aditivos.
 
 ### 18.1 Tipos nuevos
 
@@ -638,6 +638,9 @@ Dependencias de otras épicas: E1 (Sesiones, restablecimiento, revinculación, e
 | `replica.overdue` | `ReplicaOverdue` | Igual | Activado | `Warning` | `replica-target` |
 | `replica.credentials_rejected` | `ReplicaCredentialsRejected` | Igual | Activado | `Critical` | `replica-target` |
 | `replica.blobs_released` | `ReplicaBlobsReleased` (`expired` o `cap`) | Igual | Activado | `Warning` | `replica-target` |
+| `replica.target_disabled` | `ReplicaTargetDisabled` (`secrets_unreadable` o `remote_taken_over`; revisión del PR #23) | Igual | Activado | `Critical` | `replica-target` |
+| `replica.provider_behind` | `ReplicaProviderBehind` (revisión del PR #23) | Igual | Activado | `Warning` | `replica-target` |
+| `system.maintenance_failed` (existente) | `StorageMaintenanceFailed` con el trabajo `gc_holds_unavailable`, tras 3 pasadas del GC en modo seguro (storage.md §17.1; revisión del PR #23) | Superadmins | Activado | `Warning` | `health` |
 
 Sin aviso de éxito (no lo pidió el usuario; el informe y el panel de salud lo muestran) **(decisión local)**. Los Destinos S3 son de la instancia: avisos a todos los superadmins activos, como los `system.*`.
 
@@ -648,12 +651,14 @@ Sin aviso de éxito (no lo pidió el usuario; el informe y el panel de salud lo 
 | `replica.run_failed` | «Réplica fallida» / «Réplica con errores» / «Réplica interrumpida» | «La réplica a {destino} falló: {motivo}» / «La réplica a {destino} terminó con {n} errores» / «La réplica a {destino} se interrumpió: {motivo}» |
 | `replica.overdue` | «Réplica atrasada» | «La réplica a {destino} lleva {h} horas sin completarse» |
 | `replica.credentials_rejected` | «Credenciales de la réplica rechazadas» | «El proveedor de {destino} rechaza las credenciales: revísalas» |
+| `replica.target_disabled` | «Réplica desactivada» | «{destino} se ha desactivado: {motivo}. Reconéctala con sus credenciales y su kit» (`secrets_unreadable` «no se pueden leer sus secretos en este servidor», `remote_taken_over` «otro servidor ha tomado esta réplica») |
+| `replica.provider_behind` | «Réplica incompleta en el proveedor» | «El proveedor de {destino} tiene menos de lo que este servidor subió: se reconciliará antes de seguir» |
 | `replica.blobs_released` | «Contenido sin replicar liberado» | «{n} ficheros purgados ({tamaño}) no llegaron a {destino} y ya no se retienen» / «… se ha alcanzado el tope de retención de {destino}» |
 
 - `{destino}` es el nombre del Destino, saneado y sustituido por «una réplica» con «Ocultar nombres». `{motivo}` sale de un catálogo cerrado (`credentials_rejected` «credenciales rechazadas», `container_not_found` «contenedor no encontrado», `provider_throttled` «el proveedor limita las peticiones», `provider_unavailable` «proveedor no disponible», `remote_taken_over` «otro servidor ha tomado esta réplica», `key_mismatch` «la clave no corresponde a la réplica», `clock_skew` «hora del servidor desajustada», `lease_lost`, `server_restarted`…). Nunca rutas, nombres de ficheros, endpoints ni prefijos.
 - Enlaces nuevos de la lista cerrada de §7.3: `replica-target` → `/replicas/{targetId}` y `replica-run` → `/replicas/runs/{runId}`; en el plugin Android, a `inbox`.
 - Agregación (§7.4): `replica.run_failed` por vínculo con `RenotifyAfter` de 24 h (una Ejecución `Completed` del vínculo cierra el grupo); `replica.overdue` por vínculo y episodio; `replica.credentials_rejected` por Destino y episodio; `replica.blobs_released` por Destino, 24 h.
-- **Reconciliación** (§7.5): `IReplicationQueries` gana `ListFailedReplicaRunsAsync`, `ListOverdueReplicaBindingsAsync` y `ListCredentialsRejectedTargetsAsync` (aditivas). `NoticeSource`: `replica.run_failed:<runId>:<userId>`, `replica.overdue:<bindingId>:<overdueSince>:<userId>`, `replica.credentials_rejected:<targetId>:<since>:<userId>`, `replica.blobs_released:<targetId>:<fecha>:<userId>`.
+- **Reconciliación** (§7.5): `IReplicationQueries` gana `ListFailedReplicaRunsAsync`, `ListOverdueReplicaBindingsAsync` y `ListCredentialsRejectedTargetsAsync` (aditivas). `NoticeSource`: `replica.run_failed:<runId>:<userId>`, `replica.overdue:<bindingId>:<overdueSince>:<userId>`, `replica.credentials_rejected:<targetId>:<since>:<userId>`, `replica.blobs_released:<targetId>:<fecha>:<userId>`, `replica.target_disabled:<targetId>:<motivo>:<desde>:<userId>`, `replica.provider_behind:<targetId>:<since>:<userId>` (las dos últimas también por reconciliación, con `ListDisabledReplicaTargetsAsync` y `ListProviderBehindTargetsAsync`, aditivas). El trabajo `gc_holds_unavailable` usa la plantilla de `system.maintenance_failed` («Falló el trabajo gc_holds_unavailable de Storage»).
 
 ### 18.3 Política de destinos salientes compartida
 

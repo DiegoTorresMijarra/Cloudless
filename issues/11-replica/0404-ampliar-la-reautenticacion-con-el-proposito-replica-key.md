@@ -18,7 +18,7 @@ ADR-0043 (punto 8) exige reautenticación para crear Destinos de réplica, ver e
 - `IReauthenticationVerifier.ConsumeAsync(principal, "replica_key", targetId, proof)`.
 
 ## Fuera de alcance
-- Qué casos de uso la piden (0405, 0412, 0423, 0424).
+- Qué casos de uso la piden (0405, 0412, 0425, 0427).
 
 ## Criterios de aceptación
 ```gherkin

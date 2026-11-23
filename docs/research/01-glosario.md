@@ -43,6 +43,8 @@ Vocabulario del dominio. El agente especificador debe usar estos términos de fo
 | **Papelera remota** | Marca de lo borrado, purgado, sustituido o fuera de alcance en una réplica; sus objetos se borran del proveedor al vencer (30 días por defecto, por Destino). |
 | **Retención de Blobs** | Anotación de Replication que impide al GC borrar un Blob purgado en el servidor antes de llegar a un Destino de réplica activo, durante 14 días como mucho y con tope por Destino. |
 | **Clave maestra del Destino** | Clave aleatoria de 256 bits de un Destino de réplica de la que se derivan sus claves de cifrado y de nombres. Ver [ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md). |
+| **Conexión en solo lectura** | Modo de un Destino de réplica conectado a una réplica existente sin tomar el relevo: no escribe nada en el proveedor ni tiene Ejecuciones; sirve para explorar, restaurar Nodos y hacer simulacros de recuperación. |
+| **Relevo** | Paso de una réplica de un servidor a otro al conectarla o reconectarla: el marcador recibe un identificador de registro nuevo y las confirmaciones del servidor anterior dejan de aceptarse. |
 | **Kit de recuperación de la réplica** | Texto y QR con la clave maestra y los datos de un Destino de réplica, que se entrega una sola vez al superadmin. No confundir con el `recovery-kit.txt` del export a disco, que no lleva secretos. |
 | **Destino de export** | Disco externo registrado como Destino de tipo `LocalDisk`, conectado al servidor o a un PC con el agente, que se reconoce por su marcador. En el código, `ReplicationTarget`. Ver [replication.md](../modules/replication.md#términos-del-módulo) y [ADR-0019](../adr/0019-export-disco-externo.md). |
 | **Marcador** | Fichero `DeviceCloud-Export/.devicecloud-target.json` que escribe el registro de un Destino de export y que lo identifica al volver a conectar el disco. Sin secretos. |
@@ -86,7 +88,7 @@ Vocabulario del dominio. El agente especificador debe usar estos términos de fo
 | `move` | Mover y renombrar |
 | `history` | Ver y descargar versiones anteriores |
 | `share` | Gestionar la ACL del nodo |
-| `admin` | Administrar el nodo (retención, réplica) |
+| `admin` | Administrar el nodo (retención, réplica). Réplica: solo el superadmin (E11, decisión del usuario; [Q131](04-handoff-especificador.md#preguntas-abiertas)) |
 | `backup.manage` | Crear y editar jobs de backup que apuntan al nodo |
 | `token.issue` | Emitir tokens con scope limitado a ese nodo |
 

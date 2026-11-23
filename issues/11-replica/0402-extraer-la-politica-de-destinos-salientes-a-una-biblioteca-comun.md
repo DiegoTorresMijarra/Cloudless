@@ -20,7 +20,7 @@ ADR-0044 (punto 9) aplica la política de destinos salientes de ADR-0038 a los e
 - Tests de arquitectura: la biblioteca no referencia módulos; solo la usan `Adapters.Notifications.Http` y `Adapters.Replication.S3`.
 
 ## Fuera de alcance
-- El cliente S3 (0407). La pantalla de la lista permitida (0436 la enlaza; el editor es el de 0339).
+- El cliente S3 (0407). La pantalla de la lista permitida (0440 la enlaza; el editor es el de 0339).
 
 ## Criterios de aceptación
 ```gherkin
@@ -71,7 +71,7 @@ Escenario: permiso denegado al editar la lista
 | Arquitectura | Referencias de la biblioteca |
 
 ## Notas de diseño
-- `http` para un S3 de la red de casa: no ([Q130](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), provisional).
+- `http` para un S3 de la red de casa: no (decisión del usuario en [Q130](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), revisión del PR #23).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

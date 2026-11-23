@@ -469,7 +469,7 @@ Un Destino no visible responde `target_not_found` (regla del `404`). Las raíces
 
 ## 15. Ampliaciones de E11
 
-> **Ampliado por E11** (2026-11-23; issues [0431](../../issues/11-replica/0431-crear-las-tools-mcp-de-consulta-y-lanzamiento-de-la-replica.md) y [0432](../../issues/11-replica/0432-configurar-vinculos-de-replica-por-aprobacion-con-configure-replication.md)). Decisión del usuario: MCP con las **mismas reglas que E10 tras Q128**: consultar y lanzar las réplicas de alcance parcial, nunca las de servidor completo; configurar solo por `configure_replication` con aprobación y reautenticación si añade el volcado. Módulo: [replication.md §18.19](replication.md#1819-mcp-y-aprobaciones).
+> **Ampliado por E11** (2026-11-23; issues [0434](../../issues/11-replica/0434-limitar-las-superficies-del-export-a-los-destinos-localdisk.md), [0435](../../issues/11-replica/0435-crear-las-tools-mcp-de-consulta-y-lanzamiento-de-la-replica.md) y [0436](../../issues/11-replica/0436-configurar-vinculos-de-replica-por-aprobacion-con-configure-replication.md)). Decisión del usuario: MCP con las **mismas reglas que E10 tras Q128**: consultar y lanzar las réplicas de alcance parcial, nunca las de servidor completo; configurar solo por `configure_replication` con aprobación y reautenticación si añade el volcado. Módulo: [replication.md §18.19](replication.md#1819-mcp-y-aprobaciones).
 
 ### 15.1 Qué réplicas ve una IA
 
@@ -485,6 +485,7 @@ Un Destino S3 no `Retired` es visible para una credencial de IA si su dueño es 
 - `run_replica` es directa, como `run_export`: sube cifrado a un Destino que eligió un humano, no borra nada del servidor ni da a la IA acceso a nada nuevo. Si el vínculo tiene `ManualRunRequired` (tras reconectar), la primera Ejecución la tiene que pedir un humano en la PWA (`manual_run_required`) **(decisión local)**.
 - `list_export_runs` y `get_export_run` aceptan Ejecuciones de réplica de vínculos visibles (mismo informe, con `bindingId` y `requests`).
 - No hay tools para crear Destinos S3, ver o cambiar credenciales, el kit, reconectar, borrar lo remoto ni restaurar desde la réplica.
+- **Las tools de E10 solo aceptan `LocalDisk`** (revisión del PR #23): `list_export_targets` y `list_export_candidates` no listan Destinos S3, y `run_export` o `configure_replication` con `register`, `update` o `unregister` sobre un `targetId` S3 responden `target_not_found`. Un Destino S3 en solo lectura no es visible.
 
 ### 15.3 `configure_replication` para vínculos
 

@@ -18,8 +18,10 @@ Decisión del usuario: adaptador S3 genérico (endpoint, región, estilo de dire
 - Perfiles `Generic`, `Aws`, `BackblazeB2`, `Wasabi`, `CloudflareR2`, `SeaweedFs` y `RustFs` con sus valores por defecto ([§18.22](../../docs/modules/replication.md#1822-perfiles-de-proveedores-sin-probar)).
 - Marcador `replica.json`: lectura estricta (≤ 64 KiB, JSON estricto, campos desconocidos ignorados, versión mayor → `remote_format_unsupported`) y escritura; objeto `keycheck`.
 - `PutBlobAsync` en una sola petición para objetos de menos de `MultipartThreshold`, con el flujo cifrado de 0403 y el nombre HMAC; `HasBlobAsync` contra el estado de réplica (sin `HEAD`).
-- Lector: marcador, listado paginado por área (`b/`, `m/`, `s/`, `c/`, `d/`), apertura y `HEAD` de un objeto.
-- `PurgeTrashAsync` con `DeleteObjects` por lotes de 1000 y caída a borrados sueltos si el perfil no lo admite.
+- Lector: marcador, listado paginado por área con `start-after` (`b/`, `m/`, `s/`, `c/`, `d/`), apertura y `HEAD` de un objeto, y con versionado `ListObjectVersions` y lectura por `versionId` (U2).
+- `PurgeTrashAsync` con `DeleteObjects` por lotes de 1000 (con `Content-MD5` o checksum explícito, que la API exige) y caída a borrados sueltos si el perfil no lo admite; con versionado, por identificador de versión.
+- **Checksums del SDK** (revisión del PR #23): `RequestChecksumCalculation` y `ResponseChecksumValidation` en `WHEN_REQUIRED` por defecto, configurables por perfil (`ChecksumMode`); la integridad se comprueba con el SHA-256 del contenido cifrado (enviado como checksum cuando el perfil lo admite) y nunca con el ETag.
+- Escrituras condicionales (`If-None-Match: *`) disponibles para las confirmaciones cuando `ConditionalWrites` es cierto; un `412` se traduce a `conditional_write_conflict`.
 - En el código, el nombre del contenedor que impone el SDK solo aparece en las llamadas al SDK, asignado desde `ContainerName`.
 - Errores del proveedor traducidos a códigos propios (`credentials_rejected`, `container_not_found`, `clock_skew`, `provider_throttled`, `provider_unavailable`) sin copiar cuerpos de error en bruto a los logs.
 
@@ -51,6 +53,16 @@ Escenario: marcador de una versión mayor
   Dado un replica.json con formatVersion 2
   Cuando se abre la sesión
   Entonces el resultado es remote_format_unsupported y no se escribe nada
+
+Escenario: proveedor que no acepta checksums por defecto
+  Dado un motor compatible que rechaza las cabeceras de checksum que el SDK añade por defecto
+  Cuando se sube un Blob con el perfil SeaweedFs
+  Entonces la subida funciona porque el SDK solo calcula checksums cuando la API los exige
+
+Escenario: ETag que no es MD5
+  Dado un objeto subido cuyo ETag no coincide con su MD5
+  Cuando se comprueba su integridad
+  Entonces se usa el SHA-256 propio y el objeto se da por bueno
 
 Escenario: estilo de direcciones
   Dado el perfil CloudflareR2

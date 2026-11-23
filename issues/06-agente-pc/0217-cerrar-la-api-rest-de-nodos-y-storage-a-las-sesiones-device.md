@@ -20,6 +20,8 @@ Decisión del usuario U1 (2026-11-09, revisión del PR #14): además de los endp
 
 > **Nota de cambio de E9** (decisión del usuario U3, 2026-11-14, revisión independiente del PR #20; [ADR-0039](../../docs/adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md)): la lista de rutas que admite una Sesión `Device` se **amplía** con `GET /api/notifications/device-feed` y `POST /api/notifications/device-feed/ack` (el *feed* del canal Android de su Dispositivo). Las demás rutas de `/api/notifications/*` le responden `403 session_kind_not_allowed`. La prueba de tabla de rutas de este issue no cambia aquí: la amplía [0334](../09-notificaciones/0334-crear-el-canal-android-y-su-feed-con-la-sesion-del-dispositivo.md).
 
+> **Nota de cambio de E10** (decisión del usuario del 2026-11-23; [ADR-0041](../../docs/adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md)): la lista se **amplía** también con las rutas del export del agente, `/api/replication/device/*`. Las de `/api/exports/*` le responden `403 session_kind_not_allowed`. La prueba de tabla de rutas la amplía [0374](../10-export-disco/0374-abrir-a-la-sesion-device-los-destinos-y-volumenes-del-export.md).
+
 ## Fuera de alcance
 - Cambiar `IAuthorizationService` (no cambia: lo siguen usando las fachadas). Las rutas de Identity, Backup e Ingest que ya exigen una sesión interactiva siguen con su código actual (`interactive_session_required`).
 

@@ -990,3 +990,15 @@ Paso `IPostRestoreStep` de Identity (orden 10, issue 0372), idempotente y en una
 ### 17.3 Reautenticación para el volcado
 
 ADR-0037 define el propósito `approval`. E10 añade **`export_dump`** ([ADR-0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md), punto 6): `POST /api/auth/reauthenticate {password, purpose: "export_dump", targetId}` con las mismas reglas (solo Sesión `Pwa` con `Authorization: Bearer`, Argon2id, bloqueo de E1, límite de peticiones, prueba `dc_rp_` de 5 minutos y un solo uso). `targetId` es el Destino o, al registrarlo, el candidato. Replication la consume con `IReauthenticationVerifier.ConsumeAsync(principal, "export_dump", targetId, proof)`. Un propósito desconocido → `400 invalid_purpose`.
+
+## 18. Ampliaciones de E11
+
+> **Ampliado por E11** (2026-11-23; issue [0404](../../issues/11-replica/0404-ampliar-la-reautenticacion-con-el-proposito-replica-key.md)). [ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md), punto 8. Cambio aditivo.
+
+### 18.1 Reautenticación para la clave y la conexión de la réplica
+
+Propósito nuevo **`replica_key`**: `POST /api/auth/reauthenticate {password, purpose: "replica_key", targetId}`, con las mismas reglas que `approval` y `export_dump` (solo Sesión `Pwa` con `Authorization: Bearer`, Argon2id, bloqueo de E1, límite de peticiones, prueba `dc_rp_` de 5 minutos y un solo uso, ligada a la Sesión y al objetivo). `targetId` es el Destino S3 o, en el alta, el `draftId` que genera la PWA al empezar el asistente ([replication.md §18.9](replication.md#189-casos-de-uso)). Lo exigen: el alta de un Destino de réplica (también en modo «conectar»), entregar el kit, regenerar la clave, cambiar la conexión o las credenciales, reconectar y dar de baja borrando lo remoto. Replication la consume con `IReauthenticationVerifier.ConsumeAsync(principal, "replica_key", targetId, proof)`.
+
+### 18.2 Volcado y reconstrucción
+
+Identity no añade tablas al catálogo de exclusiones en E11 ni cambia su paso de reinicio. La reconstrucción desde la réplica ([replication.md §18.16](replication.md#1816-restauración)) deja Identity igual que la de E10 (§17.2): sin contraseñas, con `identity recover` e Invitaciones `PasswordReset`.

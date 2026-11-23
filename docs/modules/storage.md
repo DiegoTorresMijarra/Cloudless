@@ -1226,3 +1226,26 @@ Fachada nueva `IStorageDisasterRecovery` en `Storage.Contracts`, que solo usa el
 - `ImportBlobAsync(sha256, stream, size)`: `IBlobStore.PutAsync` comprobando el hash (`HashMismatch` si no coincide).
 - `ReconcileMissingBlobsAsync(IReadOnlySet<string> missing)`: borra las Versiones cuyo Blob falta (si era la actual, pasa a serlo la de clave mayor restante, §2.4; un `File` sin Versiones se purga, como en la papelera), borra las filas `Thumbnail` sin Blob y deja su `ThumbnailTask` en `Pending`, borra del índice los Blobs sin contenido y recalcula `UsageCounter` (`RecomputeUsage`). Devuelve los recuentos para el informe. Sin eventos `FileVersionPurged` (no hay consumidores que tengan que reaccionar en un servidor recién reconstruido) **(decisión local)**.
 - Paso de reinicio (`IPostRestoreStep`): reencola las tareas de miniaturas de las Versiones actuales de imágenes que no tengan las suyas.
+
+## 17. Ampliaciones de E11
+
+> **Ampliado por E11** (2026-11-23; issues [0418](../../issues/11-replica/0418-retener-en-el-gc-los-blobs-purgados-antes-de-replicarse.md), [0426](../../issues/11-replica/0426-restaurar-nodos-sueltos-desde-la-replica-a-un-espacio.md) y [0427](../../issues/11-replica/0427-reconstruir-el-servidor-desde-la-replica-con-restore-from-replica.md)). Replication replica a S3 ([replication.md §18](replication.md#18-ampliaciones-de-e11-réplica-a-s3)). Decisión del usuario: el S3 **implementa `IBlobHoldProvider`** y retiene hasta **14 días** los Blobs pendientes de un Destino activo ([ADR-0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md), aplica [Q45](../research/04-handoff-especificador.md#preguntas-abiertas)). Cambios aditivos; la API REST de Storage no cambia.
+
+### 17.1 Retenciones en el GC
+
+- **Primera implementación** de `IBlobHoldProvider` (§3.3), en Replication. El GC consulta **todas** las implementaciones registradas: en el *mark*, una retención cuenta como una referencia (el Blob no se marca huérfano o se le limpia `OrphanedAt`); en el *sweep*, `TryBeginDeleteAsync` vuelve a consultarlas bajo el bloqueo de la fila junto con el recuento de Versiones y miniaturas. Si alguna retiene el hash, no hay borrado. El invariante de §6.9 no cambia: una retención es una referencia más.
+- **Consulta por lotes** (aditiva): `Task<IReadOnlySet<string>> FilterHeldAsync(IReadOnlyCollection<string> sha256s, CancellationToken ct)` en `IBlobHoldProvider`, con implementación por defecto que llama a `IsHeldAsync` uno a uno. El *mark* la usa por lote de hashes; el *sweep*, `IsHeldAsync` bajo el bloqueo.
+- **Fallo del proveedor de retenciones** (por ejemplo, la base de datos de Replication no responde): el GC trata el hash como **retenido** y no borra nada en esa pasada (fallo seguro), y lo registra en `MaintenanceRun` **(decisión local)**.
+- Tras liberarse una retención, el Blob necesita la gracia completa (`BlobGcGracePeriod`, 7 días) desde que se marca huérfano: lo purgado puede vivir hasta 14 + 7 días en el almacén.
+- Estadísticas del GC: `heldSkipped` (recuento de candidatos retenidos).
+
+### 17.2 Evento `FileVersionPurged`
+
+Gana el campo **`SpaceId`** (aditivo), que Replication necesita para decidir qué Destinos retienen el Blob sin consultar un Nodo que quizá ya se ha purgado ([replication.md §18.12](replication.md#1812-retención-en-el-gc)). Los consumidores existentes lo ignoran. Las demás filas de §7.1 que mencionaban E11 (`NodeCreated`, `NodeMoved`, `FileVersionCreated`…) **no** se consumen: la réplica compara su inventario con el estado de réplica en cada Ejecución, como el export de E10. Replication consume `FileVersionPurged`, `SpaceDeleted` y `NodePurged`.
+
+### 17.3 Restauración desde la réplica
+
+- Replication usa `IStorageIngestion` (`IsBlobAvailableAsync`, `StoreBlobAsync`, `EnsureFolderPathAsync`, `CommitVersionAsync`, `ValidateName`) para restaurar Nodos sueltos con la principal del superadmin que lo pide: las reglas de autorización (`write` sobre el destino), cuota y conflictos son las de siempre. El test de arquitectura que limitaba esta fachada a Ingest y Backup admite también Replication.
+- `CommitVersionRequest` gana `Origin` opcional (`Upload` por defecto, `ReplicaRestore`), aditivo, que solo cambia la auditoría de la Versión creada (`storage.version.created` con `origin = replica_restore` y el Destino) **(decisión local)**.
+- `StoreBlobAsync` no comprueba el hash (lo hace Ingest antes, §6.5). Replication le pasa un flujo que calcula el SHA-256 y **falla en la última lectura** si no coincide; así `IBlobStore.PutAsync` no llega a completar un objeto con otro contenido y la confirmación no ocurre.
+- **Reconstrucción desde la réplica**: `IStorageDisasterRecovery` (§16.3) sin cambios; el comando `restore-from-replica` lo usa igual que `restore-from-export`.

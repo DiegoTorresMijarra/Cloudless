@@ -1,8 +1,10 @@
 # Módulo Replication
 
-Épica: **E10 Export a disco externo** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0004](../adr/0004-versionado-en-dominio-cas.md), [0005](../adr/0005-motor-s3-puerto-blobstore.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0014](../adr/0014-cifrado.md), [0015](../adr/0015-replica-nube-externa.md), [0016](../adr/0016-import-export-nubes.md), [0017](../adr/0017-estrategia-testing.md), [0019](../adr/0019-export-disco-externo.md) (ahora `Aceptado`), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0031](../adr/0031-agente-pc-como-proceso-del-usuario.md), [0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md), [0035](../adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md), [0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md), [0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md), [0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md), [0040](../adr/0040-puerto-minimo-de-destinos-de-export-y-replica.md), [0041](../adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md), [0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md) · Issues: [10-export-disco](../../issues/README.md#e10-export-a-disco-externo-10-export-disco)
+Épicas: **E10 Export a disco externo** y **E11 Réplica** (§18) · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0004](../adr/0004-versionado-en-dominio-cas.md), [0005](../adr/0005-motor-s3-puerto-blobstore.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0007](../adr/0007-modelo-autorizacion-arbol-acl.md), [0014](../adr/0014-cifrado.md), [0015](../adr/0015-replica-nube-externa.md), [0016](../adr/0016-import-export-nubes.md), [0017](../adr/0017-estrategia-testing.md), [0019](../adr/0019-export-disco-externo.md) (ahora `Aceptado`), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0031](../adr/0031-agente-pc-como-proceso-del-usuario.md), [0032](../adr/0032-restauracion-desde-el-agente-limitada-a-sus-deviceroot.md), [0035](../adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md), [0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md), [0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md), [0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md), [0040](../adr/0040-puerto-minimo-de-destinos-de-export-y-replica.md), [0041](../adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md), [0042](../adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md), [0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md), [0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md), [0045](../adr/0045-restauracion-desde-la-replica-y-relevo-entre-servidores.md) · Issues: [10-export-disco](../../issues/README.md#e10-export-a-disco-externo-10-export-disco) y [11-replica](../../issues/README.md#e11-réplica-11-replica)
 
 > Este documento es el contrato del módulo Replication para la épica E10. Las decisiones del usuario de la entrevista de E10 (2026-11-23, registro en [epica-10.md](../prompts/epica-10.md)) se aplican tal cual. Lo que no sale de ellas ni de los ADRs está marcado como **(decisión local)**; las cifras propias, como **propuesta local**. Lo que depende del spike **S4** (detección del disco en el contenedor, [0007](../../issues/00-spikes/0007-validar-propagacion-rslave-con-hot-plug-simulado-en-la-nube.md) y [0008](../../issues/00-spikes/0008-verificar-deteccion-de-disco-usb-en-docker-en-el-portatil-real.md), pendientes) está marcado **«a revisar con S4»**. Las preguntas abiertas de E10, [Q127 y Q128](../research/04-handoff-especificador.md#preguntas-abiertas), las resolvió el usuario en la revisión del PR #22 (U1 y U2), junto con la identidad del disco del servidor mientras S4 no dé el UUID (U3).
+
+> **E11** (2026-11-23): la réplica cifrada a S3, la UI genérica de Destinos y la restauración desde la réplica se añaden en **§18**, sin cambiar lo de E10 salvo donde §18 lo dice de forma explícita (tipos y columnas nuevas, motivos nuevos, la reconstrucción con dos orígenes).
 
 ## 1. Responsabilidad y límites
 
@@ -24,7 +26,7 @@
 | Recorrer el árbol, las Versiones y los Blobs | Storage, con la fachada `IStorageExportReads` ([storage.md §16](storage.md#16-ampliaciones-de-e10)) |
 | Reautenticar | Identity (propósito `export_dump`, [identity.md §17](identity.md#17-ampliaciones-de-e10)) |
 | Avisos | Notifications, que consume los eventos de §12 ([notifications.md §17](notifications.md#17-ampliaciones-de-e10)) |
-| Réplica a nubes (S3, Drive, OneDrive), modo cifrado (`IContentCipher`) y UI genérica de Destinos | **E11** (ADR-0015) |
+| Réplica a nubes (S3, Drive, OneDrive), modo cifrado (`IContentCipher`) y UI genérica de Destinos | **E11** (ADR-0015): el S3, el cifrado y la UI genérica están en §18; Drive, OneDrive y Rclone siguen fuera |
 | Importar un export parcial con su historial | Módulo **Migration** (MVP+1, decisión del usuario). Mientras, el árbol legible se sube como cualquier fichero |
 | Retener Blobs en el GC | Nadie en E10: `LocalDisk` **no** implementa `IBlobHoldProvider` (decisión del usuario). Lo purgado mientras el disco estaba desconectado no llega al disco |
 | Export desde la app Android | Fuera del MVP |
@@ -107,7 +109,7 @@ ReplicationMaintenanceRun(Id, Kind{ScanServerDisks|ScheduleExports|DetectOverdue
                           StartedAt, FinishedAt?, Status{Running|Succeeded|Failed}, Stats jsonb)
 ```
 
-`ReplicaState` de ADR-0015 **no** tiene tabla en E10: en `LocalDisk` es el manifiesto del disco (ADR-0040). E11 creará la suya para el S3.
+`ReplicaState` de ADR-0015 **no** tiene tabla en E10: en `LocalDisk` es el manifiesto del disco (ADR-0040). E11 creó la suya para el S3 (§18.2).
 
 ### 2.2 Reglas del perfil
 
@@ -637,3 +639,567 @@ Tipos nuevos del catálogo de Notifications ([notifications.md §17](notificatio
 | [Q28](../research/04-handoff-especificador.md#preguntas-abiertas), [Q29](../research/04-handoff-especificador.md#preguntas-abiertas), [Q45](../research/04-handoff-especificador.md#preguntas-abiertas) | Resueltas antes de E10; E10 las aplica en ADR-0042, ADR-0040 y §1 (sin `IBlobHoldProvider`) |
 
 **Spike S4** (0007, 0008, pendientes): la detección en el servidor (0360) usa el mecanismo de 0007 en sus tests; el procedimiento real, la identidad del disco dentro del contenedor y el bloque `rslave` del compose (0012) dependen de 0008, y la validación en el portátil real es 0397. Por las dependencias declaradas, de las fases C en adelante todo depende de forma transitiva de 0007 (a través de 0360, que se ejecuta en la nube), pero **solo 0397 espera a 0008**, el spike local: el export del PC y la reconstrucción se pueden implementar y probar antes de que el usuario ejecute S4 en el portátil.
+
+## 18. Ampliaciones de E11: réplica a S3
+
+> **Ampliado por E11** (2026-11-23; issues [0399](../../issues/11-replica/0399-modelar-el-dominio-de-la-replica-s3.md)–[0441](../../issues/11-replica/0441-cubrir-la-auditoria-de-e11.md)). Decisiones del usuario de la entrevista de E11 (registro en [epica-11.md](../prompts/epica-11.md)) aplicadas tal cual; ADRs nuevos [0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md) (cifrado y clave maestra; [ADR-0014](../adr/0014-cifrado.md) pasa a `Aceptado`), [0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md) (réplica S3, estado en el servidor, papelera remota, retención en el GC, destinos salientes; [ADR-0015](../adr/0015-replica-nube-externa.md) pasa a `Aceptado`) y [0045](../adr/0045-restauracion-desde-la-replica-y-relevo-entre-servidores.md) (restauración y relevo). Lo que no sale de ellos está marcado **(decisión local)**; las cifras propias, **propuesta local**. Preguntas nuevas: [Q129–Q132](../research/04-handoff-especificador.md#preguntas-abiertas), con la opción conservadora aplicada de forma provisional. Lo que depende del **spike S1** (motor S3 local, 0001 y 0002, pendientes) está marcado **«a revisar con S1»**.
+
+### 18.1 Responsabilidad y límites
+
+E11 añade a Replication el tipo de Destino **`S3`** (réplica a un servicio compatible con S3), con:
+- **Destinos de réplica**: alta con clave maestra y kit de recuperación, conexión (endpoint, región, estilo de direcciones, contenedor del proveedor, prefijo y credenciales), test de conexión, papelera remota, Object Lock, ventana horaria y ancho de banda, habilitar, reconectar, conectar una réplica existente y baja (conservando o borrando lo remoto).
+- **Vínculos de réplica** por Espacio o carpeta (o servidor completo con volcado), cada uno con su modo y su pauta.
+- **Ejecuciones de réplica**: inventario en una instantánea (el de E10), subida incremental al CAS cifrado, manifiesto cifrado, papelera remota, volcado cifrado, verificación y confirmación.
+- El **estado de réplica** en el servidor, la **reconciliación** con el proveedor y el **relevo** entre servidores.
+- La **retención en el GC** (`IBlobHoldProvider`) acotada.
+- La **restauración** de Nodos sueltos desde la PWA y la **reconstrucción completa** desde la réplica.
+- El **cifrado** (`IContentCipher`) y la **custodia** de la clave.
+- La **UI genérica** de Destinos por tipo de adaptador.
+
+**No** hace: Drive, OneDrive ni Rclone (fuera de E11, decisión del usuario); pruebas contra proveedores reales (decisión del usuario: los perfiles quedan documentados sin probar, §18.22); cifrado del export a disco (`LocalDisk` sigue en claro, §1); rotación de la clave maestra en sitio (§18.8). `LocalDisk` no cambia.
+
+**Quién** (decisión del usuario): solo el **superadmin en su Sesión `Pwa`** (ADR-0025) crea Destinos S3 (sus credenciales son de la instancia) y sus vínculos, y restaura desde ellos. Los admins no tienen permiso especial ([Q131](../research/04-handoff-especificador.md#preguntas-abiertas), aplicada de forma provisional: la acción `admin` sobre un Nodo **no** permite configurar su réplica). MCP: §18.19.
+
+#### Términos
+
+Se usan los del glosario y los de §1. Añadidos al [glosario](../research/01-glosario.md) en E11:
+
+| Término | Definición |
+|---|---|
+| **Destino de réplica** | (Ya estaba.) En E11, un Destino de tipo `S3`: un prefijo dentro de un contenedor del proveedor de un servicio compatible con S3. En el código, `ReplicationTarget` con `Kind = S3` |
+| **Contenedor del proveedor** | El recurso de un servicio S3 que agrupa los objetos (lo crea el usuario en su proveedor). Es un término técnico del proveedor, **no** un Espacio. En el código, `ContainerName` **(decisión local: evitar el término inglés de S3, que el glosario reserva para explicar el Espacio)** |
+| **Vínculo de réplica** | Qué se replica a un Destino S3 y cuándo: una raíz (Espacio, carpeta o servidor completo), un modo (solo la Versión actual o también las anteriores) y una pauta. En el código, `ReplicationBinding` |
+| **Ejecución de réplica** | Una pasada de un vínculo a su Destino: inventario, subida, papelera remota, metadatos, verificación y confirmación. En el código, `ExportRun` con `Kind = Replicate` |
+| **Estado de réplica** | Lo que el servidor sabe que hay en el proveedor (objetos, Nodos, Versiones, confirmaciones). En el código, las tablas `Replica*` (§18.2) |
+| **Papelera remota** | Marca en el manifiesto y en el estado de réplica de lo borrado, purgado, sustituido o fuera de alcance; sus objetos se borran al vencer (30 días por defecto, por Destino) |
+| **Retención de Blobs** | Anotación de Replication que impide al GC borrar un Blob que el servidor purgó antes de que llegara a un Destino S3, durante 14 días como mucho |
+| **Clave maestra del Destino** | Clave aleatoria de 256 bits de la que se derivan las claves de cifrado y de nombres de un Destino S3 (ADR-0043) |
+| **Kit de recuperación de la réplica** | Texto y QR con la clave maestra y los datos del Destino que se entrega una sola vez al superadmin. **No** confundir con el `recovery-kit.txt` del export a disco, que no lleva secretos |
+
+### 18.2 Modelo de datos
+
+Esquema `replication` (ADR-0006). Cambios en las tablas de E10 y tablas nuevas:
+
+```
+ReplicationTarget(… E10 …)
+     -- Kind{LocalDisk|S3}; State añade PendingKit (alta sin kit confirmado), Reconciling (conectar o reconectar) y Retiring (borrado remoto en curso)
+     -- DisabledReason añade remote_taken_over (otro servidor conectó la réplica, §18.15)
+     -- Location = Server en los S3; las columnas de disco (DiskIdentity, Connected, ServerMountPath…) quedan nulas
+     -- VersionsMode, IncludeDbDump, ScopeKind y Trigger del Destino no se usan en S3: van por vínculo
+     -- Encrypt = true siempre en S3 (cifrado obligatorio, decisión del usuario); el dominio rechaza false; LocalDisk sigue en false
+     -- como mucho MaxS3Targets (10) S3 no Retired por instancia (propuesta local)
+
+S3TargetSettings(TargetId PK, Profile{Generic|Aws|BackblazeB2|Wasabi|CloudflareR2|SeaweedFs|RustFs},
+                 Endpoint, Region, AddressingStyle{Path|VirtualHost}, ContainerName, Prefix,
+                 RemoteRegistrationId uuid, KeyId int, KeyCheck bytea(16), KitIssuedAt?, KitConfirmedAt?,
+                 ObjectLockEnabled bool, LastProbe jsonb?, RemoteTrashDays int,
+                 UploadBytesPerSecond bigint?, WindowStartLocal time?, WindowEndLocal time?, TimeZoneId,
+                 VerifySampleObjects int, VerifyDeepSampleObjects int, ReconcileEveryDays int,
+                 LastReconciledAt?, ReconcileRequired bool, ManualRunRequired bool,
+                 CredentialsRejectedSince?, HoldCapReachedSince?, NextSeq bigint, LastSnapshotSeq bigint?)
+     -- único (Endpoint normalizado, ContainerName, Prefix) entre los no Retired: dos Destinos no comparten prefijo
+     -- KeyId y KeyCheck no son secretos (columnas permitidas del catálogo de ADR-0042, §18.8)
+
+ReplicationTargetSecret(TargetId PK, MasterKeyProtected bytea, AccessKeyIdProtected bytea,
+                        SecretAccessKeyProtected bytea, SessionTokenProtected bytea?, ProtectedAt)
+     -- protegido con Data Protection; EXCLUIDA del volcado (ADR-0042, ADR-0043)
+
+ReplicationBinding(… E10 …)
+     -- en S3, por fila: Mode{Current|WithVersions} propio, IncludeDbDump (solo con RootNodeId null = servidor completo),
+     -- ScheduleKind{Interval|Cron}, IntervalHours?, CronExpression?, TimeZoneId?, State{Active|Paused|Detached},
+     -- ScheduleDueSince?, RunRequestedAt?, RunRequestedByUserId?, RunRequestedVia?, LastRunId?, LastSuccessfulRunAt?,
+     -- OverdueSince?, ManualRunRequired bool, DetachedLabel? (raíz de un vínculo importado, §18.15), Version int
+     -- la invariante de E10 «todas las filas con el Mode del Destino» sigue solo para LocalDisk (ADR-0040 lo preveía)
+
+ExportRun(… E10 …)
+     -- Kind añade Replicate, Reconcile y RemoteDelete; BindingId? (Replicate); Stats añade requests{put,get,head,list,delete,
+     -- multipart}, bytesUploaded, objectsUploaded, revived, holdsUploaded, metadataSegments, retries, throttledSeconds
+
+ReplicaObject(TargetId, Sha256, ObjectName, PlainSize, StoredSize, UploadedAt, ProviderVersionId?, RetainUntil?,
+              State{Live|Trashed|Purging|Missing}, TrashedAt?, PurgeAfter?, VerifiedAt?, Corrupt bool)   -- PK (TargetId, Sha256)
+ReplicaStrayObject(TargetId, ObjectName, FirstSeenAt, StoredSize)          -- objetos remotos desconocidos (§18.15)
+ReplicaStaleVersion(TargetId, ObjectName, ProviderVersionId, RetainUntil?) -- versiones antiguas por borrar con Object Lock
+ReplicaSpace(TargetId, SpaceId, Name)
+ReplicaNode(TargetId, NodeId, BindingId, SpaceId, ParentNodeId?, Kind, Name, TrashedAt?, PurgeAfter?, TrashReason?)
+ReplicaVersion(TargetId, VersionId, NodeId, Sha256, Size, SourceMTime, UploadedAt, IsCurrent, TrashedAt?, PurgeAfter?, TrashReason?)
+ReplicaAcl(TargetId, NodeId, PrincipalType, PrincipalId, PrincipalName, Allow, Deny, InheritanceCut)    -- informativa
+ReplicaCommit(TargetId, Seq, RunId?, BindingId?, Kind{Run|Snapshot|Reconcile|Attach}, ObjectName, CommittedAt,
+              DumpObjectName?, SnapshotSeq?)                              -- PK (TargetId, Seq)
+ReplicaDumpBlob(TargetId, Sha256)                                         -- Blobs del último volcado confirmado
+ReplicaLease(TargetId PK, RunId, Holder, AcquiredAt, HeartbeatAt, ExpiresAt)
+ReplicaMultipartUpload(TargetId, ObjectName, UploadId, Salt bytea(32), ChunksPerPart int, PlainSize, PartsDone jsonb,
+                       RunId, StartedAt)                                  -- la sal no es secreta (va en la cabecera)
+ReplicaBlobHold(TargetId, VersionId, Sha256, NodeId, SpaceId, Size, Reason, HeldSince, ExpiresAt)       -- PK (TargetId, VersionId)
+ReplicaRestoreJob(Id, TargetId, RequestedByUserId, Items jsonb, DestinationFolderId, State{Queued|Running|Completed|
+                  CompletedWithErrors|Failed|Cancelled}, EndReason?, Stats jsonb, CreatedAt, StartedAt?, LastActivityAt?, FinishedAt?)
+ReplicaRestoreIssue(JobId, Seq, Code, NodeId?, VersionId?, At)            -- como mucho IssueListMax
+RestoreProgress(… E10 …)  -- añade SourceKind{Disk|Replica} y SourceDescriptor jsonb (sin secretos)
+```
+
+- Las tablas `Replica*` **viajan en el volcado** (no tienen secretos): un servidor reconstruido sabe qué había en el proveedor en el momento del volcado y lo corrige reconciliando (§18.15).
+- Los nombres de `ReplicaNode` y `ReplicaSpace` están en claro **en la base de datos del servidor**, que ya los tiene; en el proveedor solo van cifrados.
+
+### 18.3 Estados
+
+```
+Destino S3:
+  PendingKit ──kit confirmado──▶ Active ──baja (conservar)──▶ Retired
+      │                          │  ▲   └──baja (borrar lo remoto)──▶ Retiring ──vacío──▶ Retired
+      └──caduca (PendingKitTimeout)──▶ Retired
+                                 ▼  │
+       Disabled(by_owner | server_restored | remote_taken_over) ──reconectar (server_restored, remote_taken_over) o habilitar (by_owner)──▶ Reconciling ──▶ Active
+  Conectar una réplica existente: Reconciling ──▶ Active (vínculos Detached)
+Vínculo:  Active ◀──▶ Paused (lo pausa el superadmin) ; Detached (importado, sin raíz aquí) ──quitar──▶ (borrado; lo suyo a la papelera remota)
+```
+
+- `PendingKit` caduca a las 24 h (**propuesta local**) sin subir nada; su secreto se borra.
+- `Disabled(server_restored)` lo ponen los pasos de reinicio tras **cualquier** reconstrucción (§18.16); sale solo por **reconectar** (credenciales y kit), nunca con «habilitar», porque los secretos ya no se pueden leer.
+- `remote_taken_over`: el marcador remoto tiene otro identificador de registro (§18.15). Sale por reconectar, que vuelve a tomar el relevo tras una confirmación.
+- **Motivos de fin** nuevos de una Ejecución de réplica: `Failed` con `credentials_rejected`, `container_not_found`, `remote_taken_over`, `remote_format_unsupported`, `clock_skew`, `key_mismatch` (el `keycheck` remoto no descifra con la clave del Destino), `dump_failed`, `dump_timeout`, `dump_tool_too_old`, `inventory_failed` o `unexpected`; `Interrupted` con `provider_throttled`, `provider_unavailable`, `window_closed`, `lease_lost`, `server_restarted` o `max_duration`; `CompletedWithErrors` con `blob_missing`, `blob_hash_mismatch` o `verify_mismatch`.
+
+### 18.4 Reglas de configuración
+
+| Regla | Código si no se cumple |
+|---|---|
+| Endpoint absoluto `https`, sin credenciales en la URL ni fragmento, y que cumpla la política de destinos salientes (§18.17) | `invalid_endpoint` (con `reason`), `destination_not_allowed` |
+| `ContainerName` con las reglas de nombres de S3 (3–63, minúsculas, dígitos, `-` y `.`); `Prefix` relativo, sin `..`, como mucho 256 caracteres, terminado en `/` (se añade) | `invalid_connection` (`container_name`, `prefix`) |
+| `(Endpoint, ContainerName, Prefix)` no solapado con otro Destino no `Retired` (ni prefijo dentro de otro) | `409 replica_prefix_in_use` |
+| Credenciales obligatorias; nunca se devuelven (solo «configuradas» y el identificador de clave de acceso enmascarado) | `invalid_connection` (`credentials`) |
+| `RemoteTrashDays` 1–3650 (sin `0`: siempre hay papelera remota); con Object Lock, ≥ 1 | `invalid_replica_settings` |
+| `UploadBytesPerSecond` nulo o 64 KiB/s–10 GiB/s; ventana: las dos horas o ninguna, distintas, en la zona del Destino (puede cruzar la medianoche) | `invalid_replica_settings` |
+| Vínculos: raíz `Active` de tipo Nodo raíz de Espacio, `Folder` o `DeviceRoot` (no `File`, decisión del usuario: «por Espacio o carpeta»), o servidor completo; como mucho `MaxBindingsPerTarget` (50); sin raíces anidadas en el mismo Destino | `invalid_binding` (`root_not_found`, `root_kind`, `too_many_bindings`, `nested`) |
+| Servidor completo: único vínculo del Destino; `IncludeDbDump` solo con servidor completo; activar el volcado exige reautenticación `export_dump` (decisión del usuario) | `invalid_binding` (`full_server_exclusive`, `dump_requires_full_server`), `403 reauthentication_required` |
+| Pauta: `Interval` de 1 a 168 horas o cron de cinco campos con zona IANA y como mucho una ocurrencia por hora; por defecto `Interval` de 24 h (decisión del usuario: diaria) | `invalid_schedule` |
+| El Destino replica solo con el kit confirmado | `409 kit_not_confirmed` |
+
+### 18.5 Puertos
+
+```csharp
+// DeviceCloud.Replication.Application (ADR-0043)
+public interface IContentCipher
+{
+    int HeaderLength { get; }
+    EncryptingStream CreateEncryptor(ReadOnlySpan<byte> masterKey, ObjectKind kind, string objectName, Stream plaintext,
+                                     ReadOnlySpan<byte> salt = default, long startChunk = 0);   // sal aleatoria si no se da
+    Stream CreateDecryptor(ReadOnlySpan<byte> masterKey, ObjectKind kind, string objectName, Stream ciphertext);
+    string BlobObjectName(ReadOnlySpan<byte> masterKey, string sha256);                          // b/<hh>/<hmac>
+    byte[] ComputeKeyCheck(ReadOnlySpan<byte> masterKey, Guid targetId);
+}
+
+// Custodia (§18.8). Adaptador: Data Protection, propósito "DeviceCloud.Replication.TargetSecret.v1".
+public interface IReplicaSecretStore
+{
+    Task SaveAsync(Guid targetId, ReplicaSecrets secrets, CancellationToken ct);      // clave y credenciales
+    Task<ReplicaSecretsResult> LoadAsync(Guid targetId, CancellationToken ct);        // Ok(secrets) | Missing | Unreadable
+    Task DeleteAsync(Guid targetId, CancellationToken ct);
+}
+
+// Ampliación aditiva del puerto de ADR-0040 (ADR-0044, punto 4); la implementa el adaptador S3 (capacidad Readback).
+public interface IReplicaReader : IAsyncDisposable
+{
+    Task<RemoteMarkerRead> ReadMarkerAsync(CancellationToken ct);
+    IAsyncEnumerable<RemoteObjectInfo> ListObjectsAsync(RemoteArea area, CancellationToken ct);   // b/, m/, s/, c/, d/
+    Task<Stream> OpenObjectAsync(string objectName, CancellationToken ct);                         // cifrado; descifra el llamante
+    Task<long?> HeadObjectAsync(string objectName, CancellationToken ct);
+}
+public interface IReplicaReaderFactory { Task<OpenReaderResult> OpenAsync(TargetLocation location, CancellationToken ct); }
+
+// Comprobación de la conexión (§18.9, test de conexión).
+public interface IReplicaConnectionProbe { Task<ConnectionProbeResult> ProbeAsync(S3ConnectionSpec spec, ReplicaSecrets secrets, CancellationToken ct); }
+
+// Limitador de subida por Destino (§18.13); IExportThrottle de E10 sigue limitando la lectura de Blobs.
+public interface IReplicaUploadThrottle { ValueTask WaitAsync(Guid targetId, long bytes, CancellationToken ct); }
+```
+
+- `TargetLocation` de un S3 lleva la especificación de conexión y los secretos ya leídos (nunca se registra en logs; `ToString` redactado).
+- `IReplicationTarget.Capabilities` del S3: `ContentAddressedVersions`, `DbDump`, `Trash`, `Encryption` y `Readback`; **no** `ReadableTree`. El motor no llama a `PutTreeFileAsync` ni a `MoveTreeFileAsync` (`NotSupportedException`, cubierto por la suite).
+- **Implementación de `IBlobHoldProvider`** (Storage, Q45; §18.12) en `Replication.Infrastructure`. Storage gana `FilterHeldAsync(IReadOnlyCollection<string>)` en el mismo contrato, aditivo, con implementación por defecto que llama a `IsHeldAsync` ([storage.md §17](storage.md#17-ampliaciones-de-e11)).
+
+Fachadas de otros módulos que usa E11, además de las de §3.4: `IStorageIngestion` (`IsBlobAvailableAsync`, `StoreBlobAsync`, `EnsureFolderPathAsync`, `CommitVersionAsync`, `ValidateName`) para restaurar Nodos (§18.16; el test de arquitectura de 0350 se amplía para permitirlo), `IStorageEventHandler<FileVersionPurged>` (retenciones, con el `SpaceId` nuevo del evento) y la política de destinos salientes de la biblioteca común (§18.17).
+
+### 18.6 Adaptadores previstos
+
+| Proyecto | Implementa | Notas |
+|---|---|---|
+| `DeviceCloud.Adapters.Replication.S3` (existe vacío) | `IReplicationTarget`, `IReplicaSession`, `IReplicaReaderFactory`, `IReplicaConnectionProbe` | SDK de AWS para .NET (`AWSSDK.S3`, el de ADR-0005; reintentos del SDK desactivados, los gestiona el adaptador, §18.14). Conexiones por la biblioteca común de destinos salientes. En el código, el nombre que el SDK impone para el contenedor solo aparece en la llamada al SDK, asignado desde `ContainerName` **(decisión local)** |
+| `DeviceCloud.Replication.Infrastructure` | `IContentCipher` (`AesGcmContentCipher`), `IReplicaSecretStore` (Data Protection), `IBlobHoldProvider`, `IReplicaUploadThrottle`, repositorios de las tablas de §18.2, generador del QR del kit | El QR, con la biblioteca de [Q129](../research/04-handoff-especificador.md#preguntas-abiertas) (provisional: `QRCoder`, MIT, salida SVG) |
+| `src/Server/Shared/DeviceCloud.OutboundHttp` (nuevo) | Política de destinos salientes y conector protegido de ADR-0038 | Extraído de Notifications (0402); lo usan `Adapters.Notifications.Http` y `Adapters.Replication.S3`. Sin referencias a módulos **(decisión local)** |
+| En memoria (tests) | `IReplicationTarget` e `IReplicaReader` de referencia con capacidad `Readback` | `tests/Contracts` |
+
+### 18.7 Formato remoto (versión 1)
+
+ADR-0044 con los nombres fijados aquí **(decisión local)**:
+
+```
+<contenedor del proveedor>/<prefijo>/
+  replica.json                # marcador en claro, sin secretos
+  keycheck                    # objeto cifrado (tipo keycheck) con el identificador del Destino: valida la clave
+  b/<hh>/<hmac>               # CAS cifrado: un objeto por Blob; <hmac> = HMAC-SHA256(clave de nombres, sha256) en hex
+  m/<seq:012>-<runId>         # segmento cifrado del manifiesto (diario)
+  s/<seq:012>-<runId>         # instantánea cifrada del manifiesto completo
+  c/<seq:012>-<runId>         # confirmación cifrada; la última es la de <seq> mayor
+  d/<runId>                   # volcado cifrado (solo vínculos de servidor completo)
+  t/<aleatorio>               # objetos del test de conexión (se borran en el acto)
+```
+
+**Marcador** (`replica.json`, JSON estricto, ≤ 64 KiB):
+
+```json
+{ "format": "devicecloud-replica", "formatVersion": 1, "instanceId": "…", "targetId": "…",
+  "registrationId": "…", "keyId": 1, "keyCheck": "<hex de 16 bytes>",
+  "cipher": "aes-256-gcm-chunked-v1", "createdAt": "2026-11-23T10:00:00Z", "updatedAt": "…" }
+```
+
+Sin nombre del Destino, sin Espacios, sin nada del usuario. `formatVersion` mayor que la admitida → `remote_format_unsupported` y no se escribe nada.
+
+**Manifiesto**: cada segmento es un JSON por línea comprimido con gzip (`System.IO.Compression`) y cifrado (tipo `meta`), de como mucho `MetadataSegmentMaxRecords` (50 000) registros. Registros: `space`, `node` (con `bindingId`, `parentId`, `kind`, `name`), `version` (`sha256`, `size`, `sourceMTime`, `uploadedAt`, `isCurrent`), `acl` (informativa), `binding` (raíz, ruta en el momento, modo), `trash` (Nodo, Versión u objeto, motivo, `trashedAt`, `purgeAfter`), `revive` y `purge`. Cada registro es una alta, un cambio o una baja; aplicar los segmentos en orden desde la última instantánea da el estado.
+
+**Confirmación** (tipo `commit`): `{seq, runId, bindingId?, kind, consistentAt, segments: [...], snapshot?, dump?: {object, sha256, bytes, dumpInfo}, dumpBlobsSegment?, stats}`. Una Ejecución está confirmada en el proveedor cuando existe su `c/`.
+
+**Instantánea**: cada `SnapshotEveryCommits` (20, **propuesta local**) confirmaciones, o cuando el diario desde la última supera en tamaño a la instantánea, la Ejecución escribe el estado completo en `s/` y su confirmación la referencia. Los segmentos y la instantánea anteriores a la **penúltima** instantánea van a la papelera remota (siempre queda una instantánea de reserva).
+
+**Volcado**: el anterior va a la papelera remota cuando se confirma uno nuevo (quedan los volcados de los últimos `RemoteTrashDays` días); `ReplicaDumpBlob` protege solo los Blobs del último.
+
+### 18.8 Cifrado y custodia de la clave
+
+[ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md): AES-256-GCM por trozos de 1 MiB, clave por objeto con HKDF y sal aleatoria, nonce por contador con marca de último trozo, cabecera y nombre del objeto como datos autenticados, comprobación del SHA-256 al descifrar un Blob, nombres de Blob con HMAC. Detalles **(decisión local)**:
+- **Claves derivadas** de la maestra con `HKDF-SHA256` y etiquetas `devicecloud/replica/v1/content/<tipo>` (con la sal del objeto), `…/names` y `…/keycheck` (sin sal).
+- **Kit** (`text/plain`, UTF-8):
+
+  ```
+  Device Cloud · Kit de recuperación de la réplica
+  Destino: <nombre>   Proveedor: <host del endpoint>   Contenedor: <contenedor>   Prefijo: <prefijo>
+  Instancia: <instanceId>   Destino: <targetId>   Creado: <fecha>
+  Clave: DCRK1-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-CCCC
+  Comprobación: <8 primeros hex de KeyCheck>
+  Sin esta clave no se puede leer la réplica. Guárdala fuera del servidor (gestor de contraseñas, papel en un sitio seguro).
+  Para reconstruir: devicecloud-server restore-from-replica … --kit-file <este fichero>
+  ```
+
+  La clave en Base32 de Crockford (52 caracteres en grupos de 5 sin el relleno), con 4 caracteres de suma de control (CRC-32 truncado) que detectan una errata al teclearla. El QR codifica `dcrk1:<clave>:<targetId>:<comprobación>`, nunca credenciales.
+- **Entrega única**: `POST /api/replication/targets/{id}/kit` con una prueba `replica_key` devuelve el texto y el QR (SVG) **una vez** mientras el Destino esté `PendingKit` y no se haya entregado (`409 kit_already_issued`). `POST …/kit/confirm {lastGroup}` compara el último grupo de 5 caracteres de la clave (tiempo constante) y pasa a `Active` (`400 kit_confirmation_mismatch`; 5 fallos → la clave se regenera). `POST …/kit/regenerate` (prueba `replica_key`) solo en `PendingKit`: clave nueva y kit entregable otra vez.
+- **Custodia**: la clave y las credenciales, en `ReplicationTargetSecret` protegidas con Data Protection; en memoria, en un `byte[]` fijado que se borra con `CryptographicOperations.ZeroMemory` al terminar cada Ejecución, restauración o lectura.
+- **Nunca** en logs, auditoría, volcado, avisos, MCP ni respuestas salvo la entrega única (con `Cache-Control: no-store`). Un test captura logs y auditoría de una pasada completa (alta, kit, Ejecución, restauración, reconstrucción) y falla si aparece la clave en Base32, en hexadecimal o en Base64, o la clave secreta del proveedor.
+- **Catálogo de ADR-0042**: `ReplicationTargetSecret` **excluida** (la fila que ADR-0042 reservaba para E11); `S3TargetSettings.KeyId` y `KeyCheck` en la lista de columnas **permitidas** (identificador y comprobación de 128 bits de un HMAC, no invertibles); `ReplicaMultipartUpload.Salt` no coincide con los patrones y no es secreta.
+- **Rotación**: credenciales del proveedor, sí (`PATCH` con prueba `replica_key` y test de conexión antes de guardar). Clave maestra, **no en sitio** (ADR-0043, punto 9): «Cambiar la clave» en la PWA guía a crear un Destino nuevo con los mismos vínculos y, cuando su primera Ejecución de cada vínculo termine `Completed`, dar de baja el antiguo borrando lo remoto.
+- **Clave perdida**: con el servidor vivo, la réplica sigue funcionando (el servidor tiene la clave), pero no se podrá usar sin servidor: la PWA ofrece el mismo camino que la rotación. Sin servidor y sin kit, irrecuperable.
+
+### 18.9 Casos de uso
+
+Todos exigen **superadmin en Sesión `Pwa`** salvo los de MCP (§18.19); con otra Sesión, los códigos de §6 (`403 superadmin_required`, `403 interactive_session_required`, `403 session_kind_not_allowed`). «Prueba» = `reauthProof` de `POST /api/auth/reauthenticate` con el propósito indicado y `targetId` = el Destino (o un identificador de alta, `draftId`, generado por la PWA al empezar el alta).
+
+| Caso de uso | Entrada | Salida | Errores | Prueba |
+|---|---|---|---|---|
+| `ListTargetKinds` | - | Descriptores por tipo (§18.18) | - | - |
+| `TestReplicaConnection` | conexión, credenciales (o `targetId` para usar las guardadas) | Resultado del test (§18.9.1) | `invalid_endpoint`, `destination_not_allowed`, `invalid_connection`, `too_many_probes` | - |
+| `RegisterReplicaTarget` | nombre, conexión, credenciales, papelera remota, Object Lock, ventana, ancho de banda, `mode: new \| attach`, `kit?` (solo `attach`), `confirmForeign?` | Destino `PendingKit` (`new`) o `Reconciling` (`attach`) | los de §18.4, `target_name_taken`, `replica_prefix_in_use`, `remote_not_empty` (`new` sobre un prefijo con marcador), `remote_not_found` (`attach` sin marcador), `kit_mismatch`, `foreign_replica_not_confirmed`, `object_lock_not_supported`, `too_many_targets` | `replica_key` |
+| `IssueKit` / `ConfirmKit` / `RegenerateKey` | `targetId` (`lastGroup` en la confirmación) | Kit una vez / `Active` / kit nuevo | `kit_already_issued`, `kit_confirmation_mismatch`, `target_not_pending_kit` | `replica_key` (salvo `ConfirmKit`) |
+| `UpdateReplicaTarget` | `If-Match`, cambios (nombre, papelera remota, ventana, ancho de banda, verificación; conexión o credenciales) | Destino | `412`, validación; cambiar conexión exige test correcto y que el marcador remoto sea el del Destino (`remote_marker_mismatch`) | `replica_key` si cambia conexión o credenciales |
+| `DisableTarget` / `EnableTarget` (E10, ampliados) | `targetId` | Destino | `target_requires_reconnect` (al habilitar uno `server_restored` o `remote_taken_over`) | - |
+| `ReconnectReplicaTarget` | `targetId`, credenciales, kit, `confirmTakeover` | `Reconciling` → `Active` | `kit_mismatch` (comprobación distinta), `remote_not_found`, `foreign_replica_not_confirmed` | `replica_key` |
+| `UnregisterReplicaTarget` | `targetId`, `remote: keep \| delete`, `confirmName` (con `delete`) | `Retired` o `Retiring` | `export_run_active`, `confirm_name_mismatch` | `replica_key` con `delete` |
+| `AddBinding` / `UpdateBinding` / `RemoveBinding` / `PauseBinding` / `ResumeBinding` | `targetId`, raíz, modo, pauta, `includeDbDump` | Vínculo | §18.4; quitar con Ejecución activa → `export_run_active` | `export_dump` si activa el volcado |
+| `RequestReplicaRun` | `bindingId` o `targetId` (todos sus vínculos activos), `verifyFull?` | `202` con las Ejecuciones o `RunRequestedAt` | `target_disabled`, `kit_not_confirmed`, `export_run_active`, `too_many_export_runs` | - |
+| `RequestReconcile` | `targetId` | `202` | `export_run_active` | - |
+| `CancelExportRun`, `ListExportRuns`, `GetExportRun`, `ListExportRunIssues` (E10) | - | También para Ejecuciones de réplica | - | - |
+| `BrowseReplica` / `ListReplicaVersions` | `targetId`, `spaceId?`, `parentNodeId?`, `cursor` / `nodeId` | §18.16 | `target_not_found`, `replica_node_not_found`, `invalid_cursor` | - |
+| `RequestReplicaRestore` | `targetId`, `items[]`, `destinationFolderId` | `202` con el trabajo | `replica_node_not_found`, `restore_too_large`, `quota_exceeded`, `node_not_found`, `node_in_trash`, `too_many_restore_jobs` | - |
+| `GetReplicaRestore` / `CancelReplicaRestore` | `jobId` | Estado e incidencias | `restore_not_found` | - |
+
+#### 18.9.1 Test de conexión
+
+En este orden, con `ProbeConnectionTimeout` (30 s) y como mucho `ProbesPerMinute` (6) por superadmin **(propuesta local)**:
+1. Política de destinos salientes (§18.17) y TLS.
+2. Hora del servidor contra la cabecera `Date` (desfase de más de 5 min → `clock_skew`).
+3. Credenciales y existencia del contenedor (listado de `<prefijo>` con una clave como mucho).
+4. `PUT`, `GET` y `DELETE` de `t/<aleatorio>`.
+5. Creación y aborto de una subida multiparte.
+6. Versionado y configuración de Object Lock del contenedor.
+7. Marcador existente en el prefijo (para `new` debe faltar, para `attach` y reconectar debe estar).
+
+Devuelve `{ok, steps: [{step, status, code?}], objectLock: {supported, enabled, defaultRetention?}, versioning, marker: {present, instanceId?, foreign}, latencyMs}`. Nunca devuelve credenciales ni cuerpos de error del proveedor en bruto (solo un código propio y el código S3).
+
+### 18.10 Ejecución de réplica
+
+Por **vínculo** (ADR-0044, punto 5). `ReplicaWorker` en `DeviceCloud.Jobs`, como mucho `MaxConcurrentReplicaRuns` (1, **propuesta local**) en la instancia; comparte el `IExportThrottle` de lectura con el export (§9.8).
+
+1. **Arranque**: un disparo (§18.13) crea la Ejecución `Preparing` si el Destino está `Active` con el kit confirmado, el vínculo `Active`, sin otra Ejecución activa en el Destino, dentro de la ventana y, si `ManualRunRequired`, solo si la pidió un humano.
+2. **Sesión**: arrendamiento en `ReplicaLease` (inserción o toma de uno caducado; latido cada 60 s; caduca a los `LeaseTtl` 10 min). Lee los secretos (`Missing`/`Unreadable` → `Failed(credentials_rejected)` con `secrets_unreadable` en el informe). Lee el marcador: identificador de registro distinto → `Failed(remote_taken_over)`, el Destino pasa a `Disabled(remote_taken_over)`; formato mayor → `Failed(remote_format_unsupported)`. Un `LIST` de `c/` (una petición) compara la última confirmación remota con `ReplicaCommit`: si el proveedor va por delante con una confirmación de este registro (corte entre subir `c/` y confirmar en la base de datos), se aplica antes de seguir. Un listado de las subidas multiparte del prefijo aborta las que no estén en `ReplicaMultipartUpload` y tengan más de 24 h.
+3. **Inventario**: el de §9.3 (instantánea `REPEATABLE READ`, `ExportRunItem`), con la raíz del vínculo y su modo, sin filtro de permisos (superadmin). Con volcado, `pg_dump --snapshot` arranca en la misma transacción y su salida se **cifra y sube en flujo** a `d/<runId>` (multiparte), sin pasar por el disco del servidor.
+4. **Subida**, en este orden: Versiones actuales, Versiones anteriores (`WithVersions`) y Blobs retenidos (§18.12). Por cada Blob:
+   - `Live` en `ReplicaObject` → nada.
+   - `Trashed` → se **revive** (`Live`, sin `PurgeAfter`; con Object Lock, se renueva la retención) sin volver a subirlo.
+   - Si no, se lee (`OpenBlobAsync` con `IExportThrottle`), se calcula el SHA-256 mientras se cifra y se sube (§18.14) con `IReplicaUploadThrottle`. Si el hash no coincide, se aborta esa subida (`blob_hash_mismatch`). Al terminar se registra `Live` (lotes de 100 o 30 s): una caída no lo vuelve a subir.
+5. **Lo que sobra**: lo de `ReplicaNode`/`ReplicaVersion` **de este vínculo** que no está en el inventario se marca para la papelera remota con su motivo (`deleted`, `replaced`, `out_of_scope`, `purged_on_server`, `moved`). Un objeto pasa a `Trashed` cuando ninguna Versión viva de **ningún** vínculo del Destino lo referencia y no está en `ReplicaDumpBlob`. Lo movido dentro del vínculo es un cambio de `parentId` o `name` en el manifiesto, sin subir nada.
+6. **Metadatos**: los cambios respecto a `ReplicaNode`/`ReplicaVersion`/`ReplicaSpace`/`ReplicaAcl` se escriben en segmentos `m/`.
+7. **Confirmación**: con volcado, cuando se han intentado subir todos los Blobs del inventario, se completa `d/<runId>` (los que faltan van en `missingBlobs`, como en E10). Se relee el marcador (relevo) y se sube `c/<seq>`. Después, en **una transacción**, se aplican al estado de réplica los cambios de los pasos 5 y 6, se registra `ReplicaCommit`, se reescribe `ReplicaDumpBlob` y se marca la Ejecución. Luego se purga la papelera remota vencida (§18.11) y, si toca, se escribe una instantánea.
+8. **Verificación** (§18.14) e **informe**; estado final, eventos y auditoría; se libera el arrendamiento y se borra el inventario (§9.8).
+
+Una Ejecución `Interrupted` o `Failed` no confirma: los objetos subidos quedan registrados como `Live` (la siguiente no los vuelve a subir) y los segmentos sin confirmación los recoge la reconciliación. El estado del manifiesto en el proveedor y el de la base de datos solo cambian en la confirmación.
+
+### 18.11 Papelera remota y Object Lock
+
+- **Marcar** (decisión del usuario): lo borrado o purgado en el servidor, lo sustituido con modo `Current` y lo que sale del alcance (vínculo quitado o cambiado) se marca con `TrashedAt` y `PurgeAfter = TrashedAt + RemoteTrashDays` (30 por defecto) en el estado de réplica y en el manifiesto. Lo que vuelve (restaurado en el servidor, vínculo ampliado) se **revive** sin subirlo otra vez.
+- **Purgar**: al final de cada Ejecución confirmada y en `PurgeReplicaTrash` (diario, **propuesta local**), los objetos `Trashed` con `PurgeAfter` vencido, que no estén en `ReplicaDumpBlob` ni los referencie una Versión viva, pasan a `Purging` y se borran con `DeleteObjects` en lotes de 1000 (o uno a uno si el perfil no lo admite); después se registran `purge` en el manifiesto y se borran las filas.
+- **Object Lock** (ADR-0044, punto 8; opcional, desactivado por defecto; solo si el test de conexión ve versionado y Object Lock activos en el contenedor, si no `object_lock_not_supported`):
+  - Cada `PUT` lleva retención `COMPLIANCE` hasta `ahora + RemoteTrashDays + ObjectLockRenewSlack` (7 días, **propuesta local**). Se guardan `ProviderVersionId` y `RetainUntil`.
+  - `RenewObjectLock` (diario) alarga a `ahora + RemoteTrashDays + ObjectLockRenewSlack` la retención de los objetos vivos y de las instantáneas y confirmaciones necesarias cuya `RetainUntil` caiga dentro de los próximos `ObjectLockRenewSlack` días: cada objeto se renueva más o menos una vez por periodo de papelera.
+  - Al marcar un objeto para la papelera, su `PurgeAfter` es el mayor entre `TrashedAt + RemoteTrashDays` y su `RetainUntil`. La purga borra **por `ProviderVersionId`**. Si el proveedor la rechaza por retención (relojes distintos), se reintenta al día siguiente.
+  - Volver a subir un objeto (corrupto, `Missing`) crea otra versión: la anterior va a `ReplicaStaleVersion` y se borra cuando vence su retención.
+  - Garantía: nada de la réplica se puede destruir antes de que pase su papelera remota, tampoco con las credenciales del servidor (modo `COMPLIANCE`). Consecuencias, que la PWA explica al activarlo: ni el superadmin puede borrar antes; renovar cuesta una petición por objeto y periodo; dar de baja con borrado remoto termina cuando vencen las retenciones.
+  - Activar Object Lock en un Destino con objetos ya subidos aplica la retención desde la siguiente Ejecución y `RenewObjectLock` la pone a los existentes por lotes. Desactivarlo no acorta las retenciones puestas.
+
+### 18.12 Retención en el GC
+
+ADR-0044, punto 6 (decisión del usuario: 14 días, Destino **activo**).
+- **Cuándo**: el manejador de `FileVersionPurged` (Storage añade `SpaceId` al evento, aditivo) crea una fila `ReplicaBlobHold` por cada Destino S3 `Active` con un vínculo `Active` que cubre ese Espacio (servidor completo cubre todos), si el Blob no está `Live` ni `Trashed` en su `ReplicaObject` y si el Destino no supera sus topes. `ExpiresAt = HeldSince + BlobHoldDays` (14).
+- **Granularidad**: por Espacio, no por subárbol, porque tras una purga el Nodo puede no existir y no se puede saber si estaba bajo la raíz de un vínculo **(decisión local)**. Se retiene de más dentro del Espacio, acotado por los topes y los 14 días.
+- **`IsHeldAsync` / `FilterHeldAsync`**: un hash está retenido si tiene alguna fila con `ExpiresAt > ahora` de un Destino `Active`. El GC (§6.9 de Storage) cuenta la retención como una referencia en el *mark* y en el recuento bajo bloqueo del *sweep*. Tras liberarse, el Blob necesita aún la gracia completa del GC (7 días) para borrarse.
+- **Subida**: la siguiente Ejecución de un vínculo de ese Espacio sube el Blob directamente como `Trashed` (motivo `purged_on_server`, `PurgeAfter = ahora + RemoteTrashDays`) con su Versión y su Nodo en el manifiesto. Si el Nodo ya no existe ni está en `ReplicaNode` (un fichero nuevo purgado antes de la primera Ejecución), se anota bajo un Nodo sintético «Sin nombre» del Espacio con el `NodeId` original **(decisión local; riesgo residual)**. Después se borra la fila.
+- **Topes** (DoS; ajustes de negocio): `MaxHeldBytesPerTarget` (20 GiB) y `MaxHeldBlobsPerTarget` (100 000) por Destino, **propuesta local**. Por encima, la Versión purgada no se retiene, se abre un episodio `HoldCapReachedSince` y se publica `ReplicaBlobsReleased` con motivo `cap`.
+- **Liberar**:
+  - `ExpireReplicaHolds` (cada hora) borra las vencidas y publica `ReplicaBlobsReleased` (recuento y bytes, motivo `expired`) una vez por pasada y Destino.
+  - Deshabilitar, retirar, pausar o quitar el vínculo (cuando ningún otro cubre el Espacio) y los pasos de reinicio tras restaurar liberan en el acto (motivos `target_disabled`, `target_retired`, `binding_removed`, `server_restored`), sin aviso.
+  - Todo queda en el panel de salud.
+- Un vínculo enorme no agota nada: solo se retiene lo purgado, con tope; la subida va en flujo, sin temporales en el disco del servidor (§18.10).
+
+### 18.13 Disparos, pauta, ventana y ancho de banda
+
+- **Pauta por vínculo** (decisión del usuario): `Interval` (cada N horas desde la última Ejecución terminada `Completed` o `CompletedWithErrors`) o `Cron` (zona del vínculo); **diaria por defecto** (`Interval` de 24 h). `ScheduleReplicas` (cada minuto) fija `ScheduleDueSince` al vencer y lanza **una** Ejecución cuando el Destino puede (las ocurrencias perdidas no se acumulan); se limpia al terminar `Completed` o `CompletedWithErrors`.
+- **Ejecutar ahora** (PWA o MCP): por vínculo o por Destino (todos sus vínculos activos, en orden de `Position`). `MaxRunOpensPerTargetPerHour` (6) de E10 también vale aquí.
+- **Ventana horaria** (opcional, por Destino): fuera de la ventana no se arranca nada (el disparo queda pendiente). Al cerrarse con una Ejecución en curso, se dejan de empezar subidas, se esperan como mucho 2 min las partes en vuelo y la Ejecución acaba `Interrupted(window_closed)`. La siguiente sigue de forma incremental.
+- **Ancho de banda** (opcional, por Destino): `IReplicaUploadThrottle`, cubo de fichas por Destino sobre los bytes cifrados que se suben. La **lectura** de Blobs pasa además por el `IExportThrottle` único de la instancia (§9.8), que baja a 8 MiB/s mientras haya backups subiendo (decisión del usuario).
+- **Atraso**: `DetectReplicaOverdue` (cada hora) marca `OverdueSince` en los vínculos `Active` de Destinos `Active` cuya última Ejecución correcta (o su alta) es anterior a `max(3 × periodo, 48 h)` (**propuesta local**, como los Jobs atrasados de E4; el periodo de un cron es el intervalo entre sus dos próximas ocurrencias) y publica `ReplicaOverdue` una vez por episodio; se cierra con una Ejecución correcta.
+- **Tras reconectar** (`ManualRunRequired`): las automáticas no arrancan hasta una Ejecución manual de cada vínculo, que la PWA presenta con el aviso de §18.15.
+
+### 18.14 Fallos, reintentos, reanudación y costes
+
+| Caso | Qué pasa |
+|---|---|
+| **429, 503, `SlowDown`, 500, 502, 504, tiempo agotado, conexión cortada** | Reintento del adaptador (los del SDK, desactivados) con espera exponencial desde 1 s, con *jitter* completo, hasta 5 min; se respeta `Retry-After` (hasta 15 min); como mucho `MaxAttemptsPerRequest` (8). Si la espera acumulada de la Ejecución supera `ThrottleGiveUpAfter` (30 min) → `Interrupted(provider_throttled)`; si se agotan los intentos de una petición por indisponibilidad → `Interrupted(provider_unavailable)`. **Propuestas locales** |
+| **Credenciales rechazadas** (`InvalidAccessKeyId`, `SignatureDoesNotMatch`, `AccessDenied` al leer el marcador o al subir) | Sin reintentos: `Failed(credentials_rejected)`, `CredentialsRejectedSince` y evento `ReplicaCredentialsRejected` (aviso). Las automáticas siguen intentándolo según la pauta (como mucho una vez al día mientras dure el episodio, **propuesta local**) por si es transitorio; se cierra con una Ejecución correcta o al cambiar las credenciales |
+| **Contenedor inexistente**, **desfase de reloj**, **formato remoto mayor**, **`keycheck` que no descifra** | `Failed` con `container_not_found`, `clock_skew`, `remote_format_unsupported` o `key_mismatch`; aviso |
+| **Subida multiparte cortada** | Objetos de más de `MultipartThreshold` (64 MiB) en partes de `ChunksPerPart` trozos (16 por defecto; más si el objeto superaría las 10 000 partes), hasta 4 en paralelo. `ReplicaMultipartUpload` guarda el `UploadId`, la sal y las partes hechas: la siguiente Ejecución consulta `ListParts`, vuelve a cifrar desde el trozo de la primera parte pendiente con la misma sal y completa. Una subida reanudada cuyo Blob ya no hace falta se aborta |
+| **Caída del servidor** | `AbandonExportRuns` (E10, cada 5 min) marca `Interrupted(server_restarted)` las Ejecuciones sin latido; el arrendamiento caduca a los 10 min; lo registrado como `Live` no se repite |
+| **Arrendamiento perdido** (latido que no se pudo renovar a tiempo) | Se deja de escribir en cuanto se detecta y la Ejecución acaba `Interrupted(lease_lost)` sin confirmar |
+| **Idempotencia** | Nombres de objeto deterministas por hash (`PUT` repetido = mismo objeto); confirmaciones con número de secuencia; aplicar un segmento dos veces da el mismo estado; `requestId` en «ejecutar ahora» desde MCP |
+| **Costes** | Sin `LIST` ni `HEAD` en una Ejecución normal salvo: 1 `GET` del marcador, 1 `LIST` de `c/`, 1 listado de multipartes, un `PUT` por Blob nuevo (o por parte), 1–N `PUT` de segmentos, 1 `PUT` de confirmación y la verificación (`VerifySampleObjects` `HEAD`, 100, y `VerifyDeepSampleObjects` descargas, 5, de como mucho 64 MiB, **propuestas locales**). La reconciliación hace un `LIST` por cada 1000 objetos cada 30 días. El informe cuenta las peticiones por tipo y la PWA estima el coste de una verificación completa (bytes a descargar) antes de lanzarla |
+
+**Verificación** (§9.6, adaptada): por defecto, `HEAD` de `VerifySampleObjects` objetos subidos en la Ejecución (tamaño igual a `StoredSize`) y descarga y descifrado de `VerifyDeepSampleObjects` objetos al azar de todo el Destino (comprueba la cadena entera, incluida la clave); el volcado subido se comprueba con `HEAD`. La **completa** (`RequestVerifyRun`, Ejecución `Verify`) descarga y descifra todo; la PWA muestra antes el volumen. Un fallo → `verify_mismatch`, `Corrupt = true` y la siguiente Ejecución lo vuelve a subir.
+
+### 18.15 Reconciliación, conexión, relevo y baja
+
+- **Reconciliación** (Ejecución `Reconcile`, con arrendamiento): cada `ReconcileEveryDays` (30, **propuesta local**), bajo demanda, al conectar y al reconectar.
+  - Lista `b/`: los objetos de `ReplicaObject` que no aparecen pasan a `Missing` (la siguiente Ejecución los vuelve a subir si siguen haciendo falta; si no, se borran del estado).
+  - Los objetos remotos desconocidos van a `ReplicaStrayObject` y se borran si siguen desconocidos pasados `RemoteTrashDays`.
+  - Lee la última instantánea y los segmentos confirmados (de `c/`) y corrige `ReplicaNode`, `ReplicaVersion`, `ReplicaSpace`, `ReplicaAcl`, `ReplicaCommit` y `ReplicaDumpBlob`.
+  - Los segmentos sin confirmación más antiguos que la última confirmación van a la papelera remota.
+  - Coste: un `LIST` por cada 1000 objetos más la descarga del manifiesto.
+- **Estado perdido tras una restauración** del servidor: las tablas `Replica*` del volcado describen el proveedor en el momento del volcado; la reconexión siempre reconcilia antes de nada.
+- **Conectar una réplica existente** (`RegisterReplicaTarget` con `mode: attach`, ADR-0045): el test de conexión encuentra el marcador; el kit se valida contra `keyCheck` y descifrando `keycheck`; si el marcador es de otra instancia hay que confirmarlo (`foreign_replica_not_confirmed`). Se reconcilia desde el manifiesto y los vínculos de la réplica se crean `Detached` (sin raíz aquí, con su ruta de entonces como `DetachedLabel`). Sus Nodos se pueden restaurar (§18.16). Al quitar uno, lo suyo va a la papelera remota.
+- **Relevo** (ADR-0045, punto 4): conectar y reconectar escriben un `registrationId` nuevo en el marcador (tras confirmación si era de otra instancia o de otro registro). El servidor anterior falla su siguiente sesión con `remote_taken_over`, deshabilita el Destino, lo audita y avisa (`replica.run_failed`, `Critical`). Ventana residual: una Ejecución del servidor anterior ya en curso puede subir objetos hasta su confirmación, que se rechaza al releer el marcador; esos objetos quedan como sueltos.
+- **Deshabilitado** (`by_owner`): no hay Ejecuciones, ni retenciones, ni atraso; lo remoto no cambia. Al habilitar, si pasó más de `ReconcileEveryDays`, reconcilia primero.
+- **Baja conservando lo remoto** (por defecto): `Retired`; se borran los secretos y el estado de réplica (no los registros de Ejecuciones). El kit sigue sirviendo para conectar esa réplica desde otro servidor o reconstruir. La PWA recuerda que el proveedor sigue cobrando.
+- **Baja borrando lo remoto** (prueba `replica_key` y nombre escrito): `Retiring`; una Ejecución `RemoteDelete` borra todo el prefijo por lotes. Con Object Lock, lo retenido se reintenta cada día hasta su vencimiento, y entonces el Destino pasa a `Retired` y se borran los secretos. Las retenciones de Blobs se liberan al pedirla.
+
+### 18.16 Restauración
+
+**Nodos sueltos** (decisión del usuario; ADR-0045, punto 5; superadmin, [Q132](../research/04-handoff-especificador.md#preguntas-abiertas) provisional):
+- **Explorar**: `BrowseReplica` sobre el estado de réplica (sin peticiones al proveedor): Espacios, carpetas y ficheros con su estado frente al servidor (`present`, `trashed_on_server`, `missing_on_server`) y, si están en la papelera remota, `purgeAfter`. `ListReplicaVersions` da las Versiones de un fichero que hay en la réplica.
+- **Restaurar**: `items` = Nodos (fichero o carpeta, con su subárbol) o Versiones concretas; destino, una carpeta `Active` de un Espacio. Por cada fichero se restaura la **Versión actual en la réplica** (o la indicada) como Versión **nueva**; una carpeta recrea su subárbol bajo el destino. Nombres: los de la réplica, validados con `ValidateName`; si chocan, ` (restaurado)` y ` (restaurado n)` antes de la extensión **(decisión local)**.
+- **Trabajo** (`ReplicaRestoreJob`, `ReplicaRestoreWorker`, uno a la vez en la instancia, **propuesta local**), con la principal del superadmin que lo pidió (se comprueba al empezar y en cada lote que sigue `Active` y superadmin). Por cada contenido:
+  1. Si el Blob ya está `Present` (`IsBlobAvailableAsync`), no se descarga.
+  2. Si no, se descarga, se descifra y se guarda con `StoreBlobAsync` a través de un flujo que comprueba el SHA-256 y **falla en la última lectura** si no coincide, de modo que no se confirma nada con otro contenido.
+  3. `EnsureFolderPathAsync` y `CommitVersionAsync` aplican `write` sobre el destino, la cuota del Espacio y del usuario y los conflictos de siempre.
+- **Cuota** (reglas existentes): antes de empezar se compara el total con el hueco de las cuotas del destino (`quota_exceeded` si no cabe); durante, el primer `QuotaExceeded` detiene el trabajo con `CompletedWithErrors` y el resto queda sin restaurar en el informe.
+- **Límites**: `MaxRestoreBytesPerJob` (200 GiB), `MaxRestoreItemsPerJob` (100 000) y `MaxQueuedRestoreJobs` (5), **propuestas locales**. La descarga pasa por un limitador de lectura del proveedor del Destino (el de subida, compartido) y la escritura por Storage.
+- **Auditoría**: `replication.replica.restore.requested` y `.finished` (recuentos); cada Versión creada audita como una subida de Storage con `restoredFromReplica`.
+
+**Reconstrucción completa desde la nube** (decisión del usuario; ADR-0045, punto 1). Comando del contenedor, que comparte la tubería de §8.1 a través de un `IRestoreSource` con dos implementaciones (disco y réplica) **(decisión local)**:
+
+```
+devicecloud-server restore-from-replica --endpoint <url> --container <contenedor> --prefix <prefijo>
+    [--region <r>] [--addressing path|virtual] [--profile <perfil>] [--commit <seq>]
+    (--kit-file <ruta> | --kit-stdin) [--dry-run] [--json] [--new-instance-id]
+    # credenciales: DEVICECLOUD_REPLICA_ACCESS_KEY_ID, DEVICECLOUD_REPLICA_SECRET_ACCESS_KEY, DEVICECLOUD_REPLICA_SESSION_TOKEN
+```
+
+1. **Comprobaciones**: la política de destinos salientes vale también aquí, con la lista permitida de la configuración del contenedor, porque la base de datos está vacía. Después, el marcador; el kit contra `keyCheck` y `keycheck` (`kit_mismatch`); la última confirmación con volcado (o `--commit`), descifrada; la suma del volcado tras descargarlo descifrado a `restore-dump.part` junto a los datos del servidor (la única copia temporal en disco, necesaria para `pg_restore`); y el resto de comprobaciones de §8.1, paso 1.
+2. a 3. `pg_restore` y migraciones, como en §8.1.
+4. **Blobs**: los de `dumpBlobs` de la confirmación, por nombre HMAC, descargados, descifrados, comprobados e importados con `IStorageDisasterRecovery.ImportBlobAsync`; 4 en paralelo y reanudable.
+5. a 7. Lo que falta, pasos de reinicio e informe, como en §8.1. La auditoría `replication.restore.completed` lleva `source = replica`.
+
+Diferencias: el progreso guarda `SourceKind = Replica` y el descriptor (sin secretos); la clave vive solo en memoria del proceso; el kit nunca se acepta por argumento. **Pasos de reinicio de Replication** (amplía el de 0398): los Destinos S3 quedan `Disabled(server_restored)` con `ReconcileRequired` y `ManualRunRequired`; se borran sus arrendamientos, subidas multiparte (se abortarán al reconectar), retenciones y trabajos de restauración (`Failed(server_restored)`). Esto vale igual tras un `restore-from-export`. Guía `docs/setup/recuperacion-desde-replica.md` (la crea 0428).
+
+### 18.17 Destinos salientes
+
+ADR-0044, punto 9, sobre la política de [notifications.md §8.6](notifications.md#86-destinos-salientes-ssrf), extraída a `DeviceCloud.OutboundHttp` (0402) sin cambiar sus reglas:
+- Solo `https` (como en Q121 para los webhooks; un S3 de casa sin TLS no sirve: [Q130](../research/04-handoff-especificador.md#preguntas-abiertas) provisional), puerto de la URL o 443, IP literal canónica, sin credenciales en la URL, sin redirecciones, sin proxy.
+- DNS resuelto y validado en **cada conexión**, con la conexión abierta contra la IP validada (contra el *DNS rebinding*).
+- Públicas, sí. Privadas, CGNAT, ULA y *loopback*, solo con la lista permitida **propia** `Replication:Replica:S3PrivateAllowlist` (ajuste de negocio, el mismo tipo que la de Notifications, que edita el superadmin): un S3 en la red de casa es un Destino legítimo, pero hay que permitirlo de forma explícita. Enlace local, metadatos de nube y reservadas, nunca.
+- **Servicios del despliegue, nunca**, ni con la lista permitida: la base de datos y el motor de Blobs propio (replicar al propio almacén no protege de nada) **(decisión local, que aplica U4 de E9)**.
+- **Reutilización de conexiones**: a diferencia de los webhooks (B1 de E9), el cliente S3 reutiliza conexiones validadas con `PooledConnectionLifetime` de 5 min, para no pagar un saludo TLS por parte; un cambio de la lista permitida se aplica como mucho a los 5 min **(decisión local)**.
+- Bloqueos auditados agregados (`replication.replica.connection.blocked`, con el host y el motivo).
+- Los tests de contrato contra el motor local (HTTP en una red de Docker) inyectan un transporte de prueba; la política se prueba aparte con el conector falso de 0328 (§18.25).
+
+### 18.18 API REST
+
+Problem Details con `code`; `If-Match` en `PATCH`. Sesión `Pwa` de un superadmin salvo donde se indique.
+
+| Método y ruta | Uso |
+|---|---|
+| `GET /api/replication/target-kinds` | Descriptores: `[{kind: "S3", label, fields: [{name, type: text\|url\|secret\|select\|number\|bool\|time\|timezone, required, options?, min?, max?, help, group}], capabilities, profiles: [{id, label, defaults, tested: bool, notes}]}]`; `LocalDisk` aparece con `wizard: "export-disk"` (asistente de E10) |
+| `POST /api/replication/targets/test-connection` | `{connection, credentials?, targetId?, mode}` → resultado de §18.9.1 |
+| `GET /api/replication/targets` | Destinos S3 con estado, conexión (credenciales enmascaradas), kit confirmado, Object Lock, ventana, ancho de banda, vínculos con su última Ejecución y atraso, retenciones, `version` |
+| `POST /api/replication/targets` | Alta (`mode: new \| attach`), `reauthProof` (`replica_key`, `targetId` = `draftId`) |
+| `PATCH /api/replication/targets/{id}` | Cambios (`reauthProof` si toca la conexión) |
+| `DELETE /api/replication/targets/{id}?remote=keep\|delete` | Baja (`{confirmName, reauthProof}` con `delete`) |
+| `POST /api/replication/targets/{id}/kit` · `/kit/confirm` · `/kit/regenerate` | §18.8 |
+| `POST /api/replication/targets/{id}/disable` · `/enable` · `/reconnect` · `/reconcile` · `/verify` | §18.9 |
+| `POST /api/replication/targets/{id}/runs` | «Ejecutar ahora» de todos los vínculos activos |
+| `GET/POST /api/replication/targets/{id}/bindings` · `PATCH/DELETE …/bindings/{bindingId}` · `POST …/bindings/{bindingId}/runs` · `/pause` · `/resume` | Vínculos |
+| `GET /api/replication/targets/{id}/browse?spaceId&parentNodeId&cursor` · `…/browse/{nodeId}/versions` | §18.16 |
+| `POST /api/replication/targets/{id}/restores` · `GET /api/replication/restores/{jobId}` (`/issues?cursor`) · `POST …/{jobId}/cancel` | §18.16 |
+| `GET /api/exports/runs/{runId}` (E10) | También Ejecuciones de réplica (mismo informe con `requests` y `bindingId`) |
+| `GET /api/admin/health/replication` (E10) | Añade `replicas` (§18.20) |
+
+**Códigos nuevos**: `invalid_endpoint` (400), `invalid_connection` (400, con `reason`), `invalid_replica_settings` (400), `invalid_binding` (400, con `reasons`), `destination_not_allowed` (400), `replica_prefix_in_use` (409), `remote_not_empty` (409), `remote_not_found` (409), `remote_marker_mismatch` (409), `foreign_replica_not_confirmed` (409), `object_lock_not_supported` (409), `kit_mismatch` (400), `kit_already_issued` (409), `kit_confirmation_mismatch` (400), `kit_not_confirmed` (409), `target_not_pending_kit` (409), `target_requires_reconnect` (409), `confirm_name_mismatch` (400), `replica_node_not_found` (404), `restore_not_found` (404), `restore_too_large` (400), `too_many_restore_jobs` (429), `too_many_probes` (429), `binding_not_found` (404), `manual_run_required` (409, solo desde MCP). Códigos de fin e incidencias: §18.3.
+
+### 18.19 MCP y aprobaciones
+
+Decisión del usuario: las **mismas reglas que E10 tras Q128** ([§11](#11-mcp-y-aprobaciones), [mcp.md §15](mcp.md#15-ampliaciones-de-e11), [approvals.md §16](approvals.md#16-ampliaciones-de-e11)).
+- **Qué ve una IA**: un Destino S3 no `Retired` es visible para una credencial de IA si su dueño es **superadmin** y al menos uno de sus vínculos es **visible**. Un vínculo es visible si su raíz está en el alcance de la credencial (ADR-0035) y le es legible sin bases privilegiadas (ADR-0025). Los vínculos de **servidor completo** y los `Detached` **nunca** son visibles. La unidad es el vínculo porque cada Ejecución es de un vínculo, que es lo que hacía E10 con el Destino entero **(decisión local)**. Del Destino se ven nombre, estado, proveedor (solo el host) y los vínculos visibles; nunca credenciales, prefijo ni kit.
+- **Tools nuevas**: `list_replicas` (Destinos y vínculos visibles con su estado, última Ejecución y atraso) y `run_replica` (`bindingId`; sin aprobación, como `run_export`: sube cifrado a un Destino que eligió un humano y no da a la IA acceso a nada nuevo). `list_export_runs` y `get_export_run` aceptan también Ejecuciones de réplica de vínculos visibles.
+- **`configure_replication`** (operación `replication.configure`, `ApprovalOnly`, `RequiresReauthentication = true`): operaciones nuevas `add_binding`, `update_binding` y `remove_binding` sobre Destinos S3 existentes, si el dueño es superadmin. Cada raíz tiene que estar en el alcance y serle legible. Servidor completo → `invalid_binding` (`full_server_not_allowed_for_ai`), así que el volcado nunca llega por esta vía (y si llegara, la prueba `export_dump`, como en E10). Crear Destinos S3, cambiar su conexión o credenciales, el kit, reconectar, borrar lo remoto y restaurar **no** existen por MCP: las credenciales y la clave nunca pasan por una IA **(decisión local)**.
+- **Restaurar desde la réplica** no se ofrece por MCP **(decisión local: la decisión del usuario la sitúa en la PWA)**.
+
+### 18.20 Eventos, auditoría, avisos y panel de salud
+
+**Eventos** (`DeviceCloud.Replication.Contracts`, tras el commit):
+
+| Evento | Datos | Consumidores |
+|---|---|---|
+| `ReplicaRunFinished` | TargetId, BindingId, RunId, Kind, State, EndReason?, ObjectsUploaded, ErrorCount, FinishedAt | Notifications |
+| `ReplicaOverdue` | TargetId, BindingId, OverdueSince, Hours | Notifications |
+| `ReplicaCredentialsRejected` | TargetId, Since | Notifications |
+| `ReplicaBlobsReleased` | TargetId, Reason{expired\|cap}, Count, Bytes, At | Notifications |
+| `ReplicaTargetRetired` | TargetId | Notifications (cierra episodios) |
+
+Consume además: `FileVersionPurged` (§18.12), `SpaceDeleted` y `NodePurged` (quita la raíz del vínculo; lo suyo va a la papelera remota en la siguiente Ejecución de mantenimiento del Destino) y `UserDeactivated` (si no queda ningún superadmin activo, nada cambia: los Destinos son de la instancia).
+
+**Avisos** (decisión del usuario; [notifications.md §18](notifications.md#18-ampliaciones-de-e11)): `replica.run_failed` (fallida, con errores o interrumpida salvo `window_closed`), `replica.overdue`, `replica.credentials_rejected` y `replica.blobs_released`, a los **superadmins activos**. Sin aviso de éxito.
+
+**Auditoría** (`ReplicationAuditActions`):
+
+| Acción | Cuándo |
+|---|---|
+| `replication.replica.target.registered` / `.attached` / `.updated` / `.disabled` / `.enabled` / `.reconnected` / `.retired` / `.taken_over` | Gestión de Destinos S3 (`Details`: host del endpoint, contenedor, prefijo, perfil, Object Lock, `reauthenticated`; nunca credenciales) |
+| `replication.replica.kit.issued` / `.confirmed` / `.regenerated` / `.confirm_failed` | Kit (solo la comprobación de 8 hex, nunca la clave) |
+| `replication.replica.binding.added` / `.updated` / `.removed` / `.paused` / `.resumed` | Vínculos (raíz, modo, pauta, volcado) |
+| `replication.replica.connection.tested` / `.blocked` | Test de conexión y bloqueos de la política (agregados) |
+| `replication.replica.run.started` / `.finished` / `.cancelled` | Ejecuciones de réplica, de reconciliación y de borrado remoto (recuentos y peticiones) |
+| `replication.replica.holds.released` | Retenciones liberadas (agregado por pasada) |
+| `replication.replica.restore.requested` / `.finished` | Restauración de Nodos |
+| `replication.restore.completed` / `.failed` (E10) | Reconstrucción, con `source` |
+
+**Panel de salud** (`GET /api/admin/health/replication`, aditivo): `replicas: [{targetId, name, host, state, disabledReason?, kitConfirmed, objectLock, credentialsRejectedSince?, lastReconciledAt?, reconcileRequired, holds: {count, bytes, capReachedSince?, releasedLast30Days: {count, bytes}}, bindings: [{bindingId, rootKind, spaceName?, state, lastRun?: {runId, state, endReason?, finishedAt, errorCount}, lastSuccessfulRunAt?, overdueSince?}], dumpStaleSince?}]`. Sin rutas ni nombres de ficheros; el Espacio de la raíz sí (lo ve un superadmin).
+
+### 18.21 Ajustes
+
+**Ajustes de negocio** ([settings.md §16](settings.md#16-ampliaciones-de-e11)):
+
+| Clave | Por defecto | Rango | Origen |
+|---|---|---|---|
+| `Replication:Replica:DefaultRemoteTrashDays` | 30 | 1–3650 | Decisión del usuario (30 días, configurable por Destino) |
+| `Replication:Replica:BlobHoldDays` | 14 | 1–90 | Decisión del usuario (propuesta local) |
+| `Replication:Replica:MaxHeldBytesPerTarget` | 20 GiB | 1 GiB–10 TiB | Propuesta local |
+| `Replication:Replica:MaxHeldBlobsPerTarget` | 100 000 | 100–10 000 000 | Propuesta local |
+| `Replication:Replica:DefaultBindingIntervalHours` | 24 | 1–168 | Decisión del usuario (diaria por defecto) |
+| `Replication:Replica:DefaultVerifySampleObjects` / `DefaultVerifyDeepSampleObjects` | 100 / 5 | 0–10 000 / 0–100 | Propuesta local |
+| `Replication:Replica:S3PrivateAllowlist` | vacía | hasta 32 entradas CIDR con puertos | ADR-0044 (tipo de 0315) |
+
+**Configuración** (sección `Replication:Replica`, **propuestas locales**): `MaxS3Targets` (10), `MaxBindingsPerTarget` (50), `PendingKitTimeout` (24 h), `MaxConcurrentReplicaRuns` (1), `LeaseTtl` (10 min), `LeaseHeartbeat` (60 s), `MultipartThreshold` (64 MiB), `ChunksPerPart` (16), `MaxConcurrentParts` (4), `MaxAttemptsPerRequest` (8), `BackoffMax` (5 min), `RetryAfterMax` (15 min), `ThrottleGiveUpAfter` (30 min), `RequestTimeout` (5 min por parte), `ProbeConnectionTimeout` (30 s), `ProbesPerMinute` (6), `MetadataSegmentMaxRecords` (50 000), `SnapshotEveryCommits` (20), `ReconcileEveryDays` (30), `ObjectLockRenewSlack` (7 días), `PooledConnectionLifetime` (5 min), `MaxRestoreBytesPerJob` (200 GiB), `MaxRestoreItemsPerJob` (100 000), `MaxQueuedRestoreJobs` (5), `DeepVerifyMaxObjectBytes` (64 MiB).
+
+### 18.22 Perfiles de proveedores (sin probar)
+
+Decisión del usuario: adaptador genérico con perfiles **documentados sin probar**. Cada perfil solo rellena valores por defecto; el test de conexión (§18.9.1) dice lo que el contenedor admite de verdad. Datos de la documentación pública de cada proveedor, **a comprobar por el usuario** si lo usa; la guía `docs/setup/replica-s3.md` (la crea 0410) los amplía.
+
+| Perfil | Endpoint | Región | Direcciones | Object Lock | Notas |
+|---|---|---|---|---|---|
+| `Aws` | `https://s3.<región>.amazonaws.com` | La del contenedor | Host virtual | Sí, si el contenedor se creó con él | Sin probar |
+| `BackblazeB2` | `https://s3.<región>.backblazeb2.com` | La de la cuenta | Host virtual o ruta | Sí, si el contenedor lo tiene activo | Sin probar |
+| `Wasabi` | `https://s3.<región>.wasabisys.com` | La del contenedor | Ruta | Sí, si el contenedor lo tiene activo | Sin probar. Cobra un mínimo de almacenamiento por objeto (90 días según su política pública): una papelera remota más corta no ahorra coste; la PWA lo avisa |
+| `CloudflareR2` | `https://<cuenta>.r2.cloudflarestorage.com` | `auto` | Ruta | No por la API de Object Lock de S3 (el test lo dirá) | Sin probar |
+| `SeaweedFs` / `RustFs` | El del motor | `us-east-1` | Ruta | Según el motor (lo mide 0411) | **Probado** el que elija S1 (a revisar con S1); el otro, informativo. Nunca el motor de Blobs del propio despliegue (§18.17) |
+| `Generic` | El que se indique | La que se indique | Ruta por defecto | Lo dice el test | - |
+
+### 18.23 Riesgos y casos límite
+
+| Caso | Tratamiento | Dónde |
+|---|---|---|
+| `ReplicaState` que no coincide con el proveedor (objetos borrados a mano, otro cliente) | Reconciliación cada 30 días, bajo demanda, al conectar y al reconectar; `Missing` se vuelve a subir; desconocidos a `ReplicaStrayObject` | §18.15; 0422 |
+| Estado perdido tras restaurar el servidor | Destinos `Disabled(server_restored)`; reconectar reconcilia y exige una Ejecución manual por vínculo con aviso de lo que irá a la papelera remota | §18.15, §18.16; 0423 |
+| Dos servidores sobre la misma réplica (original vivo y reconstruido) | Relevo por `registrationId` en el marcador, releído al abrir y al confirmar; `remote_taken_over` | §18.15; 0423, 0438 |
+| Dos Ejecuciones a la vez sobre un Destino | Arrendamiento en la base de datos con latido, índice único de Ejecución activa; `lease_lost` deja de escribir | §18.10, §18.14; 0414, 0420 |
+| Subida multiparte cortada | `UploadId`, sal y partes en la base de datos; reanudación con el mismo cifrado; aborto de las huérfanas de más de 24 h | §18.14; 0408 |
+| Corte entre subir la confirmación y registrarla | `LIST` de `c/` al abrir la sesión; se aplica la confirmación pendiente | §18.10; 0415 |
+| Proveedor que limita (429/503) | Espera exponencial con `Retry-After`, tope por petición y por Ejecución; `Interrupted(provider_throttled)` | §18.14; 0408, 0439 |
+| Costes de `LIST`/`HEAD` | Estado en el servidor; ninguna petición de listado en una Ejecución normal salvo `c/`; reconciliación mensual; recuento de peticiones en el informe | §18.14; 0414, 0439 |
+| Volcado incoherente con los Blobs replicados | Misma instantánea (E10); volcado en flujo cifrado; confirmación tras intentar todos los Blobs; `ReplicaDumpBlob` protege de la purga | §18.10, §18.11; 0417 |
+| Rotación de credenciales | `PATCH` con prueba `replica_key` y test de conexión antes de guardar | §18.8; 0412 |
+| Rotación de la clave maestra | No en sitio: Destino nuevo y baja del antiguo con borrado remoto | §18.8; 0436 |
+| Clave maestra perdida | Con servidor: misma salida que la rotación. Sin servidor y sin kit: irrecuperable, documentado | §18.8; 0405, 0434 |
+| Kit en logs, auditoría, volcado o avisos | Entrega única `no-store`; tabla excluida del volcado; test que busca la clave en logs y auditoría | §18.8; 0405, 0406, 0438 |
+| Credenciales en el volcado | `ReplicationTargetSecret` excluida; Data Protection; test del catálogo | §18.8; 0406 |
+| Destino deshabilitado o retirado | Sin Ejecuciones ni retenciones; remoto intacto (o borrado a petición con prueba) | §18.15; 0424 |
+| Object Lock frente a la papelera y la purga | `COMPLIANCE` con renovación; `PurgeAfter` = máximo de papelera y retención; borrado por versión; baja con borrado que espera | §18.11; 0409, 0416, 0424 |
+| Un vínculo enorme agota la retención del GC o el disco | Solo se retiene lo purgado, con topes por Destino y 14 días; subida y volcado en flujo; inventario borrado al terminar | §18.12; 0418 |
+| Retención que caduca sin subirse | Liberada con `ReplicaBlobsReleased`, aviso y panel de salud | §18.12; 0418, 0430 |
+| Ventana horaria corta para una subida grande | Cada Ejecución avanza; lo subido queda `Live`; `window_closed` sin aviso; el atraso avisa si no se completa | §18.13; 0419 |
+| Backups degradados por la réplica | `IExportThrottle` único de la instancia con bajada si hay backups subiendo; límite de subida por Destino | §18.13; 0419 |
+| Endpoint hacia la red de casa o los servicios del despliegue (SSRF) | Política de ADR-0038 con lista permitida propia; servicios del despliegue nunca; DNS por conexión | §18.17; 0402, 0438 |
+| Proveedor que cambia o cambia de sitio objetos | AEAD con el nombre del objeto como dato autenticado y hash comprobado al descifrar | §18.8; 0403, 0438 |
+| Proveedor que ve qué ficheros tenemos | Nombres HMAC, manifiesto cifrado; residual: número, tamaño y fecha de los objetos | §18.8; 0403 |
+| `server_restored` de E10 sobre los Destinos S3 | Mismos efectos que tras restaurar desde la réplica | §18.16; 0423 |
+| Restaurar Nodos con la cuota llena | Comprobación previa y parada al primer `QuotaExceeded` | §18.16; 0426 |
+| Blob restaurado corrupto o manipulado | AEAD más comprobación del hash en flujo que falla antes de confirmar | §18.16; 0426, 0438 |
+| Fichero nuevo purgado antes de replicarse | Retenido y subido bajo «Sin nombre» con su `NodeId` (residual) | §18.12; 0418 |
+| Reloj del servidor desfasado | `clock_skew` en el test y en la Ejecución | §18.9.1; 0410 |
+
+### 18.24 Seguridad
+
+| Amenaza | Mitigación |
+|---|---|
+| Proveedor curioso o comprometido | Cifrado obligatorio de contenido, nombres, rutas y metadatos; nombres de Blob con HMAC; solo ve número, tamaño y fechas |
+| Robo de la base de datos o del volcado | Clave y credenciales protegidas con un anillo que no viaja en el volcado |
+| Sesión `Pwa` robada del superadmin | Reautenticación `replica_key` para crear Destinos, ver el kit, cambiar la conexión, reconectar y borrar lo remoto; `export_dump` para el volcado |
+| Credenciales del proveedor robadas | Con Object Lock, nada se destruye antes de la papelera remota; sin él, el atacante puede borrar la réplica (el servidor sigue teniendo los datos) |
+| IA que exfiltra | MCP solo lanza y configura vínculos de raíces en su alcance hacia Destinos ya creados con clave que la IA no conoce; nunca crea Destinos ni ve credenciales |
+| SSRF por el endpoint | §18.17 |
+| Réplica manipulada que intenta romper la restauración | Marcador y manifiesto con tamaños acotados y JSON estricto; AEAD; nombres validados al restaurar; rutas solo dentro del destino |
+| Servidor relevado que sigue escribiendo | Relevo por `registrationId` |
+
+### 18.25 Estrategia de tests (ADR-0017)
+
+| Capa | Qué se prueba | Issues |
+|---|---|---|
+| Dominio | Estados del Destino S3 y del vínculo, reglas de §18.4, pauta y atraso con reloj falso, papelera remota con Object Lock, retenciones con topes | 0399, 0416, 0418, 0419 |
+| Cifrado | Vectores conocidos, ida y vuelta de 0 B a varios GiB en flujo, trozo alterado, reordenado, truncado o de otro objeto, clave errónea, reanudación desde un trozo, nombres HMAC estables | 0403 |
+| Contrato | `ReplicationTargetContract` (ampliada con `Readback`) y la suite S3 contra el motor local de S1 con Testcontainers; lo que el motor no admita (Object Lock) se omite con `Skip` explícito y motivo | 0401, 0411 |
+| Aplicación | Permisos (superadmin Pwa, admin, user, Token, OAuthClient, Device), reautenticaciones, kit una vez, confirmación, `ManualRunRequired`, relevo | 0405, 0412, 0413, 0423 |
+| Integración | Motor de réplica con PostgreSQL y el motor S3 local: incremental, papelera, volcado, retenciones y GC, reconciliación, conectar, baja con borrado; fallos inyectados (429, 503, cortes, credenciales) con un manejador HTTP de prueba | 0414–0424, 0439 |
+| Restauración | Nodos sueltos con cuota y conflictos; reconstrucción completa desde la réplica, cortada y reanudada | 0426, 0428 |
+| Seguridad | SSRF del endpoint, secretos fuera de logs, auditoría y volcado, objetos manipulados, relevo, permisos de toda la API | 0438 |
+| PWA | Playwright: alta con test de conexión, kit y confirmación, vínculos, ejecutar ahora, restaurar, panel de salud | 0440 |
+| Arquitectura | Solo `Adapters.Replication.S3` referencia el SDK de AWS en Replication; `DeviceCloud.OutboundHttp` sin módulos; `IStorageIngestion` permitido a Replication | 0400, 0402 |
+
+### 18.26 Preguntas abiertas y dependencias
+
+| Pregunta | Efecto en E11 |
+|---|---|
+| [Q129](../research/04-handoff-especificador.md#preguntas-abiertas) | Biblioteca del QR del kit: provisional `QRCoder` (MIT) en el servidor (0405) |
+| [Q130](../research/04-handoff-especificador.md#preguntas-abiertas) | `http` para un S3 de la red de casa: provisional, no (0402, 0412) |
+| [Q131](../research/04-handoff-especificador.md#preguntas-abiertas) | La acción `admin` sobre un Nodo no configura su réplica: provisional (0412, 0413) |
+| [Q132](../research/04-handoff-especificador.md#preguntas-abiertas) | Restaurar desde la réplica solo el superadmin: provisional (0426, 0436) |
+
+**Spike S1** (0001, 0002, pendientes): la suite S3 (0411) corre contra el motor que elija 0002; mientras no haya decisión, se puede desarrollar contra cualquiera de los dos perfiles del compose, pero 0411 (y 0439, que la reutiliza) no se cierra hasta que 0002 decida. El resto de E11 no depende de S1 más que a través de 0001 (proyecto `tests/Contracts`, ya pedido por E10). Del spike S4, solo 0007, a través de la detección de discos de E10 (0360), de la que depende el inventario (0362). E11 depende de E10 (puerto, motor, volcado, reconstrucción) y de E9 (política de destinos salientes, avisos).

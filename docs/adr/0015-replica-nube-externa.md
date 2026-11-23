@@ -1,6 +1,6 @@
 # ADR-0015: Réplica a destinos externos tras un puerto (S3 desarrollado, fuera de pruebas del MVP)
 
-- Estado: Propuesto
+- Estado: Aceptado (E11, 2026-11-23; complementado por [ADR-0040](0040-puerto-minimo-de-destinos-de-export-y-replica.md), [ADR-0044](0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md) y [ADR-0045](0045-restauracion-desde-la-replica-y-relevo-entre-servidores.md))
 - Fecha: 2026-11-04
 
 ## Contexto y problema

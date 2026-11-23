@@ -466,3 +466,26 @@ Un Destino no visible responde `target_not_found` (regla del `404`). Las raíces
 
 ### 14.4 Auditoría y límites
 `mcp.tool.called` como cualquier tool; `run_export` cuenta en el límite de llamadas de escritura de §8. Las Ejecuciones lanzadas desde MCP llevan `requestedVia = Mcp` y el contexto de auditoría (`client`, `mcpCallId`).
+
+## 15. Ampliaciones de E11
+
+> **Ampliado por E11** (2026-11-23; issues [0431](../../issues/11-replica/0431-crear-las-tools-mcp-de-consulta-y-lanzamiento-de-la-replica.md) y [0432](../../issues/11-replica/0432-configurar-vinculos-de-replica-por-aprobacion-con-configure-replication.md)). Decisión del usuario: MCP con las **mismas reglas que E10 tras Q128**: consultar y lanzar las réplicas de alcance parcial, nunca las de servidor completo; configurar solo por `configure_replication` con aprobación y reautenticación si añade el volcado. Módulo: [replication.md §18.19](replication.md#1819-mcp-y-aprobaciones).
+
+### 15.1 Qué réplicas ve una IA
+
+Un Destino S3 no `Retired` es visible para una credencial de IA si su dueño es **superadmin** y tiene al menos un **vínculo visible**: raíz en el alcance de la credencial (ADR-0035) y legible por ella sin bases privilegiadas (ADR-0025). Los vínculos de servidor completo y los `Detached` nunca son visibles. Un Destino o vínculo no visible → `target_not_found` / `binding_not_found` (regla del `404`).
+
+### 15.2 Tools nuevas
+
+| Tool | L/D/I | Argumentos | Caso de uso | Permiso | Confirmación | Errores |
+|---|---|---|---|---|---|---|
+| `list_replicas` | sí/no/sí | - | Destinos S3 visibles con `{targetId, name, providerHost, state, bindings: [{bindingId, root: {nodeId, name}, mode, schedule, state, lastRun?, lastSuccessfulRunAt?, overdue}]}` solo con los vínculos visibles; sin prefijo, contenedor, credenciales ni kit | Visible | - | - |
+| `run_replica` | no/no/sí | `bindingId` | `RequestReplicaRun` del vínculo (`Trigger = Mcp`) | Vínculo visible | - | `binding_not_found`, `target_disabled`, `kit_not_confirmed`, `export_run_active`, `manual_run_required`, `too_many_export_runs` |
+
+- `run_replica` es directa, como `run_export`: sube cifrado a un Destino que eligió un humano, no borra nada del servidor ni da a la IA acceso a nada nuevo. Si el vínculo tiene `ManualRunRequired` (tras reconectar), la primera Ejecución la tiene que pedir un humano en la PWA (`manual_run_required`) **(decisión local)**.
+- `list_export_runs` y `get_export_run` aceptan Ejecuciones de réplica de vínculos visibles (mismo informe, con `bindingId` y `requests`).
+- No hay tools para crear Destinos S3, ver o cambiar credenciales, el kit, reconectar, borrar lo remoto ni restaurar desde la réplica.
+
+### 15.3 `configure_replication` para vínculos
+
+`configure_replication` gana `operation`: `add_binding` | `update_binding` | `remove_binding`, con `targetId` (Destino S3 cuyo dueño de la credencial es superadmin), `bindingId?`, `root?: {nodeId}`, `mode?`, `schedule?`. Cada raíz (nueva y actual) en el alcance y legible; servidor completo → `invalid_binding` (`full_server_not_allowed_for_ai`). Resumen: «Añadir a la réplica {destino} la carpeta {ruta} ({modo}, {pauta}). Se subirá cifrada a {host}. La IA que lo pide podrá lanzar esta réplica.» Detalle en [approvals.md §16](approvals.md#16-ampliaciones-de-e11).

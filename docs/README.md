@@ -51,7 +51,9 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [prompts/implementacion-local-e9.md](prompts/implementacion-local-e9.md) | Prompt de la sesión local de implementación de E9 (prerrequisitos por fases calculados por script, comandos y definición de hecho) |
 | [prompts/epica-10.md](prompts/epica-10.md) | Prompt de arranque de la épica E10 Export a disco externo (registro) |
 | [prompts/implementacion-local-e10.md](prompts/implementacion-local-e10.md) | Prompt de la sesión local de implementación de E10 (prerrequisitos por fases calculados por script, qué espera a S4, comandos y definición de hecho) |
-| [modules/replication.md](modules/replication.md) | Documento técnico del módulo Replication (E10): Destinos de export en el servidor y en los PCs, perfiles, puerto de Destinos, formato del disco v1 con marcador y manifiesto, nombres codificados, inventario en una instantánea, copia incremental, papelera del disco, volcado sin secretos, verificación, reconstrucción del servidor, protocolo del agente, MCP y aprobaciones, avisos, panel de salud, riesgos y tests |
+| [modules/replication.md](modules/replication.md) | Documento técnico del módulo Replication (E10): Destinos de export en el servidor y en los PCs, perfiles, puerto de Destinos, formato del disco v1 con marcador y manifiesto, nombres codificados, inventario en una instantánea, copia incremental, papelera del disco, volcado sin secretos, verificación, reconstrucción del servidor, protocolo del agente, MCP y aprobaciones, avisos, panel de salud, riesgos y tests. **§18 (E11)**: réplica cifrada a S3 con clave maestra y kit, vínculos con pauta, formato remoto v1, estado de réplica en el servidor, papelera remota y Object Lock, retención en el GC, reconciliación y relevo, restauración y reconstrucción desde la réplica, destinos salientes, perfiles de proveedores, riesgos y tests |
+| [prompts/epica-11.md](prompts/epica-11.md) | Prompt de arranque de la épica E11 Réplica (registro) |
+| [prompts/implementacion-local-e11.md](prompts/implementacion-local-e11.md) | Prompt de la sesión local de implementación de E11 (prerrequisitos por fases calculados por script, qué espera a S1, comandos y definición de hecho) |
 | [modules/notifications.md](modules/notifications.md) | Documento técnico del módulo Notifications (E9): catálogo de tipos y destinatarios, avisos con plantillas mínimas y enlace, centro de avisos, canales y preferencias, cola de entregas con reintentos y desactivación, Web Push con VAPID, webhooks ntfy y JSON firmado con HMAC, destinos salientes contra el SSRF con lista permitida, canal Android con la Sesión del Dispositivo, privacidad, auditoría y tests |
 
 ## Estructura del repositorio (tras la Fase 0)
@@ -66,7 +68,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
 | `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
-| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4, E5, E6, E7, E8, E9 y E10](../issues/README.md) |
+| `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4, E5, E6, E7, E8, E9, E10 y E11](../issues/README.md) |
 | `.github/workflows/ci.yml` | CI: build, unitarios y arquitectura, integración (socket o DinD), frontend |
 
 ## Orden de trabajo
@@ -92,8 +94,8 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0011](adr/0011-agente-pc-worker-service.md) | Agente PC: .NET Worker Service | Sustituido por [ADR-0031](adr/0031-agente-pc-como-proceso-del-usuario.md) |
 | [0012](adr/0012-protocolo-subida-tus.md) | Subidas resumibles con tus | Propuesto |
 | [0013](adr/0013-motor-backup-incremental.md) | Motor de backup incremental a nivel de archivo | Propuesto |
-| [0014](adr/0014-cifrado.md) | Cifrado en reposo + réplica cifrada; E2E futuro | Propuesto |
-| [0015](adr/0015-replica-nube-externa.md) | Réplica a nube externa tras puerto (S3 desarrollado, fuera de MVP) | Propuesto (complementado por [ADR-0040](adr/0040-puerto-minimo-de-destinos-de-export-y-replica.md), que concreta la firma del puerto) |
+| [0014](adr/0014-cifrado.md) | Cifrado en reposo + réplica cifrada; E2E futuro | Aceptado (E11, 2026-11-23; concretado para la réplica por [ADR-0043](adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md)) |
+| [0015](adr/0015-replica-nube-externa.md) | Réplica a nube externa tras puerto (S3 desarrollado, fuera de MVP) | Aceptado (E11, 2026-11-23; complementado por [ADR-0040](adr/0040-puerto-minimo-de-destinos-de-export-y-replica.md), que concreta la firma del puerto, y por [ADR-0044](adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md) y [ADR-0045](adr/0045-restauracion-desde-la-replica-y-relevo-entre-servidores.md)) |
 | [0016](adr/0016-import-export-nubes.md) | Import/export: Takeout, Apple, Drive, OneDrive | Propuesto |
 | [0017](adr/0017-estrategia-testing.md) | Estrategia de testing por capas y adaptadores | Propuesto |
 | [0018](adr/0018-exposicion-red.md) | Exposición de red configurable (LAN / VPN / proxy) | Propuesto |
@@ -121,3 +123,6 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0040](adr/0040-puerto-minimo-de-destinos-de-export-y-replica.md) | Puerto mínimo de Destinos de export y réplica, con sesión por Ejecución (complementa a ADR-0015; Q29) | Aceptado |
 | [0041](adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md) | Export en el PC ejecutado por el agente con la Sesión del Dispositivo (complementa a ADR-0019, ADR-0031 y ADR-0032; amplía las rutas de U1 de E6) | Aceptado (decisión del usuario del 2026-11-23; mecanismo propuesto por el agente) |
 | [0042](adr/0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md) | Volcado de la base de datos sin secretos y reconstrucción del servidor desde un export (complementa a ADR-0019, ADR-0008 y ADR-0037; Q28) | Aceptado (también excluye los hashes de contraseña: decisión del usuario U1 en la revisión del PR #22, resuelve Q127) |
+| [0043](adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md) | Cifrado de la réplica y custodia de la clave maestra del Destino: AES-256-GCM por trozos, nombres HMAC, kit entregado una vez y reautenticación `replica_key` (concreta ADR-0014; complementa a ADR-0037 y ADR-0042) | Aceptado (decisión del usuario del 2026-11-23, entrevista de E11; formato y custodia propuestos por el agente) |
+| [0044](adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md) | Réplica S3 con estado en el servidor, papelera remota y retención acotada en el GC (complementa a ADR-0015, ADR-0040, ADR-0038 y ADR-0004; aplica Q45) | Aceptado (decisión del usuario del 2026-11-23; mecanismo propuesto por el agente) |
+| [0045](adr/0045-restauracion-desde-la-replica-y-relevo-entre-servidores.md) | Restauración desde la réplica: reconstrucción completa, Nodos sueltos y relevo entre servidores (complementa a ADR-0042, ADR-0043 y ADR-0044) | Aceptado (decisión del usuario del 2026-11-23; mecanismo propuesto por el agente) |

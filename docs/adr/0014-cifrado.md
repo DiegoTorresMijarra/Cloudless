@@ -1,6 +1,6 @@
 # ADR-0014: Cifrado en reposo + réplica cifrada; E2E como evolución
 
-- Estado: Propuesto
+- Estado: Aceptado (E11, 2026-11-23; concretado para la réplica por [ADR-0043](0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md))
 - Fecha: 2026-11-04
 
 ## Contexto y problema

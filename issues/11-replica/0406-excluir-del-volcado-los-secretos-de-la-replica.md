@@ -1,0 +1,53 @@
+---
+id: 0406
+titulo: Excluir del volcado los secretos de la réplica y clasificar sus columnas
+epica: E11 Réplica
+tipo: feature
+tamaño: S
+adrs: [ADR-0042, ADR-0043]
+depende_de: [0359, 0400]
+estado: pendiente
+---
+
+## Contexto
+ADR-0042 reservaba para E11 la fila «Secretos de Destinos remotos: excluida». Las credenciales S3 y la clave maestra están protegidas con Data Protection, cuyo anillo no viaja. Ver [replication.md §18.8](../../docs/modules/replication.md#188-cifrado-y-custodia-de-la-clave).
+
+## Alcance
+- `IDumpExclusionContribution` de Replication: `ReplicationTargetSecret` **excluida** (motivo: credenciales y clave maestra protegidas con el anillo).
+- Columnas permitidas con su justificación: `S3TargetSettings.KeyId` (identificador) y `S3TargetSettings.KeyCheck` (16 bytes de un HMAC, no invertible).
+- Comprobar que ninguna tabla incluida tiene una clave foránea hacia `ReplicationTargetSecret` (la relación va al revés).
+- Las tablas `Replica*` viajan enteras (sin columnas sensibles).
+
+## Fuera de alcance
+- Los pasos de reinicio de los Destinos S3 (0423).
+
+## Criterios de aceptación
+```gherkin
+Escenario: secretos fuera del volcado
+  Dado un Destino S3 con credenciales y clave guardadas
+  Cuando se hace un volcado de servidor completo
+  Entonces la tabla ReplicationTargetSecret existe vacía en el volcado
+
+Escenario: columna sin clasificar
+  Dado una columna nueva "ProviderTokenHash" en S3TargetSettings sin clasificar
+  Cuando se ejecutan los tests del catálogo
+  Entonces fallan
+
+Escenario: estado de réplica en el volcado
+  Cuando se restaura el volcado
+  Entonces ReplicaObject, ReplicaNode y ReplicaCommit están completos
+```
+
+## Tests requeridos
+| Capa (ADR-0017) | Qué se prueba |
+|---|---|
+| Integración | Los tres tests del catálogo de 0359 sobre los modelos de E11; `pg_dump` con la exclusión |
+
+## Notas de diseño
+- El dato del kit no está en ninguna tabla.
+
+## Definición de hecho
+- [ ] Criterios de aceptación cubiertos por tests automatizados
+- [ ] Tests de arquitectura en verde
+- [ ] Documentación del módulo actualizada si cambia un contrato
+- [ ] Sin decisiones nuevas sin registrar (ADR o nota en el PR)

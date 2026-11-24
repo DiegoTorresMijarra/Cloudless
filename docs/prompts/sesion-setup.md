@@ -20,7 +20,7 @@ Comprueba y documenta:
 2. `ng version` funciona con Node 22.
 3. Docker está operativo: `docker run --rm hello-world`. Las imágenes de `docs/setup/cloud-setup.sh` están ya descargadas; si no, indica por qué.
 4. Testcontainers funciona: en un proyecto temporal de xUnit, un test que levante `postgres:17-alpine` y ejecute `SELECT 1`. No lo añadas al repo.
-5. Arranca SeaweedFS y RustFS con `docker run`, crea un bucket y haz PUT/GET de un objeto con la CLI de AWS o con `curl` firmado. Así sabemos que ambos funcionan en este entorno para el spike S1.
+5. Arranca SeaweedFS y RustFS con `docker run`, crea un contenedor del motor y haz PUT/GET de un objeto con la CLI de AWS o con `curl` firmado. Así sabemos que ambos funcionan en este entorno para el spike S1.
 6. Todos los enlaces internos de `docs/` resuelven.
 7. El agente `especificador` aparece disponible.
 

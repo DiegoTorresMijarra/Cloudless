@@ -1,6 +1,6 @@
 # ADR-0013: Motor de backup incremental a nivel de archivo
 
-- Estado: Propuesto
+- Estado: Aceptado (2026-11-24, decisión del usuario, auditoría de coherencia 2026-11-24)
 - Fecha: 2026-11-04
 
 ## Contexto y problema

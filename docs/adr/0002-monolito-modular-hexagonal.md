@@ -1,6 +1,6 @@
 # ADR-0002: Monolito modular con arquitectura hexagonal
 
-- Estado: Propuesto
+- Estado: Aceptado (2026-11-24, decisión del usuario, auditoría de coherencia 2026-11-24)
 - Fecha: 2026-11-04
 
 ## Contexto y problema

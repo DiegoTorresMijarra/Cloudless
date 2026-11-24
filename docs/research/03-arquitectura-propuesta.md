@@ -25,6 +25,8 @@
 
 Despliegue en el portátil NAS con `docker compose`: `devicecloud-server`, `postgres`, `blobstore` (SeaweedFS o RustFS) y, opcionalmente, `caddy` para el modo internet (perfil `proxy`, [Q12](04-handoff-especificador.md#preguntas-abiertas)). Para el modo VPN se usa Tailscale en el host. La PWA la sirve el propio servidor, en el mismo origen que la API ([Q30](04-handoff-especificador.md#preguntas-abiertas)).
 
+> **Nota (2026-11-24)**: el «Agente PC (.NET Worker Service)» del diagrama ya no es un servicio del sistema: es un **proceso del usuario** (tarea programada oculta en Windows, `systemd --user` en Linux), con CLI y sin UI ni puerto local ([ADR-0031](../adr/0031-agente-pc-como-proceso-del-usuario.md), que sustituye a ADR-0011; [agente-pc.md](../modules/agente-pc.md)). Sigue usando el modelo de Worker Service de .NET como anfitrión.
+
 ## 2. Módulos (monolito modular)
 
 Cada módulo es un conjunto de proyectos con su dominio, casos de uso y puertos. La comunicación entre módulos se hace por interfaces públicas o eventos de dominio en proceso, nunca accediendo a internals de otro módulo.
@@ -129,8 +131,10 @@ ApprovalRequest(Id, RequestedBy, Operation, ParamsHash, Status, ExpiresAt, Decid
 AuditEntry(Id, At, Principal, Action, NodeId?, Details)
 ```
 
+> **Nota (2026-11-24)**: el campo `Encrypt` de `ReplicationTarget` ya no es opcional para la réplica a la nube: el cifrado es **obligatorio** en todo Destino de réplica, con una clave maestra por Destino ([ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md), que sustituye parcialmente a ADR-0014 y ADR-0015). El modelo vigente de Replication está en [replication.md §2 y §18](../modules/replication.md).
+
 ### Clave de blob en el motor
-`blobs/{hash[0..2]}/{hash[2..4]}/{hash}`. El bucket físico es único (`devicecloud-blobs`), salvo que el spike aconseje separarlo.
+`blobs/{hash[0..2]}/{hash[2..4]}/{hash}`. El contenedor del motor es único (`devicecloud-blobs`), salvo que el spike aconseje separarlo.
 
 ## 4. Autorización
 
@@ -165,11 +169,17 @@ Las decisiones se cachean por petición. Todas las mutaciones se auditan.
 - **Papelera**: los nodos con `TrashedAt + TrashDays < ahora` se purgan (nodo y versiones).
 - **GC de blobs**: borra los blobs con `RefCount = 0` tras un periodo de gracia (protege subidas en curso y réplicas pendientes).
 
+> **Nota (2026-11-24)**: el GC ya no protege sin límite las «réplicas pendientes»: solo retiene lo que el servidor purga antes de replicarlo, dentro del alcance de un vínculo de un Destino de réplica activo, durante 14 días como mucho y con tope por Destino ([ADR-0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md), punto 6, que sustituye parcialmente a ADR-0015; [storage.md §17](../modules/storage.md)).
+
 ### 5.4 Réplica / export programado
 Por cada `ReplicationBinding` se calcula el delta contra `ReplicaState` y se envían los blobs/versiones nuevos al adaptador del destino (con cifrado opcional). Los destinos de nube están desarrollados pero fuera de las pruebas del MVP. El destino **LocalDisk** (§5.6) sí entra en el MVP.
 
+> **Nota (2026-11-24)**: el cifrado de la réplica a la nube es **obligatorio**, no opcional ([ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md)); el export a disco externo sigue en claro. El flujo vigente de la réplica (estado en el servidor, papelera remota, reconciliación) está en [ADR-0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md) y [replication.md §18](../modules/replication.md).
+
 ### 5.5 Acción destructiva desde MCP
 `tool: delete_node` → autorizar → si es destructiva: devolver `input_required` (MRTR) con resumen escapado → el cliente reintenta con la confirmación → ejecutar. Si el cliente no soporta MRTR o el agente no tiene humano: crear `ApprovalRequest` → aprobación desde la PWA → la ejecución se completa (o el agente la reintenta con el id de aprobación).
+
+> **Nota (2026-11-24)**: la acción aprobada se ejecuta **con la identidad del dueño** de la credencial de la IA, en su Sesión `Pwa` y con sus permisos; solo él aprueba, la solicitud caduca a la hora y el superadmin solo puede rechazarla ([ADR-0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md), [Q113](04-handoff-especificador.md#preguntas-abiertas)). Las acciones sensibles y la gestión de Jobs pasan siempre por aprobación ([ADR-0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md)) y algunas exigen reautenticación ([ADR-0037](../adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)). Detalle en [approvals.md](../modules/approvals.md) y [mcp.md](../modules/mcp.md).
 
 ### 5.5b Cuotas y miniaturas
 - **Cuotas**: cada espacio y cada usuario pueden tener cuota. Se cuenta el tamaño lógico (cada versión cuenta, aunque el blob esté deduplicado) para que el usuario entienda su consumo. Se avisa al 80 % y se rechaza al 100 %. Al crear una versión fuera de un backup (subida desde la PWA, restauración) se comprueban la cuota del espacio y la del usuario que sube, contando también lo reservado por los backups en curso.

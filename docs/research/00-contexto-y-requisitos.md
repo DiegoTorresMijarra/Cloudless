@@ -49,6 +49,8 @@ Móviles / PCs ──backup──▶ Servidor casero (almacén local, fuente de 
 | Distribución Android | Instalación directa (APK firmado), sin Google Play |
 | Backup PC | Agente headless .NET Worker Service (servicio Windows / systemd), configurado desde la PWA |
 
+> **Nota (2026-11-24)**: el agente PC ya no es un servicio del sistema: en la entrevista de E6 el usuario decidió que sea un **proceso del usuario** (tarea programada oculta en Windows, `systemd --user` en Linux), con CLI y sin UI ni puerto local ([ADR-0031](../adr/0031-agente-pc-como-proceso-del-usuario.md), que sustituye a ADR-0011). Sigue configurándose desde la PWA.
+
 ### Usuarios y permisos
 | Tema | Decisión |
 |---|---|
@@ -61,6 +63,8 @@ Móviles / PCs ──backup──▶ Servidor casero (almacén local, fuente de 
 | Autenticación | Detrás de un puerto hexagonal: IdP embebido por defecto, externo enchufable |
 
 > **Nota (2026-11-04)**: la política de contraseñas acordada en la entrevista de E1 (mínimo 8 caracteres con mayúsculas, minúsculas, números y símbolos) la sustituyó el usuario por una política según NIST SP 800-63B: ver [Q15](04-handoff-especificador.md#preguntas-abiertas) y [identity.md §2.3](../modules/identity.md#23-reglas-de-dominio). El bloqueo tras 5 fallos no cambia.
+
+> **Nota (2026-11-24)**: el control total del **superadmin** («todo… y archivos de todos») y el del admin sobre lo que tiene asignado solo valen en una Sesión `Pwa`. Sus Tokens, sus Sesiones `OAuthClient` y sus Dispositivos se evalúan con la propiedad, la ACL y sus scopes ([ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [Q70](04-handoff-especificador.md#preguntas-abiertas)).
 
 ### Almacenamiento
 | Tema | Decisión |
@@ -78,6 +82,8 @@ Móviles / PCs ──backup──▶ Servidor casero (almacén local, fuente de 
 | Borrado en origen | Configurable por job (propagar como borrado a la papelera, o conservar) |
 
 > **Nota (2026-11-23)**: el cifrado de la réplica externa deja de ser opcional: en la entrevista de E11 el usuario decidió que el cifrado es **obligatorio** en toda réplica a la nube, con una clave maestra aleatoria por Destino y un kit de recuperación entregado una sola vez ([ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md), que sustituye parcialmente a ADR-0014). El export a disco externo sigue en claro por defecto.
+
+> **Nota (2026-11-24)**: los webhooks de avisos son ntfy y JSON firmado con HMAC, **sin Telegram**: en E9 el usuario lo dejó fuera ([ADR-0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md), que precisa ADR-0020 y lo sustituye solo en Telegram y UnifiedPush). Web Push y las notificaciones locales de Android no cambian.
 
 ### Nubes externas
 | Tema | Decisión |
@@ -97,6 +103,8 @@ Móviles / PCs ──backup──▶ Servidor casero (almacén local, fuente de 
 | Transporte | HTTP (Streamable) remoto |
 
 > **Nota (2026-11-04)**: las acciones sensibles (`share`, `admin`, `token.issue`) y las tools de administración no las ejecuta la IA directamente; pasan por aprobación humana fuera de banda ([Q26](04-handoff-especificador.md#preguntas-abiertas), [ADR-0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md)).
+
+> **Nota (2026-11-24)**: el catálogo de tools de E8 ([mcp.md](../modules/mcp.md)) todavía no cubre todo lo que un usuario puede hacer. El usuario decidió ampliarlo en una épica nueva, **E12 «Ampliación del catálogo MCP»**, posterior a E11 y fuera del MVP; E8 se implementa tal como está ([Q134](04-handoff-especificador.md#preguntas-abiertas), abierta; [roadmap](../roadmap.md)).
 
 ### Testing y entregables
 | Tema | Decisión |

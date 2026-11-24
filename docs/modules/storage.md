@@ -372,7 +372,7 @@ interface IBlobStore {
 }
 ```
 
-- Clave física `blobs/{hash[0..2]}/{hash[2..4]}/{hash}`; un único bucket físico del motor S3, `devicecloud-blobs` (arquitectura §3), que no es un Espacio ni lo ve el usuario.
+- Clave física `blobs/{hash[0..2]}/{hash[2..4]}/{hash}`; un único contenedor del motor S3, `devicecloud-blobs` (arquitectura §3; `S3.Bucket` en la configuración), que no es un Espacio ni lo ve el usuario.
 - Semántica de "no encontrado" y de borrado idempotente: la propuesta P1/P2 del issue 0001 (`BlobNotFoundException` en `OpenReadAsync`, `DeleteAsync` idempotente, `ListAsync` sin paginación), que se mantiene hasta que S1 concluya (decisión del usuario en [Q46](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta con esa condición). Si S1 cambia el puerto, se registra en un ADR nuevo que complemente a ADR-0005 y se ajustan 0046, 0057 y 0063.
 - `PutAsync` es idempotente por hash: volver a subir el mismo contenido no es un error.
 - Las miniaturas se guardan como Blobs en el mismo almacén (CAS), referenciadas por `Thumbnail.ThumbBlobHash`.

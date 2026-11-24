@@ -1,6 +1,6 @@
 # ADR-0006: Metadatos en PostgreSQL con EF Core
 
-- Estado: Propuesto
+- Estado: Aceptado (2026-11-24, decisión del usuario, auditoría de coherencia 2026-11-24)
 - Fecha: 2026-11-04
 
 ## Contexto y problema

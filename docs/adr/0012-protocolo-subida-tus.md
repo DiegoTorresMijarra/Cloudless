@@ -1,6 +1,6 @@
 # ADR-0012: Subidas resumibles con tus
 
-- Estado: Propuesto
+- Estado: Aceptado (2026-11-24, decisión del usuario, auditoría de coherencia 2026-11-24; complementado por [ADR-0047](0047-flujo-de-subida-de-e4-con-pasos-idempotentes-replan-y-uploadid.md))
 - Fecha: 2026-11-04
 
 ## Contexto y problema

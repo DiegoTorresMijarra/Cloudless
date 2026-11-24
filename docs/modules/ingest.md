@@ -376,7 +376,7 @@ Expuestos por `IIngestSettings` (sección `Ingest`), validados al arrancar.
 | Quién la registra | Backup, al clasificar una entrada del plan (`IIngestUploads.RegisterAsync`) | El usuario de una Sesión `Pwa` (`POST /api/uploads/interactive`) |
 | Quién autoriza | Backup (`backup.manage` del Dispositivo) y Storage al crear la Versión | Storage: `write` sobre la carpeta destino al registrar y otra vez al crear la Versión |
 | Principal de tus | Sesión `Device` del Dispositivo | Sesión `Pwa` del mismo usuario |
-| Metadatos tus | Los seis de ADR-0012, obligatorios (Q79) | Solo `uploadId`; `size`, `mtime` y `sha256` se comparan si vienen |
+| Metadatos tus | Los cinco de ADR-0012 más `uploadId` ([ADR-0047](../adr/0047-flujo-de-subida-de-e4-con-pasos-idempotentes-replan-y-uploadid.md)), obligatorios (Q79) | Solo `uploadId`; `size`, `mtime` y `sha256` se comparan si vienen |
 | Hash esperado | Obligatorio | Opcional ([Q93](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): si no viene, el SHA-256 recalculado es el del Blob |
 | Cuota | Reserva de la Ejecución | Sin reserva: comprobación previa no vinculante y regla normal de admisión al crear la Versión (cuenta lo reservado por los backups) |
 | Conflicto de nombre | `AddVersion` (E2) | Política elegida en la PWA: `AddVersion`, `CreateWithSuffix` o `FailIfExists` ([storage.md §12.6](storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)) |

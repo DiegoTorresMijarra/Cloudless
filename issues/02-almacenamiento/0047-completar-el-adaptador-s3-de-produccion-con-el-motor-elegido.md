@@ -13,8 +13,8 @@ estado: pendiente
 ADR-0005 prevé un único adaptador `S3BlobStore` con perfiles para SeaweedFS y RustFS. El issue 0001 deja un esqueleto y el issue 0002 decide el motor por defecto. Este issue lo deja listo para producción. **No se empieza hasta que 0002 cierre** (S1 bloquea el adaptador S3 de E2, ver la [hoja de ruta](../../docs/roadmap.md)). Ver [storage.md §4](../../docs/modules/storage.md#4-adaptadores-previstos).
 
 ## Alcance
-- Configuración (`Storage:BlobStore:S3:*`): endpoint, bucket físico del motor (`devicecloud-blobs`, término técnico de S3, no un Espacio), perfil del motor, credenciales por variables de entorno, path-style.
-- Creación del bucket físico al arrancar si no existe (configurable).
+- Configuración (`Storage:BlobStore:S3:*`): endpoint, contenedor del motor (`S3.Bucket`, por defecto `devicecloud-blobs`; no es un Espacio), perfil del motor, credenciales por variables de entorno, path-style.
+- Creación del contenedor del motor al arrancar si no existe (configurable).
 - Subida multipart para objetos grandes (umbral y tamaño de parte configurables, valores según 0002) y abortado de multiparts incompletos.
 - Reintentos con espera exponencial ante errores transitorios; errores no transitorios propagados como excepciones del puerto.
 - Comprobación de salud (`/health`) del motor.

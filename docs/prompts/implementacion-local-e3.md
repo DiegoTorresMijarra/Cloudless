@@ -50,7 +50,7 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md` (respeta las dep
 ## Límites
 
 - **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella.
-- No cambies el stack ni añadas dependencias NuGet o npm que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Para los tests de propiedades usa la biblioteca que ya tenga la solución (CsCheck o FsCheck); si no hay ninguna, pregunta.
+- No cambies el stack ni añadas dependencias NuGet o npm que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Para los tests de propiedades usa **CsCheck** (aprobada por el usuario el 2026-11-23; la añadió E1 al CPM); si por algún motivo aún no está, añádela solo en los proyectos de test, sin preguntar.
 - No implementes issues de otras épicas. No añadas caché global de permisos (solo si 0094 lo justifica y yo lo apruebo, Q56).
 - No toques los llamantes de `IAuthorizationService` en Storage ni en Identity salvo lo que indican 0080, 0081, 0082 y 0088.
 

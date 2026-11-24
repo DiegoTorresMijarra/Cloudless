@@ -68,7 +68,7 @@ Escenario: privado por defecto
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
 | Dominio | Las cuatro tablas de verdad de authorization.md §5.2 como tests parametrizados, fila a fila, incluida la regla de la tabla A que limita las bases `Superadmin` y `AdminAssignment` a la Sesión `Pwa` |
-| Dominio (propiedades) | CsCheck o FsCheck con árboles de hasta 20 niveles, 1–5 grupos y ACEs y marcas aleatorias: coincide con el oráculo; el propietario siempre tiene todo; añadir flags `deny` a una ACE existente, o una ACE sin `allow`, nunca concede; cortar la herencia nunca concede; Token ⊆ usuario ∩ scope; Dispositivo ⊆ usuario; las acciones sensibles nunca se conceden a Token, `OAuthClient` ni `Device`; un principal que no es un usuario en Sesión `Pwa` nunca obtiene base `AdminAssignment` ni `Superadmin` (Q70); el resultado no depende del orden de las ACEs |
+| Dominio (propiedades) | CsCheck con árboles de hasta 20 niveles, 1–5 grupos y ACEs y marcas aleatorias: coincide con el oráculo; el propietario siempre tiene todo; añadir flags `deny` a una ACE existente, o una ACE sin `allow`, nunca concede; cortar la herencia nunca concede; Token ⊆ usuario ∩ scope; Dispositivo ⊆ usuario; las acciones sensibles nunca se conceden a Token, `OAuthClient` ni `Device`; un principal que no es un usuario en Sesión `Pwa` nunca obtiene base `AdminAssignment` ni `Superadmin` (Q70); el resultado no depende del orden de las ACEs |
 
 ## Notas de diseño
 - El orden de los pasos es el de authorization.md §5.1: los filtros por tipo de principal van **antes** que el superadmin (como en E2), no después como en la arquitectura §4.

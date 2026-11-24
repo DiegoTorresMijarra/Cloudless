@@ -4,7 +4,7 @@ titulo: Definir los DTOs versionados del protocolo y negociar la versión
 epica: E4 Ingesta y protocolo de backup
 tipo: feature
 tamaño: S
-adrs: [ADR-0011, ADR-0012, ADR-0013]
+adrs: [ADR-0011, ADR-0031, ADR-0012, ADR-0013]
 depende_de: [0028, 0106, 0107]
 estado: pendiente
 ---

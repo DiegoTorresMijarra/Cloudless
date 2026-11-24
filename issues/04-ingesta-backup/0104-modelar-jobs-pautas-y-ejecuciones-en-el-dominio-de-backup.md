@@ -4,7 +4,7 @@ titulo: Modelar Jobs, pautas, orígenes y Ejecuciones en el dominio de Backup
 epica: E4 Ingesta y protocolo de backup
 tipo: feature
 tamaño: M
-adrs: [ADR-0002, ADR-0010, ADR-0011, ADR-0013]
+adrs: [ADR-0002, ADR-0010, ADR-0011, ADR-0031, ADR-0013]
 depende_de: []
 estado: pendiente
 ---

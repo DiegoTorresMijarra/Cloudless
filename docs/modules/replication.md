@@ -444,7 +444,7 @@ Decisión del usuario: manual, al conectar o programado («en la siguiente venta
 - **Atrasado** (decisión del usuario: «disco sin conectar desde hace N días»): `DetectExportOverdue` (cada hora) marca `OverdueSince` en los Destinos programados con `ScheduleDueSince` más antiguo que `OverdueAfterDays` (7, **propuesta local**) y publica `ExportOverdue` una vez por episodio; se cierra al completar una Ejecución.
 
 ### 9.6 Verificación
-Decisión del usuario: por defecto, releer y comprobar el hash del **1 % de lo escrito en la Ejecución, como mínimo 100 ficheros** (todos si hay menos); la verificación completa se lanza a mano (`RequestVerifyRun`) o se configura por disco (`VerifyMode = Full`). Cifras: **propuesta local**.
+Decisión del usuario: por defecto, releer y comprobar el hash del **1 % de lo escrito en la Ejecución, como mínimo 100 ficheros** (todos si hay menos); la verificación completa se lanza a mano (`RequestVerifyRun`) o se configura por disco (`VerifyMode = Full`). El 1 % y el mínimo de 100 son **decisión del usuario** (D9 de la auditoría de coherencia, 2026-11-24); los rangos admitidos son **propuesta local**.
 - La muestra se elige al azar entre los ficheros y Blobs escritos en la Ejecución, más el volcado si se escribió (siempre se verifica entero).
 - Se relee **después** del `fsync` y, en Linux, tras `posix_fadvise(DONTNEED)` para no leer la caché; en Windows no hay forma barata de saltarse la caché (limitación documentada: la verificación completa de una Ejecución posterior lee del disco) **(decisión local)**.
 - Un fallo → incidencia `verify_mismatch`, `corrupt = 1` en el manifiesto (la siguiente Ejecución lo reescribe) y `CompletedWithErrors`. La verificación completa recorre todo el manifiesto (árbol, CAS y volcado) y puede tardar horas: es una Ejecución `Verify` con su propio informe.
@@ -567,7 +567,7 @@ Tipos nuevos del catálogo de Notifications ([notifications.md §17](notificatio
 | Clave | Por defecto | Rango | Origen |
 |---|---|---|---|
 | `Replication:Export:DefaultDiskTrashDays` | 30 | 0–3650 | Decisión del usuario (30 días, configurable por disco) |
-| `Replication:Export:DefaultVerifySamplePercent` / `DefaultVerifyMinFiles` | 1 / 100 | 0,1–100 / 1–100 000 | Decisión del usuario (propuesta local) |
+| `Replication:Export:DefaultVerifySamplePercent` / `DefaultVerifyMinFiles` | 1 / 100 | 0,1–100 / 1–100 000 | Decisión del usuario (1 % y 100); rangos: propuesta local |
 | `Replication:Export:DefaultOverdueAfterDays` | 7 | 1–365 | Propuesta local |
 | `Replication:Export:DiskLowFreePercent` | 10 | 1–50 | Propuesta local |
 
@@ -1197,7 +1197,7 @@ Consume además: `FileVersionPurged` (§18.12), `SpaceDeleted` y `NodePurged` (q
 | Clave | Por defecto | Rango | Origen |
 |---|---|---|---|
 | `Replication:Replica:DefaultRemoteTrashDays` | 30 | 1–3650 | Decisión del usuario (30 días, configurable por Destino) |
-| `Replication:Replica:BlobHoldDays` | 14 | 1–90 | Decisión del usuario (propuesta local) |
+| `Replication:Replica:BlobHoldDays` | 14 | 1–90 | Decisión del usuario (14 días); rango: propuesta local |
 | `Replication:Replica:MaxHeldBytesPerTarget` | 20 GiB | 1 GiB–10 TiB | Propuesta local |
 | `Replication:Replica:MaxHeldBlobsPerTarget` | 100 000 | 100–10 000 000 | Propuesta local |
 | `Replication:Replica:DefaultBindingIntervalHours` | 24 | 1–168 | Decisión del usuario (diaria por defecto) |

@@ -33,7 +33,8 @@ Ningún issue depende de otro de una fase posterior, todas las dependencias decl
 
 Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden importantes:
 - 0136 → 0137 → 0138: Settings primero; cuando 0138 cambie los adaptadores de ajustes de los módulos, las suites de Identity, Storage, Backup e Ingest tienen que seguir en verde sin cambios.
-- 0139 cambia contratos de E2: los escenarios de lectura de 0052, 0057 y 0061 que esperaban `403` pasan a `404` ([Q90](../research/04-handoff-especificador.md#preguntas-abiertas)). Actualiza esos tests en el mismo PR y dilo en la descripción.
+- 0139 cambia contratos de E2 y E3: los escenarios de lectura de 0052, 0057, 0061, 0066, 0084, 0085 y 0086 que esperaban `403` sin `read` pasan a `404` ([Q90](../research/04-handoff-especificador.md#preguntas-abiertas)). Actualiza esos tests en el mismo PR y dilo en la descripción.
+- 0143 cambia contratos de E2: los escenarios de 0041 y 0053 que esperaban `409 cross_space_move_not_supported` dejan de esperarlo. Actualiza esos tests en el mismo PR y dilo en la descripción.
 - 0178 antes que 0143: leer el `SpaceId` tras bloquear y revalidar el bloqueo de árbol (storage.md §12.11) en mover, papelera, restaurar, purgar, eliminar un Espacio y en todo camino que cargue contadores. 0143 hace mutable el Espacio de un Nodo y 0144 tiene que ir justo después.
 - 0145 cambia un contrato de E2 por decisión del usuario (D5): todo `CommitVersion` sobre un `File` existente exige también `write` sobre ese `File`, también en el backup. Actualiza los tests de 0055, 0114 y 0116 afectados y dilo en el PR.
 - 0145 → 0146 → 0147: los conflictos de nombre antes de la subida interactiva.

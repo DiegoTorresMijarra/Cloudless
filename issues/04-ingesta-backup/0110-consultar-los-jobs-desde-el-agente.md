@@ -4,7 +4,7 @@ titulo: Consultar los Jobs desde el agente con la Sesión Device
 epica: E4 Ingesta y protocolo de backup
 tipo: feature
 tamaño: S
-adrs: [ADR-0010, ADR-0011, ADR-0013]
+adrs: [ADR-0010, ADR-0011, ADR-0031, ADR-0013]
 depende_de: [0108, 0109]
 estado: pendiente
 ---

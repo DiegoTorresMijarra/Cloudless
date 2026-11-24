@@ -61,7 +61,7 @@ Escenario: perfil POSIX
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Unidad | Tabla de verdad de §5.4 y propiedades (FsCheck): decodificar(codificar(x)) = x, segmentos ≤ 255, sin colisiones entre hermanos, idempotencia de la asignación |
+| Unidad | Tabla de verdad de §5.4 y propiedades (CsCheck): decodificar(codificar(x)) = x, segmentos ≤ 255, sin colisiones entre hermanos, idempotencia de la asignación |
 
 ## Notas de diseño
 - Mismas reglas de Windows que el ZIP de E5, pero reversibles: el ZIP sustituye por `_`.

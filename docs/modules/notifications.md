@@ -2,7 +2,7 @@
 
 Épica: **E9 Notificaciones** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0017](../adr/0017-estrategia-testing.md), [0018](../adr/0018-exposicion-red.md), [0020](../adr/0020-notificaciones.md), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0027](../adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md), [0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md), [0033](../adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md), [0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md), [0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md), [0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md) · Issues: [09-notificaciones](../../issues/README.md#e9-notificaciones-09-notificaciones) (0312–0345)
 
-> Este documento es el contrato del módulo Notifications para la épica E9. Las decisiones del usuario de la entrevista de E9 (2026-11-11) se aplican tal cual y se registran en [ADR-0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md); [ADR-0020](../adr/0020-notificaciones.md) pasa a `Aceptado`. La credencial con la que el plugin Android consulta los avisos la propuso el agente y la aceptó el usuario en la revisión independiente del PR #20 (U3, 2026-11-14; [ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md), `Aceptado`, resuelve [Q120](../research/04-handoff-especificador.md#preguntas-abiertas)). Lo que no sale de esas decisiones está marcado como **(decisión local)**; las cifras propias, como **propuesta local**. Las preguntas abiertas de E9 son Q119–Q126; Q120 y Q126 ya están resueltas.
+> Este documento es el contrato del módulo Notifications para la épica E9. Las decisiones del usuario de la entrevista de E9 (2026-11-11) se aplican tal cual y se registran en [ADR-0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md); [ADR-0020](../adr/0020-notificaciones.md) pasa a `Aceptado`. La credencial con la que el plugin Android consulta los avisos la propuso el agente y la aceptó el usuario en la revisión independiente del PR #20 (U3, 2026-11-14; [ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md), `Aceptado`, resuelve [Q120](../research/04-handoff-especificador.md#preguntas-abiertas)). Lo que no sale de esas decisiones está marcado como **(decisión local)**; las cifras propias, como **propuesta local**. Las preguntas de E9 son Q119–Q126 y **todas están resueltas** (Q120, Q126 y U1–U4 en la revisión del PR #20; Q119 y Q121–Q125 en el PR #21, 2026-11-15).
 
 > **Revisión independiente del PR #20** (2026-11-14). Decisiones del usuario:
 > - **U1**: reconciliación periódica `ReconcileNotices` en lugar de «como mucho una vez» (§7.5; issue [0346](../../issues/09-notificaciones/0346-reconciliar-los-avisos-con-el-estado-vigente-de-los-modulos.md)).
@@ -12,7 +12,7 @@
 >
 > Hallazgos aplicados:
 > - **B1**: sin reutilizar conexiones (§8.6).
-> - **B2**: ADR-0038 marca como provisionales `https` y la lista de servicios push.
+> - **B2**: ADR-0038 marcaba como provisionales `https` y la lista de servicios push; los resolvió el usuario en el PR #21 (Q121 y Q122) sin cambios.
 > - **N2–N14**: N2 rangos IPv6; N3 caducidades sin respuesta; N4 reparto por usuario; N5 `NoticeSource`; N6 enlace de Web Push; N7 avisos de seguridad tras revocar la Sesión; N8 vector HMAC; N9 ntfy con ruta base; N11 conector inyectable; N12 issues divididos (0347 y 0348); N13 reenvío de la suscripción; N14 entregas del sistema al cambiar de rol.
 
 ## 1. Responsabilidad y límites
@@ -85,7 +85,7 @@ Decisión del usuario: catálogo completo; «Ejecución completada» existe pero
 |---|---|---|
 | Cualquier usuario | Sus aprobaciones, los avisos de sus Dispositivos, su cuota y la de sus Espacios, sus avisos de seguridad y de sus canales | Nada de otros usuarios |
 | Propietario de un Espacio | `quota.threshold` del Espacio | - |
-| Admin gestor (asignaciones de E3) | Lo mismo que cualquier usuario | Avisos de los usuarios o Espacios que tiene asignados **(decisión local, [Q123](../research/04-handoff-especificador.md#preguntas-abiertas))**: los ve en la PWA (cuotas, auditoría) |
+| Admin gestor (asignaciones de E3) | Lo mismo que cualquier usuario | Avisos de los usuarios o Espacios que tiene asignados **(decisión del usuario, [Q123](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta)**: los ve en la PWA (cuotas, auditoría) |
 | Superadmin | Lo suyo más los tipos `system.*` | Avisos personales de otros usuarios; nombres de ficheros, rutas o nombres de Dispositivos ajenos (los `system.*` solo llevan recuentos) |
 
 Los destinatarios se resuelven **al crear el aviso**: un superadmin degradado deja de recibir `system.*` desde ese momento y sus canales pierden esos tipos (`UserRoleChanged`, §7.1). Un usuario desactivado no recibe nada.
@@ -126,7 +126,7 @@ Notice(Id, RecipientUserId, Type, Severity, GroupKey, Title, Body, Link jsonb {r
 NoticeSource(SourceKey PK, NoticeId, RecordedAt)
      -- SourceKey: clave del hecho de origen por destinatario (p. ej. "approval.pending:<approvalId>:<userId>");
      -- se inserta en la misma transacción que crea o agrega el aviso, también cuando el hecho se suma a un aviso
-     -- agregado: un evento repetido o la reconciliación (§7.5) no vuelven a contar (N5). Purga a los 90 días
+     -- agregado: un evento repetido o la reconciliación (§7.5) no vuelven a contar (N5). Purga a los `NoticeSourceRetentionDays` (90, propuesta local)
      -- índices (RecipientUserId, CreatedAt DESC), (RecipientUserId) WHERE ReadAt IS NULL, (ExpiresAt)
 
 Delivery(Id, NoticeId, ChannelId, State, Attempts int, NextAttemptAt, LeaseUntil?, LeaseOwner?,
@@ -462,7 +462,7 @@ Decisión del usuario: sin UnifiedPush; el plugin consulta con WorkManager (mín
 
 Decisión del usuario: centro de avisos en la PWA con contador de no leídas, marcar como leído e historial de 30 días (propuesta local).
 - Todo aviso creado (§7) entra en el centro de avisos del destinatario, salga o no por algún canal.
-- `ExpiresAt` = `CreatedAt` + `InboxRetentionDays` (30, **propuesta local**); `PurgeNotices` (diario) borra los vencidos y, por usuario, los que pasen de `InboxMaxItems` (1000, **propuesta local**), los más antiguos primero. Las entregas terminadas se purgan a los 7 días.
+- `ExpiresAt` = `CreatedAt` + `InboxRetentionDays` (30, **propuesta local**); `PurgeNotices` (diario) borra los vencidos y, por usuario, los que pasen de `InboxMaxItems` (1000, **propuesta local**), los más antiguos primero. Las entregas terminadas se purgan a los `DeliveryRetentionDays` (7, **propuesta local**).
 - Leer en un dispositivo lo marca leído en todos. Abrir la PWA desde una notificación con `data.noticeId` lo marca leído (0337).
 - El contador se suma al de la bandeja de aprobaciones en la navegación (pwa.md §17).
 
@@ -522,13 +522,14 @@ Configuración (sección `Notifications`), validada al arrancar; solo la lista p
 |---|---|---|---|
 | `Notifications:WebhookPrivateAllowlist` | vacía | ≤ 32 entradas | **Ajuste de negocio** (usuario) |
 | `Notifications:Webhook:PublicPorts` | [443] | 1–65535 | Decisión local |
-| `Notifications:WebPush:AllowedEndpointHosts` | FCM, Mozilla, Windows, Apple (§8.4) | - | Decisión local ([Q122](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| `Notifications:WebPush:AllowedEndpointHosts` | FCM, Mozilla, Windows, Apple (§8.4) | - | Decisión del usuario ([Q122](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
 | `Notifications:WebPush:Subject` | `PublicUrl` canónica | `https:` o `mailto:` | Decisión local |
 | `DeliveryMaxAge` | 6 h | 1–48 h | Propuesta local («unas horas») |
 | `RetryBaseDelay` / `RetryMaxDelay` | 30 s / 30 min | 5 s–5 min / 1 min–2 h | Propuesta local |
 | `ChannelDisableAfterFailures` | 5 | 2–50 | Propuesta local |
 | `MaxExternalDeliveriesPerUserPerHour` / `MaxDeliveriesPerChannelPerHour` | 30 / 60 | 5–1000 | Propuesta local |
 | `InboxRetentionDays` / `InboxMaxItems` | 30 / 1000 | 7–365 / 100–10 000 | Propuesta local (el usuario aceptó 30 días como propuesta) |
+| `DeliveryRetentionDays` / `NoticeSourceRetentionDays` | 7 / 90 | 1–90 / 7–365 | Propuesta local (purga de las entregas terminadas por `PurgeDeliveries` y de `NoticeSource`; nombres de ajuste: decisión local) |
 | `MaxWebPushChannels` / `MaxWebhookChannels` por usuario | 10 / 5 | 1–50 | Propuesta local |
 | `AndroidDeliveryMaxAge` / `DeviceFeedRequestsPerHour` | 3 días / 12 | 1–14 días / 4–120 | Propuesta local |
 | `WebhookSecretOverlap` | 24 h | 0–7 días | Propuesta local |
@@ -578,15 +579,15 @@ Configuración (sección `Notifications`), validada al arrancar; solo la lista p
 
 ## 16. Preguntas abiertas y dependencias
 
-| Pregunta | Propuesta aplicada (provisional) |
+| Pregunta | Resolución |
 |---|---|
 | [Q119](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (2026-11-15, decisión del usuario): Web Push con `Lib.Net.Http.WebPush` y el `HttpClient` del adaptador inyectado (0333) |
 | [Q120](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U3, 2026-11-14): *feed* del canal Android con la Sesión `Device`, que amplía las rutas de U1 de E6 (ADR-0039 `Aceptado`; 0334, 0340) |
-| [Q121](../research/04-handoff-especificador.md#preguntas-abiertas) | Solo `https`, también para la lista permitida (0314) |
-| [Q122](../research/04-handoff-especificador.md#preguntas-abiertas) | Hosts de servicios push en una lista cerrada de configuración (0332) |
-| [Q123](../research/04-handoff-especificador.md#preguntas-abiertas) | El admin gestor no recibe avisos de sus asignados (0316) |
-| [Q124](../research/04-handoff-especificador.md#preguntas-abiertas) | Suscripción Web Push ligada a la Sesión `Pwa` (0332, 0337) |
-| [Q125](../research/04-handoff-especificador.md#preguntas-abiertas) | Sin plantilla de Gotify (0330) |
+| [Q121](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (2026-11-15, PR #21): solo `https`, también para la lista permitida (0314) |
+| [Q122](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (2026-11-15, PR #21): hosts de servicios push en una lista cerrada de configuración (0332) |
+| [Q123](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (2026-11-15, PR #21): el admin gestor no recibe avisos de sus asignados (0316) |
+| [Q124](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (2026-11-15, PR #21): suscripción Web Push ligada a la Sesión `Pwa` (0332, 0337) |
+| [Q125](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (2026-11-15, PR #21): sin plantilla de Gotify (0330) |
 | [Q126](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (U2, 2026-11-14): «Ocultar nombres» activado por defecto en los webhooks a destinos públicos y desactivado en Web Push, Android y destinos de la lista permitida (0329, 0338) |
 
 Dependencias de otras épicas: E1 (Sesiones, restablecimiento, revinculación, eventos de usuario), E2 (cuotas, mantenimiento), E3 (auditoría agregada), E4 (eventos de backup, política `DeviceSession`, mantenimiento), E5 (Settings, panel de salud, PWA base), E7 (plugin: tick, puente, canales y rutas de notificación) y E8 (Approvals). No espera a ningún spike salvo los que ya piden esas épicas.

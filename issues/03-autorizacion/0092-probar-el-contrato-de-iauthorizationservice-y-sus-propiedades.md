@@ -52,7 +52,7 @@ Escenario: permiso denegado por defecto en el contrato
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
 | Contrato | `AuthorizationServiceContract` |
-| Integración (propiedades) | CsCheck o FsCheck contra PostgreSQL con el oráculo |
+| Integración (propiedades) | CsCheck contra PostgreSQL con el oráculo |
 | Arquitectura | Sin ciclos de DI entre Identity, Storage y Authorization |
 
 ## Notas de diseño

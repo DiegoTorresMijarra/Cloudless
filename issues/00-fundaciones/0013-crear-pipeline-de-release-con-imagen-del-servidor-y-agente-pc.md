@@ -4,24 +4,24 @@ titulo: Crear el pipeline de release con imagen del servidor y binarios del agen
 epica: E0 Fundaciones
 tipo: chore
 tamaño: M
-adrs: [ADR-0003, ADR-0010, ADR-0011]
+adrs: [ADR-0003, ADR-0010, ADR-0031]
 depende_de: [0012]
 estado: pendiente
 ---
 
 ## Contexto
-No hay distribución definida más allá del compose. La instalación es directa (sin Google Play, ADR-0010), el agente PC es un Worker Service para Windows y Linux (ADR-0011) y el servidor corre en Docker. Hace falta un pipeline reproducible que, al etiquetar una versión, publique los artefactos.
+No hay distribución definida más allá del compose. La instalación es directa (sin Google Play, ADR-0010), el agente PC es un proceso del usuario para Windows y Linux, sin servicio del sistema (ADR-0031, que sustituye a ADR-0011) y el servidor corre en Docker. Hace falta un pipeline reproducible que, al etiquetar una versión, publique los artefactos.
 
 ## Alcance
 - Workflow `.github/workflows/release.yml` disparado por tags `v*.*.*`: ejecuta el CI completo y, solo si pasa, publica.
 - Imagen del servidor en GHCR con etiquetas `vX.Y.Z` y `latest` (la `latest` solo para versiones sin sufijo de prerelease), construida con el Dockerfile del Host.
-- Binarios autocontenidos del agente PC (`DeviceCloud.Agent.Pc`) para `win-x64` y `linux-x64` como assets de la release de GitHub, con checksums SHA-256. La generación de instaladores (MSI, paquete .deb) queda para E6.
+- Binarios autocontenidos del agente PC (`DeviceCloud.Agent.Pc`) para `win-x64` y `linux-x64` como assets de la release de GitHub, con checksums SHA-256. Los instaladores (MSI por usuario, `.deb` y `tar.gz`) y la firma minisign del catálogo de paquetes quedan para E6 (0209).
 - Versionado único a partir del tag (propiedad `Version` inyectada en el build); notas de release generadas desde los commits convencionales.
 - El APK firmado de Android queda fuera: la clave de firma se custodia fuera del repo (ADR-0010) y se trata en E7; el workflow deja el hueco documentado.
 - Verificación del workflow con `actionlint` en el CI.
 
 ## Fuera de alcance
-- Instaladores del agente PC (E6), APK y actualización desde el servidor (E7), despliegue automático en el portátil.
+- Instaladores y firma de los paquetes del agente PC (E6, 0209), APK y actualización desde el servidor (E7), despliegue automático en el portátil.
 
 ## Criterios de aceptación
 ```gherkin

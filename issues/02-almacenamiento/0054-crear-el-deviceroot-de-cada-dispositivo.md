@@ -4,7 +4,7 @@ titulo: Crear automáticamente el DeviceRoot de cada Dispositivo vinculado
 epica: E2 Almacenamiento
 tipo: feature
 tamaño: S
-adrs: [ADR-0007, ADR-0010, ADR-0011]
+adrs: [ADR-0007, ADR-0010, ADR-0011, ADR-0031]
 depende_de: [0029, 0051, 0052]
 estado: pendiente
 ---

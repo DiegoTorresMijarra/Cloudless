@@ -13,7 +13,7 @@ estado: pendiente
 ADR-0004 y ADR-0017 exigen un test de propiedades del GC: nunca borra un Blob referenciado. El usuario pide que se cumpla también con subidas concurrentes. Ver [storage.md §6.9 y §10](../../docs/modules/storage.md#10-estrategia-de-tests-adr-0017).
 
 ## Alcance
-- Test basado en modelo (CsCheck o FsCheck) que genera secuencias e intercalados concurrentes de: `StoreBlob`, `CommitVersion` (con Blobs nuevos y deduplicados), borrado manual de Versión, retención, envío a papelera y purga, `MarkAsync`, sweep, sueltos (PUT sin registro) y avance del reloj por encima y por debajo de la gracia.
+- Test basado en modelo (CsCheck) que genera secuencias e intercalados concurrentes de: `StoreBlob`, `CommitVersion` (con Blobs nuevos y deduplicados), borrado manual de Versión, retención, envío a papelera y purga, `MarkAsync`, sweep, sueltos (PUT sin registro) y avance del reloj por encima y por debajo de la gracia.
 - Ejecución contra la implementación real (PostgreSQL con Testcontainers + FileSystem) con varias tareas concurrentes.
 - Intercalados explícitos además de los aleatorios: (a) el sweep pone `Deleting` → un escritor termina el PUT del mismo hash → el sweep borra el objeto y la fila → el escritor confirma (debe recibir `Unavailable` y no crear fila); (b) `TryClaimStrayAsync` contra una reserva `Pending` cuyo PUT ya terminó; (c) lo mismo con Blobs de miniaturas cuando 0066 los añada.
 - Caídas simuladas entre la transición a `Deleting` y `CompleteDeleteAsync` en las tres vías, y transacciones abortadas por `40P01` (reintentadas por 0044).

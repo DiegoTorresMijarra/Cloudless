@@ -134,3 +134,20 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [0047](adr/0047-flujo-de-subida-de-e4-con-pasos-idempotentes-replan-y-uploadid.md) | Flujo de subida de E4 con pasos idempotentes, `replan` y el metadato `uploadId` (complementa a ADR-0012) | Aceptado (decisión del usuario D1 del 2026-11-24, auditoría de coherencia; registra lo especificado en E4) |
 | [0048](adr/0048-columnas-permitidas-por-modulo-en-el-catalogo-de-secretos-del-volcado.md) | Columnas permitidas por módulo en el catálogo de secretos del volcado (complementa a ADR-0042 y corrige su afirmación de que varios módulos no tienen columnas con nombre de secreto) | Aceptado (decisión del usuario D3 del 2026-11-24, auditoría de coherencia; criterios y clasificación propuestos por el agente) |
 | [0049](adr/0049-tope-de-retencion-total-con-compliance-y-readopcion-de-discos-tras-una-instancia-nueva.md) | Tope de retención total con `COMPLIANCE` y readopción de discos tras una instancia nueva (complementa a ADR-0044 y ADR-0042) | Aceptado (decisiones del usuario D4 y D5 del 2026-11-24, auditoría de coherencia; fórmula y condiciones de detalle propuestas por el agente) |
+
+### Notas sobre ADR aceptados (auditoría de coherencia, 2026-11-24)
+
+Los ADR aceptados no se editan. Estas notas recogen lo que quedó desfasado en su texto; el estado vigente está en las preguntas resueltas del [handoff](research/04-handoff-especificador.md).
+
+| ADR | Qué dice su texto | Estado vigente |
+|---|---|---|
+| [0011](adr/0011-agente-pc-worker-service.md) | Agente PC como Worker Service | Sustituido por [ADR-0031](adr/0031-agente-pc-como-proceso-del-usuario.md). Los issues que lo citan llevan también ADR-0031 |
+| [0017](adr/0017-estrategia-testing.md) | «FsCheck/CsCheck» en los tests de propiedades | El usuario aprobó **CsCheck** el 2026-11-23; los issues, módulos y prompts usan solo CsCheck |
+| [0030](adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md) | El cliente propio fue la propuesta provisional | Resuelta con `tus-js-client` (Q85) |
+| [0033](adr/0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md) | Q105–Q107 como puntos pendientes y provisionales | Resueltas el 2026-11-10 (PR #17) sin cambios |
+| [0034](adr/0034-inicio-de-sesion-de-la-app-android-en-un-webview-aislado-sin-puente.md) | Cita la propuesta provisional de Q106 como opción descartada | Q106 resuelta (2026-11-10); el inicio de sesión lo fija este ADR |
+| [0036](adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md) | Q109 y Q113 como provisionales | Resueltas el 2026-11-11 (PR #19) |
+| [0038](adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md) | «Solo `https`» y la lista cerrada de servicios push provisionales | Q121 y Q122 resueltas el 2026-11-15 (PR #21) sin cambios |
+| [0039](adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md) | Propuesta del agente | Aceptado (U3, 2026-11-14) |
+
+Las cifras de 14 y 30 días de la réplica, el 1 % con mínimo 100 del export y los objetivos p95 de Q56 son **decisión del usuario** (D9); las demás cifras de los módulos se etiquetan «propuesta local» salvo que una pregunta resuelta diga otra cosa.

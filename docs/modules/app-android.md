@@ -141,7 +141,7 @@ interface EngineClock { fun wallNow(): Instant; fun elapsedRealtime(): Duration 
 
 ### 2.5 Dependencias (Q105)
 
-Ningún ADR enumera las dependencias de la app. Propuesta aplicada de forma provisional ([Q105](../research/04-handoff-especificador.md#preguntas-abiertas)), la mínima que exigen las decisiones ya tomadas:
+Ningún ADR enumera las dependencias de la app. Lista mínima aceptada por el usuario ([Q105](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta el 2026-11-10), la mínima que exigen las decisiones ya tomadas:
 
 | Dependencia | Dónde | Por qué |
 |---|---|---|
@@ -159,7 +159,7 @@ Ningún ADR enumera las dependencias de la app. Propuesta aplicada de forma prov
 
 ### 3.1 Origen, carga y navegación
 
-Propuesta aplicada de forma provisional ([Q106](../research/04-handoff-especificador.md#preguntas-abiertas), ADR-0033):
+Aceptado por el usuario ([Q106](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta el 2026-11-10; ADR-0033):
 - La PWA se **empaqueta** en el APK y Capacitor la sirve desde su origen local **`https://localhost`** (`androidScheme: "https"`, `hostname: "localhost"`, sin `server.url`). Se construye con `ng build --configuration android`, que fija `runtime: 'capacitor'`.
 - La PWA del APK llama a la API del servidor **vinculado** por URL absoluta: `shared/api` recibe la URL base de un `InjectionToken` (`API_BASE_URL`), que en el navegador es `''` (mismo origen, como hasta ahora) y en el APK la da la concha (`getShellConfig()`, §9). El servidor admite CORS para ese origen ([identity.md §14.2](identity.md#142-cors-para-el-origen-de-la-app)).
 - **`allowNavigation` vacío**: cualquier navegación del marco principal fuera de `https://localhost` (enlaces, `window.open`, descargas con ticket) la abre el **navegador del sistema**, nunca el WebView. Así las descargas de E5 (tickets `attachment` de un solo uso, [storage.md §12.4](storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga)) se completan en el navegador y quedan en su carpeta de descargas.
@@ -197,7 +197,7 @@ Decisión del usuario U1 (2026-11-10, revisión del PR #16; [ADR-0034](../adr/00
 - **Primera vez**: la PWA muestra «Conectar con tu servidor» y llama a `configureServer({url, altUrl?})`. El plugin valida `https` (o `http` solo a *loopback* en compilaciones de depuración), sin credenciales ni fragmento (si no, `invalid_server_url`); comprueba que responde `/.well-known/openid-configuration` (si no, `server_not_reachable`) y muestra una **confirmación nativa** con el host. Lo implementa el issue 0246 (auditoría de coherencia, 2026-11-24, I5). Las URL se guardan en el estado del plugin (no son secretas) y la concha recarga la PWA con la CSP nueva.
 - Cambiar de servidor con un Dispositivo vinculado exige desvincular antes (§8.5): el plugin lo rechaza con `server_change_requires_unlink`.
 - **Varias URL** (ADR-0018): la principal y una alternativa. El motor prueba la principal y, ante error de red (no HTTP), la alternativa, como E6. La PWA usa la que respondió al arrancar **(decisión local)**.
-- **Certificados** ([Q107](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada): `network_security_config.xml` confía en las CA del **sistema** y en las **instaladas por el usuario** (`<certificates src="user"/>`), con `cleartextTrafficPermitted="false"`. Así el perfil LAN con CA propia (mkcert) funciona instalando la CA en Ajustes de Android. No hay forma de desactivar la validación ni de aceptar errores TLS en el WebView (`onReceivedSslError` siempre cancela). Las compilaciones de depuración añaden en `<debug-overrides>` la CA de pruebas de la CI (§16).
+- **Certificados** ([Q107](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta el 2026-11-10): `network_security_config.xml` confía en las CA del **sistema** y en las **instaladas por el usuario** (`<certificates src="user"/>`), con `cleartextTrafficPermitted="false"`. Así el perfil LAN con CA propia (mkcert) funciona instalando la CA en Ajustes de Android. No hay forma de desactivar la validación ni de aceptar errores TLS en el WebView (`onReceivedSslError` siempre cancela). Las compilaciones de depuración añaden en `<debug-overrides>` la CA de pruebas de la CI (§16).
 
 ### 3.5 Puente: quién puede llamar al plugin
 
@@ -593,11 +593,11 @@ Authorization, Storage, Ingest y Settings no cambian: el Dispositivo Android es 
 
 ## 18. Preguntas abiertas y dependencias
 
-| Pregunta | Propuesta aplicada (provisional) |
+| Pregunta | Resolución |
 |---|---|
-| [Q105](../research/04-handoff-especificador.md#preguntas-abiertas) | Dependencias de la app: Capacitor 8, WorkManager, OkHttp, `androidx.webkit`, `kotlinx-coroutines-core` y `org.json:json` en `:engine` (estas dos, decisión del usuario U4) y las de test (JUnit, Robolectric, AndroidX Test, UI Automator, `mockwebserver`); sin Room, kotlinx.serialization, Moshi, cliente tus de terceros, AppAuth, plugins oficiales de Capacitor ni `androidx.browser` (§2.5; 0224, 0226, 0231, 0245) |
-| [Q106](../research/04-handoff-especificador.md#preguntas-abiertas) | **Inicio de sesión resuelto** por el usuario (U1, [ADR-0034](../adr/0034-inicio-de-sesion-de-la-app-android-en-un-webview-aislado-sin-puente.md)). Sigue abierto solo el origen: PWA empaquetada en `https://localhost` con CORS solo para ese origen y solo con `Authorization` o ticket de contenido (§3.1; 0223, 0244) |
-| [Q107](../research/04-handoff-especificador.md#preguntas-abiertas) | Confiar en las CA del sistema y del usuario; sin texto en claro ni excepciones TLS (§3.4; 0244) |
+| [Q105](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (2026-11-10, PR #17): dependencias de la app: Capacitor 8, WorkManager, OkHttp, `androidx.webkit`, `kotlinx-coroutines-core` y `org.json:json` en `:engine` (estas dos, decisión del usuario U4) y las de test (JUnit, Robolectric, AndroidX Test, UI Automator, `mockwebserver`); sin Room, kotlinx.serialization, Moshi, cliente tus de terceros, AppAuth, plugins oficiales de Capacitor ni `androidx.browser` (§2.5; 0224, 0226, 0231, 0245) |
+| [Q106](../research/04-handoff-especificador.md#preguntas-abiertas) | **Inicio de sesión resuelto** por el usuario (U1, [ADR-0034](../adr/0034-inicio-de-sesion-de-la-app-android-en-un-webview-aislado-sin-puente.md)). **Resuelta** (2026-11-10, PR #17) también el origen: PWA empaquetada en `https://localhost` con CORS solo para ese origen y solo con `Authorization` o ticket de contenido (§3.1; 0223, 0244) |
+| [Q107](../research/04-handoff-especificador.md#preguntas-abiertas) | **Resuelta** (2026-11-10, PR #17): confiar en las CA del sistema y del usuario; sin texto en claro ni excepciones TLS (§3.4; 0244) |
 
 Dependencias de otras épicas: E4 (protocolo), E1 (vinculación, gracia, revinculación y `force-relink`: 0028, 0034, 0135), E5 (formato de las rutas 0148, PWA 0152–0153, Jobs 0169–0171, `write` sobre el `File` existente 0145) y la **fase A de E6** (límite de subida 0179, versión del agente 0180, catálogo 0181, `unlink` 0182 y la API cerrada a las Sesiones `Device` 0217); la publicación del APK reutiliza la de los paquetes del agente (0209). El spike **S3** (0006) solo bloquea el ajuste de la estrategia y de las cifras del segundo plano (0258) y la lista de comprobación en el móvil real (0257); la mecánica (0242) se implementa antes con las cifras provisionales (revisión del PR #16, B4).
 

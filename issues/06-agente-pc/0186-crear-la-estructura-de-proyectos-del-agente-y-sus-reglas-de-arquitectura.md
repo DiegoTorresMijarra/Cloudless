@@ -62,7 +62,7 @@ Escenario: sin servicio de Windows
 | CI | Build y publicación de ambos RID |
 
 ## Notas de diseño
-- `Microsoft.Extensions.Hosting.Systemd` se mantiene (ADR-0011 y ADR-0031: `UseSystemd()` funciona con unidades de usuario).
+- `Microsoft.Extensions.Hosting.Systemd` se mantiene (ADR-0031, que sustituye a ADR-0011: `UseSystemd()` funciona con unidades de usuario).
 - El TFM de Windows solo lo tiene `Platform.Windows`; `DeviceCloud.Agent.Pc` usa varios TFM o compila condicionalmente según el RID (lo decide la implementación y lo anota en el PR).
 
 ## Definición de hecho

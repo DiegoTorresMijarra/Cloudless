@@ -65,7 +65,7 @@ Escenario: Invitación consumida o caducada
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Dominio | Tablas de casos de cada regla; tabla de verdad completa de `UserManagementPolicy`; propiedades (CsCheck o FsCheck) para el bloqueo y la normalización de `UserName` |
+| Dominio | Tablas de casos de cada regla; tabla de verdad completa de `UserManagementPolicy`; propiedades (CsCheck) para el bloqueo y la normalización de `UserName` |
 | Arquitectura | `DeviceCloud.Identity.Domain` no depende de tipos de EF Core, ASP.NET Core ni OpenIddict (regla de tipos de ArchUnitNET) |
 
 ## Notas de diseño

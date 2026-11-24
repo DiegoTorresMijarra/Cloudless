@@ -4,7 +4,7 @@ titulo: Gestionar Jobs de backup desde una sesión interactiva
 epica: E4 Ingesta y protocolo de backup
 tipo: feature
 tamaño: M
-adrs: [ADR-0007, ADR-0011, ADR-0013, ADR-0023, ADR-0025]
+adrs: [ADR-0007, ADR-0011, ADR-0031, ADR-0013, ADR-0023, ADR-0025]
 depende_de: [0054, 0078, 0103, 0106]
 estado: pendiente
 ---

@@ -74,6 +74,7 @@ Escenario: fichero o raíz
 
 ## Notas de diseño
 - Cortar nunca concede acceso por ACL (authorization.md §5.3); por eso no hay restricción de «afecta a sí mismo».
+- **Nota de cambio (E5, [Q90](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta el 2026-11-07; propagada en la auditoría de coherencia del 2026-11-24)**: en «cortar la herencia deja fuera las ACEs de los ancestros», «la marca viaja al mover la carpeta» y en el `403 node_action_denied` de `GET /api/nodes/{id}` que sufre «pablo» tras cortar, pasa a `404 node_not_found` porque pierde el `read`. Los `403 share_exceeds_own_permissions` y «permiso denegado sin share» (con `read`) no cambian; sin `read`, `PUT …/acl/inheritance` responde `404 node_not_found`. Lo actualiza el issue [0139](../05-pwa/0139-filtrar-listados-y-recortar-migas-por-permiso-de-lectura.md) en el mismo PR de E5; hasta entonces este issue conserva el `403` de su etapa. Con `read`, el `403` no cambia.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

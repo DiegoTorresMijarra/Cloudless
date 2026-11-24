@@ -4,7 +4,7 @@ titulo: Gestionar los Jobs de un Dispositivo desde la PWA
 epica: E5 PWA
 tipo: feature
 tamaño: M
-adrs: [ADR-0013, ADR-0010, ADR-0011, ADR-0027]
+adrs: [ADR-0013, ADR-0010, ADR-0011, ADR-0031, ADR-0027]
 depende_de: [0037, 0127, 0148, 0155]
 estado: pendiente
 ---

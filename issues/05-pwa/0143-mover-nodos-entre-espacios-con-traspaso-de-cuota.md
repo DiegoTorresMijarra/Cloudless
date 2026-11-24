@@ -22,6 +22,7 @@ Decisión del usuario sobre [Q38](../../docs/research/04-handoff-especificador.m
 - Regla 2 con la **decisión del usuario D4 (2026-11-07)**: tampoco se mueve nada desde otro Espacio hacia dentro de un `DeviceRoot` (`409 device_root_cross_space_move`).
 - **Regla 3 repetida bajo el bloqueo** (revisión del PR #12, B4): en el nivel 2 (filas `Space` con `FOR SHARE`, que se serializan con el cambio de propietario) se releen los dos propietarios y se repite la regla 3 con las bases de las decisiones de `move` y `delete`.
 - Revalidación del `SpaceId` tras bloquear (storage.md §12.11) en los dos Espacios, con la infraestructura de [0178](0178-revalidar-el-spaceid-tras-bloquear-y-el-bloqueo-de-arbol.md). El requisito de leer el `SpaceId` después de bloquear en el resto de Storage, que antes estaba aquí, pasa a 0178 (revisión del PR #12, B5 y N8).
+- **Actualizar los escenarios de E2**: [0041](../02-almacenamiento/0041-modelar-el-dominio-del-arbol-de-espacios-y-nodos.md) (el dominio falla siempre con `cross_space_move_not_supported`) y [0053](../02-almacenamiento/0053-mover-y-renombrar-nodos-de-forma-atomica.md) (el escenario de mover entre Espacios y el de `DeviceRoot` movido a la raíz de otro Espacio) dejan de esperar ese error. Actualiza esos tests en el mismo PR y dilo en la descripción.
 
 ## Fuera de alcance
 - `NodeAcl.SpaceId` y limpieza de la ACL (0144). Intercalados de concurrencia completos (0173). Pantalla (0155).
@@ -102,6 +103,7 @@ Escenario: auditoría en los dos Espacios
 
 ## Notas de diseño
 - **Orden**: se implementa **después de [0178](0178-revalidar-el-spaceid-tras-bloquear-y-el-bloqueo-de-arbol.md)** (fase B de `implementacion-local-e5.md`). 0178 se creó en la revisión del PR #12 con el número siguiente libre y no figura en `depende_de` porque las dependencias declaradas solo apuntan a números menores.
+- **Cambio de contrato de E2** (auditoría de coherencia, 2026-11-24, I16): `409 cross_space_move_not_supported` desaparece del contrato de `PATCH /api/nodes/{id}` ([storage.md §12.1](../../docs/modules/storage.md#121-mover-nodos-entre-espacios-q38)). Los escenarios de 0041 y 0053 que lo esperan los actualiza este issue; hasta entonces conservan el error de su etapa. El `DeviceRoot` movido a la raíz de otro Espacio pasa a `409 device_root_cross_space_move`.
 - La cuota se comprueba también para el superadmin (decisión local, storage.md §12.1).
 - Ninguna reserva de backup se mueve: las Ejecuciones escriben bajo `DeviceRoot`, que no cambian de Espacio.
 

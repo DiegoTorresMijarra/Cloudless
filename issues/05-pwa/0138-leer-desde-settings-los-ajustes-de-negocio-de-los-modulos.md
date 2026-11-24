@@ -57,7 +57,7 @@ Escenario: permiso denegado, un admin no cambia la política de bloqueo
 | Arquitectura | Solo las `Infrastructure` de los módulos referencian `Settings.Contracts` |
 
 ## Notas de diseño
-- El catálogo exacto es una propuesta pendiente de [Q91](../../docs/research/04-handoff-especificador.md#preguntas-abiertas); añadir o quitar un ajuste solo cambia la contribución del módulo.
+- El catálogo exacto está confirmado por el usuario ([Q91](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta el 2026-11-07); añadir o quitar un ajuste solo cambia la contribución del módulo.
 - Bajar un límite no corta operaciones en curso (settings.md §2).
 
 ## Definición de hecho

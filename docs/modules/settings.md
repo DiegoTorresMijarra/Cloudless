@@ -259,13 +259,13 @@ La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado 
 
 ## 15. Ampliaciones de E10
 
-> **Ampliado por E10** (2026-11-23; issue [0361](../../issues/10-export-disco/0361-registrar-editar-y-dar-de-baja-destinos-del-servidor.md)). Decisión del usuario: la papelera del disco se purga a los **30 días, configurable por disco**, y la verificación por defecto relee el **1 % (mínimo 100 ficheros)**; el atraso del export programado es una propuesta local. Los valores por defecto son **ajustes de negocio** ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md)) que se copian a cada Destino al crearlo; después se editan por Destino ([replication.md §13](replication.md#13-ajustes)).
+> **Ampliado por E10** (2026-11-23; issue [0361](../../issues/10-export-disco/0361-registrar-editar-y-dar-de-baja-destinos-del-servidor.md)). Decisión del usuario: la papelera del disco se purga a los **30 días, configurable por disco**, y la verificación por defecto relee el **1 % (mínimo 100 ficheros)**; el atraso del export programado es una propuesta local. Los rangos admitidos de todas estas cifras son propuesta local. Los valores por defecto son **ajustes de negocio** ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md)) que se copian a cada Destino al crearlo; después se editan por Destino ([replication.md §13](replication.md#13-ajustes)).
 
 | Clave | Módulo | Tipo | Por defecto | Rango | Se aplica a |
 |---|---|---|---|---|---|
 | `Replication:Export:DefaultDiskTrashDays` | Replication | entero (días) | 30 | 0–3650 | Destinos que se crean después |
-| `Replication:Export:DefaultVerifySamplePercent` | Replication | porcentaje decimal | 1 (**propuesta local**) | 0,1–100 | Igual |
-| `Replication:Export:DefaultVerifyMinFiles` | Replication | entero | 100 (**propuesta local**) | 1–100 000 | Igual |
+| `Replication:Export:DefaultVerifySamplePercent` | Replication | porcentaje decimal | 1 (**decisión del usuario**) | 0,1–100 (propuesta local) | Igual |
+| `Replication:Export:DefaultVerifyMinFiles` | Replication | entero | 100 (**decisión del usuario**) | 1–100 000 (propuesta local) | Igual |
 | `Replication:Export:DefaultOverdueAfterDays` | Replication | entero (días) | 7 (**propuesta local**) | 1–365 | Igual |
 | `Replication:Export:DiskLowFreePercent` | Replication | porcentaje | 10 (**propuesta local**) | 1–50 | La siguiente comprobación de cualquier Destino |
 
@@ -275,7 +275,7 @@ La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado 
 
 ## 16. Ampliaciones de E11
 
-> **Ampliado por E11** (2026-11-23; issues [0402](../../issues/11-replica/0402-extraer-la-politica-de-destinos-salientes-a-una-biblioteca-comun.md), [0412](../../issues/11-replica/0412-dar-de-alta-destinos-s3-con-el-kit-y-el-test-de-conexion.md) y [0420](../../issues/11-replica/0420-retener-en-el-gc-los-blobs-purgados-antes-de-replicarse.md)). Decisiones del usuario: papelera remota de **30 días** configurable por Destino, retención de **14 días** y pauta **diaria** por defecto. Los demás valores son **propuesta local**. Los valores por defecto se copian al Destino o al vínculo al crearlos ([replication.md §18.21](replication.md#1821-ajustes)).
+> **Ampliado por E11** (2026-11-23; issues [0402](../../issues/11-replica/0402-extraer-la-politica-de-destinos-salientes-a-una-biblioteca-comun.md), [0412](../../issues/11-replica/0412-dar-de-alta-destinos-s3-con-el-kit-y-el-test-de-conexion.md) y [0420](../../issues/11-replica/0420-retener-en-el-gc-los-blobs-purgados-antes-de-replicarse.md)). Decisiones del usuario: papelera remota de **30 días** configurable por Destino, retención de **14 días** y pauta **diaria** por defecto (las cifras de 30 y 14 días son **decisión del usuario**; sus rangos, propuesta local). Los demás valores son **propuesta local**. Los valores por defecto se copian al Destino o al vínculo al crearlos ([replication.md §18.21](replication.md#1821-ajustes)).
 
 | Clave | Módulo | Tipo | Por defecto | Rango | Se aplica a |
 |---|---|---|---|---|---|

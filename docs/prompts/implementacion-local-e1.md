@@ -105,7 +105,7 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
   - el limitador de peticiones de ASP.NET Core, `RandomNumberGenerator`, `SHA256`, `CertificateRequest` y `X509CertificateLoader` de la plataforma;
   - Testcontainers, ArchUnitNET, xUnit y Playwright, que ya están o llegan con E0.
 
-  Para los tests de propiedades (0016 pide CsCheck o FsCheck y 0026 un test de propiedades), usa **CsCheck** (aprobada por el usuario el 2026-11-23), solo en los proyectos de test y con su versión en el CPM.
+  Para los tests de propiedades (0016 y 0026 piden tests de propiedades), usa **CsCheck** (aprobada por el usuario el 2026-11-23), solo en los proyectos de test y con su versión en el CPM.
 - No implementes nada de otras épicas ni ampliaciones posteriores de Identity (identity.md §12–§18): ni la concesión de cliente, `dc.mcp`, los Tokens de IA limitados a `/mcp`, los clientes confidenciales ni la reautenticación (E8), ni los avisos (E5, E9), ni `unlink` (E6), ni el cliente `devicecloud-android` (E7), ni el volcado o `keyring reset` (E10, E11). Las notas «Cambio de E8» y «Cambio de Q118» de 0030, 0032, 0037 y 0038 dicen qué issue de E8 lo hace; aquí se implementa lo que dicen sus escenarios.
 - No implementes `AdminAssignment`, grupos, ACL ni la validación de `token.issue` por Nodo en la emisión de Tokens (E3: 0080, 0088). No crees el proyecto `tests/Contracts` (lo crea 0001).
 

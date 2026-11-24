@@ -15,7 +15,7 @@ ADR-0007 avisa de que hay que cuidar el rendimiento en árboles grandes. Decisi�
 ## Alcance
 - `IAuthorizationQueries.AuthorizeManyAsync` (interfaz de 0086) con implementación real: comparte grupos, asignación y caché, y lee los ancestros de todos los Nodos con una sola llamada a `IStorageQueries.GetAncestorIdsManyAsync` (método nuevo y aditivo en `Storage.Contracts`, implementado en Storage) y la ACL con una sola consulta.
 - Banco de pruebas en `tests/Integration` con el rasgo `Category=Performance`. **Criterio para la implementación**: estos tests se **omiten** (skip) salvo que exista la variable de entorno `DC_RUN_PERFORMANCE=1`, porque la CI actual ejecuta `tests/Integration` sin filtro y no se edita `ci.yml` aquí. En local: `DC_RUN_PERFORMANCE=1 dotnet test tests/Integration --filter Category=Performance`. Datos: Espacio con 100 000 Nodos, profundidad 128, 10 000 ACEs y 50 grupos.
-- Objetivos iniciales (decisión local): `AuthorizeAsync` p95 ≤ 10 ms; `AuthorizeManyAsync` de 500 hijos p95 ≤ 100 ms; número de consultas SQL por evaluación sin caché ≤ 6.
+- Objetivos de [Q56](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (**decisión del usuario**): `AuthorizeAsync` p95 ≤ 10 ms; `AuthorizeManyAsync` de 500 hijos p95 ≤ 100 ms. Número de consultas SQL por evaluación sin caché ≤ 6 (decisión local).
 - Informe con las mediciones en el PR y en la fila de Q56.
 
 ## Fuera de alcance

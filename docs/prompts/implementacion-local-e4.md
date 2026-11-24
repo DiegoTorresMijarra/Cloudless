@@ -56,7 +56,7 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 ## Límites
 
 - **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella.
-- No cambies el stack ni añadas dependencias NuGet o npm que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. `tusdotnet` es la biblioteca de ADR-0012 y del spike 0005 (usa la versión que fijó 0005). El limitador de peticiones es el de ASP.NET Core. El cron simple y el cliente tus de pruebas se escriben sin bibliotecas. Para los tests de propiedades, la biblioteca que ya use 0064 (CsCheck o FsCheck).
+- No cambies el stack ni añadas dependencias NuGet o npm que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. `tusdotnet` es la biblioteca de ADR-0012 y del spike 0005 (usa la versión que fijó 0005). El limitador de peticiones es el de ASP.NET Core. El cron simple y el cliente tus de pruebas se escriben sin bibliotecas. Para los tests de propiedades, **CsCheck** (aprobada por el usuario el 2026-11-23, la de 0064).
 - No implementes `IDeviceReachContributor`: E4 decidió que no hace falta (backup.md §2.2).
 - No implementes `DeviceCloud.Client` ni nada de los agentes (E6, E7), ni pantallas (E5).
 

@@ -131,7 +131,7 @@ El motor de backup (escaneo, índice SQLite, hashing, subida tus) vive **en Kotl
 - Empaquetado: MSI/winget en Windows; `.deb`/`.rpm` o binario + unidad systemd en Linux.
 - Configuración desde la PWA: el agente consulta su configuración al servidor (pull), no expone puertos.
 
-→ [ADR-0011](../adr/0011-agente-pc-worker-service.md)
+→ [ADR-0011](../adr/0011-agente-pc-worker-service.md) (sustituido por [ADR-0031](../adr/0031-agente-pc-como-proceso-del-usuario.md), 2026-11-24)
 
 ---
 

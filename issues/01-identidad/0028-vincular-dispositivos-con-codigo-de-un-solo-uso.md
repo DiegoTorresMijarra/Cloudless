@@ -4,13 +4,13 @@ titulo: Vincular Dispositivos con un código de un solo uso generado en la PWA
 epica: E1 Identidad
 tipo: feature
 tamaño: M
-adrs: [ADR-0008, ADR-0010, ADR-0011, ADR-0018]
+adrs: [ADR-0008, ADR-0010, ADR-0011, ADR-0031, ADR-0018]
 depende_de: [0023, 0025]
 estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: un usuario autenticado genera en la PWA un código corto de un solo uso que caduca en pocos minutos; el Dispositivo lo canjea una vez por una credencial con refresh token rotatorio y hereda al usuario que lo vinculó. ADR-0010 y ADR-0011 prevén este código para la app Android y el agente PC. Ver [identity.md §6.6](../../docs/modules/identity.md#66-vinculación-de-dispositivos).
+Decisión del usuario: un usuario autenticado genera en la PWA un código corto de un solo uso que caduca en pocos minutos; el Dispositivo lo canjea una vez por una credencial con refresh token rotatorio y hereda al usuario que lo vinculó. ADR-0010 y ADR-0011 (sustituido por ADR-0031, que lo mantiene) prevén este código para la app Android y el agente PC. Ver [identity.md §6.6](../../docs/modules/identity.md#66-vinculación-de-dispositivos).
 
 ## Alcance
 - `IssueDeviceLinkCode` y `POST /api/devices/link-codes` (solo Sesión interactiva): código de 8 símbolos Crockford base32 (`XXXX-XXXX`), `DeviceLinkCodeLifetime`, solo hash guardado, uno vigente por usuario.

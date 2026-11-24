@@ -98,7 +98,7 @@ Escenario: reemplazo de una Versión de otro autor
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Dominio | Propiedades (CsCheck o FsCheck): la Versión actual no depende del orden de llegada; la retención nunca devuelve la actual, deja como mucho `MaxVersions` no actuales y ninguna sustituida hace más de `MaxAgeDays`; el uso nunca supera la cuota tras un "cabe". Tablas de casos de herencia de la política y de `PolicyChange` |
+| Dominio | Propiedades (CsCheck): la Versión actual no depende del orden de llegada; la retención nunca devuelve la actual, deja como mucho `MaxVersions` no actuales y ninguna sustituida hace más de `MaxAgeDays`; el uso nunca supera la cuota tras un "cabe". Tablas de casos de herencia de la política y de `PolicyChange` |
 
 ## Notas de diseño
 - La edad de retención se cuenta desde `SupersededAt` (decisión del usuario en [Q40](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; ADR-0021 aceptado).

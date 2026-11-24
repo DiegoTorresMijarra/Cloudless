@@ -16,7 +16,7 @@ Decisión del usuario: MCP con las mismas reglas que E10 tras Q128: consultar y 
 - Visibilidad por vínculo (§15.1): dueño superadmin; raíz en el alcance y legible sin bases (`AuthorizeManyAsUserAsync`); nunca servidor completo ni `Detached`; un Destino `ReadOnly` no es visible.
 - Las tools de E10 ya solo aceptan `LocalDisk` (0434); este issue añade sus escenarios con Destinos S3.
 - Tools `list_replicas` y `run_replica` con sus anotaciones; `list_export_runs` y `get_export_run` aceptan Ejecuciones de réplica de vínculos visibles.
-- `run_replica` con `requestedVia = Mcp` y el contexto de auditoría; `manual_run_required` si el vínculo lo exige; cuenta en el límite de escritura de §8 de MCP.
+- `run_replica` con `requestedVia = Mcp` y el contexto de auditoría; `manual_run_required` si el vínculo lo exige; es de **clase cara** (`Mcp:RateLimit:ExpensiveCallsPerMinute`, mcp.md §8).
 - Nada de credenciales, prefijo, contenedor ni kit en las respuestas.
 
 ## Fuera de alcance
@@ -60,6 +60,11 @@ Escenario: tras reconectar
   Dado un vínculo con ManualRunRequired
   Cuando la IA llama a run_replica
   Entonces manual_run_required
+
+Escenario: clase cara
+  Dado una credencial que ya hizo 20 llamadas caras en el último minuto
+  Cuando llama a run_replica
+  Entonces rate_limited con retryAfterSeconds
 ```
 
 ## Tests requeridos

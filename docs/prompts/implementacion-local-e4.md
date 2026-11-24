@@ -8,7 +8,7 @@ Vamos a **implementar** la épica **E4 Ingesta y protocolo de backup** de Device
 
 ## Objetivo
 
-Implementar los issues de `issues/04-ingesta-backup/` (0100–0133) siguiendo `docs/modules/backup.md`, `docs/modules/ingest.md` y `docs/modules/protocolo-backup.md`: reserva de cuota en Storage, Jobs con pauta que ejecuta el agente, Ejecuciones, plan por lotes con cierre y reserva, Versiones de `link` con prueba de posesión, subidas tus con verificación del hash, borrados propagados y masivos, corte por Dispositivo, trabajos periódicos, límites, consultas para la PWA y los tests de propiedades, concurrencia y extremo a extremo. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde.
+Implementar los issues de `issues/04-ingesta-backup/` (0100–0134) siguiendo `docs/modules/backup.md`, `docs/modules/ingest.md` y `docs/modules/protocolo-backup.md`: reserva de cuota en Storage, Jobs con pauta que ejecuta el agente, Ejecuciones, plan por lotes con cierre y reserva, Versiones de `link` con prueba de posesión, subidas tus con verificación del hash, borrados propagados y masivos, corte por Dispositivo, trabajos periódicos, límites, consultas para la PWA y los tests de propiedades, concurrencia y extremo a extremo. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde.
 
 ## Antes de escribir código
 
@@ -104,6 +104,6 @@ Resueltas el 2026-11-06 (PR #10). Los issues ya recogen cada decisión:
 | ~~Q81~~ (arquitectura §5.5b) | Ya describe el plan con reserva y el `507` previo; no cambia la implementación |
 | ~~Q82~~ (actividad y `MaxRunDuration`; cancelación por el superadmin) | Solo el progreso cuenta y `MaxRunDuration` = 7 días (0123). **Nuevo**: el `superadmin` en Sesión `Pwa` cancela cualquier Ejecución (`cancelled_by_superadmin`, auditoría `backup.run.cancelled_by_superadmin`, 0127); el propietario del Espacio no |
 | ~~Q70~~ (superadmin solo en `Pwa`, [ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)) | Afecta a 0109: la autorización con la semántica del Dispositivo tampoco usa la base `Superadmin` (la aplica 0078, prerrequisito de la fase B) |
-| ~~Q69~~ (forzar `RelinkRequired`) | No afecta a E4: un Dispositivo forzado a `relink_required` se trata como cualquier otro (0122) |
+| ~~Q69~~ (forzar `RelinkRequired`) | Afecta a E4 de forma indirecta: un Dispositivo forzado a `relink_required` se trata como cualquier otro (0122), y tras revincular, 0122 pasa a `Failed` (`device_relink_required`) las Ejecuciones activas anteriores a la revinculación (`StartedAt < RelinkedAt`, `GetDeviceSummaryAsync`); el resto de E4 no cambia |
 
 Las preguntas que tocan E4 están resueltas hasta la Q84; las que se abran después estarán en la tabla del handoff. Si al implementar ves un problema, pregúntame antes de desviarte.

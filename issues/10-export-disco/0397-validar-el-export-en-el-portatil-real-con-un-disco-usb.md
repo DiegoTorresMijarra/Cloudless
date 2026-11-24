@@ -13,8 +13,9 @@ estado: pendiente
 Lo que la nube no puede probar: disco USB real en el servidor (S4) y en un PC. **Lo ejecuta el usuario**; el agente prepara la lista de comprobación en `docs/setup/disco-externo.md` (que crea 0008) y `docs/setup/recuperacion-desde-export.md` (0373).
 
 ## Alcance
-1. Servidor: conectar un USB exFAT y otro ext4, registrarlos, export completo con volcado «al conectar», extraer a mitad, reconectar, disco casi lleno, marcador copiado a un tercer USB.
-2. PC Windows y Linux: registrar un USB, export programado, extraer a mitad, nombres hostiles, abrir el disco en el otro sistema operativo.
+1. Servidor: conectar un USB exFAT y otro ext4, registrarlos, export completo con volcado y disparo manual o programado, extraer a mitad, reconectar, disco casi lleno, marcador copiado a un tercer USB.
+   - **«Al conectar» en el servidor (U3)**: solo se prueba si 0008 confirmó que el contenedor obtiene el `fsUuid` del USB. Si no lo obtiene, no hay disparo «al conectar» en el servidor (`invalid_profile` con `on_connect_requires_fs_uuid`, replication.md §9.1) y se comprueba justamente eso: registrar con `OnConnect` es rechazado y el USB sigue funcionando con disparo manual o programado. Se anota el resultado en la tabla.
+2. PC Windows y Linux (aquí el agente sí ve el UUID del volumen, así que «al conectar» se prueba): registrar un USB, export programado, extraer a mitad, nombres hostiles, abrir el disco en el otro sistema operativo.
 3. Reconstrucción: servidor nuevo en otra máquina (o una carpeta limpia) desde el USB con volcado.
 4. Rellenar la tabla de resultados (tiempos, velocidad, uso de CPU de los backups durante un export grande) y abrir preguntas en el handoff si algo no cuadra.
 

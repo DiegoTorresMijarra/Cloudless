@@ -1,6 +1,6 @@
 ---
 id: 0385
-titulo: Configurar Destinos del PC y del servidor por aprobación con la tool configure_replication
+titulo: Configurar Destinos de export LocalDisk del PC y del servidor por aprobación con la tool configure_replication
 epica: E10 Export a disco externo
 tipo: feature
 tamaño: M

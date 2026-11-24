@@ -233,11 +233,11 @@ Decisión del usuario: la creación lleva el `uploadId` de la entrada; el servid
 
 ### 6.3 Transferencia y reanudación
 1. `PATCH /uploads/{tusId}` con `Upload-Offset` y `Content-Type: application/offset+octet-stream`. Un cuerpo de más de `MaxPatchBytes` (64 MiB) se rechaza (`413 patch_too_large`) antes de leerlo si `Content-Length` lo declara, y se corta al superarlo si no.
-2. Puerta de concurrencia: como mucho `MaxConcurrentPatchesPerDevice` (4) `PATCH` en curso por Dispositivo (`429 too_many_uploads` con `Retry-After: 1`). Es la regla de «4 subidas simultáneas por Dispositivo» (decisión del usuario) **(medida sobre los `PATCH` en curso: decisión local)**.
+2. Puerta de concurrencia: como mucho `MaxConcurrentPatchesPerDevice` (4) `PATCH` en curso por Dispositivo (`429 too_many_uploads` con `Retry-After: 1`). Es la regla de «4 subidas simultáneas por Dispositivo» (cifra del brief de E4; propuesta local) **(medida sobre los `PATCH` en curso: decisión local)**.
 3. Comprueba que el volumen sigue teniendo al menos `StagingMinFreeBytes` libres (otro proceso del host podría haberlo llenado; `503 staging_full`).
 4. `AppendAsync(key, offset, cuerpo, min(MaxPatchBytes, Size − offset))`. Si la longitud real no es el `Upload-Offset` del cliente, `409` (tus). Si la conexión se corta, lo escrito se conserva y el agente lo descubre con `HEAD`.
 5. Transacción corta: `Offset` y, si el `PATCH` escribió bytes, `LastActivityAt` (un `PATCH` vacío o un `HEAD` no cuentan como progreso, [Q82](../research/04-handoff-especificador.md#preguntas-abiertas)). Si `Offset = Size` → `Received` y finalización (§6.4) en la misma petición.
-6. Como mucho una vez por `ReservationExtendInterval` (15 min, **propuesta local**) por Ejecución, prorroga la reserva de cuota (`ExtendQuotaReservationAsync`), para que una subida larga sin peticiones de Backup no la deje caducar.
+6. Prorroga la reserva de cuota (`ExtendQuotaReservationAsync`) con la **regla única** de [backup.md §6.12](backup.md#612-trabajos-periódicos) (solo si le queda menos de la mitad de `RunInactivityTimeout + ReservationExpiryMargin` y como mucho una vez por `ReservationExtendInterval`, 15 min, **propuesta local**, por Ejecución), para que una subida larga sin peticiones de Backup no la deje caducar.
 
 ### 6.4 Finalización
 Decisión del usuario: el servidor recalcula el SHA-256; si no coincide, descarta el staging, la entrada queda `hash_mismatch` (tus 460) y el agente vuelve a calcular el hash y la reenvía; la Versión se crea **al completar cada subida** (hash → `StoreBlobAsync` → `CommitVersionAsync`); una Ejecución cortada conserva lo ya subido.
@@ -294,8 +294,10 @@ La finalización se ejecuta con un `CancellationToken` del servidor, no con el d
 |---|---|---|
 | `UploadCommitted` | UploadId, CorrelationId, GrantKey, Result{Created, Unchanged, Superseded}, VersionId?, NodeId, Size | Backup (entrada y contadores) |
 | `UploadFailed` | UploadId, CorrelationId, GrantKey, Code{hash_mismatch, quota_exceeded, name_conflict, node_in_trash, denied, size_mismatch, device_not_active, finalize_timeout} | Backup |
+| `StagingCapacityLow` (E9, §13) | TotalBytes, FreeBytes, CommittedBytes, At | E9 (`system.disk_low`, a los superadmins) |
+| `IngestMaintenanceFailed` (E9, §13) | Kind, RunId, FailedAt, ErrorCode (código estable, sin rutas del staging) | E9 (`system.maintenance_failed`) |
 
-Tras el commit, sin outbox (Q36). Si se pierden, Backup consulta `IIngestQueries` al completar la Ejecución y en su reconciliación.
+**No hay evento `UploadExpired`**: una subida caducada es una `Upload` en `Cancelled` con `CancelReason = grant_expired` (§6.7, N8) o `server_restored` (paso de reinicio, orden 40), sin evento (las consulta Backup con `IIngestQueries`). Tras el commit, sin outbox (Q36). Si se pierden, Backup consulta `IIngestQueries` al completar la Ejecución y en su reconciliación.
 
 ### 7.4 Auditoría
 Constantes en `Ingest.Contracts` (`IngestAuditActions`). Nunca contenido ni rutas locales del Dispositivo.
@@ -317,11 +319,11 @@ Expuestos por `IIngestSettings` (sección `Ingest`), validados al arrancar.
 
 | Ajuste | Por defecto | Rango | Origen |
 |---|---|---|---|
-| `MaxFileBytes` | 10 GiB | 1 MiB–1 TiB | Usuario (propuesta local, a revisar con S3) |
-| `MaxPatchBytes` | 64 MiB | 1–512 MiB | Usuario (propuesta local, a revisar con S3) |
-| `UploadInactivityExpiry` | 24 h | 1 h–7 días | Usuario (propuesta local, a revisar con S3) |
-| `MaxConcurrentPatchesPerDevice` | 4 | 1–32 | Usuario (propuesta local, a revisar con S3) |
-| `StagingMinFreeBytes` | 5 GiB | 1–100 GiB | Usuario (propuesta local) |
+| `MaxFileBytes` | 10 GiB | 1 MiB–1 TiB | Propuesta local (cifra del brief de E4), a revisar con S3 |
+| `MaxPatchBytes` | 64 MiB | 1–512 MiB | Propuesta local (cifra del brief de E4), a revisar con S3 |
+| `UploadInactivityExpiry` | 24 h | 1 h–7 días | Propuesta local (cifra del brief de E4), a revisar con S3 |
+| `MaxConcurrentPatchesPerDevice` | 4 | 1–32 | Propuesta local (cifra del brief de E4), a revisar con S3 |
+| `StagingMinFreeBytes` | 5 GiB | 1–100 GiB | Propuesta local (cifra del brief de E4) |
 | `Staging:RootPath` | `/data/staging` | - | Decisión local. En el compose del servidor va en un volumen propio: lo añade 0105 si el servidor ya está en el compose (issue 0012) o 0012 si se hace después |
 | `MaxOpenUploadsPerDevice` | 8 | 1–64 | Usuario ([Q77](../research/04-handoff-especificador.md#preguntas-abiertas); propuesta local a revisar con S3) |
 | `MaxStagedBytesPerDevice` | 20 GiB | 1 GiB–1 TiB | Usuario ([Q77](../research/04-handoff-especificador.md#preguntas-abiertas); propuesta local a revisar con S3) |
@@ -482,4 +484,4 @@ Parte de Ingest del panel de salud del superadmin ([backup.md §14.2](backup.md#
 > **Ampliado por E10** (2026-11-23; issue [0398](../../issues/10-export-disco/0398-reiniciar-backup-ingest-notifications-replication-y-storage-tras-restaurar.md)). Solo la reconstrucción del servidor ([replication.md §8](replication.md#8-reconstrucción-del-servidor)); el resto de Ingest no cambia.
 - Ingest no tiene tablas con secretos: sus filas viajan en el volcado, pero el **staging no** (es un fichero temporal del servidor, no va al disco de export).
 - **Columnas permitidas** del catálogo ([ADR-0048](../adr/0048-columnas-permitidas-por-modulo-en-el-catalogo-de-secretos-del-volcado.md), (auditoría de coherencia, 2026-11-24; decisión del usuario D3); issue 0359): `Upload.GrantKey` (C2: `EntryId` de Backup y el intento), `Upload.StagingKey` (C3: nombre del fichero de staging, que no viaja) y `Upload.FinalizeToken` (C3: identificador interno del *lease*, que ningún cliente recibe; los pasos de reinicio caducan las subidas).
-- Paso de reinicio (orden 40): toda `Upload` no terminada pasa a caducada (`UploadExpired`, sin eventos uno a uno) y el staging del servidor nuevo empieza vacío; el agente vuelve a crear sus subidas desde 0 (`404` en el `HEAD` de tus, [cliente-dotnet.md §5](cliente-dotnet.md#5-cliente-tus)).
+- Paso de reinicio (orden 40): toda `Upload` no terminada pasa a `Cancelled` con `CancelReason = server_restored` (subida caducada, sin eventos uno a uno) y el staging del servidor nuevo empieza vacío; el agente vuelve a crear sus subidas desde 0 (`404` en el `HEAD` de tus, [cliente-dotnet.md §5](cliente-dotnet.md#5-cliente-tus)).

@@ -30,6 +30,21 @@ Escenario: intervalo
   Cuando el reloj de pruebas llega a las 11:00
   Entonces el Job vence una vez
 
+Escenario: sin red sigue con la última copia
+  Dado un Job leído y la red caída
+  Cuando vence el JobsPollInterval
+  Entonces el agente conserva la última JobCopy, sigue aplicando su pauta y reintenta la consulta con If-None-Match al volver la red
+
+Escenario: reconciliación semanal respeta las condiciones
+  Dado un Job cuya reconciliación (cada 7 días o FullVerifyRequired) vence con una condición «solo Wi-Fi» no cumplida
+  Cuando se evalúa la cola
+  Entonces la reconciliación no arranca hasta que se cumple la condición (a diferencia de runRequested, que las salta)
+
+Escenario: un Job a la vez y sin Ejecución duplicada
+  Dado dos Jobs vencidos y uno de ellos con una Ejecución ya abierta
+  Cuando DueJobQueue decide
+  Entonces lanza primero el de vencimiento más antiguo sin Ejecución abierta, uno a la vez, y no abre otra Ejecución para el Job que ya la tiene
+
 Escenario: cron con cambio de hora
   Dado un Job con cron "0 3 * * *" y timeZone "Europe/Madrid"
   Cuando se evalúa la noche del cambio de hora de octubre

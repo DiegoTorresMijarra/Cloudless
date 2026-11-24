@@ -4,8 +4,8 @@ titulo: Cubrir la auditoría de E10
 epica: E10 Export a disco externo
 tipo: test
 tamaño: S
-adrs: [ADR-0019, ADR-0007]
-depende_de: [0090, 0372, 0377, 0385]
+adrs: [ADR-0019, ADR-0007, ADR-0042]
+depende_de: [0090, 0372, 0377, 0385, 0398]
 estado: pendiente
 ---
 
@@ -13,7 +13,9 @@ estado: pendiente
 Decisión del usuario: auditoría de cada export. Catálogo en [replication.md §12.2](../../docs/modules/replication.md#122-catálogo-de-auditoría-replicationauditactions).
 
 ## Alcance
-- Test que recorre cada caso de uso y comprueba su entrada: `replication.target.*`, `replication.export.started`/`.finished`/`.cancelled`, `replication.export.content_read` (agregada), `replication.access.denied` (agregada), `replication.target.marker_mismatch`, `replication.restore.*`, `identity.restore.reset`, `approvals.restore.reset` y la reautenticación `export_dump`.
+- Test que recorre cada caso de uso y comprueba su entrada: `replication.target.*`, `replication.export.started`/`.finished`/`.cancelled`, `replication.export.content_read` (agregada), `replication.access.denied` (agregada), `replication.target.marker_mismatch`, `replication.restore.*`, `identity.restore.reset`, `approvals.restore.reset`, `backup.restore.reset`, `ingest.restore.reset`, `notifications.restore.reset`, `storage.restore.reset` y la reautenticación `export_dump`.
+- Cada paso de reinicio de 0398 deja su propia entrada (`<modulo>.restore.reset`, de 0398), también el de `--new-instance-id`, y el test las recorre una por una.
+- `marker_write_failed` en un registro (error síncrono, sin aviso) deja entrada de auditoría.
 - Contexto de auditoría (`approvalId`, `client`) en lo que se pide por MCP o aprobación.
 - Consulta de la auditoría por rol (0090): el admin ve las de sus Espacios y usuarios asignados; el superadmin, todas.
 - Ninguna entrada contiene rutas locales del PC, secretos ni contenido.
@@ -31,6 +33,14 @@ Escenario: descargas agregadas
   Cuando el agente descarga 500 ficheros en una Ejecución
   Entonces hay una sola entrada content_read con count = 500 por ventana
 
+Escenario: reinicio auditado paso a paso
+  Cuando se restaura con --new-instance-id
+  Entonces hay una entrada por cada paso de 0398 con sus recuentos
+
+Escenario: marcador no escribible
+  Cuando un registro termina con marker_write_failed
+  Entonces la entrada de auditoría existe y no hay aviso
+
 Escenario: permiso denegado, auditado
   Cuando un agente pide contenido fuera de su inventario
   Entonces se audita replication.access.denied
@@ -46,6 +56,7 @@ Escenario: error, sin rutas del PC
 | Integración | Catálogo completo con PostgreSQL |
 
 ## Notas de diseño
+- 0396 depende de 0398 (excepción de orden: 0396 tiene número menor), porque las entradas por paso las produce 0398.
 - Como las coberturas de auditoría de épicas anteriores (0216, 0298, 0344).
 
 ## Definición de hecho

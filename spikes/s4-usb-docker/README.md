@@ -31,8 +31,9 @@ Issues: `issues/00-spikes/0007-...` (parte que se ejecuta en la nube) y `issues/
    ls <ruta>/DeviceCloud-Export/                         # en el host: el fichero ya no está
    ```
    Repite tras desmontar y volver a montar el disco para confirmar que los cambios persisten en el propio disco (no solo en caché).
-5. Repite el resto de pruebas de `results-template.md` y rellénala.
-6. Pasa el procedimiento final a la documentación de despliegue y deja `deploy/docker-compose.yml` con el bloque de `rslave` activo (hoy comentado).
+5. **`fsUuid`** (sección «Identidad del sistema de ficheros» de `results-template.md`): con cada disco montado (exFAT, NTFS y ext4), anota su UUID con `blkid` en el host y mira si el contenedor lo obtiene de `/proc/self/mountinfo` o de `/dev/disk/by-uuid` montado en solo lectura. De esto depende que los Destinos del servidor tengan disparo «al conectar» (U3 de E10).
+6. Repite el resto de pruebas de `results-template.md` y rellénala.
+7. Pasa el procedimiento final a la documentación de despliegue y deja `deploy/docker-compose.yml` con el bloque de `rslave` activo (hoy comentado).
 
 Notas:
 - El montaje de `/media` en el contenedor es de **lectura y escritura**: según ADR-0019 el servidor escribe el export en el disco (`DeviceCloud-Export/...`, `.devicecloud/manifest.sqlite`, `.devicecloud/trash/`). Un montaje `ro` no sirve.

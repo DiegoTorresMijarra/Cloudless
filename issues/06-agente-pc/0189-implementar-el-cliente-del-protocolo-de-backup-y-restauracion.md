@@ -16,6 +16,7 @@ estado: pendiente
 - `IBackupProtocolClient`: protocolo, Jobs con `ETag` (`ConditionalResult` con `304`), abrir y leer Ejecuciones, lotes, cierre (`ClosePlanOutcome`: `Linking` con progreso, `Uploading`, `QuotaExceeded` con los ámbitos, `Incomplete` con `expected`/`received`), subidas pendientes (paginadas), `replan`, `complete`, `cancel`, estado y `finalize` de una subida.
 - `IRestoreClient`: raíces, listado paginado (con `includeTrash`, decisión del usuario U2, 2026-11-09), Versiones y contenido con `Range` (comprobando que el `ETag` no cambia al reanudar).
 - `IAgentReleaseClient`: catálogo.
+- Cabeceras y cubos de [cliente-dotnet.md §3](../../docs/modules/cliente-dotnet.md) para la restauración: `DeviceCloud-Protocol: 1` en `/api/backup/device/restore/*`; los listados y el catálogo de versiones cuentan en el cubo de `/api/backup/*` (60 por minuto) y el **contenido** en un cubo propio con `limits.restoreRequestsPerMinute` (600), con `429 too_many_downloads` respetando `Retry-After`.
 
 ## Fuera de alcance
 - tus (0190). Lógica del motor (0198, 0199) y de la restauración (0204).
@@ -46,6 +47,11 @@ Escenario: permiso denegado en la restauración
   Dado una Versión del "Móvil"
   Cuando el cliente del "Portátil" abre su contenido
   Entonces lanza ProtocolException con status 404 y code version_not_found
+
+Escenario: el contenido de la restauración usa su propio cubo
+  Dado el límite restoreRequestsPerMinute del servidor y un cliente con RateBudgetFraction
+  Cuando el agente descarga 100 contenidos seguidos y lista a la vez
+  Entonces las descargas gastan solo el cubo de contenido, los listados el de /api/backup/* y todas las peticiones llevan DeviceCloud-Protocol: 1
 
 Escenario: contenido reanudado
   Dado una descarga cortada en el byte 1000

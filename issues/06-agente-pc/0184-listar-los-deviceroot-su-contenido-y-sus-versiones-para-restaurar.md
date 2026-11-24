@@ -16,7 +16,7 @@ Restauración por CLI solo desde los `DeviceRoot` del propio Dispositivo ([ADR-0
 - DTOs `DeviceRootDto`, `RestoreListingRequest`, `RestoreListingResponse`, `RestoreEntryDto`, `RestoreVersionsResponse` y `RestoreVersionDto` en `DeviceCloud.Contracts.Backup.V1`.
 - Casos de uso `ListRestoreRoots`, `ListRestoreEntries` y `ListRestoreVersions` y sus endpoints `GET /api/backup/device/restore/roots`, `POST /api/backup/device/restore/listing` y `GET /api/backup/device/restore/files/{nodeId}/versions` (Sesión `Device`, cabecera de protocolo, límite de `/api/backup/*`).
 - Comprobación de que `rootNodeId` o el `File` están bajo un `DeviceRoot` **activo** del Dispositivo antes de llamar a `IStorageRestoreReads`; si no, `404` y `backup.access.denied` agregado.
-- Validación de `path` (segmentos con las reglas de E2, `400 invalid_path`), `at` (RFC 3339 no futura, `400 invalid_at`) y `limit` ≤ `RestoreListingPageMax`.
+- Validación de `path` (segmentos con las reglas de E2, `400 invalid_path`), `at` (RFC 3339 no futura, `400 invalid_at`) y `limit` ≤ `RestoreListingPageMax` (1000 por defecto, rango 100–1000: el protocolo fija `limit` ≤ 1000 y el ajuste no puede superarlo; un valor mayor impide arrancar).
 - `includeTrash` en el listado y en las Versiones: Nodos en la papelera que cuelgan de un `DeviceRoot` activo, marcados `trashed`, en solo lectura (decisión del usuario U2, 2026-11-09, revisión del PR #14; resuelve Q103).
 - `GET /api/backup/protocol` publica `restoreRequestsPerMinute` y `maxConcurrentRestoreDownloads` (aditivo).
 

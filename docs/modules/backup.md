@@ -135,6 +135,24 @@ Correspondencia con la [arquitectura §3](../research/03-arquitectura-propuesta.
 | `Cancelled` | La canceló el agente, el propietario del Dispositivo o el `superadmin` (Q82), se borró el Job, se revocó el Dispositivo o se desactivó el usuario | Sí |
 | `Abandoned` | Sin **progreso** durante `RunInactivityTimeout` (6 h, **propuesta local**), o abierta más de `MaxRunDuration` (7 días, decisión del usuario en [Q82](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) | Sí |
 
+**Catálogo cerrado de `EndReason`** (valores estables; es lo que muestran el informe, `BackupRunFailed` y los avisos de Notifications, que solo usan este catálogo):
+
+| `EndReason` | Estado | Cuándo | Dónde se detalla |
+|---|---|---|---|
+| `quota_exceeded` | `Failed` | La reserva no cabe al cerrar el plan (`507`) | §6.5 |
+| `space_deleting` | `Failed` | El Espacio de destino se está eliminando al cerrar el plan (`ReserveQuotaAsync` → `SpaceDeleting`) | §6.5 |
+| `device_relink_required` | `Failed` | El Dispositivo no está `Active` o se revinculó tras empezar la Ejecución | §6.4, §6.11 |
+| `agent_reported_failure` | `Failed` | El agente informó de un fallo propio (`cancel` con `failed: true`) | §6.9 |
+| `user_stopped` | `Cancelled` | El usuario la paró: el agente envía `cancel` con `reason: "user_stopped"` ([protocolo-backup.md §4.11](protocolo-backup.md)) o el propietario la cancela desde la PWA (también `user_stopped`: valor elegido por el agente, ver la descripción del PR) | §5.1 |
+| `cancelled_by_superadmin` | `Cancelled` | El superadmin cancela una Ejecución de un Dispositivo ajeno (Q82) | §5.1, §8.2 |
+| `job_deleted` | `Cancelled` | Se borró el Job | §2.2 |
+| `device_revoked` | `Cancelled` | `DeviceRevoked` | §6.11 |
+| `user_deactivated` | `Cancelled` | `UserDeactivated` | §6.11 |
+| `inactive` | `Abandoned` | Sin progreso durante `RunInactivityTimeout` | §6.12 |
+| `max_duration` | `Abandoned` | Abierta más de `MaxRunDuration` | §6.12 |
+| `reservation_released` | `Abandoned` | La reserva de cuota se liberó (vencida o por un administrador) y el cierre del plan ya no puede reservar | §6.5 |
+| `server_restored` | `Abandoned` | Paso de reinicio tras reconstruir el servidor (ADR-0042) | §19 |
+
 Transiciones (todas con la fila de la Ejecución bloqueada, `FOR UPDATE`, y comprobación del estado de partida):
 - `Planning(Open)` → `Planning(Closing)` → `Planning(Linking)` → `Uploading` (§6.5, §6.6); `Planning(Closing)` → `Failed` (`quota_exceeded`).
 - `Planning` o `Uploading` → `Cancelled` | `Abandoned` | `Failed` (`device_relink_required`, `agent_reported_failure`).
@@ -147,8 +165,8 @@ Transiciones (todas con la fila de la Ejecución bloqueada, `FOR UPDATE`, y comp
 
 Decisiones del usuario: lotes de hasta 1000 entradas con `batchId`; reenviar un lote devuelve la misma respuesta; los lotes **solo clasifican**; el plan completo se cierra explícitamente.
 
-- **Límites** (decisión del usuario, propuestas locales configurables): lote ≤ `ManifestBatchMaxEntries` (1000) entradas y ≤ `ManifestBatchMaxBytes` (1 MiB) de cuerpo (`413 batch_too_large`); plan ≤ `PlanMaxEntries` (200 000) entradas entre ficheros y borrados (`413 plan_too_large`); ruta ≤ `PathMaxChars` (1024) caracteres y ≤ `PathMaxSegments` (64) segmentos (error por entrada `invalid_path`).
-- **Ruta**: `source` es el nombre de un origen del Job (`unknown_source` si no existe) y `path` la ruta relativa dentro de él, con `/` como separador. Cada segmento se valida con las reglas de nombres de E2 (storage.md §2.3: 1–255 caracteres tras NFC, distinto de `.` y `..`, sin `/`, NUL ni caracteres de control); segmentos vacíos (`//`, `/` inicial o final) → `invalid_path`. La ruta **nunca** se concatena con la del `DeviceRoot`: el servidor la resuelve segmento a segmento desde el Nodo del origen (§10).
+- **Límites** (propuestas locales configurables; el lote de 1000 entradas es decisión del usuario y las demás cifras vienen del brief de E4, no de una decisión del usuario): lote ≤ `ManifestBatchMaxEntries` (1000) entradas y ≤ `ManifestBatchMaxBytes` (1 MiB) de cuerpo (`413 batch_too_large`); plan ≤ `PlanMaxEntries` (200 000) entradas entre ficheros y borrados (`413 plan_too_large`); ruta ≤ `PathMaxChars` (1024) caracteres y ≤ `PathMaxSegments` (64) segmentos (error por entrada `invalid_path`).
+- **Ruta**: `source` es el nombre de un origen del Job (`unknown_source` si no existe) y `path` la ruta relativa dentro de él, con `/` como separador. Cada segmento se valida con las reglas de nombres de E2 (storage.md §2.3: 1–255 caracteres tras NFC, distinto de `.` y `..`, sin `/`, NUL ni caracteres de control); segmentos vacíos (`//`, `/` inicial o final) y los segmentos `.` y `..` → `invalid_path` (error por entrada, nunca se normalizan ni se resuelven; los demás incumplimientos de las reglas de nombres → `invalid_name`). La ruta **nunca** se concatena con la del `DeviceRoot`: el servidor la resuelve segmento a segmento desde el Nodo del origen (§10).
 - **Clave normalizada** (`NormalizedKey`): NFC + mayúsculas invariantes por segmento, igual que `NormalizedName`. Dos entradas del plan con la misma clave: la segunda recibe `duplicate_entry` si es idéntica (misma clase, ruta exacta, tamaño, `mtime` y hash) o `name_conflict` si solo coincide al normalizar (p. ej. `Foto.jpg` y `foto.jpg` en Linux). Un fichero y un borrado con la misma clave: **gana siempre el fichero** y el borrado queda `ignored_conflicts_with_file`, llegue antes o después (opción conservadora: nunca se borra algo que el mismo plan dice que existe; **decisión local, revisión del PR #9, N10**). Entre dos ficheros gana el que llegó primero; nunca se renombra automáticamente (decisión del usuario).
 - **Metadatos**: `size` entre 0 (ficheros vacíos admitidos) y `MaxFileBytes` de Ingest (10 GiB) (`invalid_size`); `mtime` en UTC, formato RFC 3339 con `Z` y como mucho 3 decimales (`invalid_mtime`), guardado **tal cual** (sin redondear ni corregir); una fecha a más de `FutureMTimeTolerance` (5 min, **propuesta local**) en el futuro se admite y se anota como aviso `future_mtime` en el informe (decisión del usuario); `sha256` con el formato `sha256:<64 hex en minúsculas>` (`invalid_hash`) (decisión del usuario; minúsculas obligatorias: **decisión local**).
 - **Profundidad**: si la profundidad resultante (`DeviceRoot` + origen + segmentos) supera `MaxNodeDepth` de Storage → `max_depth_exceeded`.
@@ -335,7 +353,7 @@ Más las constantes `BackupAuditActions` (§8.2) y los eventos de §8.1. Los DTO
 | `OpenRun` | `jobId`, `trigger` | Ejecución (nueva o la activa) | `job_not_found`, `job_disabled`, `job_target_unavailable`, `job_not_authorized`, `run_limit_exceeded` | Sesión `Device` del Dispositivo del Job |
 | `GetRun` | `runId` | Estado, fase, contadores | `run_not_found` | Dispositivo de la Ejecución; propietario o admin gestor en sesión interactiva |
 | `SubmitManifestBatch` | `runId`, `batchId`, `entries[]`, `deletions[]` | Resultado por entrada | `run_not_found`, `run_not_active`, `plan_closed`, `batch_too_large`, `plan_too_large`, `batch_id_reused`, `invalid_batch` | Sesión `Device` |
-| `ClosePlan` | `runId`, `batchCount`, `entryCount`, `deletionCount` | `202 linking` (progreso) o `200 uploading` | `run_not_found`, `run_not_active`, `plan_incomplete`, `quota_exceeded` (`507`), `backup_busy` | Sesión `Device` |
+| `ClosePlan` | `runId`, `batchCount`, `entryCount`, `deletionCount` | `202 linking` (progreso) o `200 uploading` | `run_not_found`, `run_not_active`, `plan_incomplete`, `quota_exceeded` (`507`), `space_deleting` (`409`; la Ejecución queda `Failed`), `backup_busy` | Sesión `Device` |
 | `ListPendingUploads` | `runId`, `cursor?` | Entradas `upload` pendientes con su `uploadId` | `run_not_found` | Sesión `Device` |
 | `ReplanEntry` | `runId`, `entryId`, `size`, `mtime`, `sha256` | Nueva clasificación | `run_not_found`, `entry_not_found`, `entry_not_replannable`, `invalid_*` | Sesión `Device` |
 | `CompleteRun` | `runId`, `clientIssues[]?` | Informe | `run_not_found`, `run_not_active`, `plan_not_finished` | Sesión `Device` |
@@ -374,7 +392,7 @@ Reglas transversales:
 2. Comprueba que el Job es del Dispositivo (`404 job_not_found`), está activo (`409 job_disabled`) y su `DeviceRoot` existe y está activo (`IStorageQueries.GetNodeLocationAsync`; si no, `409 job_target_unavailable`).
 3. Autoriza `backup.manage` sobre el `DeviceRoot` con el principal del Dispositivo (`403 job_not_authorized`).
 4. Si ya hay una Ejecución activa del Job, la devuelve (`200`, `resumed: true`) sin contarla para el límite diario. Excepción: si empezó antes de la última revinculación del Dispositivo (`StartedAt < RelinkedAt` de `GetDeviceSummaryAsync`), la pasa a `Failed` (`device_relink_required`) con `RunTerminator` y sigue en el paso 5 para crear una nueva (§6.11, **decisión local, revisión del PR #10**).
-5. Si no, comprueba el límite de `MaxRunsPerDevicePerDay` (10, propuesta local): Ejecuciones creadas por el Dispositivo en las últimas 24 h (ventana móvil, **decisión local**); si se supera, `429 run_limit_exceeded` con `Retry-After`. El recuento y la inserción del paso 6 van en la misma transacción, serializada por Dispositivo con un bloqueo consultivo de transacción (`pg_advisory_xact_lock(BackupDevice, hash(DeviceId))`, nivel 0 del orden de §6.14), para que dos aperturas de Jobs distintos a la vez no superen el límite (revisión del PR #9, N12).
+5. Si no, comprueba el límite de `MaxRunsPerDevicePerDay` (10, propuesta local del agente): Ejecuciones creadas por el Dispositivo en las últimas 24 h (ventana móvil, **decisión local**); si se supera, `429 run_limit_exceeded` con `Retry-After`. El recuento y la inserción del paso 6 van en la misma transacción, serializada por Dispositivo con un bloqueo consultivo de transacción (`pg_advisory_xact_lock(BackupDevice, hash(DeviceId))`, nivel 0 del orden de §6.14), para que dos aperturas de Jobs distintos a la vez no superen el límite (revisión del PR #9, N12).
 6. `TryAddAsync` inserta la Ejecución (`Planning`, `Open`, instantánea de la `Revision` y del `DeleteMode`). Si el índice único parcial la rechaza porque otra petición creó una a la vez, devuelve esa otra (`200`, `resumed: true`).
 7. Si el `trigger` es `manual` o el Job tenía `RunRequestedAt`, lo limpia **(decisión local)**.
 8. Tras el commit: auditoría `backup.run.started`.
@@ -394,7 +412,7 @@ Reglas transversales:
 1. `POST /api/backup/runs/{id}/plan/close {batchCount, entryCount, deletionCount}`.
 2. Transacción: bloquea la Ejecución. Si ya está en `Closing`, `Linking` o `Uploading`, salta al paso que corresponde (idempotente). Si está en `Open`, compara lo declarado con lo recibido (`409 plan_incomplete` con `expected` y `received`) y pasa a `Closing` (desde aquí ningún lote nuevo entra; las entradas ya no cambian salvo por el propio cierre).
 3. Suma `ReservedShareBytes` de las entradas `link` y `upload` aceptadas (`plannedBytes`).
-4. `IStorageIngestion.ReserveQuotaAsync(holder = (BackupRun, runId), spaceId, userId, plannedBytes, expiresAt)`. Es idempotente por titular: un reintento del cierre recibe la misma reserva. Si responde `Released` (la reserva de esta Ejecución ya caducó o se liberó, p. ej. tras una caída larga en `Closing`), Backup lo trata como el fin de la Ejecución: pasa a `Abandoned` (`reservation_released`) si aún no es terminal y responde `409 run_not_active` (R8). Con `SpaceDeleting`, `Failed` (`space_deleting`).
+4. `IStorageIngestion.ReserveQuotaAsync(holder = (BackupRun, runId), spaceId, userId, plannedBytes, expiresAt)`. Es idempotente por titular: un reintento del cierre recibe la misma reserva. Si responde `Released` (la reserva de esta Ejecución ya caducó o se liberó, p. ej. tras una caída larga en `Closing`), Backup lo trata como el fin de la Ejecución: pasa a `Abandoned` (`reservation_released`) si aún no es terminal y responde `409 run_not_active` (R8). Con `SpaceDeleting`, `Failed` (`space_deleting`) y respuesta `409 space_deleting`.
 5. Si no cabe (`Insufficient`): transacción → `Failed` (`EndReason = quota_exceeded`), y respuesta `507 quota_exceeded` con `scope` (`space`, `user` o ambos), `requiredBytes`, `availableBytes` y `missingBytes` por ámbito. No se ha transferido nada. Se cancelan los registros de Ingest y se publica `BackupRunFailed`.
 6. Si cabe (`Reserved`) y el plan tiene borrados: **antes de la fase de `link`** y fuera de la transacción de Backup (§6.14), cuenta los `File` activos de cada origen con borrados (`CountActiveFilesUnderAsync`). Es lo que había en el servidor antes de esta Ejecución y es la base del porcentaje de borrado masivo (decisión del usuario en [Q75](../research/04-handoff-especificador.md#preguntas-abiertas): las Versiones de `link` de esta misma Ejecución no lo diluyen).
 7. Si cabe, transacción → `Linking`, `QuotaReservationId`, `ReservedBytes` y, si se contaron, `SourceActiveFilesAtClose`. Un reintento en `Closing` vuelve a contar (aún no hay ningún `link`); en `Linking` reutiliza lo guardado. Continúa en §6.6 dentro de la misma petición.
@@ -418,7 +436,7 @@ Las subidas son de Ingest ([ingest.md §6](ingest.md#6-flujos)): el agente crea 
 Decisión del usuario: si el hash recalculado no coincide, se descarta el staging, la entrada queda `hash_mismatch` (tus 460), el agente vuelve a calcular el hash y la manda en un manifiesto nuevo; tras 3 fallos de la misma entrada en la Ejecución, se omite como «fichero que cambia» y se reintenta en la siguiente Ejecución.
 - Como el plan ya está cerrado, el «manifiesto nuevo» es `POST /api/backup/runs/{id}/replans {entryId, size, mtime, sha256}` **(decisión local)**. Solo se admite para entradas en `HashMismatch` (`409 entry_not_replannable`), con la Ejecución en `Uploading`.
 - Si Backup aún no recibió `UploadFailed`, consulta el estado de la subida en Ingest (`IIngestQueries.GetAsync`) antes de decidir.
-- `Attempts + 1`. Con `Attempts ≥ HashMismatchMaxAttempts` (3), la entrada pasa a `Skipped` (`file_changing`, aviso en el informe) y la respuesta lo dice.
+- Incrementa `Attempts` (que cuenta los `hash_mismatch` de la entrada en la Ejecución) y **después** compara el valor ya incrementado: con `Attempts >= HashMismatchMaxAttempts` (3), es decir, al tercer fallo, la entrada pasa a `Skipped` (`file_changing`, aviso en el informe) y la respuesta lo dice.
 - Si no, se reclasifica igual que en §6.4 (puede salir `unchanged`, `link` —que se crea en la misma petición— o `upload` con un `uploadId` nuevo, `Ready`). La parte reservada no cambia; si el tamaño nuevo es mayor, el exceso se comprueba con la regla normal al confirmar (§2.5).
 - Idempotente: repetir el mismo `replan` (mismo `entryId`, tamaño, `mtime` y hash) devuelve la misma respuesta sin sumar intentos.
 
@@ -449,12 +467,12 @@ Decisión del usuario: un Dispositivo revocado o en `relink_required` corta sus 
 |---|---|---|
 | `AbandonInactiveRuns` | cada 15 min | Ejecuciones activas cuyo último **progreso** —el de Backup o el de sus subidas en Ingest (`IIngestQueries.GetLastActivityAsync(runId)`: `PATCH` con bytes y `finalize`)— es anterior a `RunInactivityTimeout` (6 h), o abiertas hace más de `MaxRunDuration` (7 días, [Q82](../research/04-handoff-especificador.md#preguntas-abiertas)) → `Abandoned` (`inactive` o `max_duration`); subidas canceladas, reserva liberada, `BackupRunFailed`, auditoría `backup.run.finished` |
 | `ReconcileDevices` | cada 15 min | §6.11 |
-| `ReconcileReservations` | cada 1 h | Ejecuciones terminales **sin `CleanupCompletedAt`**: repite la cancelación en Ingest y la liberación por titular y fija `CleanupCompletedAt` (N8). Además, `ListActiveQuotaReservationsAsync(BackupRun)` de Storage: libera las de Ejecuciones terminales o inexistentes |
+| `ReconcileReservations` | cada 1 h | Ejecuciones terminales **sin `CleanupCompletedAt`**: repite la cancelación en Ingest y la liberación por titular y fija `CleanupCompletedAt` (N8). Además, `ListActiveQuotaReservationsAsync("BackupRun", createdBefore: <inicio de la pasada>, ct)` de Storage (firma única de [storage.md §3.3](storage.md#33-fachadas-públicas-devicecloudstoragecontracts)): libera las de Ejecuciones terminales o inexistentes |
 | `DetectOverdueJobs` | cada 1 h | Jobs activos de Dispositivos `Active` sin Ejecución correcta desde `max(LastSuccessfulRunAt, CreatedAt, última activación)` durante más de `OverdueFactor` (3) × intervalo nominal → `OverdueSince = ahora` y `BackupJobOverdue` (una vez por episodio; se limpia con la siguiente Ejecución correcta). Intervalo nominal de un cron: el mayor hueco entre disparos consecutivos en los próximos 14 días **(decisión local)** |
 | `PurgeRunEntries` | cada 24 h | §2.7 |
 | `ExpirePendingDeletions` | cada 1 h | §6.10 |
 
-**Prórroga de la reserva**: `ExpiresAt` = última actividad + `RunInactivityTimeout` + `ReservationExpiryMargin` (1 h, **propuesta local**). Backup la prorroga con la actividad de la Ejecución e Ingest con la de las subidas, solo cuando le queda menos de la mitad (pocas escrituras). Storage libera por su cuenta las reservas vencidas (storage.md §6.15), como red de seguridad si Backup no lo hace.
+**Prórroga de la reserva**: `ExpiresAt` = última actividad + `RunInactivityTimeout` + `ReservationExpiryMargin` (1 h, **propuesta local**). **Regla única** (la aplican igual Backup e Ingest, con `ExtendQuotaReservationAsync`): se prorroga cuando a la reserva le queda **menos de la mitad** de `RunInactivityTimeout + ReservationExpiryMargin` (3,5 h con los valores por defecto) y, como mucho, **una vez por `ReservationExtendInterval`** (15 min) por Ejecución, para limitar las escrituras. Backup la aplica con la actividad de la Ejecución e Ingest con la de las subidas; ambos usan la misma comprobación, así que no se prorroga dos veces por la misma actividad. Storage libera por su cuenta las reservas vencidas (storage.md §6.15), como red de seguridad si Backup no lo hace.
 
 ### 6.13 Intercalados de concurrencia
 
@@ -529,6 +547,8 @@ Contrato completo, versionado y con ejemplos en [protocolo-backup.md](protocolo-
 | `POST /api/backup/runs/{id}/replans` | `ReplanEntry` |
 | `POST /api/backup/runs/{id}/complete` | `CompleteRun` |
 | `POST /api/backup/runs/{id}/cancel` | `CancelRun` |
+| `POST /api/admin/backup/maintenance/{kind}` | Lanza un trabajo de §6.12 a mano: `kind` = `abandon-runs`, `reconcile-devices`, `reconcile-reservations`, `detect-overdue`, `purge-run-entries` o `expire-pending-deletions` (0121, 0123 y 0125). Solo superadmin en Sesión `Pwa`; `202 {runId}`; `404` para un `kind` desconocido; `409 maintenance_already_running`; `403 interactive_session_required` (Token u `OAuthClient`) o `403 session_kind_not_allowed` (Sesión `Device`) |
+| `GET /api/admin/backup/maintenance` | Últimas ejecuciones de cada trabajo (`BackupMaintenanceRun`). Mismos permisos |
 | `/uploads` (tus), `GET /api/uploads/{uploadId}`, `POST /api/uploads/{uploadId}/finalize` | Ingest ([ingest.md §7](ingest.md#7-contratos-tus-y-rest)) |
 
 MCP: E4 no expone tools.
@@ -543,6 +563,7 @@ MCP: E4 no expone tools.
 | `BackupRunFailed` | RunId, JobId, DeviceId, UserId, State{Failed, Cancelled, Abandoned}, EndReason, Severity{Warning, Error} | E9. `Severity = Warning` cuando `EndReason = max_duration` (la siguiente Ejecución continúa el plan; Q82, R10), o la canceló el usuario o el `superadmin` (`cancelled_by_superadmin`); `Error` en el resto **(decisión local)** |
 | `BackupJobOverdue` | JobId, DeviceId, UserId, LastSuccessfulRunAt?, OverdueSince | E9 |
 | `MassDeletionPendingConfirmation` | PendingDeletionId, JobId, DeviceId, UserId, FileCount, ExpiresAt | E9 (enlace profundo a la PWA, sin acción desde el mensaje: ADR-0020) |
+| `BackupMaintenanceFailed` (E9, §18) | Kind, RunId, FailedAt, ErrorCode (código estable, sin rutas) | E9 (`system.maintenance_failed`, a los superadmins) |
 
 Se publican tras el commit con `IBackupEventPublisher` y se consumen con `IBackupEventHandler<T>` ([Q36](../research/04-handoff-especificador.md#preguntas-abiertas)). Backup consume `UploadCommitted` y `UploadFailed` de Ingest, y `DeviceRevoked` y `UserDeactivated` de Identity; todos sus manejadores son idempotentes y la reconciliación (§6.12) repara los perdidos.
 
@@ -571,13 +592,13 @@ Expuestos por `IBackupSettings` (sección `Backup`), validados al arrancar.
 | Ajuste | Por defecto | Rango | Origen |
 |---|---|---|---|
 | `ManifestBatchMaxEntries` | 1000 | 100–5000 | Usuario |
-| `ManifestBatchMaxBytes` | 1 MiB | 64 KiB–8 MiB | Usuario (propuesta local) |
-| `PlanMaxEntries` | 200 000 | 1000–2 000 000 | Usuario (propuesta local) |
-| `PathMaxChars` / `PathMaxSegments` | 1024 / 64 | 256–4096 / 8–128 | Usuario (propuesta local) |
+| `ManifestBatchMaxBytes` | 1 MiB | 64 KiB–8 MiB | Propuesta local (cifra del brief de E4) |
+| `PlanMaxEntries` | 200 000 | 1000–2 000 000 | Propuesta local (cifra del brief de E4) |
+| `PathMaxChars` / `PathMaxSegments` | 1024 / 64 | 256–4096 / 8–128 | Propuesta local (cifra del brief de E4) |
 | `ProtocolRequestsPerMinute` | 60 por Dispositivo, solo `/api/backup/*` | 10–6000 | Usuario ([Q76](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
 | `TusRequestsPerMinute` | 600 por Dispositivo en tus y `/api/uploads/*`, sin contar los `PATCH` | 60–60 000 | Usuario ([Q76](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; la cifra se revisa con S3, 0132) |
-| `MaxRunsPerDevicePerDay` | 10 | 1–1000 | Propuesta local |
-| `RunInactivityTimeout` | 6 h | 15 min–7 días | Propuesta local; solo cuenta el progreso ([Q82](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| `MaxRunsPerDevicePerDay` | 10 | 1–1000 | Propuesta local (elegida por el agente; no es una decisión del usuario) |
+| `RunInactivityTimeout` | 6 h | 15 min–7 días | Propuesta local (elegida por el agente; no es una decisión del usuario); solo cuenta el progreso ([Q82](../research/04-handoff-especificador.md#preguntas-abiertas)) |
 | `MaxRunDuration` | 7 días | 1–30 días | Usuario ([Q82](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
 | `HashMismatchMaxAttempts` | 3 | 1–10 | Usuario |
 | `RunIssueListMax` | 1000 | fijo | Usuario |
@@ -792,7 +813,7 @@ En configuración (sección `Backup`; no son ajustes de negocio) **(propuestas l
 |---|---|---|
 | `RestoreRequestsPerMinute` | 600 por Dispositivo | 60–60 000 |
 | `MaxConcurrentRestoreDownloadsPerDevice` | 4 | 1–16 |
-| `RestoreListingPageMax` | 1000 | 100–5000 |
+| `RestoreListingPageMax` | 1000 | 100–1000 (el protocolo fija `limit` ≤ 1000, [protocolo-backup.md §8](protocolo-backup.md); el rango no puede superar ese techo) |
 | `Agent:PackagesPath` | `/app/agent-packages` | ruta |
 | `Agent:SigningPublicKey` | la clave pública de minisign del proyecto (U3) | clave minisign; solo se muestra |
 | `AgentPackageDownloadsPerMinute` | 10 por usuario o Dispositivo | 1–600 |

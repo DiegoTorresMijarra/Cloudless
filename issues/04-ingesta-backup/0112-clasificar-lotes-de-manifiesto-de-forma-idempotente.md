@@ -15,7 +15,7 @@ Decisiones del usuario: lotes de hasta 1000 entradas y 1 MiB con un `batchId` de
 ## Alcance
 - `SubmitManifestBatch` y `POST /api/backup/runs/{id}/manifest`: límite de cuerpo antes de deserializar (`413 batch_too_large`), entradas por lote, plan máximo (`413 plan_too_large`), `Planning` + `Open` bajo bloqueo (`409 plan_closed`, `409 run_not_active`).
 - Idempotencia por `batchId`: mismo cuerpo canónico → respuesta guardada (también con el plan cerrado o la Ejecución terminada); otro cuerpo → `409 batch_id_reused`.
-- Validación por entrada: `unknown_source`, `invalid_path`, `invalid_name` (con `ValidateName`), `invalid_size`, `invalid_mtime`, `invalid_hash`, `max_depth_exceeded`, `duplicate_entry`, `name_conflict` (misma clave normalizada); aviso `future_mtime`.
+- Validación por entrada: `unknown_source`, `invalid_path` (también para los segmentos `.` y `..`, que nunca se normalizan), `invalid_name` (con `ValidateName`), `invalid_size`, `invalid_mtime`, `invalid_hash`, `max_depth_exceeded`, `duplicate_entry`, `name_conflict` (misma clave normalizada); aviso `future_mtime`.
 - Clasificación fuera de la transacción de la Ejecución: `GetCurrentFilesAsync` (`unchanged`) e `IsBlobLinkableAsync` con el usuario del Dispositivo (`link`, prueba de posesión de [Q71](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0026](../../docs/adr/0026-link-solo-con-prueba-de-posesion.md)); el resto `upload`.
 - Registro de las subidas en Ingest en `Waiting` (`RegisterAsync`) con su `UploadGrant`; si al guardar el lote el plan ya no está `Open`, se cancelan (`CancelUploadsAsync`) y se responde `409 plan_closed` (backup.md §6.13, C4).
 - `EntryId` determinista (UUID v5 de `runId`, `batchId`, `RequestHash` y posición) usado como `GrantKey`.
@@ -58,6 +58,16 @@ Escenario: errores por entrada
   Dado un lote con "../x.jpg", "2026/a.jpg" y "2026/A.JPG", una entrada con hash "sha256:ABC" y otra con origen "Música"
   Cuando el agente lo envía
   Entonces responde 200 con invalid_path, la primera aceptada, name_conflict, invalid_hash y unknown_source
+
+Escenario: segmentos . y ..
+  Dado entradas con las rutas "./a.jpg", "2026/./b.jpg", "2026/../c.jpg" y "d/.."
+  Cuando el agente las envía
+  Entonces las cuatro dan invalid_path (no invalid_name) y ninguna se normaliza ni se resuelve
+
+Escenario: lote mal formado
+  Dado un lote sin batchId o sin entradas ni borrados
+  Cuando el agente lo envía
+  Entonces responde 400 invalid_batch y no se procesa nada
 
 Escenario: fecha futura
   Dado una entrada con mtime dentro de 3 días

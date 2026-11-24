@@ -93,6 +93,26 @@ Escenario: secretos fuera de la IA
   Tras aprobar issue_token y manage_user create
   Entonces ningún resultado de tool, entrada de auditoría ni log contiene el secreto ni el enlace
 
+Escenario: lectura masiva por tramos
+  Dado un Token que ha leído 64 MiB con read_text en la última hora
+  Cuando pide otro tramo
+  Entonces rate_limited con retryAfterSeconds, la reserva del presupuesto es atómica con peticiones concurrentes y un tramo con expectedVersionId de otra Versión devuelve la causa de mezcla de Versiones
+
+Escenario: 404 frente a 403 en todos los identificadores
+  Dado ids de otro usuario en nodeId, parentId, newParentId, versionId, jobId y approvalId de las tools
+  Cuando un Token de "ana" los usa
+  Entonces la respuesta es la misma que para un id inexistente en todos los casos (regla del 404, Q90) y ninguna revela nombres
+
+Escenario: reautenticación al aprobar con una Sesión Pwa robada
+  Dado una solicitud sensible (issue_token) y una Sesión Pwa del dueño sin contraseña
+  Cuando se aprueba sin reauthProof o con una caducada
+  Entonces 403 reauthentication_required o reauthentication_invalid y la solicitud sigue Pending
+
+Escenario: credencial de IA robada y revocada
+  Dado un Token de IA con llamadas en curso
+  Cuando su dueño lo revoca desde la PWA
+  Entonces la siguiente llamada recibe 401, las solicitudes Pending de esa credencial pasan a Cancelled y ningún confirmation_token vale ya
+
 Escenario: superadmin fuera de Pwa
   Dado una Sesión OAuthClient del superadmin con concesión en su Espacio
   Cuando llama a manage_user

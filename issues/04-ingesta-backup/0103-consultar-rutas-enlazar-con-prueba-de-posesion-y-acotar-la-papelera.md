@@ -64,6 +64,15 @@ Escenario: error, una carpeta no se borra así
   Cuando se llama a TrashFileUnderAsync con ella
   Entonces el resultado es NotAFile
 
+Escenario: contar los ficheros activos bajo un Nodo
+  Dado una carpeta con 3 ficheros activos, 1 en la papelera y una subcarpeta con 2 ficheros activos
+  Cuando se llama a CountActiveFilesUnderAsync de la carpeta
+  Entonces devuelve 5 (solo File activos, sin papelera ni carpetas) y 0 para una carpeta vacía
+
+Escenario: error, contar bajo un Nodo inexistente
+  Cuando se llama a CountActiveFilesUnderAsync con un Nodo que no existe
+  Entonces devuelve 0 y no lanza excepción ni toma bloqueos
+
 Escenario: nombre inválido
   Dado el nombre ".."
   Cuando se llama a ValidateName

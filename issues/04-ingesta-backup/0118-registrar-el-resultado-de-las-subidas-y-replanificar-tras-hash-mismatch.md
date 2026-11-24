@@ -14,7 +14,7 @@ Decisión del usuario: tras un `hash_mismatch`, el agente vuelve a calcular el h
 
 ## Alcance
 - Manejadores idempotentes `HandleUploadCommitted` y `HandleUploadFailed`: estado de la entrada (`Committed`, `HashMismatch`, `Failed(código)`), `VersionId`, contadores vivos de `Stats` y `LastActivityAt`. Un evento de una Ejecución ya terminada solo suma `lateCommits` (backup.md §6.13, C6).
-- `ReplanEntry` y `POST /api/backup/runs/{id}/replans {entryId, size, mtime, sha256}` en `Uploading`: solo para entradas en `HashMismatch` (si Backup no recibió el evento, consulta `IIngestQueries.GetAsync`); `Attempts + 1`; con 3 → `Skipped(file_changing)` y aviso en el informe; si no, reclasificación (`unchanged`, `link` creado en la misma petición con la reserva, o `upload` con una concesión nueva en `Ready`, `GrantKey` = entrada + intento).
+- `ReplanEntry` y `POST /api/backup/runs/{id}/replans {entryId, size, mtime, sha256}` en `Uploading`: solo para entradas en `HashMismatch` (si Backup no recibió el evento, consulta `IIngestQueries.GetAsync`); incrementa `Attempts` y compara **después** con `Attempts >= HashMismatchMaxAttempts` (3, es decir, al tercer fallo) → `Skipped(file_changing)` y aviso en el informe; si no, reclasificación (`unchanged`, `link` creado en la misma petición con la reserva, o `upload` con una concesión nueva en `Ready`, `GrantKey` = entrada + intento).
 - Idempotente con el mismo cuerpo; la parte reservada no cambia (el exceso de un tamaño mayor se comprueba al confirmar).
 
 ## Fuera de alcance
@@ -36,6 +36,11 @@ Escenario: el fichero cambia demasiadas veces
   Dado la entrada "c.jpg" en HashMismatch con Attempts 3
   Cuando el agente hace replan
   Entonces responde 200 con skipped y code file_changing, y la entrada queda Skipped con un aviso en el informe
+
+Escenario: el límite se aplica al tercer fallo, no al cuarto
+  Dado una entrada con Attempts = 2 en HashMismatch
+  Cuando llega el tercer replan
+  Entonces Attempts pasa a 3, la entrada queda Skipped(file_changing) y la respuesta lo dice; con Attempts = 1 → 2 sigue reclasificándose
 
 Escenario: replan repetido
   Dado un replan aceptado

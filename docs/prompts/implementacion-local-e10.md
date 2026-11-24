@@ -27,13 +27,13 @@ La columna de prerrequisitos es el **cierre transitivo** de las dependencias dec
 | **A. Dominio, puerto y formato del disco** | 0349–0355 | Spike 0001 (proyecto `tests/Contracts`). E0: 0099 (paquetes por proyecto, para `Microsoft.Data.Sqlite` en la biblioteca) |
 | **B. Ampliaciones de Storage, Authorization e Identity y catálogo de secretos** | 0356–0359 | Lo anterior + E0: 0011. E1: 0016–0031 y 0033. E2: 0041–0046 y 0048–0066. E3: 0074–0079, 0083–0086, 0089, 0092 y 0094. E4: 0106 y 0107 (tablas del catálogo de 0359; auditoría de coherencia, 2026-11-24, I1). E5: 0136 y 0139. E6: 0183. E8: 0269, 0270 y 0303. E9: 0312 y 0313 |
 | **C. Export en el servidor** | 0360–0369 | Lo anterior + **spike 0007** (nube). E0: 0012. E4: 0104–0107. E5: 0136–0138 |
-| **D. Reconstrucción** | 0370–0373 y **0398** | Lo anterior (nada nuevo) |
+| **D. Reconstrucción** | 0370–0373 y **0398** | Lo anterior + E1: **0040** (0372 depende de él, el modo de línea de órdenes del Host; auditoría de coherencia, 2026-11-24) |
 | **E. Export en el PC** | 0374–0383 | Lo anterior + spike 0005. E0: 0014. E1: 0034, 0035, 0037 y 0135. E2: 0068. E4: 0100–0103 y 0108–0127. E5: 0145 y 0150. E6: 0179–0201, 0203 y **0217** (0374 amplía su tabla de rutas) |
-| **F. MCP, aprobaciones, avisos y salud** | 0384–0388 | Lo anterior + **spikes 0003 y 0004 (S2, a través de E8)**. E1: 0032 y 0040. E3: 0080, 0088 y 0089. E8: 0259, 0261, 0262, 0264–0268, 0271–0275, 0280, 0287–0291, 0300, 0304 y 0305. E9: 0316–0320 y 0346 |
+| **F. MCP, aprobaciones, avisos y salud** | 0384–0388 | Lo anterior + **spikes 0003 y 0004 (S2, a través de E8)**. E1: 0032. E3: 0080, 0088 y 0089. E8: 0259, 0261, 0262, 0264–0268, 0271–0275, 0280, 0287–0291, 0300, 0304 y 0305. E9: 0316–0320, 0322–0324 y 0346 (0346 depende de 0324, que depende de 0322 y 0323; E4: 0124 y 0127 y E5: 0150 ya están por la fase E) |
 | **G. PWA** | 0389–0391 | Lo anterior + E5: 0152, 0153 y 0168. E8: 0292 y 0306. E9: 0314, 0325, 0329, 0335, 0336 y 0338 |
 | **H. Verificación** | 0392–0397 | Lo anterior + **spike 0008** (local, solo para 0397). E3: 0090. E6: 0202, 0204–0207, 0212 y 0213 |
 
-Ninguna dependencia declarada apunta a una fase posterior, todas tienen número menor y no hay ciclos (comprobado con el mismo script). **Excepción de orden**: 0398 (sale de dividir 0372 en la revisión del PR #22, sin renumerar) se implementa **antes** que 0373, que lo necesita aunque no pueda declararlo por tener número menor. Lo de arriba es el **mínimo**; si E1–E9 están completas, no hace falta comprobar issue a issue.
+Ninguna dependencia declarada apunta a una fase posterior, todas tienen número menor y no hay ciclos (comprobado con el mismo script). **Excepción de orden**: 0398 (sale de dividir 0372 en la revisión del PR #22, sin renumerar) se implementa **antes** que 0373, que lo necesita aunque no pueda declararlo por tener número menor. **Segunda excepción de orden**: 0396 (cobertura de auditoría de E10, número menor) depende de **0398** (audita cada paso de reinicio), así que se implementa después de él, en la fase H como las demás pruebas. Lo de arriba es el **mínimo**; si E1–E9 están completas, no hace falta comprobar issue a issue.
 
 ### Qué depende de spikes
 

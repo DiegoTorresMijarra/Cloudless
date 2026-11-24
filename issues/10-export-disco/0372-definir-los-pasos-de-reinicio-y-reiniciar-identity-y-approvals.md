@@ -5,7 +5,7 @@ epica: E10 Export a disco externo
 tipo: feature
 tamaño: M
 adrs: [ADR-0042, ADR-0008, ADR-0036]
-depende_de: [0371]
+depende_de: [0040, 0371]
 estado: pendiente
 ---
 

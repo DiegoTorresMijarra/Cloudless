@@ -2,7 +2,7 @@
 
 Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un servidor doméstico (portátil NAS) con backup incremental, versionado, árbol de carpetas/dispositivos con permisos, gestión por IA vía MCP y réplica opcional a nubes externas.
 
-> Estado: **investigación + decisiones propuestas** (sesión del 2026-11-04). Este material es la entrada para el agente especificador, que generará la estructura del proyecto, la documentación técnica y el backlog de issues.
+> Estado (2026-11-24): **especificación completa de E0 a E11** (documentos técnicos de los módulos, 49 ADR y 448 issues); E12 (ampliación del catálogo MCP, [Q134](research/04-handoff-especificador.md#preguntas-abiertas)) se especificará después. La implementación está pendiente (la Fase 0 compila) y los spikes S1 a S5 siguen sin ejecutar. El material de investigación de `research/` es la entrada original; las fuentes de verdad y su orden están en `CLAUDE.md`.
 
 ## Índice
 
@@ -57,7 +57,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [modules/replication.md](modules/replication.md) | Documento técnico del módulo Replication (E10): Destinos de export en el servidor y en los PCs, perfiles, puerto de Destinos, formato del disco v1 con marcador y manifiesto, nombres codificados, inventario en una instantánea, copia incremental, papelera del disco, volcado sin secretos, verificación, reconstrucción del servidor, protocolo del agente, MCP y aprobaciones, avisos, panel de salud, riesgos y tests. **§18 (E11)**: réplica cifrada a S3 con clave maestra y kit, vínculos con pauta, formato remoto v1, estado de réplica en el servidor, papelera remota y Object Lock, retención en el GC, reconciliación y relevo, restauración y reconstrucción desde la réplica, destinos salientes, perfiles de proveedores, riesgos y tests |
 | [prompts/epica-11.md](prompts/epica-11.md) | Prompt de arranque de la épica E11 Réplica (registro) |
 | [prompts/implementacion-local-e11.md](prompts/implementacion-local-e11.md) | Prompt de la sesión local de implementación de E11 (prerrequisitos por fases calculados por script, qué espera a S1, comandos y definición de hecho) |
-| [coherencia/2026-11-24-proyecto.md](coherencia/2026-11-24-proyecto.md) | Auditoría de coherencia del proyecto completo (`/coherence`): estado del arte, hallazgos verificados, decisiones del usuario D1–D10 y plan de acción en 4 PRs (sin ejecutar) |
+| [coherencia/2026-11-24-proyecto.md](coherencia/2026-11-24-proyecto.md) | Auditoría de coherencia del proyecto completo (`/coherence`): estado del arte, hallazgos verificados, decisiones del usuario D1–D10 y plan de acción en 4 PRs (ejecutado) |
 | [modules/notifications.md](modules/notifications.md) | Documento técnico del módulo Notifications (E9): catálogo de tipos y destinatarios, avisos con plantillas mínimas y enlace, centro de avisos, canales y preferencias, cola de entregas con reintentos y desactivación, Web Push con VAPID, webhooks ntfy y JSON firmado con HMAC, destinos salientes contra el SSRF con lista permitida, canal Android con la Sesión del Dispositivo, privacidad, auditoría y tests |
 
 ## Estructura del repositorio (tras la Fase 0)
@@ -141,6 +141,7 @@ Los ADR aceptados no se editan. Estas notas recogen lo que quedó desfasado en s
 
 | ADR | Qué dice su texto | Estado vigente |
 |---|---|---|
+| [0008](adr/0008-identidad-puerto-openiddict.md) | Su texto no recoge el cifrado del anillo de Data Protection | Complementado por [ADR-0046](adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md) (anillo cifrado con un certificado de la instalación, Q133); el ADR no se edita |
 | [0011](adr/0011-agente-pc-worker-service.md) | Agente PC como Worker Service | Sustituido por [ADR-0031](adr/0031-agente-pc-como-proceso-del-usuario.md). Los issues que lo citan llevan también ADR-0031 |
 | [0017](adr/0017-estrategia-testing.md) | «FsCheck/CsCheck» en los tests de propiedades | El usuario aprobó **CsCheck** el 2026-11-23; los issues, módulos y prompts usan solo CsCheck |
 | [0030](adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md) | El cliente propio fue la propuesta provisional | Resuelta con `tus-js-client` (Q85) |

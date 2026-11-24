@@ -5,7 +5,7 @@ epica: E1 Identidad
 tipo: feature
 tamaño: M
 adrs: [ADR-0018, ADR-0008]
-depende_de: [0012, 0019, 0023, 0027, 0036]
+depende_de: [0012, 0019, 0023, 0027, 0036, 0060]
 estado: pendiente
 ---
 
@@ -47,7 +47,7 @@ La otra mitad de Q32 es la recuperación fuera de banda del superadmin (issue 00
   - La aceptación de un restablecimiento (`AcceptInvitation` con `PasswordReset`).
   - `RecoverAccess` (0040). El issue 0040 está obligado a usar esa misma operación, así que también limpia los pares, se implemente antes o después que este.
 - **Detalle de usuario**: `GET /api/admin/users/{id}` añade `lockedSourceCount` (pares con bloqueo vigente) a `UserDetail`, junto al bloqueo por cuenta. La pantalla de detalle de 0036 muestra "Bloqueado desde N direcciones" y habilita "Desbloquear" si `lockedSourceCount > 0` o la cuenta está bloqueada.
-- Limpieza: en cada login correcto se borran las filas de ese usuario sin bloqueo vigente cuyo último fallo tenga más de 30 días **(decisión local)**. Además, un **barrido periódico** (trabajo diario en `DeviceCloud.Jobs`, `ILoginLockoutStore.SweepAsync` por lotes) aplica el mismo criterio a todos los usuarios, para que no se acumulen filas de pares de usuarios que nunca vuelven a entrar (N3).
+- Limpieza: en cada login correcto se borran las filas de ese usuario sin bloqueo vigente cuyo último fallo tenga más de 30 días **(decisión local)**. Además, un **barrido periódico** (trabajo diario en `DeviceCloud.Jobs`, `ILoginLockoutStore.SweepAsync` por lotes; **usa la infraestructura de `DeviceCloud.Jobs` e `IMaintenanceLock` que crea 0060**, por eso 0073 depende de 0060: auditoría de coherencia, 2026-11-24) aplica el mismo criterio a todos los usuarios, para que no se acumulen filas de pares de usuarios que nunca vuelven a entrar (N3).
 - Auditoría: `identity.user.locked` con `SourceAddress` y `Details.scope` (`account` o `account_and_source`); `identity.user.unlocked` sin cambios.
 
 ## Fuera de alcance
@@ -138,6 +138,7 @@ Escenario: modo Internet sin proxies de confianza (Q35)
 | E2E (Playwright) | Detalle de usuario con "Bloqueado desde N direcciones" y desbloqueo |
 
 ## Notas de diseño
+- **Orden**: depende de 0060 (E2, crea `DeviceCloud.Jobs` e `IMaintenanceLock` para el barrido diario), así que se implementa después de E2 (excepción de orden de épica, auditoría de coherencia del 2026-11-24; ver `issues/README.md`).
 - La dirección de origen es la que da ASP.NET Core (`HttpContext.Connection.RemoteIpAddress`) tras `ForwardedHeaders` (0012). Por qué importa la configuración de Q35:
   - Si todas las peticiones llegan con la IP del proxy, la capa por par se reduce a un único cubo: un tercero vuelve a bloquear al usuario desde "una" dirección, como en el modo `Account`.
   - Si se confía en un `X-Forwarded-For` falsificable, la capa por par y el límite de peticiones por dirección quedan anulados y solo protege la capa por cuenta, con su umbral alto. Es **peor** que el modo `Account`; de ahí la precondición.

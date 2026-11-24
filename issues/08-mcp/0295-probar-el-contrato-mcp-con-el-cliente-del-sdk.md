@@ -30,7 +30,7 @@ Escenario: descubrimiento
 
 Escenario: catálogo estable
   Cuando el cliente pide tools/list
-  Entonces el resultado coincide con la instantánea de mcp.md §4 (nombres, esquemas y anotaciones)
+  Entonces recibe exactamente las 29 tools de mcp.md §4 y el resultado coincide con la instantánea versionada en tests/Contracts (nombres, esquemas y anotaciones); cambiar una anotación, un argumento o una tool rompe la prueba hasta que se actualiza la instantánea a propósito (las tools de E10 y E11 la amplían cuando se registran)
 
 Escenario: misma tabla para Token y OAuth
   Dado un Token de IA y una Sesión OAuthClient de "ana" con el mismo alcance

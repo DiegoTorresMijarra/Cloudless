@@ -423,6 +423,9 @@ public interface IStorageQueries
     Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct);
     Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct);
     Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct);  // Espacios propios, uso y cuota
+    // Ampliaciones de E3 (aditivas, decisión local de los issues 0094 y 0079; sin autorización, las usa Authorization):
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);  // 0094: como GetAncestorIdsAsync, para muchos Nodos en una sola consulta; un Nodo inexistente no aparece en el resultado
+    Task<IReadOnlyList<Guid>> ListSpaceIdsOwnedByAsync(IReadOnlyCollection<Guid> ownerUserIds, CancellationToken ct);                       // 0079: Espacios `Active` cuyo propietario actual está en la lista (incluidos los personales); para los «Espacios asignados» dinámicos de un admin (Q53)
 }
 
 // Para Backup (E4): DeviceRoot bajo el destino indicado al crear un Job.
@@ -738,17 +741,19 @@ La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato
 
 | Evento | Datos | Consumidores previstos |
 |---|---|---|
-| `SpaceCreated` | SpaceId, RootNodeId, OwnerUserId, Kind | E3 (ACL base), E5 |
-| `SpaceOwnerChanged` | SpaceId, OldOwnerUserId, NewOwnerUserId | E3 |
+| `SpaceCreated` | SpaceId, RootNodeId, OwnerUserId, **CreatedByUserId** (aditivo, 0081: quién lo creó; el propietario puede ser otro; lo usa Authorization para la asignación `CreatedByAdmin`), Kind | E3 (ACL base y asignación automática del admin creador), E5 |
+| `SpaceOwnerChanged` | SpaceId, OldOwnerUserId, NewOwnerUserId | E3 (0082: ACL base del propietario nuevo; no hay caché que invalidar) |
 | `SpaceDeleted` | SpaceId | E3, E10, E11 |
-| `NodeCreated` | NodeId, SpaceId, ParentId, Kind | E3, E10, E11 |
-| `NodeMoved` / `NodeRenamed` | NodeId, OldParentId, NewParentId / OldName, NewName | E3 (caché de ACL), E10, E11 |
+| `NodeCreated` | NodeId, SpaceId, ParentId, Kind | E10, E11 |
+| `NodeMoved` / `NodeRenamed` | NodeId, OldParentId, NewParentId / OldName, NewName | `NodeMoved`: E3 (actualiza `NodeAcl.SpaceId` cuando cambia el Espacio; **no hay caché de ACL**, [authorization.md §8](authorization.md#8-eventos-de-dominio-y-auditoría)), E10, E11. `NodeRenamed`: E10, E11 |
 | `NodeTrashed` / `NodeRestored` | TrashRootId, SpaceId, NodeCount | E4 (manifiestos), E10, E11 |
 | `NodePurged` | SpaceId, NodeIds | E3, E10, E11 |
 | `DeviceRootCreated` | NodeId, DeviceId, SpaceId | E4 |
 | `FileVersionCreated` | VersionId, NodeId, SpaceId, BlobHash, Size, IsCurrent, UploadedByUserId | Miniaturas (interno), E10, E11 |
 | `FileVersionPurged` | VersionId, NodeId, BlobHash, Reason{Retention, Manual, Trash, Replaced, SpaceDeleted} | E10, E11 |
 | `QuotaThresholdReached` | ScopeType, ScopeId, Percent{80,100}, UsedBytes, QuotaBytes | E9 |
+| `BlobStoreCapacityLow` (E9, §15) | TotalBytes, FreeBytes, FreePercent, At | E9 (`system.disk_low`, a los superadmins) |
+| `StorageMaintenanceFailed` (E9, §15) | Kind, RunId, FailedAt, ErrorCode (código estable) | E9 (`system.maintenance_failed`) |
 
 Se publican tras el commit con `IStorageEventPublisher` y se consumen con `IStorageEventHandler<T>` (mecanismo decidido en [Q36](../research/04-handoff-especificador.md#preguntas-abiertas): despacho en proceso tras el commit, manejadores idempotentes y reconciliación periódica, sin outbox). Storage consume de Identity `UserCreated`, `UserDeactivated`, `UserReactivated` y `DeviceLinked` con `IIdentityEventHandler<T>`. Los manejadores son **idempotentes** y la reconciliación (§6.13) repara los eventos perdidos.
 
@@ -1044,7 +1049,7 @@ Códigos HTTP nuevos **(decisión local)**: `413 zip_too_large`, `413 zip_scan_l
 
 ### 12.9 Ajustes de E5
 
-Los de negocio pasan a Settings ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md), [settings.md §2](settings.md#2-catálogo-de-ajustes)): `DefaultVersioning`, `DefaultTrashDays`, `DefaultUserQuotaBytes`, `Zip:MaxBytes` y `Zip:MaxFiles`. El adaptador de `IStorageSettings` los lee de `ISettingsReader` (0138). Nuevos de configuración (**propuestas locales**):
+Los de negocio pasan a Settings ([ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md), [settings.md §2](settings.md#2-catálogo-de-ajustes)): `DefaultVersioning`, `DefaultTrashDays`, `DefaultUserQuotaBytes`, `Zip:MaxBytes` y `Zip:MaxFiles` (con el prefijo `Storage:`). El adaptador de `IStorageSettings` los lee de `ISettingsReader` (0138). Nuevos de configuración (**propuestas locales**; todos llevan el prefijo de sección **`Storage:`**, como en los issues 0139, 0140, 0142 y 0150, p. ej. `Storage:CrossSpaceMoveMaxNodes`; la tabla los muestra sin él):
 
 | Ajuste | Por defecto | Rango |
 |---|---|---|

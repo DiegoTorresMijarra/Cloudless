@@ -32,6 +32,10 @@ Lo mínimo que tiene que existir ya, además del esqueleto de la Fase 0 (soluci�
 
 Ningún issue depende de otro de una fase posterior, todas las dependencias declaradas tienen número menor y no hay ciclos (comprobado con el mismo script). La hoja de ruta pone E5 entera antes de E6: lo de arriba es el **mínimo**; si E5 está completa, no hace falta comprobar issue a issue. **No hacen falta** para E6: los spikes S2, S4 y S5 y la medición 0006 (0002–0004, 0006–0010), 0047 (adaptador S3 de producción), E0 0011, 0015 y 0099, E1 0032, 0036, 0038–0040 y 0073, E2 0067, 0069 y 0071, E3 0080–0082, 0088, 0091, 0093 y 0095–0098, E4 0128–0134, y de E5 todo lo que no aparece en la tabla.
 
+### Prerrequisito humano (lo hace el usuario, no el agente)
+
+- **Clave minisign** (U3, Q98): el usuario genera el par con `minisign -G`, guarda la clave privada **fuera del repositorio** (secreto cifrado de GitHub Actions) y entrega la **clave pública**. Sin ella, la fase F no se puede cerrar con la clave real: 0209 publica la clave pública en `docs/`, en `install.sh`, en `devicecloud-agent version` y en `Agent:SigningPublicKey`, y 0252 (E7) firma también el APK con ella. El agente puede dejar todo listo con una clave de pruebas generada en la CI, que se sustituye al llegar la real, pero **no inventa ni genera la clave definitiva**. Pídela antes de empezar la fase F.
+
 Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden importantes:
 - **A antes que nada**: el agente consume los endpoints nuevos (0189 depende de 0179, 0181 y 0185). 0180 → 0181: el catálogo calcula `updateAvailable` con la versión que guarda 0180.
 - 0186 quita del agente `Microsoft.Extensions.Hosting.WindowsServices` (ADR-0031 sustituye a ADR-0011): el agente no es un servicio del sistema.

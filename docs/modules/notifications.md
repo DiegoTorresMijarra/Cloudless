@@ -107,7 +107,7 @@ TypePreference(UserId, Type, Enabled, UpdatedAt)                    -- PK (UserI
 UserNotificationState(UserId PK, PreferencesVersion int, SuppressedSince?, SuppressedCount int)
 
 NotificationChannel(Id, UserId, Kind{WebPush|Android|Webhook}, Name, EnabledTypes text[],
-                    State{Active|Disabled}, DisabledReason?{too_many_failures|user_deactivated|by_user|destination_not_allowed},
+                    State{Active|Disabled}, DisabledReason?{too_many_failures|user_deactivated|by_user|destination_not_allowed|secret_unreadable},
                     DisabledAt?, ConsecutiveFailedDeliveries int, LastDeliveredAt?, LastFailureAt?, LastFailureCode?,
                     HideNames bool, CreatedAt, UpdatedAt, Version int)
      -- índice (UserId, Kind); como mucho MaxWebPushChannels/MaxWebhookChannels por usuario (§13)
@@ -244,7 +244,7 @@ Todos los de usuario exigen **Sesión `Pwa`** (`403 interactive_session_required
 | `RegisterWebPush` | `endpoint`, `keys`, `expirationTime?`, `label?` | canal (idempotente por *endpoint*) | `invalid_push_subscription` (con `reason`), `channel_limit_reached` | Usuario |
 | `UnregisterWebPush` | `endpoint` | - (idempotente) | - | Usuario |
 | `CreateAndroidChannel` | `deviceId`, `enabledTypes?` | canal | `device_not_found` (no existe o no es suyo), `device_not_android`, `device_not_active`, `channel_already_exists` | Usuario dueño del Dispositivo |
-| `GetDeviceFeed` / `AckDeviceFeed` | `after?` / `deliveryIds` | entregas mínimas | `device_session_required` (403), `429` | **Sesión `Device`** (§9) |
+| `GetDeviceFeed` / `AckDeviceFeed` | `after?` / `deliveryIds` | entregas mínimas | `device_session_required` (403), `invalid_cursor` (400, `GetDeviceFeed`), `too_many_ids` (400, `AckDeviceFeed`), `429` | **Sesión `Device`** (§9) |
 | `RotateVapidKey` | confirmación | clave nueva | `superadmin_required` | Superadmin en `Pwa` |
 | `GetNotificationStats` | - | recuentos por tipo de canal y estado, sin URLs ni usuarios | `superadmin_required` | Superadmin en `Pwa` |
 | `DispatchDeliveries`, `ExpireDeliveries`, `PurgeNotices`, `PurgeDeliveries`, `RetireVapidKeys`, `PurgeStaleWebPush`, `SendDigests` | - | estadísticas | - | Sistema |
@@ -472,7 +472,7 @@ Prefijo `/api`, Problem Details con `code`. Salvo el *feed*, todas exigen **Sesi
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
-| `GET /api/notifications/inbox` | `?cursor=&unreadOnly=` | `200 {items: [{id, type, severity, title, body, link: {route, params, path}, count, createdAt, updatedAt, readAt?}], nextCursor}` | - |
+| `GET /api/notifications/inbox` | `?cursor=&unreadOnly=` | `200 {items: [{id, type, severity, title, body, link: {route, params, path}, count, createdAt, updatedAt, readAt?}], nextCursor}` | `400 invalid_cursor` |
 | `GET /api/notifications/inbox/summary` | - | `200 {unread}` | - |
 | `GET /api/notifications/inbox/{id}` | - | `200` con el aviso (para `/notifications/{noticeId}`, N6) | `404 notice_not_found` |
 | `POST /api/notifications/inbox/{id}/read` | - | `204` (idempotente) | `404 notice_not_found` |
@@ -490,8 +490,8 @@ Prefijo `/api`, Problem Details con `code`. Salvo el *feed*, todas exigen **Sesi
 | `PUT /api/notifications/channels/web-push` | `{endpoint, keys: {p256dh, auth}, expirationTime?, label?, renewOnly?}` | `200`/`201 {channel}` | `400 invalid_push_subscription`, `409 channel_limit_reached`, `409 subscription_not_owned` (con `renewOnly`, N13) |
 | `POST /api/notifications/channels/web-push/unregister` | `{endpoint}` | `204` (idempotente; solo las del propio usuario) | - |
 | `POST /api/notifications/channels/android` | `{deviceId, enabledTypes?}` | `201 {channel}` | `404 device_not_found`, `400 device_not_android`, `409 device_not_active`, `409 channel_already_exists` |
-| `GET /api/notifications/device-feed` | `?after=` | `200 {items, cursor}` + `no-store` | **Sesión `Device`**: `403 device_session_required`, `429` |
-| `POST /api/notifications/device-feed/ack` | `{deliveryIds}` | `204` | `400 too_many_ids`, `403 device_session_required` |
+| `GET /api/notifications/device-feed` | `?after=` | `200 {items, cursor}` + `no-store` | **Sesión `Device`**: `400 invalid_cursor`, `403 device_session_required`, `429` |
+| `POST /api/notifications/device-feed/ack` | `{deliveryIds}` | `204` | `400 too_many_ids` (más identificadores de los que cabe en una página del *feed*), `403 device_session_required` |
 | `GET /api/admin/notifications/stats` | - | `200 {channels: [{kind, state, count}], deliveries24h: [{kind, state, count}], blocked24h, vapid: {activeKeyId, createdAt, retiring?}}` | `403` |
 | `POST /api/admin/notifications/vapid/rotate` | `{confirm: true}` | `200 {keyId}` | `400 confirmation_required`, `403` |
 
@@ -516,7 +516,7 @@ Las entregas no se auditan una a una (volumen): su estado vive en `Delivery` y e
 
 ## 13. Ajustes
 
-Configuración (sección `Notifications`), validada al arrancar; solo la lista permitida es ajuste de negocio (decisión del usuario):
+Configuración (sección `Notifications`), validada al arrancar; solo la lista permitida es ajuste de negocio (decisión del usuario). **Purgas** (`PurgeDeliveries`, §6): las entregas terminadas se borran a los **7 días** (`DeliveryRetentionDays`) y las filas de `NoticeSource` (la deduplicación por hecho de origen) a los **90 días** (`NoticeSourceRetentionDays`); ambas cifras son propuestas locales:
 
 | Ajuste | Por defecto | Rango | Origen |
 |---|---|---|---|
@@ -608,7 +608,7 @@ Dependencias de otras épicas: E1 (Sesiones, restablecimiento, revinculación, e
 | `export.disk_low` | `ExportDiskLow` | Igual | Activado | `Warning` | `export-target` |
 
 - Los Destinos del servidor son de la instancia: sus avisos van a todos los superadmins activos, como los `system.*`, y nombran el disco (lo nombró un superadmin) sin datos de ficheros. Los del PC solo al dueño; el admin gestor no los recibe (Q123).
-- Un aviso de un Destino `Retired` ya no se crea; `ExportTargetRetired` cierra sus episodios.
+- Un aviso de un Destino `Retired` ya no se crea; `ExportTargetRetired` cierra sus episodios (los de `export.overdue` y `export.disk_low`, y los agregados abiertos de `export.run_failed` de ese Destino).
 
 ### 17.2 Plantillas y enlaces
 
@@ -645,7 +645,7 @@ Dependencias de otras épicas: E1 (Sesiones, restablecimiento, revinculación, e
 | `replica.provider_behind` | `ReplicaProviderBehind` (revisión del PR #23) | Igual | Activado | `Warning` | `replica-target` |
 | `system.maintenance_failed` (existente) | `StorageMaintenanceFailed` con el trabajo `gc_holds_unavailable`, tras 3 pasadas del GC en modo seguro (storage.md §17.1; revisión del PR #23) | Superadmins | Activado | `Warning` | `health` |
 
-Sin aviso de éxito (no lo pidió el usuario; el informe y el panel de salud lo muestran) **(decisión local)**. Los Destinos S3 son de la instancia: avisos a todos los superadmins activos, como los `system.*`.
+Sin aviso de éxito (no lo pidió el usuario; el informe y el panel de salud lo muestran) **(decisión local)**. **`ReplicaTargetRetired`** (replication.md §18.20) no crea ningún aviso: como `ExportTargetRetired`, cierra los episodios abiertos del Destino (`replica.overdue`, `replica.credentials_rejected`, `replica.blobs_released`, `replica.target_disabled`, `replica.provider_behind` y los agregados de `replica.run_failed`) y desde entonces ya no se crean avisos de ese Destino. Los Destinos S3 son de la instancia: avisos a todos los superadmins activos, como los `system.*`.
 
 ### 18.2 Plantillas y enlaces
 

@@ -5,7 +5,7 @@ epica: E9 Notificaciones
 tipo: feature
 tamaño: M
 adrs: [ADR-0005, ADR-0038]
-depende_de: [0150]
+depende_de: [0150, 0323]
 estado: pendiente
 ---
 
@@ -55,6 +55,7 @@ Escenario: error, la sonda falla
 
 ## Notas de diseño
 - Umbrales del panel de salud (`Health:FreeSpaceWarnPercent`); los márgenes de cierre son decisión local.
+- **Excepción de orden** (auditoría de coherencia, 2026-11-24): depende de 0323, que tiene número mayor porque su escenario de fallo publica `StorageMaintenanceFailed`; se implementa **0323 antes que 0322**. Documentada en `issues/README.md` y en `checks.md`.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

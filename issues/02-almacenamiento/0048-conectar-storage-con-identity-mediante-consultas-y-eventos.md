@@ -15,7 +15,7 @@ E2 es el primer módulo que consume eventos de otro. identity.md §3.4 prevé `I
 ## Alcance
 - En `Identity.Contracts`: `IIdentityEventHandler<TEvent>` y la fachada `IIdentityQueries` con `GetUserSummaryAsync` (id, nombre, rol, estado), `IsUserActiveAsync`, `GetDeviceOwnerAsync`, `GetDeviceSummaryAsync` (id, usuario, nombre, plataforma, estado), `ListUsersAsync` (paginado y filtrable por estado, para la reconciliación; y, con filtros aditivos, por **rol**, que usa 0324 para los superadmins activos, y por **creador** `CreatedByUserId`, que usa 0090 para `targetCreatedBy`; (auditoría de coherencia, 2026-11-24, hallazgo I9)) y `ListActiveDevicesAsync`; implementación en `Identity.Application`.
 - El publicador de Identity (`IIdentityEventPublisher`) despacha cada evento, tras el commit, a todos los `IIdentityEventHandler<T>` registrados; el fallo de un manejador se registra en el log y no afecta al caso de uso ni a los demás manejadores.
-- Publicación de `UserCreated` en `CompleteSetup` (0021) y `CreateUser` (0025).
+- Publicación de `UserCreated(UserId, Role, CreatedBy)` en `CompleteSetup` (0021) y `CreateUser` (0025). `CreatedBy` (`UserId?`) es quien lo crea: el superadmin o admin que llama a `CreateUser`; nulo en `CompleteSetup` (el primer superadmin). Lo usan 0080 (asignación automática al admin creador) y 0051; ver [identity.md §7.1](../../docs/modules/identity.md).
 - Mismo mecanismo para Storage: `IStorageEventPublisher` e `IStorageEventHandler<T>` en `Storage.Contracts`.
 - Regla de arquitectura: un manejador de otro módulo solo referencia el `Contracts` del módulo emisor.
 
@@ -24,6 +24,11 @@ E2 es el primer módulo que consume eventos de otro. identity.md §3.4 prevé `I
 
 ## Criterios de aceptación
 ```gherkin
+Escenario: UserCreated lleva quién lo creó
+  Dado un manejador de prueba y un admin "marta"
+  Cuando "marta" crea al usuario "lucia" y, aparte, se completa el asistente inicial
+  Entonces el evento de "lucia" trae CreatedBy = marta y el del primer superadmin trae CreatedBy nulo
+
 Escenario: UserCreated llega a un manejador de otro módulo
   Dado un manejador de prueba registrado para UserCreated
   Cuando un superadmin crea el usuario "lucia"

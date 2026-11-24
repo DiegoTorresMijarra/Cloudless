@@ -39,8 +39,13 @@ Escenario: permiso denegado, Destino de otra ubicación
   Entonces no la toma: las del PC las construye 0376
 
 Escenario: error, instantánea vencida
-  Cuando el inventario dura más que InventoryMaxDuration
+  Cuando la construcción del inventario dura más que InventoryMaxDuration (2 h)
   Entonces la Ejecución acaba Failed(inventory_failed) y la transacción se cierra
+
+Escenario: el volcado no consume el tiempo del inventario
+  Dado un inventario construido en 1 h 50 min y un volcado que tarda 1 h 30 min
+  Cuando la Ejecución sigue con el volcado
+  Entonces no falla por InventoryMaxDuration: el volcado tiene su propio DumpMaxDuration y la transacción de la instantánea vive hasta InventoryMaxDuration + DumpMaxDuration
 ```
 
 ## Tests requeridos

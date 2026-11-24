@@ -175,7 +175,7 @@ Toda respuesta de error de la API es Problem Details con `code`. `core/http` lo 
 | `507 quota_exceeded` | «No hay espacio en el Espacio (o en tu cuota): faltan X», según el ámbito y los bytes de la respuesta |
 | Sin respuesta | Aviso de conexión (§7) |
 
-Mensajes propios de E5 (además de los de E1–E4): `move_requires_superadmin`, `device_root_cross_space_move`, `move_too_large`, `purge_in_progress`, `space_deleting`, `search_query_too_short`, `zip_too_large`, `too_many_zip_downloads`, `content_ticket_invalid` (la vista previa caducó: se pide otro ticket una vez de forma transparente), `zip_scan_limit_exceeded`, `invalid_cursor` (la lista se recarga desde el principio), `name_conflict`, `too_many_registered_uploads`, `user_staging_limit`, `staging_full`, `invalid_client_path`, `invalid_setting_value`, `setting_version_mismatch`, `superadmin_required`, `run_not_manageable`, `pending_deletion_not_pending`, `notice_not_found`. Los textos van en el fichero de traducción y los comprueba un test unitario que recorre la lista de códigos de la documentación **(decisión local)**.
+Mensajes propios de E5 (además de los de E1–E4): `move_requires_superadmin`, `device_root_cross_space_move`, `move_too_large`, `purge_in_progress`, `space_deleting`, `search_query_too_short`, `zip_too_large`, `too_many_zip_downloads`, `content_ticket_invalid` (la vista previa caducó: se pide otro ticket una vez de forma transparente), `zip_scan_limit_exceeded`, `invalid_cursor` (la lista se recarga desde el principio), `name_conflict`, `too_many_registered_uploads`, `user_staging_limit`, `staging_full`, `invalid_client_path`, `invalid_setting_value`, `setting_version_mismatch`, `superadmin_required`, `run_not_manageable`, `pending_deletion_not_pending`, `notice_not_found`, `approval_version_required` («La solicitud ha cambiado: se recarga y vuelves a decidir»; el cliente envía siempre `If-Match`), `invalid_batch` (error de programación: «No se pudo enviar el lote»; se registra y se reintenta una vez). Los textos van en el fichero de traducción y los comprueba un test unitario que recorre la lista de códigos de la documentación **(decisión local)**.
 
 **Nombres de usuario en los mensajes**: siempre por interpolación de Angular (escapada), nunca como HTML.
 
@@ -432,6 +432,12 @@ Amplía `/admin/oauth-clients` de 0038 (issue [0309](../../issues/08-mcp/0309-da
 | `channel_test_rate_limited` | «Has probado este canal demasiadas veces; espera un poco» |
 | `notification_type_mandatory` | «Este aviso no se puede desactivar» |
 | `device_not_android` / `channel_already_exists` | «Este Dispositivo no es un móvil Android» / «Este móvil ya tiene sus avisos activados» |
+| `invalid_channel_name` | «El nombre del canal no es válido» |
+| `notification_type_not_allowed` | «Ese aviso no está disponible para tu rol» |
+| `webhook_not_signed` | «Este canal no usa firma: no hay secreto que renovar» |
+| `subscription_not_owned` | «Esta suscripción es de otro usuario; vuelve a activar los avisos en este navegador» |
+| `channel_not_found` | «El canal ya no existe» (se recarga la lista) |
+| `invalid_cursor` | «La lista se recarga desde el principio» (como en §6) |
 
 ## 18. Ampliaciones de E10
 
@@ -478,6 +484,11 @@ Con volcado (registrar, activarlo, *override* que lo añade, adoptar), la PWA pi
 | `disk_registered_elsewhere` | «Este disco ya está registrado como destino de export en otro equipo» (con el nombre solo si puedes ver ese destino) |
 | `foreign_marker_not_confirmed` | «Este disco tiene un export de otro servidor o de un destino dado de baja: confirma que quieres sustituirlo» |
 | `too_many_targets` | «Este Dispositivo ya tiene el máximo de discos de export» |
+| `marker_write_failed` | «No se pudo escribir en el disco: comprueba que no está protegido contra escritura»; error síncrono del registro, sin aviso |
+| `blob_missing` | «Falta el contenido de un fichero en el almacén; avisa al superadmin» |
+| `target_not_restored` | «Este destino no se ha restaurado: ese disco no se puede readoptar así» |
+| `adoption_not_confirmed` | «Confirma que quieres readoptar este disco» |
+| `marker_not_mismatched` | «Este disco no necesita adopción» |
 
 ## 19. Ampliaciones de E11
 

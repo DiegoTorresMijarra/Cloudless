@@ -182,6 +182,10 @@ public interface IAuthorizationRequestCache  // por ámbito de DI (petición); �
 }
 
 public interface IAuthorizationSettings { AuthorizationSettingsSnapshot Current { get; } }      // §9
+// AuthorizationSettingsSnapshot (solo la sección `Authorization` de §9, que lee con IOptionsMonitor; no hay ajustes de negocio en Settings):
+//   MaxAcesPerNode, MaxConcurrentAclMutations, AclMutationQueueTimeout, AncestorRecheckAttempts,
+//   TransactionRetry (MaxAttempts, BaseDelay), SharedWithMePageMaxSize, Maintenance:ReconcileInterval.
+// Los ajustes `Audit:*` (retención, ventanas de agregación, paginación) los lee el módulo Audit de su sección `Audit` de la configuración (0098), no este puerto.
 public interface IAuthorizationEventPublisher { Task PublishAsync(IAuthorizationEvent @event, CancellationToken ct); }
 ```
 
@@ -585,7 +589,7 @@ Publicados por Authorization (`DeviceCloud.Authorization.Contracts`), tras el co
 | `GroupDeleted` | GroupId | E5 |
 | `AdminAssignmentChanged` | AdminUserId, TargetType, TargetId, Assigned, Origin | E5, E9 |
 
-Consumidos: de Identity, `UserCreated` y `UserRoleChanged`; de Storage, `SpaceCreated` (con `CreatedByUserId`, que añade 0081), `SpaceDeleted` y `NodePurged`. Ningún consumidor necesita invalidar cachés: no hay caché global.
+Consumidos: de Identity, `UserCreated` y `UserRoleChanged`; de Storage, `SpaceCreated` (con `CreatedByUserId`, que añade 0081), `SpaceOwnerChanged` (0082), `NodeMoved` (0076, para `NodeAcl.SpaceId`), `SpaceDeleted` y `NodePurged`. Ningún consumidor necesita invalidar cachés: no hay caché global.
 
 ### 8.2 Catálogo de auditoría de Authorization
 
@@ -616,7 +620,7 @@ Decisión del usuario: todas las denegaciones se auditan, pero las repetidas del
 
 ### 8.4 Consulta
 
-- `GET /api/admin/audit` con filtros (`from`, `to`, `action` o prefijo `action=storage.*`, `principalType`, `principalId`, `nodeId`, `spaceId`, `targetId`, `outcome`), orden por `At` descendente y paginación por cursor; `limit` ≤ `AuditPageMaxSize`; el rango máximo por consulta es `AuditQueryMaxRangeDays` (`400 invalid_audit_query`) **(decisión local)**.
+- `GET /api/admin/audit` con filtros (`from`, `to`, `action` o prefijo `action=storage.*`, `principalType`, `principalId`, `nodeId`, `spaceId`, `targetId`, `outcome`), orden por `At` descendente y paginación por cursor; `limit` ≤ `Audit:PageMaxSize`; el rango máximo por consulta es `Audit:QueryMaxRangeDays` (`400 invalid_audit_query`) **(decisión local)**.
 - Solo **sesión interactiva** de `superadmin` o `admin` (decisión del usuario). El `superadmin` ve todo. El `admin` ve las entradas de su alcance ([Q57](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta, ampliada con Q53): `SpaceId` en sus Espacios asignados (los asignados explícitamente **y** los que tienen como propietario actual a un usuario asignado, con `IAdministrationScope.GetScopeAsync` en el momento de la consulta), o principal (`PrincipalUserId`) o `TargetId` entre sus usuarios asignados o él mismo. Las entradas de sistema sin Espacio solo las ve el superadmin. Como el alcance se calcula al consultar, el admin ve también las entradas anteriores a la asignación de esos Espacios o usuarios, igual que con una asignación de Espacio.
 - Filtro `targetCreatedBy` ([Q62](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): limita el resultado a entradas cuyo `TargetId` es un usuario creado por ese admin (`User.CreatedByUserId`, leído con `IIdentityQueries`), para revisar las acciones de un admin sobre los usuarios que él creó (p. ej. `principalId=<admin>&targetCreatedBy=<admin>`) **(nombre del parámetro: decisión local)**.
 - Para filtrar así, Audit guarda `SpaceId` y `PrincipalUserId` (usuario propietario del principal) al escribir. Si el registro trae `NodeId` sin `SpaceId`, Audit lo resuelve con `IStorageQueries.GetNodeLocationAsync` en la escritura (las escrituras son mutaciones y denegaciones, no lecturas) **(decisión local)**.
@@ -624,7 +628,7 @@ Decisión del usuario: todas las denegaciones se auditan, pero las repetidas del
 
 ### 8.5 Retención
 
-`PurgeExpiredAudit` (diario, issue 0098) borra por lotes las entradas con `LastAt < ahora − AuditRetentionDays` (365 días por defecto, configurable: decisión del usuario «retención configurable»; valor: decisión local) y deja una entrada agregada `audit.retention.applied`. El borrado usa un puerto interno de `Audit.Application` (`IAuditMaintenance`), no `IAuditLog`. Relación con [Q43](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta: `storage.version.created` se audita por Versión): la retención acota el crecimiento; agregar por Ejecución solo se hará en E4 si las mediciones de volumen lo exigen.
+`PurgeExpiredAudit` (diario, issue 0098) borra por lotes las entradas con `LastAt < ahora − Audit:RetentionDays` (365 días por defecto, configurable: decisión del usuario «retención configurable»; valor: decisión local) y deja una entrada agregada `audit.retention.applied`. El borrado usa un puerto interno de `Audit.Application` (`IAuditMaintenance`), no `IAuditLog`. Relación con [Q43](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta: `storage.version.created` se audita por Versión): la retención acota el crecimiento; agregar por Ejecución solo se hará en E4 si las mediciones de volumen lo exigen.
 
 Esquema ampliado de `audit.audit_entries` **(decisión local)**: se añaden las columnas `Outcome`, `TargetId`, `SourceAddress` (antes dentro de `Details`, identity.md §3.3), `SpaceId`, `PrincipalUserId`, `AggregationKey?`, `WindowStart?`, `RepeatCount` (1 por defecto) y `LastAt`, con índices por `At`, `(SpaceId, At)`, `(PrincipalUserId, At)` y `(TargetId, At)`. La migración copia los valores de `Details` a las columnas nuevas. `AuditRecord` gana la propiedad opcional `SpaceId` (aditiva, `init`).
 

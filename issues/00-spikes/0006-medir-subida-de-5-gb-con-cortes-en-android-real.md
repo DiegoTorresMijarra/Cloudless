@@ -20,6 +20,7 @@ Los límites de servicios en primer plano `dataSync` (6 h/24 h en Android 15+), 
   3. Límite de FGS `dataSync` y callback `onTimeout` en Android 15+; UIDT para la primera copia manual; WorkManager periódico en Doze.
   4. Matar la app a mitad de subida y reanudar.
 - Medir con `collect-android-stats.sh` y `adb`.
+- Medir también las cifras de la sección «Cifras que se revisan con S3» de la plantilla: `DeviceRefreshReuseLeeway`, `SliceMaxDuration`, `OnTimeoutStopBudget`, `MaxParallelUploads`, `UploadChunkMaxBytes` y `TokenRequestTimeout` (más `TusRequestsPerMinute`), que 0258 aplica.
 - Rellenar `spikes/s3-android/results-template.md` (copiarlo como `results-<fecha>.md`) y redactar `docs/research/07-spike-s3-android.md` con parámetros recomendados (tamaño de lote, restricciones, estrategia de reanudación) para ADR-0010 y E7.
 
 ## Fuera de alcance

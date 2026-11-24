@@ -48,6 +48,7 @@ Escenario: permiso denegado (arquitectura)
 
 ## Notas de diseño
 - Approvals no publica fallos de mantenimiento en el MVP (no está en el panel de salud).
+- **Excepción de orden**: 0322 (número menor) depende de este issue; se implementa **antes** que 0322 (auditoría de coherencia, 2026-11-24).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

@@ -114,11 +114,11 @@ SessionInfo(Id, Kind{Pwa|Device|OAuthClient}, UserId, DeviceId?, ClientId,
 | Regla | Dónde se comprueba |
 |---|---|
 | `UserName`: 3–64 caracteres `[a-z0-9._-]` tras normalizar a minúsculas; único **(decisión local)** | `User` |
-| Política de contraseña según NIST SP 800-63B (decisión del usuario en [Q15](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): la contraseña se normaliza a Unicode **NFKC** y se cuentan sus puntos de código; mínimo **12**, máximo **128** (el usuario exige un máximo de al menos 64; 128 acota el coste de Argon2id: **decisión local**); **sin reglas de composición**; se admiten espacios y cualquier carácter Unicode salvo los de control **(decisión local)**; se rechaza si está en la **lista local de contraseñas comunes** (`ICommonPasswordList`, comparación sin distinguir mayúsculas) o si contiene el nombre de usuario sin distinguir mayúsculas **(«contiene» y comparación: decisión local)**. Sin llamadas a servicios externos. Las cifras no son configurables **(decisión local)** | `PasswordPolicy` + `ICommonPasswordList` |
+| Política de contraseña según NIST SP 800-63B (decisión del usuario en [Q15](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): la contraseña se normaliza a Unicode **NFKC** y se cuentan sus puntos de código; mínimo **12**, máximo **128** (el usuario exige un máximo de al menos 64; 128 acota el coste de Argon2id: **decisión local**); **sin reglas de composición**; se admiten espacios y cualquier carácter Unicode salvo los de control **(decisión local)**; se rechaza si está en la **lista local de contraseñas comunes** (`ICommonPasswordList`, comparación sin distinguir mayúsculas) o si contiene el nombre de usuario sin distinguir mayúsculas **(«contiene» y comparación: decisión local)**. Sin llamadas a servicios externos. Las cifras no son configurables **(decisión local)**. **Motivos** de `password_policy_violation` (lista `reasons` de la respuesta `400`, issue 0018): `too_short`, `too_long` (rechazada antes de calcular ningún hash), `contains_control_characters`, `common_password` y `contains_username`; puede haber varios a la vez | `PasswordPolicy` + `ICommonPasswordList` |
 | Bloqueo: tras **5** fallos consecutivos, `LockoutEndsAt = ahora + LockoutDuration`. Durante el bloqueo no se comprueba la contraseña ni se cuentan intentos. Un login correcto o un desbloqueo ponen el contador a 0. **Al bloquearse, el contador de ese ámbito (cuenta o par) vuelve a 0**, de modo que al vencer el bloqueo se empieza de cero (revisión del PR #4, N1). Los incrementos son atómicos (`UPDATE … SET FailedLoginCount = FailedLoginCount + 1 RETURNING`, y su equivalente en `ILoginLockoutStore`). Con `LockoutScope = AccountAndSourceAddress` (perfil Internet, decisión del usuario en [Q32](../research/04-handoff-especificador.md#preguntas-abiertas)) los fallos se cuentan **por par (usuario, dirección de origen normalizada: IPv4 completa, IPv6 /64) además de por cuenta**: el par se bloquea con el mismo umbral (5) y duración, y la cuenta con un umbral más alto (`AccountLockoutThresholdInternet`, 50 por defecto, configurable, confirmado por el usuario); el desbloqueo borra los pares y el bloqueo de la cuenta (issue 0073) | `User`, `LoginLockout` |
 | Solo un usuario `Active` puede autenticarse. `PendingActivation` y `Deactivated` no | `User` |
 | Puede haber **varios** `superadmin` y siempre existe al menos uno `Active`: no se puede degradar ni desactivar al último; nadie cambia su propio rol ni se desactiva a sí mismo (decisión del usuario en [Q20](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) | `UserManagementPolicy` |
-| Un `admin` solo gestiona usuarios con rol `user` y no cambia roles (provisional hasta E3, ver [Q19](../research/04-handoff-especificador.md#preguntas-abiertas)) | `UserManagementPolicy` |
+| Un `admin` solo gestiona usuarios con rol `user` y no cambia roles; desde E3 (resuelta [Q19](../research/04-handoff-especificador.md#preguntas-abiertas)) solo gestiona a los usuarios que tiene asignados (`AdminAssignment`) o que él mismo crea, según [authorization.md](authorization.md) | `UserManagementPolicy` |
 | Solo el `superadmin` asigna roles; solo un `superadmin` promueve a otro usuario a `superadmin` ([Q20](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) | `UserManagementPolicy` |
 | Cambiar el rol, desactivar y aceptar un restablecimiento de contraseña regeneran `SecurityStamp`. Cambiar la **propia** contraseña no lo regenera: revoca explícitamente las demás Sesiones `Pwa` y `OAuthClient` y conserva la actual (§6.5) | `User` |
 | Una Invitación o un Código de vinculación se consumen una sola vez y caducan | `Invitation`, `DeviceLinkCode` |
@@ -409,7 +409,7 @@ Un *policy scheme* elige el esquema por el prefijo del bearer **(decisión local
 5. `AcceptInvitation` consume la Invitación de forma atómica, crea la credencial y pasa el usuario a `Active`. Se audita `identity.invitation.accepted`.
 6. Regenerar el enlace invalida el anterior. Un enlace caducado, consumido o desconocido devuelve siempre `404 invitation_invalid` (sin distinguir el motivo).
 
-El restablecimiento por un admin (`IssuePasswordReset`) usa el mismo mecanismo con `Purpose = PasswordReset`; al aceptarlo se revocan todas las Sesiones `Pwa` del usuario.
+El restablecimiento por un admin (`IssuePasswordReset`) usa el mismo mecanismo con `Purpose = PasswordReset`; al aceptarlo se regenera el `SecurityStamp` y, con él (§5 y §6.5), quedan invalidadas todas las Sesiones `Pwa` y `OAuthClient` del usuario (se revocan explícitamente con `RevokeSessionsAsync`, como en `AcceptInvitation`). Los Dispositivos y los Tokens no se ven afectados.
 
 **Riesgo aceptado** (decisión del usuario en [Q62](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): un `admin` puede restablecer la contraseña de un usuario que tiene asignado (o fijar la de un usuario que él mismo crea con la Invitación) y actuar como él. No se impide; queda auditado (`identity.password.reset_issued`, `identity.invitation.issued` y el login posterior). Mitigaciones: la PWA (E5) avisará al usuario de que su contraseña la restableció un admin, y la consulta de auditoría de E3 (issue 0090) permite filtrar las acciones de un admin sobre los usuarios que él creó. **Especificado en E5**: §12.1.
 
@@ -505,14 +505,18 @@ Si una IA (cliente OAuth o Token) necesita una acción sensible, no la ejecuta d
 
 | Evento | Datos | Consumidores previstos |
 |---|---|---|
-| `UserCreated` | UserId, Role, CreatedBy | E2 (Espacio personal, si se decide), E3 |
+| `UserCreated` | UserId, Role, CreatedBy (`UserId?` de quien lo crea; en `CompleteSetup`, nulo) | E2 (Espacio personal), E3 (asignación automática al admin creador) |
 | `UserActivated` | UserId | - |
-| `UserRoleChanged` | UserId, OldRole, NewRole, ChangedBy | E3 (caché de autorización) |
-| `UserDeactivated` | UserId, DeactivatedBy | E2 (marca de dueño inactivo y reasignación de Espacios), E4 (cancelar Ejecuciones), E9 |
-| `UserReactivated` | UserId | - |
+| `UserRoleChanged` | UserId, OldRole, NewRole, ChangedBy | E3 (limpieza de asignaciones; no hay caché de autorización), E9 (quita los avisos del sistema a quien deja de ser superadmin) |
+| `UserDeactivated` | UserId, DeactivatedBy | E2 (marca de dueño inactivo y reasignación de Espacios), E4 (cancelar Ejecuciones), E8 (Approvals), E9 (desactiva sus canales), E10 (Destinos `owner_deactivated`) |
+| `UserReactivated` | UserId | E10 (Destinos `owner_deactivated` vuelven a `Active`) |
 | `DeviceLinked` | DeviceId, UserId, Platform | E2/E4 (crear `DeviceRoot`). No se publica al revincular un `Device` existente (Q34) |
-| `DeviceRevoked` | DeviceId, UserId | E4 (cancelar subidas en curso) |
-| `TokenRevoked` | TokenId, OwnerUserId | E8 |
+| `DeviceRevoked` | DeviceId, UserId | E4 (cancelar subidas en curso), E9 (borra el canal Android), E10 (Destinos `device_revoked`) |
+| `TokenRevoked` | TokenId, OwnerUserId | E8 (Approvals) |
+| `DeviceRelinkRequired` (E9, §16.1) | DeviceId, UserId, Reason{`reuse_detected`, `released_by_agent`, `forced_by_owner`}, At | E9 |
+| `PasswordResetIssued` (E9, §16.1) | UserId, IssuedByUserId?, InvitationId, At | E9 |
+| `ClientGrantRevoked` (E8, §15.4) | GrantId, UserId, ClientId | E8 (Approvals) |
+| `OAuthClientDisabled` (E8, §15.4) | ClientId | E8 (Approvals) |
 
 Se publican tras el commit mediante `IIdentityEventPublisher`; en E1 no hay consumidores en otros módulos. Mecanismo entre módulos (decisión del usuario en [Q36](../research/04-handoff-especificador.md#preguntas-abiertas), que concreta Q27): cada módulo define en su `Contracts` sus eventos y su interfaz de manejador (`IIdentityEventHandler<T>`); el publicador despacha en proceso **tras el commit**; el fallo de un manejador se registra y no afecta al caso de uso; los manejadores son **idempotentes** y cada consumidor tiene una **reconciliación periódica** que repara los eventos perdidos. **Sin outbox**: si el proceso cae entre el commit y el despacho, el evento se pierde hasta la reconciliación. Lo implementa el issue 0048.
 

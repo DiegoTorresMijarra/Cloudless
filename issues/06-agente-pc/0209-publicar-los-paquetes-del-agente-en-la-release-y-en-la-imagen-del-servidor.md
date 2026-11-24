@@ -16,6 +16,7 @@ estado: pendiente
 - En `release.yml`: job en `windows-latest` que construye el MSI (0207) y job en `ubuntu-latest` que construye el `.deb` y el `tar.gz` (0208), con la versión del tag.
 - `release-manifest.json` con versión, fecha, protocolo y, por paquete, producto, sistema, arquitectura, tipo, nombre, tamaño, `sha256:<hex>` y `signatureFileName`.
 - **Firma minisign** de cada paquete en un job de firma: la clave privada (cifrada con su contraseña) la aporta el usuario como secreto cifrado del repositorio en GitHub Actions, nunca en el contenido del repositorio; el job falla si falta y no publica nada sin firma **(mecanismo: decisión del agente; alternativa documentada: firmar en local con `minisign -S` y subir las `.minisig` antes de publicar)**. Authenticode del MSI, opcional si el usuario aporta un certificado (`signtool`).
+- **Prerrequisito humano**: la clave pública de minisign la aporta el usuario (`minisign -G`; la privada, fuera del repositorio). Hasta entonces el issue se prueba con una clave efímera de la CI y no se da por cerrado con la clave real.
 - La clave pública queda en `docs/` (guía de instalación), en el `install.sh`, en el agente (`devicecloud-agent version`) y en `Agent:SigningPublicKey` del servidor.
 - La imagen del servidor copia los paquetes y el manifiesto a `/app/agent-packages` (`Agent:PackagesPath`); los paquetes y el manifiesto también son *assets* de la release con sus SHA-256.
 - Job de CI normal que construye los paquetes sin publicar (para que un cambio que rompa el empaquetado falle en el PR).

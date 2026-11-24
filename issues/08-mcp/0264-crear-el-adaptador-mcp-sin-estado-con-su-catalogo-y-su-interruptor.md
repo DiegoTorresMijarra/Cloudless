@@ -17,7 +17,7 @@ ADR-0009 (ahora `Aceptado`) fija el SDK oficial de C# en modo sin estado, MCP co
 - Clases de tools por área, registradas con el catálogo completo de [mcp.md §4](../../docs/modules/mcp.md#4-catálogo-de-tools) como **esqueletos** que devuelven `not_implemented` hasta su issue, con nombre, descripción en español, esquema de argumentos y anotaciones (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint = false`) definitivas.
 - Atributo propio `[ApprovalOnly]` para las tools de §4.5.
 - Ajuste de negocio `Mcp:Enabled` (por defecto `true`) aportado con `ISettingCatalogContribution`; con `false`, `/mcp` responde `404` sin cuerpo.
-- Límite de cuerpo `Mcp:MaxRequestBodyBytes` (16 MiB) en `/mcp` (`413`).
+- Límite de cuerpo `Mcp:MaxRequestBodyBytes` (16 MiB) en `/mcp` (`413`), **validado al arrancar**: debe ser ≥ ⌈4/3 × `Mcp:WriteFile:MaxBytes`⌉ + 64 KiB (el base64 hincha el contenido un 33 %); si no, el servidor no arranca con un mensaje que nombra los dos ajustes (mcp.md §8).
 - Tests de arquitectura de [mcp.md §2.2](../../docs/modules/mcp.md#22-reglas-de-arquitectura-tests-de-0264), y ampliación de la regla de 0136 para que el adaptador referencie `Settings.Contracts`.
 
 ## Fuera de alcance
@@ -43,6 +43,11 @@ Escenario: interruptor apagado
 Escenario: cuerpo demasiado grande
   Cuando se envía a /mcp un cuerpo de 17 MiB
   Entonces responde 413 sin leerlo entero
+
+Escenario: error, el límite de cuerpo no cabe con write_file
+  Dado Mcp:WriteFile:MaxBytes = 12 MiB y Mcp:MaxRequestBodyBytes = 16 MiB (12 MiB en base64 ocupan 16 MiB y falta el margen)
+  Cuando arranca el servidor
+  Entonces no arranca y el mensaje nombra Mcp:MaxRequestBodyBytes y Mcp:WriteFile:MaxBytes; con 10 MiB y 16 MiB arranca
 
 Escenario: una tool que accede a infraestructura
   Dado una clase de tools con un DbContext en su constructor (fixture del test)

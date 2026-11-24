@@ -10,14 +10,14 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: sin actividad en 6 h (propuesta local), la Ejecución pasa a `Abandoned`, se liberan sus reservas de cuota y caducan sus subidas. Sin outbox (Q36), Backup necesita además reconciliar las reservas de Storage y las subidas de Ingest de Ejecuciones que ya terminaron. Ver [backup.md §6.12](../../docs/modules/backup.md#612-trabajos-periódicos) y [§6.13](../../docs/modules/backup.md#613-intercalados-de-concurrencia) (C6, C15).
+Decisión del usuario: sin progreso durante un plazo (6 h, propuesta local del agente), la Ejecución pasa a `Abandoned`, se liberan sus reservas de cuota y caducan sus subidas. Sin outbox (Q36), Backup necesita además reconciliar las reservas de Storage y las subidas de Ingest de Ejecuciones que ya terminaron. Ver [backup.md §6.12](../../docs/modules/backup.md#612-trabajos-periódicos) y [§6.13](../../docs/modules/backup.md#613-intercalados-de-concurrencia) (C6, C15).
 
 ## Alcance
 - Trabajos en `DeviceCloud.Jobs` con `IBackupMaintenanceLock` y `BackupMaintenanceRun`:
   - `AbandonInactiveRuns` (cada 15 min): Ejecuciones activas cuyo último **progreso** —`max(LastActivityAt, IIngestQueries.GetLastActivityAsync(runId))`, donde solo cuentan lotes, cierre, `replan`, `complete`, `PATCH` con bytes y `finalize`— es anterior a `RunInactivityTimeout`, o abiertas hace más de `MaxRunDuration` (7 días) → `Abandoned` (`inactive` o `max_duration`), con `RunTerminator` (decisión del usuario en [Q82](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta: solo cuenta el progreso real y `MaxRunDuration` = 7 días).
   - `ReconcileReservations` (cada hora): recorre las Ejecuciones terminales **sin `CleanupCompletedAt`** y repite la cancelación en Ingest y la liberación por titular (N8); además, `ListActiveQuotaReservationsAsync(BackupRun)` libera (motivo `Reconciled`) las de Ejecuciones terminales o inexistentes.
   - `PurgeRunEntries` (cada 24 h): borra las entradas y lotes de Ejecuciones terminadas hace más de `RunEntryRetentionDays`; conserva `Stats` y `RunIssue`.
-- Prórroga de la reserva por Backup con la actividad (`ExtendQuotaReservationAsync` cuando le queda menos de la mitad).
+- Prórroga de la reserva por Backup con la actividad (`ExtendQuotaReservationAsync`) con la **regla única** de backup.md §6.12: solo si le queda menos de la mitad de `RunInactivityTimeout + ReservationExpiryMargin` y como mucho una vez por `ReservationExtendInterval`; la misma que aplica Ingest (0116).
 - `POST /api/admin/backup/maintenance/{kind}` (solo `superadmin` en sesión interactiva; `409 maintenance_already_running`; `kind` = `abandon-runs`, `reconcile-reservations`, `purge-run-entries`, `reconcile-devices` y `expire-pending-deletions`, de 0121 y 0122; un tipo desconocido responde `404`) y `GET /api/admin/backup/maintenance`.
 
 ## Fuera de alcance

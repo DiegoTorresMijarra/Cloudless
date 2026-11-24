@@ -38,6 +38,16 @@ Escenario: réplica por delante del volcado
   Cuando el superadmin reconecta sin confirmRemoteAhead
   Entonces 409 remote_ahead_not_confirmed y se le propone conectarla en solo lectura
 
+Escenario: réplica de otra instancia sin confirmar
+  Dado un Destino Disabled(server_restored) cuya réplica fue tomada después por otro servidor
+  Cuando el superadmin la reconecta sin confirmar el relevo
+  Entonces 409 foreign_replica_not_confirmed y el Destino sigue Disabled
+
+Escenario: error, la réplica ya no está
+  Dado un Destino Disabled(server_restored) y un prefijo sin marcador (borrado en el proveedor)
+  Cuando el superadmin lo reconecta
+  Entonces 404 remote_not_found y el Destino sigue Disabled(server_restored)
+
 Escenario: secretos ilegibles
   Dado un Destino Disabled(secrets_unreadable)
   Cuando el superadmin lo reconecta con sus credenciales y su kit

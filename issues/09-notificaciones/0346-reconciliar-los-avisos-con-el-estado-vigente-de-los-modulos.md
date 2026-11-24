@@ -5,7 +5,7 @@ epica: E9 Notificaciones
 tipo: feature
 tamaño: M
 adrs: [ADR-0038, ADR-0002]
-depende_de: [0317, 0318, 0320]
+depende_de: [0317, 0318, 0320, 0324]
 estado: pendiente
 ---
 
@@ -33,6 +33,11 @@ Escenario: error transitorio de la base de datos en el manejador
   Dado un MassDeletionPendingConfirmation cuyo manejador falla porque PostgreSQL no responde
   Cuando la base de datos vuelve y corre la pasada siguiente
   Entonces el propietario recibe backup.mass_deletion_pending
+
+Escenario: una SourceKey por tipo
+  Dado una solicitud pendiente, un borrado masivo pendiente, un Job atrasado, un Dispositivo en RelinkRequired y un restablecimiento emitido, todos sin aviso
+  Cuando corre ReconcileNotices
+  Entonces crea un aviso de cada tipo con la SourceKey de la tabla de §7.5, el mismo que habría creado el manejador
 
 Escenario: sin duplicados
   Dado un aviso ya creado por el manejador

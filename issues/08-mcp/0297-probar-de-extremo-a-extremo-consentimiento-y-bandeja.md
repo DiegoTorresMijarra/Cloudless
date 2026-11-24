@@ -5,7 +5,7 @@ epica: E8 MCP
 tipo: test
 tamaño: M
 adrs: [ADR-0017, ADR-0035, ADR-0036]
-depende_de: [0014, 0292, 0293, 0294]
+depende_de: [0014, 0292, 0293, 0294, 0295]
 estado: pendiente
 ---
 

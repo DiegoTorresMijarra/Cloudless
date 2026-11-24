@@ -19,7 +19,7 @@ El CLI del agente tiene `unlink` (decisión del usuario para E6). Revocar solo l
 - Auditoría `identity.device.unlinked` con `Details.revoke`.
 
 ## Fuera de alcance
-- La orden `unlink` del CLI (0203). Pantallas (la PWA ya muestra `relink_required` y revocado, 0037).
+- La orden `unlink` del CLI (0220). Pantallas (la PWA ya muestra `relink_required` y revocado, 0037).
 
 ## Criterios de aceptación
 ```gherkin

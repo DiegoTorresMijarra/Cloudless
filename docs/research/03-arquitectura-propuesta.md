@@ -120,6 +120,7 @@ Ace(NodeId, PrincipalType{User|Group}, PrincipalId, Allow[flags], Deny[flags])
      -- el principal de una ACE es solo usuario o grupo (ADR-0007, Q51); Dispositivos y Tokens
      -- no tienen ACEs: sus límites salen del DeviceRoot, de los Jobs y de los scopes
 NotificationChannel(Id, UserId, Kind{WebPush|AndroidLocal|Webhook}, Config, Events[])
+     -- Nota (2026-11-24): modelo desfasado; vigente en [notifications.md §3](../modules/notifications.md) y [ADR-0038](../adr/0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md): Kind{WebPush|Android|Webhook}, EnabledTypes por canal, sin Telegram ni UnifiedPush
 Device(Id, UserId, Name, Platform, CredentialId, LastSeenAt, Revoked)
 BackupJob(Id, DeviceId, TargetNodeId, Sources[], Schedule, Filters, DeleteMode, Enabled)
 BackupRun(Id, JobId, StartedAt, FinishedAt, Status, Stats)

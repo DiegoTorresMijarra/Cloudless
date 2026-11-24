@@ -17,6 +17,7 @@ El usuario ha decidido Argon2id y, en [Q15](../../docs/research/04-handoff-espec
 - Adaptador Argon2id en `Identity.Infrastructure` con `Konscious.Security.Cryptography.Argon2` (dependencia aprobada en [Q21](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta), cadena PHC y parámetros configurables (por defecto m = 64 MiB, t = 3, p = 1); sal aleatoria de 16 bytes; hash de 32 bytes. Se hashea la contraseña normalizada a NFKC en UTF-8.
 - Verificación en tiempo constante; `SucceededRehashNeeded` si los parámetros guardados son distintos de los actuales.
 - `PasswordPolicy` (0016) completada con la regla de §2.3: normalización NFKC, longitud de 12 a 128 puntos de código, sin reglas de composición, sin caracteres de control, rechazo si la contraseña está en la lista común o contiene el nombre de usuario (sin distinguir mayúsculas).
+- Motivos de `password_policy_violation` (lista `reasons`, [identity.md §2.3](../../docs/modules/identity.md)): `too_short`, `too_long` (rechazada antes de calcular ningún hash), `contains_control_characters`, `common_password` y `contains_username`; puede haber varios a la vez.
 - Puerto `ICommonPasswordList` en `Identity.Application` y adaptador en `Identity.Infrastructure` que carga la lista desde un recurso del ensamblado (incluido en la imagen) en un conjunto en memoria, una sola vez.
 - `IPasswordPolicyValidator` que aplica la política y devuelve todas las reglas incumplidas (`too_short`, `too_long`, `invalid_character`, `common_password`, `contains_username`) para mostrarlas en la PWA.
 - Hash ficticio precalculado para igualar tiempos cuando el usuario no existe (lo usa 0023).
@@ -71,6 +72,14 @@ Escenario: contraseña demasiado larga
   Dado una contraseña de 129 caracteres
   Cuando se valida
   Entonces falla con password_policy_violation listando too_long sin calcular ningún hash
+
+Escenario: caracteres de control
+  Cuando se valida una contraseña de 14 caracteres con un salto de línea
+  Entonces falla con password_policy_violation listando contains_control_characters
+
+Escenario: varios motivos a la vez
+  Cuando se valida «juan» para el usuario «juan»
+  Entonces falla con password_policy_violation listando too_short y contains_username
 
 Escenario: cadena de hash corrupta
   Dado una cadena PHC mal formada

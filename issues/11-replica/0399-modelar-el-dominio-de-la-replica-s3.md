@@ -4,7 +4,7 @@ titulo: Modelar el dominio de la réplica S3 (Destino S3, vínculos con pauta, E
 epica: E11 Réplica
 tipo: feature
 tamaño: M
-adrs: [ADR-0015, ADR-0040, ADR-0043, ADR-0044, ADR-0002]
+adrs: [ADR-0015, ADR-0040, ADR-0043, ADR-0044, ADR-0002, ADR-0049]
 depende_de: [0349]
 estado: pendiente
 ---
@@ -14,7 +14,7 @@ E11 añade el tipo de Destino `S3` sobre el dominio de E10 ([replication.md §18
 
 ## Alcance
 - `ReplicationTarget` con `Kind = S3`, estados nuevos `PendingKit`, `Reconciling` y `Retiring`, los motivos `remote_taken_over` y `secrets_unreadable`, y `AccessMode` (`ReadWrite` o `ReadOnly`, U5); transiciones de §18.3 (habilitar no sale de `server_restored`, `remote_taken_over` ni `secrets_unreadable`: `target_requires_reconnect`; un `ReadOnly` no tiene vínculos activos ni Ejecuciones de réplica).
-- Object Lock: `ObjectLockMode` (`Off`, `Governance`, `Compliance`); con `Compliance`, `RemoteTrashDays` ≤ `ComplianceMaxRetentionDays` (90); qué cambios exigen reautenticación (activar, cambiar de modo, subir la papelera con Object Lock activo), U1.
+- Object Lock: `ObjectLockMode` (`Off`, `Governance`, `Compliance`); con `Compliance`, `RemoteTrashDays + ObjectLockRenewSlack` ≤ `ComplianceMaxRetentionDays` (90), es decir, `RemoteTrashDays` ≤ 83 con `ObjectLockRenewSlack` = 7 (ADR-0049, D4); qué cambios exigen reautenticación (activar, cambiar de modo, subir la papelera con Object Lock activo), U1.
 - Relevo: marcador con `registrationId` y `previousRegistrations` (`untilSeq`); regla de aceptación de una confirmación (registro vigente, o anterior con `seq ≤ untilSeq`).
 - Espera tras fallos por vínculo (`ConsecutiveFailures`, `RetryNotBefore`) y elección del siguiente vínculo por la antigüedad de su pauta vencida.
 - Objeto de valor `S3ConnectionSpec` (perfil, endpoint, región, estilo de direcciones, contenedor del proveedor, prefijo) con las reglas de §18.4, sin secretos y con `ToString` redactado.
@@ -68,6 +68,11 @@ Escenario: cron demasiado frecuente
 Escenario: Compliance con papelera larga
   Cuando se configura Object Lock Compliance con papelera remota de 120 días
   Entonces se rechaza con invalid_replica_settings (compliance_retention_too_long)
+
+Escenario: Compliance en el límite de la retención total
+  Cuando se configura Object Lock Compliance con papelera remota de 83 días y holgura de renovación de 7
+  Entonces se acepta
+  Y con 84 días se rechaza con invalid_replica_settings (compliance_retention_too_long), porque 84 + 7 supera los 90
 
 Escenario: confirmación de un registro relevado
   Dado un marcador con el registro B vigente y el registro A válido hasta el seq 41

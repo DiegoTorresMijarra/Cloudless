@@ -38,7 +38,7 @@ El hash viaja como **`sha256:<64 hex en minúsculas>`** (decisión del usuario; 
 - `Authorization: Bearer <access token>` de la **Sesión `Device`** del agente (vinculación de E1, identity.md §6.6). Una Sesión `Pwa`, `OAuthClient` o un Token reciben `403 device_session_required`.
 - Un Dispositivo revocado, en `relink_required` o de un usuario desactivado recibe `401` en la siguiente petición (E1). El agente refresca con su refresh token rotatorio y descarta la respuesta de un refresco cancelado por tiempo, como fija identity.md §6.5 para E6 y E7.
 - Respuestas de error en Problem Details (RFC 9457) con la extensión `code` (y `retryable` cuando aplica). `429` y `503` llevan `Retry-After`.
-- Límite de peticiones: **60 por minuto por Dispositivo** en los endpoints `/api/backup/*` (decisión del usuario, propuesta local configurable). Las peticiones tus y `/api/uploads/*` tienen un límite **aparte de 600 por minuto por Dispositivo que no cuenta los `PATCH`** (los `PATCH` los acota el máximo de 4 subidas simultáneas) (decisión del usuario en [Q76](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; la cifra se revisa con el spike S3).
+- Límite de peticiones: **60 por minuto por Dispositivo** en los endpoints `/api/backup/*` (decisión del usuario en [Q76](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; cifra configurable). Las peticiones tus y `/api/uploads/*` tienen un límite **aparte de 600 por minuto por Dispositivo que no cuenta los `PATCH`** (los `PATCH` los acota el máximo de 4 subidas simultáneas) (decisión del usuario en [Q76](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; la cifra se revisa con el spike S3).
 - Solo el progreso mantiene viva una Ejecución (lotes, cierre, `replan`, `complete`, `PATCH` con bytes, `finalize`); consultar no cuenta. Una Ejecución se abandona tras 6 h sin progreso (`RunInactivityTimeout`, propuesta local) o 7 días abierta (decisión del usuario en [Q82](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta). El propietario del Dispositivo y el `superadmin` pueden cancelarla desde la PWA; el agente recibe `409 run_not_active` o `410 upload_gone` en su siguiente petición, como con cualquier Ejecución terminada.
 
 ## 4. Endpoints
@@ -145,6 +145,8 @@ Tras un `460`, el agente vuelve a calcular el hash del fichero y envía `{ "entr
 | `batch_id_reused` | 409 | Error del agente (mismo `batchId` con otro contenido): generar otro `batchId` |
 | `batch_too_large` · `plan_too_large` | 413 | Partir los lotes; con `plan_too_large`, dividir el Job o el origen |
 | `quota_exceeded` | 507 | Cerrar la Ejecución (ya está `failed`) y avisar al usuario con `missingBytes` |
+| `space_deleting` | 409 | El Espacio de destino se está eliminando: la Ejecución ya está `failed`; no reintentar hasta que el usuario cambie el destino del Job |
+| `invalid_batch` | 400 | Error del agente: lote mal formado (falta `batchId`, sin entradas ni borrados, o campos obligatorios ausentes); corregir el cliente, no reintentar igual |
 | `upload_not_ready` | 409 | Esperar a que el cierre devuelva `200` |
 | `upload_in_progress` | 409 | Reanudar en la `Location` devuelta |
 | `upload_gone` | 410 | Descartar la subida |

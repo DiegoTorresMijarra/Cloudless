@@ -19,7 +19,7 @@ ADR-0042 reservaba para E11 la fila «Secretos de Destinos remotos: excluida». 
 - Las tablas `Replica*` viajan enteras (sin columnas sensibles).
 
 ## Fuera de alcance
-- Los pasos de reinicio de los Destinos S3 (0425).
+- Los pasos de reinicio de los Destinos S3 (0426).
 
 ## Criterios de aceptación
 ```gherkin

@@ -19,7 +19,7 @@ Decisiones del usuario: el servidor recalcula el SHA-256; si no coincide, descar
 - Registro condicionado al `FinalizeToken`, borrado del staging, eventos `UploadCommitted` / `UploadFailed`, auditoría `ingest.upload.hash_mismatch` (agregada) e `ingest.upload.failed`.
 - Respuesta `460 hash_mismatch` (con middleware propio si la biblioteca tus no permite fijarla desde su evento de fin) y cabecera `DeviceCloud-Upload-Result` en el `204` final.
 - La finalización sigue aunque el agente se desconecte (token de cancelación del servidor).
-- Prórroga de la reserva de cuota como mucho una vez por `ReservationExtendInterval`.
+- Prórroga de la reserva de cuota con la **regla única** de backup.md §6.12 (solo si le queda menos de la mitad de `RunInactivityTimeout + ReservationExpiryMargin` y como mucho una vez por `ReservationExtendInterval`), la misma que aplica Backup (0123).
 - El staging solo se borra si la actualización condicionada al `FinalizeToken` afectó a la fila: un finalizador sustituido tras vencer su *lease* no borra el staging del nuevo (revisión del PR #9, N13).
 
 ## Fuera de alcance

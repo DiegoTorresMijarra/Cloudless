@@ -8,7 +8,7 @@ Vamos a **implementar** la épica **E5 PWA** de Device Cloud. No uses el agente 
 
 ## Objetivo
 
-Implementar los issues de `issues/05-pwa/` (0136–0177) siguiendo `docs/modules/pwa.md`, `docs/modules/settings.md` y las secciones «Ampliaciones de E5» de `storage.md` (§12), `ingest.md` (§12), `backup.md` (§14), `identity.md` (§12) y `authorization.md` (§14): ajustes de negocio en la base de datos, listados filtrados por `read`, búsqueda, tickets de descarga y contenido servido de forma segura, ZIP de carpetas, mover entre Espacios, conflictos de nombre, subida interactiva por tus, Ejecuciones que retienen cuota, panel de salud, aviso de restablecimiento y todas las pantallas de la PWA con Tailwind CSS y el Angular CDK. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde (integración para el servidor, E2E de Playwright con axe para las pantallas).
+Implementar los issues de `issues/05-pwa/` (0136–0178) siguiendo `docs/modules/pwa.md`, `docs/modules/settings.md` y las secciones «Ampliaciones de E5» de `storage.md` (§12), `ingest.md` (§12), `backup.md` (§14), `identity.md` (§12) y `authorization.md` (§14): ajustes de negocio en la base de datos, listados filtrados por `read`, búsqueda, tickets de descarga y contenido servido de forma segura, ZIP de carpetas, mover entre Espacios, conflictos de nombre, subida interactiva por tus, Ejecuciones que retienen cuota, panel de salud, aviso de restablecimiento y todas las pantallas de la PWA con Tailwind CSS y el Angular CDK. Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por tests automatizados en verde (integración para el servidor, E2E de Playwright con axe para las pantallas).
 
 ## Antes de escribir código
 

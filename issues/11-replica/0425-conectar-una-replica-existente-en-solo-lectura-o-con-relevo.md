@@ -39,6 +39,16 @@ Escenario: tomar el relevo de una réplica activa
   Cuando el superadmin la conecta con relevo sin confirmRemoteAhead
   Entonces 409 remote_ahead_not_confirmed y no se escribe nada
 
+Escenario: réplica de otra instancia sin confirmar
+  Dado una réplica cuyo marcador es de otra instancia o de otro registro
+  Cuando el superadmin la conecta con relevo sin foreignReplicaConfirmed
+  Entonces 409 foreign_replica_not_confirmed y no se escribe nada
+
+Escenario: error, el prefijo no tiene réplica
+  Dado un prefijo sin marcador
+  Cuando el superadmin intenta conectar en solo lectura o con relevo
+  Entonces 404 remote_not_found y no se guarda ningún Destino ni secreto
+
 Escenario: relevo confirmado
   Cuando la conecta con relevo y las dos confirmaciones
   Entonces el marcador tiene un registrationId nuevo y el anterior en previousRegistrations con su untilSeq

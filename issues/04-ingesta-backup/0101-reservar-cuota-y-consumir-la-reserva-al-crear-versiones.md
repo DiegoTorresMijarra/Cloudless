@@ -69,6 +69,21 @@ Escenario: permiso denegado al consumir fuera del alcance
   Cuando confirma con esa reserva una Versión en una carpeta fuera de su DeviceRoot
   Entonces el resultado es Denied, la reserva no cambia y se audita storage.access.denied
 
+Escenario: error, Espacio en eliminación
+  Dado un Espacio en Deleting
+  Cuando se llama a ReserveQuotaAsync para él
+  Entonces devuelve SpaceDeleting y no se crea ninguna reserva ni cambia ningún contador
+
+Escenario: error, prórroga de una reserva ya liberada
+  Dado la reserva de R1 en estado Released
+  Cuando se llama a ExtendQuotaReservationAsync para R1
+  Entonces devuelve Released, no cambia ExpiresAt y no vuelve a Active
+
+Escenario: error, bloqueo cruzado reintentado
+  Dado dos reservas y commits que se bloquean entre sí (40P01)
+  Cuando se agotan los reintentos de IStorageUnitOfWork
+  Entonces el resultado es Busy, sin efectos parciales, y el llamante puede repetirlo
+
 Escenario: error, reservar de nuevo tras la liberación (R8)
   Dado la reserva de R1 liberada con ReleaseQuotaReservationAsync(BackupRun, R1)
   Cuando se vuelve a llamar a ReserveQuotaAsync para R1

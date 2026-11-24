@@ -66,7 +66,7 @@ Escenario: límite de ancho de banda
 | Contrato | `TusServerContract` de 0115 contra el servidor tus de pruebas en contenedor, desde la JVM |
 
 ## Notas de diseño
-- Las cifras de trozo y de paralelismo son propuestas locales que revisa 0257.
+- Las cifras de trozo y de paralelismo (`UploadChunkMaxBytes`, `MaxParallelUploads`) son propuestas locales que **ajusta 0258** con la medición S3 de 0006; 0257 solo las comprueba en el móvil real.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

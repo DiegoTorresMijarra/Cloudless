@@ -4,7 +4,7 @@ titulo: Registrar Destinos de export en un PC desde la PWA con lectura como el u
 epica: E10 Export a disco externo
 tipo: feature
 tamaño: M
-adrs: [ADR-0041, ADR-0019, ADR-0025]
+adrs: [ADR-0041, ADR-0019, ADR-0025, ADR-0049]
 depende_de: [0357, 0361, 0374]
 estado: pendiente
 ---
@@ -15,6 +15,7 @@ Decisión del usuario: el dueño de un Dispositivo PC registra el export a un di
 ## Alcance
 - `ListDeviceDiskCandidates` y `RegisterDeviceTarget` (`PendingMarker`), y la ubicación PC en `UpdateTarget`, `UnregisterTarget`, `Disable`/`Enable`, `AdoptDisk` y `ListExportTargets`.
 - Validación: Dispositivo propio, `Active`, Windows o Linux (`device_not_eligible`); como mucho `MaxTargetsPerDevice` (5, **propuesta local**) Destinos no `Retired` por Dispositivo (`409 too_many_targets`); volumen `RegisteredElsewhere` → `409 disk_registered_elsewhere`; perfil sin volcado ni servidor completo; cada raíz con `AuthorizeAsUserAsync(read)` (si no, `404 node_not_found`); `acknowledgePlaintext`.
+- `AdoptDisk` también para un volumen del PC con marcador `InstanceChanged` de un Destino `Disabled(server_restored)` (ADR-0049): el dueño lo confirma, el agente reescribe el `instanceId` del marcador en su siguiente consulta, se conservan el export y la papelera y el Destino sigue `Disabled(server_restored)` hasta que el dueño lo reactiva.
 - Rutas de las raíces recortadas para la PWA y el agente según las migas de E5 (`Compartido/…`).
 
 ## Fuera de alcance
@@ -26,6 +27,19 @@ Escenario: alta de un disco del PC
   Dado "ana" en su Sesión Pwa con el volumen "USB-ANA" informado por su portátil
   Cuando registra el export de su Espacio "Fotos" con Versiones "actual"
   Entonces el Destino queda PendingMarker y aparece en GET /api/replication/device/targets del portátil
+
+Escenario: readoptar un volumen del PC tras --new-instance-id
+  Dado un Destino del PC Disabled(server_restored) y su volumen informado con el marcador InstanceChanged
+  Cuando "ana" llama a AdoptDisk con confirm = true
+  Entonces el agente recibe la orden de reescribir el instanceId del marcador, el export y la papelera siguen intactos y el Destino sigue Disabled(server_restored)
+
+Escenario: edición con una versión antigua
+  Cuando "ana" edita un Destino con un If-Match desfasado
+  Entonces 412 precondition_failed
+
+Escenario: permiso denegado, readopción por otro usuario
+  Cuando "luis" llama a AdoptDisk sobre un Destino del PC de "ana"
+  Entonces 404 target_not_found
 
 Escenario: permiso denegado, carpeta ajena
   Cuando "ana" incluye una carpeta de "luis" que no puede leer

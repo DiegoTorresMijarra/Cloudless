@@ -47,6 +47,41 @@ Escenario: permiso denegado a la copia de seguridad
   Cuando se ejecuta adb backup -f out.ab app.devicecloud.android
   Entonces el archivo no contiene credential.bin, state.db ni el almacenamiento del WebView
 
+Escenario: setServerBasePath y CapacitorHttp desde JavaScript
+  Dado la PWA del APK con una página de prueba
+  Cuando llama a WebView.setServerBasePath o a CapacitorHttp desde JavaScript
+  Entonces el plugin no recibe nada y el WebView sigue en https://localhost
+
+Escenario: la cookie de la PWA no entra en el WebView de Capacitor
+  Dado el inicio de sesión en el WebView aislado (ADR-0034)
+  Cuando se examina el WebView de Capacitor tras vincular
+  Entonces la cookie __Host-dc.auth no está en él, una redirección casi igual no devuelve código y una app de prueba con el antiguo esquema privado no recibe nada
+
+Escenario: transferencia entre dispositivos simulada
+  Dado la app vinculada y el transporte de pruebas de bmgr
+  Cuando se ejecuta bmgr backupnow y se restaura en otro emulador
+  Entonces la app restaurada no tiene credencial ni estado y queda sin vincular
+
+Escenario: permiso denegado, Sesión Device contra las rutas de la PWA
+  Dado la Sesión Device de la app vinculada
+  Cuando llama a GET /api/nodes/{id} o a una ruta de administración
+  Entonces 403 session_kind_not_allowed
+
+Escenario: cerrar sesión en la PWA no desvincula
+  Dado la app vinculada y con Sesión Pwa
+  Cuando el usuario cierra sesión en la PWA
+  Entonces el Dispositivo sigue vinculado y su siguiente copia se ejecuta
+
+Escenario: error, tras 10 fallos espera al siguiente tick
+  Dado un servidor que devuelve 503 a todas las peticiones
+  Cuando el motor acumula 10 fallos seguidos
+  Entonces deja de intentarlo hasta el siguiente tick de WorkManager y no entra en bucle
+
+Escenario: la pantalla bloqueada y la CSP
+  Dado una notificación de borrado masivo pendiente y la pantalla bloqueada
+  Cuando se mira la notificación y se carga una página con un recurso de otro origen
+  Entonces la notificación no muestra nombres de ficheros ni de carpetas y la CSP bloquea el recurso externo
+
 Escenario: error, APK falsificado
   Dado un APK con el mismo paquete firmado con otra clave
   Cuando la app lo descarga como actualización

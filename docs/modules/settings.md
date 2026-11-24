@@ -86,7 +86,7 @@ public interface ISettingCatalogContribution
 public sealed record SettingDefinition(
     string Key,                    // "Storage:DefaultTrashDays"
     string Module,                 // "Storage"
-    SettingKind Kind,              // Integer | Bytes | Duration | Boolean | Percent | Composite
+    SettingKind Kind,              // Integer | Bytes | Duration | Boolean | Percent | Composite | DestinationList (E9: lista permitida de destinos salientes, §14)
     string DefaultValueJson,
     string? MinValueJson, string? MaxValueJson, bool Nullable,
     IReadOnlyList<SettingFieldDefinition>? Fields);   // solo para Composite
@@ -118,6 +118,7 @@ public interface ISettingsEventHandler<in TEvent> where TEvent : ISettingsEvent
 ### 4.2 Puertos de salida (en `DeviceCloud.Settings.Application`)
 
 ```csharp
+// Nombre único del puerto: `ISettingRepository` (singular, como `Setting`). No existe `ISettingsRepository`.
 public interface ISettingRepository
 {
     Task<IReadOnlyList<SettingRecord>> ListAsync(CancellationToken ct);

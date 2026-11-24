@@ -24,4 +24,5 @@ En la Fase 0 **solo** se prepara el material de medida. No hay proyecto Android 
 3. `./collect-android-stats.sh reset`, desenchufar el móvil, lanzar la Ejecución desde la app de pruebas.
 4. Prueba sin cortes (línea base) y prueba con `./cut-network.sh <contenedor> <red> 10 20 60`.
 5. `./collect-android-stats.sh dump`; verificar integridad comparando `MANIFEST.sha256` con los hashes del servidor.
-6. Rellenar `results-template.md` y registrar parámetros recomendados.
+6. Medir las cifras de la sección «Cifras que se revisan con S3» de `results-template.md` (`DeviceRefreshReuseLeeway`, `SliceMaxDuration`, `OnTimeoutStopBudget`, `MaxParallelUploads`, `UploadChunkMaxBytes`, `TokenRequestTimeout`).
+7. Rellenar `results-template.md` y registrar parámetros recomendados.

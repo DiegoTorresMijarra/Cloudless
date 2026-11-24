@@ -45,6 +45,11 @@ Escenario: respuesta perdida
   Cuando el superadmin pide el kit con una prueba replica_key nueva
   Entonces recibe un kit con otra clave y el aviso de descartar el anterior
 
+Escenario: el kit no confirmado caduca
+  Dado un Destino PendingKit al que no se confirma el kit en 24 horas (PendingKitTimeout)
+  Cuando corre el trabajo de caducidad
+  Entonces el Destino pasa a Retired, su secreto se borra y el proveedor no tiene nada que limpiar (no se escribió replica.json)
+
 Escenario: sin prueba
   Cuando pide el kit sin reauthProof
   Entonces 403 reauthentication_required y no se entrega nada

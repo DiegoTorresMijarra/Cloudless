@@ -4,7 +4,7 @@ titulo: Editar Destinos S3 (conexión, credenciales y Object Lock) y deshabilita
 epica: E11 Réplica
 tipo: feature
 tamaño: M
-adrs: [ADR-0044, ADR-0043, ADR-0037, ADR-0025]
+adrs: [ADR-0044, ADR-0043, ADR-0037, ADR-0025, ADR-0049]
 depende_de: [0412]
 estado: pendiente
 ---
@@ -14,7 +14,7 @@ Sale de dividir el issue de alta de Destinos S3 en la revisión del PR #23. La e
 
 ## Alcance
 - `UpdateReplicaTarget` (`If-Match`): nombre, papelera remota, ventana, ancho de banda, verificación; conexión o credenciales con prueba `replica_key`, test correcto (incluidas las reglas de ciclo de vida) y marcador remoto del propio Destino (`remote_marker_mismatch`).
-- **Object Lock**: activar, cambiar de modo (`Governance` ↔ `Compliance`) o subir `RemoteTrashDays` con Object Lock activo exige prueba `replica_key`; `Compliance` con `RemoteTrashDays` ≤ 90 (`compliance_retention_too_long`); solo si el contenedor lo admite (`object_lock_not_supported`) y la función está disponible (`object_lock_unavailable`). La respuesta incluye la fecha de fin de la retención de lo subido (`retainUntilMax`) y la estimación de renovaciones.
+- **Object Lock**: activar, cambiar de modo (`Governance` ↔ `Compliance`) o subir `RemoteTrashDays` con Object Lock activo exige prueba `replica_key`; `Compliance` con `RemoteTrashDays + ObjectLockRenewSlack` ≤ 90, es decir, `RemoteTrashDays` ≤ 83 (`compliance_retention_too_long`, ADR-0049, D4); la comprobación vale al activar `Compliance`, al pasar de `Governance` a `Compliance` y al subir `RemoteTrashDays` con `Compliance` activo; solo si el contenedor lo admite (`object_lock_not_supported`) y la función está disponible (`object_lock_unavailable`). La respuesta incluye la fecha de fin de la retención de lo subido (`retainUntilMax`) y la estimación de renovaciones.
 - `DisableTarget` y `EnableTarget` ampliados: deshabilitar libera las retenciones (0420 lo consume con un evento interno); habilitar uno `server_restored`, `remote_taken_over` o `secrets_unreadable` → `target_requires_reconnect`; un `ReadOnly` se puede deshabilitar y habilitar.
 - Auditoría `replication.replica.target.updated` (valores anterior y nuevo, nunca credenciales), `.disabled` y `.enabled`.
 
@@ -45,6 +45,12 @@ Escenario: alargar la papelera con Object Lock sin prueba
 Escenario: Compliance demasiado largo
   Cuando cambia a Compliance con papelera de 120 días
   Entonces 400 invalid_replica_settings (compliance_retention_too_long)
+
+Escenario: Compliance con la papelera en el límite de la retención total
+  Dado un Destino con Compliance y papelera de 83 días
+  Cuando sube RemoteTrashDays a 84
+  Entonces 400 invalid_replica_settings (compliance_retention_too_long)
+  Y con 83 se acepta
 
 Escenario: bajar la papelera sin prueba
   Dado un Destino con Object Lock

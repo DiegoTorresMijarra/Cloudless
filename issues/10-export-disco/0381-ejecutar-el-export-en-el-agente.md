@@ -13,9 +13,9 @@ estado: pendiente
 Motor del export del PC: [agente-pc.md §20.3](../../docs/modules/agente-pc.md#203-ciclo) y [replication.md §9.4](../../docs/modules/replication.md#94-ejecución-de-export-en-el-pc-adr-0041).
 
 ## Alcance
-- Abrir la Ejecución, esperar el inventario (cada 10 s), recorrerlo por páginas y aplicar los pasos del motor (purga de la papelera vencida, copia incremental, renombrados, CAS o papelera para lo sustituido, papelera para lo que sobra con su motivo, metadatos sin ACL, confirmación) con descargas reanudables y el SHA-256 comprobado antes de renombrar.
+- Abrir la Ejecución, esperar el inventario (cada 10 s), recorrerlo por páginas y aplicar los pasos 5–8 de [replication.md §9.3](../../docs/modules/replication.md#93-ejecución-de-export-en-el-servidor), en este orden: copia incremental, renombrados, CAS o papelera para lo sustituido, papelera para lo que sobra con su motivo, metadatos sin ACL, confirmación (`CommitAsync`) y, **solo al final y después de confirmar**, la purga de la papelera vencida (una sola vez por Ejecución; no hay purga al principio), con descargas reanudables y el SHA-256 comprobado antes de renombrar.
 - Verificación por muestreo o completa según el Destino; latido cada 60 s; incidencias por lotes; `complete`.
-- Fallos: disco lleno (`disk_full`), disco extraído (`cancel` con `disk_disconnected`), `404` de contenido (`content_not_found` y papelera del disco con `out_of_scope`), `401` (para), `409 export_run_not_active` (para).
+- Fallos: disco lleno (`disk_full`), disco extraído (`complete` con `state: interrupted` y `endReason: disk_disconnected`; si llega un `cancel` con el volumen desconectado, el servidor también la termina `Interrupted(disk_disconnected)`), `404` de contenido (`content_not_found` y papelera del disco con `out_of_scope`), `401` (para), `409 export_run_not_active` (para).
 - Baja prioridad de CPU y E/S (la del proceso, §6 de agente-pc.md).
 
 ## Fuera de alcance
@@ -39,7 +39,12 @@ Escenario: permiso denegado, pérdida de lectura
 
 Escenario: disco extraído a mitad
   Cuando se extrae el disco
-  Entonces el agente cancela con disk_disconnected y la siguiente Ejecución sigue por hash
+  Entonces la Ejecución termina Interrupted(disk_disconnected), no Cancelled, y la siguiente Ejecución sigue por hash
+
+Escenario: la purga va al final
+  Dado un disco con papelera vencida y una Ejecución que falla a mitad de la copia
+  Cuando termina la Ejecución
+  Entonces la papelera vencida no se ha purgado (la purga solo corre tras confirmar la Ejecución)
 
 Escenario: error, contenido alterado en tránsito
   Cuando el SHA-256 descargado no coincide

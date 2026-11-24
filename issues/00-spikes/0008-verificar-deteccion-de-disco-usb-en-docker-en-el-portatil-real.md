@@ -16,8 +16,9 @@ La detección de un USB real depende de kernel, udisks2, sistema de ficheros y d
 1. `./check-host.sh /media` y anotar `findmnt -o TARGET,PROPAGATION` (si es `private`, `mount --make-rshared`).
 2. `./verify-in-container.sh /media 180` y conectar/desconectar un disco USB con el contenedor en marcha.
 3. Probar el bind `rslave` en el compose (bloque comentado en `deploy/docker-compose.yml`) con el contenedor del servidor cuando exista, en lugar de `alpine`.
-4. Rellenar `results-template.md`: hot-plug, prueba de escritura (crear, modificar y borrar un fichero desde el contenedor, README del spike paso 4), desmontaje limpio, retirada sin expulsar, dos discos, exFAT/NTFS/ext4, nombres largos y Unicode, ruta distinta por sesión (`/media/<usuario>/<etiqueta>`).
-5. Redactar el procedimiento de despliegue en `docs/setup/disco-externo.md` (requisitos del host, configuración del compose, limitaciones).
+4. **`fsUuid`**: para exFAT, NTFS y ext4, obtener el UUID del sistema de ficheros con `blkid`, con `/proc/self/mountinfo` y con `/dev/disk/by-uuid`, y anotar si el contenedor lo puede obtener (sección «Identidad del sistema de ficheros» de la plantilla). De ello depende el disparo «al conectar» de los Destinos del servidor (U3 de E10).
+5. Rellenar `results-template.md`: hot-plug, prueba de escritura (crear, modificar y borrar un fichero desde el contenedor, README del spike paso 4), desmontaje limpio, retirada sin expulsar, dos discos, exFAT/NTFS/ext4, nombres largos y Unicode, ruta distinta por sesión (`/media/<usuario>/<etiqueta>`).
+6. Redactar el procedimiento de despliegue en `docs/setup/disco-externo.md` (requisitos del host, configuración del compose, limitaciones).
 
 ## Fuera de alcance
 - Lógica de export y de detección del marcador `DeviceCloud-Export/.devicecloud-target.json` (E10); export desde el agente PC.

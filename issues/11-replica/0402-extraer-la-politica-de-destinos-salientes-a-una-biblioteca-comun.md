@@ -21,7 +21,7 @@ ADR-0044 (punto 9) aplica la política de destinos salientes de ADR-0038 a los e
 - La biblioteca conserva la redacción de 0011 sobre sus conexiones: `url.full` sin ruta ni consulta y sin los logs de `IHttpClientFactory` (auditoría de coherencia, 2026-11-24, hallazgo I2).
 
 ## Fuera de alcance
-- El cliente S3 (0407). La pantalla de la lista permitida (0440 la enlaza; el editor es el de 0339).
+- El cliente S3 (0407). La pantalla de la lista permitida (0441 la enlaza; el editor es el de 0339).
 
 ## Criterios de aceptación
 ```gherkin

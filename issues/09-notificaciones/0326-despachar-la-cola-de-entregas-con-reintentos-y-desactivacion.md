@@ -32,6 +32,11 @@ Escenario: entrega correcta
   Cuando corre el despachador
   Entonces queda Delivered y el contador de fallos del canal es 0
 
+Escenario: tope por canal y hora
+  Dado un canal con 60 entregas enviadas en la hora (MaxDeliveriesPerChannelPerHour) y 5 entregas Pending más
+  Cuando el despachador las reclama
+  Entonces las 5 se posponen a la hora siguiente, no se pierden ni cuentan como fallos y se audita el aplazamiento agregado
+
 Escenario: reintento con espera creciente
   Dado un canal que responde Retry tres veces
   Cuando corre el despachador

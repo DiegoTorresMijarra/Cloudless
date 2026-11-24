@@ -5,7 +5,7 @@ epica: E7 App Android
 tipo: feature
 tamaño: S
 adrs: [ADR-0010, ADR-0027, ADR-0033]
-depende_de: [0170, 0210, 0221]
+depende_de: [0170, 0210, 0221, 0246]
 estado: pendiente
 ---
 

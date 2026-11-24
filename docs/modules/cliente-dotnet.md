@@ -86,9 +86,9 @@ Un `HttpClient` con `SocketsHttpHandler` y un `DelegatingHandler` por responsabi
 | Manejador | Qué hace |
 |---|---|
 | `ServerSelectionHandler` | Elige la URL (principal y alternativas, por orden; cambia solo ante errores de red) |
-| `ProtocolHeadersHandler` | `DeviceCloud-Protocol: 1` en `/api/backup/*`, `/api/uploads/*` y `/uploads` (salvo `OPTIONS`); `DeviceCloud-Agent` en todas; `Accept: application/json` |
+| `ProtocolHeadersHandler` | `DeviceCloud-Protocol: 1` en `/api/backup/*` (incluida la restauración, `/api/backup/device/restore/*`), `/api/replication/device/*` (export en el PC, [protocolo-backup.md §10](protocolo-backup.md#10-ampliaciones-de-e10)), `/api/uploads/*` y `/uploads` (salvo `OPTIONS`); no la lleva `/api/agent-releases` ni `/connect/*`; `DeviceCloud-Agent` en todas; `Accept: application/json` |
 | `AuthenticationHandler` | `Authorization: Bearer` con `IDeviceSession.GetAccessTokenAsync`; ante `401`, un solo refresco y un solo reintento |
-| `RateBudgetHandler` | Dos limitadores de cubo de fichas (`/api/backup/*` y transferencias) a `RateBudgetFraction` de los límites que publica `GET /api/backup/protocol` |
+| `RateBudgetHandler` | Limitadores de cubo de fichas a `RateBudgetFraction` de los límites que publica `GET /api/backup/protocol`: (1) peticiones de `/api/backup/*` (60 por minuto), que cuenta también los listados y el catálogo de versiones de la restauración y todas las de `/api/replication/device/*` salvo el contenido; (2) transferencias (tus y `/api/uploads/*`, `tusRequestsPerMinute`); (3) contenido de la restauración (`restoreRequestsPerMinute`); y (4) contenido del export (`exportContentRequestsPerMinute`, §8) |
 | `RetryHandler` | Reintenta ante errores de red, `429` y `503` **solo** las peticiones de una lista cerrada ([agente-pc.md §13](agente-pc.md#13-reloj-red-y-servidor), revisión del PR #14, N6): los `GET` y los `POST` idempotentes del protocolo con su clave de E4 (apertura de Ejecución, lotes con el mismo `batchId`, cierre, `replans`, `complete`, `cancel`, `finalize`). Quedan **fuera** `/connect/token` (reglas de §4), `POST /api/devices/me/unlink` y tus (que reintenta el propio `ITusUploader` tras un `HEAD`). Espera `Retry-After` como mínimo; si no viene, exponencial con *jitter* del 20 % (2 s → 5 min); nunca reintenta `4xx` salvo `429` |
 | `ProblemDetailsHandler` | Convierte las respuestas de error en `ProtocolException`; `426` marca la sesión como `ProtocolUnsupported` y ya no se envía nada salvo el catálogo de versiones |
 | `RedactionHandler` | Quita `Authorization`, `refresh_token`, `access_token`, `link_code` y los metadatos tus de los registros y trazas |
@@ -153,5 +153,5 @@ public interface IExportClient                  // protocolo-backup.md §10
 ```
 
 - `RetryHandler` añade a su lista cerrada los `GET` del export y los `POST` idempotentes (`runs` con `requestId`, `progress`, `complete`, `cancel`); `issues` lleva un `batchId` y también se reintenta. `ConfirmMarkerAsync` no se reintenta solo (lo repite el ciclo del agente).
-- `RateBudgetHandler` gana un cubo para el contenido del export con `limits.exportContentRequestsPerMinute`.
+- `RateBudgetHandler` gana un cubo para el contenido del export con `limits.exportContentRequestsPerMinute` (el cubo (4) de la tabla de manejadores); el resto de `/api/replication/device/*` comparte el cubo (1) de `/api/backup/*`.
 - Tests: manejadores y mapeo de los códigos nuevos con un servidor falso (`tests/Unit/Client`); protocolo completo contra el servidor en proceso (`tests/Integration/Client`).

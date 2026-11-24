@@ -132,7 +132,7 @@ Todos los identificadores de Nodo de los argumentos siguen la regla del `404` (�
 | `list_versions` | sí/no/sí | `nodeId` | `ListVersions` | `history` | `node_not_found`, `not_a_file`, `node_action_denied` |
 | `storage_usage` | sí/no/sí | - | `GetMyStorage` reducido: solo uso, reserva y cuota del usuario, **sin** la lista de Espacios **(decisión local: minimizar lo que ve un alcance parcial)** | Cualquier credencial (datos de su dueño) | - |
 | `read_text` | sí/no/sí | `nodeId`, `versionId?`, `offset?` (por defecto 0), `length?` (4 KiB–1 MiB, por defecto 1 MiB), `expectedVersionId?` | `ReadTextContent` (Storage, nuevo, §6.1) | `read` (actual) o `history` (anterior) | `node_not_found`, `version_not_found`, `not_a_file`, `not_text`, `offset_out_of_range`, `version_changed`, `invalid_arguments`, `blob_missing`, `rate_limited` |
-| `get_metadata` | sí/no/sí | `nodeId`, `versionId?`, `includeLocation?` (por defecto `false`) | `GetFileMetadata` (Storage, nuevo, §6.2) | `read` o `history` | `node_not_found`, `version_not_found`, `not_a_file`, `rate_limited` |
+| `get_metadata` | sí/no/sí | `nodeId`, `versionId?`, `includeLocation?` (por defecto `false`) | `GetFileMetadata` (Storage, nuevo, §6.2) | `read` o `history` | `node_not_found`, `version_not_found`, `not_a_file`, `blob_missing` (el Blob de la Versión no está; se registra como en [storage.md §6.9](storage.md)), `rate_limited` |
 | `backup_status` | sí/no/sí | `deviceId?` | `GetBackupOverview` (Backup, nuevo, [backup.md §17.1](backup.md#171-lectura-y-ejecutar-ahora-desde-una-ia)) | Dueño del Dispositivo y `read` sobre su `DeviceRoot` dentro del alcance | `device_not_found` |
 | `list_backup_runs` | sí/no/sí | `jobId`, `cursor?` | `ListRuns` | Igual, sobre el `DeviceRoot` del Job | `job_not_found` |
 | `get_backup_run` | sí/no/sí | `runId` | `GetRun` + `GetRunIssues` | Igual | `run_not_found` |
@@ -146,7 +146,7 @@ Todos los identificadores de Nodo de los argumentos siguen la regla del `404` (�
 | `move_node` | no/**sí**/no | `nodeId`, `newParentId?`, `newName?` | `MoveNode` / `RenameNode` **solo dentro del mismo Espacio** ([Q110](../research/04-handoff-especificador.md#preguntas-abiertas), confirmada por el usuario) | `move` sobre el Nodo y `write` sobre el destino | **2 capas** si en el destino hay principales con `read` que no lo tenían sobre el origen (§5.6, U5) | los de `MoveNode` y `cross_space_move_not_allowed` |
 | `restore_version` | no/**sí**/no | `nodeId`, `versionId` | `RestoreVersion` | `restore` | **2 capas** si la Versión nueva haría que la retención expulsara alguna Versión (§5.1, U2) | `version_not_found`, `version_already_current`, `quota_exceeded`, `node_in_trash` |
 | `restore_from_trash` | no/no/no | `nodeId`, `newName?` | `RestoreFromTrash` | `restore` y `write` sobre el padre original | - | los de `RestoreFromTrash` |
-| `write_file` | no/**sí**/no | `parentId`, `name`, `content`, `encoding` (`utf8` \| `base64`), `onConflict` (`fail` por defecto \| `new_version` \| `keep_both`) | `WriteInlineFile` (Storage, nuevo, §6.3) | `write` sobre el padre y, con `new_version`, `write` sobre el `File` (D5). **Nunca dentro de un `DeviceRoot`** (U4) | **2 capas** si `new_version` reemplaza la actual de un `File` con el versionado desactivado o haría que la retención expulsara alguna Versión (U2) | `name_conflict`, `content_too_large`, `invalid_content`, `quota_exceeded`, `node_in_trash`, `invalid_name`, `node_action_denied`, `device_root_read_only_for_ai`, `rate_limited` |
+| `write_file` | no/**sí**/no | `parentId`, `name`, `content`, `encoding` (`utf8` \| `base64`), `onConflict` (`fail` por defecto \| `new_version` \| `keep_both`) | `WriteInlineFile` (Storage, nuevo, §6.3) | `write` sobre el padre y, con `new_version`, `write` sobre el `File` (D5). **Nunca dentro de un `DeviceRoot`** (U4) | **2 capas** si `new_version` reemplaza la actual de un `File` con el versionado desactivado o haría que la retención expulsara alguna Versión (U2) | `name_conflict`, `content_too_large`, `invalid_content`, `quota_exceeded`, `node_in_trash`, `space_deleting`, `invalid_name`, `node_action_denied`, `device_root_read_only_for_ai`, `write_too_many_pending` (ya hay 2 escrituras pendientes de aprobación de esa credencial, [approvals.md §6.1](approvals.md#61-solicitar), N9), `rate_limited` |
 | `run_backup_job` | no/no/sí | `jobId` | `RequestRunNow` | Dueño del Dispositivo y `backup.manage` sobre el `DeviceRoot` del Job dentro del alcance | - | `job_not_found`, `job_disabled`, `device_not_active`, `node_action_denied` |
 | `cancel_approval` | no/no/sí | `approvalId` | `CancelApproval` (Approvals) | La credencial que la pidió, solo `Pending` | - | `approval_not_found`, `approval_not_pending` |
 
@@ -298,7 +298,7 @@ Decisión del usuario del 2026-11-11 (resuelve [Q114](../research/04-handoff-esp
 - Los valores de texto del EXIF (modelo, comentario, autor) son datos no confiables y se sanean como los nombres.
 
 ### 6.3 `write_file` (decisión del usuario)
-- Crea un fichero o una Versión nueva con el contenido **en la petición**, hasta **10 MiB** decodificados (`Mcp:WriteFile:MaxBytes`, **propuesta local** del usuario). `encoding = utf8` (texto) o `base64` (binario). Contenido mal codificado → `invalid_content`; mayor → `content_too_large`. El cuerpo HTTP de `/mcp` se limita a `Mcp:MaxRequestBodyBytes` (16 MiB, **propuesta local**) antes de leerlo.
+- Crea un fichero o una Versión nueva con el contenido **en la petición**, hasta **10 MiB** decodificados (`Mcp:WriteFile:MaxBytes`, **propuesta local**; la tool es decisión del usuario, la cifra no). `encoding = utf8` (texto) o `base64` (binario). Contenido mal codificado → `invalid_content`; mayor → `content_too_large`. El cuerpo HTTP de `/mcp` se limita a `Mcp:MaxRequestBodyBytes` (16 MiB, **propuesta local**) antes de leerlo.
 - Caso de uso `WriteInlineFile` de Storage ([storage.md §14.1](storage.md#141-casos-de-uso-para-mcp)): calcula el SHA-256 en memoria, guarda el Blob (`StoreBlob`) y crea la Versión (`CommitVersion`) con:
   - `write` sobre el padre y, si el `File` existe, `write` sobre él (D5);
   - cuota del Espacio y del usuario comprobada como una subida interactiva (sin reserva): `quota_exceeded` con el ámbito;
@@ -333,15 +333,15 @@ Límites por **credencial** (Token, o conexión = usuario + cliente, para que ab
 |---|---|---|---|
 | `Mcp:RateLimit:RequestsPerMinute` | 120 por credencial | 10–1000 | `429` HTTP con `Retry-After` antes de procesar la petición |
 | `Mcp:RateLimit:RequestsPerMinutePerUser` | 240 | 10–5000 | Igual, sumando las credenciales del dueño |
-| `Mcp:RateLimit:ExpensiveCallsPerMinute` | 20 por credencial | 1–200 | Tools caras (`search_files`, `read_text`, `get_metadata`, `write_file`): `rate_limited` con `retryAfterSeconds` |
+| `Mcp:RateLimit:ExpensiveCallsPerMinute` | 20 por credencial | 1–200 | Tools caras (`search_files`, `read_text`, `get_metadata`, `write_file`, `run_export` y `run_replica`: lanzan trabajos pesados): `rate_limited` con `retryAfterSeconds` |
 | `Mcp:MaxConcurrentCallsPerCredential` | 4 | 1–32 | `rate_limited` |
 | `Mcp:MaxConcurrentExpensiveCalls` | 8 en todo el servidor | 1–64 | `busy` reintentable |
 | `Mcp:WriteFile:MaxBytesPerHourPerCredential` | 256 MiB | 10 MiB–10 GiB | `rate_limited` |
 | `Mcp:ToolTimeout` | 30 s | 5–300 s | Cancela el caso de uso; `timeout` reintentable |
-| `Mcp:MaxRequestBodyBytes` | 16 MiB | 1–64 MiB | `413` HTTP |
+| `Mcp:MaxRequestBodyBytes` | 16 MiB | 1–64 MiB | `413` HTTP. **Validación al arrancar**: debe ser ≥ ⌈4/3 × `Mcp:WriteFile:MaxBytes`⌉ más un margen de 64 KiB para el sobre JSON-RPC (el base64 hincha el contenido un 33 %); con los valores por defecto, 10 MiB → 13,4 MiB + 64 KiB ≤ 16 MiB. Si no se cumple, el servidor no arranca (`invalid_configuration`) |
 | `Mcp:RateLimit:UnauthorizedPerMinutePerAddress` | 30 por dirección de origen | 5–1000 | Respuestas `401` de `/mcp`: al superarlo, `429` con `Retry-After` antes de validar la credencial. Misma partición por dirección que los límites de E1 (IPv4 completa, IPv6 /64, `ForwardedHeaders` de confianza; [identity.md §9](identity.md#9-seguridad)) y el mismo *rate limiter* (revisión del PR #18, N14) |
 | `Mcp:SharingDelta:MaxPrincipals` | 200 | 10–5000 | Candidatos examinados para los lectores nuevos de `move_node` (§5.6) |
-| `Mcp:ReadText:MaxBytes` / `Mcp:WriteFile:MaxBytes` | 1 MiB / 10 MiB | 64 KiB–8 MiB / 1–64 MiB | Decisión del usuario (cifras: propuesta local). `MaxBytes` de `read_text` es el tamaño máximo de un **tramo** (Q116) |
+| `Mcp:ReadText:MaxBytes` / `Mcp:WriteFile:MaxBytes` | 1 MiB / 10 MiB | 64 KiB–8 MiB / 1–64 MiB | Propuesta local (las tools son decisión del usuario; las cifras, no). `MaxBytes` de `read_text` es el tamaño máximo de un **tramo** (Q116) |
 | `Mcp:ReadText:MaxBytesPerHourPerCredential` | 64 MiB | 1 MiB–1 GiB | Bytes devueltos por `read_text` en una hora por credencial (Q116): `rate_limited` con `retryAfterSeconds` |
 | `Mcp:Tasks:PollInterval` | 10 s | 2–60 s | `pollInterval` sugerido en las tareas de aprobación (Q114, §5.7) |
 
@@ -405,7 +405,7 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 | Arquitectura | Reglas de §2.2; ninguna tool `ApprovalOnly` con ejecución directa | `tests/Architecture.Tests` (0264, 0291) |
 | Unidad | `DisplayText.Sanitize` (tabla con controles, bidi, anchura cero, emojis compuestos, truncado por grafemas); detección de texto por bytes; envoltorio de datos no confiables (propiedad: ningún contenido cierra el bloque); traductor de errores (tabla `404`/`403`) | `tests/Unit` |
 | Aplicación | Cada caso de uso nuevo con fakes (camino feliz, cada error, permiso denegado, auditoría) | `tests/Unit` |
-| **Contrato MCP** | Cliente MCP del SDK contra el servidor en contenedor (Testcontainers): `tools/list` con anotaciones (instantánea), cada tool con Token y con Sesión `OAuthClient`, alcance, `404`/`403`, MRTR completo, aprobación de extremo a extremo, `401` con `resource_metadata`, audiencia; aprobaciones como tareas con un cliente que anuncia Tasks | `tests/Contracts` (0295, 0307) |
+| **Contrato MCP** | Cliente MCP del SDK contra el servidor en contenedor (Testcontainers): `tools/list` con anotaciones (**instantánea versionada de las 29 tools de §4**, que se amplía con las de E10 y E11 cuando se registran), cada tool con Token y con Sesión `OAuthClient`, alcance, `404`/`403`, MRTR completo, aprobación de extremo a extremo, `401` con `resource_metadata`, audiencia; aprobaciones como tareas con un cliente que anuncia Tasks | `tests/Contracts` (0295, 0307) |
 | Unidad | Cortes de los tramos de `read_text` (propiedad: concatenar los tramos encadenados reproduce el texto entero, para cualquier `length` y cualquier mezcla de caracteres de 1 a 4 bytes, y de pares sustitutos en UTF-16) | `tests/Unit` (0277) |
 | Integración | Autenticación y audiencias con OpenIddict y PostgreSQL; límites; auditoría | `tests/Integration` |
 | Seguridad | §11 entera | `tests/Integration` (0296) |
@@ -416,7 +416,7 @@ Decisión de ADR-0009 y de la arquitectura §7: **toda llamada MCP se audita** c
 
 | Pregunta | Efecto |
 |---|---|
-| S2 (0003, 0004) | Versión del SDK, registro de clientes, soporte real de MRTR, `resource` en los clientes reales y metadatos; 0264, 0283 y 0299 dependen de S2 directamente, 0259 y 0261 a través de 0032, y el resto de E8, salvo 0269 y 0270, de forma transitiva |
+| S2 (0003, 0004) | Versión del SDK, registro de clientes, soporte real de MRTR, `resource` en los clientes reales y metadatos; 0264, 0283 y 0299 dependen de S2 directamente, 0259 y 0261 a través de 0032, y el resto de E8, salvo **0269, 0270, 0303 y 0311** (que no tienen a S2 en su cierre), de forma transitiva |
 | [Q108](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: `MetadataExtractor` aprobada solo en `Storage.Infrastructure` (0279 deja de esperar) |
 | [Q109](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta (confirmada): cancelar Ejecuciones solo por aprobación; borrados masivos no expuestos |
 | [Q110](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta (confirmada): `move_node` solo dentro del Espacio |
@@ -450,7 +450,7 @@ Un Destino no visible responde `target_not_found` (regla del `404`). Las raíces
 | `list_export_candidates` | sí/no/sí | `deviceId?` o `location: server` | Volúmenes que informó el agente o candidatos del servidor (para `configure_replication`); estos, solo si el dueño es superadmin. Sin `registeredTargetName` de Destinos no visibles | Dispositivo PC del dueño / superadmin | - | `device_not_found`, `superadmin_required` |
 | `list_export_runs` | sí/no/sí | `targetId`, `cursor?` | `ListExportRuns` | Visible | - | `target_not_found`, `invalid_cursor` |
 | `get_export_run` | sí/no/sí | `runId` | `GetExportRun` + las 50 primeras incidencias (códigos y rutas relativas como dato no confiable) | Visible | - | `run_not_found` |
-| `run_export` | no/no/sí | `targetId` | `RequestExportRun` con el **perfil por defecto**, sin *override* (`Trigger = Mcp`) **(decisión local)** | Visible | - | `target_not_found`, `target_disabled`, `export_run_active`, `device_not_active` |
+| `run_export` | no/no/sí | `targetId` | `RequestExportRun` con el **perfil por defecto**, sin *override* (`Trigger = Mcp`) **(decisión local)** | Visible | - | `target_not_found`, `target_disabled`, `export_run_active`, `device_not_eligible`, `disk_not_connected`, `too_many_export_runs`, `rate_limited` |
 | `configure_replication` | no/sí/no | `operation` (`register` \| `update` \| `unregister`), `location` (`device` \| `server`), `deviceId?`, `candidateId?`, `targetId?`, `name?`, `profile?: {roots[], versions}`, `trigger?`, `schedule?`, `verification?`, `diskTrashDays?` | `replication.configure` (aprobación, §14.3) | Dispositivo PC del dueño, o dueño superadmin para el servidor; cada raíz en el alcance con `read` | **Aprobación** con reautenticación (y `export_dump` si añade el volcado) | `invalid_profile` (`full_server_not_allowed_for_ai`), `candidate_not_found`, `target_not_found`, `superadmin_required`, `disk_registered_elsewhere` |
 
 - `run_export` se considera operación directa (como `run_backup_job`): no borra nada en el servidor ni da a la IA acceso a lo que se escribe. Lo que puede mover a la papelera del disco lo decide el perfil que eligió un humano.
@@ -465,7 +465,7 @@ Un Destino no visible responde `target_not_found` (regla del `404`). Las raíces
 - Huella de objetivos: `(TargetId, Version)` del Destino y la de cada raíz (como `storage.move_node`).
 
 ### 14.4 Auditoría y límites
-`mcp.tool.called` como cualquier tool; `run_export` cuenta en el límite de llamadas de escritura de §8. Las Ejecuciones lanzadas desde MCP llevan `requestedVia = Mcp` y el contexto de auditoría (`client`, `mcpCallId`).
+`mcp.tool.called` como cualquier tool; `run_export` y `run_replica` son de **clase cara** (cuentan en `Mcp:RateLimit:ExpensiveCallsPerMinute`, §8) y la tasa de lanzamientos por Destino la acota además `too_many_export_runs`. Las Ejecuciones lanzadas desde MCP llevan `requestedVia = Mcp` y el contexto de auditoría (`client`, `mcpCallId`).
 
 ## 15. Ampliaciones de E11
 

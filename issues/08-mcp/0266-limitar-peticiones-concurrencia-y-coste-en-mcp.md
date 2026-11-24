@@ -15,7 +15,7 @@ Decisión del usuario: límite de peticiones por Token o conexión. Las tools de
 ## Alcance
 - Particiones del *rate limiter* por credencial (TokenId, o UsuarioId + ClientId para las Sesiones `OAuthClient`) y por usuario dueño, creadas solo tras autenticar.
 - `Mcp:RateLimit:RequestsPerMinute` (120) y `…PerUser` (240) → `429` HTTP con `Retry-After`.
-- Clase de coste «cara» (`search_files`, `read_text`, `get_metadata`, `write_file`): `ExpensiveCallsPerMinute` (20) y `MaxConcurrentExpensiveCalls` global (8); `MaxConcurrentCallsPerCredential` (4); `WriteFile:MaxBytesPerHourPerCredential` (256 MiB); `ToolTimeout` (30 s). Resultado de tool `rate_limited`, `busy` o `timeout` con `retryAfterSeconds`.
+- Clase de coste «cara» (`search_files`, `read_text`, `get_metadata`, `write_file` y, desde E10 y E11, `run_export` y `run_replica`, que lanzan trabajos pesados; las registran 0384 y 0435 en esa clase): `ExpensiveCallsPerMinute` (20) y `MaxConcurrentExpensiveCalls` global (8); `MaxConcurrentCallsPerCredential` (4); `WriteFile:MaxBytesPerHourPerCredential` (256 MiB); `ToolTimeout` (30 s). Resultado de tool `rate_limited`, `busy` o `timeout` con `retryAfterSeconds`.
 - Límite de `401` por dirección de origen (`Mcp:RateLimit:UnauthorizedPerMinutePerAddress`, 30): reutiliza el *rate limiter* y la partición por dirección de E1 (IPv4 completa, IPv6 /64, `ForwardedHeaders` de confianza; 0019, 0023, Q35); al superarlo, `429` con `Retry-After` antes de validar la credencial (revisión del PR #18, N14).
 - Auditoría agregada `mcp.rate_limited` y métricas.
 - Ajustes de configuración validados al arrancar.

@@ -24,7 +24,7 @@ Si dos fuentes se contradicen, manda la de mayor autoridad salvo que la de menor
 - **ADR sustituidos**: busca citas a ADR con estado `Sustituido` (p. ej. ADR-0011 → ADR-0031) en issues y módulos que no lo mencionen como sustituido.
 - **ADR en `Propuesto` que ya se implementan**: hallazgo de estado, normalmente menor.
 - **Preguntas resueltas no aplicadas**: para cada `~~Qn~~` del ámbito, comprueba que lo decidido aparece en los ficheros que lista su columna «Afecta a».
-- **Issues**: 7 secciones, tamaño S o M, `depende_de` solo hacia números menores y existentes, sin ciclos (se aceptan las excepciones de orden documentadas: 0300, 0398→0373, 0178→0143 y 0258→0257); el issue aparece en `issues/README.md` y en el rango de su épica en el roadmap.
+- **Issues**: 7 secciones, tamaño S o M, `depende_de` solo hacia números menores y existentes, sin ciclos (se aceptan las excepciones de orden documentadas: 0300, 0398→0373, 0178→0143, 0258→0257, 0322→0323 y 0396→0398, y la de épica 0073→0060); el issue aparece en `issues/README.md` y en el rango de su épica en el roadmap.
 - **Contratos entre módulos**: eventos (tablas «Eventos» de cada módulo, con su productor y sus consumidores), fachadas `Contracts`, rutas REST, tools MCP, operaciones aprobables (`approvals.md`), tipos de aviso (`notifications.md`), ajustes (`settings.md`) y códigos de error.
 - **Sesiones y permisos**: Sesiones `Pwa`, `Device` y `OAuthClient`; las bases de superadmin y admin solo en `Pwa` (ADR-0025); la REST cerrada a `Device` salvo sus rutas propias (0217, ADR-0039, ADR-0041); los Tokens `dc_ai_` solo en `/mcp`.
 - **Secretos**: el catálogo de exclusiones del volcado (ADR-0042) y los secretos protegidos con Data Protection (ADR-0046).

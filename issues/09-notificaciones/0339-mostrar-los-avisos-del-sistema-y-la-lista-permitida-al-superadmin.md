@@ -35,6 +35,15 @@ Escenario: permiso denegado a un admin
   Cuando navega a /admin/notifications
   Entonces vuelve al inicio con «No tienes permiso para ver esta página» y la API responde 403 superadmin_required
 
+Escenario: estadísticas sin datos ajenos
+  Dado canales y entregas de varios usuarios
+  Cuando el superadmin abre /admin/notifications
+  Entonces ve recuentos por tipo y estado, los bloqueos de 24 h y la clave VAPID, sin ninguna URL, nombre de canal ni usuario
+
+Escenario: permiso denegado, estadísticas
+  Cuando un admin, un Token del superadmin o una Sesión Device llaman a GET /api/admin/notifications/stats
+  Entonces 403 superadmin_required, 403 interactive_session_required y 403 session_kind_not_allowed respectivamente
+
 Escenario: rotar claves
   Cuando el superadmin confirma la rotación
   Entonces la pantalla muestra la clave nueva y la fecha

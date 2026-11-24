@@ -53,10 +53,11 @@ La columna de prerrequisitos es el **cierre transitivo** de las dependencias dec
 | **D. Dispositivos y desactivación** | 0028, 0029, 0033 | Nada nuevo |
 | **E. Suite de contrato de `IIdentityProvider`** | 0034 | Lo anterior + **spike 0001** (proyecto `tests/Contracts`) |
 | **F. Despliegue: recuperación y certificado del anillo** | 0040, 0448 | Lo anterior + E0: 0012 |
-| **G. PWA y bloqueo en el perfil Internet** | 0035, 0036, 0037, 0135, 0073 | Lo anterior + E0: 0014 |
+| **G. PWA** | 0035, 0036, 0037, 0135 | Lo anterior + E0: 0014 |
 | **H. Clientes OAuth y seguridad** | 0032, 0038, 0039 | Lo anterior + **spikes 0003 y 0004 (S2)**. E0: 0011 |
+| **I. Bloqueo por dirección de origen en el perfil Internet** | 0073 | Lo anterior (hasta 0036) + **E2: 0041–0046, 0048–0052, 0054–0056, 0059 y 0060** (0060 crea `DeviceCloud.Jobs` y `IMaintenanceLock`, que usa el barrido de `LoginLockout`; auditoría de coherencia, 2026-11-24) + spike 0001 |
 
-Comprobado con el mismo script: todas las dependencias declaradas existen y tienen número menor, no hay ciclos y ninguna apunta a una fase posterior. **No hay excepciones de orden**: 0448 tiene número mayor que el resto de E1 porque se añadió al resolver Q133, pero solo depende de 0012, 0022 y 0040, y ningún issue de E1 depende de él.
+Comprobado con el mismo script: todas las dependencias declaradas existen y tienen número menor, no hay ciclos y ninguna apunta a una fase posterior. **No hay excepciones de orden por número**: 0448 tiene número mayor que el resto de E1 porque se añadió al resolver Q133, pero solo depende de 0012, 0022 y 0040, y ningún issue de E1 depende de él. **Excepción de orden de épica**: 0073 depende de 0060 (E2), que es el que crea `DeviceCloud.Jobs`; por eso 0073 es la fase I y se implementa **después de E2**, no con las pantallas de la fase G (si E2 aún no está, déjalo para un PR posterior; el resto de E1 no lo necesita).
 
 **Lo que E2 necesita de E1** son las fases A–D (0016–0026, 0028–0031 y 0033; 0027 no). Si E0 o los spikes no están, cierra E1 con las fases que puedas y deja el resto para un PR posterior: E2 puede empezar igualmente.
 
@@ -64,7 +65,7 @@ Comprobado con el mismo script: todas las dependencias declaradas existen y tien
 
 - **S1** (0001): solo **0034** (el proyecto `tests/Contracts` lo crea 0001) y, a través de él, **0135**. Sin 0001 se puede hacer la fase G salvo 0135. Ojo: 0034 no es solo una suite; también **implementa** la parte de la credencial de Dispositivo que se movió desde 0029 (gracia de `DeviceRefreshReuseLeeway` solo para Sesiones `Device`, canjes serializados por familia y la regla «la Sesión vigente es `Device.CredentialId`» de Q64).
 - **S2** (0003, 0004): **0032** (registro manual de clientes OAuth, que se revisa con la conclusión de S2 antes de implementarse, Q16) y lo que lo requiere: **0038**, **0039** y los casos de clientes de la suite de 0034, que se escriben marcados como omitidos con referencia a 0032 y se activan al cerrarlo.
-- **S3, S4, S5**: no afectan a E1. La gracia de 10 s de las Sesiones `Device` es una propuesta local aprobada a revisar con S3 (Q33): es configurable.
+- **S3** afecta a E1 en **una cifra**: la gracia de `DeviceRefreshReuseLeeway` (10 s) de las Sesiones `Device` (0029 y 0034) es una propuesta local aprobada a revisar con S3 (Q33), configurable; la plantilla de resultados de 0006 incluye ahora su medición (auditoría de coherencia, 2026-11-24). No bloquea ningún issue de E1. **S4 y S5** no afectan a E1.
 
 Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden importantes:
 - 0016 → 0017: el dominio se prueba con tablas de verdad y propiedades antes de tocar PostgreSQL.
@@ -73,7 +74,7 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - 0029 y 0034 juntos cierran la credencial de Dispositivo; 0135 (forzar `RelinkRequired`) va después de los dos y de la pantalla de 0037.
 - 0040 antes que 0448: el comando `keyring create-certificate` usa el modo de línea de órdenes del Host de 0040.
 - 0035 crea el armazón de la PWA. Si E5 no ha hecho 0152, 0035 instala Tailwind y el Angular CDK con la configuración mínima (nota de 0035); 0152 añade después temas, i18n y componentes.
-- 0073 después de 0036 y de 0012 (`ForwardedHeaders`): sin proxies de confianza, `LockoutScope = AccountAndSourceAddress` no arranca.
+- 0073 después de 0036, de 0012 (`ForwardedHeaders`) y de **0060 (E2)**: sin proxies de confianza, `LockoutScope = AccountAndSourceAddress` no arranca, y el barrido diario de `LoginLockout` necesita `DeviceCloud.Jobs`.
 - 0039 al final: es la matriz de seguridad de toda la épica.
 
 **PRs**: si E0 y los spikes S1 y S2 están, toda E1 en una rama y un PR. Si no, un PR por bloque de fases (por ejemplo A–D, luego E–G, luego H), cada uno solo con issues de E1 y con su lista de issues cerrados.

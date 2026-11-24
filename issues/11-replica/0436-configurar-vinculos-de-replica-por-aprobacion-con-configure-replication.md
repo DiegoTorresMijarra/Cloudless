@@ -55,8 +55,14 @@ Escenario: vínculo en un Destino en solo lectura
   Entonces target_not_found (no es visible para una IA)
 
 Escenario: crear un Destino por MCP
-  Cuando la IA intenta una operación register sobre un Destino S3
-  Entonces se rechaza con invalid_arguments y no se crea solicitud
+  Cuando la IA intenta una operación register con argumentos de un Destino S3 (proveedor, contenedor o credenciales)
+  Entonces se rechaza con invalid_arguments (argumentos fuera del esquema) y no se crea solicitud
+
+Escenario: permiso denegado, aprobar desde otro tipo de Sesión (D2)
+  Dado una solicitud pendiente de add_binding
+  Cuando un Token del superadmin o una Sesión OAuthClient llama a POST /api/approvals/{id}/approve
+  Entonces 403 interactive_session_required
+  Y con una Sesión Device 403 session_kind_not_allowed, y la solicitud sigue Pending
 ```
 
 ## Tests requeridos
@@ -66,7 +72,8 @@ Escenario: crear un Destino por MCP
 | Integración | Flujo completo de aprobación con reautenticación |
 
 ## Notas de diseño
-- `invalid_arguments` es el código de E8 para argumentos fuera del esquema ([mcp.md](../../docs/modules/mcp.md)): con `targetId` de un Destino S3, `operation` solo admite las tres de vínculos.
+- Regla de códigos (aclarada en la auditoría de coherencia, 2026-11-24): una operación **de E10** (`register`, `update`, `unregister`) con el `targetId` de un Destino S3 responde `target_not_found` (el Destino no es visible para esa operación, [mcp.md §15.2](../../docs/modules/mcp.md#152-tools-nuevas)); `invalid_arguments` ([mcp.md](../../docs/modules/mcp.md)) se reserva para argumentos fuera del esquema, p. ej. datos de un Destino S3 en un `register`. Con un `targetId` S3 válido, `operation` solo admite las tres de vínculos.
+- Aprobar o rechazar solo se hace en Sesión `Pwa`: Token u `OAuthClient` → `interactive_session_required`; Sesión `Device` → `session_kind_not_allowed` ([authorization.md §15.1](../../docs/modules/authorization.md#151-error-por-tipo-de-sesión-d2)).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

@@ -19,7 +19,7 @@ Decisiones del usuario: vínculos por Espacio o carpeta desde la PWA; pauta por 
 - Avisos de Object Lock (§19.4) en la edición del Destino.
 
 ## Fuera de alcance
-- Restaurar, conectar, reconectar y baja (0440).
+- Restaurar (0440); conectar, reconectar y baja (0441).
 
 ## Criterios de aceptación
 ```gherkin

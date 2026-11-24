@@ -5,7 +5,7 @@ epica: E7 App Android
 tipo: test
 tamaño: M
 adrs: [ADR-0010, ADR-0017, ADR-0033]
-depende_de: [0012, 0242, 0247, 0248]
+depende_de: [0012, 0242, 0247, 0248, 0250, 0251, 0252]
 estado: pendiente
 ---
 
@@ -27,10 +27,20 @@ Escenario: primera copia e incremental
   Cuando se vincula, se crean los dos Jobs y se ejecutan
   Entonces el DeviceRoot tiene los 70 ficheros con su hash, y una segunda Ejecución sin cambios no sube nada
 
+Escenario: configurar el servidor, iniciar sesión y vincular
+  Dado la app recién instalada y un servidor con la CA de pruebas
+  Cuando el usuario escribe la dirección, confirma el servidor, inicia sesión en el WebView aislado y vincula con un código
+  Entonces el Dispositivo aparece Active en el servidor con su DeviceRoot y la app no guarda la sesión de la PWA fuera del WebView
+
 Escenario: borrado con propagate
   Dado un fichero borrado en la carpeta SAF
   Cuando se ejecuta el Job
   Entonces el Nodo está en la papelera del servidor
+
+Escenario: borrado masivo pendiente y su notificación
+  Dado un Job con 60 ficheros ya subidos y 30 borrados en el origen (más del 20 %)
+  Cuando se ejecuta el Job
+  Entonces los 30 Nodos siguen activos, hay un borrado pendiente de confirmación, la app muestra la notificación local y, al confirmarlo en la PWA, pasan a la papelera
 
 Escenario: error, permiso SAF revocado
   Dado el permiso del árbol revocado con adb
@@ -46,6 +56,21 @@ Escenario: permiso denegado, Dispositivo revocado
   Dado el Dispositivo revocado desde la API con la Sesión Pwa del propietario
   Cuando el motor intenta la siguiente Ejecución
   Entonces pasa a RelinkRequired, aparece la notificación y no hay peticiones en bucle
+
+Escenario: revinculación tras relink_required
+  Dado el Dispositivo en RelinkRequired (forzado con la Sesión Pwa del propietario)
+  Cuando el usuario revincula con un código nuevo
+  Entonces el Dispositivo es el mismo (mismo DeviceRoot), sus Jobs siguen y la siguiente Ejecución sube solo lo nuevo
+
+Escenario: actualización a un APK de prueba
+  Dado un APK de prueba firmado con la clave de la CI y publicado en el catálogo del servidor
+  Cuando la app lo descarga, verifica la firma y la huella y lanza el instalador
+  Entonces la versión instalada es la nueva y el estado y la credencial se conservan
+
+Escenario: matriz de API del emulador
+  Dado el job android-e2e en cada PR (API 36) y en la ejecución diaria (API 29)
+  Cuando se ejecutan los escenarios anteriores en las dos
+  Entonces pasan en las dos; un fallo solo en API 29 aparece como incidencia del job diario y no bloquea el PR
 
 Escenario: protocolo no admitido
   Dado el servidor configurado para exigir el protocolo 2

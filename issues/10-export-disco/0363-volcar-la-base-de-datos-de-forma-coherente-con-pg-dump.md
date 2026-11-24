@@ -17,7 +17,7 @@ ADR-0042: volcado en formato *custom* desde la misma instantánea, sin los datos
 - `GetToolInfoAsync`: versiones de `pg_dump` y del servidor; `Failed(dump_tool_too_old)` si la mayor de `pg_dump` es menor.
 - Dockerfile del servidor (de 0012): cliente de PostgreSQL de la misma versión mayor que la imagen `postgres` del compose (hoy 17).
 - `dump-info.json` (§7.2). Error del proceso → `Failed(dump_failed)` sin colocar nada.
-- `DumpMaxDuration` (2 h, **propuesta local**) → se mata el proceso y `Failed(dump_timeout)`. Mientras el volcado corre, la transacción de la instantánea hace una consulta trivial cada minuto para no caer en un `idle_in_transaction_session_timeout` del servidor.
+- `DumpMaxDuration` (2 h, **propuesta local**, tiempo propio que se suma al `InventoryMaxDuration` de 0362: la transacción de la instantánea dura como mucho la suma de los dos) → se mata el proceso y `Failed(dump_timeout)`. Mientras el volcado corre, la transacción de la instantánea hace una consulta trivial cada minuto para no caer en un `idle_in_transaction_session_timeout` del servidor.
 - Limitaciones documentadas en replication.md §7.2: `nice`/`ionice` no afectan al proceso del servidor de PostgreSQL y la instantánea retiene el horizonte de VACUUM mientras dura.
 
 ## Fuera de alcance

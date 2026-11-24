@@ -18,13 +18,18 @@ Decisión del usuario (**plan completo + reserva**): el agente envía todos los 
 - `Insufficient` → `Failed` (`quota_exceeded`), `507` con el déficit por ámbito (`scopes[]`: `scope`, `requiredBytes`, `availableBytes`, `missingBytes`), `RunTerminator` (cancela las subidas registradas, `BackupRunFailed`, auditoría).
 - `Reserved` → `Linking` con `QuotaReservationId` y `ReservedBytes`; respuesta `202 {phase: "linking"}` (la fase de enlaces la completa 0114).
 - Idempotencia: un cierre repetido en `Closing` recalcula la misma suma y recibe la misma reserva; en `Linking` o después responde con el estado actual.
-- `Busy` de Storage → `503 backup_busy` con `Retry-After`, sin cambiar la fase. `Released` (la reserva de la Ejecución ya caducó o se liberó) → `Abandoned` (`reservation_released`) y `409 run_not_active`; `SpaceDeleting` → `Failed` (`space_deleting`) (revisión del PR #9, R8).
+- `Busy` de Storage → `503 backup_busy` con `Retry-After`, sin cambiar la fase. `Released` (la reserva de la Ejecución ya caducó o se liberó) → `Abandoned` (`reservation_released`) y `409 run_not_active`; `SpaceDeleting` → `Failed` (`space_deleting`) y `409 space_deleting` (revisión del PR #9, R8; el protocolo lo recoge en protocolo-backup.md §5).
 
 ## Fuera de alcance
 - Crear las Versiones de `link`, activar las subidas y pasar a `Uploading` (0114). Borrados (0120).
 
 ## Criterios de aceptación
 ```gherkin
+Escenario: Espacio de destino en eliminación al cerrar el plan
+  Dado una Ejecución con el plan completo cuyo Espacio de destino está en Deleting
+  Cuando el agente llama a POST /api/backup/runs/{id}/plan/close
+  Entonces responde 409 space_deleting, la Ejecución queda Failed con endReason space_deleting y no se crea ninguna reserva
+
 Escenario: cierre con cuota suficiente
   Dado una Ejecución con 2 lotes aceptados que suman 300 MB entre link y upload, y un Espacio personal sin cuota con "lucia" con cuota de usuario 1 GB y 500 MB usados
   Cuando el agente llama a POST /api/backup/runs/{id}/plan/close con batchCount 2 y los totales correctos

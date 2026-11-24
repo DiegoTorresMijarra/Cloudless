@@ -20,6 +20,7 @@ ADR-0010: Angular solo configura y muestra el estado a través del puente del pl
   - con un Dispositivo vinculado y un host distinto del guardado, `server_change_requires_unlink` sin mostrar nada;
   - muestra la confirmación nativa con el host; al aceptar guarda las URL en el estado del plugin y la concha recarga la PWA con la CSP nueva (la pantalla `/setup/server` es de 0244).
 - **Confirmación nativa** (`AlertDialog`) antes de `configureServer` (host) y `unlink`, y **tras el canje** de `link` con el nombre, el host y la **cuenta dueña** (revisión del PR #16, N11): si se acepta, `confirmLink`; si se rechaza o se cierra, `rejectLink` (revoca el Dispositivo) y el puente responde `link_rejected`. Al cancelar `configureServer` o `unlink`, `cancelled_by_user`.
+- **`credential_not_persisted`** (hallazgo M12 de la auditoría): si `link` canjea el código pero el estado del motor es `CredentialNotPersisted` (0229: el Keystore no pudo guardar la credencial), el puente responde con ese código estable sin devolver nada más; el Dispositivo queda sin vincular en el motor y la PWA ofrece repetir la vinculación con un código nuevo.
 - `runNow` y `stopRun` usan la mecánica de 0242.
 - DTOs del puente sin secretos (comprobado por la prueba de 0224) y códigos de error estables.
 - Envoltorio tipado en `src/app/shared/native/device-cloud-backup.ts`; en el navegador responde `notAvailable`.
@@ -78,6 +79,11 @@ Escenario: permiso denegado, la PWA no puede pasar tokens
   Dado una llamada a link con un campo extra accessToken
   Cuando el plugin la recibe
   Entonces ignora el campo y nunca lo usa ni lo guarda
+
+Escenario: error, la credencial no se pudo guardar al vincular
+  Dado un Keystore que falla al guardar la credencial tras el canje
+  Cuando la PWA llama a link con un código válido
+  Entonces el puente responde credential_not_persisted, no hay confirmación nativa ni peticiones de Jobs, y el estado queda sin vincular
 
 Escenario: en el navegador
   Dado la PWA en un navegador de escritorio

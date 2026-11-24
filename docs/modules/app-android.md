@@ -339,7 +339,7 @@ El de [agente-pc.md §4.1](agente-pc.md#41-ciclo-de-una-ejecución): pauta o «c
 
 - Escaneo completo de cada origen en cada Ejecución (fuente de verdad, ADR-0013). Sin observador de cambios en E7: `FileObserver` no sirve para SAF ni MediaStore y la consulta de MediaStore ya es barata **(decisión local)**.
 - **El motor no se copia a sí mismo**: el almacenamiento interno de la app no es accesible como origen, y además se excluyen siempre `Android/data/app.devicecloud.android/` y `Android/media/app.devicecloud.android/` de las rutas directas (como B3 de E6).
-- **Filtros** del Job y de cada origen con la semántica de [agente-pc.md §4.3](agente-pc.md#43-filtros) (`*`, `**`, `?`, `exclude` gana, sin `include` entra todo, un `exclude` que casa con una carpeta excluye su subárbol, en `include` un patrón solo casa con ficheros, `[ ] { } !` literales). Implementación **propia** en `:engine` sin dependencias (`JobFilterMatcher`), probada con una **tabla de casos en JSON** compartida (`tests/Fixtures/job-filters/cases.json`) que también puede leer la suite de 0196 **(decisión local)**. En Android la comparación **no distingue mayúsculas**, como el almacenamiento emulado y FAT/exFAT **(decisión local)**. `excludeHidden`: nombre que empieza por `.`.
+- **Filtros** del Job y de cada origen con la semántica de [agente-pc.md §4.3](agente-pc.md#43-filtros) (`*`, `**`, `?`, `exclude` gana, sin `include` entra todo, un `exclude` que casa con una carpeta excluye su subárbol, en `include` un patrón solo casa con ficheros, `[ ] { } !` literales). Implementación **propia** en `:engine` sin dependencias (`JobFilterMatcher`), probada con la **tabla de casos en JSON** compartida (`tests/Fixtures/job-filters/cases.json`), que **crea 0196 (E6)** y lee también la suite Kotlin de 0237, con filas propias de `android` **(decisión local; auditoría de coherencia, 2026-11-24)**. En Android la comparación **no distingue mayúsculas**, como el almacenamiento emulado y FAT/exFAT **(decisión local)**. `excludeHidden`: nombre que empieza por `.`.
 
 ### 6.3 Prefiltro y hash
 
@@ -477,7 +477,7 @@ Envoltorio tipado en `src/app/shared/native/device-cloud-backup.ts` (`registerPl
 | `requestBatteryExemption()`, `requestNotificationPermission()`, `openNotificationSettings()` | §7.4, §10 | Diálogo del sistema |
 | `checkForUpdate()`, `downloadUpdate()`, `installUpdate()` | §11 | Sí (instalar) |
 
-Eventos: `statusChanged`, `runProgress {jobId, phase, files, bytes}`, `authCallback {url}`, `navigate {route, params}`. Errores con `code` estable (`bridge_unsupported`, `not_configured`, `invalid_server_url` y `server_not_reachable` (de `configureServer`, issue 0246), `server_change_requires_unlink`, `invalid_grant`, `link_outcome_unknown`, `network`, `cancelled_by_user`, `link_rejected` (el usuario rechazó la cuenta dueña y se revocó), `permission_denied`, `unsupported_provider`, `regrant_mismatch`, `update_signature_mismatch`, `update_hash_mismatch`, `unknown_sources_not_allowed`) que la PWA traduce.
+Eventos: `statusChanged`, `runProgress {jobId, phase, files, bytes}`, `authCallback {url}`, `navigate {route, params}`. Errores con `code` estable (`bridge_unsupported`, `not_configured`, `invalid_server_url` y `server_not_reachable` (de `configureServer`, issue 0246), `server_change_requires_unlink`, `invalid_grant`, `link_outcome_unknown`, `network`, `cancelled_by_user`, `link_rejected` (el usuario rechazó la cuenta dueña y se revocó), `credential_not_persisted` (`link` canjeó el código pero el plugin no pudo guardar la credencial en el Keystore: no se hace ninguna petición más, el Dispositivo queda sin vincular en el motor y la PWA ofrece repetir la vinculación con un código nuevo; §8.3, «persistir antes de usar»), `permission_denied`, `unsupported_provider`, `regrant_mismatch`, `update_signature_mismatch`, `update_hash_mismatch`, `unknown_sources_not_allowed`) que la PWA traduce.
 
 ## 10. Notificaciones
 
@@ -510,7 +510,7 @@ Además de la tabla de [agente-pc.md §12](agente-pc.md#12-recuperación-tras-fa
 
 | Fallo | Qué pasa |
 |---|---|
-| Android mata el proceso a mitad de un tramo (memoria, batería, el usuario la quita de recientes) | WorkManager relanza el trabajo; el tramo continúa por su `LocalRun` (lotes con el mismo `batchId`, `HEAD` de la subida guardada); la concesión de §7.6 caduca a los 90 s |
+| Android mata el proceso a mitad de un tramo (memoria, batería, el usuario la quita de recientes) | WorkManager relanza el trabajo; el tramo continúa por su `LocalRun` (lotes con el mismo `batchId`, `HEAD` de la subida guardada); la concesión de §7.6 de un proceso que murió (otro `OwnerBootId`) queda **libre en el acto**; los 90 s solo se aplican a un trabajo colgado dentro del mismo arranque (§7.6) |
 | … entre recibir y guardar el refresh rotado | §8.3: gracia o `relink_required` |
 | `onTimeout` del servicio `dataSync` | §7.3: punto seguro en menos de 5 s y continuación como trabajo normal |
 | WorkManager para el trabajo (`onStopped`) | §7.5: punto seguro, sin cancelar la Ejecución en el servidor |

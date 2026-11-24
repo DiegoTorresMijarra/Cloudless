@@ -27,6 +27,16 @@ Escenario: Ejecución fallida
   Cuando se confirma su estado
   Entonces se publica ReplicaRunFinished con ese motivo tras el commit
 
+Escenario: eventos de aviso y de cierre
+  Dado un Destino S3 con un vínculo atrasado, credenciales rechazadas, objetos liberados por el tope, secretos ilegibles, un proveedor por detrás y luego dado de baja
+  Cuando se confirma cada hecho
+  Entonces se publican ReplicaOverdue, ReplicaCredentialsRejected, ReplicaBlobsReleased, ReplicaTargetDisabled (secrets_unreadable), ReplicaProviderBehind y ReplicaTargetRetired, cada uno una vez y solo tras el commit
+
+Escenario: eventos perdidos
+  Dado un evento perdido por una caída entre el commit y la publicación
+  Cuando Notifications reconcilia con las consultas de IReplicationQueries
+  Entonces encuentra el hecho y crea el aviso sin duplicarlo
+
 Escenario: panel de salud
   Dado un Destino con credenciales rechazadas, 3 retenciones y un vínculo atrasado
   Cuando el superadmin consulta el panel

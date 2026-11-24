@@ -27,6 +27,19 @@ Salida de `./check-host.sh`:
 | 7 | Nombres Unicode / >255 bytes / ruta larga en exFAT y NTFS | | | |
 | 8 | Punto de montaje distinto por sesión (`/media/user/X`) | Una sola ruta fija dentro del contenedor | | |
 
+## Identidad del sistema de ficheros (`fsUuid`)
+El servidor identifica un disco por su `fsUuid` (U3 de E10, replication.md §9.1); sin él, usa una identidad de reserva (tipo y tamaño) y los Destinos del servidor **no tienen disparo «al conectar»**. Anota, para cada sistema de ficheros probado (exFAT, NTFS, ext4), qué obtiene el contenedor del servidor:
+
+| Sistema de ficheros | UUID con `blkid` en el host | UUID en `/proc/self/mountinfo` del contenedor (¿aparece?) | `/dev/disk/by-uuid` montado en solo lectura en el contenedor | ¿El contenedor puede obtener el `fsUuid`? (sí / no / cómo) |
+|---|---|---|---|---|
+| exFAT | | | | |
+| NTFS | | | | |
+| ext4 | | | | |
+
+- Mecanismo recomendado para el contenedor (montaje extra de `/dev/disk/by-uuid`, `libudev`, otro):
+- ¿El UUID cambia al reformatear o al expulsar y reconectar? (debe ser estable):
+- Conclusión para el disparo «al conectar» del servidor (disponible / no disponible):
+
 ## Conclusión
 - Configuración de compose recomendada:
 - Requisitos del host (propagación `shared`, udev/udisks2, permisos):

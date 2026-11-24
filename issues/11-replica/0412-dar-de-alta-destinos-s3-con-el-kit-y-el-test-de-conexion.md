@@ -39,6 +39,11 @@ Escenario: marcador al confirmar
   Cuando confirma el kit
   Entonces el prefijo tiene replica.json y keycheck, y se audita sin credenciales
 
+Escenario: demasiados Destinos S3
+  Dado 10 Destinos S3 no Retired (MaxS3Targets)
+  Cuando el superadmin da de alta otro con una prueba válida
+  Entonces 409 too_many_targets y no se guarda ningún secreto
+
 Escenario: sin prueba
   Cuando da de alta sin reauthProof
   Entonces 403 reauthentication_required y no se escribe nada

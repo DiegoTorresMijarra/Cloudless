@@ -18,7 +18,7 @@ ADR-0043 (punto 8) exige reautenticación para crear Destinos de réplica, ver e
 - `IReauthenticationVerifier.ConsumeAsync(principal, "replica_key", targetId, proof)`.
 
 ## Fuera de alcance
-- Qué casos de uso la piden (0405, 0412, 0425, 0427).
+- Qué casos de uso la piden (0405, 0412, 0413, 0425, 0426 y 0427).
 
 ## Criterios de aceptación
 ```gherkin
@@ -36,6 +36,16 @@ Escenario: otra Sesión
   Dada una prueba replica_key emitida en otra Sesión
   Cuando se presenta
   Entonces se rechaza con reauthentication_invalid
+
+Escenario: prueba caducada
+  Dada una prueba replica_key emitida hace más de 5 minutos
+  Cuando se presenta
+  Entonces se rechaza con reauthentication_invalid (motivo expired) y no se ejecuta la operación
+
+Escenario: prueba ya consumida
+  Dada una prueba replica_key ya usada una vez
+  Cuando se presenta otra vez
+  Entonces se rechaza con reauthentication_invalid (motivo consumed)
 
 Escenario: permiso denegado, Token
   Cuando un Token pide POST /api/auth/reauthenticate con replica_key

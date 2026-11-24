@@ -13,7 +13,7 @@ estado: pendiente
 Decisión del usuario: tools para consultar discos y exports y para lanzar el export de un disco registrado y conectado, con las reglas de alcance de E8. Visibilidad decidida en la revisión del PR #22 (U2, resuelve [Q128](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Ver [mcp.md §14](../../docs/modules/mcp.md#14-ampliaciones-de-e10).
 
 ## Alcance
-- Tools `list_export_targets`, `list_export_candidates`, `list_export_runs`, `get_export_run` (consulta) y `run_export` (operación directa con el perfil por defecto), con sus anotaciones.
+- Tools `list_export_targets`, `list_export_candidates`, `list_export_runs`, `get_export_run` (consulta) y `run_export` (operación directa con el perfil por defecto), con sus anotaciones. `run_export` es de **clase cara** (`Mcp:RateLimit:ExpensiveCallsPerMinute`, mcp.md §8) y devuelve `device_not_eligible` (no `device_not_active`) para un Dispositivo revocado, en `relink_required` o Android.
 - Regla de visibilidad de [mcp.md §14.1](../../docs/modules/mcp.md#141-qué-destinos-ve-una-ia): todas las raíces en el alcance de la credencial y legibles sin bases privilegiadas, y además Dispositivo PC del dueño, o Destino del servidor de alcance parcial con un dueño superadmin; servidor completo nunca (`target_not_found`).
 - Raíces filtradas con `AuthorizeManyAsUserAsync`; sin rutas del equipo; sin `registeredTargetName` de Destinos no visibles; incidencias como dato no confiable.
 
@@ -52,6 +52,16 @@ Escenario: permiso denegado, Destino del servidor y usuario normal
 Escenario: error, export en curso
   Cuando llama a run_export con una Ejecución activa
   Entonces export_run_active
+
+Escenario: error, Dispositivo no elegible
+  Dado un Destino de un PC cuyo Dispositivo está revocado o en relink_required
+  Cuando llama a run_export
+  Entonces device_not_eligible (no device_not_active)
+
+Escenario: clase cara
+  Dado una credencial que ya hizo 20 llamadas caras en el último minuto
+  Cuando llama a run_export
+  Entonces rate_limited con retryAfterSeconds, igual que con read_text
 ```
 
 ## Tests requeridos

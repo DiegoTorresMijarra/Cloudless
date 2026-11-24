@@ -35,6 +35,11 @@ Escenario: instalar el .deb y activarlo un usuario
   Cuando "lucia" ejecuta devicecloud-agent startup enable
   Entonces su unidad de usuario está activa y la de "pedro" no
 
+Escenario: la suite de contrato de IStartupRegistration
+  Dado la suite abstracta IStartupRegistration de 0191 con una carpeta XDG_CONFIG_HOME temporal y un systemctl simulado
+  Cuando la hereda el adaptador de Linux
+  Entonces pasa: enable crea y activa la unidad de usuario, disable la desactiva, GetState la refleja, repetir enable o disable es idempotente y sin systemd de usuario devuelve un estado no disponible con el aviso, sin lanzar excepción
+
 Escenario: linger
   Dado ./install.sh --linger
   Cuando termina
@@ -65,6 +70,7 @@ Escenario: desinstalar conservando datos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
 | Integración | Contenedor con systemd de usuario (imagen de pruebas) en la CI: instalar, vincular contra el servidor en contenedor, desinstalar |
+| Contrato | `IStartupRegistrationContract` (0191) contra el adaptador de Linux, con `XDG_CONFIG_HOME` temporal y `systemctl` simulado |
 | CI | `shellcheck` y construcción de ambos paquetes |
 
 ## Notas de diseño

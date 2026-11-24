@@ -28,6 +28,16 @@ Escenario: fijar 10 Mbit/s
   Cuando elige 10 Mbit/s y guarda
   Entonces la API recibe 1250000 bytes por segundo con If-Match y la sección muestra 10 Mbit/s
 
+Escenario: valor propio y sin límite
+  Dado "lucia" en el detalle del "Portátil" con 10 Mbit/s
+  Cuando elige «Otro» con 3 Mbit/s y guarda, y después «Sin límite»
+  Entonces la API recibe 375000 y luego null, y la sección muestra «Sin límite»
+
+Escenario: texto de ayuda de «Ejecutar ahora»
+  Dado el detalle del Dispositivo con «Ejecutar ahora» (0169)
+  Cuando se muestra la sección
+  Entonces el texto de ayuda dice que el agente la ejecuta aunque no se cumplan «solo Wi-Fi» y «solo cargando», y que el límite lo aplica solo el agente
+
 Escenario: error, valor fuera de rango
   Dado "lucia"
   Cuando escribe 0,1 Mbit/s en Otro
@@ -37,6 +47,16 @@ Escenario: cambio concurrente
   Dado que otra pestaña cambió el límite
   Cuando "lucia" guarda
   Entonces ve "Alguien lo cambió: recarga" (412)
+
+Escenario: permiso denegado al admin gestor
+  Dado un admin gestor que puede leer el Dispositivo de "lucia"
+  Cuando abre su detalle
+  Entonces ve el límite en solo lectura y, si llama a PUT, 403 device_settings_not_manageable
+
+Escenario: error, Dispositivo revocado
+  Dado un Dispositivo revocado
+  Cuando "lucia" intenta guardar un límite
+  Entonces 409 device_not_active y la PWA muestra su mensaje
 
 Escenario: permiso denegado al superadmin
   Dado el superadmin en el detalle del "Portátil" de "lucia"

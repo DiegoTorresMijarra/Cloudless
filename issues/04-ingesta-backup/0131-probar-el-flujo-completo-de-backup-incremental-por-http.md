@@ -54,7 +54,7 @@ Escenario: fichero que cambia
 Escenario: permiso denegado, el agente no puede crear su propio Job
   Dado el agente simulado con su Sesión Device
   Cuando intenta POST /api/backup/jobs
-  Entonces responde 403 interactive_session_required
+  Entonces responde 403 session_kind_not_allowed
 ```
 
 ## Tests requeridos

@@ -74,7 +74,7 @@ Escenario: permiso denegado sin write sobre el destino (Q73)
 Escenario: permiso denegado a una Sesión Device
   Dado el Dispositivo "Móvil" con su Sesión Device
   Cuando llama a POST /api/backup/jobs o a PUT /api/backup/jobs/{id}
-  Entonces responde 403 interactive_session_required y se audita backup.access.denied
+  Entonces responde 403 session_kind_not_allowed y se audita backup.access.denied
 
 Escenario: permiso denegado sobre el Dispositivo de otro usuario
   Dado "pablo" con una Sesión Pwa

@@ -406,9 +406,9 @@ Especificación: [docs/modules/notifications.md](../docs/modules/notifications.m
 | [0323](09-notificaciones/0323-publicar-los-fallos-de-los-trabajos-de-mantenimiento.md) | Eventos de mantenimiento fallido en Storage, Ingest y Backup | S | 0060, 0123, 0124 |
 | [0324](09-notificaciones/0324-avisar-al-superadmin-de-los-eventos-del-sistema.md) | Avisos del sistema para los superadmins, sin datos ajenos | M | 0318, 0322, 0323 |
 | [0325](09-notificaciones/0325-gestionar-canales-y-preferencias-de-avisos.md) | API de canales y preferencias, solo Sesión `Pwa` y solo los propios | M | 0316 |
-| [0326](09-notificaciones/0326-despachar-la-cola-de-entregas-con-reintentos-y-desactivacion.md) | Despachador: *lease*, reintentos, caducidad y desactivación del canal | M | 0325 |
+| [0326](09-notificaciones/0326-despachar-la-cola-de-entregas-con-reintentos-y-desactivacion.md) | Despachador: *lease*, reintentos, caducidad y desactivación del canal | M | 0319, 0325 |
 | [0327](09-notificaciones/0327-crear-la-suite-de-contrato-de-inotificationchannel.md) | Suite de contrato de `INotificationChannel` con receptor y servicio push falsos | M | 0001, 0326 |
-| [0328](09-notificaciones/0328-proteger-las-conexiones-salientes-con-la-ip-validada.md) | Conexiones salientes a la IP validada, sin redirecciones ni proxy | M | 0315, 0327 |
+| [0328](09-notificaciones/0328-proteger-las-conexiones-salientes-con-la-ip-validada.md) | Conexiones salientes a la IP validada, sin redirecciones ni proxy | M | 0011, 0315, 0327 |
 | [0329](09-notificaciones/0329-dar-de-alta-webhooks-con-secreto-hmac-mostrado-una-vez.md) | Alta de webhooks, secreto HMAC una vez y rotación con solape | M | 0314, 0325 |
 | [0330](09-notificaciones/0330-enviar-webhooks-ntfy-y-json-firmado.md) | Envío de webhooks ntfy y JSON firmado | M | 0328, 0329 |
 | [0331](09-notificaciones/0331-generar-y-rotar-las-claves-vapid.md) | Claves VAPID: generación, protección y rotación | S | 0022, 0137, 0313 |
@@ -446,7 +446,7 @@ Especificación: [docs/modules/replication.md](../docs/modules/replication.md) (
 | [0356](10-export-disco/0356-exponer-en-storage-las-lecturas-del-export.md) | Storage: lecturas del export (instantánea, inventario, contenido por hash) | M | 0045, 0139, 0183 |
 | [0357](10-export-disco/0357-evaluar-permisos-como-el-usuario-sin-bases-privilegiadas.md) | Authorization: `read` e `history` como el usuario sin bases privilegiadas | S | 0077, 0094 |
 | [0358](10-export-disco/0358-ampliar-la-reautenticacion-con-el-proposito-export-dump.md) | Identity: reautenticación con el propósito `export_dump` | S | 0303 |
-| [0359](10-export-disco/0359-catalogar-las-tablas-con-secretos-y-excluirlas-del-volcado.md) | Catálogo por columna de tablas con secretos excluidas del volcado (también las contraseñas, U1) y tests de columnas y claves foráneas (Q28) | M | 0022, 0270, 0313, 0350 |
+| [0359](10-export-disco/0359-catalogar-las-tablas-con-secretos-y-excluirlas-del-volcado.md) | Catálogo por columna de tablas con secretos excluidas del volcado (también las contraseñas, U1) y tests de columnas y claves foráneas (Q28) | M | 0022, 0089, 0106, 0107, 0136, 0270, 0313, 0350 |
 | [0360](10-export-disco/0360-detectar-discos-en-el-punto-de-montaje-del-servidor.md) | Detección de discos en el punto de montaje del servidor sin escapar de él (**S4**) | M | 0007, 0355 |
 | [0361](10-export-disco/0361-registrar-editar-y-dar-de-baja-destinos-del-servidor.md) | Destinos del servidor: alta, edición y baja, aviso en claro, contraseña para el volcado y discos registrados en otro sitio | M | 0138, 0350, 0357, 0358, 0360 |
 | [0362](10-export-disco/0362-construir-el-inventario-de-una-ejecucion-de-export-en-una-instantanea.md) | Inventario de la Ejecución de export en una instantánea | M | 0356, 0361 |

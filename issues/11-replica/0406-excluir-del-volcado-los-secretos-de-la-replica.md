@@ -4,7 +4,7 @@ titulo: Excluir del volcado los secretos de la réplica y clasificar sus columna
 epica: E11 Réplica
 tipo: feature
 tamaño: S
-adrs: [ADR-0042, ADR-0043]
+adrs: [ADR-0042, ADR-0043, ADR-0048]
 depende_de: [0359, 0400]
 estado: pendiente
 ---
@@ -14,7 +14,7 @@ ADR-0042 reservaba para E11 la fila «Secretos de Destinos remotos: excluida». 
 
 ## Alcance
 - `IDumpExclusionContribution` de Replication: `ReplicationTargetSecret` **excluida** (motivo: credenciales y clave maestra protegidas con el anillo).
-- Columnas permitidas con su justificación: `S3TargetSettings.KeyId` (identificador) y `S3TargetSettings.KeyCheck` (16 bytes de un HMAC, no invertible).
+- Columnas permitidas con su criterio de [ADR-0048](../../docs/adr/0048-columnas-permitidas-por-modulo-en-el-catalogo-de-secretos-del-volcado.md) y su justificación: `S3TargetSettings.KeyId` (C3: número de la clave, no la clave), `S3TargetSettings.KeyCheck` (C5: 16 bytes de un HMAC, no invertible) y `S3TargetSettings.CredentialsRejectedSince` (C3: fecha; no contiene credenciales; auditoría de coherencia, 2026-11-24).
 - Comprobar que ninguna tabla incluida tiene una clave foránea hacia `ReplicationTargetSecret` (la relación va al revés).
 - Las tablas `Replica*` viajan enteras (sin columnas sensibles).
 

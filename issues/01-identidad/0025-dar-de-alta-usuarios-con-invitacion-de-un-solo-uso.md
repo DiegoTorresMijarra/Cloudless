@@ -57,7 +57,7 @@ Escenario: un user intenta crear usuarios
   Entonces responde 403 y se audita identity.access.denied
 
 Escenario: un principal no interactivo intenta crear usuarios
-  Dado un access token de un superadmin cuyo dc_kind no es "pwa" (emitido por el harness de tests)
+  Dado un access token de un superadmin con dc_kind de Token o de Sesión OAuthClient (emitido por el harness de tests; una Sesión Device recibiría session_kind_not_allowed, regla D2)
   Cuando llama a POST /api/admin/users
   Entonces responde 403 interactive_session_required
 

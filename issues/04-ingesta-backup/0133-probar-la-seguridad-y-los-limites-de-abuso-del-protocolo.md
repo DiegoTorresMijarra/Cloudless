@@ -37,7 +37,7 @@ Escenario: permiso denegado, identificadores de otro Dispositivo
 Escenario: permiso denegado, credenciales que no pueden gestionar Jobs (C11)
   Dado una Sesión Device, un Token y una Sesión OAuthClient de "lucia"
   Cuando llaman a POST /api/backup/jobs y a PUT /api/backup/jobs/{id}
-  Entonces todas responden 403 interactive_session_required
+  Entonces la Sesión Device recibe 403 session_kind_not_allowed y el Token y la Sesión OAuthClient, 403 interactive_session_required
 
 Escenario: denegación de servicio por staging (C12, N11)
   Dado un staging de pruebas con espacio para StagingMinFreeBytes más 3 GiB y dos Dispositivos que crean a la vez subidas de 2 GiB cada uno

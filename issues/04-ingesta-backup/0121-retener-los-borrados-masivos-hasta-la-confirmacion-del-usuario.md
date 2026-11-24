@@ -70,7 +70,7 @@ Escenario: caducidad
 Escenario: permiso denegado a la Sesión Device
   Dado el "Móvil" con su Sesión Device
   Cuando llama a POST /api/backup/pending-deletions/{id}/confirm
-  Entonces responde 403 interactive_session_required y se audita backup.access.denied
+  Entonces responde 403 session_kind_not_allowed y se audita backup.access.denied
 
 Escenario: permiso denegado a otro usuario
   Dado "pablo" con una Sesión Pwa

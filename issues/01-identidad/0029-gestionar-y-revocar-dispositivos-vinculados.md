@@ -112,7 +112,7 @@ Escenario: revinculación con otra plataforma
 Escenario: revincular un Device sin Sesión interactiva
   Dado el access token de otro Dispositivo vinculado de "diego"
   Cuando llama a POST /api/devices/link-codes con el deviceId de "Portátil"
-  Entonces responde 403 interactive_session_required
+  Entonces responde 403 session_kind_not_allowed
 ```
 
 ## Tests requeridos

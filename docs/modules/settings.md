@@ -155,7 +155,7 @@ public interface ISettingsEventPublisher { Task PublishAsync(ISettingsEvent @eve
 | `UpdateSetting` | `key`, `value`, `ifMatch` | `version` nueva | `setting_not_found`, `invalid_setting_value` (con la lista de reglas incumplidas), `setting_version_mismatch` (412), `setting_version_required` (428) | `superadmin` en Sesión `Pwa` |
 | `ResetSetting` | `key`, `ifMatch` | `version` nueva; valor de la configuración o, si no hay, el por defecto | `setting_not_found`, `invalid_setting_value` (el valor de la configuración incumple una regla con los demás), `setting_version_mismatch`, `setting_version_required` | `superadmin` en Sesión `Pwa` |
 
-Cualquier otro principal (un `admin`, un `user`, un Token, una Sesión `OAuthClient` o `Device`, o el superadmin fuera de `Pwa`) recibe `403 interactive_session_required` si no es una Sesión `Pwa` y `403 superadmin_required` si lo es pero no es superadmin, auditado como `settings.access.denied`. `superadmin_required` es el código común de E5 para los endpoints solo de superadmin (ajustes, panel de salud, Ejecuciones que retienen cuota) **(decisión local)**.
+Cualquier otro principal (un `admin`, un `user`, un Token, una Sesión `OAuthClient` o `Device`, o el superadmin fuera de `Pwa`) recibe, si no es una Sesión `Pwa`, `403 interactive_session_required` (Token u `OAuthClient`) o `403 session_kind_not_allowed` (Sesión `Device`, regla D2 de [authorization.md §15.1](authorization.md#151-error-por-tipo-de-sesión-d2)) y `403 superadmin_required` si lo es pero no es superadmin, auditado como `settings.access.denied`. `superadmin_required` es el código común de E5 para los endpoints solo de superadmin (ajustes, panel de salud, Ejecuciones que retienen cuota) **(decisión local)**.
 
 ## 7. Flujos
 
@@ -271,7 +271,7 @@ La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado 
 
 - Los aporta Replication con `ISettingCatalogContribution` y los lee con `ISettingsReader`; la pantalla genérica (0167) los muestra sin cambios (tipos ya existentes; el decimal usa el tipo porcentaje con un decimal **(decisión local)**).
 - El resto de ajustes de E10 (punto de montaje, límites, duraciones, rutas de `pg_dump`) son de **infraestructura** y siguen en configuración.
-- Los ajustes de negocio viajan en el volcado (ADR-0029); Settings no tiene secretos ni pasos de reinicio.
+- Los ajustes de negocio viajan en el volcado (ADR-0029); Settings no tiene secretos ni pasos de reinicio. Su aportación al catálogo declara como **columna permitida** `Setting.Key` (C2: nombre del ajuste; [ADR-0048](../adr/0048-columnas-permitidas-por-modulo-en-el-catalogo-de-secretos-del-volcado.md), (auditoría de coherencia, 2026-11-24; decisión del usuario D3); issue 0359).
 
 ## 16. Ampliaciones de E11
 

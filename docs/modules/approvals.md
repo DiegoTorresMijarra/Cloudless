@@ -203,7 +203,7 @@ Más los eventos de §9 y su interfaz de manejadores `IApprovalsEventHandler<T>`
 
 | Caso de uso | Entrada | Salida | Errores | Permiso requerido |
 |---|---|---|---|---|
-| `RequestApproval` | operación, parámetros, `mcpCallId?` | solicitud nueva o la pendiente igual | `unknown_operation`, los de `PrepareAsync`, `too_many_pending_approvals` | Credencial de IA (Token `Ai` o Sesión `OAuthClient` con concesión). Una Sesión `Pwa` o `Device` → `403 interactive_session_not_allowed` **(decisión local: la PWA ejecuta directamente)** |
+| `RequestApproval` | operación, parámetros, `mcpCallId?` | solicitud nueva o la pendiente igual | `unknown_operation`, los de `PrepareAsync`, `too_many_pending_approvals` | Credencial de IA (Token `Ai` o Sesión `OAuthClient` con concesión). Una Sesión `Pwa` → `403 interactive_session_not_allowed` **(decisión local: la PWA ejecuta directamente)**; una Sesión `Device` → `403 session_kind_not_allowed` (decisión del usuario sobre D2, auditoría de coherencia del 2026-11-24; [authorization.md §15.1](authorization.md#151-error-por-tipo-de-sesión-d2)) |
 | `GetApprovalForRequester` | `approvalId` | resumen con resultado redactado | `approval_not_found` | La misma credencial solicitante |
 | `CancelApproval` | `approvalId` | - | `approval_not_found`, `approval_not_pending` | La misma credencial solicitante |
 | `ListApprovals` | `status?`, `scope` (`mine` \| `all`), `cursor?` | página | `superadmin_required` (con `all`) | Sesión `Pwa`; `all` solo superadmin |
@@ -331,7 +331,7 @@ Decisión del usuario (2026-11-11), [ADR-0036](../adr/0036-aprobaciones-ejecutad
 
 ## 10. API REST
 
-Prefijo `/api`, Problem Details con `code`. Todas exigen **Sesión `Pwa`** (`403 interactive_session_required` a Tokens y Sesiones `OAuthClient` o `Device`, que usan MCP).
+Prefijo `/api`, Problem Details con `code`. Todas exigen **Sesión `Pwa`** (`403 interactive_session_required` a Tokens y Sesiones `OAuthClient`, que usan MCP; `403 session_kind_not_allowed` a una Sesión `Device`, regla D2 de [authorization.md §15.1](authorization.md#151-error-por-tipo-de-sesión-d2)).
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
@@ -395,7 +395,7 @@ Configuración (sección `Approvals`), validada al arrancar:
 
 - **`replication.configure`** (la reservada por E8, §3.2): la registra Replication con `IApprovalOperation`, `Kind = ApprovalOnly` y `RequiresReauthentication = true` (lista cerrada de ADR-0037 y 0304, sin cambios). Admite `register`, `update` y `unregister` sobre Destinos de **PCs del dueño** y, si el dueño es superadmin, Destinos del **servidor** de alcance parcial (decisión del usuario U2, revisión del PR #22, resuelve [Q128](../research/04-handoff-especificador.md#preguntas-abiertas)); se ejecuta al aprobar, en la Sesión `Pwa` del superadmin (ADR-0036). «Servidor completo» se rechaza al pedirla. Si la operación añadiera el volcado, `ExecuteAsync` exige además una prueba `export_dump` (ADR-0037, ADR-0042): Approvals la recibe en la petición de aprobar (campo opcional `extraReauthProofs`, aditivo) y la pasa a la operación, que la consume con `IReauthenticationVerifier` **(decisión local)**. Detalle en [mcp.md §14.3](mcp.md#143-configure_replication).
 - La pantalla de detalle de la bandeja (pwa.md §16.2) muestra para esta operación el Dispositivo o «servidor», la etiqueta y el tamaño del disco, las carpetas con sus rutas recortadas, las Versiones, el disparo y el aviso «El disco quedará sin cifrar», sin código nuevo en la bandeja (lo trae `DescribeAsync`).
-- **Volcado** (ADR-0042): `ConfirmationNonce` se excluye del volcado. **Reconstrucción**: paso de reinicio (orden 20) que pasa las solicitudes `Pending` a `Expired` y las `Executing` a `Interrupted`, sin eventos uno a uno (la reconciliación de Notifications ya no las encontrará `Pending`); se audita `approvals.restore.reset` con los recuentos.
+- **Volcado** (ADR-0042): `ConfirmationNonce` se excluye del volcado. **Columnas permitidas** ([ADR-0048](../adr/0048-columnas-permitidas-por-modulo-en-el-catalogo-de-secretos-del-volcado.md), (auditoría de coherencia, 2026-11-24; decisión del usuario D3); issue 0359): `ApprovalRequest.ParamsHash` (C1: SHA-256 de `ParamsJson`, que viaja en la misma fila) y `ApprovalRequest.RequesterCredentialId` (C3: id del Token o de la concesión, no la credencial). **Reconstrucción**: paso de reinicio (orden 20) que pasa las solicitudes `Pending` a `Expired` y las `Executing` a `Interrupted`, sin eventos uno a uno (la reconciliación de Notifications ya no las encontrará `Pending`); se audita `approvals.restore.reset` con los recuentos.
 
 ## 16. Ampliaciones de E11
 

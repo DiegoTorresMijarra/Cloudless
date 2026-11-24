@@ -15,7 +15,7 @@ Decisión del usuario sobre [Q117](../../docs/research/04-handoff-especificador.
 ## Alcance
 - Tabla `ReauthenticationProof` (esquema `identity`, migración, índice único por `ProofHash`) y puerto `IReauthenticationProofRepository` (alta, consumo condicional, lectura del motivo).
 - Caso de uso `Reauthenticate` y endpoint `POST /api/auth/reauthenticate` `{password, purpose: "approval", targetId}` → `200 {reauthProof, expiresAt}` con `Cache-Control: no-store`; solo Sesión `Pwa` autenticada con `Authorization: Bearer` (la cookie `__Host-dc.auth` no lo autentica, N9).
-- Prueba con el prefijo `dc_rp_` (N6), que la limpieza de logs de 0011 trata como los demás secretos.
+- Prueba con el prefijo `dc_rp_` (N6), que el componente de redacción por prefijo de 0011 trata como los demás secretos (lo define 0011 desde la auditoría de coherencia del 2026-11-24, I2).
 - Verificación de la contraseña con el mismo verificador Argon2id, los mismos contadores de fallos y el mismo bloqueo que `AuthenticatePassword` (0023, 0027), con rehash si cambian los parámetros. Sin 0073, el bloqueo es **solo por cuenta**; con 0073 y `AccountAndSourceAddress`, por cuenta y por par cuenta-dirección (N10).
 - Contrato `IReauthenticationVerifier.ConsumeAsync(principal, purpose, targetId, proof)` en `Identity.Contracts`: **una** actualización condicional con `ProofHash`, `UserId`, `SessionId`, `Purpose`, `TargetId`, `ConsumedAt IS NULL` y `ExpiresAt > ahora` en el `WHERE`; el motivo del rechazo se calcula con una lectura posterior **solo si no se actualizó ninguna fila** (B1, identity.md §15.10).
 - Ajuste `Identity:Reauthentication:ProofLifetime` (5 min, 1–15 min, validado al arrancar).
@@ -62,7 +62,7 @@ Escenario: cuenta bloqueada
 Escenario: permiso denegado: credencial que no es una Sesión Pwa
   Dado un Token de IA, una Sesión OAuthClient o una Sesión Device de "ana"
   Cuando llama a POST /api/auth/reauthenticate
-  Entonces responde 403 interactive_session_required y se audita identity.access.denied
+  Entonces el Token y la Sesión OAuthClient reciben 403 interactive_session_required, la Sesión Device 403 session_kind_not_allowed, y se audita identity.access.denied
 
 Escenario: consumir una prueba válida
   Dado una prueba de "ana" emitida en su Sesión S para la solicitud A

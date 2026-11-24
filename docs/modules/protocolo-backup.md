@@ -26,6 +26,7 @@ Decisión del usuario:
 - Cada petición del protocolo lleva la cabecera **`DeviceCloud-Protocol: 1`** (también las peticiones tus y las de `/api/uploads`).
 - El servidor admite la **versión actual y la anterior**. Con una versión no admitida, o **sin la cabecera**, responde **`426 protocol_unsupported`** con `{code, minimum, current}` en el cuerpo, las cabeceras `DeviceCloud-Protocol-Min` y `DeviceCloud-Protocol-Max` y `Upgrade: DeviceCloud-Protocol/<current>` (RFC 9110 exige `Upgrade` en un `426`) (**ausencia de cabecera = no admitida: decisión local**).
 - Excepciones: `GET /api/backup/protocol` (para negociar) y `OPTIONS /uploads` (descubrimiento tus) no exigen la cabecera.
+- La cabecera y el `426` solo valen para las peticiones de una **Sesión `Device`**: las de una Sesión `Pwa` a `/uploads` y `/api/uploads/*` (subida interactiva, [ingest.md §12](ingest.md#12-subida-interactiva-desde-la-pwa-e5)) no la llevan ni reciben `426` (auditoría de coherencia, 2026-11-24, I4; issue 0108).
 - Hoy la versión actual es la **1** y no hay anterior.
 
 **Qué cambia la versión** **(decisión local)**: un cambio incompatible (quitar o renombrar un campo, cambiar un significado, un código o un límite a la baja) sube la versión y el servidor sirve las dos durante una versión. Añadir campos opcionales en las respuestas, códigos de error nuevos dentro de una familia ya documentada (los agentes tratan un código desconocido según su estado HTTP) o subir un límite no cambia la versión. ADR-0013 exige que el protocolo de manifiesto se versione para poder añadir *chunking*; ese cambio sería la versión 2.
@@ -64,7 +65,7 @@ El agente ajusta su tamaño de lote y de trozo a estos límites.
               "sources": [ { "name": "DCIM", "clientPath": "content://…", "filters": { "include": ["**/*.jpg"], "exclude": [], "maxFileSizeBytes": null, "excludeHidden": true } } ],
               "filters": null, "runRequested": false } ] }
 ```
-El agente **no** puede crear ni editar Jobs (`403 interactive_session_required` en `/api/backup/jobs`).
+El agente **no** puede crear ni editar Jobs (`403 session_kind_not_allowed` en `/api/backup/jobs`, regla D2 de [authorization.md §15.1](authorization.md#151-error-por-tipo-de-sesión-d2)).
 
 ### 4.3 `POST /api/backup/runs`
 `{ "jobId": "…", "trigger": "scheduled" | "manual" }`. Respuestas: `201` (nueva) o `200` (`"resumed": true`, la activa del Job). Cuerpo `Run`:
@@ -205,6 +206,8 @@ Cabecera **opcional** en cada petición del agente: `DeviceCloud-Agent: <product
 Endpoints de la Sesión `Device` con `DeviceCloud-Protocol: 1`, solo lectura, limitados a los `DeviceRoot` **activos** del propio Dispositivo. Un Nodo o una Versión fuera de ellos, sin `read`/`history`, o en la papelera sin `includeTrash`, responde `404` (nunca `403`), sin revelar si existe, y se audita `backup.access.denied` (agregado). Detalle del lado servidor en [backup.md §15.4](backup.md#154-restauración-desde-el-agente).
 
 Con la decisión del usuario U1 (2026-11-09, revisión del PR #14), estos endpoints y los del protocolo de backup son **lo único** que puede usar una Sesión `Device`, además de `/connect/token`, `/connect/revoke`, `POST /api/devices/me/unlink` y el catálogo de versiones (§8.5): la API REST de Nodos y Storage le responde `403 session_kind_not_allowed` ([authorization.md §15](authorization.md#15-ampliaciones-de-e6)).
+
+> **Ampliado por [ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md) y [ADR-0041](../adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md)**: además, la Sesión `Device` usa el *feed* de avisos del canal Android de su propio Dispositivo (E9) y las rutas del export en el PC, `/api/replication/device/*` (E10). Nota de la auditoría de coherencia del 2026-11-24 (I12).
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|

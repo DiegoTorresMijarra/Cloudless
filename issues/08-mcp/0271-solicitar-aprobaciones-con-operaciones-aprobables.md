@@ -49,6 +49,11 @@ Escenario: una Sesión Pwa no pide aprobaciones
   Cuando se llama a RequestAsync
   Entonces se rechaza con interactive_session_not_allowed
 
+Escenario: permiso denegado, Sesión Device
+  Dado la Sesión Device del "Portátil" de "ana"
+  Cuando se llama a RequestAsync
+  Entonces se rechaza con 403 session_kind_not_allowed (regla D2; auditoría de coherencia, 2026-11-24), no con interactive_session_not_allowed
+
 Escenario: API key
   Dado un Token de tipo api_key
   Cuando se llama a RequestAsync

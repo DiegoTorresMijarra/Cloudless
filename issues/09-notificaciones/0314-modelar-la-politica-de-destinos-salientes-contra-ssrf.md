@@ -21,6 +21,7 @@ Decisión del usuario: por defecto solo destinos `https` públicos; privados, lo
   - **N2**: orden de evaluación de §8.6 (`::1` y `::` antes que `::/96`), SIIT `::ffff:0:0:0/96` y, en «Nunca», `fd00:ec2::254/128` y `100.100.100.200/32`, que ganan a sus rangos privados.
   - **U4** (decisión del usuario, 2026-11-14): las direcciones de los servicios del despliegue (`DeploymentServices` en `AllowlistSnapshot`) se rechazan siempre, aunque la lista permitida las contenga.
 - Motivos estables (`not_https`, `userinfo_not_allowed`, `non_canonical_ip`, `private_address_not_allowlisted`, `forbidden_address`, `port_not_allowed`…) sin las direcciones resueltas.
+- `MaskUrl(url)` → `esquema://host[:puerto]/…` (el puerto solo si no es el de por defecto, como `DisplayUrl` en notifications.md §3.1), la única función que produce la forma visible de un destino saliente (`DisplayUrl` de los webhooks y mensajes de error) (auditoría de coherencia, 2026-11-24, hallazgo I2). La redacción de las trazas de 0011 deja `url.full` en `esquema://host:puerto`, sin el sufijo.
 
 ## Fuera de alcance
 - Lectura de la lista permitida desde Settings (0315). Conexión real (0328).
@@ -75,11 +76,17 @@ Escenario: Web Push nunca usa la lista permitida
   Dada la entrada 10.0.0.0/8 en la lista permitida
   Cuando se comprueba 10.0.0.5:443 con propósito WebPush
   Entonces se rechaza
+
+Escenario: la URL enmascarada no revela el secreto
+  Dada la URL "https://usuario:clave@ntfy.example.org/mi-tema-secreto?auth=abc"
+  Cuando se calcula su forma enmascarada
+  Entonces es "https://ntfy.example.org/…" y no contiene el usuario, la clave, la ruta ni la consulta
 ```
 
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
+| Unidad | `MaskUrl`: sin `userinfo`, ruta ni consulta; puerto solo si no es el de por defecto |
 | Dominio | Tabla de verdad con todos los rangos de §8.6 (IPv4 e IPv6) y puertos |
 | Dominio (propiedades) | Toda IPv6 con IPv4 dentro se clasifica como esa IPv4; ninguna dirección «Nunca» se admite con ninguna lista permitida generada; añadir entradas nunca hace públicas las privadas para Web Push |
 

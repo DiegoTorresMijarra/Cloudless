@@ -18,7 +18,7 @@ Decisión del usuario: restaurar Nodos sueltos (fichero o carpeta perdidos en el
 - Funciona también con Destinos `ReadOnly` (simulacros y réplicas de otro servidor).
 - Conflictos de nombre: ` (restaurado)` y ` (restaurado n)` antes de la extensión.
 - Primer `QuotaExceeded` → `CompletedWithErrors` y el resto sin restaurar en el informe; `node_in_trash` si el destino va a la papelera durante el trabajo.
-- `GetReplicaRestore`, incidencias por páginas y `CancelReplicaRestore`.
+- `GetReplicaRestore`, incidencias por páginas y `CancelReplicaRestore`: solo lo ven y lo cancelan **quien lo pidió** y el **superadmin** en su Sesión `Pwa`; para cualquier otro usuario, `404 restore_not_found`, sin revelar que existe (regla del `404`; [replication.md §18.16](../../docs/modules/replication.md#1816-restauración); auditoría de coherencia, 2026-11-24, I14).
 - Arquitectura: Replication puede usar `IStorageIngestion`; `CommitVersionRequest.Origin` aditivo.
 - Auditoría `replication.replica.restore.requested` y `.finished`.
 
@@ -80,6 +80,11 @@ Escenario: permiso denegado, destino sin write
 Escenario: superadmin
   Cuando el superadmin restaura un Nodo ajeno purgado con ACE propia
   Entonces se restaura y se audita storage.superadmin.access
+
+Escenario: permiso denegado, el trabajo de otro usuario
+  Dado un trabajo de restauración pedido por "ana"
+  Cuando "pedro" (user) consulta, lista sus incidencias o cancela ese trabajo
+  Entonces recibe 404 restore_not_found y el trabajo no cambia; "ana" y el superadmin en su Sesión Pwa sí lo ven y lo pueden cancelar
 
 Escenario: destino inexistente
   Cuando el destino no es una carpeta Active

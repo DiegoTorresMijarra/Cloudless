@@ -50,12 +50,12 @@ Escenario: canje concurrente
 Escenario: generar código sin Sesión interactiva
   Dado el access token de un Device vinculado
   Cuando llama a POST /api/devices/link-codes
-  Entonces responde 403 interactive_session_required y se audita identity.access.denied
+  Entonces responde 403 session_kind_not_allowed y se audita identity.access.denied
 
 Escenario: un Dispositivo no puede gestionar usuarios
   Dado el access token de un Device vinculado por un superadmin
   Cuando llama a POST /api/admin/users
-  Entonces responde 403 interactive_session_required
+  Entonces responde 403 session_kind_not_allowed
 
 Escenario: plataforma o nombre inválidos
   Dado un código vigente

@@ -19,7 +19,7 @@ Decisión del usuario sobre [Q118](../../docs/research/04-handoff-especificador.
 - Solo los *grants* `authorization_code` y `refresh_token`, con consentimiento con alcance y concesión como los públicos (§15.2); cualquier otro *grant*, como `client_credentials`, `400 unauthorized_client` (revisión del PR #19, N4).
 - `redirect_uri` solo `https` para los confidenciales, al registrar **y en `PATCH redirectUris`** (N5); `clientType` inmutable (`400 client_type_immutable`).
 - `clientType` y `secretRotatedAt` (fecha del alta) en el listado.
-- El prefijo `dc_cs_` en la limpieza de logs de 0011.
+- El prefijo `dc_cs_` en el componente de redacción por prefijo de 0011 (que ya lo incluye desde la auditoría de coherencia del 2026-11-24, I2).
 
 ## Fuera de alcance
 - La pantalla (0309). La rotación del secreto ([0310](0310-rotar-el-secreto-de-los-clientes-oauth-confidenciales.md), sale de este issue en la revisión del PR #19, N11). `private_key_jwt` y `client_secret_jwt`. *Client ID Metadata Documents* (S2).

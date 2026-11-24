@@ -18,6 +18,7 @@ ADR-0044 (punto 9) aplica la política de destinos salientes de ADR-0038 a los e
 - Notifications pasa a usarla **sin cambiar** reglas, códigos ni tests (los de 0314 y 0328 siguen en verde). Si 0314 y 0328 no están implementados, se implementan aquí directamente.
 - Ajuste de negocio `Replication:Replica:S3PrivateAllowlist` con el tipo de 0315 (hasta 32 entradas dentro de «Privada y local»), aportado por Replication.
 - Tests de arquitectura: la biblioteca no referencia módulos; solo la usan `Adapters.Notifications.Http` y `Adapters.Replication.S3`.
+- La biblioteca conserva la redacción de 0011 sobre sus conexiones: `url.full` sin ruta ni consulta y sin los logs de `IHttpClientFactory` (auditoría de coherencia, 2026-11-24, hallazgo I2).
 
 ## Fuera de alcance
 - El cliente S3 (0407). La pantalla de la lista permitida (0440 la enlaza; el editor es el de 0339).
@@ -61,11 +62,17 @@ Escenario: permiso denegado al editar la lista
   Dado un admin en su Sesión Pwa
   Cuando cambia Replication:Replica:S3PrivateAllowlist
   Entonces 403 superadmin_required
+
+Escenario: la biblioteca común no filtra URLs a las trazas
+  Dado el exportador de trazas en memoria de 0011 y un Destino S3 con prefijo "familia/réplica"
+  Cuando el conector de la biblioteca hace una petición de la réplica y otra de un webhook
+  Entonces url.full de ambas solo tiene esquema, host y puerto, y ningún log contiene la ruta del objeto ni la del webhook
 ```
 
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
+| Integración | Redacción de 0011 sobre el conector extraído, con una petición S3 y otra de webhook (hallazgo I2) |
 | Dominio | Tabla de direcciones con las dos configuraciones |
 | Integración | Conector con resolvedor falso (*rebinding*), conexión reutilizada como mucho 5 min en la réplica y nunca en los webhooks |
 | Arquitectura | Referencias de la biblioteca |

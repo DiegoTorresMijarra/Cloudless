@@ -34,7 +34,7 @@ Escenario: prueba de otro propósito
 
 Escenario: permiso denegado, Sesión Device
   Cuando una Sesión Device pide una prueba
-  Entonces 403 interactive_session_required
+  Entonces 403 session_kind_not_allowed
 
 Escenario: error, propósito desconocido
   Cuando se pide con purpose "foo"

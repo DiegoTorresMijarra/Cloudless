@@ -193,7 +193,7 @@ Solo DTOs de los casos de uso para los adaptadores de entrada (API y Jobs). **Si
 
 | Módulo | Qué usa | Para qué |
 |---|---|---|
-| Identity | `IIdentityQueries` (`GetUserSummaryAsync`, `GetDeviceSummaryAsync`, `ListUsersAsync` por rol y estado, `IsSessionActiveAsync`); eventos `UserDeactivated`, `UserReactivated`, `UserRoleChanged`, `DeviceRevoked` y los **nuevos** `DeviceRelinkRequired` y `PasswordResetIssued` ([identity.md §16](identity.md#16-ampliaciones-de-e9)) | Destinatarios, nombre del Dispositivo, superadmins, Sesión de la suscripción |
+| Identity | `IIdentityQueries` (`GetUserSummaryAsync`, `GetDeviceSummaryAsync`, `ListUsersAsync` por rol y estado, `GetSessionStateAsync`, de 0319); eventos `UserDeactivated`, `UserReactivated`, `UserRoleChanged`, `DeviceRevoked` y los **nuevos** `DeviceRelinkRequired` y `PasswordResetIssued` ([identity.md §16](identity.md#16-ampliaciones-de-e9)) | Destinatarios, nombre del Dispositivo, superadmins, Sesión de la suscripción |
 | Storage | `IStorageQueries` (resumen del Espacio: propietario, nombre, nodo raíz); eventos `QuotaThresholdReached` y los **nuevos** `BlobStoreCapacityLow` y `StorageMaintenanceFailed` ([storage.md §15](storage.md#15-ampliaciones-de-e9)) | Cuotas y avisos del sistema |
 | Ingest | Eventos **nuevos** `StagingCapacityLow` e `IngestMaintenanceFailed` ([ingest.md §13](ingest.md#13-ampliaciones-de-e9)) | Avisos del sistema |
 | Backup | Eventos `BackupRunCompleted`, `BackupRunFailed`, `BackupJobOverdue`, `MassDeletionPendingConfirmation` y el **nuevo** `BackupMaintenanceFailed` ([backup.md §18](backup.md#18-ampliaciones-de-e9)) | Avisos de backup |
@@ -216,7 +216,7 @@ Solo DTOs de los casos de uso para los adaptadores de entrada (API y Jobs). **Si
 | Protección de secretos | `DeviceCloud.Notifications.Infrastructure` | `ISecretProtector` | `IDataProtectionProvider` (anillo en PostgreSQL, Q28) |
 | Ajustes | `DeviceCloud.Notifications.Infrastructure` | `INotificationsSettings` | Configuración (sección `Notifications`) + lista permitida desde Settings |
 | Manejadores de eventos | `DeviceCloud.Notifications.Infrastructure` | `I<Modulo>EventHandler<T>` | Llaman a `RecordNotice`; idempotentes por `SourceKey` |
-| **HTTP saliente**: Web Push y webhooks | `DeviceCloud.Adapters.Notifications.Http` (proyecto nuevo, nombre según la convención `DeviceCloud.Adapters.<Puerto>.<Impl>`) | `INotificationChannel` (WebPush, Webhook) | `SocketsHttpHandler` con `ConnectCallback` que resuelve, valida con `IOutboundDestinationPolicy` y conecta a la IP validada; `UseProxy = false`, `AllowAutoRedirect = false` (§8.6). Web Push con RFC 8291/8292 sobre primitivas de .NET, sin dependencia nueva ([Q119](../research/04-handoff-especificador.md#preguntas-abiertas)) |
+| **HTTP saliente**: Web Push y webhooks | `DeviceCloud.Adapters.Notifications.Http` (proyecto nuevo, nombre según la convención `DeviceCloud.Adapters.<Puerto>.<Impl>`) | `INotificationChannel` (WebPush, Webhook) | `SocketsHttpHandler` con `ConnectCallback` que resuelve, valida con `IOutboundDestinationPolicy` y conecta a la IP validada; `UseProxy = false`, `AllowAutoRedirect = false` (§8.6). Web Push con RFC 8291/8292 mediante `Lib.Net.Http.WebPush`, que recibe el `HttpClient` del adaptador ([Q119](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) |
 | API REST | `DeviceCloud.Api` | casos de uso | §11 |
 | Despachador y trabajos | `DeviceCloud.Jobs` | casos de uso | `BackgroundService`; §8.1 y §13 |
 
@@ -382,7 +382,7 @@ Decisión del usuario U1 (2026-11-14, revisión del PR #20; issue [0346](../../i
 ### 8.5 Webhooks
 
 - **Alta** (`POST /api/notifications/channels/webhooks`): `format` = `ntfy` o `json`; `url` validada con la política de destinos (§8.6) **al guardar**, para dar el error al momento, y **otra vez en cada envío**, que es la que manda. Errores: `400 invalid_webhook_url` (`reason`: `not_absolute`, `not_https`, `userinfo_not_allowed`, `fragment_not_allowed`, `invalid_host`, `non_canonical_ip`, `too_long`) y `400 webhook_destination_not_allowed` (`reason`: `private_address_not_allowlisted`, `forbidden_address`, `port_not_allowed`, `dns_failed`). Los motivos no incluyen las direcciones resueltas **(decisión local)**.
-- La URL, el token de ntfy y el secreto se guardan protegidos; la API solo devuelve `DisplayUrl` (esquema, host, puerto y «/…»). Nunca van a logs ni a la auditoría (solo el host).
+- La URL, el token de ntfy y el secreto se guardan protegidos; la API solo devuelve `DisplayUrl` (esquema, host, puerto y «/…»). Nunca van a logs ni a la auditoría (solo el host). Tampoco a las trazas: el componente de redacción de 0011 reduce `url.full` de toda llamada saliente a `esquema://host:puerto` y silencia los logs de `IHttpClientFactory`; lo prueban 0328 y 0402 (auditoría de coherencia, 2026-11-24, I2).
 - **ntfy**: `POST` a la URL configurada **sin su último segmento** (N9: `https://ntfy.sh/mi-tema` → `https://ntfy.sh/`; con ruta base, `https://casa.ejemplo.org/ntfy/mi-tema` → `https://casa.ejemplo.org/ntfy/`) con JSON `{topic, title, message, priority, tags, click, markdown: false}`, donde `topic` es ese último segmento y `click` el enlace profundo; prioridad 5 (`Critical`), 4 (`Warning`), 3 (`Info`); `Authorization: Bearer <token>` si el tema está protegido. Sin `actions` (nunca aprobar desde el mensaje).
 - **JSON genérico firmado**: `POST` a la URL con `Content-Type: application/json` y cuerpo `{"version": 1, "deliveryId", "noticeId", "type", "severity", "title", "body", "link", "count", "createdAt"}`. Cabeceras:
   - `DeviceCloud-Delivery: <deliveryId>` (igual en los reintentos: el receptor deduplica con ella);
@@ -595,6 +595,8 @@ Dependencias de otras épicas: E1 (Sesiones, restablecimiento, revinculación, e
 
 > **Ampliado por E10** (2026-11-23; issues [0359](../../issues/10-export-disco/0359-catalogar-las-tablas-con-secretos-y-excluirlas-del-volcado.md), [0398](../../issues/10-export-disco/0398-reiniciar-backup-ingest-notifications-replication-y-storage-tras-restaurar.md) y [0387](../../issues/10-export-disco/0387-avisar-de-exports-fallidos-atrasados-y-discos-casi-llenos.md)). Decisión del usuario: se añaden al catálogo el export **fallido o con errores**, el export **programado atrasado** y el **disco casi lleno**; el éxito solo queda en el centro de avisos y en el informe. Cambios aditivos: nada de lo anterior cambia.
 
+- **Volcado** ([ADR-0048](../adr/0048-columnas-permitidas-por-modulo-en-el-catalogo-de-secretos-del-volcado.md), (auditoría de coherencia, 2026-11-24; decisión del usuario D3); issue 0359): `VapidKey`, `WebPushSubscription` y `WebhookChannel` quedan excluidas (ADR-0042); las **columnas permitidas** son `Notice.GroupKey` y `NoticeSource.SourceKey` (C2: claves de agregación y de deduplicación, sin valor como credencial).
+
 ### 17.1 Tipos nuevos
 
 | Tipo | Origen (evento de Replication) | Destinatario | Por defecto | Gravedad | Enlace |
@@ -634,7 +636,7 @@ Dependencias de otras épicas: E1 (Sesiones, restablecimiento, revinculación, e
 
 | Tipo | Origen (evento de Replication) | Destinatario | Por defecto | Gravedad | Enlace |
 |---|---|---|---|---|---|
-| `replica.run_failed` | `ReplicaRunFinished` con `Failed`, `CompletedWithErrors` o `Interrupted` (salvo `window_closed` y `Cancelled`) | Superadmins activos | Activado | `Warning` (`Critical` con `remote_taken_over`, `key_mismatch` o `dump_failed`) | `replica-run` |
+| `replica.run_failed` | `ReplicaRunFinished` con `Failed`, `CompletedWithErrors` o `Interrupted` (salvo `window_closed` y `Cancelled`). **Un aviso por hecho** (auditoría de coherencia, 2026-11-24, I13, decisión del usuario): no se crea con `remote_taken_over`, `secrets_unreadable`, `credentials_rejected` ni `provider_behind`, que avisan con `replica.target_disabled`, `replica.credentials_rejected` y `replica.provider_behind` | Superadmins activos | Activado | `Warning` (`Critical` con `key_mismatch` o `dump_failed`) | `replica-run` |
 | `replica.overdue` | `ReplicaOverdue` | Igual | Activado | `Warning` | `replica-target` |
 | `replica.credentials_rejected` | `ReplicaCredentialsRejected` | Igual | Activado | `Critical` | `replica-target` |
 | `replica.blobs_released` | `ReplicaBlobsReleased` (`expired` o `cap`) | Igual | Activado | `Warning` | `replica-target` |

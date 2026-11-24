@@ -16,7 +16,7 @@ La PWA empaquetada en el APK se sirve desde `https://localhost` y no puede usar 
 - Siembra del cliente `devicecloud-android` junto a `devicecloud-pwa` y `devicecloud-agent` (0022): público, `authorization_code` + `refresh_token`, PKCE `S256` obligatorio, `redirect_uri` exacta `https://app.devicecloud.invalid/oauth/callback`, *scopes* `openid profile offline_access dc.api`, sin consentimiento, no modificable desde la API.
 - Sus Sesiones son `Pwa` (`dc_kind = pwa`) con `PwaRefreshLifetime` y `RefreshReuseLeeway` = 0 s.
 - La lista de Sesiones de la cuenta (0024) muestra el cliente de cada Sesión `Pwa` («App Android» o «Navegador»).
-- Códigos deterministas (N13): `redirect_uri` no registrada, sin `code_challenge` o con un método distinto de `S256` → `400 invalid_request` sin redirigir; modificar o deshabilitar un cliente de primera parte → `409 first_party_client_immutable`.
+- Códigos deterministas (N13): `redirect_uri` no registrada, sin `code_challenge` o con un método distinto de `S256` → `400 invalid_request` sin redirigir; modificar o deshabilitar un cliente de primera parte → `409 client_is_first_party` (el código de 0032; auditoría de coherencia, 2026-11-24, I7).
 - Respuesta del grant de vinculación y de revinculación (0028) con los parámetros opcionales `dc_owner_user_name` y `dc_owner_display_name` (aditivo).
 
 ## Fuera de alcance
@@ -47,7 +47,7 @@ Escenario: error, sin PKCE
 Escenario: permiso denegado, cliente de primera parte no editable
   Dado el superadmin en Sesión Pwa
   Cuando intenta modificar o deshabilitar devicecloud-android por la API de clientes OAuth
-  Entonces responde 409 first_party_client_immutable y el cliente no cambia
+  Entonces responde 409 client_is_first_party y el cliente no cambia
 
 Escenario: cuenta dueña al vincular
   Dado un código de vinculación generado por "lucia" (nombre visible «Lucía»)
@@ -67,7 +67,7 @@ Escenario: Sesiones visibles en la cuenta
 
 ## Notas de diseño
 - La `redirect_uri` usa un dominio `.invalid` (RFC 2606) que nunca resuelve: si la app no la capturara, no se cargaría nada ni la recibiría nadie (ADR-0034). Ya no hay esquema privado ni riesgo de que otra app reciba el código.
-- El código `409 first_party_client_immutable` es decisión local (N13); sustituye al «403 o 409» anterior.
+- El código `409 client_is_first_party` es el de 0032 (N13 fijó un código determinista; la auditoría de coherencia del 2026-11-24, I7, unificó el nombre, que antes era `first_party_client_immutable`).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

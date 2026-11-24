@@ -18,7 +18,8 @@ Sale de dividir las pruebas de seguridad en la revisión del PR #23. Ver [replic
 - **Matriz de permisos** con superadmin Pwa, admin, user (con y sin `read`/`restore`), Token, OAuthClient y Device, sobre:
   - todas las rutas de §18.18;
   - las tools de §18.19;
-  - las superficies de E10 con Destinos S3 (0434), que responden `404 target_not_found`.
+  - las superficies de E10 con Destinos S3 (0434), que responden `404 target_not_found`;
+  - `GetReplicaRestore` y `CancelReplicaRestore` sobre un trabajo ajeno: `404 restore_not_found` salvo para quien lo pidió y el superadmin en Sesión `Pwa` (auditoría de coherencia, 2026-11-24, I14).
 - **Restauración** (U3): un usuario sin `read` sobre un Nodo no puede restaurarlo aunque conozca su hash y el Blob esté en el servidor (*confused deputy*); el contenido restaurado siempre viene de la réplica.
 
 ## Fuera de alcance

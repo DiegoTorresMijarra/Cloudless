@@ -14,6 +14,7 @@ Decisión del usuario: al catálogo de Notifications se añaden la pasada fallid
 
 ## Alcance
 - Tipos `replica.run_failed`, `replica.overdue`, `replica.credentials_rejected` y `replica.blobs_released` con destinatarios, gravedad, plantillas, enlaces (`replica-target`, `replica-run`), agregación y reconciliación de notifications.md §18.1–§18.2.
+- **Un aviso por hecho** (auditoría de coherencia, 2026-11-24, I13, decisión del usuario): `replica.run_failed` excluye `remote_taken_over`, `secrets_unreadable`, `credentials_rejected` y `provider_behind`, que tienen su propio aviso; ya no es `Critical` con `remote_taken_over`.
 - Revisión del PR #23: `replica.target_disabled` (`Critical`, secretos ilegibles o relevo), `replica.provider_behind`, y el aviso del sistema existente `system.maintenance_failed` con el trabajo `gc_holds_unavailable` (GC en modo seguro).
 - Catálogo cerrado de motivos traducidos.
 - Sin aviso de éxito; `window_closed` y `Cancelled` no avisan.
@@ -24,9 +25,14 @@ Decisión del usuario: al catálogo de Notifications se añaden la pasada fallid
 ## Criterios de aceptación
 ```gherkin
 Escenario: réplica fallida
-  Dado dos superadmins activos y una Ejecución Failed(credentials_rejected)
+  Dado dos superadmins activos y una Ejecución Failed(container_not_found)
   Cuando se publica ReplicaRunFinished
   Entonces cada uno recibe replica.run_failed con el motivo traducido y sin rutas ni endpoint
+
+Escenario: un aviso por hecho
+  Dado Ejecuciones Failed con remote_taken_over, secrets_unreadable, credentials_rejected y provider_behind, y sus eventos ReplicaTargetDisabled, ReplicaCredentialsRejected y ReplicaProviderBehind
+  Cuando los procesa Notifications
+  Entonces cada hecho crea un solo aviso (replica.target_disabled, replica.credentials_rejected o replica.provider_behind) y ninguno crea replica.run_failed
 
 Escenario: agregación
   Dado tres Ejecuciones fallidas del mismo vínculo en 24 h

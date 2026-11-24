@@ -13,7 +13,12 @@ estado: pendiente
 ADR-0010: Angular solo configura y muestra el estado a través del puente del plugin. Decisión del usuario: la PWA nunca ve la credencial del Dispositivo. API del puente en [app-android.md §9](../../docs/modules/app-android.md#9-puente-api-del-plugin) y reglas en [§3.5](../../docs/modules/app-android.md#35-puente-quién-puede-llamar-al-plugin).
 
 ## Alcance
-- `DeviceCloudBackupPlugin` (paquete `bridge`) con los métodos de §9 que no son de otros issues: `getShellConfig`, `getDeviceStatus`, `link`, `unlink`, `refreshJobs`, `runNow`, `stopRun`, y los eventos `statusChanged`, `runProgress` y `navigate`.
+- `DeviceCloudBackupPlugin` (paquete `bridge`) con los métodos de §9 que no son de otros issues: `getShellConfig`, `configureServer`, `getDeviceStatus`, `link`, `unlink`, `refreshJobs`, `runNow`, `stopRun`, y los eventos `statusChanged`, `runProgress` y `navigate`.
+- **`configureServer({url, altUrl?})`** ([app-android.md §3.4](../../docs/modules/app-android.md#34-url-del-servidor-y-certificados-q107); asignado aquí por la auditoría de coherencia del 2026-11-24, hallazgo I5):
+  - valida cada URL: `https`, o `http` solo a *loopback* en compilaciones de depuración; sin credenciales ni fragmento. Si no, `invalid_server_url`;
+  - comprueba que `/.well-known/openid-configuration` responde con un documento válido. Si no responde o no es válido, `server_not_reachable`;
+  - con un Dispositivo vinculado y un host distinto del guardado, `server_change_requires_unlink` sin mostrar nada;
+  - muestra la confirmación nativa con el host; al aceptar guarda las URL en el estado del plugin y la concha recarga la PWA con la CSP nueva (la pantalla `/setup/server` es de 0244).
 - **Confirmación nativa** (`AlertDialog`) antes de `configureServer` (host) y `unlink`, y **tras el canje** de `link` con el nombre, el host y la **cuenta dueña** (revisión del PR #16, N11): si se acepta, `confirmLink`; si se rechaza o se cierra, `rejectLink` (revoca el Dispositivo) y el puente responde `link_rejected`. Al cancelar `configureServer` o `unlink`, `cancelled_by_user`.
 - `runNow` y `stopRun` usan la mecánica de 0242.
 - DTOs del puente sin secretos (comprobado por la prueba de 0224) y códigos de error estables.
@@ -24,6 +29,31 @@ ADR-0010: Angular solo configura y muestra el estado a través del puente del pl
 
 ## Criterios de aceptación
 ```gherkin
+Escenario: configurar el servidor con confirmación nativa
+  Dado la app sin servidor configurado
+  Cuando la PWA llama a configureServer con "https://nube.casa.example"
+  Entonces el plugin comprueba /.well-known/openid-configuration, muestra un diálogo nativo con "nube.casa.example" y, al aceptar, guarda la URL y recarga la PWA
+
+Escenario: error, el usuario cancela la configuración del servidor
+  Dado el diálogo nativo de configureServer
+  Cuando el usuario pulsa «Cancelar»
+  Entonces el puente responde cancelled_by_user y no se guarda ninguna URL
+
+Escenario: error, URL http en una compilación de producción
+  Dado una compilación de producción
+  Cuando la PWA llama a configureServer con "http://192.168.1.10:8080"
+  Entonces el puente responde invalid_server_url sin mostrar el diálogo
+
+Escenario: error, servidor sin /.well-known
+  Dado una URL https cuyo /.well-known/openid-configuration responde 404 o no es alcanzable
+  Cuando la PWA llama a configureServer
+  Entonces el puente responde server_not_reachable sin mostrar el diálogo ni guardar nada
+
+Escenario: permiso denegado, cambiar de servidor con el Dispositivo vinculado
+  Dado el móvil vinculado a "https://nube.casa.example"
+  Cuando la PWA llama a configureServer con "https://otra.example"
+  Entonces el puente responde server_change_requires_unlink, no muestra el diálogo y no cambia nada
+
 Escenario: estado sin secretos
   Dado el móvil vinculado con una Ejecución en curso
   Cuando la PWA llama a getDeviceStatus
@@ -63,12 +93,13 @@ Escenario: progreso en vivo
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Unidad (Robolectric) | Cada método con el motor simulado; confirmaciones (aceptar y cancelar); campos extra ignorados |
+| Unidad (Robolectric) | Cada método con el motor simulado; confirmaciones (aceptar y cancelar); campos extra ignorados; `configureServer` con un servidor HTTP falso (validación de URL, `/.well-known`, Dispositivo vinculado) |
 | Unidad (Vitest) | Envoltorio en nativo (simulado) y en el navegador |
 | Integración (emulador) | Llamadas reales desde la PWA del APK y diálogos con UI Automator |
 
 ## Notas de diseño
 - Firmas del puente: decisión local de app-android.md §9.
+- `invalid_server_url` y `server_not_reachable` son códigos nuevos del puente (decisión del agente, auditoría de coherencia del 2026-11-24); `network` sigue siendo el error de red del resto de métodos.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

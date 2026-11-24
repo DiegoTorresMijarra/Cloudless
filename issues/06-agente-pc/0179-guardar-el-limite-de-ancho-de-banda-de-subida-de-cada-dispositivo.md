@@ -53,7 +53,7 @@ Escenario: permiso denegado al admin gestor
 Escenario: permiso denegado a otro usuario y a la Sesión Device
   Dado "pedro" sin relación con "lucia", y la Sesión Device del "Portátil"
   Cuando "pedro" hace GET …/settings y el agente hace PUT …/settings
-  Entonces "pedro" recibe 404 device_not_found y el agente 403 interactive_session_required
+  Entonces "pedro" recibe 404 device_not_found y el agente 403 session_kind_not_allowed
 
 Escenario: Dispositivo revocado
   Dado el "Portátil" revocado

@@ -18,8 +18,9 @@ ADR-0008: la PWA usa Authorization Code + PKCE. Este issue implementa el login c
 - `/connect/authorize` en *passthrough*: sin cookie redirige a `/login?request=…`; con cookie construye el `SessionSubject` (Sesión `Pwa`) y emite el código.
 - Canje del código en `/connect/token` con access token de `AccessTokenLifetime` y refresh token.
 - `GET /api/me` y `GET /connect/userinfo`.
-- Política de API `InteractiveSession` (`dc_kind = pwa`; si no, `403 interactive_session_required` y auditoría `identity.access.denied`), que reutilizan 0024 y siguientes. Las políticas de rol nacen en 0025.
+- Política de API `InteractiveSession` (`dc_kind = pwa`; si no, `403 interactive_session_required` a un Token o una Sesión `OAuthClient` y `403 session_kind_not_allowed` a una Sesión `Device`, y auditoría `identity.access.denied`), que reutilizan 0024 y siguientes. Las políticas de rol nacen en 0025.
 - Auditoría: `identity.login.succeeded`, `identity.login.failed` (con motivo), `identity.user.locked`.
+- **Política `InteractiveSession`** (regla D2 de la auditoría de coherencia del 2026-11-24, [authorization.md §15.1](../../docs/modules/authorization.md#151-error-por-tipo-de-sesión-d2)): exige `dc_kind = pwa`. Una Sesión `Device` recibe `403 session_kind_not_allowed`; un Token o una Sesión `OAuthClient`, `403 interactive_session_required`.
 
 ## Fuera de alcance
 - Rotación, reutilización, listado y cierre de Sesiones (0024).
@@ -64,9 +65,9 @@ Escenario: sin credenciales por defecto
   Entonces todas responden 401 invalid_credentials
 
 Escenario: principal no interactivo en un endpoint InteractiveSession
-  Dado un endpoint de prueba protegido con InteractiveSession y un access token con dc_kind "device" emitido por el harness de tests
-  Cuando se llama al endpoint
-  Entonces responde 403 interactive_session_required y se audita identity.access.denied
+  Dado un endpoint de prueba protegido con InteractiveSession y access tokens con dc_kind "device", de un Token y de una Sesión OAuthClient emitidos por el harness de tests
+  Cuando se llama al endpoint con cada uno
+  Entonces el de dc_kind "device" recibe 403 session_kind_not_allowed, los otros dos 403 interactive_session_required, y se audita identity.access.denied
 
 Escenario: abuso del login
   Dado más peticiones de las permitidas por minuto desde la misma dirección

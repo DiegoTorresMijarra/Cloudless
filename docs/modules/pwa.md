@@ -457,7 +457,7 @@ Amplía `/admin/oauth-clients` de 0038 (issue [0309](../../issues/08-mcp/0309-da
 - **Panel de salud**: un Destino con `dumpStaleSince` muestra «El volcado del disco es del {fecha}: el último export no se completó».
 
 ### 18.2 Aviso de export en claro
-Decisión del usuario: al registrar el disco, un panel destacado dice «Este export se guarda **sin cifrar**: quien tenga el disco podrá abrir todos los ficheros que copies. Te recomendamos cifrar el volumen con BitLocker (Windows), VeraCrypt o LUKS (Linux) antes de usarlo.» con enlace a la guía y una casilla «Lo entiendo» que habilita «Registrar». Con volcado, añade: «El volcado incluye la base de datos (usuarios, permisos, auditoría y hashes de contraseñas), sin claves ni Sesiones.»
+Decisión del usuario: al registrar el disco, un panel destacado dice «Este export se guarda **sin cifrar**: quien tenga el disco podrá abrir todos los ficheros que copies. Te recomendamos cifrar el volumen con BitLocker (Windows), VeraCrypt o LUKS (Linux) antes de usarlo.» con enlace a la guía y una casilla «Lo entiendo» que habilita «Registrar». Con volcado, añade: «El volcado incluye la base de datos (usuarios, permisos y auditoría), sin claves, Sesiones ni contraseñas.»
 
 ### 18.3 Reautenticación
 Con volcado (registrar, activarlo, *override* que lo añade, adoptar), la PWA pide la contraseña con el diálogo de 0306 y `purpose: "export_dump"`; el resto del flujo es el de la aprobación de operaciones sensibles (la prueba solo vive en memoria y se descarta al usarla).

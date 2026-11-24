@@ -792,6 +792,21 @@ Storage filtra los hijos, la búsqueda, el ZIP y las migas con `IAuthorizationQu
 - **Si una épica futura implementa `IDeviceReachContributor`** (por ejemplo, destinos fuera de los `DeviceRoot`), tendrá que decidir si la restauración del agente se amplía también; con E6 no se amplía.
 - **Ampliación de E9** (decisión del usuario U3, 2026-11-14, revisión del PR #20; [ADR-0039](../adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md)): la lista de rutas que admite una Sesión `Device` gana las dos del *feed* de avisos del canal Android de su Dispositivo (`GET /api/notifications/device-feed` y `POST /api/notifications/device-feed/ack`, [notifications.md §9](notifications.md#9-canal-android)). No pasan por `IAuthorizationService` (no hay Nodos): el caso de uso solo devuelve las entregas del canal ligado al `dc_device` de la Sesión. Las demás rutas de Notifications responden a una Sesión `Device` con `403 session_kind_not_allowed`, como las de Storage y Authorization. La prueba de tabla de rutas de 0217 la amplía 0334.
 
+### 15.1 Error por tipo de Sesión (D2)
+
+Decisión del usuario D2 de la [auditoría de coherencia del 2026-11-24](../coherencia/2026-11-24-proyecto.md#tabla-de-decisiones) ([Q136](../research/04-handoff-especificador.md#preguntas-abiertas)), regla única para todos los módulos:
+
+| Quién llama | A qué ruta | Respuesta |
+|---|---|---|
+| Sesión `Device` | Cualquier ruta que no admite Sesiones `Device`: las que exigen Sesión `Pwa` (política `InteractiveSession`), la API REST de Nodos y Storage (U1 de E6, issue 0217) y las que solo admiten credenciales de IA | `403 session_kind_not_allowed` |
+| Token (`dc_ak_`, `dc_ai_`) o Sesión `OAuthClient` | Ruta que exige Sesión `Pwa` | `403 interactive_session_required` |
+| Sesión `Pwa` | Ruta que solo admite credenciales de IA (`RequestApproval`, [approvals.md §6](approvals.md)) | `403 interactive_session_not_allowed` (decisión del usuario: se conserva para este caso) |
+| Sesión `Pwa`, Token u `OAuthClient` | Ruta que solo admite Sesiones `Device` (protocolo de backup, restauración y export del agente, *feed* de Android) | `403 device_session_required` (sin cambios) |
+
+- La aplica la política `InteractiveSession` de E1 (issue 0023, [identity.md §5](identity.md)), así que todas las rutas que la usan quedan alineadas sin tocar cada caso de uso. Los casos de uso que lo vuelven a comprobar (defensa en profundidad) devuelven el mismo código.
+- La lista de rutas que **sí** admiten una Sesión `Device` no cambia: protocolo de backup y restauración (E4 y E6), `/connect/token`, `/connect/revoke`, `POST /api/devices/me/unlink`, catálogo de versiones, *feed* de avisos de Android (ADR-0039) y export en el PC (ADR-0041).
+- Los escenarios de E1, E4, E5, E6, E8 y E10 que esperaban `interactive_session_required` para una Sesión `Device` se corrigieron en el PR 2 de la auditoría (0023, 0025, 0028, 0029, 0039, 0109, 0121, 0131, 0133, 0135, 0146, 0179, 0217, 0271, 0303 y 0358).
+
 ## 16. Ampliaciones de E8
 
 > **Ampliado por E8** (2026-11-11; issues [0262](../../issues/08-mcp/0262-aplicar-el-alcance-de-la-concesion-en-authorization.md), [0267](../../issues/08-mcp/0267-auditar-toda-llamada-mcp-con-el-contexto-de-auditoria.md) y [0287](../../issues/08-mcp/0287-pedir-cambios-de-acl-por-aprobacion.md)). `IAuthorizationService` no cambia de firma. Cambia el paso 3.2 de §5.1 para las Sesiones `OAuthClient` (decisión del usuario sobre [Q25](../research/04-handoff-especificador.md#preguntas-abiertas), [ADR-0035](../adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md)) y se resuelve con qué principal se ejecuta una acción aprobada ([Q26](../research/04-handoff-especificador.md#preguntas-abiertas), [ADR-0036](../adr/0036-aprobaciones-ejecutadas-con-el-principal-del-dueno-en-su-sesion-pwa.md)).
@@ -874,4 +889,4 @@ Fachada nueva `IAuthorizationExportReads.ReadAclEntriesAsync(IReadOnlyCollection
 ### 17.3 Rutas y Sesión `Device`
 
 - **Ampliación de U1 de E6** (ADR-0041): la lista de rutas que admite una Sesión `Device` gana las de `/api/replication/device/*` ([replication.md §10.2](replication.md#102-protocolo-del-agente-sesión-device)). Las de `/api/exports/*` le responden `403 session_kind_not_allowed`, como las de Storage, Authorization y Notifications. La prueba de tabla de rutas de 0217 la amplía 0374.
-- Las tablas de Authorization no tienen secretos: no aporta exclusiones al volcado ni pasos de reinicio.
+- Las tablas de Authorization no tienen secretos: no aporta exclusiones al volcado ni pasos de reinicio. Su aportación (vacía) y la de Audit, que declara como **columna permitida** `audit_entries.AggregationKey` (C2: clave de agregación, §8.3), las prueba 0359 ([ADR-0048](../adr/0048-columnas-permitidas-por-modulo-en-el-catalogo-de-secretos-del-volcado.md), (auditoría de coherencia, 2026-11-24; decisión del usuario D3)).

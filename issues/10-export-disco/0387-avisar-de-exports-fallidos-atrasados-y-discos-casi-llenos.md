@@ -13,8 +13,8 @@ estado: pendiente
 Tipos nuevos del catálogo de Notifications: [notifications.md §17](../../docs/modules/notifications.md#17-ampliaciones-de-e10).
 
 ## Alcance
-- Tipos `export.run_failed`, `export.run_completed` (solo centro de avisos), `export.overdue` y `export.disk_low` con sus destinatarios (dueño del Dispositivo; superadmins activos para los del servidor), gravedades, plantillas, `{disco}` saneado y oculto con «Ocultar nombres», catálogo cerrado de motivos y enlaces `export-target` y `export-run` (en Android, `inbox`).
-- Agregación por Destino y episodio; reconciliación con `IReplicationQueries` y sus `NoticeSource`.
+- Tipos `export.run_failed` (con `Failed`, `CompletedWithErrors` o `Interrupted`, nunca con `Cancelled`; decisión del usuario D10, auditoría de coherencia del 2026-11-24), `export.run_completed` (solo centro de avisos), `export.overdue` y `export.disk_low` con sus destinatarios (dueño del Dispositivo; superadmins activos para los del servidor), gravedades, plantillas, `{disco}` saneado y oculto con «Ocultar nombres», catálogo cerrado de motivos y enlaces `export-target` y `export-run` (en Android, `inbox`).
+- Agregación por Destino y episodio: el episodio de `export.disk_low` es el `DiskLowSince` del evento `ExportDiskLow` (`NoticeSource` `export.disk_low:<targetId>:<diskLowSince>:<userId>`); reconciliación con `IReplicationQueries` y sus `NoticeSource`.
 - Preferencias por tipo como el resto del catálogo.
 
 ## Fuera de alcance
@@ -38,6 +38,16 @@ Escenario: permiso denegado, nombres de ficheros
   Dada una Ejecución con incidencias sobre ficheros con nombre
   Cuando se crea el aviso
   Entonces no contiene nombres de ficheros ni rutas
+
+Escenario: un aviso por episodio de disco casi lleno
+  Dado un ExportDiskLow con DiskLowSince 10:00 repetido por la reconciliación, y otro con DiskLowSince del día siguiente
+  Cuando los procesa Notifications
+  Entonces hay un export.disk_low por episodio y la repetición no crea otro
+
+Escenario: export interrumpido
+  Dado un Destino del PC de "lucia" cuya Ejecución termina Interrupted(disk_disconnected)
+  Cuando se publica ExportRunFinished
+  Entonces "lucia" recibe export.run_failed con el motivo «disco desconectado»; con Cancelled no se crea ningún aviso
 
 Escenario: error, evento perdido
   Dado un ExportRunFinished Failed que no llegó a Notifications

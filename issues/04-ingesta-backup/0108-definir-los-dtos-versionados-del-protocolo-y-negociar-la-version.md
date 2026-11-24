@@ -14,7 +14,7 @@ Decisión del usuario: E4 especifica los DTOs versionados del protocolo en `Shar
 
 ## Alcance
 - DTOs de protocolo-backup.md §7 en `DeviceCloud.Contracts.Backup.V1` (records, `System.Text.Json`, *camelCase*, enumeraciones en *snake_case*), con `ContentHash` (parseo y formato estrictos de `sha256:<64 hex en minúsculas>`), `ProtocolErrorCodes` y las constantes de resultado de entrada (`unchanged`, `link`, `upload`, `accepted`, `ignored_keep_mode`, `ignored_conflicts_with_file`; sin `conflicting_entries`, revisión del PR #9, R4), `TusMetadataKeys` y `ProtocolHeaders`.
-- Filtro de versión en `DeviceCloud.Api` para `/api/backup/device/*`, `/api/backup/runs/*` (llamadas de una Sesión `Device`), `/api/uploads/*` y `/uploads` (salvo `OPTIONS`): sin cabecera o con una versión no admitida → `426 protocol_unsupported` con `{code, minimum, current}`, `DeviceCloud-Protocol-Min`, `DeviceCloud-Protocol-Max` y `Upgrade`.
+- Filtro de versión en `DeviceCloud.Api`, **solo para las peticiones de una Sesión `Device`**, en `/api/backup/device/*`, `/api/backup/runs/*`, `/api/uploads/*` y `/uploads` (salvo `OPTIONS`): sin cabecera o con una versión no admitida → `426 protocol_unsupported` con `{code, minimum, current}`, `DeviceCloud-Protocol-Min`, `DeviceCloud-Protocol-Max` y `Upgrade`.
 - `GET /api/backup/protocol` (Sesión `Device`, sin cabecera de versión): versiones admitidas y límites de `IBackupSettings` e `IIngestSettings`.
 - Política `DeviceSession` (Sesión `Device`; si no, `403 device_session_required`).
 - Test de arquitectura: `Shared/DeviceCloud.Contracts` no referencia ningún proyecto de servidor.
@@ -39,6 +39,11 @@ Escenario: error, sin cabecera de versión
   Cuando llama a ese endpoint de prueba sin DeviceCloud-Protocol
   Entonces responde 426 protocol_unsupported
 
+Escenario: una Sesión Pwa no necesita la cabecera de versión
+  Dado un usuario con su Sesión Pwa y una subida interactiva registrada
+  Cuando crea el recurso en /uploads y consulta /api/uploads/{uploadId} sin DeviceCloud-Protocol
+  Entonces el filtro de versión no actúa y no recibe 426
+
 Escenario: hash del protocolo
   Dado los valores "sha256:9F86…" (mayúsculas), "md5:…" y "sha256:" con 63 dígitos
   Cuando se parsean con ContentHash
@@ -59,6 +64,7 @@ Escenario: permiso denegado a una sesión que no es de Dispositivo
 
 ## Notas de diseño
 - Ausencia de cabecera = versión no admitida (decisión local).
+- **Nota de cambio (auditoría de coherencia, 2026-11-24, hallazgo I4)**: el filtro se aplica solo a las Sesiones `Device`. Antes cubría `/api/uploads/*` y `/uploads` para cualquier principal y habría bloqueado la subida interactiva de la PWA, que no envía `DeviceCloud-Protocol` ([ingest.md §12.4](../../docs/modules/ingest.md), 0147). Se evalúa después de la autenticación; una petición anónima recibe `401` antes que `426`.
 - Hoy solo existe la versión 1; la política de compatibilidad está en protocolo-backup.md §2.
 
 ## Definición de hecho

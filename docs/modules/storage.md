@@ -499,6 +499,8 @@ Las acciones son las de ADR-0007. Decisión del usuario ([Q37](../research/04-ha
 
 Las operaciones **globales** (crear Espacios, cuotas, cambiar el propietario, eliminar Espacios, reasignar los Espacios de un usuario) no dependen de un Nodo: exigen **sesión interactiva** (política `InteractiveSession` de E1) y rol global, con la regla "`superadmin` sobre todo; `admin` sobre Espacios y usuarios cuyo propietario tiene rol `user`" (`StorageAdministrationPolicy`) **(decisión local)**. Un Dispositivo, un Token o un cliente OAuth (Sesión `OAuthClient`) recibe `403 interactive_session_required`.
 
+> **Error por tipo de Sesión** (regla D2 de la auditoría de coherencia del 2026-11-24, [authorization.md §15.1](authorization.md#151-error-por-tipo-de-sesión-d2)): en todo este documento, donde una ruta exige Sesión `Pwa` y dice «si no, `403 interactive_session_required`», ese código es el de los Tokens y las Sesiones `OAuthClient`; una Sesión `Device` recibe siempre `403 session_kind_not_allowed`, como en la API cerrada de §13.1.
+
 **Riesgo aceptado hasta E3** (Q37): con la regla 6, un `admin` puede leer y administrar los Espacios de cualquier usuario `user`, y ese acceso **no se audita** (solo se audita el del `superadmin` en Espacios ajenos). E3 lo restringe con `AdminAssignment` y la auditoría completa.
 
 Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` / `user_not_manageable` en las operaciones globales) y se audita `storage.access.denied`. Los casos de uso comprueban los permisos aunque el endpoint tenga política (defensa en profundidad).
@@ -1217,7 +1219,7 @@ public interface IStorageExportReads
 
 ### 16.2 Volcado
 
-Storage no tiene tablas con secretos: no aporta exclusiones al catálogo de ADR-0042. Las miniaturas y sus tareas viajan en el volcado aunque sus Blobs no viajen al disco: la reconstrucción las reencola (§16.3).
+Storage no tiene tablas con secretos: no aporta **exclusiones** al catálogo de ADR-0042. Sí aporta, con su `IDumpExclusionContribution`, las **columnas permitidas** que casan con los patrones del test ([ADR-0048](../adr/0048-columnas-permitidas-por-modulo-en-el-catalogo-de-secretos-del-volcado.md), (auditoría de coherencia, 2026-11-24; decisión del usuario D3)): `Blob.Hash`, `FileVersion.BlobHash`, `Thumbnail.BlobHash`, `Thumbnail.ThumbBlobHash`, `ThumbnailTask.BlobHash` y `StrayObject.Hash` (criterio C1: SHA-256 de Blobs que viajan en el mismo export; issue 0359). Las miniaturas y sus tareas viajan en el volcado aunque sus Blobs no viajen al disco: la reconstrucción las reencola (§16.3).
 
 ### 16.3 Reconstrucción
 

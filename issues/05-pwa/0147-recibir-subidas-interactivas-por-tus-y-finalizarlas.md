@@ -12,6 +12,8 @@ estado: pendiente
 ## Contexto
 La subida interactiva usa el mismo endpoint tus `/uploads`, el mismo staging y la misma finalización que la de backup, con las diferencias de [ingest.md §12.4 y §12.5](../../docs/modules/ingest.md#124-transferencia): principal `Pwa` del mismo usuario, solo `uploadId` obligatorio en los metadatos, hash del cliente opcional ([Q93](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), límites por usuario y política de conflicto al crear la Versión.
 
+> **Nota de cambio (auditoría de coherencia, 2026-11-24, hallazgo I4)**: el filtro de versión de 0108 solo actúa sobre las Sesiones `Device`, así que las peticiones de la Sesión `Pwa` a `/uploads` y `/api/uploads/*` no reciben `426` aunque no lleven `DeviceCloud-Protocol`.
+
 ## Alcance
 - Creación del recurso tus para `Kind = Interactive`: principal `Pwa` y propietario de la subida (si no, `404`); sin `DeviceCloud-Protocol`; metadatos `uploadId` obligatorio y `size`, `mtime` y `sha256` comparados si vienen; `MaxOpenUploadsPerUser`, `MaxStagedBytesPerUser` (`429 user_staging_limit`) y admisión global en el staging.
 - `PATCH` con la puerta de concurrencia por usuario (`MaxConcurrentPatchesPerUser`).

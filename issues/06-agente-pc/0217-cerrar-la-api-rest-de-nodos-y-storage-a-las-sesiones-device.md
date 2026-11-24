@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario U1 (2026-11-09, revisión del PR #14): además de los endpoints de restauración de ADR-0032, **se cierra la API REST de Nodos y Storage para las Sesiones `Device`**. Un Dispositivo solo puede usar el protocolo de backup (E4) y el de restauración (E6); una credencial robada solo sube backups por el protocolo y lee sus `DeviceRoot`. Cambia contratos de E2 y E3. Ver [storage.md §13.1](../../docs/modules/storage.md#131-api-rest-de-storage-cerrada-a-las-sesiones-device-u1) y [authorization.md §15](../../docs/modules/authorization.md#15-ampliaciones-de-e6).
+Decisión del usuario U1 (2026-11-09, revisión del PR #14): además de los endpoints de restauración de ADR-0032, **se cierra la API REST de Nodos y Storage para las Sesiones `Device`**. Un Dispositivo solo puede usar el protocolo de backup (E4) y el de restauración (E6); una credencial robada solo sube backups por el protocolo y lee sus `DeviceRoot`. **Ampliado después** por [ADR-0039](../../docs/adr/0039-avisos-del-servidor-en-android-con-la-sesion-del-dispositivo.md) (*feed* de avisos del canal Android, E9) y [ADR-0041](../../docs/adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md) (export en el PC, E10): ver las notas de cambio del Alcance (auditoría de coherencia, 2026-11-24, I12). Cambia contratos de E2 y E3. Ver [storage.md §13.1](../../docs/modules/storage.md#131-api-rest-de-storage-cerrada-a-las-sesiones-device-u1) y [authorization.md §15](../../docs/modules/authorization.md#15-ampliaciones-de-e6).
 
 ## Alcance
 - Política `NotDeviceSession` en el adaptador de entrada, aplicada a los grupos de rutas de Storage (`/api/spaces*`, `/api/nodes*`, `/api/trash*`, `/api/me/storage`, `/api/me/shared`, `/api/storage/limits`, `/api/content/{ticket}`) y de Authorization sobre Nodos (`/api/nodes/{id}/acl`, `…/permissions`, `…/permissions/mine`): una Sesión `Device` recibe `403 session_kind_not_allowed` **antes de resolver el Nodo** (sin revelar si existe, coherente con Q90), auditado como `storage.access.denied` o `authorization.access.denied` (agregado).
@@ -23,7 +23,7 @@ Decisión del usuario U1 (2026-11-09, revisión del PR #14): además de los endp
 > **Nota de cambio de E10** (decisión del usuario del 2026-11-23; [ADR-0041](../../docs/adr/0041-export-en-el-pc-ejecutado-por-el-agente-con-la-sesion-del-dispositivo.md)): la lista se **amplía** también con las rutas del export del agente, `/api/replication/device/*`. Las de `/api/exports/*` le responden `403 session_kind_not_allowed`. La prueba de tabla de rutas la amplía [0374](../10-export-disco/0374-abrir-a-la-sesion-device-los-destinos-y-volumenes-del-export.md).
 
 ## Fuera de alcance
-- Cambiar `IAuthorizationService` (no cambia: lo siguen usando las fachadas). Las rutas de Identity, Backup e Ingest que ya exigen una sesión interactiva siguen con su código actual (`interactive_session_required`).
+- Cambiar `IAuthorizationService` (no cambia: lo siguen usando las fachadas). Las rutas de Identity, Backup, Ingest y del resto de módulos que exigen una Sesión `Pwa` responden a una Sesión `Device` con el mismo `403 session_kind_not_allowed` (la política `InteractiveSession` de 0023 lo aplica desde la regla D2 de la auditoría de coherencia del 2026-11-24, [authorization.md §15.1](../../docs/modules/authorization.md#151-error-por-tipo-de-sesión-d2)); `interactive_session_required` queda para los Tokens y las Sesiones `OAuthClient`.
 
 ## Criterios de aceptación
 ```gherkin
@@ -65,7 +65,7 @@ Escenario: error, ruta nueva sin la política
 | Integración | Rutas reales con Sesiones `Device`, `Pwa`, Token y `OAuthClient`; tabla de rutas permitidas; auditoría agregada; los escenarios afectados de 0049, 0053, 0086 y 0139 actualizados |
 
 ## Notas de diseño
-- Código `session_kind_not_allowed`: el que E6 ya usa en el catálogo del agente para un tipo de sesión no admitido (decisión del agente). No se usa `interactive_session_required` porque los Tokens y las Sesiones `OAuthClient` sí pueden usar estas rutas.
+- Código `session_kind_not_allowed`: el que E6 ya usa en el catálogo del agente para un tipo de sesión no admitido (decisión del agente). No se usa `interactive_session_required` porque los Tokens y las Sesiones `OAuthClient` sí pueden usar estas rutas. Desde la regla D2 (auditoría de coherencia, 2026-11-24) es el código de **toda** ruta que no admite una Sesión `Device`.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

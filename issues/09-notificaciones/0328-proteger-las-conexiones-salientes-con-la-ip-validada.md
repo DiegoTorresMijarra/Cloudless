@@ -5,7 +5,7 @@ epica: E9 Notificaciones
 tipo: feature
 tamaño: M
 adrs: [ADR-0038, ADR-0002, ADR-0017]
-depende_de: [0315, 0327]
+depende_de: [0011, 0315, 0327]
 estado: pendiente
 ---
 
@@ -21,6 +21,7 @@ Decisión del usuario: la resolución DNS se valida en cada envío (contra el *D
   - **B1**: sin reutilizar conexiones. `PooledConnectionLifetime = TimeSpan.Zero` y `Connection: close`, sin HTTP/2 multiplexado, para que cada envío pase por `ConnectCallback` con la política y la lista vigentes. Justificación en [notifications.md §8.6](../../docs/modules/notifications.md#86-destinos-salientes-ssrf).
   - **N11**: resolvedor DNS y conector de *sockets* (`IOutboundSocketConnector`) inyectables.
   - **U4** (decisión del usuario, 2026-11-14): cálculo de las direcciones de los servicios del despliegue (PostgreSQL y `BlobStore:S3:Endpoint`) al arrancar y cada 5 min.
+- Las llamadas del conector pasan por la redacción de 0011: `url.full` reducido a `esquema://host:puerto` y sin los logs de `IHttpClientFactory` (auditoría de coherencia, 2026-11-24, hallazgo I2).
 
 ## Fuera de alcance
 - Formatos de webhook (0330) y Web Push (0333).
@@ -69,11 +70,17 @@ Escenario: lista permitida
 Escenario: error, DNS que no resuelve
   Cuando el nombre no existe
   Entonces el resultado es Retry(dns_failed)
+
+Escenario: la URL del webhook no llega a las trazas ni a los logs
+  Dado el exportador de trazas en memoria de 0011, la captura de logs y un webhook "https://hooks.example.org/t/secreto-123?token=abc"
+  Cuando se envía una entrega
+  Entonces url.full es "https://hooks.example.org:443" y ningún span, atributo ni log contiene "secreto-123" ni "token=abc"
 ```
 
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
+| Integración | Envío real con el exportador de trazas en memoria y la captura de logs de 0011: la URL del webhook no aparece (hallazgo I2) |
 | Integración | `ConnectCallback` con un resolvedor inyectable (DNS falso) y el receptor de 0327 |
 | Arquitectura | El adaptador solo referencia `Notifications.Application` y `Notifications.Domain`; nadie más lo referencia salvo el Host |
 

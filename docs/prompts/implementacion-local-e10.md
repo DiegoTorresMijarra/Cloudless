@@ -25,7 +25,7 @@ La columna de prerrequisitos es el **cierre transitivo** de las dependencias dec
 | Fase de E10 | Issues de E10 | Necesita implementado antes |
 |---|---|---|
 | **A. Dominio, puerto y formato del disco** | 0349–0355 | Spike 0001 (proyecto `tests/Contracts`). E0: 0099 (paquetes por proyecto, para `Microsoft.Data.Sqlite` en la biblioteca) |
-| **B. Ampliaciones de Storage, Authorization e Identity y catálogo de secretos** | 0356–0359 | Lo anterior + E0: 0011. E1: 0016–0031 y 0033. E2: 0041–0046 y 0048–0066. E3: 0074–0079, 0083–0086, 0092 y 0094. E5: 0139. E6: 0183. E8: 0269, 0270 y 0303. E9: 0312 y 0313 |
+| **B. Ampliaciones de Storage, Authorization e Identity y catálogo de secretos** | 0356–0359 | Lo anterior + E0: 0011. E1: 0016–0031 y 0033. E2: 0041–0046 y 0048–0066. E3: 0074–0079, 0083–0086, 0089, 0092 y 0094. E4: 0106 y 0107 (tablas del catálogo de 0359; auditoría de coherencia, 2026-11-24, I1). E5: 0136 y 0139. E6: 0183. E8: 0269, 0270 y 0303. E9: 0312 y 0313 |
 | **C. Export en el servidor** | 0360–0369 | Lo anterior + **spike 0007** (nube). E0: 0012. E4: 0104–0107. E5: 0136–0138 |
 | **D. Reconstrucción** | 0370–0373 y **0398** | Lo anterior (nada nuevo) |
 | **E. Export en el PC** | 0374–0383 | Lo anterior + spike 0005. E0: 0014. E1: 0034, 0035, 0037 y 0135. E2: 0068. E4: 0100–0103 y 0108–0127. E5: 0145 y 0150. E6: 0179–0201, 0203 y **0217** (0374 amplía su tabla de rutas) |

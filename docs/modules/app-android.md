@@ -194,7 +194,7 @@ Decisión del usuario U1 (2026-11-10, revisión del PR #16; [ADR-0034](../adr/00
 
 ### 3.4 URL del servidor y certificados (Q107)
 
-- **Primera vez**: la PWA muestra «Conectar con tu servidor» y llama a `configureServer({url, altUrl?})`. El plugin valida `https` (o `http` solo a *loopback* en compilaciones de depuración), sin credenciales ni fragmento; comprueba que responde `/.well-known/openid-configuration` y muestra una **confirmación nativa** con el host. Las URL se guardan en el estado del plugin (no son secretas) y la concha recarga la PWA con la CSP nueva.
+- **Primera vez**: la PWA muestra «Conectar con tu servidor» y llama a `configureServer({url, altUrl?})`. El plugin valida `https` (o `http` solo a *loopback* en compilaciones de depuración), sin credenciales ni fragmento (si no, `invalid_server_url`); comprueba que responde `/.well-known/openid-configuration` (si no, `server_not_reachable`) y muestra una **confirmación nativa** con el host. Lo implementa el issue 0246 (auditoría de coherencia, 2026-11-24, I5). Las URL se guardan en el estado del plugin (no son secretas) y la concha recarga la PWA con la CSP nueva.
 - Cambiar de servidor con un Dispositivo vinculado exige desvincular antes (§8.5): el plugin lo rechaza con `server_change_requires_unlink`.
 - **Varias URL** (ADR-0018): la principal y una alternativa. El motor prueba la principal y, ante error de red (no HTTP), la alternativa, como E6. La PWA usa la que respondió al arrancar **(decisión local)**.
 - **Certificados** ([Q107](../research/04-handoff-especificador.md#preguntas-abiertas), propuesta aplicada): `network_security_config.xml` confía en las CA del **sistema** y en las **instaladas por el usuario** (`<certificates src="user"/>`), con `cleartextTrafficPermitted="false"`. Así el perfil LAN con CA propia (mkcert) funciona instalando la CA en Ajustes de Android. No hay forma de desactivar la validación ni de aceptar errores TLS en el WebView (`onReceivedSslError` siempre cancela). Las compilaciones de depuración añaden en `<debug-overrides>` la CA de pruebas de la CI (§16).
@@ -477,7 +477,7 @@ Envoltorio tipado en `src/app/shared/native/device-cloud-backup.ts` (`registerPl
 | `requestBatteryExemption()`, `requestNotificationPermission()`, `openNotificationSettings()` | §7.4, §10 | Diálogo del sistema |
 | `checkForUpdate()`, `downloadUpdate()`, `installUpdate()` | §11 | Sí (instalar) |
 
-Eventos: `statusChanged`, `runProgress {jobId, phase, files, bytes}`, `authCallback {url}`, `navigate {route, params}`. Errores con `code` estable (`bridge_unsupported`, `not_configured`, `server_change_requires_unlink`, `invalid_grant`, `link_outcome_unknown`, `network`, `cancelled_by_user`, `link_rejected` (el usuario rechazó la cuenta dueña y se revocó), `permission_denied`, `unsupported_provider`, `regrant_mismatch`, `update_signature_mismatch`, `update_hash_mismatch`, `unknown_sources_not_allowed`) que la PWA traduce.
+Eventos: `statusChanged`, `runProgress {jobId, phase, files, bytes}`, `authCallback {url}`, `navigate {route, params}`. Errores con `code` estable (`bridge_unsupported`, `not_configured`, `invalid_server_url` y `server_not_reachable` (de `configureServer`, issue 0246), `server_change_requires_unlink`, `invalid_grant`, `link_outcome_unknown`, `network`, `cancelled_by_user`, `link_rejected` (el usuario rechazó la cuenta dueña y se revocó), `permission_denied`, `unsupported_provider`, `regrant_mismatch`, `update_signature_mismatch`, `update_hash_mismatch`, `unknown_sources_not_allowed`) que la PWA traduce.
 
 ## 10. Notificaciones
 

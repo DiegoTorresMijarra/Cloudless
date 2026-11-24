@@ -13,7 +13,7 @@ estado: pendiente
 E2 es el primer módulo que consume eventos de otro. identity.md §3.4 prevé `IIdentityQueries` y §7.1 el evento `UserCreated`, pero ningún issue de E1 los crea, y Q27 dejó para E2 el mecanismo común. Este issue aplica la decisión del usuario en [Q36](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta; concreta Q27): cada módulo define sus manejadores en su `Contracts`, el publicador despacha tras el commit y los manejadores son idempotentes. Ver [storage.md §3.4 y §7.1](../../docs/modules/storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage).
 
 ## Alcance
-- En `Identity.Contracts`: `IIdentityEventHandler<TEvent>` y la fachada `IIdentityQueries` con `GetUserSummaryAsync` (id, nombre, rol, estado), `IsUserActiveAsync`, `GetDeviceOwnerAsync`, `GetDeviceSummaryAsync` (id, usuario, nombre, plataforma, estado), `ListUsersAsync` (paginado y filtrable por estado, para la reconciliación) y `ListActiveDevicesAsync`; implementación en `Identity.Application`.
+- En `Identity.Contracts`: `IIdentityEventHandler<TEvent>` y la fachada `IIdentityQueries` con `GetUserSummaryAsync` (id, nombre, rol, estado), `IsUserActiveAsync`, `GetDeviceOwnerAsync`, `GetDeviceSummaryAsync` (id, usuario, nombre, plataforma, estado), `ListUsersAsync` (paginado y filtrable por estado, para la reconciliación; y, con filtros aditivos, por **rol**, que usa 0324 para los superadmins activos, y por **creador** `CreatedByUserId`, que usa 0090 para `targetCreatedBy`; (auditoría de coherencia, 2026-11-24, hallazgo I9)) y `ListActiveDevicesAsync`; implementación en `Identity.Application`.
 - El publicador de Identity (`IIdentityEventPublisher`) despacha cada evento, tras el commit, a todos los `IIdentityEventHandler<T>` registrados; el fallo de un manejador se registra en el log y no afecta al caso de uso ni a los demás manejadores.
 - Publicación de `UserCreated` en `CompleteSetup` (0021) y `CreateUser` (0025).
 - Mismo mecanismo para Storage: `IStorageEventPublisher` e `IStorageEventHandler<T>` en `Storage.Contracts`.
@@ -48,6 +48,11 @@ Escenario: consultas públicas
   Dado "lucia" desactivada y su Dispositivo revocado
   Cuando otro módulo llama a IsUserActiveAsync y GetDeviceSummaryAsync
   Entonces obtiene false y el estado revocado
+
+Escenario: listar usuarios por rol y por creador
+  Dados "ana" (superadmin, Active), "luis" (admin, Active, creado por "ana") y "eva" (user, Deactivated, creada por "luis")
+  Cuando se llama a ListUsersAsync con rol superadmin y estado Active, y después con creador "luis"
+  Entonces la primera devuelve solo "ana" y la segunda solo "eva"; los filtros se combinan con el de estado
 
 Escenario: dependencia prohibida
   Dado un manejador de Storage que referencia un tipo de Identity.Application

@@ -54,7 +54,7 @@ Escenario: permiso denegado sin write
 Escenario: permiso denegado a un Token y a una Sesión Device
   Dado un Token de "lucia" con write y un Dispositivo de "lucia"
   Cuando cada uno llama a POST /api/uploads/interactive
-  Entonces ambos reciben 403 interactive_session_required
+  Entonces el Token recibe 403 interactive_session_required y el Dispositivo, 403 session_kind_not_allowed
 
 Escenario: cancelar un lote
   Dado un lote registrado de "lucia"

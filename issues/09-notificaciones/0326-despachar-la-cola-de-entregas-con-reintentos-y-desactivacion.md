@@ -5,7 +5,7 @@ epica: E9 Notificaciones
 tipo: feature
 tamaño: M
 adrs: [ADR-0038, ADR-0002]
-depende_de: [0325]
+depende_de: [0319, 0325]
 estado: pendiente
 ---
 
@@ -20,7 +20,7 @@ Decisión del usuario: cola en BD que sobrevive a reinicios, reintentos con espe
 - **Cambios de la revisión del PR #20**:
   - **N3**: un `Expired` sin ninguna respuesta HTTP del destino, o durante un corte general (todos los destinos distintos de la última hora, al menos 3, fallando por red), no cuenta para la desactivación.
   - **N4**: lote reclamado por turnos entre destinatarios, `PerUserConcurrency` (2), y factor 4 en la espera si se repite el tiempo agotado.
-  - **N7**: en Web Push, una entrega `security.*` se envía aunque la Sesión ya no esté activa si se revocó después de crearse el aviso (`GetSessionStateAsync`); después se borra la suscripción.
+  - **N7**: en Web Push, una entrega `security.*` se envía aunque la Sesión ya no esté activa si se revocó después de crearse el aviso (`GetSessionStateAsync`, de 0319); después se borra la suscripción.
 
 ## Fuera de alcance
 - Adaptadores reales (0330, 0333). Canal Android (0334).

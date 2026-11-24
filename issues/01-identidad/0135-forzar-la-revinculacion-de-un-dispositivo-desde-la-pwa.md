@@ -56,7 +56,7 @@ Escenario: permiso denegado a otro usuario
 Escenario: sin sesión interactiva
   Dado el access token de otro Dispositivo de "diego", un Token de "diego" o una Sesión OAuthClient de "diego"
   Cuando llama a POST /api/devices/{id}/force-relink sobre "Portátil"
-  Entonces responde 403 interactive_session_required
+  Entonces el Dispositivo recibe 403 session_kind_not_allowed y el Token y la Sesión OAuthClient, 403 interactive_session_required
 
 Escenario: Dispositivo ya en relink_required o revocado
   Dado un Dispositivo de "diego" en relink_required y otro revocado

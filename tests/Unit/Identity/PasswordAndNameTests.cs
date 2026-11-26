@@ -90,6 +90,24 @@ public class PasswordPolicyTests
     }
 
     [Fact]
+    public void The_common_password_check_receives_the_nfkc_form_and_adds_its_own_violation()
+    {
+        string? seen = null;
+        var result = PasswordPolicy.Evaluate("éééééééééééé", "alice", p => { seen = p; return true; });
+        Assert.Equal(string.Concat(Enumerable.Repeat("é", 12)), seen);
+        Assert.Equal([PasswordViolation.CommonPassword], result.Violations);
+    }
+
+    [Fact]
+    public void The_common_password_check_is_not_called_for_too_long_input()
+    {
+        var called = false;
+        var result = PasswordPolicy.Evaluate(new string('x', 129), "alice", _ => called = true);
+        Assert.False(called);
+        Assert.Equal([PasswordViolation.TooLong], result.Violations);
+    }
+
+    [Fact]
     public void Absurdly_long_input_is_rejected_without_normalizing()
     {
         var result = PasswordPolicy.Evaluate(new string('x', 1_000_000), "alice");

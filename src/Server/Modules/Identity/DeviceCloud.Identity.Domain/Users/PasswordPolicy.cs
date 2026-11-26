@@ -9,6 +9,7 @@ public enum PasswordViolation
     TooLong,
     ContainsControlCharacters,
     ContainsUsername,
+    CommonPassword,
 }
 
 /// <summary>Outcome of <see cref="PasswordPolicy.Evaluate"/>. <see cref="Normalized"/> is what must be hashed.</summary>
@@ -19,7 +20,8 @@ public sealed record PasswordPolicyResult(string? Normalized, IReadOnlyList<Pass
 
 /// <summary>
 /// NIST SP 800-63B password rules (Q15): NFKC, 12 to 128 code points, no composition rules, no control characters
-/// and not containing the user name. The common-password list is added by the application layer (issue 0018).
+/// not containing the user name and not being a common password (the list is supplied by the caller, issue 0018;
+/// comparison with it is on the NFKC form and the list itself ignores letter case).
 /// </summary>
 public static class PasswordPolicy
 {
@@ -30,7 +32,8 @@ public static class PasswordPolicy
     // 4 * MaxLength is too long whatever it normalizes to; this avoids normalizing huge inputs.
     private const int NormalizationCeiling = 4 * MaxLength;
 
-    public static PasswordPolicyResult Evaluate(string? password, string? userName)
+    public static PasswordPolicyResult Evaluate(string? password, string? userName,
+        Func<string, bool>? isCommonPassword = null)
     {
         var violations = new List<PasswordViolation>();
         if (password is null)
@@ -64,6 +67,9 @@ public static class PasswordPolicy
         if (!string.IsNullOrEmpty(userName)
             && normalized.Contains(userName.Normalize(NormalizationForm.FormKC), StringComparison.OrdinalIgnoreCase))
             violations.Add(PasswordViolation.ContainsUsername);
+
+        if (isCommonPassword is not null && codePoints <= MaxLength && isCommonPassword(normalized))
+            violations.Add(PasswordViolation.CommonPassword);
 
         return new PasswordPolicyResult(normalized, violations);
     }

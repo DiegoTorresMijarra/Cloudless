@@ -57,12 +57,16 @@ docker compose --profile rustfs up -d                 # PostgreSQL + RustFS (S3 
 
 Activa un solo perfil de blobstore a la vez (mismo puerto). El motor definitivo se decide en el spike S1 (ADR-0005).
 
-Servidor en contenedor (solo `/health` por ahora), desde la raíz del repositorio:
+Servidor en contenedor (`devicecloud-server`, issue 0012), desde `deploy/`:
 
 ```bash
-docker build -f src/Server/DeviceCloud.Host/Dockerfile -t devicecloud-server .
+docker compose --profile rustfs up -d --build         # servidor + PostgreSQL + RustFS; /health en 127.0.0.1:8080
+docker compose --profile rustfs --profile proxy up -d # añade Caddy (HTTPS) delante del servidor
+deploy/verify-compose.sh all                          # escenarios de compose ejecutables (config, stack, proxy, exclusive)
 ```
+
+Imagen suelta, desde la raíz del repositorio: `docker build -f src/Server/DeviceCloud.Host/Dockerfile --build-arg VERSION=0.1.0 -t devicecloud-server .`. Detalles en [`deploy/README.md`](deploy/README.md).
 
 ## CI
 
-`.github/workflows/ci.yml`: build, tests unitarios y de arquitectura, integración (socket del runner; variante Docker-in-Docker activable con `workflow_dispatch` o la variable de repositorio `USE_DIND=true`) y frontend.
+`.github/workflows/ci.yml`: build, tests unitarios y de arquitectura, `docker compose config` por perfil, integración (socket del runner; variante Docker-in-Docker activable con `workflow_dispatch` o la variable de repositorio `USE_DIND=true`) y frontend.

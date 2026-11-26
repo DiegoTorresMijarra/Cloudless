@@ -4,6 +4,14 @@
     <AssemblyName>DeviceCloud.Identity.Infrastructure</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Identity.Application/DeviceCloud.Identity.Application.csproj" />
     <ProjectReference Include="../DeviceCloud.Identity.Domain/DeviceCloud.Identity.Domain.csproj" />
   </ItemGroup>

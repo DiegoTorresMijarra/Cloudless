@@ -1,0 +1,87 @@
+using DeviceCloud.Identity.Domain;
+
+namespace DeviceCloud.Identity.Application.Ports;
+
+/// <summary>
+/// Optimistic concurrency failure: the aggregate was changed by someone else since it was read
+/// (<c>RowVersion</c>, PostgreSQL <c>xmin</c>). The caller decides whether to reload and retry.
+/// </summary>
+public sealed class IdentityConcurrencyException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>Filter for <see cref="IUserRepository.ListAsync"/>. Results are ordered by user name.</summary>
+public sealed record UserQuery(GlobalRole? Role = null, UserStatus? Status = null, int Skip = 0, int Take = 100);
+
+/// <summary>Filter for <see cref="ITokenStore.ListAsync"/>. Results are ordered by creation, newest first.</summary>
+public sealed record TokenQuery(UserId? Owner = null, bool IncludeRevoked = false, int Skip = 0, int Take = 100);
+
+public interface IUserRepository
+{
+    Task<User?> GetAsync(UserId id, CancellationToken ct);
+    Task<User?> FindByUserNameAsync(NormalizedUserName name, CancellationToken ct);
+    Task<IReadOnlyList<User>> ListAsync(UserQuery query, CancellationToken ct);
+    Task<int> CountActiveByRoleAsync(GlobalRole role, CancellationToken ct);
+
+    /// <summary>Saves a new user; throws <c>IdentityDomainException(username_taken)</c> and saves nothing if the normalized name exists.</summary>
+    Task AddAsync(User user, CancellationToken ct);
+
+    /// <summary>Saves a new user together with its password credential in one transaction (same <c>username_taken</c> rule).</summary>
+    Task AddAsync(User user, UserCredential password, CancellationToken ct);
+
+    /// <summary>Optimistic concurrency by <c>RowVersion</c>; the user must have been read through this repository's scope. Throws <see cref="IdentityConcurrencyException"/>.</summary>
+    Task UpdateAsync(User user, CancellationToken ct);
+
+    Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct);
+    Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct);
+}
+
+public interface IInstallationRepository
+{
+    Task<bool> IsCompletedAsync(CancellationToken ct);
+
+    /// <summary>Inserts the single Installation row and the superadmin in one transaction; false if another request won the race.</summary>
+    Task<bool> TryCompleteAsync(User superadmin, UserCredential password, CancellationToken ct);
+}
+
+public interface IInvitationRepository
+{
+    /// <summary>The invitation with that hash that is not consumed, not invalidated and not expired (uses the clock).</summary>
+    Task<Invitation?> FindActiveByTokenHashAsync(SecretHash hash, CancellationToken ct);
+
+    /// <summary>Invalidates the current invitation of the same user and purpose and inserts the new one, atomically.</summary>
+    Task AddAsync(Invitation invitation, CancellationToken ct);
+
+    /// <summary>Atomic: <c>UPDATE … WHERE ConsumedAt IS NULL …</c>; true only for the caller that consumed it.</summary>
+    Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, CancellationToken ct);
+}
+
+public interface IDeviceRepository
+{
+    Task<Device?> GetAsync(DeviceId id, CancellationToken ct);
+    Task<IReadOnlyList<Device>> ListByUserAsync(UserId userId, bool includeRevoked, CancellationToken ct);
+    Task AddAsync(Device device, CancellationToken ct);
+    Task UpdateAsync(Device device, CancellationToken ct);
+}
+
+public interface IDeviceLinkCodeRepository
+{
+    /// <summary>Invalidates the user's current code (if any) and inserts the new one, atomically.</summary>
+    Task AddAsync(DeviceLinkCode code, CancellationToken ct);
+
+    /// <summary>Read without consuming; null if not valid at <paramref name="at"/>.</summary>
+    Task<DeviceLinkCode?> FindActiveAsync(SecretHash hash, DateTimeOffset at, CancellationToken ct);
+
+    /// <summary>Atomic: marks the code redeemed only if it is valid; null otherwise (including the loser of a race).</summary>
+    Task<DeviceLinkCode?> TryRedeemAsync(SecretHash hash, DateTimeOffset at, DeviceId deviceId, CancellationToken ct);
+
+    /// <summary>Invalidates the valid code whose <c>TargetDeviceId</c> is that device (on revocation, Q34).</summary>
+    Task InvalidateActiveForDeviceAsync(DeviceId deviceId, DateTimeOffset at, CancellationToken ct);
+}
+
+public interface ITokenStore
+{
+    Task AddAsync(Token token, CancellationToken ct);
+    Task<Token?> FindByPrefixAsync(TokenPrefix prefix, CancellationToken ct);
+    Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct);
+    Task UpdateAsync(Token token, CancellationToken ct);
+    Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct);
+}

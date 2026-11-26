@@ -78,33 +78,46 @@ jobs:
           name: test-results-integration
           path: "**/TestResults/*.trx"
 
-  # Variant for runners without a usable Docker socket (ADR-0017): Docker-in-Docker as a service.
+  # Variant for runners without a usable Docker socket (ADR-0017): Docker-in-Docker as a service (issue 0015).
   # Enabled with workflow_dispatch (use_dind=true) or the repository variable USE_DIND=true.
-  # Caveat: containers started by Testcontainers live inside the dind service, so their mapped
-  # ports are only reachable at localhost on runners where the service shares the host network
-  # (self-hosted, or `options: --network host`). Not validated on GitHub-hosted runners yet.
+  # `--network host` is not allowed on a service container (GitHub attaches it to a user-defined network), so the job
+  # itself runs in a container on that network: the daemon is `docker:2375` and the ports Testcontainers publishes
+  # inside dind are reached as `docker:<port>` (TESTCONTAINERS_HOST_OVERRIDE). Ryuk stays enabled: it mounts the
+  # socket of the dind daemon, not the runner's; if it ever fails set TESTCONTAINERS_RYUK_DISABLED=true.
+  # Result on a hosted runner: pending the manual run (see README).
   integration-dind:
     needs: unit-architecture
     if: ${{ inputs.use_dind == true || vars.USE_DIND == 'true' }}
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/dotnet/sdk:10.0
     services:
       docker:
         image: docker:dind
-        options: --privileged --network host
+        options: --privileged
         env:
           DOCKER_TLS_CERTDIR: ""
     env:
-      DOCKER_HOST: tcp://localhost:2375
-      TESTCONTAINERS_HOST_OVERRIDE: localhost
+      DOCKER_HOST: tcp://docker:2375
+      TESTCONTAINERS_HOST_OVERRIDE: docker
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - name: Wait for the Docker daemon
+      - name: Wait for the Docker daemon (fails in under 60 s with a clear message)
+        shell: bash
         run: |
-          for _ in $(seq 1 30); do docker info >/dev/null 2>&1 && exit 0; sleep 2; done
-          echo "dind did not start" >&2; exit 1
+          # No curl/docker CLI needed yet: speak HTTP to the daemon with bash's /dev/tcp.
+          if timeout 55 bash -c 'until (exec 3<>/dev/tcp/docker/2375 && printf "GET /_ping HTTP/1.0\r\n\r\n" >&3 && grep -q OK <&3) 2>/dev/null; do sleep 2; done'; then
+            echo "dind daemon is up"
+          else
+            echo "::error::the docker:dind service did not answer /_ping at docker:2375 within 55 s" >&2
+            exit 1
+          fi
+      - name: Install the Docker CLI (static client only, needed by ServerImageSmokeTests)
+        run: |
+          command -v curl >/dev/null || { apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates; }
+          curl -fsSL https://download.docker.com/linux/static/stable/x86_64/docker-27.5.1.tgz \
+            | tar -xz --strip-components=1 -C /usr/local/bin docker/docker
+          docker version
       - name: Integration tests (Testcontainers, DinD)
         run: dotnet test tests/Integration -c Release --logger "trx;LogFileName=integration.trx"
       - uses: actions/upload-artifact@v4

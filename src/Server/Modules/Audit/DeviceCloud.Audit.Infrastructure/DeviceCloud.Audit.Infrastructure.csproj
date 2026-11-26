@@ -4,7 +4,16 @@
     <AssemblyName>DeviceCloud.Audit.Infrastructure</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Audit.Application/DeviceCloud.Audit.Application.csproj" />
     <ProjectReference Include="../DeviceCloud.Audit.Domain/DeviceCloud.Audit.Domain.csproj" />
+    <ProjectReference Include="../DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
   </ItemGroup>
 </Project>

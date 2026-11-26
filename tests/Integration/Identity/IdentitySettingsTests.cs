@@ -16,6 +16,7 @@ public sealed class IdentitySettingsTests
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", NoDatabase);
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
+            b.UseSetting("Audit:ApplyMigrationsOnStartup", "false");
             foreach (var (key, value) in settings)
                 b.UseSetting(key, value);
         });

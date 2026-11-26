@@ -77,6 +77,7 @@ public sealed class IdentityStartupTests(IdentityDatabaseFixture fixture) : ICla
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", Unreachable);
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
+            b.UseSetting("Audit:ApplyMigrationsOnStartup", "false");
             b.UseSetting("Identity:PublicUrls:0", PublicUrl);
         });
 

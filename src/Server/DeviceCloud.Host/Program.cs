@@ -1,7 +1,13 @@
-var builder = WebApplication.CreateBuilder(args);
-var app = builder.Build();
+using DeviceCloud.Host.Network;
+using DeviceCloud.Host.Observability;
 
-app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
+var builder = WebApplication.CreateBuilder(args);
+builder.AddDeviceCloudObservability();
+
+var app = builder.Build();
+app.UseDeviceCloudForwardedHeaders(); // first: everything after sees the real client address
+app.UseRouting(); // explicit, so routing runs after the forwarded scheme/address are applied
+app.UseDeviceCloudObservability();
 
 app.Run();
 

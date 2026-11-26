@@ -1,0 +1,134 @@
+name: Release
+
+# Fires on tag pushes that look like vX.Y.Z or vX.Y.Z-pre. GitHub tag filters are globs, so they are laxer than the
+# real rule: the first job validates the tag strictly (scripts/validate-release-tag.sh) and fails if it does not fit.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  validate-tag:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate the tag
+        id: tag
+        run: scripts/validate-release-tag.sh "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
+
+  # The whole CI (build, unit, architecture, integration, frontend, actionlint...). Nothing is published if it fails.
+  ci:
+    needs: validate-tag
+    uses: ./.github/workflows/ci.yml
+
+  # Self-contained PC agent binaries for win-x64 and linux-x64, plus SHA256SUMS. Installers and signing: E6 (0209).
+  agent-binaries:
+    needs: [validate-tag, ci]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.validate-tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Publish and package
+        run: |
+          mkdir -p dist
+          for rid in win-x64 linux-x64; do
+            name="devicecloud-agent-pc-${VERSION}-${rid}"
+            dotnet publish src/Agents/DeviceCloud.Agent.Pc/DeviceCloud.Agent.Pc.csproj -c Release -r "$rid" \
+              --self-contained true -p:Version="$VERSION" -o "publish/$rid"
+            if [[ "$rid" == win-x64 ]]; then
+              (cd "publish/$rid" && zip -qr "../../dist/${name}.zip" .)
+            else
+              tar -czf "dist/${name}.tar.gz" -C "publish/$rid" .
+            fi
+          done
+          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-pc-binaries
+          path: dist/*
+          if-no-files-found: error
+
+  # Publishes the server image. Write permissions only here and in the release job.
+  publish-image:
+    needs: [validate-tag, ci, agent-binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.validate-tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image name (lowercase owner)
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/devicecloud-server" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          # vX.Y.Z always; latest only for versions without a prerelease suffix.
+          tags: |
+            type=raw,value=v${{ env.VERSION }}
+            type=raw,value=latest,enable=${{ needs.validate-tag.outputs.prerelease == 'false' }}
+          flavor: latest=false
+      - name: Build and push (fails with a clear message if GHCR refuses the push)
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/Server/DeviceCloud.Host/Dockerfile
+          push: true
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            REVISION=${{ github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - name: Explain a failed push
+        if: ${{ failure() && steps.push.outcome == 'failure' }}
+        env:
+          IMAGE_NAME: ${{ steps.image.outputs.name }}
+        run: |
+          echo "::error::Could not build or push ${IMAGE_NAME}. If the log shows 'denied' or 'unauthorized', the GITHUB_TOKEN cannot write packages: check the repository's Actions workflow permissions and the package's access settings in GHCR. No release was created."
+          exit 1
+
+  # Created last, so a failed image push never leaves a half-published release.
+  github-release:
+    needs: [validate-tag, agent-binaries, publish-image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-pc-binaries
+          path: dist
+      # APK: not built here. The signing key lives outside the repository (ADR-0010); the signed APK is added by E7.
+      - name: Create the GitHub release (notes generated from the commits; prerelease when the tag has a suffix)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRERELEASE: ${{ needs.validate-tag.outputs.prerelease }}
+        run: |
+          flag=()
+          [[ "$PRERELEASE" == true ]] && flag+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag "${flag[@]}"

@@ -20,7 +20,7 @@ src/Server/Inbound/                 Api, Upload (tus), Mcp, Jobs
 src/Shared/                         Contracts y Client (usados por el agente PC)
 src/Agents/DeviceCloud.Agent.Pc     Worker Service (Windows y Linux)
 src/Web/devicecloud-pwa             PWA Angular
-tests/                              Architecture.Tests, Unit, Integration (xUnit); Contracts y E2E (README)
+tests/                              Architecture.Tests, Unit, Integration (xUnit); Contracts (README) y E2E (Playwright, ver tests/E2E/README.md)
 deploy/                             docker-compose.yml, .env.example y README de uso
 spikes/                             material de los spikes S3 y S4
 issues/                             backlog (spikes y E0)
@@ -57,12 +57,46 @@ docker compose --profile rustfs up -d                 # PostgreSQL + RustFS (S3 
 
 Activa un solo perfil de blobstore a la vez (mismo puerto). El motor definitivo se decide en el spike S1 (ADR-0005).
 
-Servidor en contenedor (solo `/health` por ahora), desde la raíz del repositorio:
+Servidor en contenedor (`devicecloud-server`, issue 0012), desde `deploy/`:
 
 ```bash
-docker build -f src/Server/DeviceCloud.Host/Dockerfile -t devicecloud-server .
+docker compose --profile rustfs up -d --build         # servidor + PostgreSQL + RustFS; /health en 127.0.0.1:8080
+docker compose --profile rustfs --profile proxy up -d # añade Caddy (HTTPS) delante del servidor
+deploy/verify-compose.sh all                          # escenarios de compose ejecutables (config, stack, proxy, exclusive)
 ```
+
+Imagen suelta, desde la raíz del repositorio: `docker build -f src/Server/DeviceCloud.Host/Dockerfile --build-arg VERSION=0.1.0 -t devicecloud-server .`. Detalles en [`deploy/README.md`](deploy/README.md).
 
 ## CI
 
-`.github/workflows/ci.yml`: build, tests unitarios y de arquitectura, integración (socket del runner; variante Docker-in-Docker activable con `workflow_dispatch` o la variable de repositorio `USE_DIND=true`) y frontend.
+`.github/workflows/ci.yml`: build, tests unitarios y de arquitectura, `docker compose config` por perfil, integración y frontend.
+
+Integración, dos variantes (ADR-0017):
+- **Por defecto (`integration`)**: Testcontainers usa el socket Docker del runner. Úsala siempre que el runner tenga Docker (runners hospedados por GitHub, autoalojados normales).
+- **Docker-in-Docker (`integration-dind`)**: se activa con `workflow_dispatch` (`use_dind=true`) o la variable de repositorio `USE_DIND=true`. Para runners sin socket Docker utilizable. El job corre dentro de un contenedor `dotnet/sdk` en la misma red que el servicio `docker:dind` (`DOCKER_HOST=tcp://docker:2375` se exporta dentro de los scripts de los pasos, partiendo de `DIND_HOST`, y `TESTCONTAINERS_HOST_OVERRIDE=docker`). Trampa: `DOCKER_HOST` no puede declararse en ningún `env:` del job, porque el runner ejecuta los pasos con `docker exec` desde el host y le pasa ese `env:` a su propio docker, que no resuelve `docker`; e instala el cliente estático de Docker para `ServerImageSmokeTests`. El paso de espera falla en menos de 60 s si el daemon no responde. Ryuk sigue activo (usa el socket del daemon dind); si fallara, `TESTCONTAINERS_RYUK_DISABLED=true`.
+  - Resultado: la primera versión (`--network host` en el servicio) falló en «Initialize containers» (run 45786335867: GitHub no admite `--network host` en un service container). La versión final (job en un contenedor `mcr.microsoft.com/dotnet/sdk:10.0` en la red del servicio, `DOCKER_HOST` exportado dentro de los scripts) pasó en un runner hospedado de GitHub: run 45790259911 (CI #112, commit fded216), con todos los tests de `tests/Integration`, incluido el humo de la imagen del servidor, en verde contra `docker:dind`, con Ryuk activo, y el job `integration` por defecto omitido.
+
+## Release (issue 0013)
+
+`.github/workflows/release.yml` se dispara al empujar un tag `vX.Y.Z` o `vX.Y.Z-pre` (por ejemplo `v0.1.0`, `v0.2.0-rc.1`). El filtro de tags de GitHub es un glob laxo, así que el primer job valida el tag con `scripts/validate-release-tag.sh` (probado con `scripts/validate-release-tag.test.sh`) y falla si no encaja (`v1.2`, `1.2.3`, `v1.2.3.4`...). Pasos:
+
+1. **CI completo** reutilizando `ci.yml` (`workflow_call`). Si falla, no se publica nada. El job `e2e` solo corre en push a la rama por defecto y en ejecuciones manuales, así que no forma parte de la puerta del release.
+2. **Imagen del servidor** en `ghcr.io/<propietario en minúsculas>/devicecloud-server`, construida con el Dockerfile del Host (`VERSION` y `REVISION` como argumentos). Etiquetas `vX.Y.Z` y `latest` (esta solo si el tag no lleva sufijo de prerelease).
+3. **Binarios del agente PC** autocontenidos para `win-x64` (zip) y `linux-x64` (tar.gz), con `SHA256SUMS`. Instaladores y firma: E6 (0209).
+4. **Release de GitHub** creada al final, con notas generadas a partir de los commits y marcada como prerelease si el tag lleva sufijo. Si GHCR rechaza el push, el job falla con un mensaje claro y no se crea la release.
+
+Permisos: `contents: read` por defecto; `packages: write` solo en la publicación de la imagen y `contents: write` solo en la creación de la release.
+
+**APK de Android**: no se construye aquí. La clave de firma se custodia fuera del repositorio (ADR-0010) y el APK firmado lo añade E7 como asset de la release (hueco marcado en `release.yml`).
+
+`actionlint` (imagen `rhysd/actionlint` fijada) valida `.github/workflows/` en cada CI.
+
+### Probar la release en un fork
+
+Nunca se prueba en este repositorio. En un fork con Actions y paquetes habilitados:
+
+```bash
+git tag v0.1.0-rc.1 && git push <fork> v0.1.0-rc.1
+```
+
+Comprueba que el workflow *Release* pasa, que el paquete `ghcr.io/<tu usuario>/devicecloud-server` tiene las etiquetas `v0.1.0-rc.1` (y no `latest`) y que la release está marcada como prerelease con los dos binarios y `SHA256SUMS`. Después borra la release, el tag y el paquete del fork. Resultado de la prueba: pendiente de la ejecución del usuario.

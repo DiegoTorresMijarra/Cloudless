@@ -1,6 +1,6 @@
 # deploy/
 
-Infraestructura de desarrollo y de spikes con Docker Compose. El contenedor del servidor (`DeviceCloud.Host`) todavía no está aquí: lo añade el issue 0012.
+Infraestructura de desarrollo y de spikes con Docker Compose. Incluye el servicio `devicecloud-server` (`DeviceCloud.Host`, issue 0012), PostgreSQL, el blobstore y el proxy inverso opcional.
 
 ## Preparar `.env`
 
@@ -19,16 +19,29 @@ cp .env.example .env    # cambia los valores de ejemplo; .env está en .gitignor
 | `docker compose --profile seaweedfs up -d` | PostgreSQL + SeaweedFS (S3 en `BLOBSTORE_S3_PORT`, por defecto 9000) |
 | `docker compose --profile rustfs up -d` | PostgreSQL + RustFS (S3 en `BLOBSTORE_S3_PORT`, por defecto 9000) |
 
-Activa **un solo** perfil de blobstore a la vez: los dos publican el mismo puerto S3 y el alias de red `blobstore`, de modo que el adaptador `BlobStore.S3` solo cambia de configuración (ADR-0005). El motor por defecto lo decide el spike S1 (issues 0001 y 0002).
+| `docker compose --profile rustfs --profile proxy up -d` | Lo anterior + Caddy (HTTPS en `PROXY_HTTPS_PORT`) delante del servidor |
+
+El servidor (`devicecloud-server`) arranca siempre, tras esperar a PostgreSQL (`depends_on: service_healthy`). Activa **un solo** perfil de blobstore a la vez: los dos publican el mismo puerto S3 y el alias de red `blobstore`, de modo que el adaptador `BlobStore.S3` solo cambia de configuración (ADR-0005). El motor por defecto lo decide el spike S1 (issues 0001 y 0002).
 
 Para parar: `docker compose --profile seaweedfs down` (o el perfil que uses). Añade `-v` para borrar también los volúmenes de datos.
 
+## Servidor (`devicecloud-server`)
+
+- **Imagen**: `src/Server/DeviceCloud.Host/Dockerfile`, multi-etapa (restore cacheado por `csproj`, imagen final `aspnet` sin SDK), `ARG VERSION` y etiquetas `org.opencontainers.image.*`. Detrás de un proxy que inspecciona TLS: `docker build --build-context extra-ca=<dir con .crt> ...` (por defecto vacío).
+- **Contenedor**: usuario no root (`app`, uid 1654), `read_only: true`, `tmpfs` en `/tmp`, `cap_drop: ALL`, `no-new-privileges`; solo escribe en los volúmenes `staging` (`/var/lib/devicecloud/staging`) y `data` (`/var/lib/devicecloud/data`).
+- **Healthcheck**: la imagen no lleva `curl` ni `wget`; se sondea `/health` con `/dev/tcp` de bash (sin herramientas pesadas).
+- **Publicación**: `SERVER_BIND` (por defecto `127.0.0.1`) y `SERVER_PORT` (8080). Con el perfil `proxy`, deja `SERVER_BIND=127.0.0.1`: solo Caddy es accesible desde fuera. Compose no permite quitar `ports` por perfil, de ahí el enlace a loopback.
+- **`/metrics`**: su puerto **no se publica** en el compose; si lo activas, enlázalo a una interfaz privada (ver Observabilidad).
+- **Cabeceras reenviadas** (`Network__ForwardedHeaders__*`, ADR-0018): apagadas por defecto. Con `NETWORK_FORWARDED_HEADERS_ENABLED=true` solo se aceptan `X-Forwarded-For/Proto` del proxy de confianza (`PROXY_IP`, por defecto `172.28.0.10`, IP fija de Caddy en la subred `INTERNAL_SUBNET`), con `ForwardLimit = 1`. Activadas con `KnownProxies` y `KnownNetworks` vacíos, el Host no arranca y lo explica.
+- **Caddy no deja tickets en ningún log**: `log_skip /api/content/*` quita las peticiones del log de acceso, y un filtro `request>uri` del log por defecto reescribe `/api/content/<ticket>?...` como `/api/content/[redacted]`. El filtro cubre el log de errores (`http.log.error`), que con el servidor caído registra la URI completa y `log_skip` no alcanza. `verify-compose.sh proxy` lo comprueba parando el servidor.
+- **Verificación**: `deploy/verify-compose.sh config|stack|proxy|exclusive|all` (con `EXTRA_CA_DIR` para el caso del proxy TLS). CI ejecuta `config`.
+
 ## Disco externo (`/media`)
 
-El bloque `devicecloud-server` del final de `docker-compose.yml` está **comentado**: monta `EXTERNAL_DISKS_DIR` (por defecto `/media`) del host en `/media` del contenedor con propagación `rslave`, para que los discos USB conectados en caliente aparezcan sin reiniciar (ADR-0019).
+El bloque `/media` del servicio `devicecloud-server` en `docker-compose.yml` está **comentado**: monta `EXTERNAL_DISKS_DIR` (por defecto `/media`) del host en `/media` del contenedor con propagación `rslave`, para que los discos USB conectados en caliente aparezcan sin reiniciar (ADR-0019).
 
 - El montaje es de **lectura y escritura**: el servidor escribe el export en el disco (`DeviceCloud-Export/...`, `.devicecloud/manifest.sqlite`, `.devicecloud/trash/`) y reconoce el disco por el marcador `DeviceCloud-Export/.devicecloud-target.json`.
-- Se activa cuando exista el servicio del servidor (issue 0012) y tras validar el procedimiento en el portátil real (spike S4, issues 0007 y 0008; material en `spikes/s4-usb-docker/`).
+- Se activa (descomentándolo en `devicecloud-server`) tras validar el procedimiento en el portátil real (spike S4, issues 0007 y 0008; material en `spikes/s4-usb-docker/`).
 - Requisito del host: el punto de montaje debe tener propagación `shared` (`findmnt -o TARGET,PROPAGATION /media`).
 
 ## Proxy inverso y tickets de descarga
@@ -36,9 +49,32 @@ El bloque `devicecloud-server` del final de `docker-compose.yml` está **comenta
 La PWA descarga y reproduce el contenido con **tickets de descarga** que van en la ruta de `/api/content/{ticket}` (E5, [storage.md §12.4](../docs/modules/storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga)). Un ticket da acceso de lectura a un contenido mientras vive (de un solo uso para las descargas; hasta 1 h para la vista previa), así que **no debe quedar en ningún log**:
 
 - El servidor ya redacta `/api/content/*` en sus logs y trazas.
-- El proxy inverso del perfil `proxy` (Caddy, issue 0012) **no debe registrar la ruta ni la *query* de las peticiones a `/api/content/*`**: en su configuración de logs, filtrar esas peticiones o reemplazar el campo de la URI (en Caddy, un `log` con el filtro `uri` que sustituya `/api/content/*` por `/api/content/[redacted]`, o `log_skip` para esa ruta). Lo deja configurado 0012 cuando incorpore el perfil.
+- El proxy inverso del perfil `proxy` (Caddy, issue 0012) **no debe registrar la ruta ni la *query* de las peticiones a `/api/content/*`**, ni en el log de acceso ni en el de errores: `log_skip` solo afecta al de acceso, así que hace falta además un filtro del campo `request>uri` en el log por defecto (en Caddy, `format filter` con `request>uri regexp` que sustituya el ticket por `[redacted]`). Está configurado así en `deploy/Caddyfile`.
 - Si usas otro proxy (Nginx, Traefik, el de un router), aplica la misma regla. Es una nota a ADR-0018 (exposición de red), que no se edita.
 
 ## Observabilidad
 
-Cómo activar el exportador OTLP: pendiente del issue 0011, que lo documentará en esta página.
+El Host (`DeviceCloud.Host`) emite trazas (ASP.NET Core y `HttpClient`) y métricas (ASP.NET Core, `HttpClient` y runtime). Todo está **apagado por defecto**: sin configuración no se conecta con ningún colector. Se configura con la sección `Observability` de `appsettings.json` o con variables de entorno (`__` como separador).
+
+| Variable | Por defecto | Efecto |
+|---|---|---|
+| `Observability__Otlp__Enabled` (compose: `OBSERVABILITY_OTLP_ENABLED`) | `false` | Activa el exportador OTLP de trazas y métricas |
+| `Observability__Otlp__Endpoint` (`OBSERVABILITY_OTLP_ENDPOINT`) | `http://localhost:4317` | Colector. Con `HttpProtobuf` se le añade `/v1/traces` y `/v1/metrics` |
+| `Observability__Otlp__Protocol` (`OBSERVABILITY_OTLP_PROTOCOL`) | `Grpc` | `Grpc` o `HttpProtobuf` |
+| `Observability__Metrics__Prometheus__Enabled` (`OBSERVABILITY_PROMETHEUS_ENABLED`) | `false` | Activa `/metrics` (formato Prometheus) |
+| `Observability__Metrics__Prometheus__Port` (`OBSERVABILITY_PROMETHEUS_PORT`) | `9464` | Puerto local que sirve `/metrics` |
+
+Con el compose, las variables van en `deploy/.env` con los nombres `OBSERVABILITY_*` (la columna entre paréntesis): el compose las traduce a `Observability__*` en el contenedor. Las líneas `Observability__...` escritas directamente en `.env` **no** llegan al contenedor. El Host no arranca si el puerto de Prometheus coincide con uno de `ASPNETCORE_URLS` que no sea de loopback (o con el 5000 sin `ASPNETCORE_URLS`).
+
+Ejemplo con un colector OTLP en la propia máquina (en el servicio del servidor del compose):
+
+```yaml
+environment:
+  Observability__Otlp__Enabled: "true"
+  Observability__Otlp__Endpoint: "http://otel-collector:4317"
+```
+
+- **`/metrics` nunca sale por el puerto público** (ADR-0018). Si lo activas, el Host solo lo sirve en `Observability__Metrics__Prometheus__Port` y en ese puerto no sirve nada más. Debes enlazar ese puerto a una interfaz privada: añádelo a `ASPNETCORE_URLS` (por ejemplo `http://+:8080;http://127.0.0.1:9464`) y publícalo en el compose solo hacia `127.0.0.1` o la interfaz VPN.
+- El exportador de consola solo se usa con `ASPNETCORE_ENVIRONMENT=Development`. En producción los logs salen en JSON (una línea por entrada, con `traceId`).
+- Logs y trazas pasan por un componente de redacción: los secretos con prefijo `dc_ak_`, `dc_ai_`, `dc_rp_` y `dc_cs_` se registran como `dc_xx_[REDACTED]`, las URL de las llamadas salientes se reducen a `esquema://host:puerto` y `/api/content/{ticket}` se registra con su plantilla.
+- `/health` es la comprobación de vida; `/health/ready` ejecuta las comprobaciones de disponibilidad que registren los módulos y responde 503 con los nombres de las que fallan.

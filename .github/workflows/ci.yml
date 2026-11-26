@@ -115,7 +115,9 @@ jobs:
   # Enabled with workflow_dispatch (use_dind=true) or the repository variable USE_DIND=true.
   # `--network host` is not allowed on a service container (GitHub attaches it to a user-defined network), so the job
   # itself runs in a container on that network: the daemon is `docker:2375` and the ports Testcontainers publishes
-  # inside dind are reached as `docker:<port>` (TESTCONTAINERS_HOST_OVERRIDE). Ryuk stays enabled: it mounts the
+  # inside dind are reached as `docker:<port>` (TESTCONTAINERS_HOST_OVERRIDE). DOCKER_HOST and
+  # TESTCONTAINERS_HOST_OVERRIDE are step-level env on purpose: a job-level env is also read by the runner on the host
+  # (it would resolve `docker` there and break actions/checkout). Ryuk stays enabled: it mounts the
   # socket of the dind daemon, not the runner's; if it ever fails set TESTCONTAINERS_RYUK_DISABLED=true.
   # Result on a hosted runner: pending the manual run (see README).
   integration-dind:
@@ -130,9 +132,6 @@ jobs:
         options: --privileged
         env:
           DOCKER_TLS_CERTDIR: ""
-    env:
-      DOCKER_HOST: tcp://docker:2375
-      TESTCONTAINERS_HOST_OVERRIDE: docker
     steps:
       - uses: actions/checkout@v4
       - name: Wait for the Docker daemon (fails in under 60 s with a clear message)
@@ -146,12 +145,17 @@ jobs:
             exit 1
           fi
       - name: Install the Docker CLI (static client only, needed by ServerImageSmokeTests)
+        env:
+          DOCKER_HOST: tcp://docker:2375
         run: |
           command -v curl >/dev/null || { apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates; }
           curl -fsSL https://download.docker.com/linux/static/stable/x86_64/docker-27.5.1.tgz \
             | tar -xz --strip-components=1 -C /usr/local/bin docker/docker
           docker version
       - name: Integration tests (Testcontainers, DinD)
+        env:
+          DOCKER_HOST: tcp://docker:2375
+          TESTCONTAINERS_HOST_OVERRIDE: docker
         run: dotnet test tests/Integration -c Release --logger "trx;LogFileName=integration.trx"
       - uses: actions/upload-artifact@v4
         if: always()

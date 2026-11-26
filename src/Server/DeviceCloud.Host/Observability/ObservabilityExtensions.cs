@@ -93,6 +93,7 @@ public static class ObservabilityExtensions
         if (options.Metrics.Prometheus.Enabled)
         {
             var port = options.Metrics.Prometheus.Port;
+            ValidateMetricsPort(port, app.Configuration["urls"]);
             // The metrics port serves nothing but /metrics; the public port never serves /metrics.
             app.Use(async (context, next) =>
             {
@@ -109,6 +110,39 @@ public static class ObservabilityExtensions
         app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
         app.MapHealthChecks("/health/ready", new HealthCheckOptions { ResponseWriter = WriteReadiness });
         return app;
+    }
+
+    /// <summary>
+    /// The metrics port must not be one the public API listens on. Whether a given port is "public" cannot be known from the
+    /// address list alone, so the rule is: the port may appear in ASPNETCORE_URLS only bound to a loopback address, and it
+    /// must not be Kestrel's default API port (5000) when no URLs are configured.
+    /// </summary>
+    internal static void ValidateMetricsPort(int port, string? urls)
+    {
+        if (port is < 1 or > 65535)
+            throw new InvalidOperationException($"Observability:Metrics:Prometheus:Port {port} is not a valid port.");
+        if (string.IsNullOrWhiteSpace(urls))
+        {
+            if (port == 5000)
+                throw new InvalidOperationException("Observability:Metrics:Prometheus:Port is 5000, the default port of the public API.");
+            return;
+        }
+
+        foreach (var entry in urls.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var scheme = entry.IndexOf("://", StringComparison.Ordinal);
+            var hostAndPort = (scheme >= 0 ? entry[(scheme + 3)..] : entry).TrimEnd('/');
+            var colon = hostAndPort.LastIndexOf(':');
+            if (colon < 0 || !int.TryParse(hostAndPort[(colon + 1)..], out var listenPort) || listenPort != port)
+                continue;
+            var host = hostAndPort[..colon].Trim('[', ']');
+            var loopback = host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                || (System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip));
+            if (!loopback)
+                throw new InvalidOperationException(
+                    $"Observability:Metrics:Prometheus:Port {port} is also listed in ASPNETCORE_URLS ('{entry}') on a non-loopback address, where the public API would listen. " +
+                    "Use a different port or bind the metrics port to a private interface (for example http://127.0.0.1:9464).");
+        }
     }
 
     private static ObservabilityOptions ReadOptions(IConfiguration configuration) =>

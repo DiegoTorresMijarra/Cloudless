@@ -75,6 +75,22 @@ jobs:
       - name: actionlint on .github/workflows
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12
 
+  # Fast unit tests of the E2E support code (issue 0014): no stack, no browser.
+  e2e-unit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tests/E2E
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/E2E/package-lock.json
+      - run: npm ci
+      - run: npm run test:unit
+
   # Release tooling (issue 0013): tag validation logic and a self-contained publish of the PC agent for both release RIDs.
   release-checks:
     runs-on: ubuntu-latest
@@ -153,8 +169,10 @@ jobs:
         run: |
           export DOCKER_HOST="$DIND_HOST"
           command -v curl >/dev/null || { apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates; }
-          curl -fsSL https://download.docker.com/linux/static/stable/x86_64/docker-27.5.1.tgz \
-            | tar -xz --strip-components=1 -C /usr/local/bin docker/docker
+          # download.docker.com publishes no .sha256: this hash was computed over the tgz downloaded from that host (TLS).
+          curl -fsSL -o /tmp/docker.tgz https://download.docker.com/linux/static/stable/x86_64/docker-27.5.1.tgz
+          echo "4f798b3ee1e0140eab5bf30b0edc4e84f4cdb53255a429dc3bbae9524845d640  /tmp/docker.tgz" | sha256sum -c -
+          tar -xzf /tmp/docker.tgz --strip-components=1 -C /usr/local/bin docker/docker
           docker version
       - name: Integration tests (Testcontainers, DinD)
         run: |

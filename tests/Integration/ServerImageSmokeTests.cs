@@ -6,15 +6,16 @@ using Xunit;
 namespace DeviceCloud.Integration.Tests;
 
 /// <summary>
-/// Issue 0012 smoke test: builds the server image from its Dockerfile, starts it like the compose service does
-/// (read-only root file system, tmpfs for /tmp) and checks /health, the non-root user and the read-only file system.
+/// One image build and one container for all the smoke tests (shared through IClassFixture): the image is built from
+/// the server Dockerfile and started like the compose service does (read-only root file system, tmpfs for /tmp).
 /// The image is built with the docker CLI because BuildKit named contexts are not available through the Docker API.
 /// Behind a TLS-inspecting proxy set EXTRA_CA_DIR to a directory with the proxy CA (*.crt).
 /// </summary>
-public sealed class ServerImageSmokeTests : IAsyncLifetime
+public sealed class ServerImageFixture : IAsyncLifetime
 {
-    private const string Image = "devicecloud-server:smoke-test";
-    private IContainer? _container;
+    public const string Image = "devicecloud-server:smoke-test";
+
+    public IContainer Container { get; private set; } = null!;
 
     public async Task InitializeAsync()
     {
@@ -32,50 +33,19 @@ public sealed class ServerImageSmokeTests : IAsyncLifetime
         await process.WaitForExitAsync();
         Assert.True(process.ExitCode == 0, "docker build failed: " + await stderr);
 
-        _container = new ContainerBuilder(Image)
+        Container = new ContainerBuilder(Image)
             .WithPortBinding(8080, true)
             .WithCreateParameterModifier(p => p.HostConfig!.ReadonlyRootfs = true)
             .WithTmpfsMount("/tmp")
             .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(8080).ForPath("/health")))
             .Build();
-        await _container.StartAsync();
+        await Container.StartAsync();
     }
 
     public async Task DisposeAsync()
     {
-        if (_container is not null)
-            await _container.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task Health_answers_200_from_the_built_image()
-    {
-        using var http = new HttpClient();
-        var response = await http.GetAsync($"http://{_container!.Hostname}:{_container.GetMappedPublicPort(8080)}/health");
-        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Runs_as_non_root_and_cannot_write_outside_the_volumes()
-    {
-        var uid = await _container!.ExecAsync(["id", "-u"]);
-        Assert.NotEqual("0", uid.Stdout.Trim());
-
-        var writeApp = await _container.ExecAsync(["touch", "/app/should-fail"]);
-        Assert.NotEqual(0, writeApp.ExitCode);
-
-        var writeTmp = await _container.ExecAsync(["touch", "/tmp/ok"]);
-        Assert.Equal(0, writeTmp.ExitCode);
-    }
-
-    [Fact]
-    public void Image_carries_the_OCI_labels()
-    {
-        var psi = new ProcessStartInfo("docker", $"inspect -f \"{{{{index .Config.Labels \\\"org.opencontainers.image.version\\\"}}}}\" {Image}")
-        { RedirectStandardOutput = true };
-        using var p = Process.Start(psi)!;
-        Assert.Equal("0.0.0-smoke", p.StandardOutput.ReadToEnd().Trim());
-        p.WaitForExit();
+        if (Container is not null)
+            await Container.DisposeAsync();
     }
 
     private static string FindRepoRoot()
@@ -84,5 +54,42 @@ public sealed class ServerImageSmokeTests : IAsyncLifetime
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "DeviceCloud.slnx")))
             dir = dir.Parent;
         return dir?.FullName ?? throw new InvalidOperationException("DeviceCloud.slnx not found");
+    }
+}
+
+/// <summary>Issue 0012 smoke test of the built server image.</summary>
+public sealed class ServerImageSmokeTests(ServerImageFixture fixture) : IClassFixture<ServerImageFixture>
+{
+    private IContainer Container => fixture.Container;
+
+    [Fact]
+    public async Task Health_answers_200_from_the_built_image()
+    {
+        using var http = new HttpClient();
+        var response = await http.GetAsync($"http://{Container.Hostname}:{Container.GetMappedPublicPort(8080)}/health");
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Runs_as_non_root_and_cannot_write_outside_the_volumes()
+    {
+        var uid = await Container.ExecAsync(["id", "-u"]);
+        Assert.NotEqual("0", uid.Stdout.Trim());
+
+        var writeApp = await Container.ExecAsync(["touch", "/app/should-fail"]);
+        Assert.NotEqual(0, writeApp.ExitCode);
+
+        var writeTmp = await Container.ExecAsync(["touch", "/tmp/ok"]);
+        Assert.Equal(0, writeTmp.ExitCode);
+    }
+
+    [Fact]
+    public void Image_carries_the_OCI_labels()
+    {
+        var psi = new ProcessStartInfo("docker", $"inspect -f \"{{{{index .Config.Labels \\\"org.opencontainers.image.version\\\"}}}}\" {ServerImageFixture.Image}")
+        { RedirectStandardOutput = true };
+        using var p = Process.Start(psi)!;
+        Assert.Equal("0.0.0-smoke", p.StandardOutput.ReadToEnd().Trim());
+        p.WaitForExit();
     }
 }

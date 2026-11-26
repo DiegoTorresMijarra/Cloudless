@@ -65,7 +65,7 @@ jobs:
 
   # Publishes the server image. Write permissions only here and in the release job.
   publish-image:
-    needs: [validate-tag, ci]
+    needs: [validate-tag, ci, agent-binaries]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -106,8 +106,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
       - name: Explain a failed push
         if: ${{ failure() && steps.push.outcome == 'failure' }}
+        env:
+          IMAGE_NAME: ${{ steps.image.outputs.name }}
         run: |
-          echo "::error::Could not build or push ${{ steps.image.outputs.name }}. If the log shows 'denied' or 'unauthorized', the GITHUB_TOKEN cannot write packages: check the repository's Actions workflow permissions and the package's access settings in GHCR. No release was created."
+          echo "::error::Could not build or push ${IMAGE_NAME}. If the log shows 'denied' or 'unauthorized', the GITHUB_TOKEN cannot write packages: check the repository's Actions workflow permissions and the package's access settings in GHCR. No release was created."
           exit 1
 
   # Created last, so a failed image push never leaves a half-published release.

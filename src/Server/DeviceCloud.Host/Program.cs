@@ -6,6 +6,7 @@ builder.AddDeviceCloudObservability();
 
 var app = builder.Build();
 app.UseDeviceCloudForwardedHeaders(); // first: everything after sees the real client address
+app.UseRouting(); // explicit, so routing runs after the forwarded scheme/address are applied
 app.UseDeviceCloudObservability();
 
 app.Run();

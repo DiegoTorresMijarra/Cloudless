@@ -10,6 +10,7 @@ using Xunit;
 namespace DeviceCloud.Integration.Tests;
 
 /// <summary>Issue 0012 / Q35: ForwardedHeaders off by default; only trusted proxies are honoured; ForwardLimit = 1.</summary>
+[Collection("ObservabilityEnvironment")] // some tests set environment variables
 public class ForwardedHeadersTests
 {
     /// <summary>Sets the connection's remote address from X-Test-Remote (TestServer has none) before the Host pipeline,
@@ -101,6 +102,46 @@ public class ForwardedHeadersTests
         var message = string.Join(" | ", Chain(ex).Select(e => e.Message));
         Assert.Contains("KnownProxies", message);
         Assert.Contains("trusted proxies", message);
+    }
+
+    private static string StartupFailure(Dictionary<string, string?> config)
+    {
+        using var f = Factory(config);
+        var ex = Assert.ThrowsAny<Exception>(() => f.CreateClient());
+        return string.Join(" | ", Chain(ex).Select(e => e.Message));
+    }
+
+    [Fact]
+    public void The_implicit_ASPNETCORE_FORWARDEDHEADERS_ENABLED_switch_does_not_start()
+    {
+        using var env = new EnvScope(new() { ["ASPNETCORE_FORWARDEDHEADERS_ENABLED"] = "true" });
+        var message = StartupFailure(new());
+        Assert.Contains("ASPNETCORE_FORWARDEDHEADERS_ENABLED", message);
+        Assert.Contains("Network__ForwardedHeaders__", message);
+    }
+
+    [Theory]
+    [InlineData("172.28.0")]
+    [InlineData("172.28.0.256")]
+    [InlineData("not-an-ip")]
+    [InlineData("172.28.0.10/24")]
+    public void Malformed_known_proxy_does_not_start(string proxy)
+    {
+        var message = StartupFailure(new() { ["Network:ForwardedHeaders:KnownProxies:0"] = proxy });
+        Assert.Contains("KnownProxies", message);
+        Assert.Contains(proxy, message);
+    }
+
+    [Theory]
+    [InlineData("172.28.0.0")]
+    [InlineData("172.28.0.0/33")]
+    [InlineData("172.28.0/24")]
+    [InlineData("abc/24")]
+    public void Malformed_known_network_does_not_start(string network)
+    {
+        var message = StartupFailure(new() { ["Network:ForwardedHeaders:KnownNetworks:0"] = network });
+        Assert.Contains("KnownNetworks", message);
+        Assert.Contains("CIDR", message);
     }
 
     private static IEnumerable<Exception> Chain(Exception? e)

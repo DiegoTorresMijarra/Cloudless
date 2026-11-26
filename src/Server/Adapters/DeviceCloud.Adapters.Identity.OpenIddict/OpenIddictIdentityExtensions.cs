@@ -87,6 +87,8 @@ public static class OpenIddictIdentityExtensions
                 o.Configure(options => options.CodeChallengeMethods.Remove(OpenIddictConstants.CodeChallengeMethods.Plain)); // S256 only
                 o.RegisterScopes(OpenIddictConstants.Scopes.OpenId, OpenIddictConstants.Scopes.Profile, OpenIddictConstants.Scopes.OfflineAccess, FirstPartyClients.ApiScope);
 
+                o.AddEventHandler(BurnCodeOnWrongVerifier.Descriptor);
+
                 // Signing and encryption keys come from ConfigureOpenIddictServer (persisted, protected with Data Protection).
                 o.UseAspNetCore()
                     .EnableAuthorizationEndpointPassthrough()

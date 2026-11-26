@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
@@ -56,6 +57,14 @@ public static class IdentityModule
         services.TryAddSingleton<IInstallationCodeOutput, ConsoleInstallationCodeOutput>();
         services.AddScoped<GetSetupStatus>();
         services.AddScoped<CompleteSetup>();
+
+        // Login and sessions (issue 0023). TimeProvider and IAuditLog come from the Host and the Audit module.
+        services.AddScoped<AuthenticatePassword>();
+        services.AddScoped<ValidateSession>();
+        services.AddScoped<SignInWithPassword>();
+        services.AddScoped<GetCurrentUser>();
+        services.AddScoped<CheckInteractiveSession>();
+        services.AddScoped<IIdentityGrantService, IdentityGrantService>();
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IInstallationRepository, InstallationRepository>();

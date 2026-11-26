@@ -122,7 +122,7 @@ public sealed class OpenIddictServerTests(IdentityDatabaseFixture fixture) : ICl
         var response = await host.Client().GetAsync(AuthorizeUrl());
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/login", response.Headers.Location!.OriginalString);
+        Assert.StartsWith("/login?request=", response.Headers.Location!.OriginalString);
     }
 
     // Escenario: redirect_uri no registrada

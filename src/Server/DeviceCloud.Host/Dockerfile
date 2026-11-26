@@ -1,14 +1,52 @@
 # Build context: repository root.
-#   docker build -f src/Server/DeviceCloud.Host/Dockerfile -t devicecloud-server .
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
-WORKDIR /repo
-COPY global.json Directory.Build.props Directory.Packages.props DeviceCloud.slnx ./
-COPY src ./src
-RUN dotnet publish src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj -c Release -o /app/publish
+#   docker build -f src/Server/DeviceCloud.Host/Dockerfile --build-arg VERSION=0.1.0 -t devicecloud-server .
 
+# Optional extra CA certificates (*.crt) for builds behind a TLS-inspecting proxy. Empty by default; supply a directory with
+#   docker build --build-context extra-ca=<dir with .crt files> ...
+FROM scratch AS extra-ca
+
+# Stage 1: only the project files (csproj), so the restore layer is cached until a csproj or a package version changes.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS project-files
+WORKDIR /repo
+COPY src ./src
+RUN find src -type f ! -name '*.csproj' -delete
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ARG VERSION=0.0.0-dev
+WORKDIR /repo
+COPY --from=extra-ca / /usr/local/share/ca-certificates/extra/
+RUN update-ca-certificates
+COPY global.json Directory.Build.props Directory.Packages.props ./
+COPY --from=project-files /repo/src ./src
+RUN dotnet restore src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj
+COPY src ./src
+RUN dotnet publish src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj -c Release --no-restore \
+    -p:Version=${VERSION} -p:UseAppHost=false -o /app/publish
+
+# Final image: ASP.NET runtime only (no SDK), non-root user "app" (uid 1654) that ships with the base image.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+ARG VERSION=0.0.0-dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="Device Cloud server" \
+      org.opencontainers.image.description="Self-hosted Device Cloud server (DeviceCloud.Host)" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.source="https://github.com/diegotorresmijarra/cloudless" \
+      org.opencontainers.image.licenses="NOASSERTION"
 WORKDIR /app
-ENV ASPNETCORE_URLS=http://+:8080
-EXPOSE 8080
+ENV ASPNETCORE_URLS=http://+:8080 \
+    ASPNETCORE_ENVIRONMENT=Production \
+    DOTNET_gcServer=0 \
+    DOTNET_EnableDiagnostics=0 \
+    Upload__StagingPath=/var/lib/devicecloud/staging \
+    Storage__DataPath=/var/lib/devicecloud/data
+# Writable locations (named volumes in compose): staging for tus uploads and data. They inherit this ownership.
+RUN mkdir -p /var/lib/devicecloud/staging /var/lib/devicecloud/data \
+    && chown -R app:app /var/lib/devicecloud
 COPY --from=build /app/publish .
+USER app
+EXPOSE 8080
+# No curl/wget in the image: probe /health with bash's /dev/tcp.
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=5 \
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
 ENTRYPOINT ["dotnet", "DeviceCloud.Host.dll"]

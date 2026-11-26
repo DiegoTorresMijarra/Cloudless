@@ -36,6 +36,16 @@ Para parar: `docker compose --profile seaweedfs down` (o el perfil que uses). A�
 - **Caddy no deja tickets en ningún log**: `log_skip /api/content/*` quita las peticiones del log de acceso, y un filtro `request>uri` del log por defecto reescribe `/api/content/<ticket>?...` como `/api/content/[redacted]`. El filtro cubre el log de errores (`http.log.error`), que con el servidor caído registra la URI completa y `log_skip` no alcanza. `verify-compose.sh proxy` lo comprueba parando el servidor.
 - **Verificación**: `deploy/verify-compose.sh config|stack|proxy|exclusive|all` (con `EXTRA_CA_DIR` para el caso del proxy TLS). CI ejecuta `config`.
 
+## Primer arranque: código de instalación
+
+Mientras no exista ningún usuario, el servidor imprime en su salida estándar un **código de instalación** de un solo uso (`XXXX-XXXX-XXXX`) y el asistente de la PWA lo exige para crear el superadmin. Léelo con:
+
+```bash
+docker compose logs devicecloud-server | grep -A1 "Installation code"
+```
+
+El código vive solo en memoria: cada reinicio mientras el primer arranque siga pendiente genera uno nuevo (lee el último) y deja de valer en cuanto se completa el asistente. No se escribe en los logs exportados por OpenTelemetry. Completa el asistente desde la red local **antes** de exponer el servidor a Internet (ADR-0018); `POST /api/setup` tiene límite de peticiones por dirección (`Identity__RateLimitPerMinute`, 10 por defecto).
+
 ## Ajustes de Identity
 
 El servidor lee la sección `Identity` de la configuración (variables de entorno `Identity__<Ajuste>`; las listas con índice, `Identity__PublicUrls__0`). Se validan al arrancar: un valor fuera de rango o una URL pública ausente o no absoluta impide arrancar el servidor, con un mensaje que nombra el ajuste (`Identity:<Ajuste>`) y el rango admitido. Las duraciones se escriben como `hh:mm:ss` o `d.hh:mm:ss`.

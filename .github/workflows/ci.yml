@@ -10,6 +10,14 @@ on:
         description: "Run integration tests against a docker:dind service instead of the runner's Docker socket"
         type: boolean
         default: false
+  # Reused by release.yml (issue 0013): a release is published only if this whole workflow passes.
+  workflow_call:
+    inputs:
+      use_dind:
+        description: "Run integration tests against a docker:dind service instead of the runner's Docker socket"
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -58,6 +66,31 @@ jobs:
       - uses: actions/checkout@v4
       - name: docker compose config for every profile (rustfs, seaweedfs, proxy) and missing-variable check
         run: deploy/verify-compose.sh config
+
+  # Workflow lint (issue 0013). Pinned image version.
+  actionlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: actionlint on .github/workflows
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12
+
+  # Release tooling (issue 0013): tag validation logic and a self-contained publish of the PC agent for both release RIDs.
+  release-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Release tag validation tests
+        run: scripts/validate-release-tag.test.sh
+      - name: Publish the PC agent (win-x64, linux-x64)
+        run: |
+          for rid in win-x64 linux-x64; do
+            dotnet publish src/Agents/DeviceCloud.Agent.Pc/DeviceCloud.Agent.Pc.csproj -c Release -r "$rid" \
+              --self-contained true -p:Version=0.0.0-ci -o "artifacts/$rid"
+          done
 
   # Integration mode: the DinD variant is chosen by workflow_dispatch (use_dind) or the repository variable USE_DIND.
   # Default: Testcontainers uses the Docker socket of the runner.

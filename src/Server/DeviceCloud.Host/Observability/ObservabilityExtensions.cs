@@ -50,8 +50,8 @@ public static class ObservabilityExtensions
 
         // Logs: JSON on the .NET console provider in production; never the full URI of IHttpClientFactory calls.
         builder.Logging.AddConsoleFormatter<RedactingJsonConsoleFormatter, ConsoleFormatterOptions>();
-        if (!development)
-            builder.Logging.AddConsole(o => o.FormatterName = RedactingJsonConsoleFormatter.FormatterName);
+        // Same redacting JSON formatter in every environment (also Development): no log line skips the Redactor.
+        builder.Logging.AddConsole(o => o.FormatterName = RedactingJsonConsoleFormatter.FormatterName);
         builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.None);
 
         var otel = builder.Services.AddOpenTelemetry()
@@ -61,7 +61,8 @@ public static class ObservabilityExtensions
 
         otel.WithTracing(t =>
         {
-            t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation();
+            // RecordException stays off: span events cannot be rewritten by the redacting processor.
+            t.AddAspNetCoreInstrumentation(o => o.RecordException = false).AddHttpClientInstrumentation(o => o.RecordException = false);
             t.AddProcessor(new RedactingActivityProcessor()); // before every exporter
             if (development)
                 t.AddConsoleExporter();

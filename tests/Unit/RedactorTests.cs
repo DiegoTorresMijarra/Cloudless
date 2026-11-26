@@ -72,6 +72,20 @@ public class RedactorTests
     }
 
     [Fact]
+    public void Activity_processor_redacts_the_status_description()
+    {
+        using var source = new ActivitySource("test-status");
+        using var listener = Listen(source);
+        using var activity = source.StartActivity("op")!;
+        activity.SetStatus(ActivityStatusCode.Error, "failed with dc_rp_XyZ789");
+
+        new RedactingActivityProcessor().OnEnd(activity);
+
+        Assert.Equal(ActivityStatusCode.Error, activity.Status);
+        Assert.Equal("failed with dc_rp_[REDACTED]", activity.StatusDescription);
+    }
+
+    [Fact]
     public void Json_log_formatter_redacts_message_fields_and_exception_and_adds_trace_id()
     {
         var formatter = new RedactingJsonConsoleFormatter();

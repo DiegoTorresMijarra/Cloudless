@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
+using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using Xunit;
 
@@ -253,7 +254,18 @@ public class ObservabilityTests
             await using (var f = Factory())
             {
                 await f.CreateClient().GetAsync("/health");
-            } // disposing the host flushes the exporters
+                await Task.Delay(200);
+                f.Services.GetRequiredService<TracerProvider>().ForceFlush(10_000);
+                f.Services.GetRequiredService<MeterProvider>().ForceFlush(10_000);
+            }
+
+            for (var i = 0; i < 50; i++)
+            {
+                lock (paths)
+                    if (paths.Contains("/v1/traces") && paths.Contains("/v1/metrics"))
+                        break;
+                await Task.Delay(100);
+            }
 
             lock (paths)
             {
@@ -284,6 +296,31 @@ public class ObservabilityTests
         finally
         {
             await collector.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Console_logs_in_Development_are_redacted()
+    {
+        var original = Console.Out;
+        var captured = new StringWriter();
+        Console.SetOut(captured);
+        try
+        {
+            await using (var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseEnvironment("Development")))
+            {
+                var logger = f.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Test");
+                logger.LogWarning("leaked key dc_ai_x and dc_rp_y");
+            } // disposing the host drains the console logger queue
+
+            var output = captured.ToString();
+            Assert.Contains("dc_ai_[REDACTED]", output);
+            Assert.DoesNotContain("dc_ai_x", output);
+            Assert.DoesNotContain("dc_rp_y", output);
+        }
+        finally
+        {
+            Console.SetOut(original);
         }
     }
 }

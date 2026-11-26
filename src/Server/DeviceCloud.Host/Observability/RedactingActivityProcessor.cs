@@ -37,5 +37,10 @@ public sealed class RedactingActivityProcessor : BaseProcessor<Activity>
         }
 
         data.DisplayName = Redactor.RedactText(data.DisplayName)!;
+
+        // Status description may carry an exception message. Span events (exception.message) cannot be rewritten:
+        // System.Diagnostics.Activity exposes no way to remove or replace an ActivityEvent, so RecordException is kept off.
+        if (data.StatusDescription is { } description && Redactor.RedactText(description) is { } redactedDescription && redactedDescription != description)
+            data.SetStatus(data.Status, redactedDescription);
     }
 }

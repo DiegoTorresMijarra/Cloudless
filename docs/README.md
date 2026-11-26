@@ -69,7 +69,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | `src/Shared/` | `DeviceCloud.Contracts` y `DeviceCloud.Client` |
 | `src/Agents/DeviceCloud.Agent.Pc` | Worker Service sin lógica (Windows y Linux) |
 | `src/Web/devicecloud-pwa` | PWA Angular vacía con service worker (sin Capacitor) |
-| `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contracts` y `E2E` solo README |
+| `tests/` | `Architecture.Tests` (ArchUnitNET), `Unit`, `Integration` (Testcontainers); `Contract.Tests` (suites de contrato; IBlobStore desde S1) y `E2E` (solo README) |
 | `deploy/` | `docker-compose.yml` (PostgreSQL + perfiles `seaweedfs` y `rustfs`), `.env.example` y [README](../deploy/README.md) de uso |
 | `spikes/` | Material de preparación de S3 (Android) y S4 (disco USB en Docker) |
 | `issues/` | Backlog: [spikes S1-S5, E0, E1, E2, E3, E4, E5, E6, E7, E8, E9, E10 y E11](../issues/README.md) |

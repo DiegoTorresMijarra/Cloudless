@@ -121,6 +121,8 @@ jobs:
           global-json-file: global.json
       - name: Integration tests (Testcontainers, runner socket)
         run: dotnet test tests/Integration -c Release --logger "trx;LogFileName=integration.trx"
+      - name: Contract tests (IBlobStore with FileSystem, SeaweedFS and RustFS via Testcontainers, runner socket)
+        run: dotnet test tests/Contracts -c Release --logger "trx;LogFileName=contracts.trx"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -178,6 +180,10 @@ jobs:
         run: |
           export DOCKER_HOST="$DIND_HOST"
           dotnet test tests/Integration -c Release --logger "trx;LogFileName=integration.trx"
+      - name: Contract tests (IBlobStore, Testcontainers, DinD)
+        run: |
+          export DOCKER_HOST="$DIND_HOST"
+          dotnet test tests/Contracts -c Release --logger "trx;LogFileName=contracts.trx"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

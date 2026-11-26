@@ -375,6 +375,7 @@ interface IBlobStore {
 - Clave física `blobs/{hash[0..2]}/{hash[2..4]}/{hash}`; un único contenedor del motor S3, `devicecloud-blobs` (arquitectura §3; `S3.Bucket` en la configuración), que no es un Espacio ni lo ve el usuario.
 - Semántica de "no encontrado" y de borrado idempotente: la propuesta P1/P2 del issue 0001 (`BlobNotFoundException` en `OpenReadAsync`, `DeleteAsync` idempotente, `ListAsync` sin paginación), que se mantiene hasta que S1 concluya (decisión del usuario en [Q46](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta con esa condición). Si S1 cambia el puerto, se registra en un ADR nuevo que complemente a ADR-0005 y se ajustan 0046, 0057 y 0063.
 - `PutAsync` es idempotente por hash: volver a subir el mismo contenido no es un error.
+- Tipos implementados por S1 (issue 0001) en `DeviceCloud.Storage.Application`: `BlobHash` (SHA-256 en 64 hexadecimales en minúsculas, `ToObjectKey()` da la clave física), `ByteRange(Offset, Length)` (un rango que pasa del final se recorta al final) y `BlobNotFoundException`. Adaptadores: `FileSystemBlobStore` (referencia) y `S3BlobStore` (perfiles `SeaweedFs` y `RustFs`; `EnsureBucketAsync` es del adaptador, no del puerto). La suite de contrato está en `tests/Contracts` (`IBlobStoreContractTests`).
 - Las miniaturas se guardan como Blobs en el mismo almacén (CAS), referenciadas por `Thumbnail.ThumbBlobHash`.
 
 ### 3.3 Fachadas públicas (`DeviceCloud.Storage.Contracts`)

@@ -91,6 +91,12 @@ public sealed class S3EngineContainer : IAsyncDisposable
         await WaitReadyAsync(readyTimeout ?? TimeSpan.FromSeconds(90), ct);
     }
 
+    public async Task<string> LogsAsync()
+    {
+        var (stdout, stderr) = await _container.GetLogsAsync();
+        return stdout + "\n" + stderr;
+    }
+
     public S3BlobStoreOptions Options(string bucket) => new()
     {
         Profile = Spec.Profile,
@@ -144,6 +150,12 @@ public sealed class S3EngineContainer : IAsyncDisposable
         Exception? last = null;
         while (!deadline.IsCancellationRequested)
         {
+            if (_container.State == TestcontainersStates.Exited)
+            {
+                var (_, exitedLogs) = await _container.GetLogsAsync(ct: CancellationToken.None);
+                throw new InvalidOperationException($"The container of {Spec.Name} exited before its S3 API was ready. Logs: {Tail(exitedLogs)}");
+            }
+
             try
             {
                 using var probe = new S3BlobStore(Options("probe"));
@@ -169,7 +181,7 @@ public sealed class S3EngineContainer : IAsyncDisposable
         throw new TimeoutException($"The S3 API of {Spec.Name} did not answer within {timeout.TotalSeconds:0} s. Last error: {last?.Message}. Logs: {Tail(logs)}");
     }
 
-    private static string Tail(string text) => text.Length <= 1500 ? text : text[^1500..];
+    private static string Tail(string text) => text.Length <= 600 ? text : text[^600..];
 }
 
 /// <summary>The engine did not start or its S3 API never became ready: the engine is "not evaluated" (issue 0001).</summary>

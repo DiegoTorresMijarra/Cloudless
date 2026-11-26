@@ -69,4 +69,9 @@ Imagen suelta, desde la raíz del repositorio: `docker build -f src/Server/Devic
 
 ## CI
 
-`.github/workflows/ci.yml`: build, tests unitarios y de arquitectura, `docker compose config` por perfil, integración (socket del runner; variante Docker-in-Docker activable con `workflow_dispatch` o la variable de repositorio `USE_DIND=true`) y frontend.
+`.github/workflows/ci.yml`: build, tests unitarios y de arquitectura, `docker compose config` por perfil, integración y frontend.
+
+Integración, dos variantes (ADR-0017):
+- **Por defecto (`integration`)**: Testcontainers usa el socket Docker del runner. Úsala siempre que el runner tenga Docker (runners hospedados por GitHub, autoalojados normales).
+- **Docker-in-Docker (`integration-dind`)**: se activa con `workflow_dispatch` (`use_dind=true`) o la variable de repositorio `USE_DIND=true`. Para runners sin socket Docker utilizable. El job corre dentro de un contenedor `dotnet/sdk` en la misma red que el servicio `docker:dind` (`DOCKER_HOST=tcp://docker:2375`, `TESTCONTAINERS_HOST_OVERRIDE=docker`) e instala el cliente estático de Docker para `ServerImageSmokeTests`. El paso de espera falla en menos de 60 s si el daemon no responde. Ryuk sigue activo (usa el socket del daemon dind); si fallara, `TESTCONTAINERS_RYUK_DISABLED=true`.
+  - Resultado: la primera versión (`--network host` en el servicio) falló en «Initialize containers» (run 45786335867: GitHub no admite `--network host` en un service container). La versión con el job en un contenedor está **pendiente de la ejecución del PM**.

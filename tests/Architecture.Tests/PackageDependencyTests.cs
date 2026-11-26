@@ -86,6 +86,19 @@ public class PackageDependencyTests : IDisposable
         Assert.Single(Evaluate(Csproj(project, $"<PackageReference Include=\"{package}\" />")));
 
     [Theory]
+    [InlineData("DeviceCloud.Storage.Domain")]
+    [InlineData("DeviceCloud.Storage.Application")]
+    [InlineData("DeviceCloud.Storage.Contracts")]
+    [InlineData("DeviceCloud.Storage.Infrastructure")]
+    [InlineData("DeviceCloud.Client")]
+    [InlineData("DeviceCloud.Contracts")]
+    public void OpenTelemetry_outside_the_Host_fails(string project)
+    {
+        var v = Evaluate(Csproj(project, "<PackageReference Include=\"OpenTelemetry.Extensions.Hosting\" />"));
+        Assert.Contains(v, m => m.Contains("OpenTelemetry must be referenced only by DeviceCloud.Host"));
+    }
+
+    [Theory]
     [InlineData("DeviceCloud.Storage.Infrastructure", "Npgsql.EntityFrameworkCore.PostgreSQL")]
     [InlineData("DeviceCloud.Storage.Application", "Microsoft.Extensions.Logging.Abstractions")]
     [InlineData("DeviceCloud.Client", "Microsoft.Extensions.Http")]

@@ -23,6 +23,9 @@ public static class PackageDependencyRules
 
     public static readonly string[] SharedForbidden = ServerPackages;
 
+    /// <summary>OpenTelemetry lives only in the Host (issue 0011): no module layer and no Shared project may use it.</summary>
+    public static readonly string[] OpenTelemetryForbidden = ["OpenTelemetry*"];
+
     private const string WebSdk = "Microsoft.NET.Sdk.Web";
 
     public static IEnumerable<string> Check(Component component, ProjectManifest project)
@@ -31,6 +34,12 @@ public static class PackageDependencyRules
         {
             foreach (var sdk in project.Sdks.Where(s => s.StartsWith(WebSdk, StringComparison.OrdinalIgnoreCase)))
                 yield return $"{project.Name}: Sdk '{sdk}' is forbidden: {component.Layer} must not use the web SDK (it brings ASP.NET Core)";
+        }
+
+        if (component.Kind is ComponentKind.ModuleLayer or ComponentKind.SharedClient or ComponentKind.SharedContracts)
+        {
+            foreach (var r in project.References.Where(r => Matches(r.Name, OpenTelemetryForbidden)))
+                yield return $"{project.Name}: {Describe(r)}: OpenTelemetry must be referenced only by DeviceCloud.Host (composition root)";
         }
 
         switch (component)

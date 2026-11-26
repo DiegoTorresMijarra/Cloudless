@@ -9,3 +9,6 @@ dist/
 TestResults/
 .env
 *.log
+test-results/
+test-results-unit/
+playwright-report/

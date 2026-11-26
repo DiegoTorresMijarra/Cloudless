@@ -128,3 +128,43 @@ jobs:
       - run: npm ci
       - run: npx ng build
       - run: npx ng test --no-watch
+
+  # Slow: only on push to the default branch and on manual runs. Stack = server + PostgreSQL + RustFS
+  # (profile rustfs) + nginx serving the PWA build. Issue 0035 (E1) replaces nginx with the Host serving the PWA.
+  e2e:
+    if: ${{ (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'workflow_dispatch' }}
+    needs: [unit-architecture, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tests/E2E
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            tests/E2E/package-lock.json
+            src/Web/devicecloud-pwa/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Start the stack (builds the PWA and the server image, waits for health)
+        run: npm run stack:up
+      - name: E2E tests
+        run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-playwright-report
+          path: |
+            tests/E2E/playwright-report
+            tests/E2E/test-results
+          if-no-files-found: ignore
+      - name: Server logs on failure
+        if: failure()
+        run: docker compose -p devicecloud-e2e logs --no-color | tail -n 300
+      - name: Tear down the stack
+        if: always()
+        run: npm run stack:down

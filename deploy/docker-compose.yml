@@ -1,15 +1,16 @@
-# Device Cloud - infrastructure for development and spikes.
+# Device Cloud - server stack (devicecloud-server + postgres + blobstore) and infrastructure for spikes.
 #
 #   cp .env.example .env
-#   docker compose --profile seaweedfs up -d     # PostgreSQL + SeaweedFS (S3 on :9000)
-#   docker compose --profile rustfs up -d        # PostgreSQL + RustFS    (S3 on :9000)
-#   docker compose up -d                         # PostgreSQL only
+#   docker compose --profile rustfs up -d --wait                 # server + PostgreSQL + RustFS
+#   docker compose --profile seaweedfs up -d --wait              # server + PostgreSQL + SeaweedFS
+#   docker compose --profile rustfs --profile proxy up -d --wait # + Caddy with TLS (Internet mode, ADR-0018)
+#   docker compose up -d --wait                                  # server + PostgreSQL only
 #
-# Activate ONE blobstore profile at a time: both publish the same S3 port and the network
+# Profiles "seaweedfs" and "rustfs" are MUTUALLY EXCLUSIVE: both publish the same S3 port and the network
 # alias "blobstore", so the BlobStore.S3 adapter only changes its endpoint configuration (ADR-0005).
-# The server container (DeviceCloud.Host) is intentionally not part of this file yet:
-# it is added by E0 issue 0012 "Incorporar el servidor al compose con su Dockerfile definitivo y
-# configuración por entorno".
+# Activating both makes `docker compose up` fail with "port is already allocated" (`config` still renders both).
+# The proxy profile gives Caddy a fixed IP in the internal network; that IP is what the server trusts in
+# Network__ForwardedHeaders__KnownProxies (see .env.example and README.md).
 
 name: devicecloud
 
@@ -65,21 +66,96 @@ services:
       default:
         aliases: [blobstore]
 
-  # Spike S4 / ADR-0019: external disks plugged into the host, visible inside the container with
-  # rslave propagation so hot-plugged volumes appear without restarting. Uncomment on the real
-  # laptop when the server service exists (see issues/00-spikes/ S4).
-  # The mount MUST be read-write: the server writes the export to the disk (ADR-0019:
-  # DeviceCloud-Export/..., .devicecloud/manifest.sqlite, .devicecloud/trash/).
-  #
-  # devicecloud-server:
-  #   volumes:
-  #     - type: bind
-  #       source: ${EXTERNAL_DISKS_DIR:-/media}
-  #       target: /media
-  #       bind:
-  #         propagation: rslave
+  devicecloud-server:
+    build:
+      context: ..
+      dockerfile: src/Server/DeviceCloud.Host/Dockerfile
+      args:
+        VERSION: ${SERVER_VERSION:-0.0.0-dev}
+    image: devicecloud-server:${SERVER_VERSION:-0.0.0-dev}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ConnectionStrings__DeviceCloud: Host=postgres;Port=5432;Database=${POSTGRES_DB:-devicecloud};Username=${POSTGRES_USER:-devicecloud};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env (see .env.example)}
+      BlobStore__S3__Endpoint: http://blobstore:9000
+      BlobStore__S3__AccessKey: ${BLOBSTORE_ACCESS_KEY:?set BLOBSTORE_ACCESS_KEY in deploy/.env}
+      BlobStore__S3__SecretKey: ${BLOBSTORE_SECRET_KEY:?set BLOBSTORE_SECRET_KEY in deploy/.env}
+      Upload__StagingPath: ${UPLOAD_STAGING_PATH:-/var/lib/devicecloud/staging}
+      Storage__DataPath: /var/lib/devicecloud/data
+      Network__ForwardedHeaders__Enabled: ${NETWORK_FORWARDED_HEADERS_ENABLED:-false}
+      Network__ForwardedHeaders__KnownProxies__0: ${PROXY_IP:-172.28.0.10}
+      Observability__Otlp__Enabled: ${OBSERVABILITY_OTLP_ENABLED:-false}
+      Observability__Otlp__Endpoint: ${OBSERVABILITY_OTLP_ENDPOINT:-http://localhost:4317}
+    ports:
+      # Bound to loopback by default. LAN mode: SERVER_BIND=0.0.0.0. With the proxy profile keep 127.0.0.1 so the
+      # server is only reachable through Caddy (ADR-0018). The /metrics port is never published (see README).
+      - "${SERVER_BIND:-127.0.0.1}:${SERVER_PORT:-8080}:8080"
+    user: "1654:1654"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - devicecloud-staging:/var/lib/devicecloud/staging
+      - devicecloud-data:/var/lib/devicecloud/data
+    healthcheck:
+      # No curl/wget in the runtime image: bash /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    networks:
+      - default
+    # Spike S4 / ADR-0019: external disks plugged into the host, visible inside the container with
+    # rslave propagation so hot-plugged volumes appear without restarting. Still COMMENTED until spike S4
+    # (issues 0007 and 0008) is validated on the real laptop. When confirmed, uncomment this block (and add the
+    # volumes entry to the list above). The mount MUST be read-write: the server writes the export to the disk
+    # (ADR-0019: DeviceCloud-Export/..., .devicecloud/manifest.sqlite, .devicecloud/trash/).
+    #
+    #   volumes:
+    #     - type: bind
+    #       source: ${EXTERNAL_DISKS_DIR:-/media}
+    #       target: /media
+    #       bind:
+    #         propagation: rslave
+
+  caddy:
+    profiles: ["proxy"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      devicecloud-server:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in deploy/.env (public host name served by Caddy)}
+    ports:
+      - "${PROXY_HTTP_PORT:-80}:80"
+      - "${PROXY_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      default:
+        ipv4_address: ${PROXY_IP:-172.28.0.10}
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${INTERNAL_SUBNET:-172.28.0.0/24}
 
 volumes:
+  devicecloud-staging:
+  devicecloud-data:
+  caddy-data:
+  caddy-config:
   postgres-data:
   blobstore-seaweedfs-data:
   blobstore-rustfs-data:

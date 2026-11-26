@@ -1,0 +1,97 @@
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Identity.Domain;
+using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
+
+namespace DeviceCloud.Identity.Application.Ports;
+
+public enum SessionStatus { Active = 0, Revoked = 1 }
+
+/// <summary>A Session as the domain sees it (identity.md 2.2). The adapter owns its storage.</summary>
+public sealed record SessionInfo(SessionId Id, SessionKind Kind, UserId UserId, DeviceId? DeviceId, ClientId ClientId,
+    DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, SessionStatus Status, string? UserAgent);
+
+/// <summary>Filter of Sessions; every property that is set narrows the result. <see cref="ExceptSessionId"/> keeps one out.</summary>
+public sealed record SessionQuery
+{
+    public UserId? UserId { get; init; }
+    public SessionKind? Kind { get; init; }
+    public DeviceId? DeviceId { get; init; }
+    public ClientId? ClientId { get; init; }
+    public SessionId? ExceptSessionId { get; init; }
+    public SessionStatus? Status { get; init; }
+}
+
+/// <summary>What a Session is about, used to issue and to validate tokens (identity.md 3.2).</summary>
+public sealed record SessionSubject(UserId UserId, GlobalRole Role, SessionKind Kind, DeviceId? DeviceId, ClientId ClientId,
+    string SecurityStamp);
+
+/// <summary>Why a grant or a Session validation was refused. The wire never tells which one (anti-enumeration).</summary>
+public enum GrantDenialReason
+{
+    InvalidCredentials = 0,
+    UserLocked,
+    UserNotActive,
+    InvalidGrant,
+    SessionNotCurrent,
+    SecurityStampChanged,
+    DeviceNotActive,
+}
+
+/// <summary>Outcome of a grant: <see cref="Granted"/> with the subject, or <see cref="Denied"/> with the reason.</summary>
+public abstract record GrantDecision
+{
+    private GrantDecision() { }
+
+    public sealed record Granted(SessionSubject Subject) : GrantDecision;
+
+    public sealed record Denied(GrantDenialReason Reason) : GrantDecision;
+}
+
+/// <summary>Credentials of an interactive login (issue 0023 completes the use case).</summary>
+public sealed record PasswordLogin(string UserName, string Password, ClientId ClientId, string? SourceAddress);
+
+/// <summary>Redemption of a Device link code (issue 0028 completes the use case).</summary>
+public sealed record DeviceLinkRedemption(string Code, string DeviceName, DevicePlatform Platform, ClientId ClientId, string? SourceAddress);
+
+/// <summary>An OAuth client as the authorization server reports it.</summary>
+public sealed record OAuthClientDescriptor(ClientId ClientId, string DisplayName, OAuthClientKind Kind,
+    IReadOnlyList<string> RedirectUris, IReadOnlyList<string> AllowedScopes, bool RequireConsent, DateTimeOffset CreatedAt,
+    DateTimeOffset? DisabledAt);
+
+public sealed record OAuthClientRegistration(string DisplayName, IReadOnlyList<string> RedirectUris, IReadOnlyList<string> AllowedScopes,
+    bool RequireConsent);
+
+public sealed record OAuthClientUpdate(string? DisplayName, IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? AllowedScopes);
+
+/// <summary>Output port: the application manages Sessions and clients on the authorization server (identity.md 3.2).</summary>
+public interface IIdentityProvider
+{
+    Task<IReadOnlyList<SessionInfo>> ListSessionsAsync(SessionQuery query, CancellationToken ct);
+
+    Task<bool> RevokeSessionAsync(SessionId id, CancellationToken ct);
+
+    /// <summary>Revokes every Session that matches the filter, except <see cref="SessionQuery.ExceptSessionId"/>. Returns how many.</summary>
+    Task<int> RevokeSessionsAsync(SessionQuery query, CancellationToken ct);
+
+    Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration registration, CancellationToken ct);
+
+    Task UpdateClientAsync(ClientId clientId, OAuthClientUpdate update, CancellationToken ct);
+
+    /// <summary>Disables the client and revokes its Sessions.</summary>
+    Task DisableClientAsync(ClientId clientId, CancellationToken ct);
+
+    Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct);
+}
+
+/// <summary>Input facade: the adapter asks the application for decisions during the OAuth flows (use cases of 0023, 0024 and 0028).</summary>
+public interface IIdentityGrantService
+{
+    Task<GrantDecision> AuthenticatePasswordAsync(PasswordLogin login, CancellationToken ct);
+
+    Task<GrantDecision> RedeemDeviceLinkCodeAsync(DeviceLinkRedemption redemption, CancellationToken ct);
+
+    /// <summary>On refresh and on every access token. Returns the subject with the CURRENT role read from the database.</summary>
+    Task<GrantDecision> ValidateSessionAsync(SessionSubject subject, CancellationToken ct);
+
+    Task OnRefreshTokenReuseDetectedAsync(SessionId session, SessionSubject subject, CancellationToken ct);
+}

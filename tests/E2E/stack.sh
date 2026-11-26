@@ -11,7 +11,10 @@ root="$(cd "$here/../.." && pwd)"
 pwa="$root/src/Web/devicecloud-pwa"
 project="devicecloud-e2e"
 env_file="$(mktemp)"
-trap 'rm -f "$env_file"' EXIT
+# Test-only certificate of the Data Protection ring (ADR-0046, issue 0022): the Host refuses to start without it.
+# Until issue 0448 (deploy/init-secrets.sh) generates it, the overlay generates one and mounts it.
+cert_dir="$(mktemp -d)"
+trap 'rm -f "$env_file"; rm -rf "$cert_dir"' EXIT
 
 cat > "$env_file" <<ENV
 POSTGRES_PASSWORD=e2e-password
@@ -25,7 +28,12 @@ DOMAIN=localhost
 E2E_PWA_PORT=${E2E_PWA_PORT:-4200}
 E2E_PWA_DIST=$pwa/dist/devicecloud-pwa/browser
 E2E_NGINX_CONF=$here/nginx.conf
+E2E_DP_CERT=$cert_dir/dataprotection.pfx
 ENV
+openssl req -x509 -newkey rsa:3072 -nodes -keyout "$cert_dir/key.pem" -out "$cert_dir/cert.pem" -days 36500 \
+  -subj "/CN=DeviceCloud Data Protection" >/dev/null 2>&1
+openssl pkcs12 -export -inkey "$cert_dir/key.pem" -in "$cert_dir/cert.pem" -out "$cert_dir/dataprotection.pfx" -passout pass: >/dev/null 2>&1
+chmod 644 "$cert_dir/dataprotection.pfx" # readable by the non-root user of the container; throwaway test certificate
 
 compose() {
   docker compose -p "$project" --env-file "$env_file" --project-directory "$root/deploy" \

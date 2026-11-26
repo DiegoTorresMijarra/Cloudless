@@ -1,3 +1,4 @@
+using DeviceCloud.Integration.Tests.Identity;
 using System.Text.Json;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Audit.Infrastructure;
@@ -218,6 +219,7 @@ public sealed class AuditPersistenceTests(AuditDatabaseFixture fixture) : IClass
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", connectionString);
+            b.UseDataProtectionCertificate();
             b.UseSetting("Identity:PublicUrls:0", "https://nube.example.org");
         });
 

@@ -44,3 +44,17 @@ public readonly record struct SessionId(Guid Value)
     public static SessionId New() => new(Guid.CreateVersion7());
     public override string ToString() => Value.ToString();
 }
+
+/// <summary>Public identifier of an OAuth client (devicecloud-pwa, devicecloud-agent, ...).</summary>
+public readonly record struct ClientId
+{
+    public string Value { get; }
+
+    public ClientId(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException("A client id is required.", nameof(value));
+        Value = value;
+    }
+
+    public override string ToString() => Value;
+}

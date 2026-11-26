@@ -1,3 +1,4 @@
+using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Host.Audit;
 using DeviceCloud.Host.Identity;
 using DeviceCloud.Host.Network;
@@ -5,7 +6,18 @@ using DeviceCloud.Host.Observability;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddDeviceCloudObservability();
-builder.AddIdentityModule();
+try
+{
+    builder.AddIdentityModule();
+}
+catch (DataProtectionCertificateException e)
+{
+    // ADR-0046: without a usable installation certificate the Host does not start, in any environment. The message
+    // carries certificate_missing or certificate_invalid and the path; nothing has been written to the ring yet.
+    Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
+    return 1;
+}
+
 builder.AddAuditModule();
 
 var app = builder.Build();
@@ -15,6 +27,7 @@ app.UseDeviceCloudObservability();
 app.MapIdentityApi();
 
 app.Run();
+return 0;
 
 /// <summary>Exposed so integration tests can use WebApplicationFactory.</summary>
 public partial class Program;

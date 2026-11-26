@@ -1,3 +1,6 @@
+using DeviceCloud.Adapters.Identity.OpenIddict;
+using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
+using DeviceCloud.Api.Security;
 using DeviceCloud.Api.Setup;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
@@ -11,6 +14,14 @@ public static class IdentityHostExtensions
 {
     public const string ConnectionStringName = "DeviceCloud";
     public const string ApplyMigrationsKey = "Identity:ApplyMigrationsOnStartup";
+    public const string CertificatePathKey = "DataProtection:CertificatePath";
+    public const string PreviousCertificatePathsKey = "DataProtection:PreviousCertificatePaths";
+
+    /// <summary>Policy scheme of the API: picks the handler by the prefix of the bearer (identity.md 6.1).</summary>
+    public const string ApiAuthenticationScheme = "DeviceCloud";
+
+    /// <summary>Prefix of the opaque API Tokens; the scheme that validates them arrives with the Tokens issue (0033).</summary>
+    public const string OpaqueTokenPrefix = "dct_";
 
     /// <summary>
     /// Registers the Identity module (issue 0017). Without <c>ConnectionStrings:DeviceCloud</c> the module is not
@@ -36,6 +47,22 @@ public static class IdentityHostExtensions
             builder.Services.AddHostedService<IdentityMigrationHostedService>();
         // After the migrations (hosted services start in registration order): prints the installation code if needed.
         builder.Services.AddHostedService<InstallationCodeHostedService>();
+        // Throws DataProtectionCertificateException (certificate_missing / certificate_invalid) before any hosted service
+        // starts: Program turns it into a non-zero exit code. Required in every environment (ADR-0046, decision of the PM).
+        builder.Services.AddOpenIddictIdentity(o =>
+        {
+            o.ConnectionString = connectionString;
+            o.ApplyMigrationsOnStartup = applyMigrations;
+            o.DataProtectionCertificatePath = builder.Configuration[CertificatePathKey] is { Length: > 0 } path ? path : DataProtectionCertificateLoader.DefaultPath;
+            o.DataProtectionPreviousCertificatePaths = builder.Configuration.GetSection(PreviousCertificatePathsKey).Get<string[]>() ?? [];
+        });
+        builder.Services.AddCurrentPrincipalAccessor();
+        builder.Services.AddAuthentication(ApiAuthenticationScheme)
+            .AddPolicyScheme(ApiAuthenticationScheme, "Device Cloud API", o =>
+                // Opaque Tokens (OpaqueTokenPrefix) will forward to their own scheme (issue 0033); until then every bearer
+                // is validated by OpenIddict, so a "dct_" token is simply a token that does not validate (401).
+                o.ForwardDefaultSelector = _ => OpenIddictIdentity.ValidationScheme);
+        builder.Services.AddAuthorization();
         builder.Services.AddDeviceCloudRateLimiting();
         return builder;
     }
@@ -46,6 +73,14 @@ public static class IdentityHostExtensions
         if (app.Services.GetService<IIdentitySettings>() is null)
             return app;
         app.UseRateLimiter(); // registered together with the module (AddDeviceCloudRateLimiting)
+        // OpenIddict answers /.well-known/* and /connect/revoke from the authentication middleware.
+        // Liveness and readiness are anonymous and must answer without PostgreSQL: the OpenIddict handler of the
+        // authentication middleware loads the persisted server keys on its first request.
+        app.UseWhen(context => !context.Request.Path.StartsWithSegments("/health"), branch => branch.UseAuthentication());
+        // UseAuthentication inside the branch does not mark the main pipeline, and WebApplication would then add its own.
+        ((IApplicationBuilder)app).Properties["__AuthenticationMiddlewareSet"] = true;
+        app.UseAuthorization();
+        app.MapOpenIddictIdentityEndpoints();
         app.MapSetupEndpoints();
         return app;
     }

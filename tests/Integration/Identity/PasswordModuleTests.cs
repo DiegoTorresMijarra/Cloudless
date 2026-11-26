@@ -17,6 +17,7 @@ public sealed class PasswordModuleTests
         new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", NoDatabase);
+            b.UseDataProtectionCertificate();
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
             b.UseSetting("Audit:ApplyMigrationsOnStartup", "false");
             b.UseSetting("Identity:PublicUrls:0", "https://nube.example.org");

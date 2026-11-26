@@ -93,6 +93,7 @@
     <Project Path="tests/Architecture.Tests/DeviceCloud.Architecture.Tests.csproj" />
     <Project Path="tests/Unit/DeviceCloud.Unit.Tests.csproj" />
     <Project Path="tests/Integration/DeviceCloud.Integration.Tests.csproj" />
+    <Project Path="tests/Contracts/DeviceCloud.Contract.Tests.csproj" />
     <File Path="tests/Contracts/README.md" />
     <File Path="tests/E2E/README.md" />
   </Folder>

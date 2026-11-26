@@ -20,7 +20,7 @@ src/Server/Inbound/                 Api, Upload (tus), Mcp, Jobs
 src/Shared/                         Contracts y Client (usados por el agente PC)
 src/Agents/DeviceCloud.Agent.Pc     Worker Service (Windows y Linux)
 src/Web/devicecloud-pwa             PWA Angular
-tests/                              Architecture.Tests, Unit, Integration (xUnit); Contracts (README) y E2E (Playwright, ver tests/E2E/README.md)
+tests/                              Architecture.Tests, Unit, Integration, Contracts (xUnit); E2E (Playwright, ver tests/E2E/README.md)
 deploy/                             docker-compose.yml, .env.example y README de uso
 spikes/                             material de los spikes S3 y S4
 issues/                             backlog (spikes y E0)
@@ -34,6 +34,7 @@ dotnet build DeviceCloud.slnx -c Release          # TreatWarningsAsErrors: debe 
 dotnet test tests/Unit -c Release
 dotnet test tests/Architecture.Tests -c Release   # reglas de dependencia hexagonal (ADR-0002, ArchUnitNET)
 dotnet test tests/Integration -c Release          # requiere Docker (Testcontainers)
+dotnet test tests/Contracts -c Release            # suites de contrato; los motores S3 requieren Docker
 ```
 
 Frontend:

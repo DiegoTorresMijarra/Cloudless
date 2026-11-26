@@ -4,6 +4,13 @@
     <AssemblyName>DeviceCloud.Adapters.BlobStore.S3</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DeviceCloud.Contract.Tests" />
+    <InternalsVisibleTo Include="s1-blobstore-harness" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../Modules/Storage/DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
     <ProjectReference Include="../../Modules/Storage/DeviceCloud.Storage.Domain/DeviceCloud.Storage.Domain.csproj" />
   </ItemGroup>

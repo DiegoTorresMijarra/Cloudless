@@ -89,6 +89,9 @@ services:
       Network__ForwardedHeaders__KnownProxies__0: ${PROXY_IP:-172.28.0.10}
       Observability__Otlp__Enabled: ${OBSERVABILITY_OTLP_ENABLED:-false}
       Observability__Otlp__Endpoint: ${OBSERVABILITY_OTLP_ENDPOINT:-http://localhost:4317}
+      Observability__Otlp__Protocol: ${OBSERVABILITY_OTLP_PROTOCOL:-Grpc}
+      Observability__Metrics__Prometheus__Enabled: ${OBSERVABILITY_PROMETHEUS_ENABLED:-false}
+      Observability__Metrics__Prometheus__Port: ${OBSERVABILITY_PROMETHEUS_PORT:-9464}
     ports:
       # Bound to loopback by default. LAN mode: SERVER_BIND=0.0.0.0. With the proxy profile keep 127.0.0.1 so the
       # server is only reachable through Caddy (ADR-0018). The /metrics port is never published (see README).

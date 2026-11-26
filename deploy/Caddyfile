@@ -4,6 +4,17 @@
 #
 # Caddy does not trust incoming X-Forwarded-* by default: it replaces X-Forwarded-For with the real client
 # address, which is the entry the server reads (ForwardLimit = 1).
+{
+	# Default logger (access logs and error logs such as http.log.error when the server is down): the URI of
+	# /api/content/<ticket>?... is replaced, so a ticket never reaches any log even if log_skip does not apply.
+	log {
+		format filter {
+			wrap console
+			request>uri regexp `^(/api/content/)[^?]*(\?.*)?$` "$1[redacted]"
+		}
+	}
+}
+
 {$DOMAIN} {
 	# Tickets of /api/content/{ticket} are secrets in the path (storage.md 12.4): never log those requests.
 	log_skip /api/content/*

@@ -53,6 +53,10 @@ check_config() {
   compose config -q
   for profile in rustfs seaweedfs proxy; do compose --profile "$profile" config -q; done
   compose --profile rustfs --profile proxy config -q
+  echo "== config: OBSERVABILITY_OTLP_ENABLED reaches the server as Observability__Otlp__Enabled"
+  { cat "$env_file"; echo "OBSERVABILITY_OTLP_ENABLED=true"; } > "$work/otlp.env"
+  docker compose --env-file "$work/otlp.env" config | grep -q 'Observability__Otlp__Enabled: "true"' \
+    || fail "OBSERVABILITY_OTLP_ENABLED=true does not render Observability__Otlp__Enabled: \"true\""
   echo "== config: both blobstore profiles are documented as exclusive"
   grep -q 'MUTUALLY EXCLUSIVE' docker-compose.yml || fail "docker-compose.yml does not document the exclusion"
   compose --profile rustfs --profile seaweedfs config -q
@@ -102,6 +106,13 @@ check_proxy() {
   grep -q '"HostIp":"127.0.0.1"' <<<"$binding" || fail "server is published beyond loopback: $binding"
   grep -q '"HostIp":"0.0.0.0"' <<<"$binding" && fail "server is published on all interfaces: $binding"
   [[ "$(docker inspect -f '{{(index .NetworkSettings.Networks "'"$project"'_default").IPAddress}}' "$(compose ps -q caddy)")" == 172.28.0.10 ]] || fail "Caddy has not the fixed IP"
+  echo "== proxy: with the server down, Caddy logs never contain the ticket"
+  compose stop devicecloud-server >/dev/null
+  curl -sk -o /dev/null --resolve "localhost:${VERIFY_HTTPS_PORT:-28443}:127.0.0.1" "https://localhost:${VERIFY_HTTPS_PORT:-28443}/api/content/TICKETSECRET?x=1&t=TICKETSECRET" || true
+  sleep 1
+  local caddy_logs; caddy_logs="$(compose logs --no-color caddy 2>&1)"
+  grep -q 'TICKETSECRET' <<<"$caddy_logs" && fail "Caddy logged the ticket: $(grep TICKETSECRET <<<"$caddy_logs" | head -3)"
+  grep -q 'api/content' <<<"$caddy_logs" || echo "note: the failed request left no log line mentioning the route"
   echo "proxy OK"
   compose --profile rustfs --profile proxy down -v --remove-orphans >/dev/null
 }

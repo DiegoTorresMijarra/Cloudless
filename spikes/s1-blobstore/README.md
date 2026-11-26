@@ -31,7 +31,9 @@ Salida: `spikes/s1-blobstore/results/s1-<timestamp>.json` (o `--out`). Código d
 | Throughput | MiB/s de subida y lectura del Blob grande; Blobs/s y MiB/s de los pequeños |
 | Integridad tras corte | escrituras concurrentes + `docker kill -s KILL` + reinicio sobre el mismo volumen; se verifica que todo Blob confirmado existe y que todo objeto coincide con su hash |
 
-Antes de medir, cada motor pasa una prueba de humo (put, exists, lectura, list, delete). Si no arranca o la prueba falla, el motor queda «no evaluado» con la causa.
+Antes de medir, cada motor pasa una prueba de humo (put, exists, lectura, list, delete). Es una **prueba de humo**, no la suite de contrato (esa es `tests/Contracts`, que se ejecuta aparte con `dotnet test tests/Contracts`). Si no arranca o la prueba falla, el motor queda «no evaluado» con la causa.
+
+Los fallos de la prueba de integridad no hacen «no evaluado» al motor: quedan en `integrity` conservando las cifras ya medidas. `restartFailed` (no rearranca tras el kill), `unreadableAfterRestart` (objetos listados que no se pueden leer; cada uno se cuenta sin abortar) y `cause` explican el resultado; las cifras que no se pudieron medir se omiten (`null`).
 
 ## Límites conocidos (para el issue 0002)
 

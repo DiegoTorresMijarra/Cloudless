@@ -21,10 +21,22 @@ public sealed class CapturingProcessor : BaseProcessor<Activity>
 {
     public List<(string Name, Dictionary<string, object?> Tags)> Items { get; } = [];
 
+    /// <summary>Everything an exporter could serialise: name, tags, status description and span events with their tags.</summary>
+    public List<string> Dumps { get; } = [];
+
+    public int EventCount { get; private set; }
+
     public override void OnEnd(Activity data)
     {
         lock (Items)
+        {
             Items.Add((data.DisplayName, data.TagObjects.ToDictionary(t => t.Key, t => t.Value)));
+            var events = data.Events.ToList();
+            EventCount += events.Count;
+            Dumps.Add(string.Join("|", new[] { data.DisplayName, data.StatusDescription }
+                .Concat(data.TagObjects.Select(t => $"{t.Key}={t.Value}"))
+                .Concat(events.Select(e => e.Name + ":" + string.Join(",", e.Tags.Select(t => $"{t.Key}={t.Value}"))))));
+        }
     }
 }
 
@@ -210,17 +222,53 @@ public class ObservabilityTests
         }
     }
 
+    /// <summary>Adds a middleware at the start of the pipeline: tags the server span with raw secrets, or throws on /boom.</summary>
+    private sealed class ProbeStartup : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, nxt) =>
+            {
+                Activity.Current?.SetTag("x", "dc_ai_AbC123 dc_rp_XyZ789");
+                if (context.Request.Path == "/boom")
+                    throw new InvalidOperationException("boom dc_ai_LeakInException");
+                await nxt();
+            });
+            next(app);
+        };
+    }
+
     [Fact]
-    public async Task Prefixed_secret_in_a_request_attribute_is_redacted_before_export()
+    public async Task Prefixed_secrets_in_the_route_and_in_a_span_tag_are_redacted_in_the_exported_span()
     {
         var capture = new CapturingProcessor();
-        using var f = Factory(capture);
-        await f.CreateClient().GetAsync("/health?token=dc_ai_AbC123");
+        using var f = Factory(capture, services: s => s.AddSingleton<IStartupFilter, ProbeStartup>());
+        await f.CreateClient().GetAsync("/health/dc_ai_RouteSecret1");
         await Task.Delay(300);
         lock (capture.Items)
         {
-            Assert.NotEmpty(capture.Items);
-            Assert.DoesNotContain(capture.Items, i => i.Tags.Values.Any(v => v?.ToString()?.Contains("AbC123") == true));
+            Assert.NotEmpty(capture.Dumps);
+            var all = string.Join("\n", capture.Dumps);
+            Assert.Contains("dc_ai_[REDACTED]", all);
+            Assert.Contains("dc_rp_[REDACTED]", all);
+            Assert.DoesNotContain("AbC123", all);
+            Assert.DoesNotContain("XyZ789", all);
+            Assert.DoesNotContain("RouteSecret1", all);
+        }
+    }
+
+    [Fact]
+    public async Task Exception_secrets_never_reach_exported_spans_because_RecordException_is_off()
+    {
+        var capture = new CapturingProcessor();
+        using var f = Factory(capture, services: s => s.AddSingleton<IStartupFilter, ProbeStartup>());
+        try { await f.CreateClient().GetAsync("/boom"); } catch (InvalidOperationException) { }
+        await Task.Delay(300);
+        lock (capture.Items)
+        {
+            Assert.Contains(capture.Dumps, d => d.Contains("/boom"));
+            Assert.Equal(0, capture.EventCount); // would be > 0 if someone turns RecordException on
+            Assert.DoesNotContain(capture.Dumps, d => d.Contains("LeakInException"));
         }
     }
 

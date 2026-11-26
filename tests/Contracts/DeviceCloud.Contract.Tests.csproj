@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Testcontainers" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Server/Modules/Storage/DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
+    <ProjectReference Include="../../src/Server/Adapters/DeviceCloud.Adapters.BlobStore.FileSystem/DeviceCloud.Adapters.BlobStore.FileSystem.csproj" />
+    <ProjectReference Include="../../src/Server/Adapters/DeviceCloud.Adapters.BlobStore.S3/DeviceCloud.Adapters.BlobStore.S3.csproj" />
+  </ItemGroup>
+</Project>

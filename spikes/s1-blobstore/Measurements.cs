@@ -4,6 +4,7 @@ using DeviceCloud.Adapters.BlobStore.S3;
 using DeviceCloud.Contract.Tests.Engines;
 using DeviceCloud.Contract.Tests.Support;
 using DeviceCloud.Storage.Application;
+using DeviceCloud.Storage.Domain;
 
 namespace S1.BlobStore.Harness;
 
@@ -28,16 +29,24 @@ public sealed record LoadReport(
     double SmallPutMiBps,
     int SmallFailures);
 
+/// <summary>
+/// Result of the power-cut test. A failure of the test itself (no restart, unreadable objects) is part of the result and keeps
+/// the figures measured before it; counts that could not be measured are null. The engine is "not_evaluated" only when it does
+/// not start or fails the smoke check.
+/// </summary>
 public sealed record IntegrityReport(
     string Method,
     int AcknowledgedBlobs,
-    int AcknowledgedMissingAfterRestart,
-    int CorruptBlobsAfterRestart,
-    int UnacknowledgedPresent,
-    bool LargeBlobVisibleAfterRestart,
-    bool LargeBlobCorrupt,
-    double RestartSeconds,
-    string[] Notes);
+    int? AcknowledgedMissingAfterRestart,
+    int? CorruptBlobsAfterRestart,
+    int? UnacknowledgedPresent,
+    bool? LargeBlobVisibleAfterRestart,
+    bool? LargeBlobCorrupt,
+    double? RestartSeconds,
+    string[] Notes,
+    bool RestartFailed = false,
+    int? UnreadableAfterRestart = null,
+    string? Cause = null);
 
 /// <summary>The measurements of issue 0001: startup, idle and load RAM/CPU, throughput and integrity after a simulated power cut.</summary>
 public static class Measurements
@@ -216,6 +225,26 @@ public static class Measurements
     /// </summary>
     private static async Task<IntegrityReport> IntegrityAsync(S3EngineSpec spec, HarnessOptions o, CancellationToken ct)
     {
+        const string method = "docker kill -s KILL during concurrent writes, restart, verify every object against its hash";
+        var notes = new List<string>
+        {
+            "SIGKILL of the engine process, then restart on the same volume. The host kernel (and its page cache) survives, so a real power loss on the NAS is not covered: repeat 0002 with a hard reset of the machine if the result is close.",
+        };
+        var acknowledgedCount = 0;
+        try
+        {
+            return await IntegrityCoreAsync(spec, o, method, notes, n => acknowledgedCount = n, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The engine started and passed the smoke check: a failure here is a finding about the engine, not "not evaluated".
+            return new IntegrityReport(method, acknowledgedCount, null, null, null, null, null, null, [.. notes], Cause: $"the integrity test failed before the restart: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    private static async Task<IntegrityReport> IntegrityCoreAsync(
+        S3EngineSpec spec, HarnessOptions o, string method, List<string> notes, Action<int> reportAcknowledged, CancellationToken ct)
+    {
         var volume = $"s1-harness-{spec.Name}-{Guid.NewGuid():N}";
         await using var engine = await S3EngineContainer.StartAsync(spec, volume, ct: ct);
         var store = await engine.CreateStoreAsync(Bucket, ct);
@@ -264,50 +293,82 @@ public static class Measurements
         await stopWriters.CancelAsync();
         await Task.WhenAll(writers.Append(largeWriter));
         store.Dispose();
-
-        var restart = Stopwatch.StartNew();
-        await engine.RestartAsync(ct: ct);
-        restart.Stop();
-
-        using var after = await engine.CreateStoreAsyncWithoutCleaning(Bucket, ct);
-        var listed = new HashSet<BlobHash>();
-        await foreach (var h in after.ListAsync(ct))
-            listed.Add(h);
-
-        var corrupt = 0;
-        foreach (var hash in listed.Where(h => h != large.Hash))
-        {
-            await using var read = await after.OpenReadAsync(hash, null, ct);
-            if ((await GeneratedContent.HashAsync(read, ct)).Hash != hash)
-                corrupt++;
-        }
-
-        var largeVisible = listed.Contains(large.Hash);
-        var largeCorrupt = false;
-        if (largeVisible)
-        {
-            await using var read = await after.OpenReadAsync(large.Hash, null, ct);
-            var (hash, length) = await GeneratedContent.HashAsync(read, ct);
-            largeCorrupt = hash != large.Hash || length != large.Size;
-        }
-
-        var missing = acknowledged.Keys.Count(h => !listed.Contains(h));
-        var notes = new List<string>
-        {
-            "SIGKILL of the engine process, then restart on the same volume. The host kernel (and its page cache) survives, so a real power loss on the NAS is not covered: repeat 0002 with a hard reset of the machine if the result is close.",
-        };
+        reportAcknowledged(acknowledged.Count);
         if (largeAcknowledgedBeforeKill)
             notes.Add("The large Blob finished before the kill: raise --kill-large-mib or lower --kill-after-seconds to interrupt it.");
-        return new IntegrityReport(
-            "docker kill -s KILL during concurrent writes, restart, verify every object against its hash",
-            acknowledged.Count,
-            missing,
-            corrupt,
-            listed.Count(h => h != large.Hash && !acknowledged.ContainsKey(h)),
-            largeVisible,
-            largeCorrupt,
-            Math.Round(restart.Elapsed.TotalSeconds, 2),
-            [.. notes]);
+
+        var restart = Stopwatch.StartNew();
+        try
+        {
+            await engine.RestartAsync(ct: ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return new IntegrityReport(method, acknowledged.Count, null, null, null, null, null, null, [.. notes],
+                RestartFailed: true, Cause: $"the engine did not restart after the kill: {e.Message}");
+        }
+
+        restart.Stop();
+
+        var listed = new HashSet<BlobHash>();
+        try
+        {
+            using var after = await engine.CreateStoreAsyncWithoutCleaning(Bucket, ct);
+            await foreach (var h in after.ListAsync(ct))
+                listed.Add(h);
+
+            var corrupt = 0;
+            var unreadable = 0;
+            foreach (var hash in listed.Where(h => h != large.Hash))
+            {
+                try
+                {
+                    await using var read = await after.OpenReadAsync(hash, null, ct);
+                    if ((await GeneratedContent.HashAsync(read, ct)).Hash != hash)
+                        corrupt++;
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    unreadable++; // listed but not readable: counted, and the check goes on with the next object
+                }
+            }
+
+            var largeVisible = listed.Contains(large.Hash);
+            var largeCorrupt = false;
+            if (largeVisible)
+            {
+                try
+                {
+                    await using var read = await after.OpenReadAsync(large.Hash, null, ct);
+                    var (hash, length) = await GeneratedContent.HashAsync(read, ct);
+                    largeCorrupt = hash != large.Hash || length != large.Size;
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    largeCorrupt = true;
+                    unreadable++;
+                    notes.Add($"The large Blob is listed but not readable after the restart: {e.GetType().Name}: {e.Message}");
+                }
+            }
+
+            return new IntegrityReport(
+                method,
+                acknowledged.Count,
+                acknowledged.Keys.Count(h => !listed.Contains(h)),
+                corrupt,
+                listed.Count(h => h != large.Hash && !acknowledged.ContainsKey(h)),
+                largeVisible,
+                largeCorrupt,
+                Math.Round(restart.Elapsed.TotalSeconds, 2),
+                [.. notes],
+                UnreadableAfterRestart: unreadable,
+                Cause: unreadable > 0 ? $"{unreadable} listed object(s) were not readable after the restart" : null);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return new IntegrityReport(method, acknowledged.Count, null, null, null, null, null, Math.Round(restart.Elapsed.TotalSeconds, 2), [.. notes],
+                Cause: $"the engine restarted but the verification failed ({listed.Count} objects listed so far): {e.GetType().Name}: {e.Message}");
+        }
     }
 
     /// <summary>A store over an existing S3 container, without emptying it.</summary>

@@ -1,3 +1,5 @@
+using DeviceCloud.Storage.Domain;
+
 namespace DeviceCloud.Storage.Application;
 
 /// <summary>Port over the physical Blob engine (ADR-0005). Adapters: S3 (SeaweedFS and RustFS profiles) and FileSystem.</summary>

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using DeviceCloud.Contract.Tests.Support;
 using DeviceCloud.Storage.Application;
+using DeviceCloud.Storage.Domain;
 
 namespace DeviceCloud.Contract.Tests;
 
@@ -13,6 +14,7 @@ public abstract class IBlobStoreContractTests : IAsyncLifetime
 {
     private const long DefaultLargeBytes = 256L * 1024 * 1024;
     private const int ManyBlobs = 1_500; // above the 1,000 keys per page of S3
+    private const long HeapLimitBytes = 64L * 1024 * 1024;
 
     /// <summary>Size of the "large Blob" test. Default 256 MiB; set DEVICECLOUD_CONTRACT_LARGE_BYTES (for example 4294967296) for multi-GB runs.</summary>
     protected static long LargeBlobBytes { get; } =
@@ -195,24 +197,110 @@ public abstract class IBlobStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Range_that_starts_at_the_end_of_the_blob_is_empty()
+    {
+        var (hash, content) = Small(11, 1000);
+        await PutAsync(hash, content);
+
+        Assert.Empty(await ReadAllAsync(hash, new ByteRange(1000, 10)));
+    }
+
+    [Fact]
+    public async Task Range_that_starts_after_the_end_of_the_blob_is_empty()
+    {
+        var (hash, content) = Small(12, 1000);
+        await PutAsync(hash, content);
+
+        Assert.Empty(await ReadAllAsync(hash, new ByteRange(5000, 10)));
+        Assert.Empty(await ReadAllAsync(hash, new ByteRange(long.MaxValue, long.MaxValue)));
+    }
+
+    [Fact]
+    public async Task Range_over_a_blob_of_zero_bytes_is_empty()
+    {
+        var hash = GeneratedContent.HashOf([]);
+        await PutAsync(hash, []);
+
+        Assert.Empty(await ReadAllAsync(hash, new ByteRange(0, 10)));
+        Assert.Empty(await ReadAllAsync(hash, new ByteRange(7, long.MaxValue)));
+    }
+
+    [Fact]
+    public async Task Range_with_the_maximum_length_reads_from_the_offset_to_the_end()
+    {
+        var (hash, content) = Small(13, 1000);
+        await PutAsync(hash, content);
+
+        Assert.Equal(content.AsSpan(100).ToArray(), await ReadAllAsync(hash, new ByteRange(100, long.MaxValue)));
+        Assert.Equal(content, await ReadAllAsync(hash, new ByteRange(0, long.MaxValue)));
+    }
+
+    [Theory]
+    [InlineData(500, 1000)]
+    [InlineData(20L * 1024 * 1024 - 1000, 20L * 1024 * 1024)] // above the single-request limit of S3 (multipart)
+    public async Task Put_with_a_stream_shorter_than_the_declared_size_fails_and_stores_nothing(long actual, long declared)
+    {
+        var content = new GeneratedContent(actual, seed: 77);
+        var hash = content.Hash;
+
+        await using (var source = content.Open())
+            await Assert.ThrowsAnyAsync<Exception>(() => Store.PutAsync(hash, source, declared, Ct));
+
+        Assert.False(await Store.ExistsAsync(hash, Ct));
+        Assert.Empty(await ListAllAsync());
+    }
+
+    [Fact]
     public async Task Large_blob_is_stored_and_read_in_streaming_without_corruption()
     {
         var content = new GeneratedContent(LargeBlobBytes, seed: 42);
         var hash = content.Hash;
 
-        await using (var source = content.Open())
+        // Memory bound (streaming): the managed heap must not grow by 64 MiB or more while the Blob is written, nor while it is read.
+        GC.Collect();
+        long putGrowth;
+        using (var putSampler = new HeapSampler())
+        {
+            await using var source = content.Open();
             await Store.PutAsync(hash, source, content.Size, Ct);
+            putGrowth = putSampler.Stop();
+        }
 
         Assert.True(await Store.ExistsAsync(hash, Ct));
-        await using var stored = await Store.OpenReadAsync(hash, null, Ct);
-        var (readHash, length) = await GeneratedContent.HashAsync(stored, Ct);
-        Assert.Equal(content.Size, length);
-        Assert.Equal(hash, readHash);
+        long readGrowth;
+        using (var readSampler = new HeapSampler())
+        {
+            await using var stored = await Store.OpenReadAsync(hash, null, Ct);
+            var (readHash, length) = await GeneratedContent.HashAsync(stored, Ct);
+            Assert.Equal(content.Size, length);
+            Assert.Equal(hash, readHash);
+            readGrowth = readSampler.Stop();
+        }
 
-        // A range in the middle of the large Blob (crossing the multipart boundary of S3 engines).
-        var offset = content.Size / 2 + 12_345;
-        await using var ranged = await Store.OpenReadAsync(hash, new ByteRange(offset, 1_000_000), Ct);
-        var (_, rangedLength) = await GeneratedContent.HashAsync(ranged, Ct);
-        Assert.Equal(1_000_000, rangedLength);
+        Assert.True(putGrowth < HeapLimitBytes, $"The managed heap grew {putGrowth / (1024 * 1024)} MiB during Put (limit {HeapLimitBytes / (1024 * 1024)} MiB).");
+        Assert.True(readGrowth < HeapLimitBytes, $"The managed heap grew {readGrowth / (1024 * 1024)} MiB during the read (limit {HeapLimitBytes / (1024 * 1024)} MiB).");
+
+        // Ranges that cross a part boundary (16 MiB) of the multipart upload, checked by content and not only by length.
+        const long part = 16L * 1024 * 1024;
+        const long rangeLength = 1_000_000;
+        var k = Math.Max(1, content.Size / 2 / part);
+        var offset = Math.Min(k * part - 500_000, Math.Max(0, content.Size - rangeLength));
+        await using (var ranged = await Store.OpenReadAsync(hash, new ByteRange(offset, rangeLength), Ct))
+        {
+            var (rangedHash, rangedLength) = await GeneratedContent.HashAsync(ranged, Ct);
+            var expected = await content.HashRangeAsync(offset, rangeLength, Ct);
+            Assert.Equal(expected.Length, rangedLength);
+            Assert.Equal(expected.Hash, rangedHash);
+        }
+
+        // The tail, with a length that overflows if added to the offset.
+        var tail = Math.Max(0, content.Size - 700_000);
+        await using (var tailStream = await Store.OpenReadAsync(hash, new ByteRange(tail, long.MaxValue), Ct))
+        {
+            var (tailHash, tailLength) = await GeneratedContent.HashAsync(tailStream, Ct);
+            var expected = await content.HashRangeAsync(tail, long.MaxValue, Ct);
+            Assert.Equal(expected.Length, tailLength);
+            Assert.Equal(expected.Hash, tailHash);
+        }
     }
 }

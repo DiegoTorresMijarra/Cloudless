@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using DeviceCloud.Storage.Application;
+using DeviceCloud.Storage.Domain;
 
 namespace DeviceCloud.Adapters.BlobStore.FileSystem;
 

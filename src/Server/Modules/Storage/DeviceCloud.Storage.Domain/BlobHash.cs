@@ -1,4 +1,4 @@
-namespace DeviceCloud.Storage.Application;
+namespace DeviceCloud.Storage.Domain;
 
 /// <summary>SHA-256 of a Blob's content, as 64 lowercase hexadecimal characters (ADR-0004).</summary>
 public readonly record struct BlobHash
@@ -33,9 +33,16 @@ public readonly record struct BlobHash
             : throw new ArgumentException("A SHA-256 digest is 32 bytes.", nameof(sha256));
 
     /// <summary>Physical key of the Blob in the engine: <c>blobs/{hash[0..2]}/{hash[2..4]}/{hash}</c> (architecture, section 3).</summary>
-    public string ToObjectKey() => $"blobs/{Value[..2]}/{Value[2..4]}/{Value}";
+    public string ToObjectKey()
+    {
+        var value = RequireValue();
+        return $"blobs/{value[..2]}/{value[2..4]}/{value}";
+    }
 
-    public override string ToString() => Value;
+    public override string ToString() => RequireValue();
+
+    private string RequireValue() =>
+        Value ?? throw new InvalidOperationException("default(BlobHash) is not a valid hash: build it with the constructor, TryParse or FromBytes.");
 
     private static bool IsValid(string value) =>
         value.Length == HexLength && value.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));

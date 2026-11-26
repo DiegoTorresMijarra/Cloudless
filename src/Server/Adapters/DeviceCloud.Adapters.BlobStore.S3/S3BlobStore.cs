@@ -3,8 +3,10 @@ using System.Runtime.CompilerServices;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
+using Amazon.S3.Util;
 using Amazon.S3.Transfer;
 using DeviceCloud.Storage.Application;
+using DeviceCloud.Storage.Domain;
 using ByteRange = DeviceCloud.Storage.Application.ByteRange;
 
 namespace DeviceCloud.Adapters.BlobStore.S3;
@@ -24,11 +26,14 @@ public sealed class S3BlobStore : IBlobStore, IDisposable
 
     private readonly IAmazonS3 _s3;
     private readonly string _bucket;
+    private readonly int _listPageSize;
+    private volatile bool _containerVerified;
 
     public S3BlobStore(S3BlobStoreOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         _bucket = options.Bucket;
+        _listPageSize = options.ListPageSize;
         _s3 = new AmazonS3Client(new BasicAWSCredentials(options.AccessKey, options.SecretKey), ConfigFor(options));
     }
 
@@ -46,11 +51,11 @@ public sealed class S3BlobStore : IBlobStore, IDisposable
             MaxErrorRetry = 2,
         };
 
-        return options.Profile switch
+        return options.RequiredProfile switch
         {
             S3EngineProfile.SeaweedFs => config,
             S3EngineProfile.RustFs => config,
-            _ => throw new ArgumentOutOfRangeException(nameof(options), options.Profile, "Unknown S3 engine profile."),
+            _ => throw new ArgumentOutOfRangeException(nameof(options), options.RequiredProfile, "Unknown S3 engine profile."),
         };
     }
 
@@ -59,8 +64,21 @@ public sealed class S3BlobStore : IBlobStore, IDisposable
     {
         var buckets = await _s3.ListBucketsAsync(ct);
         if (buckets.Buckets?.Any(b => b.BucketName == _bucket) == true)
+        {
+            _containerVerified = true;
             return;
-        await _s3.PutBucketAsync(new PutBucketRequest { BucketName = _bucket }, ct);
+        }
+
+        try
+        {
+            await _s3.PutBucketAsync(new PutBucketRequest { BucketName = _bucket }, ct);
+        }
+        catch (AmazonS3Exception e) when (e.ErrorCode is "BucketAlreadyOwnedByYou" or "BucketAlreadyExists")
+        {
+            // Lost a race with another creator of the same container: it exists, which is what was wanted.
+        }
+
+        _containerVerified = true;
     }
 
     public async Task<bool> ExistsAsync(BlobHash hash, CancellationToken ct)
@@ -70,11 +88,22 @@ public sealed class S3BlobStore : IBlobStore, IDisposable
             await _s3.GetObjectMetadataAsync(_bucket, hash.ToObjectKey(), ct);
             return true;
         }
+        catch (AmazonS3Exception e) when (e.ErrorCode == "NoSuchBucket")
+        {
+            throw MissingContainer();
+        }
         catch (AmazonS3Exception e) when (IsNotFound(e))
         {
+            // HEAD has no body: a 404 is the same for a missing key and for a missing container. Tell them apart once.
+            if (!_containerVerified && !await AmazonS3Util.DoesS3BucketExistV2Async(_s3, _bucket))
+                throw MissingContainer();
+            _containerVerified = true;
             return false;
         }
     }
+
+    private BlobStoreConfigurationException MissingContainer() =>
+        new($"The S3 container '{_bucket}' does not exist or is not reachable with the configured endpoint and credentials (S3.Bucket).");
 
     public async Task PutAsync(BlobHash hash, Stream content, long size, CancellationToken ct)
     {
@@ -109,15 +138,29 @@ public sealed class S3BlobStore : IBlobStore, IDisposable
     {
         var request = new GetObjectRequest { BucketName = _bucket, Key = hash.ToObjectKey() };
         if (range is { } r)
-            request.ByteRange = new Amazon.S3.Model.ByteRange(r.Offset, r.Offset + r.Length - 1);
+        {
+            // Saturating end: Offset + Length overflows for Length = long.MaxValue. Then the range is open-ended.
+            request.ByteRange = r.Length > long.MaxValue - r.Offset
+                ? new Amazon.S3.Model.ByteRange($"bytes={r.Offset}-")
+                : new Amazon.S3.Model.ByteRange(r.Offset, r.Offset + r.Length - 1);
+        }
 
         try
         {
             return new ResponseOwningStream(await _s3.GetObjectAsync(request, ct));
         }
-        catch (AmazonS3Exception e) when (IsNotFound(e))
+        catch (AmazonS3Exception e) when (e.ErrorCode == "NoSuchKey")
         {
             throw new BlobNotFoundException(hash);
+        }
+        catch (AmazonS3Exception e) when (e.ErrorCode == "NoSuchBucket")
+        {
+            throw MissingContainer();
+        }
+        catch (AmazonS3Exception e) when (range is not null && (e.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable || e.ErrorCode == "InvalidRange"))
+        {
+            // The offset is at or past the end of the Blob (or the Blob has no bytes): the contract says an empty stream.
+            return Stream.Null;
         }
     }
 
@@ -130,7 +173,7 @@ public sealed class S3BlobStore : IBlobStore, IDisposable
         do
         {
             var page = await _s3.ListObjectsV2Async(
-                new ListObjectsV2Request { BucketName = _bucket, Prefix = Prefix, ContinuationToken = token }, ct);
+                new ListObjectsV2Request { BucketName = _bucket, Prefix = Prefix, ContinuationToken = token, MaxKeys = _listPageSize }, ct);
             foreach (var item in page.S3Objects ?? [])
             {
                 var name = item.Key[(item.Key.LastIndexOf('/') + 1)..];
@@ -138,7 +181,11 @@ public sealed class S3BlobStore : IBlobStore, IDisposable
                     yield return hash;
             }
 
-            token = page.IsTruncated == true ? page.NextContinuationToken : null;
+            if (page.IsTruncated == true)
+                token = page.NextContinuationToken
+                    ?? throw new InvalidOperationException("The engine reported a truncated listing without a continuation token.");
+            else
+                token = null;
         }
         while (token is not null);
     }

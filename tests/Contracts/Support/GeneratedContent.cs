@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using DeviceCloud.Storage.Application;
+using DeviceCloud.Storage.Domain;
 
 namespace DeviceCloud.Contract.Tests.Support;
 
@@ -30,6 +31,34 @@ public sealed class GeneratedContent
     {
         using var stream = Open();
         return BlobHash.FromBytes(SHA256.HashData(stream));
+    }
+
+    /// <summary>Hash and length of <c>length</c> bytes of the content from <c>offset</c> (clamped to the end), by skipping and taking.</summary>
+    public async Task<(BlobHash Hash, long Length)> HashRangeAsync(long offset, long length, CancellationToken ct = default)
+    {
+        await using var stream = Open();
+        var buffer = new byte[256 * 1024];
+        var toSkip = offset;
+        while (toSkip > 0)
+        {
+            var skipped = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, toSkip)), ct);
+            if (skipped == 0)
+                break;
+            toSkip -= skipped;
+        }
+
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long total = 0;
+        while (total < length)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, length - total)), ct);
+            if (read == 0)
+                break;
+            sha.AppendData(buffer, 0, read);
+            total += read;
+        }
+
+        return (BlobHash.FromBytes(sha.GetHashAndReset()), total);
     }
 
     public static BlobHash HashOf(ReadOnlySpan<byte> content) => BlobHash.FromBytes(SHA256.HashData(content));

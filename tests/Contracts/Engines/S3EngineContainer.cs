@@ -97,13 +97,14 @@ public sealed class S3EngineContainer : IAsyncDisposable
         return stdout + "\n" + stderr;
     }
 
-    public S3BlobStoreOptions Options(string bucket) => new()
+    public S3BlobStoreOptions Options(string bucket, int? listPageSize = null) => new()
     {
         Profile = Spec.Profile,
         Endpoint = Endpoint,
         AccessKey = S3EngineSpec.AccessKey,
         SecretKey = S3EngineSpec.SecretKey,
         Bucket = bucket,
+        ListPageSize = listPageSize ?? 1000,
     };
 
     /// <summary>
@@ -111,17 +112,23 @@ public sealed class S3EngineContainer : IAsyncDisposable
     /// from the others. One container per test is not an option: SeaweedFS allocates volumes per S3 container and runs out of
     /// them after a few (finding for issue 0002).
     /// </summary>
-    public async Task<S3BlobStore> CreateStoreAsync(string bucket = "devicecloud-contract", CancellationToken ct = default)
+    public async Task<S3BlobStore> CreateStoreAsync(string bucket = "devicecloud-contract", CancellationToken ct = default, int? listPageSize = null)
     {
-        var store = new S3BlobStore(Options(bucket));
+        var store = new S3BlobStore(Options(bucket, listPageSize));
         await store.EnsureBucketAsync(ct);
         await foreach (var hash in store.ListAsync(ct))
             await store.DeleteAsync(hash, ct);
         return store;
     }
 
+    private int _disposed;
+
+    /// <summary>Idempotent: the harness disposes the load engine explicitly (before the power-cut test) and again in a <c>finally</c>.</summary>
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+            return;
+
         // Diagnostics: DEVICECLOUD_ENGINE_LOG_DIR=/some/dir keeps the engine log of every run (stdout and stderr).
         var logDir = Environment.GetEnvironmentVariable("DEVICECLOUD_ENGINE_LOG_DIR");
         if (!string.IsNullOrEmpty(logDir))

@@ -25,11 +25,11 @@ public sealed class RustFsFixture() : S3EngineFixture(S3EngineSpec.RustFs);
 [Trait("Engine", "seaweedfs")]
 public sealed class SeaweedFsBlobStoreContractTests(SeaweedFsFixture fixture) : IBlobStoreContractTests, IClassFixture<SeaweedFsFixture>
 {
-    protected override async Task<IBlobStore> CreateStoreAsync() => await fixture.Engine.CreateStoreAsync();
+    protected override async Task<IBlobStore> CreateStoreAsync() => await fixture.Engine.CreateStoreAsync(listPageSize: 100); // 1,500 Blobs = 15 pages
 }
 
 [Trait("Engine", "rustfs")]
 public sealed class RustFsBlobStoreContractTests(RustFsFixture fixture) : IBlobStoreContractTests, IClassFixture<RustFsFixture>
 {
-    protected override async Task<IBlobStore> CreateStoreAsync() => await fixture.Engine.CreateStoreAsync();
+    protected override async Task<IBlobStore> CreateStoreAsync() => await fixture.Engine.CreateStoreAsync(listPageSize: 100); // 1,500 Blobs = 15 pages
 }

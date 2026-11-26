@@ -67,6 +67,7 @@ public sealed class SetupEndpointsTests(IdentityDatabaseFixture fixture) : IClas
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", connectionString);
+            b.UseDataProtectionCertificate();
             b.UseSetting("Identity:PublicUrls:0", "https://nube.example.org");
             b.UseSetting("Identity:RateLimitPerMinute", rateLimit.ToString());
             b.UseSetting("Identity:Argon2:MemoryKiB", "19456");
@@ -201,6 +202,7 @@ public sealed class SetupEndpointsTests(IdentityDatabaseFixture fixture) : IClas
                 await using (var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
                 {
                     b.UseSetting("ConnectionStrings:DeviceCloud", fixture.ConnectionStringFor(database));
+                    b.UseDataProtectionCertificate();
                     b.UseSetting("Identity:PublicUrls:0", "https://nube.example.org");
                     b.ConfigureServices(s => s.AddLogging(l => l.AddProvider(logs)));
                 }))

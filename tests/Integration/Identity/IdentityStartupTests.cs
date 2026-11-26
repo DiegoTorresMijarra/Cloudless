@@ -21,6 +21,7 @@ public sealed class IdentityStartupTests(IdentityDatabaseFixture fixture) : ICla
             .WithWebHostBuilder(b =>
             {
                 b.UseSetting("ConnectionStrings:DeviceCloud", Unreachable);
+                b.UseDataProtectionCertificate();
                 b.UseSetting("Identity:PublicUrls:0", PublicUrl);
             });
 
@@ -60,6 +61,7 @@ public sealed class IdentityStartupTests(IdentityDatabaseFixture fixture) : ICla
             .WithWebHostBuilder(b =>
             {
                 b.UseSetting("ConnectionStrings:DeviceCloud", fixture.ConnectionStringFor(database));
+                b.UseDataProtectionCertificate();
                 b.UseSetting("Identity:PublicUrls:0", PublicUrl);
             });
         using var client = factory.CreateClient();
@@ -76,6 +78,7 @@ public sealed class IdentityStartupTests(IdentityDatabaseFixture fixture) : ICla
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", Unreachable);
+            b.UseDataProtectionCertificate();
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
             b.UseSetting("Audit:ApplyMigrationsOnStartup", "false");
             b.UseSetting("Identity:PublicUrls:0", PublicUrl);
@@ -84,7 +87,7 @@ public sealed class IdentityStartupTests(IdentityDatabaseFixture fixture) : ICla
         using var client = factory.CreateClient();
         var response = await client.GetAsync("/health");
 
-        Assert.True(response.IsSuccessStatusCode);
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
     }
 
     private static IEnumerable<Exception> Chain(Exception e)

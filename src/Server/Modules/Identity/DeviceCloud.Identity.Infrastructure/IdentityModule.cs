@@ -1,10 +1,13 @@
 using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Infrastructure.Passwords;
+using DeviceCloud.Identity.Infrastructure.Settings;
 using DeviceCloud.Identity.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace DeviceCloud.Identity.Infrastructure;
@@ -16,9 +19,6 @@ public sealed class IdentityPersistenceOptions
 
     /// <summary>Apply pending migrations when the Host starts (local decision, issue 0017). Configuration key <c>Identity:ApplyMigrationsOnStartup</c>.</summary>
     public bool ApplyMigrationsOnStartup { get; set; } = true;
-
-    /// <summary>Argon2id parameters (issue 0018). Configuration keys <c>Identity:Argon2:MemoryKiB</c>, <c>Iterations</c>, <c>Parallelism</c>.</summary>
-    public Argon2Options Argon2 { get; set; } = new();
 }
 
 public static class IdentityModule
@@ -38,7 +38,12 @@ public static class IdentityModule
             npgsql => npgsql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable, IdentityDbContext.Schema)));
         services.AddSingleton<IdentityMigrator>();
 
-        services.AddSingleton(options.Argon2);
+        // Settings (issue 0019). The Host binds the "Identity" section into IdentityOptions (Configure<IdentityOptions>);
+        // the module validates it when the Host starts. Argon2 parameters come from the same validated section.
+        services.AddSingleton<IValidateOptions<IdentityOptions>, IdentityOptionsValidator>();
+        services.AddOptions<IdentityOptions>().ValidateOnStart();
+        services.AddSingleton<IIdentitySettings, IdentitySettings>();
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<IdentityOptions>>().Value.Argon2);
         services.AddSingleton<IPasswordHasher, Argon2idPasswordHasher>();
         services.AddSingleton<ICommonPasswordList>(_ => CommonPasswordList.LoadEmbedded());
         services.AddSingleton<IPasswordPolicyValidator, PasswordPolicyValidator>();

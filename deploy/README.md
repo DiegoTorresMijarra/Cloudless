@@ -36,6 +36,30 @@ Para parar: `docker compose --profile seaweedfs down` (o el perfil que uses). A�
 - **Caddy no deja tickets en ningún log**: `log_skip /api/content/*` quita las peticiones del log de acceso, y un filtro `request>uri` del log por defecto reescribe `/api/content/<ticket>?...` como `/api/content/[redacted]`. El filtro cubre el log de errores (`http.log.error`), que con el servidor caído registra la URI completa y `log_skip` no alcanza. `verify-compose.sh proxy` lo comprueba parando el servidor.
 - **Verificación**: `deploy/verify-compose.sh config|stack|proxy|exclusive|all` (con `EXTRA_CA_DIR` para el caso del proxy TLS). CI ejecuta `config`.
 
+## Ajustes de Identity
+
+El servidor lee la sección `Identity` de la configuración (variables de entorno `Identity__<Ajuste>`; las listas con índice, `Identity__PublicUrls__0`). Se validan al arrancar: un valor fuera de rango o una URL pública ausente o no absoluta impide arrancar el servidor, con un mensaje que nombra el ajuste (`Identity:<Ajuste>`) y el rango admitido. Las duraciones se escriben como `hh:mm:ss` o `d.hh:mm:ss`.
+
+El compose solo expone `PUBLIC_URL` (obligatoria en la práctica; por defecto `http://localhost:8080`), que pasa a `Identity__PublicUrls__0`: es la URL canónica de los enlaces que genera el servidor. Para el resto, añade la variable `Identity__...` a `environment` del servicio `server`.
+
+| Variable | Por defecto | Rango |
+|---|---|---|
+| `Identity__PublicUrls__0` (y `__1`, ...) | obligatoria (la primera es la canónica) | URLs absolutas `http`/`https` |
+| `Identity__AccessTokenLifetime` | `00:15:00` | 5 min–60 min |
+| `Identity__PwaRefreshLifetime` | `30.00:00:00` | 1–90 días |
+| `Identity__DeviceRefreshLifetime` | `180.00:00:00` | 7–730 días |
+| `Identity__RefreshReuseLeeway` | `00:00:00` | 0–30 s |
+| `Identity__DeviceRefreshReuseLeeway` | `00:00:10` | 0–60 s |
+| `Identity__DeviceLinkCodeLifetime` | `00:10:00` | 2–30 min |
+| `Identity__InvitationLifetime` | `3.00:00:00` | 1 h–14 días |
+| `Identity__LockoutDuration` | `00:15:00` | 1 min–24 h |
+| `Identity__LockoutScope` | `Account` | `Account`, `AccountAndSourceAddress` |
+| `Identity__AccountLockoutThresholdInternet` | `50` | 20–500 |
+| `Identity__ApiTokenMaxLifetime` | `365.00:00:00` | 1–730 días |
+| `Identity__RateLimitPerMinute` | `10` | 1–1000 |
+| `Identity__Argon2__MemoryKiB` / `Iterations` / `Parallelism` | `65536` / `3` / `1` | 19456–1048576 / 2–10 / 1–16 (mínimo OWASP); se leen al arrancar |
+| `Identity__LockoutThreshold` | `5` | **fijo**: cualquier otro valor impide arrancar |
+
 ## Disco externo (`/media`)
 
 El bloque `/media` del servicio `devicecloud-server` en `docker-compose.yml` está **comentado**: monta `EXTERNAL_DISKS_DIR` (por defecto `/media`) del host en `/media` del contenedor con propagación `rslave`, para que los discos USB conectados en caliente aparezcan sin reiniciar (ADR-0019).

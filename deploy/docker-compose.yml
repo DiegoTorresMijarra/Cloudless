@@ -85,6 +85,8 @@ services:
       BlobStore__S3__SecretKey: ${BLOBSTORE_SECRET_KEY:?set BLOBSTORE_SECRET_KEY in deploy/.env}
       Upload__StagingPath: ${UPLOAD_STAGING_PATH:-/var/lib/devicecloud/staging}
       Storage__DataPath: /var/lib/devicecloud/data
+      # Identity (issue 0019): absolute public URL of the installation; the first entry is the canonical one (ADR-0018).
+      Identity__PublicUrls__0: ${PUBLIC_URL:-http://localhost:8080}
       Network__ForwardedHeaders__Enabled: ${NETWORK_FORWARDED_HEADERS_ENABLED:-false}
       Network__ForwardedHeaders__KnownProxies__0: ${PROXY_IP:-172.28.0.10}
       Observability__Otlp__Enabled: ${OBSERVABILITY_OTLP_ENABLED:-false}

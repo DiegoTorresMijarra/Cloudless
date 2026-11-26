@@ -18,6 +18,7 @@ public sealed class PasswordModuleTests
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", NoDatabase);
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
+            b.UseSetting("Identity:PublicUrls:0", "https://nube.example.org");
             extra?.Invoke(b);
         });
 
@@ -26,7 +27,7 @@ public sealed class PasswordModuleTests
     {
         await using var factory = Host(b =>
         {
-            b.UseSetting("Identity:Argon2:MemoryKiB", "2048");
+            b.UseSetting("Identity:Argon2:MemoryKiB", "19456");
             b.UseSetting("Identity:Argon2:Iterations", "2");
         });
         using var client = factory.CreateClient();
@@ -34,7 +35,7 @@ public sealed class PasswordModuleTests
 
         var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
         var phc = hasher.Hash("caballo grapa batería");
-        Assert.StartsWith("$argon2id$v=19$m=2048,t=2,p=1$", phc);
+        Assert.StartsWith("$argon2id$v=19$m=19456,t=2,p=1$", phc);
         Assert.Equal(PasswordVerification.Succeeded, hasher.Verify("caballo grapa batería", phc));
 
         var validator = scope.ServiceProvider.GetRequiredService<IPasswordPolicyValidator>();

@@ -10,6 +10,7 @@ namespace DeviceCloud.Integration.Tests.Identity;
 /// <summary>Issue 0017: the Host applies the Identity migrations at startup and fails clearly without a database.</summary>
 public sealed class IdentityStartupTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
+    private const string PublicUrl = "https://nube.example.org";
     private const string Unreachable = "Host=127.0.0.1;Port=1;Database=devicecloud;Username=x;Password=secret-value;Timeout=3;Command Timeout=3";
 
     // Escenario: arranque sin base de datos
@@ -17,7 +18,11 @@ public sealed class IdentityStartupTests(IdentityDatabaseFixture fixture) : ICla
     public async Task Host_fails_to_start_with_a_connection_message_when_postgres_is_unreachable()
     {
         await using var factory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(b => b.UseSetting("ConnectionStrings:DeviceCloud", Unreachable));
+            .WithWebHostBuilder(b =>
+            {
+                b.UseSetting("ConnectionStrings:DeviceCloud", Unreachable);
+                b.UseSetting("Identity:PublicUrls:0", PublicUrl);
+            });
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => factory.CreateClient()));
 
@@ -52,7 +57,11 @@ public sealed class IdentityStartupTests(IdentityDatabaseFixture fixture) : ICla
         }
 
         await using var factory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(b => b.UseSetting("ConnectionStrings:DeviceCloud", fixture.ConnectionStringFor(database)));
+            .WithWebHostBuilder(b =>
+            {
+                b.UseSetting("ConnectionStrings:DeviceCloud", fixture.ConnectionStringFor(database));
+                b.UseSetting("Identity:PublicUrls:0", PublicUrl);
+            });
         using var client = factory.CreateClient();
 
         await using var scope = factory.Services.CreateAsyncScope();
@@ -68,6 +77,7 @@ public sealed class IdentityStartupTests(IdentityDatabaseFixture fixture) : ICla
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", Unreachable);
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
+            b.UseSetting("Identity:PublicUrls:0", PublicUrl);
         });
 
         using var client = factory.CreateClient();

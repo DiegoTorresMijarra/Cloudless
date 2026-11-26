@@ -1,4 +1,5 @@
 using DeviceCloud.Identity.Infrastructure;
+using DeviceCloud.Identity.Infrastructure.Settings;
 
 namespace DeviceCloud.Host.Identity;
 
@@ -24,8 +25,9 @@ public static class IdentityHostExtensions
         {
             o.ConnectionString = connectionString;
             o.ApplyMigrationsOnStartup = applyMigrations;
-            builder.Configuration.GetSection("Identity:Argon2").Bind(o.Argon2);
         });
+        // Section "Identity" (environment variables Identity__...): settings of issue 0019, validated at startup.
+        builder.Services.Configure<IdentityOptions>(builder.Configuration.GetSection(IdentityOptions.SectionName));
         if (applyMigrations)
             builder.Services.AddHostedService<IdentityMigrationHostedService>();
         return builder;

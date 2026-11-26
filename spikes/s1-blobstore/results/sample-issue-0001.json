@@ -1,0 +1,128 @@
+{
+  "harness": "s1-blobstore",
+  "issue": "0001",
+  "generatedAtUtc": "2026-11-26T11:06:22.6179072Z",
+  "host": {
+    "os": "Ubuntu 24.04.5 LTS",
+    "cpus": 4
+  },
+  "parameters": {
+    "engines": [
+      "seaweedfs",
+      "rustfs"
+    ],
+    "largeMiB": 512,
+    "smallCount": 2000,
+    "smallKiB": 16,
+    "concurrency": 8,
+    "idleSeconds": 20,
+    "killAfterSeconds": 10,
+    "killLargeMiB": 1024,
+    "killBlobKiB": 1024,
+    "images": {}
+  },
+  "engines": [
+    {
+      "engine": "seaweedfs",
+      "status": "evaluated",
+      "image": {
+        "reference": "chrislusf/seaweedfs:latest",
+        "id": "sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+        "repoDigests": [
+          "chrislusf/seaweedfs@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9"
+        ],
+        "repoTags": [
+          "chrislusf/seaweedfs:latest"
+        ],
+        "created": "2026-11-23T06:11:44.130265214Z"
+      },
+      "startupSeconds": 13.54,
+      "idle": {
+        "samples": 39,
+        "ramMiBAvg": 63.3,
+        "ramMiBPeak": 63.3,
+        "cpuPercentAvg": 0.4,
+        "cpuPercentPeak": 0.7
+      },
+      "load": {
+        "duringLoad": {
+          "samples": 18,
+          "ramMiBAvg": 493.2,
+          "ramMiBPeak": 570.5,
+          "cpuPercentAvg": 165.3,
+          "cpuPercentPeak": 212
+        },
+        "largePutMiBps": 102.5,
+        "largeGetMiBps": 702.4,
+        "smallPutPerSecond": 707.5,
+        "smallGetPerSecond": 2110.9,
+        "smallPutMiBps": 11.06,
+        "smallFailures": 0
+      },
+      "integrity": {
+        "method": "docker kill -s KILL during concurrent writes, restart, verify every object against its hash",
+        "acknowledgedBlobs": 566,
+        "acknowledgedMissingAfterRestart": 0,
+        "corruptBlobsAfterRestart": 0,
+        "unacknowledgedPresent": 0,
+        "largeBlobVisibleAfterRestart": false,
+        "largeBlobCorrupt": false,
+        "restartSeconds": 26.1,
+        "notes": [
+          "SIGKILL of the engine process, then restart on the same volume. The host kernel (and its page cache) survives, so a real power loss on the NAS is not covered: repeat 0002 with a hard reset of the machine if the result is close."
+        ]
+      }
+    },
+    {
+      "engine": "rustfs",
+      "status": "evaluated",
+      "image": {
+        "reference": "rustfs/rustfs:latest",
+        "id": "sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a",
+        "repoDigests": [
+          "rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a"
+        ],
+        "repoTags": [
+          "rustfs/rustfs:latest"
+        ],
+        "created": "2026-11-15T23:41:59.857047037Z"
+      },
+      "startupSeconds": 1.06,
+      "idle": {
+        "samples": 39,
+        "ramMiBAvg": 28.3,
+        "ramMiBPeak": 28.6,
+        "cpuPercentAvg": 0.2,
+        "cpuPercentPeak": 2.7
+      },
+      "load": {
+        "duringLoad": {
+          "samples": 25,
+          "ramMiBAvg": 343.7,
+          "ramMiBPeak": 625.5,
+          "cpuPercentAvg": 67.8,
+          "cpuPercentPeak": 89.6
+        },
+        "largePutMiBps": 111.8,
+        "largeGetMiBps": 498.7,
+        "smallPutPerSecond": 333.3,
+        "smallGetPerSecond": 1931.5,
+        "smallPutMiBps": 5.21,
+        "smallFailures": 0
+      },
+      "integrity": {
+        "method": "docker kill -s KILL during concurrent writes, restart, verify every object against its hash",
+        "acknowledgedBlobs": 756,
+        "acknowledgedMissingAfterRestart": 0,
+        "corruptBlobsAfterRestart": 0,
+        "unacknowledgedPresent": 1,
+        "largeBlobVisibleAfterRestart": false,
+        "largeBlobCorrupt": false,
+        "restartSeconds": 0.75,
+        "notes": [
+          "SIGKILL of the engine process, then restart on the same volume. The host kernel (and its page cache) survives, so a real power loss on the NAS is not covered: repeat 0002 with a hard reset of the machine if the result is close."
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Spike S1 (issue 0001): measurement harness for SeaweedFS and RustFS. Not part of DeviceCloud.slnx nor of the CI. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>S1.BlobStore.Harness</RootNamespace>
+    <AssemblyName>s1-blobstore-harness</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Testcontainers" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Server/Modules/Storage/DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
+    <ProjectReference Include="../../src/Server/Adapters/DeviceCloud.Adapters.BlobStore.S3/DeviceCloud.Adapters.BlobStore.S3.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The same engine definitions and content generator as the contract suite. -->
+    <Compile Include="../../tests/Contracts/Engines/S3EngineContainer.cs" Link="Shared/S3EngineContainer.cs" />
+    <Compile Include="../../tests/Contracts/Support/GeneratedContent.cs" Link="Shared/GeneratedContent.cs" />
+  </ItemGroup>
+</Project>

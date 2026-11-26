@@ -24,6 +24,7 @@ public static class IdentityHostExtensions
         {
             o.ConnectionString = connectionString;
             o.ApplyMigrationsOnStartup = applyMigrations;
+            builder.Configuration.GetSection("Identity:Argon2").Bind(o.Argon2);
         });
         if (applyMigrations)
             builder.Services.AddHostedService<IdentityMigrationHostedService>();

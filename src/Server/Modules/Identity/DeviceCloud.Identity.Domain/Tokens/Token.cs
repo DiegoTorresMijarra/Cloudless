@@ -8,8 +8,10 @@ namespace DeviceCloud.Identity.Domain;
 /// </summary>
 public sealed record TokenScope
 {
-    public IReadOnlyList<Guid> ScopeNodeIds { get; }
-    public IReadOnlyList<ScopeAction> ScopeActions { get; }
+    public IReadOnlyList<Guid> ScopeNodeIds { get; } = [];
+    public IReadOnlyList<ScopeAction> ScopeActions { get; } = [];
+
+    private TokenScope() { } // for the persistence mapping; real instances come from Create
 
     private TokenScope(IReadOnlyList<Guid> nodeIds, IReadOnlyList<ScopeAction> actions)
     {

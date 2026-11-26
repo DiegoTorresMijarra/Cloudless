@@ -239,6 +239,19 @@ public interface IIdentityEventPublisher
 
 Además se usan `TimeProvider` (.NET) para el reloj y, del módulo Audit, `IAuditLog` (ver §3.3).
 
+**Implementación de la persistencia (issue 0017)**. Los seis primeros puertos están en `DeviceCloud.Identity.Application/Ports` y los implementa `DeviceCloud.Identity.Infrastructure` (`IdentityDbContext`, esquema `identity`, historial `identity.__ef_migrations_history`, migraciones en `Persistence/Migrations`). Diferencias y precisiones respecto de las firmas de arriba (decisiones del agente):
+
+- `IUserRepository` añade `AddAsync(User, UserCredential)` (usuario y credencial en una transacción), `GetPasswordCredentialAsync` y `SavePasswordCredentialAsync`: la spec no tenía ningún puerto para `UserCredential`. `AddAsync` lanza `IdentityDomainException(username_taken)` y no guarda nada si el nombre normalizado existe.
+- `RowVersion` no está en el dominio: es una propiedad sombra asignada a la columna de sistema `xmin` en `User`, `Device` y `Token`. Un conflicto lanza `IdentityConcurrencyException` (definida en Application). `UpdateAsync` exige que el agregado se haya leído en el mismo ámbito (un `DbContext` por petición); si no, lanza `InvalidOperationException`.
+- `UserQuery(Role?, Status?, Skip, Take)` y `TokenQuery(Owner?, IncludeRevoked, Skip, Take)`: filtros mínimos; las pantallas de 0025 y 0031 los ampliarán.
+- `IInvitationRepository.FindActiveByTokenHashAsync` no recibe la hora: usa el `TimeProvider` registrado. `AddAsync` invalida (con `CreatedAt`) la Invitación sin consumir del mismo (usuario, propósito) y inserta la nueva en una transacción; el índice único parcial lo garantiza también ante carreras. Lo mismo hace `IDeviceLinkCodeRepository.AddAsync` con el código vigente del usuario.
+- `TryRedeemAsync` comprueba en el mismo `UPDATE` que, si el código tiene `TargetDeviceId`, coincide con el Dispositivo del canje.
+- `TryCompleteAsync` inserta usuario, credencial y la fila `Installation` (clave primaria con `Id = 1`, sin clave foránea a `users`) en una sola transacción; el perdedor de la carrera recibe `false` (también si choca antes en el nombre de usuario).
+- Columnas con los nombres de §2.1 (PascalCase entrecomillado), enumeraciones como texto, `ScopeNodeIds uuid[]` y `ScopeActions text[]`, hashes `bytea`. Restricciones: `ux_users_normalized_username`, `ux_tokens_prefix`, `ux_invitations_token_hash`, `ux_device_link_codes_code_hash`, `ux_user_credentials_user_kind` e índices únicos parciales `ux_invitations_current_per_user_purpose` y `ux_device_link_codes_current_per_user`.
+- Registro: `services.AddIdentityModule(o => o.ConnectionString = …)` en Infrastructure y `builder.AddIdentityModule()` en el Host, que lee `ConnectionStrings:DeviceCloud` y `Identity:ApplyMigrationsOnStartup` (por defecto `true`). Sin cadena de conexión el módulo no se registra (hasta que un issue posterior haga obligatoria la base de datos); con una cadena inaccesible el Host no arranca y el mensaje indica host, puerto y base de datos, sin la contraseña.
+- Nuevas migraciones: `dotnet dotnet-ef migrations add NOMBRE -p src/Server/Modules/Identity/DeviceCloud.Identity.Infrastructure -o Persistence/Migrations` (herramienta local `dotnet-ef` 10.0.15 en `.config/dotnet-tools.json`).
+- `ILoginLockoutStore` (0073) y el incremento atómico de `FailedLoginCount` del usuario (§2.3) no se implementan aquí: corresponden a los casos de uso de login (0024) y a 0073.
+
 ### 3.2 `IIdentityProvider` (puerto hacia el servidor de autorización)
 
 ADR-0008 sitúa el IdP detrás de `IIdentityProvider`. El servidor de autorización (OpenIddict por defecto, Keycloak/Authentik en el futuro) formatea y valida tokens OAuth; las **reglas** (credenciales, bloqueo, estado del usuario, canje del código) viven en `Application`. El puerto tiene dos caras:

@@ -1,0 +1,67 @@
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+
+namespace DeviceCloud.Identity.Infrastructure;
+
+/// <summary>Persistence settings of the module. The connection string is the only mandatory value.</summary>
+public sealed class IdentityPersistenceOptions
+{
+    public string ConnectionString { get; set; } = "";
+
+    /// <summary>Apply pending migrations when the Host starts (local decision, issue 0017). Configuration key <c>Identity:ApplyMigrationsOnStartup</c>.</summary>
+    public bool ApplyMigrationsOnStartup { get; set; } = true;
+}
+
+public static class IdentityModule
+{
+    /// <summary>Registers the <c>identity</c> schema context, the persistence ports and the migrator.</summary>
+    public static IServiceCollection AddIdentityModule(this IServiceCollection services,
+        Action<IdentityPersistenceOptions> configure)
+    {
+        var options = new IdentityPersistenceOptions();
+        configure(options);
+        if (string.IsNullOrWhiteSpace(options.ConnectionString))
+            throw new InvalidOperationException("Identity: a PostgreSQL connection string is required.");
+
+        services.AddSingleton(options);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddDbContext<IdentityDbContext>(o => o.UseNpgsql(options.ConnectionString,
+            npgsql => npgsql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable, IdentityDbContext.Schema)));
+        services.AddSingleton<IdentityMigrator>();
+
+        services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IInstallationRepository, InstallationRepository>();
+        services.AddScoped<IInvitationRepository, InvitationRepository>();
+        services.AddScoped<IDeviceRepository, DeviceRepository>();
+        services.AddScoped<IDeviceLinkCodeRepository, DeviceLinkCodeRepository>();
+        services.AddScoped<ITokenStore, TokenStore>();
+        return services;
+    }
+}
+
+/// <summary>Applies the module's migrations; connection problems fail with a message that says what to check.</summary>
+public sealed class IdentityMigrator(IServiceScopeFactory scopes, IdentityPersistenceOptions options)
+{
+    public async Task MigrateAsync(CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await db.Database.MigrateAsync(ct);
+        }
+        catch (Exception e) when (e is NpgsqlException or System.Net.Sockets.SocketException or TimeoutException
+                                      || e.InnerException is NpgsqlException or System.Net.Sockets.SocketException)
+        {
+            var b = new NpgsqlConnectionStringBuilder(options.ConnectionString);
+            throw new InvalidOperationException(
+                $"Identity: cannot connect to PostgreSQL at {b.Host}:{b.Port} (database '{b.Database}') to apply the migrations. " +
+                "Check ConnectionStrings:DeviceCloud and that the database is running, or set Identity:ApplyMigrationsOnStartup=false. " +
+                $"Cause: {(e.InnerException ?? e).Message}", e);
+        }
+    }
+}

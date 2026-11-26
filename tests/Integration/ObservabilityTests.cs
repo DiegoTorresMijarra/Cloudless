@@ -170,6 +170,42 @@ public class ObservabilityTests
         Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync($"http://127.0.0.1:{metricsPort}/health")).StatusCode);
     }
 
+    [Theory]
+    [InlineData("http://+:8080", 8080)]
+    [InlineData("http://+:8080;http://0.0.0.0:9464", 9464)]
+    [InlineData(null, 5000)]
+    public void Metrics_port_shared_with_the_public_api_does_not_start(string? urls, int port)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Observability__Metrics__Prometheus__Enabled"] = "true",
+            ["Observability__Metrics__Prometheus__Port"] = port.ToString(),
+        };
+        using var env = new EnvScope(settings);
+        using var f = Factory(config: urls is null ? null : new() { ["urls"] = urls });
+        var ex = Assert.ThrowsAny<Exception>(() => f.CreateClient());
+        var message = string.Join(" | ", Chain(ex).Select(e => e.Message));
+        Assert.Contains("Observability:Metrics:Prometheus:Port", message);
+    }
+
+    [Fact]
+    public void Metrics_port_bound_only_to_loopback_next_to_the_public_port_starts()
+    {
+        using var env = new EnvScope(new()
+        {
+            ["Observability__Metrics__Prometheus__Enabled"] = "true",
+            ["Observability__Metrics__Prometheus__Port"] = "9464",
+        });
+        using var f = Factory(config: new() { ["urls"] = "http://+:8080;http://127.0.0.1:9464" });
+        f.CreateClient();
+    }
+
+    private static IEnumerable<Exception> Chain(Exception? e)
+    {
+        for (; e is not null; e = e.InnerException)
+            yield return e;
+    }
+
     [Fact]
     public async Task Authorization_header_and_password_body_never_reach_the_logs()
     {

@@ -28,6 +28,9 @@ public static class IdentityErrorCodes
     public const string TokenAlreadyRevoked = "token_already_revoked";
     public const string InvalidRedirectUri = "invalid_redirect_uri";
     public const string UsernameTaken = "username_taken";
+    public const string SetupAlreadyCompleted = "setup_already_completed";
+    public const string InstallationCodeInvalid = "installation_code_invalid";
+    public const string PasswordPolicyViolation = "password_policy_violation";
 }
 
 /// <summary>A violated domain rule, identified by one of <see cref="IdentityErrorCodes"/>.</summary>

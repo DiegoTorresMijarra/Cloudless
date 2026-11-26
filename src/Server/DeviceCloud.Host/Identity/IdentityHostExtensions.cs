@@ -1,4 +1,8 @@
+using DeviceCloud.Api.Setup;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Infrastructure;
+using DeviceCloud.Identity.Infrastructure.Setup;
 using DeviceCloud.Identity.Infrastructure.Settings;
 
 namespace DeviceCloud.Host.Identity;
@@ -30,7 +34,53 @@ public static class IdentityHostExtensions
         builder.Services.Configure<IdentityOptions>(builder.Configuration.GetSection(IdentityOptions.SectionName));
         if (applyMigrations)
             builder.Services.AddHostedService<IdentityMigrationHostedService>();
+        // After the migrations (hosted services start in registration order): prints the installation code if needed.
+        builder.Services.AddHostedService<InstallationCodeHostedService>();
+        builder.Services.AddDeviceCloudRateLimiting();
         return builder;
+    }
+
+    /// <summary>Maps the REST endpoints of Identity (issue 0021: setup). A no-op when the module is not registered.</summary>
+    public static WebApplication MapIdentityApi(this WebApplication app)
+    {
+        if (app.Services.GetService<IIdentitySettings>() is null)
+            return app;
+        app.UseRateLimiter(); // registered together with the module (AddDeviceCloudRateLimiting)
+        app.MapSetupEndpoints();
+        return app;
+    }
+}
+
+/// <summary>
+/// While the first start is pending, issues a new installation code on every start and prints it to standard output
+/// (never through <c>ILogger</c>, Q23). If the database cannot be asked, the code is issued anyway: failing closed is
+/// harmless, because <c>CompleteSetup</c> still refuses when the Installation exists.
+/// </summary>
+internal sealed class InstallationCodeHostedService(
+    IServiceScopeFactory scopes, InstallationCodeStore store, IInstallationCodeOutput output, ILogger<InstallationCodeHostedService> logger) : IHostedService
+{
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        var completed = false;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            completed = await scope.ServiceProvider.GetRequiredService<IInstallationRepository>().IsCompletedAsync(cancellationToken);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning("Could not check whether the first start was completed ({Error}); issuing an installation code anyway.", e.GetType().Name);
+        }
+
+        if (completed) return;
+        output.Write(store.Issue());
+        logger.LogInformation("First start pending: the installation code was written to the standard output of the server.");
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        store.Invalidate();
+        return Task.CompletedTask;
     }
 }
 

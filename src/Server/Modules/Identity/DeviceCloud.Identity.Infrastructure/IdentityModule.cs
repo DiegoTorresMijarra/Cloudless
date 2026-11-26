@@ -1,6 +1,8 @@
 using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
+using DeviceCloud.Identity.Application.Setup;
+using DeviceCloud.Identity.Infrastructure.Setup;
 using DeviceCloud.Identity.Infrastructure.Passwords;
 using DeviceCloud.Identity.Infrastructure.Settings;
 using DeviceCloud.Identity.Infrastructure.Persistence;
@@ -47,6 +49,13 @@ public static class IdentityModule
         services.AddSingleton<IPasswordHasher, Argon2idPasswordHasher>();
         services.AddSingleton<ICommonPasswordList>(_ => CommonPasswordList.LoadEmbedded());
         services.AddSingleton<IPasswordPolicyValidator, PasswordPolicyValidator>();
+
+        // First-start wizard (issue 0021): the code lives in memory for the life of the process.
+        services.AddSingleton<InstallationCodeStore>();
+        services.AddSingleton<IInstallationCodeStore>(sp => sp.GetRequiredService<InstallationCodeStore>());
+        services.TryAddSingleton<IInstallationCodeOutput, ConsoleInstallationCodeOutput>();
+        services.AddScoped<GetSetupStatus>();
+        services.AddScoped<CompleteSetup>();
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IInstallationRepository, InstallationRepository>();

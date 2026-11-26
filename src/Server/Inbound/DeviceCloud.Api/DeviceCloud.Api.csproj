@@ -4,6 +4,9 @@
     <AssemblyName>DeviceCloud.Api</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../Modules/Identity/DeviceCloud.Identity.Application/DeviceCloud.Identity.Application.csproj" />
     <ProjectReference Include="../../Modules/Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
     <ProjectReference Include="../../Modules/Authorization/DeviceCloud.Authorization.Application/DeviceCloud.Authorization.Application.csproj" />

@@ -1,0 +1,14 @@
+# E2E overlay. TEST-ONLY alternative (issue 0014, Q30): until issue 0035 (E1) makes the Host serve the PWA,
+# nginx serves the output of `ng build`. 0035 replaces this service with the Host itself (same origin as the API).
+# Use it through ./stack.sh (it passes both files and the right project directory).
+services:
+  pwa:
+    image: nginx:alpine
+    depends_on:
+      devicecloud-server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${E2E_PWA_PORT:-4200}:80"
+    volumes:
+      - ${E2E_PWA_DIST:?set by stack.sh}:/usr/share/nginx/html:ro
+      - ${E2E_NGINX_CONF:?set by stack.sh}:/etc/nginx/conf.d/default.conf:ro

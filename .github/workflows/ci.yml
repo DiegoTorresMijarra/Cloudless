@@ -51,6 +51,14 @@ jobs:
           name: test-results-unit-architecture
           path: "**/TestResults/*.trx"
 
+  # Compose files render for every profile (issue 0012). Uses a generated test .env; starts no containers.
+  compose-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose config for every profile (rustfs, seaweedfs, proxy) and missing-variable check
+        run: deploy/verify-compose.sh config
+
   # Integration mode: the DinD variant is chosen by workflow_dispatch (use_dind) or the repository variable USE_DIND.
   # Default: Testcontainers uses the Docker socket of the runner.
   integration:

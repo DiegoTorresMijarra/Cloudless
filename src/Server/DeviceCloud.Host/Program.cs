@@ -1,9 +1,11 @@
+using DeviceCloud.Host.Network;
 using DeviceCloud.Host.Observability;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddDeviceCloudObservability();
 
 var app = builder.Build();
+app.UseDeviceCloudForwardedHeaders(); // first: everything after sees the real client address
 app.UseDeviceCloudObservability();
 
 app.Run();

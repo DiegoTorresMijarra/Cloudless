@@ -1,0 +1,12 @@
+# Caddy for the "proxy" profile (Internet mode, ADR-0018): terminates TLS and forwards to the server.
+# DOMAIN comes from deploy/.env. For a public name Caddy obtains a Let's Encrypt certificate; for
+# "localhost" it uses its own local CA.
+#
+# Caddy does not trust incoming X-Forwarded-* by default: it replaces X-Forwarded-For with the real client
+# address, which is the entry the server reads (ForwardLimit = 1).
+{$DOMAIN} {
+	# Tickets of /api/content/{ticket} are secrets in the path (storage.md 12.4): never log those requests.
+	log_skip /api/content/*
+
+	reverse_proxy devicecloud-server:8080
+}

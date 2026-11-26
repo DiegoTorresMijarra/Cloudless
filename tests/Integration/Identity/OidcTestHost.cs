@@ -2,12 +2,14 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
 using DeviceCloud.Api.Security;
+using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using OpenIddict.Abstractions;
+using OpenIddict.Server.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 using static OpenIddict.Server.OpenIddictServerEvents;
 using Xunit;
@@ -21,6 +23,7 @@ namespace DeviceCloud.Integration.Tests.Identity;
 /// </summary>
 internal sealed class OidcTestHost : IAsyncDisposable
 {
+    public const string HarnessTokenPath = "/test/token";
     public const string MinterClient = "test-minter";
     public const string MinterSecret = "test-minter-secret";
 
@@ -29,7 +32,7 @@ internal sealed class OidcTestHost : IAsyncDisposable
     private OidcTestHost(WebApplicationFactory<Program> factory) => Factory = factory;
 
     public static async Task<OidcTestHost> StartAsync(string connectionString, bool harness = true, string? certificatePath = null,
-        string[]? publicUrls = null)
+        string[]? publicUrls = null, IReadOnlyDictionary<string, string>? settings = null)
     {
         publicUrls ??= ["https://nube.example.org", "http://192.168.1.10:8080"];
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
@@ -40,6 +43,8 @@ internal sealed class OidcTestHost : IAsyncDisposable
                 b.UseSetting($"Identity:PublicUrls:{i}", publicUrls[i]);
             b.UseSetting("Identity:Argon2:MemoryKiB", "19456");
             b.UseSetting("Identity:Argon2:Iterations", "2");
+            foreach (var (key, value) in settings ?? new Dictionary<string, string>())
+                b.UseSetting(key, value);
             if (harness)
                 b.ConfigureServices(AddHarness);
         });
@@ -55,25 +60,9 @@ internal sealed class OidcTestHost : IAsyncDisposable
         services.AddOpenIddict().AddServer(o =>
         {
             o.AllowClientCredentialsFlow();
-            o.AddEventHandler<HandleTokenRequestContext>(b => b.UseInlineHandler(context =>
-            {
-                if (!context.Request.IsClientCredentialsGrantType())
-                    return default;
-
-                var identity = new ClaimsIdentity("test", Claims.Name, Claims.Role);
-                foreach (var name in new[] { Claims.Subject, "dc_role", "dc_kind", "dc_device", "dc_session", "dc_stamp" })
-                    if ((string?)context.Request[name] is { Length: > 0 } value)
-                        identity.AddClaim(new Claim(name, value).SetDestinations(Destinations.AccessToken));
-
-                var principal = new ClaimsPrincipal(identity);
-                if ((string?)context.Request["lifetime"] is { Length: > 0 } seconds)
-                    principal.SetAccessTokenLifetime(TimeSpan.FromSeconds(int.Parse(seconds)));
-                context.SignIn(principal);
-                return default;
-            }));
+            // A second token endpoint, only in the harness: passthrough sends it to /test/token, below. /connect/token stays the product one.
+            o.SetTokenEndpointUris("/connect/token", HarnessTokenPath);
         });
-        // With passthrough the token request goes to the product endpoint; the harness answers it from the event handler instead.
-        services.Configure<OpenIddict.Server.AspNetCore.OpenIddictServerAspNetCoreOptions>(o => o.EnableTokenEndpointPassthrough = false);
         services.AddTransient<IStartupFilter, HarnessEndpoints>();
     }
 
@@ -86,7 +75,27 @@ internal sealed class OidcTestHost : IAsyncDisposable
             app.UseAuthentication();
             app.UseAuthorization();
             app.UseEndpoints(e => e.MapGet("/test/principal", (ICurrentPrincipalAccessor accessor) => Results.Text(System.Text.Json.JsonSerializer.Serialize(accessor.Current, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } }), "application/json")).RequireCurrentPrincipal());
+            app.UseEndpoints(e => e.MapPost(HarnessTokenPath, (Delegate)MintEndpoint));
+            app.UseEndpoints(e => e.MapGet("/test/interactive", () => Results.Ok(new { ok = true })).RequireInteractiveSession("test.interactive"));
         };
+    }
+
+    private static async Task<IResult> MintEndpoint(HttpContext http)
+    {
+        var request = http.GetOpenIddictServerRequest()!;
+        if (!request.IsClientCredentialsGrantType())
+            return Results.BadRequest();
+
+        var identity = new ClaimsIdentity("test", Claims.Name, Claims.Role);
+        foreach (var name in new[] { Claims.Subject, "dc_role", "dc_kind", "dc_device", "dc_session", "dc_stamp" })
+            if ((string?)request[name] is { Length: > 0 } value)
+                identity.AddClaim(new Claim(name, value).SetDestinations(Destinations.AccessToken));
+
+        var principal = new ClaimsPrincipal(identity);
+        if ((string?)request["lifetime"] is { Length: > 0 } seconds)
+            principal.SetAccessTokenLifetime(TimeSpan.FromSeconds(int.Parse(seconds)));
+        await Task.CompletedTask;
+        return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
     private async Task EnsureMinterAsync()
@@ -123,17 +132,30 @@ internal sealed class OidcTestHost : IAsyncDisposable
         if (deviceId is not null) form["dc_device"] = deviceId.ToString()!;
         if (lifetimeSeconds is not null) form["lifetime"] = lifetimeSeconds.Value.ToString();
 
-        using var response = await Client().PostAsync("/connect/token", new FormUrlEncodedContent(form));
+        using var response = await Client().PostAsync(HarnessTokenPath, new FormUrlEncodedContent(form));
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, body);
         return JsonDocument.Parse(body).RootElement.GetProperty("access_token").GetString()!;
     }
 
-    public async Task<HttpResponseMessage> GetPrincipalAsync(string? bearer)
+    /// <summary>A browser: HTTPS origin (the cookie is Secure), cookie jar, no automatic redirects.</summary>
+    public HttpClient Browser() =>
+        Factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+            BaseAddress = new Uri("https://localhost"),
+        });
+
+    /// <summary>Same origin as <see cref="Browser"/> (the issuer of a token is the origin of the request that issued it).</summary>
+    public HttpClient SecureClient() =>
+        Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+
+    public async Task<HttpResponseMessage> GetPrincipalAsync(string? bearer, bool secure = false)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, "/test/principal");
         if (bearer is not null) request.Headers.Authorization = new("Bearer", bearer);
-        return await Client().SendAsync(request);
+        return await (secure ? SecureClient() : Client()).SendAsync(request);
     }
 
     public async Task<string> JwksAsync() => await Client().GetStringAsync("/.well-known/jwks");

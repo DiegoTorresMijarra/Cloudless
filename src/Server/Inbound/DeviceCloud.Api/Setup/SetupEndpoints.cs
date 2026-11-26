@@ -24,6 +24,7 @@ public sealed record CompleteSetupResponse(Guid UserId);
 public static class RateLimiting
 {
     public const string SetupPolicy = "setup";
+    public const string LoginPolicy = "login";
 
     /// <summary>IPv4 whole; IPv6 grouped by /64 (same grouping as the lockout by source address, issue 0073).</summary>
     public static string PartitionKey(IPAddress? address)
@@ -40,18 +41,19 @@ public static class RateLimiting
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy(SetupPolicy, context =>
-            {
-                // The limit is read on every new partition, so a change of RateLimitPerMinute applies to new windows.
-                var limit = context.RequestServices.GetRequiredService<IIdentitySettings>().Current.RateLimitPerMinute;
-                return RateLimitPartition.GetFixedWindowLimiter(PartitionKey(context.Connection.RemoteIpAddress), _ => new FixedWindowRateLimiterOptions
+            foreach (var policy in new[] { SetupPolicy, LoginPolicy })
+                options.AddPolicy(policy, context =>
                 {
-                    PermitLimit = limit,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                    AutoReplenishment = true,
+                    // The limit is read on every new partition, so a change of RateLimitPerMinute applies to new windows.
+                    var limit = context.RequestServices.GetRequiredService<IIdentitySettings>().Current.RateLimitPerMinute;
+                    return RateLimitPartition.GetFixedWindowLimiter(PartitionKey(context.Connection.RemoteIpAddress), _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = limit,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true,
+                    });
                 });
-            });
             options.OnRejected = async (context, ct) =>
             {
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))

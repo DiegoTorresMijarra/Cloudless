@@ -1,6 +1,8 @@
 using DeviceCloud.Adapters.Identity.OpenIddict;
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
+using DeviceCloud.Api.Auth;
 using DeviceCloud.Api.Security;
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Api.Setup;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
@@ -61,7 +63,18 @@ public static class IdentityHostExtensions
             .AddPolicyScheme(ApiAuthenticationScheme, "Device Cloud API", o =>
                 // Opaque Tokens (OpaqueTokenPrefix) will forward to their own scheme (issue 0033); until then every bearer
                 // is validated by OpenIddict, so a "dct_" token is simply a token that does not validate (401).
-                o.ForwardDefaultSelector = _ => OpenIddictIdentity.ValidationScheme);
+                o.ForwardDefaultSelector = _ => OpenIddictIdentity.ValidationScheme)
+            // Proof of a recent password login, read only by /connect/authorize (identity.md 6.2). Never the scheme of the API.
+            .AddCookie(IdentityAuthentication.LoginCookieScheme, o =>
+            {
+                o.Cookie.Name = IdentityAuthentication.LoginCookieName;
+                o.Cookie.HttpOnly = true;
+                o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                o.Cookie.SameSite = SameSiteMode.Strict;
+                o.Cookie.Path = "/";
+                o.ExpireTimeSpan = IdentityAuthentication.LoginCookieLifetime;
+                o.SlidingExpiration = false;
+            });
         builder.Services.AddAuthorization();
         builder.Services.AddDeviceCloudRateLimiting();
         return builder;
@@ -82,6 +95,7 @@ public static class IdentityHostExtensions
         app.UseAuthorization();
         app.MapOpenIddictIdentityEndpoints();
         app.MapSetupEndpoints();
+        app.MapAuthEndpoints();
         return app;
     }
 }

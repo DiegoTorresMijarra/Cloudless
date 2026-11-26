@@ -317,6 +317,8 @@ public sealed record AuditRecord(
 
 Se corresponde con `AuditEntry(Id, At, Principal, Action, NodeId?, Details)` de la arquitectura; `Outcome`, `TargetId` y `SourceAddress` se guardan dentro de `Details` en la tabla mínima **(decisión local)**.
 
+> **Implementado en el issue 0020.** `Details` (jsonb) tiene la forma `{"outcome", "targetId", "sourceAddress", "onBehalfOfUserId", "data": {…detalles del llamador…}}` (los valores ausentes se omiten; los detalles del llamador van anidados en `data` para no colisionar). `RecordAsync` lanza `InvalidAuditRecordException` (error de programación, no se escribe nada) si el registro es inválido o una clave de `Details` contiene como palabra `password`, `token`, `code`, `secret` o `authorization` (separando por no alfanuméricos y por mayúsculas: `refresh_token`, `newPassword`). Un fallo de almacenamiento no se propaga: se registra un error `Audit entry lost: {Action} …` y la operación de negocio no se deshace. Las acciones del catálogo (§7.2 y §13.2) son constantes de `IdentityAuditActions` en `Identity.Contracts`. El Host registra Audit con la misma cadena `ConnectionStrings:DeviceCloud` y aplica sus migraciones al arrancar salvo `Audit:ApplyMigrationsOnStartup=false`.
+
 ### 3.4 Contratos públicos (`DeviceCloud.Identity.Contracts`)
 
 Según la decisión del usuario en Q8 (resuelta): DTOs de casos de uso, la fachada `IIdentityQueries` (consultas que otros módulos pueden inyectar: `GetUserSummaryAsync`, `IsUserActiveAsync`, `GetDeviceOwnerAsync`) y los eventos de §7.

@@ -588,6 +588,17 @@ Si una IA (cliente OAuth o Token) necesita una acción sensible, no la ejecuta d
 5. `ReactivateUser` devuelve el acceso por contraseña; Dispositivos y Tokens siguen revocados.
 6. No hay borrado definitivo de usuarios en el MVP ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)): la desactivación es el final del ciclo de vida de un usuario y su fila se conserva para la autoría y la auditoría.
 
+> **Implementado en el issue 0033.**
+>
+> - **Casos de uso.** `DeactivateUser` y `ReactivateUser` (`Identity.Application/Invitations/UserDeactivation.cs`) devuelven `UserCommandResult`. Ambos releen al actor en BD y le exigen estar `Active` con rol `admin` o superior; si no, devuelven `insufficient_role` auditado como `identity.access.denied` (operaciones `user.deactivate` y `user.reactivate`).
+> - **Orden de comprobaciones.** Si el destino no existe, `404 user_not_found`. Después se aplica `UserManagementPolicy`: primero las reglas sobre uno mismo y luego `last_superadmin`, así que el único superadmin que se desactiva recibe `cannot_deactivate_self`. Cada denegación se audita. Un usuario ya desactivado da `409 user_not_active` y una reactivación de quien no está desactivado da `409 user_not_deactivated`.
+> - **Serialización.** `DeactivateUser` comparte con `ChangeUserRole` el semáforo `UserManagementSupport.SuperadminGate`, para que el recuento de superadmins y el cambio que depende de él no se intercalen.
+> - **Transacción del módulo (paso 2).** Se hace con el puerto nuevo `IUserDeactivationStore.SaveDeactivationAsync(User)`, implementado en `Persistence/UserDeactivationStore.cs`. Guarda primero al usuario con concurrencia optimista (`xmin`): si pierde la carrera, da `409 concurrent_update` sin tocar nada más. Después revoca los Dispositivos y Tokens no revocados (`RevokedAt` = `DeactivatedAt`, `RevokedByUserId` = quien desactiva) e invalida las Invitaciones y los Códigos de vinculación vigentes. Devuelve `UserDeactivationOutcome(RevokedDevices, RevokedTokens)`.
+> - **Sesiones (paso 3).** `RevokeSessionsAsync(new SessionQuery { UserId })` se llama sin filtro de tipo, así que revoca las Sesiones de PWA, de Dispositivo y de cliente OAuth. Si falla, la desactivación se mantiene y se audita `identity.session.revocation_failed` (`reason = user_deactivated`).
+> - **Auditoría y eventos.** Después se audita `identity.user.deactivated`, con `Details` `revokedDevices`, `revokedApiCredentials` (número de Tokens; la clave no puede contener la palabra «token» por el filtro de secretos) y `revokedSessions` (solo si el proveedor respondió). Después se publican `UserDeactivated(UserId, DeactivatedBy)` y, **por cada credencial revocada**, `DeviceRevoked` y `TokenRevoked` **(decisión local)**, para que Replication, Approvals y Notifications reaccionen igual que ante una revocación individual.
+> - **Reactivación.** `ReactivateUser` pasa al usuario a `Active` si tiene contraseña y a `PendingActivation` si nunca la tuvo, y lo desbloquea. No reemite Invitación ni restaura credenciales. Audita `identity.user.reactivated` (`Details` `status`) y publica `UserReactivated(UserId)`.
+> - **REST.** `POST /api/admin/users/{id}/deactivate` y `/reactivate`, con `RequireAdminOrAbove` y respuesta `204`.
+
 ## 7. Eventos de dominio y auditoría
 
 ### 7.1 Eventos publicados (`DeviceCloud.Identity.Contracts`)

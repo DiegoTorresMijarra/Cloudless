@@ -27,6 +27,9 @@ public static class RateLimiting
     public const string LoginPolicy = "login";
     public const string InvitationsPolicy = "invitations";
 
+    /// <summary>/connect/token: the redemption of a Device link code is public, so every request to the token endpoint counts per address.</summary>
+    public const string TokenPolicy = "token";
+
     /// <summary>IPv4 whole; IPv6 grouped by /64 (same grouping as the lockout by source address, issue 0073).</summary>
     public static string PartitionKey(IPAddress? address)
     {
@@ -42,7 +45,7 @@ public static class RateLimiting
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            foreach (var policy in new[] { SetupPolicy, LoginPolicy, InvitationsPolicy })
+            foreach (var policy in new[] { SetupPolicy, LoginPolicy, InvitationsPolicy, TokenPolicy })
                 options.AddPolicy(policy, context =>
                 {
                     // The limit is read on every new partition, so a change of RateLimitPerMinute applies to new windows.

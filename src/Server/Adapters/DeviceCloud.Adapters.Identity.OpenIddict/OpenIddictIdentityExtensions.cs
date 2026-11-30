@@ -83,8 +83,8 @@ public static class OpenIddictIdentityExtensions
                     .SetRevocationEndpointUris("/connect/revoke")
                     .SetUserInfoEndpointUris("/connect/userinfo");
 
-                // Only Authorization Code with PKCE S256 and refresh tokens: no implicit, password or client credentials.
-                o.AllowAuthorizationCodeFlow().AllowRefreshTokenFlow();
+                // Only Authorization Code with PKCE S256, refresh tokens and the Device link code: no implicit, password or client credentials.
+                o.AllowAuthorizationCodeFlow().AllowRefreshTokenFlow().AllowCustomFlow(FirstPartyClients.DeviceLinkGrantType);
                 o.RequireProofKeyForCodeExchange();
                 o.Configure(options => options.CodeChallengeMethods.Remove(OpenIddictConstants.CodeChallengeMethods.Plain)); // S256 only
                 o.RegisterScopes(OpenIddictConstants.Scopes.OpenId, OpenIddictConstants.Scopes.Profile, OpenIddictConstants.Scopes.OfflineAccess, FirstPartyClients.ApiScope);
@@ -93,6 +93,7 @@ public static class OpenIddictIdentityExtensions
                 o.AddEventHandler(FixedMetadataUrls.Descriptor);
                 o.AddEventHandler(RefreshTokenReuseDetection.Descriptor);
                 o.AddEventHandler(RevokeSessionOnTokenRevocation.Descriptor);
+                o.AddEventHandler(AttachDeviceIdToTokenResponse.Descriptor);
 
                 // Signing and encryption keys come from ConfigureOpenIddictServer (persisted, protected with Data Protection).
                 o.UseAspNetCore()
@@ -117,10 +118,14 @@ public static class OpenIddictIdentityExtensions
         return services;
     }
 
-    /// <summary>Maps the passthrough endpoints (<c>/connect/authorize</c>, <c>/connect/token</c>, <c>/connect/userinfo</c>).</summary>
-    public static IEndpointRouteBuilder MapOpenIddictIdentityEndpoints(this IEndpointRouteBuilder endpoints)
+    /// <summary>
+    /// Maps the passthrough endpoints (<c>/connect/authorize</c>, <c>/connect/token</c>, <c>/connect/userinfo</c>).
+    /// <paramref name="tokenRateLimitPolicy"/> is the per-address policy of <c>/connect/token</c>, which also protects the public
+    /// redemption of a Device link code (issue 0028).
+    /// </summary>
+    public static IEndpointRouteBuilder MapOpenIddictIdentityEndpoints(this IEndpointRouteBuilder endpoints, string? tokenRateLimitPolicy = null)
     {
-        OidcEndpoints.Map(endpoints);
+        OidcEndpoints.Map(endpoints, tokenRateLimitPolicy);
         return endpoints;
     }
 }

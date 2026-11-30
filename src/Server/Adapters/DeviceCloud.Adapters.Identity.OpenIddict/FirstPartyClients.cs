@@ -16,8 +16,8 @@ internal static class FirstPartyClients
     public const string Agent = "devicecloud-agent";
     public const string ApiScope = "dc.api";
 
-    /// <summary>Name of the grant of the Device link code (identity.md 6.5); the flow itself arrives with issue 0028.</summary>
-    public const string DeviceLinkGrantType = "urn:devicecloud:params:oauth:grant-type:device_link_code";
+    /// <summary>Name of the grant of the Device link code (identity.md 6.5, issue 0028).</summary>
+    public const string DeviceLinkGrantType = DeviceCloud.Identity.Contracts.IdentityAuthentication.DeviceLinkCodeGrantType;
 
     public const string KindProperty = "dc_client_kind";
     public const string KindFirstParty = "first_party";

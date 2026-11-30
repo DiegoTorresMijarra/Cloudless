@@ -2,11 +2,13 @@ using System.Text.Json;
 using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Domain;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
@@ -18,14 +20,16 @@ namespace DeviceCloud.Adapters.Identity.OpenIddict;
 /// <summary>
 /// Passthrough endpoints. The rules live in <c>IIdentityGrantService</c> and the use cases of the Identity module; this class only
 /// translates between OpenIddict and them. Issue 0023: authorization code with PKCE and userinfo. Issue 0024 adds the refresh
-/// grant. The Device link code (0028) is not implemented yet.
+/// grant. Issue 0028 adds the Device link code grant.
 /// </summary>
 internal static class OidcEndpoints
 {
-    public static void Map(IEndpointRouteBuilder endpoints)
+    public static void Map(IEndpointRouteBuilder endpoints, string? tokenRateLimitPolicy)
     {
         endpoints.MapMethods("/connect/authorize", ["GET", "POST"], Authorize);
-        endpoints.MapPost("/connect/token", Token);
+        var token = endpoints.MapPost("/connect/token", Token);
+        if (tokenRateLimitPolicy is not null)
+            token.RequireRateLimiting(tokenRateLimitPolicy);
         endpoints.MapMethods("/connect/userinfo", ["GET", "POST"], UserInfo);
     }
 
@@ -68,13 +72,15 @@ internal static class OidcEndpoints
         return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
-    private static async Task<IResult> Token(HttpContext http, IIdentityGrantService grants)
+    private static async Task<IResult> Token(HttpContext http, IIdentityGrantService grants, IOpenIddictApplicationManager applications,
+        IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings)
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
-        // The Device link code (0028) arrives later.
+        if (request.GrantType == FirstPartyClients.DeviceLinkGrantType)
+            return await LinkDevice(http, request, grants, applications, authorizations, settings);
         if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
-            return Error(Errors.UnsupportedGrantType, "The grant type is not supported yet.");
+            return Error(Errors.UnsupportedGrantType, "The grant type is not supported.");
 
         // OpenIddict already validated the code or the refresh token, the client, the redirect_uri and the PKCE verifier. A refresh
         // token that was already redeemed never gets here: see RefreshTokenReuseDetection.
@@ -95,8 +101,62 @@ internal static class OidcEndpoints
 
         var principal = SessionClaims.BuildPrincipal(granted.Subject, session.Value.ToString(), stored.GetScopes());
         principal.SetAuthorizationId(session.Value.ToString());
+        if (granted.Subject.Kind == SessionKind.Device)
+            principal.SetRefreshTokenLifetime(settings.Current.DeviceRefreshLifetime);
         return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
+
+    /// <summary>
+    /// <c>urn:devicecloud:params:oauth:grant-type:device_link_code</c> (identity.md 6.6): the application decides (the code is consumed and the
+    /// Device is created); then the Device Session is created as an OpenIddict authorization entry, whose id becomes the credential of the
+    /// Device. A bad <c>device_name</c> or <c>platform</c> is <c>invalid_request</c> and the code is not consumed; every other failure is
+    /// the same <c>invalid_grant</c>.
+    /// </summary>
+    private static async Task<IResult> LinkDevice(HttpContext http, OpenIddictRequest request, IIdentityGrantService grants,
+        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings)
+    {
+        var address = http.Connection.RemoteIpAddress?.ToString();
+        var redemption = new DeviceLinkRedemption(request.Code, (string?)request[DeviceNameParameter], (string?)request[PlatformParameter],
+            new ClientId(request.ClientId!), address);
+        var decision = await grants.RedeemDeviceLinkCodeAsync(redemption, http.RequestAborted);
+        if (decision is not GrantDecision.Granted granted)
+            return ((GrantDecision.Denied)decision).Reason == GrantDenialReason.InvalidRequest
+                ? Error(Errors.InvalidRequest, "The device_name (1 to 64 characters) or the platform (android, windows or linux) is not valid.")
+                : Error(Errors.InvalidGrant, "The code is not valid.");
+
+        // A Device always gets a refresh token: without it the credential would die with the first access token.
+        var scopes = request.GetScopes().Union([Scopes.OfflineAccess, FirstPartyClients.ApiScope]).ToList();
+        var application = await applications.FindByClientIdAsync(request.ClientId!, http.RequestAborted)
+            ?? throw new InvalidOperationException("The client was validated by OpenIddict and must exist.");
+        var descriptor = new OpenIddictAuthorizationDescriptor
+        {
+            ApplicationId = await applications.GetIdAsync(application, http.RequestAborted),
+            Subject = granted.Subject.UserId.Value.ToString(),
+            Type = AuthorizationTypes.Permanent,
+            Status = Statuses.Valid,
+            CreationDate = DateTimeOffset.UtcNow,
+        };
+        descriptor.Scopes.UnionWith(scopes);
+        descriptor.Properties[SessionClaims.KindProperty] = JsonSerializer.SerializeToElement(SessionClaims.KindName(granted.Subject.Kind));
+        descriptor.Properties[SessionClaims.DeviceProperty] = JsonSerializer.SerializeToElement(granted.Subject.DeviceId!.Value.Value.ToString());
+        var authorization = await authorizations.CreateAsync(descriptor, http.RequestAborted);
+        var sessionId = (await authorizations.GetIdAsync(authorization, http.RequestAborted))!;
+
+        // The Session is the credential of the Device. If another exchange or a revocation got there first, this Session must not live.
+        if (!await grants.OnDeviceSessionIssuedAsync(granted.Subject.DeviceId.Value, new SessionId(Guid.Parse(sessionId)), address, http.RequestAborted))
+        {
+            await authorizations.TryRevokeAsync(authorization, http.RequestAborted);
+            return Error(Errors.InvalidGrant, "The code is not valid.");
+        }
+
+        var principal = SessionClaims.BuildPrincipal(granted.Subject, sessionId, scopes);
+        principal.SetAuthorizationId(sessionId);
+        principal.SetRefreshTokenLifetime(settings.Current.DeviceRefreshLifetime);
+        return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+    }
+
+    private const string DeviceNameParameter = "device_name";
+    private const string PlatformParameter = "platform";
 
     private static async Task<IResult> UserInfo(HttpContext http, GetCurrentUser currentUser)
     {

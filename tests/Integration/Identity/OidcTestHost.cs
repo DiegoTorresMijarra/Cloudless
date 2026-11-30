@@ -32,7 +32,7 @@ internal sealed class OidcTestHost : IAsyncDisposable
     private OidcTestHost(WebApplicationFactory<Program> factory) => Factory = factory;
 
     public static async Task<OidcTestHost> StartAsync(string connectionString, bool harness = true, string? certificatePath = null,
-        string[]? publicUrls = null, IReadOnlyDictionary<string, string>? settings = null)
+        string[]? publicUrls = null, IReadOnlyDictionary<string, string>? settings = null, TimeProvider? clock = null)
     {
         publicUrls ??= ["https://nube.example.org", "http://192.168.1.10:8080"];
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
@@ -47,6 +47,8 @@ internal sealed class OidcTestHost : IAsyncDisposable
                 b.UseSetting(key, value);
             if (harness)
                 b.ConfigureServices(AddHarness);
+            if (clock is not null)
+                b.ConfigureServices(services => services.AddSingleton(clock)); // last registration wins: OpenIddict, Identity and the audit use it
         });
         _ = factory.Server; // starts the Host: migrations, keys and clients
         var host = new OidcTestHost(factory);
@@ -117,7 +119,7 @@ internal sealed class OidcTestHost : IAsyncDisposable
 
     /// <summary>An access token whose claims the test chooses (dc_kind, dc_device...).</summary>
     public async Task<string> MintAsync(string? kind, Guid? userId = null, Guid? deviceId = null, Guid? sessionId = null,
-        string role = "user", int? lifetimeSeconds = null)
+        string role = "user", int? lifetimeSeconds = null, string? baseAddress = null)
     {
         var form = new Dictionary<string, string>
         {
@@ -132,11 +134,17 @@ internal sealed class OidcTestHost : IAsyncDisposable
         if (deviceId is not null) form["dc_device"] = deviceId.ToString()!;
         if (lifetimeSeconds is not null) form["lifetime"] = lifetimeSeconds.Value.ToString();
 
-        using var response = await Client().PostAsync(HarnessTokenPath, new FormUrlEncodedContent(form));
+        using var response = await ClientAt(baseAddress).PostAsync(HarnessTokenPath, new FormUrlEncodedContent(form));
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, body);
         return JsonDocument.Parse(body).RootElement.GetProperty("access_token").GetString()!;
     }
+
+    /// <summary>A client whose origin is <paramref name="baseAddress"/> (the Host header and the scheme the server sees).</summary>
+    public HttpClient ClientAt(string? baseAddress) =>
+        baseAddress is null
+            ? Client()
+            : Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri(baseAddress) });
 
     /// <summary>A browser: HTTPS origin (the cookie is Secure), cookie jar, no automatic redirects.</summary>
     public HttpClient Browser() =>
@@ -147,15 +155,15 @@ internal sealed class OidcTestHost : IAsyncDisposable
             BaseAddress = new Uri("https://localhost"),
         });
 
-    /// <summary>Same origin as <see cref="Browser"/> (the issuer of a token is the origin of the request that issued it).</summary>
+    /// <summary>Same origin as <see cref="Browser"/> (the issuer is fixed, not the origin of the request: decision of the user, 2026-11-30).</summary>
     public HttpClient SecureClient() =>
         Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
 
-    public async Task<HttpResponseMessage> GetPrincipalAsync(string? bearer, bool secure = false)
+    public async Task<HttpResponseMessage> GetPrincipalAsync(string? bearer, bool secure = false, string? baseAddress = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, "/test/principal");
         if (bearer is not null) request.Headers.Authorization = new("Bearer", bearer);
-        return await (secure ? SecureClient() : Client()).SendAsync(request);
+        return await (baseAddress is not null ? ClientAt(baseAddress) : secure ? SecureClient() : Client()).SendAsync(request);
     }
 
     public async Task<string> JwksAsync() => await Client().GetStringAsync("/.well-known/jwks");

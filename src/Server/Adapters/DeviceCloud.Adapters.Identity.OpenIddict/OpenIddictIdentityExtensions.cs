@@ -88,6 +88,7 @@ public static class OpenIddictIdentityExtensions
                 o.RegisterScopes(OpenIddictConstants.Scopes.OpenId, OpenIddictConstants.Scopes.Profile, OpenIddictConstants.Scopes.OfflineAccess, FirstPartyClients.ApiScope);
 
                 o.AddEventHandler(BurnCodeOnWrongVerifier.Descriptor);
+                o.AddEventHandler(FixedMetadataUrls.Descriptor);
 
                 // Signing and encryption keys come from ConfigureOpenIddictServer (persisted, protected with Data Protection).
                 o.UseAspNetCore()
@@ -129,6 +130,9 @@ internal sealed class ConfigureOpenIddictServer(OidcServerKeyStore keys, IIdenti
             keys.EncryptionKey, Microsoft.IdentityModel.Tokens.SecurityAlgorithms.RsaOAEP, Microsoft.IdentityModel.Tokens.SecurityAlgorithms.Aes256CbcHmacSha512));
 
         var s = settings.Current;
+        // Fixed issuer (decision of the user, 2026-11-30): the canonical public URL. Tokens are valid through any configured
+        // public URL and the Host header influences neither the metadata nor the validation.
+        options.Issuer = new Uri(s.CanonicalPublicUrl, UriKind.Absolute);
         options.AccessTokenLifetime = s.AccessTokenLifetime;
         options.RefreshTokenLifetime = s.PwaRefreshLifetime;
         options.RefreshTokenReuseLeeway = s.RefreshReuseLeeway;

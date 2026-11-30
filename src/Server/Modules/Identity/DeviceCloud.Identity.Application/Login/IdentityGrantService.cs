@@ -1,10 +1,14 @@
+using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Sessions;
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
 
 namespace DeviceCloud.Identity.Application.Login;
 
-/// <summary>Facade the OpenIddict adapter calls during the flows. Device link redemption (0028) and reuse handling (0024) are not here yet.</summary>
-public sealed class IdentityGrantService(AuthenticatePassword authenticate, ValidateSession validate) : IIdentityGrantService
+/// <summary>Facade the OpenIddict adapter calls during the flows. Device link redemption (0028) is not here yet.</summary>
+public sealed class IdentityGrantService(AuthenticatePassword authenticate, ValidateSession validate, IIdentityProvider provider,
+    IAuditLog audit, TimeProvider clock) : IIdentityGrantService
 {
     public Task<GrantDecision> AuthenticatePasswordAsync(PasswordLogin login, CancellationToken ct) => authenticate.ExecuteAsync(login, ct);
 
@@ -13,6 +17,44 @@ public sealed class IdentityGrantService(AuthenticatePassword authenticate, Vali
     public Task<GrantDecision> RedeemDeviceLinkCodeAsync(DeviceLinkRedemption redemption, CancellationToken ct) =>
         throw new NotImplementedException("Device link redemption is implemented in issue 0028.");
 
-    public Task OnRefreshTokenReuseDetectedAsync(SessionId session, SessionSubject subject, CancellationToken ct) =>
-        throw new NotImplementedException("Refresh token reuse handling is implemented in issue 0024.");
+    /// <summary>
+    /// Revokes the whole family (the Session: its refresh and access tokens) and audits <c>identity.session.reuse_detected</c>.
+    /// The Device state transition of a <c>Device</c> Session (<c>RelinkRequired</c>, Q34 and Q64) is issue 0034.
+    /// </summary>
+    public async Task OnRefreshTokenReuseDetectedAsync(SessionId session, SessionSubject subject, CancellationToken ct)
+    {
+        await provider.RevokeSessionAsync(session, ct);
+        await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.System, IdentityAuditActions.SessionReuseDetected,
+            AuditOutcome.Succeeded, null, session.Value, Details(subject, null), null), ct);
+    }
+
+    public async Task OnSessionInvalidatedAsync(SessionId session, SessionSubject subject, GrantDenialReason reason, CancellationToken ct)
+    {
+        await provider.RevokeSessionAsync(session, ct);
+        await SessionAudit.RevokedAsync(audit, clock, AuditPrincipal.System, session, subject.Kind, Snake(reason), null, ct);
+    }
+
+    public async Task OnTokenRevokedAsync(SessionId session, UserId user, CancellationToken ct)
+    {
+        if (await provider.RevokeSessionAsync(session, ct))
+            await SessionAudit.RevokedAsync(audit, clock, AuditPrincipal.User(user.Value), session, null, "token_revoked", null, ct);
+    }
+
+    private static Dictionary<string, string> Details(SessionSubject subject, string? reason)
+    {
+        var details = new Dictionary<string, string> { ["userId"] = subject.UserId.Value.ToString(), ["kind"] = SessionKinds.Name(subject.Kind) };
+        if (reason is not null) details["reason"] = reason;
+        return details;
+    }
+
+    private static string Snake(GrantDenialReason reason) => reason switch
+    {
+        GrantDenialReason.SecurityStampChanged => "security_stamp_changed",
+        GrantDenialReason.UserNotActive => "user_not_active",
+        GrantDenialReason.DeviceNotActive => "device_not_active",
+        GrantDenialReason.SessionNotCurrent => "session_not_current",
+        GrantDenialReason.UserLocked => "user_locked",
+        GrantDenialReason.InvalidCredentials => "invalid_credentials",
+        _ => "invalid_grant",
+    };
 }

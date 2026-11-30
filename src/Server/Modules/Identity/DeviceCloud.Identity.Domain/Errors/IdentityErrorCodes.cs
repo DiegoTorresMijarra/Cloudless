@@ -7,6 +7,9 @@ public static class IdentityErrorCodes
     public const string InvalidDisplayName = "invalid_display_name";
     public const string RoleNotAssignable = "role_not_assignable";
     public const string UserNotManageable = "user_not_manageable";
+    public const string InvalidRole = "invalid_role";
+    public const string InsufficientRole = "insufficient_role";
+    public const string UserNotFound = "user_not_found";
     public const string UserNotPending = "user_not_pending";
     public const string UserNotActive = "user_not_active";
     public const string UserNotDeactivated = "user_not_deactivated";

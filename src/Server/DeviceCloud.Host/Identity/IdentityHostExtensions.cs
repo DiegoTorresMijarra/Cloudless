@@ -1,5 +1,6 @@
 using DeviceCloud.Adapters.Identity.OpenIddict;
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
+using DeviceCloud.Api.Admin;
 using DeviceCloud.Api.Auth;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Identity.Contracts;
@@ -96,6 +97,8 @@ public static class IdentityHostExtensions
         app.MapOpenIddictIdentityEndpoints();
         app.MapSetupEndpoints();
         app.MapAuthEndpoints();
+        app.MapUserAdminEndpoints();
+        app.MapInvitationEndpoints();
         return app;
     }
 }

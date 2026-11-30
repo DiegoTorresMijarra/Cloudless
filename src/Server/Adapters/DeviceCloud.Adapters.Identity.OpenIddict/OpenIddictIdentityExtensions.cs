@@ -1,5 +1,6 @@
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Adapters.Identity.OpenIddict.Persistence;
+using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
@@ -69,6 +70,7 @@ public static class OpenIddictIdentityExtensions
             .ProtectKeysWithCertificate(current)
             .UnprotectKeysWithAnyCertificate([current, .. previous]);
 
+        services.AddScoped<IIdentityProvider, OpenIddictIdentityProvider>();
         services.AddSingleton<OidcServerKeyStore>();
         services.AddSingleton<IConfigureOptions<OpenIddictServerOptions>, ConfigureOpenIddictServer>();
 
@@ -89,6 +91,8 @@ public static class OpenIddictIdentityExtensions
 
                 o.AddEventHandler(BurnCodeOnWrongVerifier.Descriptor);
                 o.AddEventHandler(FixedMetadataUrls.Descriptor);
+                o.AddEventHandler(RefreshTokenReuseDetection.Descriptor);
+                o.AddEventHandler(RevokeSessionOnTokenRevocation.Descriptor);
 
                 // Signing and encryption keys come from ConfigureOpenIddictServer (persisted, protected with Data Protection).
                 o.UseAspNetCore()
@@ -105,6 +109,7 @@ public static class OpenIddictIdentityExtensions
                 // Immediate revocation: the token and its authorization (Session) are checked in the database.
                 o.EnableAuthorizationEntryValidation();
                 o.EnableTokenEntryValidation();
+                o.AddEventHandler(ValidateSessionOnAccessToken.Descriptor);
             });
 
         if (options.ApplyMigrationsOnStartup)

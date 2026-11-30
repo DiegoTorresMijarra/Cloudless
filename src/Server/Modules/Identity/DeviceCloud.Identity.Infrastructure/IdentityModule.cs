@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Ports;
@@ -69,6 +70,14 @@ public static class IdentityModule
         services.AddScoped<RevokeOwnSession>();
         services.AddScoped<Logout>();
         services.AddScoped<IIdentityGrantService, IdentityGrantService>();
+
+        // Users and Invitations (issue 0025).
+        services.AddScoped<InvitationIssuer>();
+        services.AddScoped<CreateUser>();
+        services.AddScoped<ReissueActivationInvitation>();
+        services.AddScoped<InspectInvitation>();
+        services.AddScoped<AcceptInvitation>();
+        services.AddScoped<CheckGlobalRole>();
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IInstallationRepository, InstallationRepository>();

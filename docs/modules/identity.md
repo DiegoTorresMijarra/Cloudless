@@ -384,6 +384,17 @@ public sealed record CurrentPrincipal(
 - **REST** (`DeviceCloud.Api/Auth`): `GET /api/me/sessions`, `DELETE /api/me/sessions/{id}` (`204` o `404 session_not_found`) y `POST /api/auth/logout` (`204`, revoca la Sesión actual y borra la cookie `__Host-dc.auth`), los tres con `RequireInteractiveSession`.
 - **Pendiente para otros issues**: la gracia `DeviceRefreshReuseLeeway` y el paso a `RelinkRequired` de un Dispositivo (0029, 0034).
 
+#### Implementado en el issue 0025
+
+- **Casos de uso** (`Identity.Application/Invitations`, primitivas hacia `DeviceCloud.Api`): `CreateUser`, `ReissueActivationInvitation`, `InspectInvitation`, `AcceptInvitation`, el emisor compartido `InvitationIssuer` (reutilizable por 0027 y 0040) y `CheckGlobalRole`. Los casos de uso leen otra vez el rol del actor en la base de datos (defensa en profundidad): un `user`, un actor inactivo o desconocido recibe `insufficient_role`; `admin` creando un rol distinto de `user` recibe `role_not_assignable` (`UserManagementPolicy.EvaluateCreate`). Ambas denegaciones se auditan como `identity.access.denied` (`reason`, `operation`: `user.create` o `invitation.reissue`).
+- **Token**: 32 bytes de `RandomNumberGenerator` en base64url sin relleno (43 caracteres); se guarda el SHA-256 del texto. `inspect`/`accept` descartan sin tocar la base de datos un texto que no tenga esa forma. Enlace `{CanonicalPublicUrl}/invitation#<token>`. Un usuario que dejó de estar en el estado que pide el propósito (`PendingActivation` para `Activation`, `Active` para `PasswordReset`) hace el enlace inválido.
+- **Aceptación**: política de contraseñas antes de consumir; luego `TryConsumeAsync` (atómico), credencial Argon2id, `User.Activate` y `UpdateAsync`. Solo propósito `Activation`; el `PasswordReset` lo cierra 0027 (hasta entonces responde `invitation_invalid` sin consumirlo).
+- **Auditoría**: `identity.user.created` y `identity.invitation.issued` (principal = el admin, `TargetId` = el usuario; `Details`: `userName`, `role`, `purpose`, `expiresAt`) e `identity.invitation.accepted` (principal = el invitado). Nunca el token ni la contraseña.
+- **Códigos nuevos** (`IdentityErrorCodes`): `invalid_role` (400), `insufficient_role` (403) y `user_not_found` (404).
+- **Políticas de la API** (`DeviceCloud.Api/Security/RolePolicies.cs`): `RequireAdminOrAbove(op)` y `RequireSuperadmin(op)` incluyen `RequireInteractiveSession` primero (D2) y después comprueban el rol del principal (que 0024 refresca en cada petición): `403 insufficient_role` con auditoría. Reutilizables por 0026 y siguientes.
+- **REST**: `POST /api/admin/users` (`201 {user{id,userName,displayName,role,status}, invitationUrl, expiresAt}`), `POST /api/admin/users/{id}/invitation` (`201 {invitationUrl, expiresAt}`), `POST /api/invitations/inspect` y `POST /api/invitations/accept`, estos dos anónimos con la política de límite `invitations` (misma ventana que `setup` y `login`). `role` y `status` van en minúsculas (`user`, `admin`, `superadmin`; `pendingactivation`, `active`, `deactivated`).
+- **Tests de integración**: `OidcTestHost.StartAsync` acepta un `ILoggerProvider` para comprobar que ningún log contiene el token.
+
 ## 5. Casos de uso
 
 Permisos según ADR-0007: en E1 solo intervienen el **rol global** y el **tipo de principal**. "Sesión interactiva" significa principal `User` autenticado por la PWA (no Dispositivo ni Token). Todos los casos de uso registran en auditoría lo indicado en §7.
@@ -393,7 +404,7 @@ Permisos según ADR-0007: en E1 solo intervienen el **rol global** y el **tipo d
 | `GetSetupStatus` | - | `setupRequired` | - | Anónimo |
 | `CompleteSetup` | `installationCode`, `userName`, `displayName`, `password` | `UserId` del superadmin | `setup_already_completed`, `installation_code_invalid` (403), `invalid_username`, `password_policy_violation` | Anónimo con el código de instalación ([Q23](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta), solo si no existe `Installation` |
 | `AuthenticatePassword` | `userName`, `password`, dirección de origen | `SessionSubject` | `invalid_credentials` (también si bloqueado, pendiente o desactivado) | Anónimo |
-| `CreateUser` | `userName`, `displayName`, `role` | usuario + enlace de Invitación (`Activation`) | `username_taken`, `invalid_username`, `role_not_assignable` | `superadmin` (cualquier rol); `admin` (solo `user`) |
+| `CreateUser` | `userName`, `displayName`, `role` | usuario + enlace de Invitación (`Activation`) | `username_taken`, `invalid_username`, `invalid_display_name`, `invalid_role`, `role_not_assignable`, `insufficient_role` (403: un `user` o un actor inactivo) | `superadmin` (cualquier rol); `admin` (solo `user`) |
 | `ReissueActivationInvitation` | `userId` | nuevo enlace; invalida el anterior | `user_not_found`, `user_not_pending`, `user_not_manageable` | Igual que `CreateUser` sobre ese usuario |
 | `InspectInvitation` | token | `userName`, `displayName`, `purpose`, `expiresAt` | `invitation_invalid` | Anónimo |
 | `AcceptInvitation` | token, `password` | - (usuario `Active`; en `PasswordReset`, desbloquea, regenera `SecurityStamp` y revoca sus Sesiones `Pwa` y `OAuthClient`) | `invitation_invalid`, `password_policy_violation` | Anónimo con token |
@@ -671,18 +682,18 @@ Prefijo `/api` para la API propia y `/connect` para OAuth/OIDC **(decisión loca
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
 | `POST /api/invitations/inspect` | `{token}` | `200 {userName, displayName, purpose, expiresAt}` | `404 invitation_invalid`, `429` |
-| `POST /api/invitations/accept` | `{token, password}` | `204` | `404 invitation_invalid`, `400 password_policy_violation`, `429` |
+| `POST /api/invitations/accept` | `{token, password}` | `204` (la política de contraseñas se comprueba antes de consumir: una contraseña débil no quema el enlace) | `404 invitation_invalid`, `400 password_policy_violation` (con `reasons`), `429` |
 
 ### 10.4 Administración de usuarios (`superadmin`, `admin`)
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
 | `GET /api/admin/users` | `?status=&role=&q=` | `200 [UserSummary]` | `403` |
-| `POST /api/admin/users` | `{userName, displayName, role}` | `201 {user, invitationUrl, expiresAt}` | `400 invalid_username`, `403 role_not_assignable`, `409 username_taken` |
+| `POST /api/admin/users` | `{userName, displayName, role}` | `201 {user, invitationUrl, expiresAt}` | `400 invalid_username`, `400 invalid_display_name`, `400 invalid_role`, `403 insufficient_role`, `403 role_not_assignable`, `409 username_taken` |
 | `GET /api/admin/users/{id}` | - | `200 UserDetail` (incluye bloqueo de la cuenta, `lockedSourceCount` en el perfil Internet (0073) y nº de Dispositivos y Tokens activos) | `404 user_not_found` |
 | `PATCH /api/admin/users/{id}` | `{displayName}` | `204` | `403 user_not_manageable`, `404` |
 | `PUT /api/admin/users/{id}/role` | `{role}` | `204` | `403` (no superadmin), `409 last_superadmin`, `409 cannot_change_own_role` |
-| `POST /api/admin/users/{id}/invitation` | - | `201 {invitationUrl, expiresAt}` | `409 user_not_pending`, `403 user_not_manageable` |
+| `POST /api/admin/users/{id}/invitation` | - | `201 {invitationUrl, expiresAt}` | `404 user_not_found`, `409 user_not_pending`, `403 user_not_manageable`, `403 insufficient_role` |
 | `POST /api/admin/users/{id}/password-reset` | - | `201 {resetUrl, expiresAt}` | `409 user_not_active`, `403 user_not_manageable` |
 | `POST /api/admin/users/{id}/unlock` | - | `204` | `403 user_not_manageable`, `404` |
 | `POST /api/admin/users/{id}/deactivate` | - | `204` | `409 last_superadmin`, `409 cannot_deactivate_self`, `403 user_not_manageable` |

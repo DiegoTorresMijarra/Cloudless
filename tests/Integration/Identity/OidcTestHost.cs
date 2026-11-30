@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -32,7 +33,8 @@ internal sealed class OidcTestHost : IAsyncDisposable
     private OidcTestHost(WebApplicationFactory<Program> factory) => Factory = factory;
 
     public static async Task<OidcTestHost> StartAsync(string connectionString, bool harness = true, string? certificatePath = null,
-        string[]? publicUrls = null, IReadOnlyDictionary<string, string>? settings = null, TimeProvider? clock = null)
+        string[]? publicUrls = null, IReadOnlyDictionary<string, string>? settings = null, TimeProvider? clock = null,
+        ILoggerProvider? logProvider = null)
     {
         publicUrls ??= ["https://nube.example.org", "http://192.168.1.10:8080"];
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
@@ -45,6 +47,8 @@ internal sealed class OidcTestHost : IAsyncDisposable
             b.UseSetting("Identity:Argon2:Iterations", "2");
             foreach (var (key, value) in settings ?? new Dictionary<string, string>())
                 b.UseSetting(key, value);
+            if (logProvider is not null)
+                b.ConfigureLogging(l => l.AddProvider(logProvider));
             if (harness)
                 b.ConfigureServices(AddHarness);
             if (clock is not null)

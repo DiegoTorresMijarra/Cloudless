@@ -30,6 +30,7 @@ public static class IdentityErrorCodes
     public const string InvalidTokenName = "invalid_token_name";
     public const string InvalidTokenKind = "invalid_token_kind";
     public const string InvalidToken = "invalid_token";
+    public const string TokenNotFound = "token_not_found";
     public const string TokenAlreadyRevoked = "token_already_revoked";
     public const string InvalidRedirectUri = "invalid_redirect_uri";
     public const string UsernameTaken = "username_taken";

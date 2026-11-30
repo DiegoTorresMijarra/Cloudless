@@ -9,5 +9,8 @@ public interface IIdentityEventHandler<in TEvent> where TEvent : IIdentityEvent
     Task HandleAsync(TEvent @event, CancellationToken ct);
 }
 
+/// <summary>A Token was revoked by its owner or by an administrator (issue 0031); revoking all Tokens of a user publishes one per Token only when the caller asks for it.</summary>
+public sealed record TokenRevoked(Guid TokenId, Guid OwnerUserId) : IIdentityEvent;
+
 /// <summary>The global role of a user changed (issue 0026).</summary>
 public sealed record UserRoleChanged(Guid UserId, GlobalRole OldRole, GlobalRole NewRole, Guid ChangedBy) : IIdentityEvent;

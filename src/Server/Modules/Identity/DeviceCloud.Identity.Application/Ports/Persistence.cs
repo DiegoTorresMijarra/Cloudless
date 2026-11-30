@@ -82,6 +82,7 @@ public interface ITokenStore
 {
     Task AddAsync(Token token, CancellationToken ct);
     Task<Token?> FindByPrefixAsync(TokenPrefix prefix, CancellationToken ct);
+    Task<Token?> FindByIdAsync(TokenId id, CancellationToken ct);
     Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct);
     Task UpdateAsync(Token token, CancellationToken ct);
     Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct);

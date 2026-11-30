@@ -102,6 +102,8 @@ public static class IdentityModule
         services.AddSingleton<ISecretGenerator, SecretGenerator>();
         services.AddScoped<IssueToken>();
         services.AddScoped<ValidateToken>();
+        services.AddScoped<ListTokens>();
+        services.AddScoped<RevokeToken>();
         return services;
     }
 }

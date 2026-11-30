@@ -11,6 +11,8 @@ public enum UserOperation
     ChangeRole,
     Deactivate,
     Reactivate,
+    /// <summary>List or revoke the Tokens a user owns (issue 0031).</summary>
+    ManageTokens,
 }
 
 public readonly record struct UserManagementActor(UserId Id, GlobalRole Role);

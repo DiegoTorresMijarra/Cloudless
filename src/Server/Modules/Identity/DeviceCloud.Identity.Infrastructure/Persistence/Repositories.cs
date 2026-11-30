@@ -214,6 +214,9 @@ internal sealed class TokenStore(IdentityDbContext db) : ITokenStore
     public Task<Token?> FindByPrefixAsync(TokenPrefix prefix, CancellationToken ct) =>
         db.Tokens.FirstOrDefaultAsync(t => t.Prefix == prefix, ct);
 
+    public Task<Token?> FindByIdAsync(TokenId id, CancellationToken ct) =>
+        db.Tokens.FirstOrDefaultAsync(t => t.Id == id, ct);
+
     public async Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct)
     {
         IQueryable<Token> tokens = db.Tokens;

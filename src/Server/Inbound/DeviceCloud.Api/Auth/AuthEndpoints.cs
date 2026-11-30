@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Api.Setup;
+using DeviceCloud.Api.Admin;
 using DeviceCloud.Identity.Application.Login;
+using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Sessions;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain.Errors;
@@ -14,6 +16,9 @@ namespace DeviceCloud.Api.Auth;
 
 /// <summary>Body of <c>POST /api/auth/login</c>. Property names are camelCase on the wire.</summary>
 public sealed record LoginRequest(string? UserName, string? Password);
+
+/// <summary>Body of <c>POST /api/me/password</c>.</summary>
+public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
 
 /// <summary>Body of <c>GET /api/me</c> (identity.md 10.1).</summary>
 public sealed record MeResponse(Guid Id, string UserName, string DisplayName, string Role, string PrincipalType);
@@ -74,6 +79,14 @@ public static class AuthEndpoints
                 : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "The session does not exist",
                     extensions: new Dictionary<string, object?> { ["code"] = IdentityErrorCodes.SessionNotFound });
         }).RequireInteractiveSession("session.revoke");
+
+        routes.MapPost("/api/me/password", async (ChangePasswordRequest request, ICurrentPrincipalAccessor accessor, ChangeOwnPassword useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var principal = accessor.Current!;
+            var result = await useCase.ExecuteAsync(principal.UserId, principal.SessionId, request.CurrentPassword, request.NewPassword,
+                http.Connection.RemoteIpAddress?.ToString(), ct);
+            return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode, reasons: result.Reasons);
+        }).RequireInteractiveSession("password.change");
 
         // Closes the current Session (its refresh and access tokens) and the login cookie of the browser.
         routes.MapPost("/api/auth/logout", async (ICurrentPrincipalAccessor accessor, Logout useCase, HttpContext http, CancellationToken ct) =>

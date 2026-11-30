@@ -34,7 +34,7 @@ internal sealed class OidcTestHost : IAsyncDisposable
 
     public static async Task<OidcTestHost> StartAsync(string connectionString, bool harness = true, string? certificatePath = null,
         string[]? publicUrls = null, IReadOnlyDictionary<string, string>? settings = null, TimeProvider? clock = null,
-        ILoggerProvider? logProvider = null)
+        ILoggerProvider? logProvider = null, Action<IServiceCollection>? configureServices = null)
     {
         publicUrls ??= ["https://nube.example.org", "http://192.168.1.10:8080"];
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
@@ -51,6 +51,8 @@ internal sealed class OidcTestHost : IAsyncDisposable
                 b.ConfigureLogging(l => l.AddProvider(logProvider));
             if (harness)
                 b.ConfigureServices(AddHarness);
+            if (configureServices is not null)
+                b.ConfigureServices(configureServices);
             if (clock is not null)
                 b.ConfigureServices(services => services.AddSingleton(clock)); // last registration wins: OpenIddict, Identity and the audit use it
         });

@@ -1,5 +1,6 @@
 using DeviceCloud.Api.Security;
 using DeviceCloud.Identity.Application.Invitations;
+using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -25,6 +26,9 @@ public sealed record ChangeRoleRequest(string? Role);
 public sealed record UserDetailResponse(Guid Id, string UserName, string DisplayName, string Role, string Status, bool Locked, DateTimeOffset? LockoutEndsAt,
     DateTimeOffset CreatedAt, DateTimeOffset? ActivatedAt, Guid? CreatedByUserId, int ActiveDevices, int ActiveTokens);
 
+/// <summary>The link of a password reset (<c>POST /api/admin/users/{id}/password-reset</c>): shown once.</summary>
+public sealed record PasswordResetLinkResponse(string ResetUrl, DateTimeOffset ExpiresAt);
+
 public sealed record CreateUserResponse(UserSummaryResponse User, string InvitationUrl, DateTimeOffset ExpiresAt);
 
 /// <summary>Maps an error code of the use cases to its HTTP status; shared by the endpoints of Identity.</summary>
@@ -35,9 +39,10 @@ internal static class ProblemResults
         var status = code switch
         {
             IdentityErrorCodes.InsufficientRole or IdentityErrorCodes.RoleNotAssignable or IdentityErrorCodes.UserNotManageable => StatusCodes.Status403Forbidden,
-            IdentityErrorCodes.UsernameTaken or IdentityErrorCodes.UserNotPending or IdentityErrorCodes.LastSuperadmin
+            IdentityErrorCodes.UsernameTaken or IdentityErrorCodes.UserNotPending or IdentityErrorCodes.UserNotActive or IdentityErrorCodes.LastSuperadmin
                 or IdentityErrorCodes.CannotChangeOwnRole or IdentityErrorCodes.ConcurrentUpdate => StatusCodes.Status409Conflict,
             IdentityErrorCodes.UserNotFound or IdentityErrorCodes.InvitationInvalid => StatusCodes.Status404NotFound,
+            IdentityErrorCodes.SessionRevocationFailed => StatusCodes.Status500InternalServerError,
             _ => StatusCodes.Status400BadRequest,
         };
         var extensions = new Dictionary<string, object?> { ["code"] = code };
@@ -101,6 +106,20 @@ public static class UserAdminEndpoints
             var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, request.Role, http.Connection.RemoteIpAddress?.ToString(), ct);
             return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode);
         }).RequireSuperadmin("user.change_role");
+
+        routes.MapPost("/api/admin/users/{id:guid}/password-reset", async (Guid id, ICurrentPrincipalAccessor accessor, IssuePasswordReset useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, http.Connection.RemoteIpAddress?.ToString(), ct);
+            return result.Succeeded
+                ? Results.Created($"/api/admin/users/{id}", new PasswordResetLinkResponse(result.Invitation!.Url, result.Invitation.ExpiresAt))
+                : ProblemResults.From(result.ErrorCode);
+        }).RequireAdminOrAbove("password.reset");
+
+        routes.MapPost("/api/admin/users/{id:guid}/unlock", async (Guid id, ICurrentPrincipalAccessor accessor, UnlockUser useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, http.Connection.RemoteIpAddress?.ToString(), ct);
+            return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode);
+        }).RequireAdminOrAbove("user.unlock");
 
         return routes;
     }

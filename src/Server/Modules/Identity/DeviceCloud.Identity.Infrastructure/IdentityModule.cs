@@ -87,6 +87,11 @@ public static class IdentityModule
         services.AddScoped<ChangeUserRole>();
         services.AddScoped<IIdentityEventPublisher, InProcessIdentityEventPublisher>();
 
+        // Passwords and unlocking (issue 0027).
+        services.AddScoped<ChangeOwnPassword>();
+        services.AddScoped<IssuePasswordReset>();
+        services.AddScoped<UnlockUser>();
+
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IInstallationRepository, InstallationRepository>();
         services.AddScoped<IInvitationRepository, InvitationRepository>();

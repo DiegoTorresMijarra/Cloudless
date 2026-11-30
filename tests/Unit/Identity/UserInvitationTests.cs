@@ -76,6 +76,17 @@ public sealed class UserInvitationTests
         public string DummyHash => Hash("dummy");
     }
 
+    private sealed class NoProvider : IIdentityProvider
+    {
+        public Task<IReadOnlyList<SessionInfo>> ListSessionsAsync(SessionQuery query, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> RevokeSessionAsync(SessionId id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> RevokeSessionsAsync(SessionQuery query, CancellationToken ct) => throw new NotSupportedException();
+        public Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration registration, CancellationToken ct) => throw new NotSupportedException();
+        public Task UpdateClientAsync(ClientId clientId, OAuthClientUpdate update, CancellationToken ct) => throw new NotSupportedException();
+        public Task DisableClientAsync(ClientId clientId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<OAuthClientDescriptor>> ListClientsAsync(CancellationToken ct) => throw new NotSupportedException();
+    }
+
     private sealed class NoCommon : ICommonPasswordList
     {
         public bool Contains(string normalizedPassword) => false;
@@ -109,7 +120,7 @@ public sealed class UserInvitationTests
     private CreateUser Create() => new(_users, Issuer(), _audit, _clock);
     private ReissueActivationInvitation Reissue() => new(_users, Issuer(), _audit, _clock);
     private InspectInvitation Inspect() => new(_invitations, _users);
-    private AcceptInvitation Accept() => new(_invitations, _users, new PasswordPolicyValidator(new NoCommon()), new FakeHasher(), _audit, _clock);
+    private AcceptInvitation Accept() => new(_invitations, _users, new PasswordPolicyValidator(new NoCommon()), new FakeHasher(), new NoProvider(), _audit, _clock);
 
     private static string TokenOf(InvitationLink link) => link.Url[(link.Url.IndexOf('#') + 1)..];
 

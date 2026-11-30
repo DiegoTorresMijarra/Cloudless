@@ -32,7 +32,13 @@ public static class IdentityClaims
     public const string Session = "dc_session";
     public const string SecurityStamp = "dc_stamp";
 
+    /// <summary>Claims of an opaque Token (issue 0030). They never travel in a bearer: the Token handler builds them from the stored Token.</summary>
+    public const string Token = "dc_token";
+    public const string ScopeNode = "dc_scope_node";
+    public const string ScopeAction = "dc_scope_action";
+
     public const string KindPwa = "pwa";
     public const string KindDevice = "device";
     public const string KindOAuthClient = "oauth_client";
+    public const string KindToken = "token";
 }

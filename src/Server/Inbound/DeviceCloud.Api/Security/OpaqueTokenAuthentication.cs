@@ -1,0 +1,66 @@
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using DeviceCloud.Identity.Application.Tokens;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Identity.Domain.Errors;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace DeviceCloud.Api.Security;
+
+/// <summary>
+/// Authentication of opaque Tokens (<c>dc_ak_…</c> / <c>dc_ai_…</c>, identity.md 6.1 and 6.7). The Host composes the policy scheme that sends a bearer
+/// with those prefixes here; this assembly knows nothing about the authorization server.
+/// </summary>
+public static class OpaqueTokenAuthentication
+{
+    public const string Scheme = "DeviceCloud.OpaqueToken";
+
+    public static AuthenticationBuilder AddOpaqueTokens(this AuthenticationBuilder builder) =>
+        builder.AddScheme<AuthenticationSchemeOptions, OpaqueTokenHandler>(Scheme, displayName: null, configureOptions: null);
+
+    /// <summary>Whether the request carries a bearer that looks like an opaque Token (the policy scheme chooses by this).</summary>
+    public static bool IsOpaqueTokenRequest(HttpContext context) => TokenBearer.HasTokenMarker(BearerOf(context));
+
+    internal static string? BearerOf(HttpContext context)
+    {
+        var header = context.Request.Headers.Authorization.ToString();
+        const string prefix = "Bearer ";
+        return header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? header[prefix.Length..].Trim() : null;
+    }
+}
+
+internal sealed class OpaqueTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        var bearer = OpaqueTokenAuthentication.BearerOf(Context);
+        if (!TokenBearer.HasTokenMarker(bearer)) return AuthenticateResult.NoResult();
+
+        var principal = await Context.RequestServices.GetRequiredService<ValidateToken>().ExecuteAsync(bearer, Context.RequestAborted);
+        if (principal is null) return AuthenticateResult.Fail(IdentityErrorCodes.InvalidToken); // the message never carries the token
+
+        var claims = new List<Claim>
+        {
+            new(IdentityClaims.Subject, principal.UserId.ToString()),
+            new(IdentityClaims.Kind, IdentityClaims.KindToken),
+            new(IdentityClaims.Token, principal.PrincipalId.ToString()),
+            new(IdentityClaims.Role, principal.Role.ToString().ToLowerInvariant()),
+        };
+        claims.AddRange(principal.Scope!.ScopeNodeIds.Select(n => new Claim(IdentityClaims.ScopeNode, n.ToString())));
+        claims.AddRange(principal.Scope.ScopeActions.Select(a => new Claim(IdentityClaims.ScopeAction, a)));
+        var identity = new ClaimsIdentity(claims, Scheme.Name);
+        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));
+    }
+
+    protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        Response.Headers.WWWAuthenticate = "Bearer error=\"invalid_token\"";
+        await Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "The token is not valid",
+            extensions: new Dictionary<string, object?> { ["code"] = IdentityErrorCodes.InvalidToken }).ExecuteAsync(Context);
+    }
+}

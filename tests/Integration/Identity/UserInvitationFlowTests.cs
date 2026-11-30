@@ -13,6 +13,8 @@ using Microsoft.Extensions.Logging;
 using Xunit;
 using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
 
+using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
+
 namespace DeviceCloud.Integration.Tests.Identity;
 
 /// <summary>
@@ -23,7 +25,6 @@ public sealed class UserInvitationFlowTests(IdentityDatabaseFixture fixture) : I
 {
     private const string Password = "caballo grapa batería";
     private const string NewPassword = "tortuga lila escalera";
-    private const string Callback = "https://nube.example.org/auth/callback";
 
     private sealed class CapturingLogs : ILoggerProvider
     {
@@ -67,33 +68,6 @@ public sealed class UserInvitationFlowTests(IdentityDatabaseFixture fixture) : I
         await users.AddAsync(user, UserCredential.CreatePassword(UserCredentialId.New(), user.Id, hasher.Hash(Password), now), CancellationToken.None);
         return user.Id;
     }
-
-    private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-    private static async Task<HttpResponseMessage> LoginAttemptAsync(HttpClient browser, string userName, string password) =>
-        await browser.PostAsJsonAsync("/api/auth/login", new { userName, password });
-
-    /// <summary>Real login (password, authorize, token): an access token of a Pwa Session.</summary>
-    private static async Task<string> LoginAsync(OidcTestHost host, string userName, string password = Password)
-    {
-        using var browser = host.Browser();
-        Assert.Equal(HttpStatusCode.NoContent, (await LoginAttemptAsync(browser, userName, password)).StatusCode);
-        var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
-        var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-        var authorize = await browser.GetAsync("/connect/authorize?response_type=code&client_id=devicecloud-pwa" +
-            $"&redirect_uri={Uri.EscapeDataString(Callback)}&scope={Uri.EscapeDataString("openid profile offline_access dc.api")}" +
-            $"&state=st4te&nonce=n0nce&code_challenge={challenge}&code_challenge_method=S256");
-        var code = System.Web.HttpUtility.ParseQueryString(authorize.Headers.Location!.Query)["code"]!;
-        var redeem = await browser.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["grant_type"] = "authorization_code", ["client_id"] = "devicecloud-pwa", ["code"] = code,
-            ["redirect_uri"] = Callback, ["code_verifier"] = verifier,
-        }));
-        return (await JsonAsync(redeem)).GetProperty("access_token").GetString()!;
-    }
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response) =>
-        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
 
     private static async Task<HttpResponseMessage> PostAsync(OidcTestHost host, string path, object? body, string? bearer)
     {

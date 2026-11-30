@@ -48,7 +48,15 @@ internal sealed class UserRepository(IdentityDbContext db) : IUserRepository
         IQueryable<User> users = db.Users;
         if (query.Role is { } role) users = users.Where(u => u.Role == role);
         if (query.Status is { } status) users = users.Where(u => u.Status == status);
-        return await users.OrderBy(u => u.NormalizedUserName).Skip(query.Skip).Take(query.Take).ToListAsync(ct);
+        var ordered = users.OrderBy(u => u.NormalizedUserName);
+        if (query.Search is not { Length: > 0 } search)
+            return await ordered.Skip(query.Skip).Take(query.Take).ToListAsync(ct);
+
+        // The names are value objects with converters, which PostgreSQL cannot search; a household has few users, so filter in memory.
+        var all = await ordered.ToListAsync(ct);
+        return all.Where(u => u.UserName.Value.Contains(search, StringComparison.OrdinalIgnoreCase)
+                              || u.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .Skip(query.Skip).Take(query.Take).ToList();
     }
 
     public Task<int> CountActiveByRoleAsync(GlobalRole role, CancellationToken ct) =>

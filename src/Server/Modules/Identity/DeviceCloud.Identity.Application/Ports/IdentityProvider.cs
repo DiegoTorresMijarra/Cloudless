@@ -14,7 +14,7 @@ public sealed record SessionInfo(SessionId Id, SessionKind Kind, UserId UserId, 
 public sealed record SessionQuery
 {
     public UserId? UserId { get; init; }
-    public SessionKind? Kind { get; init; }
+    public IReadOnlyCollection<SessionKind>? Kinds { get; init; }
     public DeviceId? DeviceId { get; init; }
     public ClientId? ClientId { get; init; }
     public SessionId? ExceptSessionId { get; init; }
@@ -93,5 +93,21 @@ public interface IIdentityGrantService
     /// <summary>On refresh and on every access token. Returns the subject with the CURRENT role read from the database.</summary>
     Task<GrantDecision> ValidateSessionAsync(SessionSubject subject, CancellationToken ct);
 
+    /// <summary>
+    /// A refresh token that was already redeemed came back (outside the grace window of its Session type): the whole family is
+    /// revoked, access tokens included, and <c>identity.session.reuse_detected</c> is audited.
+    /// </summary>
     Task OnRefreshTokenReuseDetectedAsync(SessionId session, SessionSubject subject, CancellationToken ct);
+
+    /// <summary>
+    /// <see cref="ValidateSessionAsync"/> refused a Session (on refresh or on an access token): it is revoked and
+    /// <c>identity.session.revoked</c> is audited with the reason.
+    /// </summary>
+    Task OnSessionInvalidatedAsync(SessionId session, SessionSubject subject, GrantDenialReason reason, CancellationToken ct);
+
+    /// <summary>
+    /// A client revoked a token at <c>/connect/revoke</c>: the whole Session is revoked (the revocation of a token is the end of
+    /// its Session, ADR-0008) and <c>identity.session.revoked</c> is audited with the reason <c>token_revoked</c>.
+    /// </summary>
+    Task OnTokenRevokedAsync(SessionId session, UserId user, CancellationToken ct);
 }

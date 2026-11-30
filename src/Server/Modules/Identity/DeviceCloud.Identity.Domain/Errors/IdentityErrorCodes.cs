@@ -34,6 +34,7 @@ public static class IdentityErrorCodes
     public const string InvalidCredentials = "invalid_credentials";
     public const string InteractiveSessionRequired = "interactive_session_required";
     public const string SessionKindNotAllowed = "session_kind_not_allowed";
+    public const string SessionNotFound = "session_not_found";
 }
 
 /// <summary>A violated domain rule, identified by one of <see cref="IdentityErrorCodes"/>.</summary>

@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using System.Text.Json;
 using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
@@ -17,8 +17,8 @@ namespace DeviceCloud.Adapters.Identity.OpenIddict;
 
 /// <summary>
 /// Passthrough endpoints. The rules live in <c>IIdentityGrantService</c> and the use cases of the Identity module; this class only
-/// translates between OpenIddict and them. Issue 0023: authorization code with PKCE and userinfo. Refresh (0024) and the Device
-/// link code (0028) are not implemented yet.
+/// translates between OpenIddict and them. Issue 0023: authorization code with PKCE and userinfo. Issue 0024 adds the refresh
+/// grant. The Device link code (0028) is not implemented yet.
 /// </summary>
 internal static class OidcEndpoints
 {
@@ -59,10 +59,11 @@ internal static class OidcEndpoints
             CreationDate = clock.GetUtcNow(),
         };
         descriptor.Scopes.UnionWith(scopes);
+        descriptor.Properties[SessionClaims.KindProperty] = JsonSerializer.SerializeToElement(SessionClaims.KindName(subject.Kind));
         var authorization = await authorizations.CreateAsync(descriptor);
         var sessionId = await authorizations.GetIdAsync(authorization);
 
-        var principal = BuildPrincipal(subject, sessionId!, scopes);
+        var principal = SessionClaims.BuildPrincipal(subject, sessionId!, scopes);
         principal.SetAuthorizationId(sessionId);
         return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
@@ -71,24 +72,29 @@ internal static class OidcEndpoints
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
-        // Refresh (0024) and the Device link code (0028) arrive later.
-        if (!request.IsAuthorizationCodeGrantType())
+        // The Device link code (0028) arrives later.
+        if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
             return Error(Errors.UnsupportedGrantType, "The grant type is not supported yet.");
 
-        // OpenIddict already validated the code, the client, the redirect_uri and the PKCE verifier.
+        // OpenIddict already validated the code or the refresh token, the client, the redirect_uri and the PKCE verifier. A refresh
+        // token that was already redeemed never gets here: see RefreshTokenReuseDetection.
         var authentication = await http.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
-        var code = authentication.Principal;
-        if (code is null || !TryReadSubject(code, request.ClientId, out var stored))
-            return Error(Errors.InvalidGrant, "The code is not valid.");
+        var stored = authentication.Principal;
+        if (stored is null || !SessionClaims.TryReadSubject(stored, request.ClientId, out var subject) || SessionClaims.SessionOf(stored) is not { } session)
+            return Error(Errors.InvalidGrant, "The token is not valid.");
 
-        // The user may have been deactivated, or had the stamp regenerated, between authorize and token.
-        if (await grants.ValidateSessionAsync(stored, http.RequestAborted) is not GrantDecision.Granted granted)
-            return Error(Errors.InvalidGrant, "The code is not valid.");
+        // The user may have been deactivated, or had the stamp regenerated, since the code or the refresh token was issued; the
+        // role is the current one, not the one the token carries.
+        var decision = await grants.ValidateSessionAsync(subject, http.RequestAborted);
+        if (decision is not GrantDecision.Granted granted)
+        {
+            if (request.IsRefreshTokenGrantType())
+                await grants.OnSessionInvalidatedAsync(session, subject, ((GrantDecision.Denied)decision).Reason, http.RequestAborted);
+            return Error(Errors.InvalidGrant, "The token is not valid.");
+        }
 
-        var sessionId = code.GetClaim(IdentityClaims.Session) ?? code.GetAuthorizationId();
-        var principal = BuildPrincipal(granted.Subject, sessionId!, code.GetScopes());
-        if (code.GetAuthorizationId() is { } authorizationId)
-            principal.SetAuthorizationId(authorizationId);
+        var principal = SessionClaims.BuildPrincipal(granted.Subject, session.Value.ToString(), stored.GetScopes());
+        principal.SetAuthorizationId(session.Value.ToString());
         return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
@@ -115,38 +121,9 @@ internal static class OidcEndpoints
     private static async Task<SessionSubject?> ReadLoginCookieAsync(HttpContext http, OpenIddictRequest request, IIdentityGrantService grants)
     {
         var cookie = await http.AuthenticateAsync(IdentityAuthentication.LoginCookieScheme);
-        if (!cookie.Succeeded || cookie.Principal is null || !TryReadSubject(cookie.Principal, request.ClientId, out var subject))
+        if (!cookie.Succeeded || cookie.Principal is null || !SessionClaims.TryReadSubject(cookie.Principal, request.ClientId, out var subject))
             return null;
         return await grants.ValidateSessionAsync(subject, http.RequestAborted) is GrantDecision.Granted granted ? granted.Subject : null;
-    }
-
-    private static bool TryReadSubject(ClaimsPrincipal principal, string? clientId, out SessionSubject subject)
-    {
-        subject = null!;
-        if (!Guid.TryParse(principal.FindFirst(IdentityClaims.Subject)?.Value, out var userId)
-            || principal.FindFirst(IdentityClaims.Kind)?.Value != IdentityClaims.KindPwa
-            || principal.FindFirst(IdentityClaims.SecurityStamp)?.Value is not { Length: > 0 } stamp
-            || string.IsNullOrEmpty(clientId))
-            return false;
-
-        // The role in the cookie or the code is informative: ValidateSession returns the current one.
-        _ = Enum.TryParse<GlobalRole>(principal.FindFirst(IdentityClaims.Role)?.Value, ignoreCase: true, out var role);
-        subject = new SessionSubject(new UserId(userId), role, SessionKind.Pwa, null, new ClientId(clientId), stamp);
-        return true;
-    }
-
-    private static ClaimsPrincipal BuildPrincipal(SessionSubject subject, string sessionId, IEnumerable<string> scopes)
-    {
-        var identity = new ClaimsIdentity("DeviceCloud", Claims.Name, Claims.Role);
-        identity.AddClaim(new Claim(Claims.Subject, subject.UserId.Value.ToString()).SetDestinations(Destinations.AccessToken, Destinations.IdentityToken));
-        identity.AddClaim(new Claim(IdentityClaims.Role, subject.Role.ToString().ToLowerInvariant()).SetDestinations(Destinations.AccessToken));
-        identity.AddClaim(new Claim(IdentityClaims.Kind, IdentityClaims.KindPwa).SetDestinations(Destinations.AccessToken));
-        identity.AddClaim(new Claim(IdentityClaims.Session, sessionId).SetDestinations(Destinations.AccessToken));
-        identity.AddClaim(new Claim(IdentityClaims.SecurityStamp, subject.SecurityStamp));
-
-        var principal = new ClaimsPrincipal(identity);
-        principal.SetScopes(scopes);
-        return principal;
     }
 
     /// <summary>

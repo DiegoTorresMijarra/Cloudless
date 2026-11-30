@@ -1,5 +1,6 @@
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Adapters.Identity.OpenIddict.Persistence;
+using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
@@ -69,6 +70,7 @@ public static class OpenIddictIdentityExtensions
             .ProtectKeysWithCertificate(current)
             .UnprotectKeysWithAnyCertificate([current, .. previous]);
 
+        services.AddScoped<IIdentityProvider, OpenIddictIdentityProvider>();
         services.AddSingleton<OidcServerKeyStore>();
         services.AddSingleton<IConfigureOptions<OpenIddictServerOptions>, ConfigureOpenIddictServer>();
 
@@ -88,6 +90,9 @@ public static class OpenIddictIdentityExtensions
                 o.RegisterScopes(OpenIddictConstants.Scopes.OpenId, OpenIddictConstants.Scopes.Profile, OpenIddictConstants.Scopes.OfflineAccess, FirstPartyClients.ApiScope);
 
                 o.AddEventHandler(BurnCodeOnWrongVerifier.Descriptor);
+                o.AddEventHandler(FixedMetadataUrls.Descriptor);
+                o.AddEventHandler(RefreshTokenReuseDetection.Descriptor);
+                o.AddEventHandler(RevokeSessionOnTokenRevocation.Descriptor);
 
                 // Signing and encryption keys come from ConfigureOpenIddictServer (persisted, protected with Data Protection).
                 o.UseAspNetCore()
@@ -104,6 +109,7 @@ public static class OpenIddictIdentityExtensions
                 // Immediate revocation: the token and its authorization (Session) are checked in the database.
                 o.EnableAuthorizationEntryValidation();
                 o.EnableTokenEntryValidation();
+                o.AddEventHandler(ValidateSessionOnAccessToken.Descriptor);
             });
 
         if (options.ApplyMigrationsOnStartup)
@@ -129,6 +135,9 @@ internal sealed class ConfigureOpenIddictServer(OidcServerKeyStore keys, IIdenti
             keys.EncryptionKey, Microsoft.IdentityModel.Tokens.SecurityAlgorithms.RsaOAEP, Microsoft.IdentityModel.Tokens.SecurityAlgorithms.Aes256CbcHmacSha512));
 
         var s = settings.Current;
+        // Fixed issuer (decision of the user, 2026-11-30): the canonical public URL. Tokens are valid through any configured
+        // public URL and the Host header influences neither the metadata nor the validation.
+        options.Issuer = new Uri(s.CanonicalPublicUrl, UriKind.Absolute);
         options.AccessTokenLifetime = s.AccessTokenLifetime;
         options.RefreshTokenLifetime = s.PwaRefreshLifetime;
         options.RefreshTokenReuseLeeway = s.RefreshReuseLeeway;

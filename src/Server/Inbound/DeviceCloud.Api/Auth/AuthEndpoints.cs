@@ -2,6 +2,7 @@ using System.Security.Claims;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Api.Setup;
 using DeviceCloud.Identity.Application.Login;
+using DeviceCloud.Identity.Application.Sessions;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain.Errors;
 using Microsoft.AspNetCore.Authentication;
@@ -16,6 +17,9 @@ public sealed record LoginRequest(string? UserName, string? Password);
 
 /// <summary>Body of <c>GET /api/me</c> (identity.md 10.1).</summary>
 public sealed record MeResponse(Guid Id, string UserName, string DisplayName, string Role, string PrincipalType);
+
+/// <summary>An element of <c>GET /api/me/sessions</c> (identity.md 10.1). <c>Kind</c> is <c>pwa</c>, <c>device</c> or <c>oauth_client</c>.</summary>
+public sealed record SessionResponse(Guid Id, string Kind, string ClientId, Guid? DeviceId, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, bool Current);
 
 public static class AuthEndpoints
 {
@@ -54,6 +58,32 @@ public static class AuthEndpoints
                 : Results.Ok(new MeResponse(user.Id, user.UserName, user.DisplayName, user.Role,
                     principal.Type.ToString().ToLowerInvariant()));
         }).RequireCurrentPrincipal();
+
+        routes.MapGet("/api/me/sessions", async (ICurrentPrincipalAccessor accessor, ListOwnSessions useCase, CancellationToken ct) =>
+        {
+            var principal = accessor.Current!;
+            var sessions = await useCase.ExecuteAsync(principal.UserId, principal.SessionId, ct);
+            return Results.Ok(sessions.Select(s => new SessionResponse(s.Id, s.Kind, s.ClientId, s.DeviceId, s.CreatedAt, s.LastUsedAt, s.Current)));
+        }).RequireInteractiveSession("session.list");
+
+        routes.MapDelete("/api/me/sessions/{id:guid}", async (Guid id, ICurrentPrincipalAccessor accessor, RevokeOwnSession useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var found = await useCase.ExecuteAsync(accessor.Current!.UserId, id, http.Connection.RemoteIpAddress?.ToString(), ct);
+            return found
+                ? Results.NoContent()
+                : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "The session does not exist",
+                    extensions: new Dictionary<string, object?> { ["code"] = IdentityErrorCodes.SessionNotFound });
+        }).RequireInteractiveSession("session.revoke");
+
+        // Closes the current Session (its refresh and access tokens) and the login cookie of the browser.
+        routes.MapPost("/api/auth/logout", async (ICurrentPrincipalAccessor accessor, Logout useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var principal = accessor.Current!;
+            if (principal.SessionId is { } session)
+                await useCase.ExecuteAsync(principal.UserId, session, http.Connection.RemoteIpAddress?.ToString(), ct);
+            await http.SignOutAsync(IdentityAuthentication.LoginCookieScheme);
+            return Results.NoContent();
+        }).RequireInteractiveSession("session.logout");
 
         return routes;
     }

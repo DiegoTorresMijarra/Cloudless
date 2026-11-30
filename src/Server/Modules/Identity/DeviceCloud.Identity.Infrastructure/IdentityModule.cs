@@ -2,6 +2,7 @@ using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
+using DeviceCloud.Identity.Application.Sessions;
 using DeviceCloud.Identity.Application.Setup;
 using DeviceCloud.Identity.Infrastructure.Setup;
 using DeviceCloud.Identity.Infrastructure.Passwords;
@@ -64,6 +65,9 @@ public static class IdentityModule
         services.AddScoped<SignInWithPassword>();
         services.AddScoped<GetCurrentUser>();
         services.AddScoped<CheckInteractiveSession>();
+        services.AddScoped<ListOwnSessions>();
+        services.AddScoped<RevokeOwnSession>();
+        services.AddScoped<Logout>();
         services.AddScoped<IIdentityGrantService, IdentityGrantService>();
 
         services.AddScoped<IUserRepository, UserRepository>();

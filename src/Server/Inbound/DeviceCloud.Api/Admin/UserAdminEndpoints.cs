@@ -40,7 +40,8 @@ internal static class ProblemResults
         {
             IdentityErrorCodes.InsufficientRole or IdentityErrorCodes.RoleNotAssignable or IdentityErrorCodes.UserNotManageable => StatusCodes.Status403Forbidden,
             IdentityErrorCodes.UsernameTaken or IdentityErrorCodes.UserNotPending or IdentityErrorCodes.UserNotActive or IdentityErrorCodes.LastSuperadmin
-                or IdentityErrorCodes.CannotChangeOwnRole or IdentityErrorCodes.ConcurrentUpdate or IdentityErrorCodes.TokenAlreadyRevoked
+                or IdentityErrorCodes.CannotChangeOwnRole or IdentityErrorCodes.CannotDeactivateSelf or IdentityErrorCodes.UserNotDeactivated
+                or IdentityErrorCodes.ConcurrentUpdate or IdentityErrorCodes.TokenAlreadyRevoked
                 or IdentityErrorCodes.DeviceAlreadyRevoked or IdentityErrorCodes.DeviceNotRelinkRequired => StatusCodes.Status409Conflict,
             IdentityErrorCodes.UserNotFound or IdentityErrorCodes.InvitationInvalid or IdentityErrorCodes.TokenNotFound or IdentityErrorCodes.DeviceNotFound => StatusCodes.Status404NotFound,
             IdentityErrorCodes.SessionRevocationFailed => StatusCodes.Status500InternalServerError,
@@ -121,6 +122,18 @@ public static class UserAdminEndpoints
             var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, http.Connection.RemoteIpAddress?.ToString(), ct);
             return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode);
         }).RequireAdminOrAbove("user.unlock");
+
+        routes.MapPost("/api/admin/users/{id:guid}/deactivate", async (Guid id, ICurrentPrincipalAccessor accessor, DeactivateUser useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, http.Connection.RemoteIpAddress?.ToString(), ct);
+            return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode);
+        }).RequireAdminOrAbove("user.deactivate");
+
+        routes.MapPost("/api/admin/users/{id:guid}/reactivate", async (Guid id, ICurrentPrincipalAccessor accessor, ReactivateUser useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, http.Connection.RemoteIpAddress?.ToString(), ct);
+            return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode);
+        }).RequireAdminOrAbove("user.reactivate");
 
         return routes;
     }

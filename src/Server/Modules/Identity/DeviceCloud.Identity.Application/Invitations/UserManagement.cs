@@ -35,6 +35,12 @@ internal static class UserManagementSupport
     /// <summary>Upper bound of one listing; this is a household server, not a paged directory.</summary>
     public const int MaxListed = 10_000;
 
+    /// <summary>
+    /// Serializes every change that depends on the count of Active superadmins (change of role, deactivation), so two superadmins
+    /// cannot demote or deactivate each other at the same time and leave none. The server is a single process (ADR-0002).
+    /// </summary>
+    public static readonly SemaphoreSlim SuperadminGate = new(1, 1);
+
     /// <summary>The actor as the database has them now (defense in depth): <c>null</c> unless Active.</summary>
     public static async Task<User?> ActiveActorAsync(IUserRepository users, Guid actorUserId, CancellationToken ct) =>
         await users.GetAsync(new UserId(actorUserId), ct) is { Status: UserStatus.Active } actor ? actor : null;
@@ -178,22 +184,16 @@ public sealed class ChangeUserRole(IUserRepository users, IIdentityProvider prov
 {
     private const string Operation = "user.change_role";
 
-    /// <summary>
-    /// Serializes the count of superadmins with the change that depends on it, so two superadmins cannot demote each other at the
-    /// same time and leave none. The server is a single process (ADR-0002).
-    /// </summary>
-    private static readonly SemaphoreSlim Gate = new(1, 1);
-
     public async Task<UserCommandResult> ExecuteAsync(Guid actorUserId, Guid userId, string? role, string? sourceAddress, CancellationToken ct)
     {
-        await Gate.WaitAsync(ct);
+        await UserManagementSupport.SuperadminGate.WaitAsync(ct);
         try
         {
             return await RunAsync(actorUserId, userId, role, sourceAddress, ct);
         }
         finally
         {
-            Gate.Release();
+            UserManagementSupport.SuperadminGate.Release();
         }
     }
 

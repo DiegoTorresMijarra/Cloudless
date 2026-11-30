@@ -93,6 +93,8 @@ public static class IdentityModule
         services.AddScoped<GetUser>();
         services.AddScoped<UpdateUserProfile>();
         services.AddScoped<ChangeUserRole>();
+        services.AddScoped<DeactivateUser>();
+        services.AddScoped<ReactivateUser>();
         services.AddScoped<IIdentityEventPublisher, InProcessIdentityEventPublisher>();
 
         // Passwords and unlocking (issue 0027).
@@ -106,6 +108,7 @@ public static class IdentityModule
         services.AddScoped<IDeviceRepository, DeviceRepository>();
         services.AddScoped<IDeviceLinkCodeRepository, DeviceLinkCodeRepository>();
         services.AddScoped<ITokenStore, TokenStore>();
+        services.AddScoped<IUserDeactivationStore, UserDeactivationStore>();
         services.AddSingleton<ISecretGenerator, SecretGenerator>();
         services.AddScoped<IssueToken>();
         services.AddScoped<ValidateToken>();

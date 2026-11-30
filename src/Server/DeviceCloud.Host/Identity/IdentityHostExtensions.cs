@@ -2,6 +2,7 @@ using DeviceCloud.Adapters.Identity.OpenIddict;
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Api.Admin;
 using DeviceCloud.Api.Auth;
+using DeviceCloud.Api.Devices;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Api.Setup;
@@ -94,12 +95,13 @@ public static class IdentityHostExtensions
         // UseAuthentication inside the branch does not mark the main pipeline, and WebApplication would then add its own.
         ((IApplicationBuilder)app).Properties["__AuthenticationMiddlewareSet"] = true;
         app.UseAuthorization();
-        app.MapOpenIddictIdentityEndpoints();
+        app.MapOpenIddictIdentityEndpoints(RateLimiting.TokenPolicy);
         app.MapSetupEndpoints();
         app.MapAuthEndpoints();
         app.MapUserAdminEndpoints();
         app.MapInvitationEndpoints();
         app.MapTokenEndpoints();
+        app.MapDeviceEndpoints();
         return app;
     }
 }

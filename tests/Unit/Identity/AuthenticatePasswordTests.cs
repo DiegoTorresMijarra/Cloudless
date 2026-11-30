@@ -299,7 +299,7 @@ public sealed class AuthenticatePasswordTests
 
     // ---- IIdentityGrantService.ValidateSessionAsync (Pwa and OAuthClient Sessions) ----
 
-    private IdentityGrantService Grants() => new(Sut(), new ValidateSession(_users), null!, _audit, _clock);
+    private IdentityGrantService Grants() => new(Sut(), new ValidateSession(_users, null!), null!, null!, null!, _audit, _clock);
 
     private static SessionSubject Subject(User user, SessionKind kind = SessionKind.Pwa, string? stamp = null) =>
         new(user.Id, GlobalRole.User, kind, null, Pwa, stamp ?? user.SecurityStamp);

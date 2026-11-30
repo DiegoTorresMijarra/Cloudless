@@ -168,6 +168,10 @@ internal sealed class DeviceRepository(IdentityDbContext db) : IDeviceRepository
     }
 
     public Task UpdateAsync(Device device, CancellationToken ct) => PersistenceErrors.SaveUpdateAsync(db, device, ct);
+
+    public async Task<bool> TrySetCredentialAsync(DeviceId id, SessionId session, CancellationToken ct) =>
+        await db.Devices.Where(d => d.Id == id && d.CredentialId == null && d.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.CredentialId, session), ct) == 1;
 }
 
 internal sealed class DeviceLinkCodeRepository(IdentityDbContext db) : IDeviceLinkCodeRepository

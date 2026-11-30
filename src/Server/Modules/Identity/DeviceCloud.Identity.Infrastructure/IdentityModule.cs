@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Application.Devices;
 using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Passwords;
@@ -65,6 +66,9 @@ public static class IdentityModule
         // Login and sessions (issue 0023). TimeProvider and IAuditLog come from the Host and the Audit module.
         services.AddScoped<AuthenticatePassword>();
         services.AddScoped<ValidateSession>();
+        services.AddScoped<IssueDeviceLinkCode>();
+        services.AddScoped<RedeemDeviceLinkCode>();
+        services.AddScoped<CompleteDeviceLink>();
         services.AddScoped<SignInWithPassword>();
         services.AddScoped<GetCurrentUser>();
         services.AddScoped<CheckInteractiveSession>();

@@ -52,10 +52,10 @@ internal sealed class RefreshTokenReuseDetection(IOpenIddictTokenManager tokens,
 }
 
 /// <summary>
-/// Every access token of a Pwa or OAuthClient Session is validated against the user: the user must be Active and the
-/// SecurityStamp the same. On failure the Session is revoked and the token is rejected (401). On success the <c>dc_role</c> claim
-/// is replaced by the current role of the user (issue 0024, identity.md 6.5). Tokens that carry no <c>dc_stamp</c> are not
-/// Sessions of this server (Device tokens, issue 0029; and the minted ones of the test harness) and pass untouched.
+/// Every access token of a Session (Pwa, OAuthClient or Device) is validated against the user: the user must be Active and the
+/// SecurityStamp the same; a Device Session also needs its Device not revoked. On failure the Session is revoked and the token is
+/// rejected (401). On success the <c>dc_role</c> claim is replaced by the current role of the user (issue 0024, identity.md 6.5).
+/// Tokens that carry no <c>dc_stamp</c> are not Sessions of this server (the minted ones of the test harness) and pass untouched.
 /// </summary>
 internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants)
     : IOpenIddictValidationHandler<OpenIddictValidationEvents.ValidateTokenContext>
@@ -72,8 +72,7 @@ internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants)
         if (context.Principal is not { } principal)
             return;
         var clientId = principal.GetPresenters().FirstOrDefault() ?? FirstPartyClients.Pwa;
-        if (!SessionClaims.TryReadSubject(principal, clientId, out var subject) || subject.Kind == SessionKind.Device
-            || SessionClaims.SessionOf(principal) is not { } session)
+        if (!SessionClaims.TryReadSubject(principal, clientId, out var subject) || SessionClaims.SessionOf(principal) is not { } session)
             return;
 
         var decision = await grants.ValidateSessionAsync(subject, context.CancellationToken);
@@ -109,5 +108,28 @@ internal sealed class RevokeSessionOnTokenRevocation(IIdentityGrantService grant
             return;
 
         await grants.OnTokenRevokedAsync(session, new UserId(user), context.CancellationToken);
+    }
+}
+
+/// <summary>
+/// The token response of a Device Session carries <c>device_id</c> next to the OAuth fields (issue 0028, identity.md 6.6): the link
+/// and every refresh. It reads the <c>dc_device</c> claim of the principal that is being signed in.
+/// </summary>
+internal sealed class AttachDeviceIdToTokenResponse : IOpenIddictServerHandler<OpenIddictServerEvents.ProcessSignInContext>
+{
+    public const string ParameterName = "device_id";
+
+    public static OpenIddictServerHandlerDescriptor Descriptor { get; } =
+        OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessSignInContext>()
+            .UseSingletonHandler<AttachDeviceIdToTokenResponse>()
+            .SetOrder(OpenIddictServerHandlers.AttachCustomSignInParameters.Descriptor.Order + 1)
+            .SetType(OpenIddictServerHandlerType.Custom)
+            .Build();
+
+    public ValueTask HandleAsync(OpenIddictServerEvents.ProcessSignInContext context)
+    {
+        if (context.EndpointType == OpenIddictServerEndpointType.Token && context.Principal?.FindFirst(IdentityClaims.Device)?.Value is { Length: > 0 } device)
+            context.Response[ParameterName] = device;
+        return default;
     }
 }

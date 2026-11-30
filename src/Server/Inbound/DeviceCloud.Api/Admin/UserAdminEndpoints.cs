@@ -40,8 +40,8 @@ internal static class ProblemResults
         {
             IdentityErrorCodes.InsufficientRole or IdentityErrorCodes.RoleNotAssignable or IdentityErrorCodes.UserNotManageable => StatusCodes.Status403Forbidden,
             IdentityErrorCodes.UsernameTaken or IdentityErrorCodes.UserNotPending or IdentityErrorCodes.UserNotActive or IdentityErrorCodes.LastSuperadmin
-                or IdentityErrorCodes.CannotChangeOwnRole or IdentityErrorCodes.ConcurrentUpdate => StatusCodes.Status409Conflict,
-            IdentityErrorCodes.UserNotFound or IdentityErrorCodes.InvitationInvalid => StatusCodes.Status404NotFound,
+                or IdentityErrorCodes.CannotChangeOwnRole or IdentityErrorCodes.ConcurrentUpdate or IdentityErrorCodes.TokenAlreadyRevoked => StatusCodes.Status409Conflict,
+            IdentityErrorCodes.UserNotFound or IdentityErrorCodes.InvitationInvalid or IdentityErrorCodes.TokenNotFound => StatusCodes.Status404NotFound,
             IdentityErrorCodes.SessionRevocationFailed => StatusCodes.Status500InternalServerError,
             _ => StatusCodes.Status400BadRequest,
         };

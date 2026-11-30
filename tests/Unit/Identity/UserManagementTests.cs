@@ -55,6 +55,7 @@ public sealed class UserManagementTests
     private sealed class FakeTokens : ITokenStore
     {
         public Task AddAsync(Token token, CancellationToken ct) => Task.CompletedTask;
+        public Task<Token?> FindByIdAsync(TokenId id, CancellationToken ct) => Task.FromResult<Token?>(null);
         public Task<Token?> FindByPrefixAsync(TokenPrefix prefix, CancellationToken ct) => Task.FromResult<Token?>(null);
         public Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct) => Task.FromResult<IReadOnlyList<Token>>([]);
         public Task UpdateAsync(Token token, CancellationToken ct) => Task.CompletedTask;

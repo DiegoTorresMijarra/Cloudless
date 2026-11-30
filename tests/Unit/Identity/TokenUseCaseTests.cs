@@ -37,6 +37,7 @@ public sealed class TokenUseCaseTests
         public List<Token> Stored { get; } = [];
         public int Updates { get; private set; }
         public Task AddAsync(Token token, CancellationToken ct) { Stored.Add(token); return Task.CompletedTask; }
+        public Task<Token?> FindByIdAsync(TokenId id, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(t => t.Id == id));
         public Task<Token?> FindByPrefixAsync(TokenPrefix prefix, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(t => t.Prefix == prefix));
         public Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct) => throw new NotSupportedException();
         public Task UpdateAsync(Token token, CancellationToken ct) { Updates++; return Task.CompletedTask; }

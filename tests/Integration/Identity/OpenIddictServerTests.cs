@@ -160,7 +160,7 @@ public sealed class OpenIddictServerTests(IdentityDatabaseFixture fixture) : ICl
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync(tampered)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync("not-a-token")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync("dct_opaque_token_not_supported_yet")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync("dc_xx_not_an_opaque_token")).StatusCode);
     }
 
     [Fact]

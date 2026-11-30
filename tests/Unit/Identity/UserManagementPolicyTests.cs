@@ -32,11 +32,19 @@ public class UserManagementPolicyTests
     [InlineData(UserOperation.ChangeRole, GlobalRole.User)]
     public void The_last_active_superadmin_cannot_be_demoted_or_deactivated(UserOperation op, GlobalRole? newRole)
     {
-        // Another superadmin acting on it, and the sole superadmin acting on itself: both are last_superadmin.
+        // Another actor on the last superadmin: last_superadmin (the self-rules do not apply).
         Assert.Equal(IdentityErrorCodes.LastSuperadmin,
             Eval(GlobalRole.Superadmin, GlobalRole.Superadmin, op, superadmins: 1, newRole: newRole).DeniedCode);
-        Assert.Equal(IdentityErrorCodes.LastSuperadmin,
-            Eval(GlobalRole.Superadmin, GlobalRole.Superadmin, op, self: true, superadmins: 1, newRole: newRole).DeniedCode);
+    }
+
+    // The sole superadmin acting on themselves: the self-rules come before last_superadmin (user decision).
+    [Theory]
+    [InlineData(UserOperation.Deactivate, null, IdentityErrorCodes.CannotDeactivateSelf)]
+    [InlineData(UserOperation.ChangeRole, GlobalRole.Admin, IdentityErrorCodes.CannotChangeOwnRole)]
+    [InlineData(UserOperation.ChangeRole, GlobalRole.User, IdentityErrorCodes.CannotChangeOwnRole)]
+    public void The_sole_superadmin_acting_on_themselves_hits_the_self_rule_first(UserOperation op, GlobalRole? newRole, string code)
+    {
+        Assert.Equal(code, Eval(GlobalRole.Superadmin, GlobalRole.Superadmin, op, self: true, superadmins: 1, newRole: newRole).DeniedCode);
     }
 
     [Fact]

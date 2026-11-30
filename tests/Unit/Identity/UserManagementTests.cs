@@ -202,11 +202,11 @@ public sealed class UserManagementTests
 
     // Escenario: cambiarse el propio rol
     [Fact]
-    public async Task A_lone_superadmin_demoting_themselves_is_409_last_superadmin_and_stays_superadmin()
+    public async Task A_lone_superadmin_demoting_themselves_is_cannot_change_own_role_and_stays_superadmin()
     {
         var result = await Promote(_root, _root, "admin");
 
-        Assert.Equal(IdentityErrorCodes.LastSuperadmin, result.ErrorCode); // last_superadmin is evaluated before cannot_change_own_role
+        Assert.Equal(IdentityErrorCodes.CannotChangeOwnRole, result.ErrorCode); // the self-rules are evaluated before last_superadmin
         Assert.Equal(GlobalRole.Superadmin, _root.Role);
     }
 
@@ -232,7 +232,7 @@ public sealed class UserManagementTests
 
         // The target is the only Active superadmin besides the actor? Here the actor is the only one: nobody else can be demoted.
         Assert.Equal(1, await _users.CountActiveByRoleAsync(GlobalRole.Superadmin, CancellationToken.None));
-        Assert.Equal(IdentityErrorCodes.LastSuperadmin, (await Promote(_root, _root, "admin")).ErrorCode);
+        Assert.Equal(IdentityErrorCodes.CannotChangeOwnRole, (await Promote(_root, _root, "admin")).ErrorCode);
     }
 
     [Fact]

@@ -151,7 +151,7 @@ public sealed class UserManagementFlowTests(IdentityDatabaseFixture fixture) : I
 
     // Escenario: cambiarse el propio rol
     [Fact]
-    public async Task A_lone_superadmin_demoting_themselves_is_409_and_stays_superadmin()
+    public async Task A_lone_superadmin_demoting_themselves_is_409_cannot_change_own_role_and_stays_superadmin()
     {
         await using var host = await StartAsync();
         var root = await SeedUserAsync(host, "root", GlobalRole.Superadmin);
@@ -159,7 +159,7 @@ public sealed class UserManagementFlowTests(IdentityDatabaseFixture fixture) : I
         var response = await PutRoleAsync(host, root.Value, "admin", await LoginAsync(host, "root"));
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal("last_superadmin", await CodeAsync(response));
+        Assert.Equal("cannot_change_own_role", await CodeAsync(response));
         Assert.Equal(GlobalRole.Superadmin, (await LoadAsync(host, root)).Role);
     }
 

@@ -43,8 +43,9 @@ public static class UserManagementPolicy
     /// <param name="activeSuperadminCount">How many superadmins are currently <see cref="UserStatus.Active"/>.</param>
     /// <param name="newRole">The role being assigned; required for <see cref="UserOperation.ChangeRole"/>.</param>
     /// <remarks>
-    /// Order of the checks: last superadmin first (so a sole superadmin hitting themselves gets
-    /// <c>last_superadmin</c>), then the self-protection rules, then manageability by role.
+    /// Order of the checks: the self-protection rules first (a sole superadmin hitting themselves gets
+    /// <c>cannot_change_own_role</c> or <c>cannot_deactivate_self</c>), then last superadmin (defense for the other
+    /// paths), then manageability by role.
     /// </remarks>
     public static PolicyDecision Evaluate(UserManagementActor actor, UserManagementTarget target,
         UserOperation operation, int activeSuperadminCount, GlobalRole? newRole = null)
@@ -54,6 +55,12 @@ public static class UserManagementPolicy
 
         var isSelf = actor.Id == target.Id;
 
+        // Self-protection first (user decision): nobody changes their own role or deactivates themselves.
+        if (isSelf && operation == UserOperation.ChangeRole)
+            return PolicyDecision.Deny(IdentityErrorCodes.CannotChangeOwnRole);
+        if (isSelf && operation == UserOperation.Deactivate)
+            return PolicyDecision.Deny(IdentityErrorCodes.CannotDeactivateSelf);
+
         // The last active superadmin can be neither demoted nor deactivated.
         var wouldRemoveSuperadmin =
             target is { Role: GlobalRole.Superadmin, Status: UserStatus.Active }
@@ -61,11 +68,6 @@ public static class UserManagementPolicy
                 || (operation == UserOperation.ChangeRole && newRole != GlobalRole.Superadmin));
         if (wouldRemoveSuperadmin && activeSuperadminCount <= 1)
             return PolicyDecision.Deny(IdentityErrorCodes.LastSuperadmin);
-
-        if (isSelf && operation == UserOperation.ChangeRole)
-            return PolicyDecision.Deny(IdentityErrorCodes.CannotChangeOwnRole);
-        if (isSelf && operation == UserOperation.Deactivate)
-            return PolicyDecision.Deny(IdentityErrorCodes.CannotDeactivateSelf);
 
         // Anyone may edit their own profile.
         if (isSelf && operation == UserOperation.UpdateProfile)

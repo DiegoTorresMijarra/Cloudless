@@ -95,7 +95,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             b.HasKey(d => d.Id);
             b.Property(d => d.Id).HasConversion(Converters.DeviceId).ValueGeneratedNever();
             b.Property(d => d.UserId).HasConversion(Converters.UserId);
-            b.Property(d => d.Name).HasMaxLength(Domain.Device.MaxNameLength);
+            b.Property(d => d.Name).HasMaxLength(100);
             b.Property(d => d.Platform).HasConversion<string>().HasMaxLength(16);
             b.Property(d => d.CredentialId).HasConversion(Converters.SessionId);
             b.Property(d => d.RevokedByUserId).HasConversion(Converters.UserId);

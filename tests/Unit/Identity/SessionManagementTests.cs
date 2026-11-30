@@ -62,7 +62,7 @@ public sealed class SessionManagementTests
     private readonly FakeAuditLog _audit = new();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
 
-    private IdentityGrantService Grants() => new(null!, new ValidateSession(_users), _provider, _audit, _clock);
+    private IdentityGrantService Grants() => new(null!, new ValidateSession(_users, null!), null!, null!, _provider, _audit, _clock);
 
     private User ActiveUser(GlobalRole role = GlobalRole.User)
     {

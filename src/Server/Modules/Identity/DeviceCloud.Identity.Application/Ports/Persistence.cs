@@ -61,6 +61,12 @@ public interface IDeviceRepository
     Task<IReadOnlyList<Device>> ListByUserAsync(UserId userId, bool includeRevoked, CancellationToken ct);
     Task AddAsync(Device device, CancellationToken ct);
     Task UpdateAsync(Device device, CancellationToken ct);
+
+    /// <summary>
+    /// Atomic: sets <c>CredentialId</c> only if the Device has none and is not revoked (<c>UPDATE … WHERE CredentialId IS NULL AND
+    /// RevokedAt IS NULL</c>); true only for the caller that set it.
+    /// </summary>
+    Task<bool> TrySetCredentialAsync(DeviceId id, SessionId session, CancellationToken ct);
 }
 
 public interface IDeviceLinkCodeRepository

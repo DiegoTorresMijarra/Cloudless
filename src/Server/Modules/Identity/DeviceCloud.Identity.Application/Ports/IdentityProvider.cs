@@ -35,6 +35,9 @@ public enum GrantDenialReason
     SessionNotCurrent,
     SecurityStampChanged,
     DeviceNotActive,
+
+    /// <summary>The request itself is malformed (<c>invalid_request</c>); nothing was consumed.</summary>
+    InvalidRequest,
 }
 
 /// <summary>Outcome of a grant: <see cref="Granted"/> with the subject, or <see cref="Denied"/> with the reason.</summary>
@@ -51,7 +54,7 @@ public abstract record GrantDecision
 public sealed record PasswordLogin(string UserName, string Password, ClientId ClientId, string? SourceAddress);
 
 /// <summary>Redemption of a Device link code (issue 0028 completes the use case).</summary>
-public sealed record DeviceLinkRedemption(string Code, string DeviceName, DevicePlatform Platform, ClientId ClientId, string? SourceAddress);
+public sealed record DeviceLinkRedemption(string? Code, string? DeviceName, string? Platform, ClientId ClientId, string? SourceAddress);
 
 /// <summary>An OAuth client as the authorization server reports it.</summary>
 public sealed record OAuthClientDescriptor(ClientId ClientId, string DisplayName, OAuthClientKind Kind,
@@ -89,6 +92,12 @@ public interface IIdentityGrantService
     Task<GrantDecision> AuthenticatePasswordAsync(PasswordLogin login, CancellationToken ct);
 
     Task<GrantDecision> RedeemDeviceLinkCodeAsync(DeviceLinkRedemption redemption, CancellationToken ct);
+
+    /// <summary>
+    /// The adapter created the Session of a Device just linked by <see cref="RedeemDeviceLinkCodeAsync"/>: its id becomes the credential of
+    /// the Device. Returns false (and the adapter revokes the Session) if the Device already had one or was revoked.
+    /// </summary>
+    Task<bool> OnDeviceSessionIssuedAsync(DeviceId device, SessionId session, string? sourceAddress, CancellationToken ct);
 
     /// <summary>On refresh and on every access token. Returns the subject with the CURRENT role read from the database.</summary>
     Task<GrantDecision> ValidateSessionAsync(SessionSubject subject, CancellationToken ct);

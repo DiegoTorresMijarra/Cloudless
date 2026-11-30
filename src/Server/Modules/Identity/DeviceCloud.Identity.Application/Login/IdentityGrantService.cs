@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Identity.Application.Devices;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Sessions;
 using DeviceCloud.Identity.Contracts;
@@ -6,16 +7,19 @@ using DeviceCloud.Identity.Domain;
 
 namespace DeviceCloud.Identity.Application.Login;
 
-/// <summary>Facade the OpenIddict adapter calls during the flows. Device link redemption (0028) is not here yet.</summary>
-public sealed class IdentityGrantService(AuthenticatePassword authenticate, ValidateSession validate, IIdentityProvider provider,
+/// <summary>Facade the OpenIddict adapter calls during the flows.</summary>
+public sealed class IdentityGrantService(AuthenticatePassword authenticate, ValidateSession validate, RedeemDeviceLinkCode redeem,
+    CompleteDeviceLink completeLink, IIdentityProvider provider,
     IAuditLog audit, TimeProvider clock) : IIdentityGrantService
 {
     public Task<GrantDecision> AuthenticatePasswordAsync(PasswordLogin login, CancellationToken ct) => authenticate.ExecuteAsync(login, ct);
 
     public Task<GrantDecision> ValidateSessionAsync(SessionSubject subject, CancellationToken ct) => validate.ExecuteAsync(subject, ct);
 
-    public Task<GrantDecision> RedeemDeviceLinkCodeAsync(DeviceLinkRedemption redemption, CancellationToken ct) =>
-        throw new NotImplementedException("Device link redemption is implemented in issue 0028.");
+    public Task<GrantDecision> RedeemDeviceLinkCodeAsync(DeviceLinkRedemption redemption, CancellationToken ct) => redeem.ExecuteAsync(redemption, ct);
+
+    public Task<bool> OnDeviceSessionIssuedAsync(DeviceId device, SessionId session, string? sourceAddress, CancellationToken ct) =>
+        completeLink.ExecuteAsync(device, session, sourceAddress, ct);
 
     /// <summary>
     /// Revokes the whole family (the Session: its refresh and access tokens) and audits <c>identity.session.reuse_detected</c>.

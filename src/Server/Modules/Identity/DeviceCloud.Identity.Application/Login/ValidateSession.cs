@@ -5,14 +5,15 @@ using DeviceCloud.Identity.Domain;
 namespace DeviceCloud.Identity.Application.Login;
 
 /// <summary>
-/// Validates a Pwa or OAuthClient Session against the user: it exists, is active and the Security Stamp did not change.
-/// Returns the subject with the CURRENT role. A lockout does not close Sessions (identity.md 6.5). Device Sessions are issue 0028.
+/// Validates a Session against the user: it exists, is active and the Security Stamp did not change. Returns the subject with the
+/// CURRENT role. A lockout does not close Sessions (identity.md 6.5). A <c>Device</c> Session also needs its Device to exist, belong to
+/// the user and not be revoked; whether the Session is still the credential of the Device (<c>CredentialId</c>) is issue 0034.
 /// </summary>
-public sealed class ValidateSession(IUserRepository users)
+public sealed class ValidateSession(IUserRepository users, IDeviceRepository devices)
 {
     public async Task<GrantDecision> ExecuteAsync(SessionSubject subject, CancellationToken ct)
     {
-        if (subject.Kind is not (SessionKind.Pwa or SessionKind.OAuthClient))
+        if (subject.Kind is not (SessionKind.Pwa or SessionKind.OAuthClient or SessionKind.Device))
             return new GrantDecision.Denied(GrantDenialReason.InvalidGrant);
 
         var user = await users.GetAsync(subject.UserId, ct);
@@ -22,6 +23,15 @@ public sealed class ValidateSession(IUserRepository users)
             return new GrantDecision.Denied(GrantDenialReason.UserNotActive);
         if (!string.Equals(user.SecurityStamp, subject.SecurityStamp, StringComparison.Ordinal))
             return new GrantDecision.Denied(GrantDenialReason.SecurityStampChanged);
+
+        if (subject.Kind == SessionKind.Device)
+        {
+            var device = subject.DeviceId is { } id ? await devices.GetAsync(id, ct) : null;
+            if (device is null || device.UserId != user.Id)
+                return new GrantDecision.Denied(GrantDenialReason.InvalidGrant);
+            if (device.RevokedAt is not null)
+                return new GrantDecision.Denied(GrantDenialReason.DeviceNotActive);
+        }
 
         return new GrantDecision.Granted(subject with { Role = user.Role });
     }

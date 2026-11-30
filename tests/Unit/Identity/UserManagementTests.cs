@@ -50,6 +50,7 @@ public sealed class UserManagementTests
         public Task<IReadOnlyList<Device>> ListByUserAsync(UserId userId, bool includeRevoked, CancellationToken ct) => Task.FromResult<IReadOnlyList<Device>>([]);
         public Task AddAsync(Device device, CancellationToken ct) => Task.CompletedTask;
         public Task UpdateAsync(Device device, CancellationToken ct) => Task.CompletedTask;
+        public Task<bool> TrySetCredentialAsync(DeviceId id, SessionId session, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FakeTokens : ITokenStore

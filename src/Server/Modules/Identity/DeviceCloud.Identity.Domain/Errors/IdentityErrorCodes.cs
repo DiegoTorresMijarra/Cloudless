@@ -38,6 +38,8 @@ public static class IdentityErrorCodes
     public const string InteractiveSessionRequired = "interactive_session_required";
     public const string SessionKindNotAllowed = "session_kind_not_allowed";
     public const string SessionNotFound = "session_not_found";
+    public const string InvalidStatus = "invalid_status";
+    public const string ConcurrentUpdate = "concurrent_update";
 }
 
 /// <summary>A violated domain rule, identified by one of <see cref="IdentityErrorCodes"/>.</summary>

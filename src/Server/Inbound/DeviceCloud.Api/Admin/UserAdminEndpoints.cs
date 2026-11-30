@@ -15,6 +15,16 @@ public sealed record UserSummaryResponse(Guid Id, string UserName, string Displa
 /// <summary>The link of an Invitation: shown once, in the response that issues it.</summary>
 public sealed record InvitationLinkResponse(string InvitationUrl, DateTimeOffset ExpiresAt);
 
+/// <summary>Body of <c>PATCH /api/admin/users/{id}</c>.</summary>
+public sealed record UpdateProfileRequest(string? DisplayName);
+
+/// <summary>Body of <c>PUT /api/admin/users/{id}/role</c>.</summary>
+public sealed record ChangeRoleRequest(string? Role);
+
+/// <summary>Detail of a user (<c>GET /api/admin/users/{id}</c>): lock state and number of active Devices and usable Tokens; never credential data.</summary>
+public sealed record UserDetailResponse(Guid Id, string UserName, string DisplayName, string Role, string Status, bool Locked, DateTimeOffset? LockoutEndsAt,
+    DateTimeOffset CreatedAt, DateTimeOffset? ActivatedAt, Guid? CreatedByUserId, int ActiveDevices, int ActiveTokens);
+
 public sealed record CreateUserResponse(UserSummaryResponse User, string InvitationUrl, DateTimeOffset ExpiresAt);
 
 /// <summary>Maps an error code of the use cases to its HTTP status; shared by the endpoints of Identity.</summary>
@@ -25,7 +35,8 @@ internal static class ProblemResults
         var status = code switch
         {
             IdentityErrorCodes.InsufficientRole or IdentityErrorCodes.RoleNotAssignable or IdentityErrorCodes.UserNotManageable => StatusCodes.Status403Forbidden,
-            IdentityErrorCodes.UsernameTaken or IdentityErrorCodes.UserNotPending => StatusCodes.Status409Conflict,
+            IdentityErrorCodes.UsernameTaken or IdentityErrorCodes.UserNotPending or IdentityErrorCodes.LastSuperadmin
+                or IdentityErrorCodes.CannotChangeOwnRole or IdentityErrorCodes.ConcurrentUpdate => StatusCodes.Status409Conflict,
             IdentityErrorCodes.UserNotFound or IdentityErrorCodes.InvitationInvalid => StatusCodes.Status404NotFound,
             _ => StatusCodes.Status400BadRequest,
         };
@@ -59,6 +70,37 @@ public static class UserAdminEndpoints
                 ? Results.Created($"/api/admin/users/{id}", new InvitationLinkResponse(result.Invitation!.Url, result.Invitation.ExpiresAt))
                 : ProblemResults.From(result.ErrorCode);
         }).RequireAdminOrAbove("invitation.reissue");
+
+        routes.MapGet("/api/admin/users", async (string? status, string? role, string? q, ICurrentPrincipalAccessor accessor, ListUsers useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(accessor.Current!.UserId, new ListUsersFilter(role, status, q), http.Connection.RemoteIpAddress?.ToString(), ct);
+            return result.Succeeded
+                ? Results.Ok(result.Users!.Select(u => new UserSummaryResponse(u.Id, u.UserName, u.DisplayName, u.Role, u.Status)))
+                : ProblemResults.From(result.ErrorCode);
+        }).RequireAdminOrAbove("user.list");
+
+        routes.MapGet("/api/admin/users/{id:guid}", async (Guid id, ICurrentPrincipalAccessor accessor, GetUser useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, http.Connection.RemoteIpAddress?.ToString(), ct);
+            if (!result.Succeeded)
+                return ProblemResults.From(result.ErrorCode);
+            var u = result.User!;
+            return Results.Ok(new UserDetailResponse(u.Id, u.UserName, u.DisplayName, u.Role, u.Status, u.Locked, u.LockoutEndsAt, u.CreatedAt,
+                u.ActivatedAt, u.CreatedByUserId, u.ActiveDevices, u.ActiveTokens));
+        }).RequireAdminOrAbove("user.get");
+
+        // Open to any interactive user: the use case lets everyone edit their own profile and applies the role rules to the rest.
+        routes.MapPatch("/api/admin/users/{id:guid}", async (Guid id, UpdateProfileRequest request, ICurrentPrincipalAccessor accessor, UpdateUserProfile useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, request.DisplayName, http.Connection.RemoteIpAddress?.ToString(), ct);
+            return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode);
+        }).RequireInteractiveSession("user.update_profile");
+
+        routes.MapPut("/api/admin/users/{id:guid}/role", async (Guid id, ChangeRoleRequest request, ICurrentPrincipalAccessor accessor, ChangeUserRole useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, request.Role, http.Connection.RemoteIpAddress?.ToString(), ct);
+            return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode);
+        }).RequireSuperadmin("user.change_role");
 
         return routes;
     }

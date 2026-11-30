@@ -5,6 +5,7 @@ using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Application.Sessions;
 using DeviceCloud.Identity.Application.Setup;
+using DeviceCloud.Identity.Infrastructure.Events;
 using DeviceCloud.Identity.Infrastructure.Setup;
 using DeviceCloud.Identity.Infrastructure.Passwords;
 using DeviceCloud.Identity.Infrastructure.Settings;
@@ -78,6 +79,13 @@ public static class IdentityModule
         services.AddScoped<InspectInvitation>();
         services.AddScoped<AcceptInvitation>();
         services.AddScoped<CheckGlobalRole>();
+
+        // Administration of users (issue 0026) and the in-process publisher of Identity events.
+        services.AddScoped<ListUsers>();
+        services.AddScoped<GetUser>();
+        services.AddScoped<UpdateUserProfile>();
+        services.AddScoped<ChangeUserRole>();
+        services.AddScoped<IIdentityEventPublisher, InProcessIdentityEventPublisher>();
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IInstallationRepository, InstallationRepository>();

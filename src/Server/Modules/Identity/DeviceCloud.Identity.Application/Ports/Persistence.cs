@@ -9,7 +9,8 @@ namespace DeviceCloud.Identity.Application.Ports;
 public sealed class IdentityConcurrencyException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>Filter for <see cref="IUserRepository.ListAsync"/>. Results are ordered by user name.</summary>
-public sealed record UserQuery(GlobalRole? Role = null, UserStatus? Status = null, int Skip = 0, int Take = 100);
+/// <param name="Search">Case-insensitive text contained in the user name or the display name.</param>
+public sealed record UserQuery(GlobalRole? Role = null, UserStatus? Status = null, int Skip = 0, int Take = 100, string? Search = null);
 
 /// <summary>Filter for <see cref="ITokenStore.ListAsync"/>. Results are ordered by creation, newest first.</summary>
 public sealed record TokenQuery(UserId? Owner = null, bool IncludeRevoked = false, int Skip = 0, int Take = 100);

@@ -5,6 +5,7 @@ using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Application.Sessions;
 using DeviceCloud.Identity.Application.Setup;
+using DeviceCloud.Identity.Application.Tokens;
 using DeviceCloud.Identity.Infrastructure.Events;
 using DeviceCloud.Identity.Infrastructure.Setup;
 using DeviceCloud.Identity.Infrastructure.Passwords;
@@ -98,6 +99,9 @@ public static class IdentityModule
         services.AddScoped<IDeviceRepository, DeviceRepository>();
         services.AddScoped<IDeviceLinkCodeRepository, DeviceLinkCodeRepository>();
         services.AddScoped<ITokenStore, TokenStore>();
+        services.AddSingleton<ISecretGenerator, SecretGenerator>();
+        services.AddScoped<IssueToken>();
+        services.AddScoped<ValidateToken>();
         return services;
     }
 }

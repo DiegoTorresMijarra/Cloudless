@@ -21,7 +21,10 @@ public sealed record LoginRequest(string? UserName, string? Password);
 public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
 
 /// <summary>Body of <c>GET /api/me</c> (identity.md 10.1).</summary>
-public sealed record MeResponse(Guid Id, string UserName, string DisplayName, string Role, string PrincipalType);
+public sealed record MeResponse(Guid Id, string UserName, string DisplayName, string Role, string PrincipalType, MeScopeResponse? Scope = null);
+
+/// <summary>What a Token reaches; only present when <c>principalType</c> is <c>token</c>.</summary>
+public sealed record MeScopeResponse(IReadOnlyList<Guid> ScopeNodeIds, IReadOnlyList<string> ScopeActions);
 
 /// <summary>An element of <c>GET /api/me/sessions</c> (identity.md 10.1). <c>Kind</c> is <c>pwa</c>, <c>device</c> or <c>oauth_client</c>.</summary>
 public sealed record SessionResponse(Guid Id, string Kind, string ClientId, Guid? DeviceId, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, bool Current);
@@ -61,7 +64,8 @@ public static class AuthEndpoints
             return user is null
                 ? Results.Unauthorized()
                 : Results.Ok(new MeResponse(user.Id, user.UserName, user.DisplayName, user.Role,
-                    principal.Type.ToString().ToLowerInvariant()));
+                    principal.Type.ToString().ToLowerInvariant(),
+                    principal.Scope is { } scope ? new MeScopeResponse(scope.ScopeNodeIds, scope.ScopeActions) : null));
         }).RequireCurrentPrincipal();
 
         routes.MapGet("/api/me/sessions", async (ICurrentPrincipalAccessor accessor, ListOwnSessions useCase, CancellationToken ct) =>

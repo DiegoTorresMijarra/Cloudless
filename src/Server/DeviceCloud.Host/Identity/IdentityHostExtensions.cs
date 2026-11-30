@@ -5,6 +5,7 @@ using DeviceCloud.Api.Auth;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Api.Setup;
+using DeviceCloud.Api.Tokens;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Infrastructure;
@@ -22,9 +23,6 @@ public static class IdentityHostExtensions
 
     /// <summary>Policy scheme of the API: picks the handler by the prefix of the bearer (identity.md 6.1).</summary>
     public const string ApiAuthenticationScheme = "DeviceCloud";
-
-    /// <summary>Prefix of the opaque API Tokens; the scheme that validates them arrives with the Tokens issue (0033).</summary>
-    public const string OpaqueTokenPrefix = "dct_";
 
     /// <summary>
     /// Registers the Identity module (issue 0017). Without <c>ConnectionStrings:DeviceCloud</c> the module is not
@@ -62,9 +60,11 @@ public static class IdentityHostExtensions
         builder.Services.AddCurrentPrincipalAccessor();
         builder.Services.AddAuthentication(ApiAuthenticationScheme)
             .AddPolicyScheme(ApiAuthenticationScheme, "Device Cloud API", o =>
-                // Opaque Tokens (OpaqueTokenPrefix) will forward to their own scheme (issue 0033); until then every bearer
-                // is validated by OpenIddict, so a "dct_" token is simply a token that does not validate (401).
-                o.ForwardDefaultSelector = _ => OpenIddictIdentity.ValidationScheme)
+                // A bearer with the prefix dc_ak_ or dc_ai_ is an opaque Token (issue 0030, identity.md 6.1); any other goes to OpenIddict.
+                o.ForwardDefaultSelector = context => OpaqueTokenAuthentication.IsOpaqueTokenRequest(context)
+                    ? OpaqueTokenAuthentication.Scheme
+                    : OpenIddictIdentity.ValidationScheme)
+            .AddOpaqueTokens()
             // Proof of a recent password login, read only by /connect/authorize (identity.md 6.2). Never the scheme of the API.
             .AddCookie(IdentityAuthentication.LoginCookieScheme, o =>
             {
@@ -99,6 +99,7 @@ public static class IdentityHostExtensions
         app.MapAuthEndpoints();
         app.MapUserAdminEndpoints();
         app.MapInvitationEndpoints();
+        app.MapTokenEndpoints();
         return app;
     }
 }

@@ -27,6 +27,9 @@ public static class CurrentPrincipalMapper
         if (!Guid.TryParse(user.FindFirstValue(IdentityClaims.Subject), out var userId))
             return null;
 
+        if (user.FindFirstValue(IdentityClaims.Kind) == IdentityClaims.KindToken)
+            return MapToken(user, userId);
+
         SessionKind kind;
         switch (user.FindFirstValue(IdentityClaims.Kind))
         {
@@ -54,15 +57,34 @@ public static class CurrentPrincipalMapper
         }
 
         // dc_role is informative: the authorization re-reads the role from the database (issue 0024). Unknown means least privilege.
-        var role = user.FindFirstValue(IdentityClaims.Role) switch
-        {
-            "superadmin" => GlobalRole.Superadmin,
-            "admin" => GlobalRole.Admin,
-            _ => GlobalRole.User,
-        };
+        var role = MapRole(user);
 
         return new CurrentPrincipal(type, principalId, userId, role, Scope: null, sessionId, kind);
     }
+
+    /// <summary>An opaque Token (issue 0030): the Token is the principal, its owner the User, and it has no Session.</summary>
+    private static CurrentPrincipal? MapToken(ClaimsPrincipal user, Guid ownerId)
+    {
+        if (!Guid.TryParse(user.FindFirstValue(IdentityClaims.Token), out var tokenId)) return null;
+
+        var nodes = new List<Guid>();
+        foreach (var raw in user.FindAll(IdentityClaims.ScopeNode).Select(c => c.Value))
+        {
+            if (!Guid.TryParse(raw, out var node)) return null;
+            nodes.Add(node);
+        }
+
+        return new CurrentPrincipal(PrincipalType.Token, tokenId, ownerId, MapRole(user), new TokenScope(nodes,
+            [.. user.FindAll(IdentityClaims.ScopeAction).Select(c => c.Value)]), SessionId: null, SessionKind: null);
+    }
+
+    // dc_role is informative for Sessions (the authorization re-reads it); for Tokens the handler writes the current one. Unknown means least privilege.
+    private static GlobalRole MapRole(ClaimsPrincipal user) => user.FindFirstValue(IdentityClaims.Role) switch
+    {
+        "superadmin" => GlobalRole.Superadmin,
+        "admin" => GlobalRole.Admin,
+        _ => GlobalRole.User,
+    };
 }
 
 internal sealed class HttpCurrentPrincipalAccessor(IHttpContextAccessor http) : ICurrentPrincipalAccessor

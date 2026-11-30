@@ -73,6 +73,7 @@ public static class ObservabilityExtensions
         otel.WithMetrics(m =>
         {
             m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddRuntimeInstrumentation();
+            m.AddMeter("DeviceCloud.Identity"); // identity.token.rejected (issue 0030)
             if (development)
                 m.AddConsoleExporter();
             if (options.Otlp.Enabled)

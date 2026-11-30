@@ -20,3 +20,12 @@ public sealed record DeviceRevoked(Guid DeviceId, Guid UserId) : IIdentityEvent;
 
 /// <summary>A Device was linked with a code and got its credential (issue 0028). <c>Platform</c> is <c>android</c>, <c>windows</c> or <c>linux</c>.</summary>
 public sealed record DeviceLinked(Guid DeviceId, Guid UserId, string Platform) : IIdentityEvent;
+
+/// <summary>
+/// A user was deactivated (issue 0033): their Devices and Tokens are already revoked (one <see cref="DeviceRevoked"/> and one
+/// <see cref="TokenRevoked"/> are published for each), their Sessions revoked or about to be, and their data untouched.
+/// </summary>
+public sealed record UserDeactivated(Guid UserId, Guid DeactivatedBy) : IIdentityEvent;
+
+/// <summary>A deactivated user was reactivated (issue 0033): Active again, or PendingActivation if they never had a password. Revoked Devices and Tokens stay revoked.</summary>
+public sealed record UserReactivated(Guid UserId) : IIdentityEvent;

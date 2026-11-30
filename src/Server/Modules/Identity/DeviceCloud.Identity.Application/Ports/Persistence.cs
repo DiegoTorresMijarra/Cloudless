@@ -35,6 +35,22 @@ public interface IUserRepository
     Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct);
 }
 
+/// <summary>What <see cref="IUserDeactivationStore.SaveDeactivationAsync"/> revoked, to publish one event per credential after the commit.</summary>
+public sealed record UserDeactivationOutcome(IReadOnlyList<DeviceId> RevokedDevices, IReadOnlyList<TokenId> RevokedTokens);
+
+/// <summary>The deactivation of a user as one transaction of the module (identity.md 6.9, issue 0033).</summary>
+public interface IUserDeactivationStore
+{
+    /// <summary>
+    /// In one transaction: saves the already <see cref="User.Deactivate"/>d user (optimistic concurrency, like
+    /// <see cref="IUserRepository.UpdateAsync"/>), revokes every Device and Token of theirs that is not revoked yet (at
+    /// <c>DeactivatedAt</c>, by <c>DeactivatedByUserId</c>) and invalidates their valid Invitations and Device link codes. Throws
+    /// <see cref="IdentityConcurrencyException"/> and changes nothing if the user changed since it was read. Sessions are not touched:
+    /// they belong to the authorization server.
+    /// </summary>
+    Task<UserDeactivationOutcome> SaveDeactivationAsync(User deactivated, CancellationToken ct);
+}
+
 public interface IInstallationRepository
 {
     Task<bool> IsCompletedAsync(CancellationToken ct);

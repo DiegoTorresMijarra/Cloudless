@@ -46,6 +46,37 @@ public class CurrentPrincipalMapperTests
         Assert.Equal(SessionKind.Device, principal.SessionKind);
     }
 
+    [Fact]
+    public void A_token_maps_to_the_Token_principal_with_its_scope_and_no_session()
+    {
+        var token = Guid.NewGuid();
+        var node = Guid.NewGuid();
+
+        var principal = CurrentPrincipalMapper.TryMap(User(("sub", UserId.ToString()), ("dc_kind", "token"), ("dc_token", token.ToString()),
+            ("dc_role", "superadmin"), ("dc_scope_node", node.ToString()), ("dc_scope_action", "read"), ("dc_scope_action", "history")));
+
+        Assert.NotNull(principal);
+        Assert.Equal(PrincipalType.Token, principal.Type);
+        Assert.Equal(token, principal.PrincipalId);
+        Assert.Equal(UserId, principal.UserId);
+        Assert.Equal(GlobalRole.Superadmin, principal.Role);
+        Assert.Null(principal.SessionId);
+        Assert.Null(principal.SessionKind);
+        Assert.Equal([node], principal.Scope!.ScopeNodeIds);
+        Assert.Equal(["read", "history"], principal.Scope.ScopeActions);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-a-guid")]
+    public void A_token_claim_set_without_a_valid_token_id_is_refused(string? tokenId)
+    {
+        var claims = new List<(string, string)> { ("sub", UserId.ToString()), ("dc_kind", "token"), ("dc_scope_action", "read") };
+        if (tokenId is not null) claims.Add(("dc_token", tokenId));
+
+        Assert.Null(CurrentPrincipalMapper.TryMap(User(claims.ToArray())));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

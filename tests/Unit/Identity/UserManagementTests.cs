@@ -51,6 +51,9 @@ public sealed class UserManagementTests
         public Task AddAsync(Device device, CancellationToken ct) => Task.CompletedTask;
         public Task UpdateAsync(Device device, CancellationToken ct) => Task.CompletedTask;
         public Task<bool> TrySetCredentialAsync(DeviceId id, SessionId session, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> TryRelinkAsync(DeviceId id, SessionId session, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> TryClearCredentialAsync(DeviceId id, SessionId session, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> TryTouchLastSeenAsync(DeviceId id, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FakeTokens : ITokenStore

@@ -13,6 +13,8 @@ public enum UserOperation
     Reactivate,
     /// <summary>List or revoke the Tokens a user owns (issue 0031).</summary>
     ManageTokens,
+    /// <summary>List, rename or revoke the Devices a user owns (issue 0029).</summary>
+    ManageDevices,
 }
 
 public readonly record struct UserManagementActor(UserId Id, GlobalRole Role);

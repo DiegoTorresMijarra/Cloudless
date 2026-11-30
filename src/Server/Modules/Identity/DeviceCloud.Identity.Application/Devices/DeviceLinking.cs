@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Contracts;
@@ -27,7 +28,7 @@ internal static class PlatformNames
 /// <summary>
 /// The code of a link, shown once as <c>XXXX-XXXX</c>. The server keeps just its hash: it is never logged, audited or returned again.
 /// </summary>
-public sealed record IssueDeviceLinkCodeResult(string? Code, DateTimeOffset? ExpiresAt, string? ErrorCode)
+public sealed record IssueDeviceLinkCodeResult(string? Code, DateTimeOffset? ExpiresAt, string? ErrorCode, Guid? DeviceId = null)
 {
     public bool Succeeded => ErrorCode is null;
 }
@@ -36,23 +37,47 @@ public sealed record IssueDeviceLinkCodeResult(string? Code, DateTimeOffset? Exp
 /// Use case <c>IssueDeviceLinkCode</c> (identity.md 6.6). The caller has already checked the Session is interactive; the user must
 /// still be Active. The user's previous valid code is invalidated by the repository.
 /// </summary>
-public sealed class IssueDeviceLinkCode(IUserRepository users, IDeviceLinkCodeRepository codes, IIdentitySettings settings,
+public sealed class IssueDeviceLinkCode(IUserRepository users, IDeviceLinkCodeRepository codes, IDeviceRepository devices, IIdentitySettings settings,
     IAuditLog audit, TimeProvider clock)
 {
-    public async Task<IssueDeviceLinkCodeResult> ExecuteAsync(Guid userId, string? sourceAddress, CancellationToken ct)
+    public Task<IssueDeviceLinkCodeResult> ExecuteAsync(Guid userId, string? sourceAddress, CancellationToken ct) =>
+        ExecuteAsync(userId, null, sourceAddress, ct);
+
+    /// <param name="deviceId">The Device to relink (Q34); null to link a new one.</param>
+    public async Task<IssueDeviceLinkCodeResult> ExecuteAsync(Guid userId, Guid? deviceId, string? sourceAddress, CancellationToken ct)
     {
         var user = await users.GetAsync(new UserId(userId), ct);
         if (user is not { Status: UserStatus.Active })
             return new IssueDeviceLinkCodeResult(null, null, IdentityErrorCodes.UserNotActive);
 
         var now = clock.GetUtcNow();
+        DeviceId? target = null;
+        if (deviceId is { } id)
+        {
+            // Relinking (Q34): only the owner, only a Device in RelinkRequired. Everyone else, admins included, sees device_not_found.
+            var device = await devices.GetAsync(new DeviceId(id), ct);
+            try
+            {
+                if (device is null) throw new IdentityDomainException(IdentityErrorCodes.DeviceNotFound);
+                device.EnsureRelinkCodeCanBeIssuedBy(user.Id);
+            }
+            catch (IdentityDomainException e)
+            {
+                if (e.Code == IdentityErrorCodes.DeviceNotFound && device is not null)
+                    await AccessDenied.RecordAsync(audit, clock, user.Id.Value, IdentityErrorCodes.DeviceNotFound, "device.link_code", id, sourceAddress, ct);
+                return new IssueDeviceLinkCodeResult(null, null, e.Code);
+            }
+
+            target = device!.Id;
+        }
+
         var normalized = LinkCodeFormat.Generate();
-        var code = DeviceLinkCode.Issue(DeviceLinkCodeId.New(), user.Id, LinkCodeFormat.Hash(normalized), now, settings.Current.DeviceLinkCodeLifetime);
+        var code = DeviceLinkCode.Issue(DeviceLinkCodeId.New(), user.Id, LinkCodeFormat.Hash(normalized), now, settings.Current.DeviceLinkCodeLifetime, target);
         await codes.AddAsync(code, ct);
 
         await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.User(user.Id.Value), IdentityAuditActions.DeviceLinkCodeIssued,
-            AuditOutcome.Succeeded, null, null, new Dictionary<string, string> { ["expiresAt"] = code.ExpiresAt.ToString("O") }, sourceAddress), ct);
-        return new IssueDeviceLinkCodeResult(LinkCodeFormat.Display(normalized), code.ExpiresAt, null);
+            AuditOutcome.Succeeded, null, target?.Value, new Dictionary<string, string> { ["expiresAt"] = code.ExpiresAt.ToString("O") }, sourceAddress), ct);
+        return new IssueDeviceLinkCodeResult(LinkCodeFormat.Display(normalized), code.ExpiresAt, null, target?.Value);
     }
 }
 
@@ -77,12 +102,15 @@ public sealed class RedeemDeviceLinkCode(IUserRepository users, IDeviceLinkCodeR
         var now = clock.GetUtcNow();
         var hash = LinkCodeFormat.Hash(normalized);
         var current = await codes.FindActiveAsync(hash, now, ct);
-        if (current is null || current.IsRelinkCode)
+        if (current is null)
             return new GrantDecision.Denied(GrantDenialReason.InvalidGrant);
 
         var user = await users.GetAsync(current.UserId, ct);
         if (user is not { Status: UserStatus.Active })
             return new GrantDecision.Denied(GrantDenialReason.InvalidGrant);
+
+        if (current.TargetDeviceId is { } target)
+            return await RelinkAsync(user, target, hash, platform, redemption, now, ct);
 
         var deviceId = DeviceId.New();
         if (await codes.TryRedeemAsync(hash, now, deviceId, ct) is null)
@@ -90,6 +118,32 @@ public sealed class RedeemDeviceLinkCode(IUserRepository users, IDeviceLinkCodeR
 
         await devices.AddAsync(Device.Register(deviceId, user.Id, redemption.DeviceName!, platform, now), ct);
         return new GrantDecision.Granted(new SessionSubject(user.Id, user.Role, SessionKind.Device, deviceId, redemption.ClientId, user.SecurityStamp));
+    }
+
+    /// <summary>
+    /// A relink code (Q34, Q65): the Device must still be in RelinkRequired, belong to the code's user and have the platform of the
+    /// request; otherwise <c>invalid_grant</c> and the code is NOT consumed. The name of the request is ignored.
+    /// </summary>
+    private async Task<GrantDecision> RelinkAsync(User user, DeviceId target, SecretHash hash, DevicePlatform platform, DeviceLinkRedemption redemption,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var device = await devices.GetAsync(target, ct);
+        if (device is null)
+            return new GrantDecision.Denied(GrantDenialReason.InvalidGrant);
+        try
+        {
+            device.EnsureRelinkableBy(user.Id, platform);
+        }
+        catch (IdentityDomainException)
+        {
+            return new GrantDecision.Denied(GrantDenialReason.InvalidGrant);
+        }
+
+        if (await codes.TryRedeemAsync(hash, now, device.Id, ct) is null)
+            return new GrantDecision.Denied(GrantDenialReason.InvalidGrant);
+
+        return new GrantDecision.Granted(new SessionSubject(user.Id, user.Role, SessionKind.Device, device.Id, redemption.ClientId, user.SecurityStamp),
+            Relinked: true);
     }
 }
 
@@ -111,6 +165,24 @@ public sealed class CompleteDeviceLink(IDeviceRepository devices, IIdentityEvent
             IdentityAuditActions.DeviceLinked, AuditOutcome.Succeeded, null, device.Id.Value,
             new Dictionary<string, string> { ["name"] = device.Name, ["platform"] = platform }, sourceAddress), ct);
         await events.PublishAsync(new DeviceLinked(device.Id.Value, device.UserId.Value, platform), ct);
+        return true;
+    }
+
+    /// <summary>
+    /// The relink counterpart (Q34, Q64, Q65): the same Device gets the new Session as its credential, conditionally on it still being in
+    /// RelinkRequired, so only one of two simultaneous redemptions wins. Audits <c>identity.device.relinked</c>; does NOT publish
+    /// <see cref="DeviceLinked"/> because the Device was already linked. Returns false if it lost: the caller must revoke that Session.
+    /// </summary>
+    public async Task<bool> RelinkAsync(DeviceId deviceId, SessionId session, string? sourceAddress, CancellationToken ct)
+    {
+        var device = await devices.GetAsync(deviceId, ct);
+        var now = clock.GetUtcNow();
+        if (device is null || !await devices.TryRelinkAsync(deviceId, session, now, ct))
+            return false;
+
+        await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.Device(device.Id.Value, device.UserId.Value), IdentityAuditActions.DeviceRelinked,
+            AuditOutcome.Succeeded, null, device.Id.Value,
+            new Dictionary<string, string> { ["name"] = device.Name, ["platform"] = PlatformNames.Name(device.Platform) }, sourceAddress), ct);
         return true;
     }
 }

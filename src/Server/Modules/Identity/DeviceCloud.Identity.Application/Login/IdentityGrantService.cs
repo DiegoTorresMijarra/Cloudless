@@ -9,7 +9,7 @@ namespace DeviceCloud.Identity.Application.Login;
 
 /// <summary>Facade the OpenIddict adapter calls during the flows.</summary>
 public sealed class IdentityGrantService(AuthenticatePassword authenticate, ValidateSession validate, RedeemDeviceLinkCode redeem,
-    CompleteDeviceLink completeLink, IIdentityProvider provider,
+    CompleteDeviceLink completeLink, IDeviceRepository devices, IIdentityProvider provider,
     IAuditLog audit, TimeProvider clock) : IIdentityGrantService
 {
     public Task<GrantDecision> AuthenticatePasswordAsync(PasswordLogin login, CancellationToken ct) => authenticate.ExecuteAsync(login, ct);
@@ -18,16 +18,25 @@ public sealed class IdentityGrantService(AuthenticatePassword authenticate, Vali
 
     public Task<GrantDecision> RedeemDeviceLinkCodeAsync(DeviceLinkRedemption redemption, CancellationToken ct) => redeem.ExecuteAsync(redemption, ct);
 
-    public Task<bool> OnDeviceSessionIssuedAsync(DeviceId device, SessionId session, string? sourceAddress, CancellationToken ct) =>
-        completeLink.ExecuteAsync(device, session, sourceAddress, ct);
+    public Task<bool> OnDeviceSessionIssuedAsync(DeviceId device, SessionId session, bool relinked, string? sourceAddress, CancellationToken ct) =>
+        relinked ? completeLink.RelinkAsync(device, session, sourceAddress, ct) : completeLink.ExecuteAsync(device, session, sourceAddress, ct);
+
+    public async Task OnSessionRefreshedAsync(SessionSubject subject, CancellationToken ct)
+    {
+        if (subject is { Kind: SessionKind.Device, DeviceId: { } device })
+            await devices.TryTouchLastSeenAsync(device, clock.GetUtcNow(), ct);
+    }
 
     /// <summary>
     /// Revokes the whole family (the Session: its refresh and access tokens) and audits <c>identity.session.reuse_detected</c>.
-    /// The Device state transition of a <c>Device</c> Session (<c>RelinkRequired</c>, Q34 and Q64) is issue 0034.
+    /// For a <c>Device</c> Session the Device moves to <c>RelinkRequired</c> (Q34), but only if that Session is still its credential: a
+    /// token of an old family never touches a Device that was relinked since (Q64). Grace and per-family serialization are issue 0034.
     /// </summary>
     public async Task OnRefreshTokenReuseDetectedAsync(SessionId session, SessionSubject subject, CancellationToken ct)
     {
         await provider.RevokeSessionAsync(session, ct);
+        if (subject is { Kind: SessionKind.Device, DeviceId: { } device })
+            await devices.TryClearCredentialAsync(device, session, ct);
         await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.System, IdentityAuditActions.SessionReuseDetected,
             AuditOutcome.Succeeded, null, session.Value, Details(subject, null), null), ct);
     }

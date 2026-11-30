@@ -102,7 +102,11 @@ internal static class OidcEndpoints
         var principal = SessionClaims.BuildPrincipal(granted.Subject, session.Value.ToString(), stored.GetScopes());
         principal.SetAuthorizationId(session.Value.ToString());
         if (granted.Subject.Kind == SessionKind.Device)
+        {
             principal.SetRefreshTokenLifetime(settings.Current.DeviceRefreshLifetime);
+            if (request.IsRefreshTokenGrantType())
+                await grants.OnSessionRefreshedAsync(granted.Subject, http.RequestAborted);
+        }
         return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
@@ -143,7 +147,7 @@ internal static class OidcEndpoints
         var sessionId = (await authorizations.GetIdAsync(authorization, http.RequestAborted))!;
 
         // The Session is the credential of the Device. If another exchange or a revocation got there first, this Session must not live.
-        if (!await grants.OnDeviceSessionIssuedAsync(granted.Subject.DeviceId.Value, new SessionId(Guid.Parse(sessionId)), address, http.RequestAborted))
+        if (!await grants.OnDeviceSessionIssuedAsync(granted.Subject.DeviceId.Value, new SessionId(Guid.Parse(sessionId)), granted.Relinked, address, http.RequestAborted))
         {
             await authorizations.TryRevokeAsync(authorization, http.RequestAborted);
             return Error(Errors.InvalidGrant, "The code is not valid.");

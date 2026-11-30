@@ -172,6 +172,21 @@ internal sealed class DeviceRepository(IdentityDbContext db) : IDeviceRepository
     public async Task<bool> TrySetCredentialAsync(DeviceId id, SessionId session, CancellationToken ct) =>
         await db.Devices.Where(d => d.Id == id && d.CredentialId == null && d.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(d => d.CredentialId, session), ct) == 1;
+
+    public async Task<bool> TryRelinkAsync(DeviceId id, SessionId session, DateTimeOffset at, CancellationToken ct) =>
+        await db.Devices.Where(d => d.Id == id && d.CredentialId == null && d.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.CredentialId, session).SetProperty(d => d.RelinkedAt, at), ct) == 1;
+
+    public async Task<bool> TryClearCredentialAsync(DeviceId id, SessionId session, CancellationToken ct) =>
+        await db.Devices.Where(d => d.Id == id && d.CredentialId == session && d.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.CredentialId, (SessionId?)null), ct) == 1;
+
+    public async Task<bool> TryTouchLastSeenAsync(DeviceId id, DateTimeOffset at, CancellationToken ct)
+    {
+        var threshold = at - Device.LastSeenResolution;
+        return await db.Devices.Where(d => d.Id == id && (d.LastSeenAt == null || d.LastSeenAt <= threshold))
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.LastSeenAt, at), ct) == 1;
+    }
 }
 
 internal sealed class DeviceLinkCodeRepository(IdentityDbContext db) : IDeviceLinkCodeRepository

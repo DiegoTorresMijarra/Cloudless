@@ -5,7 +5,7 @@ using DeviceCloud.Identity.Domain;
 namespace DeviceCloud.Identity.Application.Login;
 
 /// <summary>
-/// Validates a Session against the user: it exists, is active and the Security Stamp did not change. Returns the subject with the
+/// Validates a Session against the user: it exists, is active and (except for a Device) the Security Stamp did not change. Returns the subject with the
 /// CURRENT role. A lockout does not close Sessions (identity.md 6.5). A <c>Device</c> Session also needs its Device to exist, belong to
 /// the user and not be revoked; whether the Session is still the credential of the Device (<c>CredentialId</c>) is issue 0034.
 /// </summary>
@@ -21,7 +21,8 @@ public sealed class ValidateSession(IUserRepository users, IDeviceRepository dev
             return new GrantDecision.Denied(GrantDenialReason.InvalidGrant);
         if (user.Status != UserStatus.Active)
             return new GrantDecision.Denied(GrantDenialReason.UserNotActive);
-        if (!string.Equals(user.SecurityStamp, subject.SecurityStamp, StringComparison.Ordinal))
+        // The credential of a Device does not depend on the SecurityStamp of its user (Q34): a password change must not unlink the agents.
+        if (subject.Kind != SessionKind.Device && !string.Equals(user.SecurityStamp, subject.SecurityStamp, StringComparison.Ordinal))
             return new GrantDecision.Denied(GrantDenialReason.SecurityStampChanged);
 
         if (subject.Kind == SessionKind.Device)

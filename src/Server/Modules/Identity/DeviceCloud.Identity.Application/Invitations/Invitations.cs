@@ -221,16 +221,17 @@ public sealed record AcceptInvitationResult(string? ErrorCode, IReadOnlyList<str
 /// <summary>
 /// Use case <c>AcceptInvitation</c> (anonymous with the token). The password policy is checked before the Invitation is
 /// consumed, so a weak password does not burn the link; the consumption is atomic, so of two simultaneous requests only one wins.
-/// Only <c>Activation</c> Invitations are accepted here; the password reset is issue 0027.
+/// An <c>Activation</c> Invitation activates the user; a <c>PasswordReset</c> one replaces the password, unlocks the account,
+/// regenerates the SecurityStamp and revokes the user's <c>Pwa</c> and <c>OAuthClient</c> Sessions (Devices and Tokens stay).
 /// </summary>
 public sealed class AcceptInvitation(
     IInvitationRepository invitations, IUserRepository users, IPasswordPolicyValidator passwordPolicy, IPasswordHasher hasher,
-    IAuditLog audit, TimeProvider clock)
+    IIdentityProvider provider, IAuditLog audit, TimeProvider clock)
 {
     public async Task<AcceptInvitationResult> ExecuteAsync(string? token, string? password, string? sourceAddress, CancellationToken ct)
     {
         var found = await InvitationLookup.FindAsync(invitations, users, token, ct);
-        if (found is not { Invitation.Purpose: InvitationPurpose.Activation } valid)
+        if (found is not { } valid)
             return Invalid();
 
         var outcome = passwordPolicy.Validate(password, valid.User.UserName.Value);
@@ -241,14 +242,50 @@ public sealed class AcceptInvitation(
         if (!await invitations.TryConsumeAsync(valid.Invitation.Id, now, ct))
             return Invalid();
 
-        var user = valid.User;
+        return valid.Invitation.Purpose == InvitationPurpose.Activation
+            ? await ActivateAsync(valid.User, outcome.Normalized!, now, sourceAddress, ct)
+            : await ResetAsync(valid.User, outcome.Normalized!, now, sourceAddress, ct);
+    }
+
+    private async Task<AcceptInvitationResult> ActivateAsync(User user, string password, DateTimeOffset now, string? sourceAddress, CancellationToken ct)
+    {
         await users.SavePasswordCredentialAsync(
-            UserCredential.CreatePassword(UserCredentialId.New(), user.Id, hasher.Hash(outcome.Normalized!), now), ct);
+            UserCredential.CreatePassword(UserCredentialId.New(), user.Id, hasher.Hash(password), now), ct);
         user.Activate(now);
         await users.UpdateAsync(user, ct);
 
         await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.User(user.Id.Value), IdentityAuditActions.InvitationAccepted, AuditOutcome.Succeeded,
             null, user.Id.Value, new Dictionary<string, string> { ["purpose"] = "activation" }, sourceAddress), ct);
+        return new AcceptInvitationResult(null, []);
+    }
+
+    private async Task<AcceptInvitationResult> ResetAsync(User user, string password, DateTimeOffset now, string? sourceAddress, CancellationToken ct)
+    {
+        var credential = await users.GetPasswordCredentialAsync(user.Id, ct);
+        if (credential is null)
+            credential = UserCredential.CreatePassword(UserCredentialId.New(), user.Id, hasher.Hash(password), now);
+        else
+            credential.ReplacePassword(hasher.Hash(password));
+        await users.SavePasswordCredentialAsync(credential, ct);
+        user.AcceptPasswordReset();
+        await users.UpdateAsync(user, ct);
+
+        var principal = AuditPrincipal.User(user.Id.Value);
+        await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.InvitationAccepted, AuditOutcome.Succeeded,
+            null, user.Id.Value, new Dictionary<string, string> { ["purpose"] = "password_reset" }, sourceAddress), ct);
+        await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.PasswordChanged, AuditOutcome.Succeeded,
+            null, user.Id.Value, new Dictionary<string, string> { ["via"] = "reset" }, sourceAddress), ct);
+        try
+        {
+            await provider.RevokeSessionsAsync(new SessionQuery { UserId = user.Id, Kinds = [SessionKind.Pwa, SessionKind.OAuthClient] }, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The regenerated stamp already invalidates those Sessions on their next use; the failure is audited, not fatal.
+            await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.SessionRevocationFailed, AuditOutcome.Failed, null,
+                user.Id.Value, new Dictionary<string, string> { ["reason"] = "password_reset" }, sourceAddress), ct);
+        }
+
         return new AcceptInvitationResult(null, []);
     }
 

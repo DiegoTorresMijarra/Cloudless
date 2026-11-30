@@ -40,6 +40,8 @@ public static class IdentityErrorCodes
     public const string SessionNotFound = "session_not_found";
     public const string InvalidStatus = "invalid_status";
     public const string ConcurrentUpdate = "concurrent_update";
+    public const string InvalidCurrentPassword = "invalid_current_password";
+    public const string SessionRevocationFailed = "session_revocation_failed";
 }
 
 /// <summary>A violated domain rule, identified by one of <see cref="IdentityErrorCodes"/>.</summary>

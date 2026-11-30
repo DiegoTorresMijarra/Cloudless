@@ -116,7 +116,7 @@ internal static class OidcEndpoints
         IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings)
     {
         var address = http.Connection.RemoteIpAddress?.ToString();
-        var redemption = new DeviceLinkRedemption(request.Code, (string?)request[DeviceNameParameter], (string?)request[PlatformParameter],
+        var redemption = new DeviceLinkRedemption((string?)request[LinkCodeParameter], (string?)request[DeviceNameParameter], (string?)request[PlatformParameter],
             new ClientId(request.ClientId!), address);
         var decision = await grants.RedeemDeviceLinkCodeAsync(redemption, http.RequestAborted);
         if (decision is not GrantDecision.Granted granted)
@@ -155,6 +155,7 @@ internal static class OidcEndpoints
         return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
+    private const string LinkCodeParameter = "link_code";
     private const string DeviceNameParameter = "device_name";
     private const string PlatformParameter = "platform";
 

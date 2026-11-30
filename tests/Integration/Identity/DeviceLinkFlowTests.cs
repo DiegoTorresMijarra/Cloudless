@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
+using Microsoft.Extensions.Logging;
 using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 
 namespace DeviceCloud.Integration.Tests.Identity;
@@ -27,7 +28,7 @@ public sealed class DeviceLinkFlowTests(IdentityDatabaseFixture fixture) : IClas
         public void Advance(TimeSpan by) => _now += by;
     }
 
-    private async Task<(OidcTestHost Host, AdjustableClock Clock)> StartAsync(string rateLimit = "1000")
+    private async Task<(OidcTestHost Host, AdjustableClock Clock)> StartAsync(string rateLimit = "1000", ILoggerProvider? logs = null)
     {
         var database = $"devicelink_{Guid.NewGuid():N}";
         await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -38,7 +39,7 @@ public sealed class DeviceLinkFlowTests(IdentityDatabaseFixture fixture) : IClas
         }
         var clock = new AdjustableClock();
         var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
-            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = rateLimit }, clock: clock);
+            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = rateLimit }, clock: clock, logProvider: logs);
         return (host, clock);
     }
 
@@ -53,7 +54,7 @@ public sealed class DeviceLinkFlowTests(IdentityDatabaseFixture fixture) : IClas
         string grantType = LinkGrant)
     {
         var form = new Dictionary<string, string> { ["grant_type"] = grantType, ["client_id"] = "devicecloud-agent", ["scope"] = "offline_access dc.api" };
-        if (code is not null) form["code"] = code;
+        if (code is not null) form["link_code"] = code;
         if (name is not null) form["device_name"] = name;
         if (platform is not null) form["platform"] = platform;
         return await host.SecureClient().PostAsync("/connect/token", new FormUrlEncodedContent(form));
@@ -72,6 +73,24 @@ public sealed class DeviceLinkFlowTests(IdentityDatabaseFixture fixture) : IClas
         await using var scope = host.Factory.Services.CreateAsyncScope();
         var entries = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking().OrderBy(e => e.At).ToListAsync();
         return entries.Select(e => (e.Action, e.DetailsJson)).ToList();
+    }
+
+    // Escenario: el código no llega a los registros del servidor
+    [Fact]
+    public async Task The_link_code_never_reaches_the_server_logs()
+    {
+        var logs = new CapturingLoggerProvider();
+        var (host, _) = await StartAsync(logs: logs);
+        await using var _h = host;
+        await SeedUserAsync(host, "diego", GlobalRole.User);
+        var code = await NewCodeAsync(host, await LoginAsync(host, "diego"));
+
+        Assert.Equal(HttpStatusCode.OK, (await LinkAsync(host, code)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await LinkAsync(host, code)).StatusCode);
+
+        var lines = logs.Messages.Select(m => DeviceCloud.Host.Observability.Redactor.RedactText(m)!).ToArray(); // what the console formatter writes
+        Assert.NotEmpty(lines);
+        Assert.All(lines, l => Assert.DoesNotContain(code.Replace("-", ""), l.Replace("-", ""), StringComparison.OrdinalIgnoreCase));
     }
 
     // Escenario: vinculación correcta

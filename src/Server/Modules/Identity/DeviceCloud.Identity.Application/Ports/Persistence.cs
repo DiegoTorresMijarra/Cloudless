@@ -67,6 +67,21 @@ public interface IDeviceRepository
     /// RevokedAt IS NULL</c>); true only for the caller that set it.
     /// </summary>
     Task<bool> TrySetCredentialAsync(DeviceId id, SessionId session, CancellationToken ct);
+
+    /// <summary>
+    /// Atomic relink: same condition as <see cref="TrySetCredentialAsync"/> and also sets <c>RelinkedAt</c> (Q34, Q64). True only for the
+    /// caller that set it.
+    /// </summary>
+    Task<bool> TryRelinkAsync(DeviceId id, SessionId session, DateTimeOffset at, CancellationToken ct);
+
+    /// <summary>
+    /// Atomic: <c>UPDATE … SET CredentialId = NULL WHERE Id = @id AND CredentialId = @session AND RevokedAt IS NULL</c> (Q64). True if the
+    /// Device moved to RelinkRequired; false if that Session was not its current credential.
+    /// </summary>
+    Task<bool> TryClearCredentialAsync(DeviceId id, SessionId session, CancellationToken ct);
+
+    /// <summary>Atomic: sets <c>LastSeenAt</c> only if it is empty or older than <see cref="Device.LastSeenResolution"/>. True if it changed.</summary>
+    Task<bool> TryTouchLastSeenAsync(DeviceId id, DateTimeOffset at, CancellationToken ct);
 }
 
 public interface IDeviceLinkCodeRepository

@@ -1,0 +1,180 @@
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Identity.Application.Invitations;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Identity.Domain;
+using DeviceCloud.Identity.Domain.Errors;
+using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
+
+namespace DeviceCloud.Identity.Application.Devices;
+
+/// <summary>A Device as listings show it. <c>Status</c> is <c>active</c>, <c>relink_required</c> or <c>revoked</c>; the credential is never included.</summary>
+public sealed record DeviceSummary(Guid Id, Guid UserId, string Name, string Platform, string Status, DateTimeOffset LinkedAt, DateTimeOffset? RelinkedAt,
+    DateTimeOffset? LastSeenAt, DateTimeOffset? RevokedAt);
+
+public sealed record ListDevicesResult(IReadOnlyList<DeviceSummary>? Devices, string? ErrorCode)
+{
+    public bool Succeeded => ErrorCode is null;
+}
+
+public sealed record DeviceCommandResult(string? ErrorCode)
+{
+    public bool Succeeded => ErrorCode is null;
+}
+
+internal static class DeviceManagementSupport
+{
+    public static DeviceSummary Summarize(Device d) => new(d.Id.Value, d.UserId.Value, d.Name, PlatformNames.Name(d.Platform), StatusName(d.Status),
+        d.LinkedAt, d.RelinkedAt, d.LastSeenAt, d.RevokedAt);
+
+    public static string StatusName(DeviceStatus status) => status switch
+    {
+        DeviceStatus.Active => "active",
+        DeviceStatus.RelinkRequired => "relink_required",
+        _ => "revoked",
+    };
+
+    /// <summary>
+    /// The Device of a manageable owner, or the error. The owner always may. A plain user asking for a Device that is not theirs gets
+    /// <c>device_not_found</c> (ids are not probed) and the attempt is audited; an admin is judged by <see cref="UserManagementPolicy"/>
+    /// over the owner (provisional rule Q19), and refused with <c>user_not_manageable</c>, audited.
+    /// </summary>
+    public static async Task<(Device? Device, User? Actor, string? Error)> ResolveAsync(IUserRepository users, IDeviceRepository devices,
+        IAuditLog audit, TimeProvider clock, Guid actorUserId, Guid deviceId, string operation, string? sourceAddress, CancellationToken ct)
+    {
+        var actor = await UserManagementSupport.ActiveActorAsync(users, actorUserId, ct);
+        if (actor is null)
+        {
+            await AccessDenied.RecordAsync(audit, clock, actorUserId, IdentityErrorCodes.InsufficientRole, operation, deviceId, sourceAddress, ct);
+            return (null, null, IdentityErrorCodes.InsufficientRole);
+        }
+
+        var device = await devices.GetAsync(new DeviceId(deviceId), ct);
+        if (device is null)
+            return (null, actor, IdentityErrorCodes.DeviceNotFound);
+        if (device.UserId == actor.Id)
+            return (device, actor, null);
+
+        if (actor.Role == GlobalRole.User)
+        {
+            await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, IdentityErrorCodes.DeviceNotFound, operation, deviceId, sourceAddress, ct);
+            return (null, actor, IdentityErrorCodes.DeviceNotFound);
+        }
+
+        var owner = await users.GetAsync(device.UserId, ct);
+        var denied = owner is null ? IdentityErrorCodes.DeviceNotFound : Evaluate(actor, owner);
+        if (denied is not null)
+        {
+            await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, denied, operation, deviceId, sourceAddress, ct);
+            return (null, actor, denied);
+        }
+
+        return (device, actor, null);
+    }
+
+    public static string? Evaluate(User actor, User owner) =>
+        UserManagementPolicy.Evaluate(new UserManagementActor(actor.Id, actor.Role), new UserManagementTarget(owner.Id, owner.Role, owner.Status),
+            UserOperation.ManageDevices, activeSuperadminCount: 0).DeniedCode;
+}
+
+/// <summary>
+/// Use case <c>ListDevices</c>: the Devices of the actor, or of another user when the policy allows it (superadmin: anyone; admin: users;
+/// a plain user: only themselves, <c>user_not_manageable</c> otherwise and audited).
+/// </summary>
+public sealed class ListDevices(IUserRepository users, IDeviceRepository devices, IAuditLog audit, TimeProvider clock)
+{
+    private const string Operation = "device.list";
+
+    public async Task<ListDevicesResult> ExecuteAsync(Guid actorUserId, Guid? ownerId, bool includeRevoked, string? sourceAddress, CancellationToken ct)
+    {
+        var actor = await UserManagementSupport.ActiveActorAsync(users, actorUserId, ct);
+        if (actor is null)
+        {
+            await AccessDenied.RecordAsync(audit, clock, actorUserId, IdentityErrorCodes.InsufficientRole, Operation, null, sourceAddress, ct);
+            return new ListDevicesResult(null, IdentityErrorCodes.InsufficientRole);
+        }
+
+        var owner = ownerId ?? actor.Id.Value;
+        if (owner != actor.Id.Value)
+        {
+            var target = await users.GetAsync(new UserId(owner), ct);
+            if (target is null && actor.Role != GlobalRole.User)
+                return new ListDevicesResult(null, IdentityErrorCodes.UserNotFound);
+
+            var denied = target is null ? IdentityErrorCodes.UserNotManageable : DeviceManagementSupport.Evaluate(actor, target);
+            if (denied is not null)
+            {
+                await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, denied, Operation, owner, sourceAddress, ct);
+                return new ListDevicesResult(null, denied);
+            }
+        }
+
+        var found = await devices.ListByUserAsync(new UserId(owner), includeRevoked, ct);
+        return new ListDevicesResult([.. found.Select(DeviceManagementSupport.Summarize)], null);
+    }
+}
+
+/// <summary>Use case <c>RenameDevice</c>: the owner, or whoever may manage the owner. An invalid name is <c>invalid_device_name</c>.</summary>
+public sealed class RenameDevice(IUserRepository users, IDeviceRepository devices, IAuditLog audit, TimeProvider clock)
+{
+    private const string Operation = "device.rename";
+
+    public async Task<DeviceCommandResult> ExecuteAsync(Guid actorUserId, Guid deviceId, string? name, string? sourceAddress, CancellationToken ct)
+    {
+        var (device, _, error) = await DeviceManagementSupport.ResolveAsync(users, devices, audit, clock, actorUserId, deviceId, Operation, sourceAddress, ct);
+        if (device is null)
+            return new DeviceCommandResult(error);
+
+        try
+        {
+            device.Rename(name ?? "");
+        }
+        catch (IdentityDomainException e) when (e.Code == IdentityErrorCodes.InvalidDeviceName)
+        {
+            return new DeviceCommandResult(e.Code);
+        }
+
+        await devices.UpdateAsync(device, ct);
+        return new DeviceCommandResult(null);
+    }
+}
+
+/// <summary>
+/// Use case <c>RevokeDevice</c> (identity.md 6.5): sets <c>RevokedAt</c>, revokes the Sessions of the Device, invalidates the relink
+/// code that targets it, publishes <see cref="DeviceRevoked"/> and audits <c>identity.device.revoked</c>. Revoking twice is
+/// <c>device_already_revoked</c>.
+/// </summary>
+public sealed class RevokeDevice(IUserRepository users, IDeviceRepository devices, IDeviceLinkCodeRepository codes, IIdentityProvider provider,
+    IIdentityEventPublisher events, IAuditLog audit, TimeProvider clock)
+{
+    private const string Operation = "device.revoke";
+
+    public async Task<DeviceCommandResult> ExecuteAsync(Guid actorUserId, Guid deviceId, string? sourceAddress, CancellationToken ct)
+    {
+        var (device, actor, error) = await DeviceManagementSupport.ResolveAsync(users, devices, audit, clock, actorUserId, deviceId, Operation, sourceAddress, ct);
+        if (device is null || actor is null)
+            return new DeviceCommandResult(error);
+
+        var now = clock.GetUtcNow();
+        try
+        {
+            device.Revoke(actor.Id, now);
+            await devices.UpdateAsync(device, ct);
+        }
+        catch (IdentityDomainException e) when (e.Code == IdentityErrorCodes.DeviceAlreadyRevoked)
+        {
+            return new DeviceCommandResult(e.Code);
+        }
+        catch (IdentityConcurrencyException)
+        {
+            return new DeviceCommandResult(IdentityErrorCodes.ConcurrentUpdate);
+        }
+
+        await provider.RevokeSessionsAsync(new SessionQuery { DeviceId = device.Id, Status = SessionStatus.Active }, ct);
+        await codes.InvalidateActiveForDeviceAsync(device.Id, now, ct);
+        await events.PublishAsync(new DeviceRevoked(device.Id.Value, device.UserId.Value), ct);
+        await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.DeviceRevoked, AuditOutcome.Succeeded,
+            null, device.Id.Value, new Dictionary<string, string> { ["name"] = device.Name, ["ownerId"] = device.UserId.Value.ToString() }, sourceAddress), ct);
+        return new DeviceCommandResult(null);
+    }
+}

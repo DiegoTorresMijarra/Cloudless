@@ -53,14 +53,19 @@ public sealed class DeviceLinkingTests
             return Task.FromResult(code);
         }
 
-        public Task InvalidateActiveForDeviceAsync(DeviceId deviceId, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
+        public Task InvalidateActiveForDeviceAsync(DeviceId deviceId, DateTimeOffset at, CancellationToken ct)
+        {
+            foreach (var code in Codes.Where(c => c.TargetDeviceId == deviceId)) code.Invalidate(at);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeDevices : IDeviceRepository
     {
         public List<Device> Devices { get; } = [];
         public Task<Device?> GetAsync(DeviceId id, CancellationToken ct) => Task.FromResult(Devices.FirstOrDefault(d => d.Id == id));
-        public Task<IReadOnlyList<Device>> ListByUserAsync(UserId userId, bool includeRevoked, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Device>> ListByUserAsync(UserId userId, bool includeRevoked, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<Device>>(Devices.Where(d => d.UserId == userId && (includeRevoked || d.RevokedAt is null)).ToList());
         public Task AddAsync(Device device, CancellationToken ct) { Devices.Add(device); return Task.CompletedTask; }
         public Task UpdateAsync(Device device, CancellationToken ct) => Task.CompletedTask;
 
@@ -71,6 +76,20 @@ public sealed class DeviceLinkingTests
             device.CompleteLink(session);
             return Task.FromResult(true);
         }
+
+        public Task<bool> TryRelinkAsync(DeviceId id, SessionId session, DateTimeOffset at, CancellationToken ct)
+        {
+            var device = Devices.FirstOrDefault(d => d.Id == id);
+            if (device is null || device.Status != DeviceStatus.RelinkRequired) return Task.FromResult(false);
+            device.Relink(session, at);
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> TryClearCredentialAsync(DeviceId id, SessionId session, CancellationToken ct) =>
+            Task.FromResult(Devices.FirstOrDefault(d => d.Id == id)?.OnRefreshReuseDetected(session) ?? false);
+
+        public Task<bool> TryTouchLastSeenAsync(DeviceId id, DateTimeOffset at, CancellationToken ct) =>
+            Task.FromResult(Devices.FirstOrDefault(d => d.Id == id)?.TouchLastSeen(at) ?? false);
     }
 
     private sealed class FakeEvents : IIdentityEventPublisher
@@ -107,7 +126,7 @@ public sealed class DeviceLinkingTests
         return user;
     }
 
-    private IssueDeviceLinkCode Issuer() => new(_users, _codes, new FakeSettings(), _audit, _clock);
+    private IssueDeviceLinkCode Issuer() => new(_users, _codes, _devices, new FakeSettings(), _audit, _clock);
     private RedeemDeviceLinkCode Redeemer() => new(_users, _codes, _devices, _clock);
     private CompleteDeviceLink Completer() => new(_devices, _events, _audit, _clock);
 
@@ -330,9 +349,9 @@ public sealed class DeviceLinkingTests
     }
 
     [Fact]
-    public async Task A_relink_code_is_not_redeemed_as_a_new_Device_here()
+    public async Task A_relink_code_of_an_active_Device_does_not_create_another_one()
     {
-        // Relinking is issue 0029; until then a code that targets a Device must not create another one.
+        // A code that targets a Device never creates a new one; an Active target cannot be relinked.
         var target = Device.Link(DeviceId.New(), _diego.Id, "Viejo", DevicePlatform.Linux, SessionId.New(), _clock.GetUtcNow());
         var code = LinkCodeFormat.Generate();
         _codes.Codes.Add(DeviceLinkCode.Issue(DeviceLinkCodeId.New(), _diego.Id, LinkCodeFormat.Hash(code), _clock.GetUtcNow(), TimeSpan.FromMinutes(10), target.Id));
@@ -363,11 +382,10 @@ public sealed class DeviceLinkingTests
     }
 
     [Fact]
-    public async Task A_Device_Session_of_a_user_who_is_no_longer_active_or_whose_stamp_changed_is_denied()
+    public async Task A_Device_Session_does_not_depend_on_the_SecurityStamp_but_a_user_who_is_no_longer_active_denies_it()
     {
         var granted = Assert.IsType<GrantDecision.Granted>(await RedeemAsync(await IssueAsync()));
-        Assert.Equal(GrantDenialReason.SecurityStampChanged,
-            Denied(await Validator().ExecuteAsync(granted.Subject with { SecurityStamp = "other" }, CancellationToken.None)));
+        Assert.IsType<GrantDecision.Granted>(await Validator().ExecuteAsync(granted.Subject with { SecurityStamp = "other" }, CancellationToken.None));
 
         _diego.Deactivate(_diego.Id, _clock.GetUtcNow());
         Assert.Equal(GrantDenialReason.UserNotActive, Denied(await Validator().ExecuteAsync(granted.Subject, CancellationToken.None)));

@@ -69,6 +69,9 @@ public static class IdentityModule
         services.AddScoped<IssueDeviceLinkCode>();
         services.AddScoped<RedeemDeviceLinkCode>();
         services.AddScoped<CompleteDeviceLink>();
+        services.AddScoped<ListDevices>();
+        services.AddScoped<RenameDevice>();
+        services.AddScoped<RevokeDevice>();
         services.AddScoped<SignInWithPassword>();
         services.AddScoped<GetCurrentUser>();
         services.AddScoped<CheckInteractiveSession>();

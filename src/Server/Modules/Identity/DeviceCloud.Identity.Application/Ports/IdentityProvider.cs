@@ -45,7 +45,8 @@ public abstract record GrantDecision
 {
     private GrantDecision() { }
 
-    public sealed record Granted(SessionSubject Subject) : GrantDecision;
+    /// <param name="Relinked">The grant relinked an existing Device (Q34): the Session is a new credential of the same Device.</param>
+    public sealed record Granted(SessionSubject Subject, bool Relinked = false) : GrantDecision;
 
     public sealed record Denied(GrantDenialReason Reason) : GrantDecision;
 }
@@ -97,7 +98,10 @@ public interface IIdentityGrantService
     /// The adapter created the Session of a Device just linked by <see cref="RedeemDeviceLinkCodeAsync"/>: its id becomes the credential of
     /// the Device. Returns false (and the adapter revokes the Session) if the Device already had one or was revoked.
     /// </summary>
-    Task<bool> OnDeviceSessionIssuedAsync(DeviceId device, SessionId session, string? sourceAddress, CancellationToken ct);
+    Task<bool> OnDeviceSessionIssuedAsync(DeviceId device, SessionId session, bool relinked, string? sourceAddress, CancellationToken ct);
+
+    /// <summary>A refresh token of a Device Session was redeemed: <c>Device.LastSeenAt</c> is refreshed, at most once per minute.</summary>
+    Task OnSessionRefreshedAsync(SessionSubject subject, CancellationToken ct);
 
     /// <summary>On refresh and on every access token. Returns the subject with the CURRENT role read from the database.</summary>
     Task<GrantDecision> ValidateSessionAsync(SessionSubject subject, CancellationToken ct);

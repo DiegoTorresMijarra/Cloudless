@@ -15,5 +15,8 @@ public sealed record TokenRevoked(Guid TokenId, Guid OwnerUserId) : IIdentityEve
 /// <summary>The global role of a user changed (issue 0026).</summary>
 public sealed record UserRoleChanged(Guid UserId, GlobalRole OldRole, GlobalRole NewRole, Guid ChangedBy) : IIdentityEvent;
 
+/// <summary>A Device was revoked for good (issue 0029); its Session is already revoked and its relink code invalidated.</summary>
+public sealed record DeviceRevoked(Guid DeviceId, Guid UserId) : IIdentityEvent;
+
 /// <summary>A Device was linked with a code and got its credential (issue 0028). <c>Platform</c> is <c>android</c>, <c>windows</c> or <c>linux</c>.</summary>
 public sealed record DeviceLinked(Guid DeviceId, Guid UserId, string Platform) : IIdentityEvent;

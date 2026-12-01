@@ -17,6 +17,8 @@ import { NoticeService } from '../core/notice/notice.service';
         <a routerLink="/" class="font-semibold text-gray-900 no-underline dark:text-gray-100">Device Cloud</a>
         <nav aria-label="Principal" class="flex flex-1 flex-wrap gap-4">
           <a routerLink="/" routerLinkActive="font-semibold" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Inicio</a>
+          <a routerLink="/devices" routerLinkActive="font-semibold" ariaCurrentWhenActive="page">Dispositivos</a>
+          <a routerLink="/tokens" routerLinkActive="font-semibold" ariaCurrentWhenActive="page">Tokens</a>
           <a routerLink="/account" routerLinkActive="font-semibold" ariaCurrentWhenActive="page">Cuenta</a>
           @if (isAdmin()) {
             <a routerLink="/admin" routerLinkActive="font-semibold" ariaCurrentWhenActive="page">Administración</a>

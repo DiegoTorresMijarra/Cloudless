@@ -8,7 +8,7 @@ import { UserMessage, describeError } from '../../../core/http/error-messages';
 import { Role } from '../../../shared/api/identity-api';
 import { UserAdminApi, UserDetail } from '../../../shared/api/user-admin-api';
 import { FormError } from '../../../shared/ui/form-error';
-import { AdminDialogs } from './admin-dialogs';
+import { AppDialogs } from '../../../shared/ui/app-dialogs';
 import { ROLE_LABELS, STATUS_LABELS, allowedActions, assignableRoles } from './user-admin-rules';
 
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
@@ -46,9 +46,9 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
           <dt class="font-medium">Bloqueado</dt>
           <dd data-testid="user-lock">{{ lockText() }}</dd>
           <dt class="font-medium">Dispositivos activos</dt>
-          <dd data-testid="user-devices">{{ user.activeDevices }}</dd>
+          <dd><span data-testid="user-devices">{{ user.activeDevices }}</span> · <a [routerLink]="['/admin/users', user.id, 'devices']">Ver sus Dispositivos</a></dd>
           <dt class="font-medium">Tokens activos</dt>
-          <dd data-testid="user-tokens">{{ user.activeTokens }}</dd>
+          <dd><span data-testid="user-tokens">{{ user.activeTokens }}</span> · <a [routerLink]="['/admin/users', user.id, 'tokens']">Ver sus Tokens</a></dd>
           <dt class="font-medium">Creado</dt>
           <dd>{{ format(user.createdAt) }}</dd>
           <dt class="font-medium">Activado</dt>
@@ -118,7 +118,7 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
 export class UserDetailPage {
   private readonly api = inject(UserAdminApi);
   private readonly auth = inject(AuthService);
-  private readonly dialogs = inject(AdminDialogs);
+  private readonly dialogs = inject(AppDialogs);
   private readonly forms = inject(NonNullableFormBuilder);
 
   protected readonly roleLabels = ROLE_LABELS;

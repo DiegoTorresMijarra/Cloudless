@@ -37,6 +37,16 @@ export const routes: Routes = [
         loadComponent: () => import('./features/home/home-page').then((m) => m.HomePage),
       },
       {
+        path: 'devices',
+        title: 'Dispositivos · Device Cloud',
+        loadComponent: () => import('./features/devices/devices-page').then((m) => m.DevicesPage),
+      },
+      {
+        path: 'tokens',
+        title: 'Tokens · Device Cloud',
+        loadComponent: () => import('./features/tokens/tokens-page').then((m) => m.TokensPage),
+      },
+      {
         path: 'account',
         title: 'Tu cuenta · Device Cloud',
         loadComponent: () => import('./features/account/account-page').then((m) => m.AccountPage),
@@ -61,6 +71,16 @@ export const routes: Routes = [
             path: 'users/:id',
             title: 'Usuario · Device Cloud',
             loadComponent: () => import('./features/admin/users/user-detail-page').then((m) => m.UserDetailPage),
+          },
+          {
+            path: 'users/:id/devices',
+            title: 'Dispositivos de un usuario · Device Cloud',
+            loadComponent: () => import('./features/admin/users/user-devices-page').then((m) => m.UserDevicesPage),
+          },
+          {
+            path: 'users/:id/tokens',
+            title: 'Tokens de un usuario · Device Cloud',
+            loadComponent: () => import('./features/admin/users/user-tokens-page').then((m) => m.UserTokensPage),
           },
           { path: '**', redirectTo: '' },
         ],

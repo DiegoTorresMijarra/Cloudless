@@ -8,7 +8,7 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { Me } from '../../../shared/api/identity-api';
 import { UserDetail } from '../../../shared/api/user-admin-api';
 import { settle, submit, text, type } from '../../form-testing';
-import { AdminDialogs } from './admin-dialogs';
+import { AppDialogs } from '../../../shared/ui/app-dialogs';
 import { UserDetailPage } from './user-detail-page';
 
 const superadmin: Me = { id: 's1', userName: 'root', displayName: 'Root', role: 'superadmin', principalType: 'user' };
@@ -58,7 +58,7 @@ describe('UserDetailPage (/admin/users/:id)', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: { user } },
-        { provide: AdminDialogs, useValue: dialogs },
+        { provide: AppDialogs, useValue: dialogs },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -86,6 +86,12 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     expect(field('devices')).toBe('2');
     expect(field('tokens')).toBe('3');
     expect(field('lock')).toContain('Bloqueado hasta');
+  });
+
+  it('links to the Devices and Tokens of the user (issue 0037)', async () => {
+    await open(detail());
+    expect(root().querySelector('a[href="/admin/users/u1/devices"]')?.textContent?.trim()).toBe('Ver sus Dispositivos');
+    expect(root().querySelector('a[href="/admin/users/u1/tokens"]')?.textContent?.trim()).toBe('Ver sus Tokens');
   });
 
   it('shows an admin no action on another admin (Q19)', async () => {

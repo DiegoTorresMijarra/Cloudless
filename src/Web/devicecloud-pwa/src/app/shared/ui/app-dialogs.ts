@@ -2,12 +2,21 @@ import { Dialog, DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-/** A one-time link (invitation or password reset). It lives only in the open dialog: never in a store, a URL or a log. */
+/**
+ * A one-time secret: an invitation or password reset link, or the secret of a Token (issue 0037). It lives only in the
+ * open dialog: never in a store, a URL, storage or a log.
+ */
 export interface OneTimeLinkData {
   readonly title: string;
   readonly label: string;
+  /** The link or the secret shown once. */
   readonly url: string;
   readonly expiresAt: string;
+  /** Replaces the default notice about sending the link to the person. */
+  readonly notice?: string;
+  /** Text of the copy button (default «Copiar el enlace») and of its confirmation (default «Enlace copiado»). */
+  readonly copyLabel?: string;
+  readonly copiedText?: string;
 }
 
 export interface ConfirmData {
@@ -25,7 +34,7 @@ const expiryFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'long', timeS
     <div class="dc-dialog">
       <h2 id="one-time-link-title">{{ data.title }}</h2>
       <p class="mt-2" data-testid="one-time-link-notice">
-        Copia el enlace y envíaselo a la persona por un canal de confianza. No se volverá a mostrar.
+        {{ data.notice ?? 'Copia el enlace y envíaselo a la persona por un canal de confianza. No se volverá a mostrar.' }}
       </p>
       <div class="dc-field mt-4">
         <label class="dc-label" for="one-time-link">{{ data.label }}</label>
@@ -34,7 +43,7 @@ const expiryFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'long', timeS
       <p class="dc-hint mt-2" data-testid="one-time-link-expiry">Caduca el {{ expiry }}.</p>
       <div class="min-h-6 mt-2" role="status">{{ copyStatus() }}</div>
       <div class="mt-4 flex flex-wrap justify-end gap-3">
-        <button type="button" class="dc-button dc-button-secondary" (click)="copy()">Copiar el enlace</button>
+        <button type="button" class="dc-button dc-button-secondary" (click)="copy()">{{ data.copyLabel ?? 'Copiar el enlace' }}</button>
         <button type="button" class="dc-button dc-button-primary" (click)="close()">Cerrar</button>
       </div>
     </div>
@@ -49,9 +58,9 @@ export class OneTimeLinkDialog {
   protected async copy(): Promise<void> {
     try {
       await navigator.clipboard.writeText(this.data.url);
-      this.copyStatus.set('Enlace copiado');
+      this.copyStatus.set(this.data.copiedText ?? 'Enlace copiado');
     } catch {
-      this.copyStatus.set('No se ha podido copiar. Selecciona el enlace y cópialo a mano.');
+      this.copyStatus.set('No se ha podido copiar. Selecciona el texto y cópialo a mano.');
     }
   }
 
@@ -87,9 +96,9 @@ export class ConfirmDialog {
   }
 }
 
-/** Modal dialogs of the user administration pages, over the Angular CDK (ADR-0027). A service so the pages can be tested without overlays. */
+/** Modal dialogs of the pages (user administration, Devices, Tokens), over the Angular CDK (ADR-0027). A service so the pages can be tested without overlays. */
 @Injectable({ providedIn: 'root' })
-export class AdminDialogs {
+export class AppDialogs {
   private readonly dialog = inject(Dialog);
 
   async showOneTimeLink(data: OneTimeLinkData): Promise<void> {

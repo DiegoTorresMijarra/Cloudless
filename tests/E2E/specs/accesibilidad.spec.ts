@@ -1,6 +1,7 @@
 import { test, expect } from '../support/fixtures';
 import { expectNoSeriousA11yViolations } from '../support/axe';
-import { createActiveUser, createUser, invitationToken, superadmin, uniqueUserName, userPassword } from '../support/identity';
+import { breakDevice, linkDevice } from '../support/devices';
+import { accessTokenFor, createActiveUser, createUser, invitationToken, superadmin, uniqueUserName, userPassword } from '../support/identity';
 import { login, submitLogin } from '../support/pages';
 
 // Issue 0035: screens of the authentication shell without serious or critical axe violations (WCAG 2.1 A and AA), in
@@ -84,6 +85,63 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('alertdialog')).toBeVisible();
       await expectNoSeriousA11yViolations(page, 'diálogo de confirmación');
       await page.getByRole('alertdialog').getByRole('button', { name: 'Cancelar' }).click();
+    });
+
+    // Issue 0037.
+    test('Dispositivos: lista con uno pendiente de revincular, código y aviso', async ({ page }) => {
+      const user = await createActiveUser('user', 'e2e-a11y-disp');
+      const bearer = await accessTokenFor(user.userName, userPassword);
+      await breakDevice(await linkDevice(bearer, 'Portátil'));
+      await linkDevice(bearer, 'Móvil', 'android');
+      await login(page, user.userName, userPassword);
+
+      await page.goto('/devices');
+      await expect(page.getByTestId('relink-warning')).toBeVisible();
+      await expectNoSeriousA11yViolations(page, '/devices');
+
+      await page.getByRole('button', { name: 'Vincular dispositivo' }).click();
+      await expect(page.getByRole('alertdialog')).toBeVisible();
+      await expectNoSeriousA11yViolations(page, 'aviso de Dispositivos pendientes de revincular');
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Generar un código nuevo' }).click();
+      await expect(page.getByTestId('link-code')).toBeVisible();
+      await expectNoSeriousA11yViolations(page, '/devices con el código');
+
+      await page.getByTestId('device-row').filter({ hasText: 'Móvil' }).getByRole('button', { name: 'Renombrar' }).click();
+      await expectNoSeriousA11yViolations(page, '/devices renombrando');
+    });
+
+    test('Tokens: formulario con errores y diálogo del secreto', async ({ page }) => {
+      const user = await createActiveUser('user', 'e2e-a11y-tokens');
+      await login(page, user.userName, userPassword);
+      await page.goto('/tokens');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tokens');
+      await expectNoSeriousA11yViolations(page, '/tokens');
+
+      await page.getByRole('button', { name: 'Emitir el Token' }).click();
+      await expect(page.locator('#token-name-error')).toBeVisible();
+      await expectNoSeriousA11yViolations(page, '/tokens con errores');
+
+      await page.getByLabel('Nombre', { exact: true }).fill('Accesible');
+      await page.getByLabel('Leer (read)').check();
+      await page.getByLabel('Identificadores de Nodo').fill('0f8fad5b-d9cb-469f-a165-70867728950e');
+      await page.getByRole('button', { name: 'Emitir el Token' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expectNoSeriousA11yViolations(page, 'diálogo del Token');
+      await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click();
+      await expect(page.getByTestId('token-row')).toHaveCount(1);
+      await expectNoSeriousA11yViolations(page, '/tokens con un Token');
+    });
+
+    test('Dispositivos y Tokens de un usuario, vista de administración', async ({ page }) => {
+      const target = await createActiveUser('user', 'e2e-a11y-ajeno');
+      await linkDevice(await accessTokenFor(target.userName, userPassword), 'Portátil');
+      await login(page, superadmin.userName, superadmin.password);
+      await page.goto(`/admin/users/${target.id}/devices`);
+      await expect(page.getByTestId('device-row')).toHaveCount(1);
+      await expectNoSeriousA11yViolations(page, '/admin/users/:id/devices');
+      await page.goto(`/admin/users/${target.id}/tokens`);
+      await expect(page.getByTestId('tokens-empty')).toBeVisible();
+      await expectNoSeriousA11yViolations(page, '/admin/users/:id/tokens');
     });
   });
 }

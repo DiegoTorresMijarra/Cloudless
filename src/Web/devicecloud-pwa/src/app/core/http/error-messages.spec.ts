@@ -77,6 +77,23 @@ describe('describeError', () => {
     expect(describeError({ ...base, status: 409, code }).text).toBe(text);
   });
 
+  it.each([
+    ['device_not_found', 'El Dispositivo no existe'],
+    ['device_not_relink_required', 'El Dispositivo ya no está pendiente de revincular'],
+    ['device_already_revoked', 'El Dispositivo ya está revocado'],
+    ['invalid_device_name', 'El nombre del Dispositivo debe tener entre 1 y 64 caracteres, sin caracteres de control'],
+    ['forbidden_scope_action', 'Un Token no puede tener las acciones share, admin ni token.issue'],
+    ['invalid_scope', 'El alcance no es válido: revisa los identificadores de Nodo y las acciones'],
+    ['invalid_token_kind', 'El tipo de Token no es válido'],
+    ['invalid_token_name', 'El nombre del Token no es válido'],
+    ['expiration_required', 'La caducidad es obligatoria y tiene que ser posterior a ahora'],
+    ['expiration_too_long', 'La caducidad supera el máximo que permite el servidor'],
+    ['token_not_found', 'El Token no existe'],
+    ['token_already_revoked', 'El Token ya está revocado'],
+  ])('maps the Device and Token code %s (issue 0037)', (code, text) => {
+    expect(describeError({ ...base, code }).text).toBe(text);
+  });
+
   it('lists every password policy reason in Spanish', () => {
     const message = describeError({
       ...base,

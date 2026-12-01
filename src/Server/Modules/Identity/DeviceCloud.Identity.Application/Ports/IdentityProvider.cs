@@ -19,6 +19,12 @@ public sealed record SessionQuery
     public ClientId? ClientId { get; init; }
     public SessionId? ExceptSessionId { get; init; }
     public SessionStatus? Status { get; init; }
+
+    /// <summary>
+    /// Only the Sessions that issued an access or a refresh token. An authorization whose code was never redeemed (the PWA went away
+    /// after <c>/connect/authorize</c>) is not a Session the user can use, so their own list leaves it out (final review of E1).
+    /// </summary>
+    public bool WithTokensOnly { get; init; }
 }
 
 /// <summary>

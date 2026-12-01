@@ -397,6 +397,45 @@ public sealed class PasswordLoginFlowTests(IdentityDatabaseFixture fixture) : IC
         Assert.Equal("invalid_grant", (await JsonAsync(retry)).GetProperty("error").GetString());
     }
 
+    // Final review of E1: the Session created at /connect/authorize does not outlive a burned code.
+    [Fact]
+    public async Task A_wrong_code_verifier_also_revokes_the_Session_of_the_code()
+    {
+        await using var host = await StartAsync();
+        var diego = await SeedAsync(host, "diego");
+        using var browser = host.Browser();
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(browser, "diego", Password)).StatusCode);
+        var code = await CodeFromAuthorizeAsync(browser, Pkce.New());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await RedeemAsync(browser, code, Pkce.New().Verifier)).StatusCode);
+
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var sessions = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+            .ListSessionsAsync(new SessionQuery { UserId = diego }, CancellationToken.None);
+        Assert.All(sessions, s => Assert.Equal(SessionStatus.Revoked, s.Status));
+        Assert.Single(sessions);
+    }
+
+    // Final review of E1: an authorization whose code was never redeemed is not a Session the user has to see.
+    [Fact]
+    public async Task The_own_Session_list_leaves_out_a_Session_whose_code_was_never_redeemed()
+    {
+        await using var host = await StartAsync();
+        await SeedAsync(host, "diego");
+        using (var abandoned = host.Browser())
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(abandoned, "diego", Password)).StatusCode);
+            _ = await CodeFromAuthorizeAsync(abandoned, Pkce.New()); // the PWA never comes back with the code
+        }
+        var tokens = await FullFlowAsync(host, "diego");
+
+        var list = await host.SecureClient().SendAsync(Bearer(HttpMethod.Get, "/api/me/sessions", tokens.GetProperty("access_token").GetString()!));
+
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        var only = Assert.Single((await JsonAsync(list)).EnumerateArray());
+        Assert.True(only.GetProperty("current").GetBoolean());
+    }
+
     [Fact]
     public async Task A_code_can_be_redeemed_only_once()
     {

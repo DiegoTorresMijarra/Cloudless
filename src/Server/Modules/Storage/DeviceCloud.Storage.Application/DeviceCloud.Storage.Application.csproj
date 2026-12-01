@@ -6,5 +6,7 @@
   <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Storage.Domain/DeviceCloud.Storage.Domain.csproj" />
     <ProjectReference Include="../DeviceCloud.Storage.Contracts/DeviceCloud.Storage.Contracts.csproj" />
+    <!-- Handlers of Identity events (issues 0051, 0054, 0067) reference only the Contracts of the emitter (issue 0048). -->
+    <ProjectReference Include="../../Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
   </ItemGroup>
 </Project>

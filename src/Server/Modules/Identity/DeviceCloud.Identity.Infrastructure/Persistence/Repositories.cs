@@ -49,6 +49,7 @@ internal sealed class UserRepository(IdentityDbContext db) : IUserRepository
         IQueryable<User> users = db.Users;
         if (query.Role is { } role) users = users.Where(u => u.Role == role);
         if (query.Status is { } status) users = users.Where(u => u.Status == status);
+        if (query.CreatedBy is { } createdBy) users = users.Where(u => u.CreatedByUserId == createdBy);
         var ordered = users.OrderBy(u => u.NormalizedUserName);
         if (query.Search is not { Length: > 0 } search)
             return await ordered.Skip(query.Skip).Take(query.Take).ToListAsync(ct);
@@ -201,7 +202,7 @@ internal sealed class InvitationRepository(IdentityDbContext db, TimeProvider cl
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.ConsumedAt, at), ct) == 1;
 }
 
-internal sealed class DeviceRepository(IdentityDbContext db) : IDeviceRepository
+internal sealed class DeviceRepository(IdentityDbContext db) : IDeviceRepository, IDeviceDirectory
 {
     public Task<Device?> GetAsync(DeviceId id, CancellationToken ct) =>
         db.Devices.FirstOrDefaultAsync(d => d.Id == id, ct);
@@ -212,6 +213,9 @@ internal sealed class DeviceRepository(IdentityDbContext db) : IDeviceRepository
         if (!includeRevoked) devices = devices.Where(d => d.RevokedAt == null);
         return await devices.OrderBy(d => d.LinkedAt).ToListAsync(ct);
     }
+
+    public async Task<IReadOnlyList<Device>> ListNotRevokedAsync(int skip, int take, CancellationToken ct) =>
+        await db.Devices.Where(d => d.RevokedAt == null).OrderBy(d => d.LinkedAt).ThenBy(d => d.Id).Skip(skip).Take(take).ToListAsync(ct);
 
     public async Task AddAsync(Device device, CancellationToken ct)
     {

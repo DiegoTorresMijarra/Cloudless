@@ -5,6 +5,7 @@ import { provideServiceWorker } from '@angular/service-worker';
 import { routes } from './app.routes';
 import { provideDeviceCloudAuth } from './core/auth/auth-config';
 import { authInterceptor } from './core/auth/auth.interceptor';
+import { serviceWorkerScriptUrl } from './core/service-worker-script';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -12,7 +13,8 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes),
     provideHttpClient(withInterceptors([authInterceptor])),
     ...provideDeviceCloudAuth(),
-    provideServiceWorker('ngsw-worker.js', {
+    // Through the devicecloud-sw Trusted Types policy (pwa.md section 12).
+    provideServiceWorker(serviceWorkerScriptUrl(), {
       enabled: !isDevMode(),
       registrationStrategy: 'registerWhenStable:30000',
     }),

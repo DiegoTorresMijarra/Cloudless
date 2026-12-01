@@ -36,8 +36,8 @@ test.describe('CSP de la PWA', () => {
 
     await page.goto('/auth/callback');
     await expect(page.getByRole('alert')).toHaveText('No se pudo iniciar sesión. Vuelve a intentarlo.');
-    const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
-    expect(scope).toBe(new URL('/', page.url()).href);
+    const registeredScope = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.scope ?? null);
+    await expect.poll(registeredScope, { timeout: 15_000 }).toBe(new URL('/', page.url()).href);
     expect(violations).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });

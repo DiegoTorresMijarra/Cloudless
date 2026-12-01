@@ -476,7 +476,7 @@ Permisos según ADR-0007: en E1 solo intervienen el **rol global** y el **tipo d
 | `IssueDeviceLinkCode` | `deviceId?` (revinculación, [Q34](../research/04-handoff-especificador.md#preguntas-abiertas)) | `code`, `expiresAt`, `deviceId?` | `device_not_found` (no existe o no es suyo), `device_not_relink_required` (activo o revocado) | Sesión interactiva de usuario `Active`; con `deviceId`, solo el **propietario** del Dispositivo (ni `admin` ni `superadmin`) |
 | `RedeemDeviceLinkCode` | `code`, `deviceName`, `platform` | `SessionSubject` del nuevo Dispositivo o, con un código de revinculación, del mismo `Device` | `invalid_grant` (código desconocido, caducado o usado; en la revinculación, además, Dispositivo que ya no está en `RelinkRequired`, de otro usuario o de otra plataforma), `invalid_device_name` | Anónimo con código (cliente `devicecloud-agent`) |
 | `ListDevices` | `userId?` | Dispositivos | - | Propios: sesión interactiva. De otro usuario: `superadmin`; `admin` sobre `user` |
-| `RenameDevice` | `deviceId`, `name` | - | `device_not_found`, `invalid_device_name` | Propietario (sesión interactiva) |
+| `RenameDevice` | `deviceId`, `name` | - | `device_not_found`, `invalid_device_name`, `concurrent_update` | Propietario (sesión interactiva) |
 | `RevokeDevice` | `deviceId` | - (revoca su Sesión) | `device_not_found`, `device_already_revoked` | Propietario; `superadmin`; `admin` sobre `user` |
 | `ForceDeviceRelink` ([Q69](../research/04-handoff-especificador.md#preguntas-abiertas), issue 0135) | `deviceId` | - (`CredentialId` a null, revoca su Sesión; queda en `RelinkRequired`) | `device_not_found` (no existe o no es suyo, también para `admin` y `superadmin`), `device_not_active` (ya en `RelinkRequired` o revocado) | Solo el **propietario**, con sesión interactiva |
 | `IssueToken` | `name`, `kind`, `scopeNodeIds[]`, `scopeActions[]`, `expiresAt` | Token + **secreto (una sola vez)** | `forbidden_scope_action`, `invalid_scope`, `invalid_token_kind`, `invalid_token_name`, `expiration_required`, `expiration_too_long` | Sesión interactiva (el propietario es siempre el usuario de la sesión). E3 añade `token.issue` por Nodo ([Q24](../research/04-handoff-especificador.md#preguntas-abiertas)) |
@@ -776,7 +776,7 @@ Prefijo `/api` para la API propia y `/connect` para OAuth/OIDC **(decisión loca
 |---|---|---|---|
 | `POST /api/devices/link-codes` | `{deviceId?}` (revinculación, Q34) | `201 {code, expiresAt, deviceId?}` | `403 interactive_session_required`, `404 device_not_found`, `409 device_not_relink_required` |
 | `GET /api/devices` | `?userId=&includeRevoked=` | `200 [{id, name, platform, status, linkedAt, relinkedAt, lastSeenAt, revokedAt}]` (`status`: `active`, `relink_required`, `revoked`) | `403 user_not_manageable` (si `userId` ajeno) |
-| `PATCH /api/devices/{id}` | `{name}` | `204` | `400 invalid_device_name`, `404 device_not_found` |
+| `PATCH /api/devices/{id}` | `{name}` | `204` | `400 invalid_device_name`, `404 device_not_found`, `409 concurrent_update` (otra petición cambió el Dispositivo a la vez; revisión final de E1) |
 | `POST /api/devices/{id}/revoke` | - | `204` | `404 device_not_found`, `409 device_already_revoked`, `403` |
 | `POST /api/devices/{id}/force-relink` (Q69, issue 0135, implementado) | - | `204` sin cuerpo | `401` sin credencial, `403 session_kind_not_allowed` (Sesión `Device`), `403 interactive_session_required` (Token o Sesión `OAuthClient`), `404 device_not_found`, `409 device_not_active` |
 

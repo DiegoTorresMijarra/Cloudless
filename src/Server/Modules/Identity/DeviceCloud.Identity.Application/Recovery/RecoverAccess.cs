@@ -45,8 +45,8 @@ public sealed class RecoverAccess(IUserRepository users, AccountUnlock unlock, I
             return Failure(IdentityErrorCodes.UserNotActive);
 
         await unlock.ExecuteAsync(user, ct);
-        // Invitation.CreatedByUserId is not nullable and a recovery has no actor: the target itself is recorded (decision of the agent).
-        var link = await issuer.IssueAsync(user, InvitationPurpose.PasswordReset, user.Id, origin, ct);
+        // A recovery has no issuer: CreatedByUserId stays null (identity.md: IssuedByUserId null; E5 and E9 tell recoveries apart by it).
+        var link = await issuer.IssueAsync(user, InvitationPurpose.PasswordReset, createdBy: null, origin, ct);
         await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.System, IdentityAuditActions.RecoveryUsed, AuditOutcome.Succeeded,
             null, user.Id.Value, new Dictionary<string, string>
             {

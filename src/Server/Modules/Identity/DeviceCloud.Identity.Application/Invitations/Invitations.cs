@@ -70,7 +70,7 @@ public sealed class InvitationIssuer(IInvitationRepository invitations, IIdentit
     /// Same, but the link uses <paramref name="publicUrl"/>; the caller has already checked that it is one of
     /// <c>Identity:PublicUrls</c> (issue 0040: <c>identity recover --public-url</c>).
     /// </summary>
-    public async Task<InvitationLink> IssueAsync(User target, InvitationPurpose purpose, UserId createdBy, string publicUrl, CancellationToken ct)
+    public async Task<InvitationLink> IssueAsync(User target, InvitationPurpose purpose, UserId? createdBy, string publicUrl, CancellationToken ct)
     {
         var current = settings.Current;
         var token = InvitationTokens.Generate();

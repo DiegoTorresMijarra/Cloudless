@@ -191,6 +191,7 @@ public sealed class RecoverAccessTests
         var invitation = Assert.Single(_invitations.Stored);
         Assert.Equal(InvitationPurpose.PasswordReset, invitation.Purpose);
         Assert.Equal(_admin.Id, invitation.UserId);
+        Assert.True(Equals(invitation.CreatedByUserId, null), "CreatedByUserId must be null"); // a recovery has no issuer (identity.md: IssuedByUserId null)
 
         var record = Assert.Single(_audit.Records);
         Assert.Equal(IdentityAuditActions.RecoveryUsed, record.Action);

@@ -154,6 +154,13 @@ public sealed class RecoveryCommandTests(IdentityDatabaseFixture fixture) : ICla
         var reloaded = await LoadAsync(host, admin);
         Assert.False(reloaded.IsLockedOut(DateTimeOffset.UtcNow));
         Assert.Equal(0, reloaded.FailedLoginCount);
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            var invitation = await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Invitations.AsNoTracking().SingleAsync();
+            Assert.Equal(InvitationPurpose.PasswordReset, invitation.Purpose);
+            Assert.True(Equals(invitation.CreatedByUserId, null), "CreatedByUserId must be null"); // a recovery has no issuer (identity.md: IssuedByUserId null)
+        }
+
         var audit = Assert.Single(await RecoveryAuditAsync(host));
         Assert.Equal("system", audit.PrincipalType, ignoreCase: true);
         Assert.Equal("succeeded", audit.Outcome, ignoreCase: true);

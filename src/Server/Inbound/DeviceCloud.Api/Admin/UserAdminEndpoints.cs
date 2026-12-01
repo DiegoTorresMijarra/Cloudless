@@ -11,7 +11,8 @@ namespace DeviceCloud.Api.Admin;
 /// <summary>Body of <c>POST /api/admin/users</c> (identity.md 10.4). <c>Role</c> is <c>user</c>, <c>admin</c> or <c>superadmin</c>.</summary>
 public sealed record CreateUserRequest(string? UserName, string? DisplayName, string? Role);
 
-public sealed record UserSummaryResponse(Guid Id, string UserName, string DisplayName, string Role, string Status);
+/// <summary>A user in the listing and in the response of its creation; <c>Locked</c> tells whether the lockout is in force now.</summary>
+public sealed record UserSummaryResponse(Guid Id, string UserName, string DisplayName, string Role, string Status, bool Locked);
 
 /// <summary>The link of an Invitation: shown once, in the response that issues it.</summary>
 public sealed record InvitationLinkResponse(string InvitationUrl, DateTimeOffset ExpiresAt);
@@ -66,7 +67,7 @@ public static class UserAdminEndpoints
 
             var user = result.User!;
             return Results.Created($"/api/admin/users/{user.Id}", new CreateUserResponse(
-                new UserSummaryResponse(user.Id, user.UserName, user.DisplayName, user.Role, user.Status),
+                new UserSummaryResponse(user.Id, user.UserName, user.DisplayName, user.Role, user.Status, user.Locked),
                 result.Invitation!.Url, result.Invitation.ExpiresAt));
         }).RequireAdminOrAbove("user.create");
 
@@ -82,7 +83,7 @@ public static class UserAdminEndpoints
         {
             var result = await useCase.ExecuteAsync(accessor.Current!.UserId, new ListUsersFilter(role, status, q), http.Connection.RemoteIpAddress?.ToString(), ct);
             return result.Succeeded
-                ? Results.Ok(result.Users!.Select(u => new UserSummaryResponse(u.Id, u.UserName, u.DisplayName, u.Role, u.Status)))
+                ? Results.Ok(result.Users!.Select(u => new UserSummaryResponse(u.Id, u.UserName, u.DisplayName, u.Role, u.Status, u.Locked)))
                 : ProblemResults.From(result.ErrorCode);
         }).RequireAdminOrAbove("user.list");
 

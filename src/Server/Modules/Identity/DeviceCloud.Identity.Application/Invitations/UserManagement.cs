@@ -93,7 +93,8 @@ public sealed class ListUsers(IUserRepository users, IAuditLog audit, TimeProvid
 
         var search = string.IsNullOrWhiteSpace(filter.Search) ? null : filter.Search.Trim();
         var found = await users.ListAsync(new UserQuery(role, status, 0, UserManagementSupport.MaxListed, search), ct);
-        return new ListUsersResult([.. found.Select(UserSummary.From)], null);
+        var now = clock.GetUtcNow();
+        return new ListUsersResult([.. found.Select(u => UserSummary.From(u, now))], null);
     }
 }
 

@@ -15,6 +15,12 @@ public sealed record TokenRevoked(Guid TokenId, Guid OwnerUserId) : IIdentityEve
 /// <summary>The global role of a user changed (issue 0026).</summary>
 public sealed record UserRoleChanged(Guid UserId, GlobalRole OldRole, GlobalRole NewRole, Guid ChangedBy) : IIdentityEvent;
 
+/// <summary>
+/// A user was created (issues 0021 and 0025, identity.md 7.1). <c>CreatedBy</c> is the superadmin or admin who called <c>CreateUser</c>;
+/// null for the first superadmin of the setup wizard. Consumers: Storage creates the personal Space, Authorization the automatic assignment.
+/// </summary>
+public sealed record UserCreated(Guid UserId, GlobalRole Role, Guid? CreatedBy) : IIdentityEvent;
+
 /// <summary>A Device was revoked for good (issue 0029); its Session is already revoked and its relink code invalidated.</summary>
 public sealed record DeviceRevoked(Guid DeviceId, Guid UserId) : IIdentityEvent;
 

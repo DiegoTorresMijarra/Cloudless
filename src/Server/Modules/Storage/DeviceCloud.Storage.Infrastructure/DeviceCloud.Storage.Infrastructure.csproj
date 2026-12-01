@@ -19,5 +19,6 @@
   <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
     <ProjectReference Include="../DeviceCloud.Storage.Domain/DeviceCloud.Storage.Domain.csproj" />
+    <ProjectReference Include="../DeviceCloud.Storage.Contracts/DeviceCloud.Storage.Contracts.csproj" />
   </ItemGroup>
 </Project>

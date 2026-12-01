@@ -8,6 +8,10 @@ namespace DeviceCloud.Canaries.Storage.Application { public class AppService; pu
 namespace DeviceCloud.Canaries.Storage.Infrastructure { public class EfRepo; public class AllowedRepo { public Application.AppService? App { get; init; } public Domain.Entity? Entity { get; init; } } }
 namespace DeviceCloud.Canaries.Storage.Contracts { public class StorageContract; public class ContractsUseDomain { public Domain.Entity? Dep { get; init; } } }
 namespace DeviceCloud.Canaries.Ingest.Contracts { public class IngestContract; }
+namespace DeviceCloud.Canaries.Identity.Contracts { public class IdentityContract; public interface IIdentityEvent; }
+namespace DeviceCloud.Canaries.Identity.Application { public class IdentityService; }
+// Issue 0048: a handler of Storage for an Identity event may only reference Contracts of Identity.
+namespace DeviceCloud.Canaries.Storage.Handlers { public class StorageHandlerUsesIdentityApplication { public Identity.Application.IdentityService? Dep { get; init; } } public class AllowedStorageHandler { public Identity.Contracts.IIdentityEvent? Event { get; init; } public Storage.Application.AppService? Own { get; init; } } }
 namespace DeviceCloud.Canaries.Ingest.Application { public class IngestUsesStorageDomain { public Storage.Domain.Entity? Dep { get; init; } } public class AllowedUsesStorageContracts { public Storage.Contracts.StorageContract? Dep { get; init; } } }
 namespace DeviceCloud.Canaries.Backup.Infrastructure { public class BackupUsesStorageApplication { public Storage.Application.AppService? Dep { get; init; } } }
 namespace DeviceCloud.Canaries.Api { public class ApiUsesDomain { public Storage.Domain.Entity? Dep { get; init; } } public class AllowedEndpoint { public Storage.Application.AppService? Dep { get; init; } public Storage.Contracts.StorageContract? Contract { get; init; } } }

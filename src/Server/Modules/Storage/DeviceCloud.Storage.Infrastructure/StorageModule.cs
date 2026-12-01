@@ -1,4 +1,6 @@
 using DeviceCloud.Storage.Application.Settings;
+using DeviceCloud.Storage.Contracts;
+using DeviceCloud.Storage.Infrastructure.Events;
 using DeviceCloud.Storage.Infrastructure.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -16,6 +18,7 @@ public static class StorageModule
         services.AddSingleton<IValidateOptions<StorageOptions>, StorageOptionsValidator>();
         services.AddOptions<StorageOptions>().ValidateOnStart();
         services.AddSingleton<IStorageSettings, StorageSettings>();
+        services.AddScoped<IStorageEventPublisher, InProcessStorageEventPublisher>();
         return services;
     }
 }

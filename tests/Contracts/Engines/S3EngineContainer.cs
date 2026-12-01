@@ -15,14 +15,14 @@ public sealed record S3EngineSpec(string Name, S3EngineProfile Profile, string I
     public static S3EngineSpec SeaweedFs { get; } = new(
         "seaweedfs",
         S3EngineProfile.SeaweedFs,
-        "chrislusf/seaweedfs:latest",
+        "chrislusf/seaweedfs@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
         ["server", "-dir=/data", "-s3", "-s3.port=9000", "-ip.bind=0.0.0.0"],
         new Dictionary<string, string> { ["AWS_ACCESS_KEY_ID"] = AccessKey, ["AWS_SECRET_ACCESS_KEY"] = SecretKey });
 
     public static S3EngineSpec RustFs { get; } = new(
         "rustfs",
         S3EngineProfile.RustFs,
-        "rustfs/rustfs:latest",
+        "rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a",
         [],
         new Dictionary<string, string>
         {

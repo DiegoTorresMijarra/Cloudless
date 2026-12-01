@@ -29,6 +29,15 @@ Antes del primer `docker compose up`, genera **una sola vez** el certificado del
 
 El servidor (`devicecloud-server`) arranca siempre, tras esperar a PostgreSQL (`depends_on: service_healthy`). Activa **un solo** perfil de blobstore a la vez: los dos publican el mismo puerto S3 y el alias de red `blobstore`, de modo que el adaptador `BlobStore.S3` solo cambia de configuración (ADR-0005). El motor por defecto lo decide el spike S1 (issues 0001 y 0002).
 
+**Imágenes de los motores S3, fijadas por digest** (decisión del usuario, 2026-12-01). Con `chrislusf/seaweedfs:latest`, una versión nueva rompía la suite de contrato con «internal error». Se fijaron las versiones con las que pasa entera, antes de que el spike 0002 elija motor y versión; ese spike revisará los digests.
+
+| Motor | Imagen |
+|---|---|
+| SeaweedFS | `chrislusf/seaweedfs@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9` (la `latest` del 23-11-2026) |
+| RustFS | `rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a` (la `latest` del 15-11-2026) |
+
+El mismo digest aparece en tres sitios que deben cambiar a la vez: `deploy/docker-compose.yml`, `tests/Contracts/Engines/S3EngineContainer.cs` (lo usan la suite de contrato y, por enlace, el harness `spikes/s1-blobstore`) y `docs/setup/cloud-setup.sh`.
+
 Para parar: `docker compose --profile seaweedfs down` (o el perfil que uses). Añade `-v` para borrar también los volúmenes de datos.
 
 ## Servidor (`devicecloud-server`)

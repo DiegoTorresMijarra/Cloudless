@@ -1,8 +1,14 @@
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Host.Audit;
+using DeviceCloud.Host.CommandLine;
 using DeviceCloud.Host.Identity;
 using DeviceCloud.Host.Network;
 using DeviceCloud.Host.Observability;
+
+// Command-line mode (issue 0040): `dotnet DeviceCloud.Host.dll identity recover --user <nombre>` runs one command and exits;
+// the server below never starts.
+if (HostCommandLine.IsCommand(args))
+    return await HostCommandLine.RunAsync(args);
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddDeviceCloudObservability();

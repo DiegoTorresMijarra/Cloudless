@@ -46,6 +46,33 @@ docker compose logs devicecloud-server | grep -A1 "Installation code"
 
 El código vive solo en memoria: cada reinicio mientras el primer arranque siga pendiente genera uno nuevo (lee el último) y deja de valer en cuanto se completa el asistente. No se escribe en los logs exportados por OpenTelemetry. Completa el asistente desde la red local **antes** de exponer el servidor a Internet (ADR-0018); `POST /api/setup` tiene límite de peticiones por dirección (`Identity__RateLimitPerMinute`, 10 por defecto).
 
+## Recuperar el acceso del superadmin
+
+Si el superadmin olvida su contraseña o queda bloqueado, el propietario del servidor la recupera **desde la consola del servidor**, nunca desde la API ni la PWA. Con el servicio en marcha:
+
+```bash
+docker compose exec devicecloud-server dotnet DeviceCloud.Host.dll identity recover --user <nombre>
+```
+
+La orden se ejecuta dentro del contenedor, con su misma configuración (`ConnectionStrings__DeviceCloud`, `Identity__PublicUrls__*`), y no arranca otro servidor:
+
+1. Comprueba que `<nombre>` es un superadmin activo. Para un `user` o un `admin` se niega (`user_not_superadmin`): ellos recuperan el acceso con un enlace de restablecimiento que les envía un administrador.
+2. Lo desbloquea, con la misma operación que el desbloqueo desde la administración de usuarios.
+3. Invalida sus enlaces anteriores y escribe en la **salida estándar** un enlace de restablecimiento de contraseña (`<URL pública>/invitation#...`), que caduca según `Identity__InvitationLifetime` (72 h por defecto). Ábrelo en el navegador, elige la contraseña nueva e inicia sesión. Al aceptarlo se cierran las sesiones abiertas de la PWA y de las aplicaciones OAuth del superadmin.
+4. Queda auditado como `identity.recovery.used`, con el principal `system`.
+
+El enlace usa la URL canónica (`Identity__PublicUrls__0`). Para generarlo con otra de las URLs configuradas, añade `--public-url`, por ejemplo `--public-url https://nube.ejemplo.org`. Una URL que no esté en `Identity__PublicUrls__*` se rechaza (`public_url_not_configured`).
+
+El enlace solo aparece en la salida de la orden, en tu terminal: no va a los logs del servidor (`docker compose logs`) ni a OpenTelemetry. Los logs de la propia orden salen por la salida de error, en el mismo JSON del servidor y sin el enlace. Trata el enlace como una contraseña: quien lo abra antes que tú fija la contraseña del superadmin.
+
+| Código de salida | Significado |
+|---|---|
+| `0` | Superadmin desbloqueado y enlace escrito |
+| `1` | Rechazada (`user_not_found`, `user_not_superadmin`, `user_not_active`, `public_url_not_configured`) o error de configuración o de base de datos; el motivo sale por la salida de error |
+| `2` | Orden u opciones incorrectas; se muestra el uso |
+
+`dotnet DeviceCloud.Host.dll help` lista las órdenes disponibles. La orden no aplica migraciones: el servidor tiene que haber arrancado al menos una vez contra esa base de datos.
+
 ## Ajustes de Identity
 
 El servidor lee la sección `Identity` de la configuración (variables de entorno `Identity__<Ajuste>`; las listas con índice, `Identity__PublicUrls__0`). Se validan al arrancar: un valor fuera de rango o una URL pública ausente o no absoluta impide arrancar el servidor, con un mensaje que nombra el ajuste (`Identity:<Ajuste>`) y el rango admitido. Las duraciones se escriben como `hh:mm:ss` o `d.hh:mm:ss`.

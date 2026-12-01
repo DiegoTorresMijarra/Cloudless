@@ -3,6 +3,7 @@ using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Recovery;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Application.Sessions;
 using DeviceCloud.Identity.Application.Setup;
@@ -101,6 +102,9 @@ public static class IdentityModule
         services.AddScoped<ChangeOwnPassword>();
         services.AddScoped<IssuePasswordReset>();
         services.AddScoped<UnlockUser>();
+        // Single unlocking operation and out-of-band recovery of a superadmin (issue 0040; only the command line of the Host runs RecoverAccess).
+        services.AddScoped<AccountUnlock>();
+        services.AddScoped<RecoverAccess>();
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IInstallationRepository, InstallationRepository>();

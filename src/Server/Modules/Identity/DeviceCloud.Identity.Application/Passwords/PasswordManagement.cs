@@ -125,7 +125,7 @@ public sealed class IssuePasswordReset(IUserRepository users, InvitationIssuer i
 }
 
 /// <summary>Use case <c>UnlockUser</c>: ends the lockout and zeroes the failure counter of an account (account scope; the Internet pairs of 0073 are out of scope).</summary>
-public sealed class UnlockUser(IUserRepository users, IAuditLog audit, TimeProvider clock)
+public sealed class UnlockUser(IUserRepository users, AccountUnlock unlock, IAuditLog audit, TimeProvider clock)
 {
     private const string Operation = "user.unlock";
 
@@ -152,8 +152,7 @@ public sealed class UnlockUser(IUserRepository users, IAuditLog audit, TimeProvi
 
         try
         {
-            target.Unlock();
-            await users.UpdateAsync(target, ct);
+            await unlock.ExecuteAsync(target, ct);
         }
         catch (IdentityConcurrencyException)
         {

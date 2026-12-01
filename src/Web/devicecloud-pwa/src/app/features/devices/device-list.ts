@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { DeviceStatus, DeviceSummary } from '../../shared/api/device-api';
-import { DEVICE_STATUS_LABELS, PLATFORM_LABELS, RELINK_THEFT_WARNING, canRelink, canRename, canRevoke } from './device-rules';
+import { DEVICE_STATUS_LABELS, PLATFORM_LABELS, RELINK_THEFT_WARNING, canForceRelink, canRelink, canRename, canRevoke } from './device-rules';
 
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -23,7 +23,7 @@ export interface DeviceRename {
 }
 
 /**
- * Devices of one user (issue 0037). The owner (`/devices`) can relink, rename and revoke; an admin
+ * Devices of one user (issue 0037). The owner (`/devices`) can relink, force a relink (0135), rename and revoke; an admin
  * (`/admin/users/:id/devices`) can only revoke: a relink code is only issued to the owner (identity.md 6.6).
  */
 @Component({
@@ -80,6 +80,9 @@ export interface DeviceRename {
                 @if (owner() && canRelink(device)) {
                   <button class="dc-button dc-button-primary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="relink.emit(device)">Revincular</button>
                 }
+                @if (owner() && canForceRelink(device)) {
+                  <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="forceRelink.emit(device)">Este equipo no llegó a conectarse</button>
+                }
                 @if (owner() && canRename(device)) {
                   <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="startRename(device)">Renombrar</button>
                 }
@@ -102,6 +105,8 @@ export class DeviceList {
   readonly emptyText = input('Todavía no tienes Dispositivos vinculados.');
 
   readonly relink = output<DeviceSummary>();
+  /** «Este equipo no llegó a conectarse» (issue 0135): owner only. */
+  readonly forceRelink = output<DeviceSummary>();
   readonly revoke = output<DeviceSummary>();
   readonly rename = output<DeviceRename>();
 
@@ -109,6 +114,7 @@ export class DeviceList {
   protected readonly platformLabels = PLATFORM_LABELS;
   protected readonly relinkWarning = RELINK_THEFT_WARNING;
   protected readonly canRelink = canRelink;
+  protected readonly canForceRelink = canForceRelink;
   protected readonly canRename = canRename;
   protected readonly canRevoke = canRevoke;
 

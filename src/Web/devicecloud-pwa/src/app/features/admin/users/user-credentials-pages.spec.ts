@@ -96,7 +96,7 @@ describe('Devices and Tokens of a user, for admin and superadmin (issue 0037)', 
     expect(text(harness.fixture, 'h1')).toBe('Dispositivos de Lucía García');
     expect(root().querySelectorAll('[data-testid="device-row"]')).toHaveLength(2);
     expect(buttons()).toContain('Revocar');
-    for (const label of ['Revincular', 'Vincular dispositivo', 'Renombrar']) expect(buttons()).not.toContain(label);
+    for (const label of ['Revincular', 'Vincular dispositivo', 'Renombrar', 'Este equipo no llegó a conectarse']) expect(buttons()).not.toContain(label);
     expect(root().querySelector('a[href="/admin/users/u1"]')).not.toBeNull();
   });
 

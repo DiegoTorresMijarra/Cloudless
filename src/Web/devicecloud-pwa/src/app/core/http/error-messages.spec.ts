@@ -81,6 +81,7 @@ describe('describeError', () => {
     ['device_not_found', 'El Dispositivo no existe'],
     ['device_not_relink_required', 'El Dispositivo ya no está pendiente de revincular'],
     ['device_already_revoked', 'El Dispositivo ya está revocado'],
+    ['device_not_active', 'El Dispositivo ya no está activo'],
     ['invalid_device_name', 'El nombre del Dispositivo debe tener entre 1 y 64 caracteres, sin caracteres de control'],
     ['forbidden_scope_action', 'Un Token no puede tener las acciones share, admin ni token.issue'],
     ['invalid_scope', 'El alcance no es válido: revisa los identificadores de Nodo y las acciones'],

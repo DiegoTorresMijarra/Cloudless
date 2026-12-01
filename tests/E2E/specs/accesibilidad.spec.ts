@@ -108,6 +108,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await page.getByTestId('device-row').filter({ hasText: 'Móvil' }).getByRole('button', { name: 'Renombrar' }).click();
       await expectNoSeriousA11yViolations(page, '/devices renombrando');
+      await page.getByRole('button', { name: 'Cancelar' }).click();
+
+      // Issue 0135.
+      await page.getByTestId('device-row').filter({ hasText: 'Móvil' }).getByRole('button', { name: 'Este equipo no llegó a conectarse' }).click();
+      await expect(page.getByRole('alertdialog')).toBeVisible();
+      await expectNoSeriousA11yViolations(page, 'confirmación de «Este equipo no llegó a conectarse»');
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Cancelar' }).click();
     });
 
     test('Tokens: formulario con errores y diálogo del secreto', async ({ page }) => {

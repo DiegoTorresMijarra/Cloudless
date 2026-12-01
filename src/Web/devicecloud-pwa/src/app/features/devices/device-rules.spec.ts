@@ -1,5 +1,5 @@
 import { DeviceStatus, DeviceSummary } from '../../shared/api/device-api';
-import { canRelink, canRename, canRevoke, deadlineOf, formatRemaining, relinkPending } from './device-rules';
+import { canForceRelink, canRelink, canRename, canRevoke, deadlineOf, formatRemaining, relinkPending } from './device-rules';
 
 const device = (status: DeviceStatus, name = 'Portátil'): DeviceSummary => ({
   id: name,
@@ -22,6 +22,14 @@ describe('device rules (issue 0037)', () => {
     expect(canRelink(device(status))).toBe(relink);
     expect(canRevoke(device(status))).toBe(revoke);
     expect(canRename(device(status))).toBe(rename);
+  });
+
+  it.each([
+    ['active', true],
+    ['relink_required', false],
+    ['revoked', false],
+  ] as const)('a Device in %s offers «Este equipo no llegó a conectarse»: %s (issue 0135)', (status, allowed) => {
+    expect(canForceRelink(device(status))).toBe(allowed);
   });
 
   it('lists the Devices pending relink, to warn before linking a new one', () => {

@@ -194,6 +194,57 @@ describe('DevicesPage (/devices, issue 0037)', () => {
     backend.expectNone('/api/devices/d2/revoke');
   });
 
+  describe('«Este equipo no llegó a conectarse» (issue 0135, Q69)', () => {
+    const FORCE = 'Este equipo no llegó a conectarse';
+    const forceRequest = () => backend.expectOne((r) => r.method === 'POST' && r.url === '/api/devices/d2/force-relink');
+
+    it('is offered only in active Devices', async () => {
+      await open([laptop, desktop, old]);
+      expect(buttonsIn(row('Sobremesa'))).toContain(FORCE);
+      expect(buttonsIn(row('Portátil'))).not.toContain(FORCE);
+      expect(buttonsIn(row('Viejo'))).not.toContain(FORCE);
+    });
+
+    it('after confirming, forces the relink without a body and the row shows Revincular', async () => {
+      await open([laptop, desktop, old]);
+      buttonIn(row('Sobremesa'), FORCE).click();
+      await settle(harness.fixture);
+      expect(dialogs.confirm).toHaveBeenCalledTimes(1);
+      const asked = dialogs.confirm.mock.calls[0][0] as { title: string; message: string; confirmLabel: string };
+      expect(asked.title).toContain('Sobremesa');
+      expect(asked.message).toContain('dejará de funcionar hasta que lo revincules');
+      expect(asked.confirmLabel).toBe('Pasar a pendiente de revincular');
+      const request = forceRequest();
+      expect(request.request.body).toBeNull();
+      request.flush(null, { status: 204, statusText: 'No Content' });
+      await settle(harness.fixture);
+      await flushList([laptop, { ...desktop, status: 'relink_required' }, old]);
+      expect(text(harness.fixture, '[role="status"].dc-status')).toBe('«Sobremesa» está pendiente de revincular');
+      expect(row('Sobremesa').querySelector('[data-testid="device-status"]')?.textContent?.trim()).toBe('Pendiente de revincular');
+      expect(buttonsIn(row('Sobremesa'))).toContain('Revincular');
+      expect(buttonsIn(row('Sobremesa'))).not.toContain(FORCE);
+    });
+
+    it('does nothing when the confirmation is cancelled', async () => {
+      dialogs.confirm.mockResolvedValueOnce(false);
+      await open([desktop]);
+      buttonIn(row('Sobremesa'), FORCE).click();
+      await settle(harness.fixture);
+      backend.expectNone('/api/devices/d2/force-relink');
+    });
+
+    it('on 409 device_not_active shows the error and refreshes the list', async () => {
+      await open([desktop]);
+      buttonIn(row('Sobremesa'), FORCE).click();
+      await settle(harness.fixture);
+      forceRequest().flush({ code: 'device_not_active' }, { status: 409, statusText: 'Conflict' });
+      await settle(harness.fixture);
+      await flushList([{ ...desktop, status: 'revoked', revokedAt: '2026-12-01T09:00:00Z' }]);
+      expect(text(harness.fixture, '[role="alert"]')).toBe('El Dispositivo ya no está activo');
+      expect(buttonsIn(row('Sobremesa'))).not.toContain(FORCE);
+    });
+  });
+
   it('renames a Device', async () => {
     await open([desktop]);
     buttonIn(row('Sobremesa'), 'Renombrar').click();

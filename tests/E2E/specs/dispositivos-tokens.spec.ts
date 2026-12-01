@@ -1,11 +1,12 @@
 import { test, expect } from '../support/fixtures';
-import { breakDevice, issueLinkCode, linkDevice, listDevices, redeemLinkCode, revokeDevice } from '../support/devices';
+import { breakDevice, issueLinkCode, linkDevice, listDevices, redeemLinkCode, refresh, revokeDevice } from '../support/devices';
 import { accessTokenFor, createActiveUser, superadmin, userPassword } from '../support/identity';
 import { login } from '../support/pages';
 
 // Issue 0037: screens of Devices (/devices) and Tokens (/tokens), and the admin view of a user's Devices.
 const NODE = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const RELINK_WARNING = 'Si sospechas un robo, revoca el Dispositivo en lugar de revincularlo';
+const FORCE_RELINK = 'Este equipo no llegó a conectarse';
 
 test.describe('Dispositivos', () => {
   test('vincular: el código se muestra con su caducidad y el Dispositivo aparece al canjearlo', async ({ page }) => {
@@ -120,6 +121,45 @@ test.describe('Dispositivos', () => {
     await warning.getByRole('button', { name: 'Generar un código nuevo' }).click();
     await expect(page.locator('app-link-code-panel').getByRole('heading', { level: 2 })).toHaveText('Código de vinculación');
     await expect(page.getByTestId('link-code')).toHaveText(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+  });
+
+  // Issue 0135 (Q69): an agent that lost the response of the redemption leaves an active Device nobody can use.
+  test('«Este equipo no llegó a conectarse» solo en activos: la fila pasa a pendiente con «Revincular» y la credencial deja de valer', async ({
+    page,
+  }) => {
+    const user = await createActiveUser('user', 'e2e-forzar');
+    const bearer = await accessTokenFor(user.userName, userPassword);
+    const lost = await linkDevice(bearer, 'Portátil', 'linux');
+    await breakDevice(await linkDevice(bearer, 'Móvil', 'android'));
+    const revoked = await linkDevice(bearer, 'Viejo', 'windows');
+    await revokeDevice(bearer, revoked.device_id);
+
+    await login(page, user.userName, userPassword);
+    await page.goto('/devices');
+    const laptop = page.getByTestId('device-row').filter({ hasText: 'Portátil' });
+    await expect(laptop.getByTestId('device-status')).toHaveText('Activo');
+    for (const other of ['Móvil', 'Viejo']) {
+      await expect(page.getByTestId('device-row').filter({ hasText: other }).getByRole('button', { name: FORCE_RELINK })).toHaveCount(0);
+    }
+
+    await laptop.getByRole('button', { name: FORCE_RELINK }).click();
+    const confirm = page.getByRole('alertdialog');
+    await expect(confirm).toContainText('dejará de funcionar hasta que lo revincules');
+    await confirm.getByRole('button', { name: 'Pasar a pendiente de revincular' }).click();
+    await expect(page.getByRole('status').filter({ hasText: '«Portátil» está pendiente de revincular' })).toBeVisible();
+    await expect(laptop.getByTestId('device-status')).toHaveText('Pendiente de revincular');
+    await expect(laptop.getByRole('button', { name: FORCE_RELINK })).toHaveCount(0);
+    expect((await refresh(lost.refresh_token)).ok).toBe(false);
+    expect((await listDevices(bearer)).find((d) => d.id === lost.device_id)?.status).toBe('relink_required');
+
+    await laptop.getByRole('button', { name: 'Revincular' }).click();
+    const panel = page.locator('app-link-code-panel');
+    await expect(panel.getByRole('heading', { level: 2 })).toHaveText('Código para revincular «Portátil»');
+    const relinked = await redeemLinkCode((await panel.getByTestId('link-code').textContent())!.trim(), 'Portátil', 'linux');
+    expect(relinked.device_id).toBe(lost.device_id);
+    await page.getByRole('button', { name: 'Actualizar la lista' }).click();
+    await expect(laptop.getByTestId('device-status')).toHaveText('Activo');
+    await expect(page.getByTestId('device-row')).toHaveCount(3);
   });
 
   test('revocar con confirmación', async ({ page }) => {

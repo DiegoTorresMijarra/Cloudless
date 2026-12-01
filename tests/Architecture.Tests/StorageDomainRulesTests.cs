@@ -47,4 +47,20 @@ public class StorageDomainRulesTests
         Assert.Empty(doc.Descendants("ProjectReference"));
         Assert.Empty(doc.Descendants("PackageReference"));
     }
+
+    [Fact]
+    public void Storage_Application_port_for_settings_does_not_depend_on_Options_or_ASP_NET_Core()
+    {
+        // Issue 0043: IStorageSettings is a port; IOptionsMonitor lives only in the Infrastructure adapter.
+        var application = Assembly.Load("DeviceCloud.Storage.Application");
+        var arch = new ArchLoader().LoadAssemblies(application).Build();
+        Assert.Contains(arch.Types, t => t.FullName == "DeviceCloud.Storage.Application.Settings.IStorageSettings");
+
+        var rule = Types().That().ResideInNamespaceMatching(@"^DeviceCloud\.Storage\.Application(\.|$)")
+            .Should().NotDependOnAnyTypesThat()
+            .ResideInNamespaceMatching(@"^(Microsoft\.Extensions\.Options|Microsoft\.AspNetCore|Microsoft\.EntityFrameworkCore)(\.|$)");
+
+        var failures = rule.Evaluate(arch).Where(r => !r.Passed).Select(r => r.Description).ToArray();
+        Assert.True(failures.Length == 0, string.Join(Environment.NewLine, failures));
+    }
 }

@@ -5,6 +5,7 @@ using DeviceCloud.Host.Identity;
 using DeviceCloud.Host.Network;
 using DeviceCloud.Host.Observability;
 using DeviceCloud.Host.Pwa;
+using DeviceCloud.Host.Storage;
 
 // Command-line mode (issue 0040): `dotnet DeviceCloud.Host.dll identity recover --user <nombre>` runs one command and exits;
 // the server below never starts.
@@ -26,6 +27,7 @@ catch (DataProtectionCertificateException e)
 }
 
 builder.AddAuditModule();
+builder.AddStorageModule();
 
 var app = builder.Build();
 app.UseDeviceCloudForwardedHeaders(); // first: everything after sees the real client address

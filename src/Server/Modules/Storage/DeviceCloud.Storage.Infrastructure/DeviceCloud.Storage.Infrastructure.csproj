@@ -4,6 +4,10 @@
     <AssemblyName>DeviceCloud.Storage.Infrastructure</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Options and DependencyInjection come with the shared framework: no new NuGet package (issue 0043). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
     <ProjectReference Include="../DeviceCloud.Storage.Domain/DeviceCloud.Storage.Domain.csproj" />
   </ItemGroup>

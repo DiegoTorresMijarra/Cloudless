@@ -344,7 +344,7 @@ public abstract class IBlobStoreContractTests : IAsyncLifetime
         var hash = content.Hash;
         using var cts = new CancellationTokenSource();
 
-        await using (var source = new CancelAfterStream(content.Open(), 20L * 1024 * 1024, cts))
+        await using (var source = new CancelAfterStream(content.Open(), 25L * 1024 * 1024, cts))
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.PutAsync(hash, source, content.Size, cts.Token));
 
         Assert.False(await Store.ExistsAsync(hash, Ct));
@@ -429,7 +429,7 @@ public abstract class IBlobStoreContractTests : IAsyncLifetime
         Assert.Equal(known.Count, (await ListAllAsync()).Distinct().Count());
     }
 
-    private sealed class CancelAfterStream(Stream inner, long afterBytes, CancellationTokenSource cts) : DelegatingReadStream(inner)
+    internal sealed class CancelAfterStream(Stream inner, long afterBytes, CancellationTokenSource cts) : DelegatingReadStream(inner)
     {
         private long _read;
 
@@ -463,7 +463,7 @@ public abstract class IBlobStoreContractTests : IAsyncLifetime
         }
     }
 
-    private abstract class DelegatingReadStream(Stream inner) : Stream
+    internal abstract class DelegatingReadStream(Stream inner) : Stream
     {
         protected Stream Inner { get; } = inner;
         public override bool CanRead => true;

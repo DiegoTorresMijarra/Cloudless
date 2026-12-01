@@ -45,6 +45,7 @@ internal sealed class OidcTestHost : IAsyncDisposable
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", connectionString);
+            b.UseTemporaryBlobRoot();
             b.UseDataProtectionCertificate(certificatePath);
             for (var i = 0; i < publicUrls.Length; i++)
                 b.UseSetting($"Identity:PublicUrls:{i}", publicUrls[i]);

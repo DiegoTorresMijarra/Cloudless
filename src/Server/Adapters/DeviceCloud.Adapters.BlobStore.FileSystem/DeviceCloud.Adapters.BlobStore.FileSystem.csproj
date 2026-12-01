@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>DeviceCloud.Adapters.BlobStore.FileSystem</RootNamespace>
     <AssemblyName>DeviceCloud.Adapters.BlobStore.FileSystem</AssemblyName>
   </PropertyGroup>

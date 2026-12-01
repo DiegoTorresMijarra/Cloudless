@@ -285,6 +285,7 @@ public sealed class RecoveryCommandTests(IdentityDatabaseFixture fixture) : ICla
             info.ArgumentList.Add(arg);
         info.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         info.Environment["ConnectionStrings__DeviceCloud"] = connectionString;
+        info.Environment["Storage__BlobStore__FileSystem__RootPath"] = TemporaryBlobRoot.NewPath();
         info.Environment["Identity__PublicUrls__0"] = PublicUrls[0];
         info.Environment["Identity__PublicUrls__1"] = PublicUrls[1];
         // No DataProtection__CertificatePath: the command does not need the installation certificate.

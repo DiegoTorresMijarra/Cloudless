@@ -90,6 +90,9 @@ services:
       BlobStore__S3__SecretKey: ${BLOBSTORE_SECRET_KEY:?set BLOBSTORE_SECRET_KEY in deploy/.env}
       Upload__StagingPath: ${UPLOAD_STAGING_PATH:-/var/lib/devicecloud/staging}
       Storage__DataPath: /var/lib/devicecloud/data
+      # Blob store (issue 0046): FileSystem inside the existing data volume (the container is read-only; the default /data/blobs is not writable).
+      Storage__BlobStore__Provider: FileSystem
+      Storage__BlobStore__FileSystem__RootPath: /var/lib/devicecloud/data/blobs
       # Identity (issue 0019): absolute public URL of the installation; the first entry is the canonical one (ADR-0018).
       Identity__PublicUrls__0: ${PUBLIC_URL:-http://localhost:8080}
       Network__ForwardedHeaders__Enabled: ${NETWORK_FORWARDED_HEADERS_ENABLED:-false}

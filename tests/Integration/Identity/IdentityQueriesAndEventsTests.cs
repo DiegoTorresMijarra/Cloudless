@@ -136,6 +136,7 @@ public sealed class IdentityQueriesAndEventsTests(IdentityDatabaseFixture fixtur
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", NewDatabaseAsync().GetAwaiter().GetResult());
+            b.UseTemporaryBlobRoot();
             b.UseDataProtectionCertificate();
             b.UseSetting("Identity:PublicUrls:0", "https://nube.example.org");
             b.UseSetting("Identity:Argon2:MemoryKiB", "19456");

@@ -56,6 +56,13 @@ public static class DeviceEndpoints
             return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode);
         }).RequireInteractiveSession("device.revoke");
 
+        // Q69, issue 0135: only the owner; the use case answers device_not_found to anyone else.
+        routes.MapPost("/api/devices/{id:guid}/force-relink", async (Guid id, ICurrentPrincipalAccessor accessor, ForceDeviceRelink useCase, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, http.Connection.RemoteIpAddress?.ToString(), ct);
+            return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode);
+        }).RequireInteractiveSession("device.force_relink");
+
         return routes;
     }
 }

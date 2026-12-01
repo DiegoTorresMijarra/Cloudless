@@ -121,6 +121,14 @@ jobs:
           global-json-file: global.json
       - name: Integration tests (Testcontainers, runner socket)
         run: dotnet test tests/Integration -c Release --logger "trx;LogFileName=integration.trx"
+      # The image smoke test builds the server image with the PWA (node:22-bookworm, node_modules, Angular build):
+      # free that space before the S3 engines run, or SeaweedFS has no writable volumes and answers "internal error".
+      - name: Free the disk used by the image build
+        run: |
+          df -h /
+          docker builder prune -af
+          docker image prune -af
+          df -h /
       - name: Contract tests (IBlobStore with FileSystem, SeaweedFS and RustFS via Testcontainers, runner socket)
         run: dotnet test tests/Contracts -c Release --logger "trx;LogFileName=contracts.trx"
       - uses: actions/upload-artifact@v4

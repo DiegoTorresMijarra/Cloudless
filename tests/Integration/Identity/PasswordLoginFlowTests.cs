@@ -612,4 +612,20 @@ public sealed class PasswordLoginFlowTests(IdentityDatabaseFixture fixture) : IC
         var authorizations = check.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictAuthorizationManager>();
         Assert.Equal(0, await authorizations.CountAsync()); // no Session was created
     }
+
+    // Revisión final de E1 (hallazgo 5): la PWA usa GET; POST no se admite (evita el login CSRF por formulario).
+    [Fact]
+    public async Task Authorize_does_not_accept_POST()
+    {
+        await using var host = await StartAsync();
+        await SeedAsync(host, "diego");
+        using var browser = host.Browser();
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(browser, "diego", Password)).StatusCode);
+        var query = System.Web.HttpUtility.ParseQueryString(new Uri("https://x" + AuthorizePath(Pkce.New())).Query);
+        var form = query.AllKeys.ToDictionary(k => k!, k => query[k]!);
+
+        var response = await browser.PostAsync("/connect/authorize", new FormUrlEncodedContent(form));
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
+    }
 }

@@ -26,7 +26,8 @@ internal static class OidcEndpoints
 {
     public static void Map(IEndpointRouteBuilder endpoints, string? tokenRateLimitPolicy)
     {
-        endpoints.MapMethods("/connect/authorize", ["GET", "POST"], Authorize);
+        // GET only: the PWA navigates to it. A POST (a cross-site form carrying the login cookie) is 405 (final review of E1).
+        endpoints.MapGet("/connect/authorize", Authorize);
         var token = endpoints.MapPost("/connect/token", Token);
         if (tokenRateLimitPolicy is not null)
             token.RequireRateLimiting(tokenRateLimitPolicy);
@@ -208,10 +209,7 @@ internal static class OidcEndpoints
     /// </summary>
     private static IResult LoginRedirect(HttpContext http)
     {
-        var query = http.Request.HasFormContentType
-            ? QueryString.Create(http.Request.Form.SelectMany(p => p.Value.Select(v => KeyValuePair.Create(p.Key, v))))
-            : http.Request.QueryString;
-        var original = http.Request.PathBase + "/connect/authorize" + query;
+        var original = http.Request.PathBase + "/connect/authorize" + http.Request.QueryString;
         return Results.Redirect($"{IdentityAuthentication.LoginPagePath}?{IdentityAuthentication.LoginRequestParameter}={Uri.EscapeDataString(original)}");
     }
 

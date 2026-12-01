@@ -63,14 +63,21 @@ internal static class InvitationTokens
 /// <summary>Issues an Invitation for a user and builds its link from the canonical public URL; the previous valid one is invalidated by the repository.</summary>
 public sealed class InvitationIssuer(IInvitationRepository invitations, IIdentitySettings settings, TimeProvider clock)
 {
-    public async Task<InvitationLink> IssueAsync(User target, InvitationPurpose purpose, UserId createdBy, CancellationToken ct)
+    public Task<InvitationLink> IssueAsync(User target, InvitationPurpose purpose, UserId createdBy, CancellationToken ct) =>
+        IssueAsync(target, purpose, createdBy, settings.Current.CanonicalPublicUrl, ct);
+
+    /// <summary>
+    /// Same, but the link uses <paramref name="publicUrl"/>; the caller has already checked that it is one of
+    /// <c>Identity:PublicUrls</c> (issue 0040: <c>identity recover --public-url</c>).
+    /// </summary>
+    public async Task<InvitationLink> IssueAsync(User target, InvitationPurpose purpose, UserId? createdBy, string publicUrl, CancellationToken ct)
     {
         var current = settings.Current;
         var token = InvitationTokens.Generate();
         var hash = InvitationTokens.Hash(token)!.Value;
         var invitation = Invitation.Issue(InvitationId.New(), target.Id, purpose, hash, createdBy, clock.GetUtcNow(), current.InvitationLifetime);
         await invitations.AddAsync(invitation, ct);
-        return new InvitationLink($"{current.CanonicalPublicUrl}/invitation#{token}", invitation.ExpiresAt);
+        return new InvitationLink($"{publicUrl.TrimEnd('/')}/invitation#{token}", invitation.ExpiresAt);
     }
 }
 

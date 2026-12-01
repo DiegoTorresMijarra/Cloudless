@@ -10,7 +10,8 @@ public sealed class Invitation
     public InvitationPurpose Purpose { get; private set; }
     public SecretHash TokenHash { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
-    public UserId CreatedByUserId { get; private set; }
+    /// <summary>Who issued it; null for the out-of-band recovery of issue 0040 (identity.md: IssuedByUserId null).</summary>
+    public UserId? CreatedByUserId { get; private set; }
     public DateTimeOffset ExpiresAt { get; private set; }
     public DateTimeOffset? ConsumedAt { get; private set; }
     public DateTimeOffset? InvalidatedAt { get; private set; }
@@ -18,7 +19,7 @@ public sealed class Invitation
     private Invitation() { }
 
     public static Invitation Issue(InvitationId id, UserId userId, InvitationPurpose purpose, SecretHash tokenHash,
-        UserId createdBy, DateTimeOffset now, TimeSpan lifetime)
+        UserId? createdBy, DateTimeOffset now, TimeSpan lifetime)
     {
         if (lifetime <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(lifetime));
         return new Invitation

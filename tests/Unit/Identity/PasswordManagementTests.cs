@@ -136,7 +136,7 @@ public sealed class PasswordManagementTests
     private ChangeOwnPassword Change() => new(_users, new PasswordPolicyValidator(new NoCommon()), _hasher, _provider, new FakeSettings(), _audit, _clock);
     private InvitationIssuer Issuer() => new(_invitations, new FakeSettings(), _clock);
     private IssuePasswordReset Reset() => new(_users, Issuer(), _audit, _clock);
-    private UnlockUser Unlock() => new(_users, _audit, _clock);
+    private UnlockUser Unlock() => new(_users, new AccountUnlock(_users), _audit, _clock);
     private AcceptInvitation Accept() => new(_invitations, _users, new PasswordPolicyValidator(new NoCommon()), _hasher, _provider, _audit, _clock);
 
     private static string TokenOf(InvitationLink link) => link.Url[(link.Url.IndexOf('#') + 1)..];

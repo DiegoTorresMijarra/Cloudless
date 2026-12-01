@@ -45,6 +45,8 @@ public static class IdentityErrorCodes
     public const string ConcurrentUpdate = "concurrent_update";
     public const string InvalidCurrentPassword = "invalid_current_password";
     public const string SessionRevocationFailed = "session_revocation_failed";
+    public const string UserNotSuperadmin = "user_not_superadmin";
+    public const string PublicUrlNotConfigured = "public_url_not_configured";
 }
 
 /// <summary>A violated domain rule, identified by one of <see cref="IdentityErrorCodes"/>.</summary>

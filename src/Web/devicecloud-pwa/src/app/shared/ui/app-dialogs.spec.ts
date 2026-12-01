@@ -1,7 +1,7 @@
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { settle, text } from '../../form-testing';
-import { ConfirmDialog, OneTimeLinkDialog } from './admin-dialogs';
+import { settle, text } from '../../features/form-testing';
+import { ConfirmDialog, OneTimeLinkDialog } from './app-dialogs';
 
 const link = {
   title: 'Usuario creado',
@@ -53,7 +53,7 @@ describe('OneTimeLinkDialog', () => {
     writeText.mockRejectedValueOnce(new Error('denied'));
     button('Copiar el enlace')!.click();
     await settle(fixture);
-    expect(text(fixture, '[role="status"]')).toBe('No se ha podido copiar. Selecciona el enlace y cópialo a mano.');
+    expect(text(fixture, '[role="status"]')).toBe('No se ha podido copiar. Selecciona el texto y cópialo a mano.');
   });
 
   it('closes', () => {

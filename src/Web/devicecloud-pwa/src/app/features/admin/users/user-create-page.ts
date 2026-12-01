@@ -8,7 +8,7 @@ import { UserMessage, describeError } from '../../../core/http/error-messages';
 import { Role } from '../../../shared/api/identity-api';
 import { UserAdminApi } from '../../../shared/api/user-admin-api';
 import { FormError } from '../../../shared/ui/form-error';
-import { AdminDialogs } from './admin-dialogs';
+import { AppDialogs } from '../../../shared/ui/app-dialogs';
 import { ROLE_LABELS, assignableRoles } from './user-admin-rules';
 
 /**
@@ -50,7 +50,7 @@ import { ROLE_LABELS, assignableRoles } from './user-admin-rules';
 export class UserCreatePage {
   private readonly api = inject(UserAdminApi);
   private readonly auth = inject(AuthService);
-  private readonly dialogs = inject(AdminDialogs);
+  private readonly dialogs = inject(AppDialogs);
   private readonly router = inject(Router);
 
   protected readonly roleLabels = ROLE_LABELS;

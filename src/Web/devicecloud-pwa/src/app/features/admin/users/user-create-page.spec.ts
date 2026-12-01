@@ -7,7 +7,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { AuthService } from '../../../core/auth/auth.service';
 import { Me } from '../../../shared/api/identity-api';
 import { settle, submit, text, type } from '../../form-testing';
-import { AdminDialogs } from './admin-dialogs';
+import { AppDialogs } from '../../../shared/ui/app-dialogs';
 import { UserCreatePage } from './user-create-page';
 
 const superadmin: Me = { id: 's1', userName: 'root', displayName: 'Root', role: 'superadmin', principalType: 'user' };
@@ -31,7 +31,7 @@ describe('UserCreatePage (/admin/users/new)', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: { user } },
-        { provide: AdminDialogs, useValue: dialogs },
+        { provide: AppDialogs, useValue: dialogs },
       ],
     });
     backend = TestBed.inject(HttpTestingController);

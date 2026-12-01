@@ -28,6 +28,11 @@ describe('Shell', () => {
     expect(text(fixture, '[data-testid="user-display-name"]')).toBe('Ana Pérez');
   });
 
+  it('links to the own Devices and Tokens (issue 0037)', () => {
+    const links = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('nav a')).map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
+    expect(links).toEqual(expect.arrayContaining([['Dispositivos', '/devices'], ['Tokens', '/tokens']]));
+  });
+
   it('hides the admin menu from a user', () => {
     expect(nav()).not.toContain('Administración');
   });

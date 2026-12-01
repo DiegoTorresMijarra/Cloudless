@@ -75,6 +75,20 @@ Reglas **(decisión local)**, comprobadas por un test de la PWA (0152) que recor
 
 ### 2.4 Autenticación y llamadas a la API
 - Armazón de 0035: Authorization Code + PKCE, **access token solo en memoria**, refresh rotatorio coordinado entre pestañas con Web Locks, interceptor que añade el *bearer* y reintenta una vez tras refrescar.
+- **Implementación de 0035** (`src/app/core/auth`):
+  - `angular-auth-oidc-client` hace la petición de autorización y el canje del código en `/auth/callback`. Todos los *endpoints* OIDC se fijan al origen que sirve la PWA, diga lo que diga el documento de descubrimiento: la CSP solo admite `connect-src 'self'`.
+  - El refresco (`grant_type=refresh_token`) lo envía `AuthService` a `/connect/token`, no la biblioteca. La biblioteca solo entrega el refresh token si tiene un access token, y tras recargar la página ya no lo tiene **(decisión local)**.
+  - **Almacenamiento** (`DeviceCloudSecurityStorage`):
+    - El access token y su caducidad están en memoria.
+    - El estado PKCE en curso va en `sessionStorage` de la pestaña.
+    - El refresh token, el id token y el descubrimiento van en `localStorage`, clave `dc.auth.dc`.
+  - **Entre pestañas** (`BroadcastChannel` `dc-auth`):
+    - Una pestaña nueva pide el access token a las demás antes de refrescar.
+    - Cada token nuevo se comparte con el resto de pestañas.
+    - El cierre de sesión llega a todas.
+  - **Refresco coordinado** (Web Lock `dc-auth-refresh`): dentro del candado, si otra pestaña ya rotó el refresh token, se espera su access token en lugar de canjear otra vez (`RefreshReuseLeeway` = 0).
+    - Antes de canjear, la pestaña pide su access token a las demás y espera 150 ms. Chromium propaga `localStorage` entre los procesos de las pestañas de forma asíncrona: la pestaña que toma el candado justo después de otra aún puede leer el refresh token ya rotado. Canjearlo revocaría la sesión **(decisión local, detectada en E2E)**.
+  - El access token se renueva 30 s antes de caducar. Ante un `401`, se refresca una vez y se repite la petición; si falla otra vez, se vuelve a `/login` y se recuerda la ruta.
 - **Sin cookies de sesión para la API**: todas las llamadas llevan `Authorization`. Por eso no hace falta protección CSRF en la API (la cookie `__Host-dc.auth` de E1 es solo del flujo de autorización y ya exige *antiforgery*).
 - Contenido que el navegador carga por URL (vídeo, audio, PDF, descargas, ZIP): **tickets de descarga** ([storage.md §12.4](storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga), Q88). Miniaturas: con `Authorization` y como objeto local (`URL.createObjectURL` solo de respuestas `image/webp` del endpoint de miniaturas, que se revocan al salir de la carpeta).
 - Reintentos automáticos solo para lecturas idempotentes ante `503` (con `Retry-After`) y errores de red: hasta 3 con espera creciente **(decisión local)**. Las mutaciones no se reintentan solas salvo la subida tus, que es idempotente por diseño.

@@ -5,15 +5,32 @@ export interface LockManagerLike {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;
 }
 
-/** Mutex within one tab; used when the browser lacks Web Locks and in tests to stand for several tabs. */
+/** Runs the callback directly: within one tab the coordinator already shares the refresh in flight. */
 export class InProcessLockManager implements LockManagerLike {
   request<T>(_name: string, callback: () => Promise<T>): Promise<T> {
     return callback();
   }
 }
 
-/** Stub: implemented after its tests. */
+/** Web Locks when the browser has them (every supported browser); otherwise one tab at a time is not guaranteed. */
+export function browserLocks(): LockManagerLike {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (!locks) return new InProcessLockManager();
+  return { request: (name, callback) => locks.request(name, { mode: 'exclusive' }, callback) };
+}
+
+const LOCK_NAME = 'dc-auth-refresh';
+
+/**
+ * Redeems the refresh token at most once across every tab (pwa.md section 4; `RefreshReuseLeeway` = 0 for Pwa
+ * Sessions, so a second redemption of the same token would revoke the Session):
+ * - calls of the same tab share the refresh in flight;
+ * - tabs queue on a Web Lock; inside it, a tab that finds a token renewed by another tab uses it instead of
+ *   redeeming the rotated refresh token again.
+ */
 export class RefreshCoordinator {
+  private inFlight: Promise<boolean> | null = null;
+
   constructor(
     private readonly state: RefreshState,
     private readonly locks: LockManagerLike,
@@ -22,6 +39,27 @@ export class RefreshCoordinator {
   ) {}
 
   refresh(): Promise<boolean> {
-    return this.performRefresh();
+    this.inFlight ??= this.run().finally(() => (this.inFlight = null));
+    return this.inFlight;
+  }
+
+  private async run(): Promise<boolean> {
+    const accessBefore = this.state.accessToken()?.value ?? null;
+    const refreshBefore = this.state.refreshToken();
+    try {
+      return await this.locks.request(LOCK_NAME, async () => {
+        const current = this.state.accessToken();
+        if (current && current.value !== accessBefore && current.expiresAt > Date.now()) return true;
+
+        const refreshToken = this.state.refreshToken();
+        if (!refreshToken) return false;
+        if (refreshToken !== refreshBefore && (await this.state.waitForAccessToken(accessBefore, this.waitForOtherTabMs))) {
+          return true;
+        }
+        return await this.performRefresh();
+      });
+    } catch {
+      return false;
+    }
   }
 }

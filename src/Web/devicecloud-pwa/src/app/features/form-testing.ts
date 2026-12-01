@@ -14,8 +14,14 @@ export function submit(fixture: ComponentFixture<unknown>): void {
   form.dispatchEvent(new Event('submit'));
 }
 
+/** Visible text of the first match, with one space between text nodes (like the separate lines a user reads). */
 export function text(fixture: ComponentFixture<unknown>, selector: string): string | null {
-  return (fixture.nativeElement as HTMLElement).querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+  const element = (fixture.nativeElement as HTMLElement).querySelector(selector);
+  if (!element) return null;
+  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const parts: string[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) parts.push(node.textContent ?? '');
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
 
 export const settle = async (fixture: ComponentFixture<unknown>): Promise<void> => {

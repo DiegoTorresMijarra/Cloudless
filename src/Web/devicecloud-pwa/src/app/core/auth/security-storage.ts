@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { AbstractSecurityStorage } from 'angular-auth-oidc-client';
-import { AuthTabChannel, createBroadcastTabChannel } from './tab-channel';
+import { AuthTabChannel, AuthTabMessage, createBroadcastTabChannel } from './tab-channel';
 
 /** `configId` of the only OIDC configuration of the PWA. */
 export const AUTH_CONFIG_ID = 'dc';
@@ -19,47 +19,212 @@ export interface RefreshState {
   waitForAccessToken(previous: string | null, timeoutMs: number): Promise<boolean>;
 }
 
+/** Keys of the library that live only in the memory of the tab (pwa.md section 4: the access token never persists). */
+const MEMORY_KEYS = new Set(['authzData', 'access_token_expires_at', 'storageSilentRenewRunning']);
+
+/** Keys of an authorization request in progress: per tab, so that two tabs can sign in at once. */
+const TAB_KEYS = new Set([
+  'codeVerifier',
+  'authStateControl',
+  'authNonce',
+  'storageCodeFlowInProgress',
+  'storageCustomParamsAuthRequest',
+  'session_state',
+]);
+
+type Blob = Record<string, unknown>;
+
 /**
- * Storage of angular-auth-oidc-client (pwa.md section 4). Stub: implemented after its tests.
+ * Storage of angular-auth-oidc-client (pwa.md section 4). The library keeps one JSON object per configuration; this
+ * class splits it:
+ * - the access token (`authzData`, `authnResult.access_token`) and its expiry stay in memory;
+ * - the PKCE request in progress stays in `sessionStorage` of the tab;
+ * - the rest (refresh token, id token, discovery, user data) goes to `localStorage`, shared by every tab.
+ * A new access token is handed to the other tabs over a `BroadcastChannel`, as is the sign out.
  */
 @Injectable({
   providedIn: 'root',
   useFactory: () => new DeviceCloudSecurityStorage(window.localStorage, window.sessionStorage, createBroadcastTabChannel()),
 })
 export class DeviceCloudSecurityStorage implements AbstractSecurityStorage, RefreshState {
+  private memory = new Map<string, Blob>();
+  private readonly tokenWaiters = new Set<() => void>();
+  private readonly signOutListeners: (() => void)[] = [];
+
   constructor(
     private readonly local: Storage,
     private readonly session: Storage,
     private readonly channel: AuthTabChannel,
-  ) {}
-
-  read(_key: string): string | null {
-    return null;
+  ) {
+    channel.subscribe((message) => this.onMessage(message));
   }
 
-  write(_key: string, _value: string): void {}
+  read(key: string): string | null {
+    const shared = parse(this.local.getItem(storageKey(key)));
+    const tab = parse(this.session.getItem(storageKey(key)));
+    const memory = this.memory.get(key);
+    if (!shared && !tab && !memory) return null;
+    const blob: Blob = { ...shared, ...tab };
+    if (memory) {
+      const { accessToken, ...rest } = memory;
+      Object.assign(blob, rest);
+      if (typeof accessToken === 'string' && isObject(blob['authnResult'])) {
+        blob['authnResult'] = { ...blob['authnResult'], access_token: accessToken };
+      }
+    }
+    return JSON.stringify(blob);
+  }
 
-  remove(_key: string): void {}
+  write(key: string, value: string): void {
+    const blob = parse(value) ?? {};
+    const shared: Blob = {};
+    const tab: Blob = {};
+    const memory: Blob = {};
+    for (const [name, item] of Object.entries(blob)) {
+      if (MEMORY_KEYS.has(name)) memory[name] = item;
+      else if (TAB_KEYS.has(name)) tab[name] = item;
+      else if (name === 'authnResult' && isObject(item)) {
+        const { access_token, ...rest } = item;
+        if (typeof access_token === 'string') memory['accessToken'] = access_token;
+        shared[name] = rest;
+      } else shared[name] = item;
+    }
+    const previous = this.accessTokenOf(key);
+    this.store(this.local, key, shared);
+    this.store(this.session, key, tab);
+    if (Object.keys(memory).length > 0) this.memory.set(key, memory);
+    else this.memory.delete(key);
 
-  clear(): void {}
+    const token = this.accessTokenOf(key);
+    // The library writes the token and then its expiry: both changes are announced.
+    const changed = token !== null && (token.value !== previous?.value || token.expiresAt !== previous?.expiresAt);
+    if (token && changed && key === AUTH_CONFIG_ID) {
+      this.channel.post({ type: 'token', accessToken: token.value, expiresAt: token.expiresAt });
+      this.notifyWaiters();
+    }
+  }
+
+  remove(key: string): void {
+    this.local.removeItem(storageKey(key));
+    this.session.removeItem(storageKey(key));
+    this.memory.delete(key);
+  }
+
+  clear(): void {
+    this.remove(AUTH_CONFIG_ID);
+  }
 
   accessToken(): MemoryAccessToken | null {
-    return null;
+    return this.accessTokenOf(AUTH_CONFIG_ID);
   }
 
   refreshToken(): string | null {
+    const result = parse(this.local.getItem(storageKey(AUTH_CONFIG_ID)))?.['authnResult'];
+    return isObject(result) && typeof result['refresh_token'] === 'string' ? result['refresh_token'] : null;
+  }
+
+  waitForAccessToken(previous: string | null, timeoutMs: number): Promise<boolean> {
+    const arrived = () => {
+      const current = this.accessToken();
+      return current !== null && current.value !== previous && current.expiresAt > Date.now();
+    };
+    if (arrived()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const check = () => {
+        if (!arrived()) return;
+        done(true);
+      };
+      const timer = setTimeout(() => done(false), timeoutMs);
+      const done = (result: boolean) => {
+        clearTimeout(timer);
+        this.tokenWaiters.delete(check);
+        resolve(result);
+      };
+      this.tokenWaiters.add(check);
+    });
+  }
+
+  /** Asks the other tabs for their access token; true if one arrives before the timeout. */
+  requestTokenFromOtherTabs(timeoutMs: number): Promise<boolean> {
+    const waiting = this.waitForAccessToken(this.accessToken()?.value ?? null, timeoutMs);
+    this.channel.post({ type: 'token-request' });
+    return waiting;
+  }
+
+  /** Tells the other tabs that the Session is over; they drop their access token. */
+  announceSignOut(): void {
+    this.channel.post({ type: 'signed-out' });
+  }
+
+  onSignedOut(listener: () => void): void {
+    this.signOutListeners.push(listener);
+  }
+
+  private onMessage(message: AuthTabMessage): void {
+    switch (message.type) {
+      case 'token':
+        this.adopt(message.accessToken, message.expiresAt);
+        break;
+      case 'token-request': {
+        const token = this.accessToken();
+        if (token && token.expiresAt > Date.now()) {
+          this.channel.post({ type: 'token', accessToken: token.value, expiresAt: token.expiresAt });
+        }
+        break;
+      }
+      case 'signed-out':
+        this.memory.delete(AUTH_CONFIG_ID);
+        this.session.removeItem(storageKey(AUTH_CONFIG_ID));
+        for (const listener of this.signOutListeners) listener();
+        break;
+    }
+  }
+
+  private adopt(accessToken: string, expiresAt: number): void {
+    if (expiresAt <= Date.now()) return;
+    const current = this.accessToken();
+    if (current && current.expiresAt >= expiresAt) return;
+    this.memory.set(AUTH_CONFIG_ID, {
+      ...this.memory.get(AUTH_CONFIG_ID),
+      authzData: accessToken,
+      access_token_expires_at: expiresAt,
+      accessToken,
+    });
+    this.notifyWaiters();
+  }
+
+  private accessTokenOf(key: string): MemoryAccessToken | null {
+    const memory = this.memory.get(key);
+    const value = memory?.['authzData'];
+    const expiresAt = memory?.['access_token_expires_at'];
+    if (typeof value !== 'string' || value === '') return null;
+    return { value, expiresAt: typeof expiresAt === 'number' ? expiresAt : Number(expiresAt) || 0 };
+  }
+
+  private notifyWaiters(): void {
+    for (const waiter of [...this.tokenWaiters]) waiter();
+  }
+
+  private store(storage: Storage, key: string, blob: Blob): void {
+    if (Object.keys(blob).length === 0) storage.removeItem(storageKey(key));
+    else storage.setItem(storageKey(key), JSON.stringify(blob));
+  }
+}
+
+function storageKey(configId: string): string {
+  return `dc.auth.${configId}`;
+}
+
+function parse(value: string | null): Blob | null {
+  if (!value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return isObject(parsed) ? parsed : null;
+  } catch {
     return null;
   }
+}
 
-  waitForAccessToken(_previous: string | null, _timeoutMs: number): Promise<boolean> {
-    return Promise.resolve(false);
-  }
-
-  requestTokenFromOtherTabs(_timeoutMs: number): Promise<boolean> {
-    return Promise.resolve(false);
-  }
-
-  announceSignOut(): void {}
-
-  onSignedOut(_listener: () => void): void {}
+function isObject(value: unknown): value is Blob {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

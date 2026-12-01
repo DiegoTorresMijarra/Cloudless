@@ -1,0 +1,57 @@
+import { EnvironmentProviders, Provider, isDevMode } from '@angular/core';
+import { AbstractSecurityStorage, LogLevel, OpenIdConfiguration, provideAuth } from 'angular-auth-oidc-client';
+import { AUTH_CONFIG_ID, DeviceCloudSecurityStorage } from './security-storage';
+
+/** First-party public client of the PWA (docs/modules/identity.md, `FirstPartyClients`). */
+export const PWA_CLIENT_ID = 'devicecloud-pwa';
+
+/**
+ * OIDC configuration (pwa.md section 4). The authority is the origin that served the PWA. Every endpoint is fixed to
+ * that origin, whatever the discovery document says: the issuer is the first PublicUrl and may be another host, but
+ * the CSP only allows `connect-src 'self'`.
+ */
+export function oidcConfiguration(origin: string): OpenIdConfiguration {
+  return {
+    configId: AUTH_CONFIG_ID,
+    authority: origin,
+    authWellknownEndpointUrl: `${origin}/.well-known/openid-configuration`,
+    authWellknownEndpoints: {
+      authorizationEndpoint: `${origin}/connect/authorize`,
+      tokenEndpoint: `${origin}/connect/token`,
+      revocationEndpoint: `${origin}/connect/revoke`,
+      userInfoEndpoint: `${origin}/connect/userinfo`,
+      jwksUri: `${origin}/.well-known/jwks`,
+    },
+    strictIssuerValidationOnWellKnownRetrievalOff: true,
+    redirectUrl: `${origin}/auth/callback`,
+    postLogoutRedirectUri: `${origin}/login`,
+    checkRedirectUrlWhenCheckingIfIsCallback: true,
+    clientId: PWA_CLIENT_ID,
+    scope: 'openid profile offline_access dc.api',
+    responseType: 'code',
+    useRefreshToken: true,
+    // The refresh is driven by AuthService and the RefreshCoordinator (Web Locks), never by the library on its own.
+    silentRenew: false,
+    useRefreshTokenLock: false,
+    triggerRefreshWhenIdTokenExpired: false,
+    ignoreNonceAfterRefresh: true,
+    renewTimeBeforeTokenExpiresInSeconds: 30,
+    autoUserInfo: false,
+    // AuthCallbackPage navigates to the remembered route itself.
+    triggerAuthorizationResultEvent: true,
+    postLoginRoute: '/',
+    unauthorizedRoute: '/login',
+    forbiddenRoute: '/',
+    // The library adds `ngsw-bypass` to its requests so the service worker never answers them.
+    ngswBypass: true,
+    logLevel: isDevMode() ? LogLevel.Warn : LogLevel.None,
+  };
+}
+
+export function provideDeviceCloudAuth(origin = window.location.origin): (Provider | EnvironmentProviders)[] {
+  return [
+    provideAuth({ config: oidcConfiguration(origin) }),
+    // After provideAuth, so that it replaces the default sessionStorage.
+    { provide: AbstractSecurityStorage, useExisting: DeviceCloudSecurityStorage },
+  ];
+}

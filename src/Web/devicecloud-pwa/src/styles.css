@@ -5,4 +5,67 @@
   :root {
     color-scheme: light dark;
   }
+
+  body {
+    @apply bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100;
+  }
+
+  h1 {
+    @apply text-2xl font-semibold;
+  }
+
+  h2 {
+    @apply text-lg font-semibold;
+  }
+
+  a {
+    @apply text-blue-700 underline underline-offset-2 dark:text-blue-300;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-blue-600 dark:outline-blue-300;
+  }
+}
+
+/* Provisional building blocks of the identity pages, replaced by the design system of issue 0152. */
+@layer components {
+  .dc-card {
+    @apply rounded-lg border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-800 dark:bg-gray-900;
+  }
+
+  .dc-field {
+    @apply flex flex-col gap-1;
+  }
+
+  .dc-label {
+    @apply text-sm font-medium;
+  }
+
+  .dc-hint {
+    @apply text-sm text-gray-600 dark:text-gray-300;
+  }
+
+  .dc-input {
+    @apply rounded-md border border-gray-500 bg-white px-3 py-2 text-base text-gray-900 dark:border-gray-400 dark:bg-gray-950 dark:text-gray-100;
+  }
+
+  .dc-button {
+    @apply inline-flex min-h-11 items-center justify-center rounded-md px-4 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .dc-button-primary {
+    @apply bg-blue-700 text-white hover:bg-blue-800 dark:bg-blue-300 dark:text-gray-950 dark:hover:bg-blue-200;
+  }
+
+  .dc-button-secondary {
+    @apply border border-gray-500 bg-transparent text-gray-900 hover:bg-gray-100 dark:border-gray-400 dark:text-gray-100 dark:hover:bg-gray-800;
+  }
+
+  .dc-alert {
+    @apply rounded-md border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200;
+  }
+
+  .dc-status {
+    @apply rounded-md border border-green-300 bg-green-50 px-3 py-2 text-green-900 dark:border-green-800 dark:bg-green-950 dark:text-green-100;
+  }
 }

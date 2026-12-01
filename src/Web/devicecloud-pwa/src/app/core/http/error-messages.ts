@@ -6,6 +6,49 @@ export interface UserMessage {
   readonly details: readonly string[];
 }
 
-export function describeError(_error: ApiError): UserMessage {
-  return { text: '', details: [] };
+/** Spanish messages per stable error `code` (docs/modules/identity.md section 5, pwa.md section 6). */
+const MESSAGES: Readonly<Record<string, string>> = {
+  installation_code_invalid: 'El código de instalación no es válido',
+  setup_already_completed: 'La instalación ya está configurada',
+  invalid_username: 'El nombre de usuario debe tener entre 3 y 64 caracteres: letras sin tildes, números, punto, guion o guion bajo',
+  invalid_display_name: 'El nombre visible no es válido',
+  invalid_credentials: 'Usuario o contraseña incorrectos',
+  invitation_invalid: 'El enlace no es válido o ha caducado',
+  invalid_current_password: 'La contraseña actual no es correcta',
+  password_policy_violation: 'La contraseña no cumple la política',
+  session_revocation_failed:
+    'La contraseña se cambió, pero no se pudieron cerrar tus demás sesiones. Ciérralas desde la lista de sesiones.',
+  session_not_found: 'Esa sesión ya no existe',
+  session_kind_not_allowed: 'Esta acción no está disponible para este tipo de sesión',
+  interactive_session_required: 'Esta acción no está disponible',
+  insufficient_role: 'No tienes permiso para hacer esto',
+  user_not_active: 'La cuenta no está activa',
+  concurrent_update: 'Otra persona ha cambiado estos datos. Vuelve a cargarlos e inténtalo de nuevo',
+};
+
+/** One line per `reasons` entry of `password_policy_violation`. */
+const PASSWORD_REASONS: Readonly<Record<string, string>> = {
+  too_short: 'Debe tener al menos 12 caracteres.',
+  too_long: 'Debe tener como mucho 128 caracteres.',
+  contains_control_characters: 'No puede contener caracteres de control.',
+  common_password: 'Es una contraseña demasiado común.',
+  contains_username: 'No puede contener tu nombre de usuario.',
+};
+
+export function describeError(error: ApiError): UserMessage {
+  if (error.status === 0) return { text: 'No se puede conectar con el servidor', details: [] };
+  if (error.status === 429 || error.code === 'rate_limited') {
+    const text =
+      error.retryAfterSeconds !== null
+        ? `Demasiados intentos. Vuelve a intentarlo dentro de ${error.retryAfterSeconds} segundos.`
+        : 'Demasiados intentos. Espera un momento y vuelve a intentarlo.';
+    return { text, details: [] };
+  }
+  const known = error.code !== null ? MESSAGES[error.code] : undefined;
+  if (known === undefined) return { text: `Algo ha fallado (${error.code ?? error.status})`, details: [] };
+  const details =
+    error.code === 'password_policy_violation'
+      ? error.reasons.map((reason) => PASSWORD_REASONS[reason] ?? `No cumple la regla «${reason}».`)
+      : [];
+  return { text: known, details };
 }

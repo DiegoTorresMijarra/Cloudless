@@ -22,11 +22,16 @@ public sealed record SetSpaceQuotaRequest(long? QuotaBytes);
 /// <summary>Body of <c>PUT /api/spaces/{id}/owner</c>.</summary>
 public sealed record ChangeSpaceOwnerRequest(Guid? OwnerUserId);
 
-public sealed record SpaceResponse(Guid Id, string Name, string Kind, Guid OwnerUserId, Guid RootNodeId, long? QuotaBytes, long UsedBytes, double? UsedPercent,
-    int TrashDays, VersioningDto Versioning, string State, DateTimeOffset CreatedAt)
+/// <summary>Usage of a Space against its quota (storage.md 9.1). <c>Percent</c> is capped at 100 and null without a quota.</summary>
+public sealed record SpaceUsageDto(long UsedBytes, long? QuotaBytes, double? Percent);
+
+/// <summary>A Space (storage.md 9.1). <c>QuotaBytes</c> and <c>UsedBytes</c> stay at the root for the list; <c>Usage</c> groups them for the detail.</summary>
+public sealed record SpaceResponse(Guid Id, string Name, string Kind, Guid OwnerUserId, Guid RootNodeId, long? QuotaBytes, long UsedBytes,
+    DateTimeOffset? OwnerInactiveSince, SpaceUsageDto Usage, int TrashDays, VersioningDto Versioning, string State, DateTimeOffset CreatedAt)
 {
     public static SpaceResponse From(SpaceView v) => new(v.Id, v.Name, v.Kind, v.OwnerUserId, v.RootNodeId, v.QuotaBytes, v.UsedBytes,
-        v.UsedPercent, v.TrashDays, new VersioningDto(v.Versioning.Enabled, v.Versioning.MaxVersions, v.Versioning.MaxAgeDays), v.State, v.CreatedAt);
+        v.OwnerInactiveSince, new SpaceUsageDto(v.UsedBytes, v.QuotaBytes, v.UsedPercent), v.TrashDays,
+        new VersioningDto(v.Versioning.Enabled, v.Versioning.MaxVersions, v.Versioning.MaxAgeDays), v.State, v.CreatedAt);
 }
 
 internal static class StorageProblemResults
@@ -72,9 +77,9 @@ public static class SpaceEndpoints
                 return Results.Created($"/api/spaces/{view.Id}", SpaceResponse.From(view));
             })).RequireCurrentPrincipal();
 
-        routes.MapGet("/api/spaces", (ICurrentPrincipalAccessor accessor, SpaceUseCases useCases, CancellationToken ct) =>
+        routes.MapGet("/api/spaces", (Guid? ownerUserId, bool? ownerInactive, ICurrentPrincipalAccessor accessor, SpaceUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
-                Results.Ok((await useCases.ListAsync(accessor.Current!, ct)).Select(SpaceResponse.From)))).RequireCurrentPrincipal();
+                Results.Ok((await useCases.ListAsync(accessor.Current!, ownerUserId, ownerInactive, Source(http), ct)).Select(SpaceResponse.From)))).RequireCurrentPrincipal();
 
         routes.MapGet("/api/spaces/{id:guid}", (Guid id, ICurrentPrincipalAccessor accessor, SpaceUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
@@ -82,16 +87,24 @@ public static class SpaceEndpoints
 
         routes.MapPatch("/api/spaces/{id:guid}", (Guid id, UpdateSpaceRequest request, ICurrentPrincipalAccessor accessor, SpaceUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
-                Results.Ok(SpaceResponse.From(await useCases.UpdateAsync(accessor.Current!, id, new UpdateSpaceCommand(request.Name, request.TrashDays), Source(http), ct)))))
-            .RequireCurrentPrincipal();
+            {
+                await useCases.UpdateAsync(accessor.Current!, id, new UpdateSpaceCommand(request.Name, request.TrashDays), Source(http), ct);
+                return Results.NoContent();
+            })).RequireCurrentPrincipal();
 
         routes.MapPut("/api/spaces/{id:guid}/quota", (Guid id, SetSpaceQuotaRequest request, ICurrentPrincipalAccessor accessor, SpaceUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
-                Results.Ok(SpaceResponse.From(await useCases.SetQuotaAsync(accessor.Current!, id, request.QuotaBytes, Source(http), ct))))).RequireCurrentPrincipal();
+            {
+                await useCases.SetQuotaAsync(accessor.Current!, id, request.QuotaBytes, Source(http), ct);
+                return Results.NoContent();
+            })).RequireCurrentPrincipal();
 
         routes.MapPut("/api/spaces/{id:guid}/owner", (Guid id, ChangeSpaceOwnerRequest request, ICurrentPrincipalAccessor accessor, SpaceUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
-                Results.Ok(SpaceResponse.From(await useCases.ChangeOwnerAsync(accessor.Current!, id, request.OwnerUserId ?? Guid.Empty, Source(http), ct))))).RequireCurrentPrincipal();
+            {
+                await useCases.ChangeOwnerAsync(accessor.Current!, id, request.OwnerUserId ?? Guid.Empty, Source(http), ct);
+                return Results.NoContent();
+            })).RequireCurrentPrincipal();
 
         return routes;
     }

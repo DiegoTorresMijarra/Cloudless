@@ -751,7 +751,6 @@ La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato
 | `SpaceCreated` | SpaceId, RootNodeId, OwnerUserId, **CreatedByUserId** (aditivo, 0081: quién lo creó; el propietario puede ser otro; lo usa Authorization para la asignación `CreatedByAdmin`), Kind | E3 (ACL base y asignación automática del admin creador), E5 |
 | `SpaceOwnerChanged` | SpaceId, OldOwnerUserId, NewOwnerUserId | E3 (0082: ACL base del propietario nuevo; no hay caché que invalidar) |
 | `SpaceDeleted` | SpaceId | E3, E10, E11 |
-| *(implementación 0050/0051)* | `SpaceCreated(SpaceId, RootNodeId, OwnerUserId, Kind)` con `Kind` = `personal` o `shared` (texto: Contracts no ve el enum del dominio) y `SpaceOwnerChanged(SpaceId, OldOwnerUserId, NewOwnerUserId)`; `CreatedByUserId` se añade en 0081. Los tipos viven en `StorageEvents.cs`. | — |
 | `NodeCreated` | NodeId, SpaceId, ParentId, Kind | E10, E11 |
 | `NodeMoved` / `NodeRenamed` | NodeId, OldParentId, NewParentId / OldName, NewName | `NodeMoved`: E3 (actualiza `NodeAcl.SpaceId` cuando cambia el Espacio; **no hay caché de ACL**, [authorization.md §8](authorization.md#8-eventos-de-dominio-y-auditoría)), E10, E11. `NodeRenamed`: E10, E11 |
 | `NodeTrashed` / `NodeRestored` | TrashRootId, SpaceId, NodeCount | E4 (manifiestos), E10, E11 |
@@ -762,6 +761,8 @@ La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato
 | `QuotaThresholdReached` | ScopeType, ScopeId, Percent{80,100}, UsedBytes, QuotaBytes | E9 |
 | `BlobStoreCapacityLow` (E9, §15) | TotalBytes, FreeBytes, FreePercent, At | E9 (`system.disk_low`, a los superadmins) |
 | `StorageMaintenanceFailed` (E9, §15) | Kind, RunId, FailedAt, ErrorCode (código estable) | E9 (`system.maintenance_failed`) |
+
+> **Implementación (0050/0051).** `SpaceCreated(SpaceId, RootNodeId, OwnerUserId, Kind)` con `Kind` = `personal` o `shared` (texto: Contracts no ve el enum del dominio) y `SpaceOwnerChanged(SpaceId, OldOwnerUserId, NewOwnerUserId)`; `CreatedByUserId` se añade en 0081. Los tipos viven en `StorageEvents.cs`.
 
 Se publican tras el commit con `IStorageEventPublisher` y se consumen con `IStorageEventHandler<T>` (mecanismo decidido en [Q36](../research/04-handoff-especificador.md#preguntas-abiertas): despacho en proceso tras el commit, manejadores idempotentes y reconciliación periódica, sin outbox). Storage consume de Identity `UserCreated`, `UserDeactivated`, `UserReactivated` y `DeviceLinked` con `IIdentityEventHandler<T>`. Los manejadores son **idempotentes** y la reconciliación (§6.13) repara los eventos perdidos.
 
@@ -830,6 +831,14 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 | `DELETE /api/spaces/{id}` | `{confirmName}` | `202` | `400 confirmation_mismatch`, `403 space_not_manageable`, `404`, `409 personal_space_in_use`, `409 space_deleting`, `409 space_owner_changed` (E3, 0081) |
 | `GET /api/spaces/{id}/trash` | `?cursor=&limit=` | `200 {items: [{nodeId, name, kind, originalPath, trashedAt, trashedBy, expiresAt, sizeBytes}], nextCursor}` | `403`, `404 space_not_found` |
 | `POST /api/spaces/{id}/trash/empty` | `{confirm: true}` | `200 {purgedRoots}` | `403`, `409 confirmation_required` |
+
+**Decisiones locales de 0050/0051 sobre §9.1:**
+- `409 concurrent_update` (`StorageConcurrencyException`): si otro escritor cambió el Espacio entre la lectura y la escritura, cualquier endpoint de escritura responde `409` con ese `code`; el cliente relee y reintenta.
+- `400 invalid_owner`: `ownerUserId` ausente o vacío en `POST /api/spaces` y `PUT …/owner` (validación; `404 owner_not_found` es solo para un id que no existe).
+- `usage.percent` está limitado a 100 aunque el uso supere la cuota (cuota rebajada después) y es `null` sin cuota; con cuota `0` es 0 sin uso y 100 con uso. `quotaBytes` y `usedBytes` se mantienen además en la raíz para el listado.
+- Toda denegación `403` de una operación global (incluida `interactive_session_required`) audita `storage.access.denied`; en `POST /api/spaces` el `TargetId` es el futuro propietario.
+- `GET /api/spaces` de un superadmin que incluye Espacios ajenos deja una sola entrada `storage.superadmin.access` por llamada (`operation=list`, `foreignSpaces=N`).
+- `PATCH` sin cambios responde `204` sin escribir ni auditar.
 
 ### 9.2 Nodos y contenido
 

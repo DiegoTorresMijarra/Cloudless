@@ -22,7 +22,10 @@ internal sealed class FakeSpaceRepository : ISpaceRepository
         Task.FromResult(Spaces.Values.Any(s => s.Name.NormalizedName == normalizedName));
 
     public Task<IReadOnlyList<Space>> ListAsync(SpaceQuery query, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<Space>>(Spaces.Values.Where(s => query.Owner is not { } o || s.OwnerUserId == o).OrderBy(s => s.Name.NormalizedName).ToList());
+        Task.FromResult<IReadOnlyList<Space>>(Spaces.Values
+            .Where(s => query.Owner is not { } o || s.OwnerUserId == o)
+            .Where(s => query.OwnerInactive is not { } inactive || (s.OwnerInactiveSince is not null) == inactive)
+            .OrderBy(s => s.Name.NormalizedName).ToList());
 
     public Task AddAsync(Space space, Node root, CancellationToken ct)
     {
@@ -33,8 +36,12 @@ internal sealed class FakeSpaceRepository : ISpaceRepository
         return Task.CompletedTask;
     }
 
+    /// <summary>How many times <see cref="UpdateAsync"/> was called (a use case with nothing to change must not write).</summary>
+    public int Updates { get; private set; }
+
     public Task UpdateAsync(Space space, CancellationToken ct)
     {
+        Updates++;
         Spaces[space.Id] = space;
         return Task.CompletedTask;
     }

@@ -28,7 +28,7 @@ public sealed class PersonalSpaces(
     public async Task<Space?> EnsureAsync(Guid userId, CancellationToken ct)
     {
         var user = await identity.GetUserSummaryAsync(userId, ct);
-        return user is null ? null : await EnsureAsync(user, ct);
+        return user is null ? null : (await EnsureCoreAsync(user, ct)).Space;
     }
 
     /// <summary>Creates the missing personal Space of every Active or PendingActivation user. Returns how many it created.</summary>
@@ -46,8 +46,7 @@ public sealed class PersonalSpaces(
                 var fresh = await identity.GetUserSummaryAsync(listed.Id, ct);
                 if (fresh is null or { Status: IdentityUserStatus.Deactivated })
                     continue;
-                var before = await spaces.FindPersonalAsync(new UserId(fresh.Id), ct);
-                if (before is null && await EnsureAsync(fresh, ct) is not null)
+                if ((await EnsureCoreAsync(fresh, ct)).Created)
                     created++;
             }
             if (page.Count < PageSize)
@@ -55,11 +54,12 @@ public sealed class PersonalSpaces(
         }
     }
 
-    private async Task<Space> EnsureAsync(IdentityUserSummary user, CancellationToken ct)
+    /// <summary><c>Created</c> is false when the Space already existed or another writer created it first.</summary>
+    private async Task<(Space Space, bool Created)> EnsureCoreAsync(IdentityUserSummary user, CancellationToken ct)
     {
         var owner = new UserId(user.Id);
         if (await spaces.FindPersonalAsync(owner, ct) is { } existing)
-            return existing;
+            return (existing, false);
 
         var current = settings.Current;
         foreach (var candidate in Candidates(user.UserName))
@@ -83,19 +83,19 @@ public sealed class PersonalSpaces(
             catch (StorageDomainException e) when (e.Code == StorageErrorCodes.SpaceNameTaken)
             {
                 if (await spaces.FindPersonalAsync(owner, ct) is { } raced)
-                    return raced;
+                    return (raced, false);
                 continue; // another writer took the name between the check and the insert
             }
             catch (StorageUniqueViolationException)
             {
                 // A concurrent event created it (unique index of the personal Space per owner).
-                return await spaces.FindPersonalAsync(owner, ct) ?? throw new InvalidOperationException("Unique violation without a personal Space.");
+                return (await spaces.FindPersonalAsync(owner, ct) ?? throw new InvalidOperationException("Unique violation without a personal Space."), false);
             }
 
             await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, StorageAuditActions.PersonalSpaceCreated, AuditOutcome.Succeeded,
                 space.RootNodeId.Value, space.Id.Value, new Dictionary<string, string> { ["owner"] = user.Id.ToString(), ["name"] = space.Name.Value }, null), ct);
             await events.PublishAsync(new SpaceCreated(space.Id.Value, space.RootNodeId.Value, user.Id, "personal"), ct);
-            return space;
+            return (space, true);
         }
         throw new InvalidOperationException("No free name for the personal Space.");
     }

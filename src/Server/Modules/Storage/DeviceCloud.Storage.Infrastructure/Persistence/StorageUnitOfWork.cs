@@ -59,10 +59,13 @@ internal sealed class StorageUnitOfWork(StorageDbContext db, IStorageSettings se
                 await tx.CommitAsync(ct);
                 return result;
             }
-            catch (Exception e) when (PersistenceErrors.IsRetryable(e) && !ct.IsCancellationRequested)
+            catch (Exception e)
             {
-                // The transaction was disposed (rolled back) by the await using. Forget what the failed attempt had read.
+                // The transaction was disposed (rolled back) by the await using: what the failed attempt had read or added is gone from
+                // the database, so the context must forget it too (a phantom Added row would be inserted again by the next attempt).
                 db.ChangeTracker.Clear();
+                if (!PersistenceErrors.IsRetryable(e) || ct.IsCancellationRequested)
+                    throw;
                 if (attempt >= attempts)
                     throw new StorageBusyException(
                         $"The transaction was aborted {attempts} time(s) by PostgreSQL ({PersistenceErrors.Postgres(e)?.SqlState}).", e);

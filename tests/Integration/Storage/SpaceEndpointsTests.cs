@@ -218,18 +218,25 @@ public sealed class SpaceEndpointsTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
         Assert.Equal("invalid_quota", await CodeAsync(negative));
         var quota = await SendAsync(host, HttpMethod.Put, $"/api/spaces/{id}/quota", new { quotaBytes = 2000 }, bearer);
-        Assert.Equal(2000, (await JsonAsync(quota)).GetProperty("quotaBytes").GetInt64());
+        Assert.Equal(HttpStatusCode.NoContent, quota.StatusCode);
+        var detail = await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/spaces/{id}", null, bearer));
+        Assert.Equal(2000, detail.GetProperty("quotaBytes").GetInt64());
+        var usage = detail.GetProperty("usage");
+        Assert.Equal(0, usage.GetProperty("usedBytes").GetInt64());
+        Assert.Equal(2000, usage.GetProperty("quotaBytes").GetInt64());
+        Assert.Equal(0, usage.GetProperty("percent").GetDouble());
 
         var luciaBearer = await LoginAsync(host, "lucia");
         var patched = await SendAsync(host, new HttpMethod("PATCH"), $"/api/spaces/{id}", new { name = "Casa", trashDays = 45 }, luciaBearer);
-        Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
-        var patchedBody = await JsonAsync(patched);
+        Assert.Equal(HttpStatusCode.NoContent, patched.StatusCode);
+        var patchedBody = await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/spaces/{id}", null, luciaBearer));
         Assert.Equal("Casa", patchedBody.GetProperty("name").GetString());
         var rootNode = await WithScopeAsync(host, sp => sp.GetRequiredService<INodeRepository>().GetAsync(new NodeId(patchedBody.GetProperty("rootNodeId").GetGuid()), default));
         Assert.Equal("Casa", rootNode!.Name.Value);
 
         var owner = await SendAsync(host, HttpMethod.Put, $"/api/spaces/{id}/owner", new { ownerUserId = pablo.Value }, bearer);
-        Assert.Equal(pablo.Value, (await JsonAsync(owner)).GetProperty("ownerUserId").GetGuid());
+        Assert.Equal(HttpStatusCode.NoContent, owner.StatusCode);
+        Assert.Equal(pablo.Value, (await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/spaces/{id}", null, bearer))).GetProperty("ownerUserId").GetGuid());
         var listed = await JsonAsync(await SendAsync(host, HttpMethod.Get, "/api/spaces", null, await LoginAsync(host, "pablo")));
         Assert.Equal("Casa", Assert.Single(listed.EnumerateArray()).GetProperty("name").GetString());
 
@@ -237,6 +244,71 @@ public sealed class SpaceEndpointsTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Contains("storage.quota.changed", actions);
         Assert.Contains("storage.space.updated", actions);
         Assert.Contains("storage.space.owner_changed", actions);
+    }
+
+    // Finding 4: filters and ownerInactiveSince of GET /api/spaces
+    [Fact]
+    public async Task Listing_filters_by_owner_and_owner_inactive_and_validates_the_owner_of_create()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+        var lucia = await SeedUserAsync(host, "lucia", IdentityRole.User);
+        var pablo = await SeedUserAsync(host, "pablo", IdentityRole.User);
+        var bearer = await LoginAsync(host, "root");
+        await CreateSpace(host, bearer, "Familia", lucia.Value);
+        await CreateSpace(host, bearer, "Fotos", pablo.Value);
+        await WithScopeAsync(host, async sp =>
+        {
+            var db = sp.GetRequiredService<DeviceCloud.Storage.Infrastructure.Persistence.StorageDbContext>();
+            await db.Database.ExecuteSqlRawAsync("UPDATE storage.spaces SET \"OwnerInactiveSince\" = now() WHERE \"Name\" = 'Fotos'");
+            return 0;
+        });
+
+        var byOwner = await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/spaces?ownerUserId={lucia.Value}", null, bearer));
+        var inactive = await JsonAsync(await SendAsync(host, HttpMethod.Get, "/api/spaces?ownerInactive=true", null, bearer));
+        var active = await JsonAsync(await SendAsync(host, HttpMethod.Get, "/api/spaces?ownerInactive=false", null, bearer));
+        var missing = await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "X" }, bearer);
+
+        Assert.Equal("Familia", Assert.Single(byOwner.EnumerateArray()).GetProperty("name").GetString());
+        var item = Assert.Single(inactive.EnumerateArray());
+        Assert.Equal("Fotos", item.GetProperty("name").GetString());
+        Assert.NotEqual(JsonValueKind.Null, item.GetProperty("ownerInactiveSince").ValueKind);
+        Assert.Equal("Familia", Assert.Single(active.EnumerateArray()).GetProperty("name").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.Equal("invalid_owner", await CodeAsync(missing));
+    }
+
+    // Finding 5: a concurrent update is 409 concurrent_update (decision local)
+    [Fact]
+    public async Task A_concurrent_update_is_409_concurrent_update()
+    {
+        await using var host = await StartAsync(await NewDatabaseAsync(), s =>
+        {
+            var inner = s.Single(d => d.ServiceType == typeof(ISpaceRepository));
+            s.Remove(inner);
+            s.AddScoped<ISpaceRepository>(sp => new ConflictingRepository(
+                (ISpaceRepository)ActivatorUtilities.CreateInstance(sp, inner.ImplementationType!)));
+        });
+        await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+        var lucia = await SeedUserAsync(host, "lucia", IdentityRole.User);
+        var bearer = await LoginAsync(host, "root");
+        var id = (await JsonAsync(await CreateSpace(host, bearer, "Familia", lucia.Value))).GetProperty("id").GetGuid();
+
+        var response = await SendAsync(host, new HttpMethod("PATCH"), $"/api/spaces/{id}", new { trashDays = 45 }, bearer);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("concurrent_update", await CodeAsync(response));
+    }
+
+    private sealed class ConflictingRepository(ISpaceRepository inner) : ISpaceRepository
+    {
+        public Task<Space?> GetAsync(SpaceId id, CancellationToken ct) => inner.GetAsync(id, ct);
+        public Task<Space?> FindPersonalAsync(UserId owner, CancellationToken ct) => inner.FindPersonalAsync(owner, ct);
+        public Task<bool> NameExistsAsync(string normalizedName, CancellationToken ct) => inner.NameExistsAsync(normalizedName, ct);
+        public Task<IReadOnlyList<Space>> ListAsync(SpaceQuery query, CancellationToken ct) => inner.ListAsync(query, ct);
+        public Task AddAsync(Space space, Node root, CancellationToken ct) => inner.AddAsync(space, root, ct);
+        public Task UpdateAsync(Space space, CancellationToken ct) => throw new StorageConcurrencyException("forced");
+        public Task RemoveAsync(SpaceId id, CancellationToken ct) => inner.RemoveAsync(id, ct);
     }
 
     // ---- 0051 ----------------------------------------------------------------------------------------------------------------

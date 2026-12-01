@@ -225,9 +225,123 @@ public class SpaceUseCasesTests
         await _sut.CreateAsync(Principal(root), new CreateSpaceCommand("Fotos", pablo.Id), null, default);
         _audit.Records.Clear();
 
-        Assert.Equal(["Familia"], (await _sut.ListAsync(Principal(lucia), default)).Select(s => s.Name));
-        Assert.Equal(2, (await _sut.ListAsync(Principal(root), default)).Count);
+        Assert.Equal(["Familia"], (await _sut.ListAsync(Principal(lucia), null, null, null, default)).Select(s => s.Name));
         Assert.Empty(_audit.Records);
+        Assert.Equal(2, (await _sut.ListAsync(Principal(root), null, null, null, default)).Count);
+    }
+
+    // Finding 9: one aggregated entry per call, only when foreign Spaces are listed
+    [Fact]
+    public async Task A_superadmin_listing_foreign_Spaces_leaves_one_aggregated_audit_entry()
+    {
+        var root = _identity.Add("root", GlobalRole.Superadmin);
+        var lucia = _identity.Add("lucia");
+        var pablo = _identity.Add("pablo");
+        await Familia(root, lucia);
+        await _sut.CreateAsync(Principal(root), new CreateSpaceCommand("Fotos", pablo.Id), null, default);
+        await _sut.CreateAsync(Principal(root), new CreateSpaceCommand("Mia", root.Id), null, default);
+        _audit.Records.Clear();
+
+        Assert.Equal(3, (await _sut.ListAsync(Principal(root), null, null, "10.0.0.1", default)).Count);
+
+        var record = Assert.Single(_audit.Records);
+        Assert.Equal(StorageAuditActions.SuperadminAccess, record.Action);
+        Assert.Equal("list", record.Details!["operation"]);
+        Assert.Equal("2", record.Details["foreignSpaces"]);
+
+        _audit.Records.Clear();
+        await _sut.ListAsync(Principal(root), root.Id, null, null, default); // only their own Space: nothing to audit
+        Assert.Empty(_audit.Records);
+    }
+
+    // Finding 4: filters of GET /api/spaces
+    [Fact]
+    public async Task Listing_filters_by_owner_and_by_owner_inactive_and_shows_the_mark()
+    {
+        var root = _identity.Add("root", GlobalRole.Superadmin);
+        var lucia = _identity.Add("lucia");
+        var pablo = _identity.Add("pablo");
+        var familia = await Familia(root, lucia);
+        await _sut.CreateAsync(Principal(root), new CreateSpaceCommand("Fotos", pablo.Id), null, default);
+        var id = new SpaceId(familia.Id);
+        var s = _spaces.Spaces[id];
+        var since = Now.AddDays(-2);
+        _spaces.Spaces[id] = Space.Rehydrate(s.Id, s.Name, s.Kind, s.OwnerUserId, s.CreatedByUserId, s.RootNodeId, s.QuotaBytes, s.TrashDays,
+            s.Versioning, s.State, since, s.CreatedAt, s.UpdatedAt);
+
+        Assert.Equal(["Fotos"], (await _sut.ListAsync(Principal(root), pablo.Id, null, null, default)).Select(v => v.Name));
+        var inactive = Assert.Single(await _sut.ListAsync(Principal(root), null, true, null, default));
+        Assert.Equal("Familia", inactive.Name);
+        Assert.Equal(since, inactive.OwnerInactiveSince);
+        Assert.Equal(["Fotos"], (await _sut.ListAsync(Principal(root), null, false, null, default)).Select(v => v.Name));
+    }
+
+    // Finding 7
+    [Fact]
+    public async Task The_denial_to_create_is_audited_against_the_future_owner_not_the_caller()
+    {
+        var admin = _identity.Add("ana", GlobalRole.Admin);
+        var other = _identity.Add("otto", GlobalRole.Admin);
+
+        await Fails(() => Familia(admin, other));
+
+        Assert.Equal(other.Id, Assert.Single(_audit.Records).TargetId);
+    }
+
+    // Finding 8
+    [Fact]
+    public async Task A_non_interactive_session_is_denied_and_audited()
+    {
+        var root = _identity.Add("root", GlobalRole.Superadmin);
+        var lucia = _identity.Add("lucia");
+
+        await Fails(() => _sut.CreateAsync(TokenOf(root), new CreateSpaceCommand("Familia", lucia.Id), null, default));
+
+        var record = Assert.Single(_audit.Records);
+        Assert.Equal(StorageAuditActions.AccessDenied, record.Action);
+        Assert.Equal(AuditOutcome.Denied, record.Outcome);
+        Assert.Equal("interactive_session_required", record.Details!["error"]);
+    }
+
+    // Finding 10
+    [Fact]
+    public async Task An_update_that_changes_nothing_neither_writes_nor_audits()
+    {
+        var root = _identity.Add("root", GlobalRole.Superadmin);
+        var lucia = _identity.Add("lucia");
+        var created = await Familia(root, lucia);
+        _audit.Records.Clear();
+        var before = _spaces.Updates;
+
+        var view = await _sut.UpdateAsync(Principal(lucia), created.Id, new UpdateSpaceCommand("Familia", created.TrashDays), null, default);
+        await _sut.UpdateAsync(Principal(lucia), created.Id, new UpdateSpaceCommand(null, null), null, default);
+
+        Assert.Equal("Familia", view.Name);
+        Assert.Equal(before, _spaces.Updates);
+        Assert.Empty(_audit.Records);
+    }
+
+    [Fact]
+    public async Task A_missing_owner_is_a_validation_error_not_a_404()
+    {
+        var root = _identity.Add("root", GlobalRole.Superadmin);
+        var lucia = _identity.Add("lucia");
+        var created = await Familia(root, lucia);
+
+        Assert.Equal("invalid_owner", (await Fails(() => _sut.CreateAsync(Principal(root), new CreateSpaceCommand("Otro", Guid.Empty), null, default))).Code);
+        Assert.Equal("invalid_owner", (await Fails(() => _sut.ChangeOwnerAsync(Principal(root), created.Id, Guid.Empty, null, default))).Code);
+    }
+
+    [Fact]
+    public async Task The_used_percent_is_capped_at_100_when_usage_exceeds_the_quota()
+    {
+        var root = _identity.Add("root", GlobalRole.Superadmin);
+        var lucia = _identity.Add("lucia");
+        var created = await Familia(root, lucia);
+        await _sut.SetQuotaAsync(Principal(root), created.Id, 100, null, default);
+        _usage.Used[UsageScope.ForSpace(new SpaceId(created.Id))] = 250;
+
+        Assert.Equal(100.0, (await _sut.GetAsync(Principal(lucia), created.Id, null, default)).UsedPercent);
     }
 
     [Fact]

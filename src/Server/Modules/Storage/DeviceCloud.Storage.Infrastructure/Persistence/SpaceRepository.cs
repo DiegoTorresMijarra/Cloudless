@@ -6,15 +6,27 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence;
 
 /// <summary>
 /// <see cref="ISpaceRepository"/> over PostgreSQL. Spaces read through <see cref="GetAsync"/> stay tracked by the scoped context, so
-/// <see cref="UpdateAsync"/> checks the <c>xmin</c> that was read (optimistic concurrency) without the domain knowing it.
+/// <see cref="UpdateAsync"/> checks the <c>xmin</c> that was read (optimistic concurrency) without the domain knowing it. The
+/// <c>xmin</c> is remembered by Space Id: a retried unit of work clears the tracker, and without it the update would read the row again
+/// and overwrite a change made by another writer in between.
 /// </summary>
 internal sealed class SpaceRepository(StorageDbContext db) : ISpaceRepository
 {
+    private readonly Dictionary<Guid, uint> _loaded = [];
+
+    private SpaceRow? Remember(SpaceRow? row)
+    {
+        if (row is not null)
+            if (db.Database.CurrentTransaction is null) // committed by this call; inside a unit of work the commit is still to come
+                _loaded[row.Id] = db.Entry(row).Property<uint>(StorageDbContext.RowVersion).CurrentValue;
+        return row;
+    }
+
     public async Task<Space?> GetAsync(SpaceId id, CancellationToken ct) =>
-        (await db.Spaces.FirstOrDefaultAsync(s => s.Id == id.Value, ct))?.ToDomain();
+        Remember(await db.Spaces.FirstOrDefaultAsync(s => s.Id == id.Value, ct))?.ToDomain();
 
     public async Task<Space?> FindPersonalAsync(UserId owner, CancellationToken ct) =>
-        (await db.Spaces.FirstOrDefaultAsync(s => s.OwnerUserId == owner.Value && s.Kind == SpaceKind.Personal, ct))?.ToDomain();
+        Remember(await db.Spaces.FirstOrDefaultAsync(s => s.OwnerUserId == owner.Value && s.Kind == SpaceKind.Personal, ct))?.ToDomain();
 
     public Task<bool> NameExistsAsync(string normalizedName, CancellationToken ct) =>
         db.Spaces.AsNoTracking().AnyAsync(s => s.NormalizedName == normalizedName, ct);
@@ -49,9 +61,13 @@ internal sealed class SpaceRepository(StorageDbContext db) : ISpaceRepository
 
     public async Task UpdateAsync(Space space, CancellationToken ct)
     {
+        var tracked = db.Spaces.Local.Any(r => r.Id == space.Id.Value);
         var row = await db.Spaces.FirstOrDefaultAsync(s => s.Id == space.Id.Value, ct)
                   ?? throw new InvalidOperationException($"Space {space.Id.Value} does not exist.");
         var renamed = row.Name != space.Name.Value;
+        // A tracked row already carries the version it was read (or written) with; a row read again after the tracker was cleared (retry) does not.
+        if (!tracked && _loaded.TryGetValue(row.Id, out var loaded))
+            db.Entry(row).Property<uint>(StorageDbContext.RowVersion).OriginalValue = loaded; // the version this writer read, not the current one
         row.CopyFrom(space);
         try
         {
@@ -73,6 +89,7 @@ internal sealed class SpaceRepository(StorageDbContext db) : ISpaceRepository
                 }, ct);
                 return 0;
             });
+            _loaded[row.Id] = db.Entry(row).Property<uint>(StorageDbContext.RowVersion).CurrentValue;
         }
         catch (DbUpdateConcurrencyException e)
         {

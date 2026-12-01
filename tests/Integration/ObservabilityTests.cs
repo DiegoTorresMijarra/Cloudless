@@ -386,6 +386,9 @@ public class ObservabilityTests
     [Fact]
     public async Task Console_logs_in_Development_are_redacted()
     {
+        // The console logger writes from a background thread and its Dispose joins that thread with a short timeout,
+        // so under load the line can still be queued after the host is gone: wait for our own (marker-tagged) line.
+        var marker = $"marker-{Guid.NewGuid():N}";
         var original = Console.Out;
         var captured = new StringWriter();
         Console.SetOut(captured);
@@ -394,13 +397,22 @@ public class ObservabilityTests
             await using (var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseEnvironment("Development")))
             {
                 var logger = f.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Test");
-                logger.LogWarning("leaked key dc_ai_x and dc_rp_y");
-            } // disposing the host drains the console logger queue
+                logger.LogWarning("{Marker} leaked key dc_ai_x and dc_rp_y", marker);
+            }
 
-            var output = captured.ToString();
-            Assert.Contains("dc_ai_[REDACTED]", output);
-            Assert.DoesNotContain("dc_ai_x", output);
-            Assert.DoesNotContain("dc_rp_y", output);
+            string? line = null;
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (line is null && DateTime.UtcNow < deadline)
+            {
+                line = captured.ToString().Split('\n').FirstOrDefault(l => l.Contains(marker));
+                if (line is null)
+                    await Task.Delay(50);
+            }
+
+            Assert.True(line is not null, "the console logger never wrote the test line");
+            Assert.Contains("dc_ai_[REDACTED]", line);
+            Assert.DoesNotContain("dc_ai_x", line);
+            Assert.DoesNotContain("dc_rp_y", line);
         }
         finally
         {

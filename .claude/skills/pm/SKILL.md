@@ -31,6 +31,12 @@ Reglas de reutilización, en los dos modos. Las cifras son propuesta local; ajú
 - Los workers compactan solos su contexto (`autoCompactWindow` en su definición). No existe un `/compact` que puedas lanzar sobre ellos: el control que tienes es el tope de tokens y el traspaso.
 
 **Encargo de un worker** (prompt o `SendMessage`): la épica y su prompt de implementación; los issues con su ruta; la rama de la épica y el SHA base; qué ya existe y qué decidiste tú; el recordatorio de que siga su protocolo (tests primero, commits con `Issue:`/`Worker:`/`Decisions:`, sin push) y devuelva su informe.
+- **Modelo**: no pases `model` al lanzar un worker; se usa el de su definición (Sonnet). Opus solo para el `revisor`, o para un worker si el usuario lo pide.
+- **Lecturas acotadas**: nombra las secciones del documento del módulo, los ADR y las preguntas que necesita *ese* issue, en lugar de «§1–§11». Un worker nuevo que relee el documento entero es el arranque en frío más caro.
+- **Agrupar**: en lineal, encarga juntos los issues pequeños del mismo módulo que se encadenan (por ejemplo, emitir y listar Tokens) y revísalos e intégralos como un lote.
+- **Contratos**: recuerda siempre «nunca renombres un contrato documentado ni te apartes de la especificación sin preguntar; tests en rojo por aserción antes de implementar». Una ronda de corrección cuesta casi lo mismo que el encargo.
+- **Suites**: el worker ejecuta build, unitarios, arquitectura y la suite de integración, E2E o contrato **filtrada** a lo que toca (`--filter`, specs concretos). La suite completa la ejecuta él solo una vez, al final del issue.
+- **Commits frecuentes**: el contenedor puede reiniciarse y se pierde lo no confirmado.
 
 ## 3. Ciclo por tarea
 
@@ -60,8 +66,8 @@ Reglas de reutilización, en los dos modos. Las cifras son propuesta local; ajú
 
 ## 5. Integración en la rama de la épica
 1. `git merge --no-ff <rama-del-worker> -m "merge: <issues> from <worker>"` sobre `epica-NN-impl` en el checkout principal. Si hay conflictos, resuélvelos solo si son triviales; si no, devuelve la tarea al worker tras sincronizarlo.
-2. Después de cada integración: build y suites afectadas sobre la rama de la épica. Si algo se rompe, revierte el merge (`git revert -m 1`) y devuelve la tarea al worker.
-3. Haz push de `epica-NN-impl` a `origin` cada cierto tiempo, nunca con force. Así el trabajo queda a salvo y la CI corre.
+2. Después de cada integración: build, unitarios y arquitectura sobre la rama de la épica (rápidos), más la suite de integración, contrato o PWA **solo si el merge tocó algo de otro worker o hubo conflictos**; si no, te fías del informe del worker. Las suites completas y el E2E, al cerrar cada fase y en el cierre (§7). Si algo se rompe, revierte el merge (`git revert -m 1`) y devuelve la tarea al worker.
+3. Haz push de `epica-NN-impl` a `origin` cada cierto tiempo, nunca con force. Así el trabajo queda a salvo y la CI corre. Lanza la CI completa (`workflow_dispatch`, que incluye el E2E) **una vez por fase** y en el cierre, no tras cada issue.
 4. Los worktrees de los workers retirados ya integrados se borran con `git worktree remove` (son de este proyecto). Nunca borres uno con commits sin integrar.
 
 ## 6. Huecos en la especificación
@@ -79,4 +85,6 @@ Si un worker o tú encontráis un hueco o una contradicción: marca el issue com
 - Antes de parar o matar un proceso, comprueba que es de este proyecto. Nada de `taskkill /IM` ni de matar «lo que haya en el puerto».
 - Para dudas sobre bibliotecas, usa el CLI `ctx7` (máximo 3 consultas por pregunta).
 - Si un worker se corta por el límite de uso, retómalo con `SendMessage` cuando se restablezca. Si se corta la sesión del PM, el usuario la reanuda y tú retomas desde el §1.2.
+- En la nube, Docker se arranca como demonio independiente: `setsid -f dockerd > /tmp/claude-0/dockerd.log 2>&1 < /dev/null`. No lo lances como tarea en segundo plano de la sesión, que se para a las 2 h.
+- El mejor momento para que el usuario compacte o cambie de sesión es justo después del merge de una épica en master; díselo entonces.
 - Mantén informado al usuario con mensajes cortos: issue integrado, lote revisado, bloqueo o pregunta.

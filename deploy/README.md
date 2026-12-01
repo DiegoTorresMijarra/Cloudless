@@ -46,6 +46,7 @@ Para parar: `docker compose --profile seaweedfs down` (o el perfil que uses). A�
 - **Contenedor**: usuario no root (`app`, uid 1654), `read_only: true`, `tmpfs` en `/tmp`, `cap_drop: ALL`, `no-new-privileges`; solo escribe en los volúmenes `staging` (`/var/lib/devicecloud/staging`) y `data` (`/var/lib/devicecloud/data`).
 - **Healthcheck**: la imagen no lleva `curl` ni `wget`; se sondea `/health` con `/dev/tcp` de bash (sin herramientas pesadas).
 - **Publicación**: `SERVER_BIND` (por defecto `127.0.0.1`) y `SERVER_PORT` (8080). Con el perfil `proxy`, deja `SERVER_BIND=127.0.0.1`: solo Caddy es accesible desde fuera. Compose no permite quitar `ports` por perfil, de ahí el enlace a loopback.
+- **HTTPS para la PWA**: fuera de `localhost`, la PWA necesita HTTPS. Sin él, el navegador no guarda la cookie `__Host-dc.auth` del login y no ofrece `crypto.subtle` (PKCE), Web Locks ni el *service worker*. Usa el perfil `proxy` (Caddy con TLS) o tu propio proxy con certificado. Además, la PWA solo funciona desde una URL que esté en `Identity__PublicUrls__*` (en el compose, `PUBLIC_URL`): el `redirect_uri` del login se compara de forma exacta (ADR-0018). Abrirla por la IP o por otro nombre que no esté en la lista hace que el login falle.
 - **`/metrics`**: su puerto **no se publica** en el compose; si lo activas, enlázalo a una interfaz privada (ver Observabilidad).
 - **Cabeceras reenviadas** (`Network__ForwardedHeaders__*`, ADR-0018): apagadas por defecto. Con `NETWORK_FORWARDED_HEADERS_ENABLED=true` solo se aceptan `X-Forwarded-For/Proto` del proxy de confianza (`PROXY_IP`, por defecto `172.28.0.10`, IP fija de Caddy en la subred `INTERNAL_SUBNET`), con `ForwardLimit = 1`. Activadas con `KnownProxies` y `KnownNetworks` vacíos, el Host no arranca y lo explica.
 - **Caddy no deja tickets en ningún log**: `log_skip /api/content/*` quita las peticiones del log de acceso, y un filtro `request>uri` del log por defecto reescribe `/api/content/<ticket>?...` como `/api/content/[redacted]`. El filtro cubre el log de errores (`http.log.error`), que con el servidor caído registra la URI completa y `log_skip` no alcanza. `verify-compose.sh proxy` lo comprueba parando el servidor.
@@ -159,7 +160,7 @@ El enlace solo aparece en la salida de la orden, en tu terminal: no va a los log
 
 El servidor lee la sección `Identity` de la configuración (variables de entorno `Identity__<Ajuste>`; las listas con índice, `Identity__PublicUrls__0`). Se validan al arrancar: un valor fuera de rango o una URL pública ausente o no absoluta impide arrancar el servidor, con un mensaje que nombra el ajuste (`Identity:<Ajuste>`) y el rango admitido. Las duraciones se escriben como `hh:mm:ss` o `d.hh:mm:ss`.
 
-El compose solo expone `PUBLIC_URL` (obligatoria en la práctica; por defecto `http://localhost:8080`), que pasa a `Identity__PublicUrls__0`: es la URL canónica de los enlaces que genera el servidor. Para el resto, añade la variable `Identity__...` a `environment` del servicio `server`.
+El compose solo expone `PUBLIC_URL` (obligatoria en la práctica; por defecto `http://localhost:8080`), que pasa a `Identity__PublicUrls__0`: es la URL canónica de los enlaces que genera el servidor. Para el resto, añade la variable `Identity__...` a `environment` del servicio `devicecloud-server`.
 
 | Variable | Por defecto | Rango |
 |---|---|---|

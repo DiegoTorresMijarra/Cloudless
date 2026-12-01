@@ -80,7 +80,7 @@ public readonly record struct ScopeAction
     {
         foreach (var action in Catalog)
             if (string.Equals(action.Value, value, StringComparison.Ordinal)) return action;
-        throw new IdentityDomainException(IdentityErrorCodes.InvalidScope, $"Unknown action '{value}'.");
+        throw new IdentityDomainException(DomainErrorCodes.InvalidScope, $"Unknown action '{value}'.");
     }
 
     public override string ToString() => Value;

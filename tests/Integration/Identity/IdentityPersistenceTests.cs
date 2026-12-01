@@ -1,3 +1,4 @@
+using IdentityErrorCodes = DeviceCloud.Identity.Contracts.IdentityErrorCodes;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Domain;
 using DeviceCloud.Identity.Domain.Errors;
@@ -199,6 +200,41 @@ public sealed class IdentityPersistenceTests(IdentityDatabaseFixture fixture) : 
             "INSERT INTO identity.installation (\"Id\", \"CompletedAt\", \"SuperadminUserId\") VALUES (2, now(), gen_random_uuid())", Ct);
 
         await Assert.ThrowsAnyAsync<Exception>(insert);
+    }
+
+    // Issue 0027: AcceptInvitation (reset) retries the stamp after a failed login that slipped in; UnlockAsync rereads the tracked user.
+    [Fact]
+    public async Task A_failed_login_between_reading_and_updating_a_user_is_undone_by_UnlockAsync_and_the_retry_saves()
+    {
+        await using var db = await fixture.CreateAsync();
+        var now = db.Clock.GetUtcNow();
+        var user = Samples.NewUser("diego", now);
+        user.Activate(now);
+        await using (var scope = db.Scope())
+            await scope.ServiceProvider.GetRequiredService<IUserRepository>().AddAsync(user, Ct);
+
+        await using var reset = db.Scope();
+        var users = reset.ServiceProvider.GetRequiredService<IUserRepository>();
+        var lockout = reset.ServiceProvider.GetRequiredService<IUserLockoutStore>();
+        var tracked = (await users.GetAsync(user.Id, Ct))!;
+        await lockout.UnlockAsync(user.Id, Ct);
+        tracked.AcceptPasswordReset();
+
+        await using (var login = db.Scope())
+            Assert.Equal(FailedLoginOutcome.Counted, await login.ServiceProvider.GetRequiredService<IUserLockoutStore>()
+                .RegisterFailedLoginAsync(user.Id, now, TimeSpan.FromMinutes(15), Ct));
+        await Assert.ThrowsAsync<IdentityConcurrencyException>(() => users.UpdateAsync(tracked, Ct));
+
+        await lockout.UnlockAsync(user.Id, Ct);
+        tracked.AcceptPasswordReset();
+        await users.UpdateAsync(tracked, Ct);
+
+        await using var read = db.Scope();
+        var stored = (await read.ServiceProvider.GetRequiredService<IUserRepository>().GetAsync(user.Id, Ct))!;
+        Assert.Equal(tracked.SecurityStamp, stored.SecurityStamp);
+        Assert.NotEqual(user.SecurityStamp, stored.SecurityStamp);
+        Assert.Equal(0, stored.FailedLoginCount);
+        Assert.Null(stored.LockoutEndsAt);
     }
 
     // Escenario: conflicto de concurrencia

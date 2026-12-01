@@ -9,14 +9,13 @@ using Xunit;
 namespace DeviceCloud.Integration.Tests.Identity;
 
 /// <summary>Issue 0018: the Host wires Argon2id, the real common-password list and the policy validator.</summary>
-public sealed class PasswordModuleTests
+public sealed class PasswordModuleTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
-    private const string NoDatabase = "Host=127.0.0.1;Port=1;Database=devicecloud;Username=x;Password=x;Timeout=3";
 
-    private static WebApplicationFactory<Program> Host(Action<IWebHostBuilder>? extra = null) =>
+    private WebApplicationFactory<Program> Host(Action<IWebHostBuilder>? extra = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
-            b.UseSetting("ConnectionStrings:DeviceCloud", NoDatabase);
+            b.UseSetting("ConnectionStrings:DeviceCloud", fixture.ConnectionStringFor("postgres")); // reachable: the ring check always runs
             b.UseDataProtectionCertificate();
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
             b.UseSetting("Audit:ApplyMigrationsOnStartup", "false");

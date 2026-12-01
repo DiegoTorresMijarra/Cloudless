@@ -8,7 +8,6 @@ using DeviceCloud.Identity.Application.Recovery;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
-using DeviceCloud.Identity.Domain.Errors;
 using Xunit;
 using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
 
@@ -127,6 +126,7 @@ public sealed class RecoverAccessTests
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeUsers _users = new();
+    private readonly FakeLockoutStore _lockout;
     private readonly FakeInvitations _invitations;
     private readonly FakeProvider _provider = new();
     private readonly FakeHasher _hasher = new();
@@ -137,6 +137,7 @@ public sealed class RecoverAccessTests
     public RecoverAccessTests()
     {
         _invitations = new FakeInvitations(_clock);
+        _lockout = new FakeLockoutStore(id => _users.Users.GetValueOrDefault(id.Value));
         _admin = Add("admin", GlobalRole.Superadmin);
         _lucia = Add("lucia", GlobalRole.User);
     }
@@ -160,8 +161,8 @@ public sealed class RecoverAccessTests
     }
 
     private InvitationIssuer Issuer() => new(_invitations, new FakeSettings(), _clock);
-    private RecoverAccess Recover() => new(_users, new AccountUnlock(_users), Issuer(), new FakeSettings(), _audit, _clock);
-    private AcceptInvitation Accept() => new(_invitations, _users, new PasswordPolicyValidator(new NoCommon()), _hasher, _provider, _audit, _clock);
+    private RecoverAccess Recover() => new(_users, new AccountUnlock(_lockout), Issuer(), new FakeSettings(), _audit, _clock);
+    private AcceptInvitation Accept() => new(_invitations, _users, _lockout, new PasswordPolicyValidator(new NoCommon()), _hasher, _provider, _audit, _clock);
 
     private static string TokenOf(InvitationLink link) => link.Url[(link.Url.IndexOf('#') + 1)..];
 
@@ -170,6 +171,7 @@ public sealed class RecoverAccessTests
         Assert.Empty(_invitations.Stored);
         Assert.Empty(_audit.Records);
         Assert.Empty(_users.Updates);
+        Assert.Empty(_lockout.Calls);
         if (lockedCount is not null) Assert.True(user.IsLockedOut(_clock.GetUtcNow()));
     }
 
@@ -186,7 +188,7 @@ public sealed class RecoverAccessTests
         Assert.Equal(_clock.GetUtcNow() + TimeSpan.FromHours(72), result.Link.ExpiresAt);
         Assert.False(_admin.IsLockedOut(_clock.GetUtcNow()));
         Assert.Null(_admin.LockoutEndsAt);
-        Assert.Contains(_admin.Id.Value, _users.Updates);
+        Assert.Equal(["unlock"], _lockout.Calls);
 
         var invitation = Assert.Single(_invitations.Stored);
         Assert.Equal(InvitationPurpose.PasswordReset, invitation.Purpose);
@@ -261,16 +263,17 @@ public sealed class RecoverAccessTests
     }
 
     [Fact]
-    public async Task AccountUnlock_ends_the_lockout_zeroes_the_counter_and_saves_the_user()
+    public async Task AccountUnlock_ends_the_lockout_and_zeroes_the_counter_with_one_atomic_update_of_the_store()
     {
         Lock(_admin);
         _admin.RegisterFailedLogin(_clock.GetUtcNow() + TimeSpan.FromHours(1), TimeSpan.FromMinutes(15)); // a fresh failure after it expires
 
-        await new AccountUnlock(_users).ExecuteAsync(_admin, CancellationToken.None);
+        await new AccountUnlock(_lockout).ExecuteAsync(_admin, CancellationToken.None);
 
         Assert.Null(_admin.LockoutEndsAt);
         Assert.Equal(0, _admin.FailedLoginCount);
-        Assert.Equal([_admin.Id.Value], _users.Updates);
+        Assert.Equal(["unlock"], _lockout.Calls);
+        Assert.Empty(_users.Updates); // no read-modify-write of the user: it cannot conflict with a concurrent failure (final review of E1)
     }
 
     // Escenario: usuario que no es superadmin

@@ -1,9 +1,9 @@
+using DeviceCloud.Identity.Contracts;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Application.Setup;
-using DeviceCloud.Identity.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;

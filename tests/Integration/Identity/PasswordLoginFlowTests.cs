@@ -288,6 +288,27 @@ public sealed class PasswordLoginFlowTests(IdentityDatabaseFixture fixture) : IC
         Assert.Equal("locked", (await AuditAsync(host)).Last(a => a.Action == "identity.login.failed").Data.GetProperty("reason").GetString());
     }
 
+    // Revisión final de E1, hallazgo 1 (identity.md 2.3): el contador se incrementa de forma atómica; una carrera nunca pierde un fallo
+    [Fact]
+    public async Task Five_concurrent_failures_lock_the_account_once_and_none_is_lost_to_a_concurrent_update()
+    {
+        await using var host = await StartAsync();
+        var userId = await SeedAsync(host, "diego");
+        var client = host.Client();
+
+        var attempts = await Task.WhenAll(Enumerable.Range(0, User.LockoutThreshold).Select(_ => LoginAsync(client, "diego", "incorrecta incorrecta")));
+
+        Assert.All(attempts, a => Assert.Equal(HttpStatusCode.Unauthorized, a.StatusCode));
+        var user = await ReadUserAsync(host, userId);
+        Assert.True(user.IsLockedOut(DateTimeOffset.UtcNow), $"not locked: FailedLoginCount = {user.FailedLoginCount}");
+        Assert.Equal(0, user.FailedLoginCount);
+        var audit = await AuditAsync(host);
+        Assert.Single(audit, a => a.Action == "identity.user.locked");
+        var reasons = audit.Where(a => a.Action == "identity.login.failed").Select(a => a.Data.GetProperty("reason").GetString()).ToList();
+        Assert.Equal(Enumerable.Repeat("bad_password", User.LockoutThreshold), reasons);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(client, "diego", Password)).StatusCode);
+    }
+
     // Escenario: usuario inexistente, pendiente o desactivado
     [Fact]
     public async Task Unknown_pending_and_deactivated_users_are_indistinguishable_from_a_wrong_password()
@@ -374,6 +395,45 @@ public sealed class PasswordLoginFlowTests(IdentityDatabaseFixture fixture) : IC
         var retry = await RedeemAsync(browser, code, pkce.Verifier);
         Assert.Equal(HttpStatusCode.BadRequest, retry.StatusCode);
         Assert.Equal("invalid_grant", (await JsonAsync(retry)).GetProperty("error").GetString());
+    }
+
+    // Final review of E1: the Session created at /connect/authorize does not outlive a burned code.
+    [Fact]
+    public async Task A_wrong_code_verifier_also_revokes_the_Session_of_the_code()
+    {
+        await using var host = await StartAsync();
+        var diego = await SeedAsync(host, "diego");
+        using var browser = host.Browser();
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(browser, "diego", Password)).StatusCode);
+        var code = await CodeFromAuthorizeAsync(browser, Pkce.New());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await RedeemAsync(browser, code, Pkce.New().Verifier)).StatusCode);
+
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var sessions = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+            .ListSessionsAsync(new SessionQuery { UserId = diego }, CancellationToken.None);
+        Assert.All(sessions, s => Assert.Equal(SessionStatus.Revoked, s.Status));
+        Assert.Single(sessions);
+    }
+
+    // Final review of E1: an authorization whose code was never redeemed is not a Session the user has to see.
+    [Fact]
+    public async Task The_own_Session_list_leaves_out_a_Session_whose_code_was_never_redeemed()
+    {
+        await using var host = await StartAsync();
+        await SeedAsync(host, "diego");
+        using (var abandoned = host.Browser())
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(abandoned, "diego", Password)).StatusCode);
+            _ = await CodeFromAuthorizeAsync(abandoned, Pkce.New()); // the PWA never comes back with the code
+        }
+        var tokens = await FullFlowAsync(host, "diego");
+
+        var list = await host.SecureClient().SendAsync(Bearer(HttpMethod.Get, "/api/me/sessions", tokens.GetProperty("access_token").GetString()!));
+
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        var only = Assert.Single((await JsonAsync(list)).EnumerateArray());
+        Assert.True(only.GetProperty("current").GetBoolean());
     }
 
     [Fact]
@@ -547,5 +607,64 @@ public sealed class PasswordLoginFlowTests(IdentityDatabaseFixture fixture) : IC
         var audit = await AuditAsync(host);
         Assert.Equal(3, audit.Count(a => a.Action == "identity.login.failed"));
         Assert.DoesNotContain(audit, a => a.Action == "identity.login.succeeded");
+    }
+    // Revisión final de E1 (hallazgo 2): el tipo de Sesión lo decide el adaptador según el cliente, nunca la cookie.
+    [Fact]
+    public async Task Authorize_rejects_a_client_other_than_the_PWA_even_with_a_valid_login_cookie()
+    {
+        await using var host = await StartAsync();
+        await SeedAsync(host, "diego");
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            var applications = scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictApplicationManager>();
+            var descriptor = new OpenIddict.Abstractions.OpenIddictApplicationDescriptor
+            {
+                ClientId = "third-party",
+                ClientType = OpenIddict.Abstractions.OpenIddictConstants.ClientTypes.Public,
+                RedirectUris = { new Uri(Callback) },
+            };
+            foreach (var permission in new[]
+            {
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Endpoints.Authorization,
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Endpoints.Token,
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.GrantTypes.AuthorizationCode,
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.ResponseTypes.Code,
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.GrantTypes.RefreshToken,
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Prefixes.Scope + "openid",
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Prefixes.Scope + "profile",
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Prefixes.Scope + "offline_access",
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Prefixes.Scope + "dc.api",
+            })
+                descriptor.Permissions.Add(permission);
+            await applications.CreateAsync(descriptor);
+        }
+        using var browser = host.Browser();
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(browser, "diego", Password)).StatusCode);
+
+        var response = await browser.GetAsync(AuthorizePath(Pkce.New()).Replace("client_id=devicecloud-pwa", "client_id=third-party"));
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var query = System.Web.HttpUtility.ParseQueryString(response.Headers.Location!.Query);
+        Assert.Null(query["code"]);
+        Assert.Equal("unauthorized_client", query["error"]);
+        await using var check = host.Factory.Services.CreateAsyncScope();
+        var authorizations = check.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictAuthorizationManager>();
+        Assert.Equal(0, await authorizations.CountAsync()); // no Session was created
+    }
+
+    // Revisión final de E1 (hallazgo 5): la PWA usa GET; POST no se admite (evita el login CSRF por formulario).
+    [Fact]
+    public async Task Authorize_does_not_accept_POST()
+    {
+        await using var host = await StartAsync();
+        await SeedAsync(host, "diego");
+        using var browser = host.Browser();
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(browser, "diego", Password)).StatusCode);
+        var query = System.Web.HttpUtility.ParseQueryString(new Uri("https://x" + AuthorizePath(Pkce.New())).Query);
+        var form = query.AllKeys.ToDictionary(k => k!, k => query[k]!);
+
+        var response = await browser.PostAsync("/connect/authorize", new FormUrlEncodedContent(form));
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
     }
 }

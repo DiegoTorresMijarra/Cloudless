@@ -26,7 +26,8 @@ internal static class OidcEndpoints
 {
     public static void Map(IEndpointRouteBuilder endpoints, string? tokenRateLimitPolicy)
     {
-        endpoints.MapMethods("/connect/authorize", ["GET", "POST"], Authorize);
+        // GET only: the PWA navigates to it. A POST (a cross-site form carrying the login cookie) is 405 (final review of E1).
+        endpoints.MapGet("/connect/authorize", Authorize);
         var token = endpoints.MapPost("/connect/token", Token);
         if (tokenRateLimitPolicy is not null)
             token.RequireRateLimiting(tokenRateLimitPolicy);
@@ -41,6 +42,11 @@ internal static class OidcEndpoints
         IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, TimeProvider clock)
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
+
+        // The kind of the Session is decided here from the client, never read from the cookie: only the PWA uses this endpoint
+        // today. Any other client is rejected until issue 0032, which turns third-party clients into OAuthClient Sessions.
+        if (request.ClientId != FirstPartyClients.Pwa)
+            return Error(Errors.UnauthorizedClient, "This client cannot use the authorization endpoint.");
 
         var subject = await ReadLoginCookieAsync(http, request, grants);
         if (subject is null)
@@ -73,12 +79,12 @@ internal static class OidcEndpoints
     }
 
     private static async Task<IResult> Token(HttpContext http, IIdentityGrantService grants, IOpenIddictApplicationManager applications,
-        IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider)
+        IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider, TimeProvider clock)
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
         if (request.GrantType == FirstPartyClients.DeviceLinkGrantType)
-            return await LinkDevice(http, request, grants, applications, authorizations, settings);
+            return await LinkDevice(http, request, grants, applications, authorizations, settings, clock);
         if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
             return Error(Errors.UnsupportedGrantType, "The grant type is not supported.");
 
@@ -121,7 +127,7 @@ internal static class OidcEndpoints
     /// the same <c>invalid_grant</c>.
     /// </summary>
     private static async Task<IResult> LinkDevice(HttpContext http, OpenIddictRequest request, IIdentityGrantService grants,
-        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings)
+        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, TimeProvider clock)
     {
         var address = http.Connection.RemoteIpAddress?.ToString();
         var redemption = new DeviceLinkRedemption((string?)request[LinkCodeParameter], (string?)request[DeviceNameParameter], (string?)request[PlatformParameter],
@@ -142,7 +148,7 @@ internal static class OidcEndpoints
             Subject = granted.Subject.UserId.Value.ToString(),
             Type = AuthorizationTypes.Permanent,
             Status = Statuses.Valid,
-            CreationDate = DateTimeOffset.UtcNow,
+            CreationDate = clock.GetUtcNow(),
         };
         descriptor.Scopes.UnionWith(scopes);
         descriptor.Properties[SessionClaims.KindProperty] = JsonSerializer.SerializeToElement(SessionClaims.KindName(granted.Subject.Kind));
@@ -190,8 +196,10 @@ internal static class OidcEndpoints
     private static async Task<SessionSubject?> ReadLoginCookieAsync(HttpContext http, OpenIddictRequest request, IIdentityGrantService grants)
     {
         var cookie = await http.AuthenticateAsync(IdentityAuthentication.LoginCookieScheme);
-        if (!cookie.Succeeded || cookie.Principal is null || !SessionClaims.TryReadSubject(cookie.Principal, request.ClientId, out var subject))
+        if (!cookie.Succeeded || cookie.Principal is null || !SessionClaims.TryReadSubject(cookie.Principal, request.ClientId, out var read))
             return null;
+        // Only the user and the stamp come from the cookie; the kind is Pwa because the client is the PWA (checked by Authorize).
+        var subject = read with { Kind = SessionKind.Pwa, DeviceId = null, Session = null };
         return await grants.ValidateSessionAsync(subject, http.RequestAborted) is GrantDecision.Granted granted ? granted.Subject : null;
     }
 
@@ -201,10 +209,7 @@ internal static class OidcEndpoints
     /// </summary>
     private static IResult LoginRedirect(HttpContext http)
     {
-        var query = http.Request.HasFormContentType
-            ? QueryString.Create(http.Request.Form.SelectMany(p => p.Value.Select(v => KeyValuePair.Create(p.Key, v))))
-            : http.Request.QueryString;
-        var original = http.Request.PathBase + "/connect/authorize" + query;
+        var original = http.Request.PathBase + "/connect/authorize" + http.Request.QueryString;
         return Results.Redirect($"{IdentityAuthentication.LoginPagePath}?{IdentityAuthentication.LoginRequestParameter}={Uri.EscapeDataString(original)}");
     }
 

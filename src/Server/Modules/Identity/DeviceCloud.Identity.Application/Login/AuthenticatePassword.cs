@@ -13,6 +13,7 @@ namespace DeviceCloud.Identity.Application.Login;
 /// </summary>
 public sealed class AuthenticatePassword(
     IUserRepository users,
+    IUserLockoutStore lockout,
     IPasswordHasher hasher,
     IIdentitySettings settings,
     IAuditLog audit,
@@ -41,31 +42,25 @@ public sealed class AuthenticatePassword(
         if (user.IsLockedOut(now))
             return await FailAsync(login, user, "locked", now, ct);
 
-        try
+        if (!passwordOk)
         {
-            if (!passwordOk)
-            {
-                var lockedNow = user.RegisterFailedLogin(now, settings.Current.LockoutDuration);
-                await users.UpdateAsync(user, ct);
-                await FailAsync(login, user, "bad_password", now, ct);
-                if (lockedNow)
-                    await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.System, IdentityAuditActions.UserLocked, AuditOutcome.Succeeded,
-                        null, user.Id.Value, new Dictionary<string, string> { ["scope"] = "account" }, login.SourceAddress), ct);
-                return Denial;
-            }
+            // One atomic UPDATE … RETURNING (identity.md 2.3): concurrent failures all count and only the one that locks audits it.
+            var outcome = await lockout.RegisterFailedLoginAsync(user.Id, now, settings.Current.LockoutDuration, ct);
+            await FailAsync(login, user, outcome == FailedLoginOutcome.NotCounted ? "locked" : "bad_password", now, ct);
+            if (outcome == FailedLoginOutcome.LockedNow)
+                await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.System, IdentityAuditActions.UserLocked, AuditOutcome.Succeeded,
+                    null, user.Id.Value, new Dictionary<string, string> { ["scope"] = "account" }, login.SourceAddress), ct);
+            return Denial;
+        }
 
-            user.RegisterSuccessfulLogin();
-            credential!.MarkUsed(now);
-            if (verification == PasswordVerification.SucceededRehashNeeded)
-                credential.ReplacePassword(hasher.Hash(login.Password!));
-            await users.UpdateAsync(user, ct);
-            await users.SavePasswordCredentialAsync(credential, ct);
-        }
-        catch (IdentityConcurrencyException)
-        {
-            // Someone else changed the user at the same time. Retrying in this scope is unsafe: answer the generic denial.
-            return await FailAsync(login, user, "concurrent_update", now, ct);
-        }
+        // Conditional on the user being Active and not locked now: a lockout that got there first wins over the right password.
+        if (!await lockout.TryRegisterSuccessfulLoginAsync(user.Id, now, ct))
+            return await FailAsync(login, user, "locked", now, ct);
+
+        credential!.MarkUsed(now);
+        if (verification == PasswordVerification.SucceededRehashNeeded)
+            credential.ReplacePassword(hasher.Hash(login.Password!));
+        await users.SavePasswordCredentialAsync(credential, ct);
 
         await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.Anonymous, IdentityAuditActions.LoginSucceeded, AuditOutcome.Succeeded,
             null, user.Id.Value, new Dictionary<string, string>(), login.SourceAddress), ct);

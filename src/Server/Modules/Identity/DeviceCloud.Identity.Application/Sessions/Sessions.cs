@@ -21,10 +21,14 @@ internal static class SessionKinds
 
 public sealed class ListOwnSessions(IIdentityProvider provider)
 {
-    /// <summary>The active Sessions of the user (the Sessions of their Devices included), the current one marked.</summary>
+    /// <summary>
+    /// The active Sessions of the user (the Sessions of their Devices included), the current one marked. A Session that never issued
+    /// a token (an abandoned <c>/connect/authorize</c>) is left out.
+    /// </summary>
     public async Task<IReadOnlyList<OwnSession>> ExecuteAsync(Guid userId, Guid? currentSessionId, CancellationToken ct)
     {
-        var sessions = await provider.ListSessionsAsync(new SessionQuery { UserId = new UserId(userId), Status = SessionStatus.Active }, ct);
+        var sessions = await provider.ListSessionsAsync(
+            new SessionQuery { UserId = new UserId(userId), Status = SessionStatus.Active, WithTokensOnly = true }, ct);
         return sessions
             .OrderByDescending(s => s.CreatedAt)
             .Select(s => new OwnSession(s.Id.Value, SessionKinds.Name(s.Kind), s.ClientId.Value, s.DeviceId?.Value, s.CreatedAt, s.LastUsedAt,

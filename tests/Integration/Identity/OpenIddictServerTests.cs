@@ -17,7 +17,6 @@ namespace DeviceCloud.Integration.Tests.Identity;
 public sealed class OpenIddictServerTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private const string PwaCallback = "https://nube.example.org/auth/callback";
-    private const string Unreachable = "Host=127.0.0.1;Port=1;Database=devicecloud;Username=x;Password=secret-value;Timeout=3;Command Timeout=3";
 
     private async Task<string> NewDatabaseAsync()
     {
@@ -234,6 +233,54 @@ public sealed class OpenIddictServerTests(IdentityDatabaseFixture fixture) : ICl
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync(token)).StatusCode);
     }
 
+    // Revisión final de E1 (hallazgo 3): la validación de la Sesión en cada access token no falla en abierto.
+    [Theory]
+    [InlineData("pwa")]
+    [InlineData("oauth_client")]
+    public async Task An_access_token_without_dc_stamp_answers_401(string dcKind)
+    {
+        await using var host = await OidcTestHost.StartAsync(await NewDatabaseAsync());
+        var token = await host.MintAsync(dcKind, withStamp: false);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync(token)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("pwa")]
+    [InlineData("oauth_client")]
+    [InlineData("device")]
+    public async Task An_access_token_without_a_real_Session_answers_401(string dcKind)
+    {
+        await using var host = await OidcTestHost.StartAsync(await NewDatabaseAsync());
+        var token = await host.MintAsync(dcKind, deviceId: dcKind == "device" ? Guid.NewGuid() : null, withSession: false);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync(token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_Device_access_token_does_not_need_dc_stamp_but_needs_its_current_Session()
+    {
+        await using var host = await OidcTestHost.StartAsync(await NewDatabaseAsync());
+        var token = await host.MintAsync("device", deviceId: Guid.NewGuid(), withStamp: false);
+
+        Assert.Equal(HttpStatusCode.OK, (await host.GetPrincipalAsync(token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_access_token_of_a_user_that_does_not_exist_answers_401()
+    {
+        await using var host = await OidcTestHost.StartAsync(await NewDatabaseAsync());
+        var userId = Guid.NewGuid();
+        var token = await host.MintAsync("pwa", userId);
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DeviceCloud.Identity.Infrastructure.Persistence.IdentityDbContext>();
+            await db.Users.Where(u => u.Id == new DeviceCloud.Identity.Domain.UserId(userId)).ExecuteDeleteAsync();
+        }
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync(token)).StatusCode);
+    }
+
     // Escenario: cliente de primera parte sembrado una sola vez
     [Fact]
     public async Task First_party_clients_are_seeded_once_and_follow_the_current_public_urls()
@@ -334,9 +381,10 @@ public sealed class OpenIddictServerTests(IdentityDatabaseFixture fixture) : ICl
     [Fact]
     public async Task The_composed_host_encrypts_the_ring_with_a_certificate_and_stores_it_with_EF_Core()
     {
+        var connectionString = await NewDatabaseAsync(); // reachable: the ring check always runs (final review of E1)
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
-            b.UseSetting("ConnectionStrings:DeviceCloud", Unreachable);
+            b.UseSetting("ConnectionStrings:DeviceCloud", connectionString);
             b.UseDataProtectionCertificate();
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
             b.UseSetting("Audit:ApplyMigrationsOnStartup", "false");

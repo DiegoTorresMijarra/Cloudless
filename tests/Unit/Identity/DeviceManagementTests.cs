@@ -5,7 +5,6 @@ using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
-using DeviceCloud.Identity.Domain.Errors;
 using Xunit;
 using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
 using SessionKind = DeviceCloud.Identity.Contracts.SessionKind;
@@ -40,7 +39,15 @@ public sealed class DeviceManagementTests
         public Task<IReadOnlyList<Device>> ListByUserAsync(UserId userId, bool includeRevoked, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<Device>>(Devices.Where(d => d.UserId == userId && (includeRevoked || d.RevokedAt is null)).ToList());
         public Task AddAsync(Device device, CancellationToken ct) { Devices.Add(device); return Task.CompletedTask; }
-        public Task UpdateAsync(Device device, CancellationToken ct) => Task.CompletedTask;
+        /// <summary>The next update loses the optimistic concurrency check, as another request changed the Device first.</summary>
+        public bool ConflictOnNextUpdate { get; set; }
+
+        public Task UpdateAsync(Device device, CancellationToken ct)
+        {
+            if (!ConflictOnNextUpdate) return Task.CompletedTask;
+            ConflictOnNextUpdate = false;
+            throw new IdentityConcurrencyException("The Device was changed by another request.");
+        }
 
         public Task<bool> TrySetCredentialAsync(DeviceId id, SessionId session, CancellationToken ct)
         {
@@ -294,6 +301,18 @@ public sealed class DeviceManagementTests
         Assert.Equal(IdentityErrorCodes.UserNotManageable, (await Rename().ExecuteAsync(_admin.Id.Value, ofAdmin.Id.Value, "X", null, CancellationToken.None)).ErrorCode);
         Assert.Equal("Renombrado", ofUser.Name);
         Assert.Equal("Del admin", ofAdmin.Name);
+    }
+
+    // Final review of E1: two renames at once; the one that loses answers 409 instead of failing with 500.
+    [Fact]
+    public async Task A_rename_that_loses_a_concurrent_update_is_concurrent_update()
+    {
+        var device = AddDevice(_diego);
+        _devices.ConflictOnNextUpdate = true;
+
+        var result = await Rename().ExecuteAsync(_diego.Id.Value, device.Id.Value, "Cocina", null, CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.ConcurrentUpdate, result.ErrorCode);
     }
 
     // ---- RevokeDevice ----

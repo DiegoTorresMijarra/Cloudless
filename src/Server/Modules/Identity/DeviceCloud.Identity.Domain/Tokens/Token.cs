@@ -26,11 +26,11 @@ public sealed record TokenScope
     public static TokenScope Create(IEnumerable<Guid> nodeIds, IEnumerable<string> actions)
     {
         var nodes = nodeIds.Distinct().ToArray();
-        if (nodes.Any(n => n == Guid.Empty)) throw new IdentityDomainException(IdentityErrorCodes.InvalidScope);
+        if (nodes.Any(n => n == Guid.Empty)) throw new IdentityDomainException(DomainErrorCodes.InvalidScope);
 
         var parsed = actions.Select(ScopeAction.Parse).Distinct().ToArray();
-        if (parsed.Length == 0) throw new IdentityDomainException(IdentityErrorCodes.InvalidScope);
-        if (parsed.Any(a => a.IsSensitive)) throw new IdentityDomainException(IdentityErrorCodes.ForbiddenScopeAction);
+        if (parsed.Length == 0) throw new IdentityDomainException(DomainErrorCodes.InvalidScope);
+        if (parsed.Any(a => a.IsSensitive)) throw new IdentityDomainException(DomainErrorCodes.ForbiddenScopeAction);
 
         return new TokenScope(nodes, parsed);
     }
@@ -64,11 +64,11 @@ public sealed class Token
         ArgumentNullException.ThrowIfNull(scope);
         var trimmed = name?.Trim();
         if (string.IsNullOrEmpty(trimmed) || trimmed.Length > MaxNameLength || trimmed.Any(char.IsControl))
-            throw new IdentityDomainException(IdentityErrorCodes.InvalidTokenName);
+            throw new IdentityDomainException(DomainErrorCodes.InvalidTokenName);
         if (expiresAt is not { } expiry || expiry <= now)
-            throw new IdentityDomainException(IdentityErrorCodes.ExpirationRequired);
+            throw new IdentityDomainException(DomainErrorCodes.ExpirationRequired);
         if (expiry - now > maxLifetime)
-            throw new IdentityDomainException(IdentityErrorCodes.ExpirationTooLong);
+            throw new IdentityDomainException(DomainErrorCodes.ExpirationTooLong);
 
         return new Token
         {
@@ -85,7 +85,7 @@ public sealed class Token
 
     public void Revoke(UserId by, DateTimeOffset now)
     {
-        if (IsRevoked) throw new IdentityDomainException(IdentityErrorCodes.TokenAlreadyRevoked);
+        if (IsRevoked) throw new IdentityDomainException(DomainErrorCodes.TokenAlreadyRevoked);
         RevokedAt = now;
         RevokedByUserId = by;
     }

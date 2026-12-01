@@ -1,3 +1,4 @@
+using IdentityErrorCodes = DeviceCloud.Identity.Contracts.IdentityErrorCodes;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Domain;
 using DeviceCloud.Identity.Domain.Errors;
@@ -90,6 +91,57 @@ internal sealed class UserRepository(IdentityDbContext db) : IUserRepository
     {
         if (db.Entry(credential).State == EntityState.Detached) db.UserCredentials.Add(credential);
         await db.SaveChangesAsync(ct);
+    }
+}
+
+/// <summary>
+/// The lockout counter as single-statement updates (identity.md 2.3): PostgreSQL locks the row, so concurrent failures queue and each
+/// one sees the count of the previous one. The rule mirrors <see cref="User.RegisterFailedLogin"/>.
+/// </summary>
+internal sealed class UserLockoutStore(IdentityDbContext db) : IUserLockoutStore
+{
+    public async Task<FailedLoginOutcome> RegisterFailedLoginAsync(UserId id, DateTimeOffset now, TimeSpan lockoutDuration, CancellationToken ct)
+    {
+        if (lockoutDuration <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(lockoutDuration));
+        var until = now + lockoutDuration;
+        // The table is identity.users (IdentityDbContext.Schema); the SET expressions read the values before the update.
+        var lockedNow = await db.Database.SqlQuery<bool>($"""
+            UPDATE identity.users SET
+                "FailedLoginCount" = CASE WHEN "FailedLoginCount" + 1 >= {User.LockoutThreshold} THEN 0 ELSE "FailedLoginCount" + 1 END,
+                "LockoutEndsAt" = CASE WHEN "FailedLoginCount" + 1 >= {User.LockoutThreshold} THEN {until} ELSE NULL END
+            WHERE "Id" = {id.Value} AND ("LockoutEndsAt" IS NULL OR "LockoutEndsAt" <= {now})
+            RETURNING "LockoutEndsAt" IS NOT NULL AS "Value"
+            """).ToListAsync(ct);
+        await RefreshTrackedAsync(id, ct);
+        return lockedNow switch
+        {
+            [] => FailedLoginOutcome.NotCounted,
+            [true] => FailedLoginOutcome.LockedNow,
+            _ => FailedLoginOutcome.Counted,
+        };
+    }
+
+    public async Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, DateTimeOffset now, CancellationToken ct)
+    {
+        var updated = await db.Users
+            .Where(u => u.Id == id && u.Status == UserStatus.Active && (u.LockoutEndsAt == null || u.LockoutEndsAt <= now))
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.FailedLoginCount, 0).SetProperty(u => u.LockoutEndsAt, (DateTimeOffset?)null), ct);
+        await RefreshTrackedAsync(id, ct);
+        return updated == 1;
+    }
+
+    public async Task UnlockAsync(UserId id, CancellationToken ct)
+    {
+        await db.Users.Where(u => u.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.FailedLoginCount, 0).SetProperty(u => u.LockoutEndsAt, (DateTimeOffset?)null), ct);
+        await RefreshTrackedAsync(id, ct);
+    }
+
+    /// <summary>A user read by the same scope gets the new values and RowVersion, so a later <see cref="IUserRepository.UpdateAsync"/> does not conflict.</summary>
+    private async Task RefreshTrackedAsync(UserId id, CancellationToken ct)
+    {
+        if (db.ChangeTracker.Entries<User>().FirstOrDefault(e => e.Entity.Id == id) is { } entry)
+            await entry.ReloadAsync(ct);
     }
 }
 

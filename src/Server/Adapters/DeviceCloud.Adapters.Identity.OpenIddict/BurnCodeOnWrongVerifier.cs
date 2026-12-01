@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Domain;
 using Microsoft.Extensions.Logging;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
@@ -12,9 +14,10 @@ namespace DeviceCloud.Adapters.Identity.OpenIddict;
 /// A token request with a wrong <c>code_verifier</c> is rejected by OpenIddict (<c>invalid_grant</c>) but leaves the code
 /// redeemable, because a code is only redeemed when a sign-in succeeds. The scenario of issue 0023 demands the code becomes
 /// unusable, so this handler runs right before OpenIddict's own check and revokes the code when the verifier does not match.
-/// The built-in handler still produces the response.
+/// The built-in handler still produces the response. The Session that <c>/connect/authorize</c> created for the code is revoked
+/// with it (final review of E1): it never issued a token and nothing else can use it.
 /// </summary>
-internal sealed class BurnCodeOnWrongVerifier(IOpenIddictTokenManager tokens, ILogger<BurnCodeOnWrongVerifier> logger)
+internal sealed class BurnCodeOnWrongVerifier(IOpenIddictTokenManager tokens, IIdentityProvider provider, ILogger<BurnCodeOnWrongVerifier> logger)
     : IOpenIddictServerHandler<ValidateTokenRequestContext>
 {
     public static OpenIddictServerHandlerDescriptor Descriptor { get; } =
@@ -44,6 +47,8 @@ internal sealed class BurnCodeOnWrongVerifier(IOpenIddictTokenManager tokens, IL
             await tokens.TryRevokeAsync(token);
             logger.LogWarning("An authorization code was revoked after a token request with a wrong code_verifier.");
         }
+        if (Guid.TryParse(code.GetAuthorizationId(), out var session))
+            await provider.RevokeSessionAsync(new SessionId(session), context.CancellationToken);
     }
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');

@@ -1,5 +1,4 @@
 using DeviceCloud.Identity.Application.Login;
-using DeviceCloud.Identity.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;

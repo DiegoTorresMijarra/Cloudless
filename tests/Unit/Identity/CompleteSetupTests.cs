@@ -5,7 +5,6 @@ using DeviceCloud.Identity.Application.Setup;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
 using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
-using DeviceCloud.Identity.Domain.Errors;
 using Xunit;
 
 namespace DeviceCloud.Unit.Tests.Identity;

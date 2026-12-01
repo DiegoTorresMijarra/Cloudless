@@ -34,7 +34,7 @@ public sealed class Invitation
     /// <summary>Consumes the Invitation once; if it is consumed, invalidated or expired, fails and changes nothing.</summary>
     public void Consume(DateTimeOffset now)
     {
-        if (!IsValid(now)) throw new IdentityDomainException(IdentityErrorCodes.InvitationInvalid);
+        if (!IsValid(now)) throw new IdentityDomainException(DomainErrorCodes.InvitationInvalid);
         ConsumedAt = now;
     }
 

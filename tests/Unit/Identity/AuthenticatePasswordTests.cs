@@ -82,11 +82,19 @@ public sealed class AuthenticatePasswordTests
     }
 
     private readonly FakeUsers _users = new();
+    private readonly FakeLockoutStore _lockout;
     private readonly FakeHasher _hasher = new();
     private readonly FakeAuditLog _audit = new();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 26, 12, 0, 0, TimeSpan.Zero));
 
-    private AuthenticatePassword Sut() => new(_users, _hasher, new FixedSettings(new IdentitySettingsSnapshot()), _audit, _clock);
+    public AuthenticatePasswordTests() => _lockout = new FakeLockoutStore(id => _users.User is { } u && u.Id == id ? u : null);
+
+    private AuthenticatePassword Sut() => new(_users, _lockout, _hasher, new FixedSettings(new IdentitySettingsSnapshot()), _audit, _clock);
+
+    private void LockNow(User user)
+    {
+        for (var i = 0; i < User.LockoutThreshold; i++) user.RegisterFailedLogin(_clock.GetUtcNow(), TimeSpan.FromMinutes(15));
+    }
 
     private User ActiveUser(GlobalRole role = GlobalRole.User)
     {
@@ -286,15 +294,63 @@ public sealed class AuthenticatePasswordTests
         }
     }
 
+    // Revisión final de E1, hallazgo 1: the counter is never a read-modify-write of the user, so a race cannot lose a failure.
     [Fact]
-    public async Task A_concurrent_update_of_the_user_still_answers_the_generic_denial()
+    public async Task A_failure_is_counted_by_the_atomic_lockout_store_and_the_user_is_not_rewritten()
     {
-        ActiveUser();
-        _users.FailNextUpdateWithConcurrency = true;
+        var user = ActiveUser();
+        _users.FailNextUpdateWithConcurrency = true; // a rewrite of the user would conflict: the failure must not depend on it
 
         var decision = await Sut().ExecuteAsync(Login(password: "incorrecta incorrecta"), CancellationToken.None);
 
         Assert.Equal(GrantDenialReason.InvalidCredentials, Denied(decision));
+        Assert.Equal(["failed"], _lockout.Calls);
+        Assert.Equal(0, _users.Updates);
+        Assert.Equal(1, user.FailedLoginCount);
+        Assert.Equal("bad_password", Single(IdentityAuditActions.LoginFailed).Details["reason"]);
+    }
+
+    [Fact]
+    public async Task A_failure_that_finds_the_account_locked_by_a_concurrent_request_is_audited_as_locked_and_not_counted()
+    {
+        var user = ActiveUser();
+        _lockout.BeforeNext = () => LockNow(user); // the fifth failure of another request got there first
+
+        var decision = await Sut().ExecuteAsync(Login(password: "incorrecta incorrecta"), CancellationToken.None);
+
+        Assert.Equal(GrantDenialReason.InvalidCredentials, Denied(decision));
+        Assert.Equal(0, user.FailedLoginCount);
+        Assert.Equal("locked", Single(IdentityAuditActions.LoginFailed).Details["reason"]);
+        Assert.DoesNotContain(_audit.Records, r => r.Action == IdentityAuditActions.UserLocked); // audited once, by the other request
+    }
+
+    [Fact]
+    public async Task A_correct_password_is_reset_by_the_conditional_store_and_the_user_is_not_rewritten()
+    {
+        var user = ActiveUser();
+        user.RegisterFailedLogin(_clock.GetUtcNow(), TimeSpan.FromMinutes(15));
+        _users.FailNextUpdateWithConcurrency = true;
+
+        var decision = await Sut().ExecuteAsync(Login(), CancellationToken.None);
+
+        Assert.IsType<GrantDecision.Granted>(decision);
+        Assert.Equal(["succeeded"], _lockout.Calls);
+        Assert.Equal(0, _users.Updates);
+        Assert.Equal(0, user.FailedLoginCount);
+    }
+
+    [Fact]
+    public async Task A_correct_password_that_loses_against_a_concurrent_lockout_is_denied_as_locked()
+    {
+        var user = ActiveUser();
+        _lockout.BeforeNext = () => LockNow(user);
+
+        var decision = await Sut().ExecuteAsync(Login(), CancellationToken.None);
+
+        Assert.Equal(GrantDenialReason.InvalidCredentials, Denied(decision));
+        Assert.Equal("locked", Single(IdentityAuditActions.LoginFailed).Details["reason"]);
+        Assert.DoesNotContain(_audit.Records, r => r.Action == IdentityAuditActions.LoginSucceeded);
+        Assert.Null(_users.Credential!.LastUsedAt);
     }
 
     // ---- IIdentityGrantService.ValidateSessionAsync (Pwa and OAuthClient Sessions) ----

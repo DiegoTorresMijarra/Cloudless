@@ -81,7 +81,9 @@ internal sealed class RefreshTokenReuseDetection(OidcDbContext db, IIdentityProv
 /// Every access token of a Session (Pwa, OAuthClient or Device) is validated against the user: the user must be Active and the
 /// SecurityStamp the same; a Device Session also needs its Device not revoked and to be its credential (Q64). On failure the
 /// Session is revoked and the token is rejected (401). On success the <c>dc_role</c> claim is replaced by the current role of the user (issue 0024, identity.md 6.5).
-/// Tokens that carry no <c>dc_stamp</c> are not Sessions of this server (the minted ones of the test harness) and pass untouched.
+/// It fails closed (final review of E1): an access token without a known <c>dc_kind</c>, without <c>dc_stamp</c> (except a Device,
+/// whose credential is its current Session) or without a real Session (the authorization entry, already validated by OpenIddict)
+/// is rejected with <c>invalid_token</c>; there is no Session to revoke then.
 /// </summary>
 internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants, IIdentityProvider provider)
     : IOpenIddictValidationHandler<OpenIddictValidationEvents.ValidateTokenContext>
@@ -98,8 +100,14 @@ internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants,
         if (context.Principal is not { } principal)
             return;
         var clientId = principal.GetPresenters().FirstOrDefault() ?? FirstPartyClients.Pwa;
-        if (!SessionClaims.TryReadSubject(principal, clientId, out var subject) || SessionClaims.SessionOf(principal) is not { } session)
+        if (!SessionClaims.TryReadSubject(principal, clientId, out var subject, stampOptionalForDevice: true)
+            || !Guid.TryParse(principal.GetAuthorizationId(), out var authorization))
+        {
+            context.Reject(Errors.InvalidToken, "The token is not a Session of this server.");
             return;
+        }
+        var session = new SessionId(authorization);
+        subject = subject with { Session = session };
 
         var decision = await grants.ValidateSessionAsync(subject, context.CancellationToken);
         if (decision is GrantDecision.Granted granted)

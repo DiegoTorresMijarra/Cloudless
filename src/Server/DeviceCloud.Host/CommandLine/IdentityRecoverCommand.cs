@@ -1,8 +1,8 @@
+using DeviceCloud.Identity.Contracts;
 using System.Globalization;
 using DeviceCloud.Audit.Infrastructure;
 using DeviceCloud.Host.Identity;
 using DeviceCloud.Identity.Application.Recovery;
-using DeviceCloud.Identity.Domain.Errors;
 using DeviceCloud.Identity.Infrastructure;
 using DeviceCloud.Identity.Infrastructure.Settings;
 

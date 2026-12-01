@@ -125,6 +125,23 @@ public sealed class DeviceLinkFlowTests(IdentityDatabaseFixture fixture) : IClas
         Assert.All(audit, a => Assert.DoesNotContain(code.Replace("-", ""), a.DetailsJson, StringComparison.OrdinalIgnoreCase));
     }
 
+    // Final review of E1: the Device Session is dated by the server clock (TimeProvider), like every other Session.
+    [Fact]
+    public async Task The_Device_Session_is_created_at_the_time_of_the_server_clock()
+    {
+        var (host, clock) = await StartAsync();
+        await using var _h = host;
+        var diego = await SeedUserAsync(host, "diego", GlobalRole.User);
+        var code = await NewCodeAsync(host, await LoginAsync(host, "diego"));
+        clock.Advance(TimeSpan.FromMinutes(9)); // the code lives 10 minutes; far enough from the wall clock to tell them apart
+        Assert.Equal(HttpStatusCode.OK, (await LinkAsync(host, code)).StatusCode);
+
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var session = Assert.Single(await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+            .ListSessionsAsync(new SessionQuery { UserId = diego, Kinds = [DeviceCloud.Identity.Contracts.SessionKind.Device] }, CancellationToken.None));
+        Assert.InRange(session.CreatedAt, clock.GetUtcNow().AddMinutes(-1), clock.GetUtcNow());
+    }
+
     [Fact]
     public async Task The_Device_Session_is_the_credential_of_the_Device_and_its_refresh_token_rotates()
     {

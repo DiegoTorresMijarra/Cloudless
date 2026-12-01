@@ -128,13 +128,16 @@ public sealed class RenameDevice(IUserRepository users, IDeviceRepository device
         try
         {
             device.Rename(name ?? "");
+            await devices.UpdateAsync(device, ct);
         }
         catch (IdentityDomainException e) when (e.Code == IdentityErrorCodes.InvalidDeviceName)
         {
             return new DeviceCommandResult(e.Code);
         }
-
-        await devices.UpdateAsync(device, ct);
+        catch (IdentityConcurrencyException)
+        {
+            return new DeviceCommandResult(IdentityErrorCodes.ConcurrentUpdate); // another request changed the Device first (409)
+        }
         return new DeviceCommandResult(null);
     }
 }

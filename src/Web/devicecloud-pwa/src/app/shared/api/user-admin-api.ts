@@ -6,7 +6,7 @@ import { Role } from './identity-api';
 /** `status` of a user as the API writes it (identity.md, issue 0025: lower case). */
 export type UserStatus = 'pendingactivation' | 'active' | 'deactivated';
 
-/** Item of `GET /api/admin/users`. `locked` is not in the contract of 0026 yet: shown only if the server sends it. */
+/** Item of `GET /api/admin/users`. The server sends `locked` in every item. */
 export interface UserSummary {
   readonly id: string;
   readonly userName: string;

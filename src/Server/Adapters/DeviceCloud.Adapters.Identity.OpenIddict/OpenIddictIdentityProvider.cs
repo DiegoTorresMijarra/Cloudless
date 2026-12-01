@@ -30,6 +30,9 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db) : IIdentityPr
             authorizations = status == SessionStatus.Active
                 ? authorizations.Where(a => a.Status == Statuses.Valid)
                 : authorizations.Where(a => a.Status != Statuses.Valid);
+        if (query.WithTokensOnly)
+            authorizations = authorizations.Where(a => db.Set<OpenIddictEntityFrameworkCoreToken<Guid>>()
+                .Any(t => t.Authorization!.Id == a.Id && (t.Type == TokenTypeIdentifiers.AccessToken || t.Type == TokenTypeIdentifiers.RefreshToken)));
 
         var rows = await authorizations
             .Select(a => new { a.Id, a.Subject, a.Status, a.CreationDate, a.Properties, ClientId = a.Application!.ClientId })

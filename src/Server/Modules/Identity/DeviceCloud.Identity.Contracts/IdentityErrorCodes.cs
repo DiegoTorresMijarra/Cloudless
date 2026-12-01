@@ -1,6 +1,9 @@
-namespace DeviceCloud.Identity.Domain.Errors;
+namespace DeviceCloud.Identity.Contracts;
 
-/// <summary>Stable error codes of the Identity module (docs/modules/identity.md section 5).</summary>
+/// <summary>
+/// Stable error codes of the Identity module (docs/modules/identity.md section 5), the catalog that the adapters and the other
+/// modules see. The domain raises a subset of them through <c>DomainErrorCodes</c>; a unit test keeps both in step.
+/// </summary>
 public static class IdentityErrorCodes
 {
     public const string InvalidUserName = "invalid_username";
@@ -47,11 +50,4 @@ public static class IdentityErrorCodes
     public const string SessionRevocationFailed = "session_revocation_failed";
     public const string UserNotSuperadmin = "user_not_superadmin";
     public const string PublicUrlNotConfigured = "public_url_not_configured";
-}
-
-/// <summary>A violated domain rule, identified by one of <see cref="IdentityErrorCodes"/>.</summary>
-public sealed class IdentityDomainException(string code, string? message = null)
-    : Exception(message ?? code)
-{
-    public string Code { get; } = code;
 }

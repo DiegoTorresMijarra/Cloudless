@@ -39,9 +39,9 @@ public sealed class DeviceLinkCode
     /// <summary>Redeems the code once; unknown reasons are all <c>invalid_grant</c> and the state does not change.</summary>
     public void Redeem(DateTimeOffset now, DeviceId deviceId)
     {
-        if (!IsValid(now)) throw new IdentityDomainException(IdentityErrorCodes.InvalidGrant);
+        if (!IsValid(now)) throw new IdentityDomainException(DomainErrorCodes.InvalidGrant);
         if (TargetDeviceId is { } target && target != deviceId)
-            throw new IdentityDomainException(IdentityErrorCodes.InvalidGrant);
+            throw new IdentityDomainException(DomainErrorCodes.InvalidGrant);
         RedeemedAt = now;
         RedeemedDeviceId = deviceId;
     }

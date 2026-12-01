@@ -1,6 +1,5 @@
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Contracts;
-using DeviceCloud.Identity.Domain.Errors;
 
 namespace DeviceCloud.Identity.Application.Login;
 

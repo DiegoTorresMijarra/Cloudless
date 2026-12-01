@@ -45,11 +45,11 @@ public sealed record OAuthClient
         if (string.IsNullOrWhiteSpace(displayName)) throw new ArgumentException("A display name is required.", nameof(displayName));
 
         var uris = redirectUris.Select(ParseRedirectUri).DistinctBy(u => u.AbsoluteUri).ToArray();
-        if (uris.Length == 0) throw new IdentityDomainException(IdentityErrorCodes.InvalidRedirectUri);
+        if (uris.Length == 0) throw new IdentityDomainException(DomainErrorCodes.InvalidRedirectUri);
 
         var scopes = allowedScopes.Distinct(StringComparer.Ordinal).ToArray();
         if (scopes.Length == 0 || scopes.Any(s => !KnownScopes.Contains(s)))
-            throw new IdentityDomainException(IdentityErrorCodes.InvalidScope);
+            throw new IdentityDomainException(DomainErrorCodes.InvalidScope);
 
         return new OAuthClient(clientId, displayName.Trim(), kind, uris, scopes,
             requireConsent || kind == OAuthClientKind.ThirdParty, now, createdBy, null);
@@ -72,11 +72,11 @@ public sealed record OAuthClient
             || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
             || !string.IsNullOrEmpty(uri.Fragment) || value.Contains('#')
             || !string.IsNullOrEmpty(uri.UserInfo))
-            throw new IdentityDomainException(IdentityErrorCodes.InvalidRedirectUri);
+            throw new IdentityDomainException(DomainErrorCodes.InvalidRedirectUri);
 
         var isHttps = uri.Scheme == Uri.UriSchemeHttps;
         var isLoopbackHttp = uri.Scheme == Uri.UriSchemeHttp && (uri.Host is "127.0.0.1" or "localhost");
-        if (!isHttps && !isLoopbackHttp) throw new IdentityDomainException(IdentityErrorCodes.InvalidRedirectUri);
+        if (!isHttps && !isLoopbackHttp) throw new IdentityDomainException(DomainErrorCodes.InvalidRedirectUri);
         return uri;
     }
 }

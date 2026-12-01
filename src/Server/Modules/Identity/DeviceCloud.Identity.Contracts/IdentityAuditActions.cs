@@ -21,7 +21,6 @@ public static class IdentityAuditActions
     public const string DeviceRelinked = "identity.device.relinked";
     public const string DeviceRevoked = "identity.device.revoked";
     public const string DeviceRelinkForced = "identity.device.relink_forced";
-    public const string DeviceUnlinked = "identity.device.unlinked";
     public const string SessionRevoked = "identity.session.revoked";
     public const string SessionReuseDetected = "identity.session.reuse_detected";
     public const string SessionRevocationFailed = "identity.session.revocation_failed";

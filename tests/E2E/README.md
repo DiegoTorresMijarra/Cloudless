@@ -69,3 +69,4 @@ Variables (todas opcionales):
 - `stack.sh` no tiene permiso de ejecución: lánzalo con `bash ./stack.sh`.
 - La PWA va dentro de la imagen del servidor: tras cambiar la PWA, vuelve a ejecutar `bash ./stack.sh up` para reconstruir la imagen.
 - Los contenedores no sobreviven a un reinicio de la máquina si el certificado de `EXTRA_CA_DIR` era temporal. Haz `down` y después `up`.
+- El certificado del anillo de Data Protection se genera en `tests/E2E/.secrets/` (ignorado por git) y se conserva mientras exista la pila, para que un contenedor reiniciado lo encuentre; `down` lo borra junto con los volúmenes. No lo borres a mano con la pila levantada: el anillo del volumen está cifrado con él.

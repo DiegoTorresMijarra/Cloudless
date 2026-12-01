@@ -1,7 +1,7 @@
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Passwords;
-using DeviceCloud.Identity.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -66,6 +66,7 @@ public static class UserAdminEndpoints
                 return ProblemResults.From(result.ErrorCode);
 
             var user = result.User!;
+            http.Response.Headers.CacheControl = "no-store"; // carries the Invitation link
             return Results.Created($"/api/admin/users/{user.Id}", new CreateUserResponse(
                 new UserSummaryResponse(user.Id, user.UserName, user.DisplayName, user.Role, user.Status, user.Locked),
                 result.Invitation!.Url, result.Invitation.ExpiresAt));
@@ -74,6 +75,8 @@ public static class UserAdminEndpoints
         routes.MapPost("/api/admin/users/{id:guid}/invitation", async (Guid id, ICurrentPrincipalAccessor accessor, ReissueActivationInvitation useCase, HttpContext http, CancellationToken ct) =>
         {
             var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, http.Connection.RemoteIpAddress?.ToString(), ct);
+            if (result.Succeeded)
+                http.Response.Headers.CacheControl = "no-store"; // carries the Invitation link
             return result.Succeeded
                 ? Results.Created($"/api/admin/users/{id}", new InvitationLinkResponse(result.Invitation!.Url, result.Invitation.ExpiresAt))
                 : ProblemResults.From(result.ErrorCode);
@@ -113,6 +116,8 @@ public static class UserAdminEndpoints
         routes.MapPost("/api/admin/users/{id:guid}/password-reset", async (Guid id, ICurrentPrincipalAccessor accessor, IssuePasswordReset useCase, HttpContext http, CancellationToken ct) =>
         {
             var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, http.Connection.RemoteIpAddress?.ToString(), ct);
+            if (result.Succeeded)
+                http.Response.Headers.CacheControl = "no-store"; // carries the reset link
             return result.Succeeded
                 ? Results.Created($"/api/admin/users/{id}", new PasswordResetLinkResponse(result.Invitation!.Url, result.Invitation.ExpiresAt))
                 : ProblemResults.From(result.ErrorCode);

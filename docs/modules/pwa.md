@@ -219,7 +219,7 @@ Decisión del usuario: imagen (miniaturas de E2 y galería), vídeo y audio con 
 - **Usuarios** (0036, implementado; `src/app/features/admin/users`, cliente `shared/api/user-admin-api.ts`, contratos de [identity.md §10.4](identity.md)):
   - `/admin/users`: filtros por rol, estado y texto (`q`).
     - Si llega una respuesta antigua tarde, se descarta.
-    - Marca «Bloqueado» solo si el servidor envía `locked` en el listado; hoy no lo envía.
+    - Marca «Bloqueado» con el campo `locked` que el servidor envía en cada elemento del listado.
   - `/admin/users/new`: nombre de usuario, nombre visible y los roles que el actor puede asignar (superadmin, todos; admin, solo `user`, Q19).
   - `/admin/users/:id`: datos, Dispositivos y Tokens activos, bloqueo, y solo las acciones permitidas (`user-admin-rules.ts`):
     - Un admin gestiona solo cuentas `user` (Q19).

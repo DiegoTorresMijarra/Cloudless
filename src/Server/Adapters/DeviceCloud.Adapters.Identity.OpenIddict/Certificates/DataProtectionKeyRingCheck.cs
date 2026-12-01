@@ -22,6 +22,7 @@ public sealed class DataProtectionKeyRingException(string code, string detail)
     public const string UnencryptedKey = "key_ring_unencrypted_key";
     public const string CertificateMismatch = "key_ring_certificate_mismatch";
     public const string Missing = "key_ring_missing";
+    public const string Unreachable = "key_ring_unreachable";
 
     public string Code { get; } = code;
 }
@@ -41,8 +42,9 @@ internal sealed record DataProtectionCertificates(X509Certificate2 Current, IRea
 /// <item>the thumbprint of every key is among the mounted certificates and its descriptor decrypts (<c>key_ring_certificate_mismatch</c>);</item>
 /// <item>the ring is not empty when OpenIddict keys are stored (<c>key_ring_missing</c>).</item>
 /// </list>
-/// It only reads. A database without the tables yet (first start) passes. When the database cannot be reached the check is
-/// skipped with a warning and the migrations, which run next, stop the Host with their connection message (decision of the agent).
+/// It only reads. A database without the tables yet (first start) passes. It is registered always, also with
+/// <c>ApplyMigrationsOnStartup = false</c>, and it fails closed: a database that cannot be reached stops the Host with
+/// <c>key_ring_unreachable</c> (host, port and database, never the password), because the ring could not be checked (final review of E1).
 /// </summary>
 internal sealed class DataProtectionKeyRingCheck(
     IServiceScopeFactory scopes, IServiceProvider services, DataProtectionCertificates certificates, ILogger<DataProtectionKeyRingCheck> logger)
@@ -60,8 +62,7 @@ internal sealed class DataProtectionKeyRingCheck(
         }
         catch (Exception e) when (IsConnectionFailure(e))
         {
-            logger.LogWarning("Data Protection ring not checked: the database cannot be reached ({Error}).", e.GetType().Name);
-            return;
+            throw Unreachable(e);
         }
 
         if (state is null)
@@ -177,6 +178,15 @@ internal sealed class DataProtectionKeyRingCheck(
             $"{detail} Mounted: current {certificates.Current.Thumbprint}" +
             (certificates.Previous.Count == 0 ? ", no previous ones." : $", previous {string.Join(", ", certificates.Previous.Select(c => c.Thumbprint))}.") +
             " Mount the certificate that encrypted the ring (DataProtection:CertificatePath or DataProtection:PreviousCertificatePaths).");
+
+    private DataProtectionKeyRingException Unreachable(Exception e)
+    {
+        using var scope = scopes.CreateScope();
+        var b = new NpgsqlConnectionStringBuilder(scope.ServiceProvider.GetRequiredService<OidcDbContext>().Database.GetConnectionString());
+        return new DataProtectionKeyRingException(DataProtectionKeyRingException.Unreachable,
+            $"cannot connect to PostgreSQL at {b.Host}:{b.Port} (database '{b.Database}') to check the Data Protection ring, so the Host does not start. " +
+            $"Check ConnectionStrings:DeviceCloud and that the database is running. Cause: {(e.InnerException ?? e).Message}");
+    }
 
     private List<string> Mounted() => certificates.All.Select(c => c.Thumbprint).ToList();
 

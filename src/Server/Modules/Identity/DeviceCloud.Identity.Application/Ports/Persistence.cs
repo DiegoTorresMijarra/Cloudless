@@ -35,6 +35,42 @@ public interface IUserRepository
     Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct);
 }
 
+/// <summary>What <see cref="IUserLockoutStore.RegisterFailedLoginAsync"/> did with a failure.</summary>
+public enum FailedLoginOutcome
+{
+    /// <summary>Counted, below the threshold.</summary>
+    Counted,
+
+    /// <summary>This failure reached <see cref="User.LockoutThreshold"/>: the user is locked and the counter is back to 0. Exactly one concurrent failure gets it.</summary>
+    LockedNow,
+
+    /// <summary>The user was already locked (or does not exist): nothing was counted.</summary>
+    NotCounted,
+}
+
+/// <summary>
+/// The lockout counter of a user as atomic single-row updates (identity.md 2.3, final review of E1): the read-modify-write of
+/// <see cref="IUserRepository.UpdateAsync"/> lost failures in a race. The rule is the one of <see cref="User.RegisterFailedLogin"/>.
+/// None of these methods throws <see cref="IdentityConcurrencyException"/>; a user tracked by the same scope is refreshed afterwards.
+/// </summary>
+public interface IUserLockoutStore
+{
+    /// <summary>
+    /// <c>UPDATE … SET FailedLoginCount = FailedLoginCount + 1 … RETURNING</c>: counts the failure unless the user is locked at
+    /// <paramref name="now"/>; the failure that reaches the threshold sets <c>LockoutEndsAt = now + lockoutDuration</c> and the counter to 0.
+    /// </summary>
+    Task<FailedLoginOutcome> RegisterFailedLoginAsync(UserId id, DateTimeOffset now, TimeSpan lockoutDuration, CancellationToken ct);
+
+    /// <summary>
+    /// A correct password: resets the counter and an expired lockout, conditional on the user being Active and not locked at
+    /// <paramref name="now"/>. <c>false</c> if a concurrent request locked (or deactivated) the user first: the login must be refused.
+    /// </summary>
+    Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Ends the lockout and resets the counter in one update, whatever else changed concurrently.</summary>
+    Task UnlockAsync(UserId id, CancellationToken ct);
+}
+
 /// <summary>What <see cref="IUserDeactivationStore.SaveDeactivationAsync"/> revoked, to publish one event per credential after the commit.</summary>
 public sealed record UserDeactivationOutcome(IReadOnlyList<DeviceId> RevokedDevices, IReadOnlyList<TokenId> RevokedTokens);
 

@@ -25,7 +25,7 @@ public readonly record struct UserName
     }
 
     public static UserName Create(string? value) =>
-        TryCreate(value, out var name) ? name : throw new IdentityDomainException(IdentityErrorCodes.InvalidUserName);
+        TryCreate(value, out var name) ? name : throw new IdentityDomainException(DomainErrorCodes.InvalidUserName);
 
     internal static bool IsValid(string? value, bool allowUpper)
     {
@@ -56,7 +56,7 @@ public readonly record struct NormalizedUserName
     public static NormalizedUserName FromStored(string value) =>
         UserName.IsValid(value, allowUpper: false)
             ? new NormalizedUserName(value)
-            : throw new IdentityDomainException(IdentityErrorCodes.InvalidUserName);
+            : throw new IdentityDomainException(DomainErrorCodes.InvalidUserName);
 
     public override string ToString() => Value;
 }

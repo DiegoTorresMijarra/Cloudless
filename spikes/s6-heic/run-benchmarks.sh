@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Spike S6 (issue 0065): runs every (library, sample) pair in its own process and writes results/*.tsv.
-# Prerequisites: ./make-samples.sh done and `dotnet build -c Release` (or -p:MagickFlavor=Q8) in this directory.
+# Prerequisites: ./make-samples.sh done and `dotnet build -c Release` in this directory.
 # Usage: ./run-benchmarks.sh [repeat]   (default 5; the first run is reported apart: it includes JIT and loading the natives)
 set -euo pipefail
 cd "$(dirname "$0")"

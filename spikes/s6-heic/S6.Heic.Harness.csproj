@@ -5,7 +5,7 @@
     <IsPackable>false</IsPackable>
     <RootNamespace>S6.Heic.Harness</RootNamespace>
     <AssemblyName>s6-heic-harness</AssemblyName>
-    <!-- Q16 (default) keeps 16 bits per channel (10-bit HEIC); -p:MagickFlavor=Q8 measures the lighter build. -->
+    <!-- Q16 keeps 16 bits per channel (10-bit HEIC). Q8 was measured once (see the research doc) and removed from the CPM. -->
     <MagickFlavor Condition="'$(MagickFlavor)' == ''">Q16</MagickFlavor>
     <!-- The spike measures the libraries, not the repository style rules. -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
@@ -16,6 +16,5 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Condition="'$(SkiaNative)' != 'NoDependencies'" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Condition="'$(SkiaNative)' == 'NoDependencies'" />
     <PackageReference Include="Magick.NET-Q16-AnyCPU" Condition="'$(MagickFlavor)' == 'Q16'" />
-    <PackageReference Include="Magick.NET-Q8-AnyCPU" Condition="'$(MagickFlavor)' == 'Q8'" />
   </ItemGroup>
 </Project>

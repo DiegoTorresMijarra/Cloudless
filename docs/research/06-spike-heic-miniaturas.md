@@ -23,14 +23,13 @@ Todo el código está en `spikes/s6-heic/` (fuera de `DeviceCloud.slnx` y de la 
 apt-get install -y imagemagick libheif-examples libheif-plugin-x265 python3
 # 2. Muestras sintéticas (nada de terceros): plasma + ruido, marcador rojo en la esquina
 spikes/s6-heic/make-samples.sh
-# 3. Compilar el arnés (Q16 por defecto; -p:MagickFlavor=Q8 para la variante ligera;
+# 3. Compilar el arnés (Magick.NET Q16; la variante Q8 se midió una vez y se quitó del CPM;
 #    -p:SkiaNative=NoDependencies para SkiaSharp sin libfontconfig)
 cd spikes/s6-heic && dotnet build -c Release
 # 4. Medir: un proceso por pareja (biblioteca, fichero), mediana de 5 ejecuciones
 ./run-benchmarks.sh 5          # escribe results/timings.tsv y results/quality.tsv
 # 5. Tamaño añadido
 dotnet publish -c Release -r linux-x64 --self-contained false -o publish-q16
-dotnet publish -c Release -r linux-x64 --self-contained false -p:MagickFlavor=Q8 -o publish-q8
 dotnet publish -c Release -r linux-x64 --self-contained false -p:SkiaNative=NoDependencies -o publish-nodeps
 # 6. Imagen real del servidor
 docker run --rm -v $PWD:/w -w /w mirror.gcr.io/mcr.microsoft.com/dotnet/aspnet:10.0 \
@@ -141,3 +140,9 @@ Puntos a revisar (no es asesoramiento legal):
 - HEIC de iPhone reales sin probar (§6).
 - Tamaño de la imagen Docker estimado, no medido.
 - Sin referencias GHSA verificadas (§8).
+
+## 11. Decisión del usuario (2026-12-01)
+
+- **HEIC con Magick.NET Q16, sí, desactivable**: 0066 lo incorpora detrás de un ajuste; desactivado, HEIC queda `Unsupported`. El usuario prueba 2 o 3 HEIC reales de su iPhone con el arnés antes de cerrar 0066.
+- **SkiaSharp con `SkiaSharp.NativeAssets.Linux.NoDependencies`** (aprobado), sin tocar el Dockerfile.
+- **`Magick.NET-Q8-AnyCPU` fuera del CPM**: la medición de Q8 de la §7 queda como dato histórico; el arnés ya no la reproduce.

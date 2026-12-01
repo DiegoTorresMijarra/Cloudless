@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts/stops the stack under test: server + PostgreSQL + RustFS (profile rustfs, S1 has no result yet)
-# + nginx serving the PWA build (test-only alternative until issue 0035).
+# + nginx serving the PWA build and proxying the API on the same origin (test-only, until the Host serves the PWA).
 #   ./stack.sh up      builds the PWA (unless E2E_SKIP_PWA_BUILD=1), builds the server image and waits for health
 #   ./stack.sh down    removes containers, networks and volumes of the e2e project
 # Optional: EXTRA_CA_DIR=<dir with .crt> to build the server image behind a TLS-inspecting proxy.
@@ -26,6 +26,7 @@ BLOBSTORE_S3_PORT=${E2E_S3_PORT:-29001}
 SERVER_PORT=${E2E_SERVER_PORT:-8080}
 SERVER_BIND=127.0.0.1
 DOMAIN=localhost
+PUBLIC_URL=http://127.0.0.1:${E2E_PWA_PORT:-4200}
 E2E_PWA_PORT=${E2E_PWA_PORT:-4200}
 E2E_PWA_DIST=$pwa/dist/devicecloud-pwa/browser
 E2E_NGINX_CONF=$here/nginx.conf

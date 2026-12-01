@@ -7,14 +7,13 @@ using Xunit;
 namespace DeviceCloud.Integration.Tests.Identity;
 
 /// <summary>Issue 0019: the Host reads, defaults and validates the Identity settings at startup.</summary>
-public sealed class IdentitySettingsTests
+public sealed class IdentitySettingsTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
-    private const string NoDatabase = "Host=127.0.0.1;Port=1;Database=devicecloud;Username=x;Password=x;Timeout=3";
 
-    private static WebApplicationFactory<Program> Host(IDictionary<string, string?> settings) =>
+    private WebApplicationFactory<Program> Host(IDictionary<string, string?> settings) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
-            b.UseSetting("ConnectionStrings:DeviceCloud", NoDatabase);
+            b.UseSetting("ConnectionStrings:DeviceCloud", fixture.ConnectionStringFor("postgres")); // reachable: the ring check always runs
             b.UseDataProtectionCertificate();
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
             b.UseSetting("Audit:ApplyMigrationsOnStartup", "false");
@@ -22,7 +21,7 @@ public sealed class IdentitySettingsTests
                 b.UseSetting(key, value);
         });
 
-    private static async Task<string> StartupFailure(IDictionary<string, string?> settings)
+    private async Task<string> StartupFailure(IDictionary<string, string?> settings)
     {
         await using var factory = Host(settings);
         var error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => factory.CreateClient()));

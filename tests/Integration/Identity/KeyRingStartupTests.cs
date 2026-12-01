@@ -77,7 +77,11 @@ public sealed class KeyRingStartupTests(IdentityDatabaseFixture fixture) : IClas
 
     private sealed record Outcome(int ExitCode, string Output);
 
-    private static async Task<Outcome> RunHostToExitAsync(string connectionString, string certificatePath, params string[] previous)
+    private static Task<Outcome> RunHostToExitAsync(string connectionString, string certificatePath, params string[] previous) =>
+        RunHostToExitAsync(connectionString, certificatePath, new Dictionary<string, string>(), previous);
+
+    private static async Task<Outcome> RunHostToExitAsync(string connectionString, string certificatePath,
+        IReadOnlyDictionary<string, string> environment, params string[] previous)
     {
         var info = new ProcessStartInfo("dotnet", $"\"{HostDll}\"")
         {
@@ -95,6 +99,9 @@ public sealed class KeyRingStartupTests(IdentityDatabaseFixture fixture) : IClas
         info.Environment["DataProtection__CertificatePath"] = certificatePath;
         for (var i = 0; i < previous.Length; i++)
             info.Environment[$"DataProtection__PreviousCertificatePaths__{i}"] = previous[i];
+
+        foreach (var (key, value) in environment)
+            info.Environment[key] = value;
 
         using var process = Process.Start(info)!;
         var output = Task.WhenAll(process.StandardOutput.ReadToEndAsync(), process.StandardError.ReadToEndAsync());
@@ -138,6 +145,47 @@ public sealed class KeyRingStartupTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Contains(TestCertificates.Thumbprint(b), outcome.Output);
         Assert.Contains("deploy/README.md", outcome.Output);
         Assert.Equal(before.Ring, (await SnapshotAsync(connectionString)).Ring);
+    }
+
+    // Revisión final de E1 (hallazgo 4): también sin migraciones automáticas el Host comprueba el anillo antes de usarlo.
+    [Fact]
+    public async Task With_automatic_migrations_disabled_a_ring_encrypted_with_A_and_B_mounted_still_stops_the_host()
+    {
+        var a = TestCertificates.CreatePfx(TestCertificates.NewDirectory());
+        var b = TestCertificates.CreatePfx(TestCertificates.NewDirectory());
+        var connectionString = await RingEncryptedWithAsync(a);
+        var before = await SnapshotAsync(connectionString);
+
+        var outcome = await RunHostToExitAsync(connectionString, b, new Dictionary<string, string>
+        {
+            ["Identity__ApplyMigrationsOnStartup"] = "false",
+            ["Audit__ApplyMigrationsOnStartup"] = "false",
+        });
+
+        Assert.Equal(1, outcome.ExitCode);
+        Assert.Contains("Device Cloud cannot start: key_ring_certificate_mismatch", outcome.Output);
+        Assert.Equal(before.Ring, (await SnapshotAsync(connectionString)).Ring);
+    }
+
+    // Escenario: arranque sin base de datos. Revisión final de E1 (hallazgo 4): la comprobación del anillo falla en cerrado,
+    // también sin migraciones automáticas.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_unreachable_database_stops_the_host_with_key_ring_unreachable(bool applyMigrations)
+    {
+        var a = TestCertificates.CreatePfx(TestCertificates.NewDirectory());
+        const string unreachable = "Host=127.0.0.1;Port=1;Database=devicecloud;Username=x;Password=secret-value;Timeout=3;Command Timeout=3";
+
+        var outcome = await RunHostToExitAsync(unreachable, a, new Dictionary<string, string>
+        {
+            ["Identity__ApplyMigrationsOnStartup"] = applyMigrations.ToString(),
+            ["Audit__ApplyMigrationsOnStartup"] = applyMigrations.ToString(),
+        });
+
+        Assert.Equal(1, outcome.ExitCode);
+        Assert.Contains("Device Cloud cannot start: key_ring_unreachable: cannot connect to PostgreSQL at 127.0.0.1:1 (database 'devicecloud')", outcome.Output);
+        Assert.DoesNotContain("secret-value", outcome.Output); // never echo the password
     }
 
     // Escenario: nunca regenerar en silencio

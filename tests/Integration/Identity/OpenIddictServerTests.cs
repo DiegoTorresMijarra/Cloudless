@@ -17,7 +17,6 @@ namespace DeviceCloud.Integration.Tests.Identity;
 public sealed class OpenIddictServerTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private const string PwaCallback = "https://nube.example.org/auth/callback";
-    private const string Unreachable = "Host=127.0.0.1;Port=1;Database=devicecloud;Username=x;Password=secret-value;Timeout=3;Command Timeout=3";
 
     private async Task<string> NewDatabaseAsync()
     {
@@ -382,9 +381,10 @@ public sealed class OpenIddictServerTests(IdentityDatabaseFixture fixture) : ICl
     [Fact]
     public async Task The_composed_host_encrypts_the_ring_with_a_certificate_and_stores_it_with_EF_Core()
     {
+        var connectionString = await NewDatabaseAsync(); // reachable: the ring check always runs (final review of E1)
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
-            b.UseSetting("ConnectionStrings:DeviceCloud", Unreachable);
+            b.UseSetting("ConnectionStrings:DeviceCloud", connectionString);
             b.UseDataProtectionCertificate();
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
             b.UseSetting("Audit:ApplyMigrationsOnStartup", "false");

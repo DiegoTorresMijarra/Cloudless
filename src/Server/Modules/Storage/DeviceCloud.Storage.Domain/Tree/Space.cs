@@ -92,6 +92,26 @@ public sealed class Space
         UpdatedAt = now;
     }
 
+    /// <summary>Marks the Space as owned by a deactivated user (storage.md 6.11). Returns false if it already was (idempotent, the first date stays).</summary>
+    public bool MarkOwnerInactive(DateTimeOffset now)
+    {
+        if (OwnerInactiveSince is not null)
+            return false;
+        OwnerInactiveSince = now;
+        UpdatedAt = now;
+        return true;
+    }
+
+    /// <summary>Clears the mark of <see cref="MarkOwnerInactive"/>. Returns false if there was none.</summary>
+    public bool ClearOwnerInactive(DateTimeOffset now)
+    {
+        if (OwnerInactiveSince is null)
+            return false;
+        OwnerInactiveSince = null;
+        UpdatedAt = now;
+        return true;
+    }
+
     /// <summary>The owner of a personal Space is fixed (storage.md 2.1).</summary>
     public void ChangeOwner(UserId newOwner, DateTimeOffset now)
     {

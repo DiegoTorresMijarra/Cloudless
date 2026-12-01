@@ -420,9 +420,10 @@ public sealed class SpaceEndpointsTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Null(await PersonalOf(host, lucia));
 
         Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(host, HttpMethod.Post, $"/api/admin/users/{lucia}/reactivate", null, bearer)).StatusCode);
+        // Since 0067 the UserReactivated handler creates it at once; the reconciliation finds nothing left to do.
         var recreated = await WithScopeAsync(host, sp => sp.GetRequiredService<PersonalSpaces>().ReconcileAsync(default));
 
-        Assert.True(recreated >= 1);
+        Assert.Equal(0, recreated);
         Assert.NotEqual(space.Id, (await PersonalOf(host, lucia))!.Id);
     }
 }

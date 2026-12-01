@@ -44,6 +44,9 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Spaces.SpaceUseCases>();
         services.AddScoped<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, DeviceCloud.Storage.Application.Spaces.UserCreatedHandler>();
+        services.AddScoped<DeviceCloud.Storage.Application.Spaces.OwnerInactivity>();
+        services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserDeactivated>, DeviceCloud.Storage.Application.Spaces.UserDeactivatedHandler>();
+        services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserReactivated>, DeviceCloud.Storage.Application.Spaces.UserReactivatedHandler>();
         services.AddSingleton<StorageMigrator>();
         return services;
     }

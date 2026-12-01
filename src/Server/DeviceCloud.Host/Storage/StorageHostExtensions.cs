@@ -62,6 +62,9 @@ internal sealed class PersonalSpaceReconciliationHostedService(IServiceScopeFact
             var created = await scope.ServiceProvider.GetRequiredService<PersonalSpaces>().ReconcileAsync(cancellationToken);
             if (created > 0)
                 logger.LogInformation("Reconciliation created {Count} missing personal Spaces.", created);
+            var marks = await scope.ServiceProvider.GetRequiredService<OwnerInactivity>().ReconcileAsync(cancellationToken);
+            if (marks > 0)
+                logger.LogInformation("Reconciliation corrected {Count} owner-inactive marks.", marks);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

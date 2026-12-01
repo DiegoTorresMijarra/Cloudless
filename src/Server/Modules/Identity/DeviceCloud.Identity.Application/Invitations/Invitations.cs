@@ -12,11 +12,14 @@ using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
 
 namespace DeviceCloud.Identity.Application.Invitations;
 
-/// <summary>A user as the administration screens show it. <c>Role</c> and <c>Status</c> are lowercase names on the wire.</summary>
-public sealed record UserSummary(Guid Id, string UserName, string DisplayName, string Role, string Status)
+/// <summary>
+/// A user as the administration screens show it. <c>Role</c> and <c>Status</c> are lowercase names on the wire; <c>Locked</c> is
+/// whether the lockout is in force at the moment of the query (<c>LockoutEndsAt &gt; now</c>).
+/// </summary>
+public sealed record UserSummary(Guid Id, string UserName, string DisplayName, string Role, string Status, bool Locked)
 {
-    internal static UserSummary From(User user) => new(user.Id.Value, user.UserName.Value, user.DisplayName,
-        RoleNames.Name(user.Role), user.Status.ToString().ToLowerInvariant());
+    internal static UserSummary From(User user, DateTimeOffset now) => new(user.Id.Value, user.UserName.Value, user.DisplayName,
+        RoleNames.Name(user.Role), user.Status.ToString().ToLowerInvariant(), user.IsLockedOut(now));
 }
 
 /// <summary>The one-time link of an Invitation. It exists only in the response that issues it: the server keeps just the hash of its token.</summary>
@@ -141,7 +144,7 @@ public sealed class CreateUser(IUserRepository users, InvitationIssuer issuer, I
             new Dictionary<string, string> { ["userName"] = user.UserName.Value, ["role"] = RoleNames.Name(role) }, command.SourceAddress), ct);
         await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.InvitationIssued, AuditOutcome.Succeeded, null, user.Id.Value,
             new Dictionary<string, string> { ["purpose"] = "activation", ["expiresAt"] = link.ExpiresAt.ToString("O") }, command.SourceAddress), ct);
-        return new CreateUserResult(UserSummary.From(user), link, null);
+        return new CreateUserResult(UserSummary.From(user, now), link, null);
     }
 
     private static CreateUserResult Failed(string code) => new(null, null, code);

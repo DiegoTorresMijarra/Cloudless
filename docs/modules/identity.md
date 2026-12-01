@@ -410,7 +410,7 @@ public sealed record CurrentPrincipal(
 - **Códigos nuevos**: `invalid_status` (400) y `concurrent_update` (409). `last_superadmin` y `cannot_change_own_role` pasan a mapearse a 409.
 - **Evento** `UserRoleChanged(UserId, OldRole, NewRole, ChangedBy)` en `Identity.Contracts/IdentityEvents.cs`, con `IIdentityEventHandler<T>`. Publicador mínimo en proceso (`InProcessIdentityEventPublisher`, puerto `IIdentityEventPublisher`): publica tras confirmar, sin outbox (Q36); un manejador que falla se registra y no afecta a los demás ni al caso de uso. El issue 0048 lo ampliará.
 - **`UserQuery`** gana `Search` (nombre de usuario o nombre visible, sin distinguir mayúsculas; filtrado en memoria tras cargar, tope `MaxListed` = 10 000).
-- **REST**: `GET /api/admin/users` (admin o superior; filtros `status`, `role`, `q`), `GET /api/admin/users/{id}` (`UserDetail` con `locked`, `lockoutEndsAt`, `activeDevices`, `activeTokens`), `PATCH /api/admin/users/{id}` (cualquier Sesión interactiva; admin solo sobre `user`, cualquiera sobre sí mismo) y `PUT /api/admin/users/{id}/role` (superadmin). Ninguna respuesta incluye credenciales.
+- **REST**: `GET /api/admin/users` (admin o superior; filtros `status`, `role`, `q`; cada `UserSummary` lleva `locked`, issue 0036), `GET /api/admin/users/{id}` (`UserDetail` con `locked`, `lockoutEndsAt`, `activeDevices`, `activeTokens`), `PATCH /api/admin/users/{id}` (cualquier Sesión interactiva; admin solo sobre `user`, cualquiera sobre sí mismo) y `PUT /api/admin/users/{id}/role` (superadmin). Ninguna respuesta incluye credenciales.
 - **Tests**: unitarios (`UserManagementTests`, propiedades CsCheck de «siempre queda un superadmin activo», `InProcessIdentityEventPublisherTests`) e integración (`UserManagementFlowTests`, con inicio de sesión real; el helper común está en `tests/Integration/Identity/IdentityHttp.cs`).
 
 #### Implementado en el issue 0027
@@ -753,7 +753,7 @@ Prefijo `/api` para la API propia y `/connect` para OAuth/OIDC **(decisión loca
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
-| `GET /api/admin/users` | `?status=&role=&q=` | `200 [UserSummary]` | `403` |
+| `GET /api/admin/users` | `?status=&role=&q=` | `200 [UserSummary]`: `{id, userName, displayName, role, status, locked}`; `locked` indica si el bloqueo está en vigor en el momento de la consulta (`LockoutEndsAt > now` con el reloj del servidor), sin `lockoutEndsAt` (está en el detalle). El `user` de `POST /api/admin/users` tiene la misma forma | `403` |
 | `POST /api/admin/users` | `{userName, displayName, role}` | `201 {user, invitationUrl, expiresAt}` | `400 invalid_username`, `400 invalid_display_name`, `400 invalid_role`, `403 insufficient_role`, `403 role_not_assignable`, `409 username_taken` |
 | `GET /api/admin/users/{id}` | - | `200 UserDetail` (incluye bloqueo de la cuenta, `lockedSourceCount` en el perfil Internet (0073) y nº de Dispositivos y Tokens activos) | `404 user_not_found` |
 | `PATCH /api/admin/users/{id}` | `{displayName}` | `204` | `403 user_not_manageable`, `404` |

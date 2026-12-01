@@ -343,6 +343,37 @@ public sealed class UserManagementTests
         Assert.Equal(IdentityErrorCodes.InvalidStatus, (await List().ExecuteAsync(_root.Id.Value, new ListUsersFilter(Status: "7"), null, CancellationToken.None)).ErrorCode);
     }
 
+    // Issue 0036: la lista muestra el indicador de bloqueo, calculado con el reloj (LockoutEndsAt > now)
+    [Fact]
+    public async Task The_listing_marks_a_user_whose_lockout_is_in_force_as_locked()
+    {
+        for (var i = 0; i < User.LockoutThreshold; i++) _lucia.RegisterFailedLogin(_clock.GetUtcNow(), TimeSpan.FromMinutes(15));
+
+        var result = await List().ExecuteAsync(_admin.Id.Value, new ListUsersFilter(), null, CancellationToken.None);
+
+        Assert.True(result.Users!.Single(u => u.UserName == "lucia").Locked);
+        Assert.False(result.Users!.Single(u => u.UserName == "ana").Locked);
+    }
+
+    [Fact]
+    public async Task The_listing_does_not_mark_a_user_whose_lockout_has_expired()
+    {
+        for (var i = 0; i < User.LockoutThreshold; i++) _lucia.RegisterFailedLogin(_clock.GetUtcNow(), TimeSpan.FromMinutes(15));
+        _clock.Advance(TimeSpan.FromMinutes(15));
+
+        var result = await List().ExecuteAsync(_admin.Id.Value, new ListUsersFilter(), null, CancellationToken.None);
+
+        Assert.False(result.Users!.Single(u => u.UserName == "lucia").Locked);
+    }
+
+    [Fact]
+    public async Task The_listing_does_not_mark_a_user_without_lockout()
+    {
+        var result = await List().ExecuteAsync(_admin.Id.Value, new ListUsersFilter(), null, CancellationToken.None);
+
+        Assert.All(result.Users!, u => Assert.False(u.Locked));
+    }
+
     [Fact]
     public async Task GetUser_returns_the_detail_with_lock_state_and_counts_for_an_admin_and_denies_a_user()
     {

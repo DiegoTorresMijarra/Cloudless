@@ -314,6 +314,26 @@ public sealed class UserManagementFlowTests(IdentityDatabaseFixture fixture) : I
         Assert.NotEqual(JsonValueKind.Null, locked.GetProperty("lockoutEndsAt").ValueKind);
     }
 
+    // Issue 0036: el listado trae el indicador de bloqueo
+    [Fact]
+    public async Task The_listing_marks_a_user_locked_after_failed_logins_and_the_rest_unlocked()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "ana", GlobalRole.Admin);
+        await SeedUserAsync(host, "pepe", GlobalRole.User);
+        var bearer = await LoginAsync(host, "ana");
+
+        var before = (await JsonAsync(await GetAsync(host, "/api/admin/users", bearer))).EnumerateArray().ToList();
+        Assert.All(before, u => Assert.False(u.GetProperty("locked").GetBoolean()));
+
+        using var browser = host.Browser();
+        for (var i = 0; i < User.LockoutThreshold; i++) await LoginAttemptAsync(browser, "pepe", "incorrecta incorrecta");
+        var after = (await JsonAsync(await GetAsync(host, "/api/admin/users", bearer))).EnumerateArray().ToList();
+
+        Assert.True(after.Single(u => u.GetProperty("userName").GetString() == "pepe").GetProperty("locked").GetBoolean());
+        Assert.False(after.Single(u => u.GetProperty("userName").GetString() == "ana").GetProperty("locked").GetBoolean());
+    }
+
     [Fact]
     public async Task The_detail_of_an_unknown_user_is_404_and_for_a_user_403()
     {

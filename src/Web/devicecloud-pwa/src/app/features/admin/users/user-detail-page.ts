@@ -46,9 +46,9 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
           <dt class="font-medium">Bloqueado</dt>
           <dd data-testid="user-lock">{{ lockText() }}</dd>
           <dt class="font-medium">Dispositivos activos</dt>
-          <dd data-testid="user-devices">{{ user.activeDevices }}</dd>
+          <dd><span data-testid="user-devices">{{ user.activeDevices }}</span> · <a [routerLink]="['/admin/users', user.id, 'devices']">Ver sus Dispositivos</a></dd>
           <dt class="font-medium">Tokens activos</dt>
-          <dd data-testid="user-tokens">{{ user.activeTokens }}</dd>
+          <dd><span data-testid="user-tokens">{{ user.activeTokens }}</span> · <a [routerLink]="['/admin/users', user.id, 'tokens']">Ver sus Tokens</a></dd>
           <dt class="font-medium">Creado</dt>
           <dd>{{ format(user.createdAt) }}</dd>
           <dt class="font-medium">Activado</dt>

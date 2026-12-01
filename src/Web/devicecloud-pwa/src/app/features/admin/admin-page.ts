@@ -11,7 +11,7 @@ import { RouterLink } from '@angular/router';
     <ul class="mt-4 flex flex-col gap-2">
       <li><a routerLink="/admin/users">Usuarios</a>: alta, invitaciones, roles y desactivación de cuentas.</li>
     </ul>
-    <p class="dc-hint mt-4">Los Dispositivos y la instalación se gestionarán aquí más adelante.</p>
+    <p class="dc-hint mt-4">Los Dispositivos y los Tokens de cada cuenta se ven desde su ficha de usuario. La instalación se gestionará aquí más adelante.</p>
   `,
 })
 export class AdminPage {}

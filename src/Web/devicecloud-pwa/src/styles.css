@@ -78,4 +78,12 @@
   .dc-status {
     @apply rounded-md border border-green-300 bg-green-50 px-3 py-2 text-green-900 dark:border-green-800 dark:bg-green-950 dark:text-green-100;
   }
+
+  .dc-warning {
+    @apply rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100;
+  }
+
+  .dc-field-error {
+    @apply text-sm text-red-700 dark:text-red-300;
+  }
 }

@@ -1,7 +1,10 @@
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
+using DeviceCloud.Adapters.Identity.OpenIddict.Persistence;
 using DeviceCloud.Api.Security;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Domain;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -10,10 +13,12 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OpenIddict.Abstractions;
+using OpenIddict.EntityFrameworkCore.Models;
 using OpenIddict.Server.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 using static OpenIddict.Server.OpenIddictServerEvents;
 using Xunit;
+using DomainRole = DeviceCloud.Identity.Domain.GlobalRole;
 
 namespace DeviceCloud.Integration.Tests.Identity;
 
@@ -100,6 +105,8 @@ internal sealed class OidcTestHost : IAsyncDisposable
                 identity.AddClaim(new Claim(name, value).SetDestinations(Destinations.AccessToken));
 
         var principal = new ClaimsPrincipal(identity);
+        if ((string?)request["authorization"] is { Length: > 0 } authorization)
+            principal.SetAuthorizationId(authorization); // the real Session (EnsureSessionAsync): OpenIddict validates its entry
         if ((string?)request["lifetime"] is { Length: > 0 } seconds)
             principal.SetAccessTokenLifetime(TimeSpan.FromSeconds(int.Parse(seconds)));
         await Task.CompletedTask;
@@ -123,27 +130,80 @@ internal sealed class OidcTestHost : IAsyncDisposable
     public HttpClient Client(bool followRedirects = false) =>
         Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = followRedirects });
 
-    /// <summary>An access token whose claims the test chooses (dc_kind, dc_device...).</summary>
+    /// <summary>
+    /// An access token whose claims the test chooses (dc_kind, dc_device...). By default it is a valid token of this server: the
+    /// user exists (Active, created with <paramref name="role"/> when it does not), the token carries its <c>dc_stamp</c>, its
+    /// Session is a real authorization entry (with <paramref name="sessionId"/> as id) and a Device Session has its Device, whose
+    /// credential is that Session. <paramref name="withStamp"/> and <paramref name="withSession"/> remove a piece (final review of E1).
+    /// </summary>
     public async Task<string> MintAsync(string? kind, Guid? userId = null, Guid? deviceId = null, Guid? sessionId = null,
-        string role = "user", int? lifetimeSeconds = null, string? baseAddress = null)
+        string role = "user", int? lifetimeSeconds = null, string? baseAddress = null, bool withStamp = true, bool withSession = true)
     {
+        var user = userId ?? Guid.NewGuid();
+        var session = sessionId ?? Guid.NewGuid();
+        var stamp = await EnsureUserAsync(user, role);
+        if (withSession)
+            await EnsureSessionAsync(user, session, kind, deviceId);
+
         var form = new Dictionary<string, string>
         {
             ["grant_type"] = "client_credentials",
             ["client_id"] = MinterClient,
             ["client_secret"] = MinterSecret,
-            ["sub"] = (userId ?? Guid.NewGuid()).ToString(),
+            ["sub"] = user.ToString(),
             ["dc_role"] = role,
-            ["dc_session"] = (sessionId ?? Guid.NewGuid()).ToString(),
+            ["dc_session"] = session.ToString(),
         };
         if (kind is not null) form["dc_kind"] = kind;
         if (deviceId is not null) form["dc_device"] = deviceId.ToString()!;
+        if (withStamp) form["dc_stamp"] = stamp;
+        if (withSession) form["authorization"] = session.ToString();
         if (lifetimeSeconds is not null) form["lifetime"] = lifetimeSeconds.Value.ToString();
 
         using var response = await ClientAt(baseAddress).PostAsync(HarnessTokenPath, new FormUrlEncodedContent(form));
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, body);
         return JsonDocument.Parse(body).RootElement.GetProperty("access_token").GetString()!;
+    }
+
+    private async Task<string> EnsureUserAsync(Guid id, string role)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+        if (await users.GetAsync(new UserId(id), CancellationToken.None) is { } existing)
+            return existing.SecurityStamp;
+        var now = DateTimeOffset.UtcNow;
+        var user = User.Create(new UserId(id), UserName.Create("minted-" + id.ToString("N")[..12]), "Minted",
+            Enum.Parse<DomainRole>(role, ignoreCase: true), null, now);
+        user.Activate(now);
+        await users.AddAsync(user, CancellationToken.None);
+        return user.SecurityStamp;
+    }
+
+    private async Task EnsureSessionAsync(Guid user, Guid session, string? kind, Guid? deviceId)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OidcDbContext>();
+        var properties = new Dictionary<string, string> { ["dc_kind"] = kind ?? "" };
+        if (deviceId is not null) properties["dc_device"] = deviceId.Value.ToString();
+        db.Set<OpenIddictEntityFrameworkCoreAuthorization<Guid>>().Add(new OpenIddictEntityFrameworkCoreAuthorization<Guid>
+        {
+            Id = session,
+            Subject = user.ToString(),
+            Status = Statuses.Valid,
+            Type = AuthorizationTypes.Permanent,
+            CreationDate = DateTime.UtcNow,
+            Properties = JsonSerializer.Serialize(properties),
+        });
+        await db.SaveChangesAsync();
+
+        if (kind != "device" || deviceId is null)
+            return;
+        var devices = scope.ServiceProvider.GetRequiredService<IDeviceRepository>();
+        if (await devices.GetAsync(new DeviceId(deviceId.Value), CancellationToken.None) is not null)
+            return;
+        await devices.AddAsync(Device.Link(new DeviceId(deviceId.Value), new UserId(user), "Minted", DevicePlatform.Linux,
+            new SessionId(session), DateTimeOffset.UtcNow), CancellationToken.None);
     }
 
     /// <summary>A client whose origin is <paramref name="baseAddress"/> (the Host header and the scheme the server sees).</summary>

@@ -11,7 +11,7 @@ using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
 
 namespace DeviceCloud.Integration.Tests.Identity;
 
-/// <summary>Shared helpers of the HTTP flows of Identity: a real login (the harness tokens carry no Session stamp), JSON reading and user seeding.</summary>
+/// <summary>Shared helpers of the HTTP flows of Identity: a real login (password, authorize and token), JSON reading and user seeding.</summary>
 internal static class IdentityHttp
 {
     public const string Password = "caballo grapa batería";

@@ -34,16 +34,23 @@ internal static class SessionClaims
     /// <summary>
     /// The subject of a Session from a principal that carries the claims of this server (a code, a refresh token or an access
     /// token), with its Session when it has one (the login cookie has none). <c>false</c> when something is missing; a Device is
-    /// read too, but nothing here validates it.
+    /// read too, but nothing here validates it. With <paramref name="stampOptionalForDevice"/> a Device Session without
+    /// <c>dc_stamp</c> is read as well (its credential does not depend on the stamp, Q34; it depends on its current Session).
     /// </summary>
-    public static bool TryReadSubject(ClaimsPrincipal principal, string? clientId, out SessionSubject subject)
+    public static bool TryReadSubject(ClaimsPrincipal principal, string? clientId, out SessionSubject subject, bool stampOptionalForDevice = false)
     {
         subject = null!;
         if (!Guid.TryParse(principal.FindFirst(IdentityClaims.Subject)?.Value, out var userId)
             || ParseKind(principal.FindFirst(IdentityClaims.Kind)?.Value) is not { } kind
-            || principal.FindFirst(IdentityClaims.SecurityStamp)?.Value is not { Length: > 0 } stamp
             || string.IsNullOrEmpty(clientId))
             return false;
+        var stamp = principal.FindFirst(IdentityClaims.SecurityStamp)?.Value;
+        if (string.IsNullOrEmpty(stamp))
+        {
+            if (!(stampOptionalForDevice && kind == SessionKind.Device))
+                return false;
+            stamp = "";
+        }
 
         // The role carried by a code, a token or the cookie is informative: ValidateSession returns the current one.
         _ = Enum.TryParse<GlobalRole>(principal.FindFirst(IdentityClaims.Role)?.Value, ignoreCase: true, out var role);

@@ -234,6 +234,54 @@ public sealed class OpenIddictServerTests(IdentityDatabaseFixture fixture) : ICl
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync(token)).StatusCode);
     }
 
+    // Revisión final de E1 (hallazgo 3): la validación de la Sesión en cada access token no falla en abierto.
+    [Theory]
+    [InlineData("pwa")]
+    [InlineData("oauth_client")]
+    public async Task An_access_token_without_dc_stamp_answers_401(string dcKind)
+    {
+        await using var host = await OidcTestHost.StartAsync(await NewDatabaseAsync());
+        var token = await host.MintAsync(dcKind, withStamp: false);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync(token)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("pwa")]
+    [InlineData("oauth_client")]
+    [InlineData("device")]
+    public async Task An_access_token_without_a_real_Session_answers_401(string dcKind)
+    {
+        await using var host = await OidcTestHost.StartAsync(await NewDatabaseAsync());
+        var token = await host.MintAsync(dcKind, deviceId: dcKind == "device" ? Guid.NewGuid() : null, withSession: false);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync(token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_Device_access_token_does_not_need_dc_stamp_but_needs_its_current_Session()
+    {
+        await using var host = await OidcTestHost.StartAsync(await NewDatabaseAsync());
+        var token = await host.MintAsync("device", deviceId: Guid.NewGuid(), withStamp: false);
+
+        Assert.Equal(HttpStatusCode.OK, (await host.GetPrincipalAsync(token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_access_token_of_a_user_that_does_not_exist_answers_401()
+    {
+        await using var host = await OidcTestHost.StartAsync(await NewDatabaseAsync());
+        var userId = Guid.NewGuid();
+        var token = await host.MintAsync("pwa", userId);
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DeviceCloud.Identity.Infrastructure.Persistence.IdentityDbContext>();
+            await db.Users.Where(u => u.Id == new DeviceCloud.Identity.Domain.UserId(userId)).ExecuteDeleteAsync();
+        }
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.GetPrincipalAsync(token)).StatusCode);
+    }
+
     // Escenario: cliente de primera parte sembrado una sola vez
     [Fact]
     public async Task First_party_clients_are_seeded_once_and_follow_the_current_public_urls()

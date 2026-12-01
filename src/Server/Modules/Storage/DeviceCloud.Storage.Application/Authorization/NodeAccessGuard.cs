@@ -1,0 +1,51 @@
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Contracts;
+
+namespace DeviceCloud.Storage.Application.Authorization;
+
+/// <summary>Outcome of <see cref="NodeAccessGuard"/>: allowed, or the error code of the <c>403</c> the adapter answers.</summary>
+public sealed record NodeAccessResult(bool IsAllowed, string? ErrorCode);
+
+/// <summary>
+/// What every Storage use case does with a decision of <see cref="IAuthorizationService"/> (storage.md 5.1): a denial becomes
+/// <c>node_action_denied</c> and the audit <c>storage.access.denied</c>; an access of a superadmin to a Space that is not theirs is audited as
+/// <c>storage.superadmin.access</c>. The use case translates <see cref="NodeAccessResult.ErrorCode"/> to <c>403</c> in its adapter.
+/// </summary>
+public sealed class NodeAccessGuard(IAuthorizationService authorization, IAuditLog audit, TimeProvider time)
+{
+    public async Task<NodeAccessResult> RequireAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
+    {
+        switch (await authorization.AuthorizeAsync(principal, action, nodeId, ct))
+        {
+            case AuthorizationDecision.Allowed { AuditAsSuperadmin: true }:
+                await Record(principal, StorageAuditActions.SuperadminAccess, AuditOutcome.Succeeded, action, null, nodeId, sourceAddress, ct);
+                return new NodeAccessResult(true, null);
+            case AuthorizationDecision.Allowed:
+                return new NodeAccessResult(true, null);
+            case AuthorizationDecision.Denied denied:
+                await Record(principal, StorageAuditActions.AccessDenied, AuditOutcome.Denied, action, denied.Reason, nodeId, sourceAddress, ct);
+                return new NodeAccessResult(false, StorageAuthorizationErrorCodes.NodeActionDenied);
+            default:
+                throw new InvalidOperationException("Unknown authorization decision.");
+        }
+    }
+
+    private Task Record(CurrentPrincipal principal, string auditAction, AuditOutcome outcome, string action, DenialReason? reason, Guid nodeId,
+        string? sourceAddress, CancellationToken ct)
+    {
+        var details = new Dictionary<string, string> { ["action"] = action };
+        if (reason is { } r)
+            details["reason"] = r.ToString();
+        return audit.RecordAsync(new AuditRecord(time.GetUtcNow(), ToAuditPrincipal(principal), auditAction, outcome, nodeId, null, details, sourceAddress), ct);
+    }
+
+    private static AuditPrincipal ToAuditPrincipal(CurrentPrincipal p) => p.Type switch
+    {
+        PrincipalType.Device => AuditPrincipal.Device(p.PrincipalId, p.UserId),
+        PrincipalType.Token => AuditPrincipal.Token(p.PrincipalId, p.UserId),
+        _ => AuditPrincipal.User(p.UserId),
+    };
+
+}

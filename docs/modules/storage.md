@@ -426,7 +426,7 @@ public interface IStorageQueries
     Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct);  // SpaceId, OwnerUserId, Kind, DeviceId, State
     Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct);   // del propio Nodo a la raíz
     Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct);
-    Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct);   // solo DeviceRoot activos
     Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct);  // Espacios propios, uso y cuota
     // Ampliaciones de E3 (aditivas, decisión local de los issues 0094 y 0079; sin autorización, las usa Authorization):
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);  // 0094: como GetAncestorIdsAsync, para muchos Nodos en una sola consulta; un Nodo inexistente no aparece en el resultado
@@ -452,6 +452,8 @@ public interface IStorageEventHandler<in TEvent> where TEvent : IStorageEvent
     Task HandleAsync(TEvent @event, CancellationToken ct);
 }
 ```
+
+**Implementado en 0049.** Los cuatro primeros métodos de `IStorageQueries` ya existen en `DeviceCloud.Storage.Contracts`, con `NodeLocation(SpaceId, OwnerUserId, Kind, DeviceId?, State)` y los enums `StorageNodeKind` (`Folder`, `File`, `DeviceRoot`) y `StorageNodeState` (`Active`, `Trashed`), que reflejan los del dominio porque Contracts no puede referenciarlo. `GetNodeLocationAsync` devuelve `null` si el Nodo no existe; `GetAncestorIdsAsync` devuelve el propio Nodo primero (profundidad ascendente) y una lista vacía si no existe; `IsInSubtreeAsync` es cierto si el Nodo es una de las raíces o cuelga de ellas; `ListDeviceRootIdsAsync` solo devuelve DeviceRoot activos. Las lecturas van sin bloqueos sobre `NodeClosure` (`StorageQueries`, en `Storage.Infrastructure`). `GetUserStorageSummaryAsync` y las ampliaciones de E3 llegan con sus issues. Las constantes de auditoría y de error de autorización (`StorageAuditActions`, `StorageAuthorizationErrorCodes`) están también en `Storage.Contracts`; `StorageAdministrationPolicy` (operaciones globales: Espacios y usuarios gestionables, §5.1) y `NodeAccessGuard` (traduce una `AuthorizationDecision` a `403 node_action_denied` y a la auditoría `storage.access.denied` / `storage.superadmin.access`) están en `Storage.Application/Authorization` para que los casos de uso de 0050 en adelante los reutilicen.
 
 `CurrentPrincipal` es el de `Identity.Contracts` (identity.md §3.4). Los hashes viajan como `string` hexadecimal en minúsculas en las fachadas; `BlobHash` es un objeto de valor interno de Storage **(decisión local)**.
 

@@ -17,6 +17,8 @@ export interface RefreshState {
   refreshToken(): string | null;
   /** Resolves true as soon as another tab shares an access token different from `previous`, false after the timeout. */
   waitForAccessToken(previous: string | null, timeoutMs: number): Promise<boolean>;
+  /** Asks the other tabs for their access token; true if a different, unexpired one arrives before the timeout. */
+  requestTokenFromOtherTabs(timeoutMs: number): Promise<boolean>;
 }
 
 /** Keys of the library that live only in the memory of the tab (pwa.md section 4: the access token never persists). */

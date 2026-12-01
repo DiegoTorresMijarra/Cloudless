@@ -26,7 +26,9 @@ const LOCK_NAME = 'dc-auth-refresh';
  * Sessions, so a second redemption of the same token would revoke the Session):
  * - calls of the same tab share the refresh in flight;
  * - tabs queue on a Web Lock; inside it, a tab that finds a token renewed by another tab uses it instead of
- *   redeeming the rotated refresh token again.
+ *   redeeming the rotated refresh token again;
+ * - before redeeming, a tab asks the others for their access token (`askOtherTabsMs`), because its localStorage can
+ *   still hold the refresh token that another tab has just rotated.
  */
 export class RefreshCoordinator {
   private inFlight: Promise<boolean> | null = null;
@@ -36,6 +38,7 @@ export class RefreshCoordinator {
     private readonly locks: LockManagerLike,
     private readonly performRefresh: () => Promise<boolean>,
     private readonly waitForOtherTabMs = 2000,
+    private readonly askOtherTabsMs = 150,
   ) {}
 
   refresh(): Promise<boolean> {
@@ -56,6 +59,9 @@ export class RefreshCoordinator {
         if (refreshToken !== refreshBefore && (await this.state.waitForAccessToken(accessBefore, this.waitForOtherTabMs))) {
           return true;
         }
+        // localStorage may not show yet a refresh token rotated by another tab (Chromium propagates it between tab
+        // processes asynchronously): a tab that has just refreshed hands over its access token instead.
+        if (await this.state.requestTokenFromOtherTabs(this.askOtherTabsMs)) return true;
         return await this.performRefresh();
       });
     } catch {

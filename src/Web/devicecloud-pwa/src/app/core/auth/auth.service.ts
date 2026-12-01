@@ -16,7 +16,7 @@ export const AUTH_LOCKS = new InjectionToken<LockManagerLike>('AUTH_LOCKS', {
 
 /** Waits of the cross-tab coordination, in milliseconds. */
 export interface AuthTimings {
-  /** How long a new tab waits for another tab to hand over its access token. */
+  /** How long a tab waits for another tab to hand over its access token (new tab, or before redeeming). */
   readonly tabAnswerMs: number;
   /** How long a tab waits for the access token of a tab that has just rotated the refresh token. */
   readonly otherTabRefreshMs: number;
@@ -49,6 +49,7 @@ export class AuthService {
     inject(AUTH_LOCKS),
     () => this.performRefresh(),
     this.timings.otherTabRefreshMs,
+    this.timings.tabAnswerMs,
   );
 
   private readonly currentUser = signal<Me | null>(null);

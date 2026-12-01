@@ -41,7 +41,7 @@ function tab(local: MemoryStorage, hub: FakeChannelHub, locks: InProcessLockMana
     writeSession(storage, result.accessToken, result.refreshToken, Date.now() + 900_000);
     return true;
   });
-  return { storage, perform, coordinator: new RefreshCoordinator(storage, locks, perform) };
+  return { storage, perform, coordinator: new RefreshCoordinator(storage, locks, perform, 2000, 30) };
 }
 
 /** A real mutex shared by the fake tabs, like `navigator.locks` across tabs. */
@@ -94,6 +94,24 @@ describe('RefreshCoordinator', () => {
     expect(b.storage.accessToken()?.value).toBe('at-1');
   });
 
+  it('asks the other tabs before redeeming: localStorage may not show yet the refresh token they rotated', async () => {
+    // Chromium propagates localStorage between tab processes asynchronously: the tab that gets the lock right after
+    // another one refreshed can still read the old refresh token, and redeeming it again revokes the Session.
+    const slowHub = new FakeChannelHub(20);
+    const a = tab(local, slowHub, locks, endpoint);
+    const b = tab(new MemoryStorage(), slowHub, locks, endpoint);
+    writeSession(a.storage, 'at-0', 'rt-0', Date.now() - 1000);
+    writeSession(b.storage, 'at-0', 'rt-0', Date.now() - 1000);
+
+    await expect(a.coordinator.refresh()).resolves.toBe(true);
+    await expect(b.coordinator.refresh()).resolves.toBe(true);
+
+    expect(endpoint.redemptions).toBe(1);
+    expect(endpoint.reuseDetected).toBe(false);
+    expect(b.perform).not.toHaveBeenCalled();
+    expect(b.storage.accessToken()?.value).toBe('at-1');
+  });
+
   it('refreshes with the rotated token when the other tab did not share an access token', async () => {
     const a = tab(local, hub, locks, endpoint);
     writeSession(a.storage, 'at-0', 'rt-0', Date.now() - 1000);
@@ -104,7 +122,7 @@ describe('RefreshCoordinator', () => {
       writeSession(lonely, result.accessToken, result.refreshToken, Date.now() + 900_000);
       return true;
     });
-    const coordinator = new RefreshCoordinator(lonely, locks, perform, 30);
+    const coordinator = new RefreshCoordinator(lonely, locks, perform, 30, 30);
 
     const [resultA, resultLonely] = await Promise.all([a.coordinator.refresh(), coordinator.refresh()]);
 

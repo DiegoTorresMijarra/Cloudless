@@ -74,7 +74,8 @@ describe('AuthService', () => {
 
   /** The refresh grant at the token endpoint (pwa.md section 4): answered with a rotated refresh token. */
   async function answerRefresh(refreshToken: string) {
-    await flush(30);
+    // Before redeeming, the tab asks the other tabs twice (on restore and inside the lock): 2 x tabAnswerMs.
+    await flush(60);
     const request = backend.expectOne('/connect/token');
     expect(request.request.method).toBe('POST');
     expect(request.request.headers.get('Content-Type')).toBe('application/x-www-form-urlencoded');
@@ -146,7 +147,7 @@ describe('AuthService', () => {
   it('has no session when the server rejects the refresh token', async () => {
     local.setItem('dc.auth.dc', JSON.stringify({ authnResult: { id_token: 'id', refresh_token: 'rt-1' } }));
     const result = service.ensureSession();
-    await flush(30);
+    await flush(60);
     backend
       .expectOne('/connect/token')
       .flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });

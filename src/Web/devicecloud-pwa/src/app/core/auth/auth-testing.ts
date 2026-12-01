@@ -40,6 +40,9 @@ export class FakeChannelHub {
   private next = 0;
   readonly sent: AuthTabMessage[] = [];
 
+  /** `delayMs`: how late each message reaches the other tabs. */
+  constructor(private readonly delayMs = 0) {}
+
   channel(): AuthTabChannel {
     const id = this.next++;
     this.listeners.set(id, []);
@@ -49,7 +52,7 @@ export class FakeChannelHub {
         const copy = structuredClone(message);
         for (const [other, listeners] of this.listeners) {
           if (other === id) continue;
-          for (const listener of listeners) setTimeout(() => listener(copy), 0);
+          for (const listener of listeners) setTimeout(() => listener(copy), this.delayMs);
         }
       },
       subscribe: (listener) => this.listeners.get(id)!.push(listener),

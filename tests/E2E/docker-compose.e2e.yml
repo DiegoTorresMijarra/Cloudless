@@ -1,22 +1,11 @@
-# E2E overlay. TEST-ONLY alternative (issue 0014, Q30): until the Host serves the PWA (server side of issue 0035), nginx
-# serves the output of `ng build` and proxies /api, /connect, /.well-known and /uploads to the server, so the PWA and the
-# API share one origin as in production (pwa.md sections 4 and 12).
+# E2E overlay. Since issue 0035 the Host serves the PWA on the same origin as the API (Q30), so the stack is the one of
+# deploy/docker-compose.yml with a few test settings; the nginx container of issue 0014 is gone.
 # Use it through ./stack.sh (it passes both files and the right project directory).
 services:
   devicecloud-server:
     environment:
-      # The suite logs in many times from the same address (the nginx container): raise the per-address limit of
-      # setup, login and invitations (Identity:RateLimitPerMinute, maximum 1000).
+      # The suite logs in many times from the same address (the Docker gateway in front of the published port): raise the
+      # per-address limit of setup, login and invitations (Identity:RateLimitPerMinute, maximum 1000).
       Identity__RateLimitPerMinute: "1000"
   # The certificate of the Data Protection ring (ADR-0046) is the secret of deploy/docker-compose.yml: stack.sh generates a
   # throwaway one with deploy/init-secrets.sh and points DATAPROTECTION_CERT_FILE to it (issue 0448).
-  pwa:
-    image: nginx:alpine
-    depends_on:
-      devicecloud-server:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:${E2E_PWA_PORT:-4200}:80"
-    volumes:
-      - ${E2E_PWA_DIST:?set by stack.sh}:/usr/share/nginx/html:ro
-      - ${E2E_NGINX_CONF:?set by stack.sh}:/etc/nginx/conf.d/default.conf:ro

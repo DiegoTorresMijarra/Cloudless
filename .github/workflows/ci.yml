@@ -207,7 +207,7 @@ jobs:
       - run: npx ng test --no-watch
 
   # Slow: only on push to the default branch and on manual runs. Stack = server + PostgreSQL + RustFS
-  # (profile rustfs) + nginx serving the PWA build. Issue 0035 (E1) replaces nginx with the Host serving the PWA.
+  # (profile rustfs); the server image builds the PWA and the Host serves it on the same origin (issue 0035).
   e2e:
     if: ${{ (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'workflow_dispatch' }}
     needs: [unit-architecture, frontend]

@@ -5,6 +5,19 @@
 #   docker build --build-context extra-ca=<dir with .crt files> ...
 FROM scratch AS extra-ca
 
+# PWA (issue 0035, Q30): the Host serves the output of `ng build` on the same origin as the API. Node 22, as in the CI.
+# package.json and package-lock.json first, so the `npm ci` layer is cached until a dependency changes.
+FROM node:22-bookworm AS pwa
+WORKDIR /pwa
+COPY --from=extra-ca / /usr/local/share/ca-certificates/extra/
+RUN update-ca-certificates
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt \
+    NG_CLI_ANALYTICS=false
+COPY src/Web/devicecloud-pwa/package.json src/Web/devicecloud-pwa/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY src/Web/devicecloud-pwa ./
+RUN npx ng build
+
 # Stage 1: only the project files (csproj), so the restore layer is cached until a csproj or a package version changes.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS project-files
 WORKDIR /repo
@@ -39,11 +52,14 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_gcServer=0 \
     DOTNET_EnableDiagnostics=0 \
     Upload__StagingPath=/var/lib/devicecloud/staging \
-    Storage__DataPath=/var/lib/devicecloud/data
+    Storage__DataPath=/var/lib/devicecloud/data \
+    Pwa__RootPath=/app/pwa
 # Writable locations (named volumes in compose): staging for tus uploads and data. They inherit this ownership.
 RUN mkdir -p /var/lib/devicecloud/staging /var/lib/devicecloud/data \
     && chown -R app:app /var/lib/devicecloud
 COPY --from=build /app/publish .
+# Read-only for the "app" user (root owns the files); Pwa:RootPath points the Host to it.
+COPY --from=pwa /pwa/dist/devicecloud-pwa/browser ./pwa
 USER app
 EXPOSE 8080
 # No curl/wget in the image: probe /health with bash's /dev/tcp.

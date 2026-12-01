@@ -1,8 +1,8 @@
 import { test, expect } from '../support/fixtures';
 
 // pwa.md section 12: CSP of the PWA (user decision, 2026-12-01: base-uri 'self' and the devicecloud-sw Trusted Types
-// policy for the service worker registration). The Host will serve it (server side of 0035, pending); until then the
-// nginx of this suite serves the same header with the documents of the PWA.
+// policy for the service worker registration). The Host serves it with every file of the PWA and with index.html as the
+// fallback of the routes of the SPA (server side of 0035).
 const pwaCsp =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; " +
   "connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'self'; form-action 'self'; " +

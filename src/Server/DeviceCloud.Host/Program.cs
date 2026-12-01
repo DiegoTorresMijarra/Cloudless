@@ -4,6 +4,7 @@ using DeviceCloud.Host.CommandLine;
 using DeviceCloud.Host.Identity;
 using DeviceCloud.Host.Network;
 using DeviceCloud.Host.Observability;
+using DeviceCloud.Host.Pwa;
 
 // Command-line mode (issue 0040): `dotnet DeviceCloud.Host.dll identity recover --user <nombre>` runs one command and exits;
 // the server below never starts.
@@ -30,6 +31,8 @@ var app = builder.Build();
 app.UseDeviceCloudForwardedHeaders(); // first: everything after sees the real client address
 app.UseRouting(); // explicit, so routing runs after the forwarded scheme/address are applied
 app.UseDeviceCloudObservability();
+// After routing (a matched endpoint never falls back to the SPA) and before authentication (the PWA files are public).
+app.UseDeviceCloudPwa();
 app.MapIdentityApi();
 
 try

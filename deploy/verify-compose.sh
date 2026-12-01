@@ -135,6 +135,7 @@ check_stack() {
   if compose exec -T devicecloud-server touch /app/should-fail 2>/dev/null; then fail "wrote outside the volumes"; fi
   compose exec -T devicecloud-server touch /var/lib/devicecloud/staging/ok || fail "cannot write the staging volume"
   compose exec -T devicecloud-server touch /var/lib/devicecloud/data/ok || fail "cannot write the data volume"
+  compose exec -T devicecloud-server test -d /var/lib/devicecloud/data/blobs || fail "the Blob store root was not created in the data volume (issue 0046)"
   echo "== stack: the server cannot write or remove the ring certificate"
   if compose exec -T devicecloud-server bash -c ': > /run/secrets/dataprotection_cert' 2>/dev/null; then fail "the certificate is writable"; fi
   if compose exec -T devicecloud-server rm -f /run/secrets/dataprotection_cert 2>/dev/null; then fail "the certificate can be removed"; fi

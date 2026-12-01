@@ -1,3 +1,4 @@
+using DeviceCloud.Adapters.BlobStore.FileSystem;
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Host.Audit;
 using DeviceCloud.Host.CommandLine;
@@ -28,6 +29,7 @@ catch (DataProtectionCertificateException e)
 
 builder.AddAuditModule();
 builder.AddStorageModule();
+builder.AddBlobStore();
 builder.AddAuthorizationModule();
 
 var app = builder.Build();
@@ -48,6 +50,12 @@ catch (DataProtectionKeyRingException e)
 {
     // ADR-0046 point 5 (issue 0448): the ring cannot be opened with the mounted certificates. The check runs before any
     // hosted service, so nothing has been written: no key was created and the OpenIddict keys were not regenerated.
+    Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
+    return 1;
+}
+catch (BlobStoreRootException e)
+{
+    // Issue 0046: the Blob directory cannot be used (not a directory, not writable). The message names the path.
     Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
     return 1;
 }

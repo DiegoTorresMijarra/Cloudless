@@ -16,6 +16,7 @@ public sealed class PasswordModuleTests(IdentityDatabaseFixture fixture) : IClas
         new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", fixture.ConnectionStringFor("postgres")); // reachable: the ring check always runs
+            b.UseTemporaryBlobRoot();
             b.UseDataProtectionCertificate();
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
             b.UseSetting("Audit:ApplyMigrationsOnStartup", "false");

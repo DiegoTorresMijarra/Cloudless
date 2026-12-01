@@ -303,4 +303,179 @@ public abstract class IBlobStoreContractTests : IAsyncLifetime
             Assert.Equal(expected.Hash, tailHash);
         }
     }
+
+    // ---- Issue 0046: guarantees that the garbage collector and concurrent uploads rely on ----
+
+    [Fact]
+    public async Task Range_of_the_first_byte_and_of_the_last_byte_return_exactly_that_byte()
+    {
+        var (hash, content) = Small(20, 1000);
+        await PutAsync(hash, content);
+
+        Assert.Equal([content[0]], await ReadAllAsync(hash, new ByteRange(0, 1)));
+        Assert.Equal([content[^1]], await ReadAllAsync(hash, new ByteRange(999, 1)));
+        Assert.Equal([content[^1]], await ReadAllAsync(hash, new ByteRange(999, 50)));
+        Assert.Empty(await ReadAllAsync(hash, new ByteRange(1000, 1)));
+    }
+
+    [Fact]
+    public async Task Concurrent_puts_of_the_same_hash_leave_one_intact_blob()
+    {
+        var content = new GeneratedContent(3L * 1024 * 1024, seed: 21);
+        var hash = content.Hash;
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+        {
+            await using var source = content.Open();
+            await Store.PutAsync(hash, source, content.Size, Ct);
+        }));
+
+        await using var stored = await Store.OpenReadAsync(hash, null, Ct);
+        var (readHash, length) = await GeneratedContent.HashAsync(stored, Ct);
+        Assert.Equal(content.Size, length);
+        Assert.Equal(hash, readHash);
+        Assert.Equal([hash], await ListAllAsync());
+    }
+
+    [Fact]
+    public async Task Put_cancelled_midway_leaves_no_visible_or_listed_blob()
+    {
+        var content = new GeneratedContent(50L * 1024 * 1024, seed: 22);
+        var hash = content.Hash;
+        using var cts = new CancellationTokenSource();
+
+        await using (var source = new CancelAfterStream(content.Open(), 25L * 1024 * 1024, cts))
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Store.PutAsync(hash, source, content.Size, cts.Token));
+
+        Assert.False(await Store.ExistsAsync(hash, Ct));
+        Assert.DoesNotContain(hash, await ListAllAsync());
+        await Assert.ThrowsAsync<BlobNotFoundException>(() => Store.OpenReadAsync(hash, null, Ct));
+    }
+
+    [Fact]
+    public async Task Blob_being_written_is_not_visible_until_the_write_completes()
+    {
+        var content = new GeneratedContent(2L * 1024 * 1024, seed: 23);
+        var hash = content.Hash;
+        var reachedHalf = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await using var source = new PausingStream(content.Open(), content.Size / 2, reachedHalf, release.Task);
+        var put = Store.PutAsync(hash, source, content.Size, Ct);
+        await reachedHalf.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.False(await Store.ExistsAsync(hash, Ct));
+        Assert.Empty(await ListAllAsync());
+        await Assert.ThrowsAsync<BlobNotFoundException>(() => Store.OpenReadAsync(hash, null, Ct));
+
+        release.SetResult();
+        await put;
+
+        Assert.True(await Store.ExistsAsync(hash, Ct));
+        Assert.Equal([hash], await ListAllAsync());
+    }
+
+    [Fact]
+    public async Task Delete_while_a_reader_has_the_stream_open_does_not_corrupt_the_read_in_progress()
+    {
+        var content = new GeneratedContent(4L * 1024 * 1024, seed: 24);
+        var hash = content.Hash;
+        await using (var source = content.Open())
+            await Store.PutAsync(hash, source, content.Size, Ct);
+
+        await using var reader = await Store.OpenReadAsync(hash, null, Ct);
+        var head = new byte[1024 * 1024];
+        await reader.ReadExactlyAsync(head, Ct);
+
+        await Store.DeleteAsync(hash, Ct);
+
+        // The engine either lets the open read finish with intact bytes, or fails cleanly with an IOException: never wrong bytes.
+        var rest = new MemoryStream();
+        var cleanFailure = false;
+        try
+        {
+            await reader.CopyToAsync(rest, Ct);
+        }
+        catch (IOException)
+        {
+            cleanFailure = true;
+        }
+
+        if (!cleanFailure)
+        {
+            var all = head.Concat(rest.ToArray()).ToArray();
+            Assert.Equal(content.Size, all.Length);
+            Assert.Equal(hash, BlobHash.FromBytes(System.Security.Cryptography.SHA256.HashData(all)));
+        }
+
+        Assert.False(await Store.ExistsAsync(hash, Ct));
+    }
+
+    [Fact]
+    public async Task List_during_writes_returns_only_complete_known_hashes()
+    {
+        var blobs = Enumerable.Range(0, 60).Select(i => Small(30_000 + i, 200_000)).ToList();
+        var known = blobs.Select(b => b.Hash).ToHashSet();
+        var writing = Task.Run(async () =>
+        {
+            await Parallel.ForEachAsync(blobs, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (b, _) => await PutAsync(b.Hash, b.Content));
+        });
+
+        while (!writing.IsCompleted)
+            foreach (var listed in await ListAllAsync())
+                Assert.Contains(listed, known);
+        await writing;
+
+        Assert.Equal(known.Count, (await ListAllAsync()).Distinct().Count());
+    }
+
+    internal sealed class CancelAfterStream(Stream inner, long afterBytes, CancellationTokenSource cts) : DelegatingReadStream(inner)
+    {
+        private long _read;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var n = await Inner.ReadAsync(buffer, cancellationToken);
+            _read += n;
+            if (_read >= afterBytes)
+                await cts.CancelAsync();
+            return n;
+        }
+    }
+
+    private sealed class PausingStream(Stream inner, long pauseAt, TaskCompletionSource reached, Task release) : DelegatingReadStream(inner)
+    {
+        private long _read;
+        private bool _paused;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_paused && _read >= pauseAt)
+            {
+                _paused = true;
+                reached.TrySetResult();
+                await release.WaitAsync(cancellationToken);
+            }
+
+            var n = await Inner.ReadAsync(buffer, cancellationToken);
+            _read += n;
+            return n;
+        }
+    }
+
+    internal abstract class DelegatingReadStream(Stream inner) : Stream
+    {
+        protected Stream Inner { get; } = inner;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override ValueTask DisposeAsync() => Inner.DisposeAsync();
+    }
 }

@@ -68,6 +68,11 @@ export class DeviceApi {
     return this.http.patch<void>(deviceUrl(id), { name });
   }
 
+  /** Leaves an `active` Device in `relink_required` (Q69, issue 0135): no body, `204`. */
+  forceRelink(id: string): Observable<void> {
+    return this.http.post<void>(`${deviceUrl(id)}/force-relink`, null);
+  }
+
   revoke(id: string): Observable<void> {
     return this.http.post<void>(`${deviceUrl(id)}/revoke`, null);
   }

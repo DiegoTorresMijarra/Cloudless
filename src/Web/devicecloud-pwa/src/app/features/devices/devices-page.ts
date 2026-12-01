@@ -17,7 +17,8 @@ interface ShownCode {
 
 /**
  * `/devices`: the user's own Devices (issue 0037). Links a new one with a single-use code, relinks one in
- * `relink_required` (Q34, with the theft warning of Q65), renames and revokes. A 404 or 409 of an action means the list
+ * `relink_required` (Q34, with the theft warning of Q65), forces the relink of an `active` one whose agent never connected
+ * (Q69, issue 0135), renames and revokes. A 404 or 409 of an action means the list
  * is stale (another tab, the Device itself): the message is shown and the list is reloaded.
  */
 @Component({
@@ -49,7 +50,7 @@ interface ShownCode {
     <section class="mt-6" aria-labelledby="devices-list-title">
       <h2 id="devices-list-title">Tus Dispositivos</h2>
       <div class="mt-4">
-        <app-device-list [devices]="devices()" [busy]="busy()" (relink)="relink($event)" (revoke)="revoke($event)" (rename)="rename($event)" />
+        <app-device-list [devices]="devices()" [busy]="busy()" (relink)="relink($event)" (forceRelink)="forceRelink($event)" (revoke)="revoke($event)" (rename)="rename($event)" />
       </div>
     </section>
   `,
@@ -99,6 +100,22 @@ export class DevicesPage {
 
   protected regenerate(): Promise<void> {
     return this.issue(this.shown()?.device ?? null);
+  }
+
+  /**
+   * «Este equipo no llegó a conectarse» (Q69, issue 0135): the agent lost the response of the redemption, so the Device is
+   * `active` with a credential nobody has. It goes to `relink_required` and the row offers «Revincular».
+   */
+  protected async forceRelink(device: DeviceSummary): Promise<void> {
+    const confirmed = await this.dialogs.confirm({
+      title: `¿«${device.name}» no llegó a conectarse?`,
+      message:
+        'El Dispositivo pasará a pendiente de revincular y podrás generar un código para revincularlo. Si su agente sí llegó a conectarse, dejará de funcionar hasta que lo revincules.',
+      confirmLabel: 'Pasar a pendiente de revincular',
+    });
+    if (!confirmed) return;
+    if ((await this.call(this.api.forceRelink(device.id))) === null) return;
+    await this.reloadAnnouncing(`«${device.name}» está pendiente de revincular`);
   }
 
   protected async revoke(device: DeviceSummary): Promise<void> {

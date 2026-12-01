@@ -20,6 +20,14 @@ export function canRelink(device: DeviceSummary): boolean {
   return device.status === 'relink_required';
 }
 
+/**
+ * «Este equipo no llegó a conectarse» only in `active` (Q69, issue 0135): it leaves the Device in `relink_required` so it can
+ * be relinked; the server answers `409 device_not_active` otherwise. Only the owner may (the admin view hides it).
+ */
+export function canForceRelink(device: DeviceSummary): boolean {
+  return device.status === 'active';
+}
+
 export function canRevoke(device: DeviceSummary): boolean {
   return device.status !== 'revoked';
 }

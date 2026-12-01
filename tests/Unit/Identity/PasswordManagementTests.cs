@@ -6,7 +6,6 @@ using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
-using DeviceCloud.Identity.Domain.Errors;
 using Xunit;
 using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
 

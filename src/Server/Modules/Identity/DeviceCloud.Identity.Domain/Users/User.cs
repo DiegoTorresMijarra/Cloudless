@@ -88,7 +88,7 @@ public sealed class User
     /// <summary>Activation Invitation accepted: <see cref="UserStatus.PendingActivation"/> becomes Active.</summary>
     public void Activate(DateTimeOffset now)
     {
-        if (Status != UserStatus.PendingActivation) throw new IdentityDomainException(IdentityErrorCodes.UserNotPending);
+        if (Status != UserStatus.PendingActivation) throw new IdentityDomainException(DomainErrorCodes.UserNotPending);
         Status = UserStatus.Active;
         ActivatedAt = now;
     }
@@ -99,7 +99,7 @@ public sealed class User
     /// </summary>
     public void AcceptPasswordReset()
     {
-        if (Status != UserStatus.Active) throw new IdentityDomainException(IdentityErrorCodes.UserNotActive);
+        if (Status != UserStatus.Active) throw new IdentityDomainException(DomainErrorCodes.UserNotActive);
         Unlock();
         RegenerateSecurityStamp();
     }
@@ -115,7 +115,7 @@ public sealed class User
     /// <summary>Deactivates an Active or pending user and regenerates the SecurityStamp.</summary>
     public void Deactivate(UserId by, DateTimeOffset now)
     {
-        if (Status == UserStatus.Deactivated) throw new IdentityDomainException(IdentityErrorCodes.UserNotActive);
+        if (Status == UserStatus.Deactivated) throw new IdentityDomainException(DomainErrorCodes.UserNotActive);
         Status = UserStatus.Deactivated;
         DeactivatedAt = now;
         DeactivatedByUserId = by;
@@ -125,7 +125,7 @@ public sealed class User
     /// <summary>Back to Active if the user had a password, otherwise to PendingActivation.</summary>
     public void Reactivate(bool hasPassword)
     {
-        if (Status != UserStatus.Deactivated) throw new IdentityDomainException(IdentityErrorCodes.UserNotDeactivated);
+        if (Status != UserStatus.Deactivated) throw new IdentityDomainException(DomainErrorCodes.UserNotDeactivated);
         Status = hasPassword ? UserStatus.Active : UserStatus.PendingActivation;
         DeactivatedAt = null;
         DeactivatedByUserId = null;
@@ -140,7 +140,7 @@ public sealed class User
     {
         var trimmed = displayName?.Trim();
         if (string.IsNullOrEmpty(trimmed) || trimmed.Length > MaxDisplayNameLength || trimmed.Any(char.IsControl))
-            throw new IdentityDomainException(IdentityErrorCodes.InvalidDisplayName);
+            throw new IdentityDomainException(DomainErrorCodes.InvalidDisplayName);
         return trimmed;
     }
 

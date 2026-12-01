@@ -1,7 +1,7 @@
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Passwords;
-using DeviceCloud.Identity.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;

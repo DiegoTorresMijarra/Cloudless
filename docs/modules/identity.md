@@ -352,6 +352,8 @@ public sealed record CurrentPrincipal(
     SessionKind? SessionKind);     // Pwa | Device | OAuthClient (claim dc_kind); null si Type = Token
 ```
 
+**Catálogo de códigos de error (revisión final de E1).** El catálogo público de códigos estables es `DeviceCloud.Identity.Contracts.IdentityErrorCodes`; los adaptadores de entrada lo usan sin referenciar el dominio. El dominio, que no ve `Contracts` (ADR-0002), conserva en `DeviceCloud.Identity.Domain.Errors.DomainErrorCodes` solo los códigos que lanza él mismo (con `IdentityDomainException`); un test unitario (`ErrorCodeCatalogTests`) comprueba que cada uno está en el catálogo con el mismo valor. El test de arquitectura `InboundSourceRulesTests` lee el código fuente de los adaptadores de entrada y falla si nombran el `Domain` o la `Infrastructure` de un módulo (`using` o nombre cualificado): las constantes se copian al compilar y no dejan dependencia en el IL. Las referencias de csproj ya las cubre `ProjectDependencyRules`.
+
 ## 4. Adaptadores previstos
 
 | Adaptador | Proyecto | Puerto | Notas |

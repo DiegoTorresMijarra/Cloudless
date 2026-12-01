@@ -6,7 +6,6 @@ using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Sessions;
 using DeviceCloud.Identity.Contracts;
-using DeviceCloud.Identity.Domain.Errors;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;

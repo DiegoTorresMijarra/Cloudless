@@ -2,7 +2,6 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using DeviceCloud.Identity.Application.Tokens;
 using DeviceCloud.Identity.Contracts;
-using DeviceCloud.Identity.Domain.Errors;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;

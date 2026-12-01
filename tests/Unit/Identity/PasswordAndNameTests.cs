@@ -1,3 +1,4 @@
+using IdentityErrorCodes = DeviceCloud.Identity.Contracts.IdentityErrorCodes;
 using CsCheck;
 using DeviceCloud.Identity.Domain;
 using DeviceCloud.Identity.Domain.Errors;

@@ -51,7 +51,7 @@ public sealed class Device
     /// <summary>Gives the first credential to a registered Device; fails with <c>invalid_grant</c> if it already has one or was revoked.</summary>
     public void CompleteLink(SessionId credential)
     {
-        if (RevokedAt is not null || CredentialId is not null) throw new IdentityDomainException(IdentityErrorCodes.InvalidGrant);
+        if (RevokedAt is not null || CredentialId is not null) throw new IdentityDomainException(DomainErrorCodes.InvalidGrant);
         CredentialId = credential;
     }
 
@@ -63,8 +63,8 @@ public sealed class Device
     /// </summary>
     public void EnsureRelinkCodeCanBeIssuedBy(UserId actor)
     {
-        if (actor != UserId) throw new IdentityDomainException(IdentityErrorCodes.DeviceNotFound);
-        if (Status != DeviceStatus.RelinkRequired) throw new IdentityDomainException(IdentityErrorCodes.DeviceNotRelinkRequired);
+        if (actor != UserId) throw new IdentityDomainException(DomainErrorCodes.DeviceNotFound);
+        if (Status != DeviceStatus.RelinkRequired) throw new IdentityDomainException(DomainErrorCodes.DeviceNotRelinkRequired);
     }
 
     /// <summary>
@@ -74,13 +74,13 @@ public sealed class Device
     public void EnsureRelinkableBy(UserId codeOwner, DevicePlatform platform)
     {
         if (Status != DeviceStatus.RelinkRequired || codeOwner != UserId || platform != Platform)
-            throw new IdentityDomainException(IdentityErrorCodes.InvalidGrant);
+            throw new IdentityDomainException(DomainErrorCodes.InvalidGrant);
     }
 
     /// <summary>Gives the same Device a new credential; keeps its name, platform and <see cref="LinkedAt"/>.</summary>
     public void Relink(SessionId credential, DateTimeOffset now)
     {
-        if (Status != DeviceStatus.RelinkRequired) throw new IdentityDomainException(IdentityErrorCodes.InvalidGrant);
+        if (Status != DeviceStatus.RelinkRequired) throw new IdentityDomainException(DomainErrorCodes.InvalidGrant);
         CredentialId = credential;
         RelinkedAt = now;
     }
@@ -102,8 +102,8 @@ public sealed class Device
     /// </summary>
     public SessionId EnsureRelinkCanBeForcedBy(UserId actor)
     {
-        if (actor != UserId) throw new IdentityDomainException(IdentityErrorCodes.DeviceNotFound);
-        if (Status != DeviceStatus.Active) throw new IdentityDomainException(IdentityErrorCodes.DeviceNotActive);
+        if (actor != UserId) throw new IdentityDomainException(DomainErrorCodes.DeviceNotFound);
+        if (Status != DeviceStatus.Active) throw new IdentityDomainException(DomainErrorCodes.DeviceNotActive);
         return CredentialId!.Value;
     }
 
@@ -121,7 +121,7 @@ public sealed class Device
     /// <summary>Revokes the Device for good (it cannot be reactivated). Returns the Session to revoke, if any.</summary>
     public SessionId? Revoke(UserId by, DateTimeOffset now)
     {
-        if (RevokedAt is not null) throw new IdentityDomainException(IdentityErrorCodes.DeviceAlreadyRevoked);
+        if (RevokedAt is not null) throw new IdentityDomainException(DomainErrorCodes.DeviceAlreadyRevoked);
         var session = CredentialId;
         RevokedAt = now;
         RevokedByUserId = by;
@@ -146,7 +146,7 @@ public sealed class Device
     {
         var trimmed = name?.Trim();
         if (string.IsNullOrEmpty(trimmed) || trimmed.Length > MaxNameLength || trimmed.Any(char.IsControl))
-            throw new IdentityDomainException(IdentityErrorCodes.InvalidDeviceName);
+            throw new IdentityDomainException(DomainErrorCodes.InvalidDeviceName);
         return trimmed;
     }
 }

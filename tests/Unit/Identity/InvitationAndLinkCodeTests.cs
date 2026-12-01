@@ -1,3 +1,4 @@
+using IdentityErrorCodes = DeviceCloud.Identity.Contracts.IdentityErrorCodes;
 using System.Security.Cryptography;
 using DeviceCloud.Identity.Domain;
 using DeviceCloud.Identity.Domain.Errors;

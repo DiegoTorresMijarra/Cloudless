@@ -21,7 +21,7 @@ public readonly record struct UserManagementActor(UserId Id, GlobalRole Role);
 
 public readonly record struct UserManagementTarget(UserId Id, GlobalRole Role, UserStatus Status);
 
-/// <summary>Result of a policy evaluation: allowed, or denied with a code of <see cref="IdentityErrorCodes"/>.</summary>
+/// <summary>Result of a policy evaluation: allowed, or denied with a code of <see cref="DomainErrorCodes"/>.</summary>
 public readonly record struct PolicyDecision(string? DeniedCode)
 {
     public static readonly PolicyDecision Allowed = new((string?)null);
@@ -41,7 +41,7 @@ public static class UserManagementPolicy
     {
         GlobalRole.Superadmin => PolicyDecision.Allowed,
         GlobalRole.Admin when newUserRole == GlobalRole.User => PolicyDecision.Allowed,
-        _ => PolicyDecision.Deny(IdentityErrorCodes.RoleNotAssignable),
+        _ => PolicyDecision.Deny(DomainErrorCodes.RoleNotAssignable),
     };
 
     /// <param name="activeSuperadminCount">How many superadmins are currently <see cref="UserStatus.Active"/>.</param>
@@ -61,9 +61,9 @@ public static class UserManagementPolicy
 
         // Self-protection first (user decision): nobody changes their own role or deactivates themselves.
         if (isSelf && operation == UserOperation.ChangeRole)
-            return PolicyDecision.Deny(IdentityErrorCodes.CannotChangeOwnRole);
+            return PolicyDecision.Deny(DomainErrorCodes.CannotChangeOwnRole);
         if (isSelf && operation == UserOperation.Deactivate)
-            return PolicyDecision.Deny(IdentityErrorCodes.CannotDeactivateSelf);
+            return PolicyDecision.Deny(DomainErrorCodes.CannotDeactivateSelf);
 
         // The last active superadmin can be neither demoted nor deactivated.
         var wouldRemoveSuperadmin =
@@ -71,7 +71,7 @@ public static class UserManagementPolicy
             && (operation == UserOperation.Deactivate
                 || (operation == UserOperation.ChangeRole && newRole != GlobalRole.Superadmin));
         if (wouldRemoveSuperadmin && activeSuperadminCount <= 1)
-            return PolicyDecision.Deny(IdentityErrorCodes.LastSuperadmin);
+            return PolicyDecision.Deny(DomainErrorCodes.LastSuperadmin);
 
         // Anyone may edit their own profile.
         if (isSelf && operation == UserOperation.UpdateProfile)
@@ -82,7 +82,7 @@ public static class UserManagementPolicy
             GlobalRole.Superadmin => PolicyDecision.Allowed,
             GlobalRole.Admin when operation != UserOperation.ChangeRole && target.Role == GlobalRole.User =>
                 PolicyDecision.Allowed,
-            _ => PolicyDecision.Deny(IdentityErrorCodes.UserNotManageable),
+            _ => PolicyDecision.Deny(DomainErrorCodes.UserNotManageable),
         };
     }
 }

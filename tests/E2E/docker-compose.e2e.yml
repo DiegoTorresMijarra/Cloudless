@@ -2,12 +2,8 @@
 # nginx serves the output of `ng build`. 0035 replaces this service with the Host itself (same origin as the API).
 # Use it through ./stack.sh (it passes both files and the right project directory).
 services:
-  # The Host needs the certificate of the Data Protection ring (ADR-0046, issue 0022); stack.sh generates a throwaway one.
-  devicecloud-server:
-    environment:
-      DataProtection__CertificatePath: /run/secrets/dataprotection_cert
-    volumes:
-      - ${E2E_DP_CERT:?set by stack.sh}:/run/secrets/dataprotection_cert:ro
+  # The certificate of the Data Protection ring (ADR-0046) is the secret of deploy/docker-compose.yml: stack.sh generates a
+  # throwaway one with deploy/init-secrets.sh and points DATAPROTECTION_CERT_FILE to it (issue 0448).
   pwa:
     image: nginx:alpine
     depends_on:

@@ -32,7 +32,17 @@ app.UseRouting(); // explicit, so routing runs after the forwarded scheme/addres
 app.UseDeviceCloudObservability();
 app.MapIdentityApi();
 
-app.Run();
+try
+{
+    app.Run();
+}
+catch (DataProtectionKeyRingException e)
+{
+    // ADR-0046 point 5 (issue 0448): the ring cannot be opened with the mounted certificates. The check runs before any
+    // hosted service, so nothing has been written: no key was created and the OpenIddict keys were not regenerated.
+    Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
+    return 1;
+}
 return 0;
 
 /// <summary>Exposed so integration tests can use WebApplicationFactory.</summary>

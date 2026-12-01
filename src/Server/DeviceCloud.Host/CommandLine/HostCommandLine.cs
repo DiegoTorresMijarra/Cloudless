@@ -80,7 +80,7 @@ public static class HostCommandLine
     private const string Invocation = "dotnet DeviceCloud.Host.dll";
 
     /// <summary>The commands of the Host. A new command is one more entry here.</summary>
-    public static IReadOnlyList<IHostCommand> Commands { get; } = [new IdentityRecoverCommand()];
+    public static IReadOnlyList<IHostCommand> Commands { get; } = [new IdentityRecoverCommand(), new KeyringCreateCertificateCommand()];
 
     /// <summary>
     /// True when the first argument is a word (<c>identity</c>, <c>help</c>...). Server arguments (<c>--urls ...</c>,

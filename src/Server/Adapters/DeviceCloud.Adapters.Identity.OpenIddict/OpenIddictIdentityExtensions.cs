@@ -116,8 +116,15 @@ public static class OpenIddictIdentityExtensions
                 o.AddEventHandler(ValidateSessionOnAccessToken.Descriptor);
             });
 
+        services.AddSingleton(new DataProtectionCertificates(current, previous));
         if (options.ApplyMigrationsOnStartup)
+        {
+            // StartingAsync of the check runs before the StartAsync of every hosted service (migrations, keys, HTTP server):
+            // a ring that the mounted certificates cannot open stops the Host before Data Protection creates a key (0448).
+            // With ApplyMigrationsOnStartup=false the Host does not touch the database at startup, so the check does not run either.
+            services.AddHostedService<DataProtectionKeyRingCheck>();
             services.AddHostedService<OidcStartupHostedService>();
+        }
         return services;
     }
 

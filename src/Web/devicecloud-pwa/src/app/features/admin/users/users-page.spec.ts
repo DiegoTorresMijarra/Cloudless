@@ -76,6 +76,21 @@ describe('UsersPage (/admin/users)', () => {
     expect(rows().length).toBe(1);
   });
 
+  it('ignores the answer of an older search that arrives late', async () => {
+    type(harness.fixture, '#users-filter-q', 'mar');
+    submit(harness.fixture);
+    type(harness.fixture, '#users-filter-q', 'pab');
+    submit(harness.fixture);
+    const [older, newer] = backend.match((r) => r.url === '/api/admin/users');
+    expect(newer.request.params.get('q')).toBe('pab');
+    newer.flush([users[2]]);
+    await settle(harness.fixture);
+    older.flush([users[1]]);
+    await settle(harness.fixture);
+    expect(rows().length).toBe(1);
+    expect(rows()[0].textContent).toContain('Pablo Gil');
+  });
+
   it('says so when no user matches', async () => {
     submit(harness.fixture);
     backend.expectOne((r) => r.url === '/api/admin/users').flush([]);

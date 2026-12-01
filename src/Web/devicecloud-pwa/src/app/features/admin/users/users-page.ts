@@ -91,20 +91,24 @@ export class UsersPage implements OnInit {
   protected readonly users = signal<UserSummary[] | null>(null);
   protected readonly loading = signal(false);
   protected readonly error = signal<UserMessage | null>(null);
+  private lastRequest = 0;
 
   ngOnInit(): void {
     void this.load();
   }
 
+  /** Only the answer of the last search is shown: an older one that arrives late is discarded. */
   protected async load(): Promise<void> {
+    const request = ++this.lastRequest;
     this.loading.set(true);
     this.error.set(null);
     try {
-      this.users.set(await firstValueFrom(this.api.list(this.filter.getRawValue())));
+      const users = await firstValueFrom(this.api.list(this.filter.getRawValue()));
+      if (request === this.lastRequest) this.users.set(users);
     } catch (error) {
-      this.error.set(describeError(toApiError(error)));
+      if (request === this.lastRequest) this.error.set(describeError(toApiError(error)));
     } finally {
-      this.loading.set(false);
+      if (request === this.lastRequest) this.loading.set(false);
     }
   }
 

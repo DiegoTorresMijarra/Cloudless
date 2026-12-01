@@ -42,6 +42,11 @@ internal static class OidcEndpoints
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
+        // The kind of the Session is decided here from the client, never read from the cookie: only the PWA uses this endpoint
+        // today. Any other client is rejected until issue 0032, which turns third-party clients into OAuthClient Sessions.
+        if (request.ClientId != FirstPartyClients.Pwa)
+            return Error(Errors.UnauthorizedClient, "This client cannot use the authorization endpoint.");
+
         var subject = await ReadLoginCookieAsync(http, request, grants);
         if (subject is null)
         {
@@ -190,8 +195,10 @@ internal static class OidcEndpoints
     private static async Task<SessionSubject?> ReadLoginCookieAsync(HttpContext http, OpenIddictRequest request, IIdentityGrantService grants)
     {
         var cookie = await http.AuthenticateAsync(IdentityAuthentication.LoginCookieScheme);
-        if (!cookie.Succeeded || cookie.Principal is null || !SessionClaims.TryReadSubject(cookie.Principal, request.ClientId, out var subject))
+        if (!cookie.Succeeded || cookie.Principal is null || !SessionClaims.TryReadSubject(cookie.Principal, request.ClientId, out var read))
             return null;
+        // Only the user and the stamp come from the cookie; the kind is Pwa because the client is the PWA (checked by Authorize).
+        var subject = read with { Kind = SessionKind.Pwa, DeviceId = null, Session = null };
         return await grants.ValidateSessionAsync(subject, http.RequestAborted) is GrantDecision.Granted granted ? granted.Subject : null;
     }
 

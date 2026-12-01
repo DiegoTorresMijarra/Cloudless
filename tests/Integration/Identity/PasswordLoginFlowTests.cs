@@ -569,4 +569,47 @@ public sealed class PasswordLoginFlowTests(IdentityDatabaseFixture fixture) : IC
         Assert.Equal(3, audit.Count(a => a.Action == "identity.login.failed"));
         Assert.DoesNotContain(audit, a => a.Action == "identity.login.succeeded");
     }
+    // Revisión final de E1 (hallazgo 2): el tipo de Sesión lo decide el adaptador según el cliente, nunca la cookie.
+    [Fact]
+    public async Task Authorize_rejects_a_client_other_than_the_PWA_even_with_a_valid_login_cookie()
+    {
+        await using var host = await StartAsync();
+        await SeedAsync(host, "diego");
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            var applications = scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictApplicationManager>();
+            var descriptor = new OpenIddict.Abstractions.OpenIddictApplicationDescriptor
+            {
+                ClientId = "third-party",
+                ClientType = OpenIddict.Abstractions.OpenIddictConstants.ClientTypes.Public,
+                RedirectUris = { new Uri(Callback) },
+            };
+            foreach (var permission in new[]
+            {
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Endpoints.Authorization,
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Endpoints.Token,
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.GrantTypes.AuthorizationCode,
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.ResponseTypes.Code,
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.GrantTypes.RefreshToken,
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Prefixes.Scope + "openid",
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Prefixes.Scope + "profile",
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Prefixes.Scope + "offline_access",
+                OpenIddict.Abstractions.OpenIddictConstants.Permissions.Prefixes.Scope + "dc.api",
+            })
+                descriptor.Permissions.Add(permission);
+            await applications.CreateAsync(descriptor);
+        }
+        using var browser = host.Browser();
+        Assert.Equal(HttpStatusCode.NoContent, (await LoginAsync(browser, "diego", Password)).StatusCode);
+
+        var response = await browser.GetAsync(AuthorizePath(Pkce.New()).Replace("client_id=devicecloud-pwa", "client_id=third-party"));
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var query = System.Web.HttpUtility.ParseQueryString(response.Headers.Location!.Query);
+        Assert.Null(query["code"]);
+        Assert.Equal("unauthorized_client", query["error"]);
+        await using var check = host.Factory.Services.CreateAsyncScope();
+        var authorizations = check.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictAuthorizationManager>();
+        Assert.Equal(0, await authorizations.CountAsync()); // no Session was created
+    }
 }

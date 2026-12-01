@@ -1,0 +1,8 @@
+/* Minimal Tailwind CSS setup (ADR-0027, issue 0035). Themes, palette and shared components arrive with issue 0152. */
+@import 'tailwindcss';
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+}

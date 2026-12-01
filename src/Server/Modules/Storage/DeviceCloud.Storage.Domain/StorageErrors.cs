@@ -22,6 +22,8 @@ public static class StorageErrorCodes
     public const string QuotaExceeded = "quota_exceeded";
     public const string InvalidQuota = "invalid_quota";
     public const string InvalidTrashDays = "invalid_trash_days";
+    public const string SpaceNameTaken = "space_name_taken";
+    public const string DeviceRootConflict = "device_root_conflict";
 }
 
 /// <summary>A violated domain rule, identified by one of <see cref="StorageErrorCodes"/>.</summary>

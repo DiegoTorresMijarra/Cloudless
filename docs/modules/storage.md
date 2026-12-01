@@ -246,7 +246,7 @@ public interface IFileVersionRepository
     Task AddAsync(FileVersion version, CancellationToken ct);
     Task UpdateAsync(FileVersion version, CancellationToken ct);
     Task DeleteAsync(FileVersionId id, CancellationToken ct);
-    // Versiones no actuales de File activos que la política efectiva manda purgar, por lotes.
+    // Versiones no actuales de File activos que la política efectiva manda purgar, por lotes. Implementado en 0059/0060.
     IAsyncEnumerable<RetentionCandidate> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, CancellationToken ct);
     Task<int> CountRetentionCandidatesAsync(NodeId subtree, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct);
 }
@@ -291,7 +291,8 @@ public interface IUsageCounterStore
     // Atómico: suma si (quota es null o UsedBytes + delta <= quota). Devuelve antes/después o Exceeded.
     Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, CancellationToken ct);
     Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct);
-    Task SetWarnedAsync(UsageScope scope, DateTimeOffset? at, CancellationToken ct);
+    // Guarda WarnedThreshold (80|100|null) con UPDATE condicional (WHERE WarnedThreshold IS DISTINCT FROM @t) y devuelve true solo si cambió la fila: el evento de §2.6 se publica solo entonces. (0045: antes DateTimeOffset? at, incoherente con la columna.)
+    Task<bool> SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct);
     Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct);      // desde FileVersion; devuelve la deriva corregida
     // E4 (0100–0102): TryAddAsync cuenta ReservedBytes en la admisión; RecomputeAsync recalcula también ReservedBytes
     // desde las reservas Active (§2.7).
@@ -726,7 +727,7 @@ La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato
 
 | Id | Riesgo | Escenario de fallo | Propuesta | Issues |
 |---|---|---|---|---|
-| N1 | Claves foráneas y orden de bloqueo | Si hay FK `Node.ParentId`, `NodeClosure` y `FileVersion.NodeId`, PostgreSQL toma `FOR KEY SHARE` implícito sobre los padres y ancestros al insertar, en orden de profundidad. Eso choca con el `FOR UPDATE` en orden de `Id` de la papelera y provoca interbloqueos que el orden global no controla | Usar `FOR NO KEY UPDATE` (compatible con `FOR KEY SHARE`) en papelera y restauración, y `FOR UPDATE` solo en la purga, que borra filas. Alternativa: declarar que no hay FK dentro del esquema `storage` y que la integridad la mantiene el protocolo | 0044, 0061, 0062 |
+| N1 | Claves foráneas y orden de bloqueo | Si hay FK `Node.ParentId`, `NodeClosure` y `FileVersion.NodeId`, PostgreSQL toma `FOR KEY SHARE` implícito sobre los padres y ancestros al insertar, en orden de profundidad. Eso choca con el `FOR UPDATE` en orden de `Id` de la papelera y provoca interbloqueos que el orden global no controla | Usar `FOR NO KEY UPDATE` (compatible con `FOR KEY SHARE`) en papelera y restauración, y `FOR UPDATE` solo en la purga, que borra filas. Alternativa: declarar que no hay FK dentro del esquema `storage` y que la integridad la mantiene el protocolo. **Resuelto en 0044:** se mantienen las FK dentro del esquema `storage` (ninguna hacia `identity`); la papelera y la restauración bloquean con `FOR NO KEY UPDATE` (`LockForUpdateAsync`, `LockSubtreeForUpdateAsync`, `LockNodesInOrderAsync` con `NodeLockMode.Update`), el insertor toma `FOR SHARE` sobre el padre y solo la purga usa `FOR UPDATE` (borra filas). Los bloqueos por `Id` se ordenan con el orden de `uuid` de PostgreSQL (texto hexadecimal ordinal, no `Guid.CompareTo`). La FK `ParentId` es `NO ACTION` para que un lote de purga borre padre e hijos en una sentencia. Un test de integración reproduce el interbloqueo `40P01` con `FOR UPDATE` y demuestra que con `FOR NO KEY UPDATE` no ocurre | 0044, 0061, 0062 |
 | N2 | `EnsureFolderPathAsync` bloquea de arriba abajo | Crea las carpetas intermedias bloqueando cada padre en orden de profundidad, no de `Id`, y puede cruzarse con una papelera que bloquea el subárbol por `Id` | Una transacción corta por segmento (bloquea solo el padre de ese segmento y confirma) o bloqueo previo de todos los Nodos ya existentes de la ruta en orden de `Id` | 0052 |
 | N4 | Eliminación de Espacio con Nodos `Active` | En `Deleting`, los Nodos siguen `Active` y `space_deleting` no se comprueba bajo bloqueo: un alta concurrente puede colgar un Nodo de una carpeta que el lote ya ha purgado (huérfano sin FK) | Comprobar el estado del Espacio bajo bloqueo de la fila `Space` (`FOR SHARE`, nivel 2 del orden global) en toda operación que cuelga algo, o que cada lote bloquee el subárbol entero | 0068 |
 | N5 | Contadores con borrados solapados | Retención, purga manual y eliminación de Espacio pueden borrar la misma `FileVersion`: si cada una descuenta por lo que *pensaba* borrar, el contador se descuenta dos veces | Descontar solo por las filas que cada operación borra de verdad (`DELETE … RETURNING Size, UploadedByUserId`) | 0062, 0068 |

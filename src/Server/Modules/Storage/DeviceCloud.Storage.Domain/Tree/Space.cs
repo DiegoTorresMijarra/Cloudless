@@ -54,10 +54,21 @@ public sealed class Space
     /// <summary>Policy of the Space; a Folder can override it (section 2.5).</summary>
     public VersioningPolicy Versioning { get; }
 
-    public SpaceState State { get; }
-    public DateTimeOffset? OwnerInactiveSince { get; }
+    public SpaceState State { get; private set; }
+    public DateTimeOffset? OwnerInactiveSince { get; private set; }
     public DateTimeOffset CreatedAt { get; }
-    public DateTimeOffset UpdatedAt { get; }
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    /// <summary>Rebuilds a Space from persisted state (persistence adapter only; it checks no rule).</summary>
+    public static Space Rehydrate(SpaceId id, NodeName name, SpaceKind kind, UserId ownerUserId, UserId? createdByUserId, NodeId rootNodeId,
+        long? quotaBytes, int trashDays, VersioningPolicy versioning, SpaceState state, DateTimeOffset? ownerInactiveSince,
+        DateTimeOffset createdAt, DateTimeOffset updatedAt) =>
+        new(id, name, kind, ownerUserId, createdByUserId, rootNodeId, quotaBytes, trashDays, versioning, createdAt)
+        {
+            State = state,
+            OwnerInactiveSince = ownerInactiveSince,
+            UpdatedAt = updatedAt,
+        };
 
     /// <summary>Creates a Space together with its root Node (a <c>Folder</c> without parent, named like the Space).</summary>
     public static (Space Space, Node Root) Create(SpaceId id, NodeId rootNodeId, NodeName name, SpaceKind kind, UserId ownerUserId,

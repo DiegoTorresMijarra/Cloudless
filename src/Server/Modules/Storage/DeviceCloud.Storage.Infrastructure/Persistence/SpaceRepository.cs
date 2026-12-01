@@ -1,0 +1,86 @@
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace DeviceCloud.Storage.Infrastructure.Persistence;
+
+/// <summary>
+/// <see cref="ISpaceRepository"/> over PostgreSQL. Spaces read through <see cref="GetAsync"/> stay tracked by the scoped context, so
+/// <see cref="UpdateAsync"/> checks the <c>xmin</c> that was read (optimistic concurrency) without the domain knowing it.
+/// </summary>
+internal sealed class SpaceRepository(StorageDbContext db) : ISpaceRepository
+{
+    public async Task<Space?> GetAsync(SpaceId id, CancellationToken ct) =>
+        (await db.Spaces.FirstOrDefaultAsync(s => s.Id == id.Value, ct))?.ToDomain();
+
+    public async Task<Space?> FindPersonalAsync(UserId owner, CancellationToken ct) =>
+        (await db.Spaces.FirstOrDefaultAsync(s => s.OwnerUserId == owner.Value && s.Kind == SpaceKind.Personal, ct))?.ToDomain();
+
+    public Task<bool> NameExistsAsync(string normalizedName, CancellationToken ct) =>
+        db.Spaces.AsNoTracking().AnyAsync(s => s.NormalizedName == normalizedName, ct);
+
+    public async Task<IReadOnlyList<Space>> ListAsync(SpaceQuery query, CancellationToken ct)
+    {
+        var q = db.Spaces.AsNoTracking().AsQueryable();
+        if (query.Owner is { } owner) q = q.Where(s => s.OwnerUserId == owner.Value);
+        if (query.State is { } state) q = q.Where(s => s.State == state);
+        if (query.OwnerInactive is { } inactive) q = q.Where(s => (s.OwnerInactiveSince != null) == inactive);
+        return (await q.OrderBy(s => s.NormalizedName).ToListAsync(ct)).Select(r => r.ToDomain()).ToList();
+    }
+
+    public Task AddAsync(Space space, Node root, CancellationToken ct) =>
+        PersistenceErrors.TranslatingAsync(async () =>
+        {
+            await Transactions.AtomicAsync(db, async () =>
+            {
+                var spaceRow = SpaceRow.From(space);
+                var rootRow = NodeRow.From(root);
+                db.Spaces.Add(spaceRow);
+                await db.SaveChangesAsync(ct); // the Space first: the root Node references it
+                db.Nodes.Add(rootRow);
+                await db.SaveChangesAsync(ct);
+                db.Entry(rootRow).State = EntityState.Detached;
+                var id = root.Id.Value;
+                await db.Database.ExecuteSqlAsync(
+                    $"INSERT INTO storage.node_closure (\"AncestorId\", \"DescendantId\", \"Depth\") VALUES ({id}, {id}, 0)", ct);
+            }, ct);
+            return 0;
+        });
+
+    public async Task UpdateAsync(Space space, CancellationToken ct)
+    {
+        var row = await db.Spaces.FirstOrDefaultAsync(s => s.Id == space.Id.Value, ct)
+                  ?? throw new InvalidOperationException($"Space {space.Id.Value} does not exist.");
+        row.CopyFrom(space);
+        try
+        {
+            await PersistenceErrors.TranslatingAsync(async () =>
+            {
+                await db.SaveChangesAsync(ct);
+                return 0;
+            });
+        }
+        catch (DbUpdateConcurrencyException e)
+        {
+            db.ChangeTracker.Clear();
+            throw new StorageConcurrencyException($"Space {space.Id.Value} was changed by another writer.", e);
+        }
+    }
+
+    public async Task RemoveAsync(SpaceId id, CancellationToken ct)
+    {
+        await Transactions.AtomicAsync(db, async () =>
+        {
+            var space = id.Value;
+            var row = await db.Spaces.AsNoTracking().FirstOrDefaultAsync(s => s.Id == space, ct);
+            if (row is null) return;
+            var root = row.RootNodeId;
+            if (await db.Nodes.AnyAsync(n => n.SpaceId == space && n.Id != root, ct))
+                throw new InvalidOperationException("A Space can only be removed after purging its content.");
+            await db.Database.ExecuteSqlAsync($"DELETE FROM storage.node_closure WHERE \"AncestorId\" = {root} OR \"DescendantId\" = {root}", ct);
+            await db.Database.ExecuteSqlAsync($"DELETE FROM storage.nodes WHERE \"Id\" = {root}", ct);
+            await db.Database.ExecuteSqlAsync($"DELETE FROM storage.spaces WHERE \"Id\" = {space}", ct);
+        }, ct);
+        db.ChangeTracker.Clear();
+    }
+}

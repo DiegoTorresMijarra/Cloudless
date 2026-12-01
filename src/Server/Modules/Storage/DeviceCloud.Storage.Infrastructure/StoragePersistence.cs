@@ -1,0 +1,67 @@
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+
+namespace DeviceCloud.Storage.Infrastructure;
+
+/// <summary>Persistence settings of the module. The connection string is the only mandatory value.</summary>
+public sealed class StoragePersistenceOptions
+{
+    public string ConnectionString { get; set; } = "";
+
+    /// <summary>Apply pending migrations when the Host starts. Configuration key <c>Storage:ApplyMigrationsOnStartup</c>.</summary>
+    public bool ApplyMigrationsOnStartup { get; set; } = true;
+}
+
+public static class StoragePersistenceModule
+{
+    /// <summary>Registers the <c>storage</c> schema context, the repositories, the unit of work and the migrator (issue 0044).</summary>
+    public static IServiceCollection AddStoragePersistence(this IServiceCollection services, Action<StoragePersistenceOptions> configure)
+    {
+        var options = new StoragePersistenceOptions();
+        configure(options);
+        if (string.IsNullOrWhiteSpace(options.ConnectionString))
+            throw new InvalidOperationException("Storage: a PostgreSQL connection string is required.");
+
+        services.AddSingleton(options);
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IStorageLockHook, NoStorageLockHook>();
+        services.AddDbContext<StorageDbContext>(o => o.UseNpgsql(options.ConnectionString,
+            npgsql => npgsql.MigrationsHistoryTable(StorageDbContext.MigrationsHistoryTable, StorageDbContext.Schema)));
+        services.AddScoped<ISpaceRepository, SpaceRepository>();
+        services.AddScoped<INodeRepository, NodeRepository>();
+        services.AddScoped<IStorageUnitOfWork, StorageUnitOfWork>();
+        services.AddScoped<IFileVersionRepository, FileVersionRepository>();
+        services.AddScoped<INodeVersioningOverrideRepository, NodeVersioningOverrideRepository>();
+        services.AddScoped<IBlobIndex, BlobIndex>();
+        services.AddScoped<IUsageCounterStore, UsageCounterStore>();
+        services.AddScoped<IUserQuotaRepository, UserQuotaRepository>();
+        services.AddSingleton<StorageMigrator>();
+        return services;
+    }
+}
+
+public sealed class StorageMigrator(IServiceScopeFactory scopes, StoragePersistenceOptions options)
+{
+    public async Task MigrateAsync(CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
+            await db.Database.MigrateAsync(ct);
+        }
+        catch (Exception e) when (e is NpgsqlException or System.Net.Sockets.SocketException or TimeoutException
+                                      || e.InnerException is NpgsqlException or System.Net.Sockets.SocketException)
+        {
+            var b = new NpgsqlConnectionStringBuilder(options.ConnectionString);
+            throw new InvalidOperationException(
+                $"Storage: cannot connect to PostgreSQL at {b.Host}:{b.Port} (database '{b.Database}') to apply the migrations. " +
+                "Check ConnectionStrings:DeviceCloud and that the database is running, or set Storage:ApplyMigrationsOnStartup=false. " +
+                $"Cause: {(e.InnerException ?? e).Message}", e);
+        }
+    }
+}

@@ -43,7 +43,7 @@ internal static class ProblemResults
             IdentityErrorCodes.UsernameTaken or IdentityErrorCodes.UserNotPending or IdentityErrorCodes.UserNotActive or IdentityErrorCodes.LastSuperadmin
                 or IdentityErrorCodes.CannotChangeOwnRole or IdentityErrorCodes.CannotDeactivateSelf or IdentityErrorCodes.UserNotDeactivated
                 or IdentityErrorCodes.ConcurrentUpdate or IdentityErrorCodes.TokenAlreadyRevoked
-                or IdentityErrorCodes.DeviceAlreadyRevoked or IdentityErrorCodes.DeviceNotRelinkRequired => StatusCodes.Status409Conflict,
+                or IdentityErrorCodes.DeviceAlreadyRevoked or IdentityErrorCodes.DeviceNotRelinkRequired or IdentityErrorCodes.DeviceNotActive => StatusCodes.Status409Conflict,
             IdentityErrorCodes.UserNotFound or IdentityErrorCodes.InvitationInvalid or IdentityErrorCodes.TokenNotFound or IdentityErrorCodes.DeviceNotFound => StatusCodes.Status404NotFound,
             IdentityErrorCodes.SessionRevocationFailed => StatusCodes.Status500InternalServerError,
             _ => StatusCodes.Status400BadRequest,

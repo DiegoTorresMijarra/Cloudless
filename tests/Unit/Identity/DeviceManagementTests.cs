@@ -58,8 +58,18 @@ public sealed class DeviceManagementTests
             return Task.FromResult(true);
         }
 
-        public Task<bool> TryClearCredentialAsync(DeviceId id, SessionId session, CancellationToken ct) =>
-            Task.FromResult(Devices.FirstOrDefault(d => d.Id == id)?.OnRefreshReuseDetected(session) ?? false);
+        /// <summary>Runs once just before the next conditional clear: the barrier of a race (issue 0135).</summary>
+        public Action? BeforeNextClear { get; set; }
+        public int ClearCalls { get; private set; }
+
+        public Task<bool> TryClearCredentialAsync(DeviceId id, SessionId session, CancellationToken ct)
+        {
+            ClearCalls++;
+            var hook = BeforeNextClear;
+            BeforeNextClear = null;
+            hook?.Invoke();
+            return Task.FromResult(Devices.FirstOrDefault(d => d.Id == id)?.OnRefreshReuseDetected(session) ?? false);
+        }
 
         public Task<bool> TryTouchLastSeenAsync(DeviceId id, DateTimeOffset at, CancellationToken ct) =>
             Task.FromResult(Devices.FirstOrDefault(d => d.Id == id)?.TouchLastSeen(at) ?? false);
@@ -98,7 +108,13 @@ public sealed class DeviceManagementTests
         public List<SessionId> Revoked { get; } = [];
         public List<SessionQuery> RevokedQueries { get; } = [];
         public Task<IReadOnlyList<SessionInfo>> ListSessionsAsync(SessionQuery query, CancellationToken ct) => throw new NotSupportedException();
-        public Task<bool> RevokeSessionAsync(SessionId id, CancellationToken ct) { Revoked.Add(id); return Task.FromResult(true); }
+        public bool FailRevocations { get; set; }
+        public Task<bool> RevokeSessionAsync(SessionId id, CancellationToken ct)
+        {
+            if (FailRevocations) throw new InvalidOperationException("authorization server down");
+            Revoked.Add(id);
+            return Task.FromResult(true);
+        }
         public Task<int> RevokeSessionsAsync(SessionQuery query, CancellationToken ct) { RevokedQueries.Add(query); return Task.FromResult(1); }
         public Task<OAuthClientDescriptor> RegisterClientAsync(OAuthClientRegistration registration, CancellationToken ct) => throw new NotSupportedException();
         public Task UpdateClientAsync(ClientId clientId, OAuthClientUpdate update, CancellationToken ct) => throw new NotSupportedException();
@@ -161,6 +177,7 @@ public sealed class DeviceManagementTests
     private ListDevices List() => new(_users, _devices, _audit, _clock);
     private RenameDevice Rename() => new(_users, _devices, _audit, _clock);
     private RevokeDevice Revoke() => new(_users, _devices, _codes, _provider, _events, _audit, _clock);
+    private ForceDeviceRelink ForceRelink() => new(_users, _devices, _provider, _audit, _clock);
     private IssueDeviceLinkCode Issuer() => new(_users, _codes, _devices, new FakeSettings(), _audit, _clock);
     private RedeemDeviceLinkCode Redeemer() => new(_users, _codes, _devices, _clock);
     private CompleteDeviceLink Completer() => new(_devices, _events, _audit, _clock);
@@ -655,5 +672,145 @@ public sealed class DeviceManagementTests
         await Grants().OnSessionRefreshedAsync(Subject(_diego, device) with { Kind = SessionKind.Pwa, DeviceId = null }, CancellationToken.None);
 
         Assert.Null(device.LastSeenAt);
+    }
+
+    // ---- ForceDeviceRelink (issue 0135, Q69) ----
+
+    // Escenario: forzar la revinculación de un Dispositivo que no llegó a conectarse
+    [Fact]
+    public async Task The_owner_forces_relink_the_Device_moves_to_relink_required_only_its_Session_is_revoked_and_it_is_audited()
+    {
+        var device = AddDevice(_diego);
+        var session = device.CredentialId!.Value;
+
+        var result = await ForceRelink().ExecuteAsync(_diego.Id.Value, device.Id.Value, "192.0.2.1", CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(DeviceStatus.RelinkRequired, device.Status);
+        Assert.Equal([session], _provider.Revoked);
+        Assert.Empty(_provider.RevokedQueries);
+        Assert.Empty(_events.Published);
+        var record = Assert.Single(_audit.Records);
+        Assert.Equal(IdentityAuditActions.DeviceRelinkForced, record.Action);
+        Assert.Equal(AuditOutcome.Succeeded, record.Outcome);
+        Assert.Equal(device.Id.Value, record.TargetId);
+        Assert.Equal(AuditPrincipal.User(_diego.Id.Value), record.Principal);
+        Assert.Equal("192.0.2.1", record.SourceAddress);
+    }
+
+    // Escenario: permiso denegado al admin gestor y al superadmin
+    [Theory]
+    [InlineData("admin")]
+    [InlineData("superadmin")]
+    public async Task An_admin_or_the_superadmin_forcing_relink_gets_device_not_found_audited_and_the_Device_stays_active(string actor)
+    {
+        var device = AddDevice(_diego);
+        var caller = actor == "admin" ? _admin : _root;
+
+        var result = await ForceRelink().ExecuteAsync(caller.Id.Value, device.Id.Value, null, CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.DeviceNotFound, result.ErrorCode);
+        Assert.Equal(DeviceStatus.Active, device.Status);
+        Assert.Empty(_provider.Revoked);
+        Assert.Equal(0, _devices.ClearCalls);
+        var denied = Assert.Single(_audit.Records);
+        Assert.Equal(IdentityAuditActions.AccessDenied, denied.Action);
+        Assert.Equal(device.Id.Value, denied.TargetId);
+    }
+
+    // Escenario: permiso denegado a otro usuario
+    [Fact]
+    public async Task Another_user_forcing_relink_gets_device_not_found_and_it_is_audited()
+    {
+        var device = AddDevice(_diego);
+
+        var result = await ForceRelink().ExecuteAsync(_lucia.Id.Value, device.Id.Value, null, CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.DeviceNotFound, result.ErrorCode);
+        Assert.Equal(DeviceStatus.Active, device.Status);
+        Assert.Equal(IdentityAuditActions.AccessDenied, Assert.Single(_audit.Records).Action);
+    }
+
+    [Fact]
+    public async Task An_unknown_Device_is_device_not_found_and_an_inactive_actor_is_insufficient_role()
+    {
+        var device = AddDevice(_diego);
+
+        var unknown = await ForceRelink().ExecuteAsync(_diego.Id.Value, Guid.NewGuid(), null, CancellationToken.None);
+        var nobody = await ForceRelink().ExecuteAsync(Guid.NewGuid(), device.Id.Value, null, CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.DeviceNotFound, unknown.ErrorCode);
+        Assert.Equal(IdentityErrorCodes.InsufficientRole, nobody.ErrorCode);
+        Assert.Equal(DeviceStatus.Active, device.Status);
+        Assert.DoesNotContain(_audit.Records, r => r.Action == IdentityAuditActions.DeviceRelinkForced);
+    }
+
+    // Escenario: Dispositivo ya en relink_required o revocado
+    [Fact]
+    public async Task A_Device_in_relink_required_or_revoked_is_device_not_active_and_nothing_is_audited_as_forced()
+    {
+        var waiting = AddDevice(_diego, active: false);
+        var revoked = AddDevice(_diego, "Viejo");
+        revoked.Revoke(_diego.Id, _clock.GetUtcNow());
+
+        var first = await ForceRelink().ExecuteAsync(_diego.Id.Value, waiting.Id.Value, null, CancellationToken.None);
+        var second = await ForceRelink().ExecuteAsync(_diego.Id.Value, revoked.Id.Value, null, CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.DeviceNotActive, first.ErrorCode);
+        Assert.Equal(IdentityErrorCodes.DeviceNotActive, second.ErrorCode);
+        Assert.Empty(_provider.Revoked);
+        Assert.Empty(_audit.Records);
+    }
+
+    // Escenario: carrera con una reutilización detectada
+    [Fact]
+    public async Task A_reuse_detected_between_the_read_and_the_conditional_update_is_device_not_active_and_revokes_nothing()
+    {
+        var device = AddDevice(_diego);
+        var session = device.CredentialId!.Value;
+        _devices.BeforeNextClear = () => Assert.True(device.OnRefreshReuseDetected(session));
+
+        var result = await ForceRelink().ExecuteAsync(_diego.Id.Value, device.Id.Value, null, CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.DeviceNotActive, result.ErrorCode);
+        Assert.Equal(1, _devices.ClearCalls);
+        Assert.Equal(DeviceStatus.RelinkRequired, device.Status);
+        Assert.Empty(_provider.Revoked);
+        Assert.DoesNotContain(_audit.Records, r => r.Action == IdentityAuditActions.DeviceRelinkForced);
+    }
+
+    [Fact]
+    public async Task A_relink_between_the_read_and_the_update_keeps_the_new_Session_untouched()
+    {
+        var device = AddDevice(_diego);
+        var session = device.CredentialId!.Value;
+        var fresh = SessionId.New();
+        _devices.BeforeNextClear = () =>
+        {
+            device.OnRefreshReuseDetected(session);
+            device.Relink(fresh, _clock.GetUtcNow());
+        };
+
+        var result = await ForceRelink().ExecuteAsync(_diego.Id.Value, device.Id.Value, null, CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.DeviceNotActive, result.ErrorCode);
+        Assert.Equal(fresh, device.CredentialId);
+        Assert.Empty(_provider.Revoked);
+    }
+
+    [Fact]
+    public async Task If_revoking_the_Session_fails_the_Device_is_still_relink_required_the_failure_is_audited_and_it_succeeds()
+    {
+        var device = AddDevice(_diego);
+        _provider.FailRevocations = true;
+
+        var result = await ForceRelink().ExecuteAsync(_diego.Id.Value, device.Id.Value, null, CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(DeviceStatus.RelinkRequired, device.Status);
+        var failed = Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.SessionRevocationFailed);
+        Assert.Equal(AuditOutcome.Failed, failed.Outcome);
+        Assert.Equal("relink_forced", failed.Details!["reason"]);
+        Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.DeviceRelinkForced);
     }
 }

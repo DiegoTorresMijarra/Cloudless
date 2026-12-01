@@ -91,11 +91,20 @@ public sealed class Device
     /// </summary>
     public SessionId ForceRelink(UserId actor)
     {
-        if (actor != UserId) throw new IdentityDomainException(IdentityErrorCodes.DeviceNotFound);
-        if (Status != DeviceStatus.Active) throw new IdentityDomainException(IdentityErrorCodes.DeviceNotActive);
-        var session = CredentialId!.Value;
+        var session = EnsureRelinkCanBeForcedBy(actor);
         CredentialId = null;
         return session;
+    }
+
+    /// <summary>
+    /// The checks of <see cref="ForceRelink"/> without changing anything: returns the current credential, which the caller clears with a
+    /// conditional update on exactly that Session (issue 0135).
+    /// </summary>
+    public SessionId EnsureRelinkCanBeForcedBy(UserId actor)
+    {
+        if (actor != UserId) throw new IdentityDomainException(IdentityErrorCodes.DeviceNotFound);
+        if (Status != DeviceStatus.Active) throw new IdentityDomainException(IdentityErrorCodes.DeviceNotActive);
+        return CredentialId!.Value;
     }
 
     /// <summary>

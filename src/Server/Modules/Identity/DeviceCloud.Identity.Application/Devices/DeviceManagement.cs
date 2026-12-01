@@ -178,3 +178,65 @@ public sealed class RevokeDevice(IUserRepository users, IDeviceRepository device
         return new DeviceCommandResult(null);
     }
 }
+
+/// <summary>
+/// Use case <c>ForceDeviceRelink</c> (identity.md 6.6, point 7; Q69; issue 0135): the owner moves an Active Device to RelinkRequired
+/// because its agent lost the response of the redemption. Only the owner: anyone else, admins included, gets <c>device_not_found</c>
+/// (audited). The credential read is cleared with a conditional update on that same Session; only if it changed a row is that Session
+/// (and no other) revoked and <c>identity.device.relink_forced</c> audited. No event is published.
+/// </summary>
+public sealed class ForceDeviceRelink(IUserRepository users, IDeviceRepository devices, IIdentityProvider provider, IAuditLog audit, TimeProvider clock)
+{
+    private const string Operation = "device.force_relink";
+
+    public async Task<DeviceCommandResult> ExecuteAsync(Guid actorUserId, Guid deviceId, string? sourceAddress, CancellationToken ct)
+    {
+        var actor = await UserManagementSupport.ActiveActorAsync(users, actorUserId, ct);
+        if (actor is null)
+        {
+            await AccessDenied.RecordAsync(audit, clock, actorUserId, IdentityErrorCodes.InsufficientRole, Operation, deviceId, sourceAddress, ct);
+            return new DeviceCommandResult(IdentityErrorCodes.InsufficientRole);
+        }
+
+        var device = await devices.GetAsync(new DeviceId(deviceId), ct);
+        if (device is null)
+            return new DeviceCommandResult(IdentityErrorCodes.DeviceNotFound);
+
+        SessionId read;
+        try
+        {
+            read = device.EnsureRelinkCanBeForcedBy(actor.Id);
+        }
+        catch (IdentityDomainException e) when (e.Code == IdentityErrorCodes.DeviceNotFound)
+        {
+            // Not the owner (admins and superadmins included): the id is not confirmed, and the attempt is audited.
+            await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, e.Code, Operation, deviceId, sourceAddress, ct);
+            return new DeviceCommandResult(e.Code);
+        }
+        catch (IdentityDomainException e) when (e.Code == IdentityErrorCodes.DeviceNotActive)
+        {
+            return new DeviceCommandResult(e.Code);
+        }
+
+        // Conditional on the Session read: a reuse_detected or a relink that got there first wins, and nothing else is touched.
+        if (!await devices.TryClearCredentialAsync(device.Id, read, ct))
+            return new DeviceCommandResult(IdentityErrorCodes.DeviceNotActive);
+
+        var now = clock.GetUtcNow();
+        var principal = AuditPrincipal.User(actor.Id.Value);
+        try
+        {
+            await provider.RevokeSessionAsync(read, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The Device no longer accepts that Session (its CredentialId is null, Q64); the failure is audited, not fatal.
+            await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.SessionRevocationFailed, AuditOutcome.Failed, null,
+                device.Id.Value, new Dictionary<string, string> { ["reason"] = "relink_forced" }, sourceAddress), ct);
+        }
+
+        await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.DeviceRelinkForced, AuditOutcome.Succeeded, null, device.Id.Value,
+            new Dictionary<string, string> { ["name"] = device.Name, ["ownerId"] = device.UserId.Value.ToString() }, sourceAddress), ct);
+        return new DeviceCommandResult(null);
+    }
+}

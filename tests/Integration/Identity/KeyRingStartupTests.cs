@@ -93,6 +93,7 @@ public sealed class KeyRingStartupTests(IdentityDatabaseFixture fixture) : IClas
         info.Environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{FreePort()}";
         info.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         info.Environment["ConnectionStrings__DeviceCloud"] = connectionString;
+        info.Environment["Storage__BlobStore__FileSystem__RootPath"] = TemporaryBlobRoot.NewPath();
         info.Environment["Identity__PublicUrls__0"] = "https://nube.example.org";
         info.Environment["Identity__Argon2__MemoryKiB"] = "19456";
         info.Environment["Identity__Argon2__Iterations"] = "2";

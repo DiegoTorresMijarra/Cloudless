@@ -219,6 +219,7 @@ public sealed class AuditPersistenceTests(AuditDatabaseFixture fixture) : IClass
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", connectionString);
+            b.UseTemporaryBlobRoot();
             b.UseDataProtectionCertificate();
             b.UseSetting("Identity:PublicUrls:0", "https://nube.example.org");
         });

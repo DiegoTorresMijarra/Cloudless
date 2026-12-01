@@ -8,14 +8,82 @@ namespace DeviceCloud.Adapters.BlobStore.FileSystem;
 public sealed class FileSystemBlobStore : IBlobStore
 {
     private const string TempExtension = ".tmp";
+    private const string ProbePrefix = ".write-check-";
+
+    /// <summary>Temporary files younger than this (before the start) are left alone: they may belong to a write that is still finishing.</summary>
+    internal static readonly TimeSpan OrphanAge = TimeSpan.FromHours(1);
 
     private readonly string _root;
 
-    public FileSystemBlobStore(string rootPath)
+    /// <summary>
+    /// Opens the store over <paramref name="rootPath"/>. The root belongs to a single process. The writability check is synchronous
+    /// and throws <see cref="BlobStoreRootException"/> (it names the path); the removal of orphan temporary files runs in the
+    /// background (<see cref="StartupCleanup"/>) because those files are never visible nor listed.
+    /// </summary>
+    /// <param name="onCleanupError">Receives the errors of the background cleanup (they never stop the Host).</param>
+    public FileSystemBlobStore(string rootPath, Action<Exception>? onCleanupError = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
-        _root = Path.GetFullPath(rootPath);
-        Directory.CreateDirectory(_root);
+        try
+        {
+            _root = Path.GetFullPath(rootPath);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new BlobStoreRootException($"The Blob directory '{rootPath}' (Storage:BlobStore:FileSystem:RootPath) is not a valid path: {e.Message}", e);
+        }
+
+        EnsureRootIsWritable();
+        var threshold = DateTime.UtcNow - OrphanAge;
+        StartupCleanup = Task.Run(() => RemoveOrphanTemporaryFiles(threshold, onCleanupError));
+    }
+
+    /// <summary>Completes when the background removal of orphan temporary files has finished (it never fails).</summary>
+    public Task StartupCleanup { get; }
+
+    private void EnsureRootIsWritable()
+    {
+        try
+        {
+            Directory.CreateDirectory(_root);
+            var probe = Path.Combine(_root, $"{ProbePrefix}{Guid.NewGuid():N}{TempExtension}");
+            using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+            {
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            throw new BlobStoreRootException($"The Blob directory '{_root}' (Storage:BlobStore:FileSystem:RootPath) is not usable or not writable: {e.Message}", e);
+        }
+    }
+
+    /// <summary>Removes the old temporary files of interrupted writes and of write checks (those older than <paramref name="threshold"/>).</summary>
+    private void RemoveOrphanTemporaryFiles(DateTime threshold, Action<Exception>? onError)
+    {
+        try
+        {
+            var candidates = Directory.EnumerateFiles(_root, $"{ProbePrefix}*{TempExtension}", SearchOption.TopDirectoryOnly);
+            var blobs = Path.Combine(_root, "blobs");
+            if (Directory.Exists(blobs))
+                candidates = candidates.Concat(Directory.EnumerateFiles(blobs, $"*{TempExtension}", SearchOption.AllDirectories));
+
+            foreach (var file in candidates)
+            {
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(file) < threshold)
+                        File.Delete(file);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    onError?.Invoke(e); // A temporary that cannot be removed is still never listed nor visible.
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            onError?.Invoke(e);
+        }
     }
 
     public Task<bool> ExistsAsync(BlobHash hash, CancellationToken ct) => Task.FromResult(File.Exists(PathOf(hash)));
@@ -39,6 +107,7 @@ public sealed class FileSystemBlobStore : IBlobStore
             }
 
             File.Move(temp, path, overwrite: true);
+            DirectorySync.TrySync(Path.GetDirectoryName(path)!); // makes the rename durable
         }
         finally
         {

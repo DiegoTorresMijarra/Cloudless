@@ -1,12 +1,17 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
-/** Entry of the administration area (`admin` and `superadmin`). Its pages arrive with the following issues. */
+/** Entry of the administration area (`admin` and `superadmin`). Links to its pages. */
 @Component({
   selector: 'app-admin-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink],
   template: `
     <h1>Administración</h1>
-    <p class="mt-2">Aquí se gestionarán los usuarios, los Dispositivos y la instalación.</p>
+    <ul class="mt-4 flex flex-col gap-2">
+      <li><a routerLink="/admin/users">Usuarios</a>: alta, invitaciones, roles y desactivación de cuentas.</li>
+    </ul>
+    <p class="dc-hint mt-4">Los Dispositivos y la instalación se gestionarán aquí más adelante.</p>
   `,
 })
 export class AdminPage {}

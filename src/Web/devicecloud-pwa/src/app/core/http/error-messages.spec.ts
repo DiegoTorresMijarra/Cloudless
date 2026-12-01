@@ -61,6 +61,22 @@ describe('describeError', () => {
     expect(describeError({ ...base, code }).text).toBe(text);
   });
 
+  it.each([
+    ['last_superadmin', 'Debe quedar al menos un superadmin activo'],
+    ['cannot_change_own_role', 'No puedes cambiar tu propio rol'],
+    ['cannot_deactivate_self', 'No puedes desactivar tu propia cuenta'],
+    ['username_taken', 'Ese nombre de usuario ya existe'],
+    ['role_not_assignable', 'No puedes asignar ese rol'],
+    ['user_not_manageable', 'No puedes gestionar esta cuenta'],
+    ['user_not_found', 'El usuario no existe'],
+    ['user_not_pending', 'La cuenta ya no está pendiente de activación'],
+    ['user_not_deactivated', 'La cuenta no está desactivada'],
+    ['invalid_role', 'El rol no es válido'],
+    ['invalid_status', 'El estado no es válido'],
+  ])('maps the user administration code %s (issue 0036)', (code, text) => {
+    expect(describeError({ ...base, status: 409, code }).text).toBe(text);
+  });
+
   it('lists every password policy reason in Spanish', () => {
     const message = describeError({
       ...base,

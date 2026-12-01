@@ -23,6 +23,17 @@ const MESSAGES: Readonly<Record<string, string>> = {
   interactive_session_required: 'Esta acción no está disponible',
   insufficient_role: 'No tienes permiso para hacer esto',
   user_not_active: 'La cuenta no está activa',
+  username_taken: 'Ese nombre de usuario ya existe',
+  role_not_assignable: 'No puedes asignar ese rol',
+  user_not_manageable: 'No puedes gestionar esta cuenta',
+  user_not_found: 'El usuario no existe',
+  user_not_pending: 'La cuenta ya no está pendiente de activación',
+  user_not_deactivated: 'La cuenta no está desactivada',
+  last_superadmin: 'Debe quedar al menos un superadmin activo',
+  cannot_change_own_role: 'No puedes cambiar tu propio rol',
+  cannot_deactivate_self: 'No puedes desactivar tu propia cuenta',
+  invalid_role: 'El rol no es válido',
+  invalid_status: 'El estado no es válido',
   concurrent_update: 'Otra persona ha cambiado estos datos. Vuelve a cargarlos e inténtalo de nuevo',
 };
 

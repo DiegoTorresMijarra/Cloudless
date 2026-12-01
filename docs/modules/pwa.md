@@ -213,6 +213,19 @@ Decisión del usuario: imagen (miniaturas de E2 y galería), vídeo y audio con 
 
 ## 8. Administración, compartir y cuenta
 
+- **Usuarios** (0036, implementado; `src/app/features/admin/users`, cliente `shared/api/user-admin-api.ts`, contratos de [identity.md §10.4](identity.md)):
+  - `/admin/users`: filtros por rol, estado y texto (`q`).
+    - Si llega una respuesta antigua tarde, se descarta.
+    - Marca «Bloqueado» solo si el servidor envía `locked` en el listado; hoy no lo envía.
+  - `/admin/users/new`: nombre de usuario, nombre visible y los roles que el actor puede asignar (superadmin, todos; admin, solo `user`, Q19).
+  - `/admin/users/:id`: datos, Dispositivos y Tokens activos, bloqueo, y solo las acciones permitidas (`user-admin-rules.ts`):
+    - Un admin gestiona solo cuentas `user` (Q19).
+    - En la cuenta propia solo se edita el nombre visible: sin cambio de rol, desactivación ni enlace de restablecimiento **(decisión local)**.
+    - Desactivar y reactivar piden confirmación (`alertdialog` del CDK).
+    - Un `403` o un `409` muestran el mensaje del `code` y no recargan nada.
+  - Los enlaces de invitación y de restablecimiento van de la respuesta a un diálogo del CDK y no se guardan en el estado.
+    - El diálogo tiene un campo de solo lectura, el botón «Copiar el enlace» con aviso en `role="status"`, el aviso «No se volverá a mostrar» y la caducidad.
+    - No se cierra pulsando fuera ni con `Escape`, para no perder el enlace por accidente **(decisión local)**.
 - **Compartir** (0162): diálogo con las ACEs propias del Nodo y las heredadas (con su Nodo de origen si es legible), plantillas Lector, Editor y Gestor traducidas, edición fina de `allow` y `deny`, selector de usuarios y grupos (`GET /api/directory/principals`, desde 1 carácter, espera de 300 ms), interruptor «sin herencia» y pestaña «¿Por qué?» con la explicación de permisos de un principal (`GET /api/nodes/{id}/permissions`). Mensajes para `share_exceeds_own_permissions`, `ace_affects_self` y `acl_version_mismatch` (con `If-Match`).
 - **Espacios** (0163, 0164): listado de administración (los asignados al admin; todos para el superadmin) con uso, cuota, propietario y marca de propietario desactivado; alta, renombrado, cuota, cambio de propietario (`cannot_take_ownership`, `owner_change_requires_superadmin`), eliminación con el nombre escrito, reasignación de los Espacios de un usuario desactivado; política de versionado y `TrashDays` del Espacio y override por carpeta con la confirmación de endurecimiento (`affectedVersions`).
 - **Cuotas** (0165): cuotas por Espacio y por usuario con uso, reservado (`reservedBytes`) y porcentaje; para el superadmin, la sección «Ejecuciones que retienen cuota» por Espacio o por usuario ([backup.md §14.1](backup.md#141-ejecuciones-activas-con-reserva-de-cuota-q84)) con «Cancelar Ejecución» (confirmación que recuerda que el agente puede abrir otra y enlaza a ajustar la cuota o revocar el Dispositivo).

@@ -1,6 +1,6 @@
 import { test, expect } from '../support/fixtures';
 import { expectNoSeriousA11yViolations } from '../support/axe';
-import { createActiveUser, createUser, invitationToken, superadmin, userPassword } from '../support/identity';
+import { createActiveUser, createUser, invitationToken, superadmin, uniqueUserName, userPassword } from '../support/identity';
 import { login, submitLogin } from '../support/pages';
 
 // Issue 0035: screens of the authentication shell without serious or critical axe violations (WCAG 2.1 A and AA), in
@@ -52,6 +52,38 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('navigation', { name: 'Principal' }).getByRole('link', { name: 'Administración' }).click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Administración');
       await expectNoSeriousA11yViolations(page, '/admin');
+    });
+
+    // Issue 0036.
+    test('administración de usuarios: lista, alta con enlace, detalle y confirmación', async ({ page }) => {
+      const target = await createActiveUser('user', 'e2e-a11y-detalle');
+      await createActiveUser('admin', 'e2e-a11y-lista');
+      await login(page, superadmin.userName, superadmin.password);
+
+      await page.goto('/admin/users');
+      await expect(page.getByTestId('user-row').first()).toBeVisible();
+      await expectNoSeriousA11yViolations(page, '/admin/users');
+
+      await page.getByRole('link', { name: 'Nuevo usuario' }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nuevo usuario');
+      await expectNoSeriousA11yViolations(page, '/admin/users/new');
+
+      await page.getByLabel('Nombre de usuario').fill(uniqueUserName('e2e-a11y-alta'));
+      await page.getByLabel('Nombre visible').fill('Alta accesible');
+      await page.getByRole('button', { name: 'Crear el usuario' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Invitación para Alta accesible' });
+      await expect(dialog).toBeVisible();
+      await expectNoSeriousA11yViolations(page, 'diálogo del enlace de invitación');
+      await dialog.getByRole('button', { name: 'Cerrar' }).click();
+
+      await page.goto(`/admin/users/${target.id}`);
+      await expect(page.getByTestId('user-status')).toHaveText('Activo');
+      await expectNoSeriousA11yViolations(page, '/admin/users/:id');
+
+      await page.getByRole('button', { name: 'Desactivar' }).click();
+      await expect(page.getByRole('alertdialog')).toBeVisible();
+      await expectNoSeriousA11yViolations(page, 'diálogo de confirmación');
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Cancelar' }).click();
     });
   });
 }

@@ -24,6 +24,6 @@ public interface IStorageQueries
     /// <summary>True if the Node is one of <paramref name="roots"/> or hangs below one of them. Roots that do not exist grant nothing.</summary>
     Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct);
 
-    /// <summary>The DeviceRoot Nodes of the Device in every Space (active or trashed), by id.</summary>
+    /// <summary>The DeviceRoot Nodes of the Device in every Space (only active ones), by id.</summary>
     Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct);
 }

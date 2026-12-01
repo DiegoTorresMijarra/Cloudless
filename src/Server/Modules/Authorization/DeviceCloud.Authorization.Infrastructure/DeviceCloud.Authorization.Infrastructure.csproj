@@ -4,7 +4,12 @@
     <AssemblyName>DeviceCloud.Authorization.Infrastructure</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <!-- DependencyInjection comes with the shared framework: no new NuGet package (same as Storage.Infrastructure). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Authorization.Application/DeviceCloud.Authorization.Application.csproj" />
     <ProjectReference Include="../DeviceCloud.Authorization.Domain/DeviceCloud.Authorization.Domain.csproj" />
+    <ProjectReference Include="../DeviceCloud.Authorization.Contracts/DeviceCloud.Authorization.Contracts.csproj" />
   </ItemGroup>
 </Project>

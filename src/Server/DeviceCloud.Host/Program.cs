@@ -28,6 +28,7 @@ catch (DataProtectionCertificateException e)
 
 builder.AddAuditModule();
 builder.AddStorageModule();
+builder.AddAuthorizationModule();
 
 var app = builder.Build();
 app.UseDeviceCloudForwardedHeaders(); // first: everything after sees the real client address

@@ -10,6 +10,7 @@ public static class StorageAuditActions
     public const string SpaceOwnerChanged = "storage.space.owner_changed";
     public const string QuotaChanged = "storage.quota.changed";
     public const string PersonalSpaceCreated = "storage.personal_space.created";
+    public const string NodeCreated = "storage.node.created";
 }
 
 /// <summary>Stable error codes of the authorization of Storage (storage.md 5.1).</summary>

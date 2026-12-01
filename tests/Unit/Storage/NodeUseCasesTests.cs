@@ -1,0 +1,210 @@
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Application.Authorization;
+using DeviceCloud.Storage.Application.Nodes;
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Application.Spaces;
+using DeviceCloud.Storage.Contracts;
+using DeviceCloud.Storage.Domain;
+using DeviceCloud.Unit.Tests.Identity;
+using Xunit;
+using PrincipalType = DeviceCloud.Identity.Contracts.PrincipalType;
+
+namespace DeviceCloud.Unit.Tests.Storage;
+
+internal sealed class FakeNodeRepository : INodeRepository
+{
+    public Dictionary<NodeId, Node> Nodes { get; } = [];
+    public int Inserts { get; private set; }
+
+    public Task<Node?> GetAsync(NodeId id, CancellationToken ct) => Task.FromResult(Nodes.GetValueOrDefault(id));
+
+    public Task<Node?> FindActiveChildAsync(NodeId parentId, string normalizedName, CancellationToken ct) =>
+        Task.FromResult(Nodes.Values.FirstOrDefault(n => n.ParentId == parentId && n.State == NodeState.Active && n.Name.NormalizedName == normalizedName));
+
+    public Task<Page<NodeListItem>> ListChildrenAsync(NodeId parentId, ChildrenQuery query, CancellationToken ct)
+    {
+        var all = Nodes.Values.Where(n => n.ParentId == parentId && n.State == NodeState.Active)
+            .Where(n => query.Cursor is null || string.CompareOrdinal(n.Name.NormalizedName, query.Cursor) > 0)
+            .OrderBy(n => n.Name.NormalizedName, StringComparer.Ordinal).Take(query.PageSize + 1).ToList();
+        var items = all.Take(query.PageSize).Select(n => new NodeListItem(n.Id, n.Kind, n.Name, n.DeviceId, n.UpdatedAt)).ToList();
+        return Task.FromResult(new Page<NodeListItem>(items, all.Count > query.PageSize ? all[query.PageSize - 1].Name.NormalizedName : null));
+    }
+
+    public Task<IReadOnlyList<NodeAncestor>> GetAncestorsAsync(NodeId id, CancellationToken ct)
+    {
+        var list = new List<NodeAncestor>();
+        for (var current = Nodes.GetValueOrDefault(id); current is not null; current = current.ParentId is { } p ? Nodes.GetValueOrDefault(p) : null)
+            list.Add(new NodeAncestor(current, list.Count));
+        return Task.FromResult<IReadOnlyList<NodeAncestor>>(list);
+    }
+
+    public Task AddAsync(Node node, CancellationToken ct)
+    {
+        if (Nodes.Values.Any(n => n.ParentId == node.ParentId && n.State == NodeState.Active && n.Name.NormalizedName == node.Name.NormalizedName))
+            throw new StorageDomainException(StorageErrorCodes.NameConflict);
+        Nodes[node.Id] = node;
+        Inserts++;
+        return Task.CompletedTask;
+    }
+
+    public Task<Node?> LockParentForInsertAsync(NodeId parentId, CancellationToken ct) => GetAsync(parentId, ct);
+
+    public Task<bool> IsInSubtreeAsync(NodeId node, IReadOnlyCollection<NodeId> roots, CancellationToken ct) => throw new NotSupportedException();
+    public Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct) => throw new NotSupportedException();
+    public Task RenameAsync(NodeId id, NodeName name, CancellationToken ct) => throw new NotSupportedException();
+    public Task LockTreeAsync(SpaceId space, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Node?> LockForUpdateAsync(NodeId id, CancellationToken ct) => throw new NotSupportedException();
+    public Task LockSubtreeForUpdateAsync(NodeId root, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<Node>> LockNodesInOrderAsync(IReadOnlyList<NodeLockRequest> requests, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> TrashSubtreeAsync(NodeId root, PrincipalRef by, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> RestoreSubtreeAsync(NodeId trashRoot, NodeId parentId, NodeName name, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Page<TrashEntry>> ListTrashAsync(SpaceId space, TrashQuery query, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<NodeId>> ListExpiredTrashRootsAsync(DateTimeOffset now, int batch, CancellationToken ct) => throw new NotSupportedException();
+    public Task<PurgeResult> PurgeTrashedSubtreeAsync(NodeId trashRoot, int batch, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Node?> FindDeviceRootAsync(SpaceId space, DeviceId device, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<NodeId>> ListDeviceRootIdsAsync(DeviceId device, CancellationToken ct) => throw new NotSupportedException();
+}
+
+internal sealed class NoVersions : IFileVersionRepository, INodeVersioningOverrideRepository
+{
+    public Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) => Task.FromResult<FileVersion?>(null);
+    public Task<VersioningPolicy?> FindNearestAsync(NodeId node, CancellationToken ct) => Task.FromResult<VersioningPolicy?>(null);
+    Task<FileVersion?> IFileVersionRepository.GetAsync(FileVersionId id, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct) => throw new NotSupportedException();
+    public Task AddAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();
+    public Task UpdateAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();
+    public Task DeleteAsync(FileVersionId id, CancellationToken ct) => throw new NotSupportedException();
+    Task<NodeVersioningOverride?> INodeVersioningOverrideRepository.GetAsync(NodeId node, CancellationToken ct) => throw new NotSupportedException();
+    public Task SetAsync(NodeVersioningOverride value, CancellationToken ct) => throw new NotSupportedException();
+    public Task RemoveAsync(NodeId node, CancellationToken ct) => throw new NotSupportedException();
+}
+
+/// <summary>Issue 0052 (storage.md 5.2, 6.4, 7.2): folders, children and Node queries, with fakes of every port.</summary>
+public class NodeUseCasesTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+
+    private readonly FakeSpaceRepository _spaces = new();
+    private readonly FakeNodeRepository _nodes = new();
+    private readonly FakeIdentityQueries _identity = new();
+    private readonly FakeAuditLog _audit = new();
+    private readonly CapturingStorageEvents _events = new();
+    private readonly NodeUseCases _sut;
+    private readonly IdentityUserSummary _lucia;
+    private readonly Node _root;
+
+    public NodeUseCasesTests()
+    {
+        var authorization = new FakeAuthorization(_spaces);
+        var time = new FakeTimeProvider(Now);
+        var none = new NoVersions();
+        _sut = new NodeUseCases(_nodes, _spaces, none, none, new FakeUnitOfWork(), new FixedStorageSettings(), new NodeAccessGuard(authorization, _audit, time), _audit, _events, time);
+        _lucia = _identity.Add("lucia");
+        var (space, root) = Space.Create(SpaceId.New(), NodeId.New(), NodeName.Create("Lucía"), SpaceKind.Shared, new UserId(_lucia.Id), null, null, 30, Now);
+        _spaces.Spaces[space.Id] = space;
+        _spaces.Roots[space.Id] = root;
+        _nodes.Nodes[root.Id] = root;
+        _root = root;
+    }
+
+    private static CurrentPrincipal Principal(IdentityUserSummary user) => new(PrincipalType.User, user.Id, user.Id, user.Role, null, Guid.NewGuid(), SessionKind.Pwa);
+
+    private static async Task<NodeException> Fails(Func<Task> action) => await Assert.ThrowsAsync<NodeException>(action);
+
+    // Escenario: crear una carpeta
+    [Fact]
+    public async Task The_owner_creates_a_folder_with_its_path_an_audit_entry_and_an_event()
+    {
+        var view = await _sut.CreateFolderAsync(Principal(_lucia), _root.Id.Value, "Fotos", "10.0.0.1", default);
+
+        Assert.Equal(["Lucía", "Fotos"], view.Path.Select(p => p.Name));
+        Assert.Equal("folder", view.Kind);
+        Assert.Equal(_root.Id.Value, view.ParentId);
+        Assert.Equal(10, view.EffectiveVersioning.MaxVersions);
+        var record = Assert.Single(_audit.Records);
+        Assert.Equal(StorageAuditActions.NodeCreated, record.Action);
+        Assert.Equal(view.Id, record.NodeId);
+        Assert.Equal(view.SpaceId.ToString(), record.Details["spaceId"]);
+        Assert.Equal("Fotos", record.Details["name"]);
+        var created = Assert.IsType<NodeCreated>(Assert.Single(_events.Published));
+        Assert.Equal((view.Id, view.SpaceId, _root.Id.Value, "folder"), (created.NodeId, created.SpaceId, created.ParentId, created.Kind));
+    }
+
+    // Escenario: nombre repetido con otras mayúsculas
+    [Fact]
+    public async Task A_name_with_other_case_is_a_name_conflict_and_leaves_no_audit_or_event()
+    {
+        await _sut.CreateFolderAsync(Principal(_lucia), _root.Id.Value, "Fotos", null, default);
+        _audit.Records.Clear();
+        _events.Published.Clear();
+
+        var failure = await Fails(() => _sut.CreateFolderAsync(Principal(_lucia), _root.Id.Value, "FOTOS", null, default));
+
+        Assert.Equal("name_conflict", failure.Code);
+        Assert.Empty(_audit.Records);
+        Assert.Empty(_events.Published);
+    }
+
+    // Escenario: permiso denegado
+    [Fact]
+    public async Task A_user_without_relation_is_denied_on_create_and_list_and_both_are_audited()
+    {
+        var pablo = Principal(_identity.Add("pablo"));
+
+        var create = await Fails(() => _sut.CreateFolderAsync(pablo, _root.Id.Value, "Intruso", null, default));
+        var list = await Fails(() => _sut.ListChildrenAsync(pablo, _root.Id.Value, null, null, null, default));
+
+        Assert.Equal(["node_action_denied", "node_action_denied"], [create.Code, list.Code]);
+        Assert.All(_audit.Records, r => Assert.Equal((StorageAuditActions.AccessDenied, AuditOutcome.Denied), (r.Action, r.Outcome)));
+        Assert.Equal(2, _audit.Records.Count);
+        Assert.Equal(0, _nodes.Inserts);
+        Assert.Empty(_events.Published);
+    }
+
+    [Fact]
+    public async Task An_unknown_Node_is_node_not_found_before_any_authorization_or_audit()
+    {
+        var principal = Principal(_lucia);
+
+        Assert.Equal("node_not_found", (await Fails(() => _sut.GetAsync(principal, Guid.NewGuid(), null, default))).Code);
+        Assert.Equal("node_not_found", (await Fails(() => _sut.CreateFolderAsync(principal, Guid.NewGuid(), "x", null, default))).Code);
+        Assert.Equal("node_not_found", (await Fails(() => _sut.ListChildrenAsync(principal, Guid.NewGuid(), null, null, null, default))).Code);
+        Assert.Empty(_audit.Records);
+    }
+
+    [Fact]
+    public async Task An_invalid_name_is_invalid_name()
+    {
+        var principal = Principal(_lucia);
+        Assert.Equal("invalid_name", (await Fails(() => _sut.CreateFolderAsync(principal, _root.Id.Value, "a/b", null, default))).Code);
+        Assert.Equal("invalid_name", (await Fails(() => _sut.CreateFolderAsync(principal, _root.Id.Value, null, null, default))).Code);
+    }
+
+    // Escenario: listado paginado
+    [Fact]
+    public async Task Children_are_listed_by_normalized_name_in_pages_with_an_opaque_cursor_and_the_limit_is_capped()
+    {
+        var principal = Principal(_lucia);
+        foreach (var name in new[] { "b", "A", "c", "D", "e" })
+            await _sut.CreateFolderAsync(principal, _root.Id.Value, name, null, default);
+
+        var names = new List<string>();
+        string? cursor = null;
+        var pages = 0;
+        do
+        {
+            var page = await _sut.ListChildrenAsync(principal, _root.Id.Value, 2, cursor, null, default);
+            names.AddRange(page.Items.Select(i => i.Name));
+            cursor = page.NextCursor;
+            pages++;
+        }
+        while (cursor is not null);
+
+        Assert.Equal(["A", "b", "c", "D", "e"], names);
+        Assert.Equal(3, pages);
+        Assert.Equal(5, (await _sut.ListChildrenAsync(principal, _root.Id.Value, 100000, null, null, default)).Items.Count);
+        Assert.Equal("invalid_limit", (await Fails(() => _sut.ListChildrenAsync(principal, _root.Id.Value, 0, null, null, default))).Code);
+        Assert.Equal("invalid_cursor", (await Fails(() => _sut.ListChildrenAsync(principal, _root.Id.Value, null, "%%", null, default))).Code);
+    }
+}

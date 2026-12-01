@@ -1,10 +1,12 @@
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { OidcSecurityService } from 'angular-auth-oidc-client';
 import { firstValueFrom } from 'rxjs';
 import { IdentityApi, Me } from '../../shared/api/identity-api';
 import { LockManagerLike, RefreshCoordinator, browserLocks } from './refresh-coordinator';
-import { AUTH_CONFIG_ID, DeviceCloudSecurityStorage } from './security-storage';
+import { PWA_CLIENT_ID } from './auth-config';
+import { AUTH_CONFIG_ID, DeviceCloudSecurityStorage, TokenResponse } from './security-storage';
 
 /** Web Locks of the browser, or an in-tab mutex where they do not exist. */
 export const AUTH_LOCKS = new InjectionToken<LockManagerLike>('AUTH_LOCKS', {
@@ -37,6 +39,7 @@ const RETURN_URL_KEY = 'dc.auth.returnUrl';
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly oidc = inject(OidcSecurityService);
+  private readonly http = inject(HttpClient);
   private readonly storage = inject(DeviceCloudSecurityStorage);
   private readonly api = inject(IdentityApi);
   private readonly router = inject(Router);
@@ -149,9 +152,20 @@ export class AuthService {
     }
   }
 
+  /**
+   * Redeems the refresh token at the token endpoint of this origin. Done here and not with `forceRefreshSession` of the
+   * library: the library only hands out the refresh token while it holds an access token, and after a reload the access
+   * token (memory only) is gone. Any error (400 `invalid_grant`, network) ends in false through the coordinator.
+   */
   private async performRefresh(): Promise<boolean> {
-    const result = await firstValueFrom(this.oidc.forceRefreshSession(undefined, AUTH_CONFIG_ID));
-    return !!result?.isAuthenticated && this.storage.accessToken() !== null;
+    const refreshToken = this.storage.refreshToken();
+    if (!refreshToken) return false;
+    const body = new URLSearchParams({ grant_type: 'refresh_token', client_id: PWA_CLIENT_ID, refresh_token: refreshToken });
+    const headers = new HttpHeaders({ 'Content-Type': 'application/x-www-form-urlencoded', 'ngsw-bypass': 'true' });
+    const response = await firstValueFrom(this.http.post<TokenResponse>('/connect/token', body.toString(), { headers }));
+    if (typeof response?.access_token !== 'string' || typeof response.expires_in !== 'number') return false;
+    this.storage.storeTokenResponse(response);
+    return this.storage.accessToken() !== null;
   }
 
   private forget(): void {

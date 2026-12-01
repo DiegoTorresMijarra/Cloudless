@@ -29,7 +29,6 @@ describe('AuthService', () => {
   let hub: FakeChannelHub;
   let storage: DeviceCloudSecurityStorage;
   let oidc: {
-    forceRefreshSession: ReturnType<typeof vi.fn>;
     authorize: ReturnType<typeof vi.fn>;
     checkAuth: ReturnType<typeof vi.fn>;
     logoffLocal: ReturnType<typeof vi.fn>;
@@ -44,10 +43,6 @@ describe('AuthService', () => {
     hub = new FakeChannelHub();
     storage = new DeviceCloudSecurityStorage(local, new MemoryStorage(), hub.channel());
     oidc = {
-      forceRefreshSession: vi.fn(() => {
-        storage.write(AUTH_CONFIG_ID, session('at-new', 'rt-new'));
-        return of({ isAuthenticated: true });
-      }),
       authorize: vi.fn(),
       checkAuth: vi.fn(() => {
         storage.write(AUTH_CONFIG_ID, session('at-login', 'rt-login'));
@@ -77,6 +72,22 @@ describe('AuthService', () => {
 
   afterEach(() => backend.verify());
 
+  /** The refresh grant at the token endpoint (pwa.md section 4): answered with a rotated refresh token. */
+  async function answerRefresh(refreshToken: string) {
+    await flush(30);
+    const request = backend.expectOne('/connect/token');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.headers.get('Content-Type')).toBe('application/x-www-form-urlencoded');
+    expect(request.request.headers.get('ngsw-bypass')).toBe('true');
+    const body = new URLSearchParams(request.request.body as string);
+    expect(Object.fromEntries(body)).toEqual({
+      grant_type: 'refresh_token',
+      client_id: 'devicecloud-pwa',
+      refresh_token: refreshToken,
+    });
+    request.flush({ access_token: 'at-new', refresh_token: 'rt-new', id_token: 'id-new', expires_in: 900, token_type: 'Bearer' });
+  }
+
   async function answerMe(user: Me = ana) {
     await flush(30);
     backend.expectOne('/api/me').flush(user);
@@ -88,7 +99,7 @@ describe('AuthService', () => {
     await answerMe();
     await expect(result).resolves.toBe(true);
     expect(service.user()?.displayName).toBe('Ana Pérez');
-    expect(oidc.forceRefreshSession).not.toHaveBeenCalled();
+    backend.expectNone('/connect/token');
   });
 
   it('takes the access token of another tab before refreshing', async () => {
@@ -115,27 +126,44 @@ describe('AuthService', () => {
     me.flush(ana);
     await expect(result).resolves.toBe(true);
     expect(fresh.accessToken()?.value).toBe('at-other');
-    expect(oidc.forceRefreshSession).not.toHaveBeenCalled();
+    backend.expectNone('/connect/token');
   });
 
   it('refreshes when only the refresh token is left (a reload)', async () => {
     local.setItem('dc.auth.dc', JSON.stringify({ authnResult: { id_token: 'id', refresh_token: 'rt-1' } }));
+    const before = Date.now();
     const result = service.ensureSession();
+    await answerRefresh('rt-1');
     await answerMe();
     await expect(result).resolves.toBe(true);
-    expect(oidc.forceRefreshSession).toHaveBeenCalledTimes(1);
     expect(storage.accessToken()?.value).toBe('at-new');
+    expect(storage.accessToken()!.expiresAt).toBeGreaterThanOrEqual(before + 900_000);
+    expect(storage.refreshToken()).toBe('rt-new');
+    // The access token never reaches localStorage.
+    expect(local.getItem('dc.auth.dc')).not.toContain('at-new');
+  });
+
+  it('has no session when the server rejects the refresh token', async () => {
+    local.setItem('dc.auth.dc', JSON.stringify({ authnResult: { id_token: 'id', refresh_token: 'rt-1' } }));
+    const result = service.ensureSession();
+    await flush(30);
+    backend
+      .expectOne('/connect/token')
+      .flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });
+    await expect(result).resolves.toBe(false);
+    expect(storage.accessToken()).toBeNull();
   });
 
   it('has no session without tokens', async () => {
     await expect(service.ensureSession()).resolves.toBe(false);
-    expect(oidc.forceRefreshSession).not.toHaveBeenCalled();
+    backend.expectNone('/connect/token');
   });
 
   it('refreshes an expired access token before using it', async () => {
     storage.write(AUTH_CONFIG_ID, session('at-old', 'rt-1', Date.now() - 1000));
-    await expect(service.getValidAccessToken()).resolves.toBe('at-new');
-    expect(oidc.forceRefreshSession).toHaveBeenCalledTimes(1);
+    const token = service.getValidAccessToken();
+    await answerRefresh('rt-1');
+    await expect(token).resolves.toBe('at-new');
   });
 
   it('starts the authorization request', () => {

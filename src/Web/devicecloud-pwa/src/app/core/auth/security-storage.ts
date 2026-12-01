@@ -34,6 +34,16 @@ const TAB_KEYS = new Set([
 
 type Blob = Record<string, unknown>;
 
+/** Successful answer of `/connect/token` (RFC 6749 section 5.1). */
+export interface TokenResponse {
+  readonly access_token: string;
+  readonly expires_in: number;
+  readonly refresh_token?: string;
+  readonly id_token?: string;
+  readonly token_type?: string;
+  readonly scope?: string;
+}
+
 /**
  * Storage of angular-auth-oidc-client (pwa.md section 4). The library keeps one JSON object per configuration; this
  * class splits it:
@@ -116,6 +126,24 @@ export class DeviceCloudSecurityStorage implements AbstractSecurityStorage, Refr
 
   accessToken(): MemoryAccessToken | null {
     return this.accessTokenOf(AUTH_CONFIG_ID);
+  }
+
+  /**
+   * Stores the answer of a refresh at the token endpoint in the same places as the library would: the access token
+   * and its expiry in memory, the rotated refresh token and the id token in `localStorage`. Other tabs get the token.
+   */
+  storeTokenResponse(response: TokenResponse, now = Date.now()): void {
+    const current = parse(this.read(AUTH_CONFIG_ID)) ?? {};
+    const previous = isObject(current['authnResult']) ? current['authnResult'] : {};
+    this.write(
+      AUTH_CONFIG_ID,
+      JSON.stringify({
+        ...current,
+        authnResult: { ...previous, ...response },
+        authzData: response.access_token,
+        access_token_expires_at: now + response.expires_in * 1000,
+      }),
+    );
   }
 
   refreshToken(): string | null {

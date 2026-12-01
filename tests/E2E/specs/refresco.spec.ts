@@ -92,6 +92,27 @@ test.describe('Refresco del access token', () => {
     await expect(second).toHaveURL(/\/account$/);
   });
 
+  test('una recarga conserva la sesión: canjea el refresh token una vez', async ({ page, context }) => {
+    await login(page, user.userName, userPassword);
+    const refreshes = countRefreshes(context);
+
+    await page.goto('/account');
+    await expectAccountLoaded(page, user);
+    expect(refreshes.requests).toHaveLength(1);
+    expect((await refreshes.requests[0].response())?.status()).toBe(200);
+  });
+});
+
+// page.route does not see the requests that the service worker forwards: it is blocked here.
+test.describe('Refresco tras un 401 del servidor', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  let user: CreatedUser;
+
+  test.beforeAll(async () => {
+    user = await createActiveUser('user', 'e2e-refresco-401');
+  });
+
   test('si el servidor rechaza el token (401) la PWA refresca y repite la petición', async ({ page, context }) => {
     await login(page, user.userName, userPassword);
     const refreshes = countRefreshes(context);

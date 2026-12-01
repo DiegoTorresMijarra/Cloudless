@@ -1,11 +1,12 @@
 import { test, expect } from '../support/fixtures';
 
-// pwa.md section 12: CSP of the PWA, served by the Host (server side of issue 0035, pending). Until then the policy is
-// added here to the documents that nginx serves.
+// pwa.md section 12: CSP of the PWA (user decision, 2026-12-01: base-uri 'self' and the devicecloud-sw Trusted Types
+// policy for the service worker registration). The Host will serve it (server side of 0035, pending); until then the
+// nginx of this suite serves the same header with the documents of the PWA.
 const pwaCsp =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; " +
-  "connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'self'; " +
-  "frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types angular angular#bundler";
+  "connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'self'; form-action 'self'; " +
+  "frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types angular angular#bundler devicecloud-sw";
 
 test.describe('CSP de la PWA', () => {
   test('el index.html del build no tiene scripts en línea ni manejadores de eventos', async ({ request }) => {
@@ -19,23 +20,25 @@ test.describe('CSP de la PWA', () => {
     expect(html).not.toMatch(/\son[a-z]+\s*=/i);
   });
 
-  test('la PWA carga en una ruta anidada con la CSP de pwa.md §12 y registra el service worker', async ({ page, consoleErrors }) => {
-    test.fixme(
-      true,
-      "Contradicción pendiente del PM: con base-uri 'none' el navegador ignora <base href=\"/\"> y en /auth/callback pide " +
-        "/auth/main-*.js (recibe index.html); con require-trusted-types-for 'script' y solo las políticas angular y " +
-        'angular#bundler, navigator.serviceWorker.register() de @angular/service-worker exige un TrustedScriptURL y falla (NG05604).',
-    );
-    await page.route('**/*', async (route) => {
-      if (route.request().resourceType() !== 'document') return route.continue();
-      const response = await route.fetch();
-      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': pwaCsp } });
+  test('los documentos de la PWA llevan la CSP de pwa.md §12, también en las rutas de la SPA', async ({ request }) => {
+    for (const path of ['/', '/index.html', '/login', '/auth/callback', '/account']) {
+      const response = await request.get(path);
+      expect(response.status(), path).toBe(200);
+      expect(response.headers()['content-security-policy'], path).toBe(pwaCsp);
+    }
+  });
+
+  test('la PWA carga en una ruta anidada con la CSP y registra el service worker', async ({ page, consoleErrors }) => {
+    const violations: string[] = [];
+    page.on('console', (message) => {
+      if (/Content Security Policy|Trusted Type/i.test(message.text())) violations.push(message.text());
     });
 
     await page.goto('/auth/callback');
     await expect(page.getByRole('alert')).toHaveText('No se pudo iniciar sesión. Vuelve a intentarlo.');
-    const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
-    expect(scope).toBe(new URL('/', page.url()).href);
+    const registeredScope = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.scope ?? null);
+    await expect.poll(registeredScope, { timeout: 15_000 }).toBe(new URL('/', page.url()).href);
+    expect(violations).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });
 });

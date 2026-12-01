@@ -272,7 +272,18 @@ Cada issue de pantalla incluye sus escenarios de error y de permiso denegado en 
 | *Clickjacking* | CSP `frame-ancestors 'none'` en la PWA |
 | Abuso de la cola de subidas | Límites del servidor por usuario ([ingest.md §12](ingest.md#12-subida-interactiva-desde-la-pwa-e5)); concurrencia limitada en el cliente |
 
-**CSP de la PWA** (la sirve el Host, 0035; E5 la fija en 0152) **(decisión local; `style-src` corregido en la revisión del PR #12, N14)**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types angular angular#bundler`. `'unsafe-inline'` vale **solo para estilos**: Angular y el CDK (`Overlay`, posiciones de menús y diálogos, listas virtuales) ponen estilos en línea en los elementos, y un estilo no ejecuta código. Los **scripts** siguen estrictos: `script-src 'self'` sin `'unsafe-inline'` ni `'unsafe-eval'`, con Trusted Types; el build no inserta scripts en línea (sin el `onload` de `inlineCritical`, o con *nonce* si se activa).
+**CSP de la PWA** (la sirve el Host, 0035; E5 la fija en 0152) **(decisión local; `style-src` corregido en la revisión del PR #12, N14)**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types angular angular#bundler devicecloud-sw`. `'unsafe-inline'` vale **solo para estilos**: Angular y el CDK (`Overlay`, posiciones de menús y diálogos, listas virtuales) ponen estilos en línea en los elementos, y un estilo no ejecuta código. Los **scripts** siguen estrictos: `script-src 'self'` sin `'unsafe-inline'` ni `'unsafe-eval'`, con Trusted Types; el build no inserta scripts en línea (sin el `onload` de `inlineCritical`, o con *nonce* si se activa).
+
+> **Decisión del usuario, 2026-12-01** (implementada en 0035). La CSP original tenía `base-uri 'none'`, y eso hacía que el navegador ignorase `<base href="/">`: en una ruta anidada como `/auth/callback`, los scripts se pedían en `/auth/…` y llegaba `index.html` en su lugar. Además, con `require-trusted-types-for 'script'`, el registro del *service worker* falla si solo existen las políticas `angular` y `angular#bundler` (NG05604). Se resuelve así:
+> - `base-uri 'self'`.
+> - Una política de Trusted Types propia, `devicecloud-sw` (`src/app/core/service-worker-script.ts`). Solo crea el `TrustedScriptURL` de `ngsw-worker.js` y rechaza cualquier otra URL; ese valor es el que recibe `provideServiceWorker`.
+> - El resto de la CSP no cambia.
+>
+> **Cómo debe servirla el Host:**
+> - La cabecera `Content-Security-Policy` va en `index.html`, también cuando `index.html` es el *fallback* de una ruta de la SPA (`/login`, `/auth/callback`, `/account`…).
+> - Puede ir también en el resto de ficheros estáticos de la PWA.
+> - Las respuestas de `/api`, `/connect`, `/uploads` y `/.well-known` no son *fallback* de la SPA: conservan sus propias cabeceras.
+> - La suite E2E comprueba esa cabecera (`tests/E2E/specs/csp.spec.ts`) con el nginx de pruebas.
 
 ## 13. Dependencias abiertas
 

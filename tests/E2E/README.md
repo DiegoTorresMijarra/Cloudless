@@ -56,7 +56,13 @@ Variables (todas opcionales):
   - Las contraseñas no pueden contener el nombre de usuario, porque la política del servidor las rechaza.
   - El servidor del stack E2E sube `Identity__RateLimitPerMinute` a 1000.
 - **`page.route` no ve las peticiones que reenvía el *service worker***. Si un test intercepta llamadas a la API, usa `test.use({ serviceWorkers: 'block' })`.
-- **`specs/csp.spec.ts`**: comprueba que `index.html` no lleva scripts *inline*. La prueba con la CSP completa de `pwa.md` §12 está en `test.fixme`: esa CSP rompe la PWA (`base-uri 'none'` y Trusted Types) y queda pendiente de decisión.
+- **`specs/csp.spec.ts`** comprueba tres cosas:
+  - `index.html` no lleva scripts *inline*.
+  - Cada documento de la PWA, incluido el *fallback* de las rutas de la SPA, lleva la CSP de `pwa.md` §12. nginx la sirve en `location /`, igual que deberá hacerlo el Host.
+  - Con esa CSP, la PWA carga en `/auth/callback` y registra el *service worker* mediante la política `devicecloud-sw`.
+- **`specs/accesibilidad.spec.ts`** pasa axe (`@axe-core/playwright`, WCAG 2.1 A y AA) por setup, login, invitación, cuenta y administración, en tema claro y oscuro (`colorScheme`). Falla si hay alguna infracción `serious` o `critical`.
+  - El helper está en `support/axe.ts`.
+  - El asistente de primer arranque se comprueba sustituyendo la respuesta de `GET /api/setup/status`.
 
 ## Trampas
 

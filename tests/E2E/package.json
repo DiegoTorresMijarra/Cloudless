@@ -3,7 +3,9 @@
   "private": true,
   "version": "0.0.0",
   "description": "E2E suite (Playwright) for the Device Cloud container stack (ADR-0017)",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "stack:up": "bash ./stack.sh up",
     "stack:down": "bash ./stack.sh down",
@@ -11,6 +13,7 @@
     "test": "playwright test"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "^1.55.0",
     "@types/node": "^22.0.0",
     "typescript": "~5.9.0"

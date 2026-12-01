@@ -196,6 +196,28 @@ public sealed class UserInvitationFlowTests(IdentityDatabaseFixture fixture) : I
         Assert.All(results.Where(r => r.StatusCode != HttpStatusCode.NoContent), r => Assert.Equal(HttpStatusCode.NotFound, r.StatusCode));
     }
 
+    // Revisión final de E1 (hallazgo 6): las respuestas que llevan un enlace de Invitación o de restablecimiento no se guardan en caché.
+    [Fact]
+    public async Task Responses_that_carry_an_invitation_or_a_reset_link_are_no_store()
+    {
+        var (host, _) = await StartAsync();
+        await using var disposeHost = host;
+        await SeedAsync(host, "root", GlobalRole.Superadmin);
+        var pepe = await SeedAsync(host, "pepe", GlobalRole.User);
+        var bearer = await LoginAsync(host, "root");
+
+        var create = await CreateAsync(host, bearer);
+        var userId = (await JsonAsync(create)).GetProperty("user").GetProperty("id").GetGuid();
+        var reissue = await PostAsync(host, $"/api/admin/users/{userId}/invitation", null, bearer);
+        var reset = await PostAsync(host, $"/api/admin/users/{pepe.Value}/password-reset", null, bearer);
+
+        foreach (var response in new[] { create, reissue, reset })
+        {
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore, $"{response.RequestMessage!.RequestUri}: Cache-Control {response.Headers.CacheControl}");
+        }
+    }
+
     // Escenario: enlace caducado o regenerado
     [Fact]
     public async Task A_regenerated_link_replaces_the_old_one_and_an_invented_token_answers_the_same_404()

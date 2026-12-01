@@ -297,7 +297,10 @@ public interface IIdentityGrantService
 }
 
 public sealed record SessionSubject(UserId UserId, GlobalRole Role, SessionKind Kind,
-                                    DeviceId? DeviceId, ClientId ClientId, string SecurityStamp);
+                                    DeviceId? DeviceId, ClientId ClientId, string SecurityStamp,
+                                    SessionId? Session = null);
+// Session: la Sesión del token (refresh o access) que se valida; null en el login y en la vinculación,
+// donde la Sesión aún no existe. ValidateSession la necesita para la regla de Device.CredentialId (issue 0034).
 // GrantDecision = Granted(SessionSubject) | Denied(GrantDenialReason)
 ```
 
@@ -387,7 +390,7 @@ public sealed record CurrentPrincipal(
 - **Handlers de OpenIddict** (`SessionHandlers.cs`): `RefreshTokenReuseDetection` (antes de `ValidateTokenEntry`: un refresh ya canjeado fuera del margen `RefreshReuseLeeway` = 0, sin gracia para Pwa ni OAuthClient, Q33, revoca la Sesión, audita y deja que OpenIddict responda `invalid_grant`; no vuelve a auditar si la Sesión ya estaba cerrada); `ValidateSessionOnAccessToken` (en la validación de cada access token de una Sesión con `dc_stamp` que no sea de Dispositivo: `ValidateSessionAsync`; si falla se revoca la Sesión y el token se rechaza, 401; si pasa, el claim `dc_role` se sustituye por el rol actual; los tokens sin `dc_stamp` —Dispositivos, 0029, y los del arnés de pruebas— no se tocan); `RevokeSessionOnTokenRevocation` (`POST /connect/revoke` de un refresh o access token revoca la Sesión entera).
 - **REST** (`DeviceCloud.Api/Auth`): `GET /api/me/sessions`, `DELETE /api/me/sessions/{id}` (`204` o `404 session_not_found`) y `POST /api/auth/logout` (`204`, revoca la Sesión actual y borra la cookie `__Host-dc.auth`), los tres con `RequireInteractiveSession`.
 - **Estado tras el issue 0029**: `OnRefreshTokenReuseDetectedAsync` de una Sesión `Device` anula `CredentialId` con `TryClearCredentialAsync` (`WHERE Id AND CredentialId = @session AND RevokedAt IS NULL`); el Dispositivo queda en `RelinkRequired` solo si esa Sesión era la vigente (Q64). `OnSessionRefreshedAsync` refresca `Device.LastSeenAt` con una actualización condicional (como mucho una vez por minuto). Casos de uso `ListDevices`, `RenameDevice` y `RevokeDevice` en `Identity.Application/Devices` (`DeviceManagement.cs`).
-- **Pendiente para otros issues**: la gracia `DeviceRefreshReuseLeeway` (0 s hasta entonces), la serialización de canjes por familia y la invariante «la Sesión en uso es `CredentialId`» (0034).
+- **Completado en el issue 0034**: la gracia `DeviceRefreshReuseLeeway`, la serialización de canjes por familia y la invariante «la Sesión en uso es `CredentialId`» (ver «Implementado en el issue 0034»).
 
 #### Implementado en el issue 0025
 
@@ -420,6 +423,16 @@ public sealed record CurrentPrincipal(
 - **Códigos nuevos** (`IdentityErrorCodes`): `invalid_current_password` (400) y `session_revocation_failed` (500). `user_not_active` pasa a mapearse a 409.
 - **REST**: `POST /api/me/password` (Sesión interactiva), `POST /api/admin/users/{id}/password-reset` (`201 {resetUrl, expiresAt}`) y `POST /api/admin/users/{id}/unlock` (`204`); los dos últimos con `RequireAdminOrAbove`.
 - **Tests**: unitarios (`PasswordManagementTests`) e integración (`PasswordManagementFlowTests`, con inicio de sesión real y un `IIdentityProvider` que falla a demanda mediante el nuevo parámetro `configureServices` de `OidcTestHost.StartAsync`).
+
+#### Implementado en el issue 0034
+
+- **`SessionSubject`** gana el parámetro opcional `Session` (`SessionId?`, último y con `null` por defecto; ver §3.2). `SessionClaims.TryReadSubject` lo rellena con la Sesión del refresh o access token.
+- **`ValidateSession`**, rama `Device`: tras comprobar que el Dispositivo no está revocado, exige `subject.Session == Device.CredentialId`; si no hay Sesión o no coincide (familia antigua, Dispositivo en `RelinkRequired`), `Denied(SessionNotCurrent)`. Cubre el grant `refresh_token` y cada access token; los grants de vinculación y revinculación no pasan por aquí (Q64).
+- **Serialización por familia** (`RefreshFamily.cs`, mecanismo: decisión del agente): `RefreshFamilyLock` (`ValidateTokenContext`, justo antes de `RestoreTokenEntryProperties`; solo en `/connect/token` con `grant_type=refresh_token`) abre una transacción en `OidcDbContext` y bloquea la fila de la Sesión (`SELECT 1 FROM identity.oidc_authorizations WHERE "Id" = … FOR UPDATE`) antes de que OpenIddict lea el token; `RefreshFamilyCommit` (primer manejador de `ApplyTokenResponseContext`) confirma al escribir la respuesta, sea de éxito o de error (una reutilización revoca la familia y eso debe quedar). Si la petición falla antes, al liberar el contexto se deshace. Las demás familias no esperan.
+- **Sucesores** (`RefreshFamilySuccessors`, `ProcessSignInContext`, después de `GenerateRefreshToken`): cada refresco añade el id del refresh nuevo a la propiedad `dc_successors` del token canjeado; si ese token ya estaba canjeado (reintento en gracia), antes marca sus sucesores aún válidos como `redeemed` con `dc_superseded = true` (no revocados).
+- **`RefreshTokenReuseDetection`**: un refresh ya canjeado es un reintento legítimo solo si la Sesión es `Device`, el primer canje fue hace menos de `DeviceRefreshReuseLeeway`, el token no está sustituido (`dc_superseded`) y ninguno de sus sucesores se canjeó de verdad; `Pwa` y `OAuthClient` usan `RefreshReuseLeeway` (0 s). Lo demás es reutilización: el adaptador revoca la Sesión, llama una vez a `OnRefreshTokenReuseDetectedAsync` (si la Sesión ya estaba cerrada no repite) y rechaza con `invalid_grant`. El margen de OpenIddict (`RefreshTokenReuseLeeway`) es el mayor de los dos ajustes; el manejador aplica antes el de cada tipo.
+- **El adaptador revoca la Sesión por sí mismo** antes de avisar a la aplicación cuando `ValidateSessionAsync` deniega (refresh en `Token()` y access token en `ValidateSessionOnAccessToken`) y en la reutilización: es parte del contrato de `IIdentityProvider`, no de `IIdentityGrantService` (cuya revocación repetida no hace nada).
+- **Suite de contrato** (`tests/Contracts/Identity`): `IdentityProviderContractTests` (abstracta) con el arnés `IIdentityProviderTestHarness` (servidor con los ajustes de la suite, `FakeIdentityGrantService`, `ManualClock` y un recurso protegido); `OpenIddictIdentityProviderContractTests` la hereda contra PostgreSQL (Testcontainers). Los casos de clientes OAuth están escritos y omitidos con `Skip` hasta el issue 0032. `NonCompliantIdentityProviderTests` comprueba que un servidor sin rotación (`DisableRollingRefreshTokens`) falla el caso de rotación con un mensaje que lo identifica.
 
 ## 5. Casos de uso
 
@@ -511,7 +524,7 @@ Para clientes OAuth de terceros (MCP) el flujo es el mismo, con un paso de **con
 
 ### 6.5 Sesiones y refresh rotatorio con detección de reutilización
 - Cada `POST /connect/token` con `grant_type=refresh_token` canjea el refresh token y emite uno nuevo (rotación). La caducidad se renueva en cada uso: `PwaRefreshLifetime` (30 días) para `Pwa` y `OAuthClient`; `DeviceRefreshLifetime` (180 días) para `Device` **(valor por defecto: decisión local)**.
-- **Estado tras el issue 0028**: `ValidateSession` ya cubre la rama `Device` con usuario `Active`, `SecurityStamp` igual, `Device` existente, del usuario y no revocado (`DeviceNotActive`); la comprobación `SessionId == Device.CredentialId` queda para el issue 0034.
+- **Estado tras el issue 0028**: `ValidateSession` ya cubre la rama `Device` con usuario `Active`, `SecurityStamp` igual, `Device` existente, del usuario y no revocado (`DeviceNotActive`); la comprobación `SessionId == Device.CredentialId` se añadió en el issue 0034.
 - **Estado tras el issue 0029**: `ValidateSession` **no** comprueba el `SecurityStamp` en las Sesiones `Device` (su credencial no depende de la contraseña del usuario); sí exige usuario `Active`, `Device` existente, del usuario y no revocado.
 - Antes de emitir un refresh y al validar cada access token, el adaptador llama a `ValidateSessionAsync`. Lo que se comprueba depende del tipo de Sesión. La condición «la Sesión es la vigente» (`SessionId == Device.CredentialId`) de las Sesiones `Device` se comprueba en el grant `refresh_token` y en la API, **no** en los grants de vinculación ni de revinculación, donde la Sesión se acaba de crear y `CredentialId` se fija después con la actualización condicional de Q64:
 

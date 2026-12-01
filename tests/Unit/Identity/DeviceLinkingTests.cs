@@ -360,46 +360,84 @@ public sealed class DeviceLinkingTests
         Assert.Empty(_devices.Devices);
     }
 
-    // Validación por petición de una Sesión Device (0028 solo comprueba usuario, propiedad y revocación; la credencial vigente es 0034)
+    // Validación por petición de una Sesión Device: usuario activo, Dispositivo suyo y no revocado y, desde 0034, la Sesión es la vigente
+    // (SessionId == Device.CredentialId, Q64).
+    private async Task<SessionSubject> LinkedSubjectAsync()
+    {
+        var granted = Assert.IsType<GrantDecision.Granted>(await RedeemAsync(await IssueAsync()));
+        var session = SessionId.New();
+        Assert.True(await Completer().ExecuteAsync(granted.Subject.DeviceId!.Value, session, null, CancellationToken.None));
+        return granted.Subject with { Session = session };
+    }
+
     [Fact]
     public async Task A_Device_Session_is_valid_while_the_user_is_active_and_the_Device_is_not_revoked()
     {
-        var granted = Assert.IsType<GrantDecision.Granted>(await RedeemAsync(await IssueAsync()));
+        var subject = await LinkedSubjectAsync();
 
-        var again = Assert.IsType<GrantDecision.Granted>(await Validator().ExecuteAsync(granted.Subject, CancellationToken.None));
+        var again = Assert.IsType<GrantDecision.Granted>(await Validator().ExecuteAsync(subject, CancellationToken.None));
 
         Assert.Equal(SessionKind.Device, again.Subject.Kind);
-        Assert.Equal(granted.Subject.DeviceId, again.Subject.DeviceId);
+        Assert.Equal(subject.DeviceId, again.Subject.DeviceId);
+        Assert.Equal(subject.Session, again.Subject.Session);
     }
 
     [Fact]
     public async Task A_Device_Session_of_a_revoked_Device_is_denied()
     {
-        var granted = Assert.IsType<GrantDecision.Granted>(await RedeemAsync(await IssueAsync()));
+        var subject = await LinkedSubjectAsync();
         _devices.Devices.Single().Revoke(_diego.Id, _clock.GetUtcNow());
 
-        Assert.Equal(GrantDenialReason.DeviceNotActive, Denied(await Validator().ExecuteAsync(granted.Subject, CancellationToken.None)));
+        Assert.Equal(GrantDenialReason.DeviceNotActive, Denied(await Validator().ExecuteAsync(subject, CancellationToken.None)));
     }
 
     [Fact]
     public async Task A_Device_Session_does_not_depend_on_the_SecurityStamp_but_a_user_who_is_no_longer_active_denies_it()
     {
-        var granted = Assert.IsType<GrantDecision.Granted>(await RedeemAsync(await IssueAsync()));
-        Assert.IsType<GrantDecision.Granted>(await Validator().ExecuteAsync(granted.Subject with { SecurityStamp = "other" }, CancellationToken.None));
+        var subject = await LinkedSubjectAsync();
+        Assert.IsType<GrantDecision.Granted>(await Validator().ExecuteAsync(subject with { SecurityStamp = "other" }, CancellationToken.None));
 
         _diego.Deactivate(_diego.Id, _clock.GetUtcNow());
-        Assert.Equal(GrantDenialReason.UserNotActive, Denied(await Validator().ExecuteAsync(granted.Subject, CancellationToken.None)));
+        Assert.Equal(GrantDenialReason.UserNotActive, Denied(await Validator().ExecuteAsync(subject, CancellationToken.None)));
     }
 
     [Fact]
     public async Task A_Device_Session_that_names_an_unknown_or_foreign_Device_is_invalid_grant()
     {
-        var granted = Assert.IsType<GrantDecision.Granted>(await RedeemAsync(await IssueAsync()));
+        var subject = await LinkedSubjectAsync();
         var other = Add("ana");
 
         Assert.Equal(GrantDenialReason.InvalidGrant,
-            Denied(await Validator().ExecuteAsync(granted.Subject with { DeviceId = DeviceId.New() }, CancellationToken.None)));
+            Denied(await Validator().ExecuteAsync(subject with { DeviceId = DeviceId.New() }, CancellationToken.None)));
         Assert.Equal(GrantDenialReason.InvalidGrant,
-            Denied(await Validator().ExecuteAsync(granted.Subject with { UserId = other.Id, SecurityStamp = other.SecurityStamp }, CancellationToken.None)));
+            Denied(await Validator().ExecuteAsync(subject with { UserId = other.Id, SecurityStamp = other.SecurityStamp }, CancellationToken.None)));
+    }
+
+    // Issue 0034 (Q64): una Sesión Device que no es la vigente del Dispositivo no sirve, aunque no esté revocada.
+    [Fact]
+    public async Task A_Device_Session_that_is_not_the_credential_of_the_Device_is_session_not_current()
+    {
+        var subject = await LinkedSubjectAsync();
+
+        Assert.Equal(GrantDenialReason.SessionNotCurrent,
+            Denied(await Validator().ExecuteAsync(subject with { Session = SessionId.New() }, CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task A_Device_Session_without_a_Session_id_is_session_not_current()
+    {
+        var subject = await LinkedSubjectAsync();
+
+        Assert.Equal(GrantDenialReason.SessionNotCurrent,
+            Denied(await Validator().ExecuteAsync(subject with { Session = null }, CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task A_Device_in_RelinkRequired_has_no_current_Session()
+    {
+        var subject = await LinkedSubjectAsync();
+        Assert.True(_devices.Devices.Single().OnRefreshReuseDetected(subject.Session!.Value));
+
+        Assert.Equal(GrantDenialReason.SessionNotCurrent, Denied(await Validator().ExecuteAsync(subject, CancellationToken.None)));
     }
 }

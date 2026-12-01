@@ -21,9 +21,13 @@ public sealed record SessionQuery
     public SessionStatus? Status { get; init; }
 }
 
-/// <summary>What a Session is about, used to issue and to validate tokens (identity.md 3.2).</summary>
+/// <summary>
+/// What a Session is about, used to issue and to validate tokens (identity.md 3.2). <paramref name="Session"/> is the Session the
+/// token belongs to, when there is one (a refresh token or an access token); it is <c>null</c> in a login or a link grant, where the
+/// Session does not exist yet. <c>ValidateSession</c> needs it for a Device Session (<c>SessionId == Device.CredentialId</c>, issue 0034).
+/// </summary>
 public sealed record SessionSubject(UserId UserId, GlobalRole Role, SessionKind Kind, DeviceId? DeviceId, ClientId ClientId,
-    string SecurityStamp);
+    string SecurityStamp, SessionId? Session = null);
 
 /// <summary>Why a grant or a Session validation was refused. The wire never tells which one (anti-enumeration).</summary>
 public enum GrantDenialReason

@@ -7,7 +7,9 @@ namespace DeviceCloud.Identity.Application.Login;
 /// <summary>
 /// Validates a Session against the user: it exists, is active and (except for a Device) the Security Stamp did not change. Returns the subject with the
 /// CURRENT role. A lockout does not close Sessions (identity.md 6.5). A <c>Device</c> Session also needs its Device to exist, belong to
-/// the user and not be revoked; whether the Session is still the credential of the Device (<c>CredentialId</c>) is issue 0034.
+/// the user and not be revoked, and the Session must be the credential of the Device (<c>Device.CredentialId</c>, Q64, issue 0034):
+/// a Session of an old family, or any Session of a Device in <c>RelinkRequired</c>, is <c>SessionNotCurrent</c>. This check covers the
+/// refresh grant and every access token; the link and relink grants do not go through here.
 /// </summary>
 public sealed class ValidateSession(IUserRepository users, IDeviceRepository devices)
 {
@@ -32,6 +34,8 @@ public sealed class ValidateSession(IUserRepository users, IDeviceRepository dev
                 return new GrantDecision.Denied(GrantDenialReason.InvalidGrant);
             if (device.RevokedAt is not null)
                 return new GrantDecision.Denied(GrantDenialReason.DeviceNotActive);
+            if (subject.Session is not { } session || device.CredentialId != session)
+                return new GrantDecision.Denied(GrantDenialReason.SessionNotCurrent);
         }
 
         return new GrantDecision.Granted(subject with { Role = user.Role });

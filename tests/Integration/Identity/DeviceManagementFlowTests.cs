@@ -94,8 +94,10 @@ public sealed class DeviceManagementFlowTests(IdentityDatabaseFixture fixture) :
 
     private static async Task ForceRelinkRequiredAsync(OidcTestHost host, Guid deviceId, string refreshToken)
     {
-        // Reuse of a refresh token already redeemed: the legitimate holder rotates, a thief then presents the old one.
+        // Reuse of a refresh token already redeemed: the legitimate holder rotates, a thief then presents the old one once the
+        // grace of a Device retry (DeviceRefreshReuseLeeway, 10 s by default, issue 0034) is over.
         Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(host, refreshToken)).StatusCode);
+        ((AdjustableClock)host.Factory.Services.GetRequiredService<TimeProvider>()).Advance(TimeSpan.FromSeconds(11));
         Assert.Equal("invalid_grant", await ErrorAsync(await RefreshAsync(host, refreshToken)));
         Assert.Equal(DeviceStatus.RelinkRequired, (await DeviceAsync(host, deviceId)).Status);
     }

@@ -91,7 +91,10 @@ public static class OpenIddictIdentityExtensions
 
                 o.AddEventHandler(BurnCodeOnWrongVerifier.Descriptor);
                 o.AddEventHandler(FixedMetadataUrls.Descriptor);
+                o.AddEventHandler(RefreshFamilyLock.Descriptor);
                 o.AddEventHandler(RefreshTokenReuseDetection.Descriptor);
+                o.AddEventHandler(RefreshFamilySuccessors.Descriptor);
+                o.AddEventHandler(RefreshFamilyCommit.Descriptor);
                 o.AddEventHandler(RevokeSessionOnTokenRevocation.Descriptor);
                 o.AddEventHandler(AttachDeviceIdToTokenResponse.Descriptor);
 
@@ -145,6 +148,7 @@ internal sealed class ConfigureOpenIddictServer(OidcServerKeyStore keys, IIdenti
         options.Issuer = new Uri(s.CanonicalPublicUrl, UriKind.Absolute);
         options.AccessTokenLifetime = s.AccessTokenLifetime;
         options.RefreshTokenLifetime = s.PwaRefreshLifetime;
-        options.RefreshTokenReuseLeeway = s.RefreshReuseLeeway;
+        // OpenIddict's own check gets the larger grace; RefreshTokenReuseDetection applies the one of each kind first (Q33).
+        options.RefreshTokenReuseLeeway = s.DeviceRefreshReuseLeeway > s.RefreshReuseLeeway ? s.DeviceRefreshReuseLeeway : s.RefreshReuseLeeway;
     }
 }

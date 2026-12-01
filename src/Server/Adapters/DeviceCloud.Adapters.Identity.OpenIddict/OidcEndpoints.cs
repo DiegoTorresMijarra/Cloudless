@@ -73,7 +73,7 @@ internal static class OidcEndpoints
     }
 
     private static async Task<IResult> Token(HttpContext http, IIdentityGrantService grants, IOpenIddictApplicationManager applications,
-        IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings)
+        IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider)
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
@@ -83,7 +83,7 @@ internal static class OidcEndpoints
             return Error(Errors.UnsupportedGrantType, "The grant type is not supported.");
 
         // OpenIddict already validated the code or the refresh token, the client, the redirect_uri and the PKCE verifier. A refresh
-        // token that was already redeemed never gets here: see RefreshTokenReuseDetection.
+        // token that was already redeemed only gets here as a retry inside the grace of a Device: see RefreshTokenReuseDetection.
         var authentication = await http.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         var stored = authentication.Principal;
         if (stored is null || !SessionClaims.TryReadSubject(stored, request.ClientId, out var subject) || SessionClaims.SessionOf(stored) is not { } session)
@@ -95,7 +95,11 @@ internal static class OidcEndpoints
         if (decision is not GrantDecision.Granted granted)
         {
             if (request.IsRefreshTokenGrantType())
+            {
+                // The adapter closes the Session itself (the contract of IIdentityProvider); the application then audits it.
+                await provider.RevokeSessionAsync(session, http.RequestAborted);
                 await grants.OnSessionInvalidatedAsync(session, subject, ((GrantDecision.Denied)decision).Reason, http.RequestAborted);
+            }
             return Error(Errors.InvalidGrant, "The token is not valid.");
         }
 

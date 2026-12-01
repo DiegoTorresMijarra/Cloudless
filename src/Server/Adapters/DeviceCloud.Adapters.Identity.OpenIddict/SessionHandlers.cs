@@ -1,7 +1,11 @@
+using DeviceCloud.Adapters.Identity.OpenIddict.Persistence;
 using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
+using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
+using OpenIddict.EntityFrameworkCore.Models;
 using OpenIddict.Server;
 using OpenIddict.Validation;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -9,13 +13,15 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 namespace DeviceCloud.Adapters.Identity.OpenIddict;
 
 /// <summary>
-/// A refresh token that was already redeemed comes back: the whole Session is revoked (refresh and access tokens) and
-/// <c>identity.session.reuse_detected</c> is audited. There is no grace for a Pwa or OAuthClient Session (Q33): the leeway of the
-/// server options is 0 and, if it is ever raised, this handler honours it. The Device grace is issue 0029 and 0034. It runs right
-/// before OpenIddict's own check, which still produces the <c>invalid_grant</c> answer.
+/// A refresh token that was already redeemed comes back (identity.md 6.5, Q33, issue 0034). It is a legitimate retry only if the
+/// Session is a <c>Device</c> one, the first redemption was less than <c>DeviceRefreshReuseLeeway</c> ago, the token was not superseded
+/// and none of its successors was really redeemed (see <see cref="RefreshFamilySuccessors"/>); a <c>Pwa</c> or <c>OAuthClient</c> Session
+/// uses <c>RefreshReuseLeeway</c> (0 by default). Anything else is reuse: the Session is revoked (refresh and access tokens), the
+/// application is told once (<c>OnRefreshTokenReuseDetectedAsync</c>) and the request gets <c>invalid_grant</c>. It runs right before
+/// OpenIddict's own check, whose leeway is the larger of both settings, and after <see cref="RefreshFamilyLock"/>.
 /// </summary>
-internal sealed class RefreshTokenReuseDetection(IOpenIddictTokenManager tokens, IOpenIddictAuthorizationManager authorizations,
-    IIdentityGrantService grants, Microsoft.Extensions.Options.IOptionsMonitor<OpenIddictServerOptions> options, TimeProvider clock)
+internal sealed class RefreshTokenReuseDetection(OidcDbContext db, IIdentityProvider provider, IIdentityGrantService grants,
+    IIdentitySettings settings, TimeProvider clock)
     : IOpenIddictServerHandler<OpenIddictServerEvents.ValidateTokenContext>
 {
     public static OpenIddictServerHandlerDescriptor Descriptor { get; } =
@@ -27,37 +33,57 @@ internal sealed class RefreshTokenReuseDetection(IOpenIddictTokenManager tokens,
 
     public async ValueTask HandleAsync(OpenIddictServerEvents.ValidateTokenContext context)
     {
-        if (context.Principal is not { } principal || principal.GetTokenType() != TokenTypeIdentifiers.RefreshToken)
+        if (context.Principal is not { } principal || principal.GetTokenType() != TokenTypeIdentifiers.RefreshToken
+            || !Guid.TryParse(principal.GetTokenId(), out var tokenId))
             return;
-        if (principal.GetTokenId() is not { } tokenId || await tokens.FindByIdAsync(tokenId, context.CancellationToken) is not { } token
-            || !await tokens.HasStatusAsync(token, Statuses.Redeemed, context.CancellationToken))
-            return;
-
-        var leeway = options.CurrentValue.RefreshTokenReuseLeeway;
-        if (leeway > TimeSpan.Zero && await tokens.GetRedemptionDateAsync(token, context.CancellationToken) is { } redeemed
-            && redeemed + leeway > clock.GetUtcNow())
+        var token = await db.Set<OpenIddictEntityFrameworkCoreToken<Guid>>().AsNoTracking()
+            .Where(t => t.Id == tokenId)
+            .Select(t => new { t.Status, t.RedemptionDate, t.Properties })
+            .SingleOrDefaultAsync(context.CancellationToken);
+        if (token is null || token.Status != Statuses.Redeemed)
             return;
 
         if (!SessionClaims.TryReadSubject(principal, context.Request?.ClientId ?? FirstPartyClients.Pwa, out var subject)
             || SessionClaims.SessionOf(principal) is not { } session)
             return;
 
-        // Present it again with the Session already closed and there is nothing new to say (and nothing to audit twice).
-        if (await authorizations.FindByIdAsync(session.Value.ToString(), context.CancellationToken) is not { } authorization
-            || !await authorizations.HasStatusAsync(authorization, Statuses.Valid, context.CancellationToken))
-            return;
+        if (!await IsReuseAsync(subject.Kind, token.RedemptionDate, token.Properties, context.CancellationToken))
+            return; // a retry inside the grace: OpenIddict accepts it and RefreshFamilySuccessors supersedes the earlier successors
 
-        await grants.OnRefreshTokenReuseDetectedAsync(session, subject, context.CancellationToken);
+        // Present it again with the Session already closed and there is nothing new to say (and nothing to audit twice).
+        if (await provider.RevokeSessionAsync(session, context.CancellationToken))
+            await grants.OnRefreshTokenReuseDetectedAsync(session, subject, context.CancellationToken);
+        context.Reject(Errors.InvalidToken, "The refresh token was already redeemed.");
+    }
+
+    private async Task<bool> IsReuseAsync(SessionKind kind, DateTime? redemption, string? properties, CancellationToken ct)
+    {
+        var leeway = kind == SessionKind.Device ? settings.Current.DeviceRefreshReuseLeeway : settings.Current.RefreshReuseLeeway;
+        if (leeway <= TimeSpan.Zero || redemption is not { } redeemed
+            || new DateTimeOffset(DateTime.SpecifyKind(redeemed, DateTimeKind.Utc)) + leeway <= clock.GetUtcNow())
+            return true;
+
+        var family = RefreshFamilySuccessors.Read(properties);
+        if (family.Superseded)
+            return true;
+        if (family.Successors.Count == 0)
+            return false;
+        var successors = await db.Set<OpenIddictEntityFrameworkCoreToken<Guid>>().AsNoTracking()
+            .Where(t => family.Successors.Contains(t.Id))
+            .Select(t => new { t.Status, t.Properties })
+            .ToListAsync(ct);
+        // A successor that was redeemed without being superseded by a retry was really used: the chain moved on.
+        return successors.Any(s => s.Status != Statuses.Valid && !RefreshFamilySuccessors.Read(s.Properties).Superseded);
     }
 }
 
 /// <summary>
 /// Every access token of a Session (Pwa, OAuthClient or Device) is validated against the user: the user must be Active and the
-/// SecurityStamp the same; a Device Session also needs its Device not revoked. On failure the Session is revoked and the token is
-/// rejected (401). On success the <c>dc_role</c> claim is replaced by the current role of the user (issue 0024, identity.md 6.5).
+/// SecurityStamp the same; a Device Session also needs its Device not revoked and to be its credential (Q64). On failure the
+/// Session is revoked and the token is rejected (401). On success the <c>dc_role</c> claim is replaced by the current role of the user (issue 0024, identity.md 6.5).
 /// Tokens that carry no <c>dc_stamp</c> are not Sessions of this server (the minted ones of the test harness) and pass untouched.
 /// </summary>
-internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants)
+internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants, IIdentityProvider provider)
     : IOpenIddictValidationHandler<OpenIddictValidationEvents.ValidateTokenContext>
 {
     public static OpenIddictValidationHandlerDescriptor Descriptor { get; } =
@@ -82,6 +108,8 @@ internal sealed class ValidateSessionOnAccessToken(IIdentityGrantService grants)
             return;
         }
 
+        // The adapter closes the Session itself (the contract of IIdentityProvider); the application then audits it.
+        await provider.RevokeSessionAsync(session, context.CancellationToken);
         await grants.OnSessionInvalidatedAsync(session, subject, ((GrantDecision.Denied)decision).Reason, context.CancellationToken);
         context.Reject(Errors.InvalidToken, "The session of the token is not valid anymore.");
     }

@@ -30,7 +30,9 @@ public sealed class IdentityGrantService(AuthenticatePassword authenticate, Vali
     /// <summary>
     /// Revokes the whole family (the Session: its refresh and access tokens) and audits <c>identity.session.reuse_detected</c>.
     /// For a <c>Device</c> Session the Device moves to <c>RelinkRequired</c> (Q34), but only if that Session is still its credential: a
-    /// token of an old family never touches a Device that was relinked since (Q64). Grace and per-family serialization are issue 0034.
+    /// token of an old family never touches a Device that was relinked since (Q64). The adapter decides what is reuse (the grace of
+    /// <c>DeviceRefreshReuseLeeway</c> and the serialization per family, issue 0034) and has already revoked the Session; revoking it
+    /// here again is a no-op that keeps the family closed even if an adapter did not.
     /// </summary>
     public async Task OnRefreshTokenReuseDetectedAsync(SessionId session, SessionSubject subject, CancellationToken ct)
     {

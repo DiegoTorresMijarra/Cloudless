@@ -23,6 +23,116 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.BlobRow", b =>
+                {
+                    b.Property<string>("Hash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset?>("DeletingSince")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("EncryptionInfo")
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTimeOffset?>("OrphanedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("RefCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("ReservedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset?>("StoredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Hash");
+
+                    b.HasIndex("DeletingSince")
+                        .HasFilter("\"State\" = 'Deleting'");
+
+                    b.HasIndex("OrphanedAt")
+                        .HasFilter("\"OrphanedAt\" IS NOT NULL");
+
+                    b.HasIndex("ReservedAt")
+                        .HasFilter("\"State\" = 'Pending'");
+
+                    b.ToTable("blobs", "storage", t =>
+                        {
+                            t.HasCheckConstraint("ck_blobs_refcount", "\"RefCount\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.FileVersionRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BlobHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsCurrent")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RestoredFromVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("SourceMTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UploadedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UploadedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UploadedByType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("UploadedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BlobHash");
+
+                    b.HasIndex("NodeId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_file_versions_current")
+                        .HasFilter("\"IsCurrent\"");
+
+                    b.HasIndex("UploadedByUserId");
+
+                    b.ToTable("file_versions", "storage");
+                });
+
             modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.NodeClosureRow", b =>
                 {
                     b.Property<Guid>("AncestorId")
@@ -133,6 +243,39 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                     b.ToTable("nodes", "storage");
                 });
 
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.NodeVersioningOverrideRow", b =>
+                {
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("MaxAgeDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("MaxVersions")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("SetAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SetById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SetByType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("SetByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("VersioningEnabled")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("NodeId");
+
+                    b.ToTable("node_versioning_overrides", "storage");
+                });
+
             modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.SpaceRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -215,6 +358,62 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.UsageCounterRow", b =>
+                {
+                    b.Property<string>("ScopeType")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("ScopeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("UsedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("WarnedThreshold")
+                        .HasColumnType("integer");
+
+                    b.HasKey("ScopeType", "ScopeId");
+
+                    b.ToTable("usage_counters", "storage", t =>
+                        {
+                            t.HasCheckConstraint("ck_usage_counters_used", "\"UsedBytes\" >= 0");
+
+                            t.HasCheckConstraint("ck_usage_counters_warned", "\"WarnedThreshold\" IS NULL OR \"WarnedThreshold\" IN (80, 100)");
+                        });
+                });
+
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.UserQuotaRow", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("QuotaBytes")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("user_quotas", "storage", t =>
+                        {
+                            t.HasCheckConstraint("ck_user_quotas_quota", "\"QuotaBytes\" IS NULL OR \"QuotaBytes\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.FileVersionRow", b =>
+                {
+                    b.HasOne("DeviceCloud.Storage.Infrastructure.Persistence.BlobRow", null)
+                        .WithMany()
+                        .HasForeignKey("BlobHash")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DeviceCloud.Storage.Infrastructure.Persistence.NodeRow", null)
+                        .WithMany()
+                        .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.NodeClosureRow", b =>
                 {
                     b.HasOne("DeviceCloud.Storage.Infrastructure.Persistence.NodeRow", null)
@@ -240,6 +439,15 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                     b.HasOne("DeviceCloud.Storage.Infrastructure.Persistence.SpaceRow", null)
                         .WithMany()
                         .HasForeignKey("SpaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.NodeVersioningOverrideRow", b =>
+                {
+                    b.HasOne("DeviceCloud.Storage.Infrastructure.Persistence.NodeRow", null)
+                        .WithMany()
+                        .HasForeignKey("NodeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

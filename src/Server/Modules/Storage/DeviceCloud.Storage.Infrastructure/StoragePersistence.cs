@@ -34,6 +34,11 @@ public static class StoragePersistenceModule
         services.AddScoped<ISpaceRepository, SpaceRepository>();
         services.AddScoped<INodeRepository, NodeRepository>();
         services.AddScoped<IStorageUnitOfWork, StorageUnitOfWork>();
+        services.AddScoped<IFileVersionRepository, FileVersionRepository>();
+        services.AddScoped<INodeVersioningOverrideRepository, NodeVersioningOverrideRepository>();
+        services.AddScoped<IBlobIndex, BlobIndex>();
+        services.AddScoped<IUsageCounterStore, UsageCounterStore>();
+        services.AddScoped<IUserQuotaRepository, UserQuotaRepository>();
         services.AddSingleton<StorageMigrator>();
         return services;
     }

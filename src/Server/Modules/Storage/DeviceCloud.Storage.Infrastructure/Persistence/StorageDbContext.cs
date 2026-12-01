@@ -21,10 +21,16 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     public const string ActiveNodeNameIndex = "ux_nodes_active_parent_name";
     public const string RootNodeIndex = "ux_nodes_space_root";
     public const string DeviceRootIndex = "ux_nodes_active_device_root";
+    public const string CurrentVersionIndex = "ux_file_versions_current";
 
     internal DbSet<SpaceRow> Spaces => Set<SpaceRow>();
     internal DbSet<NodeRow> Nodes => Set<NodeRow>();
     internal DbSet<NodeClosureRow> NodeClosure => Set<NodeClosureRow>();
+    internal DbSet<FileVersionRow> FileVersions => Set<FileVersionRow>();
+    internal DbSet<BlobRow> Blobs => Set<BlobRow>();
+    internal DbSet<NodeVersioningOverrideRow> VersioningOverrides => Set<NodeVersioningOverrideRow>();
+    internal DbSet<UserQuotaRow> UserQuotas => Set<UserQuotaRow>();
+    internal DbSet<UsageCounterRow> UsageCounters => Set<UsageCounterRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -78,6 +84,62 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             b.HasOne<NodeRow>().WithMany().HasForeignKey(c => c.AncestorId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<NodeRow>().WithMany().HasForeignKey(c => c.DescendantId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(c => new { c.DescendantId, c.Depth });
+        });
+
+        modelBuilder.Entity<BlobRow>(b =>
+        {
+            b.ToTable("blobs", t => t.HasCheckConstraint("ck_blobs_refcount", "\"RefCount\" >= 0"));
+            b.HasKey(x => x.Hash);
+            b.Property(x => x.Hash).HasMaxLength(64).IsFixedLength();
+            b.Property(x => x.State).HasConversion<string>().HasMaxLength(16);
+            b.Property(x => x.EncryptionInfo).HasColumnType("bytea");
+            // The garbage collector (issue 0063) looks for orphans, abandoned reservations and stalled deletions.
+            b.HasIndex(x => x.OrphanedAt).HasFilter("\"OrphanedAt\" IS NOT NULL");
+            b.HasIndex(x => x.ReservedAt).HasFilter("\"State\" = 'Pending'");
+            b.HasIndex(x => x.DeletingSince).HasFilter("\"State\" = 'Deleting'");
+        });
+
+        modelBuilder.Entity<FileVersionRow>(b =>
+        {
+            b.ToTable("file_versions");
+            b.HasKey(v => v.Id);
+            b.Property(v => v.Id).ValueGeneratedNever();
+            b.Property(v => v.BlobHash).HasMaxLength(64).IsFixedLength();
+            b.Property(v => v.UploadedByType).HasConversion<string>().HasMaxLength(16);
+            b.HasOne<NodeRow>().WithMany().HasForeignKey(v => v.NodeId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<BlobRow>().WithMany().HasForeignKey(v => v.BlobHash).OnDelete(DeleteBehavior.Restrict);
+            // At most one current Version per File (section 2.1).
+            b.HasIndex(v => v.NodeId).IsUnique().HasDatabaseName(CurrentVersionIndex).HasFilter("\"IsCurrent\"");
+            b.HasIndex(v => v.NodeId);
+            b.HasIndex(v => v.BlobHash);
+            b.HasIndex(v => v.UploadedByUserId);
+        });
+
+        modelBuilder.Entity<NodeVersioningOverrideRow>(b =>
+        {
+            b.ToTable("node_versioning_overrides");
+            b.HasKey(o => o.NodeId);
+            b.Property(o => o.NodeId).ValueGeneratedNever();
+            b.Property(o => o.SetByType).HasConversion<string>().HasMaxLength(16);
+            b.HasOne<NodeRow>().WithMany().HasForeignKey(o => o.NodeId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<UserQuotaRow>(b =>
+        {
+            b.ToTable("user_quotas", t => t.HasCheckConstraint("ck_user_quotas_quota", "\"QuotaBytes\" IS NULL OR \"QuotaBytes\" >= 0"));
+            b.HasKey(q => q.UserId);
+            b.Property(q => q.UserId).ValueGeneratedNever();
+        });
+
+        modelBuilder.Entity<UsageCounterRow>(b =>
+        {
+            b.ToTable("usage_counters", t =>
+            {
+                t.HasCheckConstraint("ck_usage_counters_used", "\"UsedBytes\" >= 0");
+                t.HasCheckConstraint("ck_usage_counters_warned", "\"WarnedThreshold\" IS NULL OR \"WarnedThreshold\" IN (80, 100)");
+            });
+            b.HasKey(c => new { c.ScopeType, c.ScopeId });
+            b.Property(c => c.ScopeType).HasConversion<string>().HasMaxLength(16);
         });
     }
 

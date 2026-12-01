@@ -103,3 +103,85 @@ internal sealed class NodeClosureRow
     public Guid DescendantId { get; set; }
     public int Depth { get; set; }
 }
+
+internal sealed class FileVersionRow
+{
+    public Guid Id { get; set; }
+    public Guid NodeId { get; set; }
+    public string BlobHash { get; set; } = "";
+    public long Size { get; set; }
+    public DateTimeOffset SourceMTime { get; set; }
+    public DateTimeOffset UploadedAt { get; set; }
+    public PrincipalType UploadedByType { get; set; }
+    public Guid UploadedById { get; set; }
+    public Guid UploadedByUserId { get; set; }
+    public Guid? DeviceId { get; set; }
+    public bool IsCurrent { get; set; }
+    public DateTimeOffset? SupersededAt { get; set; }
+    public Guid? RestoredFromVersionId { get; set; }
+
+    public static FileVersionRow From(FileVersion v) => new FileVersionRow { Id = v.Id.Value }.CopyFrom(v);
+
+    public FileVersionRow CopyFrom(FileVersion v)
+    {
+        NodeId = v.NodeId.Value;
+        BlobHash = v.BlobHash.Value;
+        Size = v.Size;
+        SourceMTime = v.SourceMTime;
+        UploadedAt = v.UploadedAt;
+        UploadedByType = v.UploadedBy.Type;
+        UploadedById = v.UploadedBy.Id;
+        UploadedByUserId = v.UploadedBy.OwnerUserId.Value;
+        DeviceId = v.DeviceId?.Value;
+        IsCurrent = v.IsCurrent;
+        SupersededAt = v.SupersededAt;
+        RestoredFromVersionId = v.RestoredFromVersionId?.Value;
+        return this;
+    }
+
+    public FileVersion ToDomain() => new(new FileVersionId(Id), new Domain.NodeId(NodeId), new Domain.BlobHash(BlobHash), Size, SourceMTime,
+        UploadedAt, new PrincipalRef(UploadedByType, UploadedById, new UserId(UploadedByUserId)),
+        DeviceId is { } d ? new Domain.DeviceId(d) : null, IsCurrent, SupersededAt,
+        RestoredFromVersionId is { } r ? new FileVersionId(r) : null);
+}
+
+internal sealed class BlobRow
+{
+    public string Hash { get; set; } = "";
+    public long Size { get; set; }
+    public DateTimeOffset ReservedAt { get; set; }
+    public DateTimeOffset? StoredAt { get; set; }
+    public long RefCount { get; set; }
+    public BlobState State { get; set; }
+    public DateTimeOffset? OrphanedAt { get; set; }
+    public DateTimeOffset? DeletingSince { get; set; }
+
+    /// <summary>Reserved for the encryption of ADR-0014: always null in E2.</summary>
+    public byte[]? EncryptionInfo { get; set; }
+}
+
+internal sealed class NodeVersioningOverrideRow
+{
+    public Guid NodeId { get; set; }
+    public bool VersioningEnabled { get; set; }
+    public int? MaxVersions { get; set; }
+    public int? MaxAgeDays { get; set; }
+    public DateTimeOffset SetAt { get; set; }
+    public PrincipalType SetByType { get; set; }
+    public Guid SetById { get; set; }
+    public Guid SetByUserId { get; set; }
+}
+
+internal sealed class UserQuotaRow
+{
+    public Guid UserId { get; set; }
+    public long? QuotaBytes { get; set; }
+}
+
+internal sealed class UsageCounterRow
+{
+    public QuotaScope ScopeType { get; set; }
+    public Guid ScopeId { get; set; }
+    public long UsedBytes { get; set; }
+    public int? WarnedThreshold { get; set; }
+}

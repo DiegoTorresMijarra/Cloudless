@@ -323,8 +323,17 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
     }
 
     /// <summary>Hook for issue 0045: removes the Versions and overrides of the Nodes of a batch and reports what it deleted.</summary>
-    private Task<IReadOnlyList<PurgedVersion>> DeleteVersionsOfAsync(Guid[] nodeIds, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<PurgedVersion>>([]);
+    private async Task<IReadOnlyList<PurgedVersion>> DeleteVersionsOfAsync(Guid[] nodeIds, CancellationToken ct)
+    {
+        var versions = await RawSql.QueryAsync(db, """
+            DELETE FROM storage.file_versions WHERE "NodeId" = ANY(@ids)
+            RETURNING "Id", "NodeId", "BlobHash", "Size", "UploadedByUserId"
+            """,
+            r => new PurgedVersion(new FileVersionId(r.GetGuid(0)), new NodeId(r.GetGuid(1)), new BlobHash(r.GetString(2)), r.GetInt64(3),
+                new UserId(r.GetGuid(4))), ct, ("ids", nodeIds));
+        await db.Database.ExecuteSqlAsync($"DELETE FROM storage.node_versioning_overrides WHERE \"NodeId\" = ANY({nodeIds})", ct);
+        return versions;
+    }
 
     // ---- DeviceRoots ---------------------------------------------------------------------------------------------------------
 

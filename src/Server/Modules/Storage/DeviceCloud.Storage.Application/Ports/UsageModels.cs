@@ -18,11 +18,5 @@ public sealed record UsageSnapshot(UsageScope Scope, long UsedBytes, int? Warned
 /// </summary>
 public sealed record UsageChange(UsageScope Scope, bool Exceeded, long BeforeBytes, long AfterBytes);
 
-/// <summary>Result of <see cref="IUsageCounterStore.RecomputeAsync"/>: the stored value, the real one and their difference.</summary>
-public sealed record UsageRecompute(UsageScope Scope, long PreviousBytes, long ActualBytes)
-{
-    public long Drift => ActualBytes - PreviousBytes;
-}
-
 /// <summary>Quota of a user in bytes; null means no limit.</summary>
 public sealed record UserQuota(UserId UserId, long? QuotaBytes);

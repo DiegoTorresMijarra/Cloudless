@@ -9,6 +9,7 @@ public sealed class DataProtectionCertificateException(string code, string path,
 {
     public const string Missing = "certificate_missing";
     public const string Invalid = "certificate_invalid";
+    public const string Exists = "certificate_exists";
 
     public string Code { get; } = code;
     public string Path { get; } = path;

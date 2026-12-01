@@ -79,4 +79,76 @@ public sealed class HostCommandLineTests
         Assert.Equal(HostCommandLine.Failure, exit);
         Assert.Contains(output.Errors, e => e.Contains("ConnectionStrings:DeviceCloud"));
     }
+
+    // Issue 0448: keyring create-certificate
+    [Fact]
+    public async Task Help_lists_keyring_create_certificate()
+    {
+        var output = new CapturingOutput();
+
+        await HostCommandLine.RunAsync(["help"], output);
+
+        Assert.Contains(output.Results, r => r.Contains("keyring create-certificate --out <ruta>"));
+    }
+
+    [Theory]
+    [InlineData("keyring", "create-certificate")]
+    [InlineData("keyring", "create-certificate", "--out")]
+    [InlineData("keyring", "create-certificate", "/tmp/x.pfx")]
+    public async Task Bad_arguments_of_keyring_create_certificate_exit_with_the_usage_code(params string[] args)
+    {
+        var output = new CapturingOutput();
+
+        var exit = await HostCommandLine.RunAsync(args, output);
+
+        Assert.Equal(HostCommandLine.UsageError, exit);
+        Assert.Empty(output.Results);
+    }
+
+    // Escenario: generar el certificado en la instalación (salida de la orden)
+    [Fact]
+    public async Task Create_certificate_writes_the_pfx_and_prints_both_fingerprints_and_the_copy_advice_without_a_database()
+    {
+        var directory = NewDirectory();
+        var path = Path.Combine(directory, "dataprotection.pfx");
+        var output = new CapturingOutput();
+
+        // No connection string, no certificate: the command needs neither.
+        var exit = await HostCommandLine.RunAsync(["keyring", "create-certificate", "--out", path], output,
+            builder => builder.Configuration["ConnectionStrings:DeviceCloud"] = "");
+
+        Assert.Equal(HostCommandLine.Success, exit);
+        Assert.True(File.Exists(path), string.Join('\n', output.Errors));
+        using var certificate = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12FromFile(path, null);
+        var stdout = string.Join('\n', output.Results);
+        Assert.Contains(certificate.Thumbprint, stdout);
+        Assert.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))), stdout);
+        Assert.Contains("gestor de contraseñas", stdout);
+        Assert.Contains("nunca la guardes junto a los discos de export ni en la nube de la réplica", stdout, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(path, stdout);
+    }
+
+    // Escenario: no sobrescribir
+    [Fact]
+    public async Task Create_certificate_refuses_an_existing_file_with_certificate_exists_and_leaves_it_unchanged()
+    {
+        var path = Path.Combine(NewDirectory(), "dataprotection.pfx");
+        Assert.Equal(HostCommandLine.Success, await HostCommandLine.RunAsync(["keyring", "create-certificate", "--out", path], new CapturingOutput()));
+        var before = File.ReadAllBytes(path);
+        var output = new CapturingOutput();
+
+        var exit = await HostCommandLine.RunAsync(["keyring", "create-certificate", "--out", path], output);
+
+        Assert.NotEqual(HostCommandLine.Success, exit);
+        Assert.Contains(output.Errors, e => e.Contains("certificate_exists"));
+        Assert.Empty(output.Results);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    private static string NewDirectory()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "dc-unit-keyring-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        return directory;
+    }
 }

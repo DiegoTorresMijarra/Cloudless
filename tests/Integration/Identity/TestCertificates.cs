@@ -31,6 +31,25 @@ internal static class TestCertificates
         return path;
     }
 
+    /// <summary>A valid RSA certificate whose expiry date has already passed (issue 0448: expiry has no effect).</summary>
+    public static string CreateExpiredPfx(string directory, string name = "expired.pfx")
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=DeviceCloud Data Protection", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyEncipherment, critical: false));
+        using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddYears(-3), DateTimeOffset.UtcNow.AddDays(-1));
+        var path = Path.Combine(directory, name);
+        File.WriteAllBytes(path, cert.Export(X509ContentType.Pfx));
+        return path;
+    }
+
+    /// <summary>Base64 of the public certificate, as Data Protection writes it in the <c>X509Certificate</c> element of each key.</summary>
+    public static string RawDataBase64(string pfxPath)
+    {
+        using var cert = X509CertificateLoader.LoadPkcs12FromFile(pfxPath, null);
+        return Convert.ToBase64String(cert.RawData);
+    }
+
     /// <summary>A PFX that carries only the public part (no private key).</summary>
     public static string CreatePublicOnlyPfx(string directory, string name = "public-only.pfx")
     {

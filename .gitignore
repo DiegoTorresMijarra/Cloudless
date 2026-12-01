@@ -14,3 +14,4 @@ test-results-unit/
 playwright-report/
 deploy/secrets/
 tests/E2E/.secrets/
+.claude/worktrees/

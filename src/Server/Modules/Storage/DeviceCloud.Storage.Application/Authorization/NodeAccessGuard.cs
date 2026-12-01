@@ -41,7 +41,7 @@ public sealed class NodeAccessGuard(IAuthorizationService authorization, IAuditL
         return audit.RecordAsync(new AuditRecord(time.GetUtcNow(), ToAuditPrincipal(principal), auditAction, outcome, nodeId, null, details, sourceAddress), ct);
     }
 
-    private static AuditPrincipal ToAuditPrincipal(CurrentPrincipal p) => p.Type switch
+    internal static AuditPrincipal ToAuditPrincipal(CurrentPrincipal p) => p.Type switch
     {
         PrincipalType.Device => AuditPrincipal.Device(p.PrincipalId, p.UserId),
         PrincipalType.Token => AuditPrincipal.Token(p.PrincipalId, p.UserId),

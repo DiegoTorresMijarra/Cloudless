@@ -16,7 +16,7 @@ public interface ISpaceRepository
     /// <summary>Space, root Node and <c>NodeClosure (root, root, 0)</c> in one transaction. Fails with <c>space_name_taken</c>.</summary>
     Task AddAsync(Space space, Node root, CancellationToken ct);
 
-    /// <summary>Optimistic concurrency on <c>RowVersion</c>: fails with <see cref="StorageConcurrencyException"/> if another writer got there first.</summary>
+    /// <summary>Also renames the root Node when the name changed (same transaction). Optimistic concurrency on <c>RowVersion</c>: fails with <see cref="StorageConcurrencyException"/> if another writer got there first.</summary>
     Task UpdateAsync(Space space, CancellationToken ct);
 
     /// <summary>Only after purging its content.</summary>

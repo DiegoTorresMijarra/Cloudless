@@ -37,9 +37,9 @@ public sealed class Space
     }
 
     public SpaceId Id { get; }
-    public NodeName Name { get; }
+    public NodeName Name { get; private set; }
     public SpaceKind Kind { get; }
-    public UserId OwnerUserId { get; }
+    public UserId OwnerUserId { get; private set; }
 
     /// <summary>Null in personal Spaces (the system creates them).</summary>
     public UserId? CreatedByUserId { get; }
@@ -47,9 +47,9 @@ public sealed class Space
     public NodeId RootNodeId { get; }
 
     /// <summary>Null means no limit.</summary>
-    public long? QuotaBytes { get; }
+    public long? QuotaBytes { get; private set; }
 
-    public int TrashDays { get; }
+    public int TrashDays { get; private set; }
 
     /// <summary>Policy of the Space; a Folder can override it (section 2.5).</summary>
     public VersioningPolicy Versioning { get; }
@@ -69,6 +69,38 @@ public sealed class Space
             OwnerInactiveSince = ownerInactiveSince,
             UpdatedAt = updatedAt,
         };
+
+    public void Rename(NodeName name, DateTimeOffset now)
+    {
+        Name = name;
+        UpdatedAt = now;
+    }
+
+    public void SetTrashDays(int trashDays, DateTimeOffset now)
+    {
+        if (trashDays is < MinTrashDays or > MaxTrashDays)
+            throw new StorageDomainException(StorageErrorCodes.InvalidTrashDays, $"TrashDays is between {MinTrashDays} and {MaxTrashDays}.");
+        TrashDays = trashDays;
+        UpdatedAt = now;
+    }
+
+    public void SetQuota(long? quotaBytes, DateTimeOffset now)
+    {
+        if (quotaBytes is < 0)
+            throw new StorageDomainException(StorageErrorCodes.InvalidQuota, "A quota is zero or more bytes, or null for no limit.");
+        QuotaBytes = quotaBytes;
+        UpdatedAt = now;
+    }
+
+    /// <summary>The owner of a personal Space is fixed (storage.md 2.1).</summary>
+    public void ChangeOwner(UserId newOwner, DateTimeOffset now)
+    {
+        if (Kind == SpaceKind.Personal)
+            throw new StorageDomainException(StorageErrorCodes.PersonalSpaceOwnerFixed, "The owner of a personal Space cannot change.");
+        OwnerUserId = newOwner;
+        OwnerInactiveSince = null;
+        UpdatedAt = now;
+    }
 
     /// <summary>Creates a Space together with its root Node (a <c>Folder</c> without parent, named like the Space).</summary>
     public static (Space Space, Node Root) Create(SpaceId id, NodeId rootNodeId, NodeName name, SpaceKind kind, UserId ownerUserId,

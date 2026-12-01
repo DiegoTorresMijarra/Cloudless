@@ -41,6 +41,9 @@ public static class StoragePersistenceModule
         services.AddScoped<IBlobIndex, BlobIndex>();
         services.AddScoped<IUsageCounterStore, UsageCounterStore>();
         services.AddScoped<IUserQuotaRepository, UserQuotaRepository>();
+        services.AddScoped<DeviceCloud.Storage.Application.Spaces.SpaceUseCases>();
+        services.AddScoped<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>();
+        services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, DeviceCloud.Storage.Application.Spaces.UserCreatedHandler>();
         services.AddSingleton<StorageMigrator>();
         return services;
     }

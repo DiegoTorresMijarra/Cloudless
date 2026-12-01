@@ -15,7 +15,44 @@ public sealed class FileSystemBlobStore : IBlobStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
         _root = Path.GetFullPath(rootPath);
-        Directory.CreateDirectory(_root);
+        EnsureRootIsWritable();
+        RemoveOrphanTemporaryFiles();
+    }
+
+    private void EnsureRootIsWritable()
+    {
+        try
+        {
+            Directory.CreateDirectory(_root);
+            var probe = Path.Combine(_root, $".write-check-{Guid.NewGuid():N}{TempExtension}");
+            using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+            {
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            throw new BlobStoreRootException($"The Blob directory '{_root}' (Storage:BlobStore:FileSystem:RootPath) is not usable or not writable: {e.Message}", e);
+        }
+    }
+
+    /// <summary>Removes the temporary files that an interrupted write left behind. It runs when the adapter starts, before any write.</summary>
+    private void RemoveOrphanTemporaryFiles()
+    {
+        var blobs = Path.Combine(_root, "blobs");
+        if (!Directory.Exists(blobs))
+            return;
+
+        foreach (var file in Directory.EnumerateFiles(blobs, $"*{TempExtension}", SearchOption.AllDirectories))
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Best effort: a temporary that cannot be removed is still never listed nor visible.
+            }
+        }
     }
 
     public Task<bool> ExistsAsync(BlobHash hash, CancellationToken ct) => Task.FromResult(File.Exists(PathOf(hash)));

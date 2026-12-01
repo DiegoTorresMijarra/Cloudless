@@ -28,6 +28,7 @@ catch (DataProtectionCertificateException e)
 
 builder.AddAuditModule();
 builder.AddStorageModule();
+builder.AddBlobStore();
 builder.AddAuthorizationModule();
 
 var app = builder.Build();

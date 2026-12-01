@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { pwaUrl } from './config';
 
 /**
- * Identity helpers of the suite (issue 0035). Everything goes through the PWA origin (nginx proxies the API), as the
+ * Identity helpers of the suite (issue 0035). Everything goes through the PWA origin (the Host serves both), as the
  * browser does. The superadmin is created once by the `setup` project (specs/primer-arranque.setup.ts).
  */
 export const superadmin = {

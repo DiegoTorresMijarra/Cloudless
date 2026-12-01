@@ -283,7 +283,15 @@ Cada issue de pantalla incluye sus escenarios de error y de permiso denegado en 
 > - La cabecera `Content-Security-Policy` va en `index.html`, también cuando `index.html` es el *fallback* de una ruta de la SPA (`/login`, `/auth/callback`, `/account`…).
 > - Puede ir también en el resto de ficheros estáticos de la PWA.
 > - Las respuestas de `/api`, `/connect`, `/uploads` y `/.well-known` no son *fallback* de la SPA: conservan sus propias cabeceras.
-> - La suite E2E comprueba esa cabecera (`tests/E2E/specs/csp.spec.ts`) con el nginx de pruebas.
+> - La suite E2E comprueba esa cabecera (`tests/E2E/specs/csp.spec.ts`) contra el Host.
+>
+> **Implementado en el Host (0035, parte de servidor):**
+> - La imagen del servidor compila la PWA (etapa de build con Node 22) y copia `dist/devicecloud-pwa/browser` a `/app/pwa`, de solo lectura para el usuario `app`. El ajuste `Pwa:RootPath` (`Pwa__RootPath=/app/pwa` en la imagen) indica al Host dónde está.
+> - Sin `Pwa:RootPath`, el Host arranca sin servir la PWA (desarrollo y tests de integración que no la compilan). Con `Pwa:RootPath` y sin `index.html` en esa ruta, el Host **no arranca**.
+> - Solo los GET y HEAD que no casan con ningún *endpoint* llegan a la PWA. Nunca caen al *fallback*: `/api`, `/connect`, `/uploads`, `/.well-known`, `/health` y `/metrics`.
+> - Todos los ficheros de la PWA llevan la CSP y `X-Content-Type-Options: nosniff`; `index.html` lleva además `Cache-Control: no-cache`.
+> - `ngsw.json`, `ngsw-worker.js`, `safety-worker.js` y `worker-basic.min.js` llevan `Cache-Control: no-cache` y responden 404 si faltan (sin *fallback*).
+> - Caddy (perfil `proxy`) reenvía la CSP del Host sin cambiarla (`deploy/verify-compose.sh proxy`).
 
 ## 13. Dependencias abiertas
 

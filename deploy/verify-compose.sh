@@ -3,7 +3,7 @@
 #   deploy/verify-compose.sh config      # fast, no containers: required variables and every profile renders (used in CI)
 #   deploy/verify-compose.sh stack       # builds and starts server + postgres + rustfs, checks /health, user, read-only fs,
 #                                        # the ring certificate (init-secrets.sh) and that the server refuses another one
-#   deploy/verify-compose.sh proxy       # + Caddy: /health through TLS, server not published outside loopback
+#   deploy/verify-compose.sh proxy       # + Caddy: /health and the PWA with its CSP through TLS, server only on loopback
 #   deploy/verify-compose.sh exclusive   # seaweedfs + rustfs together fail on the port
 #   deploy/verify-compose.sh all
 # Optional: EXTRA_CA_DIR=<dir with .crt> to build behind a TLS-inspecting proxy.
@@ -83,6 +83,23 @@ check_config() {
   echo "config OK"
 }
 
+# CSP of the PWA (pwa.md section 12, issue 0035): the Host sends it with index.html, also as the fallback of the SPA.
+pwa_csp="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types angular angular#bundler devicecloud-sw"
+
+check_pwa() { # base url, extra curl args...
+  local base="$1"; shift
+  local path headers
+  for path in / /login /auth/callback; do
+    headers="$(curl -s -D - -o /dev/null "$@" "$base$path" | tr -d '\r')"
+    grep -q '^HTTP/[0-9.]* 200' <<<"$headers" || fail "$base$path did not answer 200: $(head -1 <<<"$headers")"
+    [[ "$(grep -i '^content-security-policy:' <<<"$headers" | cut -d' ' -f2-)" == "$pwa_csp" ]] \
+      || fail "$base$path does not carry the CSP of the PWA: $(grep -i '^content-security-policy:' <<<"$headers")"
+  done
+  headers="$(curl -s -D - -o /dev/null "$@" "$base/api/setup/status" | tr -d '\r')"
+  grep -qi '^content-security-policy:' <<<"$headers" && fail "$base/api/setup/status carries the CSP of the PWA"
+  return 0
+}
+
 wait_health() { # url, extra curl args...
   local url="$1"; shift
   for _ in $(seq 1 30); do
@@ -109,6 +126,9 @@ check_stack() {
     [[ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q "$svc")" 2>/dev/null || echo none)" =~ healthy|none ]] || fail "$svc not healthy"
   done
   [[ "$(docker inspect -f '{{.State.Health.Status}}' "$cid")" == healthy ]] || fail "server not healthy"
+
+  echo "== stack: the Host serves the PWA with its CSP (issue 0035)"
+  check_pwa "http://127.0.0.1:${VERIFY_SERVER_PORT:-28080}"
 
   echo "== stack: runs as non-root with a read-only filesystem"
   [[ "$(compose exec -T devicecloud-server id -u)" != 0 ]] || fail "server runs as root"
@@ -158,6 +178,8 @@ check_proxy() {
   grep -q '"HostIp":"127.0.0.1"' <<<"$binding" || fail "server is published beyond loopback: $binding"
   grep -q '"HostIp":"0.0.0.0"' <<<"$binding" && fail "server is published on all interfaces: $binding"
   [[ "$(docker inspect -f '{{(index .NetworkSettings.Networks "'"$project"'_default").IPAddress}}' "$(compose ps -q caddy)")" == 172.28.0.10 ]] || fail "Caddy has not the fixed IP"
+  echo "== proxy: Caddy keeps the CSP of the PWA sent by the Host"
+  check_pwa "https://localhost:${VERIFY_HTTPS_PORT:-28443}" -k --resolve "localhost:${VERIFY_HTTPS_PORT:-28443}:127.0.0.1"
   echo "== proxy: with the server down, Caddy logs never contain the ticket"
   compose stop devicecloud-server >/dev/null
   curl -sk -o /dev/null --resolve "localhost:${VERIFY_HTTPS_PORT:-28443}:127.0.0.1" "https://localhost:${VERIFY_HTTPS_PORT:-28443}/api/content/TICKETSECRET?x=1&t=TICKETSECRET" || true

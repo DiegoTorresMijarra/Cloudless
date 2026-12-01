@@ -4,12 +4,13 @@ Playwright (TypeScript, Node 22, Chromium) contra la PWA y el servidor completo 
 
 ## Qué levanta el stack
 
-`stack.sh up` usa `deploy/docker-compose.yml` (servidor + PostgreSQL + motor de Blobs con el perfil `rustfs`) más `docker-compose.e2e.yml`:
-un contenedor `nginx:alpine` que sirve la salida de `ng build`. Este contenedor es la **alternativa de pruebas** de la nota del issue 0014 (Q30).
-Desde 0035, nginx también reenvía `/api`, `/connect`, `/uploads` y `/.well-known` al servidor, así que la PWA y el servidor
-comparten origen. `stack.sh` fija `PUBLIC_URL=http://127.0.0.1:4200`, de modo que el *issuer* y las URI de redirección del cliente PWA
-coincidan con ese origen. Cuando el Host sirva la PWA (pendiente en el servidor), se eliminan el servicio `pwa` y `nginx.conf`, y
-`E2E_PWA_URL` pasa a apuntar al Host.
+`stack.sh up` usa `deploy/docker-compose.yml` (servidor + PostgreSQL + motor de Blobs con el perfil `rustfs`) más `docker-compose.e2e.yml`,
+que solo ajusta el entorno del servidor.
+
+Desde 0035 (Q30), la imagen del servidor compila la PWA y el Host la sirve en el mismo origen que la API: `/api`, `/connect`,
+`/uploads` y `/.well-known` los atiende el servidor, y el resto de rutas GET son ficheros del build o el *fallback* a `index.html`.
+El contenedor nginx de 0014 ya no existe. `stack.sh` fija `PUBLIC_URL=http://127.0.0.1:8080` (el puerto publicado del Host), de modo
+que el *issuer* y las URI de redirección del cliente PWA coincidan con ese origen.
 
 ## Uso
 
@@ -17,7 +18,7 @@ coincidan con ese origen. Cuando el Host sirva la PWA (pendiente en el servidor)
 cd tests/E2E
 npm ci
 npx playwright install chromium          # en CI: --with-deps
-bash ./stack.sh up                       # o npm run stack:up; compila la PWA y la imagen del servidor; espera a la salud
+bash ./stack.sh up                       # o npm run stack:up; compila la imagen del servidor (con la PWA); espera a la salud
 npx playwright test                      # proyecto «setup» (primer arranque) y después «chromium»
 npm run test:unit                        # tests de los helpers de la suite (no necesitan stack)
 bash ./stack.sh down                     # baja contenedores, redes y volúmenes del proyecto devicecloud-e2e
@@ -26,9 +27,8 @@ bash ./stack.sh down                     # baja contenedores, redes y volúmenes
 Variables (todas opcionales):
 
 - `E2E_SERVER_URL`: por defecto `http://127.0.0.1:8080`.
-- `E2E_PWA_URL`: por defecto `http://127.0.0.1:4200`.
+- `E2E_PWA_URL`: por defecto, el valor de `E2E_SERVER_URL` (el Host sirve la PWA).
 - `E2E_READY_TIMEOUT_MS`: por defecto 120000.
-- `E2E_SKIP_PWA_BUILD=1`: no compila la PWA.
 - `EXTRA_CA_DIR`: para compilar la imagen detrás de un proxy TLS.
 - `E2E_CHROMIUM_PATH`: solo en local, para usar un Chromium ya instalado.
 - `E2E_VIDEO=off`: desactiva el vídeo, que necesita ffmpeg.
@@ -58,7 +58,7 @@ Variables (todas opcionales):
 - **`page.route` no ve las peticiones que reenvía el *service worker***. Si un test intercepta llamadas a la API, usa `test.use({ serviceWorkers: 'block' })`.
 - **`specs/csp.spec.ts`** comprueba tres cosas:
   - `index.html` no lleva scripts *inline*.
-  - Cada documento de la PWA, incluido el *fallback* de las rutas de la SPA, lleva la CSP de `pwa.md` §12. nginx la sirve en `location /`, igual que deberá hacerlo el Host.
+  - Cada documento de la PWA, incluido el *fallback* de las rutas de la SPA, lleva la CSP de `pwa.md` §12, que sirve el Host.
   - Con esa CSP, la PWA carga en `/auth/callback` y registra el *service worker* mediante la política `devicecloud-sw`.
 - **`specs/accesibilidad.spec.ts`** pasa axe (`@axe-core/playwright`, WCAG 2.1 A y AA) por setup, login, invitación, cuenta y administración, en tema claro y oscuro (`colorScheme`). Falla si hay alguna infracción `serious` o `critical`.
   - El helper está en `support/axe.ts`.
@@ -67,5 +67,5 @@ Variables (todas opcionales):
 ## Trampas
 
 - `stack.sh` no tiene permiso de ejecución: lánzalo con `bash ./stack.sh`.
-- nginx monta `dist` como volumen. Tras un `ng build` hecho a mano, ejecuta `docker restart devicecloud-e2e-pwa-1`.
+- La PWA va dentro de la imagen del servidor: tras cambiar la PWA, vuelve a ejecutar `bash ./stack.sh up` para reconstruir la imagen.
 - Los contenedores no sobreviven a un reinicio de la máquina si el certificado de `EXTRA_CA_DIR` era temporal. Haz `down` y después `up`.

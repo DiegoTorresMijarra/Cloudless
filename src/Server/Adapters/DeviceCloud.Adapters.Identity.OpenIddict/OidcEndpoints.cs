@@ -79,12 +79,12 @@ internal static class OidcEndpoints
     }
 
     private static async Task<IResult> Token(HttpContext http, IIdentityGrantService grants, IOpenIddictApplicationManager applications,
-        IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider)
+        IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider, TimeProvider clock)
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
         if (request.GrantType == FirstPartyClients.DeviceLinkGrantType)
-            return await LinkDevice(http, request, grants, applications, authorizations, settings);
+            return await LinkDevice(http, request, grants, applications, authorizations, settings, clock);
         if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
             return Error(Errors.UnsupportedGrantType, "The grant type is not supported.");
 
@@ -127,7 +127,7 @@ internal static class OidcEndpoints
     /// the same <c>invalid_grant</c>.
     /// </summary>
     private static async Task<IResult> LinkDevice(HttpContext http, OpenIddictRequest request, IIdentityGrantService grants,
-        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings)
+        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, TimeProvider clock)
     {
         var address = http.Connection.RemoteIpAddress?.ToString();
         var redemption = new DeviceLinkRedemption((string?)request[LinkCodeParameter], (string?)request[DeviceNameParameter], (string?)request[PlatformParameter],
@@ -148,7 +148,7 @@ internal static class OidcEndpoints
             Subject = granted.Subject.UserId.Value.ToString(),
             Type = AuthorizationTypes.Permanent,
             Status = Statuses.Valid,
-            CreationDate = DateTimeOffset.UtcNow,
+            CreationDate = clock.GetUtcNow(),
         };
         descriptor.Scopes.UnionWith(scopes);
         descriptor.Properties[SessionClaims.KindProperty] = JsonSerializer.SerializeToElement(SessionClaims.KindName(granted.Subject.Kind));

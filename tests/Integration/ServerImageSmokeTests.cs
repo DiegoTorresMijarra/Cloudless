@@ -83,6 +83,31 @@ public sealed class ServerImageSmokeTests(ServerImageFixture fixture) : IClassFi
         Assert.Equal(0, writeTmp.ExitCode);
     }
 
+    // Issue 0035 (Q30): the image builds the PWA and the Host serves it on the same origin, with the CSP of pwa.md section 12.
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/login")]
+    [InlineData("/auth/callback")]
+    public async Task Serves_the_PWA_with_the_CSP(string path)
+    {
+        using var http = new HttpClient();
+        using var response = await http.GetAsync($"http://{Container.Hostname}:{Container.GetMappedPublicPort(8080)}{path}");
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("<app-root", await response.Content.ReadAsStringAsync());
+        Assert.Equal(PwaHostingTests.Csp, string.Join(", ", response.Headers.GetValues("Content-Security-Policy")));
+    }
+
+    [Fact]
+    public async Task Serves_the_service_worker_without_cache()
+    {
+        using var http = new HttpClient();
+        using var response = await http.GetAsync($"http://{Container.Hostname}:{Container.GetMappedPublicPort(8080)}/ngsw-worker.js");
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("no-cache", response.Headers.CacheControl?.ToString());
+    }
+
     [Fact]
     public void Image_carries_the_OCI_labels()
     {

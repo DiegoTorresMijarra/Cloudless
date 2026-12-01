@@ -20,3 +20,9 @@ public interface IStorageEventPublisher
 {
     Task PublishAsync(IStorageEvent @event, CancellationToken ct);
 }
+
+/// <summary>A Space was created (storage.md 7.1).</summary>
+public sealed record SpaceCreated(Guid SpaceId, Guid RootNodeId, Guid OwnerUserId, bool IsPersonal) : IStorageEvent;
+
+/// <summary>The owner of a shared Space changed (storage.md 7.1).</summary>
+public sealed record SpaceOwnerChanged(Guid SpaceId, Guid PreviousOwnerUserId, Guid NewOwnerUserId) : IStorageEvent;

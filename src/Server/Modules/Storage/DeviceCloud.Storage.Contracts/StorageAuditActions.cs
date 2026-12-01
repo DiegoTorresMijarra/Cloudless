@@ -5,6 +5,11 @@ public static class StorageAuditActions
 {
     public const string SuperadminAccess = "storage.superadmin.access";
     public const string AccessDenied = "storage.access.denied";
+    public const string SpaceCreated = "storage.space.created";
+    public const string SpaceUpdated = "storage.space.updated";
+    public const string SpaceOwnerChanged = "storage.space.owner_changed";
+    public const string QuotaChanged = "storage.quota.changed";
+    public const string PersonalSpaceCreated = "storage.personal_space.created";
 }
 
 /// <summary>Stable error codes of the authorization of Storage (storage.md 5.1).</summary>

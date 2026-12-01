@@ -24,6 +24,7 @@ public static class StorageErrorCodes
     public const string InvalidTrashDays = "invalid_trash_days";
     public const string SpaceNameTaken = "space_name_taken";
     public const string DeviceRootConflict = "device_root_conflict";
+    public const string PersonalSpaceOwnerFixed = "personal_space_owner_fixed";
 }
 
 /// <summary>A violated domain rule, identified by one of <see cref="StorageErrorCodes"/>.</summary>

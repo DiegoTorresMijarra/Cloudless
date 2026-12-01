@@ -1,0 +1,243 @@
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Application.Authorization;
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Application.Settings;
+using DeviceCloud.Storage.Contracts;
+using DeviceCloud.Storage.Domain;
+
+namespace DeviceCloud.Storage.Application.Spaces;
+
+/// <summary>Failures of the Space use cases that are not domain rules. They are <see cref="StorageDomainException"/> so adapters map one type.</summary>
+public static class SpaceErrorCodes
+{
+    public const string SpaceNotFound = "space_not_found";
+    public const string SpaceDeleting = "space_deleting";
+    public const string OwnerNotFound = "owner_not_found";
+    public const string OwnerNotActive = "owner_not_active";
+    public const string InteractiveSessionRequired = StorageAdministrationPolicy.InteractiveSessionRequiredCode;
+}
+
+public sealed record VersioningInput(bool Enabled, int? MaxVersions, int? MaxAgeDays);
+
+/// <param name="Versioning">Null: the default policy of the installation.</param>
+/// <param name="TrashDays">Null: the default of the installation.</param>
+public sealed record CreateSpaceCommand(string? Name, Guid OwnerUserId, VersioningInput? Versioning = null, int? TrashDays = null, long? QuotaBytes = null);
+
+public sealed record UpdateSpaceCommand(string? Name, int? TrashDays);
+
+public sealed record SpaceView(
+    Guid Id, string Name, SpaceKind Kind, Guid OwnerUserId, Guid RootNodeId, long? QuotaBytes, int TrashDays, VersioningPolicy Versioning,
+    SpaceState State, long UsedBytes, double? UsedPercent, DateTimeOffset CreatedAt)
+{
+    public static SpaceView From(Space s, long used) => new(s.Id.Value, s.Name.Value, s.Kind, s.OwnerUserId.Value, s.RootNodeId.Value, s.QuotaBytes,
+        s.TrashDays, s.Versioning, s.State, used, Percent(used, s.QuotaBytes), s.CreatedAt);
+
+    private static double? Percent(long used, long? quota) => quota switch
+    {
+        null => null,
+        0 => used == 0 ? 0 : 100,
+        var q => Math.Round(used * 100.0 / q.Value, 2),
+    };
+}
+
+/// <summary>
+/// Create and administer Spaces (issue 0050, storage.md 5.2, 6.1). Global operations (create, quota, owner) follow
+/// <see cref="StorageAdministrationPolicy"/> and audit their denials here (the policy is pure); reading and editing a Space go through
+/// <see cref="NodeAccessGuard"/> on its root Node.
+/// </summary>
+public sealed class SpaceUseCases(
+    ISpaceRepository spaces,
+    IStorageUnitOfWork unitOfWork,
+    IUsageCounterStore usage,
+    IIdentityQueries identity,
+    IStorageSettings settings,
+    IAuthorizationService authorization,
+    NodeAccessGuard guard,
+    IAuditLog audit,
+    IStorageEventPublisher events,
+    TimeProvider time)
+{
+    public async Task<SpaceView> CreateAsync(CurrentPrincipal principal, CreateSpaceCommand command, string? sourceAddress, CancellationToken ct)
+    {
+        // Role and session first, so that a caller that may not create Spaces learns nothing about the owner.
+        await RequireManageableAsync(principal, principal.UserId, GlobalRole.User, null, "create", sourceAddress, ct);
+        var owner = await RequireOwnerAsync(command.OwnerUserId, ct);
+        await RequireManageableAsync(principal, owner.Id, owner.Role, null, "create", sourceAddress, ct);
+
+        var current = settings.Current;
+        var name = NodeName.Create(command.Name);
+        var versioning = command.Versioning is { } v ? VersioningPolicy.Create(v.Enabled, v.MaxVersions, v.MaxAgeDays) : current.DefaultVersioning.ToPolicy();
+        var now = time.GetUtcNow();
+        var (space, root) = Space.Create(SpaceId.New(), NodeId.New(), name, SpaceKind.Shared, new UserId(owner.Id), new UserId(principal.UserId),
+            command.QuotaBytes, command.TrashDays ?? current.DefaultTrashDays, now, versioning);
+        if (await spaces.NameExistsAsync(name.NormalizedName, ct))
+            throw new StorageDomainException(StorageErrorCodes.SpaceNameTaken, "A Space with this name already exists.");
+
+        await unitOfWork.ExecuteAsync<int>(async token =>
+        {
+            await spaces.AddAsync(space, root, token);
+            await usage.TryAddAsync(UsageScope.ForSpace(space.Id), 0, null, token);
+            return 0;
+        }, ct);
+
+        await RecordAsync(principal, StorageAuditActions.SpaceCreated, space, sourceAddress, new Dictionary<string, string> { ["name"] = space.Name.Value, ["owner"] = owner.Id.ToString() }, ct);
+        await events.PublishAsync(new SpaceCreated(space.Id.Value, space.RootNodeId.Value, owner.Id, false), ct);
+        return SpaceView.From(space, 0);
+    }
+
+    /// <summary>The Spaces the principal can read, by name. Listing never audits (a denial just leaves the Space out).</summary>
+    public async Task<IReadOnlyList<SpaceView>> ListAsync(CurrentPrincipal principal, CancellationToken ct)
+    {
+        var visible = new List<SpaceView>();
+        foreach (var space in await spaces.ListAsync(new SpaceQuery(), ct))
+        {
+            if (await authorization.AuthorizeAsync(principal, NodeActions.Read, space.RootNodeId.Value, ct) is not AuthorizationDecision.Allowed)
+                continue;
+            visible.Add(SpaceView.From(space, (await usage.GetAsync(UsageScope.ForSpace(space.Id), ct)).UsedBytes));
+        }
+        return visible;
+    }
+
+    public async Task<SpaceView> GetAsync(CurrentPrincipal principal, Guid spaceId, string? sourceAddress, CancellationToken ct)
+    {
+        var space = await LoadAsync(spaceId, ct);
+        await RequireNodeActionAsync(principal, NodeActions.Read, space, sourceAddress, ct);
+        return await ViewAsync(space, ct);
+    }
+
+    public async Task<SpaceView> UpdateAsync(CurrentPrincipal principal, Guid spaceId, UpdateSpaceCommand command, string? sourceAddress, CancellationToken ct)
+    {
+        var space = await LoadAsync(spaceId, ct);
+        await RequireNodeActionAsync(principal, NodeActions.Admin, space, sourceAddress, ct);
+        RequireNotDeleting(space);
+
+        var now = time.GetUtcNow();
+        var details = new Dictionary<string, string>();
+        if (command.Name is not null)
+        {
+            var name = NodeName.Create(command.Name);
+            if (name.NormalizedName != space.Name.NormalizedName && await spaces.NameExistsAsync(name.NormalizedName, ct))
+                throw new StorageDomainException(StorageErrorCodes.SpaceNameTaken, "A Space with this name already exists.");
+            details["previousName"] = space.Name.Value;
+            space.Rename(name, now);
+            details["name"] = name.Value;
+        }
+        if (command.TrashDays is { } days)
+        {
+            details["previousTrashDays"] = space.TrashDays.ToString();
+            space.SetTrashDays(days, now);
+            details["trashDays"] = days.ToString();
+        }
+
+        await unitOfWork.ExecuteAsync<int>(async token =>
+        {
+            await spaces.UpdateAsync(space, token);
+            return 0;
+        }, ct);
+        await RecordAsync(principal, StorageAuditActions.SpaceUpdated, space, sourceAddress, details, ct);
+        return await ViewAsync(space, ct);
+    }
+
+    /// <param name="quotaBytes">Null removes the limit. A quota below the current usage is accepted: it only blocks new uploads.</param>
+    public async Task<SpaceView> SetQuotaAsync(CurrentPrincipal principal, Guid spaceId, long? quotaBytes, string? sourceAddress, CancellationToken ct)
+    {
+        var space = await LoadAsync(spaceId, ct);
+        var owner = await OwnerOfAsync(space, ct);
+        await RequireManageableAsync(principal, owner.Id, owner.Role, space, "quota", sourceAddress, ct);
+        RequireNotDeleting(space);
+
+        var previous = space.QuotaBytes;
+        space.SetQuota(quotaBytes, time.GetUtcNow());
+        await unitOfWork.ExecuteAsync<int>(async token =>
+        {
+            await spaces.UpdateAsync(space, token);
+            return 0;
+        }, ct);
+        await RecordAsync(principal, StorageAuditActions.QuotaChanged, space, sourceAddress,
+            new Dictionary<string, string> { ["previousQuotaBytes"] = previous?.ToString() ?? "none", ["quotaBytes"] = quotaBytes?.ToString() ?? "none" }, ct);
+        return await ViewAsync(space, ct);
+    }
+
+    /// <summary>The policy applies to the current owner and to the new one. Usage does not move: user quotas count what each user uploads (storage.md 2.6).</summary>
+    public async Task<SpaceView> ChangeOwnerAsync(CurrentPrincipal principal, Guid spaceId, Guid newOwnerUserId, string? sourceAddress, CancellationToken ct)
+    {
+        var space = await LoadAsync(spaceId, ct);
+        var current = await OwnerOfAsync(space, ct);
+        await RequireManageableAsync(principal, current.Id, current.Role, space, "owner", sourceAddress, ct);
+        RequireNotDeleting(space);
+        if (space.Kind == SpaceKind.Personal)
+            throw new StorageDomainException(StorageErrorCodes.PersonalSpaceOwnerFixed, "The owner of a personal Space cannot change.");
+
+        var next = await RequireOwnerAsync(newOwnerUserId, ct);
+        await RequireManageableAsync(principal, next.Id, next.Role, space, "owner", sourceAddress, ct);
+
+        var previous = space.OwnerUserId.Value;
+        if (previous == next.Id)
+            return await ViewAsync(space, ct);
+        space.ChangeOwner(new UserId(next.Id), time.GetUtcNow());
+        await unitOfWork.ExecuteAsync<int>(async token =>
+        {
+            await spaces.UpdateAsync(space, token);
+            return 0;
+        }, ct);
+        await RecordAsync(principal, StorageAuditActions.SpaceOwnerChanged, space, sourceAddress,
+            new Dictionary<string, string> { ["previousOwner"] = previous.ToString(), ["owner"] = next.Id.ToString() }, ct);
+        await events.PublishAsync(new SpaceOwnerChanged(space.Id.Value, previous, next.Id), ct);
+        return await ViewAsync(space, ct);
+    }
+
+    // ---- helpers -------------------------------------------------------------------------------------------------------------
+
+    private async Task<Space> LoadAsync(Guid spaceId, CancellationToken ct) =>
+        await spaces.GetAsync(new SpaceId(spaceId), ct) ?? throw new StorageDomainException(SpaceErrorCodes.SpaceNotFound, "The Space does not exist.");
+
+    private static void RequireNotDeleting(Space space)
+    {
+        if (space.State == SpaceState.Deleting)
+            throw new StorageDomainException(SpaceErrorCodes.SpaceDeleting, "The Space is being deleted.");
+    }
+
+    private async Task<SpaceView> ViewAsync(Space space, CancellationToken ct) =>
+        SpaceView.From(space, (await usage.GetAsync(UsageScope.ForSpace(space.Id), ct)).UsedBytes);
+
+    /// <summary>The owner must exist (404) and be Active (409). Ownership of a Deactivated user's Space is not blocked: only the new owner is checked.</summary>
+    private async Task<IdentityUserSummary> RequireOwnerAsync(Guid userId, CancellationToken ct)
+    {
+        var user = await identity.GetUserSummaryAsync(userId, ct) ?? throw new StorageDomainException(SpaceErrorCodes.OwnerNotFound, "The owner does not exist.");
+        if (user.Status != IdentityUserStatus.Active)
+            throw new StorageDomainException(SpaceErrorCodes.OwnerNotActive, "The owner is not Active.");
+        return user;
+    }
+
+    private async Task<IdentityUserSummary> OwnerOfAsync(Space space, CancellationToken ct) =>
+        await identity.GetUserSummaryAsync(space.OwnerUserId.Value, ct) ?? throw new StorageDomainException(SpaceErrorCodes.OwnerNotFound, "The owner does not exist.");
+
+    private async Task RequireNodeActionAsync(CurrentPrincipal principal, string action, Space space, string? sourceAddress, CancellationToken ct)
+    {
+        var result = await guard.RequireAsync(principal, action, space.RootNodeId.Value, sourceAddress, ct);
+        if (!result.IsAllowed)
+            throw new StorageDomainException(result.ErrorCode!, "The action is not allowed on this Space.");
+    }
+
+    /// <summary>Global operation on a Space or user: audits the denial against the Space or, for a new Space, the future owner (decision local, 0050).</summary>
+    private async Task RequireManageableAsync(CurrentPrincipal principal, Guid ownerId, GlobalRole ownerRole, Space? space, string operation, string? sourceAddress, CancellationToken ct)
+    {
+        var decision = StorageAdministrationPolicy.Evaluate(principal, ownerId, ownerRole);
+        if (decision == ManagementDecision.Allowed)
+            return;
+        var code = StorageAdministrationPolicy.ErrorCode(decision, forSpace: true);
+        if (decision == ManagementDecision.NotManageable)
+        {
+            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.AccessDenied,
+                AuditOutcome.Denied, space?.RootNodeId.Value, space?.Id.Value ?? ownerId,
+                new Dictionary<string, string> { ["operation"] = operation, ["code"] = code }, sourceAddress), ct);
+        }
+        throw new StorageDomainException(code, "The principal cannot manage this Space.");
+    }
+
+    private Task RecordAsync(CurrentPrincipal principal, string action, Space space, string? sourceAddress, Dictionary<string, string> details, CancellationToken ct) =>
+        audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), action, AuditOutcome.Succeeded,
+            space.RootNodeId.Value, space.Id.Value, details, sourceAddress), ct);
+}

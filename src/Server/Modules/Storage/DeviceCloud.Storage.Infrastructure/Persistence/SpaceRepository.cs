@@ -51,12 +51,26 @@ internal sealed class SpaceRepository(StorageDbContext db) : ISpaceRepository
     {
         var row = await db.Spaces.FirstOrDefaultAsync(s => s.Id == space.Id.Value, ct)
                   ?? throw new InvalidOperationException($"Space {space.Id.Value} does not exist.");
+        var renamed = row.Name != space.Name.Value;
         row.CopyFrom(space);
         try
         {
             await PersistenceErrors.TranslatingAsync(async () =>
             {
-                await db.SaveChangesAsync(ct);
+                await Transactions.AtomicAsync(db, async () =>
+                {
+                    await db.SaveChangesAsync(ct);
+                    if (renamed) // the root Node carries the name of its Space
+                    {
+                        var root = space.RootNodeId.Value;
+                        var name = space.Name.Value;
+                        var normalized = space.Name.NormalizedName;
+                        var now = space.UpdatedAt;
+                        await db.Database.ExecuteSqlAsync($"""
+                            UPDATE storage.nodes SET "Name" = {name}, "NormalizedName" = {normalized}, "UpdatedAt" = {now} WHERE "Id" = {root}
+                            """, ct);
+                    }
+                }, ct);
                 return 0;
             });
         }

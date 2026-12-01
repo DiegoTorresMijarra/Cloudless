@@ -18,7 +18,7 @@ public sealed class QuotaExceededException(QuotaScope scope)
 /// (80 or 100) or null; <see cref="NewWarnedThreshold"/> is the value to store. A rejected change keeps <see cref="NewUsedBytes"/>
 /// as it was; its 100 % warning is stored in a separate transaction (section 2.6).
 /// </summary>
-public sealed record UsageChange(bool Fits, long NewUsedBytes, int? NewWarnedThreshold, int? ThresholdReached)
+public sealed record UsageEvaluation(bool Fits, long NewUsedBytes, int? NewWarnedThreshold, int? ThresholdReached)
 {
     public void EnsureFits(QuotaScope scope)
     {
@@ -33,26 +33,26 @@ public sealed record UsageCounter(long UsedBytes, long? QuotaBytes, int? WarnedT
     public const int FullPercent = 100;
 
     /// <summary>Evaluates adding <paramref name="deltaBytes"/> (negative to release). Pure: the caller persists the result.</summary>
-    public UsageChange Evaluate(long deltaBytes)
+    public UsageEvaluation Evaluate(long deltaBytes)
     {
         if (QuotaBytes is not { } quota)
-            return new UsageChange(true, Math.Max(0, UsedBytes + deltaBytes), WarnedThreshold, null);
+            return new UsageEvaluation(true, Math.Max(0, UsedBytes + deltaBytes), WarnedThreshold, null);
 
         // Only growth can be rejected: a release or an equal-size replacement never fails, even above a lowered quota.
         if (deltaBytes > 0 && UsedBytes + deltaBytes > quota)
         {
             var warn = WarnedThreshold != FullPercent;
-            return new UsageChange(false, UsedBytes, FullPercent, warn ? FullPercent : null);
+            return new UsageEvaluation(false, UsedBytes, FullPercent, warn ? FullPercent : null);
         }
 
         var used = Math.Max(0, UsedBytes + deltaBytes);
         var level = LevelOf(used, quota);
         var warned = Rank(WarnedThreshold);
         if (deltaBytes > 0 && level > warned)
-            return new UsageChange(true, used, level == 0 ? null : level, level);
+            return new UsageEvaluation(true, used, level == 0 ? null : level, level);
         if (level < warned)
-            return new UsageChange(true, used, level == 0 ? null : level, null);
-        return new UsageChange(true, used, WarnedThreshold, null);
+            return new UsageEvaluation(true, used, level == 0 ? null : level, null);
+        return new UsageEvaluation(true, used, WarnedThreshold, null);
     }
 
     private static int Rank(int? threshold) => threshold ?? 0;

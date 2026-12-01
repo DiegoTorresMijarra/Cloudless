@@ -1,7 +1,6 @@
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Domain;
 using Microsoft.EntityFrameworkCore;
-using UsageChange = DeviceCloud.Storage.Application.Ports.UsageChange;
 
 namespace DeviceCloud.Storage.Infrastructure.Persistence;
 
@@ -282,14 +281,15 @@ internal sealed class UsageCounterStore(StorageDbContext db, IStorageLockHook ho
             return new UsageChange(scope, false, before, after);
         }, ct);
 
-    public async Task SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct)
+    public async Task<bool> SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct)
     {
         await EnsureRowAsync(scope, ct);
         var type = scope.Type.ToString();
         var id = scope.Id;
-        await db.Database.ExecuteSqlAsync($"""
-            UPDATE storage.usage_counters SET "WarnedThreshold" = {threshold} WHERE "ScopeType" = {type} AND "ScopeId" = {id}
+        var changed = await db.Database.ExecuteSqlAsync($"""
+            UPDATE storage.usage_counters SET "WarnedThreshold" = {threshold} WHERE "ScopeType" = {type} AND "ScopeId" = {id} AND "WarnedThreshold" IS DISTINCT FROM {threshold}
             """, ct);
+        return changed == 1;
     }
 
     public Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct) =>

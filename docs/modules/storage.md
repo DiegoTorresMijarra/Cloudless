@@ -246,7 +246,7 @@ public interface IFileVersionRepository
     Task AddAsync(FileVersion version, CancellationToken ct);
     Task UpdateAsync(FileVersion version, CancellationToken ct);
     Task DeleteAsync(FileVersionId id, CancellationToken ct);
-    // Versiones no actuales de File activos que la política efectiva manda purgar, por lotes.
+    // Versiones no actuales de File activos que la política efectiva manda purgar, por lotes. Implementado en 0059/0060.
     IAsyncEnumerable<RetentionCandidate> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, CancellationToken ct);
     Task<int> CountRetentionCandidatesAsync(NodeId subtree, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct);
 }
@@ -291,7 +291,8 @@ public interface IUsageCounterStore
     // Atómico: suma si (quota es null o UsedBytes + delta <= quota). Devuelve antes/después o Exceeded.
     Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, CancellationToken ct);
     Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct);
-    Task SetWarnedAsync(UsageScope scope, DateTimeOffset? at, CancellationToken ct);
+    // Guarda WarnedThreshold (80|100|null) con UPDATE condicional (WHERE WarnedThreshold IS DISTINCT FROM @t) y devuelve true solo si cambió la fila: el evento de §2.6 se publica solo entonces. (0045: antes DateTimeOffset? at, incoherente con la columna.)
+    Task<bool> SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct);
     Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct);      // desde FileVersion; devuelve la deriva corregida
     // E4 (0100–0102): TryAddAsync cuenta ReservedBytes en la admisión; RecomputeAsync recalcula también ReservedBytes
     // desde las reservas Active (§2.7).

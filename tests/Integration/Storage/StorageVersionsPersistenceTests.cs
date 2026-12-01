@@ -254,6 +254,24 @@ public sealed class StorageVersionsPersistenceTests(StorageDatabaseFixture fixtu
         Assert.Equal(80, (await counters.GetAsync(scope, CancellationToken.None)).WarnedThreshold);
     }
 
+    // Escenario: el aviso del 100 % se publica una sola vez
+    [Fact]
+    public async Task Two_concurrent_warnings_of_100_percent_change_the_row_exactly_once()
+    {
+        await using var db = await fixture.CreateAsync();
+        var scope = UsageScope.ForSpace(SpaceId.New());
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
+        {
+            await using var s = db.Scope();
+            return await s.ServiceProvider.GetRequiredService<IUsageCounterStore>().SetWarnedAsync(scope, 100, CancellationToken.None);
+        }));
+
+        Assert.Single(results, r => r);
+        await using var again = db.Scope();
+        Assert.False(await again.ServiceProvider.GetRequiredService<IUsageCounterStore>().SetWarnedAsync(scope, 100, CancellationToken.None));
+    }
+
     // Escenario: recálculo que corrige la deriva
     [Fact]
     public async Task Recompute_corrects_the_drift_from_the_sum_of_Version_sizes()

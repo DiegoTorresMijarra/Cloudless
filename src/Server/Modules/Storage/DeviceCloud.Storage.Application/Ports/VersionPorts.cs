@@ -108,8 +108,8 @@ public interface IUsageCounterStore
     /// <summary>Releases bytes (never below zero).</summary>
     Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct);
 
-    /// <summary>Stores the last threshold warned (80 or 100) or null.</summary>
-    Task SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct);
+    /// <summary>Stores the last threshold warned (80 or 100) or null. True only if the row changed (conditional UPDATE): publish the event only then (section 2.6).</summary>
+    Task<bool> SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct);
 
     /// <summary>Recalculates the counter from the sum of <c>FileVersion.Size</c> and returns the drift it corrected (real minus stored).</summary>
     Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct);

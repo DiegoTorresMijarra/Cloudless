@@ -11,6 +11,12 @@ cp .env.example .env    # cambia los valores de ejemplo; .env está en .gitignor
 
 `docker compose` falla con un mensaje claro si faltan `POSTGRES_PASSWORD`, `BLOBSTORE_ACCESS_KEY` o `BLOBSTORE_SECRET_KEY`.
 
+Antes del primer `docker compose up`, genera **una sola vez** el certificado del anillo y guarda su copia (ver [Certificado del anillo](#certificado-del-anillo)):
+
+```bash
+./init-secrets.sh       # deja secrets/dataprotection.pfx; sin él el servidor no arranca
+```
+
 ## Levantar los servicios
 
 | Comando | Qué arranca |
@@ -34,7 +40,74 @@ Para parar: `docker compose --profile seaweedfs down` (o el perfil que uses). A�
 - **`/metrics`**: su puerto **no se publica** en el compose; si lo activas, enlázalo a una interfaz privada (ver Observabilidad).
 - **Cabeceras reenviadas** (`Network__ForwardedHeaders__*`, ADR-0018): apagadas por defecto. Con `NETWORK_FORWARDED_HEADERS_ENABLED=true` solo se aceptan `X-Forwarded-For/Proto` del proxy de confianza (`PROXY_IP`, por defecto `172.28.0.10`, IP fija de Caddy en la subred `INTERNAL_SUBNET`), con `ForwardLimit = 1`. Activadas con `KnownProxies` y `KnownNetworks` vacíos, el Host no arranca y lo explica.
 - **Caddy no deja tickets en ningún log**: `log_skip /api/content/*` quita las peticiones del log de acceso, y un filtro `request>uri` del log por defecto reescribe `/api/content/<ticket>?...` como `/api/content/[redacted]`. El filtro cubre el log de errores (`http.log.error`), que con el servidor caído registra la URI completa y `log_skip` no alcanza. `verify-compose.sh proxy` lo comprueba parando el servidor.
-- **Verificación**: `deploy/verify-compose.sh config|stack|proxy|exclusive|all` (con `EXTRA_CA_DIR` para el caso del proxy TLS). CI ejecuta `config`.
+- **Certificado del anillo**: secreto `dataprotection_cert` en `/run/secrets/dataprotection_cert`, de solo lectura (ver [Certificado del anillo](#certificado-del-anillo)).
+- **Verificación**: `deploy/verify-compose.sh config|stack|proxy|exclusive|all` (con `EXTRA_CA_DIR` para el caso del proxy TLS). `stack` y `proxy` generan un certificado desechable con `init-secrets.sh` en un directorio temporal (nunca tocan `deploy/secrets/`); `stack` comprueba además que el servidor no puede escribir ni borrar el certificado y que otro certificado le impide arrancar sin cambiar el anillo. CI ejecuta `config`.
+
+## Certificado del anillo
+
+El servidor guarda en PostgreSQL el anillo de claves de Data Protection, que protege sus secretos: las claves de firma y cifrado de los tokens y, más adelante, las credenciales de los Destinos y de los webhooks. Cada clave del anillo va cifrada con un certificado de la instalación que **no está en la base de datos**: un volcado o una copia del volumen de PostgreSQL no basta para leer esos secretos ([ADR-0046](../docs/adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md)).
+
+### Instalación
+
+```bash
+cd deploy
+./init-secrets.sh
+```
+
+- Crea `deploy/secrets/dataprotection.pfx` con la orden `keyring create-certificate` de la propia imagen del servidor (`docker run --rm`, con el usuario no root del contenedor; si la imagen no existe, la construye antes). Detrás de un proxy que inspecciona TLS: `EXTRA_CA_DIR=<dir con .crt> ./init-secrets.sh`.
+- Certificado autofirmado RSA de 3072 bits, `CN=DeviceCloud Data Protection`, válido 100 años, en un PFX **sin contraseña**. Lo protegen los permisos: propietario el usuario del contenedor (uid 1654) y modo `0400`, de modo que nadie más en la máquina lo lee.
+- **Nunca sobrescribe**: si el fichero ya existe, no hace nada y lo dice. La orden del contenedor también se niega (`certificate_exists`, código de salida 1).
+- La salida muestra la huella SHA-1 (la que guarda cada clave del anillo) y la SHA-256 del fichero. Anótalas con la copia.
+- `deploy/secrets/` está en `.gitignore`. El compose lo monta como el secreto `dataprotection_cert`, de solo lectura, en `/run/secrets/dataprotection_cert` (`DataProtection__CertificatePath`), fuera del volumen `postgres-data`. El servidor no puede modificarlo ni borrarlo.
+
+Si se ejecuta `docker compose up` sin el fichero, el servidor no llega a crearse: Docker falla con `bind source path does not exist: …/deploy/secrets/dataprotection.pfx`.
+
+### Copia de seguridad
+
+Haz la copia **en cuanto lo generes**: sin este fichero el servidor no puede leer el anillo.
+
+```bash
+sudo cp deploy/secrets/dataprotection.pfx <destino> && sudo chown "$USER" <destino>   # el fichero es del uid 1654
+```
+
+- Guárdala **fuera del servidor**: en un gestor de contraseñas (como adjunto) o en un soporte cifrado.
+- **Nunca** junto a los discos de export ni en la nube de la réplica: quien tuviera a la vez la copia y un volcado podría leer los secretos.
+- Un servidor reconstruido desde un export o desde la réplica **no** necesita este certificado: el anillo no viaja y el servidor nuevo genera el suyo con `init-secrets.sh`.
+
+### Qué protege y qué no
+
+- Protege los secretos ante el robo o la copia de la base de datos sola: volcados, copias del volumen `postgres-data` hechas sin `deploy/secrets/`.
+- **No** protege ante el robo del host entero con el disco sin cifrar, ni ante quien tenga `root` en el host en marcha: la base de datos y el certificado están en el mismo disco. La mitigación es cifrar el disco del host (LUKS, [ADR-0014](../docs/adr/0014-cifrado.md)).
+
+### Caducidad
+
+La caducidad **no tiene efecto**: un certificado caducado sigue cifrando y descifrando, y no hay aviso ni rotación automática. El servidor registra al arrancar la huella y la fecha de caducidad (`Data Protection ring encrypted with certificate …`).
+
+### Rotación
+
+Manual y solo si hace falta, por ejemplo si sospechas que alguien ha copiado el PFX. Las claves existentes del anillo **siguen cifradas con el certificado anterior**, que se conserva montado en la práctica para siempre:
+
+1. Renombra el actual como anterior, conservando propietario y permisos: `sudo mv deploy/secrets/dataprotection.pfx deploy/secrets/dataprotection-previous-1.pfx`.
+2. Genera el nuevo con `./init-secrets.sh` (nunca sobrescribe, por eso el paso 1 va antes) y haz su copia de seguridad.
+3. En `docker-compose.yml`, descomenta el secreto `dataprotection_cert_previous_1` (en `secrets:` de primer nivel y del servicio) y `DataProtection__PreviousCertificatePaths__0`.
+4. Recrea el servidor: `docker compose up -d --force-recreate devicecloud-server`. Compose no detecta solo el cambio del fichero de un secreto.
+5. Comprueba el log: las claves nuevas se cifran con el actual y las antiguas se descifran con el anterior. Si el log avisa de que un anterior no lo usa ninguna clave (`… is used by no key of the ring: it could be retired`), se podría retirar. Retirarlo mientras alguna clave lo use equivale a perderlo.
+
+Para un segundo anterior, añade `dataprotection_cert_previous_2` y `DataProtection__PreviousCertificatePaths__1` de la misma forma.
+
+### Si el servidor no arranca por el certificado
+
+El servidor nunca regenera claves en silencio: si no puede abrir el anillo, termina con código 1 antes de tocar nada y escribe en la salida de error `Device Cloud cannot start: <código>: …`, con las huellas esperadas y las montadas (`docker compose logs devicecloud-server`).
+
+| Código | Qué pasa | Qué hacer |
+|---|---|---|
+| `certificate_missing` | No existe el fichero de `DataProtection:CertificatePath` o de un anterior (dice la ruta) | Ejecuta `./init-secrets.sh` en una instalación nueva, o restaura el fichero desde tu copia |
+| `certificate_invalid` | El fichero no es un PFX legible, no es RSA o no tiene clave privada | Restaura el fichero desde tu copia |
+| `key_ring_certificate_mismatch` | Alguna clave del anillo está cifrada con un certificado que no está montado, o no se descifra con él | Monta el certificado cuya huella pide el mensaje, como actual o como anterior (rotación, paso 3) |
+| `key_ring_unencrypted_key` | Hay una clave del anillo sin cifrar con certificado, que nunca debería existir | No arranques el servidor y revisa quién ha escrito en la tabla `identity.data_protection_keys` |
+| `key_ring_missing` | El anillo está vacío pero hay claves de OpenIddict guardadas: se ha borrado el anillo | Restaura la base de datos; si no es posible, sigue el procedimiento de certificado perdido |
+
+**Certificado perdido**: si no tienes ninguna copia del certificado que cifró el anillo, los secretos que protege no se pueden recuperar. El procedimiento para regenerar las claves conservando las contraseñas de los usuarios (`keyring reset --lost-certificate`) lo especifica el [issue 0449](../issues/11-replica/0449-regenerar-las-claves-tras-perder-el-certificado-del-anillo.md) y se documentará aquí cuando esté implementado.
 
 ## Primer arranque: código de instalación
 

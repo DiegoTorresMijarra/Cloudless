@@ -12,3 +12,4 @@ TestResults/
 test-results/
 test-results-unit/
 playwright-report/
+deploy/secrets/

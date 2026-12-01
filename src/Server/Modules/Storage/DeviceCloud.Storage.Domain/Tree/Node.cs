@@ -46,6 +46,9 @@ public sealed class Node
     /// <summary>The Node the principal sent to the trash; the Node itself when it is the trash root.</summary>
     public NodeId? TrashRootId { get; private set; }
 
+    /// <summary>Set on trash roots whose purge has started: they can no longer be restored (storage.md section 6.4).</summary>
+    public DateTimeOffset? PurgeStartedAt { get; private set; }
+
     public DateTimeOffset CreatedAt { get; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
@@ -53,6 +56,23 @@ public sealed class Node
     public bool IsRoot => ParentId is null;
 
     public bool IsTrashed => State == NodeState.Trashed;
+
+    /// <summary>
+    /// Rebuilds a Node from persisted state. Only the persistence adapter calls it: it checks no rule, because the stored
+    /// state was valid when it was written.
+    /// </summary>
+    public static Node Rehydrate(NodeId id, SpaceId spaceId, NodeId? parentId, NodeKind kind, NodeName name, DeviceId? deviceId,
+        NodeState state, DateTimeOffset? trashedAt, PrincipalRef? trashedBy, NodeId? trashRootId, DateTimeOffset? purgeStartedAt,
+        DateTimeOffset createdAt, DateTimeOffset updatedAt) =>
+        new(id, spaceId, parentId, kind, name, deviceId, createdAt)
+        {
+            State = state,
+            TrashedAt = trashedAt,
+            TrashedBy = trashedBy,
+            TrashRootId = trashRootId,
+            PurgeStartedAt = purgeStartedAt,
+            UpdatedAt = updatedAt,
+        };
 
     public static Node CreateRoot(NodeId id, SpaceId spaceId, NodeName name, DateTimeOffset now) =>
         new(id, spaceId, null, NodeKind.Folder, name, null, now);

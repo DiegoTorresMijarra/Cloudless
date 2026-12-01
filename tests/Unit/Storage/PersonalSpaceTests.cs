@@ -59,7 +59,7 @@ public class PersonalSpaceTests
         Assert.Equal(StorageAuditActions.PersonalSpaceCreated, record.Action);
         Assert.Equal(AuditPrincipal.System, record.Principal);
         var created = Assert.IsType<SpaceCreated>(Assert.Single(_events.Published));
-        Assert.True(created.IsPersonal);
+        Assert.Equal("personal", created.Kind);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public class PersonalSpaceTests
         var space = (await _sut.EnsureAsync(lucia.Id, default))!;
         var principal = new CurrentPrincipal(PrincipalType.User, root.Id, root.Id, root.Role, null, Guid.NewGuid(), SessionKind.Pwa);
 
-        var error = await Assert.ThrowsAsync<StorageDomainException>(() => _admin.ChangeOwnerAsync(principal, space.Id.Value, pablo.Id, null, default));
+        var error = await Assert.ThrowsAsync<SpaceException>(() => _admin.ChangeOwnerAsync(principal, space.Id.Value, pablo.Id, null, default));
 
         Assert.Equal("personal_space_owner_fixed", error.Code);
     }

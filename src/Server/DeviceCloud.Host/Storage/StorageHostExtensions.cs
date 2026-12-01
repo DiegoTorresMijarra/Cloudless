@@ -1,3 +1,6 @@
+using DeviceCloud.Api.Storage;
+using DeviceCloud.Identity.Application.Settings;
+using DeviceCloud.Storage.Application.Spaces;
 using DeviceCloud.Storage.Infrastructure;
 using DeviceCloud.Storage.Infrastructure.Settings;
 
@@ -30,8 +33,43 @@ public static class StorageHostExtensions
         });
         if (applyMigrations)
             builder.Services.AddHostedService<StorageMigrationHostedService>();
+        // After the migrations (registration order). Repairs the personal Spaces whose UserCreated event was lost (issue 0051).
+        builder.Services.AddHostedService<PersonalSpaceReconciliationHostedService>();
         return builder;
     }
+
+    /// <summary>Maps the Space endpoints (issue 0050). Like the Identity API, it does nothing without the persistence it needs.</summary>
+    public static WebApplication MapStorageApi(this WebApplication app)
+    {
+        if (app.Services.GetService<IIdentitySettings>() is null || string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString(ConnectionStringName)))
+            return app;
+        app.MapSpaceEndpoints();
+        return app;
+    }
+}
+
+/// <summary>
+/// Creates the missing personal Spaces at start (issue 0051; periodic scheduling is issue 0060). A failure is logged and never aborts
+/// the start, because the next start or a later <c>UserCreated</c> repairs it.
+/// </summary>
+internal sealed class PersonalSpaceReconciliationHostedService(IServiceScopeFactory scopes, ILogger<PersonalSpaceReconciliationHostedService> logger) : IHostedService
+{
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var created = await scope.ServiceProvider.GetRequiredService<PersonalSpaces>().ReconcileAsync(cancellationToken);
+            if (created > 0)
+                logger.LogInformation("Reconciliation created {Count} missing personal Spaces.", created);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "The reconciliation of personal Spaces failed; it will run again at the next start.");
+        }
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>Applies the Storage migrations before the Host starts serving; a failure aborts the startup.</summary>

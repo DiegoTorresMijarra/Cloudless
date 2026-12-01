@@ -94,7 +94,7 @@ public sealed class PersonalSpaces(
 
             await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, StorageAuditActions.PersonalSpaceCreated, AuditOutcome.Succeeded,
                 space.RootNodeId.Value, space.Id.Value, new Dictionary<string, string> { ["owner"] = user.Id.ToString(), ["name"] = space.Name.Value }, null), ct);
-            await events.PublishAsync(new SpaceCreated(space.Id.Value, space.RootNodeId.Value, user.Id, true), ct);
+            await events.PublishAsync(new SpaceCreated(space.Id.Value, space.RootNodeId.Value, user.Id, "personal"), ct);
             return space;
         }
         throw new InvalidOperationException("No free name for the personal Space.");

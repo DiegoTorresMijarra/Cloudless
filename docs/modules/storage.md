@@ -751,6 +751,7 @@ La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato
 | `SpaceCreated` | SpaceId, RootNodeId, OwnerUserId, **CreatedByUserId** (aditivo, 0081: quién lo creó; el propietario puede ser otro; lo usa Authorization para la asignación `CreatedByAdmin`), Kind | E3 (ACL base y asignación automática del admin creador), E5 |
 | `SpaceOwnerChanged` | SpaceId, OldOwnerUserId, NewOwnerUserId | E3 (0082: ACL base del propietario nuevo; no hay caché que invalidar) |
 | `SpaceDeleted` | SpaceId | E3, E10, E11 |
+| *(implementación 0050/0051)* | `SpaceCreated(SpaceId, RootNodeId, OwnerUserId, Kind)` con `Kind` = `personal` o `shared` (texto: Contracts no ve el enum del dominio) y `SpaceOwnerChanged(SpaceId, OldOwnerUserId, NewOwnerUserId)`; `CreatedByUserId` se añade en 0081. Los tipos viven en `StorageEvents.cs`. | — |
 | `NodeCreated` | NodeId, SpaceId, ParentId, Kind | E10, E11 |
 | `NodeMoved` / `NodeRenamed` | NodeId, OldParentId, NewParentId / OldName, NewName | `NodeMoved`: E3 (actualiza `NodeAcl.SpaceId` cuando cambia el Espacio; **no hay caché de ACL**, [authorization.md §8](authorization.md#8-eventos-de-dominio-y-auditoría)), E10, E11. `NodeRenamed`: E10, E11 |
 | `NodeTrashed` / `NodeRestored` | TrashRootId, SpaceId, NodeCount | E4 (manifiestos), E10, E11 |

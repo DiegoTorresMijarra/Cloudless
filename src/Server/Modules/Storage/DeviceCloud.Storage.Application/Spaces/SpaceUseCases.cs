@@ -19,6 +19,12 @@ public static class SpaceErrorCodes
     public const string InteractiveSessionRequired = StorageAdministrationPolicy.InteractiveSessionRequiredCode;
 }
 
+/// <summary>A failed Space use case: <see cref="Code"/> is the stable error code (storage.md 5.2) the adapter maps to a status.</summary>
+public sealed class SpaceException(string code, string? message = null) : Exception(message ?? code)
+{
+    public string Code { get; } = code;
+}
+
 public sealed record VersioningInput(bool Enabled, int? MaxVersions, int? MaxAgeDays);
 
 /// <param name="Versioning">Null: the default policy of the installation.</param>
@@ -27,12 +33,16 @@ public sealed record CreateSpaceCommand(string? Name, Guid OwnerUserId, Versioni
 
 public sealed record UpdateSpaceCommand(string? Name, int? TrashDays);
 
+public sealed record VersioningView(bool Enabled, int? MaxVersions, int? MaxAgeDays);
+
+/// <summary>A Space as the adapters see it (no Domain types). <c>Kind</c> is <c>personal</c> or <c>shared</c>; <c>State</c> is <c>active</c> or <c>deleting</c>.</summary>
 public sealed record SpaceView(
-    Guid Id, string Name, SpaceKind Kind, Guid OwnerUserId, Guid RootNodeId, long? QuotaBytes, int TrashDays, VersioningPolicy Versioning,
-    SpaceState State, long UsedBytes, double? UsedPercent, DateTimeOffset CreatedAt)
+    Guid Id, string Name, string Kind, Guid OwnerUserId, Guid RootNodeId, long? QuotaBytes, int TrashDays, VersioningView Versioning,
+    string State, long UsedBytes, double? UsedPercent, DateTimeOffset CreatedAt)
 {
-    public static SpaceView From(Space s, long used) => new(s.Id.Value, s.Name.Value, s.Kind, s.OwnerUserId.Value, s.RootNodeId.Value, s.QuotaBytes,
-        s.TrashDays, s.Versioning, s.State, used, Percent(used, s.QuotaBytes), s.CreatedAt);
+    public static SpaceView From(Space s, long used) => new(s.Id.Value, s.Name.Value, s.Kind.ToString().ToLowerInvariant(), s.OwnerUserId.Value,
+        s.RootNodeId.Value, s.QuotaBytes, s.TrashDays, new VersioningView(s.Versioning.Enabled, s.Versioning.MaxVersions, s.Versioning.MaxAgeDays),
+        s.State.ToString().ToLowerInvariant(), used, Percent(used, s.QuotaBytes), s.CreatedAt);
 
     private static double? Percent(long used, long? quota) => quota switch
     {
@@ -59,7 +69,9 @@ public sealed class SpaceUseCases(
     IStorageEventPublisher events,
     TimeProvider time)
 {
-    public async Task<SpaceView> CreateAsync(CurrentPrincipal principal, CreateSpaceCommand command, string? sourceAddress, CancellationToken ct)
+    public Task<SpaceView> CreateAsync(CurrentPrincipal principal, CreateSpaceCommand command, string? sourceAddress, CancellationToken ct) => TranslateAsync(() => CreateCoreAsync(principal, command, sourceAddress, ct));
+
+    private async Task<SpaceView> CreateCoreAsync(CurrentPrincipal principal, CreateSpaceCommand command, string? sourceAddress, CancellationToken ct)
     {
         // Role and session first, so that a caller that may not create Spaces learns nothing about the owner.
         await RequireManageableAsync(principal, principal.UserId, GlobalRole.User, null, "create", sourceAddress, ct);
@@ -83,12 +95,14 @@ public sealed class SpaceUseCases(
         }, ct);
 
         await RecordAsync(principal, StorageAuditActions.SpaceCreated, space, sourceAddress, new Dictionary<string, string> { ["name"] = space.Name.Value, ["owner"] = owner.Id.ToString() }, ct);
-        await events.PublishAsync(new SpaceCreated(space.Id.Value, space.RootNodeId.Value, owner.Id, false), ct);
+        await events.PublishAsync(new SpaceCreated(space.Id.Value, space.RootNodeId.Value, owner.Id, "shared"), ct);
         return SpaceView.From(space, 0);
     }
 
     /// <summary>The Spaces the principal can read, by name. Listing never audits (a denial just leaves the Space out).</summary>
-    public async Task<IReadOnlyList<SpaceView>> ListAsync(CurrentPrincipal principal, CancellationToken ct)
+    public Task<IReadOnlyList<SpaceView>> ListAsync(CurrentPrincipal principal, CancellationToken ct) => TranslateAsync(() => ListCoreAsync(principal, ct));
+
+    private async Task<IReadOnlyList<SpaceView>> ListCoreAsync(CurrentPrincipal principal, CancellationToken ct)
     {
         var visible = new List<SpaceView>();
         foreach (var space in await spaces.ListAsync(new SpaceQuery(), ct))
@@ -100,14 +114,18 @@ public sealed class SpaceUseCases(
         return visible;
     }
 
-    public async Task<SpaceView> GetAsync(CurrentPrincipal principal, Guid spaceId, string? sourceAddress, CancellationToken ct)
+    public Task<SpaceView> GetAsync(CurrentPrincipal principal, Guid spaceId, string? sourceAddress, CancellationToken ct) => TranslateAsync(() => GetCoreAsync(principal, spaceId, sourceAddress, ct));
+
+    private async Task<SpaceView> GetCoreAsync(CurrentPrincipal principal, Guid spaceId, string? sourceAddress, CancellationToken ct)
     {
         var space = await LoadAsync(spaceId, ct);
         await RequireNodeActionAsync(principal, NodeActions.Read, space, sourceAddress, ct);
         return await ViewAsync(space, ct);
     }
 
-    public async Task<SpaceView> UpdateAsync(CurrentPrincipal principal, Guid spaceId, UpdateSpaceCommand command, string? sourceAddress, CancellationToken ct)
+    public Task<SpaceView> UpdateAsync(CurrentPrincipal principal, Guid spaceId, UpdateSpaceCommand command, string? sourceAddress, CancellationToken ct) => TranslateAsync(() => UpdateCoreAsync(principal, spaceId, command, sourceAddress, ct));
+
+    private async Task<SpaceView> UpdateCoreAsync(CurrentPrincipal principal, Guid spaceId, UpdateSpaceCommand command, string? sourceAddress, CancellationToken ct)
     {
         var space = await LoadAsync(spaceId, ct);
         await RequireNodeActionAsync(principal, NodeActions.Admin, space, sourceAddress, ct);
@@ -141,7 +159,9 @@ public sealed class SpaceUseCases(
     }
 
     /// <param name="quotaBytes">Null removes the limit. A quota below the current usage is accepted: it only blocks new uploads.</param>
-    public async Task<SpaceView> SetQuotaAsync(CurrentPrincipal principal, Guid spaceId, long? quotaBytes, string? sourceAddress, CancellationToken ct)
+    public Task<SpaceView> SetQuotaAsync(CurrentPrincipal principal, Guid spaceId, long? quotaBytes, string? sourceAddress, CancellationToken ct) => TranslateAsync(() => SetQuotaCoreAsync(principal, spaceId, quotaBytes, sourceAddress, ct));
+
+    private async Task<SpaceView> SetQuotaCoreAsync(CurrentPrincipal principal, Guid spaceId, long? quotaBytes, string? sourceAddress, CancellationToken ct)
     {
         var space = await LoadAsync(spaceId, ct);
         var owner = await OwnerOfAsync(space, ct);
@@ -161,7 +181,9 @@ public sealed class SpaceUseCases(
     }
 
     /// <summary>The policy applies to the current owner and to the new one. Usage does not move: user quotas count what each user uploads (storage.md 2.6).</summary>
-    public async Task<SpaceView> ChangeOwnerAsync(CurrentPrincipal principal, Guid spaceId, Guid newOwnerUserId, string? sourceAddress, CancellationToken ct)
+    public Task<SpaceView> ChangeOwnerAsync(CurrentPrincipal principal, Guid spaceId, Guid newOwnerUserId, string? sourceAddress, CancellationToken ct) => TranslateAsync(() => ChangeOwnerCoreAsync(principal, spaceId, newOwnerUserId, sourceAddress, ct));
+
+    private async Task<SpaceView> ChangeOwnerCoreAsync(CurrentPrincipal principal, Guid spaceId, Guid newOwnerUserId, string? sourceAddress, CancellationToken ct)
     {
         var space = await LoadAsync(spaceId, ct);
         var current = await OwnerOfAsync(space, ct);
@@ -186,6 +208,18 @@ public sealed class SpaceUseCases(
             new Dictionary<string, string> { ["previousOwner"] = previous.ToString(), ["owner"] = next.Id.ToString() }, ct);
         await events.PublishAsync(new SpaceOwnerChanged(space.Id.Value, previous, next.Id), ct);
         return await ViewAsync(space, ct);
+    }
+
+    private static async Task<T> TranslateAsync<T>(Func<Task<T>> action)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (StorageDomainException e)
+        {
+            throw new SpaceException(e.Code, e.Message);
+        }
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------------------
@@ -232,7 +266,7 @@ public sealed class SpaceUseCases(
         {
             await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.AccessDenied,
                 AuditOutcome.Denied, space?.RootNodeId.Value, space?.Id.Value ?? ownerId,
-                new Dictionary<string, string> { ["operation"] = operation, ["code"] = code }, sourceAddress), ct);
+                new Dictionary<string, string> { ["operation"] = operation, ["error"] = code }, sourceAddress), ct);
         }
         throw new StorageDomainException(code, "The principal cannot manage this Space.");
     }

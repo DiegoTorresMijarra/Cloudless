@@ -38,6 +38,7 @@ app.UseStorageBusyMapping();
 // After routing (a matched endpoint never falls back to the SPA) and before authentication (the PWA files are public).
 app.UseDeviceCloudPwa();
 app.MapIdentityApi();
+app.MapStorageApi();
 
 try
 {

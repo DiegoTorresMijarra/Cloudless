@@ -40,7 +40,7 @@ public class SpaceUseCasesTests
     private async Task<SpaceView> Familia(IdentityUserSummary admin, IdentityUserSummary owner) =>
         await _sut.CreateAsync(Principal(admin), new CreateSpaceCommand("Familia", owner.Id), null, default);
 
-    private static async Task<StorageDomainException> Fails(Func<Task> action) => await Assert.ThrowsAsync<StorageDomainException>(action);
+    private static async Task<SpaceException> Fails(Func<Task> action) => await Assert.ThrowsAsync<SpaceException>(action);
 
     [Fact]
     public async Task The_superadmin_creates_a_Space_with_root_Node_default_policy_trash_and_a_zero_counter()
@@ -51,7 +51,7 @@ public class SpaceUseCasesTests
         var view = await Familia(root, lucia);
 
         Assert.Equal("Familia", view.Name);
-        Assert.Equal(SpaceKind.Shared, view.Kind);
+        Assert.Equal("shared", view.Kind);
         Assert.Equal(lucia.Id, view.OwnerUserId);
         Assert.Equal(10, view.Versioning.MaxVersions);
         Assert.Equal(90, view.Versioning.MaxAgeDays);
@@ -67,7 +67,7 @@ public class SpaceUseCasesTests
         Assert.Equal(AuditPrincipal.User(root.Id), record.Principal);
         var created = Assert.IsType<SpaceCreated>(Assert.Single(_events.Published));
         Assert.Equal(view.Id, created.SpaceId);
-        Assert.False(created.IsPersonal);
+        Assert.Equal("shared", created.Kind);
     }
 
     [Fact]
@@ -303,7 +303,7 @@ public class SpaceUseCasesTests
         Assert.Equal(pablo.Id, view.OwnerUserId);
         Assert.Equal(StorageAuditActions.SpaceOwnerChanged, Assert.Single(_audit.Records).Action);
         var changed = Assert.IsType<SpaceOwnerChanged>(Assert.Single(_events.Published));
-        Assert.Equal(lucia.Id, changed.PreviousOwnerUserId);
+        Assert.Equal(lucia.Id, changed.OldOwnerUserId);
         Assert.Equal(pablo.Id, changed.NewOwnerUserId);
         Assert.Equal("owner_not_active", (await Fails(() => _sut.ChangeOwnerAsync(Principal(root), created.Id, gone.Id, null, default))).Code);
         Assert.Equal("owner_not_found", (await Fails(() => _sut.ChangeOwnerAsync(Principal(root), created.Id, Guid.NewGuid(), null, default))).Code);

@@ -233,9 +233,11 @@ public sealed record AcceptInvitationResult(string? ErrorCode, IReadOnlyList<str
 /// consumed, so a weak password does not burn the link; the consumption is atomic, so of two simultaneous requests only one wins.
 /// An <c>Activation</c> Invitation activates the user; a <c>PasswordReset</c> one replaces the password, unlocks the account,
 /// regenerates the SecurityStamp and revokes the user's <c>Pwa</c> and <c>OAuthClient</c> Sessions (Devices and Tokens stay).
+/// Once the Invitation is consumed nothing may fail because of a concurrent login: the unlock is one atomic update of
+/// <see cref="IUserLockoutStore"/>, and the stamp is retried once on <see cref="IdentityConcurrencyException"/>.
 /// </summary>
 public sealed class AcceptInvitation(
-    IInvitationRepository invitations, IUserRepository users, IPasswordPolicyValidator passwordPolicy, IPasswordHasher hasher,
+    IInvitationRepository invitations, IUserRepository users, IUserLockoutStore lockout, IPasswordPolicyValidator passwordPolicy, IPasswordHasher hasher,
     IIdentityProvider provider, IAuditLog audit, TimeProvider clock)
 {
     public async Task<AcceptInvitationResult> ExecuteAsync(string? token, string? password, string? sourceAddress, CancellationToken ct)
@@ -277,8 +279,20 @@ public sealed class AcceptInvitation(
         else
             credential.ReplacePassword(hasher.Hash(password));
         await users.SavePasswordCredentialAsync(credential, ct);
-        user.AcceptPasswordReset();
-        await users.UpdateAsync(user, ct);
+        await lockout.UnlockAsync(user.Id, ct);
+        try
+        {
+            user.AcceptPasswordReset();
+            await users.UpdateAsync(user, ct);
+        }
+        catch (IdentityConcurrencyException)
+        {
+            // A login counted on the row in between (the Invitation is already consumed, so this must not fail). UnlockAsync rereads
+            // the user tracked by this scope with its new values and RowVersion and undoes that failure; then the stamp again.
+            await lockout.UnlockAsync(user.Id, ct);
+            user.AcceptPasswordReset();
+            await users.UpdateAsync(user, ct);
+        }
 
         var principal = AuditPrincipal.User(user.Id.Value);
         await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.InvitationAccepted, AuditOutcome.Succeeded,

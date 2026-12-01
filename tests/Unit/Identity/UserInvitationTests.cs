@@ -120,7 +120,7 @@ public sealed class UserInvitationTests
     private CreateUser Create() => new(_users, Issuer(), _audit, _clock);
     private ReissueActivationInvitation Reissue() => new(_users, Issuer(), _audit, _clock);
     private InspectInvitation Inspect() => new(_invitations, _users);
-    private AcceptInvitation Accept() => new(_invitations, _users, new PasswordPolicyValidator(new NoCommon()), new FakeHasher(), new NoProvider(), _audit, _clock);
+    private AcceptInvitation Accept() => new(_invitations, _users, new FakeLockoutStore(id => _users.Users.GetValueOrDefault(id.Value)), new PasswordPolicyValidator(new NoCommon()), new FakeHasher(), new NoProvider(), _audit, _clock);
 
     private static string TokenOf(InvitationLink link) => link.Url[(link.Url.IndexOf('#') + 1)..];
 

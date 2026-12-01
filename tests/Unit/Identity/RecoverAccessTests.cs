@@ -162,7 +162,7 @@ public sealed class RecoverAccessTests
 
     private InvitationIssuer Issuer() => new(_invitations, new FakeSettings(), _clock);
     private RecoverAccess Recover() => new(_users, new AccountUnlock(_lockout), Issuer(), new FakeSettings(), _audit, _clock);
-    private AcceptInvitation Accept() => new(_invitations, _users, new PasswordPolicyValidator(new NoCommon()), _hasher, _provider, _audit, _clock);
+    private AcceptInvitation Accept() => new(_invitations, _users, _lockout, new PasswordPolicyValidator(new NoCommon()), _hasher, _provider, _audit, _clock);
 
     private static string TokenOf(InvitationLink link) => link.Url[(link.Url.IndexOf('#') + 1)..];
 

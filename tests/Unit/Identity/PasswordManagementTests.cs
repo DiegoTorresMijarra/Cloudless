@@ -31,9 +31,18 @@ public sealed class PasswordManagementTests
         public int Updates { get; private set; }
         public bool ConflictOnUpdate { get; set; }
 
+        /// <summary>Barrier: runs once inside the next update, as a concurrent request that writes the row first, and that update conflicts.</summary>
+        public Action? ConcurrentWriteBeforeNextUpdate { get; set; }
+
         public Task UpdateAsync(User user, CancellationToken ct)
         {
             Updates++;
+            if (ConcurrentWriteBeforeNextUpdate is { } concurrent)
+            {
+                ConcurrentWriteBeforeNextUpdate = null;
+                concurrent();
+                throw new IdentityConcurrencyException("changed");
+            }
             return ConflictOnUpdate ? throw new IdentityConcurrencyException("changed") : Task.CompletedTask;
         }
         public Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct) => Task.FromResult(Credentials.FirstOrDefault(c => c.UserId == userId));
@@ -145,7 +154,7 @@ public sealed class PasswordManagementTests
     private InvitationIssuer Issuer() => new(_invitations, new FakeSettings(), _clock);
     private IssuePasswordReset Reset() => new(_users, Issuer(), _audit, _clock);
     private UnlockUser Unlock() => new(_users, new AccountUnlock(_lockout), _audit, _clock);
-    private AcceptInvitation Accept() => new(_invitations, _users, new PasswordPolicyValidator(new NoCommon()), _hasher, _provider, _audit, _clock);
+    private AcceptInvitation Accept() => new(_invitations, _users, _lockout, new PasswordPolicyValidator(new NoCommon()), _hasher, _provider, _audit, _clock);
 
     private static string TokenOf(InvitationLink link) => link.Url[(link.Url.IndexOf('#') + 1)..];
     private string StoredPassword(User user) => _users.Credentials.Single(c => c.UserId == user.Id).Secret;
@@ -362,6 +371,29 @@ public sealed class PasswordManagementTests
         Assert.Equal(new[] { SessionKind.Pwa, SessionKind.OAuthClient }, query.Kinds!.OrderBy(k => k));
         Assert.Null(query.ExceptSessionId);
         Assert.Equal(UserStatus.Active, _lucia.Status);
+        Audited(IdentityAuditActions.InvitationAccepted);
+        Audited(IdentityAuditActions.PasswordChanged);
+    }
+
+    [Fact]
+    public async Task A_failed_login_that_slips_in_between_the_consumption_and_the_update_does_not_break_the_reset()
+    {
+        Lock(_lucia);
+        var stamp = _lucia.SecurityStamp;
+        var link = (await Reset().ExecuteAsync(_admin.Id.Value, _lucia.Id.Value, null, CancellationToken.None)).Invitation!;
+        // A wrong password for lucía is counted after the Invitation is consumed and before the user is saved: the row changed.
+        _users.ConcurrentWriteBeforeNextUpdate = () => _lucia.RegisterFailedLogin(_clock.GetUtcNow(), TimeSpan.FromMinutes(15));
+
+        AcceptInvitationResult? result = null;
+        var error = await Record.ExceptionAsync(async () => result = await Accept().ExecuteAsync(TokenOf(link), New, null, CancellationToken.None));
+
+        Assert.Null(error);
+        Assert.True(result!.Succeeded);
+        Assert.Equal(_hasher.Hash(New), StoredPassword(_lucia));
+        Assert.False(_lucia.IsLockedOut(_clock.GetUtcNow()));
+        Assert.Equal(0, _lucia.FailedLoginCount);
+        Assert.NotEqual(stamp, _lucia.SecurityStamp);
+        Assert.Single(_provider.Revocations);
         Audited(IdentityAuditActions.InvitationAccepted);
         Audited(IdentityAuditActions.PasswordChanged);
     }

@@ -75,6 +75,20 @@ Reglas **(decisión local)**, comprobadas por un test de la PWA (0152) que recor
 
 ### 2.4 Autenticación y llamadas a la API
 - Armazón de 0035: Authorization Code + PKCE, **access token solo en memoria**, refresh rotatorio coordinado entre pestañas con Web Locks, interceptor que añade el *bearer* y reintenta una vez tras refrescar.
+- **Implementación de 0035** (`src/app/core/auth`):
+  - `angular-auth-oidc-client` hace la petición de autorización y el canje del código en `/auth/callback`. Todos los *endpoints* OIDC se fijan al origen que sirve la PWA, diga lo que diga el documento de descubrimiento: la CSP solo admite `connect-src 'self'`.
+  - El refresco (`grant_type=refresh_token`) lo envía `AuthService` a `/connect/token`, no la biblioteca. La biblioteca solo entrega el refresh token si tiene un access token, y tras recargar la página ya no lo tiene **(decisión local)**.
+  - **Almacenamiento** (`DeviceCloudSecurityStorage`):
+    - El access token y su caducidad están en memoria.
+    - El estado PKCE en curso va en `sessionStorage` de la pestaña.
+    - El refresh token, el id token y el descubrimiento van en `localStorage`, clave `dc.auth.dc`.
+  - **Entre pestañas** (`BroadcastChannel` `dc-auth`):
+    - Una pestaña nueva pide el access token a las demás antes de refrescar.
+    - Cada token nuevo se comparte con el resto de pestañas.
+    - El cierre de sesión llega a todas.
+  - **Refresco coordinado** (Web Lock `dc-auth-refresh`): dentro del candado, si otra pestaña ya rotó el refresh token, se espera su access token en lugar de canjear otra vez (`RefreshReuseLeeway` = 0).
+    - Antes de canjear, la pestaña pide su access token a las demás y espera 150 ms. Chromium propaga `localStorage` entre los procesos de las pestañas de forma asíncrona: la pestaña que toma el candado justo después de otra aún puede leer el refresh token ya rotado. Canjearlo revocaría la sesión **(decisión local, detectada en E2E)**.
+  - El access token se renueva 30 s antes de caducar. Ante un `401`, se refresca una vez y se repite la petición; si falla otra vez, se vuelve a `/login` y se recuerda la ruta.
 - **Sin cookies de sesión para la API**: todas las llamadas llevan `Authorization`. Por eso no hace falta protección CSRF en la API (la cookie `__Host-dc.auth` de E1 es solo del flujo de autorización y ya exige *antiforgery*).
 - Contenido que el navegador carga por URL (vídeo, audio, PDF, descargas, ZIP): **tickets de descarga** ([storage.md §12.4](storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga), Q88). Miniaturas: con `Authorization` y como objeto local (`URL.createObjectURL` solo de respuestas `image/webp` del endpoint de miniaturas, que se revocan al salir de la carpeta).
 - Reintentos automáticos solo para lecturas idempotentes ante `503` (con `Retry-After`) y errores de red: hasta 3 con espera creciente **(decisión local)**. Las mutaciones no se reintentan solas salvo la subida tus, que es idempotente por diseño.
@@ -95,6 +109,9 @@ Reglas **(decisión local)**, comprobadas por un test de la PWA (0152) que recor
 | Diálogo sobre `/files/:nodeId` | Compartir y «por qué» | Con `share` o `admin` | ACL y permisos (E3) | 0162 |
 | `/files/:nodeId/trash` | Papelera del Espacio | Todos (filtrada por `read`) | `GET /api/spaces/{id}/trash` | 0161 |
 | Panel global | Cola de subidas | Todos | `/uploads`, `/api/uploads/*` | 0158 |
+| `/devices` (E1) | Dispositivos propios: vincular, revincular, forzar la revinculación, renombrar y revocar | Todos | `/api/devices`, `POST /api/devices/link-codes`, `POST /api/devices/{id}/force-relink` | 0037, 0135 |
+| `/tokens` (E1) | Tokens propios: emitir (secreto una vez) y revocar | Todos | `/api/tokens` | 0037 |
+| `/admin/users/:id/devices`, `/admin/users/:id/tokens` (E1) | Dispositivos y Tokens de una cuenta, solo para revocar | admin (cuentas `user`, Q19), superadmin | `GET /api/devices?userId=`, `GET /api/tokens?ownerId=` | 0037 |
 | `/devices` (E1) → `/devices/:deviceId/jobs` | Jobs del Dispositivo | Propietario (gestiona); superadmin y admin gestor (solo lectura) | `/api/backup/jobs` | 0169 |
 | `/jobs/:jobId` | Detalle del Job, Ejecuciones y borrados pendientes | Igual | `/api/backup/jobs/{id}/runs`, `…/pending-deletions` | 0170, 0171 |
 | `/runs/:runId` | Informe de una Ejecución | Igual | `/api/backup/runs/{id}`, `…/issues` | 0170 |
@@ -199,6 +216,32 @@ Decisión del usuario: imagen (miniaturas de E2 y galería), vídeo y audio con 
 
 ## 8. Administración, compartir y cuenta
 
+- **Usuarios** (0036, implementado; `src/app/features/admin/users`, cliente `shared/api/user-admin-api.ts`, contratos de [identity.md §10.4](identity.md)):
+  - `/admin/users`: filtros por rol, estado y texto (`q`).
+    - Si llega una respuesta antigua tarde, se descarta.
+    - Marca «Bloqueado» con el campo `locked` que el servidor envía en cada elemento del listado.
+  - `/admin/users/new`: nombre de usuario, nombre visible y los roles que el actor puede asignar (superadmin, todos; admin, solo `user`, Q19).
+  - `/admin/users/:id`: datos, Dispositivos y Tokens activos, bloqueo, y solo las acciones permitidas (`user-admin-rules.ts`):
+    - Un admin gestiona solo cuentas `user` (Q19).
+    - En la cuenta propia solo se edita el nombre visible: sin cambio de rol, desactivación ni enlace de restablecimiento **(decisión local)**.
+    - Desactivar y reactivar piden confirmación (`alertdialog` del CDK).
+    - Un `403` o un `409` muestran el mensaje del `code` y no recargan nada.
+  - Los enlaces de invitación y de restablecimiento van de la respuesta a un diálogo del CDK (`shared/ui/app-dialogs.ts`, compartido con los Tokens) y no se guardan en el estado.
+    - El diálogo tiene un campo de solo lectura, el botón «Copiar el enlace» con aviso en `role="status"`, el aviso «No se volverá a mostrar» y la caducidad.
+    - No se cierra pulsando fuera ni con `Escape`, para no perder el enlace por accidente **(decisión local)**.
+- **Dispositivos y Tokens** (0037, implementado; `src/app/features/devices`, `src/app/features/tokens`, clientes `shared/api/device-api.ts` y `shared/api/token-api.ts`, contratos de [identity.md §10.5 y §10.6](identity.md)):
+  - `/devices`: lista propia con los revocados (`includeRevoked=true`), estado, plataforma, vinculación y última conexión; botón «Actualizar la lista».
+    - «Vincular dispositivo» pide `POST /api/devices/link-codes` y muestra el código en un panel en la página (no en un diálogo) con la dirección del servidor (`location.origin`, porque el Host sirve la PWA y la API, Q30) y una cuenta atrás. La cuenta atrás se mide contra la cabecera `Date` de la respuesta, para que un reloj local desfasado no la acorte **(decisión local)**. Al caducar, el código desaparece y se ofrece «Generar otro código».
+    - Si hay Dispositivos en `relink_required`, «Vincular dispositivo» pide antes confirmación con sus nombres y sugiere «Revincular»; se puede continuar con «Generar un código nuevo».
+    - «Revincular» solo en `relink_required` (Q34), con el aviso «Si sospechas un robo, revoca el Dispositivo en lugar de revincularlo» y «Revocar» al lado (Q65). El código de revinculación usa el mismo panel, con el nombre del Dispositivo en el título.
+    - «Renombrar» en la propia fila; «Revocar» pide confirmación y oculta el código de revinculación de ese Dispositivo si estaba a la vista.
+    - «Este equipo no llegó a conectarse» (0135, Q69, implementado) solo en los Dispositivos `active` y solo en la vista del propietario (no en `/admin/users/:id/devices`). Pide confirmación («Si su agente sí llegó a conectarse, dejará de funcionar hasta que lo revincules», botón «Pasar a pendiente de revincular») y llama a `POST /api/devices/{id}/force-relink` sin cuerpo; tras el `204` recarga la lista, anuncia ««nombre» está pendiente de revincular» y la fila muestra «Revincular». `409 device_not_active` («El Dispositivo ya no está activo») recarga la lista como los demás `409`.
+    - Un `404` o un `409` de una acción (`device_not_relink_required`, `device_already_revoked`, `device_not_active`…) muestran el mensaje y recargan la lista **(decisión local, igual que la regla general de §6 para los `409`)**.
+  - `/tokens`: lista propia con los revocados: nombre, tipo, solo el prefijo (`dc_ak_…_…`), acciones, número de Nodos, fechas y estado (Vigente, Caducado, Revocado). Solo un Token vigente ofrece «Revocar», con confirmación.
+    - Formulario: nombre (1 a 100), tipo (API key o Token de IA), acciones del catálogo sin `share`, `admin` ni `token.issue` (no aparecen en el formulario), identificadores de Nodo (uno por línea; el selector de Nodos llega con el explorador) y fecha de caducidad obligatoria, a 30 días por defecto y como mucho a 365.
+    - El máximo de 365 días es el valor por defecto de `ApiTokenMaxLifetime`: el servidor no lo publica, así que si está configurado más bajo se muestra su `expiration_too_long` **(decisión local)**. `expiresAt` = ahora + los días completos hasta la fecha elegida.
+    - El secreto va de la respuesta al diálogo de un solo uso de `shared/ui/app-dialogs.ts` (botón «Copiar el token», aviso «No se volverá a mostrar») y no se guarda en el estado ni en el almacenamiento del navegador.
+  - `/admin/users/:id/devices` y `/admin/users/:id/tokens`: se llega desde la ficha del usuario («Ver sus Dispositivos», «Ver sus Tokens»). Solo listan y revocan: el código de vinculación solo se emite al dueño. Un `user` que navega ahí vuelve al inicio con el aviso de permiso denegado (el *guard* de `/admin`).
 - **Compartir** (0162): diálogo con las ACEs propias del Nodo y las heredadas (con su Nodo de origen si es legible), plantillas Lector, Editor y Gestor traducidas, edición fina de `allow` y `deny`, selector de usuarios y grupos (`GET /api/directory/principals`, desde 1 carácter, espera de 300 ms), interruptor «sin herencia» y pestaña «¿Por qué?» con la explicación de permisos de un principal (`GET /api/nodes/{id}/permissions`). Mensajes para `share_exceeds_own_permissions`, `ace_affects_self` y `acl_version_mismatch` (con `If-Match`).
 - **Espacios** (0163, 0164): listado de administración (los asignados al admin; todos para el superadmin) con uso, cuota, propietario y marca de propietario desactivado; alta, renombrado, cuota, cambio de propietario (`cannot_take_ownership`, `owner_change_requires_superadmin`), eliminación con el nombre escrito, reasignación de los Espacios de un usuario desactivado; política de versionado y `TrashDays` del Espacio y override por carpeta con la confirmación de endurecimiento (`affectedVersions`).
 - **Cuotas** (0165): cuotas por Espacio y por usuario con uso, reservado (`reservedBytes`) y porcentaje; para el superadmin, la sección «Ejecuciones que retienen cuota» por Espacio o por usuario ([backup.md §14.1](backup.md#141-ejecuciones-activas-con-reserva-de-cuota-q84)) con «Cancelar Ejecución» (confirmación que recuerda que el agente puede abrir otra y enlaza a ajustar la cuota o revocar el Dispositivo).
@@ -258,7 +301,26 @@ Cada issue de pantalla incluye sus escenarios de error y de permiso denegado en 
 | *Clickjacking* | CSP `frame-ancestors 'none'` en la PWA |
 | Abuso de la cola de subidas | Límites del servidor por usuario ([ingest.md §12](ingest.md#12-subida-interactiva-desde-la-pwa-e5)); concurrencia limitada en el cliente |
 
-**CSP de la PWA** (la sirve el Host, 0035; E5 la fija en 0152) **(decisión local; `style-src` corregido en la revisión del PR #12, N14)**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types angular angular#bundler`. `'unsafe-inline'` vale **solo para estilos**: Angular y el CDK (`Overlay`, posiciones de menús y diálogos, listas virtuales) ponen estilos en línea en los elementos, y un estilo no ejecuta código. Los **scripts** siguen estrictos: `script-src 'self'` sin `'unsafe-inline'` ni `'unsafe-eval'`, con Trusted Types; el build no inserta scripts en línea (sin el `onload` de `inlineCritical`, o con *nonce* si se activa).
+**CSP de la PWA** (la sirve el Host, 0035; E5 la fija en 0152) **(decisión local; `style-src` corregido en la revisión del PR #12, N14)**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types angular angular#bundler devicecloud-sw`. `'unsafe-inline'` vale **solo para estilos**: Angular y el CDK (`Overlay`, posiciones de menús y diálogos, listas virtuales) ponen estilos en línea en los elementos, y un estilo no ejecuta código. Los **scripts** siguen estrictos: `script-src 'self'` sin `'unsafe-inline'` ni `'unsafe-eval'`, con Trusted Types; el build no inserta scripts en línea (sin el `onload` de `inlineCritical`, o con *nonce* si se activa).
+
+> **Decisión del usuario, 2026-12-01** (implementada en 0035). La CSP original tenía `base-uri 'none'`, y eso hacía que el navegador ignorase `<base href="/">`: en una ruta anidada como `/auth/callback`, los scripts se pedían en `/auth/…` y llegaba `index.html` en su lugar. Además, con `require-trusted-types-for 'script'`, el registro del *service worker* falla si solo existen las políticas `angular` y `angular#bundler` (NG05604). Se resuelve así:
+> - `base-uri 'self'`.
+> - Una política de Trusted Types propia, `devicecloud-sw` (`src/app/core/service-worker-script.ts`). Solo crea el `TrustedScriptURL` de `ngsw-worker.js` y rechaza cualquier otra URL; ese valor es el que recibe `provideServiceWorker`.
+> - El resto de la CSP no cambia.
+>
+> **Cómo debe servirla el Host:**
+> - La cabecera `Content-Security-Policy` va en `index.html`, también cuando `index.html` es el *fallback* de una ruta de la SPA (`/login`, `/auth/callback`, `/account`…).
+> - Puede ir también en el resto de ficheros estáticos de la PWA.
+> - Las respuestas de `/api`, `/connect`, `/uploads` y `/.well-known` no son *fallback* de la SPA: conservan sus propias cabeceras.
+> - La suite E2E comprueba esa cabecera (`tests/E2E/specs/csp.spec.ts`) contra el Host.
+>
+> **Implementado en el Host (0035, parte de servidor):**
+> - La imagen del servidor compila la PWA (etapa de build con Node 22) y copia `dist/devicecloud-pwa/browser` a `/app/pwa`, de solo lectura para el usuario `app`. El ajuste `Pwa:RootPath` (`Pwa__RootPath=/app/pwa` en la imagen) indica al Host dónde está.
+> - Sin `Pwa:RootPath`, el Host arranca sin servir la PWA (desarrollo y tests de integración que no la compilan). Con `Pwa:RootPath` y sin `index.html` en esa ruta, el Host **no arranca**.
+> - Solo los GET y HEAD que no casan con ningún *endpoint* llegan a la PWA. Nunca caen al *fallback*: `/api`, `/connect`, `/uploads`, `/.well-known`, `/health` y `/metrics`.
+> - Todos los ficheros de la PWA llevan la CSP y `X-Content-Type-Options: nosniff`; `index.html` lleva además `Cache-Control: no-cache`.
+> - `ngsw.json`, `ngsw-worker.js`, `safety-worker.js` y `worker-basic.min.js` llevan `Cache-Control: no-cache` y responden 404 si faltan (sin *fallback*).
+> - Caddy (perfil `proxy`) reenvía la CSP del Host sin cambiarla (`deploy/verify-compose.sh proxy`).
 
 ## 13. Dependencias abiertas
 

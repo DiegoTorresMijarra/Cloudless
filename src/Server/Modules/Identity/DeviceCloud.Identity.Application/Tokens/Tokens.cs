@@ -1,0 +1,157 @@
+using System.Diagnostics.Metrics;
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Identity.Application.Invitations;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Settings;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Identity.Domain;
+using DeviceCloud.Identity.Domain.Errors;
+
+namespace DeviceCloud.Identity.Application.Tokens;
+
+/// <param name="Kind"><c>api_key</c> or <c>ai</c>.</param>
+public sealed record IssueTokenCommand(Guid ActorUserId, string? Name, string? Kind, IReadOnlyList<string>? ScopeNodeIds,
+    IReadOnlyList<string>? ScopeActions, DateTimeOffset? ExpiresAt, string? SourceAddress);
+
+/// <summary>The issued Token. <see cref="Secret"/> is the complete token and exists only in this result.</summary>
+public sealed record IssuedToken(Guid Id, string Name, string Kind, string Prefix, string Secret, IReadOnlyList<Guid> ScopeNodeIds,
+    IReadOnlyList<string> ScopeActions, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
+
+public sealed record IssueTokenResult(IssuedToken? Token, string? ErrorCode)
+{
+    public bool Succeeded => ErrorCode is null;
+}
+
+/// <summary>
+/// Use case <c>IssueToken</c> (identity.md 6.7). Only an Active user issues, and the owner is always that user. The Nodes are checked only
+/// for being well formed and not empty (existence is E2 and <c>token.issue</c> per Node is E3). The complete secret is returned once and
+/// reaches neither the store nor the audit.
+/// </summary>
+public sealed class IssueToken(IUserRepository users, ITokenStore tokens, ISecretGenerator secrets, IIdentitySettings settings, IAuditLog audit, TimeProvider clock)
+{
+    private const string Operation = "token.issue";
+
+    public async Task<IssueTokenResult> ExecuteAsync(IssueTokenCommand command, CancellationToken ct)
+    {
+        var actor = await users.GetAsync(new UserId(command.ActorUserId), ct);
+        if (actor is not { Status: UserStatus.Active })
+        {
+            await AccessDenied.RecordAsync(audit, clock, command.ActorUserId, IdentityErrorCodes.InsufficientRole, Operation, null, command.SourceAddress, ct);
+            return new IssueTokenResult(null, IdentityErrorCodes.InsufficientRole);
+        }
+
+        if (!TryParseKind(command.Kind, out var kind))
+            return new IssueTokenResult(null, IdentityErrorCodes.InvalidTokenKind);
+        if (!TryParseNodes(command.ScopeNodeIds, out var nodes))
+            return new IssueTokenResult(null, IdentityErrorCodes.InvalidScope);
+
+        var now = clock.GetUtcNow();
+        var generated = secrets.NewToken(kind);
+        Token token;
+        try
+        {
+            token = Token.Issue(TokenId.New(), actor.Id, kind, command.Name ?? "", generated.Prefix, generated.Hash,
+                Domain.TokenScope.Create(nodes, command.ScopeActions ?? []), now, command.ExpiresAt, settings.Current.ApiTokenMaxLifetime);
+        }
+        catch (IdentityDomainException e)
+        {
+            return new IssueTokenResult(null, e.Code);
+        }
+
+        await tokens.AddAsync(token, ct);
+        await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.TokenIssued, AuditOutcome.Succeeded,
+            null, token.Id.Value, new Dictionary<string, string>
+            {
+                ["kind"] = KindName(kind),
+                ["prefix"] = token.Prefix.Value,
+                ["actions"] = string.Join(',', token.Scope.ScopeActions.Select(a => a.Value)),
+                ["expiresAt"] = token.ExpiresAt.ToString("O"),
+            }, command.SourceAddress), ct);
+
+        return new IssueTokenResult(new IssuedToken(token.Id.Value, token.Name, KindName(kind), token.Prefix.Value, generated.Secret,
+            token.Scope.ScopeNodeIds, [.. token.Scope.ScopeActions.Select(a => a.Value)], token.CreatedAt, token.ExpiresAt), null);
+    }
+
+    internal static string KindName(TokenKind kind) => kind == TokenKind.Ai ? "ai" : "api_key";
+
+    private static bool TryParseKind(string? value, out TokenKind kind)
+    {
+        kind = default;
+        switch (value)
+        {
+            case "api_key": kind = TokenKind.ApiKey; return true;
+            case "ai": kind = TokenKind.Ai; return true;
+            default: return false;
+        }
+    }
+
+    private static bool TryParseNodes(IReadOnlyList<string>? values, out List<Guid> nodes)
+    {
+        nodes = [];
+        if (values is not { Count: > 0 }) return false;
+        foreach (var value in values)
+        {
+            if (!Guid.TryParse(value, out var id) || id == Guid.Empty) return false;
+            nodes.Add(id);
+        }
+        return true;
+    }
+}
+
+/// <summary>What the inbound adapters may ask about a bearer without touching the domain.</summary>
+public static class TokenBearer
+{
+    /// <summary>Whether a bearer looks like an opaque Token (<c>dc_ak_</c> or <c>dc_ai_</c>); it does not say that it is valid.</summary>
+    public static bool HasTokenMarker(string? bearer) => TokenFormat.HasTokenMarker(bearer);
+}
+
+/// <summary>
+/// Use case <c>ValidateToken</c> (identity.md 6.7): the principal of a bearer that is a Token, or <c>null</c> for <c>invalid_token</c> (unknown,
+/// tampered, expired, revoked or owner not Active). The hash is compared in constant time. Rejections are counted in the metric
+/// <c>identity.token.rejected</c> and not audited (local decision: a scanner would flood the table).
+/// </summary>
+public sealed class ValidateToken(ITokenStore tokens, IUserRepository users, ISecretGenerator secrets, TimeProvider clock)
+{
+    public const string MeterName = "DeviceCloud.Identity";
+    public const string RejectedCounterName = "identity.token.rejected";
+
+    private static readonly Meter Meter = new(MeterName);
+    private static readonly Counter<long> Rejected = Meter.CreateCounter<long>(RejectedCounterName, description: "Opaque Token bearers that did not validate, by reason.");
+
+    public async Task<CurrentPrincipal?> ExecuteAsync(string? bearer, CancellationToken ct)
+    {
+        if (!TokenFormat.TryParse(bearer, out var kind, out var prefix)) return Reject("malformed");
+
+        var token = await tokens.FindByPrefixAsync(prefix, ct);
+        // An unknown prefix and a wrong secret look the same to the caller; the hash is compared in constant time.
+        if (token is null || token.Kind != kind || token.SecretHash != secrets.HashToken(bearer!)) return Reject(token is null ? "unknown" : "mismatch");
+
+        var now = clock.GetUtcNow();
+        if (token.IsRevoked) return Reject("revoked");
+        if (token.IsExpired(now)) return Reject("expired");
+
+        var owner = await users.GetAsync(token.OwnerUserId, ct);
+        if (owner is not { Status: UserStatus.Active }) return Reject("owner_not_active");
+
+        if (token.TouchLastUsed(now))
+        {
+            try
+            {
+                await tokens.UpdateAsync(token, ct);
+            }
+            catch (IdentityConcurrencyException)
+            {
+                // LastUsedAt is best effort: another request touched or revoked the Token meanwhile. A revocation is seen by the next request.
+            }
+        }
+
+        return new CurrentPrincipal(PrincipalType.Token, token.Id.Value, owner.Id.Value, UserManagementSupport.ToContracts(owner.Role),
+            new Contracts.TokenScope(token.Scope.ScopeNodeIds, [.. token.Scope.ScopeActions.Select(a => a.Value)]), null, null);
+    }
+
+    private static CurrentPrincipal? Reject(string reason)
+    {
+        Rejected.Add(1, new KeyValuePair<string, object?>("reason", reason));
+        return null;
+    }
+}

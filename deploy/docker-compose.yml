@@ -1,6 +1,7 @@
 # Device Cloud - server stack (devicecloud-server + postgres + blobstore) and infrastructure for spikes.
 #
 #   cp .env.example .env
+#   ./init-secrets.sh                                            # once: certificate of the Data Protection ring
 #   docker compose --profile rustfs up -d --wait                 # server + PostgreSQL + RustFS
 #   docker compose --profile seaweedfs up -d --wait              # server + PostgreSQL + SeaweedFS
 #   docker compose --profile rustfs --profile proxy up -d --wait # + Caddy with TLS (Internet mode, ADR-0018)
@@ -11,6 +12,8 @@
 # Activating both makes `docker compose up` fail with "port is already allocated" (`config` still renders both).
 # The proxy profile gives Caddy a fixed IP in the internal network; that IP is what the server trusts in
 # Network__ForwardedHeaders__KnownProxies (see .env.example and README.md).
+# The server does not start without the certificate of the Data Protection ring (ADR-0046): init-secrets.sh generates
+# secrets/dataprotection.pfx once and compose mounts it as the secret dataprotection_cert (README, «Certificado del anillo»).
 
 name: devicecloud
 
@@ -35,7 +38,8 @@ services:
 
   blobstore-seaweedfs:
     profiles: ["seaweedfs"]
-    image: chrislusf/seaweedfs:latest   # pin the tag once spike S1 decides (ADR-0005)
+    # Digest pinned by user decision (2026-12-01; :latest broke the contract suite); spike 0002 (ADR-0005) will review it.
+    image: chrislusf/seaweedfs@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
     restart: unless-stopped
     command: ["server", "-dir=/data", "-s3", "-s3.port=9000", "-ip.bind=0.0.0.0"]
     environment:
@@ -51,7 +55,8 @@ services:
 
   blobstore-rustfs:
     profiles: ["rustfs"]
-    image: rustfs/rustfs:latest         # pin the tag once spike S1 decides (ADR-0005)
+    # Digest pinned by user decision (2026-12-01); spike 0002 (ADR-0005) will review it.
+    image: rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
     restart: unless-stopped
     environment:
       RUSTFS_ACCESS_KEY: ${BLOBSTORE_ACCESS_KEY:?set BLOBSTORE_ACCESS_KEY in deploy/.env}
@@ -85,6 +90,8 @@ services:
       BlobStore__S3__SecretKey: ${BLOBSTORE_SECRET_KEY:?set BLOBSTORE_SECRET_KEY in deploy/.env}
       Upload__StagingPath: ${UPLOAD_STAGING_PATH:-/var/lib/devicecloud/staging}
       Storage__DataPath: /var/lib/devicecloud/data
+      # Identity (issue 0019): absolute public URL of the installation; the first entry is the canonical one (ADR-0018).
+      Identity__PublicUrls__0: ${PUBLIC_URL:-http://localhost:8080}
       Network__ForwardedHeaders__Enabled: ${NETWORK_FORWARDED_HEADERS_ENABLED:-false}
       Network__ForwardedHeaders__KnownProxies__0: ${PROXY_IP:-172.28.0.10}
       Observability__Otlp__Enabled: ${OBSERVABILITY_OTLP_ENABLED:-false}
@@ -92,6 +99,13 @@ services:
       Observability__Otlp__Protocol: ${OBSERVABILITY_OTLP_PROTOCOL:-Grpc}
       Observability__Metrics__Prometheus__Enabled: ${OBSERVABILITY_PROMETHEUS_ENABLED:-false}
       Observability__Metrics__Prometheus__Port: ${OBSERVABILITY_PROMETHEUS_PORT:-9464}
+      # Certificate that encrypts the Data Protection ring (ADR-0046, issue 0448), mounted read-only from the secret below.
+      DataProtection__CertificatePath: /run/secrets/dataprotection_cert
+      # Rotation (README, «Certificado del anillo»): keep the previous certificate mounted so the old keys still open.
+      # DataProtection__PreviousCertificatePaths__0: /run/secrets/dataprotection_cert_previous_1
+    secrets:
+      - dataprotection_cert
+      # - dataprotection_cert_previous_1
     ports:
       # Bound to loopback by default. LAN mode: SERVER_BIND=0.0.0.0. With the proxy profile keep 127.0.0.1 so the
       # server is only reachable through Caddy (ADR-0018). The /metrics port is never published (see README).
@@ -147,6 +161,14 @@ services:
     networks:
       default:
         ipv4_address: ${PROXY_IP:-172.28.0.10}
+
+secrets:
+  # Generated once by init-secrets.sh, never by the server (ADR-0046). DATAPROTECTION_CERT_FILE only exists so the tests
+  # can point to a throwaway certificate; installations keep the default.
+  dataprotection_cert:
+    file: ${DATAPROTECTION_CERT_FILE:-./secrets/dataprotection.pfx}
+  # dataprotection_cert_previous_1:
+  #   file: ./secrets/dataprotection-previous-1.pfx
 
 networks:
   default:

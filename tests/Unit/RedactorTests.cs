@@ -20,6 +20,13 @@ public class RedactorTests
     public void Secrets_with_known_prefix_are_redacted(string input, string expected) =>
         Assert.Equal(expected, Redactor.RedactText(input));
 
+    [Theory]
+    [InlineData("link_code=ABCD-2345&device_name=x", "link_code=[REDACTED]&device_name=x")]
+    [InlineData("{\n  \"link_code\": \"G5C23H8G\",\n  \"platform\": \"linux\"\n}", "{\n  \"link_code\": \"[REDACTED]\",\n  \"platform\": \"linux\"\n}")]
+    [InlineData("no link here", "no link here")]
+    public void The_link_code_value_is_redacted_by_its_name(string input, string expected) =>
+        Assert.Equal(expected, Redactor.RedactText(input));
+
     [Fact]
     public void Prefix_list_is_a_public_constant_list() =>
         Assert.Equal(["dc_ak_", "dc_ai_", "dc_rp_", "dc_cs_"], Redactor.SecretPrefixes);

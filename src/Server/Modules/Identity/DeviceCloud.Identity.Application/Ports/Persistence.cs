@@ -1,0 +1,162 @@
+using DeviceCloud.Identity.Domain;
+
+namespace DeviceCloud.Identity.Application.Ports;
+
+/// <summary>
+/// Optimistic concurrency failure: the aggregate was changed by someone else since it was read
+/// (<c>RowVersion</c>, PostgreSQL <c>xmin</c>). The caller decides whether to reload and retry.
+/// </summary>
+public sealed class IdentityConcurrencyException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>Filter for <see cref="IUserRepository.ListAsync"/>. Results are ordered by user name.</summary>
+/// <param name="Search">Case-insensitive text contained in the user name or the display name.</param>
+public sealed record UserQuery(GlobalRole? Role = null, UserStatus? Status = null, int Skip = 0, int Take = 100, string? Search = null);
+
+/// <summary>Filter for <see cref="ITokenStore.ListAsync"/>. Results are ordered by creation, newest first.</summary>
+public sealed record TokenQuery(UserId? Owner = null, bool IncludeRevoked = false, int Skip = 0, int Take = 100);
+
+public interface IUserRepository
+{
+    Task<User?> GetAsync(UserId id, CancellationToken ct);
+    Task<User?> FindByUserNameAsync(NormalizedUserName name, CancellationToken ct);
+    Task<IReadOnlyList<User>> ListAsync(UserQuery query, CancellationToken ct);
+    Task<int> CountActiveByRoleAsync(GlobalRole role, CancellationToken ct);
+
+    /// <summary>Saves a new user; throws <c>IdentityDomainException(username_taken)</c> and saves nothing if the normalized name exists.</summary>
+    Task AddAsync(User user, CancellationToken ct);
+
+    /// <summary>Saves a new user together with its password credential in one transaction (same <c>username_taken</c> rule).</summary>
+    Task AddAsync(User user, UserCredential password, CancellationToken ct);
+
+    /// <summary>Optimistic concurrency by <c>RowVersion</c>; the user must have been read through this repository's scope. Throws <see cref="IdentityConcurrencyException"/>.</summary>
+    Task UpdateAsync(User user, CancellationToken ct);
+
+    Task<UserCredential?> GetPasswordCredentialAsync(UserId userId, CancellationToken ct);
+    Task SavePasswordCredentialAsync(UserCredential credential, CancellationToken ct);
+}
+
+/// <summary>What <see cref="IUserLockoutStore.RegisterFailedLoginAsync"/> did with a failure.</summary>
+public enum FailedLoginOutcome
+{
+    /// <summary>Counted, below the threshold.</summary>
+    Counted,
+
+    /// <summary>This failure reached <see cref="User.LockoutThreshold"/>: the user is locked and the counter is back to 0. Exactly one concurrent failure gets it.</summary>
+    LockedNow,
+
+    /// <summary>The user was already locked (or does not exist): nothing was counted.</summary>
+    NotCounted,
+}
+
+/// <summary>
+/// The lockout counter of a user as atomic single-row updates (identity.md 2.3, final review of E1): the read-modify-write of
+/// <see cref="IUserRepository.UpdateAsync"/> lost failures in a race. The rule is the one of <see cref="User.RegisterFailedLogin"/>.
+/// None of these methods throws <see cref="IdentityConcurrencyException"/>; a user tracked by the same scope is refreshed afterwards.
+/// </summary>
+public interface IUserLockoutStore
+{
+    /// <summary>
+    /// <c>UPDATE … SET FailedLoginCount = FailedLoginCount + 1 … RETURNING</c>: counts the failure unless the user is locked at
+    /// <paramref name="now"/>; the failure that reaches the threshold sets <c>LockoutEndsAt = now + lockoutDuration</c> and the counter to 0.
+    /// </summary>
+    Task<FailedLoginOutcome> RegisterFailedLoginAsync(UserId id, DateTimeOffset now, TimeSpan lockoutDuration, CancellationToken ct);
+
+    /// <summary>
+    /// A correct password: resets the counter and an expired lockout, conditional on the user being Active and not locked at
+    /// <paramref name="now"/>. <c>false</c> if a concurrent request locked (or deactivated) the user first: the login must be refused.
+    /// </summary>
+    Task<bool> TryRegisterSuccessfulLoginAsync(UserId id, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Ends the lockout and resets the counter in one update, whatever else changed concurrently.</summary>
+    Task UnlockAsync(UserId id, CancellationToken ct);
+}
+
+/// <summary>What <see cref="IUserDeactivationStore.SaveDeactivationAsync"/> revoked, to publish one event per credential after the commit.</summary>
+public sealed record UserDeactivationOutcome(IReadOnlyList<DeviceId> RevokedDevices, IReadOnlyList<TokenId> RevokedTokens);
+
+/// <summary>The deactivation of a user as one transaction of the module (identity.md 6.9, issue 0033).</summary>
+public interface IUserDeactivationStore
+{
+    /// <summary>
+    /// In one transaction: saves the already <see cref="User.Deactivate"/>d user (optimistic concurrency, like
+    /// <see cref="IUserRepository.UpdateAsync"/>), revokes every Device and Token of theirs that is not revoked yet (at
+    /// <c>DeactivatedAt</c>, by <c>DeactivatedByUserId</c>) and invalidates their valid Invitations and Device link codes. Throws
+    /// <see cref="IdentityConcurrencyException"/> and changes nothing if the user changed since it was read. Sessions are not touched:
+    /// they belong to the authorization server.
+    /// </summary>
+    Task<UserDeactivationOutcome> SaveDeactivationAsync(User deactivated, CancellationToken ct);
+}
+
+public interface IInstallationRepository
+{
+    Task<bool> IsCompletedAsync(CancellationToken ct);
+
+    /// <summary>Inserts the single Installation row and the superadmin in one transaction; false if another request won the race.</summary>
+    Task<bool> TryCompleteAsync(User superadmin, UserCredential password, CancellationToken ct);
+}
+
+public interface IInvitationRepository
+{
+    /// <summary>The invitation with that hash that is not consumed, not invalidated and not expired (uses the clock).</summary>
+    Task<Invitation?> FindActiveByTokenHashAsync(SecretHash hash, CancellationToken ct);
+
+    /// <summary>Invalidates the current invitation of the same user and purpose and inserts the new one, atomically.</summary>
+    Task AddAsync(Invitation invitation, CancellationToken ct);
+
+    /// <summary>Atomic: <c>UPDATE … WHERE ConsumedAt IS NULL …</c>; true only for the caller that consumed it.</summary>
+    Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, CancellationToken ct);
+}
+
+public interface IDeviceRepository
+{
+    Task<Device?> GetAsync(DeviceId id, CancellationToken ct);
+    Task<IReadOnlyList<Device>> ListByUserAsync(UserId userId, bool includeRevoked, CancellationToken ct);
+    Task AddAsync(Device device, CancellationToken ct);
+    Task UpdateAsync(Device device, CancellationToken ct);
+
+    /// <summary>
+    /// Atomic: sets <c>CredentialId</c> only if the Device has none and is not revoked (<c>UPDATE … WHERE CredentialId IS NULL AND
+    /// RevokedAt IS NULL</c>); true only for the caller that set it.
+    /// </summary>
+    Task<bool> TrySetCredentialAsync(DeviceId id, SessionId session, CancellationToken ct);
+
+    /// <summary>
+    /// Atomic relink: same condition as <see cref="TrySetCredentialAsync"/> and also sets <c>RelinkedAt</c> (Q34, Q64). True only for the
+    /// caller that set it.
+    /// </summary>
+    Task<bool> TryRelinkAsync(DeviceId id, SessionId session, DateTimeOffset at, CancellationToken ct);
+
+    /// <summary>
+    /// Atomic: <c>UPDATE … SET CredentialId = NULL WHERE Id = @id AND CredentialId = @session AND RevokedAt IS NULL</c> (Q64). True if the
+    /// Device moved to RelinkRequired; false if that Session was not its current credential.
+    /// </summary>
+    Task<bool> TryClearCredentialAsync(DeviceId id, SessionId session, CancellationToken ct);
+
+    /// <summary>Atomic: sets <c>LastSeenAt</c> only if it is empty or older than <see cref="Device.LastSeenResolution"/>. True if it changed.</summary>
+    Task<bool> TryTouchLastSeenAsync(DeviceId id, DateTimeOffset at, CancellationToken ct);
+}
+
+public interface IDeviceLinkCodeRepository
+{
+    /// <summary>Invalidates the user's current code (if any) and inserts the new one, atomically.</summary>
+    Task AddAsync(DeviceLinkCode code, CancellationToken ct);
+
+    /// <summary>Read without consuming; null if not valid at <paramref name="at"/>.</summary>
+    Task<DeviceLinkCode?> FindActiveAsync(SecretHash hash, DateTimeOffset at, CancellationToken ct);
+
+    /// <summary>Atomic: marks the code redeemed only if it is valid; null otherwise (including the loser of a race).</summary>
+    Task<DeviceLinkCode?> TryRedeemAsync(SecretHash hash, DateTimeOffset at, DeviceId deviceId, CancellationToken ct);
+
+    /// <summary>Invalidates the valid code whose <c>TargetDeviceId</c> is that device (on revocation, Q34).</summary>
+    Task InvalidateActiveForDeviceAsync(DeviceId deviceId, DateTimeOffset at, CancellationToken ct);
+}
+
+public interface ITokenStore
+{
+    Task AddAsync(Token token, CancellationToken ct);
+    Task<Token?> FindByPrefixAsync(TokenPrefix prefix, CancellationToken ct);
+    Task<Token?> FindByIdAsync(TokenId id, CancellationToken ct);
+    Task<IReadOnlyList<Token>> ListAsync(TokenQuery query, CancellationToken ct);
+    Task UpdateAsync(Token token, CancellationToken ct);
+    Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct);
+}

@@ -5,3 +5,5 @@
 docs/
 issues/
 spikes/
+**/.angular/
+src/Web/devicecloud-pwa/dist/

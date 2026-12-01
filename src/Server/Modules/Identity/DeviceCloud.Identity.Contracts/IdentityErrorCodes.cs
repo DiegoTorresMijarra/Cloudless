@@ -1,0 +1,53 @@
+namespace DeviceCloud.Identity.Contracts;
+
+/// <summary>
+/// Stable error codes of the Identity module (docs/modules/identity.md section 5), the catalog that the adapters and the other
+/// modules see. The domain raises a subset of them through <c>DomainErrorCodes</c>; a unit test keeps both in step.
+/// </summary>
+public static class IdentityErrorCodes
+{
+    public const string InvalidUserName = "invalid_username";
+    public const string InvalidDisplayName = "invalid_display_name";
+    public const string RoleNotAssignable = "role_not_assignable";
+    public const string UserNotManageable = "user_not_manageable";
+    public const string InvalidRole = "invalid_role";
+    public const string InsufficientRole = "insufficient_role";
+    public const string UserNotFound = "user_not_found";
+    public const string UserNotPending = "user_not_pending";
+    public const string UserNotActive = "user_not_active";
+    public const string UserNotDeactivated = "user_not_deactivated";
+    public const string LastSuperadmin = "last_superadmin";
+    public const string CannotChangeOwnRole = "cannot_change_own_role";
+    public const string CannotDeactivateSelf = "cannot_deactivate_self";
+    public const string InvitationInvalid = "invitation_invalid";
+    public const string InvalidGrant = "invalid_grant";
+    public const string InvalidDeviceName = "invalid_device_name";
+    public const string DeviceNotFound = "device_not_found";
+    public const string DeviceNotActive = "device_not_active";
+    public const string DeviceAlreadyRevoked = "device_already_revoked";
+    public const string DeviceNotRelinkRequired = "device_not_relink_required";
+    public const string ForbiddenScopeAction = "forbidden_scope_action";
+    public const string InvalidScope = "invalid_scope";
+    public const string ExpirationRequired = "expiration_required";
+    public const string ExpirationTooLong = "expiration_too_long";
+    public const string InvalidTokenName = "invalid_token_name";
+    public const string InvalidTokenKind = "invalid_token_kind";
+    public const string InvalidToken = "invalid_token";
+    public const string TokenNotFound = "token_not_found";
+    public const string TokenAlreadyRevoked = "token_already_revoked";
+    public const string InvalidRedirectUri = "invalid_redirect_uri";
+    public const string UsernameTaken = "username_taken";
+    public const string SetupAlreadyCompleted = "setup_already_completed";
+    public const string InstallationCodeInvalid = "installation_code_invalid";
+    public const string PasswordPolicyViolation = "password_policy_violation";
+    public const string InvalidCredentials = "invalid_credentials";
+    public const string InteractiveSessionRequired = "interactive_session_required";
+    public const string SessionKindNotAllowed = "session_kind_not_allowed";
+    public const string SessionNotFound = "session_not_found";
+    public const string InvalidStatus = "invalid_status";
+    public const string ConcurrentUpdate = "concurrent_update";
+    public const string InvalidCurrentPassword = "invalid_current_password";
+    public const string SessionRevocationFailed = "session_revocation_failed";
+    public const string UserNotSuperadmin = "user_not_superadmin";
+    public const string PublicUrlNotConfigured = "public_url_not_configured";
+}

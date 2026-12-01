@@ -20,12 +20,20 @@ public static partial class Redactor
     [GeneratedRegex(@"(?<route>/api/content/)[^/?#\s""']+", RegexOptions.CultureInvariant)]
     private static partial Regex ContentRouteRx();
 
-    /// <summary>Replaces prefixed secrets by <c>prefix[REDACTED]</c> and ticket values in <c>/api/content/{ticket}</c> by the route template.</summary>
+    /// <summary>
+    /// The Device link code (<c>link_code</c>, issue 0028) has no prefix, so it is recognised by its name: form
+    /// (<c>link_code=XXXX-XXXX</c>) and JSON (<c>"link_code": "XXXX-XXXX"</c>, how OpenIddict logs the token request).
+    /// </summary>
+    [GeneratedRegex(@"(?<name>link_code""?\s*[=:]\s*""?)[^""&\s,}]+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex LinkCodeRx();
+
+    /// <summary>Replaces prefixed secrets by <c>prefix[REDACTED]</c> the value of <c>link_code</c> and ticket values in <c>/api/content/{ticket}</c> by the route template.</summary>
     public static string? RedactText(string? text)
     {
         if (string.IsNullOrEmpty(text))
             return text;
         text = SecretRx.Replace(text, m => m.Groups["prefix"].Value + Marker);
+        text = LinkCodeRx().Replace(text, m => m.Groups["name"].Value + Marker);
         return ContentRouteRx().Replace(text, "${route}{ticket}");
     }
 

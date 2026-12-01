@@ -8,9 +8,17 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="CsCheck" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj" />
     <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc/DeviceCloud.Agent.Pc.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Audit/DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Audit/DeviceCloud.Audit.Domain/DeviceCloud.Audit.Domain.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Audit/DeviceCloud.Audit.Application/DeviceCloud.Audit.Application.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Identity/DeviceCloud.Identity.Domain/DeviceCloud.Identity.Domain.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Identity/DeviceCloud.Identity.Application/DeviceCloud.Identity.Application.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Identity/DeviceCloud.Identity.Infrastructure/DeviceCloud.Identity.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

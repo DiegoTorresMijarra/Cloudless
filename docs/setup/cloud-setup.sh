@@ -24,11 +24,12 @@ npm install -g @angular/cli >/dev/null
 ng version --skip-confirmation >/dev/null 2>&1 || true
 
 # --- Imágenes Docker para Testcontainers y los spikes (no bloqueante) ---
-# Fijar etiquetas concretas cuando el spike S1 decida versiones.
+# Motores S3 fijados por digest (decisión del usuario, 2026-12-01); el spike 0002 los revisará.
+# Deben coincidir con deploy/docker-compose.yml y tests/Contracts/Engines/S3EngineContainer.cs.
 IMAGES=(
   "postgres:17-alpine"
-  "chrislusf/seaweedfs:latest"
-  "rustfs/rustfs:latest"
+  "chrislusf/seaweedfs@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9"
+  "rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a"
 )
 if ! docker info >/dev/null 2>&1; then
   (dockerd >/tmp/dockerd.log 2>&1 &) || true

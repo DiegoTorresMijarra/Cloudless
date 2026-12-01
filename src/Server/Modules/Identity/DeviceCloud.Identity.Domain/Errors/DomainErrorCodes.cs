@@ -1,0 +1,41 @@
+namespace DeviceCloud.Identity.Domain.Errors;
+
+/// <summary>
+/// The error codes that the domain raises itself. The domain does not see <c>Identity.Contracts</c> (ADR-0002), so it keeps its own
+/// copy of these values; the full catalog is <c>DeviceCloud.Identity.Contracts.DomainErrorCodes</c> and a unit test checks that every
+/// code here has the same value there.
+/// </summary>
+public static class DomainErrorCodes
+{
+    public const string InvalidUserName = "invalid_username";
+    public const string InvalidDisplayName = "invalid_display_name";
+    public const string RoleNotAssignable = "role_not_assignable";
+    public const string UserNotManageable = "user_not_manageable";
+    public const string UserNotPending = "user_not_pending";
+    public const string UserNotActive = "user_not_active";
+    public const string UserNotDeactivated = "user_not_deactivated";
+    public const string LastSuperadmin = "last_superadmin";
+    public const string CannotChangeOwnRole = "cannot_change_own_role";
+    public const string CannotDeactivateSelf = "cannot_deactivate_self";
+    public const string InvitationInvalid = "invitation_invalid";
+    public const string InvalidGrant = "invalid_grant";
+    public const string InvalidDeviceName = "invalid_device_name";
+    public const string DeviceNotFound = "device_not_found";
+    public const string DeviceNotActive = "device_not_active";
+    public const string DeviceAlreadyRevoked = "device_already_revoked";
+    public const string DeviceNotRelinkRequired = "device_not_relink_required";
+    public const string ForbiddenScopeAction = "forbidden_scope_action";
+    public const string InvalidScope = "invalid_scope";
+    public const string ExpirationRequired = "expiration_required";
+    public const string ExpirationTooLong = "expiration_too_long";
+    public const string InvalidTokenName = "invalid_token_name";
+    public const string TokenAlreadyRevoked = "token_already_revoked";
+    public const string InvalidRedirectUri = "invalid_redirect_uri";
+}
+
+/// <summary>A violated domain rule, identified by one of <see cref="DomainErrorCodes"/>.</summary>
+public sealed class IdentityDomainException(string code, string? message = null)
+    : Exception(message ?? code)
+{
+    public string Code { get; } = code;
+}

@@ -18,9 +18,14 @@ export default defineConfig({
     // Artifacts only when a test fails.
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    // E2E_VIDEO=off where ffmpeg is not installed (it comes with "playwright install", not with a preinstalled Chromium).
+    video: process.env.E2E_VIDEO === 'off' ? 'off' : 'retain-on-failure',
     serviceWorkers: 'allow',
     launchOptions: executablePath ? { executablePath } : {},
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    // First start (issue 0035): creates the superadmin the other specs use, so it runs once and before them.
+    { name: 'setup', testMatch: /.*\.setup\.ts/, use: { ...devices['Desktop Chrome'] } },
+    { name: 'chromium', dependencies: ['setup'], use: { ...devices['Desktop Chrome'] } },
+  ],
 });

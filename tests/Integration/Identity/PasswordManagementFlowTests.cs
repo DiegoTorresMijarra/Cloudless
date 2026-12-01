@@ -174,6 +174,26 @@ public sealed class PasswordManagementFlowTests(IdentityDatabaseFixture fixture)
         Assert.Contains(await AuditAsync(host), a => a.Action == "identity.user.locked");
     }
 
+    // Revisión final de E1, hallazgo 1 (identity.md 2.3): los fallos de /api/me/password también se cuentan de forma atómica
+    [Fact]
+    public async Task Five_concurrent_wrong_current_passwords_lock_the_account_once_and_none_is_lost()
+    {
+        await using var host = await StartAsync();
+        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        var bearer = await LoginAsync(host, "lucia");
+
+        var attempts = await Task.WhenAll(Enumerable.Range(0, User.LockoutThreshold)
+            .Select(_ => ChangePasswordAsync(host, "no es esa contraseña", NewPassword, bearer)));
+
+        foreach (var attempt in attempts)
+            Assert.Equal((HttpStatusCode.BadRequest, "invalid_current_password"), (attempt.StatusCode, await CodeAsync(attempt)));
+        var user = await LoadAsync(host, lucia);
+        Assert.True(user.IsLockedOut(DateTimeOffset.UtcNow), $"not locked: FailedLoginCount = {user.FailedLoginCount}");
+        Assert.Equal(0, user.FailedLoginCount);
+        Assert.Single(await AuditAsync(host), a => a.Action == "identity.user.locked");
+        Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(host, "lucia", Password));
+    }
+
     [Fact]
     public async Task A_new_password_that_breaks_the_policy_is_400_with_its_reasons()
     {

@@ -108,6 +108,7 @@ public static class IdentityModule
         services.AddScoped<RecoverAccess>();
 
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IUserLockoutStore, UserLockoutStore>();
         services.AddScoped<IInstallationRepository, InstallationRepository>();
         services.AddScoped<IInvitationRepository, InvitationRepository>();
         services.AddScoped<IDeviceRepository, DeviceRepository>();

@@ -288,6 +288,27 @@ public sealed class PasswordLoginFlowTests(IdentityDatabaseFixture fixture) : IC
         Assert.Equal("locked", (await AuditAsync(host)).Last(a => a.Action == "identity.login.failed").Data.GetProperty("reason").GetString());
     }
 
+    // Revisión final de E1, hallazgo 1 (identity.md 2.3): el contador se incrementa de forma atómica; una carrera nunca pierde un fallo
+    [Fact]
+    public async Task Five_concurrent_failures_lock_the_account_once_and_none_is_lost_to_a_concurrent_update()
+    {
+        await using var host = await StartAsync();
+        var userId = await SeedAsync(host, "diego");
+        var client = host.Client();
+
+        var attempts = await Task.WhenAll(Enumerable.Range(0, User.LockoutThreshold).Select(_ => LoginAsync(client, "diego", "incorrecta incorrecta")));
+
+        Assert.All(attempts, a => Assert.Equal(HttpStatusCode.Unauthorized, a.StatusCode));
+        var user = await ReadUserAsync(host, userId);
+        Assert.True(user.IsLockedOut(DateTimeOffset.UtcNow), $"not locked: FailedLoginCount = {user.FailedLoginCount}");
+        Assert.Equal(0, user.FailedLoginCount);
+        var audit = await AuditAsync(host);
+        Assert.Single(audit, a => a.Action == "identity.user.locked");
+        var reasons = audit.Where(a => a.Action == "identity.login.failed").Select(a => a.Data.GetProperty("reason").GetString()).ToList();
+        Assert.Equal(Enumerable.Repeat("bad_password", User.LockoutThreshold), reasons);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(client, "diego", Password)).StatusCode);
+    }
+
     // Escenario: usuario inexistente, pendiente o desactivado
     [Fact]
     public async Task Unknown_pending_and_deactivated_users_are_indistinguishable_from_a_wrong_password()

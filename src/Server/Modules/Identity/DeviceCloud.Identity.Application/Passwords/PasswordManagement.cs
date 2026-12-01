@@ -20,7 +20,7 @@ public sealed record ChangePasswordResult(string? ErrorCode, IReadOnlyList<strin
 /// revoked (Devices and Tokens are independent credentials and stay). If that revocation fails the password is already changed:
 /// the failure is audited and answered as <c>session_revocation_failed</c>.
 /// </summary>
-public sealed class ChangeOwnPassword(IUserRepository users, IPasswordPolicyValidator passwordPolicy, IPasswordHasher hasher, IIdentityProvider provider,
+public sealed class ChangeOwnPassword(IUserRepository users, IUserLockoutStore lockout, IPasswordPolicyValidator passwordPolicy, IPasswordHasher hasher, IIdentityProvider provider,
     IIdentitySettings settings, IAuditLog audit, TimeProvider clock)
 {
     public async Task<ChangePasswordResult> ExecuteAsync(Guid userId, Guid? currentSessionId, string? currentPassword, string? newPassword,
@@ -33,31 +33,24 @@ public sealed class ChangeOwnPassword(IUserRepository users, IPasswordPolicyVali
         if (user is not { Status: UserStatus.Active } || credential is null || user.IsLockedOut(now))
             return Failed(IdentityErrorCodes.InvalidCurrentPassword);
 
-        try
+        if (verification == PasswordVerification.Failed)
         {
-            if (verification == PasswordVerification.Failed)
-            {
-                var lockedNow = user.RegisterFailedLogin(now, settings.Current.LockoutDuration);
-                await users.UpdateAsync(user, ct);
-                if (lockedNow)
-                    await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.System, IdentityAuditActions.UserLocked, AuditOutcome.Succeeded,
-                        null, user.Id.Value, new Dictionary<string, string> { ["scope"] = "account" }, sourceAddress), ct);
-                return Failed(IdentityErrorCodes.InvalidCurrentPassword);
-            }
-
-            var outcome = passwordPolicy.Validate(newPassword, user.UserName.Value);
-            if (!outcome.IsValid)
-                return new ChangePasswordResult(IdentityErrorCodes.PasswordPolicyViolation, outcome.Reasons);
-
-            user.RegisterSuccessfulLogin();
-            await users.UpdateAsync(user, ct);
-            credential.ReplacePassword(hasher.Hash(outcome.Normalized!));
-            await users.SavePasswordCredentialAsync(credential, ct);
+            // Atomic, like a failed login (identity.md 2.3): a race never loses a failure and only the one that locks audits it.
+            if (await lockout.RegisterFailedLoginAsync(user.Id, now, settings.Current.LockoutDuration, ct) == FailedLoginOutcome.LockedNow)
+                await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.System, IdentityAuditActions.UserLocked, AuditOutcome.Succeeded,
+                    null, user.Id.Value, new Dictionary<string, string> { ["scope"] = "account" }, sourceAddress), ct);
+            return Failed(IdentityErrorCodes.InvalidCurrentPassword);
         }
-        catch (IdentityConcurrencyException)
-        {
-            return Failed(IdentityErrorCodes.ConcurrentUpdate);
-        }
+
+        var outcome = passwordPolicy.Validate(newPassword, user.UserName.Value);
+        if (!outcome.IsValid)
+            return new ChangePasswordResult(IdentityErrorCodes.PasswordPolicyViolation, outcome.Reasons);
+
+        // Conditional on the account not being locked now: a concurrent lockout wins and nothing changes.
+        if (!await lockout.TryRegisterSuccessfulLoginAsync(user.Id, now, ct))
+            return Failed(IdentityErrorCodes.InvalidCurrentPassword);
+        credential.ReplacePassword(hasher.Hash(outcome.Normalized!));
+        await users.SavePasswordCredentialAsync(credential, ct);
 
         var principal = AuditPrincipal.User(user.Id.Value);
         await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.PasswordChanged, AuditOutcome.Succeeded, null, user.Id.Value,
@@ -150,14 +143,7 @@ public sealed class UnlockUser(IUserRepository users, AccountUnlock unlock, IAud
             return new UserCommandResult(decision.DeniedCode);
         }
 
-        try
-        {
-            await unlock.ExecuteAsync(target, ct);
-        }
-        catch (IdentityConcurrencyException)
-        {
-            return new UserCommandResult(IdentityErrorCodes.ConcurrentUpdate);
-        }
+        await unlock.ExecuteAsync(target, ct); // atomic: never concurrent_update
 
         await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.User(actor.Id.Value), IdentityAuditActions.UserUnlocked,
             AuditOutcome.Succeeded, null, target.Id.Value, new Dictionary<string, string>(), sourceAddress), ct);

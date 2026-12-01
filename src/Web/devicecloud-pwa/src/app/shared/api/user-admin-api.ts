@@ -60,51 +60,56 @@ export interface PasswordResetLink {
   readonly expiresAt: string;
 }
 
+const BASE = '/api/admin/users';
+const userUrl = (id: string): string => `${BASE}/${encodeURIComponent(id)}`;
+
 /** User administration endpoints (identity.md section 10.4). The links they return are shown once and never kept. */
 @Injectable({ providedIn: 'root' })
 export class UserAdminApi {
   private readonly http = inject(HttpClient);
 
-  list(_filter: UserFilter = {}): Observable<UserSummary[]> {
-    return this.http.get<UserSummary[]>('/todo');
+  list(filter: UserFilter = {}): Observable<UserSummary[]> {
+    let params = new HttpParams();
+    if (filter.role) params = params.set('role', filter.role);
+    if (filter.status) params = params.set('status', filter.status);
+    const q = filter.q?.trim();
+    if (q) params = params.set('q', q);
+    return this.http.get<UserSummary[]>(BASE, { params });
   }
 
-  get(_id: string): Observable<UserDetail> {
-    return this.http.get<UserDetail>('/todo');
+  get(id: string): Observable<UserDetail> {
+    return this.http.get<UserDetail>(userUrl(id));
   }
 
-  create(_request: CreateUserRequest): Observable<CreateUserResponse> {
-    return this.http.get<CreateUserResponse>('/todo');
+  create(request: CreateUserRequest): Observable<CreateUserResponse> {
+    return this.http.post<CreateUserResponse>(BASE, request);
   }
 
-  reissueInvitation(_id: string): Observable<InvitationLink> {
-    return this.http.get<InvitationLink>('/todo');
+  reissueInvitation(id: string): Observable<InvitationLink> {
+    return this.http.post<InvitationLink>(`${userUrl(id)}/invitation`, null);
   }
 
-  updateProfile(_id: string, _displayName: string): Observable<void> {
-    return this.http.get<void>('/todo');
+  updateProfile(id: string, displayName: string): Observable<void> {
+    return this.http.patch<void>(userUrl(id), { displayName });
   }
 
-  changeRole(_id: string, _role: Role): Observable<void> {
-    return this.http.get<void>('/todo');
+  changeRole(id: string, role: Role): Observable<void> {
+    return this.http.put<void>(`${userUrl(id)}/role`, { role });
   }
 
-  issuePasswordReset(_id: string): Observable<PasswordResetLink> {
-    return this.http.get<PasswordResetLink>('/todo');
+  issuePasswordReset(id: string): Observable<PasswordResetLink> {
+    return this.http.post<PasswordResetLink>(`${userUrl(id)}/password-reset`, null);
   }
 
-  unlock(_id: string): Observable<void> {
-    return this.http.get<void>('/todo');
+  unlock(id: string): Observable<void> {
+    return this.http.post<void>(`${userUrl(id)}/unlock`, null);
   }
 
-  deactivate(_id: string): Observable<void> {
-    return this.http.get<void>('/todo');
+  deactivate(id: string): Observable<void> {
+    return this.http.post<void>(`${userUrl(id)}/deactivate`, null);
   }
 
-  reactivate(_id: string): Observable<void> {
-    return this.http.get<void>('/todo');
+  reactivate(id: string): Observable<void> {
+    return this.http.post<void>(`${userUrl(id)}/reactivate`, null);
   }
 }
-
-// Used by the implementation.
-void HttpParams;

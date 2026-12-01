@@ -35,18 +35,29 @@ export interface AllowedActions {
   readonly reactivate: boolean;
 }
 
-export function assignableRoles(_actor: Role): readonly Role[] {
+/** Roles the actor may give to a new account: a superadmin any, an admin only `user` (provisional rule Q19). */
+export function assignableRoles(actor: Role): readonly Role[] {
+  if (actor === 'superadmin') return ['user', 'admin', 'superadmin'];
+  if (actor === 'admin') return ['user'];
   return [];
 }
 
-export function allowedActions(_actor: Actor, _target: Target): AllowedActions {
+/**
+ * Actions shown on the detail of `target`. The server decides (identity.md section 10.4); this only hides what it would
+ * refuse: an admin manages only `user` accounts (Q19), nobody changes their own role or deactivates themselves, and the
+ * own password is changed from /account, not with a reset link.
+ */
+export function allowedActions(actor: Actor, target: Target): AllowedActions {
+  const self = actor.id === target.id;
+  const manageable = actor.role === 'superadmin' || (actor.role === 'admin' && target.role === 'user');
+  const manage = manageable && !self;
   return {
-    editProfile: false,
-    changeRole: false,
-    reissueInvitation: false,
-    resetPassword: false,
-    unlock: false,
-    deactivate: false,
-    reactivate: false,
+    editProfile: manageable || self,
+    changeRole: actor.role === 'superadmin' && !self,
+    reissueInvitation: manage && target.status === 'pendingactivation',
+    resetPassword: manage && target.status === 'active',
+    unlock: manage && target.locked,
+    deactivate: manage && target.status !== 'deactivated',
+    reactivate: manage && target.status === 'deactivated',
   };
 }

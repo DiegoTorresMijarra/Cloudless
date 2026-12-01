@@ -47,6 +47,21 @@ export const routes: Routes = [
         canActivate: [adminGuard],
         children: [
           { path: '', loadComponent: () => import('./features/admin/admin-page').then((m) => m.AdminPage) },
+          {
+            path: 'users',
+            title: 'Usuarios · Device Cloud',
+            loadComponent: () => import('./features/admin/users/users-page').then((m) => m.UsersPage),
+          },
+          {
+            path: 'users/new',
+            title: 'Nuevo usuario · Device Cloud',
+            loadComponent: () => import('./features/admin/users/user-create-page').then((m) => m.UserCreatePage),
+          },
+          {
+            path: 'users/:id',
+            title: 'Usuario · Device Cloud',
+            loadComponent: () => import('./features/admin/users/user-detail-page').then((m) => m.UserDetailPage),
+          },
           { path: '**', redirectTo: '' },
         ],
       },

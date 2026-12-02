@@ -51,7 +51,7 @@ internal static class StorageProblemResults
         "space_not_found" or "owner_not_found" or "node_not_found" or "user_not_found" or "version_not_found" => StatusCodes.Status404NotFound,
         "range_not_satisfiable" => StatusCodes.Status416RangeNotSatisfiable,
         "blob_missing" => StatusCodes.Status500InternalServerError,
-        "name_conflict" or "node_in_trash" or "cross_space_move_not_supported" or "root_node_immutable" or "confirmation_required" or "space_name_taken" or "owner_not_active" or "personal_space_owner_fixed" or "space_deleting" or "concurrent_update" => StatusCodes.Status409Conflict,
+        "name_conflict" or "node_in_trash" or "cross_space_move_not_supported" or "root_node_immutable" or "confirmation_required" or "space_name_taken" or "owner_not_active" or "personal_space_owner_fixed" or "space_deleting" or "concurrent_update" or "version_already_current" or "cannot_delete_current_version" => StatusCodes.Status409Conflict,
         "quota_exceeded" => StatusCodes.Status507InsufficientStorage,
         _ => StatusCodes.Status400BadRequest,
     };

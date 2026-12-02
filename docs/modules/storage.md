@@ -873,8 +873,8 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 | `GET /api/nodes/{id}/content` | `?versionId=`, cabecera `Range` | `200`/`206` con `ETag` = hash, `Content-Length`, `Content-Disposition` | `400 not_a_file`, `403`, `404 version_not_found`, `416 range_not_satisfiable`, `500 blob_missing` |
 | `GET /api/nodes/{id}/thumbnail` | `?size=s\|m&versionId=` | `200 image/webp` | `400 not_a_file`, `403`, `404 thumbnail_not_available` (`status`) |
 | `GET /api/nodes/{id}/versions` | - | `200 [{id, size, sourceMTime, uploadedAt, uploadedBy: {type, id, userId}, deviceId, isCurrent, restoredFromVersionId}]` | `400 not_a_file`, `403`, `404` |
-| `POST /api/nodes/{id}/versions/{versionId}/restore` | - | `201 {versionId}` | `403`, `404 version_not_found`, `409 version_already_current`, `409 node_in_trash`, `507 quota_exceeded` |
-| `DELETE /api/nodes/{id}/versions/{versionId}` | `{confirm: true}` | `204` | `403`, `404 version_not_found`, `409 cannot_delete_current_version`, `409 confirmation_required` |
+| `POST /api/nodes/{id}/versions/{versionId}/restore` | - | `201 {versionId}` | `400 not_a_file`, `403`, `404 node_not_found`, `404 version_not_found`, `409 version_already_current`, `409 node_in_trash`, `507 quota_exceeded` (con `scope`) |
+| `DELETE /api/nodes/{id}/versions/{versionId}` | `{confirm: true}` | `204` | `400 not_a_file`, `403`, `404 node_not_found`, `404 version_not_found`, `409 cannot_delete_current_version`, `409 confirmation_required`, `409 node_in_trash` |
 | `GET /api/nodes/{id}/versioning` | - | `200 {override?, effective, inheritedFromNodeId?}` | `400 not_a_folder`, `403`, `404` |
 | `PUT /api/nodes/{id}/versioning` | `{enabled, maxVersions?, maxAgeDays?, confirm?}` | `204` | `400 invalid_policy`, `400 not_a_folder`, `403`, `409 confirmation_required` |
 | `DELETE /api/nodes/{id}/versioning` | `{confirm?}` | `204` | `403`, `404`, `409 confirmation_required` |
@@ -923,6 +923,13 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 - `blob_missing`: el motor responde `BlobNotFoundException`; el caso de uso audita `storage.gc.blob_missing` (resultado `Failed`, con `hash` y `versionId`, principal = quien descargaba, no «Sistema»; se escribe con `CancellationToken.None` para que un cliente que corta no pierda la entrada) y lanza `BlobMissingException` (`500`, sin más detalle para el cliente); el adaptador registra el error con el hash, la Versión y el Nodo.
 - `ListVersions` devuelve una `FileVersion` por elemento con una sola consulta (sin N+1: el autor es `{type: user|device|token, id, userId}`, sin resolver nombres), de la más nueva a la más antigua por la clave de §2.4.
 
+
+**Decisiones locales de 0058 sobre §9.2, §2.4 y §6.4:**
+- `VersionManagement` (`RestoreAsync`, `DeleteAsync`) es el caso de uso de ambos endpoints. Orden: `node_not_found`, `not_a_file`, autorización (antes de cualquier bloqueo, una denegación no retiene locks y deja `storage.access.denied` con la acción denegada), `confirmation_required` (solo `DeleteVersion`), y dentro de la transacción: bloqueo del Nodo del `File` `FOR UPDATE`, `node_in_trash` si ya no está activo, Versión, Blob y contadores. `DeleteVersion` comprueba `delete` y después `history`, cada uno explícito; una Versión de otro Nodo o inexistente da el mismo `404 version_not_found`. Un cuerpo ausente cuenta como `confirm: false`.
+- La restauración **reutiliza** la lógica de `CommitVersion` (`VersionWriter`: bloqueo de Blobs, contadores con el delta neto de §2.6 y escritura de la Versión), no la duplica. Con el versionado desactivado la Versión restaurada reemplaza a la actual (se libera la actual, se publica `FileVersionPurged` con motivo `Replaced`). Un `507` lleva `scope` (`space` o `user`) y deja `storage.quota.exceeded` y el aviso del 100 %, igual que `CommitVersion`.
+- `SourceMTime` de la Versión restaurada es `ahora`, pero **nunca menor o igual** que el de la actual (`max(ahora, actual + 1 tick)`): con un reloj atrasado o una Versión con fecha futura, la restaurada seguiría siendo la mayor por la clave de §2.4 y por tanto la actual **(decisión local)**.
+- `DeleteVersion` libera el tamaño en el contador del Espacio y en el del **autor de la Versión** (no de quien borra, §2.6), baja la referencia del Blob y publica `FileVersionPurged` con motivo `Manual`, `WasCurrent = false`, nombre y antepasados. La Versión actual no se puede borrar (`409 cannot_delete_current_version`) y esa comprobación se repite bajo el bloqueo del Nodo, por si un commit la promovió mientras esperaba. Auditoría: `storage.version.restored` (`restoredFromVersionId`) y `storage.version.deleted` (`blobHash`, `size`, autor).
+- El Blob de la Versión a restaurar debe estar `Present`; si no (no debería ocurrir con una Versión que lo referencia) responde `blob_missing` (500, como la descarga).
 
 ### 9.3 Usuarios, cuotas y mantenimiento
 

@@ -173,6 +173,45 @@ public sealed class NodeEndpointsTests(IdentityDatabaseFixture fixture) : IClass
         Assert.Equal(("invalid_limit", HttpStatusCode.BadRequest), (await CodeAsync(badLimit), badLimit.StatusCode));
     }
 
+    // Escenario: consultar un Archivo con su Versión actual y la política heredada
+    [Fact]
+    public async Task GET_a_file_returns_its_current_Version_and_the_effective_versioning_of_the_nearest_ancestor_override()
+    {
+        await using var host = await StartAsync();
+        var (bearer, root, lucia) = await LuciaAsync(host);
+        var folder = (await JsonAsync(await Folder(host, bearer, root, "Docs"))).GetProperty("id").GetGuid();
+        var file = await AddFileAsync(host, folder, "nota.txt");
+        var hash = new DeviceCloud.Storage.Domain.BlobHash(new string('a', 64));
+        var mtime = new DateTimeOffset(2026, 11, 1, 8, 0, 0, TimeSpan.Zero);
+        var by = new DeviceCloud.Storage.Domain.PrincipalRef(DeviceCloud.Storage.Domain.PrincipalType.User, lucia, new DeviceCloud.Storage.Domain.UserId(lucia));
+        var versionId = DeviceCloud.Storage.Domain.FileVersionId.New();
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            await sp.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(async ct =>
+            {
+                await sp.GetRequiredService<IBlobIndex>().ReserveAsync(hash, 42, DateTimeOffset.UtcNow, ct);
+                await sp.GetRequiredService<IBlobIndex>().ConfirmAsync(hash, DateTimeOffset.UtcNow, ct);
+                await sp.GetRequiredService<IFileVersionRepository>().AddAsync(
+                    new DeviceCloud.Storage.Domain.FileVersion(versionId, new StorageNodeId(file), hash, 42, mtime, DateTimeOffset.UtcNow, by, null, true), ct);
+                await sp.GetRequiredService<INodeVersioningOverrideRepository>().SetAsync(new DeviceCloud.Storage.Domain.NodeVersioningOverride(
+                    new StorageNodeId(folder), DeviceCloud.Storage.Domain.VersioningPolicy.Create(true, 3, 15), DateTimeOffset.UtcNow, by), ct);
+                return 0;
+            }, CancellationToken.None);
+        }
+
+        var got = await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/nodes/{file}", null, bearer));
+        var listed = (await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/nodes/{folder}/children", null, bearer))).GetProperty("items")[0];
+
+        var current = got.GetProperty("current");
+        Assert.Equal(versionId.Value, current.GetProperty("versionId").GetGuid());
+        Assert.Equal(42, current.GetProperty("size").GetInt64());
+        Assert.Equal(mtime, current.GetProperty("sourceMTime").GetDateTimeOffset());
+        Assert.Equal((3, 15), (got.GetProperty("effectiveVersioning").GetProperty("maxVersions").GetInt32(), got.GetProperty("effectiveVersioning").GetProperty("maxAgeDays").GetInt32()));
+        Assert.Equal(versionId.Value, listed.GetProperty("current").GetProperty("versionId").GetGuid());
+        Assert.Equal(10, (await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/nodes/{root}", null, bearer))).GetProperty("effectiveVersioning").GetProperty("maxVersions").GetInt32());
+    }
+
     // Escenario: crear bajo un fichero
     [Fact]
     public async Task Creating_a_folder_under_a_file_is_a_400_parent_not_folder_and_listing_a_file_is_a_400_not_a_folder()

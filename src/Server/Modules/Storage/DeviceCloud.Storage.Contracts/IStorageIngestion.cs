@@ -15,7 +15,7 @@ public abstract record FolderResult
     public sealed record Denied : FolderResult;
     public sealed record Busy : FolderResult;
 
-    /// <summary>The base Node does not exist or is not a folder, or the path is not valid (empty segments, forbidden characters, too deep). <see cref="Code"/> is the stable error code.</summary>
+    /// <summary>The base Node does not exist or is not a folder, or the path is not valid (forbidden characters, too deep; empty segments are ignored, they are not <c>Invalid</c>). <see cref="Code"/> is the stable error code.</summary>
     public sealed record Invalid(string Code) : FolderResult;
 }
 

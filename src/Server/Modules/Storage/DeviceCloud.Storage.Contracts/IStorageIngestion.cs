@@ -41,7 +41,7 @@ public enum BlobStoreResult
 /// <summary>A Version to commit under <see cref="ParentNodeId"/> with <see cref="Name"/>. The Blob must have been stored with <see cref="IStorageIngestion.StoreBlobAsync"/>.</summary>
 public sealed record CommitVersionRequest(Guid ParentNodeId, string Name, string Sha256, long Size, DateTimeOffset SourceMTime, Guid? DeviceId);
 
-/// <summary>Outcome of <see cref="IStorageIngestion.CommitVersionAsync"/> (storage.md 6.5). 
+/// <summary>Outcome of <see cref="IStorageIngestion.CommitVersionAsync"/> (storage.md 6.5).
 /// <c>QuotaExceeded</c> (0056) means the whole commit was undone.</summary>
 public abstract record CommitVersionResult
 {

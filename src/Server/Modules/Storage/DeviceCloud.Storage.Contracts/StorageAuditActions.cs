@@ -10,7 +10,9 @@ public static class StorageAuditActions
     public const string SpaceOwnerChanged = "storage.space.owner_changed";
     public const string QuotaChanged = "storage.quota.changed";
     public const string QuotaExceeded = "storage.quota.exceeded";
+    public const string QuotaWarningFailed = "storage.quota.warning_failed";
     public const string UsageDriftCorrected = "storage.usage.drift_corrected";
+    public const string UsageRecomputeFailed = "storage.usage.recompute_failed";
     public const string PersonalSpaceCreated = "storage.personal_space.created";
     public const string SpaceOwnerInactive = "storage.space.owner_inactive";
     public const string NodeCreated = "storage.node.created";

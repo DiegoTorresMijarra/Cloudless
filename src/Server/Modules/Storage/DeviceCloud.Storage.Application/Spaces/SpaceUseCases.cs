@@ -194,7 +194,12 @@ public sealed class SpaceUseCases(
             return 0;
         }, ct);
         await RecordAsync(principal, StorageAuditActions.QuotaChanged, space, sourceAddress,
-            new Dictionary<string, string> { ["previousQuotaBytes"] = previous?.ToString() ?? "none", ["quotaBytes"] = quotaBytes?.ToString() ?? "none" }, ct);
+            new Dictionary<string, string>
+            {
+                ["scope"] = "space",
+                ["previousQuotaBytes"] = previous?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none",
+                ["quotaBytes"] = quotaBytes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none",
+            }, ct);
         return await ViewAsync(space, ct);
     }
 

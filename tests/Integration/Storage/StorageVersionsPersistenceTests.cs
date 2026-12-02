@@ -272,6 +272,42 @@ public sealed class StorageVersionsPersistenceTests(StorageDatabaseFixture fixtu
         Assert.False(await again.ServiceProvider.GetRequiredService<IUsageCounterStore>().SetWarnedAsync(scope, 100, CancellationToken.None));
     }
 
+    // The two writers overlap: the second UPDATE waits for the row lock of the first one and must see its result (a read followed by a write would not).
+    [Fact]
+    public async Task A_warning_of_100_percent_written_while_another_transaction_holds_the_row_is_not_reported_twice()
+    {
+        await using var db = await fixture.CreateAsync();
+        var scope = UsageScope.ForSpace(SpaceId.New());
+        var firstWrote = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+
+        var first = Task.Run(async () =>
+        {
+            await using var s = db.Scope();
+            return await s.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(async token =>
+            {
+                var changed = await s.ServiceProvider.GetRequiredService<IUsageCounterStore>().SetWarnedAsync(scope, 100, token);
+                firstWrote.SetResult();
+                await release.Task;
+                return changed;
+            }, CancellationToken.None);
+        });
+        await firstWrote.Task;
+        var second = Task.Run(async () =>
+        {
+            await using var s = db.Scope();
+            return await s.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(token =>
+                s.ServiceProvider.GetRequiredService<IUsageCounterStore>().SetWarnedAsync(scope, 100, token), CancellationToken.None);
+        });
+
+        await Task.Delay(500);
+        Assert.False(second.IsCompleted, "the second UPDATE must wait for the row of the first transaction");
+        release.SetResult();
+
+        Assert.True(await first.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.False(await second.WaitAsync(TimeSpan.FromSeconds(30)));
+    }
+
     // Escenario: recálculo que corrige la deriva
     [Fact]
     public async Task Recompute_corrects_the_drift_from_the_sum_of_Version_sizes()

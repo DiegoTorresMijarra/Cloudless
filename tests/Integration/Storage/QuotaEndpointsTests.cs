@@ -1,13 +1,19 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using DeviceCloud.Audit.Infrastructure.Persistence;
 using DeviceCloud.Integration.Tests.Identity;
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using IdentityRole = DeviceCloud.Identity.Domain.GlobalRole;
+using UserId = DeviceCloud.Storage.Domain.UserId;
+using PrincipalType = DeviceCloud.Identity.Contracts.PrincipalType;
+using GlobalRole = DeviceCloud.Identity.Contracts.GlobalRole;
 using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 
 namespace DeviceCloud.Integration.Tests.Storage;
@@ -58,6 +64,75 @@ public sealed class QuotaEndpointsTests(IdentityDatabaseFixture fixture) : IClas
         await unit.ExecuteAsync(token => counters.TryAddAsync(UsageScope.ForUser(new UserId(user)), bytes, null, token), default);
     }
 
+    private sealed record Familia(Guid Space, Guid Root, Guid Lucia);
+
+    /// <summary>A shared Space owned by "lucia", created by the superadmin "root" over HTTP.</summary>
+    private static async Task<Familia> FamiliaAsync(OidcTestHost host)
+    {
+        await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+        var lucia = await SeedUserAsync(host, "lucia", IdentityRole.User);
+        var created = await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "Familia", ownerUserId = lucia.Value }, await LoginAsync(host, "root"));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var body = await JsonAsync(created);
+        return new Familia(body.GetProperty("id").GetGuid(), body.GetProperty("rootNodeId").GetGuid(), lucia.Value);
+    }
+
+    private static CurrentPrincipal AsUser(Guid user) => new(PrincipalType.User, user, user, GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
+
+    /// <summary>There is no upload by REST in E2: the content is stored and committed with the ingestion facade, as Ingest does.</summary>
+    private static async Task<CommitVersionResult> CommitAsync(OidcTestHost host, Familia familia, string name, int size, char fill)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var ingestion = scope.ServiceProvider.GetRequiredService<IStorageIngestion>();
+        var content = System.Text.Encoding.UTF8.GetBytes(new string(fill, size));
+        var hash = Convert.ToHexStringLower(SHA256.HashData(content));
+        Assert.True(await ingestion.StoreBlobAsync(hash, new MemoryStream(content), content.Length, default) is BlobStoreResult.Stored or BlobStoreResult.AlreadyPresent);
+        return await ingestion.CommitVersionAsync(AsUser(familia.Lucia),
+            new CommitVersionRequest(familia.Root, name, hash, content.Length, new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero), null), default);
+    }
+
+    // Escenario: la cuota del Espacio por debajo del uso (se puede leer, no se puede subir)
+    [Fact]
+    public async Task A_Space_quota_below_the_usage_is_accepted_reading_still_works_and_a_new_Version_is_QuotaExceeded_space()
+    {
+        await using var host = await StartAsync();
+        var familia = await FamiliaAsync(host);
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(host, familia, "big.bin", 800, 'a'));
+
+        var set = await SendAsync(host, HttpMethod.Put, $"/api/spaces/{familia.Space}/quota", new { quotaBytes = 500L }, await LoginAsync(host, "root"));
+        var read = await SendAsync(host, HttpMethod.Get, $"/api/spaces/{familia.Space}", null, await LoginAsync(host, "lucia"));
+        var next = await CommitAsync(host, familia, "more.bin", 1, 'b');
+
+        Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        var body = await JsonAsync(read);
+        Assert.Equal((800L, 500L), (body.GetProperty("usedBytes").GetInt64(), body.GetProperty("quotaBytes").GetInt64()));
+        Assert.Equal("space", Assert.IsType<CommitVersionResult.QuotaExceeded>(next).Scope);
+    }
+
+    // Escenario: la papelera cuenta
+    [Fact]
+    public async Task What_is_in_the_trash_still_counts_in_my_storage()
+    {
+        await using var host = await StartAsync();
+        var familia = await FamiliaAsync(host);
+        var file = Assert.IsType<CommitVersionResult.Created>(await CommitAsync(host, familia, "a.bin", 300, 'a')).NodeId;
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(token =>
+                scope.ServiceProvider.GetRequiredService<INodeRepository>().TrashSubtreeAsync(new NodeId(file),
+                    new PrincipalRef(DeviceCloud.Storage.Domain.PrincipalType.User, familia.Lucia, new UserId(familia.Lucia)), DateTimeOffset.UtcNow, token), default);
+        }
+
+        var response = await SendAsync(host, HttpMethod.Get, "/api/me/storage", null, await LoginAsync(host, "lucia"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await JsonAsync(response);
+        Assert.Equal(300L, body.GetProperty("usedBytes").GetInt64());
+        var space = body.GetProperty("spaces").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == familia.Space);
+        Assert.Equal(300L, space.GetProperty("usedBytes").GetInt64());
+    }
+
     // Escenario: el superadmin fija la cuota de un usuario
     [Fact]
     public async Task The_superadmin_sets_the_quota_of_a_user_and_it_is_audited()
@@ -72,7 +147,9 @@ public sealed class QuotaEndpointsTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Equal(2_000_000_000L, await QuotaOfAsync(host, lucia.Value));
         var changed = Assert.Single(await AuditAsync(host), r => r.Action == "storage.quota.changed");
         Assert.Equal(lucia.Value.ToString(), changed.TargetId, ignoreCase: true);
-        Assert.Contains("2000000000", changed.Details);
+        var data = JsonDocument.Parse(changed.Details).RootElement.GetProperty("data");
+        Assert.Equal(("user", "none", "2000000000"),
+            (data.GetProperty("scope").GetString(), data.GetProperty("previousQuotaBytes").GetString(), data.GetProperty("quotaBytes").GetString()));
     }
 
     // Escenario: un admin intenta fijar la cuota de otro admin
@@ -141,7 +218,9 @@ public sealed class QuotaEndpointsTests(IdentityDatabaseFixture fixture) : IClas
         var body = await JsonAsync(mine);
         Assert.Equal((800L, 500L, 100.0), (body.GetProperty("usedBytes").GetInt64(), body.GetProperty("quotaBytes").GetInt64(), body.GetProperty("percent").GetDouble()));
         Assert.Equal(JsonValueKind.Array, body.GetProperty("spaces").ValueKind);
-        Assert.Equal(800L, (await JsonAsync(asAdmin)).GetProperty("usedBytes").GetInt64());
+        var admin = await JsonAsync(asAdmin);
+        Assert.Equal(800L, admin.GetProperty("usedBytes").GetInt64());
+        Assert.Equal(lucia.Value, admin.GetProperty("userId").GetGuid());
     }
 
     [Fact]

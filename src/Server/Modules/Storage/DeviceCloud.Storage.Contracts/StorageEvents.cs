@@ -58,7 +58,6 @@ public sealed record NodeMoved(Guid NodeId, Guid OldParentId, Guid NewParentId) 
 /// <summary>A Node got another name (storage.md 7.1).</summary>
 public sealed record NodeRenamed(Guid NodeId, string OldName, string NewName) : IStorageEvent;
 
-
 /// <summary>
 /// A usage counter reached a threshold of its quota (storage.md 2.6, 7.1). <c>ScopeType</c> is <c>space</c> or <c>user</c> (Contracts do not see the Domain
 /// enum), <c>Percent</c> is 80 or 100. Published once per crossing: after the commit that crossed it, or after the rejection that stored the 100 %.

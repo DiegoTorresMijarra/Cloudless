@@ -133,6 +133,13 @@ public interface IUsageCounterStore
 public interface IUserQuotaRepository
 {
     Task<UserQuota?> GetAsync(UserId user, CancellationToken ct);
+
+    /// <summary>
+    /// The quota as <see cref="GetAsync"/> does, but serialized with the other writers of the same user (a transaction-scoped lock, also when the row
+    /// does not exist yet) until the end of the unit of work. Call it inside <see cref="IStorageUnitOfWork.ExecuteAsync{T}"/> before <see cref="SetAsync"/>.
+    /// </summary>
+    Task<UserQuota?> GetForUpdateAsync(UserId user, CancellationToken ct);
+
     Task SetAsync(UserQuota quota, CancellationToken ct);
     Task RemoveAsync(UserId user, CancellationToken ct);
 }

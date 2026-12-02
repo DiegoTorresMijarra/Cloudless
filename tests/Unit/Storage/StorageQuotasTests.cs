@@ -1,5 +1,6 @@
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application;
+using DeviceCloud.Storage.Application.Quota;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Spaces;
 using DeviceCloud.Storage.Contracts;
@@ -32,11 +33,12 @@ public class StorageQuotasTests
     private readonly FakeStorageQueries _queries = new();
     private readonly FakeUserQuotas _quotas = new();
     private readonly FakeUsageCounters _counters = new();
+    private readonly FakeSpaceRepository _spaces = new();
     private readonly FakeIdentityQueries _identity = new();
     private readonly FakeAuditLog _audit = new();
     private readonly FakeTimeProvider _time = new(Now);
 
-    private StorageQuotas Sut() => new(_queries, _quotas, _counters, new FakeUnitOfWork(), _identity, _audit, _time);
+    private StorageQuotas Sut(IStorageUnitOfWork? uow = null) => new(_queries, _quotas, _counters, _spaces, uow ?? new FakeUnitOfWork(), _identity, _audit, _time);
 
     private static CurrentPrincipal Pwa(IdentityUserSummary user) =>
         new(PrincipalType.User, user.Id, user.Id, user.Role, null, Guid.NewGuid(), SessionKind.Pwa);
@@ -173,5 +175,73 @@ public class StorageQuotasTests
         Assert.Equal(drifted.Id, record.TargetId);
         Assert.Equal(("space", "-879"), (record.Details["scopeType"], record.Details["driftBytes"]));
         Assert.Equal(DeviceCloud.Audit.Contracts.AuditPrincipalType.System, record.Principal.Type);
+    }
+
+    // Hallazgo 8: cada ámbito en su unidad de trabajo, un fallo no aborta la pasada y el umbral avisado se reajusta.
+    [Fact]
+    public async Task Recompute_runs_each_scope_in_its_own_unit_of_work_and_a_failing_scope_does_not_abort_the_pass()
+    {
+        var first = UsageScope.ForSpace(SpaceId.New());
+        var broken = UsageScope.ForUser(new DomainUserId(Guid.NewGuid()));
+        var last = UsageScope.ForUser(new DomainUserId(Guid.NewGuid()));
+        foreach (var scope in new[] { first, broken, last })
+        {
+            _counters.Used[scope] = 100;
+            _counters.Real[scope] = 60;
+        }
+        _counters.RecomputeFaults[broken] = new InvalidOperationException("boom");
+        var uow = new RecordingUnitOfWork(new FakeUnitOfWork());
+
+        var result = await Sut(uow).RecomputeUsageAsync(default);
+
+        Assert.Equal((3, 2, 1), (result.Scopes, result.Corrected, result.Failed));
+        Assert.Equal(3, uow.Trace.Count(t => t == "begin"));
+        Assert.Equal(60, _counters.Used[first]);
+        Assert.Equal(60, _counters.Used[last]);
+        Assert.Equal(100, _counters.Used[broken]);
+        Assert.Equal(2, _audit.Records.Count(r => r.Action == StorageAuditActions.UsageDriftCorrected));
+        var failed = Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.UsageRecomputeFailed);
+        Assert.Equal((broken.Id, DeviceCloud.Audit.Contracts.AuditOutcome.Failed), (failed.TargetId, failed.Outcome));
+    }
+
+    [Fact]
+    public async Task Recompute_cancellation_is_not_swallowed()
+    {
+        var scope = UsageScope.ForSpace(SpaceId.New());
+        _counters.Used[scope] = 5;
+        _counters.RecomputeFaults[scope] = new OperationCanceledException();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => Sut().RecomputeUsageAsync(default));
+    }
+
+    [Fact]
+    public async Task Recompute_lowers_a_stale_warned_threshold_to_the_real_level_of_the_Space_and_of_the_user()
+    {
+        var (space, _) = Space.Create(SpaceId.New(), NodeId.New(), NodeName.Create("Familia"), SpaceKind.Shared, new DomainUserId(Guid.NewGuid()), null, 100, 30, Now);
+        _spaces.Spaces[space.Id] = space;
+        var spaceScope = UsageScope.ForSpace(space.Id);
+        var user = new DomainUserId(Guid.NewGuid());
+        _quotas.Quotas[user] = new UserQuota(user, 1000);
+        var userScope = UsageScope.ForUser(user);
+        (_counters.Used[spaceScope], _counters.Real[spaceScope], _counters.Warned[spaceScope]) = (950, 40, 100);
+        (_counters.Used[userScope], _counters.Real[userScope], _counters.Warned[userScope]) = (900, 850, 100);
+
+        await Sut().RecomputeUsageAsync(default);
+
+        Assert.Null(_counters.Warned[spaceScope]);
+        Assert.Equal(80, _counters.Warned[userScope]);
+    }
+
+    // Hallazgo 11: el valor anterior se lee con bloqueo.
+    [Fact]
+    public async Task SetUserQuota_reads_the_previous_value_with_the_lock()
+    {
+        var root = _identity.Add("root", GlobalRole.Superadmin);
+        var lucia = _identity.Add("lucia");
+
+        await Sut().SetUserQuotaAsync(Pwa(root), lucia.Id, 7, null, default);
+
+        Assert.Equal(1, _quotas.ForUpdateReads);
+        Assert.Equal("none", Assert.Single(_audit.Records).Details["previousQuotaBytes"]);
     }
 }

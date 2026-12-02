@@ -5,6 +5,7 @@ using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application;
 using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Application.Quota;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
 using Microsoft.Extensions.DependencyInjection;
@@ -247,5 +248,88 @@ public sealed class QuotaIntegrationTests(StorageDatabaseFixture fixture) : ICla
         var owner = await read.ServiceProvider.GetRequiredService<IStorageQueries>().GetUserStorageSummaryAsync(tree.Owner.Value, CancellationToken.None);
         var space = Assert.Single(owner.Spaces);
         Assert.Equal((tree.Space.Id.Value, 300L), (space.Id, space.UsedBytes));
+    }
+
+    // Hallazgo 2 en PostgreSQL: el umbral avisado por encima del uso real no tapa el aviso del 80 %.
+    [Fact]
+    public async Task Raising_the_quota_and_rejecting_a_big_file_at_half_usage_do_not_hide_the_next_80_percent_warning()
+    {
+        await using var rig = await NewRigAsync();
+        var tree = await new TreeDriver(rig.Db).CreateSpaceAsync();
+        await SetSpaceQuotaAsync(rig, tree, 100);
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, tree.Root.Id.Value, "a.bin", Content('a', 85)));
+        await SetSpaceQuotaAsync(rig, tree, 1000);
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, tree.Root.Id.Value, "b.bin", Content('b', 800)));
+        Assert.Equal([80, 80], rig.Events.OfType<QuotaThresholdReached>().Select(e => e.Percent).ToArray());
+
+        // The same at half the quota: the rejection stores 100, the next Version that reaches 80 % still warns.
+        var other = await new TreeDriver(rig.Db).CreateSpaceAsync("Otro");
+        await SetSpaceQuotaAsync(rig, other, 100);
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, other.Root.Id.Value, "c.bin", Content('c', 50)));
+        Assert.IsType<CommitVersionResult.QuotaExceeded>(await CommitAsync(rig, other.Root.Id.Value, "huge.bin", Content('d', 60)));
+        rig.Events.Clear();
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, other.Root.Id.Value, "e.bin", Content('e', 35)));
+
+        var reached = Assert.Single(rig.Events.OfType<QuotaThresholdReached>());
+        Assert.Equal((80, other.Space.Id.Value), (reached.Percent, reached.ScopeId));
+    }
+
+    [Fact]
+    public async Task RecomputeUsage_lowers_a_stale_warned_threshold_to_the_real_level()
+    {
+        await using var rig = await NewRigAsync();
+        var tree = await new TreeDriver(rig.Db).CreateSpaceAsync();
+        await SetSpaceQuotaAsync(rig, tree, 100);
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, tree.Root.Id.Value, "a.bin", Content('a', 40)));
+        await ExecAsync(rig, $"UPDATE storage.usage_counters SET \"UsedBytes\" = 99, \"WarnedThreshold\" = 100 WHERE \"ScopeType\" = 'Space' AND \"ScopeId\" = '{tree.Space.Id.Value}'");
+
+        await using (var scope = rig.Db.Scope())
+            await scope.ServiceProvider.GetRequiredService<StorageQuotas>().RecomputeUsageAsync(CancellationToken.None);
+
+        Assert.Equal(40, await UsedAsync(rig, "Space", tree.Space.Id.Value));
+        Assert.True(await rig.Db.ScalarAsync<bool>($"SELECT \"WarnedThreshold\" IS NULL FROM storage.usage_counters WHERE \"ScopeType\" = 'Space' AND \"ScopeId\" = '{tree.Space.Id.Value}'"));
+    }
+
+    // Hallazgo 11: dos cambios de la cuota del mismo usuario se serializan y el segundo ve el valor del primero.
+    [Fact]
+    public async Task Two_concurrent_changes_of_a_user_quota_are_serialized_and_the_second_reads_the_value_of_the_first()
+    {
+        await using var rig = await NewRigAsync();
+        var user = new UserId(Guid.NewGuid());
+        var firstHasRead = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+
+        var first = Task.Run(async () =>
+        {
+            await using var s = rig.Db.Scope();
+            var quotas = s.ServiceProvider.GetRequiredService<IUserQuotaRepository>();
+            return await s.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(async token =>
+            {
+                var before = (await quotas.GetForUpdateAsync(user, token))?.QuotaBytes;
+                firstHasRead.SetResult();
+                await release.Task;
+                await quotas.SetAsync(new UserQuota(user, 111), token);
+                return before;
+            }, CancellationToken.None);
+        });
+        await firstHasRead.Task;
+        var second = Task.Run(async () =>
+        {
+            await using var s = rig.Db.Scope();
+            var quotas = s.ServiceProvider.GetRequiredService<IUserQuotaRepository>();
+            return await s.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(async token =>
+            {
+                var before = (await quotas.GetForUpdateAsync(user, token))?.QuotaBytes;
+                await quotas.SetAsync(new UserQuota(user, 222), token);
+                return before;
+            }, CancellationToken.None);
+        });
+
+        await Task.Delay(500);
+        Assert.False(second.IsCompleted, "the second writer must wait for the first one");
+        release.SetResult();
+
+        Assert.Null(await Within(first));
+        Assert.Equal(111L, await Within(second));
     }
 }

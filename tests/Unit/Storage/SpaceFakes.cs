@@ -119,6 +119,12 @@ internal sealed class FakeUsageCounters : IUsageCounterStore
     /// <summary>What <see cref="RecomputeAsync"/> finds as the real sum (the scope keeps its stored value if absent).</summary>
     public Dictionary<UsageScope, long> Real { get; } = [];
 
+    /// <summary>Makes <see cref="RecomputeAsync"/> fail for that scope.</summary>
+    public Dictionary<UsageScope, Exception> RecomputeFaults { get; } = [];
+
+    /// <summary>Makes <see cref="SetWarnedAsync"/> fail.</summary>
+    public Exception? SetWarnedFault { get; set; }
+
     public Task<UsageSnapshot> GetAsync(UsageScope scope, CancellationToken ct) =>
         Task.FromResult(new UsageSnapshot(scope, Used.GetValueOrDefault(scope), Warned.GetValueOrDefault(scope)));
 
@@ -143,6 +149,8 @@ internal sealed class FakeUsageCounters : IUsageCounterStore
 
     public Task<bool> SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct)
     {
+        if (SetWarnedFault is not null)
+            throw SetWarnedFault;
         if (Warned.GetValueOrDefault(scope) == threshold)
             return Task.FromResult(false);
         Warned[scope] = threshold;
@@ -151,6 +159,8 @@ internal sealed class FakeUsageCounters : IUsageCounterStore
 
     public Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct)
     {
+        if (RecomputeFaults.TryGetValue(scope, out var fault))
+            throw fault;
         var stored = Used.GetValueOrDefault(scope);
         var actual = Real.GetValueOrDefault(scope, stored);
         Used[scope] = actual;
@@ -165,6 +175,15 @@ internal sealed class FakeUserQuotas : IUserQuotaRepository
 {
     public Dictionary<UserId, UserQuota> Quotas { get; } = [];
     public Task<UserQuota?> GetAsync(UserId user, CancellationToken ct) => Task.FromResult(Quotas.GetValueOrDefault(user));
+
+    /// <summary>How many times the previous value was read with the lock (<see cref="GetForUpdateAsync"/>).</summary>
+    public int ForUpdateReads { get; private set; }
+
+    public Task<UserQuota?> GetForUpdateAsync(UserId user, CancellationToken ct)
+    {
+        ForUpdateReads++;
+        return GetAsync(user, ct);
+    }
 
     public Task SetAsync(UserQuota quota, CancellationToken ct)
     {

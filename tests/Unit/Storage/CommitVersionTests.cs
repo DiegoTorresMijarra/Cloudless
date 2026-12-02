@@ -934,6 +934,66 @@ public class CommitVersionTests
         Assert.Null(_counters.Warned[SpaceScope]);
         Assert.Empty(_events.Published.OfType<QuotaThresholdReached>());
     }
+
+    // Hallazgo 2: WarnedThreshold por encima del uso real no debe tapar el aviso del 80 %.
+    [Fact]
+    public async Task A_stored_100_percent_warning_left_by_a_rejection_at_half_usage_does_not_hide_the_next_80_percent_warning()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _counters.Used[SpaceScope] = 50 * MB;
+        var sut = Sut();
+        Assert.IsType<CommitVersionResult.QuotaExceeded>(await CommitSizedAsync(sut, "huge.bin", 'a', 60 * MB));
+        Assert.Equal(100, _counters.Warned[SpaceScope]);
+        _events.Published.Clear();
+
+        Assert.IsType<CommitVersionResult.Created>(await CommitSizedAsync(sut, "b.bin", 'b', 35 * MB));
+
+        var reached = Assert.Single(_events.Published.OfType<QuotaThresholdReached>());
+        Assert.Equal((80, 85 * MB), (reached.Percent, reached.UsedBytes));
+        Assert.Equal(80, _counters.Warned[SpaceScope]);
+    }
+
+    [Fact]
+    public async Task Raising_the_quota_after_the_80_percent_warning_lets_the_warning_fire_again_at_the_new_80_percent()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _counters.Used[SpaceScope] = 70 * MB;
+        var sut = Sut();
+        Assert.IsType<CommitVersionResult.Created>(await CommitSizedAsync(sut, "a.bin", 'a', 15 * MB));
+        _space.SetQuota(1000 * MB, Now);
+        _events.Published.Clear();
+
+        Assert.IsType<CommitVersionResult.Created>(await CommitSizedAsync(sut, "b.bin", 'b', 800 * MB));
+
+        var reached = Assert.Single(_events.Published.OfType<QuotaThresholdReached>());
+        Assert.Equal((80, 885 * MB, 1000 * MB), (reached.Percent, reached.UsedBytes, reached.QuotaBytes));
+    }
+
+    // Hallazgo 9: un fallo al avisar del 100 % no cambia el resultado.
+    [Fact]
+    public async Task A_failure_while_reporting_a_rejection_is_recorded_and_the_result_is_still_QuotaExceeded()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _counters.Used[SpaceScope] = 95 * MB;
+        _counters.SetWarnedFault = new InvalidOperationException("connection reset");
+
+        var result = await CommitSizedAsync(Sut(), "a.bin", 'a', 10 * MB);
+
+        Assert.Equal("space", Assert.IsType<CommitVersionResult.QuotaExceeded>(result).Scope);
+        var failed = Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.QuotaWarningFailed);
+        Assert.Equal((DeviceCloud.Audit.Contracts.AuditOutcome.Failed, _space.Id.Value), (failed.Outcome, failed.TargetId));
+        Assert.DoesNotContain(_events.Published, e => e is QuotaThresholdReached);
+    }
+
+    [Fact]
+    public async Task A_cancellation_while_reporting_a_rejection_is_not_swallowed()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _counters.Used[SpaceScope] = 95 * MB;
+        _counters.SetWarnedFault = new OperationCanceledException();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CommitSizedAsync(Sut(), "a.bin", 'a', 10 * MB));
+    }
 }
 
 /// <summary>Records when each unit of work begins and ends (and whether an exception aborted it), delegating to a fake.</summary>

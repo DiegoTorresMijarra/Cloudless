@@ -1,3 +1,4 @@
+using System.Globalization;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
@@ -7,7 +8,7 @@ using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
 using IdentityRole = DeviceCloud.Identity.Contracts.GlobalRole;
 
-namespace DeviceCloud.Storage.Application;
+namespace DeviceCloud.Storage.Application.Quota;
 
 /// <summary>A Space owned by the user with its usage (storage.md 9.3). <c>Kind</c> is <c>personal</c> or <c>shared</c>.</summary>
 public sealed record SpaceStorageView(Guid Id, string Name, string Kind, long UsedBytes, long? QuotaBytes);
@@ -26,8 +27,8 @@ public sealed record UserStorageView(Guid UserId, long UsedBytes, long? QuotaByt
     };
 }
 
-/// <summary>Counters examined by <see cref="StorageQuotas.RecomputeUsageAsync"/> and how many of them had drifted.</summary>
-public sealed record RecomputeUsageResult(int Scopes, int Corrected);
+/// <summary>Counters examined by <see cref="StorageQuotas.RecomputeUsageAsync"/>, how many had drifted and how many could not be recalculated.</summary>
+public sealed record RecomputeUsageResult(int Scopes, int Corrected, int Failed);
 
 /// <summary>
 /// Usage and quotas of users (issue 0056, storage.md 2.6 and 9.3): <c>GetMyStorage</c>, <c>GetUserStorage</c>, <c>SetUserQuota</c> and
@@ -38,6 +39,7 @@ public sealed class StorageQuotas(
     IStorageQueries queries,
     IUserQuotaRepository userQuotas,
     IUsageCounterStore usage,
+    ISpaceRepository spaces,
     IStorageUnitOfWork unitOfWork,
     IIdentityQueries identity,
     IAuditLog audit,
@@ -67,7 +69,7 @@ public sealed class StorageQuotas(
             var user = new UserId(userId);
             var previous = await unitOfWork.ExecuteAsync(async token =>
             {
-                var before = (await userQuotas.GetAsync(user, token))?.QuotaBytes;
+                var before = (await userQuotas.GetForUpdateAsync(user, token))?.QuotaBytes;
                 await userQuotas.SetAsync(new UserQuota(user, quotaBytes), token);
                 return before;
             }, ct);
@@ -76,8 +78,8 @@ public sealed class StorageQuotas(
                 new Dictionary<string, string>
                 {
                     ["scope"] = "user",
-                    ["previousQuotaBytes"] = previous?.ToString() ?? "none",
-                    ["quotaBytes"] = quotaBytes?.ToString() ?? "none",
+                    ["previousQuotaBytes"] = previous?.ToString(CultureInfo.InvariantCulture) ?? "none",
+                    ["quotaBytes"] = quotaBytes?.ToString(CultureInfo.InvariantCulture) ?? "none",
                 }, sourceAddress), ct);
             return 0;
         });
@@ -90,22 +92,63 @@ public sealed class StorageQuotas(
     {
         var scopes = await usage.ListScopesAsync(ct);
         var corrected = 0;
+        var failed = 0;
         foreach (var scope in scopes)
         {
-            var drift = await usage.RecomputeAsync(scope, ct);
-            if (drift == 0)
-                continue;
-            corrected++;
-            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, StorageAuditActions.UsageDriftCorrected, AuditOutcome.Succeeded,
-                null, scope.Id,
-                new Dictionary<string, string>
+            try
+            {
+                // One unit of work per counter (it retries 40P01 and 40001): a failing counter must not undo or stop the others.
+                var drift = await unitOfWork.ExecuteAsync(async token =>
                 {
-                    ["scopeType"] = scope.Type.ToString().ToLowerInvariant(),
-                    ["driftBytes"] = drift.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                }, null), ct);
+                    var drift = await usage.RecomputeAsync(scope, token);
+                    await AlignWarnedThresholdAsync(scope, token);
+                    return drift;
+                }, ct);
+                if (drift == 0)
+                    continue;
+                corrected++;
+                await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, StorageAuditActions.UsageDriftCorrected, AuditOutcome.Succeeded,
+                    null, scope.Id, ScopeDetails(scope, ("driftBytes", drift.ToString(CultureInfo.InvariantCulture))), null), ct);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                failed++;
+                await TryRecordFailureAsync(scope, e, ct);
+            }
         }
-        return new RecomputeUsageResult(scopes.Count, corrected);
+        return new RecomputeUsageResult(scopes.Count, corrected, failed);
     }
+
+    /// <summary>After a correction the threshold already warned is set to the level the real usage is at (null without a quota), so a stale 100 does not hide the next warning.</summary>
+    private async Task AlignWarnedThresholdAsync(UsageScope scope, CancellationToken ct)
+    {
+        long? quota = scope.Type == QuotaScope.Space
+            ? (await spaces.GetAsync(new SpaceId(scope.Id), ct))?.QuotaBytes
+            : (await userQuotas.GetAsync(new UserId(scope.Id), ct))?.QuotaBytes;
+        var snapshot = await usage.GetAsync(scope, ct);
+        var level = new UsageCounter(snapshot.UsedBytes, quota, snapshot.WarnedThreshold).Level;
+        if (level != snapshot.WarnedThreshold)
+            await usage.SetWarnedAsync(scope, level, ct);
+    }
+
+    private async Task TryRecordFailureAsync(UsageScope scope, Exception error, CancellationToken ct)
+    {
+        try
+        {
+            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, StorageAuditActions.UsageRecomputeFailed, AuditOutcome.Failed,
+                null, scope.Id, ScopeDetails(scope, ("error", error.GetType().Name)), null), ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Nothing else can report it: the next pass tries the counter again.
+        }
+    }
+
+    private static Dictionary<string, string> ScopeDetails(UsageScope scope, (string Key, string Value) extra) => new()
+    {
+        ["scopeType"] = scope.Type.ToString().ToLowerInvariant(),
+        [extra.Key] = extra.Value,
+    };
 
     // ---- helpers -------------------------------------------------------------------------------------------------------------
 

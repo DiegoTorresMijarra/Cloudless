@@ -314,23 +314,38 @@ public sealed class StorageIngestion(
     private async Task ReportRejectionAsync(CurrentPrincipal principal, QuotaRejection rejection, CancellationToken ct)
     {
         var scope = ScopeName(rejection.Scope);
-        await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.QuotaExceeded,
-            AuditOutcome.Denied, null, rejection.Scope.Id, new Dictionary<string, string>
-            {
-                ["scope"] = scope,
-                ["usedBytes"] = rejection.UsedBytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["quotaBytes"] = rejection.QuotaBytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["size"] = rejection.Size.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            }, null), ct);
         try
         {
+            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.QuotaExceeded,
+                AuditOutcome.Denied, null, rejection.Scope.Id, new Dictionary<string, string>
+                {
+                    ["scope"] = scope,
+                    ["usedBytes"] = rejection.UsedBytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["quotaBytes"] = rejection.QuotaBytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["size"] = rejection.Size.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                }, null), ct);
             var first = await unitOfWork.ExecuteAsync(token => counters.SetWarnedAsync(rejection.Scope, UsageCounter.FullPercent, token), ct);
             if (first)
                 await events.PublishAsync(new QuotaThresholdReached(scope, rejection.Scope.Id, UsageCounter.FullPercent, rejection.UsedBytes, rejection.QuotaBytes), ct);
         }
-        catch (StorageBusyException)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
-            // Best effort: the next rejection stores it.
+            // The Version was already refused and undone: whatever fails here (the audit, the transaction of the warning, a subscriber) must
+            // not turn the answer into an error. The next rejection stores the warning again. The failure is left in the audit, best effort.
+            await TryRecordWarningFailureAsync(rejection, scope, e);
+        }
+    }
+
+    private async Task TryRecordWarningFailureAsync(QuotaRejection rejection, string scope, Exception error)
+    {
+        try
+        {
+            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, StorageAuditActions.QuotaWarningFailed, AuditOutcome.Failed,
+                null, rejection.Scope.Id, new Dictionary<string, string> { ["scope"] = scope, ["error"] = error.GetType().Name }, null), CancellationToken.None);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Nothing else can report it.
         }
     }
 

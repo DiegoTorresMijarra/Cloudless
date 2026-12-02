@@ -27,5 +27,8 @@ public sealed record SpaceCreated(Guid SpaceId, Guid RootNodeId, Guid OwnerUserI
 /// <summary>A Node was created in a Space (storage.md 7.1). In 0052 only folders are created, so <c>Kind</c> is <c>folder</c>; 0054 adds <c>deviceroot</c> and 0055 decides for files (Contracts do not see the Domain enum).</summary>
 public sealed record NodeCreated(Guid NodeId, Guid SpaceId, Guid ParentId, string Kind) : IStorageEvent;
 
+/// <summary>The <c>DeviceRoot</c> of a Device was created in a Space (storage.md 6.3, 7.1). Not published when it already existed.</summary>
+public sealed record DeviceRootCreated(Guid NodeId, Guid DeviceId, Guid SpaceId) : IStorageEvent;
+
 /// <summary>The owner of a shared Space changed (storage.md 7.1).</summary>
 public sealed record SpaceOwnerChanged(Guid SpaceId, Guid OldOwnerUserId, Guid NewOwnerUserId) : IStorageEvent;

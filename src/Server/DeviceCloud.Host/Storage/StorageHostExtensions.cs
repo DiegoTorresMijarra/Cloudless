@@ -50,7 +50,7 @@ public static class StorageHostExtensions
 }
 
 /// <summary>
-/// Reconciles Storage with Identity at start (periodic scheduling is issue 0060): creates the missing personal Spaces (issue 0051) and
+/// Reconciles Storage with Identity at start (periodic scheduling is issue 0060): creates the missing personal Spaces (issue 0051), the missing DeviceRoots (issue 0054) and
 /// corrects the owner-inactive marks (issue 0067). Each reconciliation has its own <c>try</c>: a failure is logged and neither aborts the
 /// start nor skips the other, because the next start or a later event repairs it.
 /// </summary>
@@ -69,6 +69,13 @@ internal sealed class IdentityReconciliationHostedService(IServiceScopeFactory s
             var marks = await sp.GetRequiredService<OwnerInactivity>().ReconcileAsync(ct);
             if (marks > 0)
                 logger.LogInformation("Reconciliation corrected {Count} owner-inactive marks.", marks);
+        }, cancellationToken);
+        // After the personal Spaces: a DeviceRoot goes under the root of the personal Space (issue 0054).
+        await RunAsync("DeviceRoots", async (sp, ct) =>
+        {
+            var created = await sp.GetRequiredService<DeviceCloud.Storage.Application.Devices.DeviceRoots>().ReconcileAsync(ct);
+            if (created > 0)
+                logger.LogInformation("Reconciliation created {Count} missing DeviceRoots.", created);
         }, cancellationToken);
     }
 

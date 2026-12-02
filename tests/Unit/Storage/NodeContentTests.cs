@@ -54,6 +54,7 @@ public class NodeContentTests
     private readonly NodeContent _sut;
     private readonly Guid _lucia = Guid.NewGuid();
     private readonly Guid _tokenId = Guid.NewGuid();
+    private readonly Guid _historian = Guid.NewGuid();
     private readonly Node _file;
     private readonly Node _folder;
     private readonly FileVersion _old;
@@ -86,6 +87,7 @@ public class NodeContentTests
         { Role: GlobalRole.Superadmin } => new AuthorizationDecision.Allowed(true),
         { Type: PrincipalType.Token } when principal.UserId == _lucia =>
             action == NodeActions.Read ? new AuthorizationDecision.Allowed(false) : new AuthorizationDecision.Denied(DenialReason.NotPermitted),
+        _ when principal.UserId == _historian => action == NodeActions.History ? new AuthorizationDecision.Allowed(false) : new AuthorizationDecision.Denied(DenialReason.NotPermitted),
         _ when principal.UserId == _lucia => new AuthorizationDecision.Allowed(false),
         _ => new AuthorizationDecision.Denied(DenialReason.NotPermitted),
     };
@@ -265,6 +267,105 @@ public class NodeContentTests
         var record = Assert.Single(_audit.Records);
         Assert.Equal((StorageAuditActions.SuperadminAccess, _file.Id.Value), (record.Action, record.NodeId));
         Assert.Equal("read", record.Details["action"]);
+    }
+
+    // Decision 1 of 0057 (storage.md 5.2, 12.4; authorization.md 2: explicit permissions, no implications): a previous Version needs history ONLY.
+    [Fact]
+    public async Task A_principal_with_history_but_without_read_downloads_a_previous_Version_and_not_the_current_one()
+    {
+        var historian = new CurrentPrincipal(PrincipalType.User, _historian, _historian, GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
+
+        Assert.Equal(_oldBytes, await ReadAll(await _sut.DownloadAsync(historian, _file.Id.Value, _old.Id.Value, null, null, default)));
+        Assert.Empty(_audit.Records);
+
+        var failure = await Fails(() => _sut.DownloadAsync(historian, _file.Id.Value, null, null, null, default));
+        Assert.Equal("node_action_denied", failure.Code);
+        Assert.Equal("read", Assert.Single(_audit.Records).Details["action"]);
+    }
+
+    [Fact]
+    public async Task A_superadmin_downloading_a_previous_Version_of_a_foreign_Space_leaves_one_audit_entry_for_history()
+    {
+        var root = new CurrentPrincipal(PrincipalType.User, Guid.NewGuid(), Guid.NewGuid(), GlobalRole.Superadmin, null, Guid.NewGuid(), SessionKind.Pwa);
+
+        await using var download = await _sut.DownloadAsync(root, _file.Id.Value, _old.Id.Value, null, null, default);
+
+        var record = Assert.Single(_audit.Records);
+        Assert.Equal((StorageAuditActions.SuperadminAccess, _file.Id.Value), (record.Action, record.NodeId));
+        Assert.Equal("history", record.Details["action"]);
+    }
+
+    [Fact]
+    public async Task A_previous_Version_unknown_to_a_principal_without_history_is_denied_not_version_not_found()
+    {
+        var pablo = Pablo();
+
+        var known = await Fails(() => _sut.DownloadAsync(pablo, _file.Id.Value, _old.Id.Value, null, null, default));
+        var unknown = await Fails(() => _sut.DownloadAsync(pablo, _file.Id.Value, Guid.NewGuid(), null, null, default));
+
+        Assert.Equal(["node_action_denied", "node_action_denied"], [known.Code, unknown.Code]);
+    }
+
+    // RFC 9110 13.1.5: a Range with an If-Range that is not exactly the strong ETag is ignored and the whole content is served.
+    [Theory]
+    [InlineData("\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"")]
+    [InlineData("W/\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"")]
+    [InlineData("Wed, 21 Oct 2026 07:28:00 GMT")]
+    [InlineData("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
+    public async Task A_range_with_an_If_Range_that_does_not_match_the_ETag_is_ignored_and_the_whole_content_is_served(string ifRange)
+    {
+        var download = await _sut.DownloadAsync(Lucia(), _file.Id.Value, null, new ContentRangeRequest(10, 19, null, ifRange), null, default);
+
+        Assert.False(download.IsPartial);
+        Assert.Equal((0L, 100L), (download.Offset, download.Length));
+        Assert.Equal([null], _blobs.Ranges);
+        Assert.Equal(_currentBytes, await ReadAll(download));
+    }
+
+    [Fact]
+    public async Task A_range_with_an_If_Range_equal_to_the_strong_ETag_is_honoured()
+    {
+        var download = await _sut.DownloadAsync(Lucia(), _file.Id.Value, null, new ContentRangeRequest(10, 19, null, $"\"{_current.BlobHash.Value}\""), null, default);
+
+        Assert.True(download.IsPartial);
+        Assert.Equal(_currentBytes.Skip(10).Take(10).ToArray(), await ReadAll(download));
+    }
+
+    [Fact]
+    public async Task An_unsatisfiable_range_with_a_stale_If_Range_is_ignored_and_not_416()
+    {
+        var download = await _sut.DownloadAsync(Lucia(), _file.Id.Value, null, new ContentRangeRequest(5000, null, null, "\"stale\""), null, default);
+
+        Assert.False(download.IsPartial);
+        Assert.Equal(_currentBytes, await ReadAll(download));
+    }
+
+    /// <summary>An audit log that, like the real one under a client that disconnects, refuses to write with a cancelled token.</summary>
+    private sealed class CancellationAwareAudit : IAuditLog
+    {
+        public List<AuditRecord> Records { get; } = [];
+
+        public Task RecordAsync(AuditRecord record, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            Records.Add(record);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task The_blob_missing_audit_is_written_even_if_the_client_has_already_disconnected()
+    {
+        _blobs.Objects.Remove(_current.BlobHash);
+        var audit = new CancellationAwareAudit();
+        var time = new FakeTimeProvider(Now);
+        var sut = new NodeContent(_nodes, _versions, _blobs, new NodeAccessGuard(new PolicyAuthorization(Decide), audit, time), audit, time);
+        using var aborted = new CancellationTokenSource();
+        await aborted.CancelAsync();
+
+        await Assert.ThrowsAsync<BlobMissingException>(() => sut.DownloadAsync(Lucia(), _file.Id.Value, null, null, null, aborted.Token));
+
+        Assert.Equal(StorageAuditActions.GcBlobMissing, Assert.Single(audit.Records).Action);
     }
 
     // Escenario: Blob ausente del motor

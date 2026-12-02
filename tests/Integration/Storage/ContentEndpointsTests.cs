@@ -3,7 +3,8 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using DeviceCloud.Audit.Infrastructure.Persistence;
-using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Domain;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Integration.Tests.Identity;
 using DeviceCloud.Storage.Application;
@@ -13,6 +14,9 @@ using DeviceCloud.Storage.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using IdentityUserId = DeviceCloud.Identity.Domain.UserId;
+using IdentityTokenScope = DeviceCloud.Identity.Domain.TokenScope;
+using UserId = DeviceCloud.Storage.Domain.UserId;
 using IdentityRole = DeviceCloud.Identity.Domain.GlobalRole;
 using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 
@@ -24,16 +28,6 @@ namespace DeviceCloud.Integration.Tests.Storage;
 /// </summary>
 public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
-    /// <summary>Allows <c>read</c> and nothing else: the Token of "lucia" with ScopeActions ["read"] of the scenario.</summary>
-    private sealed class ReadOnlyAuthorization : IAuthorizationService
-    {
-        /// <summary>Until it is set everything is allowed (the test needs to create Versions first).</summary>
-        public volatile bool Restricted;
-
-        public Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct) =>
-            Task.FromResult<AuthorizationDecision>(!Restricted || action == NodeActions.Read ? new AuthorizationDecision.Allowed(false) : new AuthorizationDecision.Denied(DenialReason.NotPermitted));
-    }
-
     /// <summary>Keeps the formatted messages of the entries of level Error.</summary>
     private sealed class ErrorLogs : Microsoft.Extensions.Logging.ILoggerProvider
     {
@@ -54,7 +48,7 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
         }
     }
 
-    private async Task<OidcTestHost> StartAsync(Microsoft.Extensions.Logging.ILoggerProvider? logs = null, ReadOnlyAuthorization? readOnly = null)
+    private async Task<OidcTestHost> StartAsync(Microsoft.Extensions.Logging.ILoggerProvider? logs = null)
     {
         var database = $"content_{Guid.NewGuid():N}";
         await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -64,8 +58,7 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
             await create.ExecuteNonQueryAsync();
         }
         return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
-            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" }, logProvider: logs,
-            configureServices: readOnly is null ? null : services => services.AddSingleton<IAuthorizationService>(readOnly));
+            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" }, logProvider: logs);
     }
 
     private sealed record Lucia(string Bearer, Guid Root, Guid User);
@@ -115,6 +108,33 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
         await using var scope = host.Factory.Services.CreateAsyncScope();
         var entries = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking().OrderBy(e => e.At).ToListAsync();
         return entries.Select(e => (e.Action, JsonDocument.Parse(e.DetailsJson).RootElement.GetProperty("outcome").GetString()!)).ToList();
+    }
+
+    /// <summary>The entries of <paramref name="action"/> with the <c>action</c> of their caller's details (the permission that was checked).</summary>
+    private static async Task<List<string?>> CheckedActionsAsync(OidcTestHost host, string action)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var entries = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking().Where(e => e.Action == action).OrderBy(e => e.At).ToListAsync();
+        return entries.Select(e => JsonDocument.Parse(e.DetailsJson).RootElement.GetProperty("data").TryGetProperty("action", out var a) ? a.GetString() : null).ToList();
+    }
+
+    /// <summary>A real Token of "lucia" limited to <paramref name="actions"/> on her root.</summary>
+    private static async Task<string> TokenAsync(OidcTestHost host, Lucia lucia, params string[] actions)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
+        var now = DateTimeOffset.UtcNow;
+        await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(
+            Token.Issue(TokenId.New(), new IdentityUserId(lucia.User), TokenKind.Ai, "alcance", generated.Prefix, generated.Hash,
+                IdentityTokenScope.Create([lucia.Root], actions), now, now.AddDays(30), TimeSpan.FromDays(365)), CancellationToken.None);
+        return generated.Secret;
+    }
+
+    private static async Task<(Guid Current, Guid Previous)> VersionsOfAsync(OidcTestHost host, Guid node)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var all = await scope.ServiceProvider.GetRequiredService<IFileVersionRepository>().ListAsync(new NodeId(node), default);
+        return (all.Single(v => v.IsCurrent).Id.Value, all.Single(v => !v.IsCurrent).Id.Value);
     }
 
     private static readonly DateTimeOffset T09 = new(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
@@ -224,30 +244,119 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
     [Fact]
     public async Task A_previous_Version_without_history_is_403_and_audited_while_the_current_one_downloads()
     {
-        var tokenOfLucia = new ReadOnlyAuthorization();
-        await using var host = await StartAsync(readOnly: tokenOfLucia);
+        await using var host = await StartAsync();
         var lucia = await LuciaAsync(host);
         var (older, newer) = (Bytes(100, 8), Bytes(200, 9));
         var node = await CommitAsync(host, lucia, "a.jpg", older, T09);
         await CommitAsync(host, lucia, "a.jpg", newer, T10);
-        tokenOfLucia.Restricted = true;
-        // This authorization denies history too, so the ids of the Versions come from the repository.
-        Guid previous, current;
-        await using (var scope = host.Factory.Services.CreateAsyncScope())
-        {
-            var all = await scope.ServiceProvider.GetRequiredService<IFileVersionRepository>().ListAsync(new NodeId(node), default);
-            (current, previous) = (all.Single(v => v.IsCurrent).Id.Value, all.Single(v => !v.IsCurrent).Id.Value);
-        }
+        var (current, previous) = await VersionsOfAsync(host, node);
+        var readOnly = await TokenAsync(host, lucia, "read");
 
-        var denied = await GetAsync(host, lucia.Bearer, $"/api/nodes/{node}/content?versionId={previous}");
-        var currentById = await GetAsync(host, lucia.Bearer, $"/api/nodes/{node}/content?versionId={current}");
-        var implicitCurrent = await GetAsync(host, lucia.Bearer, $"/api/nodes/{node}/content");
+        var denied = await GetAsync(host, readOnly, $"/api/nodes/{node}/content?versionId={previous}");
+        var currentById = await GetAsync(host, readOnly, $"/api/nodes/{node}/content?versionId={current}");
+        var implicitCurrent = await GetAsync(host, readOnly, $"/api/nodes/{node}/content");
 
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         Assert.Equal("node_action_denied", await CodeAsync(denied));
         Assert.Equal(newer, await currentById.Content.ReadAsByteArrayAsync());
         Assert.Equal(newer, await implicitCurrent.Content.ReadAsByteArrayAsync());
         Assert.Contains(await AuditAsync(host), a => a is { Action: "storage.access.denied", Outcome: "Denied" });
+        Assert.Equal(["history"], await CheckedActionsAsync(host, "storage.access.denied"));
+    }
+
+    [Fact]
+    public async Task A_Token_with_history_and_without_read_downloads_a_previous_Version_but_not_the_current_one()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var (older, newer) = (Bytes(100, 18), Bytes(200, 19));
+        var node = await CommitAsync(host, lucia, "a.jpg", older, T09);
+        await CommitAsync(host, lucia, "a.jpg", newer, T10);
+        var (_, previous) = await VersionsOfAsync(host, node);
+        var historian = await TokenAsync(host, lucia, "history");
+
+        var old = await GetAsync(host, historian, $"/api/nodes/{node}/content?versionId={previous}");
+        var current = await GetAsync(host, historian, $"/api/nodes/{node}/content");
+
+        Assert.Equal(older, await old.Content.ReadAsByteArrayAsync());
+        Assert.Equal(HttpStatusCode.Forbidden, current.StatusCode);
+        Assert.Equal(["read"], await CheckedActionsAsync(host, "storage.access.denied"));
+    }
+
+    [Fact]
+    public async Task A_superadmin_downloading_a_previous_Version_of_a_foreign_Space_leaves_a_single_audit_entry()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var node = await CommitAsync(host, lucia, "a.jpg", Bytes(100, 20), T09);
+        await CommitAsync(host, lucia, "a.jpg", Bytes(200, 21), T10);
+        var (_, previous) = await VersionsOfAsync(host, node);
+
+        var response = await GetAsync(host, await LoginAsync(host, "root"), $"/api/nodes/{node}/content?versionId={previous}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["history"], await CheckedActionsAsync(host, "storage.superadmin.access"));
+    }
+
+    // RFC 9110 13.1.5
+    [Fact]
+    public async Task A_Range_is_honoured_with_the_matching_If_Range_and_ignored_with_a_stale_one()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var content = Bytes(5000, 22);
+        var node = await CommitAsync(host, lucia, "a.bin", content, T09);
+        var etag = $"\"{Convert.ToHexStringLower(SHA256.HashData(content))}\"";
+
+        async Task<HttpResponseMessage> Get(string ifRange)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, $"/api/nodes/{node}/content");
+            request.Headers.Authorization = new("Bearer", lucia.Bearer);
+            request.Headers.TryAddWithoutValidation("Range", "bytes=10-19");
+            request.Headers.TryAddWithoutValidation("If-Range", ifRange);
+            return await host.SecureClient().SendAsync(request);
+        }
+
+        var matching = await Get(etag);
+        var stale = await Get("\"0000\"");
+
+        Assert.Equal(HttpStatusCode.PartialContent, matching.StatusCode);
+        Assert.Equal(content.AsSpan(10, 10).ToArray(), await matching.Content.ReadAsByteArrayAsync());
+        Assert.Equal(HttpStatusCode.OK, stale.StatusCode);
+        Assert.Equal(content, await stale.Content.ReadAsByteArrayAsync());
+    }
+
+    // storage.md 13.2 (U2): the trash is read-only, not unreadable
+    [Fact]
+    public async Task A_Node_in_the_trash_can_still_be_downloaded_and_its_history_listed()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var (older, newer) = (Bytes(100, 23), Bytes(200, 24));
+        var node = await CommitAsync(host, lucia, "a.jpg", older, T09);
+        await CommitAsync(host, lucia, "a.jpg", newer, T10);
+        var (_, previous) = await VersionsOfAsync(host, node);
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            var nodes = scope.ServiceProvider.GetRequiredService<INodeRepository>();
+            var space = (await nodes.GetAsync(new NodeId(node), default))!.SpaceId;
+            await scope.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(async ct =>
+            {
+                await nodes.LockTreeAsync(space, ct);
+                await nodes.LockSubtreeForUpdateAsync(new NodeId(node), ct);
+                return await nodes.TrashSubtreeAsync(new NodeId(node), PrincipalRef.ForUser(new UserId(lucia.User)), DateTimeOffset.UtcNow, ct);
+            }, CancellationToken.None);
+            Assert.Equal(NodeState.Trashed, (await nodes.GetAsync(new NodeId(node), default))!.State);
+        }
+
+        var current = await GetAsync(host, lucia.Bearer, $"/api/nodes/{node}/content");
+        var old = await GetAsync(host, lucia.Bearer, $"/api/nodes/{node}/content?versionId={previous}");
+        var history = await SendAsync(host, HttpMethod.Get, $"/api/nodes/{node}/versions", null, lucia.Bearer);
+
+        Assert.Equal(newer, await current.Content.ReadAsByteArrayAsync());
+        Assert.Equal(older, await old.Content.ReadAsByteArrayAsync());
+        Assert.Equal(HttpStatusCode.OK, history.StatusCode);
+        Assert.Equal(2, (await JsonAsync(history)).GetArrayLength());
     }
 
     [Fact]

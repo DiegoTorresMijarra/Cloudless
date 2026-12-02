@@ -78,7 +78,7 @@ public static class ContentHttp
 }
 
 /// <summary>Writes the stream of a Blob straight to the response (never buffered) and disposes the download when it ends.</summary>
-internal sealed class ContentStreamResult(ContentDownload download) : IResult
+public sealed class ContentStreamResult(ContentDownload download) : IResult
 {
     public async Task ExecuteAsync(HttpContext http)
     {
@@ -118,7 +118,10 @@ public static class ContentEndpoints
             {
                 try
                 {
-                    var download = await content.DownloadAsync(accessor.Current!, id, versionId, ContentHttp.ParseRange(http.Request.Headers.Range.ToString()), Source(http), ct);
+                    var range = ContentHttp.ParseRange(http.Request.Headers.Range.ToString());
+                    if (range is not null && http.Request.Headers.IfRange.ToString() is { Length: > 0 } ifRange)
+                        range = range with { IfRange = ifRange };
+                    var download = await content.DownloadAsync(accessor.Current!, id, versionId, range, Source(http), ct);
                     return new ContentStreamResult(download);
                 }
                 catch (BlobMissingException e)

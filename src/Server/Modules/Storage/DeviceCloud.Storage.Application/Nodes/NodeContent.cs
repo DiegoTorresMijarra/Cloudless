@@ -11,8 +11,9 @@ namespace DeviceCloud.Storage.Application.Nodes;
 /// <summary>
 /// A single byte range as the client asked for it (RFC 9110): <c>first-last</c>, <c>first-</c> (<see cref="Last"/> null) or the last
 /// <see cref="SuffixLength"/> bytes. The use case resolves it against the size of the Version.
+/// <see cref="IfRange"/> is the raw <c>If-Range</c> header: the range applies only if it is exactly the strong ETag of the Version (RFC 9110 13.1.5).
 /// </summary>
-public sealed record ContentRangeRequest(long? First, long? Last, long? SuffixLength);
+public sealed record ContentRangeRequest(long? First, long? Last, long? SuffixLength, string? IfRange = null);
 
 /// <summary>An open download. The caller must dispose it: that closes the stream of the Blob store.</summary>
 public sealed class ContentDownload(Stream content, Guid versionId, string hash, string fileName, long totalSize, long offset, long length, bool isPartial) : IAsyncDisposable
@@ -68,21 +69,30 @@ public sealed class NodeContent(
     TimeProvider time)
 {
     /// <summary>
-    /// Opens the content of the current Version (<c>read</c>) or of a previous one (<c>read</c> and <c>history</c>), optionally one range of it.
-    /// The Blob is read from the engine as a stream: nothing is buffered. A Version of another Node is <c>version_not_found</c>.
+    /// Opens the content of the current Version (<c>read</c>) or of a previous one (<c>history</c> only: permissions are explicit, with no implications,
+    /// authorization.md 2), optionally one range of it. The Blob is read from the engine as a stream: nothing is buffered. A Version of another Node is
+    /// <c>version_not_found</c>. A Node in the trash can be downloaded (storage.md 13.2, U2).
     /// </summary>
     public async Task<ContentDownload> DownloadAsync(CurrentPrincipal principal, Guid nodeId, Guid? versionId, ContentRangeRequest? range, string? sourceAddress, CancellationToken ct)
     {
         var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-        await RequireAsync(principal, NodeActions.Read, nodeId, sourceAddress, ct);
+        var version = versionId is { } id ? await versions.GetAsync(new FileVersionId(id), ct) : null;
+
+        // Only a real previous Version of this Node asks for history. The current one, an unknown one or one of another Node ask for read, so who has
+        // neither permission gets the same 403 whatever the id, and the existence of Versions is not revealed.
+        var previous = version is { IsCurrent: false } && version.NodeId == node.Id;
+        await RequireAsync(principal, previous ? NodeActions.History : NodeActions.Read, nodeId, sourceAddress, ct);
         if (node.Kind != NodeKind.File)
             throw new NodeException(NodeErrorCodes.NotAFile, "Only a file has content.");
 
-        var version = versionId is { } id ? await versions.GetAsync(new FileVersionId(id), ct) : await versions.GetCurrentAsync(node.Id, ct);
+        if (versionId is null)
+            version = await versions.GetCurrentAsync(node.Id, ct);
         if (version is null || version.NodeId != node.Id)
             throw new NodeException(NodeErrorCodes.VersionNotFound);
-        if (!version.IsCurrent)
-            await RequireAsync(principal, NodeActions.History, nodeId, sourceAddress, ct);
+
+        // RFC 9110 13.1.5: If-Range must be exactly the strong ETag; otherwise the Range is ignored and the whole content is served.
+        if (range?.IfRange is { } ifRange && ifRange.Trim() != $"\"{version.BlobHash.Value}\"")
+            range = null;
 
         long offset = 0, length = version.Size;
         if (range is not null)
@@ -95,8 +105,9 @@ public sealed class NodeContent(
         }
         catch (BlobNotFoundException e)
         {
+            // CancellationToken.None: a client that disconnects must not lose the audit entry of a Blob that is missing.
             await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.GcBlobMissing, AuditOutcome.Failed,
-                nodeId, null, new Dictionary<string, string> { ["hash"] = version.BlobHash.Value, ["versionId"] = version.Id.Value.ToString() }, sourceAddress), ct);
+                nodeId, null, new Dictionary<string, string> { ["hash"] = version.BlobHash.Value, ["versionId"] = version.Id.Value.ToString() }, sourceAddress), CancellationToken.None);
             throw new BlobMissingException(version.BlobHash.Value, version.Id.Value, e);
         }
         return new ContentDownload(content, version.Id.Value, version.BlobHash.Value, node.Name.Value, version.Size, offset, length, range is not null);

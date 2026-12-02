@@ -1,5 +1,6 @@
 using DeviceCloud.Api.Storage;
 using DeviceCloud.Storage.Application.Nodes;
+using Microsoft.AspNetCore.Http;
 using Xunit;
 
 namespace DeviceCloud.Unit.Tests.Storage;
@@ -52,5 +53,77 @@ public class ContentHttpTests
         Assert.DoesNotContain('\r', header);
         Assert.DoesNotContain('\n', header);
         Assert.StartsWith("attachment; filename=\"a__Set-Cookie: x_b_c%.txt\"; filename*=UTF-8''a%0D%0ASet-Cookie%3A%20x%5Cb%2Fc%25.txt", header);
+    }
+
+    private sealed class TrackedStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public bool Disposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    private sealed class ThrowingBody : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new IOException("The client went away.");
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => throw new IOException("The client went away.");
+    }
+
+    private static (ContentDownload Download, TrackedStream Blob) Open(byte[] bytes)
+    {
+        var blob = new TrackedStream(bytes);
+        return (new ContentDownload(blob, Guid.NewGuid(), new string('a', 64), "a.bin", bytes.Length, 0, bytes.Length, false), blob);
+    }
+
+    [Fact]
+    public async Task The_Blob_stream_is_closed_when_the_client_has_aborted()
+    {
+        var (download, blob) = Open(new byte[1000]);
+        using var aborted = new CancellationTokenSource();
+        await aborted.CancelAsync();
+        var http = new DefaultHttpContext { RequestAborted = aborted.Token };
+        http.Response.Body = new MemoryStream();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new ContentStreamResult(download).ExecuteAsync(http));
+
+        Assert.True(blob.Disposed);
+    }
+
+    [Fact]
+    public async Task The_Blob_stream_is_closed_when_writing_to_the_response_fails()
+    {
+        var (download, blob) = Open(new byte[1000]);
+        var http = new DefaultHttpContext();
+        http.Response.Body = new ThrowingBody();
+
+        await Assert.ThrowsAsync<IOException>(() => new ContentStreamResult(download).ExecuteAsync(http));
+
+        Assert.True(blob.Disposed);
+    }
+
+    [Fact]
+    public async Task The_Blob_stream_is_closed_after_a_complete_download()
+    {
+        var (download, blob) = Open([1, 2, 3]);
+        var http = new DefaultHttpContext();
+        var body = new MemoryStream();
+        http.Response.Body = body;
+
+        await new ContentStreamResult(download).ExecuteAsync(http);
+
+        Assert.Equal([1, 2, 3], body.ToArray());
+        Assert.True(blob.Disposed);
     }
 }

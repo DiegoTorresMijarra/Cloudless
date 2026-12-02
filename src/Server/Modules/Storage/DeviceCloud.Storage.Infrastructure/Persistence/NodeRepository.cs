@@ -159,17 +159,30 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         await LockSubtreeAsync(root.Value, "FOR NO KEY UPDATE", ct);
     }
 
+    /// <summary>
+    /// Locks every Node of the subtree. In READ COMMITTED a locking SELECT that waits for a row keeps the snapshot it started with, so a
+    /// folder created under a Node of the subtree while we waited (<c>EnsureFolderPathAsync</c> commits one segment at a time) is not in
+    /// the set we got back. The statement is repeated, each time with a fresh snapshot, until it locks nothing new: from then on
+    /// every Node that is in the subtree is locked and a later insert under it waits for us (storage.md 6.4).
+    /// </summary>
     private async Task LockSubtreeAsync(Guid root, string mode, CancellationToken ct)
     {
-        _ = mode == "FOR UPDATE"
-            ? await db.Database.SqlQuery<Guid>($"""
-                SELECT n."Id" AS "Value" FROM storage.nodes n JOIN storage.node_closure c ON c."DescendantId" = n."Id"
-                WHERE c."AncestorId" = {root} ORDER BY n."Id" FOR UPDATE OF n
-                """).ToListAsync(ct)
-            : await db.Database.SqlQuery<Guid>($"""
-                SELECT n."Id" AS "Value" FROM storage.nodes n JOIN storage.node_closure c ON c."DescendantId" = n."Id"
-                WHERE c."AncestorId" = {root} ORDER BY n."Id" FOR NO KEY UPDATE OF n
-                """).ToListAsync(ct);
+        var locked = new HashSet<Guid>();
+        while (true)
+        {
+            var ids = mode == "FOR UPDATE"
+                ? await db.Database.SqlQuery<Guid>($"""
+                    SELECT n."Id" AS "Value" FROM storage.nodes n JOIN storage.node_closure c ON c."DescendantId" = n."Id"
+                    WHERE c."AncestorId" = {root} ORDER BY n."Id" FOR UPDATE OF n
+                    """).ToListAsync(ct)
+                : await db.Database.SqlQuery<Guid>($"""
+                    SELECT n."Id" AS "Value" FROM storage.nodes n JOIN storage.node_closure c ON c."DescendantId" = n."Id"
+                    WHERE c."AncestorId" = {root} ORDER BY n."Id" FOR NO KEY UPDATE OF n
+                    """).ToListAsync(ct);
+            var before = locked.Count;
+            locked.UnionWith(ids);
+            if (locked.Count == before) break;
+        }
         await hook.AfterLockAsync(StorageLockPoints.Subtree, root.ToString("D"), ct);
     }
 

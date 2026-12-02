@@ -236,7 +236,7 @@ public sealed class NodeMovesPersistenceTests(StorageDatabaseFixture fixture) : 
         var failure = await FailureAsync(UpdateAsync(db, fotos, parent: archivo));
 
         Assert.Equal("confirmation_required", failure.Code);
-        Assert.Equal(5L, failure.Extensions!["affectedVersions"]);
+        Assert.Equal(5, failure.Extensions!["affectedVersions"]);
         Assert.Equal(tree.Root.Id, (await tree.GetAsync(fotos)).ParentId);
 
         await UpdateAsync(db, fotos, parent: archivo, confirm: true);
@@ -398,6 +398,144 @@ public sealed class NodeMovesPersistenceTests(StorageDatabaseFixture fixture) : 
 
         Assert.All(results.Where(e => e is not null), e => Assert.IsNotType<StorageBusyException>(e));
         Assert.Equal(archivo.Id, (await tree.GetAsync(fotos)).ParentId);
+        Assert.Equal(0, await ClosureMismatchesAsync(db));
+    }
+
+    /// <summary>
+    /// Inserts a child the way a use case does (FOR SHARE on the parent, Node, closure) but keeps the transaction open until
+    /// <paramref name="release"/> completes, so a test can place a writer between the statements of another transaction.
+    /// </summary>
+    private static async Task<Node> InsertHeldAsync(StorageTestDatabase db, Node parent, string name, TaskCompletionSource<Node> inserted, Task release)
+    {
+        await using var scope = db.Scope();
+        var nodes = scope.ServiceProvider.GetRequiredService<INodeRepository>();
+        return await scope.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(async ct =>
+        {
+            var lockedParent = await nodes.LockParentForInsertAsync(parent.Id, ct) ?? throw new InvalidOperationException("no parent");
+            var ancestors = (await nodes.GetAncestorsAsync(lockedParent.Id, ct)).Skip(1).Select(a => a.Node).ToList();
+            var child = Node.CreateChild(NodeId.New(), NodeKind.Folder, NodeName.Create(name), lockedParent, ancestors, TreeDriver.MaxDepth, null, TreeDriver.Now);
+            await nodes.AddAsync(child, ct);
+            inserted.TrySetResult(child);
+            await release;
+            return child;
+        }, CancellationToken.None);
+    }
+
+    // Hallazgo 1 (revisión): una carpeta que nace mientras el movimiento espera el bloqueo del subárbol no puede quedar con la closure antigua.
+    [Fact]
+    public async Task A_folder_created_while_the_move_waits_for_the_subtree_lock_ends_up_below_the_new_ancestors()
+    {
+        await using var db = await NewDatabaseAsync();
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var a = await tree.AddAsync(tree.Root, "A");
+        var b = await tree.AddAsync(a, "B");
+        var destino = await tree.AddAsync(tree.Root, "Destino");
+        var cInserted = new TaskCompletionSource<Node>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var eInserted = new TaskCompletionSource<Node>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseC = Signal();
+        var moveDone = Signal();
+        Task<Node>? creatingE = null;
+        var fired = false;
+
+        // Segment 1 of an ingestion path: C under B, still uncommitted, so the move's FOR NO KEY UPDATE on B has to wait for it.
+        var creatingC = InsertHeldAsync(db, b, "C", cInserted, releaseC.Task);
+        var c = await Within(cInserted.Task);
+        db.Hook.OnLock = async (point, key, _) =>
+        {
+            if (point != StorageLockPoints.Subtree || fired || !key.Equals(a.Id.Value.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                return;
+            fired = true;
+            // The move holds what it locked. Segment 2 (E under C) starts now: it is held back by the lock on C when C is part of the
+            // subtree, and goes through, uncommitted while the closure is rewritten, when it is not.
+            creatingE = InsertHeldAsync(db, c, "E", eInserted, moveDone.Task);
+            await Task.Delay(1000);
+        };
+
+        var move = UpdateAsync(db, a, parent: destino);
+        await Task.Delay(500);
+        Assert.False(move.IsCompleted, "the move must wait for the folder being created under B");
+        releaseC.SetResult();
+        await Within(creatingC);
+        await Within(move);
+        moveDone.SetResult();
+        var e = await Within(creatingE!);
+
+        Assert.Equal(0, await ClosureMismatchesAsync(db));
+        var path = (await tree.AncestorsAsync(e)).OrderByDescending(x => x.Depth).Select(x => x.Node).ToList();
+        Assert.Equal([tree.Root.Id.Value, destino.Id.Value, a.Id.Value, b.Id.Value, c.Id.Value, e.Id.Value], path);
+    }
+
+    // Hallazgo 8 (revisión): un DeviceRoot dentro del subárbol tampoco puede acabar bajo otro DeviceRoot.
+    [Fact]
+    public async Task A_folder_that_contains_a_DeviceRoot_cannot_be_moved_below_another_DeviceRoot()
+    {
+        await using var db = await NewDatabaseAsync();
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var movil = await tree.AddAsync(tree.Root, "Móvil", NodeKind.DeviceRoot);
+        var carpeta = await tree.AddAsync(tree.Root, "Carpeta");
+        await tree.AddAsync(carpeta, "Portátil", NodeKind.DeviceRoot);
+
+        Assert.Equal("device_root_nesting", (await FailureAsync(UpdateAsync(db, carpeta, parent: movil))).Code);
+        Assert.Equal(tree.Root.Id, (await tree.GetAsync(carpeta)).ParentId);
+        Assert.Equal(0, await ClosureMismatchesAsync(db));
+    }
+
+    // Hallazgo 8 (revisión): la altura del subárbol cuenta para max_depth_exceeded.
+    [Theory]
+    [InlineData(9, true)]
+    [InlineData(10, false)]
+    public async Task The_height_of_the_moved_subtree_counts_for_max_depth(int destinationDepth, bool allowed)
+    {
+        await using var db = await fixture.CreateAsync(services =>
+        {
+            services.AddSingleton<IAuthorizationService>(new AllowAll());
+            services.AddSingleton<IAuditLog>(_capture);
+            services.AddSingleton<IStorageEventPublisher>(_capture);
+            services.AddSingleton<IStorageSettings>(new FixedSettings(new StorageSettingsSnapshot
+            {
+                MaxNodeDepth = 16,
+                TransactionRetry = new TransactionRetrySettings(1, TimeSpan.FromMilliseconds(10)),
+            }));
+        });
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var moved = await tree.AddAsync(tree.Root, "Alta");
+        var leaf = moved;
+        for (var i = 0; i < 6; i++) leaf = await tree.AddAsync(leaf, $"n{i}"); // height 6
+        var destination = tree.Root;
+        for (var i = 0; i < destinationDepth; i++) destination = await tree.AddAsync(destination, $"d{i}");
+
+        if (allowed)
+        {
+            await UpdateAsync(db, moved, parent: destination);
+            Assert.Equal(destination.Id, (await tree.GetAsync(moved)).ParentId);
+        }
+        else
+        {
+            Assert.Equal("max_depth_exceeded", (await FailureAsync(UpdateAsync(db, moved, parent: destination))).Code);
+            Assert.Equal(tree.Root.Id, (await tree.GetAsync(moved)).ParentId);
+        }
+        Assert.Equal(0, await ClosureMismatchesAsync(db));
+    }
+
+    // Hallazgo 8 (revisión): closure de un subárbol de más de tres niveles.
+    [Fact]
+    public async Task Moving_a_subtree_of_five_levels_rewrites_every_closure_row()
+    {
+        await using var db = await NewDatabaseAsync();
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var origen = await tree.AddAsync(tree.Root, "Origen");
+        var top = await tree.AddAsync(origen, "L1");
+        var chain = new List<Node> { top };
+        for (var i = 2; i <= 5; i++) chain.Add(await tree.AddAsync(chain[^1], $"L{i}"));
+        var file = await tree.AddAsync(chain[^1], "hoja.txt", NodeKind.File);
+        await tree.AddAsync(chain[1], "lateral");
+        var d1 = await tree.AddAsync(tree.Root, "D1");
+        var d2 = await tree.AddAsync(d1, "D2");
+
+        await UpdateAsync(db, top, parent: d2);
+
+        var path = (await tree.AncestorsAsync(file)).OrderByDescending(a => a.Depth).Select(a => a.Node).ToList();
+        Assert.Equal([tree.Root.Id.Value, d1.Id.Value, d2.Id.Value, .. chain.Select(n => n.Id.Value), file.Id.Value], path);
         Assert.Equal(0, await ClosureMismatchesAsync(db));
     }
 

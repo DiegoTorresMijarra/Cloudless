@@ -85,7 +85,7 @@ internal sealed class FakeBlobIndex : IBlobIndex
         });
     }
 
-    public Task<BlobConfirmation> ConfirmAsync(BlobHash hash, DateTimeOffset at, CancellationToken ct)
+    public Task<BlobConfirmation> ConfirmAsync(BlobHash hash, DateTimeOffset at, CancellationToken ct, long? verifiedSize = null)
     {
         Log.Add("blob:confirm");
         BeforeConfirm?.Invoke();

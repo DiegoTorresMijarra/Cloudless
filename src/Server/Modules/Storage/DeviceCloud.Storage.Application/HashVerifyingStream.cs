@@ -16,6 +16,12 @@ internal sealed class HashVerifyingStream(Stream inner, byte[] expectedSha256, l
     /// <summary>True once the content was found not to match; the caller tells this failure from an I/O error of the engine.</summary>
     public bool Mismatched { get; private set; }
 
+    /// <summary>Bytes handed to the reader so far: zero means the engine never read the content (it already had the object).</summary>
+    public long BytesRead => _total;
+
+    /// <summary>True once the whole content was read and matched.</summary>
+    public bool Verified => _verified && !Mismatched;
+
     public override bool CanRead => true;
     public override bool CanSeek => false;
     public override bool CanWrite => false;

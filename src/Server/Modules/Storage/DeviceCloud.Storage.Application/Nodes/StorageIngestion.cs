@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Storage.Application.Settings;
@@ -47,6 +48,9 @@ public sealed class StorageIngestion(
             throw new ArgumentException("A SHA-256 is 64 lowercase hexadecimal characters.", nameof(sha256));
         ArgumentOutOfRangeException.ThrowIfNegative(size);
         ArgumentNullException.ThrowIfNull(content);
+        // An empty content reads nothing, so the stream could not verify it: compare with the SHA-256 of nothing before reserving anything.
+        if (size == 0 && !CryptographicOperations.FixedTimeEquals(SHA256.HashData([]), Convert.FromHexString(hash.Value)))
+            return BlobStoreResult.HashMismatch;
         try
         {
             // 1. Reserve before the PUT, in its own short transaction (the row is not held during the upload).
@@ -66,8 +70,14 @@ public sealed class StorageIngestion(
                 return BlobStoreResult.HashMismatch;
             }
 
-            // 3. Confirm. Never inserts: no row or Deleting means the collector got there first.
-            var confirmation = await unitOfWork.ExecuteAsync(token => blobs.ConfirmAsync(hash, time.GetUtcNow(), token), ct);
+            // The engine returned without reading everything: only acceptable if it read nothing because the object already exists (it
+            // was verified when it was stored). A partial read that never reached the end proves nothing.
+            if (!verifying.Verified && verifying.BytesRead > 0)
+                return BlobStoreResult.HashMismatch;
+
+            // 3. Confirm, writing the verified size. Never inserts: no row or Deleting means the collector got there first.
+            var verifiedSize = verifying.Verified ? size : (long?)null;
+            var confirmation = await unitOfWork.ExecuteAsync(token => blobs.ConfirmAsync(hash, time.GetUtcNow(), token, verifiedSize), ct);
             return confirmation == BlobConfirmation.Confirmed ? BlobStoreResult.Stored : BlobStoreResult.Unavailable;
         }
         catch (StorageBusyException)

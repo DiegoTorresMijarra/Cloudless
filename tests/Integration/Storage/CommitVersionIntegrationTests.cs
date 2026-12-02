@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using DeviceCloud.Adapters.BlobStore.FileSystem;
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Application;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application;
@@ -90,15 +91,26 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
 
     private static readonly Guid LuciaUser = Guid.NewGuid();
 
-    private static CurrentPrincipal Device(Guid deviceId) => new(DeviceCloud.Identity.Contracts.PrincipalType.Device, deviceId, LuciaUser,
-        DeviceCloud.Identity.Contracts.GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
+    private static CurrentPrincipal Device(Guid deviceId, Guid? user = null) => new(DeviceCloud.Identity.Contracts.PrincipalType.Device, deviceId, user ?? LuciaUser,
+        DeviceCloud.Identity.Contracts.GlobalRole.User, null, Guid.NewGuid(), SessionKind.Device);
 
     private static readonly Guid Pc = Guid.NewGuid();
     private static readonly Guid Phone = Guid.NewGuid();
     private static readonly DateTimeOffset T10 = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset T09 = T10.AddHours(-1);
 
-    private async Task<Rig> NewRigAsync()
+    /// <summary>Answers nothing about users: the provisional policy only asks for the owner of a Space and for an Admin's reach.</summary>
+    private sealed class NoIdentity : IIdentityQueries
+    {
+        public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) => Task.FromResult<IdentityUserSummary?>(null);
+        public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private async Task<Rig> NewRigAsync(bool realAuthorization = false)
     {
         var root = Path.Combine(Path.GetTempPath(), "commit-version-" + Guid.NewGuid().ToString("N"));
         var store = new HookedBlobStore(new FileSystemBlobStore(root));
@@ -107,7 +119,13 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
         var events = new List<IStorageEvent>();
         var db = await fixture.CreateAsync(services =>
         {
-            services.AddSingleton<IAuthorizationService>(new Authorization(denied));
+            if (realAuthorization)
+            {
+                services.AddSingleton<IIdentityQueries>(new NoIdentity());
+                services.AddScoped<IAuthorizationService, ProvisionalAuthorizationService>();
+            }
+            else
+                services.AddSingleton<IAuthorizationService>(new Authorization(denied));
             services.AddSingleton<IAuditLog>(new CapturingAudit(audit));
             services.AddSingleton<IStorageEventPublisher>(new CapturingEvents(events));
             services.AddSingleton<IBlobStore>(store);
@@ -126,10 +144,10 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
             .StoreBlobAsync(declaredHash ?? Sha(bytes), new MemoryStream(bytes), bytes.Length, CancellationToken.None);
     }
 
-    private static async Task<CommitVersionResult> CommitAsync(Rig rig, Guid deviceId, Guid parent, string name, byte[] bytes, DateTimeOffset mtime)
+    private static async Task<CommitVersionResult> CommitAsync(Rig rig, Guid deviceId, Guid parent, string name, byte[] bytes, DateTimeOffset mtime, Guid? user = null)
     {
         await using var scope = rig.Db.Scope();
-        return await scope.ServiceProvider.GetRequiredService<IStorageIngestion>().CommitVersionAsync(Device(deviceId),
+        return await scope.ServiceProvider.GetRequiredService<IStorageIngestion>().CommitVersionAsync(Device(deviceId, user),
             new CommitVersionRequest(parent, name, Sha(bytes), bytes.Length, mtime, deviceId), CancellationToken.None);
     }
 
@@ -455,21 +473,130 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
         Assert.Equal(0, await BlobCountAsync(rig, Sha(bytes), "Present"));
     }
 
-    // Escenario: permiso denegado
+    // Escenario: permiso denegado (con el autorizador provisional real y un DeviceRoot)
     [Fact]
-    public async Task Without_write_on_the_parent_the_result_is_Denied_and_access_denied_is_audited()
+    public async Task A_linked_Device_is_Denied_outside_its_DeviceRoot_with_access_denied_audited_and_allowed_inside()
+    {
+        await using var rig = await NewRigAsync(realAuthorization: true);
+        var tree = await new TreeDriver(rig.Db).CreateSpaceAsync();
+        var deviceRoot = await tree.AddAsync(tree.Root, "Movil de Lucia", NodeKind.DeviceRoot);
+        var outside = await tree.AddAsync(tree.Root, "Outside");
+        var device = await rig.Db.ScalarAsync<Guid>($"SELECT \"DeviceId\" FROM storage.nodes WHERE \"Id\" = '{deviceRoot.Id.Value}'");
+        var bytes = Bytes("only inside");
+        await StoreAsync(rig, bytes);
+
+        var denied = await CommitAsync(rig, device, outside.Id.Value, "a.jpg", bytes, T10, tree.Owner.Value);
+        var allowed = await CommitAsync(rig, device, deviceRoot.Id.Value, "a.jpg", bytes, T10, tree.Owner.Value);
+
+        Assert.IsType<CommitVersionResult.Denied>(denied);
+        Assert.IsType<CommitVersionResult.Created>(allowed);
+        Assert.Equal(1, await FilesNamedAsync(rig, "a.jpg"));
+        Assert.Contains(rig.Audit, r => r.Action == StorageAuditActions.AccessDenied && r.NodeId == outside.Id.Value);
+    }
+
+    // Revisión de 0055: contenido vacío con un hash ajeno
+    [Fact]
+    public async Task Empty_content_with_a_foreign_hash_is_HashMismatch_and_nothing_is_registered()
+    {
+        await using var rig = await NewRigAsync();
+        var foreign = Sha(Bytes("not empty"));
+
+        var result = await StoreAsync(rig, [], foreign);
+
+        Assert.Equal(BlobStoreResult.HashMismatch, result);
+        Assert.Equal(0, await CountAsync(rig, $"storage.blobs WHERE \"Hash\" = '{foreign}'"));
+        Assert.False(await rig.Store.ExistsAsync(new BlobHash(foreign), CancellationToken.None));
+        Assert.Equal(BlobStoreResult.Stored, await StoreAsync(rig, [])); // the real empty content is fine
+    }
+
+    // Revisión de 0055: una reserva abandonada por HashMismatch no deja su tamaño
+    [Fact]
+    public async Task A_reservation_left_by_a_HashMismatch_does_not_leave_its_size_to_the_honest_upload()
     {
         await using var rig = await NewRigAsync();
         var tree = await new TreeDriver(rig.Db).CreateSpaceAsync();
-        var outside = await tree.AddAsync(tree.Root, "Outside");
-        rig.Denied.Add(outside.Id.Value);
-        var bytes = Bytes("not here");
-        await StoreAsync(rig, bytes);
+        var real = Bytes("the real content, longer than five");
 
-        Assert.IsType<CommitVersionResult.Denied>(await CommitAsync(rig, Pc, outside.Id.Value, "a.jpg", bytes, T10));
+        Assert.Equal(BlobStoreResult.HashMismatch, await StoreAsync(rig, Bytes("junk!"), Sha(real)));
+        Assert.Equal(BlobStoreResult.Stored, await StoreAsync(rig, real));
 
-        Assert.Equal(0, await FilesNamedAsync(rig, "a.jpg"));
-        Assert.Contains(rig.Audit, r => r.Action == StorageAuditActions.AccessDenied && r.NodeId == outside.Id.Value);
+        Assert.Equal(real.Length, await rig.Db.ScalarAsync<long>($"SELECT \"Size\" FROM storage.blobs WHERE \"Hash\" = '{Sha(real)}'"));
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, Pc, tree.Root.Id.Value, "a.txt", real, T10));
+    }
+
+    [Fact]
+    public async Task A_wrong_size_written_between_the_reservation_and_the_confirmation_is_replaced_by_the_verified_size()
+    {
+        await using var rig = await NewRigAsync();
+        var real = Bytes("the real content, longer than five");
+        rig.Store.AfterPut = hash => rig.Db.ScalarAsync<int>(
+            $"WITH u AS (UPDATE storage.blobs SET \"Size\" = 5 WHERE \"Hash\" = '{hash.Value}' RETURNING 1) SELECT count(*)::int FROM u");
+
+        Assert.Equal(BlobStoreResult.Stored, await StoreAsync(rig, real));
+
+        Assert.Equal(real.Length, await rig.Db.ScalarAsync<long>($"SELECT \"Size\" FROM storage.blobs WHERE \"Hash\" = '{Sha(real)}'"));
+    }
+
+    // Revisión de 0055: contadores de usuario con dos autores
+    private static Task<long> UserUsageAsync(Rig rig, Guid user) =>
+        rig.Db.ScalarAsync<long>($"SELECT coalesce((SELECT \"UsedBytes\" FROM storage.usage_counters WHERE \"ScopeType\" = 'User' AND \"ScopeId\" = '{user}'), 0)::bigint");
+
+    [Fact]
+    public async Task With_versioning_on_each_author_is_charged_for_their_own_Version()
+    {
+        await using var rig = await NewRigAsync();
+        var tree = await new TreeDriver(rig.Db).CreateSpaceAsync();
+        var (ana, ben) = (Guid.NewGuid(), Guid.NewGuid());
+        var a = Bytes("ana's version");
+        var b = Bytes("ben's longer version");
+        await StoreAsync(rig, a);
+        await StoreAsync(rig, b);
+
+        await CommitAsync(rig, Pc, tree.Root.Id.Value, "doc.txt", a, T09, ana);
+        await CommitAsync(rig, Phone, tree.Root.Id.Value, "doc.txt", b, T10, ben);
+
+        Assert.Equal((long)a.Length, await UserUsageAsync(rig, ana));
+        Assert.Equal((long)b.Length, await UserUsageAsync(rig, ben));
+        Assert.Equal((long)a.Length + b.Length, await SpaceUsageAsync(rig));
+    }
+
+    [Fact]
+    public async Task With_versioning_off_the_replaced_Version_is_credited_to_its_author_and_the_new_one_charged_to_its_own()
+    {
+        await using var rig = await NewRigAsync();
+        var tree = await new TreeDriver(rig.Db).CreateSpaceAsync();
+        await DisableVersioningAsync(rig, tree.Root);
+        var (ana, ben) = (Guid.NewGuid(), Guid.NewGuid());
+        var a = Bytes("ana's version, long enough");
+        var b = Bytes("ben's");
+        await StoreAsync(rig, a);
+        await StoreAsync(rig, b);
+        await CommitAsync(rig, Pc, tree.Root.Id.Value, "doc.txt", a, T09, ana);
+
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, Phone, tree.Root.Id.Value, "doc.txt", b, T10, ben));
+
+        Assert.Equal(0, await UserUsageAsync(rig, ana));
+        Assert.Equal((long)b.Length, await UserUsageAsync(rig, ben));
+        Assert.Equal((long)b.Length, await SpaceUsageAsync(rig));
+    }
+
+    [Fact]
+    public async Task With_versioning_off_and_the_same_author_the_user_counter_moves_by_the_net_delta()
+    {
+        await using var rig = await NewRigAsync();
+        var tree = await new TreeDriver(rig.Db).CreateSpaceAsync();
+        await DisableVersioningAsync(rig, tree.Root);
+        var ana = Guid.NewGuid();
+        var a = Bytes("ana's version, long enough");
+        var b = Bytes("ana again");
+        await StoreAsync(rig, a);
+        await StoreAsync(rig, b);
+        await CommitAsync(rig, Pc, tree.Root.Id.Value, "doc.txt", a, T09, ana);
+
+        await CommitAsync(rig, Pc, tree.Root.Id.Value, "doc.txt", b, T10, ana);
+
+        Assert.Equal((long)b.Length, await UserUsageAsync(rig, ana));
+        Assert.Equal((long)b.Length, await SpaceUsageAsync(rig));
     }
 
     // Escenario: alta de Versión contra papelera con Id(File) menor que Id(padre)
@@ -505,6 +632,43 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
         await Within(trash);
         var result = await Within(commit);
         Assert.True(result is CommitVersionResult.NodeInTrash or CommitVersionResult.Created, result.ToString());
+        Assert.Equal(0, await ActiveUnderInactiveAsync(rig));
+        Assert.Equal(1, await CountAsync(rig, "storage.nodes WHERE \"Name\" = 'a.jpg' AND \"State\" <> 'Active'"));
+    }
+
+    // Revisión de 0055: la intercalación inversa del escenario Id(File) < Id(padre)
+    [Fact]
+    public async Task A_commit_paused_on_the_parent_of_a_File_with_a_lower_Id_creates_the_Version_and_it_ends_in_the_trash_with_the_File()
+    {
+        await using var rig = await NewRigAsync();
+        var tree = await new TreeDriver(rig.Db).CreateSpaceAsync();
+        var file = await tree.AddAsync(tree.Root, "a.jpg", NodeKind.File, OrderedId(0x01));
+        var dcim = await tree.AddAsync(tree.Root, "DCIM", id: OrderedId(0xF0));
+        await tree.MoveAsync(file, dcim);
+        var first = Bytes("first");
+        var second = Bytes("second");
+        await StoreAndCommitAsync(rig, Phone, dcim.Id.Value, "a.jpg", first, T09);
+        await StoreAsync(rig, second);
+        var holdsBoth = Signal();
+        var release = Signal();
+        rig.Db.Hook.OnLock = async (point, key, _) =>
+        {
+            if (point == StorageLockPoints.OrderedNode && Is(key, dcim))
+            {
+                holdsBoth.TrySetResult();
+                await release.Task;
+            }
+        };
+
+        var commit = CommitAsync(rig, Phone, dcim.Id.Value, "a.jpg", second, T10);
+        await Within(holdsBoth.Task);
+        var trash = tree.TrashAsync(dcim);
+        await Task.Delay(500);
+        release.SetResult();
+
+        await Within(Task.WhenAll(commit, trash));
+        Assert.IsType<CommitVersionResult.Created>(await commit);
+        Assert.Equal(2, await VersionsOfAsync(rig, "a.jpg"));
         Assert.Equal(0, await ActiveUnderInactiveAsync(rig));
         Assert.Equal(1, await CountAsync(rig, "storage.nodes WHERE \"Name\" = 'a.jpg' AND \"State\" <> 'Active'"));
     }

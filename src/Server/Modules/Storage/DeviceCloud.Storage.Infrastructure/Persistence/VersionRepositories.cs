@@ -215,7 +215,7 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
             switch (row.State)
             {
                 case BlobState.Pending:
-                    await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"ReservedAt\" = {when} WHERE \"Hash\" = {key}", ct);
+                    await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"ReservedAt\" = {when}, \"Size\" = {size} WHERE \"Hash\" = {key}", ct);
                     return BlobReservation.Reserved;
                 case BlobState.Present:
                     await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"OrphanedAt\" = NULL WHERE \"Hash\" = {key}", ct);
@@ -227,7 +227,7 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
         return BlobReservation.Unavailable;
     }
 
-    public async Task<BlobConfirmation> ConfirmAsync(BlobHash hash, DateTimeOffset at, CancellationToken ct)
+    public async Task<BlobConfirmation> ConfirmAsync(BlobHash hash, DateTimeOffset at, CancellationToken ct, long? verifiedSize = null)
     {
         Transactions.RequireTransaction(db, nameof(ConfirmAsync));
         var key = hash.Value;
@@ -236,7 +236,7 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
         if (row is null || row.State == BlobState.Deleting)
             return BlobConfirmation.Unavailable; // never inserts
         await db.Database.ExecuteSqlAsync($"""
-            UPDATE storage.blobs SET "State" = 'Present', "StoredAt" = COALESCE("StoredAt", {when}), "OrphanedAt" = NULL WHERE "Hash" = {key}
+            UPDATE storage.blobs SET "State" = 'Present', "StoredAt" = COALESCE("StoredAt", {when}), "OrphanedAt" = NULL, "Size" = COALESCE({verifiedSize}, "Size") WHERE "Hash" = {key}
             """, ct);
         return BlobConfirmation.Confirmed;
     }

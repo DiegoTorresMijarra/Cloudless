@@ -22,6 +22,12 @@ public sealed record SetSpaceQuotaRequest(long? QuotaBytes);
 /// <summary>Body of <c>PUT /api/spaces/{id}/owner</c>.</summary>
 public sealed record ChangeSpaceOwnerRequest(Guid? OwnerUserId);
 
+/// <summary>Body of <c>POST /api/admin/users/{id}/spaces/reassign</c>.</summary>
+public sealed record ReassignUserSpacesRequest(Guid? ToUserId);
+
+/// <summary>Response of the reassignment: the Spaces that changed owner.</summary>
+public sealed record ReassignUserSpacesResponse(IReadOnlyList<Guid> ReassignedSpaceIds);
+
 /// <summary>Usage of a Space against its quota (storage.md 9.1). <c>Percent</c> is capped at 100 and null without a quota.</summary>
 public sealed record SpaceUsageDto(long UsedBytes, long? QuotaBytes, double? Percent);
 
@@ -51,7 +57,7 @@ internal static class StorageProblemResults
         "space_not_found" or "owner_not_found" or "node_not_found" or "user_not_found" or "version_not_found" => StatusCodes.Status404NotFound,
         "range_not_satisfiable" => StatusCodes.Status416RangeNotSatisfiable,
         "blob_missing" => StatusCodes.Status500InternalServerError,
-        "name_conflict" or "node_in_trash" or "cross_space_move_not_supported" or "root_node_immutable" or "confirmation_required" or "space_name_taken" or "owner_not_active" or "personal_space_owner_fixed" or "space_deleting" or "concurrent_update" or "not_in_trash" or "not_a_trash_root" or "parent_in_trash" or "device_root_conflict" or "device_root_in_trash" or "purge_in_progress" or "version_already_current" or "cannot_delete_current_version" => StatusCodes.Status409Conflict,
+        "name_conflict" or "node_in_trash" or "cross_space_move_not_supported" or "root_node_immutable" or "confirmation_required" or "space_name_taken" or "owner_not_active" or "personal_space_owner_fixed" or "space_deleting" or "concurrent_update" or "user_not_deactivated" or "target_not_active" or "same_user" or "not_in_trash" or "not_a_trash_root" or "parent_in_trash" or "device_root_conflict" or "device_root_in_trash" or "purge_in_progress" or "version_already_current" or "cannot_delete_current_version" => StatusCodes.Status409Conflict,
         "quota_exceeded" => StatusCodes.Status507InsufficientStorage,
         _ => StatusCodes.Status400BadRequest,
     };
@@ -119,6 +125,10 @@ public static class SpaceEndpoints
                 await useCases.ChangeOwnerAsync(accessor.Current!, id, request.OwnerUserId ?? Guid.Empty, Source(http), ct);
                 return Results.NoContent();
             })).RequireCurrentPrincipal();
+
+        routes.MapPost("/api/admin/users/{id:guid}/spaces/reassign", (Guid id, ReassignUserSpacesRequest request, ICurrentPrincipalAccessor accessor, ReassignUserSpaces useCase, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+                Results.Ok(new ReassignUserSpacesResponse(await useCase.ReassignAsync(accessor.Current!, id, request.ToUserId ?? Guid.Empty, Source(http), ct))))).RequireCurrentPrincipal();
 
         return routes;
     }

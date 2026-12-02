@@ -38,7 +38,7 @@ public sealed class Space
 
     public SpaceId Id { get; }
     public NodeName Name { get; private set; }
-    public SpaceKind Kind { get; }
+    public SpaceKind Kind { get; private set; }
     public UserId OwnerUserId { get; private set; }
 
     /// <summary>Null in personal Spaces (the system creates them).</summary>
@@ -124,6 +124,18 @@ public sealed class Space
     {
         if (Kind == SpaceKind.Personal)
             throw new StorageDomainException(StorageErrorCodes.PersonalSpaceOwnerFixed, "The owner of a personal Space cannot change.");
+        OwnerUserId = newOwner;
+        OwnerInactiveSince = null;
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Hands the Space to another user when its owner is deactivated (storage.md 6.11). A personal Space becomes shared (name and content stay);
+    /// the mark of an inactive owner is cleared. Unlike <see cref="ChangeOwner"/>, it accepts a personal Space.
+    /// </summary>
+    public void ReassignFromDeactivatedOwner(UserId newOwner, DateTimeOffset now)
+    {
+        Kind = SpaceKind.Shared;
         OwnerUserId = newOwner;
         OwnerInactiveSince = null;
         UpdatedAt = now;

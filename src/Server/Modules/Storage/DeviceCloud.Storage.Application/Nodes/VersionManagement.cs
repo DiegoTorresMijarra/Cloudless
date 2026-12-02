@@ -30,7 +30,7 @@ public sealed class VersionManagement(
     IStorageEventPublisher events,
     TimeProvider time)
 {
-    private readonly VersionWriter writer = new(nodes, spaces, versions, blobs, counters, userQuotas, unitOfWork, audit, events, time);
+    private readonly VersionWriter writer = new(nodes, spaces, versions, overrides, blobs, counters, userQuotas, unitOfWork, audit, events, time);
 
     private sealed record Restored(Node File, FileVersion Stored, FileVersion? Replaced, WrittenVersion Written, Guid SourceVersionId);
 
@@ -55,6 +55,13 @@ public sealed class VersionManagement(
                 Extensions = new Dictionary<string, object?> { ["scope"] = rejected.ScopeName },
             };
         }
+        catch (BlobMissingException missing)
+        {
+            // CancellationToken.None: a client that disconnects must not lose the audit entry of a Blob that is missing (as in NodeContent, 0057).
+            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.GcBlobMissing, AuditOutcome.Failed,
+                node.Id.Value, null, new Dictionary<string, string> { ["hash"] = missing.Hash, ["versionId"] = missing.VersionId.ToString() }, sourceAddress), CancellationToken.None);
+            throw;
+        }
         catch (StorageDomainException e)
         {
             throw new NodeException(e.Code);
@@ -78,16 +85,11 @@ public sealed class VersionManagement(
         var now = time.GetUtcNow();
 
         // 1. The Node of the File, FOR UPDATE: it serializes this restore with the commits, the deletions and the trash of the same File.
-        var file = (await nodes.LockNodesInOrderAsync([new NodeLockRequest(nodeId, NodeLockMode.Update)], ct)).FirstOrDefault(n => n.Id == nodeId)
-                   ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-        if (file.State != NodeState.Active)
-            throw new StorageDomainException(StorageErrorCodes.NodeInTrash);
+        var file = await LockActiveFileAsync(nodeId, ct);
 
         // 2. Decide with the Versions of the File (they cannot change: it is locked) and the effective policy.
         var existing = await versions.ListAsync(file.Id, ct);
-        var policy = await overrides.FindNearestAsync(file.Id, ct)
-                     ?? (await spaces.GetAsync(file.SpaceId, ct))?.Versioning
-                     ?? VersioningPolicy.Default;
+        var policy = await writer.EffectivePolicyAsync(file, ct);
         var admission = VersionHistory.Restore(existing, sourceId, FileVersionId.New(), by, null, policy.Enabled, now);
         if (admission.Outcome != VersionOutcome.Created)
             throw new StorageDomainException(StorageErrorCodes.VersionAlreadyCurrent);
@@ -97,7 +99,7 @@ public sealed class VersionManagement(
         // 3. Blobs in hash order (the restored one and, with versioning off, the one that is replaced).
         var blob = await writer.LockBlobsAsync(stored.BlobHash, admission.Replaced, ct);
         if (blob is not { State: BlobState.Present })
-            throw new NodeException(NodeErrorCodes.BlobMissing, "The Blob of the Version is not available.");
+            throw new BlobMissingException(stored.BlobHash.Value, sourceId.Value);
 
         // 4 and 5. Counters and the Version, shared with CommitVersion.
         var written = await writer.WriteAsync(file, admission, ct);
@@ -138,10 +140,7 @@ public sealed class VersionManagement(
 
     private async Task<Deleted> DeleteCoreAsync(NodeId nodeId, FileVersionId versionId, CancellationToken ct)
     {
-        var file = (await nodes.LockNodesInOrderAsync([new NodeLockRequest(nodeId, NodeLockMode.Update)], ct)).FirstOrDefault(n => n.Id == nodeId)
-                   ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-        if (file.State != NodeState.Active)
-            throw new StorageDomainException(StorageErrorCodes.NodeInTrash);
+        var file = await LockActiveFileAsync(nodeId, ct);
 
         // Under the lock the Version is read again: a Version of another Node is as unknown as one that does not exist, and a commit that
         // promoted it while this request waited makes it current.
@@ -159,18 +158,24 @@ public sealed class VersionManagement(
         return new Deleted(file, version, ancestorIds, warnings);
     }
 
-    /// <summary>The File and the permissions, before any lock (a denial must not hold locks). Each action is explicit: none implies another.</summary>
+    /// <summary>Locks the Node of the File (<c>FOR UPDATE</c>) and requires it to be active: <c>node_not_found</c> if it vanished, <c>node_in_trash</c> if it is in the trash.</summary>
+    private async Task<Node> LockActiveFileAsync(NodeId nodeId, CancellationToken ct)
+    {
+        var file = (await nodes.LockNodesInOrderAsync([new NodeLockRequest(nodeId, NodeLockMode.Update)], ct)).FirstOrDefault(n => n.Id == nodeId)
+                   ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+        return file.State == NodeState.Active ? file : throw new StorageDomainException(StorageErrorCodes.NodeInTrash);
+    }
+
+    /// <summary>The File and the permissions, before any lock (a denial must not hold locks): <c>node_not_found</c>, then the authorization, then <c>not_a_file</c>. Each action is explicit: none implies another.</summary>
     private async Task<Node> RequireFileAsync(CurrentPrincipal principal, Guid nodeId, string[] actions, string? sourceAddress, CancellationToken ct)
     {
         var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-        if (node.Kind != NodeKind.File)
-            throw new NodeException(NodeErrorCodes.NotAFile, "Only a file has Versions.");
         foreach (var action in actions)
         {
             var access = await guard.RequireAsync(principal, action, nodeId, sourceAddress, ct);
             if (!access.IsAllowed)
                 throw new NodeException(access.ErrorCode!);
         }
-        return node;
+        return node.Kind == NodeKind.File ? node : throw new NodeException(NodeErrorCodes.NotAFile, "Only a file has Versions.");
     }
 }

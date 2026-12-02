@@ -67,9 +67,9 @@ public static class VersionHistory
         if (current is not null && current.BlobHash == source.BlobHash)
             throw new StorageDomainException(StorageErrorCodes.VersionAlreadyCurrent);
 
-        // SourceMTime = now, but never at or before the current Version: with a clock behind the one that wrote it (or a future mtime of the
+        // SourceMTime = max(now, current + 1 microsecond) (storage.md 12.6, Q89): timestamptz keeps microseconds, a tick would be lost on save. Never at or before the current Version: with a clock behind the one that wrote it (or a future mtime of the
         // source) the restored Version must still be the greatest by the order key, or "restore" would not make it current.
-        var mtime = existing.Where(v => v.IsCurrent).Select(v => v.SourceMTime.AddTicks(1)).Append(now).Max();
+        var mtime = existing.Where(v => v.IsCurrent).Select(v => v.SourceMTime.AddMicroseconds(1)).Append(now).Max();
         var restored = new FileVersion(newVersionId, source.NodeId, source.BlobHash, source.Size, mtime, now, by, deviceId,
             RestoredFromVersionId: source.Id);
         return Admit(existing, restored, versioningEnabled, now);

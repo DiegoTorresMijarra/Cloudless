@@ -30,6 +30,7 @@ internal sealed class VersionWriter(
     INodeRepository nodes,
     ISpaceRepository spaces,
     IFileVersionRepository versions,
+    INodeVersioningOverrideRepository overrides,
     IBlobIndex blobs,
     IUsageCounterStore counters,
     IUserQuotaRepository userQuotas,
@@ -39,6 +40,12 @@ internal sealed class VersionWriter(
     TimeProvider time)
 {
     public static string ScopeName(UsageScope scope) => scope.Type == QuotaScope.Space ? "space" : "user";
+
+    /// <summary>The effective policy of a File: the nearest override, else the one of its Space, else the default (storage.md 2.5).</summary>
+    public async Task<VersioningPolicy> EffectivePolicyAsync(Node file, CancellationToken ct) =>
+        await overrides.FindNearestAsync(file.Id, ct)
+        ?? (await spaces.GetAsync(file.SpaceId, ct))?.Versioning
+        ?? VersioningPolicy.Default;
 
     /// <summary>Locks the Blob of the Version and, with a replacement, the old one, in hash order. Returns the row of <paramref name="hash"/> (null if there is none).</summary>
     public async Task<BlobRecord?> LockBlobsAsync(BlobHash hash, FileVersion? replaced, CancellationToken ct)

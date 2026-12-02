@@ -33,7 +33,7 @@ public sealed class StorageIngestion(
     IStorageEventPublisher events,
     TimeProvider time) : IStorageIngestion
 {
-    private readonly VersionWriter writer = new(nodes, spaces, versions, blobs, counters, userQuotas, unitOfWork, audit, events, time);
+    private readonly VersionWriter writer = new(nodes, spaces, versions, overrides, blobs, counters, userQuotas, unitOfWork, audit, events, time);
 
     private const int MaxLookups = 3;
     private const string InvalidHash = "invalid_hash";
@@ -222,9 +222,7 @@ public sealed class StorageIngestion(
 
         // 3. Decide with the Versions of the File (they cannot change: the File is locked) and the effective policy.
         var existing = fileCreated ? [] : await versions.ListAsync(file.Id, ct);
-        var policy = await overrides.FindNearestAsync(file.Id, ct)
-                     ?? (await spaces.GetAsync(file.SpaceId, ct))?.Versioning
-                     ?? VersioningPolicy.Default;
+        var policy = await writer.EffectivePolicyAsync(file, ct);
         var incoming = new FileVersion(FileVersionId.New(), file.Id, hash, size, sourceMTime, now, by, device);
         var admission = VersionHistory.Admit(existing, incoming, policy.Enabled, now);
 

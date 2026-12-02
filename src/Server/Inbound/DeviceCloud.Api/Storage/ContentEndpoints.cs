@@ -154,10 +154,10 @@ public static class ContentEndpoints
                 return Results.Created($"/api/nodes/{restored.NodeId}/versions", new RestoredVersionResponse(restored.VersionId));
             })).RequireCurrentPrincipal();
 
-        routes.MapDelete("/api/nodes/{id:guid}/versions/{versionId:guid}", (Guid id, Guid versionId, [FromBody] DeleteVersionRequest? request, ICurrentPrincipalAccessor accessor, VersionManagement management, HttpContext http, CancellationToken ct) =>
+        routes.MapDelete("/api/nodes/{id:guid}/versions/{versionId:guid}", (Guid id, Guid versionId, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] DeleteVersionRequest? request, bool? confirm, ICurrentPrincipalAccessor accessor, VersionManagement management, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
-                await management.DeleteAsync(accessor.Current!, id, versionId, request?.Confirm == true, Source(http), ct);
+                await management.DeleteAsync(accessor.Current!, id, versionId, request?.Confirm ?? confirm ?? false, Source(http), ct);
                 return Results.NoContent();
             })).RequireCurrentPrincipal();
 

@@ -328,37 +328,150 @@ public sealed class VersionManagementEndpointsTests(IdentityDatabaseFixture fixt
         Assert.Equal(2, (await VersionsAsync(host, lucia, node)).Count);
     }
 
+    /// <summary>The Versions of a File as stored: the one with <c>IsCurrent</c> must be the first by the order key (SourceMTime, UploadedAt, Id), storage.md 2.4.</summary>
+    private static async Task<IReadOnlyList<DeviceCloud.Storage.Domain.FileVersion>> StoredAsync(OidcTestHost host, Guid node)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IFileVersionRepository>().ListAsync(new StorageNodeId(node), default);
+    }
+
+    private static void AssertCurrentIsFirstByKey(IReadOnlyList<DeviceCloud.Storage.Domain.FileVersion> stored)
+    {
+        var first = stored.Aggregate((a, b) => DeviceCloud.Storage.Domain.FileVersion.CompareByKey(a, b) >= 0 ? a : b);
+        Assert.True(first.IsCurrent, "The row with IsCurrent is not the first by (SourceMTime, UploadedAt, Id).");
+        Assert.Equal(1, stored.Count(v => v.IsCurrent));
+    }
+
+    // Decision of 0058 (storage.md 12.6, Q89): max(now, SourceMTime of the current + 1 microsecond). timestamptz keeps microseconds: a tick would be lost on save.
+    [Fact]
+    public async Task Restoring_over_a_current_Version_with_a_future_mtime_stores_a_strictly_greater_SourceMTime_and_makes_it_the_first_by_key()
+    {
+        var host = await StartAsync();
+        await using var _ = host;
+        var lucia = await LuciaAsync(host);
+        var future = new DateTimeOffset(2099, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var node = await CommitAsync(host, lucia, "futuro.txt", Bytes(300, 7), T08);
+        await CommitAsync(host, lucia, "futuro.txt", Bytes(200, 8), future);
+        var before = await StoredAsync(host, node);
+        var v1Id = before.Single(v => !v.IsCurrent).Id.Value;
+        var currentMTime = before.Single(v => v.IsCurrent).SourceMTime;
+
+        var response = await RestoreAsync(host, lucia.Bearer, node, v1Id);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var restored = (await JsonAsync(response)).GetProperty("versionId").GetGuid();
+        var stored = await StoredAsync(host, node);
+        var v3 = stored.Single(v => v.Id.Value == restored);
+        Assert.True(v3.SourceMTime > currentMTime, $"{v3.SourceMTime:O} is not greater than {currentMTime:O}");
+        Assert.True(v3.IsCurrent);
+        AssertCurrentIsFirstByKey(stored);
+    }
+
+    // Escenario: borrar una Versión anterior, confirmada con ?confirm=true (as 0059)
+    [Fact]
+    public async Task Deleting_accepts_confirm_true_in_the_query_and_confirm_false_in_the_query_is_confirmation_required()
+    {
+        var (host, lucia, node, _, _, v1Id, _) = await TwoVersionsAsync();
+        await using var _ = host;
+
+        var denied = await SendAsync(host, HttpMethod.Delete, $"/api/nodes/{node}/versions/{v1Id}?confirm=false", null, lucia.Bearer);
+        var accepted = await SendAsync(host, HttpMethod.Delete, $"/api/nodes/{node}/versions/{v1Id}?confirm=true", null, lucia.Bearer);
+
+        Assert.Equal((HttpStatusCode.Conflict, "confirmation_required"), (denied.StatusCode, await CodeAsync(denied)));
+        Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
+        Assert.Single(await VersionsAsync(host, lucia, node));
+    }
+
+    // Escenario: restaurar sin cuota, con el Espacio al 100 %
+    [Fact]
+    public async Task Restoring_in_a_Space_at_100_percent_is_507_and_the_100_warning_is_not_published_again()
+    {
+        var (host, lucia, node, _, _, v1Id, _) = await TwoVersionsAsync();
+        await using var _ = host;
+        var set = await SendAsync(host, HttpMethod.Put, $"/api/spaces/{lucia.Space}/quota", new { quotaBytes = 1400L }, await LoginAsync(host, "root"));
+        Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
+
+        var first = await RestoreAsync(host, lucia.Bearer, node, v1Id);
+        var second = await RestoreAsync(host, lucia.Bearer, node, v1Id);
+
+        Assert.Equal((HttpStatusCode.InsufficientStorage, HttpStatusCode.InsufficientStorage), (first.StatusCode, second.StatusCode));
+        Assert.Equal(1400L, await UsedAsync(host, lucia));
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var warned = (await scope.ServiceProvider.GetRequiredService<IUsageCounterStore>().GetAsync(UsageScope.ForSpace(new DeviceCloud.Storage.Domain.SpaceId(lucia.Space)), default)).WarnedThreshold;
+        Assert.Equal(100, warned);
+        Assert.Equal(2, (await AuditAsync(host, "storage.quota.exceeded")).Count);
+    }
+
     // Escenario: concurrencia con commits y papelera, sin 5xx
     [Fact]
-    public async Task Concurrent_restores_deletes_commits_and_trash_never_answer_5xx_and_leave_one_current_and_exact_counters()
+    public async Task Concurrent_restores_deletes_commits_and_trash_never_answer_5xx_and_leave_the_current_first_by_key_and_exact_counters()
     {
         var (host, lucia, node, _, _, v1Id, v2Id) = await TwoVersionsAsync();
         await using var _ = host;
         var third = await CommitAsync(host, lucia, "doc.txt", Bytes(700, 3), T08.AddHours(2));
         Assert.Equal(node, third);
 
-        var statuses = new System.Collections.Concurrent.ConcurrentBag<HttpStatusCode>();
+        // Phase 1: restores of V1 and V2, the deletion of V1 and new commits over the same File.
+        var restores = new System.Collections.Concurrent.ConcurrentBag<HttpStatusCode>();
+        var deletes = new System.Collections.Concurrent.ConcurrentBag<(HttpStatusCode Status, string? Code)>();
+        var commits = new System.Collections.Concurrent.ConcurrentBag<CommitVersionResult>();
         var tasks = new List<Task>();
         for (var i = 0; i < 4; i++)
         {
-            tasks.Add(Task.Run(async () => statuses.Add((await RestoreAsync(host, lucia.Bearer, node, v1Id)).StatusCode)));
-            tasks.Add(Task.Run(async () => statuses.Add((await RestoreAsync(host, lucia.Bearer, node, v2Id)).StatusCode)));
-            tasks.Add(Task.Run(async () => statuses.Add((await DeleteAsync(host, lucia.Bearer, node, v1Id, new { confirm = true })).StatusCode)));
+            tasks.Add(Task.Run(async () => restores.Add((await RestoreAsync(host, lucia.Bearer, node, v1Id)).StatusCode)));
+            tasks.Add(Task.Run(async () => restores.Add((await RestoreAsync(host, lucia.Bearer, node, v2Id)).StatusCode)));
+            tasks.Add(Task.Run(async () =>
+            {
+                var response = await DeleteAsync(host, lucia.Bearer, node, v1Id, new { confirm = true });
+                deletes.Add((response.StatusCode, response.StatusCode == HttpStatusCode.NoContent ? null : await CodeAsync(response)));
+            }));
             var seed = 100 + i;
-            tasks.Add(Task.Run(async () => { await TryCommitAsync(host, lucia, "doc.txt", Bytes(300 + seed, seed), T08.AddHours(3 + seed)); }));
+            tasks.Add(Task.Run(async () => commits.Add(await TryCommitAsync(host, lucia, "doc.txt", Bytes(300 + seed, seed), T08.AddHours(3 + seed)))));
         }
         await Task.WhenAll(tasks);
-        tasks.Clear();
-        tasks.Add(Task.Run(async () => statuses.Add((await RestoreAsync(host, lucia.Bearer, node, v1Id)).StatusCode)));
-        tasks.Add(Task.Run(async () => await TrashAsync(host, lucia, node)));
-        await Task.WhenAll(tasks);
 
-        Assert.DoesNotContain(statuses, s => (int)s >= 500);
-        // The File is in the trash: the listing of Versions is still readable and the counters match the Versions that remain.
-        await using var scope = host.Factory.Services.CreateAsyncScope();
-        var remaining = await scope.ServiceProvider.GetRequiredService<IFileVersionRepository>().ListAsync(new StorageNodeId(node), default);
-        Assert.Equal(1, remaining.Count(v => v.IsCurrent));
-        Assert.Equal(remaining.Sum(v => v.Size), await UsedAsync(host, lucia));
-        Assert.Equal(remaining.Sum(v => v.Size), await UserUsedAsync(host, lucia));
+        var phaseOne = restores.Concat(deletes.Select(d => d.Status)).ToList();
+        Assert.DoesNotContain(phaseOne, s => (int)s >= 500);
+        Assert.Contains(HttpStatusCode.Created, restores);
+        Assert.Contains(HttpStatusCode.NoContent, deletes.Select(d => d.Status));
+        Assert.All(restores, s => Assert.Contains(s, new[] { HttpStatusCode.Created, HttpStatusCode.NotFound, HttpStatusCode.Conflict }));
+        Assert.All(deletes, d => Assert.Contains(d, new (HttpStatusCode, string?)[] { (HttpStatusCode.NoContent, null), (HttpStatusCode.NotFound, "version_not_found") }));
+        Assert.Equal(4, commits.Count);
+        Assert.All(commits, c => Assert.IsType<CommitVersionResult.Created>(c));
+
+        // Phase 2: the restore of V2 (never deleted) races with the trash of the File, in several Files.
+        var files = new List<Guid> { node };
+        for (var i = 0; i < 6; i++)
+        {
+            var name = $"carrera{i}.txt";
+            var id = await CommitAsync(host, lucia, name, Bytes(100 + i, 200 + i), T08);
+            await CommitAsync(host, lucia, name, Bytes(150 + i, 300 + i), T08.AddHours(1));
+            await CommitAsync(host, lucia, name, Bytes(120 + i, 400 + i), T08.AddHours(2));
+            var rows = await StoredAsync(host, id);
+            var target = rows.Single(v => v.SourceMTime == T08.AddHours(1)).Id.Value;
+            files.Add(id);
+
+            using var gate = new ManualResetEventSlim(false);
+            var restoring = Task.Run(async () => { gate.Wait(); return await RestoreAsync(host, lucia.Bearer, id, target); });
+            var trashing = Task.Run(() => { gate.Wait(); return TrashAsync(host, lucia, id); });
+            await Task.Delay(20);
+            gate.Set();
+            var response = await restoring;
+            await trashing;
+
+            if (response.StatusCode == HttpStatusCode.Created)
+                continue;
+            Assert.Equal((HttpStatusCode.Conflict, "node_in_trash"), (response.StatusCode, await CodeAsync(response)));
+        }
+
+        var total = 0L;
+        foreach (var file in files)
+        {
+            var stored = await StoredAsync(host, file);
+            AssertCurrentIsFirstByKey(stored);
+            total += stored.Sum(v => v.Size);
+        }
+        Assert.Equal(total, await UsedAsync(host, lucia));
+        Assert.Equal(total, await UserUsedAsync(host, lucia));
     }
 }

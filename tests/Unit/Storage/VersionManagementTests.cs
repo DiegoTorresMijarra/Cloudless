@@ -287,6 +287,61 @@ public class VersionManagementTests
         Assert.Empty(_log);
     }
 
+    // The order is node_not_found, then the authorization, then not_a_file (as in 0057): a denied principal learns nothing about the kind of the Node.
+    [Fact]
+    public async Task Restoring_a_folder_without_permission_is_denied_before_not_a_file()
+    {
+        OnlyReadAndHistoryForTokens();
+
+        var failure = await Fails(() => Sut().RestoreAsync(LuciaToken(), _root.Id.Value, _v1.Id.Value, null, default));
+
+        Assert.Equal("node_action_denied", failure.Code);
+        Assert.Empty(_log);
+    }
+
+    [Fact]
+    public async Task Restoring_a_Version_whose_blob_is_not_present_is_blob_missing_audited_and_nothing_changes()
+    {
+        _blobs.Rows[H('a')] = _blobs.Rows[H('a')] with { State = BlobState.Deleting };
+
+        var failure = await Assert.ThrowsAsync<BlobMissingException>(() => Sut().RestoreAsync(Lucia(), _file.Id.Value, _v1.Id.Value, "10.0.0.5", default));
+
+        Assert.Equal((H('a').Value, _v1.Id.Value, "blob_missing"), (failure.Hash, failure.VersionId, failure.Code));
+        Assert.Equal(2, _versions.All.Count);
+        Assert.Equal((150L, 150L), (SpaceUsed, UserUsed(_lucia)));
+        var record = Assert.Single(_audit.Records);
+        Assert.Equal((StorageAuditActions.GcBlobMissing, AuditOutcome.Failed, _file.Id.Value), (record.Action, record.Outcome, record.NodeId));
+        Assert.Equal((H('a').Value, _v1.Id.Value.ToString(), "10.0.0.5"), (record.Details["hash"], record.Details["versionId"], record.SourceAddress));
+        Assert.Empty(_events.Published);
+    }
+
+    // Escenario: restaurar sin cuota (Espacio al 100 %)
+    [Fact]
+    public async Task Restoring_in_a_Space_at_100_percent_is_quota_exceeded_and_the_100_warning_is_not_published_again()
+    {
+        _space.SetQuota(150, Now);
+        _counters.Warned[UsageScope.ForSpace(_space.Id)] = 100;
+
+        var failure = await Fails(() => Sut().RestoreAsync(Lucia(), _file.Id.Value, _v1.Id.Value, null, default));
+
+        Assert.Equal(("quota_exceeded", "space"), (failure.Code, failure.Extensions!["scope"]));
+        Assert.Equal(2, _versions.All.Count);
+        Assert.Equal((150L, 150L), (SpaceUsed, UserUsed(_lucia)));
+        Assert.Empty(_events.Published.OfType<QuotaThresholdReached>());
+        Assert.Equal(StorageAuditActions.QuotaExceeded, Assert.Single(_audit.Records).Action);
+    }
+
+    [Fact]
+    public async Task A_far_future_current_Version_makes_the_restored_one_exactly_one_microsecond_later()
+    {
+        var future = Now.AddDays(30);
+        _versions.All[_versions.All.IndexOf(_v2)] = _v2 with { SourceMTime = future };
+
+        var restored = await Sut().RestoreAsync(Lucia(), _file.Id.Value, _v1.Id.Value, null, default);
+
+        Assert.Equal(future.AddMicroseconds(1), Assert.Single(_versions.All, v => v.Id.Value == restored.VersionId).SourceMTime);
+    }
+
     // Escenario: permiso denegado
     [Fact]
     public async Task A_Token_with_only_read_and_history_cannot_restore_and_the_denial_is_audited()
@@ -489,6 +544,17 @@ public class VersionManagementTests
         var folder = await Fails(() => Sut().DeleteAsync(Lucia(), _root.Id.Value, _v1.Id.Value, true, null, default));
 
         Assert.Equal(("node_not_found", "not_a_file"), (unknown.Code, folder.Code));
+        Assert.Empty(_log);
+    }
+
+    [Fact]
+    public async Task Deleting_from_a_folder_without_permission_is_denied_before_not_a_file()
+    {
+        OnlyReadAndHistoryForTokens();
+
+        var failure = await Fails(() => Sut().DeleteAsync(LuciaToken(), _root.Id.Value, _v1.Id.Value, true, null, default));
+
+        Assert.Equal("node_action_denied", failure.Code);
         Assert.Empty(_log);
     }
 }

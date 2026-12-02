@@ -80,10 +80,10 @@ public abstract record TrashResult
 
     public sealed record NotFound : TrashResult;
 
-    /// <summary>The Node is already in the trash (a concurrent trash got there first).</summary>
-    public sealed record NodeInTrash : TrashResult;
+    /// <summary>The Node is already in the trash (a concurrent trash got there first). The name of the specification (backup.md C15).</summary>
+    public sealed record AlreadyInTrash : TrashResult;
 
-    /// <summary>The root Node of a Space cannot be trashed.</summary>
+    /// <summary>The root Node of a Space cannot be trashed. An addition of 0061 to the specified results.</summary>
     public sealed record RootNodeImmutable : TrashResult;
 
     public sealed record Denied : TrashResult;

@@ -84,7 +84,8 @@ public interface INodeRepository
 
     /// <summary>
     /// Original path (names of the ancestors below the root of the Space, from the top) and size (sum of the Versions of the whole subtree) of
-    /// several trash roots, in two statements whatever their number. A root that does not exist is missing from the result.
+    /// several trash roots, in three statements whatever their number. A root that does not exist is missing from the result. The size of a root
+    /// includes the nested trash roots below it, which also appear as entries of their own.
     /// </summary>
     Task<IReadOnlyDictionary<NodeId, TrashEntryDetails>> DescribeTrashRootsAsync(IReadOnlyCollection<NodeId> roots, CancellationToken ct);
 

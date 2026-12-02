@@ -7,7 +7,6 @@ using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
-using DomainPrincipalType = DeviceCloud.Storage.Domain.PrincipalType;
 
 namespace DeviceCloud.Storage.Application.Nodes;
 
@@ -128,7 +127,7 @@ public sealed class StorageIngestion(
         if (!(await guard.RequireAsync(principal, NodeActions.Write, parentId.Value, null, ct)).IsAllowed)
             return new CommitVersionResult.Denied();
 
-        var by = new PrincipalRef(Enum.Parse<DomainPrincipalType>(principal.Type.ToString()), principal.PrincipalId, new UserId(principal.UserId));
+        var by = NodeAccessGuard.ToPrincipalRef(principal);
         DeviceId? device = request.DeviceId is { } d ? new DeviceId(d) : null;
         Committed committed;
         try
@@ -303,7 +302,7 @@ public sealed class StorageIngestion(
         }
         catch (NodeException e) when (e.Code == StorageErrorCodes.NodeInTrash)
         {
-            return new TrashResult.NodeInTrash();
+            return new TrashResult.AlreadyInTrash();
         }
         catch (NodeException e) when (e.Code == StorageErrorCodes.RootNodeImmutable)
         {

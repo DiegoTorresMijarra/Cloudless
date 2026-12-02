@@ -6,9 +6,9 @@ using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Settings;
+using DeviceCloud.Storage.Application.Spaces;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
-using DomainPrincipalType = DeviceCloud.Storage.Domain.PrincipalType;
 
 namespace DeviceCloud.Storage.Application.Nodes;
 
@@ -50,7 +50,7 @@ public sealed class NodeTrash(
         await RequireAsync(principal, NodeActions.Delete, id.Value, sourceAddress, ct);
         TreePolicy.ValidateTrash(node); // the root of the Space and a Node already in the trash are reported before taking any lock
         var space = await spaces.GetAsync(node.SpaceId, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-        var by = ToRef(principal);
+        var by = NodeAccessGuard.ToPrincipalRef(principal);
         var now = time.GetUtcNow();
 
         var count = await unitOfWork.ExecuteAsync(async token =>
@@ -70,19 +70,19 @@ public sealed class NodeTrash(
     }
 
     /// <param name="limit">Null: <c>ListPageMaxSize</c>. Above it, it is capped.</param>
-    public Task<TrashPage> ListAsync(CurrentPrincipal principal, Guid spaceId, int? limit, string? cursor, string? sourceAddress, CancellationToken ct) =>
+    public Task<TrashPage> ListAsync(CurrentPrincipal principal, Guid spaceId, int? limit, string? cursor, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(() => ListCoreAsync(principal, new SpaceId(spaceId), limit, cursor, ct));
 
     private async Task<TrashPage> ListCoreAsync(CurrentPrincipal principal, SpaceId spaceId, int? limit, string? cursor, CancellationToken ct)
     {
-        // Known leak, reviewed in E5: an unknown Space is 404 for everybody, so its existence is told apart from a Space the caller cannot see.
-        var space = await spaces.GetAsync(spaceId, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+        // Known leak, reviewed in E5: an unknown Space is 404 space_not_found for everybody, so its existence is told apart from a Space the caller cannot see.
+        var space = await spaces.GetAsync(spaceId, ct) ?? throw new NodeException(SpaceErrorCodes.SpaceNotFound);
         if (limit is < 1)
             throw new NodeException(NodeErrorCodes.InvalidLimit, "limit must be at least 1.");
         var max = settings.Current.ListPageMaxSize;
         var page = await nodes.ListTrashAsync(spaceId, new TrashQuery(Math.Min(limit ?? max, max), DecodeCursor(cursor)), ct);
 
-        // One check per entry (the authorization has no batch form) but the data comes in two statements whatever the page size.
+        // One check per entry (the authorization has no batch form) but the data comes in three statements whatever the page size.
         var readable = new List<TrashEntry>(page.Items.Count);
         foreach (var entry in page.Items)
             if (await authorization.AuthorizeAsync(principal, NodeActions.Read, entry.Id.Value, ct) is AuthorizationDecision.Allowed)
@@ -126,6 +126,8 @@ public sealed class NodeTrash(
             await nodes.LockSubtreeForUpdateAsync(id, token);
             var current = await nodes.GetAsync(id, token) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
             EnsureTrashRoot(current);
+            if (current.PurgeStartedAt is not null)
+                throw new StorageDomainException(StorageErrorCodes.PurgeInProgress, "The purge of this Node has started: it cannot be restored.");
 
             Node parent;
             try
@@ -167,12 +169,12 @@ public sealed class NodeTrash(
             throw new NodeException(access.ErrorCode!);
     }
 
-    private static PrincipalRef ToRef(CurrentPrincipal p) =>
-        new(Enum.Parse<DomainPrincipalType>(p.Type.ToString()), p.PrincipalId, new UserId(p.UserId));
-
     private static string EncodeCursor(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
 
-    /// <summary>The cursor is opaque for the caller; internally it is whatever the repository issued, base64url encoded.</summary>
+    /// <summary>
+    /// The cursor is opaque for the caller; internally it is what the repository issued (<c>ticks|id</c> of the last entry), base64url encoded.
+    /// Anything that does not have that shape is <c>invalid_cursor</c>: the repository never sees a value it cannot parse.
+    /// </summary>
     private static string? DecodeCursor(string? cursor)
     {
         if (string.IsNullOrEmpty(cursor))
@@ -182,11 +184,16 @@ public sealed class NodeTrash(
             var s = cursor.Replace('-', '+').Replace('_', '/');
             s = s.PadRight(s.Length + (4 - s.Length % 4) % 4, '=');
             var decoded = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(s));
-            return decoded.Length is > 0 and <= 255 ? decoded : throw new FormatException();
+            var parts = decoded.Split('|');
+            if (parts.Length == 2
+                && long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) && ticks <= DateTime.MaxValue.Ticks
+                && Guid.TryParseExact(parts[1], "D", out _))
+                return decoded;
         }
         catch (Exception e) when (e is FormatException or ArgumentException)
         {
-            throw new NodeException(NodeErrorCodes.InvalidCursor, "The cursor is not valid.");
+            // falls through to invalid_cursor
         }
+        throw new NodeException(NodeErrorCodes.InvalidCursor, "The cursor is not valid.");
     }
 }

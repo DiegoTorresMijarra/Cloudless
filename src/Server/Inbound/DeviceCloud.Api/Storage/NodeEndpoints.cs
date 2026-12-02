@@ -36,10 +36,8 @@ public sealed record ChildrenResponse(IReadOnlyList<ChildResponse> Items, string
 /// <summary>Answer of <c>DELETE /api/nodes/{id}</c> (storage.md 9.2): <c>NodeCount</c> includes the trash root.</summary>
 public sealed record TrashedNodeResponse(Guid TrashRootId, int NodeCount, DateTimeOffset ExpiresAt);
 
-public sealed record TrashedByDto(string Type, Guid Id, Guid UserId);
-
 /// <summary>A trash root. <c>OriginalPath</c> is <c>/Fotos/2026</c>; <c>SizeBytes</c> adds the Versions of the whole subtree.</summary>
-public sealed record TrashEntryResponse(Guid NodeId, string Name, string Kind, string OriginalPath, DateTimeOffset TrashedAt, TrashedByDto? TrashedBy,
+public sealed record TrashEntryResponse(Guid NodeId, string Name, string Kind, string OriginalPath, DateTimeOffset TrashedAt, VersionAuthorDto? TrashedBy,
     DateTimeOffset ExpiresAt, long SizeBytes);
 
 public sealed record TrashResponse(IReadOnlyList<TrashEntryResponse> Items, string? NextCursor);
@@ -87,10 +85,10 @@ public static class NodeEndpoints
         routes.MapGet("/api/spaces/{id:guid}/trash", (Guid id, int? limit, string? cursor, ICurrentPrincipalAccessor accessor, NodeTrash trash, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
-                var page = await trash.ListAsync(accessor.Current!, id, limit, cursor, Source(http), ct);
+                var page = await trash.ListAsync(accessor.Current!, id, limit, cursor, ct);
                 return Results.Ok(new TrashResponse(
                     page.Items.Select(e => new TrashEntryResponse(e.NodeId, e.Name, e.Kind, e.OriginalPath, e.TrashedAt,
-                        e.TrashedBy is null ? null : new TrashedByDto(e.TrashedBy.Type, e.TrashedBy.Id, e.TrashedBy.UserId), e.ExpiresAt, e.SizeBytes)).ToList(),
+                        e.TrashedBy is null ? null : new VersionAuthorDto(e.TrashedBy.Type, e.TrashedBy.Id, e.TrashedBy.UserId), e.ExpiresAt, e.SizeBytes)).ToList(),
                     page.NextCursor));
             })).RequireCurrentPrincipal();
 

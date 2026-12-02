@@ -901,6 +901,14 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 - **Pendiente para 0145 (E5, decisión D5):** `write` sobre el `File` existente, autorizado bajo su bloqueo. 0055 solo autoriza `write` sobre el padre.
 - Pendiente (rendimiento): el resumen de la Versión actual de los `File` de un listado se pide uno a uno; un método por lotes en `IFileVersionRepository` lo evitaría si el explorador de E5 lo necesita.
 
+**Decisiones locales de 0057 sobre §9.2 y §5.2:**
+- `NodeContent` (`DownloadAsync`, `ListVersionsAsync`) es el caso de uso de `GET /api/nodes/{id}/content` y `GET /api/nodes/{id}/versions`. Orden: `node_not_found`, autorización de `read` (`history` en `versions`), `not_a_file`, Versión (`version_not_found` si no existe o es de otro Nodo) y, si no es la actual, **además** `history`. Es decir, una Versión anterior exige `read` **y** `history` (así no se filtra la existencia de Versiones a quien no puede leer); un superadmin en un Espacio ajeno deja por eso dos entradas `storage.superadmin.access` al bajar una Versión anterior.
+- Un solo rango. `bytes=a-b`, `a-` y `-n` dan `206` con `Content-Range`; un rango que empieza pasado el final, un sufijo `-0` o cualquier rango de un fichero vacío dan `416 range_not_satisfiable` con `Content-Range: bytes */size`. Una cabecera `Range` con otra unidad, varios rangos o sintaxis inválida se **ignora** y se sirve el contenido entero (RFC 9110 §14.2). El tamaño es `FileVersion.Size`; `IBlobStore.OpenReadAsync` recibe el `ByteRange` y el flujo del motor se copia a la respuesta sin cargarlo en memoria.
+- Cabeceras: `ETag: "<hash>"`, `Accept-Ranges: bytes`, `Content-Length`, `Content-Type: application/octet-stream`, `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment; filename="<ASCII>"; filename*=UTF-8''<codificado>` con el formato de §12.4. El resto de cabeceras de §12.4 (CSP, `Cache-Control`, tipo deducido) llegan con E5. No hay `If-None-Match` ni `If-Range`.
+- `blob_missing`: el motor responde `BlobNotFoundException`; el caso de uso audita `storage.gc.blob_missing` (resultado `Failed`, con `hash` y `versionId`, principal = quien descargaba, no «Sistema») y lanza `BlobMissingException` (`500`, sin más detalle para el cliente); el adaptador registra el error con el hash, la Versión y el Nodo.
+- `ListVersions` devuelve una `FileVersion` por elemento con una sola consulta (sin N+1: el autor es `{type: user|device|token, id, userId}`, sin resolver nombres), de la más nueva a la más antigua por la clave de §2.4.
+
+
 ### 9.3 Usuarios, cuotas y mantenimiento
 
 | Método y ruta | Request | Respuesta | Errores |

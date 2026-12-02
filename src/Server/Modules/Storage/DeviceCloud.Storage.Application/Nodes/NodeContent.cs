@@ -1,0 +1,151 @@
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Application.Authorization;
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Contracts;
+using DeviceCloud.Storage.Domain;
+
+namespace DeviceCloud.Storage.Application.Nodes;
+
+/// <summary>
+/// A single byte range as the client asked for it (RFC 9110): <c>first-last</c>, <c>first-</c> (<see cref="Last"/> null) or the last
+/// <see cref="SuffixLength"/> bytes. The use case resolves it against the size of the Version.
+/// </summary>
+public sealed record ContentRangeRequest(long? First, long? Last, long? SuffixLength);
+
+/// <summary>An open download. The caller must dispose it: that closes the stream of the Blob store.</summary>
+public sealed class ContentDownload(Stream content, Guid versionId, string hash, string fileName, long totalSize, long offset, long length, bool isPartial) : IAsyncDisposable
+{
+    /// <summary>Streams exactly <see cref="Length"/> bytes, starting at <see cref="Offset"/>; it is never buffered in memory.</summary>
+    public Stream Content { get; } = content;
+
+    public Guid VersionId { get; } = versionId;
+
+    /// <summary>SHA-256 of the Blob: the <c>ETag</c>.</summary>
+    public string Hash { get; } = hash;
+
+    /// <summary>The name of the Node (the original name of the file).</summary>
+    public string FileName { get; } = fileName;
+
+    /// <summary>Size of the whole Version.</summary>
+    public long TotalSize { get; } = totalSize;
+
+    public long Offset { get; } = offset;
+
+    public long Length { get; } = length;
+
+    /// <summary>True when a range was requested (the answer is <c>206</c>).</summary>
+    public bool IsPartial { get; } = isPartial;
+
+    public ValueTask DisposeAsync() => Content.DisposeAsync();
+}
+
+/// <summary>Author of a Version: who uploaded it (a user, a Device or a Token) and the user it is charged to.</summary>
+public sealed record VersionAuthorView(string Type, Guid Id, Guid UserId);
+
+/// <summary>A Version in the history of a File (storage.md 9.2).</summary>
+public sealed record FileVersionView(
+    Guid Id, long Size, DateTimeOffset SourceMTime, DateTimeOffset UploadedAt, VersionAuthorView UploadedBy, Guid? DeviceId, bool IsCurrent, Guid? RestoredFromVersionId);
+
+/// <summary>The Blob of a referenced Version is not in the engine. Adapters answer <c>500 blob_missing</c> and log <see cref="Hash"/>; the client learns nothing else.</summary>
+public sealed class BlobMissingException(string hash, Guid versionId, Exception? inner = null) : NodeException(NodeErrorCodes.BlobMissing, "A referenced Blob is missing from the engine.")
+{
+    public string Hash { get; } = hash;
+
+    public Guid VersionId { get; } = versionId;
+
+    public Exception? EngineError { get; } = inner;
+}
+
+/// <summary>Download the content of a File and read its history of Versions (issue 0057, storage.md 5.2, 9.2).</summary>
+public sealed class NodeContent(
+    INodeRepository nodes,
+    IFileVersionRepository versions,
+    IBlobStore blobs,
+    NodeAccessGuard guard,
+    IAuditLog audit,
+    TimeProvider time)
+{
+    /// <summary>
+    /// Opens the content of the current Version (<c>read</c>) or of a previous one (<c>read</c> and <c>history</c>), optionally one range of it.
+    /// The Blob is read from the engine as a stream: nothing is buffered. A Version of another Node is <c>version_not_found</c>.
+    /// </summary>
+    public async Task<ContentDownload> DownloadAsync(CurrentPrincipal principal, Guid nodeId, Guid? versionId, ContentRangeRequest? range, string? sourceAddress, CancellationToken ct)
+    {
+        var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+        await RequireAsync(principal, NodeActions.Read, nodeId, sourceAddress, ct);
+        if (node.Kind != NodeKind.File)
+            throw new NodeException(NodeErrorCodes.NotAFile, "Only a file has content.");
+
+        var version = versionId is { } id ? await versions.GetAsync(new FileVersionId(id), ct) : await versions.GetCurrentAsync(node.Id, ct);
+        if (version is null || version.NodeId != node.Id)
+            throw new NodeException(NodeErrorCodes.VersionNotFound);
+        if (!version.IsCurrent)
+            await RequireAsync(principal, NodeActions.History, nodeId, sourceAddress, ct);
+
+        long offset = 0, length = version.Size;
+        if (range is not null)
+            (offset, length) = Resolve(range, version.Size);
+
+        Stream content;
+        try
+        {
+            content = await blobs.OpenReadAsync(version.BlobHash, range is null ? null : new ByteRange(offset, length), ct);
+        }
+        catch (BlobNotFoundException e)
+        {
+            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.GcBlobMissing, AuditOutcome.Failed,
+                nodeId, null, new Dictionary<string, string> { ["hash"] = version.BlobHash.Value, ["versionId"] = version.Id.Value.ToString() }, sourceAddress), ct);
+            throw new BlobMissingException(version.BlobHash.Value, version.Id.Value, e);
+        }
+        return new ContentDownload(content, version.Id.Value, version.BlobHash.Value, node.Name.Value, version.Size, offset, length, range is not null);
+    }
+
+    /// <summary>The Versions of a File, newest first (the order key of storage.md 2.4), in one query: nothing is resolved per Version. Needs <c>history</c>.</summary>
+    public async Task<IReadOnlyList<FileVersionView>> ListVersionsAsync(CurrentPrincipal principal, Guid nodeId, string? sourceAddress, CancellationToken ct)
+    {
+        var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+        await RequireAsync(principal, NodeActions.History, nodeId, sourceAddress, ct);
+        if (node.Kind != NodeKind.File)
+            throw new NodeException(NodeErrorCodes.NotAFile, "Only a file has Versions.");
+        return (await versions.ListAsync(node.Id, ct))
+            .Select(v => new FileVersionView(v.Id.Value, v.Size, v.SourceMTime, v.UploadedAt,
+                new VersionAuthorView(v.UploadedBy.Type.ToString().ToLowerInvariant(), v.UploadedBy.Id, v.UploadedBy.OwnerUserId.Value),
+                v.DeviceId?.Value, v.IsCurrent, v.RestoredFromVersionId?.Value))
+            .ToList();
+    }
+
+    /// <summary>Resolves a single range against the size (RFC 9110 14.1.2). A range that starts past the end, a zero suffix or any range of an empty Version is not satisfiable.</summary>
+    private static (long Offset, long Length) Resolve(ContentRangeRequest range, long size)
+    {
+        long first, last;
+        if (range.SuffixLength is { } suffix)
+        {
+            if (suffix <= 0 || size == 0)
+                throw NotSatisfiable(size);
+            first = Math.Max(0, size - suffix);
+            last = size - 1;
+        }
+        else
+        {
+            first = range.First ?? throw new ArgumentException("A range has a first byte or a suffix.", nameof(range));
+            if (first >= size)
+                throw NotSatisfiable(size);
+            last = Math.Min(range.Last ?? size - 1, size - 1);
+            if (last < first)
+                throw NotSatisfiable(size);
+        }
+        return (first, last - first + 1);
+    }
+
+    private static NodeException NotSatisfiable(long size) =>
+        new(NodeErrorCodes.RangeNotSatisfiable, "The requested range is outside the content.") { Extensions = new Dictionary<string, object?> { ["size"] = size } };
+
+    private async Task RequireAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
+    {
+        var access = await guard.RequireAsync(principal, action, nodeId, sourceAddress, ct);
+        if (!access.IsAllowed)
+            throw new NodeException(access.ErrorCode!);
+    }
+}

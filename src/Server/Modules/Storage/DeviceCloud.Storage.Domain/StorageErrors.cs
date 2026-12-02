@@ -22,6 +22,7 @@ public static class StorageErrorCodes
     public const string InvalidPolicy = "invalid_policy";
     public const string VersionAlreadyCurrent = "version_already_current";
     public const string VersionNotFound = "version_not_found";
+    public const string CannotDeleteCurrentVersion = "cannot_delete_current_version";
     public const string QuotaExceeded = "quota_exceeded";
     public const string InvalidQuota = "invalid_quota";
     public const string InvalidTrashDays = "invalid_trash_days";

@@ -101,4 +101,8 @@ public sealed record UsagePlan(long SpaceDeltaBytes, IReadOnlyList<UserUsageDelt
                 new UserUsageDelta(stored.UploadedByUserId, stored.Size),
             ]);
     }
+
+    /// <summary>Deleting a Version by hand (0058): its size is released from the Space and from the user who uploaded it (not from who deletes).</summary>
+    public static UsagePlan ForRemoval(FileVersion removed) =>
+        new(-removed.Size, [new UserUsageDelta(removed.UploadedByUserId, -removed.Size)]);
 }

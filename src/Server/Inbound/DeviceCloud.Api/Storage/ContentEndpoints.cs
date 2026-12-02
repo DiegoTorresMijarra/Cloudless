@@ -4,6 +4,7 @@ using DeviceCloud.Api.Security;
 using DeviceCloud.Storage.Application.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 
@@ -19,6 +20,12 @@ public sealed record VersionResponse(
     public static VersionResponse From(FileVersionView v) =>
         new(v.Id, v.Size, v.SourceMTime, v.UploadedAt, new VersionAuthorDto(v.UploadedBy.Type, v.UploadedBy.Id, v.UploadedBy.UserId), v.DeviceId, v.IsCurrent, v.RestoredFromVersionId);
 }
+
+/// <summary>Body of <c>DELETE /api/nodes/{id}/versions/{versionId}</c>: deleting a Version is irreversible and must be confirmed.</summary>
+public sealed record DeleteVersionRequest(bool Confirm);
+
+/// <summary>Answer of <c>POST /api/nodes/{id}/versions/{versionId}/restore</c>: the new current Version.</summary>
+public sealed record RestoredVersionResponse(Guid VersionId);
 
 /// <summary>HTTP syntax of the content download: the single <c>Range</c> of RFC 9110 and the <c>Content-Disposition</c> of RFC 6266 / 8187.</summary>
 public static class ContentHttp
@@ -139,6 +146,20 @@ public static class ContentEndpoints
         routes.MapGet("/api/nodes/{id:guid}/versions", (Guid id, ICurrentPrincipalAccessor accessor, NodeContent content, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
                 Results.Ok((await content.ListVersionsAsync(accessor.Current!, id, Source(http), ct)).Select(VersionResponse.From)))).RequireCurrentPrincipal();
+
+        routes.MapPost("/api/nodes/{id:guid}/versions/{versionId:guid}/restore", (Guid id, Guid versionId, ICurrentPrincipalAccessor accessor, VersionManagement management, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                var restored = await management.RestoreAsync(accessor.Current!, id, versionId, Source(http), ct);
+                return Results.Created($"/api/nodes/{restored.NodeId}/versions", new RestoredVersionResponse(restored.VersionId));
+            })).RequireCurrentPrincipal();
+
+        routes.MapDelete("/api/nodes/{id:guid}/versions/{versionId:guid}", (Guid id, Guid versionId, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] DeleteVersionRequest? request, bool? confirm, ICurrentPrincipalAccessor accessor, VersionManagement management, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                await management.DeleteAsync(accessor.Current!, id, versionId, request?.Confirm ?? confirm ?? false, Source(http), ct);
+                return Results.NoContent();
+            })).RequireCurrentPrincipal();
 
         return routes;
     }

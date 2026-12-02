@@ -154,6 +154,19 @@ internal sealed class FakeBlobIndex : IBlobIndex
         Rows[hash] = Rows[hash] with { RefCount = Math.Max(0, Rows[hash].RefCount - 1) };
         return Task.CompletedTask;
     }
+
+    // The garbage-collection operations are exercised with GcFakeBlobIndex (CollectGarbageTests).
+    public Task<long> CountReferencesAsync(BlobHash hash, CancellationToken ct) => throw new NotSupportedException();
+    public Task<MarkBatch> MarkAsync(BlobHash? after, int batchSize, DateTimeOffset now, CancellationToken ct, BlobHeldCheck? isHeld = null) => throw new NotSupportedException();
+    public IAsyncEnumerable<BlobHash> ListSweepCandidatesAsync(DateTimeOffset orphanedBefore, CancellationToken ct) => throw new NotSupportedException();
+    public Task<bool> TryBeginDeleteAsync(BlobHash hash, DateTimeOffset orphanedBefore, DateTimeOffset now, CancellationToken ct, BlobHeldCheck? isHeld = null) => throw new NotSupportedException();
+    public Task CompleteDeleteAsync(BlobHash hash, CancellationToken ct) => throw new NotSupportedException();
+    public IAsyncEnumerable<BlobHash> ListStalledDeletionsAsync(DateTimeOffset deletingBefore, CancellationToken ct) => throw new NotSupportedException();
+    public IAsyncEnumerable<BlobHash> ListAbandonedReservationsAsync(DateTimeOffset reservedBefore, CancellationToken ct) => throw new NotSupportedException();
+    public Task<bool> TryBeginDeleteAbandonedAsync(BlobHash hash, DateTimeOffset reservedBefore, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> RecordStraysAsync(IReadOnlyCollection<BlobHash> hashes, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
+    public IAsyncEnumerable<BlobHash> ListStrayCandidatesAsync(DateTimeOffset seenBefore, CancellationToken ct) => throw new NotSupportedException();
+    public Task<bool> TryClaimStrayAsync(BlobHash hash, DateTimeOffset seenBefore, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
 }
 
 internal sealed class FakeBlobStore : IBlobStore

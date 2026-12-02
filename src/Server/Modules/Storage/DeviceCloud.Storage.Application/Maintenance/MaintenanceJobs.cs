@@ -110,6 +110,18 @@ public sealed class MaintenanceJobs(IMaintenanceLock maintenanceLock, IMaintenan
         return due > TimeSpan.Zero ? (due < interval ? due : interval) : TimeSpan.Zero;
     }
 
+    /// <summary>
+    /// True if the kind has a pass in progress (its last run is still <see cref="MaintenanceStatus.Running"/>) or is due and has not started yet. Whoever must
+    /// run after the kind (the GC after retention and the trash purge, storage.md 6.13) waits while this is true.
+    /// </summary>
+    public async Task<bool> IsPendingAsync(MaintenanceKind kind, TimeSpan interval, CancellationToken ct)
+    {
+        var last = (await runs.ListAsync(kind, 1, ct)).FirstOrDefault();
+        if (last is null)
+            return false;
+        return last.Status == MaintenanceStatus.Running || last.StartedAt + interval <= time.GetUtcNow();
+    }
+
     private static async Task<bool> IsHeldAsync(IMaintenanceLockHandle handle)
     {
         try

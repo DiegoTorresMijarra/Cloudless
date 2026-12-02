@@ -106,6 +106,30 @@ public sealed class MaintenanceEndpointsTests(IdentityDatabaseFixture fixture) :
         Assert.DoesNotContain("storage.maintenance.triggered", actions);
     }
 
+    // Issue 0063, escenario: lanzamiento manual denegado
+    [Fact]
+    public async Task An_admin_cannot_launch_gc_and_the_superadmin_can()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "ana", IdentityRole.Admin);
+        await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+        var adminToken = await LoginAsync(host, "ana");
+        var rootToken = await LoginAsync(host, "root");
+
+        var denied = await SendAsync(host, HttpMethod.Post, "/api/admin/storage/maintenance/gc", null, adminToken);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        var actionsAfterDenial = await AuditActionsAsync(host);
+        Assert.Contains("storage.access.denied", actionsAfterDenial);
+        Assert.DoesNotContain("storage.maintenance.triggered", actionsAfterDenial);
+
+        var accepted = await SendAsync(host, HttpMethod.Post, "/api/admin/storage/maintenance/gc", null, rootToken);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        var run = await WaitForRunAsync(host, rootToken, "gc", (await JsonAsync(accepted)).GetProperty("runId").GetGuid());
+        Assert.Equal("gc", run.GetProperty("kind").GetString());
+        Assert.Equal("Succeeded", run.GetProperty("status").GetString());
+        Assert.Equal(0, run.GetProperty("stats").GetProperty("blobsDeleted").GetInt64());
+    }
+
     // Escenario: un tipo de trabajo desconocido
     [Fact]
     public async Task An_unknown_kind_is_404_and_no_run_is_stored()

@@ -220,7 +220,7 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
 
     private async Task<BlobRow?> LockRowAsync(string hash, CancellationToken ct)
     {
-        var rows = await db.Blobs.FromSql($"SELECT * FROM storage.blobs WHERE \"Hash\" = {hash} FOR UPDATE").AsNoTracking().ToListAsync(ct);
+        var rows = await db.Blobs.FromSql($"SELECT * FROM storage.blobs WHERE \"Hash\" = {hash}::char(64) FOR UPDATE").AsNoTracking().ToListAsync(ct);
         await hook.AfterLockAsync(StorageLockPoints.Blob, hash, ct);
         return rows.Count == 0 ? null : rows[0];
     }
@@ -269,10 +269,10 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
             switch (row.State)
             {
                 case BlobState.Pending:
-                    await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"ReservedAt\" = {when}, \"Size\" = {size} WHERE \"Hash\" = {key}", ct);
+                    await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"ReservedAt\" = {when}, \"Size\" = {size} WHERE \"Hash\" = {key}::char(64)", ct);
                     return BlobReservation.Reserved;
                 case BlobState.Present:
-                    await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"OrphanedAt\" = NULL WHERE \"Hash\" = {key}", ct);
+                    await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"OrphanedAt\" = NULL WHERE \"Hash\" = {key}::char(64)", ct);
                     return BlobReservation.AlreadyPresent;
                 default:
                     return BlobReservation.Unavailable;
@@ -290,7 +290,7 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
         if (row is null || row.State == BlobState.Deleting)
             return BlobConfirmation.Unavailable; // never inserts
         await db.Database.ExecuteSqlAsync($"""
-            UPDATE storage.blobs SET "State" = 'Present', "StoredAt" = COALESCE("StoredAt", {when}), "OrphanedAt" = NULL, "Size" = COALESCE({verifiedSize}, "Size") WHERE "Hash" = {key}
+            UPDATE storage.blobs SET "State" = 'Present', "StoredAt" = COALESCE("StoredAt", {when}), "OrphanedAt" = NULL, "Size" = COALESCE({verifiedSize}, "Size") WHERE "Hash" = {key}::char(64)
             """, ct);
         return BlobConfirmation.Confirmed;
     }
@@ -299,7 +299,7 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
     {
         var key = hash.Value;
         var changed = await db.Database.ExecuteSqlAsync(
-            $"UPDATE storage.blobs SET \"RefCount\" = \"RefCount\" + 1, \"OrphanedAt\" = NULL WHERE \"Hash\" = {key}", ct);
+            $"UPDATE storage.blobs SET \"RefCount\" = \"RefCount\" + 1, \"OrphanedAt\" = NULL WHERE \"Hash\" = {key}::char(64)", ct);
         if (changed == 0) throw new InvalidOperationException($"Blob {key} has no row: reserve and confirm it before referencing it.");
     }
 
@@ -307,7 +307,187 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
     {
         var key = hash.Value;
         await db.Database.ExecuteSqlAsync(
-            $"UPDATE storage.blobs SET \"RefCount\" = GREATEST(\"RefCount\" - 1, 0) WHERE \"Hash\" = {key}", ct);
+            $"UPDATE storage.blobs SET \"RefCount\" = GREATEST(\"RefCount\" - 1, 0) WHERE \"Hash\" = {key}::char(64)", ct);
+    }
+
+    // ---- garbage collection (issue 0063, storage.md 6.9) ----
+
+    /// <summary>How many hashes a listing reads per query: the listings page by hash so that nothing stays open while the caller works.</summary>
+    private const int ListPageSize = 500;
+
+    public async Task<long> CountReferencesAsync(BlobHash hash, CancellationToken ct)
+    {
+        var counts = await CountByHashAsync([hash.Value], ct);
+        return counts.GetValueOrDefault(hash.Value);
+    }
+
+    public async Task<MarkBatch> MarkAsync(BlobHash? after, int batchSize, DateTimeOffset now, CancellationToken ct, BlobHeldCheck? isHeld = null)
+    {
+        Transactions.RequireTransaction(db, nameof(MarkAsync));
+        // One statement locks the batch in hash order (section 6.4); only Present rows: a Pending one has no references and no mark.
+        var rows = await RawSql.QueryAsync(db, """
+            SELECT "Hash", "RefCount", "OrphanedAt" FROM storage.blobs
+            WHERE "State" = 'Present' AND "Hash" > @after::char(64) ORDER BY "Hash" LIMIT @n FOR UPDATE
+            """, r => (Hash: r.GetString(0), RefCount: r.GetInt64(1), OrphanedAt: r.IsDBNull(2) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(2)), ct,
+            ("@after", after?.Value ?? ""), ("@n", batchSize));
+        if (rows.Count == 0)
+            return new MarkBatch(null, 0, 0, 0, 0);
+        await hook.AfterLockAsync(StorageLockPoints.Blobs, string.Join(',', rows.Select(r => r.Hash)), ct);
+
+        var counts = await CountByHashAsync(rows.Select(r => r.Hash).ToArray(), ct);
+        int marked = 0, unmarked = 0, drift = 0;
+        foreach (var r in rows)
+        {
+            var versions = counts.GetValueOrDefault(r.Hash);
+            var referenced = versions > 0 || (isHeld is not null && await isHeld(new BlobHash(r.Hash), ct));
+            var key = r.Hash;
+            if (r.RefCount != versions)
+            {
+                await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"RefCount\" = {versions} WHERE \"Hash\" = {key}::char(64)", ct);
+                drift++;
+            }
+            if (!referenced && r.OrphanedAt is null)
+            {
+                var when = now.ToUniversalTime();
+                await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"OrphanedAt\" = {when} WHERE \"Hash\" = {key}::char(64)", ct);
+                marked++;
+            }
+            else if (referenced && r.OrphanedAt is not null)
+            {
+                await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"OrphanedAt\" = NULL WHERE \"Hash\" = {key}::char(64)", ct);
+                unmarked++;
+            }
+        }
+        return new MarkBatch(new BlobHash(rows[^1].Hash), rows.Count, marked, unmarked, drift);
+    }
+
+    /// <summary>
+    /// The only place that counts the references of Blobs (mark and sweep both come here). Today a reference is a <c>FileVersion</c>; issue 0066 adds
+    /// <c>Thumbnail.ThumbBlobHash</c> to this query, and the holds of <c>IBlobHoldProvider</c> are added by the caller.
+    /// </summary>
+    private async Task<Dictionary<string, long>> CountByHashAsync(string[] hashes, CancellationToken ct)
+    {
+        var counts = await RawSql.QueryAsync(db, """
+            SELECT "BlobHash", COUNT(*) FROM storage.file_versions WHERE "BlobHash" = ANY(@hashes::char(64)[]) GROUP BY "BlobHash"
+            """, r => (Hash: r.GetString(0), Count: r.GetInt64(1)), ct, ("@hashes", hashes));
+        return counts.ToDictionary(c => c.Hash, c => c.Count);
+    }
+
+    /// <summary>The hashes of a query that returns them in order, read page by page (keyset on the hash) so that the caller may delete rows meanwhile.</summary>
+    private async IAsyncEnumerable<BlobHash> ListPagedAsync(string sql, DateTimeOffset limit, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var after = "";
+        while (true)
+        {
+            var page = await RawSql.QueryAsync(db, sql, r => r.GetString(0), ct, ("@limit", limit), ("@after", after), ("@n", ListPageSize));
+            foreach (var hash in page)
+                yield return new BlobHash(hash);
+            if (page.Count < ListPageSize)
+                yield break;
+            after = page[^1];
+        }
+    }
+
+    public IAsyncEnumerable<BlobHash> ListSweepCandidatesAsync(DateTimeOffset orphanedBefore, CancellationToken ct) =>
+        ListPagedAsync("""
+            SELECT "Hash" FROM storage.blobs WHERE "State" = 'Present' AND "OrphanedAt" <= @limit AND "Hash" > @after::char(64) ORDER BY "Hash" LIMIT @n
+            """, orphanedBefore, ct);
+
+    public IAsyncEnumerable<BlobHash> ListStalledDeletionsAsync(DateTimeOffset deletingBefore, CancellationToken ct) =>
+        ListPagedAsync("""
+            SELECT "Hash" FROM storage.blobs WHERE "State" = 'Deleting' AND "DeletingSince" <= @limit AND "Hash" > @after::char(64) ORDER BY "Hash" LIMIT @n
+            """, deletingBefore, ct);
+
+    public IAsyncEnumerable<BlobHash> ListAbandonedReservationsAsync(DateTimeOffset reservedBefore, CancellationToken ct) =>
+        ListPagedAsync("""
+            SELECT "Hash" FROM storage.blobs WHERE "State" = 'Pending' AND "ReservedAt" <= @limit AND "Hash" > @after::char(64) ORDER BY "Hash" LIMIT @n
+            """, reservedBefore, ct);
+
+    public IAsyncEnumerable<BlobHash> ListStrayCandidatesAsync(DateTimeOffset seenBefore, CancellationToken ct) =>
+        ListPagedAsync("""
+            SELECT "Hash" FROM storage.stray_objects WHERE "FirstSeenAt" <= @limit AND "Hash" > @after::char(64) ORDER BY "Hash" LIMIT @n
+            """, seenBefore, ct);
+
+    public async Task<bool> TryBeginDeleteAsync(BlobHash hash, DateTimeOffset orphanedBefore, DateTimeOffset now, CancellationToken ct, BlobHeldCheck? isHeld = null)
+    {
+        Transactions.RequireTransaction(db, nameof(TryBeginDeleteAsync));
+        var key = hash.Value;
+        var row = await LockRowAsync(key, ct);
+        if (row is null || row.State != BlobState.Present)
+            return false;
+
+        // Under the lock of the row nobody can reference it: count again, do not trust the mark of an earlier transaction.
+        var versions = await CountReferencesAsync(hash, ct);
+        if (row.RefCount != versions)
+            await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"RefCount\" = {versions} WHERE \"Hash\" = {key}::char(64)", ct);
+        if (versions > 0 || (isHeld is not null && await isHeld(hash, ct)))
+        {
+            if (row.OrphanedAt is not null)
+                await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"OrphanedAt\" = NULL WHERE \"Hash\" = {key}::char(64)", ct);
+            return false;
+        }
+        if (row.OrphanedAt is null || row.OrphanedAt > orphanedBefore)
+            return false;
+
+        var when = now.ToUniversalTime();
+        await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"State\" = 'Deleting', \"DeletingSince\" = {when} WHERE \"Hash\" = {key}::char(64)", ct);
+        return true;
+    }
+
+    public async Task<bool> TryBeginDeleteAbandonedAsync(BlobHash hash, DateTimeOffset reservedBefore, DateTimeOffset now, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(TryBeginDeleteAbandonedAsync));
+        var key = hash.Value;
+        var row = await LockRowAsync(key, ct);
+        if (row is null || row.State != BlobState.Pending || row.ReservedAt > reservedBefore)
+            return false;
+        var when = now.ToUniversalTime();
+        await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"State\" = 'Deleting', \"DeletingSince\" = {when} WHERE \"Hash\" = {key}::char(64)", ct);
+        return true;
+    }
+
+    public async Task CompleteDeleteAsync(BlobHash hash, CancellationToken ct)
+    {
+        var key = hash.Value;
+        // Only a Deleting row goes: a stale caller can never remove a row that was reserved again.
+        await db.Database.ExecuteSqlAsync($"DELETE FROM storage.blobs WHERE \"Hash\" = {key}::char(64) AND \"State\" = 'Deleting'", ct);
+    }
+
+    public async Task<int> RecordStraysAsync(IReadOnlyCollection<BlobHash> hashes, DateTimeOffset now, CancellationToken ct)
+    {
+        if (hashes.Count == 0)
+            return 0;
+        var keys = hashes.Select(h => h.Value).Distinct().ToArray();
+        var when = now.ToUniversalTime();
+        return await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO storage.stray_objects ("Hash", "FirstSeenAt")
+            SELECT h, {when} FROM unnest({keys}::char(64)[]) AS h
+            WHERE NOT EXISTS (SELECT 1 FROM storage.blobs b WHERE b."Hash" = h)
+            ON CONFLICT ("Hash") DO NOTHING
+            """, ct);
+    }
+
+    public async Task<bool> TryClaimStrayAsync(BlobHash hash, DateTimeOffset seenBefore, DateTimeOffset now, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(TryClaimStrayAsync));
+        var key = hash.Value;
+        var when = now.ToUniversalTime();
+        // Order of section 6.4: the row of blobs first, then the note. The insert is atomic with respect to a writer that reserves the same hash:
+        // whoever comes second finds the row of the first.
+        var inserted = await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO storage.blobs ("Hash", "Size", "ReservedAt", "RefCount", "State", "DeletingSince") VALUES ({key}, 0, {when}, 0, 'Deleting', {when})
+            ON CONFLICT ("Hash") DO NOTHING
+            """, ct);
+        var noted = await RawSql.QueryAsync(db, """
+            DELETE FROM storage.stray_objects WHERE "Hash" = @hash::char(64) AND "FirstSeenAt" <= @seenBefore RETURNING 1
+            """, r => r.GetInt32(0), ct, ("@hash", key), ("@seenBefore", seenBefore));
+        if (inserted == 1 && noted.Count == 0)
+        {
+            // The note was not there or not old enough: the row inserted a moment ago (still ours, nobody else can have used it) goes away.
+            await db.Database.ExecuteSqlAsync($"DELETE FROM storage.blobs WHERE \"Hash\" = {key}::char(64) AND \"State\" = 'Deleting'", ct);
+            return false;
+        }
+        return inserted == 1;
     }
 }
 

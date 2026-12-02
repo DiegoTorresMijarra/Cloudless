@@ -89,6 +89,7 @@ public static class StorageJobsExtensions
         services.AddHostedService<MaintenanceRunnerService>();
         services.AddHostedService<RetentionJobService>();
         services.AddHostedService<TrashPurgeJobService>();
+        services.AddHostedService<GcJobService>();
         services.AddHostedService<UsageRecomputeJobService>();
         services.AddHostedService<ReconcileJobService>();
         services.AddHostedService<SpaceDeletionJobService>();

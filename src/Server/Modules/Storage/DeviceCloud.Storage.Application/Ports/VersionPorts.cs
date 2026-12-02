@@ -94,7 +94,16 @@ public enum BlobConfirmation
     Unavailable,
 }
 
-/// <summary>The Blob index of storage.md section 3.1 without the garbage-collection operations (issue 0063).</summary>
+/// <summary>
+/// What one batch of <see cref="IBlobIndex.MarkAsync"/> did. <see cref="Last"/> is the greatest hash it looked at (null if there was nothing left):
+/// the next batch continues after it. <see cref="Drift"/> counts the rows whose <c>RefCount</c> was wrong and was corrected.
+/// </summary>
+public sealed record MarkBatch(BlobHash? Last, int Scanned, int Marked, int Unmarked, int Drift);
+
+/// <summary>Asks the retention providers (<c>IBlobHoldProvider</c>) whether a Blob must be kept; the garbage collector treats a hold as one more reference.</summary>
+public delegate Task<bool> BlobHeldCheck(BlobHash hash, CancellationToken ct);
+
+/// <summary>The Blob index of storage.md section 3.1, with the garbage-collection operations of section 6.9 (issue 0063).</summary>
 public interface IBlobIndex
 {
     Task<BlobRecord?> GetAsync(BlobHash hash, CancellationToken ct);
@@ -123,6 +132,49 @@ public interface IBlobIndex
 
     /// <summary><c>RefCount--</c> (never below zero).</summary>
     Task RemoveReferenceAsync(BlobHash hash, CancellationToken ct);
+
+    /// <summary>The references recalculated from the Versions (<c>FileVersion.BlobHash</c>); thumbnails will add theirs in 0066. Never trusts <c>RefCount</c>.</summary>
+    Task<long> CountReferencesAsync(BlobHash hash, CancellationToken ct);
+
+    /// <summary>
+    /// One batch of the mark phase, inside a transaction: locks up to <paramref name="batchSize"/> <c>Present</c> rows after <paramref name="after"/> in hash order,
+    /// recalculates their references, sets <c>OrphanedAt</c> on the unreferenced ones that have none, clears it on the referenced ones and corrects <c>RefCount</c>.
+    /// <c>Pending</c> and <c>Deleting</c> rows are never touched. A hold counts as a reference.
+    /// </summary>
+    Task<MarkBatch> MarkAsync(BlobHash? after, int batchSize, DateTimeOffset now, CancellationToken ct, BlobHeldCheck? isHeld = null);
+
+    /// <summary>Hashes of <c>Present</c> rows with <c>OrphanedAt &lt;= orphanedBefore</c>, in hash order. A hint: <see cref="TryBeginDeleteAsync"/> decides.</summary>
+    IAsyncEnumerable<BlobHash> ListSweepCandidatesAsync(DateTimeOffset orphanedBefore, CancellationToken ct);
+
+    /// <summary>
+    /// Inside a transaction: locks the row, counts the references again and, only if the row is <c>Present</c>, still orphaned since <paramref name="orphanedBefore"/>,
+    /// without references and not held, sets <c>Deleting</c> and <c>DeletingSince</c>. A row found with references is unmarked.
+    /// </summary>
+    Task<bool> TryBeginDeleteAsync(BlobHash hash, DateTimeOffset orphanedBefore, DateTimeOffset now, CancellationToken ct, BlobHeldCheck? isHeld = null);
+
+    /// <summary>Deletes the <c>Deleting</c> row (idempotent: nothing if it is gone or is not <c>Deleting</c>).</summary>
+    Task CompleteDeleteAsync(BlobHash hash, CancellationToken ct);
+
+    /// <summary><c>Deleting</c> rows with <c>DeletingSince &lt;= deletingBefore</c>, whatever put them there (a process died before <see cref="CompleteDeleteAsync"/>).</summary>
+    IAsyncEnumerable<BlobHash> ListStalledDeletionsAsync(DateTimeOffset deletingBefore, CancellationToken ct);
+
+    /// <summary><c>Pending</c> rows with <c>ReservedAt &lt;= reservedBefore</c>: the writer fell between the reservation and the confirmation.</summary>
+    IAsyncEnumerable<BlobHash> ListAbandonedReservationsAsync(DateTimeOffset reservedBefore, CancellationToken ct);
+
+    /// <summary>Inside a transaction: locks the row and, if it is still <c>Pending</c> and reserved before <paramref name="reservedBefore"/>, sets <c>Deleting</c>.</summary>
+    Task<bool> TryBeginDeleteAbandonedAsync(BlobHash hash, DateTimeOffset reservedBefore, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Notes (with <c>FirstSeenAt = now</c>, kept if already noted) the hashes that have no row at all in the index, not even <c>Pending</c>. Returns how many were new.</summary>
+    Task<int> RecordStraysAsync(IReadOnlyCollection<BlobHash> hashes, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>The noted stray objects with <c>FirstSeenAt &lt;= seenBefore</c>.</summary>
+    IAsyncEnumerable<BlobHash> ListStrayCandidatesAsync(DateTimeOffset seenBefore, CancellationToken ct);
+
+    /// <summary>
+    /// Inside a transaction: if the hash is noted since <paramref name="seenBefore"/> and has no row, inserts it as <c>Deleting</c> (atomically) and forgets the note;
+    /// if a writer reserved or registered it meanwhile, only forgets the note. True when the caller must delete the object.
+    /// </summary>
+    Task<bool> TryClaimStrayAsync(BlobHash hash, DateTimeOffset seenBefore, DateTimeOffset now, CancellationToken ct);
 }
 
 /// <summary>Usage counters of Spaces and users (storage.md section 2.6).</summary>

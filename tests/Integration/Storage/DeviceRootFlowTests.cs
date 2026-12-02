@@ -38,8 +38,15 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         return fixture.ConnectionStringFor(database);
     }
 
-    private static Task<OidcTestHost> StartAsync(string connectionString) =>
-        OidcTestHost.StartAsync(connectionString, harness: true, settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
+    private sealed class AdjustableClock : TimeProvider
+    {
+        private DateTimeOffset _now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
+    private static Task<OidcTestHost> StartAsync(string connectionString, TimeProvider? clock = null) =>
+        OidcTestHost.StartAsync(connectionString, harness: true, settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" }, clock: clock);
 
     private static async Task<T> InScopeAsync<T>(OidcTestHost host, Func<IServiceProvider, Task<T>> action)
     {
@@ -57,6 +64,12 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
 
     private static async Task<(Guid DeviceId, string AccessToken)> LinkAsync(OidcTestHost host, string userName, string deviceName)
     {
+        var body = await LinkRawAsync(host, userName, deviceName);
+        return (body.GetProperty("device_id").GetGuid(), body.GetProperty("access_token").GetString()!);
+    }
+
+    private static async Task<JsonElement> LinkRawAsync(OidcTestHost host, string userName, string deviceName)
+    {
         var codeResponse = await SendAsync(host, HttpMethod.Post, "/api/devices/link-codes", null, await LoginAsync(host, userName));
         Assert.Equal(HttpStatusCode.Created, codeResponse.StatusCode);
         var code = (await JsonAsync(codeResponse)).GetProperty("code").GetString()!;
@@ -66,17 +79,26 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
             ["link_code"] = code, ["device_name"] = deviceName, ["platform"] = "linux",
         }));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var body = await JsonAsync(response);
-        return (body.GetProperty("device_id").GetGuid(), body.GetProperty("access_token").GetString()!);
+        return await JsonAsync(response);
     }
 
-    private static Task<IReadOnlyList<Node>> DeviceRootsAsync(OidcTestHost host, Guid space, Guid device) =>
-        InScopeAsync(host, async sp =>
-        {
-            var repository = sp.GetRequiredService<IDeviceRootRepository>();
-            var found = await repository.FindAnyAsync(new SpaceId(space), new DeviceId(device), default);
-            return (IReadOnlyList<Node>)(found is null ? [] : [found]);
-        });
+    private sealed record DeviceRootRow(Guid Id, string Name, Guid? ParentId, NodeState State);
+
+    /// <summary>Real rows by (Space, Device) (only DeviceRoot rows have a DeviceId), whatever their state.</summary>
+    private static async Task<IReadOnlyList<DeviceRootRow>> DeviceRootsAsync(OidcTestHost host, Guid space, Guid device)
+    {
+        await using var connection = new NpgsqlConnection(host.Factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["ConnectionStrings:DeviceCloud"]);
+        await connection.OpenAsync();
+        await using var select = new NpgsqlCommand(
+            "SELECT \"Id\", \"Name\", \"ParentId\", \"State\" FROM storage.nodes WHERE \"SpaceId\" = @s AND \"DeviceId\" = @d AND \"Kind\" = 'DeviceRoot'", connection);
+        select.Parameters.AddWithValue("s", space);
+        select.Parameters.AddWithValue("d", device);
+        var rows = new List<DeviceRootRow>();
+        await using var reader = await select.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            rows.Add(new DeviceRootRow(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetGuid(2), Enum.Parse<NodeState>(reader.GetString(3))));
+        return rows;
+    }
 
     private static Task<Guid> SpaceOfAsync(OidcTestHost host, Guid root) =>
         InScopeAsync(host, async sp => (await sp.GetRequiredService<INodeRepository>().GetAsync(new DomainNodeId(root), default))!.SpaceId.Value);
@@ -128,14 +150,13 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
 
         var space = await SpaceOfAsync(host, root);
         var created = Assert.Single(await DeviceRootsAsync(host, space, device));
-        Assert.Equal("Móvil de Lucía", created.Name.Value);
-        Assert.Equal(root, created.ParentId!.Value.Value);
-        Assert.Equal(NodeKind.DeviceRoot, created.Kind);
+        Assert.Equal("Móvil de Lucía", created.Name);
+        Assert.Equal(root, created.ParentId);
         var audited = Assert.Single(await AuditAsync(host), a => a.Action == StorageAuditActions.DeviceRootCreated);
         Assert.Contains(device.ToString(), audited.Details);
-        Assert.Contains(created.Id.Value.ToString(), audited.Details);
+        Assert.Contains(created.Id.ToString(), audited.Details);
 
-        var inside = await Folder(host, accessToken, created.Id.Value, "DCIM");
+        var inside = await Folder(host, accessToken, created.Id, "DCIM");
         var outside = await Folder(host, accessToken, root, "Fuera");
         Assert.Equal(HttpStatusCode.Created, inside.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, outside.StatusCode);
@@ -153,7 +174,7 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         var (device, _) = await LinkAsync(host, "lucia", "Móvil de Lucía");
 
         var created = Assert.Single(await DeviceRootsAsync(host, await SpaceOfAsync(host, root), device));
-        Assert.Equal("Móvil de Lucía (2)", created.Name.Value);
+        Assert.Equal("Móvil de Lucía (2)", created.Name);
     }
 
     // Escenario: vincular sin Espacio personal
@@ -168,7 +189,7 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
 
         var space = (await InScopeAsync(host, sp => sp.GetRequiredService<ISpaceRepository>().FindPersonalAsync(new UserId(lucia), default)))!;
         var created = Assert.Single(await DeviceRootsAsync(host, space.Id.Value, device));
-        Assert.Equal(space.RootNodeId, created.ParentId);
+        Assert.Equal(space.RootNodeId.Value, created.ParentId);
     }
 
     // Escenario: destino indicado por un Job (y permiso denegado)
@@ -181,9 +202,6 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         var bearer = await LoginAsync(host, "lucia");
         var family = await FolderIdAsync(host, bearer, root, "Familia");
         var backups = await FolderIdAsync(host, bearer, family, "Backups");
-        var pabloFolder = await InScopeAsync(host, async sp => await sp.GetRequiredService<INodeRepository>().GetAsync(new DomainNodeId(pabloRoot), default));
-        var device = (await InScopeAsync(host, sp => sp.GetRequiredService<IIdentityQueries>().ListActiveDevicesAsync(0, 10, default))).Count;
-        Assert.Equal(0, device);
         var (deviceId, _) = await LinkAsync(host, "lucia", "Móvil de Lucía");
         // Linking already gave the Device a DeviceRoot in the personal Space; the facade then returns that one wherever the destination is.
         var existing = Assert.Single(await AllRootsOfAsync(host, deviceId));
@@ -196,7 +214,6 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Equal(first, second);
         Assert.IsType<DeviceRootResult.Denied>(denied);
         Assert.Single(await AuditAsync(host), a => a.Action == StorageAuditActions.AccessDenied && a.Details.Contains(pabloRoot.ToString()));
-        Assert.NotNull(pabloFolder);
     }
 
     [Fact]
@@ -260,8 +277,8 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         await using var restarted = await StartAsync(connectionString);
 
         var recreated = Assert.Single(await DeviceRootsAsync(restarted, await SpaceOfAsync(restarted, root), device));
-        Assert.Equal("Móvil de Lucía", recreated.Name.Value);
-        Assert.Equal(1, (await AuditAsync(restarted)).Count(a => a.Action == StorageAuditActions.DeviceRootCreated && a.Details.Contains(recreated.Id.Value.ToString())));
+        Assert.Equal("Móvil de Lucía", recreated.Name);
+        Assert.Equal(1, (await AuditAsync(restarted)).Count(a => a.Action == StorageAuditActions.DeviceRootCreated && a.Details.Contains(recreated.Id.ToString())));
     }
 
     // Escenario: DeviceRoot en la papelera
@@ -299,7 +316,7 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
     {
         await using var host = await StartAsync(await NewDatabaseAsync());
         var (lucia, root) = await LuciaWithSpaceAsync(host);
-        var (device, _) = await LinkAsync(host, "lucia", "Móvil de Lucía");
+        var (device, deviceToken) = await LinkAsync(host, "lucia", "Móvil de Lucía");
         var deviceRoot = Assert.Single(await AllRootsOfAsync(host, device));
         var space = await SpaceOfAsync(host, root);
         var backups = await FolderIdAsync(host, await LoginAsync(host, "lucia"), root, "Backups");
@@ -323,19 +340,41 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         Assert.False(ensured.Created);
         Assert.Equal(deviceRoot, Assert.Single(await AllRootsOfAsync(host, device)));
         Assert.Equal(auditedBefore, (await AuditAsync(host)).Count(a => a.Action == StorageAuditActions.DeviceRootCreated));
-        Assert.Equal(backups, (await DeviceRootsAsync(host, space, device)).Single().ParentId!.Value.Value);
+        Assert.Equal(backups, (await DeviceRootsAsync(host, space, device)).Single().ParentId);
+        Assert.Equal(HttpStatusCode.Created, (await Folder(host, deviceToken, deviceRoot.Value, "DCIM")).StatusCode);
+        var outside = await Folder(host, deviceToken, backups, "Fuera");
+        Assert.Equal(HttpStatusCode.Forbidden, outside.StatusCode);
+        Assert.Equal("node_action_denied", (await JsonAsync(outside)).GetProperty("code").GetString());
     }
 
-    // Escenario: revincular no duplica el DeviceRoot (Q34)
-    [Fact]
-    public async Task Relinking_keeps_the_same_Device_and_DeviceRoot_audits_no_new_creation_and_the_Device_writes_in_it()
+    // Escenario: revincular no duplica el DeviceRoot (Q34). Se llega a relink_required por reutilización del refresh token (Gherkin) o por force-relink.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Relinking_keeps_the_same_Device_and_DeviceRoot_audits_no_new_creation_and_the_Device_writes_in_it(bool byRefreshTokenReuse)
     {
-        await using var host = await StartAsync(await NewDatabaseAsync());
+        var clock = new AdjustableClock();
+        await using var host = await StartAsync(await NewDatabaseAsync(), clock);
         var (_, root) = await LuciaWithSpaceAsync(host);
-        var (device, _) = await LinkAsync(host, "lucia", "Móvil de Lucía");
+        var linked = await LinkRawAsync(host, "lucia", "Móvil de Lucía");
+        var device = linked.GetProperty("device_id").GetGuid();
         var deviceRoot = Assert.Single(await AllRootsOfAsync(host, device));
         var bearer = await LoginAsync(host, "lucia");
-        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(host, HttpMethod.Post, $"/api/devices/{device}/force-relink", null, bearer)).StatusCode);
+        if (byRefreshTokenReuse)
+        {
+            var old = linked.GetProperty("refresh_token").GetString()!;
+            Task<HttpResponseMessage> Refresh() => host.SecureClient().PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token", ["client_id"] = "devicecloud-agent", ["refresh_token"] = old,
+            }));
+            Assert.Equal(HttpStatusCode.OK, (await Refresh()).StatusCode);
+            clock.Advance(TimeSpan.FromSeconds(11));
+            Assert.Equal(HttpStatusCode.BadRequest, (await Refresh()).StatusCode);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(host, HttpMethod.Post, $"/api/devices/{device}/force-relink", null, bearer)).StatusCode);
+        }
         var createdBefore = (await AuditAsync(host)).Count(a => a.Action == StorageAuditActions.DeviceRootCreated);
 
         var codeResponse = await SendAsync(host, HttpMethod.Post, "/api/devices/link-codes", new { deviceId = device }, bearer);
@@ -354,29 +393,56 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Equal(deviceRoot, Assert.Single(await AllRootsOfAsync(host, device)));
         Assert.Equal(createdBefore, (await AuditAsync(host)).Count(a => a.Action == StorageAuditActions.DeviceRootCreated));
         Assert.Equal(HttpStatusCode.Created, (await Folder(host, body.GetProperty("access_token").GetString()!, deviceRoot.Value, "DCIM")).StatusCode);
-        Assert.Equal(root, (await DeviceRootsAsync(host, await SpaceOfAsync(host, root), device)).Single().ParentId!.Value.Value);
+        Assert.Equal(root, (await DeviceRootsAsync(host, await SpaceOfAsync(host, root), device)).Single().ParentId);
     }
 
-    // Carrera: dos DeviceLinked simultáneos del mismo Dispositivo
+    // Carrera: tres EnsureAsync simultáneos del mismo Dispositivo
     [Fact]
-    public async Task Two_simultaneous_DeviceLinked_events_of_the_same_Device_leave_one_DeviceRoot_and_one_audit()
+    public async Task Three_simultaneous_EnsureAsync_of_the_same_Device_return_the_same_Node_without_exception_and_leave_one_row_and_one_audit()
+    {
+        await using var host = await StartAsync(await NewDatabaseAsync());
+        var (_, root) = await LuciaWithSpaceAsync(host);
+        var (device, _) = await LinkAsync(host, "lucia", "Móvil de Lucía");
+        await DeleteDeviceRootsAsync(host);
+
+        Task<DeviceRootEnsured> Ensure() => Task.Run(() => InScopeAsync(host, sp => sp.GetRequiredService<DeviceRoots>().EnsureAsync(device, null, null, default)));
+        var results = await Task.WhenAll(Ensure(), Ensure(), Ensure()).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Single(results.Select(r => r.NodeId).Distinct());
+        Assert.Equal(1, results.Count(r => r.Created));
+        var only = Assert.Single(await DeviceRootsAsync(host, await SpaceOfAsync(host, root), device));
+        Assert.Equal(results[0].NodeId, only.Id);
+        Assert.Equal("Móvil de Lucía", only.Name);
+        Assert.Equal(1, (await AuditAsync(host)).Count(a => a.Action == StorageAuditActions.DeviceRootCreated && a.Details.Contains(only.Id.ToString())));
+    }
+
+    // FindAnyAsync prefiere el DeviceRoot activo si hay uno activo y otro en la papelera
+    [Fact]
+    public async Task FindAnyAsync_prefers_the_active_DeviceRoot_when_the_Device_has_an_active_and_a_trashed_one()
     {
         await using var host = await StartAsync(await NewDatabaseAsync());
         var (lucia, root) = await LuciaWithSpaceAsync(host);
         var (device, _) = await LinkAsync(host, "lucia", "Móvil de Lucía");
-        await DeleteDeviceRootsAsync(host);
-        var linked = new DeviceLinked(device, lucia, "linux");
-
-        Task Publish() => Task.Run(() => InScopeAsync(host, async sp =>
+        var space = await SpaceOfAsync(host, root);
+        var first = Assert.Single(await AllRootsOfAsync(host, device));
+        await InScopeAsync(host, async sp =>
         {
-            await sp.GetRequiredService<IIdentityEventHandler<DeviceLinked>>().HandleAsync(linked, default);
-            return 0;
-        }));
-        await Task.WhenAll(Publish(), Publish(), Publish()).WaitAsync(TimeSpan.FromSeconds(60));
+            var nodes = sp.GetRequiredService<INodeRepository>();
+            return await sp.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(async ct =>
+            {
+                await nodes.LockTreeAsync(new SpaceId(space), ct);
+                await nodes.LockSubtreeForUpdateAsync(first, ct);
+                return await nodes.TrashSubtreeAsync(first, PrincipalRef.ForUser(new UserId(lucia)), DateTimeOffset.UtcNow, ct);
+            }, CancellationToken.None);
+        });
+        await SeedFolderAsync(host, root, "Segundo", NodeKind.DeviceRoot, device);
 
-        var only = Assert.Single(await DeviceRootsAsync(host, await SpaceOfAsync(host, root), device));
-        Assert.Equal("Móvil de Lucía", only.Name.Value);
-        Assert.Equal(1, (await AuditAsync(host)).Count(a => a.Action == StorageAuditActions.DeviceRootCreated && a.Details.Contains(only.Id.Value.ToString())));
+        var found = await InScopeAsync(host, sp => sp.GetRequiredService<IDeviceRootRepository>().FindAnyAsync(new SpaceId(space), new DeviceId(device), default));
+
+        Assert.Equal(2, (await DeviceRootsAsync(host, space, device)).Count);
+        Assert.NotNull(found);
+        Assert.Equal(NodeState.Active, found!.State);
+        Assert.NotEqual(first, found.Id);
     }
 
     // Carrera: reconciliación concurrente con el manejador

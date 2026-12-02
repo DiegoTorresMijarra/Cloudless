@@ -62,6 +62,13 @@ public sealed class DeviceRoots(
         var parent = await nodes.GetAsync(parentId, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var deviceKey = new DeviceId(deviceId);
 
+        // The destination is validated before looking for an existing DeviceRoot, so a bad destination is never answered with Ok.
+        // device_root_nesting is only checked when something is created (the domain does it in CreateChild).
+        if (parent.State == NodeState.Trashed)
+            throw new NodeException(StorageErrorCodes.NodeInTrash);
+        if (parent.Kind == NodeKind.File)
+            throw new NodeException(StorageErrorCodes.ParentNotFolder);
+
         if (await ExistingAsync(parent.SpaceId, deviceKey, ct) is { } existing)
             return new DeviceRootEnsured(existing.Id.Value, existing.SpaceId.Value, false);
 
@@ -181,6 +188,12 @@ public sealed class DeviceRoots(
                 {
                     // Revoked or deactivated since the listing: nothing to repair.
                 }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    // One Device failing must not stop the rest: audit the failure (Application has no logger) and go on; the next start retries.
+                    await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, StorageAuditActions.DeviceRootCreated, AuditOutcome.Failed,
+                        null, device.Id, new Dictionary<string, string> { ["error"] = e is NodeException n ? n.Code : e.GetType().Name }, null), ct);
+                }
             }
             if (page.Count < PageSize)
                 return created;
@@ -200,15 +213,16 @@ public sealed class DeviceRootProvisioning(DeviceRoots deviceRoots, IIdentityQue
         try
         {
             var device = await identity.GetDeviceSummaryAsync(deviceId, ct);
-            if (device is null)
-                return new DeviceRootResult.Invalid(DeviceRootErrorCodes.DeviceNotFound);
-            if (device.UserId != principal.UserId)
+            if (device is null || device.UserId != principal.UserId)
             {
+                // An unknown and a foreign Device are not told apart.
                 await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.AccessDenied,
                     AuditOutcome.Denied, parentNodeId, deviceId,
                     new Dictionary<string, string> { ["operation"] = "ensure_device_root", ["error"] = "device_not_owned" }, null), ct);
                 return new DeviceRootResult.Denied();
             }
+            if (device.Status == IdentityDeviceStatus.Revoked)
+                return new DeviceRootResult.Invalid(DeviceRootErrorCodes.DeviceNotActive);
             if (await nodes.GetAsync(new NodeId(parentNodeId), ct) is null)
                 return new DeviceRootResult.Invalid(NodeErrorCodes.NodeNotFound);
             if (!(await guard.RequireAsync(principal, NodeActions.BackupManage, parentNodeId, null, ct)).IsAllowed)

@@ -402,7 +402,7 @@ public class DeviceRootTests
     }
 
     [Fact]
-    public async Task The_facade_answers_the_stable_codes_for_unknown_Device_unknown_destination_file_destination_and_nesting()
+    public async Task The_facade_answers_the_stable_codes_for_unknown_destination_file_destination_and_nesting()
     {
         var space = await PersonalOfAsync(_lucia);
         var device = _identity.AddDevice(_lucia.Id, "Móvil");
@@ -411,7 +411,6 @@ public class DeviceRootTests
         var existingRoot = AddFolder(RootOf(space), "Otro", NodeKind.DeviceRoot);
         var principal = Principal(_lucia);
 
-        Assert.Equal(new DeviceRootResult.Invalid("device_not_found"), await _facade.EnsureDeviceRootAsync(principal, Guid.NewGuid(), RootOf(space).Id.Value, default));
         Assert.Equal(new DeviceRootResult.Invalid("node_not_found"), await _facade.EnsureDeviceRootAsync(principal, device.Id, Guid.NewGuid(), default));
         Assert.Equal(new DeviceRootResult.Invalid("parent_not_folder"), await _facade.EnsureDeviceRootAsync(principal, device.Id, file.Id.Value, default));
         Assert.Equal(new DeviceRootResult.Invalid("device_root_nesting"), await _facade.EnsureDeviceRootAsync(principal, other.Id, existingRoot.Id.Value, default));
@@ -532,5 +531,64 @@ public class DeviceRootTests
         var error = await Assert.ThrowsAsync<NodeException>(() => _sut.EnsureAsync(Guid.NewGuid(), null, null, default));
 
         Assert.Equal("device_not_found", error.Code);
+    }
+
+    // Revisión: el padre se valida antes de buscar el DeviceRoot existente
+    [Fact]
+    public async Task The_facade_validates_the_destination_even_when_the_Device_already_has_a_DeviceRoot_in_the_Space()
+    {
+        var space = await PersonalOfAsync(_lucia);
+        var device = _identity.AddDevice(_lucia.Id, "Móvil");
+        await LinkedAsync(_handler, device);
+        var existing = Assert.Single(DeviceRootsOf(device.Id));
+        var file = AddFolder(RootOf(space), "nota.txt", NodeKind.File);
+        var trashed = AddFolder(RootOf(space), "Vieja");
+        trashed.Trash(new PrincipalRef(StoragePrincipalType.User, _lucia.Id, new UserId(_lucia.Id)), trashed.Id, Now);
+        var principal = Principal(_lucia);
+
+        Assert.Equal(new DeviceRootResult.Invalid("parent_not_folder"), await _facade.EnsureDeviceRootAsync(principal, device.Id, file.Id.Value, default));
+        Assert.Equal(new DeviceRootResult.Invalid("node_in_trash"), await _facade.EnsureDeviceRootAsync(principal, device.Id, trashed.Id.Value, default));
+        Assert.Equal(new DeviceRootResult.Invalid("node_not_found"), await _facade.EnsureDeviceRootAsync(principal, device.Id, Guid.NewGuid(), default));
+        // device_root_nesting only applies when something is created: with a DeviceRoot already there, a valid DeviceRoot destination returns it.
+        var other = AddFolder(RootOf(space), "Otro", NodeKind.DeviceRoot);
+        Assert.Equal(new DeviceRootResult.Ok(existing.Id.Value), await _facade.EnsureDeviceRootAsync(principal, device.Id, other.Id.Value, default));
+    }
+
+    [Fact]
+    public async Task The_facade_answers_Denied_and_audits_for_an_unknown_Device_and_device_not_active_for_a_revoked_one()
+    {
+        var space = await PersonalOfAsync(_lucia);
+        var revoked = _identity.AddDevice(_lucia.Id, "Viejo", IdentityDeviceStatus.Revoked);
+        _audit.Records.Clear();
+
+        var unknown = await _facade.EnsureDeviceRootAsync(Principal(_lucia), Guid.NewGuid(), RootOf(space).Id.Value, default);
+        var gone = await _facade.EnsureDeviceRootAsync(Principal(_lucia), revoked.Id, RootOf(space).Id.Value, default);
+
+        Assert.IsType<DeviceRootResult.Denied>(unknown);
+        Assert.Equal(StorageAuditActions.AccessDenied, Assert.Single(_audit.Records).Action);
+        Assert.Equal(new DeviceRootResult.Invalid("device_not_active"), gone);
+        Assert.Empty(DeviceRootsOf(revoked.Id));
+    }
+
+    [Fact]
+    public async Task Reconciliation_records_a_Failed_audit_for_a_Device_that_fails_and_goes_on_with_the_rest()
+    {
+        await PersonalOfAsync(_lucia);
+        var broken = _identity.AddDevice(_lucia.Id, "Roto");
+        var fine = _identity.AddDevice(_lucia.Id, "Sano");
+        _identity.OnGetDevice = id =>
+        {
+            if (id == broken.Id)
+                throw new InvalidOperationException("boom");
+        };
+
+        var created = await _sut.ReconcileAsync(default);
+
+        Assert.Equal(1, created);
+        Assert.Empty(DeviceRootsOf(broken.Id));
+        Assert.Single(DeviceRootsOf(fine.Id));
+        var failed = Assert.Single(_audit.Records, r => r.Outcome == AuditOutcome.Failed);
+        Assert.Equal(StorageAuditActions.DeviceRootCreated, failed.Action);
+        Assert.Equal(broken.Id, failed.TargetId);
     }
 }

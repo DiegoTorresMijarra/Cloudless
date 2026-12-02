@@ -32,3 +32,9 @@ public sealed record DeviceRootCreated(Guid NodeId, Guid DeviceId, Guid SpaceId)
 
 /// <summary>The owner of a shared Space changed (storage.md 7.1).</summary>
 public sealed record SpaceOwnerChanged(Guid SpaceId, Guid OldOwnerUserId, Guid NewOwnerUserId) : IStorageEvent;
+
+/// <summary>A Node got another parent inside its Space (storage.md 7.1). Published also when the same request renames it (then <see cref="NodeRenamed"/> too).</summary>
+public sealed record NodeMoved(Guid NodeId, Guid OldParentId, Guid NewParentId) : IStorageEvent;
+
+/// <summary>A Node got another name (storage.md 7.1).</summary>
+public sealed record NodeRenamed(Guid NodeId, string OldName, string NewName) : IStorageEvent;

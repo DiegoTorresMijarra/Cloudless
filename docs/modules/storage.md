@@ -216,6 +216,8 @@ public interface INodeRepository
     Task<Node?> FindActiveChildAsync(NodeId parentId, NormalizedName name, CancellationToken ct);
     Task<Page<NodeListItem>> ListChildrenAsync(NodeId parentId, ChildrenQuery query, CancellationToken ct); // keyset por NormalizedName
     Task<IReadOnlyList<NodeAncestor>> GetAncestorsAsync(NodeId id, CancellationToken ct);  // Depth ascendente, incluye el propio
+    // Altura del subárbol (profundidad del descendiente más hondo, 0 si es una hoja) y si contiene un DeviceRoot. Añadido en 0053.
+    Task<SubtreeStats> GetSubtreeStatsAsync(NodeId root, CancellationToken ct);   // SubtreeStats(int Height, bool HasDeviceRoot)
     Task<bool> IsInSubtreeAsync(NodeId node, IReadOnlyCollection<NodeId> roots, CancellationToken ct);
     Task AddAsync(Node node, CancellationToken ct);               // inserta NodeClosure a partir de la del padre
     Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct);   // reescribe NodeClosure del subárbol
@@ -248,7 +250,10 @@ public interface IFileVersionRepository
     Task DeleteAsync(FileVersionId id, CancellationToken ct);
     // Versiones no actuales de File activos que la política efectiva manda purgar, por lotes. Implementado en 0059/0060.
     IAsyncEnumerable<RetentionCandidate> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, CancellationToken ct);
-    Task<int> CountRetentionCandidatesAsync(NodeId subtree, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct);
+    // Implementado en 0053 (lo reutiliza 0059). Cuenta en SQL (ROW_NUMBER por File, mismo resultado que RetentionEvaluator) las Versiones no
+    // actuales que `policy` purgaría entre los File activos del subárbol que no cuelgan de un override situado por debajo de la raíz
+    // (el override de la propia raíz no excluye nada; el llamador decide qué hacer con él). Los File en la papelera no cuentan.
+    Task<int> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct);
 }
 
 public interface INodeVersioningOverrideRepository
@@ -589,7 +594,7 @@ Decisiones de 0054 que no estaban en la especificación: (1) la fachada valida e
 
 **Protocolo de bloqueo** **(decisión local)**. Garantiza que ningún Nodo activo quede bajo un padre en la papelera aunque las operaciones se crucen (p. ej. una Ejecución de backup que sube mientras se borra la carpeta, o `DeleteMode = propagate` de E4):
 - **Operaciones que cuelgan algo de un padre** (crear carpeta, `EnsureFolderPathAsync`, `CommitVersion`, `EnsureDeviceRoot`, destino de mover, padre de restaurar): `LockParentForInsertAsync` toma `FOR SHARE` sobre la fila del padre y vuelve a comprobar, **bajo el bloqueo**, que sigue `Active`; si no, `node_in_trash`. El bloqueo dura hasta el commit.
-- **Operaciones sobre subárboles** (enviar a la papelera, restaurar, purgar, mover el origen, eliminar un Espacio): `LockTreeAsync(spaceId)` y después `LockSubtreeForUpdateAsync(raíz)` (`FOR UPDATE` de todas las filas del subárbol, en orden de `Id`). El orden de `Id` por sí solo **no** evita los interbloqueos: hace falta que **todas** las operaciones respeten el orden global y el reintento que siguen. **Después** de obtener los bloqueos, el cambio de estado se hace con una sentencia nueva que relee `NodeClosure`, de modo que incluye cualquier hijo confirmado mientras se esperaba el bloqueo.
+- **Operaciones sobre subárboles** (enviar a la papelera, restaurar, purgar, mover el origen, eliminar un Espacio): `LockTreeAsync(spaceId)` y después `LockSubtreeForUpdateAsync(raíz)` (`FOR NO KEY UPDATE`, o `FOR UPDATE` en la purga, de todas las filas del subárbol, en orden de `Id`, repetido hasta que no aparezcan Nodos nuevos; véase la nota de 0053 más abajo). El orden de `Id` por sí solo **no** evita los interbloqueos: hace falta que **todas** las operaciones respeten el orden global y el reintento que siguen. **Después** de obtener los bloqueos, el cambio de estado se hace con una sentencia nueva que relee `NodeClosure`, de modo que incluye cualquier hijo confirmado mientras se esperaba el bloqueo.
 - Resultado: si la papelera gana, la operación que cuelga algo espera al `FOR SHARE`, encuentra el padre `Trashed` y falla con `node_in_trash`; si gana la inserción, la papelera espera y su sentencia posterior marca también el hijo nuevo. Lo mismo para mover a una carpeta que se está enviando a la papelera.
 - La purga marca primero la raíz con `PurgeStartedAt` (en la misma transacción que su primer lote); `RestoreFromTrash` sobre una raíz con `PurgeStartedAt` responde `409 purge_in_progress`.
 - **Lotes de purga**: el primer lote bloquea el subárbol entero (`LockSubtreeForUpdateAsync`). Los siguientes solo bloquean la raíz de papelera y las filas del propio lote (en orden de `Id`). Esto es seguro porque, con `PurgeStartedAt` puesto y todo el subárbol `Trashed`, ninguna operación puede colgar algo de él ni restaurarlo. Así el coste total es O(n) y no O(n²/lote) **(decisión local)**.
@@ -618,6 +623,14 @@ Las operaciones de varias filas (lotes de purga, retención, eliminación de Esp
   5. Actualiza `ParentId` (y `Name` si se renombra a la vez).
   6. Eventos `NodeMoved`/`NodeRenamed` y auditoría.
 - Las Versiones y los Blobs no se tocan. La política efectiva del subárbol movido puede cambiar (hereda la del nuevo destino); se aplica en la siguiente pasada de retención, con la confirmación del paso 3 si es más estricta.
+- **Implementado (0053, `NodeMoves`)**: se comparan la política efectiva del padre anterior y la del destino (`FindNearestAsync` o la del Espacio) con `PolicyChange.IsStricter`; solo se pide confirmación si además `CountRetentionCandidatesAsync` (puerto añadido en 0053) cuenta alguna Versión que la siguiente pasada purgaría, de modo que un `File` protegido por un override propio dentro del subárbol no cuenta **(decisión local)**. La altura del subárbol y la presencia de `DeviceRoot` salen de `GetSubtreeStatsAsync` (puerto añadido en 0053). Una petición que no cambia nada (mismo nombre y mismo padre) no escribe, no audita y no publica. Se comprueba el Espacio del destino antes de autorizar `write` sobre él (la respuesta es `409 cross_space_move_not_supported`, no `403`). `NodeMoved` lleva `(NodeId, OldParentId, NewParentId)` y `NodeRenamed` `(NodeId, OldName, NewName)`. Los ancestros del destino se calculan dentro de la transacción y tras los bloqueos, así que de dos movimientos cruzados (A→B y B→A) el segundo termina en `invalid_move`.
+  - **Nota de revisión de 0053**:
+    - *Bloqueo del subárbol*: en `READ COMMITTED`, un `SELECT … FOR NO KEY UPDATE` que espera una fila conserva la instantánea con la que empezó, y una carpeta que `EnsureFolderPathAsync` (una transacción por segmento) crea mientras tanto bajo un hijo ya existente no entra en el conjunto bloqueado. `LockSubtreeAsync` (mover y papelera) repite la sentencia, cada vez con instantánea nueva, hasta que no bloquea ningún `Id` nuevo; desde ese momento toda inserción bajo el subárbol espera al movimiento. Cada pasada adicional solo bloquea los Nodos nuevos, en orden de `Id`; un `40P01` entre pasadas lo cubre el reintento.
+    - *Destino fuera del orden del nivel 3* **(decisión local)**: el destino se bloquea (`FOR SHARE`) después del subárbol, aunque su `Id` pueda ser menor. No hay riesgo de ciclo: papelera, restaurar, renombrar y mover están serializados por `LockTreeAsync`; los insertores solo toman `FOR SHARE` o `FOR KEY SHARE`, compatibles con el `FOR NO KEY UPDATE` del subárbol, y no esperan a otro Nodo mientras sostienen uno; `CommitVersion` bloquea un `File`, que nunca es destino. Si aun así PostgreSQL detectara un `40P01`, lo cubre el reintento.
+    - *Mover y renombrar a la vez* emite **dos** auditorías (`NodeMoved` y `NodeRenamed`) y **dos** eventos, en ese orden.
+    - *`affectedVersions`* cuenta lo que purgaría la política **nueva** (letra de §2.5 y de 0059), incluidas las Versiones que la anterior ya purgaría; difiere del criterio de U2 de §14.1 (solo lo que el cambio añade). Un Nodo movido con override propio no cuenta nada (no hereda del destino); un override dentro del subárbol protege a los `File` que cuelgan de él.
+    - *Autorización*: comprobar el Espacio del destino antes de autorizar `write` permite distinguir `404`, `409` y `403` según el `parentId` **(a revisar en E5)**.
+    - *`parentId` y concurrencia*: la decisión de si hay que mover se toma con el `ParentId` releído bajo el bloqueo. Si otra petición movió el Nodo mientras tanto y `parentId` no es su padre actual, la petición se decide de nuevo (hasta 3 intentos, después `409 concurrent_update`), autorizando `write` sobre el destino; si ya cuelga de `parentId`, no se hace nada. Nunca se responde `204` con el Nodo bajo otro padre.
 
 ### 6.5 Alta de Versión y conflictos entre dispositivos
 Flujo con Ingest (E4, ADR-0012 y ADR-0013); E2 aporta la fachada `IStorageIngestion`:

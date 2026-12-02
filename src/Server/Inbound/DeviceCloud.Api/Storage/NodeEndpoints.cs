@@ -9,6 +9,9 @@ namespace DeviceCloud.Api.Storage;
 /// <summary>Body of <c>POST /api/nodes/{id}/folders</c>.</summary>
 public sealed record CreateFolderRequest(string? Name);
 
+/// <summary>Body of <c>PATCH /api/nodes/{id}</c>: rename, move, or both. <c>Confirm</c> accepts a stricter versioning policy at the destination.</summary>
+public sealed record UpdateNodeRequest(string? Name, Guid? ParentId, bool? Confirm);
+
 public sealed record PathItemDto(Guid Id, string Name);
 
 public sealed record CurrentVersionDto(Guid VersionId, long Size, DateTimeOffset SourceMTime, DateTimeOffset UploadedAt);
@@ -50,6 +53,13 @@ public static class NodeEndpoints
             {
                 var view = await useCases.CreateFolderAsync(accessor.Current!, id, request.Name, Source(http), ct);
                 return Results.Created($"/api/nodes/{view.Id}", NodeResponse.From(view));
+            })).RequireCurrentPrincipal();
+
+        routes.MapPatch("/api/nodes/{id:guid}", (Guid id, UpdateNodeRequest request, ICurrentPrincipalAccessor accessor, NodeMoves useCases, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                await useCases.UpdateAsync(accessor.Current!, id, new UpdateNodeCommand(request.Name, request.ParentId, request.Confirm ?? false), Source(http), ct);
+                return Results.NoContent();
             })).RequireCurrentPrincipal();
 
         return routes;

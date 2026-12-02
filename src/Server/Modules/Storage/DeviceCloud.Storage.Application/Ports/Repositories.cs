@@ -39,6 +39,9 @@ public interface INodeRepository
     /// <summary>The Node itself (depth 0) and its ancestors up to the root, by ascending depth.</summary>
     Task<IReadOnlyList<NodeAncestor>> GetAncestorsAsync(NodeId id, CancellationToken ct);
 
+    /// <summary>Height of the subtree below the Node and whether it contains a <c>DeviceRoot</c> (the Node itself excluded), by <c>NodeClosure</c>.</summary>
+    Task<SubtreeStats> GetSubtreeStatsAsync(NodeId root, CancellationToken ct);
+
     Task<bool> IsInSubtreeAsync(NodeId node, IReadOnlyCollection<NodeId> roots, CancellationToken ct);
 
     /// <summary>Inserts the Node and its <c>NodeClosure</c> (the parent's ancestors plus <c>(n, n, 0)</c>). Fails with <c>name_conflict</c> or <c>device_root_conflict</c>.</summary>

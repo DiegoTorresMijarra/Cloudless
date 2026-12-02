@@ -41,6 +41,9 @@ internal sealed class UserRepository(IdentityDbContext db) : IUserRepository
     public Task<User?> GetAsync(UserId id, CancellationToken ct) =>
         db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
 
+    public Task<User?> GetUntrackedAsync(UserId id, CancellationToken ct) =>
+        db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id, ct);
+
     public Task<User?> FindByUserNameAsync(NormalizedUserName name, CancellationToken ct) =>
         db.Users.FirstOrDefaultAsync(u => u.NormalizedUserName == name, ct);
 

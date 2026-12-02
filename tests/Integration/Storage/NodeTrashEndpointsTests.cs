@@ -230,8 +230,24 @@ public sealed class NodeTrashEndpointsTests(IdentityDatabaseFixture fixture) : I
         var missing = await DeleteAsync(w, Guid.NewGuid());
 
         Assert.Equal([visible], listing.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("nodeId").GetGuid()).ToArray());
-        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal((HttpStatusCode.NotFound, "space_not_found"), (unknown.StatusCode, await CodeAsync(unknown)));
         Assert.Equal((HttpStatusCode.BadRequest, "invalid_limit"), (badLimit.StatusCode, await CodeAsync(badLimit)));
-        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal((HttpStatusCode.NotFound, "node_not_found"), (missing.StatusCode, await CodeAsync(missing)));
+    }
+
+    // Revisión: un cursor manipulado es 400 invalid_cursor, no 500
+    [Theory]
+    [InlineData("eA")] // "x"
+    [InlineData("MXxubw")] // "1|no"
+    [InlineData("OTk5OTk5OTk5OTk5OTk5OTk5OTl8MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw")] // ticks out of range
+    public async Task A_tampered_cursor_is_400_invalid_cursor(string cursor)
+    {
+        await using var host = await StartAsync();
+        var w = await LuciaAsync(host);
+        await DeleteAsync(w, await FolderAsync(w, w.Root, "Fotos"));
+
+        var response = await SendAsync(host, HttpMethod.Get, $"/api/spaces/{w.Space}/trash?cursor={cursor}", null, w.Bearer);
+
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid_cursor"), (response.StatusCode, await CodeAsync(response)));
     }
 }

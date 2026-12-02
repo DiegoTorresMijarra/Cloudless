@@ -4,6 +4,7 @@ using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application;
+using DeviceCloud.Storage.Application.Devices;
 using DeviceCloud.Storage.Application.Nodes;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Contracts;
@@ -55,7 +56,9 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
         }
     }
 
-    private async Task<Rig> NewRigAsync()
+    /// <param name="attempts">Attempts of a transaction. 1 makes a deadlock (40P01) or a serialization failure surface instead of being retried.</param>
+    /// <param name="customize">Extra registrations.</param>
+    private async Task<Rig> NewRigAsync(int attempts = 3, Action<IServiceCollection>? customize = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "node-trash-" + Guid.NewGuid().ToString("N"));
         var db = await fixture.CreateAsync(services =>
@@ -64,7 +67,8 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
             services.AddSingleton<IAuditLog>(new NullAudit());
             services.AddSingleton<IStorageEventPublisher>(new NullEvents());
             services.AddSingleton<IBlobStore>(new FileSystemBlobStore(root));
-        }, new TransactionRetrySettings(3, TimeSpan.FromMilliseconds(10)));
+            customize?.Invoke(services);
+        }, new TransactionRetrySettings(attempts, TimeSpan.FromMilliseconds(10)));
         return new Rig(db, root, await new TreeDriver(db).CreateSpaceAsync());
     }
 
@@ -131,6 +135,49 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
     private static Task<NodeView> CreateFolderAsync(Rig rig, Node parent, string name) =>
         InScopeAsync(rig, sp => sp.GetRequiredService<NodeUseCases>().CreateFolderAsync(Lucia(rig.Tree), parent.Id.Value, name, null, CancellationToken.None));
 
+    /// <summary>
+    /// Inserts a child the way a use case does (FOR SHARE on the parent, Node, closure) but keeps the transaction open until
+    /// <paramref name="release"/> completes, so a test can place a writer between the statements of another transaction.
+    /// </summary>
+    private static async Task<Node> InsertHeldAsync(Rig rig, Node parent, string name, TaskCompletionSource<Node> inserted, Task release)
+    {
+        await using var scope = rig.Db.Scope();
+        var nodes = scope.ServiceProvider.GetRequiredService<INodeRepository>();
+        return await scope.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(async ct =>
+        {
+            var lockedParent = await nodes.LockParentForInsertAsync(parent.Id, ct) ?? throw new InvalidOperationException("no parent");
+            var ancestors = (await nodes.GetAncestorsAsync(lockedParent.Id, ct)).Skip(1).Select(a => a.Node).ToList();
+            var child = Node.CreateChild(NodeId.New(), NodeKind.Folder, NodeName.Create(name), lockedParent, ancestors, TreeDriver.MaxDepth, null, TreeDriver.Now);
+            await nodes.AddAsync(child, ct);
+            inserted.TrySetResult(child);
+            await release;
+            return child;
+        }, CancellationToken.None);
+    }
+
+    private static async Task<Node> AddDeviceRootAsync(Rig rig, string name, Guid deviceId)
+    {
+        await using var scope = rig.Db.Scope();
+        var nodes = scope.ServiceProvider.GetRequiredService<INodeRepository>();
+        return await scope.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(async ct =>
+        {
+            var parent = (await nodes.LockParentForInsertAsync(rig.Tree.Root.Id, ct))!;
+            var node = Node.CreateChild(NodeId.New(), NodeKind.DeviceRoot, NodeName.Create(name), parent, [], TreeDriver.MaxDepth, new DeviceId(deviceId), TreeDriver.Now);
+            await nodes.AddAsync(node, ct);
+            return node;
+        }, CancellationToken.None);
+    }
+
+    private sealed class OneDevice(IdentityDeviceSummary device) : IIdentityQueries
+    {
+        public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) => Task.FromResult<IdentityUserSummary?>(null);
+        public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => Task.FromResult<Guid?>(device.UserId);
+        public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => Task.FromResult<IdentityDeviceSummary?>(deviceId == device.Id ? device : null);
+        public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+    }
+
     private static async Task<string> FailureOf(Func<Task> action) => (await Assert.ThrowsAsync<NodeException>(action)).Code;
 
     private static async Task CommitAsync(Rig rig, Node parent, string name, string text)
@@ -168,7 +215,7 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
         Assert.Equal(0, await CountAsync(rig, "storage.nodes WHERE \"State\" = 'Active' AND \"Id\" <> '" + rig.Tree.Root.Id.Value + "'"));
         Assert.Equal(5, await CountAsync(rig, $"storage.nodes WHERE \"State\" = 'Trashed' AND \"TrashRootId\" = '{fotos.Id.Value}'"));
 
-        var listing = await InScopeAsync(rig, sp => sp.GetRequiredService<NodeTrash>().ListAsync(Lucia(rig.Tree), rig.Tree.Space.Id.Value, null, null, null, CancellationToken.None));
+        var listing = await InScopeAsync(rig, sp => sp.GetRequiredService<NodeTrash>().ListAsync(Lucia(rig.Tree), rig.Tree.Space.Id.Value, null, null, CancellationToken.None));
         var entry = Assert.Single(listing.Items);
         Assert.Equal(("Fotos", "/Fotos", usage), (entry.Name, entry.OriginalPath, entry.SizeBytes));
         Assert.Equal(TimeSpan.FromDays(30), entry.ExpiresAt - entry.TrashedAt);
@@ -274,11 +321,57 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
         Assert.Equal(3, (await trash).NodeCount); // Fotos, 2026 and the Node that was inserted in the window
     }
 
+    // Nota de 0053, punto fijo: el bloqueo del subárbol se repite hasta no bloquear nada nuevo. Equivalente al test de NodeMovesPersistenceTests.
+    // C nace bajo 2026 mientras la papelera espera la fila de 2026; la primera pasada no lo ve y la segunda lo bloquea. Cuando el gancho Subtree
+    // se dispara (bloqueo completo), E nace bajo C: con el punto fijo espera el bloqueo de C y acaba en node_in_trash.
+    [Fact]
+    public async Task A_folder_created_below_a_node_that_only_the_second_locking_pass_sees_cannot_stay_active_under_the_trash()
+    {
+        await using var rig = await NewRigAsync();
+        var fotos = await rig.Tree.AddAsync(rig.Tree.Root, "Fotos");
+        var year = await rig.Tree.AddAsync(fotos, "2026");
+        var cInserted = new TaskCompletionSource<Node>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var eInserted = new TaskCompletionSource<Node>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseC = Signal();
+        var trashDone = Signal();
+        Task<Node>? creatingE = null;
+        var fired = false;
+
+        // Segment 1 of an ingestion path: C under 2026, still uncommitted, so the FOR NO KEY UPDATE of the trash on 2026 has to wait for it.
+        var creatingC = InsertHeldAsync(rig, year, "C", cInserted, releaseC.Task);
+        var c = await Within(cInserted.Task);
+        rig.Db.Hook.OnLock = async (point, key, _) =>
+        {
+            if (point != StorageLockPoints.Subtree || fired || !Is(key, fotos))
+                return;
+            fired = true;
+            // The trash holds what it locked. Segment 2 (E under C) starts now: held back by the lock on C if C is part of the locked set,
+            // inserted (uncommitted, invisible to the marking statement) if it is not.
+            creatingE = InsertHeldAsync(rig, c, "E", eInserted, trashDone.Task);
+            await Task.Delay(1000);
+        };
+
+        var trash = TrashAsync(rig, fotos);
+        await Task.Delay(500);
+        Assert.False(trash.IsCompleted, "the trash must wait for the folder being created under 2026");
+        releaseC.SetResult();
+        await Within(creatingC);
+        var trashed = await Within(trash);
+        trashDone.SetResult();
+        var failure = await Assert.ThrowsAsync<StorageDomainException>(() => Within(creatingE!));
+
+        Assert.Equal(StorageErrorCodes.NodeInTrash, failure.Code);
+        Assert.Equal(3, trashed.NodeCount); // Fotos, 2026 and C
+        Assert.Equal(0, await ActiveUnderInactiveAsync(rig));
+        Assert.Equal(0, await CountAsync(rig, $"storage.nodes WHERE \"State\" = 'Active' AND \"Id\" <> '{rig.Tree.Root.Id.Value}'"));
+        Assert.Equal(0, await ClosureMismatchesAsync(rig));
+    }
+
     // Escenario: subida concurrente al enviar a la papelera
     [Fact]
     public async Task A_commit_interleaved_with_the_trash_ends_in_the_trash_or_in_node_in_trash_and_no_active_node_stays_under_it()
     {
-        await using var rig = await NewRigAsync();
+        await using var rig = await NewRigAsync(attempts: 1); // a deadlock that a retry would hide fails the test
         var fotos = await rig.Tree.AddAsync(rig.Tree.Root, "Fotos");
         var year = await rig.Tree.AddAsync(fotos, "2026");
         await CommitAsync(rig, year, "antes.jpg", "before");
@@ -313,7 +406,7 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
         Assert.Equal(0, await ActiveUnderInactiveAsync(rig));
         Assert.Equal(0, await CountAsync(rig, $"storage.nodes WHERE \"State\" = 'Active' AND \"Id\" <> '{rig.Tree.Root.Id.Value}'"));
         if (result is CommitVersionResult.Created)
-            Assert.Equal(1, await CountAsync(rig, "storage.nodes WHERE \"Name\" = 'despues.jpg' AND \"State\" = 'Trashed'"));
+            Assert.Equal(1, await CountAsync(rig, $"storage.nodes WHERE \"Name\" = 'despues.jpg' AND \"State\" = 'Trashed' AND \"TrashRootId\" = '{fotos.Id.Value}'"));
     }
 
     // Escenario: crear una carpeta mientras se envía el padre a la papelera (orden 1: la creación llega primero)
@@ -380,7 +473,7 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
     [Fact]
     public async Task A_version_of_a_file_with_a_lower_id_than_its_folder_crosses_the_trash_without_a_deadlock()
     {
-        await using var rig = await NewRigAsync();
+        await using var rig = await NewRigAsync(attempts: 1); // a deadlock that a retry would hide fails the test
         var fotos = await rig.Tree.AddAsync(rig.Tree.Root, "Fotos", id: OrderedId(0xF0));
         var file = await rig.Tree.AddAsync(fotos, "F.txt", NodeKind.File, OrderedId(0x01));
         await CommitAsync(rig, fotos, "F.txt", "v1");
@@ -433,8 +526,44 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
         var unknown = await Facade(Guid.NewGuid());
 
         Assert.Equal(new TrashResult.Trashed(fotos.Id.Value, 2), first);
-        Assert.IsType<TrashResult.NodeInTrash>(again);
+        Assert.IsType<TrashResult.AlreadyInTrash>(again);
         Assert.IsType<TrashResult.RootNodeImmutable>(root);
         Assert.IsType<TrashResult.NotFound>(unknown);
+    }
+
+    // Revisión: la restauración de un DeviceRoot cruzada con EnsureDeviceRoot del mismo Dispositivo. EnsureAsync no crea mientras haya uno en la
+    // papelera (device_root_in_trash), así que el cruce nunca llega al índice único: o ve el DeviceRoot en la papelera o ya lo ve restaurado.
+    // El 409 device_root_conflict de una restauración lo cubren el test de arriba y el de endpoints (un segundo DeviceRoot activo del Dispositivo).
+    [Fact]
+    public async Task Restoring_a_device_root_while_EnsureDeviceRoot_runs_for_the_same_device_never_fails_with_a_server_error_and_leaves_one_active_root()
+    {
+        var deviceId = Guid.NewGuid();
+        var device = new IdentityDeviceSummary(deviceId, Guid.NewGuid(), "Portátil", IdentityDevicePlatform.Linux, IdentityDeviceStatus.Active);
+        await using var rig = await NewRigAsync(attempts: 1, services => services.AddSingleton<IIdentityQueries>(new OneDevice(device)));
+        var first = await AddDeviceRootAsync(rig, "Portátil", deviceId);
+        await TrashAsync(rig, first);
+        var restoreHoldsParent = Signal();
+        var release = Signal();
+        rig.Db.Hook.OnLock = async (point, key, _) =>
+        {
+            if (point == StorageLockPoints.ParentForInsert && Is(key, rig.Tree.Root))
+            {
+                restoreHoldsParent.TrySetResult();
+                await release.Task;
+            }
+        };
+
+        var restore = RestoreAsync(rig, first); // holds the parent FOR SHARE, has not marked yet
+        await Within(restoreHoldsParent.Task);
+        var ensureDuring = await Assert.ThrowsAsync<NodeException>(() => InScopeAsync(rig, sp =>
+            sp.GetRequiredService<DeviceRoots>().EnsureAsync(device.Id, rig.Tree.Root.Id.Value, null, CancellationToken.None)));
+        release.SetResult();
+        await Within(restore);
+        var ensureAfter = await InScopeAsync(rig, sp => sp.GetRequiredService<DeviceRoots>().EnsureAsync(device.Id, rig.Tree.Root.Id.Value, null, CancellationToken.None));
+
+        Assert.Equal("device_root_in_trash", ensureDuring.Code);
+        Assert.Equal((first.Id.Value, false), (ensureAfter.NodeId, ensureAfter.Created));
+        Assert.Equal(1, await CountAsync(rig, "storage.nodes WHERE \"Kind\" = 'DeviceRoot' AND \"State\" = 'Active'"));
+        Assert.Equal(0, await CountAsync(rig, "storage.nodes WHERE \"Kind\" = 'DeviceRoot' AND \"State\" = 'Trashed'"));
     }
 }

@@ -177,7 +177,7 @@ public class NodeTrashTests
         await Trash(year);
         await Trash(fotos);
 
-        var page = await _sut.ListAsync(_lucia, _space.Id.Value, null, null, "10.0.0.1", default);
+        var page = await _sut.ListAsync(_lucia, _space.Id.Value, null, null, default);
 
         var entry = Assert.Single(page.Items, i => i.NodeId == fotos.Id.Value);
         Assert.Equal(2, page.Items.Count);
@@ -193,7 +193,7 @@ public class NodeTrashTests
         for (var i = 0; i < 5; i++)
             await Trash(Add(_root, $"Carpeta {i}"));
 
-        var page = await _sut.ListAsync(_lucia, _space.Id.Value, null, null, null, default);
+        var page = await _sut.ListAsync(_lucia, _space.Id.Value, null, null, default);
 
         Assert.Equal(5, page.Items.Count);
         Assert.Equal([5], _nodes.DescribeCalls);
@@ -210,7 +210,7 @@ public class NodeTrashTests
         _authorization.Denied.Add((NodeActions.Read, secret.Id.Value));
         _audit.Records.Clear();
 
-        var page = await _sut.ListAsync(_lucia, _space.Id.Value, null, null, null, default);
+        var page = await _sut.ListAsync(_lucia, _space.Id.Value, null, null, default);
 
         Assert.Equal([visible.Id.Value], page.Items.Select(i => i.NodeId));
         Assert.Empty(_audit.Records); // a hidden entry is not an access denied: nothing to tell the caller or the log
@@ -222,8 +222,8 @@ public class NodeTrashTests
         for (var i = 0; i < 3; i++)
             await Trash(Add(_root, $"C{i}"));
 
-        var first = await _sut.ListAsync(_lucia, _space.Id.Value, 2, null, null, default);
-        var second = await _sut.ListAsync(_lucia, _space.Id.Value, 2, first.NextCursor, null, default);
+        var first = await _sut.ListAsync(_lucia, _space.Id.Value, 2, null, default);
+        var second = await _sut.ListAsync(_lucia, _space.Id.Value, 2, first.NextCursor, default);
 
         Assert.Equal(2, first.Items.Count);
         Assert.NotNull(first.NextCursor);
@@ -234,9 +234,24 @@ public class NodeTrashTests
     [Fact]
     public async Task Listing_an_unknown_space_is_not_found_and_a_zero_limit_is_invalid()
     {
-        Assert.Equal("node_not_found", (await Fails(() => _sut.ListAsync(_lucia, Guid.NewGuid(), null, null, null, default))).Code);
-        Assert.Equal("invalid_limit", (await Fails(() => _sut.ListAsync(_lucia, _space.Id.Value, 0, null, null, default))).Code);
-        Assert.Equal("invalid_cursor", (await Fails(() => _sut.ListAsync(_lucia, _space.Id.Value, null, "no es un cursor", null, default))).Code);
+        Assert.Equal("space_not_found", (await Fails(() => _sut.ListAsync(_lucia, Guid.NewGuid(), null, null, default))).Code);
+        Assert.Equal("invalid_limit", (await Fails(() => _sut.ListAsync(_lucia, _space.Id.Value, 0, null, default))).Code);
+        Assert.Equal("invalid_cursor", (await Fails(() => _sut.ListAsync(_lucia, _space.Id.Value, null, "no es un cursor", default))).Code);
+    }
+
+    // Revisión: un cursor manipulado es invalid_cursor (400), nunca una excepción del repositorio (500)
+    [Theory]
+    [InlineData("eA")] // "x": no separator
+    [InlineData("MXxubw")] // "1|no": the id is not a Guid
+    [InlineData("LTV8MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw")] // "-5|0000...": negative ticks
+    [InlineData("OTk5OTk5OTk5OTk5OTk5OTk5OTl8MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw")] // ticks beyond DateTime.MaxValue
+    public async Task A_cursor_that_is_not_what_the_listing_issued_is_invalid_cursor(string cursor)
+    {
+        Add(_root, "A");
+
+        var error = await Fails(() => _sut.ListAsync(_lucia, _space.Id.Value, null, cursor, default));
+
+        Assert.Equal("invalid_cursor", error.Code);
     }
 
     // Escenario: restaurar
@@ -354,6 +369,23 @@ public class NodeTrashTests
 
         Assert.Equal("not_in_trash", (await Fails(() => Restore(fotos))).Code);
         Assert.Equal("node_not_found", (await Fails(() => _sut.RestoreAsync(_lucia, Guid.NewGuid(), null, null, default))).Code);
+    }
+
+    // Revisión: un Nodo cuya purga ya empezó no se restaura (purge_in_progress), ni se toca nada
+    [Fact]
+    public async Task Restoring_a_node_whose_purge_has_started_is_purge_in_progress_and_changes_nothing()
+    {
+        var fotos = Add(_root, "Fotos");
+        await Trash(fotos);
+        var trashed = Current(fotos);
+        _nodes.Nodes[fotos.Id] = Node.Rehydrate(trashed.Id, trashed.SpaceId, trashed.ParentId, trashed.Kind, trashed.Name, trashed.DeviceId, trashed.State,
+            trashed.TrashedAt, trashed.TrashedBy, trashed.TrashRootId, Now, trashed.CreatedAt, trashed.UpdatedAt);
+
+        var error = await Fails(() => Restore(fotos));
+
+        Assert.Equal("purge_in_progress", error.Code);
+        Assert.Equal(NodeState.Trashed, Current(fotos).State);
+        Assert.DoesNotContain(_nodes.Writes, w => w.StartsWith("restore", StringComparison.Ordinal));
     }
 
     // Escenario: restaurar un DeviceRoot duplicado

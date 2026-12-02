@@ -169,12 +169,8 @@ internal sealed class FakeNodeRepository : INodeRepository
         return Task.FromResult(changed);
     }
 
-    /// <summary>Set by a test to make the restore fail the way the unique indexes of PostgreSQL would.</summary>
-    public Action<NodeId, NodeId, NodeName>? OnRestore { get; set; }
-
     public Task<int> RestoreSubtreeAsync(NodeId trashRoot, NodeId parentId, NodeName name, CancellationToken ct)
     {
-        OnRestore?.Invoke(trashRoot, parentId, name);
         Writes.Add($"restore {Nodes[trashRoot].Name.Value} as {name.Value}");
         var changed = 0;
         foreach (var node in Nodes.Values.ToList())
@@ -200,9 +196,11 @@ internal sealed class FakeNodeRepository : INodeRepository
         TrashPages++;
         var all = Nodes.Values.Where(n => n.SpaceId == space && n.State == NodeState.Trashed && n.TrashRootId == n.Id)
             .OrderByDescending(n => n.TrashedAt).ThenByDescending(n => n.Id.Value.ToString("D"), StringComparer.Ordinal).ToList();
-        var skip = query.Cursor is null ? 0 : int.Parse(query.Cursor, System.Globalization.CultureInfo.InvariantCulture);
+        // The cursor has the shape of the real repository: ticks|id of the last entry of the previous page.
+        var skip = query.Cursor is null ? 0 : all.FindIndex(n => n.Id.Value == Guid.Parse(query.Cursor.Split('|')[1])) + 1;
         var page = all.Skip(skip).Take(query.PageSize).ToList();
-        var next = skip + page.Count < all.Count ? (skip + page.Count).ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+        var next = skip + page.Count < all.Count
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{page[^1].TrashedAt!.Value.UtcTicks}|{page[^1].Id.Value:D}") : null;
         return Task.FromResult(new Page<TrashEntry>(page.Select(n => new TrashEntry(n.Id, n.Kind, n.Name, n.ParentId, n.TrashedAt!.Value, n.TrashedBy)).ToList(), next));
     }
 

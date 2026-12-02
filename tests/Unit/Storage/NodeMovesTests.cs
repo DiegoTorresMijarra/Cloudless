@@ -285,6 +285,60 @@ public class NodeMovesTests
     }
 
     [Fact]
+    public async Task Every_attempt_authorizes_move_on_the_Node_again()
+    {
+        var fotos = Add(_root, "Fotos");
+        var y2026 = Add(fotos, "2026");
+        var otro = Add(_root, "Otro");
+        _nodes.OnLock = id =>
+        {
+            if (id == y2026.Id)
+            {
+                _nodes.OnLock = null;
+                MoveBehindTheScenes(y2026, otro);
+            }
+        };
+
+        await Update(y2026, parent: fotos);
+
+        Assert.Equal(2, _authorization.Checked.Count(c => c == ("move", y2026.Id.Value)));
+    }
+
+    [Fact]
+    public async Task A_Node_that_moves_at_every_lock_ends_in_concurrent_update_without_writes_events_or_audit()
+    {
+        var fotos = Add(_root, "Fotos");
+        var y2026 = Add(fotos, "2026");
+        var a = Add(_root, "A");
+        var b = Add(_root, "B");
+        // Each attempt reads the Node (it is under 'fotos'), and at the lock somebody has moved it away; before the next read it is back.
+        var reads = 0;
+        var away = false;
+        _nodes.OnRead = id =>
+        {
+            if (id != y2026.Id || ++reads % 2 == 0) return; // the second read of an attempt is the one under the lock
+            if (away)
+            {
+                away = false;
+                MoveBehindTheScenes(y2026, fotos);
+            }
+        };
+        _nodes.OnLock = id =>
+        {
+            if (id != y2026.Id) return;
+            away = true;
+            MoveBehindTheScenes(y2026, a);
+        };
+
+        var failure = await Fails(() => Update(y2026, parent: fotos));
+
+        Assert.Equal("concurrent_update", failure.Code);
+        Assert.Empty(_nodes.Writes);
+        Assert.Empty(_events.Published);
+        Assert.Empty(_audit.Records);
+    }
+
+    [Fact]
     public async Task If_the_Node_already_sits_under_parentId_when_the_lock_is_taken_nothing_is_moved()
     {
         var fotos = Add(_root, "Fotos");

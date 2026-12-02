@@ -49,16 +49,12 @@ public sealed class NodeMoves(
     private async Task UpdateCoreAsync(CurrentPrincipal principal, NodeId id, UpdateNodeCommand command, string? sourceAddress, CancellationToken ct)
     {
         var name = command.Name is null ? (NodeName?)null : NodeName.Create(command.Name);
-        var checkedMove = false;
         Outcome? outcome = null;
         for (var attempt = 1; ; attempt++)
         {
             var node = await nodes.GetAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-            if (!checkedMove)
-            {
-                await RequireAsync(principal, NodeActions.Move, id.Value, sourceAddress, ct);
-                checkedMove = true;
-            }
+            // Every attempt: a retry after somebody else moved the Node must not reuse the authorization of its previous position.
+            await RequireAsync(principal, NodeActions.Move, id.Value, sourceAddress, ct);
 
             Node? target = null;
             if (command.ParentId is { } parentId && parentId != node.ParentId?.Value)

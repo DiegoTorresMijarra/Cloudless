@@ -45,7 +45,8 @@ public sealed record CurrentVersionView(Guid VersionId, long Size, DateTimeOffse
 /// </summary>
 public sealed record NodeView(
     Guid Id, Guid SpaceId, Guid? ParentId, string Kind, string Name, Guid? DeviceId, string State, IReadOnlyList<PathItem> Path,
-    CurrentVersionView? Current, VersioningView EffectiveVersioning, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    CurrentVersionView? Current, VersioningView EffectiveVersioning, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+    Guid? InheritedFromNodeId = null);
 
 public sealed record ChildView(Guid Id, string Kind, string Name, Guid? DeviceId, DateTimeOffset UpdatedAt, CurrentVersionView? Current);
 
@@ -143,12 +144,13 @@ public sealed class NodeUseCases(
     {
         var path = (await nodes.GetAncestorsAsync(node.Id, ct)).OrderByDescending(a => a.Depth).Select(a => new PathItem(a.Node.Id.Value, a.Node.Name.Value)).ToList();
         var current = node.Kind == NodeKind.File ? await versions.GetCurrentAsync(node.Id, ct) : null;
-        var policy = await overrides.FindNearestAsync(node.Id, ct)
+        var nearest = await overrides.FindNearestOverrideAsync(node.Id, ct);
+        var policy = nearest?.Policy
             ?? (await spaces.GetAsync(node.SpaceId, ct))?.Versioning
             ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         return new NodeView(node.Id.Value, node.SpaceId.Value, node.ParentId?.Value, KindOf(node.Kind), node.Name.Value, node.DeviceId?.Value,
             node.State.ToString().ToLowerInvariant(), path, CurrentOf(current), new VersioningView(policy.Enabled, policy.MaxVersions, policy.MaxAgeDays),
-            node.CreatedAt, node.UpdatedAt);
+            node.CreatedAt, node.UpdatedAt, nearest?.NodeId.Value);
     }
 
     private static string KindOf(NodeKind kind) => kind.ToString().ToLowerInvariant();

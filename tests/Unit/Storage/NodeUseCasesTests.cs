@@ -166,6 +166,8 @@ internal sealed class NoVersions : IFileVersionRepository, INodeVersioningOverri
     }
     public Func<NodeId, VersioningPolicy?>? Nearest { get; set; }
     public Task<VersioningPolicy?> FindNearestAsync(NodeId node, CancellationToken ct) => Task.FromResult(Nearest?.Invoke(node));
+    public Func<NodeId, NodeVersioningOverride?>? NearestOverride { get; set; }
+    public Task<NodeVersioningOverride?> FindNearestOverrideAsync(NodeId node, CancellationToken ct) => Task.FromResult(NearestOverride?.Invoke(node));
     Task<FileVersion?> IFileVersionRepository.GetAsync(FileVersionId id, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct) => throw new NotSupportedException();
     public Task AddAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();

@@ -56,6 +56,7 @@ internal sealed class FakeVersions : IFileVersionRepository, INodeVersioningOver
 
     public Task<VersioningPolicy?> FindNearestAsync(NodeId node, CancellationToken ct) =>
         Task.FromResult(SelfAndAncestors(node).Where(Overrides.ContainsKey).Select(n => (VersioningPolicy?)Overrides[n]).FirstOrDefault());
+    public Task<NodeVersioningOverride?> FindNearestOverrideAsync(NodeId node, CancellationToken ct) => throw new NotSupportedException();
     public Task SetAsync(NodeVersioningOverride value, CancellationToken ct) => throw new NotSupportedException();
     public Task RemoveAsync(NodeId node, CancellationToken ct) => throw new NotSupportedException();
 }

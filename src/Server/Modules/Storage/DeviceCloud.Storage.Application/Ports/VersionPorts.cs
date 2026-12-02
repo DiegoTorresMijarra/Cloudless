@@ -35,6 +35,9 @@ public interface INodeVersioningOverrideRepository
     /// <summary>The policy of the override of the Node itself or, failing that, of its nearest ancestor (by <c>NodeClosure</c>); null if none has one.</summary>
     Task<VersioningPolicy?> FindNearestAsync(NodeId node, CancellationToken ct);
 
+    /// <summary>The override of the Node itself or of its nearest ancestor with one (the Node it comes from is <see cref="NodeVersioningOverride.NodeId"/>); null if none has one.</summary>
+    Task<NodeVersioningOverride?> FindNearestOverrideAsync(NodeId node, CancellationToken ct);
+
     /// <summary>Creates or replaces the override of the Node.</summary>
     Task SetAsync(NodeVersioningOverride value, CancellationToken ct);
 

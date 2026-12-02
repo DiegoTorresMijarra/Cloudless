@@ -16,6 +16,9 @@ public static class StorageAuditActions
     public const string DeviceRootCreated = "storage.device_root.created";
     public const string NodeMoved = "storage.node.moved";
     public const string NodeRenamed = "storage.node.renamed";
+    public const string SpaceVersioningChanged = "storage.space.versioning_changed";
+    public const string VersioningOverrideSet = "storage.versioning_override.set";
+    public const string VersioningOverrideRemoved = "storage.versioning_override.removed";
     public const string GcBlobMissing = "storage.gc.blob_missing";
 }
 

@@ -85,14 +85,26 @@ internal sealed class FakeUnitOfWork : IStorageUnitOfWork
     /// <summary>How many savepoints were rolled back (the work threw).</summary>
     public int SavepointRollbacks { get; private set; }
 
+    /// <summary>When set, a rolled-back savepoint also restores these counters (a real rollback undoes their UPDATEs).</summary>
+    public FakeUsageCounters? Counters { get; set; }
+
     public async Task<T> WithSavepointAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct)
     {
+        var used = Counters is null ? null : new Dictionary<UsageScope, long>(Counters.Used);
+        var warned = Counters is null ? null : new Dictionary<UsageScope, int?>(Counters.Warned);
         try
         {
             return await work(ct);
         }
         catch
         {
+            if (Counters is not null)
+            {
+                Counters.Used.Clear();
+                foreach (var (k, v) in used!) Counters.Used[k] = v;
+                Counters.Warned.Clear();
+                foreach (var (k, v) in warned!) Counters.Warned[k] = v;
+            }
             SavepointRollbacks++;
             throw;
         }
@@ -102,16 +114,22 @@ internal sealed class FakeUnitOfWork : IStorageUnitOfWork
 internal sealed class FakeUsageCounters : IUsageCounterStore
 {
     public Dictionary<UsageScope, long> Used { get; } = [];
+    public Dictionary<UsageScope, int?> Warned { get; } = [];
+
+    /// <summary>What <see cref="RecomputeAsync"/> finds as the real sum (the scope keeps its stored value if absent).</summary>
+    public Dictionary<UsageScope, long> Real { get; } = [];
 
     public Task<UsageSnapshot> GetAsync(UsageScope scope, CancellationToken ct) =>
-        Task.FromResult(new UsageSnapshot(scope, Used.GetValueOrDefault(scope), null));
+        Task.FromResult(new UsageSnapshot(scope, Used.GetValueOrDefault(scope), Warned.GetValueOrDefault(scope)));
 
     public Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, CancellationToken ct)
     {
         Log.Add($"counter:{scope.Type}:{scope.Id:D}:{delta}");
         var before = Used.GetValueOrDefault(scope);
-        Used[scope] = before + delta;
-        return Task.FromResult(new UsageChange(scope, false, before, before + delta));
+        if (delta > 0 && quota is { } q && before + delta > q)
+            return Task.FromResult(new UsageChange(scope, true, before, before));
+        Used[scope] = Math.Max(0, before + delta);
+        return Task.FromResult(new UsageChange(scope, false, before, Used[scope]));
     }
 
     public List<string> Log { get; set; } = [];
@@ -122,8 +140,25 @@ internal sealed class FakeUsageCounters : IUsageCounterStore
         Used[scope] = Math.Max(0, before - delta);
         return Task.FromResult(new UsageChange(scope, false, before, Used[scope]));
     }
-    public Task<bool> SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct) => throw new NotSupportedException();
-    public Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<bool> SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct)
+    {
+        if (Warned.GetValueOrDefault(scope) == threshold)
+            return Task.FromResult(false);
+        Warned[scope] = threshold;
+        return Task.FromResult(true);
+    }
+
+    public Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct)
+    {
+        var stored = Used.GetValueOrDefault(scope);
+        var actual = Real.GetValueOrDefault(scope, stored);
+        Used[scope] = actual;
+        return Task.FromResult(actual - stored);
+    }
+
+    public Task<IReadOnlyList<UsageScope>> ListScopesAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<UsageScope>>(Used.Keys.Concat(Real.Keys).Distinct().OrderBy(s => s.Type).ThenBy(s => s.Id).ToList());
 }
 
 internal sealed class FakeUserQuotas : IUserQuotaRepository

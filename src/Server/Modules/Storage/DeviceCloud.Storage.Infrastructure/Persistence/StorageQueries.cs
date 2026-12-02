@@ -35,6 +35,23 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
         await db.Nodes.AsNoTracking().Where(n => n.DeviceId == deviceId && n.Kind == NodeKind.DeviceRoot && n.State == NodeState.Active)
             .OrderBy(n => n.Id).Select(n => n.Id).ToListAsync(ct);
 
+    public async Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct)
+    {
+        var user = QuotaScope.User;
+        var space = QuotaScope.Space;
+        var used = await db.UsageCounters.AsNoTracking().Where(c => c.ScopeType == user && c.ScopeId == userId).Select(c => c.UsedBytes).FirstOrDefaultAsync(ct);
+        var quota = await db.UserQuotas.AsNoTracking().Where(q => q.UserId == userId).Select(q => q.QuotaBytes).FirstOrDefaultAsync(ct);
+        var rows = await (
+            from s in db.Spaces.AsNoTracking()
+            where s.OwnerUserId == userId
+            join c in db.UsageCounters.AsNoTracking().Where(c => c.ScopeType == space) on s.Id equals c.ScopeId into counters
+            from c in counters.DefaultIfEmpty()
+            orderby s.NormalizedName
+            select new { s.Id, s.Name, s.Kind, s.QuotaBytes, Used = (long?)c.UsedBytes }).ToListAsync(ct);
+        return new UserStorageSummary(userId, used, quota,
+            rows.Select(r => new SpaceStorageSummary(r.Id, r.Name, r.Kind.ToString().ToLowerInvariant(), r.Used ?? 0, r.QuotaBytes)).ToList());
+    }
+
     private static StorageNodeKind ToContract(NodeKind kind) => kind switch
     {
         NodeKind.Folder => StorageNodeKind.Folder,

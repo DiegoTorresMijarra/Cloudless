@@ -125,6 +125,9 @@ public interface IUsageCounterStore
 
     /// <summary>Recalculates the counter from the sum of <c>FileVersion.Size</c> and returns the drift it corrected (real minus stored).</summary>
     Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct);
+
+    /// <summary>Every counter that exists (a scope that was never charged has no row), ordered by type and id; for the recalculation of section 2.6.</summary>
+    Task<IReadOnlyList<UsageScope>> ListScopesAsync(CancellationToken ct);
 }
 
 public interface IUserQuotaRepository

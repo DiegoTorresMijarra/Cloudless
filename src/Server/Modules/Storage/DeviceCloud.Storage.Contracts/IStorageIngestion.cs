@@ -41,7 +41,8 @@ public enum BlobStoreResult
 /// <summary>A Version to commit under <see cref="ParentNodeId"/> with <see cref="Name"/>. The Blob must have been stored with <see cref="IStorageIngestion.StoreBlobAsync"/>.</summary>
 public sealed record CommitVersionRequest(Guid ParentNodeId, string Name, string Sha256, long Size, DateTimeOffset SourceMTime, Guid? DeviceId);
 
-/// <summary>Outcome of <see cref="IStorageIngestion.CommitVersionAsync"/> (storage.md 6.5). 0056 adds <c>QuotaExceeded</c>.</summary>
+/// <summary>Outcome of <see cref="IStorageIngestion.CommitVersionAsync"/> (storage.md 6.5). 
+/// <c>QuotaExceeded</c> (0056) means the whole commit was undone.</summary>
 public abstract record CommitVersionResult
 {
     /// <summary>The Version exists. <see cref="IsCurrent"/> is false when it is older than the current one (versioning on).</summary>
@@ -60,6 +61,10 @@ public abstract record CommitVersionResult
     public sealed record NameConflict : CommitVersionResult;
 
     public sealed record NodeInTrash : CommitVersionResult;
+
+    /// <summary>The Version does not fit in a quota; nothing was created. <see cref="Scope"/> is <c>space</c> or <c>user</c> (storage.md 2.6; <c>507 quota_exceeded</c> in the API).</summary>
+    public sealed record QuotaExceeded(string Scope) : CommitVersionResult;
+
     public sealed record Denied : CommitVersionResult;
     public sealed record Busy : CommitVersionResult;
 

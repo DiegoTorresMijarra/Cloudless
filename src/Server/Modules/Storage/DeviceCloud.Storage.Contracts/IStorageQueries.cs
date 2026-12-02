@@ -9,9 +9,15 @@ public enum StorageNodeState { Active = 0, Trashed = 1 }
 /// <summary>Where a Node lives (storage.md 3.3): its Space, the current owner of that Space, its kind, its Device (a DeviceRoot) and its state.</summary>
 public sealed record NodeLocation(Guid SpaceId, Guid OwnerUserId, StorageNodeKind Kind, Guid? DeviceId, StorageNodeState State);
 
+/// <summary>A Space owned by a user with its usage (storage.md 9.3). <c>Kind</c> is <c>personal</c> or <c>shared</c>.</summary>
+public sealed record SpaceStorageSummary(Guid Id, string Name, string Kind, long UsedBytes, long? QuotaBytes);
+
+/// <summary>What a user uploaded (<see cref="UsedBytes"/>, in every Space), their quota (null: no limit) and the Spaces they own.</summary>
+public sealed record UserStorageSummary(Guid UserId, long UsedBytes, long? QuotaBytes, IReadOnlyList<SpaceStorageSummary> Spaces);
+
 /// <summary>
 /// Read-only facade of the tree that other modules inject (storage.md 3.3, issue 0049). It is not reachable over HTTP, so it checks no
-/// permission: the caller is a module, not a principal. <c>GetUserStorageSummaryAsync</c> and the E3 additions arrive with their issues.
+/// permission: the caller is a module, not a principal. The E3 additions arrive with their issues.
 /// </summary>
 public interface IStorageQueries
 {
@@ -26,4 +32,7 @@ public interface IStorageQueries
 
     /// <summary>The DeviceRoot Nodes of the Device in every Space (only active ones), by id.</summary>
     Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct);
+
+    /// <summary>Usage and quota of the user and of the Spaces they own (the trash counts, storage.md 2.6). A user without activity reads as zero.</summary>
+    Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct);
 }

@@ -26,6 +26,7 @@ public sealed class StorageIngestion(
     IBlobIndex blobs,
     IBlobStore blobStore,
     IUsageCounterStore counters,
+    IUserQuotaRepository userQuotas,
     IStorageUnitOfWork unitOfWork,
     IStorageSettings settings,
     IAuditLog audit,
@@ -97,15 +98,21 @@ public sealed class StorageIngestion(
     // ---- versions ------------------------------------------------------------------------------------------------------------
 
     /// <summary>A non-<c>Created</c> outcome that must undo the whole transaction (the File that was about to be created included).</summary>
-    private sealed class CommitAborted(CommitVersionResult result) : Exception
+    private sealed class CommitAborted(CommitVersionResult result, QuotaRejection? rejection = null) : Exception
     {
         public CommitVersionResult Result { get; } = result;
+
+        /// <summary>Set when a quota rejected the Version: its audit and its 100 % warning happen after the rollback.</summary>
+        public QuotaRejection? Rejection { get; } = rejection;
     }
+
+    private sealed record QuotaRejection(UsageScope Scope, long UsedBytes, long QuotaBytes, long Size);
 
     /// <summary>The File or the name changed between the lookup and the lock (or the insert lost the race): back to the savepoint and look again.</summary>
     private sealed class LookupChanged : Exception;
 
-    private sealed record Committed(Node File, bool FileCreated, FileVersion Stored, FileVersion? Replaced, IReadOnlyList<Guid> AncestorIds);
+    private sealed record Committed(Node File, bool FileCreated, FileVersion Stored, FileVersion? Replaced, IReadOnlyList<Guid> AncestorIds,
+        IReadOnlyList<QuotaThresholdReached> Warnings);
 
     public async Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct)
     {
@@ -130,6 +137,8 @@ public sealed class StorageIngestion(
         }
         catch (CommitAborted aborted)
         {
+            if (aborted.Rejection is { } rejection)
+                await ReportRejectionAsync(principal, rejection, ct);
             return aborted.Result;
         }
         catch (StorageBusyException)
@@ -240,8 +249,8 @@ public sealed class StorageIngestion(
         }
         var stored = admission.Stored!;
 
-        // 5. Counters (Space before users, by Id): the net delta of storage.md 2.6. No limit yet (0056 passes the quotas here).
-        await ApplyUsageAsync(file.SpaceId, UsagePlan.ForAdmission(stored, admission.Replaced), ct);
+        // 5. Counters (Space before users, by Id): the net delta of storage.md 2.6, against the quota of each scope.
+        var warnings = await ApplyUsageAsync(file.SpaceId, UsagePlan.ForAdmission(stored, admission.Replaced), size, ct);
 
         // 6. The Version. The old current one stops being current (or goes) before the new one is inserted: there is one current per File.
         foreach (var demoted in admission.Demoted)
@@ -257,24 +266,77 @@ public sealed class StorageIngestion(
         IReadOnlyList<Guid> ancestorIds = admission.Replaced is null
             ? []
             : (await nodes.GetAncestorsAsync(file.Id, ct)).Where(a => a.Depth > 0).OrderBy(a => a.Depth).Select(a => a.Node.Id.Value).ToList();
-        return new Committed(file, fileCreated, stored, admission.Replaced, ancestorIds);
+        return new Committed(file, fileCreated, stored, admission.Replaced, ancestorIds, warnings);
     }
 
     /// <summary>
-    /// Applies the net change to the counters. The quota is <c>null</c> here: 0056 replaces it with the quota of each scope and turns
-    /// <see cref="UsageChange.Exceeded"/> into <c>QuotaExceeded</c>.
+    /// Applies the net change to the counters, Space first and then users by Id (the global order of storage.md 6.4), each against its
+    /// quota in one conditional UPDATE. The first counter that does not fit aborts the whole transaction (the ones already charged are
+    /// undone) with <c>QuotaExceeded</c>. Returns the 80 % and 100 % warnings crossed, to publish after the commit.
     /// </summary>
-    private async Task ApplyUsageAsync(SpaceId space, UsagePlan plan, CancellationToken ct)
+    private async Task<IReadOnlyList<QuotaThresholdReached>> ApplyUsageAsync(SpaceId spaceId, UsagePlan plan, long size, CancellationToken ct)
     {
+        var warnings = new List<QuotaThresholdReached>();
         if (plan.SpaceDeltaBytes != 0)
-            await counters.TryAddAsync(UsageScope.ForSpace(space), plan.SpaceDeltaBytes, null, ct);
+        {
+            var quota = (await spaces.GetAsync(spaceId, ct))?.QuotaBytes;
+            await ChargeAsync(UsageScope.ForSpace(spaceId), plan.SpaceDeltaBytes, quota, size, warnings, ct);
+        }
         foreach (var delta in plan.UserDeltas.Where(u => u.DeltaBytes != 0).OrderBy(u => u.UserId.Value.ToString("D"), StringComparer.Ordinal))
-            await counters.TryAddAsync(UsageScope.ForUser(delta.UserId), delta.DeltaBytes, null, ct);
+        {
+            var quota = (await userQuotas.GetAsync(delta.UserId, ct))?.QuotaBytes;
+            await ChargeAsync(UsageScope.ForUser(delta.UserId), delta.DeltaBytes, quota, size, warnings, ct);
+        }
+        return warnings;
+    }
+
+    private async Task ChargeAsync(UsageScope scope, long delta, long? quota, long size, List<QuotaThresholdReached> warnings, CancellationToken ct)
+    {
+        var change = await counters.TryAddAsync(scope, delta, quota, ct);
+        if (change.Exceeded)
+            throw new CommitAborted(new CommitVersionResult.QuotaExceeded(ScopeName(scope)), new QuotaRejection(scope, change.BeforeBytes, quota ?? 0, size));
+        if (quota is not { } limit)
+            return;
+        var warned = (await counters.GetAsync(scope, ct)).WarnedThreshold;
+        var evaluation = new UsageCounter(change.BeforeBytes, limit, warned).Evaluate(delta);
+        if (evaluation.NewWarnedThreshold != warned)
+            await counters.SetWarnedAsync(scope, evaluation.NewWarnedThreshold, ct);
+        if (evaluation.ThresholdReached is { } percent)
+            warnings.Add(new QuotaThresholdReached(ScopeName(scope), scope.Id, percent, change.AfterBytes, limit));
+    }
+
+    private static string ScopeName(UsageScope scope) => scope.Type == QuotaScope.Space ? "space" : "user";
+
+    /// <summary>
+    /// After the rollback: audits the rejection and stores the 100 % warning in its own transaction with a conditional update, so only the
+    /// first rejection (or the one that did not find the counter warned) publishes it, even with concurrent rejections (storage.md 2.6).
+    /// </summary>
+    private async Task ReportRejectionAsync(CurrentPrincipal principal, QuotaRejection rejection, CancellationToken ct)
+    {
+        var scope = ScopeName(rejection.Scope);
+        await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.QuotaExceeded,
+            AuditOutcome.Denied, null, rejection.Scope.Id, new Dictionary<string, string>
+            {
+                ["scope"] = scope,
+                ["usedBytes"] = rejection.UsedBytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["quotaBytes"] = rejection.QuotaBytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["size"] = rejection.Size.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            }, null), ct);
+        try
+        {
+            var first = await unitOfWork.ExecuteAsync(token => counters.SetWarnedAsync(rejection.Scope, UsageCounter.FullPercent, token), ct);
+            if (first)
+                await events.PublishAsync(new QuotaThresholdReached(scope, rejection.Scope.Id, UsageCounter.FullPercent, rejection.UsedBytes, rejection.QuotaBytes), ct);
+        }
+        catch (StorageBusyException)
+        {
+            // Best effort: the next rejection stores it.
+        }
     }
 
     private async Task PublishAsync(CurrentPrincipal principal, Committed committed, CancellationToken ct)
     {
-        var (file, created, stored, replaced, ancestorIds) = committed;
+        var (file, created, stored, replaced, ancestorIds, warnings) = committed;
         var parentId = file.ParentId!.Value.Value;
         var details = new Dictionary<string, string>
         {
@@ -298,6 +360,8 @@ public sealed class StorageIngestion(
         if (replaced is not null)
             await events.PublishAsync(new FileVersionPurged(replaced.Id.Value, file.Id.Value, file.SpaceId.Value, replaced.BlobHash.Value,
                 FilePurgeReason.Replaced, ancestorIds, file.Name.Value, replaced.IsCurrent), ct);
+        foreach (var warning in warnings)
+            await events.PublishAsync(warning, ct);
     }
 
     // ---- folders -------------------------------------------------------------------------------------------------------------

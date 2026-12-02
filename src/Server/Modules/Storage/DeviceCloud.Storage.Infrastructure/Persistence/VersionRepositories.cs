@@ -323,6 +323,12 @@ internal sealed class UsageCounterStore(StorageDbContext db, IStorageLockHook ho
         return changed == 1;
     }
 
+    public async Task<IReadOnlyList<UsageScope>> ListScopesAsync(CancellationToken ct)
+    {
+        var rows = await db.UsageCounters.AsNoTracking().OrderBy(c => c.ScopeType).ThenBy(c => c.ScopeId).Select(c => new { c.ScopeType, c.ScopeId }).ToListAsync(ct);
+        return rows.Select(r => new UsageScope(r.ScopeType, r.ScopeId)).ToList();
+    }
+
     public Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct) =>
         Transactions.AtomicAsync(db, async () =>
         {

@@ -52,7 +52,7 @@ public sealed class Space
     public int TrashDays { get; private set; }
 
     /// <summary>Policy of the Space; a Folder can override it (section 2.5).</summary>
-    public VersioningPolicy Versioning { get; }
+    public VersioningPolicy Versioning { get; private set; }
 
     public SpaceState State { get; private set; }
     public DateTimeOffset? OwnerInactiveSince { get; private set; }
@@ -81,6 +81,13 @@ public sealed class Space
         if (trashDays is < MinTrashDays or > MaxTrashDays)
             throw new StorageDomainException(StorageErrorCodes.InvalidTrashDays, $"TrashDays is between {MinTrashDays} and {MaxTrashDays}.");
         TrashDays = trashDays;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Replaces the whole policy of the Space (storage.md 2.5); the caller already asked for confirmation if it keeps less history.</summary>
+    public void SetVersioning(VersioningPolicy policy, DateTimeOffset now)
+    {
+        Versioning = policy;
         UpdatedAt = now;
     }
 

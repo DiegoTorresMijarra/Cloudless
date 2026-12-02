@@ -98,13 +98,19 @@ internal sealed class NodeVersioningOverrideRepository(StorageDbContext db) : IN
                 new PrincipalRef(r.SetByType, r.SetById, new UserId(r.SetByUserId)));
     }
 
-    public async Task<VersioningPolicy?> FindNearestAsync(NodeId node, CancellationToken ct)
+    public async Task<VersioningPolicy?> FindNearestAsync(NodeId node, CancellationToken ct) =>
+        (await FindNearestOverrideAsync(node, ct))?.Policy;
+
+    public async Task<NodeVersioningOverride?> FindNearestOverrideAsync(NodeId node, CancellationToken ct)
     {
         // The Node itself has depth 0, its parent 1, and so on: the smallest depth is the nearest override.
         var r = await db.NodeClosure.AsNoTracking().Where(c => c.DescendantId == node.Value)
             .Join(db.VersioningOverrides.AsNoTracking(), c => c.AncestorId, o => o.NodeId, (c, o) => new { c.Depth, Override = o })
             .OrderBy(x => x.Depth).Select(x => x.Override).FirstOrDefaultAsync(ct);
-        return r is null ? null : VersioningPolicy.Create(r.VersioningEnabled, r.MaxVersions, r.MaxAgeDays);
+        return r is null
+            ? null
+            : new NodeVersioningOverride(new NodeId(r.NodeId), VersioningPolicy.Create(r.VersioningEnabled, r.MaxVersions, r.MaxAgeDays), r.SetAt,
+                new PrincipalRef(r.SetByType, r.SetById, new UserId(r.SetByUserId)));
     }
 
     public async Task SetAsync(NodeVersioningOverride value, CancellationToken ct)

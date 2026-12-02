@@ -1,0 +1,156 @@
+using System.Net;
+using System.Text.Json;
+using DeviceCloud.Audit.Infrastructure.Persistence;
+using DeviceCloud.Integration.Tests.Identity;
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Domain;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using IdentityRole = DeviceCloud.Identity.Domain.GlobalRole;
+using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
+
+namespace DeviceCloud.Integration.Tests.Storage;
+
+/// <summary>Issue 0056: the user usage and quota endpoints with the real Host, PostgreSQL and the principals of E1 (ADR-0017, integration layer).</summary>
+public sealed class QuotaEndpointsTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+{
+    private async Task<OidcTestHost> StartAsync()
+    {
+        var database = $"quotas_{Guid.NewGuid():N}";
+        await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
+        {
+            await admin.OpenAsync();
+            await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {database}", admin);
+            await create.ExecuteNonQueryAsync();
+        }
+        return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
+            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" }, configureServices: null);
+    }
+
+    private static async Task<string> CodeAsync(HttpResponseMessage response) => (await JsonAsync(response)).GetProperty("code").GetString()!;
+
+    private sealed record AuditRow(string Action, string Outcome, string? TargetId, string Details);
+
+    private static async Task<List<AuditRow>> AuditAsync(OidcTestHost host)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        return (await audit.Entries.AsNoTracking().OrderBy(e => e.At).ToListAsync())
+            .Select(e =>
+            {
+                var json = JsonDocument.Parse(e.DetailsJson).RootElement;
+                return new AuditRow(e.Action, json.GetProperty("outcome").GetString()!, json.TryGetProperty("targetId", out var t) ? t.GetString() : null, e.DetailsJson);
+            }).ToList();
+    }
+
+    private static async Task<long?> QuotaOfAsync(OidcTestHost host, Guid user)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<IUserQuotaRepository>().GetAsync(new UserId(user), default))?.QuotaBytes;
+    }
+
+    private static async Task AddUsageAsync(OidcTestHost host, Guid user, long bytes)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var unit = scope.ServiceProvider.GetRequiredService<IStorageUnitOfWork>();
+        var counters = scope.ServiceProvider.GetRequiredService<IUsageCounterStore>();
+        await unit.ExecuteAsync(token => counters.TryAddAsync(UsageScope.ForUser(new UserId(user)), bytes, null, token), default);
+    }
+
+    // Escenario: el superadmin fija la cuota de un usuario
+    [Fact]
+    public async Task The_superadmin_sets_the_quota_of_a_user_and_it_is_audited()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+        var lucia = await SeedUserAsync(host, "lucia", IdentityRole.User);
+
+        var response = await SendAsync(host, HttpMethod.Put, $"/api/admin/users/{lucia.Value}/quota", new { quotaBytes = 2_000_000_000L }, await LoginAsync(host, "root"));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(2_000_000_000L, await QuotaOfAsync(host, lucia.Value));
+        var changed = Assert.Single(await AuditAsync(host), r => r.Action == "storage.quota.changed");
+        Assert.Equal(lucia.Value.ToString(), changed.TargetId, ignoreCase: true);
+        Assert.Contains("2000000000", changed.Details);
+    }
+
+    // Escenario: un admin intenta fijar la cuota de otro admin
+    [Fact]
+    public async Task An_admin_cannot_set_the_quota_of_another_admin_and_the_denial_is_audited()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "ana", IdentityRole.Admin);
+        var otto = await SeedUserAsync(host, "otto", IdentityRole.Admin);
+
+        var put = await SendAsync(host, HttpMethod.Put, $"/api/admin/users/{otto.Value}/quota", new { quotaBytes = 5L }, await LoginAsync(host, "ana"));
+        var get = await SendAsync(host, HttpMethod.Get, $"/api/admin/users/{otto.Value}/storage", null, await LoginAsync(host, "ana"));
+
+        Assert.Equal((HttpStatusCode.Forbidden, "user_not_manageable"), (put.StatusCode, await CodeAsync(put)));
+        Assert.Equal((HttpStatusCode.Forbidden, "user_not_manageable"), (get.StatusCode, await CodeAsync(get)));
+        Assert.Null(await QuotaOfAsync(host, otto.Value));
+        Assert.Contains(await AuditAsync(host), r => r.Action == "storage.access.denied" && r.Outcome == "Denied");
+    }
+
+    [Fact]
+    public async Task A_plain_user_cannot_manage_quotas_not_even_a_space_quota_and_an_unknown_user_is_404()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+        var lucia = await SeedUserAsync(host, "lucia", IdentityRole.User);
+        var bearer = await LoginAsync(host, "lucia");
+
+        var own = await SendAsync(host, HttpMethod.Put, $"/api/admin/users/{lucia.Value}/quota", new { quotaBytes = 5L }, bearer);
+        var created = await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "Familia", ownerUserId = lucia.Value }, await LoginAsync(host, "root"));
+        var spaceId = (await JsonAsync(created)).GetProperty("id").GetGuid();
+        var space = await SendAsync(host, HttpMethod.Put, $"/api/spaces/{spaceId}/quota", new { quotaBytes = 5L }, bearer);
+        var unknown = await SendAsync(host, HttpMethod.Put, $"/api/admin/users/{Guid.NewGuid()}/quota", new { quotaBytes = 5L }, await LoginAsync(host, "root"));
+
+        Assert.Equal("user_not_manageable", await CodeAsync(own));
+        Assert.Equal((HttpStatusCode.Forbidden, "space_not_manageable"), (space.StatusCode, await CodeAsync(space)));
+        Assert.Equal((HttpStatusCode.NotFound, "user_not_found"), (unknown.StatusCode, await CodeAsync(unknown)));
+        Assert.Null(await QuotaOfAsync(host, lucia.Value));
+    }
+
+    [Fact]
+    public async Task A_negative_quota_is_invalid_quota()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+        var lucia = await SeedUserAsync(host, "lucia", IdentityRole.User);
+
+        var response = await SendAsync(host, HttpMethod.Put, $"/api/admin/users/{lucia.Value}/quota", new { quotaBytes = -1L }, await LoginAsync(host, "root"));
+
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid_quota"), (response.StatusCode, await CodeAsync(response)));
+    }
+
+    // Escenario: cuota por debajo del uso
+    [Fact]
+    public async Task A_quota_below_the_usage_is_accepted_and_my_storage_reports_the_capped_percent()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+        var lucia = await SeedUserAsync(host, "lucia", IdentityRole.User);
+        await AddUsageAsync(host, lucia.Value, 800);
+        var set = await SendAsync(host, HttpMethod.Put, $"/api/admin/users/{lucia.Value}/quota", new { quotaBytes = 500L }, await LoginAsync(host, "root"));
+
+        var mine = await SendAsync(host, HttpMethod.Get, "/api/me/storage", null, await LoginAsync(host, "lucia"));
+        var asAdmin = await SendAsync(host, HttpMethod.Get, $"/api/admin/users/{lucia.Value}/storage", null, await LoginAsync(host, "root"));
+
+        Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
+        var body = await JsonAsync(mine);
+        Assert.Equal((800L, 500L, 100.0), (body.GetProperty("usedBytes").GetInt64(), body.GetProperty("quotaBytes").GetInt64(), body.GetProperty("percent").GetDouble()));
+        Assert.Equal(JsonValueKind.Array, body.GetProperty("spaces").ValueKind);
+        Assert.Equal(800L, (await JsonAsync(asAdmin)).GetProperty("usedBytes").GetInt64());
+    }
+
+    [Fact]
+    public async Task My_storage_requires_authentication()
+    {
+        await using var host = await StartAsync();
+
+        var response = await SendAsync(host, HttpMethod.Get, "/api/me/storage", null, null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+}

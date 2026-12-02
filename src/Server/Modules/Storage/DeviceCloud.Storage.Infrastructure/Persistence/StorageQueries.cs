@@ -43,7 +43,7 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
         var quota = await db.UserQuotas.AsNoTracking().Where(q => q.UserId == userId).Select(q => q.QuotaBytes).FirstOrDefaultAsync(ct);
         var rows = await (
             from s in db.Spaces.AsNoTracking()
-            where s.OwnerUserId == userId
+            where s.OwnerUserId == userId && s.State == SpaceState.Active
             join c in db.UsageCounters.AsNoTracking().Where(c => c.ScopeType == space) on s.Id equals c.ScopeId into counters
             from c in counters.DefaultIfEmpty()
             orderby s.NormalizedName

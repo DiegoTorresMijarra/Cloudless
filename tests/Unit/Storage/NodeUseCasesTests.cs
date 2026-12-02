@@ -212,8 +212,43 @@ internal sealed class FakeNodeRepository : INodeRepository
         return Task.FromResult(result);
     }
 
-    public Task<IReadOnlyList<NodeId>> ListExpiredTrashRootsAsync(DateTimeOffset now, int batch, CancellationToken ct) => throw new NotSupportedException();
-    public Task<PurgeResult> PurgeTrashedSubtreeAsync(NodeId trashRoot, int batch, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary><c>TrashDays</c> of every Space (30 unless a test says otherwise).</summary>
+    public int TrashDays { get; set; } = 30;
+
+    public Task<IReadOnlyList<NodeId>> ListExpiredTrashRootsAsync(DateTimeOffset now, int batch, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<NodeId>>(Nodes.Values
+            .Where(n => n.State == NodeState.Trashed && n.TrashRootId == n.Id && (n.PurgeStartedAt is not null || n.TrashedAt!.Value.AddDays(TrashDays) < now))
+            .OrderBy(n => n.TrashedAt).ThenBy(n => n.Id.Value).Take(batch).Select(n => n.Id).ToList());
+
+    /// <summary>Deletes the Versions of the Nodes of a purge batch and reports them (the fake of the Versions is another object).</summary>
+    public Func<IReadOnlyCollection<NodeId>, IReadOnlyList<PurgedVersion>>? PurgeVersionsOf { get; set; }
+
+    /// <summary>Runs inside <see cref="PurgeTrashedSubtreeAsync"/> after the batch was chosen (1-based batch number) and before it is applied; a test makes it fail or interleave there.</summary>
+    public Action<int>? OnPurgeBatch { get; set; }
+
+    private int _purgeBatches;
+
+    /// <summary>Like the real one: the first batch sets <c>PurgeStartedAt</c>; leaves first; the root goes in the last batch.</summary>
+    public Task<PurgeResult> PurgeTrashedSubtreeAsync(NodeId trashRoot, int batch, CancellationToken ct)
+    {
+        var root = Nodes.GetValueOrDefault(trashRoot) ?? throw new InvalidOperationException("no root");
+        if (root.State != NodeState.Trashed || root.TrashRootId != root.Id)
+            throw new StorageDomainException(StorageErrorCodes.NotInTrash);
+        Log.Add(root.PurgeStartedAt is null ? "purge:first" : "purge:next");
+        if (root.PurgeStartedAt is null)
+            Nodes[root.Id] = Node.Rehydrate(root.Id, root.SpaceId, root.ParentId, root.Kind, root.Name, root.DeviceId, root.State, root.TrashedAt, root.TrashedBy,
+                root.TrashRootId, Now, root.CreatedAt, root.UpdatedAt);
+        var below = Nodes.Values.Select(n => (Node: n, Depth: GetAncestorsAsync(n.Id, ct).Result.FirstOrDefault(a => a.Node.Id == trashRoot)?.Depth))
+            .Where(x => x.Depth is not null).OrderByDescending(x => x.Depth).ThenBy(x => x.Node.Id.Value).Take(batch).Select(x => x.Node).ToList();
+        var number = ++_purgeBatches;
+        OnPurgeBatch?.Invoke(number);
+        var ids = below.Select(n => n.Id).ToList();
+        var purged = PurgeVersionsOf?.Invoke(ids) ?? [];
+        foreach (var id in ids)
+            Nodes.Remove(id);
+        return Task.FromResult(new PurgeResult(root.SpaceId, ids.Count, ids.Contains(trashRoot), purged, ids));
+    }
+
     /// <summary>Active <c>DeviceRoot</c> of a Device in a Space, set by the tests that need one.</summary>
     public Dictionary<(SpaceId Space, DeviceId Device), Node> ActiveDeviceRoots { get; } = [];
 

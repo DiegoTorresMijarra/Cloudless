@@ -330,55 +330,105 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         return ids.Select(i => new NodeId(i)).ToList();
     }
 
+    /// <summary>
+    /// One batch of the purge of a trash root (storage.md 6.4, 6.7). The first batch (no <c>PurgeStartedAt</c> yet) locks the whole subtree
+    /// <c>FOR UPDATE</c> in Id order, the root included, so it cannot invert the order of a writer that took a descendant first (N1), and then marks
+    /// the root. Later batches lock only the root and their own rows, again in one statement in Id order. Leaves go first, the root in the last batch;
+    /// the Versions, overrides, closure rows and Nodes come out with <c>DELETE ... RETURNING</c> so the caller discounts exactly what this call
+    /// removed (N5). If the root is already gone (another purge finished it) nothing is deleted and <c>RootDeleted</c> is false.
+    /// </summary>
     public async Task<PurgeResult> PurgeTrashedSubtreeAsync(NodeId trashRoot, int batch, CancellationToken ct)
     {
         Transactions.RequireTransaction(db, nameof(PurgeTrashedSubtreeAsync));
         var root = trashRoot.Value;
-        var rootRows = await db.Nodes.FromSql($"SELECT n.*, n.xmin FROM storage.nodes n WHERE n.\"Id\" = {root} FOR UPDATE").AsNoTracking().ToListAsync(ct);
-        await hook.AfterLockAsync(StorageLockPoints.PurgeBatch, root.ToString("D"), ct);
-        if (rootRows.Count == 0) throw new InvalidOperationException($"Node {root} does not exist.");
-        var row = rootRows[0];
-        if (row.State != NodeState.Trashed || row.TrashRootId != row.Id)
-            throw new StorageDomainException(StorageErrorCodes.NotInTrash, "Only a trash root can be purged.");
+        var peek = await ReadRootAsync(root, ct) ?? throw new InvalidOperationException($"Node {root} does not exist.");
+        var space = new SpaceId(peek.SpaceId);
+        var gone = new PurgeResult(space, 0, false, [], []);
 
-        if (row.PurgeStartedAt is null)
+        Guid[] batchIds;
+        if (peek.PurgeStartedAt is null)
         {
-            // First batch: lock everything (FOR UPDATE, the only operation that needs it) and close the door to restore.
+            // First batch: lock everything (FOR UPDATE, the only operation that needs it); the root is one of the rows, taken in Id order.
             await LockSubtreeAsync(root, "FOR UPDATE", ct);
-            var now = time.GetUtcNow();
-            await db.Database.ExecuteSqlAsync($"UPDATE storage.nodes SET \"PurgeStartedAt\" = {now} WHERE \"Id\" = {root}", ct);
+            await hook.AfterLockAsync(StorageLockPoints.PurgeBatch, root.ToString("D"), ct);
+            if (await ReadRootAsync(root, ct) is not { } locked) return gone;
+            EnsureTrashRoot(locked);
+            if (locked.PurgeStartedAt is null)
+            {
+                // Closes the door to restore.
+                var now = time.GetUtcNow();
+                await db.Database.ExecuteSqlAsync($"UPDATE storage.nodes SET \"PurgeStartedAt\" = {now} WHERE \"Id\" = {root}", ct);
+            }
+            batchIds = await NextBatchAsync(root, batch, ct);
+        }
+        else
+        {
+            // Later batches: the root and the rows of this batch, one statement, Id order.
+            var ids = await NextBatchAsync(root, batch, ct);
+            var toLock = ids.Append(root).Distinct().OrderBy(i => i.ToString("D"), StringComparer.Ordinal).ToArray();
+            await db.Database.SqlQuery<Guid>($"""
+                SELECT n."Id" AS "Value" FROM storage.nodes n WHERE n."Id" = ANY({toLock}) ORDER BY n."Id" FOR UPDATE
+                """).ToListAsync(ct);
+            await hook.AfterLockAsync(StorageLockPoints.PurgeBatch, root.ToString("D"), ct);
+            if (await ReadRootAsync(root, ct) is not { } locked) return gone;
+            EnsureTrashRoot(locked);
+            batchIds = ids;
         }
 
-        // Leaves first: a Node comes after all of its descendants, so a batch never leaves a child without parent.
-        var ids = await db.Database.SqlQuery<Guid>($"""
-            SELECT c."DescendantId" AS "Value" FROM storage.node_closure c WHERE c."AncestorId" = {root}
-            ORDER BY c."Depth" DESC, c."DescendantId" LIMIT {batch}
-            """).ToListAsync(ct);
-        if (ids.Count == 0) return new PurgeResult(new SpaceId(row.SpaceId), 0, false, []);
-        var batchIds = ids.OrderBy(i => i.ToString("D"), StringComparer.Ordinal).ToArray();
-        await db.Database.SqlQuery<Guid>($"""
-            SELECT n."Id" AS "Value" FROM storage.nodes n WHERE n."Id" = ANY({batchIds}) ORDER BY n."Id" FOR UPDATE
-            """).ToListAsync(ct);
+        if (batchIds.Length == 0) return gone;
 
         var versions = await DeleteVersionsOfAsync(batchIds, ct);
         await db.Database.ExecuteSqlAsync($"""
             DELETE FROM storage.node_closure WHERE "DescendantId" = ANY({batchIds}) OR "AncestorId" = ANY({batchIds})
             """, ct);
-        var deleted = await db.Database.ExecuteSqlAsync($"DELETE FROM storage.nodes WHERE \"Id\" = ANY({batchIds})", ct);
-        return new PurgeResult(new SpaceId(row.SpaceId), deleted, batchIds.Contains(root), versions);
+        var deletedIds = await db.Database.SqlQuery<Guid>($"DELETE FROM storage.nodes WHERE \"Id\" = ANY({batchIds}) RETURNING \"Id\" AS \"Value\"").ToListAsync(ct);
+        return new PurgeResult(space, deletedIds.Count, deletedIds.Contains(root), versions, deletedIds.Select(i => new NodeId(i)).ToList());
     }
 
-    /// <summary>Hook for issue 0045: removes the Versions and overrides of the Nodes of a batch and reports what it deleted.</summary>
+    private static void EnsureTrashRoot(NodeRow row)
+    {
+        if (row.State != NodeState.Trashed || row.TrashRootId != row.Id)
+            throw new StorageDomainException(StorageErrorCodes.NotInTrash, "Only a trash root can be purged.");
+    }
+
+    private async Task<NodeRow?> ReadRootAsync(Guid root, CancellationToken ct) =>
+        (await db.Nodes.FromSql($"SELECT n.*, n.xmin FROM storage.nodes n WHERE n.\"Id\" = {root}").AsNoTracking().ToListAsync(ct)).FirstOrDefault();
+
+    /// <summary>Leaves first: a Node comes after all of its descendants, so a batch never leaves a child without parent. Ids in lock order.</summary>
+    private async Task<Guid[]> NextBatchAsync(Guid root, int batch, CancellationToken ct)
+    {
+        var ids = await db.Database.SqlQuery<Guid>($"""
+            SELECT c."DescendantId" AS "Value" FROM storage.node_closure c WHERE c."AncestorId" = {root}
+            ORDER BY c."Depth" DESC, c."DescendantId" LIMIT {batch}
+            """).ToListAsync(ct);
+        return ids.OrderBy(i => i.ToString("D"), StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>
+    /// Removes the Versions and overrides of the Nodes of a batch and reports what it deleted, with what the events need and the closure is about
+    /// to lose: the name of the File, its ancestors (parent first) and whether the Version was the current one.
+    /// </summary>
     private async Task<IReadOnlyList<PurgedVersion>> DeleteVersionsOfAsync(Guid[] nodeIds, CancellationToken ct)
     {
-        var versions = await RawSql.QueryAsync(db, """
+        var deleted = await RawSql.QueryAsync(db, """
             DELETE FROM storage.file_versions WHERE "NodeId" = ANY(@ids)
-            RETURNING "Id", "NodeId", "BlobHash", "Size", "UploadedByUserId"
+            RETURNING "Id", "NodeId", "BlobHash", "Size", "UploadedByUserId", "IsCurrent"
             """,
-            r => new PurgedVersion(new FileVersionId(r.GetGuid(0)), new NodeId(r.GetGuid(1)), new BlobHash(r.GetString(2)), r.GetInt64(3),
-                new UserId(r.GetGuid(4))), ct, ("ids", nodeIds));
+            r => (Id: r.GetGuid(0), Node: r.GetGuid(1), Hash: r.GetString(2), Size: r.GetInt64(3), User: r.GetGuid(4), Current: r.GetBoolean(5)), ct, ("ids", nodeIds));
         await db.Database.ExecuteSqlAsync($"DELETE FROM storage.node_versioning_overrides WHERE \"NodeId\" = ANY({nodeIds})", ct);
-        return versions;
+        if (deleted.Count == 0) return [];
+
+        var fileIds = deleted.Select(d => d.Node).Distinct().ToArray();
+        var names = (await RawSql.QueryAsync(db, "SELECT \"Id\", \"Name\" FROM storage.nodes WHERE \"Id\" = ANY(@ids)",
+            r => (Id: r.GetGuid(0), Name: r.GetString(1)), ct, ("ids", fileIds))).ToDictionary(x => x.Id, x => x.Name);
+        var ancestors = (await RawSql.QueryAsync(db, """
+            SELECT c."DescendantId", c."AncestorId" FROM storage.node_closure c WHERE c."DescendantId" = ANY(@ids) AND c."Depth" > 0
+            ORDER BY c."DescendantId", c."Depth"
+            """, r => (File: r.GetGuid(0), Ancestor: r.GetGuid(1)), ct, ("ids", fileIds)))
+            .GroupBy(x => x.File).ToDictionary(g => g.Key, g => (IReadOnlyList<Guid>)g.Select(x => x.Ancestor).ToList());
+
+        return deleted.Select(d => new PurgedVersion(new FileVersionId(d.Id), new NodeId(d.Node), new BlobHash(d.Hash), d.Size, new UserId(d.User),
+            names.GetValueOrDefault(d.Node, ""), ancestors.GetValueOrDefault(d.Node, []), d.Current)).ToList();
     }
 
     // ---- DeviceRoots ---------------------------------------------------------------------------------------------------------

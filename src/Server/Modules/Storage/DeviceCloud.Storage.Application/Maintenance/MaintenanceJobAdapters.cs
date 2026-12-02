@@ -1,4 +1,5 @@
 using DeviceCloud.Storage.Application.Devices;
+using DeviceCloud.Storage.Application.Nodes;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Quota;
 using DeviceCloud.Storage.Application.Spaces;
@@ -56,6 +57,26 @@ public sealed class RetentionMaintenanceJob(RunRetention retention) : IMaintenan
             ["batches"] = r.Batches,
             ["failedBatches"] = r.FailedBatches,
         }, r.Interruption ?? (r.FailedBatches > 0 ? "partial_failure" : null), r.Error is null ? null : [r.Error]);
+    }
+}
+
+/// <summary><see cref="PurgeTrash.ExecuteExpiredAsync"/> as a maintenance job (<c>trash-purge</c>).</summary>
+public sealed class TrashPurgeMaintenanceJob(PurgeTrash purge) : IMaintenanceJob
+{
+    public MaintenanceKind Kind => MaintenanceKind.TrashPurge;
+
+    public async Task<MaintenanceJobResult> RunAsync(CancellationToken ct)
+    {
+        var r = await purge.ExecuteExpiredAsync(ct);
+        return new MaintenanceJobResult(new Dictionary<string, long>
+        {
+            ["rootsPurged"] = r.RootsPurged,
+            ["nodesPurged"] = r.NodesPurged,
+            ["versionsPurged"] = r.VersionsPurged,
+            ["bytesFreed"] = r.BytesFreed,
+            ["batches"] = r.Batches,
+            ["failedRoots"] = r.FailedRoots,
+        }, r.Interruption ?? (r.FailedRoots > 0 ? "partial_failure" : null), r.Error is null ? null : [r.Error]);
     }
 }
 

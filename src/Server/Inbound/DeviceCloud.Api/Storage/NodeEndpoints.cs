@@ -2,6 +2,7 @@ using DeviceCloud.Api.Security;
 using DeviceCloud.Storage.Application.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
 namespace DeviceCloud.Api.Storage;
@@ -44,6 +45,9 @@ public sealed record TrashResponse(IReadOnlyList<TrashEntryResponse> Items, stri
 
 /// <summary>Body of <c>POST /api/trash/{nodeId}/restore</c>. Without <c>NewName</c> the Node keeps the name it had.</summary>
 public sealed record RestoreRequest(string? NewName);
+
+/// <summary>Answer of <c>POST /api/spaces/{id}/trash/empty</c>.</summary>
+public sealed record EmptiedTrashResponse(int PurgedRoots);
 
 public static class NodeEndpoints
 {
@@ -97,6 +101,23 @@ public static class NodeEndpoints
             {
                 await trash.RestoreAsync(accessor.Current!, nodeId, request?.NewName, Source(http), ct);
                 return Results.NoContent();
+            })).RequireCurrentPrincipal();
+
+        // Purge by hand: {confirm:true} in the body (or ?confirm=true). Without it, 409 confirmation_required.
+        routes.MapDelete("/api/trash/{nodeId:guid}", (Guid nodeId, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ConfirmRequest? request, bool? confirm,
+            ICurrentPrincipalAccessor accessor, PurgeTrash purge, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                await purge.PurgeNodeAsync(accessor.Current!, nodeId, request?.Confirm ?? confirm ?? false, Source(http), ct);
+                return Results.NoContent();
+            })).RequireCurrentPrincipal();
+
+        routes.MapPost("/api/spaces/{id:guid}/trash/empty", (Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ConfirmRequest? request, bool? confirm,
+            ICurrentPrincipalAccessor accessor, PurgeTrash purge, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                var result = await purge.EmptyAsync(accessor.Current!, id, request?.Confirm ?? confirm ?? false, Source(http), ct);
+                return Results.Ok(new EmptiedTrashResponse(result.PurgedRoots));
             })).RequireCurrentPrincipal();
 
         return routes.MapVersioningEndpoints();

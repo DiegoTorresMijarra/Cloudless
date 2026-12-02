@@ -31,6 +31,7 @@ public sealed class MaintenanceAdministration(MaintenanceJobs jobs, IMaintenance
     private static readonly Dictionary<string, MaintenanceKind> Kinds = new(StringComparer.Ordinal)
     {
         ["retention"] = MaintenanceKind.Retention,
+        ["trash-purge"] = MaintenanceKind.TrashPurge,
         ["usage"] = MaintenanceKind.UsageRecompute,
         ["reconcile"] = MaintenanceKind.Reconcile,
     };

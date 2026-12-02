@@ -88,6 +88,7 @@ public static class StorageJobsExtensions
         services.AddSingleton<IMaintenanceQueue>(sp => sp.GetRequiredService<ChannelMaintenanceQueue>());
         services.AddHostedService<MaintenanceRunnerService>();
         services.AddHostedService<RetentionJobService>();
+        services.AddHostedService<TrashPurgeJobService>();
         services.AddHostedService<UsageRecomputeJobService>();
         services.AddHostedService<ReconcileJobService>();
         return services;

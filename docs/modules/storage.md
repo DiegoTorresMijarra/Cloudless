@@ -246,7 +246,7 @@ public interface IFileVersionRepository
     Task AddAsync(FileVersion version, CancellationToken ct);
     Task UpdateAsync(FileVersion version, CancellationToken ct);
     Task DeleteAsync(FileVersionId id, CancellationToken ct);
-    // Versiones no actuales de File activos que la política efectiva manda purgar, por lotes.
+    // Versiones no actuales de File activos que la política efectiva manda purgar, por lotes. Implementado en 0059/0060.
     IAsyncEnumerable<RetentionCandidate> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, CancellationToken ct);
     Task<int> CountRetentionCandidatesAsync(NodeId subtree, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct);
 }
@@ -291,7 +291,8 @@ public interface IUsageCounterStore
     // Atómico: suma si (quota es null o UsedBytes + delta <= quota). Devuelve antes/después o Exceeded.
     Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, CancellationToken ct);
     Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct);
-    Task SetWarnedAsync(UsageScope scope, DateTimeOffset? at, CancellationToken ct);
+    // Guarda WarnedThreshold (80|100|null) con UPDATE condicional (WHERE WarnedThreshold IS DISTINCT FROM @t) y devuelve true solo si cambió la fila: el evento de §2.6 se publica solo entonces. (0045: antes DateTimeOffset? at, incoherente con la columna.)
+    Task<bool> SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct);
     Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct);      // desde FileVersion; devuelve la deriva corregida
     // E4 (0100–0102): TryAddAsync cuenta ReservedBytes en la admisión; RecomputeAsync recalcula también ReservedBytes
     // desde las reservas Active (§2.7).
@@ -391,7 +392,7 @@ public interface IStorageIngestion
 {
     Task<bool> IsBlobAvailableAsync(string sha256, CancellationToken ct);       // Blob Present; desde E4 el "link" usa IsBlobLinkableAsync (prueba de posesión)
     Task<BlobStoreResult> StoreBlobAsync(string sha256, Stream content, long size, CancellationToken ct); // Stored | AlreadyPresent | Unavailable | Busy (reintentables); reserva, PUT y confirmación (§6.5)
-    Task<FolderResult> EnsureFolderPathAsync(CurrentPrincipal principal, Guid baseNodeId, string relativePath, CancellationToken ct); // Ok | NameConflict | NodeInTrash | Denied | Busy
+    Task<FolderResult> EnsureFolderPathAsync(CurrentPrincipal principal, Guid baseNodeId, string relativePath, CancellationToken ct); // Ok | NameConflict | NodeInTrash | Denied | Busy | Invalid(Code): invalid_name, max_depth_exceeded, node_not_found, parent_not_folder. Los consumidores de E4/E5 lo tratan como error por entrada (no abortan el lote)
     Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct);
     // CommitVersionRequest: ParentNodeId, Name, Sha256, Size, SourceMTime, DeviceId?
     // CommitVersionResult: Created(VersionId, NodeId, IsCurrent, QuotaWarning?) | Unchanged | Superseded
@@ -425,7 +426,7 @@ public interface IStorageQueries
     Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct);  // SpaceId, OwnerUserId, Kind, DeviceId, State
     Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct);   // del propio Nodo a la raíz
     Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct);
-    Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct);   // solo DeviceRoot activos
     Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct);  // Espacios propios, uso y cuota
     // Ampliaciones de E3 (aditivas, decisión local de los issues 0094 y 0079; sin autorización, las usa Authorization):
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);  // 0094: como GetAncestorIdsAsync, para muchos Nodos en una sola consulta; un Nodo inexistente no aparece en el resultado
@@ -451,6 +452,8 @@ public interface IStorageEventHandler<in TEvent> where TEvent : IStorageEvent
     Task HandleAsync(TEvent @event, CancellationToken ct);
 }
 ```
+
+**Implementado en 0049.** Los cuatro primeros métodos de `IStorageQueries` ya existen en `DeviceCloud.Storage.Contracts`, con `NodeLocation(SpaceId, OwnerUserId, Kind, DeviceId?, State)` y los enums `StorageNodeKind` (`Folder`, `File`, `DeviceRoot`) y `StorageNodeState` (`Active`, `Trashed`), que reflejan los del dominio porque Contracts no puede referenciarlo. `GetNodeLocationAsync` devuelve `null` si el Nodo no existe; `GetAncestorIdsAsync` devuelve el propio Nodo primero (profundidad ascendente) y una lista vacía si no existe; `IsInSubtreeAsync` es cierto si el Nodo es una de las raíces o cuelga de ellas; `ListDeviceRootIdsAsync` solo devuelve DeviceRoot activos. Las lecturas van sin bloqueos sobre `NodeClosure` (`StorageQueries`, en `Storage.Infrastructure`). `GetUserStorageSummaryAsync` y las ampliaciones de E3 llegan con sus issues. Las constantes de auditoría y de error de autorización (`StorageAuditActions`, `StorageAuthorizationErrorCodes`) están también en `Storage.Contracts`; `StorageAdministrationPolicy` (operaciones globales: Espacios y usuarios gestionables, §5.1) y `NodeAccessGuard` (traduce una `AuthorizationDecision` a `403 node_action_denied` y a la auditoría `storage.access.denied` / `storage.superadmin.access`) están en `Storage.Application/Authorization` para que los casos de uso de 0050 en adelante los reutilicen.
 
 `CurrentPrincipal` es el de `Identity.Contracts` (identity.md §3.4). Los hashes viajan como `string` hexadecimal en minúsculas en las fachadas; `BlobHash` es un objeto de valor interno de Storage **(decisión local)**.
 
@@ -479,7 +482,7 @@ public interface IAuthorizationService
 | Adaptador | Proyecto | Puerto | Notas |
 |---|---|---|---|
 | Persistencia EF Core + PostgreSQL | `DeviceCloud.Storage.Infrastructure` | `ISpaceRepository`, `INodeRepository`, `IFileVersionRepository`, `INodeVersioningOverrideRepository`, `IBlobIndex`, `IUsageCounterStore`, `IUserQuotaRepository`, `IThumbnailRepository`, `IStorageUnitOfWork`, `IMaintenanceLock` | `StorageDbContext`, esquema `storage`, migraciones del módulo. `NodeClosure` y operaciones atómicas con SQL explícito donde EF Core no llega |
-| **FileSystem** | `DeviceCloud.Adapters.BlobStore.FileSystem` | `IBlobStore` | Nace mínimo en 0001; E2 lo endurece (escritura atómica, `fsync`, limpieza de temporales) en 0046. Por defecto en tests y despliegue mínimo |
+| **FileSystem** | `DeviceCloud.Adapters.BlobStore.FileSystem` | `IBlobStore` | Nace mínimo en 0001; endurecido en 0046: escritura en temporal `{hash}.{guid}.tmp` del mismo directorio + `fsync` del fichero + renombrado atómico + `fsync` del directorio (Linux/macOS; no-op en Windows). **La raíz es de un solo proceso.** Al arrancar comprueba de forma síncrona que la raíz es un directorio escribible (`BlobStoreRootException`, que nombra la ruta; el Host sale con `Device Cloud cannot start: …` y código 1) y, en segundo plano, borra los `.tmp` (y las sondas `.write-check-*.tmp`) con más de 1 h de antigüedad; los errores de esa limpieza se registran y no paran el Host. Los temporales nunca se ven ni se listan. El Host lo registra en `BlobStoreHostExtensions` (solo con `ConnectionStrings:DeviceCloud`) según `Storage:BlobStore:Provider`; con `Provider=S3` registra una factoría que lanza `NotSupportedException` hasta 0047 (falla rápido). Por defecto en tests y despliegue mínimo |
 | **S3** | `DeviceCloud.Adapters.BlobStore.S3` | `IBlobStore` | AWS SDK for .NET, path-style, perfiles SeaweedFS y RustFS. Esqueleto en 0001; producción en 0047, **tras la decisión de S1** (0002) |
 | Generador de miniaturas | `DeviceCloud.Storage.Infrastructure` | `IThumbnailGenerator` | Decisión del usuario ([Q41](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; recogida también en la [arquitectura §5.5b](../research/03-arquitectura-propuesta.md#55b-cuotas-y-miniaturas)): **SkiaSharp** (MIT) para JPEG, PNG y WebP (también codifica WebP); **Magick.NET** solo para HEIC y solo si el spike 0065 lo valida (licencia y tamaño a revisar en el spike) |
 | Ajustes desde configuración | `DeviceCloud.Storage.Infrastructure` | `IStorageSettings` | `IOptionsMonitor` validado al arrancar (sección `Storage`) |
@@ -611,6 +614,7 @@ Las operaciones de varias filas (lotes de purga, retención, eliminación de Esp
   5. Actualiza `ParentId` (y `Name` si se renombra a la vez).
   6. Eventos `NodeMoved`/`NodeRenamed` y auditoría.
 - Las Versiones y los Blobs no se tocan. La política efectiva del subárbol movido puede cambiar (hereda la del nuevo destino); se aplica en la siguiente pasada de retención, con la confirmación del paso 3 si es más estricta.
+- **Implementado (0053, `NodeMoves`)**: se comparan la política efectiva del padre anterior y la del destino (`FindNearestAsync` o la del Espacio) con `PolicyChange.IsStricter`; solo se pide confirmación si además `CountRetentionCandidatesAsync` (puerto añadido en 0053) cuenta alguna Versión que la siguiente pasada purgaría, de modo que un `File` protegido por un override propio dentro del subárbol no cuenta **(decisión local)**. La altura del subárbol y la presencia de `DeviceRoot` salen de `GetSubtreeStatsAsync` (puerto añadido en 0053). Una petición que no cambia nada (mismo nombre y mismo padre) no escribe, no audita y no publica. Se comprueba el Espacio del destino antes de autorizar `write` sobre él (la respuesta es `409 cross_space_move_not_supported`, no `403`). `NodeMoved` lleva `(NodeId, OldParentId, NewParentId)` y `NodeRenamed` `(NodeId, OldName, NewName)`. Los ancestros del destino se calculan dentro de la transacción y tras los bloqueos, así que de dos movimientos cruzados (A→B y B→A) el segundo termina en `invalid_move`.
 
 ### 6.5 Alta de Versión y conflictos entre dispositivos
 Flujo con Ingest (E4, ADR-0012 y ADR-0013); E2 aporta la fachada `IStorageIngestion`:
@@ -696,6 +700,7 @@ Decisión del usuario: solo imágenes (Q5); WebP de lado máximo 256 px (S) y 10
 
 ### 6.11 Usuarios desactivados: reacción y reasignación
 - **`UserDeactivated`**: Storage marca `OwnerInactiveSince` en los Espacios del usuario (no borra ni bloquea nada; sin credenciales, el usuario ya no puede operar). `GET /api/spaces?ownerInactive=true` los lista para el admin. **`UserReactivated`** limpia la marca y llama a `EnsurePersonalSpace` (§6.2) por si su Espacio personal se reasignó o eliminó. La reconciliación corrige marcas perdidas.
+  - **Implementado (0067)** **(decisión local)**: los manejadores deciden con el estado que leen de Identity (`IIdentityQueries`), no con el evento. Tras sincronizar vuelven a leerlo y, si cambió (una desactivación y una reactivación que se cruzan), sincronizan en sentido contrario, hasta 3 rondas; así un evento duplicado, desfasado o cruzado no deja una marca equivocada de forma estable, y lo que quede lo repara la reconciliación. La fecha de la primera marca se conserva. Cada cambio se audita como `storage.space.owner_inactive` (principal Sistema, `Details.state` = `marked` o `cleared`); un Espacio que falla se audita con resultado `Failed` y no impide los demás. Al reactivar, `EnsurePersonalSpace` se ejecuta aunque falle una marca. `OwnerInactivity.ReconcileAsync` corrige las marcas de todos los propietarios y se ejecuta, junto a la de Espacios personales, al arrancar el Host (cada una con su propio `try`).
 - **Reasignación** (`POST /api/admin/users/{id}/spaces/reassign {toUserId}`): solo si el usuario está `Deactivated` y el destino `Active`. Desde E3, si incluye el Espacio personal o el destino es un usuario asignado al admin, la hace solo el superadmin (Q67 y revisión del PR #8; authorization.md §12.2). En una transacción, todos sus Espacios pasan al nuevo propietario; el personal pasa a `Kind = Shared` (conserva nombre y contenido) **(decisión local)**. Las Versiones conservan su autor; los contadores de usuario no cambian (la cuota de usuario cuenta lo que cada uno subió). Eventos `SpaceOwnerChanged`, auditoría `storage.user.spaces_reassigned`.
 - **Sin borrado definitivo** ([Q42](../research/04-handoff-especificador.md#preguntas-abiertas)): en el MVP un usuario solo se desactiva. Su fila en Identity se conserva, de modo que la autoría de sus Versiones (`UploadedByUserId`) y la auditoría siguen resolviéndose, y su `UserQuota` y su `UsageCounter(User)` se mantienen. Para liberar sus Espacios se reasignan (arriba) o se eliminan (§6.12). El borrado definitivo puede retomarse más adelante, fuera del MVP.
 
@@ -726,8 +731,8 @@ La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato
 
 | Id | Riesgo | Escenario de fallo | Propuesta | Issues |
 |---|---|---|---|---|
-| N1 | Claves foráneas y orden de bloqueo | Si hay FK `Node.ParentId`, `NodeClosure` y `FileVersion.NodeId`, PostgreSQL toma `FOR KEY SHARE` implícito sobre los padres y ancestros al insertar, en orden de profundidad. Eso choca con el `FOR UPDATE` en orden de `Id` de la papelera y provoca interbloqueos que el orden global no controla | Usar `FOR NO KEY UPDATE` (compatible con `FOR KEY SHARE`) en papelera y restauración, y `FOR UPDATE` solo en la purga, que borra filas. Alternativa: declarar que no hay FK dentro del esquema `storage` y que la integridad la mantiene el protocolo | 0044, 0061, 0062 |
-| N2 | `EnsureFolderPathAsync` bloquea de arriba abajo | Crea las carpetas intermedias bloqueando cada padre en orden de profundidad, no de `Id`, y puede cruzarse con una papelera que bloquea el subárbol por `Id` | Una transacción corta por segmento (bloquea solo el padre de ese segmento y confirma) o bloqueo previo de todos los Nodos ya existentes de la ruta en orden de `Id` | 0052 |
+| N1 | Claves foráneas y orden de bloqueo | Si hay FK `Node.ParentId`, `NodeClosure` y `FileVersion.NodeId`, PostgreSQL toma `FOR KEY SHARE` implícito sobre los padres y ancestros al insertar, en orden de profundidad. Eso choca con el `FOR UPDATE` en orden de `Id` de la papelera y provoca interbloqueos que el orden global no controla | Usar `FOR NO KEY UPDATE` (compatible con `FOR KEY SHARE`) en papelera y restauración, y `FOR UPDATE` solo en la purga, que borra filas. Alternativa: declarar que no hay FK dentro del esquema `storage` y que la integridad la mantiene el protocolo. **Resuelto en 0044:** se mantienen las FK dentro del esquema `storage` (ninguna hacia `identity`); la papelera y la restauración bloquean con `FOR NO KEY UPDATE` (`LockForUpdateAsync`, `LockSubtreeForUpdateAsync`, `LockNodesInOrderAsync` con `NodeLockMode.Update`), el insertor toma `FOR SHARE` sobre el padre y solo la purga usa `FOR UPDATE` (borra filas). Los bloqueos por `Id` se ordenan con el orden de `uuid` de PostgreSQL (texto hexadecimal ordinal, no `Guid.CompareTo`). La FK `ParentId` es `NO ACTION` para que un lote de purga borre padre e hijos en una sentencia. Un test de integración reproduce el interbloqueo `40P01` con `FOR UPDATE` y demuestra que con `FOR NO KEY UPDATE` no ocurre | 0044, 0061, 0062 |
+| N2 | `EnsureFolderPathAsync` bloquea de arriba abajo | Crea las carpetas intermedias bloqueando cada padre en orden de profundidad, no de `Id`, y puede cruzarse con una papelera que bloquea el subárbol por `Id` | Una transacción corta por segmento (bloquea solo el padre de ese segmento y confirma) o bloqueo previo de todos los Nodos ya existentes de la ruta en orden de `Id` | 0052. **Resuelto en 0052:** una transacción corta por segmento. `EnsureFolderPathAsync` resuelve la ruta segmento a segmento y cada segmento toma solo `FOR SHARE` sobre su padre; los segmentos que ya existen no bloquean nada. Nunca se retiene un Nodo mientras se espera por otro, así que no puede cruzarse con un bloqueo de subárbol por `Id`. Si una carpeta intermedia se crea y un segmento posterior falla, la intermedia permanece (la llamada es idempotente y el reintento continúa). Dos llamadas simultáneas para la misma ruta convergen: el perdedor de `name_conflict` en un segmento relee y usa la carpeta del ganador. Tests: `EnsureFolderPathTests` reproduce el ciclo con una sola transacción de arriba abajo (`N2_one_transaction_..._crosses_...`, PostgreSQL rompe el ciclo con `40P01`) y comprueba que el diseño elegido termina con `NodeInTrash` sin ciclo. |
 | N4 | Eliminación de Espacio con Nodos `Active` | En `Deleting`, los Nodos siguen `Active` y `space_deleting` no se comprueba bajo bloqueo: un alta concurrente puede colgar un Nodo de una carpeta que el lote ya ha purgado (huérfano sin FK) | Comprobar el estado del Espacio bajo bloqueo de la fila `Space` (`FOR SHARE`, nivel 2 del orden global) en toda operación que cuelga algo, o que cada lote bloquee el subárbol entero | 0068 |
 | N5 | Contadores con borrados solapados | Retención, purga manual y eliminación de Espacio pueden borrar la misma `FileVersion`: si cada una descuenta por lo que *pensaba* borrar, el contador se descuenta dos veces | Descontar solo por las filas que cada operación borra de verdad (`DELETE … RETURNING Size, UploadedByUserId`) | 0062, 0068 |
 | N7 | Reclamación de miniaturas abierta durante la generación | `ProcessThumbnails` reclama con `FOR UPDATE SKIP LOCKED` y, si mantiene la transacción abierta mientras decodifica (hasta 60 s), retiene bloqueos y conexiones | Reclamación corta con *lease* (`LeasedUntil`, estado `Processing`) y confirmación, generación fuera de transacción, y registro de las miniaturas en una transacción aparte. Un *lease* vencido se vuelve a reclamar | 0066 |
@@ -758,6 +763,8 @@ La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato
 | `QuotaThresholdReached` | ScopeType, ScopeId, Percent{80,100}, UsedBytes, QuotaBytes | E9 |
 | `BlobStoreCapacityLow` (E9, §15) | TotalBytes, FreeBytes, FreePercent, At | E9 (`system.disk_low`, a los superadmins) |
 | `StorageMaintenanceFailed` (E9, §15) | Kind, RunId, FailedAt, ErrorCode (código estable) | E9 (`system.maintenance_failed`) |
+
+> **Implementación (0050/0051).** `SpaceCreated(SpaceId, RootNodeId, OwnerUserId, Kind)` con `Kind` = `personal` o `shared` (texto: Contracts no ve el enum del dominio) y `SpaceOwnerChanged(SpaceId, OldOwnerUserId, NewOwnerUserId)`; `CreatedByUserId` se añade en 0081. Los tipos viven en `StorageEvents.cs`.
 
 Se publican tras el commit con `IStorageEventPublisher` y se consumen con `IStorageEventHandler<T>` (mecanismo decidido en [Q36](../research/04-handoff-especificador.md#preguntas-abiertas): despacho en proceso tras el commit, manejadores idempotentes y reconciliación periódica, sin outbox). Storage consume de Identity `UserCreated`, `UserDeactivated`, `UserReactivated` y `DeviceLinked` con `IIdentityEventHandler<T>`. Los manejadores son **idempotentes** y la reconciliación (§6.13) repara los eventos perdidos.
 
@@ -806,7 +813,7 @@ Expuestos por `IStorageSettings`, leídos de configuración (sección `Storage`)
 | `ListPageMaxSize` | 500 | 50–5000 | Decisión local |
 | `Thumbnails` (`MaxSourceBytes`, `MaxSourcePixels`, `TimeoutSeconds`, `MaxAttempts`, `Concurrency`) | 256 MiB, 100 MP, 60, 3, 1 | - | Decisión local |
 | `Maintenance` (intervalos de §6.13) | §6.13 | 1 min–30 días | Decisión local |
-| `BlobStore` (`Provider`, `FileSystem.RootPath`, `S3.Endpoint`, `S3.Bucket`, `S3.Profile`, credenciales) | `FileSystem`, `/data/blobs` | - | ADR-0005; credenciales por variables de entorno (0012) |
+| `BlobStore` (`Provider`, `FileSystem.RootPath`, `S3.Endpoint`, `S3.Bucket`, `S3.Profile`, credenciales) | `FileSystem`, `/data/blobs` | - | ADR-0005; la disposición `blobs/{hh}/{hh}/{hash}` cuelga de `RootPath`; credenciales por variables de entorno (0012) |
 
 ## 9. API REST
 
@@ -826,6 +833,14 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 | `DELETE /api/spaces/{id}` | `{confirmName}` | `202` | `400 confirmation_mismatch`, `403 space_not_manageable`, `404`, `409 personal_space_in_use`, `409 space_deleting`, `409 space_owner_changed` (E3, 0081) |
 | `GET /api/spaces/{id}/trash` | `?cursor=&limit=` | `200 {items: [{nodeId, name, kind, originalPath, trashedAt, trashedBy, expiresAt, sizeBytes}], nextCursor}` | `403`, `404 space_not_found` |
 | `POST /api/spaces/{id}/trash/empty` | `{confirm: true}` | `200 {purgedRoots}` | `403`, `409 confirmation_required` |
+
+**Decisiones locales de 0050/0051 sobre §9.1:**
+- `409 concurrent_update` (`StorageConcurrencyException`): si otro escritor cambió el Espacio entre la lectura y la escritura, cualquier endpoint de escritura responde `409` con ese `code`; el cliente relee y reintenta.
+- `400 invalid_owner`: `ownerUserId` ausente o vacío en `POST /api/spaces` y `PUT …/owner` (validación; `404 owner_not_found` es solo para un id que no existe).
+- `usage.percent` está limitado a 100 aunque el uso supere la cuota (cuota rebajada después) y es `null` sin cuota; con cuota `0` es 0 sin uso y 100 con uso. `quotaBytes` y `usedBytes` se mantienen además en la raíz para el listado.
+- Toda denegación `403` de una operación global (incluida `interactive_session_required`) audita `storage.access.denied`; en `POST /api/spaces` el `TargetId` es el futuro propietario.
+- `GET /api/spaces` de un superadmin que incluye Espacios ajenos deja una sola entrada `storage.superadmin.access` por llamada (`operation=list`, `foreignSpaces=N`).
+- `PATCH` sin cambios responde `204` sin escribir ni auditar.
 
 ### 9.2 Nodos y contenido
 
@@ -850,6 +865,13 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IStorageIngestion`. Los tests de E2 crean Versiones con la fachada (harness de integración) **(decisión local)**.
 
 **Cambios de E5** en esta tabla (§12.8): `GET /api/nodes/{id}/children` filtra por `read`; `path` de `GET /api/nodes/{id}` admite `{hidden: true}`; `PATCH /api/nodes/{id}` mueve entre Espacios; las lecturas sin `read` responden `404` (Q90); nuevos `GET /api/nodes/{id}/search`, `POST /api/nodes/{id}/content-tickets`, `GET /api/content/{ticket}`, `POST /api/nodes/{id}/zip-tickets` y `POST /api/nodes/{id}/path-lookup`. La PWA sube por tus a través de Ingest ([ADR-0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md)).
+
+**Decisiones locales de 0052 sobre §9.2 y §3.3:**
+- El cursor de `GET /api/nodes/{id}/children` es el `NormalizedName` del último elemento codificado en base64url. No lleva `Id`: los nombres son únicos entre los hijos activos, así que el orden es total. `limit` se recorta a `ListPageMaxSize` (por defecto, ese máximo); `limit < 1` es `400 invalid_limit` y un cursor ilegible `400 invalid_cursor`.
+- `GET /api/nodes/{id}` devuelve además `createdAt` y `updatedAt`. `effectiveVersioning` es la política del override más cercano o, si no hay, la del Espacio (`{enabled, maxVersions, maxAgeDays}`); `inheritedFromNodeId` llega con 0059. `path` va de la raíz del Espacio al propio Nodo.
+- `node_not_found` se comprueba antes de autorizar (hasta E5/Q90, que lo unifica con el `403`). En 0052 `NodeCreated` y `storage.node.created` solo se emiten al crear carpetas (cada segmento nuevo de `EnsureFolderPathAsync` incluido); 0055 decide para los `File`; la auditoría lleva `spaceId`, `parentId`, `name` y `kind`.
+- `IStorageIngestion` (en `Storage.Contracts`, que ahora referencia `Identity.Contracts` por `CurrentPrincipal`) solo expone de momento `EnsureFolderPathAsync`; el resto llega con sus issues. `FolderResult` es `Ok(FolderNodeId) | NameConflict | NodeInTrash | Denied | Busy | Invalid(Code)`. La ruta se separa por `/` ignorando segmentos vacíos; `Invalid` cubre base inexistente (`node_not_found`), base que es un `File` (`parent_not_folder`), nombres no válidos (`invalid_name`) y `max_depth_exceeded`. Pide `write` sobre el padre de cada segmento que crea (justo antes de crearlo; los existentes no se comprueban), de modo que un `deny` de E3 en una carpeta intermedia se respeta; la denegación es `Denied` y se audita. Una base que no está activa es `NodeInTrash`, también con ruta vacía.
+- Pendiente (rendimiento): el resumen de la Versión actual de los `File` de un listado se pide uno a uno; un método por lotes en `IFileVersionRepository` lo evitaría si el explorador de E5 lo necesita.
 
 ### 9.3 Usuarios, cuotas y mantenimiento
 

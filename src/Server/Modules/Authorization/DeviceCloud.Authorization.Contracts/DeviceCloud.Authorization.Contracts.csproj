@@ -3,4 +3,8 @@
     <RootNamespace>DeviceCloud.Authorization.Contracts</RootNamespace>
     <AssemblyName>DeviceCloud.Authorization.Contracts</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- CurrentPrincipal travels in the port; Contracts only reference other Contracts (authorization.md 3.4). -->
+    <ProjectReference Include="../../Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
+  </ItemGroup>
 </Project>

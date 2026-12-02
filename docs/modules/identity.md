@@ -341,6 +341,8 @@ Según la decisión del usuario en Q8 (resuelta): DTOs de casos de uso, la facha
 
 > **Ampliado por E2** ([storage.md §3.4](storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage)): el issue 0048 crea `IIdentityQueries` (con `GetDeviceSummaryAsync`, `ListUsersAsync` filtrable por estado, por rol y por creador (`CreatedByUserId`) —los dos últimos, filtros aditivos para 0324 y 0090 (auditoría de coherencia, 2026-11-24, hallazgo I9)— y `ListActiveDevicesAsync`), la interfaz de manejadores `IIdentityEventHandler<T>` y la publicación de `UserCreated`. **E4** (issue 0122) añade `RelinkedAt` al resumen de `GetDeviceSummaryAsync` (cambio aditivo), para que Backup corte las Ejecuciones abiertas antes de una revinculación. Incluye `CurrentPrincipal`, la representación del principal autenticado que usarán Authorization (E3) y los adaptadores de entrada:
 
+> **Implementado en 0048** (`IIdentityQueries.cs` en `DeviceCloud.Identity.Contracts`; implementación `IdentityQueries` en `Identity.Application`): `GetUserSummaryAsync(Guid)` → `IdentityUserSummary?` (Id, UserName, DisplayName, Role, Status, CreatedByUserId); `IsUserActiveAsync(Guid)`; `GetDeviceOwnerAsync(Guid)` → `Guid?` (también para un Dispositivo revocado); `GetDeviceSummaryAsync(Guid)` → `IdentityDeviceSummary?` (Id, UserId, Name, Platform, Status); `ListUsersAsync(IdentityUserFilter)` (filtros `Status`, `Role` y `CreatedByUserId` que se combinan con AND, orden por nombre de usuario, `Skip`/`Take` con `Take` máximo 500) y `ListActiveDevicesAsync(skip, take)` (Dispositivos no revocados: incluye `RelinkRequired`, que conserva su `DeviceRoot`). Los enums `IdentityUserStatus`, `IdentityDeviceStatus` e `IdentityDevicePlatform` repiten los valores del dominio, que Contracts no puede referenciar, y llevan el prefijo para no chocar con ellos **(decisión local)**. La consulta de Dispositivos no revocados sale del puerto `IDeviceDirectory` de Application, separado de `IDeviceRepository` **(decisión local)**. El publicador `IIdentityEventPublisher` ya existía desde E1 y sigue en Application; Storage tiene el suyo (`IStorageEventPublisher`, con el mismo patrón) en `Storage.Contracts`.
+
 ```csharp
 public sealed record CurrentPrincipal(
     PrincipalType Type,            // User | Device | Token
@@ -636,7 +638,7 @@ Si una IA (cliente OAuth o Token) necesita una acción sensible, no la ejecuta d
 
 | Evento | Datos | Consumidores previstos |
 |---|---|---|
-| `UserCreated` | UserId, Role, CreatedBy (`UserId?` de quien lo crea; en `CompleteSetup`, nulo) | E2 (Espacio personal), E3 (asignación automática al admin creador) |
+| `UserCreated` | UserId, Role, CreatedBy (`UserId?` de quien lo crea; en `CompleteSetup`, nulo); publicado en `CompleteSetup` y `CreateUser` desde 0048 | E2 (Espacio personal), E3 (asignación automática al admin creador) |
 | `UserActivated` | UserId | - |
 | `UserRoleChanged` | UserId, OldRole, NewRole, ChangedBy | E3 (limpieza de asignaciones; no hay caché de autorización), E9 (quita los avisos del sistema a quien deja de ser superadmin) |
 | `UserDeactivated` | UserId, DeactivatedBy | E2 (marca de dueño inactivo y reasignación de Espacios), E4 (cancelar Ejecuciones), E8 (Approvals), E9 (desactiva sus canales), E10 (Destinos `owner_deactivated`) |

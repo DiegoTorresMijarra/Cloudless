@@ -45,6 +45,7 @@ public sealed class IdentityStartupTests(IdentityDatabaseFixture fixture) : ICla
             .WithWebHostBuilder(b =>
             {
                 b.UseSetting("ConnectionStrings:DeviceCloud", fixture.ConnectionStringFor(database));
+                b.UseTemporaryBlobRoot();
                 b.UseDataProtectionCertificate();
                 b.UseSetting("Identity:PublicUrls:0", PublicUrl);
             });
@@ -69,6 +70,7 @@ public sealed class IdentityStartupTests(IdentityDatabaseFixture fixture) : ICla
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", fixture.ConnectionStringFor(database));
+            b.UseTemporaryBlobRoot();
             b.UseDataProtectionCertificate();
             b.UseSetting("Identity:ApplyMigrationsOnStartup", "false");
             b.UseSetting("Audit:ApplyMigrationsOnStartup", "false");

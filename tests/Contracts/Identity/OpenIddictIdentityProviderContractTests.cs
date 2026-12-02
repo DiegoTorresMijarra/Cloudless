@@ -97,6 +97,7 @@ internal sealed class OpenIddictHarness : IIdentityProviderTestHarness
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", connectionString);
+            b.UseSetting("Storage:BlobStore:FileSystem:RootPath", Path.Combine(Path.GetTempPath(), "dc-contract-blobs", Guid.NewGuid().ToString("N")));
             b.UseSetting("DataProtection:CertificatePath", Certificate.Value);
             b.UseSetting("Identity:PublicUrls:0", PublicUrl);
             b.UseSetting("Identity:Argon2:MemoryKiB", "19456");

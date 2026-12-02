@@ -1,0 +1,59 @@
+using DeviceCloud.Storage.Domain;
+
+namespace DeviceCloud.Storage.Application.Ports;
+
+/// <summary>A page of a keyset listing; <see cref="NextCursor"/> is null on the last page.</summary>
+public sealed record Page<T>(IReadOnlyList<T> Items, string? NextCursor);
+
+/// <summary>Filter of <see cref="ISpaceRepository.ListAsync"/>: by owner, state and whether the owner is inactive.</summary>
+public sealed record SpaceQuery(UserId? Owner = null, SpaceState? State = null, bool? OwnerInactive = null);
+
+/// <summary>One active child in a listing (section 3.1). The cursor is the <c>NormalizedName</c> of the last item.</summary>
+public sealed record NodeListItem(NodeId Id, NodeKind Kind, NodeName Name, DeviceId? DeviceId, DateTimeOffset UpdatedAt);
+
+/// <summary>Active children of a Folder or DeviceRoot, ordered ordinally by <c>NormalizedName</c>.</summary>
+public sealed record ChildrenQuery(int PageSize, string? Cursor = null);
+
+/// <summary>An ancestor of a Node. <see cref="Depth"/> is 0 for the Node itself, 1 for its parent, and so on.</summary>
+public sealed record NodeAncestor(Node Node, int Depth);
+
+/// <summary>How <see cref="INodeRepository.LockNodesInOrderAsync"/> locks a row (section 6.4).</summary>
+public enum NodeLockMode
+{
+    /// <summary><c>FOR SHARE</c>: the parent of something that is being inserted.</summary>
+    Share,
+
+    /// <summary><c>FOR NO KEY UPDATE</c>: exclusive, but compatible with the implicit <c>FOR KEY SHARE</c> of foreign keys (N1).</summary>
+    Update,
+}
+
+public readonly record struct NodeLockRequest(NodeId Id, NodeLockMode Mode);
+
+/// <summary>A trash root of <see cref="INodeRepository.ListTrashAsync"/>. Keyset order: <c>TrashedAt</c> descending, then <c>Id</c> descending.</summary>
+public sealed record TrashEntry(NodeId Id, NodeKind Kind, NodeName Name, NodeId? ParentId, DateTimeOffset TrashedAt, PrincipalRef? TrashedBy);
+
+public sealed record TrashQuery(int PageSize, string? Cursor = null);
+
+/// <summary>A Version removed by a purge batch, so the use case can release references and quota (only what the batch really deleted, N5).</summary>
+public sealed record PurgedVersion(FileVersionId Id, NodeId NodeId, BlobHash BlobHash, long Size, UserId UploadedByUserId);
+
+/// <summary>Bytes released from one usage counter.</summary>
+public readonly record struct UsageRelease(UsageScope Scope, long Bytes);
+
+/// <summary>Result of one batch of <see cref="INodeRepository.PurgeTrashedSubtreeAsync"/>.</summary>
+public sealed record PurgeResult(SpaceId Space, int NodesDeleted, bool RootDeleted, IReadOnlyList<PurgedVersion> Versions)
+{
+    /// <summary>The bytes the batch released, per counter (the Space and each uploading user).</summary>
+    public IReadOnlyList<UsageRelease> Released()
+    {
+        var list = new List<UsageRelease>();
+        var total = Versions.Sum(v => v.Size);
+        if (total > 0) list.Add(new UsageRelease(UsageScope.ForSpace(Space), total));
+        list.AddRange(Versions.GroupBy(v => v.UploadedByUserId).OrderBy(g => g.Key.Value)
+            .Select(g => new UsageRelease(UsageScope.ForUser(g.Key), g.Sum(v => v.Size))));
+        return list;
+    }
+}
+
+/// <summary>Shape of the subtree of a Node, for validating a move: its height (depth of the deepest descendant below it, 0 for a leaf) and whether a <c>DeviceRoot</c> lives below it.</summary>
+public sealed record SubtreeStats(int Height, bool HasDeviceRoot);

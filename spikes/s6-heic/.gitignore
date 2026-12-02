@@ -1,0 +1,6 @@
+samples/
+out/
+bin/
+obj/
+results/
+publish-*/

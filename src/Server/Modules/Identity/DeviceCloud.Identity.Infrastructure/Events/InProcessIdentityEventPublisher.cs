@@ -24,11 +24,18 @@ public sealed class InProcessIdentityEventPublisher(IServiceProvider services, I
             {
                 await (Task)method.Invoke(handler, [@event, ct])!;
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (TargetInvocationException e) when (e.InnerException is OperationCanceledException cancelled)
             {
-                var failure = e is TargetInvocationException { InnerException: { } inner } ? inner : e;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancelled).Throw();
+            }
+            catch (Exception e) when (Unwrap(e) is not OperationCanceledException)
+            {
+                var failure = Unwrap(e);
                 logger.LogError(failure, "Handler {Handler} failed for event {Event}", handler!.GetType().Name, eventType.Name);
             }
         }
     }
+
+    // A handler that throws before returning its Task surfaces wrapped by the reflection call.
+    private static Exception Unwrap(Exception e) => e is TargetInvocationException { InnerException: { } inner } ? inner : e;
 }

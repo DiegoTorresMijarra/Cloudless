@@ -1,0 +1,331 @@
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace DeviceCloud.Storage.Infrastructure.Persistence;
+
+internal sealed class FileVersionRepository(StorageDbContext db) : IFileVersionRepository
+{
+    public async Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct) =>
+        (await db.FileVersions.AsNoTracking().FirstOrDefaultAsync(v => v.Id == id.Value, ct))?.ToDomain();
+
+    public async Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) =>
+        (await db.FileVersions.AsNoTracking().FirstOrDefaultAsync(v => v.NodeId == file.Value && v.IsCurrent, ct))?.ToDomain();
+
+    public async Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct) =>
+        (await db.FileVersions.AsNoTracking().Where(v => v.NodeId == file.Value)
+            .OrderByDescending(v => v.SourceMTime).ThenByDescending(v => v.UploadedAt).ThenByDescending(v => v.Id)
+            .ToListAsync(ct)).Select(r => r.ToDomain()).ToList();
+
+    public Task AddAsync(FileVersion version, CancellationToken ct) =>
+        PersistenceErrors.TranslatingAsync(async () =>
+        {
+            var row = FileVersionRow.From(version);
+            db.FileVersions.Add(row);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            finally
+            {
+                db.Entry(row).State = EntityState.Detached;
+            }
+            return 0;
+        });
+
+    public async Task UpdateAsync(FileVersion version, CancellationToken ct)
+    {
+        var row = await db.FileVersions.FirstOrDefaultAsync(v => v.Id == version.Id.Value, ct)
+                  ?? throw new InvalidOperationException($"Version {version.Id.Value} does not exist.");
+        row.CopyFrom(version);
+        try
+        {
+            await PersistenceErrors.TranslatingAsync(async () =>
+            {
+                await db.SaveChangesAsync(ct);
+                return 0;
+            });
+        }
+        finally
+        {
+            db.Entry(row).State = EntityState.Detached;
+        }
+    }
+
+    public async Task DeleteAsync(FileVersionId id, CancellationToken ct) =>
+        await db.FileVersions.Where(v => v.Id == id.Value).ExecuteDeleteAsync(ct);
+
+    public async Task<long> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct)
+    {
+        var root = subtreeRoot.Value;
+        var inheriting = db.Nodes.AsNoTracking()
+            .Where(n => n.Kind == NodeKind.File && n.State == NodeState.Active
+                && db.NodeClosure.Any(c => c.AncestorId == root && c.DescendantId == n.Id)
+                && !db.VersioningOverrides.Any(o => db.NodeClosure.Any(a => a.AncestorId == root && a.DescendantId == o.NodeId)
+                    && db.NodeClosure.Any(b => b.AncestorId == o.NodeId && b.DescendantId == n.Id)))
+            .Select(n => n.Id);
+        var rows = await db.FileVersions.AsNoTracking().Where(v => inheriting.Contains(v.NodeId)).ToListAsync(ct);
+        return rows.GroupBy(r => r.NodeId).Sum(g => RetentionEvaluator.Purgeable(g.Select(r => r.ToDomain()).ToList(), policy, now).Count);
+    }
+}
+
+internal sealed class NodeVersioningOverrideRepository(StorageDbContext db) : INodeVersioningOverrideRepository
+{
+    public async Task<NodeVersioningOverride?> GetAsync(NodeId node, CancellationToken ct)
+    {
+        var r = await db.VersioningOverrides.AsNoTracking().FirstOrDefaultAsync(o => o.NodeId == node.Value, ct);
+        return r is null
+            ? null
+            : new NodeVersioningOverride(new NodeId(r.NodeId), VersioningPolicy.Create(r.VersioningEnabled, r.MaxVersions, r.MaxAgeDays), r.SetAt,
+                new PrincipalRef(r.SetByType, r.SetById, new UserId(r.SetByUserId)));
+    }
+
+    public async Task<VersioningPolicy?> FindNearestAsync(NodeId node, CancellationToken ct)
+    {
+        // The Node itself has depth 0, its parent 1, and so on: the smallest depth is the nearest override.
+        var r = await db.NodeClosure.AsNoTracking().Where(c => c.DescendantId == node.Value)
+            .Join(db.VersioningOverrides.AsNoTracking(), c => c.AncestorId, o => o.NodeId, (c, o) => new { c.Depth, Override = o })
+            .OrderBy(x => x.Depth).Select(x => x.Override).FirstOrDefaultAsync(ct);
+        return r is null ? null : VersioningPolicy.Create(r.VersioningEnabled, r.MaxVersions, r.MaxAgeDays);
+    }
+
+    public async Task SetAsync(NodeVersioningOverride value, CancellationToken ct)
+    {
+        var node = value.NodeId.Value;
+        var p = value.Policy;
+        var at = value.SetAt.ToUniversalTime();
+        var type = value.SetBy.Type.ToString();
+        var by = value.SetBy.Id;
+        var owner = value.SetBy.OwnerUserId.Value;
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO storage.node_versioning_overrides ("NodeId", "VersioningEnabled", "MaxVersions", "MaxAgeDays", "SetAt", "SetByType", "SetById", "SetByUserId")
+            VALUES ({node}, {p.Enabled}, {p.MaxVersions}, {p.MaxAgeDays}, {at}, {type}, {by}, {owner})
+            ON CONFLICT ("NodeId") DO UPDATE SET "VersioningEnabled" = EXCLUDED."VersioningEnabled", "MaxVersions" = EXCLUDED."MaxVersions",
+                "MaxAgeDays" = EXCLUDED."MaxAgeDays", "SetAt" = EXCLUDED."SetAt", "SetByType" = EXCLUDED."SetByType",
+                "SetById" = EXCLUDED."SetById", "SetByUserId" = EXCLUDED."SetByUserId"
+            """, ct);
+    }
+
+    public async Task RemoveAsync(NodeId node, CancellationToken ct) =>
+        await db.VersioningOverrides.Where(o => o.NodeId == node.Value).ExecuteDeleteAsync(ct);
+}
+
+internal sealed class UserQuotaRepository(StorageDbContext db) : IUserQuotaRepository
+{
+    public async Task<UserQuota?> GetAsync(UserId user, CancellationToken ct)
+    {
+        var r = await db.UserQuotas.AsNoTracking().FirstOrDefaultAsync(q => q.UserId == user.Value, ct);
+        return r is null ? null : new UserQuota(new UserId(r.UserId), r.QuotaBytes);
+    }
+
+    public async Task SetAsync(UserQuota quota, CancellationToken ct)
+    {
+        if (quota.QuotaBytes is < 0)
+            throw new StorageDomainException(StorageErrorCodes.InvalidQuota, "A quota is zero or more bytes, or null for no limit.");
+        var user = quota.UserId.Value;
+        var bytes = quota.QuotaBytes;
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO storage.user_quotas ("UserId", "QuotaBytes") VALUES ({user}, {bytes})
+            ON CONFLICT ("UserId") DO UPDATE SET "QuotaBytes" = EXCLUDED."QuotaBytes"
+            """, ct);
+    }
+
+    public async Task RemoveAsync(UserId user, CancellationToken ct) =>
+        await db.UserQuotas.Where(q => q.UserId == user.Value).ExecuteDeleteAsync(ct);
+}
+
+/// <summary>The Blob index. Rows are locked with <c>FOR UPDATE</c> by hash order (section 6.4); the garbage collector (0063) adds the rest.</summary>
+internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IBlobIndex
+{
+    private static BlobRecord ToRecord(BlobRow r) => new(new BlobHash(r.Hash), r.Size, r.ReservedAt, r.StoredAt, r.RefCount, r.State, r.OrphanedAt, r.DeletingSince);
+
+    public async Task<BlobRecord?> GetAsync(BlobHash hash, CancellationToken ct)
+    {
+        var value = hash.Value;
+        var r = await db.Blobs.AsNoTracking().FirstOrDefaultAsync(b => b.Hash == value, ct);
+        return r is null ? null : ToRecord(r);
+    }
+
+    private async Task<BlobRow?> LockRowAsync(string hash, CancellationToken ct)
+    {
+        var rows = await db.Blobs.FromSql($"SELECT * FROM storage.blobs WHERE \"Hash\" = {hash} FOR UPDATE").AsNoTracking().ToListAsync(ct);
+        await hook.AfterLockAsync(StorageLockPoints.Blob, hash, ct);
+        return rows.Count == 0 ? null : rows[0];
+    }
+
+    public async Task<BlobRecord?> LockAsync(BlobHash hash, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(LockAsync));
+        var r = await LockRowAsync(hash.Value, ct);
+        return r is null ? null : ToRecord(r);
+    }
+
+    public async Task<IReadOnlyList<BlobRecord>> LockManyAsync(IReadOnlyCollection<BlobHash> hashes, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(LockManyAsync));
+        var locked = new List<BlobRecord>();
+        // Hashes are lowercase hexadecimal: ordinal order is the order of the text column (collation C is not needed for equal-length ASCII).
+        foreach (var hash in hashes.Select(h => h.Value).Distinct().OrderBy(h => h, StringComparer.Ordinal))
+        {
+            var r = await LockRowAsync(hash, ct);
+            if (r is not null) locked.Add(ToRecord(r));
+        }
+        await hook.AfterLockAsync(StorageLockPoints.Blobs, string.Join(',', locked.Select(l => l.Hash.Value)), ct);
+        return locked;
+    }
+
+    public async Task<BlobReservation> ReserveAsync(BlobHash hash, long size, DateTimeOffset at, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(ReserveAsync));
+        var key = hash.Value;
+        var when = at.ToUniversalTime();
+        // A concurrent GC can delete the row between the conflict and the lock: look again (a few times at most).
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var inserted = await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO storage.blobs ("Hash", "Size", "ReservedAt", "RefCount", "State") VALUES ({key}, {size}, {when}, 0, 'Pending')
+                ON CONFLICT ("Hash") DO NOTHING
+                """, ct);
+            if (inserted == 1)
+            {
+                await hook.AfterLockAsync(StorageLockPoints.Blob, key, ct); // the insert holds the row
+                return BlobReservation.Reserved;
+            }
+
+            var row = await LockRowAsync(key, ct);
+            if (row is null) continue;
+            switch (row.State)
+            {
+                case BlobState.Pending:
+                    await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"ReservedAt\" = {when} WHERE \"Hash\" = {key}", ct);
+                    return BlobReservation.Reserved;
+                case BlobState.Present:
+                    await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"OrphanedAt\" = NULL WHERE \"Hash\" = {key}", ct);
+                    return BlobReservation.AlreadyPresent;
+                default:
+                    return BlobReservation.Unavailable;
+            }
+        }
+        return BlobReservation.Unavailable;
+    }
+
+    public async Task<BlobConfirmation> ConfirmAsync(BlobHash hash, DateTimeOffset at, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(ConfirmAsync));
+        var key = hash.Value;
+        var when = at.ToUniversalTime();
+        var row = await LockRowAsync(key, ct);
+        if (row is null || row.State == BlobState.Deleting)
+            return BlobConfirmation.Unavailable; // never inserts
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE storage.blobs SET "State" = 'Present', "StoredAt" = COALESCE("StoredAt", {when}), "OrphanedAt" = NULL WHERE "Hash" = {key}
+            """, ct);
+        return BlobConfirmation.Confirmed;
+    }
+
+    public async Task AddReferenceAsync(BlobHash hash, CancellationToken ct)
+    {
+        var key = hash.Value;
+        var changed = await db.Database.ExecuteSqlAsync(
+            $"UPDATE storage.blobs SET \"RefCount\" = \"RefCount\" + 1, \"OrphanedAt\" = NULL WHERE \"Hash\" = {key}", ct);
+        if (changed == 0) throw new InvalidOperationException($"Blob {key} has no row: reserve and confirm it before referencing it.");
+    }
+
+    public async Task RemoveReferenceAsync(BlobHash hash, CancellationToken ct)
+    {
+        var key = hash.Value;
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE storage.blobs SET \"RefCount\" = GREATEST(\"RefCount\" - 1, 0) WHERE \"Hash\" = {key}", ct);
+    }
+}
+
+internal sealed class UsageCounterStore(StorageDbContext db, IStorageLockHook hook) : IUsageCounterStore
+{
+    public async Task<UsageSnapshot> GetAsync(UsageScope scope, CancellationToken ct)
+    {
+        var type = scope.Type;
+        var id = scope.Id;
+        var r = await db.UsageCounters.AsNoTracking().FirstOrDefaultAsync(c => c.ScopeType == type && c.ScopeId == id, ct);
+        return new UsageSnapshot(scope, r?.UsedBytes ?? 0, r?.WarnedThreshold);
+    }
+
+    private Task EnsureRowAsync(UsageScope scope, CancellationToken ct)
+    {
+        var type = scope.Type.ToString();
+        var id = scope.Id;
+        return db.Database.ExecuteSqlAsync($"""
+            INSERT INTO storage.usage_counters ("ScopeType", "ScopeId", "UsedBytes") VALUES ({type}, {id}, 0) ON CONFLICT DO NOTHING
+            """, ct);
+    }
+
+    public async Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, CancellationToken ct)
+    {
+        if (delta < 0) return await SubtractAsync(scope, -delta, ct);
+        await EnsureRowAsync(scope, ct);
+        var type = scope.Type.ToString();
+        var id = scope.Id;
+        // One atomic conditional UPDATE: a concurrent writer makes this one wait for the row and re-evaluate the condition.
+        var after = await RawSql.QueryAsync(db, """
+            UPDATE storage.usage_counters SET "UsedBytes" = "UsedBytes" + @delta
+            WHERE "ScopeType" = @type AND "ScopeId" = @id AND (@quota::bigint IS NULL OR "UsedBytes" + @delta <= @quota::bigint)
+            RETURNING "UsedBytes"
+            """, r => r.GetInt64(0), ct, ("delta", delta), ("type", type), ("id", id), ("quota", quota));
+        await hook.AfterLockAsync(StorageLockPoints.Counter, $"{type}:{id:D}", ct);
+        if (after.Count == 1)
+            return new UsageChange(scope, false, after[0] - delta, after[0]);
+        var current = (await GetAsync(scope, ct)).UsedBytes;
+        return new UsageChange(scope, true, current, current);
+    }
+
+    public Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct) =>
+        Transactions.AtomicAsync(db, async () =>
+        {
+            await EnsureRowAsync(scope, ct);
+            var type = scope.Type.ToString();
+            var id = scope.Id;
+            var before = await db.Database.SqlQuery<long>($"""
+                SELECT "UsedBytes" AS "Value" FROM storage.usage_counters WHERE "ScopeType" = {type} AND "ScopeId" = {id} FOR UPDATE
+                """).SingleAsync(ct);
+            await hook.AfterLockAsync(StorageLockPoints.Counter, $"{type}:{id:D}", ct);
+            var after = Math.Max(0, before - delta);
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE storage.usage_counters SET "UsedBytes" = {after} WHERE "ScopeType" = {type} AND "ScopeId" = {id}
+                """, ct);
+            return new UsageChange(scope, false, before, after);
+        }, ct);
+
+    public async Task<bool> SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct)
+    {
+        await EnsureRowAsync(scope, ct);
+        var type = scope.Type.ToString();
+        var id = scope.Id;
+        var changed = await db.Database.ExecuteSqlAsync($"""
+            UPDATE storage.usage_counters SET "WarnedThreshold" = {threshold} WHERE "ScopeType" = {type} AND "ScopeId" = {id} AND "WarnedThreshold" IS DISTINCT FROM {threshold}
+            """, ct);
+        return changed == 1;
+    }
+
+    public Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct) =>
+        Transactions.AtomicAsync(db, async () =>
+        {
+            await EnsureRowAsync(scope, ct);
+            var type = scope.Type.ToString();
+            var id = scope.Id;
+            var previous = await db.Database.SqlQuery<long>($"""
+                SELECT "UsedBytes" AS "Value" FROM storage.usage_counters WHERE "ScopeType" = {type} AND "ScopeId" = {id} FOR UPDATE
+                """).SingleAsync(ct);
+            await hook.AfterLockAsync(StorageLockPoints.Counter, $"{type}:{id:D}", ct);
+            var actual = scope.Type == QuotaScope.Space
+                ? await db.Database.SqlQuery<long>($"""
+                    SELECT COALESCE(SUM(v."Size"), 0)::bigint AS "Value" FROM storage.file_versions v
+                    JOIN storage.nodes n ON n."Id" = v."NodeId" WHERE n."SpaceId" = {id}
+                    """).SingleAsync(ct)
+                : await db.Database.SqlQuery<long>($"""
+                    SELECT COALESCE(SUM(v."Size"), 0)::bigint AS "Value" FROM storage.file_versions v WHERE v."UploadedByUserId" = {id}
+                    """).SingleAsync(ct);
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE storage.usage_counters SET "UsedBytes" = {actual} WHERE "ScopeType" = {type} AND "ScopeId" = {id}
+                """, ct);
+            return actual - previous;
+        }, ct);
+}

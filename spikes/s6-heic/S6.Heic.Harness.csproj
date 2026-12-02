@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Spike S6 (issue 0065): thumbnail prototype per library. Not part of DeviceCloud.slnx nor of the CI. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>S6.Heic.Harness</RootNamespace>
+    <AssemblyName>s6-heic-harness</AssemblyName>
+    <!-- Q16 keeps 16 bits per channel (10-bit HEIC). Q8 was measured once (see the research doc) and removed from the CPM. -->
+    <MagickFlavor Condition="'$(MagickFlavor)' == ''">Q16</MagickFlavor>
+    <!-- The spike measures the libraries, not the repository style rules. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" />
+    <!-- Default: the approved package (needs libfontconfig1 at runtime). -p:SkiaNative=NoDependencies: the variant without it. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Condition="'$(SkiaNative)' != 'NoDependencies'" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Condition="'$(SkiaNative)' == 'NoDependencies'" />
+    <PackageReference Include="Magick.NET-Q16-AnyCPU" Condition="'$(MagickFlavor)' == 'Q16'" />
+  </ItemGroup>
+</Project>

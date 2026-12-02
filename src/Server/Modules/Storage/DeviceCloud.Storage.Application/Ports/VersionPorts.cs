@@ -20,11 +20,12 @@ public interface IFileVersionRepository
     Task DeleteAsync(FileVersionId id, CancellationToken ct);
 
     /// <summary>
-    /// How many non-current Versions <paramref name="policy"/> would purge (<see cref="RetentionEvaluator"/>) among the active Files of the subtree
-    /// whose policy comes from outside it, that is, with no override on the File's path inside the subtree (the override of the root included).
-    /// It is what a move to a stricter place or a stricter policy puts at risk (section 2.5), and does not change anything.
+    /// How many non-current Versions <paramref name="policy"/> would purge (the rule of <see cref="RetentionEvaluator"/>, computed in SQL) among
+    /// the active Files of the subtree of <paramref name="subtreeRoot"/> that inherit their policy from outside it: those with no override on their
+    /// path below the root. An override on the root itself does not exclude anything (the caller decides what to do with it). Files in the trash are
+    /// not counted. It does not change anything; a move to a stricter place (0053) and a stricter override (0059) use it (section 2.5).
     /// </summary>
-    Task<long> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct);
+    Task<int> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct);
 }
 
 public interface INodeVersioningOverrideRepository

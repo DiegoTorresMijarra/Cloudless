@@ -22,6 +22,34 @@ internal sealed class FakeVersions : IFileVersionRepository, INodeVersioningOver
     public List<string> Log { get; set; } = [];
 
     public Task<int> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>The policy of a File with no override (the one of its Space).</summary>
+    public VersioningPolicy SpacePolicy { get; set; } = VersioningPolicy.Default;
+
+    /// <summary>Which Files the hint of <see cref="ListRetentionCandidatesAsync"/> considers active (all by default); the real query reads the state in SQL.</summary>
+    public Func<NodeId, bool> FileIsActive { get; set; } = _ => true;
+
+    /// <summary>Runs in <see cref="TryDeleteAsync"/> before the row is looked up: a test uses it to delete the row first, as a concurrent purge would.</summary>
+    public Action<FileVersionId>? BeforeTryDelete { get; set; }
+
+    public Task<bool> TryDeleteAsync(FileVersionId id, CancellationToken ct)
+    {
+        BeforeTryDelete?.Invoke(id);
+        var removed = All.RemoveAll(v => v.Id == id) > 0;
+        if (removed) Log.Add("version:delete");
+        return Task.FromResult(removed);
+    }
+
+    /// <summary>The same rule as the SQL: <see cref="RetentionEvaluator"/> over the active Files, ordered by File (and Version).</summary>
+    public Task<IReadOnlyList<RetentionCandidate>> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, NodeId? afterFile, CancellationToken ct)
+    {
+        var candidates = All.GroupBy(v => v.NodeId).Where(g => FileIsActive(g.Key)).OrderBy(g => g.Key.Value)
+            .Where(g => afterFile is not { } after || g.Key.Value.CompareTo(after.Value) > 0)
+            .SelectMany(g => RetentionEvaluator.Purgeable(g.ToList(), FindNearestAsync(g.Key, ct).Result ?? SpacePolicy, now)
+                .OrderBy(v => v.Id.Value).Select(v => new RetentionCandidate(g.Key, v.Id)))
+            .Take(batch).ToList();
+        return Task.FromResult<IReadOnlyList<RetentionCandidate>>(candidates);
+    }
     public Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct) => Task.FromResult(All.FirstOrDefault(v => v.Id == id));
     public Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) => Task.FromResult(All.FirstOrDefault(v => v.NodeId == file && v.IsCurrent));
 

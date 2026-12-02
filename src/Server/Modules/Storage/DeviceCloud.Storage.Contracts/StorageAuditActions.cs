@@ -26,6 +26,8 @@ public static class StorageAuditActions
     public const string VersioningOverrideSet = "storage.versioning_override.set";
     public const string VersioningOverrideRemoved = "storage.versioning_override.removed";
     public const string GcBlobMissing = "storage.gc.blob_missing";
+    public const string RetentionApplied = "storage.retention.applied";
+    public const string MaintenanceTriggered = "storage.maintenance.triggered";
 }
 
 /// <summary>Stable error codes of the authorization of Storage (storage.md 5.1).</summary>

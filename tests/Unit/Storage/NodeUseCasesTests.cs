@@ -173,6 +173,8 @@ internal sealed class NoVersions : IFileVersionRepository, INodeVersioningOverri
     public Task AddAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();
     public Task UpdateAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();
     public Task DeleteAsync(FileVersionId id, CancellationToken ct) => throw new NotSupportedException();
+    public Task<bool> TryDeleteAsync(FileVersionId id, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<RetentionCandidate>> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, NodeId? afterFile, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>The override of the Node itself, if the test gives it one.</summary>
     public Func<NodeId, NodeVersioningOverride?>? Own { get; set; }
     Task<NodeVersioningOverride?> INodeVersioningOverrideRepository.GetAsync(NodeId node, CancellationToken ct) => Task.FromResult(Own?.Invoke(node));

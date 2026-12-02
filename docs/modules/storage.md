@@ -202,6 +202,7 @@ UsageCounter(…, ReservedBytes)
 public interface ISpaceRepository
 {
     Task<Space?> GetAsync(SpaceId id, CancellationToken ct);
+    Task<Space?> GetForUpdateAsync(SpaceId id, CancellationToken ct);   // FOR NO KEY UPDATE, valores frescos; dentro de una transacción (0059)
     Task<Space?> FindPersonalAsync(UserId owner, CancellationToken ct);
     Task<bool> NameExistsAsync(NormalizedName name, CancellationToken ct);
     Task<IReadOnlyList<Space>> ListAsync(SpaceQuery query, CancellationToken ct);   // por dueño, estado, OwnerInactive
@@ -260,6 +261,7 @@ public interface INodeVersioningOverrideRepository
 {
     Task<NodeVersioningOverride?> GetAsync(NodeId node, CancellationToken ct);
     Task<VersioningPolicy?> FindNearestAsync(NodeId node, CancellationToken ct);   // ancestro más cercano con override
+    Task<NodeVersioningOverride?> FindNearestOverrideAsync(NodeId node, CancellationToken ct);   // idem, con el Nodo de origen (0059)
     Task SetAsync(NodeVersioningOverride value, CancellationToken ct);
     Task RemoveAsync(NodeId node, CancellationToken ct);
 }
@@ -848,7 +850,7 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 | `PATCH /api/spaces/{id}` | `{name?, trashDays?}` | `204` | `400 invalid_name`, `400 invalid_trash_days`, `403`, `404`, `409 space_name_taken`, `409 space_deleting` |
 | `PUT /api/spaces/{id}/quota` | `{quotaBytes}` (null = sin límite) | `204` | `400 invalid_quota`, `403 space_not_manageable`, `404` |
 | `PUT /api/spaces/{id}/owner` | `{ownerUserId}` | `204` | `403 space_not_manageable`, `403 cannot_take_ownership`, `403 owner_change_requires_superadmin`, `403 user_not_manageable` (E3, 0082; para un admin, antes que los `404`/`409` del destino), `404 owner_not_found`, `409 owner_not_active`, `409 personal_space_owner_fixed`, `409 space_owner_changed` |
-| `PUT /api/spaces/{id}/versioning` | `{enabled, maxVersions?, maxAgeDays?, confirm?}` | `204` | `400 invalid_policy`, `403`, `409 confirmation_required` (`affectedVersions`), `409 concurrent_update` |
+| `PUT /api/spaces/{id}/versioning` | `{enabled, maxVersions?, maxAgeDays?, confirm?}` | `204` | `400 invalid_policy`, `403`, `404 space_not_found`, `409 space_deleting`, `409 confirmation_required` (`affectedVersions`), `409 concurrent_update` |
 | `DELETE /api/spaces/{id}` | `{confirmName}` | `202` | `400 confirmation_mismatch`, `403 space_not_manageable`, `404`, `409 personal_space_in_use`, `409 space_deleting`, `409 space_owner_changed` (E3, 0081) |
 | `GET /api/spaces/{id}/trash` | `?cursor=&limit=` | `200 {items: [{nodeId, name, kind, originalPath, trashedAt, trashedBy, expiresAt, sizeBytes}], nextCursor}` | `403`, `404 space_not_found` |
 | `POST /api/spaces/{id}/trash/empty` | `{confirm: true}` | `200 {purgedRoots}` | `403`, `409 confirmation_required` |
@@ -865,7 +867,7 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
-| `GET /api/nodes/{id}` | - | `200 {id, spaceId, parentId, kind, name, deviceId?, state, path: [{id, name}], current?: {versionId, size, sourceMTime, uploadedAt}, effectiveVersioning}` | `403 node_action_denied`, `404 node_not_found` |
+| `GET /api/nodes/{id}` | - | `200 {id, spaceId, parentId, kind, name, deviceId?, state, path: [{id, name}], current?: {versionId, size, sourceMTime, uploadedAt}, effectiveVersioning, inheritedFromNodeId?}` | `403 node_action_denied`, `404 node_not_found` |
 | `GET /api/nodes/{id}/children` | `?cursor=&limit=` | `200 {items: [NodeListItem], nextCursor}` | `400 not_a_folder`, `403`, `404` |
 | `POST /api/nodes/{id}/folders` | `{name}` | `201 Node` | `400 invalid_name`, `400 parent_not_folder`, `400 max_depth_exceeded`, `403`, `404`, `409 name_conflict`, `409 node_in_trash` |
 | `PATCH /api/nodes/{id}` | `{name?, parentId?, confirm?}` | `204` | `400 invalid_name`, `400 invalid_move`, `400 parent_not_folder`, `400 device_root_nesting`, `400 max_depth_exceeded`, `403`, `404`, `409 name_conflict`, `409 cross_space_move_not_supported`, `409 root_node_immutable`, `409 node_in_trash`, `409 confirmation_required` (`affectedVersions`), `409 concurrent_update` |
@@ -876,8 +878,8 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 | `POST /api/nodes/{id}/versions/{versionId}/restore` | - | `201 {versionId}` | `403`, `404 version_not_found`, `409 version_already_current`, `409 node_in_trash`, `507 quota_exceeded` |
 | `DELETE /api/nodes/{id}/versions/{versionId}` | `{confirm: true}` | `204` | `403`, `404 version_not_found`, `409 cannot_delete_current_version`, `409 confirmation_required` |
 | `GET /api/nodes/{id}/versioning` | - | `200 {override?, effective, inheritedFromNodeId?}` | `400 not_a_folder`, `403`, `404` |
-| `PUT /api/nodes/{id}/versioning` | `{enabled, maxVersions?, maxAgeDays?, confirm?}` | `204` | `400 invalid_policy`, `400 not_a_folder`, `403`, `409 confirmation_required` |
-| `DELETE /api/nodes/{id}/versioning` | `{confirm?}` | `204` | `403`, `404`, `409 confirmation_required` |
+| `PUT /api/nodes/{id}/versioning` | `{enabled, maxVersions?, maxAgeDays?, confirm?}` | `204` | `400 invalid_policy`, `400 not_a_folder`, `403`, `404`, `409 node_in_trash`, `409 space_deleting`, `409 confirmation_required` |
+| `DELETE /api/nodes/{id}/versioning` | `{confirm?}` o `?confirm=` | `204` | `400 not_a_folder`, `403`, `404`, `409 node_in_trash`, `409 space_deleting`, `409 confirmation_required` |
 | `POST /api/trash/{nodeId}/restore` | `{newName?}` | `204` | `400 invalid_name`, `403`, `404`, `409 not_in_trash`, `409 not_a_trash_root`, `409 parent_in_trash`, `409 name_conflict`, `409 purge_in_progress`, `409 device_root_conflict` |
 | `DELETE /api/trash/{nodeId}` | `{confirm: true}` | `204` | `403`, `404`, `409 not_in_trash`, `409 not_a_trash_root`, `409 confirmation_required` |
 
@@ -887,9 +889,16 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 
 **Decisiones locales de 0052 sobre §9.2 y §3.3:**
 - El cursor de `GET /api/nodes/{id}/children` es el `NormalizedName` del último elemento codificado en base64url. No lleva `Id`: los nombres son únicos entre los hijos activos, así que el orden es total. `limit` se recorta a `ListPageMaxSize` (por defecto, ese máximo); `limit < 1` es `400 invalid_limit` y un cursor ilegible `400 invalid_cursor`.
-- `GET /api/nodes/{id}` devuelve además `createdAt` y `updatedAt`. `effectiveVersioning` es la política del override más cercano o, si no hay, la del Espacio (`{enabled, maxVersions, maxAgeDays}`); `inheritedFromNodeId` llega con 0059. `path` va de la raíz del Espacio al propio Nodo.
+- `GET /api/nodes/{id}` devuelve además `createdAt` y `updatedAt`. `effectiveVersioning` es la política del override más cercano o, si no hay, la del Espacio (`{enabled, maxVersions, maxAgeDays}`); `inheritedFromNodeId` (0059) es el Nodo del que sale esa política (`null`: la del Espacio). `path` va de la raíz del Espacio al propio Nodo.
 - `node_not_found` se comprueba antes de autorizar (hasta E5/Q90, que lo unifica con el `403`). En 0052 `NodeCreated` y `storage.node.created` solo se emiten al crear carpetas (cada segmento nuevo de `EnsureFolderPathAsync` incluido); 0055 decide para los `File`; la auditoría lleva `spaceId`, `parentId`, `name` y `kind`.
 - `IStorageIngestion` (en `Storage.Contracts`, que ahora referencia `Identity.Contracts` por `CurrentPrincipal`) expone `EnsureFolderPathAsync` desde 0052 (el resto, desde 0055, más abajo). `FolderResult` es `Ok(FolderNodeId) | NameConflict | NodeInTrash | Denied | Busy | Invalid(Code)`. La ruta se separa por `/` ignorando segmentos vacíos; `Invalid` cubre base inexistente (`node_not_found`), base que es un `File` (`parent_not_folder`), nombres no válidos (`invalid_name`) y `max_depth_exceeded`. Pide `write` sobre el padre de cada segmento que crea (justo antes de crearlo; los existentes no se comprueban), de modo que un `deny` de E3 en una carpeta intermedia se respeta; la denegación es `Denied` y se audita. Una base que no está activa es `NodeInTrash`, también con ruta vacía.
+
+**Decisiones locales de 0059 (política de versionado, `VersioningPolicies`):**
+- `PUT /api/spaces/{id}/versioning` (`admin` sobre el Nodo raíz) y `GET|PUT|DELETE /api/nodes/{id}/versioning` (Carpetas y `DeviceRoot`) viven en un caso de uso propio (`DeviceCloud.Storage.Application.Versions.VersioningPolicies`). Orden de comprobaciones: el Nodo existe, permiso, `not_a_folder`, `invalid_policy`. Falta de `enabled` en el cuerpo: `400 invalid_policy`, decidido en el caso de uso con ese mismo orden (el endpoint pasa `bool?`).
+- Endurecer (`PolicyChange.IsStricter`) sin `confirm` responde `409 confirmation_required` con `affectedVersions` = `CountRetentionCandidatesAsync` con la política **nueva**, igual que en 0053; a diferencia de 0053, **siempre** se pide confirmación al endurecer, aunque el recuento sea 0. Un override en el Nodo raíz protege al Espacio (recuento 0). Poner una política nunca purga: la purga es de la pasada de retención (0060).
+- El override sustituye la política entera. Repetir la política vigente no escribe ni audita. Quitar un override que no existe es idempotente (`204`, sin auditoría). Al quitarlo se compara con la política heredada del padre (o la del Espacio). `DELETE` toma `confirm` de un cuerpo opcional o de `?confirm=`.
+- Bloqueo según §6.4: `LockTreeAsync` del Espacio, luego la fila del Espacio y los Nodos. La fila del Espacio se **relee con `ISpaceRepository.GetForUpdateAsync`** (`FOR NO KEY UPDATE`, valores frescos aunque el ámbito la hubiera leído antes de la transacción; la copia previa, seguida por EF, estaría rancia) y se escribe con concurrencia optimista (`409 concurrent_update`). Los overrides leen el Espacio sin bloquearlo y rechazan con `409 space_deleting`. Un override sobre una Carpeta en la papelera da `409 node_in_trash`. No se publican eventos (no hay definidos para versionado).
+- Auditoría: `storage.space.versioning_changed`, `storage.versioning_override.set` y `storage.versioning_override.removed` (con la política anterior y la nueva en `details`); una denegación da `403 node_action_denied` y `storage.access.denied`.
 
 **Decisiones locales de 0055 sobre §6.5 y §3.3:**
 - `IStorageIngestion` expone ya `IsBlobAvailableAsync`, `StoreBlobAsync`, `EnsureFolderPathAsync`, `CommitVersionAsync` y `GetCurrentHashAsync`. `BlobStoreResult` es `Stored | AlreadyPresent | Unavailable | Busy | HashMismatch`. `CommitVersionResult` es `Created(VersionId, NodeId, IsCurrent) | Unchanged | Superseded | BlobUnavailable | NameConflict | NodeInTrash | Denied | Busy | Invalid(Code)`; `QuotaExceeded` llega con 0056 y `QuotaWarning` **no se añade** (el aviso viaja solo por el evento `QuotaThresholdReached`; ver §9.2) (el cálculo del delta neto de §2.6 ya está y deja el punto de extensión de la comprobación de cuota entre el delta y la escritura de los contadores). `Invalid` cubre `invalid_hash`, `invalid_size`, `invalid_name`, `node_not_found`, `parent_not_folder` y `size_mismatch` (el tamaño declarado no es el del Blob).

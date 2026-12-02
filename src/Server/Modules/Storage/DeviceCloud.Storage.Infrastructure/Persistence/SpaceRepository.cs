@@ -25,6 +25,15 @@ internal sealed class SpaceRepository(StorageDbContext db) : ISpaceRepository
     public async Task<Space?> GetAsync(SpaceId id, CancellationToken ct) =>
         Remember(await db.Spaces.FirstOrDefaultAsync(s => s.Id == id.Value, ct))?.ToDomain();
 
+    public async Task<Space?> GetForUpdateAsync(SpaceId id, CancellationToken ct)
+    {
+        var value = id.Value;
+        if (db.Spaces.Local.FirstOrDefault(r => r.Id == value) is { } stale)
+            db.Entry(stale).State = EntityState.Detached; // the copy read before the lock may be old: the row is read again, with its current xmin
+        var rows = await db.Spaces.FromSql($"SELECT s.*, s.xmin FROM storage.spaces s WHERE s.\"Id\" = {value} FOR NO KEY UPDATE").ToListAsync(ct);
+        return Remember(rows.SingleOrDefault())?.ToDomain();
+    }
+
     public async Task<Space?> FindPersonalAsync(UserId owner, CancellationToken ct) =>
         Remember(await db.Spaces.FirstOrDefaultAsync(s => s.OwnerUserId == owner.Value && s.Kind == SpaceKind.Personal, ct))?.ToDomain();
 

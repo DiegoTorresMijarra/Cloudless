@@ -18,11 +18,12 @@ public sealed record CurrentVersionDto(Guid VersionId, long Size, DateTimeOffset
 
 /// <summary>A Node with its path (storage.md 9.2). <c>Current</c> only for a <c>File</c> with a current Version.</summary>
 public sealed record NodeResponse(Guid Id, Guid SpaceId, Guid? ParentId, string Kind, string Name, Guid? DeviceId, string State,
-    IReadOnlyList<PathItemDto> Path, CurrentVersionDto? Current, VersioningDto EffectiveVersioning, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+    IReadOnlyList<PathItemDto> Path, CurrentVersionDto? Current, VersioningDto EffectiveVersioning, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+    Guid? InheritedFromNodeId = null)
 {
     public static NodeResponse From(NodeView v) => new(v.Id, v.SpaceId, v.ParentId, v.Kind, v.Name, v.DeviceId, v.State,
         v.Path.Select(p => new PathItemDto(p.Id, p.Name)).ToList(), CurrentOf(v.Current),
-        new VersioningDto(v.EffectiveVersioning.Enabled, v.EffectiveVersioning.MaxVersions, v.EffectiveVersioning.MaxAgeDays), v.CreatedAt, v.UpdatedAt);
+        new VersioningDto(v.EffectiveVersioning.Enabled, v.EffectiveVersioning.MaxVersions, v.EffectiveVersioning.MaxAgeDays), v.CreatedAt, v.UpdatedAt, v.InheritedFromNodeId);
 
     internal static CurrentVersionDto? CurrentOf(CurrentVersionView? c) => c is null ? null : new CurrentVersionDto(c.VersionId, c.Size, c.SourceMTime, c.UploadedAt);
 }
@@ -62,7 +63,7 @@ public static class NodeEndpoints
                 return Results.NoContent();
             })).RequireCurrentPrincipal();
 
-        return routes;
+        return routes.MapVersioningEndpoints();
     }
 
     private static string? Source(HttpContext http) => http.Connection.RemoteIpAddress?.ToString();

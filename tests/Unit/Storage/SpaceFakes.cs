@@ -19,6 +19,8 @@ internal sealed class FakeSpaceRepository : ISpaceRepository
     /// <summary>Returns an exception to make <see cref="UpdateAsync"/> fail for that Space (before counting the write).</summary>
     public Func<Space, Exception?>? UpdateFault { get; set; }
 
+    public Task<Space?> GetForUpdateAsync(SpaceId id, CancellationToken ct) => GetAsync(id, ct);
+
     public Task<Space?> GetAsync(SpaceId id, CancellationToken ct)
     {
         OnGet?.Invoke(id);

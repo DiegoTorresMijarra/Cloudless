@@ -34,7 +34,7 @@ public static class StorageHostExtensions
         if (applyMigrations)
             builder.Services.AddHostedService<StorageMigrationHostedService>();
         // After the migrations (registration order). Repairs the personal Spaces whose UserCreated event was lost (issue 0051).
-        builder.Services.AddHostedService<PersonalSpaceReconciliationHostedService>();
+        builder.Services.AddHostedService<IdentityReconciliationHostedService>();
         return builder;
     }
 
@@ -49,23 +49,38 @@ public static class StorageHostExtensions
 }
 
 /// <summary>
-/// Creates the missing personal Spaces at start (issue 0051; periodic scheduling is issue 0060). A failure is logged and never aborts
-/// the start, because the next start or a later <c>UserCreated</c> repairs it.
+/// Reconciles Storage with Identity at start (periodic scheduling is issue 0060): creates the missing personal Spaces (issue 0051) and
+/// corrects the owner-inactive marks (issue 0067). Each reconciliation has its own <c>try</c>: a failure is logged and neither aborts the
+/// start nor skips the other, because the next start or a later event repairs it.
 /// </summary>
-internal sealed class PersonalSpaceReconciliationHostedService(IServiceScopeFactory scopes, ILogger<PersonalSpaceReconciliationHostedService> logger) : IHostedService
+internal sealed class IdentityReconciliationHostedService(IServiceScopeFactory scopes, ILogger<IdentityReconciliationHostedService> logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await RunAsync("personal Spaces", async (sp, ct) =>
+        {
+            var created = await sp.GetRequiredService<PersonalSpaces>().ReconcileAsync(ct);
+            if (created > 0)
+                logger.LogInformation("Reconciliation created {Count} missing personal Spaces.", created);
+        }, cancellationToken);
+        await RunAsync("owner-inactive marks", async (sp, ct) =>
+        {
+            var marks = await sp.GetRequiredService<OwnerInactivity>().ReconcileAsync(ct);
+            if (marks > 0)
+                logger.LogInformation("Reconciliation corrected {Count} owner-inactive marks.", marks);
+        }, cancellationToken);
+    }
+
+    private async Task RunAsync(string what, Func<IServiceProvider, CancellationToken, Task> reconcile, CancellationToken cancellationToken)
     {
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            var created = await scope.ServiceProvider.GetRequiredService<PersonalSpaces>().ReconcileAsync(cancellationToken);
-            if (created > 0)
-                logger.LogInformation("Reconciliation created {Count} missing personal Spaces.", created);
+            await reconcile(scope.ServiceProvider, cancellationToken);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            logger.LogWarning(e, "The reconciliation of personal Spaces failed; it will run again at the next start.");
+            logger.LogWarning(e, "The reconciliation of {What} failed; it will run again at the next start.", what);
         }
     }
 

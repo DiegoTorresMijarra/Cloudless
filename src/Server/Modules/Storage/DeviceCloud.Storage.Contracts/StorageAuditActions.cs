@@ -12,6 +12,7 @@ public static class StorageAuditActions
     public const string PersonalSpaceCreated = "storage.personal_space.created";
     public const string SpaceOwnerInactive = "storage.space.owner_inactive";
     public const string NodeCreated = "storage.node.created";
+    public const string DeviceRootCreated = "storage.device_root.created";
 }
 
 /// <summary>Stable error codes of the authorization of Storage (storage.md 5.1).</summary>

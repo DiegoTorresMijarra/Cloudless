@@ -46,6 +46,10 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeUseCases>();
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageIngestion, DeviceCloud.Storage.Application.Nodes.StorageIngestion>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, DeviceCloud.Storage.Application.Spaces.UserCreatedHandler>();
+        services.AddScoped<DeviceCloud.Storage.Application.Ports.IDeviceRootRepository, DeviceRootRepository>();
+        services.AddScoped<DeviceCloud.Storage.Application.Devices.DeviceRoots>();
+        services.AddScoped<DeviceCloud.Storage.Contracts.IDeviceRootProvisioning, DeviceCloud.Storage.Application.Devices.DeviceRootProvisioning>();
+        services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.DeviceLinked>, DeviceCloud.Storage.Application.Devices.DeviceLinkedHandler>();
         services.AddScoped<DeviceCloud.Storage.Application.Spaces.OwnerInactivity>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserDeactivated>, DeviceCloud.Storage.Application.Spaces.UserDeactivatedHandler>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserReactivated>, DeviceCloud.Storage.Application.Spaces.UserReactivatedHandler>();

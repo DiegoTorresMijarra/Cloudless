@@ -54,6 +54,19 @@ internal sealed class FileVersionRepository(StorageDbContext db) : IFileVersionR
 
     public async Task DeleteAsync(FileVersionId id, CancellationToken ct) =>
         await db.FileVersions.Where(v => v.Id == id.Value).ExecuteDeleteAsync(ct);
+
+    public async Task<long> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct)
+    {
+        var root = subtreeRoot.Value;
+        var inheriting = db.Nodes.AsNoTracking()
+            .Where(n => n.Kind == NodeKind.File && n.State == NodeState.Active
+                && db.NodeClosure.Any(c => c.AncestorId == root && c.DescendantId == n.Id)
+                && !db.VersioningOverrides.Any(o => db.NodeClosure.Any(a => a.AncestorId == root && a.DescendantId == o.NodeId)
+                    && db.NodeClosure.Any(b => b.AncestorId == o.NodeId && b.DescendantId == n.Id)))
+            .Select(n => n.Id);
+        var rows = await db.FileVersions.AsNoTracking().Where(v => inheriting.Contains(v.NodeId)).ToListAsync(ct);
+        return rows.GroupBy(r => r.NodeId).Sum(g => RetentionEvaluator.Purgeable(g.Select(r => r.ToDomain()).ToList(), policy, now).Count);
+    }
 }
 
 internal sealed class NodeVersioningOverrideRepository(StorageDbContext db) : INodeVersioningOverrideRepository

@@ -54,3 +54,6 @@ public sealed record PurgeResult(SpaceId Space, int NodesDeleted, bool RootDelet
         return list;
     }
 }
+
+/// <summary>Shape of the subtree of a Node, for validating a move: its height (depth of the deepest descendant below it, 0 for a leaf) and whether a <c>DeviceRoot</c> lives below it.</summary>
+public sealed record SubtreeStats(int Height, bool HasDeviceRoot);

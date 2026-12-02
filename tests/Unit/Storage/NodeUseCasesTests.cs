@@ -53,11 +53,43 @@ internal sealed class FakeNodeRepository : INodeRepository
     public Task<Node?> LockParentForInsertAsync(NodeId parentId, CancellationToken ct) => GetAsync(parentId, ct);
 
     public Task<bool> IsInSubtreeAsync(NodeId node, IReadOnlyCollection<NodeId> roots, CancellationToken ct) => throw new NotSupportedException();
-    public Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct) => throw new NotSupportedException();
-    public Task RenameAsync(NodeId id, NodeName name, CancellationToken ct) => throw new NotSupportedException();
-    public Task LockTreeAsync(SpaceId space, CancellationToken ct) => throw new NotSupportedException();
-    public Task<Node?> LockForUpdateAsync(NodeId id, CancellationToken ct) => throw new NotSupportedException();
-    public Task LockSubtreeForUpdateAsync(NodeId root, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<SubtreeStats> GetSubtreeStatsAsync(NodeId root, CancellationToken ct)
+    {
+        var below = Nodes.Values.Where(n => n.Id != root && GetAncestorsAsync(n.Id, ct).Result.Any(a => a.Node.Id == root)).ToList();
+        var height = below.Count == 0 ? 0 : below.Max(n => GetAncestorsAsync(n.Id, ct).Result.First(a => a.Node.Id == root).Depth);
+        return Task.FromResult(new SubtreeStats(height, below.Any(n => n.Kind == NodeKind.DeviceRoot)));
+    }
+
+    /// <summary>Applied moves and renames, in order, and the locks taken (to assert the protocol).</summary>
+    public List<string> Writes { get; } = [];
+
+    public Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct)
+    {
+        var node = Nodes[id];
+        if (Nodes.Values.Any(n => n.Id != id && n.ParentId == newParentId && n.State == NodeState.Active && n.Name.NormalizedName == name.NormalizedName))
+            throw new StorageDomainException(StorageErrorCodes.NameConflict);
+        var target = Nodes[newParentId];
+        Nodes[id] = Node.Rehydrate(node.Id, node.SpaceId, target.Id, node.Kind, name, node.DeviceId, node.State, node.TrashedAt, node.TrashedBy, node.TrashRootId,
+            node.PurgeStartedAt, node.CreatedAt, node.UpdatedAt);
+        Writes.Add($"move {node.Name.Value}->{target.Name.Value}/{name.Value}");
+        return Task.CompletedTask;
+    }
+
+    public Task RenameAsync(NodeId id, NodeName name, CancellationToken ct)
+    {
+        var node = Nodes[id];
+        if (Nodes.Values.Any(n => n.Id != id && n.ParentId == node.ParentId && n.State == NodeState.Active && n.Name.NormalizedName == name.NormalizedName))
+            throw new StorageDomainException(StorageErrorCodes.NameConflict);
+        Nodes[id] = Node.Rehydrate(node.Id, node.SpaceId, node.ParentId, node.Kind, name, node.DeviceId, node.State, node.TrashedAt, node.TrashedBy, node.TrashRootId,
+            node.PurgeStartedAt, node.CreatedAt, node.UpdatedAt);
+        Writes.Add($"rename {node.Name.Value}->{name.Value}");
+        return Task.CompletedTask;
+    }
+
+    public Task LockTreeAsync(SpaceId space, CancellationToken ct) => Task.CompletedTask;
+    public Task<Node?> LockForUpdateAsync(NodeId id, CancellationToken ct) => GetAsync(id, ct);
+    public Task LockSubtreeForUpdateAsync(NodeId root, CancellationToken ct) => Task.CompletedTask;
     public Task<IReadOnlyList<Node>> LockNodesInOrderAsync(IReadOnlyList<NodeLockRequest> requests, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> TrashSubtreeAsync(NodeId root, PrincipalRef by, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> RestoreSubtreeAsync(NodeId trashRoot, NodeId parentId, NodeName name, CancellationToken ct) => throw new NotSupportedException();
@@ -71,7 +103,18 @@ internal sealed class FakeNodeRepository : INodeRepository
 internal sealed class NoVersions : IFileVersionRepository, INodeVersioningOverrideRepository
 {
     public Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) => Task.FromResult<FileVersion?>(null);
-    public Task<VersioningPolicy?> FindNearestAsync(NodeId node, CancellationToken ct) => Task.FromResult<VersioningPolicy?>(null);
+
+    /// <summary>What <see cref="CountRetentionCandidatesAsync"/> answers, and the policy it was asked about.</summary>
+    public long Candidates { get; set; }
+    public VersioningPolicy? CountedWith { get; private set; }
+
+    public Task<long> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct)
+    {
+        CountedWith = policy;
+        return Task.FromResult(Candidates);
+    }
+    public Func<NodeId, VersioningPolicy?>? Nearest { get; set; }
+    public Task<VersioningPolicy?> FindNearestAsync(NodeId node, CancellationToken ct) => Task.FromResult(Nearest?.Invoke(node));
     Task<FileVersion?> IFileVersionRepository.GetAsync(FileVersionId id, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct) => throw new NotSupportedException();
     public Task AddAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();

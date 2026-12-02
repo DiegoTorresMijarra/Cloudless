@@ -23,6 +23,9 @@ public static class NodeErrorCodes
 public sealed class NodeException(string code, string? message = null) : Exception(message ?? code)
 {
     public string Code { get; } = code;
+
+    /// <summary>Extra fields of the Problem Details answer (for example <c>affectedVersions</c> of <c>confirmation_required</c>).</summary>
+    public IReadOnlyDictionary<string, object?>? Extensions { get; init; }
 }
 
 public sealed record PathItem(Guid Id, string Name);

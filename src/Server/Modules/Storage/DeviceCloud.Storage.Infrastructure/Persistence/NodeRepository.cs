@@ -42,6 +42,15 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         return rows.Select(x => new NodeAncestor(x.Node.ToDomain(), x.Depth)).ToList();
     }
 
+    public async Task<SubtreeStats> GetSubtreeStatsAsync(NodeId root, CancellationToken ct)
+    {
+        var id = root.Value;
+        var below = db.NodeClosure.AsNoTracking().Where(c => c.AncestorId == id && c.Depth > 0);
+        var height = await below.Select(c => (int?)c.Depth).MaxAsync(ct) ?? 0;
+        var hasDeviceRoot = await below.Join(db.Nodes.AsNoTracking(), c => c.DescendantId, n => n.Id, (c, n) => n.Kind).AnyAsync(k => k == NodeKind.DeviceRoot, ct);
+        return new SubtreeStats(height, hasDeviceRoot);
+    }
+
     public Task<bool> IsInSubtreeAsync(NodeId node, IReadOnlyCollection<NodeId> roots, CancellationToken ct)
     {
         var ids = roots.Select(r => r.Value).ToArray();

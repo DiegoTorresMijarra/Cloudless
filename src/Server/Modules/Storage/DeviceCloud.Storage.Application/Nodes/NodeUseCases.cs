@@ -20,9 +20,13 @@ public static class NodeErrorCodes
     public const string InvalidLimit = "invalid_limit";
     public const string ConfirmationRequired = "confirmation_required";
     public const string ConcurrentUpdate = "concurrent_update";
+    public const string NotAFile = "not_a_file";
+    public const string VersionNotFound = "version_not_found";
+    public const string RangeNotSatisfiable = "range_not_satisfiable";
+    public const string BlobMissing = "blob_missing";
 }
 
-public sealed class NodeException(string code, string? message = null) : Exception(message ?? code)
+public class NodeException(string code, string? message = null) : Exception(message ?? code)
 {
     public string Code { get; } = code;
 

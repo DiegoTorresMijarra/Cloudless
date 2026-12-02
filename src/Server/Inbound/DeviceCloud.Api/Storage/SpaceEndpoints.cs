@@ -41,8 +41,8 @@ internal static class StorageProblemResults
     private static int StatusOf(string code) => code switch
     {
         "space_not_manageable" or "user_not_manageable" or "node_action_denied" or "interactive_session_required" => StatusCodes.Status403Forbidden,
-        "space_not_found" or "owner_not_found" => StatusCodes.Status404NotFound,
-        "space_name_taken" or "owner_not_active" or "personal_space_owner_fixed" or "space_deleting" or "concurrent_update" => StatusCodes.Status409Conflict,
+        "space_not_found" or "owner_not_found" or "node_not_found" => StatusCodes.Status404NotFound,
+        "name_conflict" or "node_in_trash" or "space_name_taken" or "owner_not_active" or "personal_space_owner_fixed" or "space_deleting" or "concurrent_update" => StatusCodes.Status409Conflict,
         _ => StatusCodes.Status400BadRequest,
     };
 
@@ -54,6 +54,10 @@ internal static class StorageProblemResults
             return await action();
         }
         catch (SpaceException e)
+        {
+            return From(e.Code);
+        }
+        catch (DeviceCloud.Storage.Application.Nodes.NodeException e)
         {
             return From(e.Code);
         }

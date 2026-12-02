@@ -44,6 +44,7 @@ public static class StorageHostExtensions
         if (app.Services.GetService<IIdentitySettings>() is null || string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString(ConnectionStringName)))
             return app;
         app.MapSpaceEndpoints();
+        app.MapNodeEndpoints();
         return app;
     }
 }

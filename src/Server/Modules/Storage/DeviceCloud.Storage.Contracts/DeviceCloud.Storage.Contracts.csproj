@@ -3,4 +3,8 @@
     <RootNamespace>DeviceCloud.Storage.Contracts</RootNamespace>
     <AssemblyName>DeviceCloud.Storage.Contracts</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- CurrentPrincipal travels in the ingestion facade; Contracts only reference other Contracts. -->
+    <ProjectReference Include="../../Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
+  </ItemGroup>
 </Project>

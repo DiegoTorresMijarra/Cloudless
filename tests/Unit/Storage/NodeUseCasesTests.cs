@@ -18,7 +18,11 @@ internal sealed class FakeNodeRepository : INodeRepository
     public int Inserts { get; private set; }
     public ChildrenQuery? LastQuery { get; private set; }
 
-    public Task<Node?> GetAsync(NodeId id, CancellationToken ct) => Task.FromResult(Nodes.GetValueOrDefault(id));
+    /// <summary>A copy, like the real repository: a use case that mutates what it read and then fails must not change the stored Node.</summary>
+    public Task<Node?> GetAsync(NodeId id, CancellationToken ct) =>
+        Task.FromResult(Nodes.TryGetValue(id, out var n)
+            ? Node.Rehydrate(n.Id, n.SpaceId, n.ParentId, n.Kind, n.Name, n.DeviceId, n.State, n.TrashedAt, n.TrashedBy, n.TrashRootId, n.PurgeStartedAt, n.CreatedAt, n.UpdatedAt)
+            : null);
 
     public Task<Node?> FindActiveChildAsync(NodeId parentId, string normalizedName, CancellationToken ct) =>
         Task.FromResult(Nodes.Values.FirstOrDefault(n => n.ParentId == parentId && n.State == NodeState.Active && n.Name.NormalizedName == normalizedName));

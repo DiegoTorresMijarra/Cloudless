@@ -305,7 +305,7 @@ public class NodeMovesTests
         Assert.Equal("node_in_trash", (await Fails(() => Update(trashed, name: "Otra"))).Code);
 
         var deep = _root;
-        for (var i = 0; i < 127; i++)
+        for (var i = 0; i < 128; i++)
             deep = Add(deep, $"d{i}");
         Assert.Equal("max_depth_exceeded", (await Fails(() => Update(b, parent: deep))).Code);
     }

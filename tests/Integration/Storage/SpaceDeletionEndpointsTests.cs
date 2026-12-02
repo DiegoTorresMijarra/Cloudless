@@ -140,8 +140,31 @@ public sealed class SpaceDeletionEndpointsTests(IdentityDatabaseFixture fixture)
 
         var response = await Delete(w, w.Trips, "Viajes", w.Lucia);
 
-        Assert.True(response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound, response.StatusCode.ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("space_not_manageable", await CodeAsync(response));
         Assert.Equal("active", (await JsonAsync(await SendAsync(w.Host, HttpMethod.Get, $"/api/spaces/{w.Trips}", null, w.Root))).GetProperty("state").GetString());
-        Assert.Contains(await AuditAsync(w.Host), a => a.Action == "storage.access.denied" || a.Outcome == "Denied");
+        Assert.Contains(await AuditAsync(w.Host), a => a is ("storage.access.denied", "Denied"));
+    }
+
+    // Escenario (N4 por HTTP): crear carpeta, mover y mandar a la papelera en un Espacio que se elimina dan 409 space_deleting
+    [Fact]
+    public async Task Creating_a_folder_moving_and_trashing_in_a_Space_being_deleted_answer_409_space_deleting()
+    {
+        var w = await SeedAsync();
+        await using var _ = w.Host;
+        var rootNode = (await JsonAsync(await SendAsync(w.Host, HttpMethod.Get, $"/api/spaces/{w.Trips}", null, w.Root))).GetProperty("rootNodeId").GetGuid();
+        var a = (await JsonAsync(await SendAsync(w.Host, HttpMethod.Post, $"/api/nodes/{rootNode}/folders", new { name = "a" }, w.Root))).GetProperty("id").GetGuid();
+        var b = (await JsonAsync(await SendAsync(w.Host, HttpMethod.Post, $"/api/nodes/{rootNode}/folders", new { name = "b" }, w.Root))).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Accepted, (await Delete(w, w.Trips, "Viajes")).StatusCode);
+
+        var create = await SendAsync(w.Host, HttpMethod.Post, $"/api/nodes/{a}/folders", new { name = "dentro" }, w.Root);
+        var move = await SendAsync(w.Host, HttpMethod.Patch, $"/api/nodes/{a}", new { parentId = b }, w.Root);
+        var trash = await SendAsync(w.Host, HttpMethod.Delete, $"/api/nodes/{a}", null, w.Root);
+
+        foreach (var response in new[] { create, move, trash })
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal("space_deleting", await CodeAsync(response));
+        }
     }
 }

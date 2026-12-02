@@ -118,11 +118,11 @@ public sealed class SpaceDeletionPersistenceTests(StorageDatabaseFixture fixture
         return await action(scope.ServiceProvider);
     }
 
-    private static Task<CommitVersionResult> CommitAsync(Rig rig, Node parent, string name, string text)
+    private static Task<CommitVersionResult> CommitAsync(Rig rig, Node parent, string name, string text, CurrentPrincipal? by = null)
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes(text);
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        var principal = PhoneOf(rig.Tree);
+        var principal = by ?? PhoneOf(rig.Tree);
         return InScopeAsync(rig, async sp =>
         {
             var ingestion = sp.GetRequiredService<IStorageIngestion>();
@@ -306,43 +306,6 @@ public sealed class SpaceDeletionPersistenceTests(StorageDatabaseFixture fixture
         Assert.Equal(0L, await UsageAsync(rig, "Space"));
     }
 
-    // Escenario (N4): un escritor que espera el bloqueo del arbol mientras la baja se confirma ve space_deleting al entrar
-    [Fact]
-    public async Task A_folder_creation_that_waits_for_the_deletion_is_refused_when_it_gets_the_lock()
-    {
-        await using var rig = await NewRigAsync();
-        var parent = await rig.Tree.AddAsync(rig.Tree.Root, "Fotos");
-        var held = Signal();
-        var release = Signal();
-        var blocked = 0;
-        rig.Db.Hook.OnLock = async (point, _, _) =>
-        {
-            // The deletion pauses after it took the advisory lock of the Space (before it flips the state).
-            if (point == StorageLockPoints.Tree && Interlocked.Increment(ref blocked) == 1)
-            {
-                held.TrySetResult();
-                await release.Task;
-            }
-        };
-        var delete = DeleteAsync(rig);
-        await Within(held.Task);
-
-        var writer = rig.Tree.AddAsync(parent, "dentro"); // LockParentForInsert: it needs the gate and the deletion holds the row for update after the pause
-        await Task.Delay(300);
-        release.SetResult();
-        await Within(delete);
-
-        // Whichever order the locks resolved, the new folder never lives in a Space that is Deleting once the state is committed.
-        var outcome = await Within(writer.ContinueWith(t => t));
-        if (outcome.Status != TaskStatus.RanToCompletion)
-            Assert.True(CodeOf(outcome.Exception!) is "space_deleting", outcome.Exception!.ToString());
-        rig.Db.Hook.OnLock = null;
-        var result = await ProcessAsync(rig);
-        Assert.Equal(1, result.SpacesCompleted);
-        Assert.Equal(0L, await NodeCountAsync(rig));
-        Assert.Equal(0L, await ScalarAsync(rig, "SELECT count(*) FROM storage.node_closure"));
-    }
-
     // Escenario (N4): restaurar de la papelera cruzado con la baja del Espacio
     [Fact]
     public async Task A_restore_that_holds_the_Space_gate_finishes_before_the_deletion_and_a_restore_after_it_is_refused()
@@ -440,6 +403,141 @@ public sealed class SpaceDeletionPersistenceTests(StorageDatabaseFixture fixture
     {
         await using var command = new NpgsqlCommand(sql, connection, tx);
         await command.ExecuteNonQueryAsync();
+    }
+
+    private static Task OverrideAsync(Rig rig, Node node) => rig.Db.ScalarAsync<long>($"""
+        WITH inserted AS (
+            INSERT INTO storage.node_versioning_overrides ("NodeId", "VersioningEnabled", "MaxVersions", "MaxAgeDays", "SetAt", "SetByType", "SetById", "SetByUserId")
+            VALUES ('{node.Id.Value}', true, 3, 30, now(), 'User', '{rig.Tree.Owner.Value}', '{rig.Tree.Owner.Value}') RETURNING 1)
+        SELECT count(*) FROM inserted
+        """);
+
+    // Revision 0068 (bloqueante): un Espacio con una politica propia en la raiz no se podia borrar nunca (FK de node_versioning_overrides)
+    [Fact]
+    public async Task A_Space_with_versioning_overrides_on_its_root_and_on_a_subfolder_is_deleted_completely()
+    {
+        await using var rig = await NewRigAsync();
+        var folder = await FolderWithFilesAsync(rig, 2);
+        await OverrideAsync(rig, rig.Tree.Root);
+        await OverrideAsync(rig, folder);
+        await DeleteAsync(rig);
+
+        var result = await ProcessAsync(rig, batchSize: 2);
+
+        Assert.Equal(1, result.SpacesCompleted);
+        Assert.Equal(0, result.FailedSpaces);
+        Assert.Equal(0L, await SpacesAsync(rig));
+        Assert.Equal(0L, await NodeCountAsync(rig));
+        Assert.Equal(0L, await ScalarAsync(rig, "SELECT count(*) FROM storage.node_versioning_overrides"));
+        await AssertUserCounterIsExactAsync(rig, 0);
+    }
+
+    public enum Gated { Tree, ParentForInsert, ForUpdate, NodesInOrder }
+
+    private static Task LockWith(Rig rig, Gated primitive) => InScopeAsync(rig, async sp =>
+    {
+        var nodes = sp.GetRequiredService<INodeRepository>();
+        await sp.GetRequiredService<IStorageUnitOfWork>().ExecuteAsync(async ct =>
+        {
+            switch (primitive)
+            {
+                case Gated.Tree: await nodes.LockTreeAsync(rig.Tree.Space.Id, ct); break;
+                case Gated.ParentForInsert: await nodes.LockParentForInsertAsync(rig.Tree.Root.Id, ct); break;
+                case Gated.ForUpdate: await nodes.LockForUpdateAsync(rig.Tree.Root.Id, ct); break;
+                default: await nodes.LockNodesInOrderAsync([new NodeLockRequest(rig.Tree.Root.Id, NodeLockMode.Update)], ct); break;
+            }
+            return 0;
+        }, CancellationToken.None);
+        return 0;
+    });
+
+    // Revision 0068 (N4): cada primitiva que abre una escritura comprueba por si misma el estado del Espacio
+    [Theory]
+    [InlineData(Gated.Tree)]
+    [InlineData(Gated.ParentForInsert)]
+    [InlineData(Gated.ForUpdate)]
+    [InlineData(Gated.NodesInOrder)]
+    public async Task Each_write_lock_primitive_refuses_a_Space_that_is_Deleting_and_accepts_an_active_one(Gated primitive)
+    {
+        await using var rig = await NewRigAsync();
+        await LockWith(rig, primitive); // control: an active Space is locked without any error
+        await DeleteAsync(rig);
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => LockWith(rig, primitive));
+
+        Assert.Equal("space_deleting", CodeOf(error));
+    }
+
+    // Revision 0068: la baja se confirma mientras el alta espera la fila del Espacio; al entrar, el alta ve space_deleting
+    [Fact]
+    public async Task A_folder_creation_waiting_for_the_Space_row_is_refused_with_space_deleting_when_the_deletion_commits()
+    {
+        await using var rig = await NewRigAsync();
+        var parent = await rig.Tree.AddAsync(rig.Tree.Root, "Fotos");
+        await using var other = new NpgsqlConnection(rig.Db.ConnectionString);
+        await other.OpenAsync();
+        await using var tx = await other.BeginTransactionAsync();
+        await Exec(other, tx, $"SELECT 1 FROM storage.spaces WHERE \"Id\" = '{rig.Tree.Space.Id.Value}' FOR NO KEY UPDATE");
+        await Exec(other, tx, $"UPDATE storage.spaces SET \"State\" = 'Deleting' WHERE \"Id\" = '{rig.Tree.Space.Id.Value}'");
+
+        var writer = rig.Tree.AddAsync(parent, "dentro");
+        await Task.Delay(700);
+        Assert.False(writer.IsCompleted, "the writer must wait for the Space row that the deletion holds");
+        await tx.CommitAsync();
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => Within(writer));
+        Assert.Equal("space_deleting", CodeOf(error));
+        Assert.Equal(0L, await ScalarAsync(rig, "SELECT count(*) FROM storage.nodes WHERE \"Name\" = 'dentro'"));
+    }
+
+    // Revision 0068: el uso de cada autor baja exactamente lo que subio a ese Espacio, y el otro Espacio de un autor no se toca
+    [Fact]
+    public async Task Deleting_a_Space_with_Versions_of_two_authors_discounts_each_one_exactly_and_leaves_their_other_Space_intact()
+    {
+        await using var rig = await NewRigAsync();
+        var second = await new TreeDriver(rig.Db).CreateSpaceAsync("Otro");
+        var folder = await rig.Tree.AddAsync(rig.Tree.Root, "Fotos");
+        var byOwner = PhoneOf(rig.Tree);
+        var bySecond = new CurrentPrincipal(DeviceCloud.Identity.Contracts.PrincipalType.Device, Guid.NewGuid(), second.Owner.Value, GlobalRole.User, null, Guid.NewGuid(), SessionKind.Device);
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, folder, "o1.txt", "owner one", byOwner));
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, folder, "o2.txt", "owner two longer", byOwner));
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, folder, "s1.txt", "second author in the deleted Space", bySecond));
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, second.Root, "s2.txt", "second author elsewhere", bySecond));
+        var elsewhere = System.Text.Encoding.UTF8.GetByteCount("second author elsewhere");
+        Assert.Equal(elsewhere + System.Text.Encoding.UTF8.GetByteCount("second author in the deleted Space"),
+            await ScalarAsync(rig, $"SELECT \"UsedBytes\" FROM storage.usage_counters WHERE \"ScopeType\" = 'User' AND \"ScopeId\" = '{second.Owner.Value}'"));
+        await DeleteAsync(rig);
+
+        var result = await ProcessAsync(rig, batchSize: 2);
+
+        Assert.Equal(1, result.SpacesCompleted);
+        await InScopeAsync(rig, async sp =>
+        {
+            var counters = sp.GetRequiredService<IUsageCounterStore>();
+            Assert.Equal(0L, await counters.RecomputeAsync(UsageScope.ForUser(rig.Tree.Owner), CancellationToken.None));
+            Assert.Equal(0L, await counters.RecomputeAsync(UsageScope.ForUser(second.Owner), CancellationToken.None));
+            Assert.Equal(0L, await counters.RecomputeAsync(UsageScope.ForSpace(second.Space.Id), CancellationToken.None));
+            return 0;
+        });
+        Assert.Equal(0L, await ScalarAsync(rig, $"SELECT coalesce(sum(\"UsedBytes\"), 0)::bigint FROM storage.usage_counters WHERE \"ScopeType\" = 'User' AND \"ScopeId\" = '{rig.Tree.Owner.Value}'"));
+        Assert.Equal(elsewhere, await ScalarAsync(rig, $"SELECT \"UsedBytes\" FROM storage.usage_counters WHERE \"ScopeType\" = 'User' AND \"ScopeId\" = '{second.Owner.Value}'"));
+        Assert.Equal(elsewhere, await ScalarAsync(rig, $"SELECT \"UsedBytes\" FROM storage.usage_counters WHERE \"ScopeType\" = 'Space' AND \"ScopeId\" = '{second.Space.Id.Value}'"));
+        Assert.Equal(1L, await VersionsAsync(rig));
+    }
+
+    // Revision 0068: recalcular el contador de un Espacio que ya no existe no lo vuelve a crear
+    [Fact]
+    public async Task Recomputing_the_counter_of_a_Space_that_no_longer_exists_does_not_recreate_it()
+    {
+        await using var rig = await NewRigAsync();
+        await FolderWithFilesAsync(rig, 1);
+        await DeleteAsync(rig);
+        Assert.Equal(1, (await ProcessAsync(rig)).SpacesCompleted);
+
+        var drift = await InScopeAsync(rig, sp => sp.GetRequiredService<IUsageCounterStore>().RecomputeAsync(UsageScope.ForSpace(rig.Tree.Space.Id), CancellationToken.None));
+
+        Assert.Equal(0L, drift);
+        Assert.Equal(0L, await ScalarAsync(rig, "SELECT count(*) FROM storage.usage_counters WHERE \"ScopeType\" = 'Space'"));
     }
 
     // Escenario: la retencion no toca un Espacio que se esta borrando (ni cuenta como fallo)

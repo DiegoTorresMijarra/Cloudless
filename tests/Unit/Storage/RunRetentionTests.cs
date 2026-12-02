@@ -117,6 +117,32 @@ public class RunRetentionTests
         Assert.All(_events.Purged, e => Assert.Equal((FilePurgeReason.Retention, false, file.Id.Value, _root.Id.Value), (e.Reason, e.WasCurrent, e.NodeId, Assert.Single(e.AncestorIds))));
     }
 
+    // Revision 0068: un lote con Archivos de un Espacio que se elimina no pierde los de los demas Espacios
+    [Fact]
+    public async Task A_batch_that_hits_a_Space_being_deleted_still_purges_the_Files_of_the_active_Spaces()
+    {
+        var kept = AddFile("kept.txt");
+        AddVersions(kept, 13);
+        var (other, otherRoot) = Space.Create(SpaceId.New(), NodeId.New(), NodeName.Create("Borrado"), SpaceKind.Shared, new UserId(_lucia), null, null, 30, Now);
+        _spaces.Spaces[other.Id] = other;
+        _spaces.Roots[other.Id] = otherRoot;
+        _nodes.Nodes[otherRoot.Id] = otherRoot;
+        var inDeleted = Node.CreateChild(NodeId.New(), NodeKind.File, NodeName.Create("gone.txt"), otherRoot, [], 20, null, Now);
+        _nodes.Nodes[inDeleted.Id] = inDeleted;
+        AddVersions(inDeleted, 13);
+        _nodes.AfterLock = locked =>
+            locked.Any(n => n.SpaceId == other.Id)
+                ? throw new StorageDomainException(StorageErrorCodes.SpaceDeleting, "The Space is being deleted.")
+                : locked;
+
+        var result = await Sut().ExecuteAsync(CancellationToken.None);
+
+        Assert.Equal(0, result.FailedBatches);
+        Assert.Equal(3, result.VersionsPurged);
+        Assert.Equal(11, _versions.All.Count(v => v.NodeId == kept.Id));
+        Assert.Equal(14, _versions.All.Count(v => v.NodeId == inDeleted.Id));
+    }
+
     // Escenario: retención por antigüedad
     [Fact]
     public async Task Age_retention_purges_the_version_superseded_91_days_ago_and_never_the_old_current()

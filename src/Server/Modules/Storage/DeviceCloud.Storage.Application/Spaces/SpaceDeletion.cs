@@ -89,6 +89,10 @@ public sealed class SpaceDeletion(
             var locked = await spaces.GetForUpdateAsync(id, token) ?? throw new StorageDomainException(SpaceErrorCodes.SpaceNotFound, "The Space does not exist.");
             if (locked.OwnerUserId != space.OwnerUserId || locked.Kind != space.Kind)
                 throw new StorageDomainException(SpaceErrorCodes.ConcurrentUpdate, "The Space changed owner while it was being deleted: try again.");
+            // The owner is read again under the lock (the check above may be old): a personal Space whose user was reactivated in between stays as it is.
+            if (locked.Kind == SpaceKind.Personal
+                && await identity.GetUserSummaryAsync(locked.OwnerUserId.Value, token) is not { Status: IdentityUserStatus.Deactivated })
+                throw new StorageDomainException(SpaceErrorCodes.PersonalSpaceInUse, "The personal Space of an active user cannot be deleted.");
             locked.BeginDeletion(time.GetUtcNow());
             await spaces.UpdateAsync(locked, token);
             return 0;

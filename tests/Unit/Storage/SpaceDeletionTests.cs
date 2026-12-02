@@ -166,6 +166,28 @@ public class SpaceDeletionTests
         Assert.Equal(SpaceState.Active, _spaces.Spaces[personal.Id].State);
     }
 
+    // Revision 0068: la reactivacion del propietario entre la comprobacion y el bloqueo deshace la baja
+    [Fact]
+    public async Task A_personal_Space_whose_owner_is_reactivated_before_the_lock_is_not_deleted()
+    {
+        var (personal, root) = Space.Create(SpaceId.New(), NodeId.New(), NodeName.Create("lucia"), SpaceKind.Personal, new UserId(_lucia.Id), null, null, 30, Now);
+        _spaces.Spaces[personal.Id] = personal;
+        _spaces.Roots[personal.Id] = root;
+        _identity.SetStatus(_lucia.Id, IdentityUserStatus.Deactivated);
+        var reads = 0;
+        _identity.OnGetUser = id =>
+        {
+            if (id == _lucia.Id && ++reads == 2) // the check before the transaction saw Deactivated; inside it the user is Active again
+                _identity.SetStatus(id, IdentityUserStatus.Active);
+        };
+
+        var error = await Fails(() => Sut().DeleteAsync(Principal(_root), personal.Id.Value, "lucia", null, default));
+
+        Assert.Equal("personal_space_in_use", error.Code);
+        Assert.Equal(SpaceState.Active, _spaces.Spaces[personal.Id].State);
+        Assert.Equal(0, _spaces.Updates);
+    }
+
     [Fact]
     public async Task The_personal_Space_of_a_deactivated_user_can_be_deleted()
     {

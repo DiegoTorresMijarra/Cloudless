@@ -386,6 +386,14 @@ internal sealed class UsageCounterStore(StorageDbContext db, IStorageLockHook ho
     public Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct) =>
         Transactions.AtomicAsync(db, async () =>
         {
+            if (scope.Type == QuotaScope.Space)
+            {
+                // A Space that is gone (issue 0068) has no counter to correct: recreating its row would leave an orphan.
+                var spaceId = scope.Id;
+                var exists = await db.Database.SqlQuery<int>($"""SELECT 1 AS "Value" FROM storage.spaces WHERE "Id" = {spaceId} FOR SHARE""").ToListAsync(ct);
+                if (exists.Count == 0)
+                    return 0L;
+            }
             await EnsureRowAsync(scope, ct);
             var type = scope.Type.ToString();
             var id = scope.Id;

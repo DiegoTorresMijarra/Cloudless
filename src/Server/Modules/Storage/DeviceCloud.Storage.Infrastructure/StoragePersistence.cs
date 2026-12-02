@@ -63,6 +63,8 @@ public static class StoragePersistenceModule
         services.AddScoped<IMaintenanceRunRepository, MaintenanceRunRepository>();
         services.AddSingleton<IMaintenanceLock, MaintenanceLock>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.RunRetention>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.PurgeTrash>();
+        services.AddScoped<DeviceCloud.Storage.Application.Maintenance.IMaintenanceJob, DeviceCloud.Storage.Application.Maintenance.TrashPurgeMaintenanceJob>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.ReconcileWithIdentity>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.IMaintenanceJob, DeviceCloud.Storage.Application.Maintenance.RetentionMaintenanceJob>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.IMaintenanceJob, DeviceCloud.Storage.Application.Maintenance.UsageRecomputeMaintenanceJob>();

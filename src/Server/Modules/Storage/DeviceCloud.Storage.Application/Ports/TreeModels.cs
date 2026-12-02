@@ -34,15 +34,26 @@ public sealed record TrashEntry(NodeId Id, NodeKind Kind, NodeName Name, NodeId?
 
 public sealed record TrashQuery(int PageSize, string? Cursor = null);
 
-/// <summary>A Version removed by a purge batch, so the use case can release references and quota (only what the batch really deleted, N5).</summary>
-public sealed record PurgedVersion(FileVersionId Id, NodeId NodeId, BlobHash BlobHash, long Size, UserId UploadedByUserId);
+/// <summary>
+/// A Version removed by a purge batch, so the use case can release references and quota (only what the batch really deleted, N5). The File's name, its
+/// ancestors (parent first, up to the root of the Space) and whether it was the current Version are read before the batch deletes the closure:
+/// they are what <c>FileVersionPurged</c> needs and they cannot be read afterwards.
+/// </summary>
+public sealed record PurgedVersion(FileVersionId Id, NodeId NodeId, BlobHash BlobHash, long Size, UserId UploadedByUserId,
+    string NodeName, IReadOnlyList<Guid> AncestorIds, bool WasCurrent);
 
 /// <summary>Bytes released from one usage counter.</summary>
 public readonly record struct UsageRelease(UsageScope Scope, long Bytes);
 
-/// <summary>Result of one batch of <see cref="INodeRepository.PurgeTrashedSubtreeAsync"/>.</summary>
-public sealed record PurgeResult(SpaceId Space, int NodesDeleted, bool RootDeleted, IReadOnlyList<PurgedVersion> Versions)
+/// <summary>
+/// Result of one batch of <see cref="INodeRepository.PurgeTrashedSubtreeAsync"/>. <c>RootGone</c> is true when the root no longer exists (this batch deleted it, or
+/// someone else did); a batch with no rows and the root still there means another purge took them first, and the caller asks for the next one.
+/// </summary>
+public sealed record PurgeResult(SpaceId Space, int NodesDeleted, bool RootDeleted, IReadOnlyList<PurgedVersion> Versions, IReadOnlyList<NodeId> NodeIds, bool RootGone = false)
 {
+    /// <summary>The Nodes this batch really deleted (<c>NodePurged</c>).</summary>
+    public IReadOnlyList<NodeId> DeletedNodes => NodeIds;
+
     /// <summary>The bytes the batch released, per counter (the Space and each uploading user).</summary>
     public IReadOnlyList<UsageRelease> Released()
     {

@@ -110,6 +110,15 @@ public sealed class RetentionJobService(IServiceScopeFactory scopes, IStorageSet
     protected override TimeSpan IntervalOf(MaintenanceSettings maintenance) => maintenance.RunRetentionInterval;
 }
 
+/// <c>PurgeTrash.ExecuteExpiredAsync</c> every <c>Maintenance:PurgeExpiredTrashInterval</c>.
+public sealed class TrashPurgeJobService(IServiceScopeFactory scopes, IStorageSettings settings, TimeProvider time, ILogger<TrashPurgeJobService> logger)
+    : PeriodicMaintenanceService(scopes, settings, time, logger)
+{
+    protected override MaintenanceKind Kind => MaintenanceKind.TrashPurge;
+
+    protected override TimeSpan IntervalOf(MaintenanceSettings maintenance) => maintenance.PurgeExpiredTrashInterval;
+}
+
 /// <c>RecomputeUsage</c> every <c>Maintenance:RecomputeUsageInterval</c>.
 public sealed class UsageRecomputeJobService(IServiceScopeFactory scopes, IStorageSettings settings, TimeProvider time, ILogger<UsageRecomputeJobService> logger)
     : PeriodicMaintenanceService(scopes, settings, time, logger)

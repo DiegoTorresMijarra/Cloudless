@@ -25,6 +25,9 @@ public static class StorageAuditActions
     public const string NodeRenamed = "storage.node.renamed";
     public const string NodeTrashed = "storage.node.trashed";
     public const string NodeRestored = "storage.node.restored";
+    public const string NodePurged = "storage.node.purged";
+    public const string TrashEmptied = "storage.trash.emptied";
+    public const string TrashExpired = "storage.trash.expired";
     public const string SpaceVersioningChanged = "storage.space.versioning_changed";
     public const string VersioningOverrideSet = "storage.versioning_override.set";
     public const string VersioningOverrideRemoved = "storage.versioning_override.removed";

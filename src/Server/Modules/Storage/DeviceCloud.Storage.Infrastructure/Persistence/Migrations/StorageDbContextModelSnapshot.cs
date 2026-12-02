@@ -258,6 +258,9 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                     b.HasIndex("DeviceId")
                         .HasFilter("\"DeviceId\" IS NOT NULL");
 
+                    b.HasIndex("ParentId")
+                        .HasDatabaseName("ix_nodes_parent");
+
                     b.HasIndex("SpaceId")
                         .IsUnique()
                         .HasDatabaseName("ux_nodes_space_root")

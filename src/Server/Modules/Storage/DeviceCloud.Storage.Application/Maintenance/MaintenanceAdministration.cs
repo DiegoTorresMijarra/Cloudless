@@ -32,6 +32,7 @@ public sealed class MaintenanceAdministration(MaintenanceJobs jobs, IMaintenance
     {
         ["retention"] = MaintenanceKind.Retention,
         ["trash-purge"] = MaintenanceKind.TrashPurge,
+        ["gc"] = MaintenanceKind.BlobGc,
         ["usage"] = MaintenanceKind.UsageRecompute,
         ["reconcile"] = MaintenanceKind.Reconcile,
     };

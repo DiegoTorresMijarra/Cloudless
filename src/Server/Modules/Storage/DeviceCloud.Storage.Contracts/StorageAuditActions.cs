@@ -34,6 +34,7 @@ public static class StorageAuditActions
     public const string GcBlobMissing = "storage.gc.blob_missing";
     public const string RetentionApplied = "storage.retention.applied";
     public const string MaintenanceTriggered = "storage.maintenance.triggered";
+    public const string GcCompleted = "storage.gc.completed";
 }
 
 /// <summary>Stable error codes of the authorization of Storage (storage.md 5.1).</summary>

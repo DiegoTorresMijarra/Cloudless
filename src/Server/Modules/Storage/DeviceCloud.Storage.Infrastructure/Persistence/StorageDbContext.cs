@@ -33,6 +33,7 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     internal DbSet<UserQuotaRow> UserQuotas => Set<UserQuotaRow>();
     internal DbSet<UsageCounterRow> UsageCounters => Set<UsageCounterRow>();
     internal DbSet<MaintenanceRunRow> MaintenanceRuns => Set<MaintenanceRunRow>();
+    internal DbSet<StrayObjectRow> StrayObjects => Set<StrayObjectRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -144,6 +145,14 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             });
             b.HasKey(c => new { c.ScopeType, c.ScopeId });
             b.Property(c => c.ScopeType).HasConversion<string>().HasMaxLength(16);
+        });
+
+        modelBuilder.Entity<StrayObjectRow>(b =>
+        {
+            b.ToTable("stray_objects");
+            b.HasKey(x => x.Hash);
+            b.Property(x => x.Hash).HasMaxLength(64).IsFixedLength();
+            b.HasIndex(x => x.FirstSeenAt);
         });
 
         modelBuilder.Entity<MaintenanceRunRow>(b =>

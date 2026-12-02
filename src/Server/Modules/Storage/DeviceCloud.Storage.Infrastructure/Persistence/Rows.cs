@@ -187,6 +187,12 @@ internal sealed class UsageCounterRow
 }
 
 /// <summary>Row of <c>maintenance_runs</c> (storage.md 2.1): <c>Stats</c> is a JSON object of counters.</summary>
+internal sealed class StrayObjectRow
+{
+    public string Hash { get; set; } = "";
+    public DateTimeOffset FirstSeenAt { get; set; }
+}
+
 internal sealed class MaintenanceRunRow
 {
     public Guid Id { get; set; }

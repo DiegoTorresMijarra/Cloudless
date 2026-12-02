@@ -119,6 +119,15 @@ public sealed class TrashPurgeJobService(IServiceScopeFactory scopes, IStorageSe
     protected override TimeSpan IntervalOf(MaintenanceSettings maintenance) => maintenance.PurgeExpiredTrashInterval;
 }
 
+/// <c>CollectGarbage</c> every <c>Maintenance:CollectGarbageInterval</c> (daily, like retention and the trash purge: the Blobs they leave without references are marked the same day).
+public sealed class GcJobService(IServiceScopeFactory scopes, IStorageSettings settings, TimeProvider time, ILogger<GcJobService> logger)
+    : PeriodicMaintenanceService(scopes, settings, time, logger)
+{
+    protected override MaintenanceKind Kind => MaintenanceKind.BlobGc;
+
+    protected override TimeSpan IntervalOf(MaintenanceSettings maintenance) => maintenance.CollectGarbageInterval;
+}
+
 /// <c>RecomputeUsage</c> every <c>Maintenance:RecomputeUsageInterval</c>.
 public sealed class UsageRecomputeJobService(IServiceScopeFactory scopes, IStorageSettings settings, TimeProvider time, ILogger<UsageRecomputeJobService> logger)
     : PeriodicMaintenanceService(scopes, settings, time, logger)

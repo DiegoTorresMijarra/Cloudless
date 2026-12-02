@@ -397,6 +397,23 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.StrayObjectRow", b =>
+                {
+                    b.Property<string>("Hash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset>("FirstSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Hash");
+
+                    b.HasIndex("FirstSeenAt");
+
+                    b.ToTable("stray_objects", "storage");
+                });
+
             modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.UsageCounterRow", b =>
                 {
                     b.Property<string>("ScopeType")

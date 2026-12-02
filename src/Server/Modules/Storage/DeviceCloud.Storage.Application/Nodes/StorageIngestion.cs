@@ -7,7 +7,6 @@ using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
-using DomainPrincipalType = DeviceCloud.Storage.Domain.PrincipalType;
 
 namespace DeviceCloud.Storage.Application.Nodes;
 
@@ -19,6 +18,7 @@ namespace DeviceCloud.Storage.Application.Nodes;
 public sealed class StorageIngestion(
     INodeRepository nodes,
     NodeUseCases useCases,
+    NodeTrash trash,
     NodeAccessGuard guard,
     ISpaceRepository spaces,
     IFileVersionRepository versions,
@@ -127,7 +127,7 @@ public sealed class StorageIngestion(
         if (!(await guard.RequireAsync(principal, NodeActions.Write, parentId.Value, null, ct)).IsAllowed)
             return new CommitVersionResult.Denied();
 
-        var by = new PrincipalRef(Enum.Parse<DomainPrincipalType>(principal.Type.ToString()), principal.PrincipalId, new UserId(principal.UserId));
+        var by = NodeAccessGuard.ToPrincipalRef(principal);
         DeviceId? device = request.DeviceId is { } d ? new DeviceId(d) : null;
         Committed committed;
         try
@@ -277,6 +277,37 @@ public sealed class StorageIngestion(
         if (created)
             await events.PublishAsync(new NodeCreated(file.Id.Value, file.SpaceId.Value, parentId, "file"), ct);
         await writer.PublishVersionEventsAsync(file, stored, replaced, written, ct);
+    }
+
+    // ---- trash ----------------------------------------------------------------------------------------------------------------
+
+    public async Task<TrashResult> TrashAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct)
+    {
+        try
+        {
+            var trashed = await trash.TrashAsync(principal, nodeId, null, ct);
+            return new TrashResult.Trashed(trashed.TrashRootId, trashed.NodeCount);
+        }
+        catch (StorageBusyException)
+        {
+            return new TrashResult.Busy();
+        }
+        catch (NodeException e) when (e.Code == StorageAuthorizationErrorCodes.NodeActionDenied)
+        {
+            return new TrashResult.Denied();
+        }
+        catch (NodeException e) when (e.Code == NodeErrorCodes.NodeNotFound)
+        {
+            return new TrashResult.NotFound();
+        }
+        catch (NodeException e) when (e.Code == StorageErrorCodes.NodeInTrash)
+        {
+            return new TrashResult.AlreadyInTrash();
+        }
+        catch (NodeException e) when (e.Code == StorageErrorCodes.RootNodeImmutable)
+        {
+            return new TrashResult.RootNodeImmutable();
+        }
     }
 
     // ---- folders -------------------------------------------------------------------------------------------------------------

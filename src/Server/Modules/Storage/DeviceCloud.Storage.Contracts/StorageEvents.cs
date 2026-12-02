@@ -63,3 +63,9 @@ public sealed record NodeRenamed(Guid NodeId, string OldName, string NewName) : 
 /// enum), <c>Percent</c> is 80 or 100. Published once per crossing: after the commit that crossed it, or after the rejection that stored the 100 %.
 /// </summary>
 public sealed record QuotaThresholdReached(string ScopeType, Guid ScopeId, int Percent, long UsedBytes, long QuotaBytes) : IStorageEvent;
+
+/// <summary>A Node and its active descendants were sent to the trash (storage.md 6.7, 7.1). <c>NodeCount</c> includes the trash root.</summary>
+public sealed record NodeTrashed(Guid TrashRootId, Guid SpaceId, int NodeCount) : IStorageEvent;
+
+/// <summary>A trash root and the Nodes that went with it came back (storage.md 6.7, 7.1). <c>NodeCount</c> includes the trash root.</summary>
+public sealed record NodeRestored(Guid TrashRootId, Guid SpaceId, int NodeCount) : IStorageEvent;

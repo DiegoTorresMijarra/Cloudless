@@ -74,7 +74,12 @@ internal sealed class FakeNodeRepository : INodeRepository
         return Task.CompletedTask;
     }
 
-    public Task<Node?> LockParentForInsertAsync(NodeId parentId, CancellationToken ct) => GetAsync(parentId, ct);
+    public async Task<Node?> LockParentForInsertAsync(NodeId parentId, CancellationToken ct)
+    {
+        var parent = await GetAsync(parentId, ct);
+        // Like the real repository: the state is checked under the lock.
+        return parent is { State: NodeState.Trashed } ? throw new StorageDomainException(StorageErrorCodes.NodeInTrash) : parent;
+    }
 
     public Task<bool> IsInSubtreeAsync(NodeId node, IReadOnlyCollection<NodeId> roots, CancellationToken ct) => throw new NotSupportedException();
 
@@ -111,7 +116,14 @@ internal sealed class FakeNodeRepository : INodeRepository
         return Task.CompletedTask;
     }
 
-    public Task LockTreeAsync(SpaceId space, CancellationToken ct) => Task.CompletedTask;
+    /// <summary>Locks taken by the use cases, in order (<c>tree</c>, <c>subtree:id</c>).</summary>
+    public List<string> Locks { get; } = [];
+
+    public Task LockTreeAsync(SpaceId space, CancellationToken ct)
+    {
+        Locks.Add("tree");
+        return Task.CompletedTask;
+    }
     /// <summary>Runs when a lock on a Node is taken: a test uses it to change the tree the way a concurrent request would between the read and the lock.</summary>
     public Action<NodeId>? OnLock { get; set; }
 
@@ -123,6 +135,7 @@ internal sealed class FakeNodeRepository : INodeRepository
 
     public Task LockSubtreeForUpdateAsync(NodeId root, CancellationToken ct)
     {
+        Locks.Add($"subtree:{root.Value:D}");
         OnLock?.Invoke(root);
         return Task.CompletedTask;
     }
@@ -142,12 +155,70 @@ internal sealed class FakeNodeRepository : INodeRepository
         return Task.FromResult(AfterLock?.Invoke(locked) ?? locked);
     }
 
-    public Task<int> TrashSubtreeAsync(NodeId root, PrincipalRef by, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
-    public Task<int> RestoreSubtreeAsync(NodeId trashRoot, NodeId parentId, NodeName name, CancellationToken ct) => throw new NotSupportedException();
-    public Task<Page<TrashEntry>> ListTrashAsync(SpaceId space, TrashQuery query, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Marks the subtree as <c>NodeTrash</c> would after its locks: every active descendant, with the trash root of the request.</summary>
+    public Task<int> TrashSubtreeAsync(NodeId root, PrincipalRef by, DateTimeOffset at, CancellationToken ct)
+    {
+        Writes.Add($"trash {Nodes[root].Name.Value}");
+        var changed = 0;
+        foreach (var node in Nodes.Values.ToList())
+        {
+            if (node.State != NodeState.Active || !GetAncestorsAsync(node.Id, ct).Result.Any(a => a.Node.Id == root)) continue;
+            Nodes[node.Id].Trash(by, root, at);
+            changed++;
+        }
+        return Task.FromResult(changed);
+    }
+
+    public Task<int> RestoreSubtreeAsync(NodeId trashRoot, NodeId parentId, NodeName name, CancellationToken ct)
+    {
+        Writes.Add($"restore {Nodes[trashRoot].Name.Value} as {name.Value}");
+        var changed = 0;
+        foreach (var node in Nodes.Values.ToList())
+        {
+            if (node.State != NodeState.Trashed || (node.Id != trashRoot && node.TrashRootId != trashRoot)) continue;
+            var isRoot = node.Id == trashRoot;
+            node.Restore(Now);
+            if (isRoot)
+                Nodes[node.Id] = Node.Rehydrate(node.Id, node.SpaceId, parentId, node.Kind, name, node.DeviceId, node.State, null, null, null, null, node.CreatedAt, node.UpdatedAt);
+            changed++;
+        }
+        return Task.FromResult(changed);
+    }
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+
+    /// <summary>How many times the trash was read, and with how many roots the details were asked (to prove there is no N+1).</summary>
+    public int TrashPages { get; private set; }
+    public List<int> DescribeCalls { get; } = [];
+
+    public Task<Page<TrashEntry>> ListTrashAsync(SpaceId space, TrashQuery query, CancellationToken ct)
+    {
+        TrashPages++;
+        var all = Nodes.Values.Where(n => n.SpaceId == space && n.State == NodeState.Trashed && n.TrashRootId == n.Id)
+            .OrderByDescending(n => n.TrashedAt).ThenByDescending(n => n.Id.Value.ToString("D"), StringComparer.Ordinal).ToList();
+        // The cursor has the shape of the real repository: ticks|id of the last entry of the previous page.
+        var skip = query.Cursor is null ? 0 : all.FindIndex(n => n.Id.Value == Guid.Parse(query.Cursor.Split('|')[1])) + 1;
+        var page = all.Skip(skip).Take(query.PageSize).ToList();
+        var next = skip + page.Count < all.Count
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{page[^1].TrashedAt!.Value.UtcTicks}|{page[^1].Id.Value:D}") : null;
+        return Task.FromResult(new Page<TrashEntry>(page.Select(n => new TrashEntry(n.Id, n.Kind, n.Name, n.ParentId, n.TrashedAt!.Value, n.TrashedBy)).ToList(), next));
+    }
+
+    public Task<IReadOnlyDictionary<NodeId, TrashEntryDetails>> DescribeTrashRootsAsync(IReadOnlyCollection<NodeId> roots, CancellationToken ct)
+    {
+        DescribeCalls.Add(roots.Count);
+        IReadOnlyDictionary<NodeId, TrashEntryDetails> result = roots.ToDictionary(r => r, r => new TrashEntryDetails(
+            GetAncestorsAsync(r, ct).Result.Where(a => a.Depth > 0 && !a.Node.IsRoot).OrderByDescending(a => a.Depth).Select(a => a.Node.Name.Value).ToList(), 0));
+        return Task.FromResult(result);
+    }
+
     public Task<IReadOnlyList<NodeId>> ListExpiredTrashRootsAsync(DateTimeOffset now, int batch, CancellationToken ct) => throw new NotSupportedException();
     public Task<PurgeResult> PurgeTrashedSubtreeAsync(NodeId trashRoot, int batch, CancellationToken ct) => throw new NotSupportedException();
-    public Task<Node?> FindDeviceRootAsync(SpaceId space, DeviceId device, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Active <c>DeviceRoot</c> of a Device in a Space, set by the tests that need one.</summary>
+    public Dictionary<(SpaceId Space, DeviceId Device), Node> ActiveDeviceRoots { get; } = [];
+
+    public Task<Node?> FindDeviceRootAsync(SpaceId space, DeviceId device, CancellationToken ct) =>
+        Task.FromResult(ActiveDeviceRoots.TryGetValue((space, device), out var node) ? node : null);
     public Task<IReadOnlyList<NodeId>> ListDeviceRootIdsAsync(DeviceId device, CancellationToken ct) => throw new NotSupportedException();
 }
 

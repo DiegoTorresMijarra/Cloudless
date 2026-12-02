@@ -57,3 +57,6 @@ public sealed record PurgeResult(SpaceId Space, int NodesDeleted, bool RootDelet
 
 /// <summary>Shape of the subtree of a Node, for validating a move: its height (depth of the deepest descendant below it, 0 for a leaf) and whether a <c>DeviceRoot</c> lives below it.</summary>
 public sealed record SubtreeStats(int Height, bool HasDeviceRoot);
+
+/// <summary>What a trash listing shows of a trash root besides its row: the names between the root of the Space and it, and the bytes of every Version below it (nested trash roots included).</summary>
+public sealed record TrashEntryDetails(IReadOnlyList<string> ParentNames, long SizeBytes);

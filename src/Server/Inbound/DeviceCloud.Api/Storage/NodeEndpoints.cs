@@ -33,6 +33,18 @@ public sealed record ChildResponse(Guid Id, string Kind, string Name, Guid? Devi
 /// <summary>A page of children. <c>NextCursor</c> is null on the last page.</summary>
 public sealed record ChildrenResponse(IReadOnlyList<ChildResponse> Items, string? NextCursor);
 
+/// <summary>Answer of <c>DELETE /api/nodes/{id}</c> (storage.md 9.2): <c>NodeCount</c> includes the trash root.</summary>
+public sealed record TrashedNodeResponse(Guid TrashRootId, int NodeCount, DateTimeOffset ExpiresAt);
+
+/// <summary>A trash root. <c>OriginalPath</c> is <c>/Fotos/2026</c>; <c>SizeBytes</c> adds the Versions of the whole subtree.</summary>
+public sealed record TrashEntryResponse(Guid NodeId, string Name, string Kind, string OriginalPath, DateTimeOffset TrashedAt, VersionAuthorDto? TrashedBy,
+    DateTimeOffset ExpiresAt, long SizeBytes);
+
+public sealed record TrashResponse(IReadOnlyList<TrashEntryResponse> Items, string? NextCursor);
+
+/// <summary>Body of <c>POST /api/trash/{nodeId}/restore</c>. Without <c>NewName</c> the Node keeps the name it had.</summary>
+public sealed record RestoreRequest(string? NewName);
+
 public static class NodeEndpoints
 {
     public static IEndpointRouteBuilder MapNodeEndpoints(this IEndpointRouteBuilder routes)
@@ -60,6 +72,30 @@ public static class NodeEndpoints
             StorageProblemResults.RunAsync(async () =>
             {
                 await useCases.UpdateAsync(accessor.Current!, id, new UpdateNodeCommand(request.Name, request.ParentId, request.Confirm ?? false), Source(http), ct);
+                return Results.NoContent();
+            })).RequireCurrentPrincipal();
+
+        routes.MapDelete("/api/nodes/{id:guid}", (Guid id, ICurrentPrincipalAccessor accessor, NodeTrash trash, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                var result = await trash.TrashAsync(accessor.Current!, id, Source(http), ct);
+                return Results.Ok(new TrashedNodeResponse(result.TrashRootId, result.NodeCount, result.ExpiresAt));
+            })).RequireCurrentPrincipal();
+
+        routes.MapGet("/api/spaces/{id:guid}/trash", (Guid id, int? limit, string? cursor, ICurrentPrincipalAccessor accessor, NodeTrash trash, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                var page = await trash.ListAsync(accessor.Current!, id, limit, cursor, ct);
+                return Results.Ok(new TrashResponse(
+                    page.Items.Select(e => new TrashEntryResponse(e.NodeId, e.Name, e.Kind, e.OriginalPath, e.TrashedAt,
+                        e.TrashedBy is null ? null : new VersionAuthorDto(e.TrashedBy.Type, e.TrashedBy.Id, e.TrashedBy.UserId), e.ExpiresAt, e.SizeBytes)).ToList(),
+                    page.NextCursor));
+            })).RequireCurrentPrincipal();
+
+        routes.MapPost("/api/trash/{nodeId:guid}/restore", (Guid nodeId, RestoreRequest? request, ICurrentPrincipalAccessor accessor, NodeTrash trash, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                await trash.RestoreAsync(accessor.Current!, nodeId, request?.NewName, Source(http), ct);
                 return Results.NoContent();
             })).RequireCurrentPrincipal();
 

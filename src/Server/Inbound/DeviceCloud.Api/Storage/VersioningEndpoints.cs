@@ -22,7 +22,7 @@ public static class VersioningEndpoints
     public static IEndpointRouteBuilder MapVersioningEndpoints(this IEndpointRouteBuilder routes)
     {
         routes.MapPut("/api/spaces/{id:guid}/versioning", (Guid id, SetVersioningRequest request, ICurrentPrincipalAccessor accessor, VersioningPolicies useCases, HttpContext http, CancellationToken ct) =>
-            request.Enabled is null ? Task.FromResult(StorageProblemResults.From("invalid_policy")) : StorageProblemResults.RunAsync(async () =>
+            StorageProblemResults.RunAsync(async () =>
             {
                 await useCases.SetSpaceAsync(accessor.Current!, id, CommandOf(request), Source(http), ct);
                 return Results.NoContent();
@@ -36,7 +36,7 @@ public static class VersioningEndpoints
             })).RequireCurrentPrincipal();
 
         routes.MapPut("/api/nodes/{id:guid}/versioning", (Guid id, SetVersioningRequest request, ICurrentPrincipalAccessor accessor, VersioningPolicies useCases, HttpContext http, CancellationToken ct) =>
-            request.Enabled is null ? Task.FromResult(StorageProblemResults.From("invalid_policy")) : StorageProblemResults.RunAsync(async () =>
+            StorageProblemResults.RunAsync(async () =>
             {
                 await useCases.SetOverrideAsync(accessor.Current!, id, CommandOf(request), Source(http), ct);
                 return Results.NoContent();
@@ -53,9 +53,9 @@ public static class VersioningEndpoints
         return routes;
     }
 
-    /// <summary><c>enabled</c> is required: the endpoints answer <c>400 invalid_policy</c> without it, before calling the use case.</summary>
+    /// <summary>A missing <c>enabled</c> reaches the use case as null: it answers <c>400 invalid_policy</c> after the existence and permission checks.</summary>
     private static SetVersioningCommand CommandOf(SetVersioningRequest request) =>
-        new(request.Enabled!.Value, request.MaxVersions, request.MaxAgeDays, request.Confirm ?? false);
+        new(request.Enabled, request.MaxVersions, request.MaxAgeDays, request.Confirm ?? false);
 
     private static VersioningDto Dto(DeviceCloud.Storage.Application.Spaces.VersioningView v) => new(v.Enabled, v.MaxVersions, v.MaxAgeDays);
 

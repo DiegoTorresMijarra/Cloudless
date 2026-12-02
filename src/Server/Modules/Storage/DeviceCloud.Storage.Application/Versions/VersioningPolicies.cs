@@ -11,8 +11,8 @@ using DomainPrincipalType = DeviceCloud.Storage.Domain.PrincipalType;
 
 namespace DeviceCloud.Storage.Application.Versions;
 
-/// <summary>A versioning policy as the adapters see it, plus whether the request accepts that it keeps less history (<see cref="Confirm"/>).</summary>
-public sealed record SetVersioningCommand(bool Enabled, int? MaxVersions, int? MaxAgeDays, bool Confirm = false);
+/// <summary>A versioning policy as the adapters see it (a missing <c>Enabled</c> is <c>invalid_policy</c>, decided after the existence and permission checks), plus whether the request accepts that it keeps less history (<see cref="Confirm"/>).</summary>
+public sealed record SetVersioningCommand(bool? Enabled, int? MaxVersions, int? MaxAgeDays, bool Confirm = false);
 
 /// <summary>Answer of <c>GET /api/nodes/{id}/versioning</c>: the override of the Node itself, the effective policy and the Node it comes from (null: the Space's).</summary>
 public sealed record VersioningOverrideView(VersioningView? Override, VersioningView Effective, Guid? InheritedFromNodeId);
@@ -26,7 +26,8 @@ public sealed record VersioningOverrideView(VersioningView? Override, Versioning
 /// Locks (storage.md 6.4): every change takes <see cref="INodeRepository.LockTreeAsync"/> of the Space first, which serializes it with moves, trash
 /// and restore, so the policy it compares with and the Versions it counts are the ones the change will find. A Space change then writes the Space
 /// row (level 2) with optimistic concurrency: another writer in between is a <see cref="StorageConcurrencyException"/> (<c>409 concurrent_update</c>).
-/// The Node is read, not locked: nothing that could trash or move it runs while the Space lock is held.
+/// The Node is read, not locked: nothing that could trash or move it runs while the Space lock is held. The Space row of a Space change is read
+/// again after the lock with <see cref="ISpaceRepository.GetForUpdateAsync"/> (<c>FOR NO KEY UPDATE</c>): a copy read before the transaction would be old.
 /// </remarks>
 public sealed class VersioningPolicies(
     INodeRepository nodes,
@@ -49,13 +50,14 @@ public sealed class VersioningPolicies(
             var space = await spaces.GetAsync(new SpaceId(spaceId), ct) ?? throw new NodeException(SpaceNotFound);
             await RequireAsync(principal, NodeActions.Admin, space.RootNodeId.Value, sourceAddress, ct);
             RequireNotDeleting(space);
-            var policy = VersioningPolicy.Create(command.Enabled, command.MaxVersions, command.MaxAgeDays);
+            var policy = PolicyOf(command);
 
             var now = time.GetUtcNow();
             var previous = await unitOfWork.ExecuteAsync<VersioningPolicy?>(async token =>
             {
                 await nodes.LockTreeAsync(space.Id, token);
-                var current = await spaces.GetAsync(space.Id, token) ?? throw new NodeException(SpaceNotFound);
+                // The row is locked and read again: the copy read before the transaction may be tracked and old (review of 0059).
+                var current = await spaces.GetForUpdateAsync(space.Id, token) ?? throw new NodeException(SpaceNotFound);
                 RequireNotDeleting(current);
                 var before = current.Versioning;
                 if (before == policy)
@@ -99,20 +101,18 @@ public sealed class VersioningPolicies(
         NodeUseCases.TranslateAsync(async () =>
         {
             var node = await LoadFolderAsync(principal, NodeActions.Admin, nodeId, sourceAddress, ct);
-            var policy = VersioningPolicy.Create(command.Enabled, command.MaxVersions, command.MaxAgeDays);
+            var policy = PolicyOf(command);
             var now = time.GetUtcNow();
             var by = new PrincipalRef(Enum.Parse<DomainPrincipalType>(principal.Type.ToString()), principal.PrincipalId, new UserId(principal.UserId));
 
             var previous = await unitOfWork.ExecuteAsync<VersioningPolicy?>(async token =>
             {
-                var current = await LockedFolderAsync(node, token);
+                var (current, space) = await LockedFolderAsync(node, token);
                 var existing = await overrides.GetAsync(current.Id, token);
                 if (existing?.Policy == policy)
                     return null; // nothing to change
                 // What the subtree has today: its own override, or what it inherits (a Node that has one is its own nearest).
-                var before = await overrides.FindNearestAsync(current.Id, token)
-                    ?? (await spaces.GetAsync(current.SpaceId, token))?.Versioning
-                    ?? throw new NodeException(SpaceNotFound);
+                var before = await overrides.FindNearestAsync(current.Id, token) ?? space.Versioning;
                 if (!command.Confirm && PolicyChange.IsStricter(before, policy))
                     throw ConfirmationRequired(await versions.CountRetentionCandidatesAsync(current.Id, policy, now, token));
                 await overrides.SetAsync(new NodeVersioningOverride(current.Id, policy, now, by), token);
@@ -138,13 +138,11 @@ public sealed class VersioningPolicies(
 
             var removed = await unitOfWork.ExecuteAsync<Removed?>(async token =>
             {
-                var current = await LockedFolderAsync(node, token);
+                var (current, space) = await LockedFolderAsync(node, token);
                 var existing = await overrides.GetAsync(current.Id, token);
                 if (existing is null)
                     return null;
-                var inherited = (current.ParentId is { } parent ? await overrides.FindNearestAsync(parent, token) : null)
-                    ?? (await spaces.GetAsync(current.SpaceId, token))?.Versioning
-                    ?? throw new NodeException(SpaceNotFound);
+                var inherited = (current.ParentId is { } parent ? await overrides.FindNearestAsync(parent, token) : null) ?? space.Versioning;
                 if (!confirm && PolicyChange.IsStricter(existing.Policy, inherited))
                     throw ConfirmationRequired(await versions.CountRetentionCandidatesAsync(current.Id, inherited, now, token));
                 await overrides.RemoveAsync(current.Id, token);
@@ -175,15 +173,23 @@ public sealed class VersioningPolicies(
         return node;
     }
 
-    /// <summary>Takes the lock of the Space tree and reads the Node again: a Node that is in the trash (or gone) when the lock is held cannot be changed.</summary>
-    private async Task<Node> LockedFolderAsync(Node read, CancellationToken ct)
+    /// <summary>
+    /// Takes the lock of the Space tree and reads the Node and its Space again: a Node that is in the trash (or gone), or in a Space that is being
+    /// deleted, when the lock is held cannot be changed. The Space is only read (overrides do not write it), so its row is not locked.
+    /// </summary>
+    private async Task<(Node Node, Space Space)> LockedFolderAsync(Node read, CancellationToken ct)
     {
         await nodes.LockTreeAsync(read.SpaceId, ct);
         var node = await nodes.GetAsync(read.Id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+        var space = await spaces.GetAsync(node.SpaceId, ct) ?? throw new NodeException(SpaceNotFound);
+        RequireNotDeleting(space);
         if (node.IsTrashed)
             throw new NodeException(StorageErrorCodes.NodeInTrash, "The folder is in the trash.");
-        return node;
+        return (node, space);
     }
+
+    private static VersioningPolicy PolicyOf(SetVersioningCommand command) =>
+        VersioningPolicy.Create(command.Enabled ?? throw new NodeException(StorageErrorCodes.InvalidPolicy, "enabled is required."), command.MaxVersions, command.MaxAgeDays);
 
     private async Task RequireAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
     {

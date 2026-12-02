@@ -193,12 +193,14 @@ public class NodeUseCasesTests
     private readonly NodeUseCases _sut;
     private readonly IdentityUserSummary _lucia;
     private readonly Node _root;
+    private readonly NoVersions _none;
 
     public NodeUseCasesTests()
     {
         var authorization = new FakeAuthorization(_spaces);
         var time = new FakeTimeProvider(Now);
-        var none = new NoVersions();
+        _none = new NoVersions();
+        var none = _none;
         _sut = new NodeUseCases(_nodes, _spaces, none, none, new FakeUnitOfWork(), new FixedStorageSettings(), new NodeAccessGuard(authorization, _audit, time), _audit, _events, time);
         _lucia = _identity.Add("lucia");
         var (space, root) = Space.Create(SpaceId.New(), NodeId.New(), NodeName.Create("Lucía"), SpaceKind.Shared, new UserId(_lucia.Id), null, null, 30, Now);
@@ -211,6 +213,21 @@ public class NodeUseCasesTests
     private static CurrentPrincipal Principal(IdentityUserSummary user) => new(PrincipalType.User, user.Id, user.Id, user.Role, null, Guid.NewGuid(), SessionKind.Pwa);
 
     private static async Task<NodeException> Fails(Func<Task> action) => await Assert.ThrowsAsync<NodeException>(action);
+
+    // Issue 0059: the Node a policy comes from
+    [Fact]
+    public async Task The_view_names_the_Node_the_effective_policy_comes_from_and_is_null_for_the_Space()
+    {
+        var plain = await _sut.GetAsync(Principal(_lucia), _root.Id.Value, null, default); // the fake authorizes root Nodes only
+        Assert.Null(plain.InheritedFromNodeId);
+
+        var fotos = plain;
+        _none.NearestOverride = _ => new NodeVersioningOverride(_root.Id, VersioningPolicy.Create(true, 3, 30), Now, new PrincipalRef(DeviceCloud.Storage.Domain.PrincipalType.User, _lucia.Id, new UserId(_lucia.Id)));
+        var view = await _sut.GetAsync(Principal(_lucia), fotos.Id, null, default);
+
+        Assert.Equal(_root.Id.Value, view.InheritedFromNodeId);
+        Assert.Equal(3, view.EffectiveVersioning.MaxVersions);
+    }
 
     // Escenario: crear una carpeta
     [Fact]

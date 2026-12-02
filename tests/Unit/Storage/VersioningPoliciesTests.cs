@@ -451,4 +451,41 @@ public class VersioningPoliciesTests
 
         Assert.Equal(StorageAuthorizationErrorCodes.NodeActionDenied, error.Code);
     }
+
+    [Fact]
+    public async Task A_missing_enabled_is_decided_after_existence_and_permission()
+    {
+        var missing = await Fails(() => _sut.SetOverrideAsync(_lucia, Guid.NewGuid(), new SetVersioningCommand(null, 3, 30), null, default));
+        Assert.Equal("node_not_found", missing.Code);
+
+        var fotos = Add(_root, "Fotos");
+        _authorization.Denied.Add((NodeActions.Admin, fotos.Id.Value));
+        var denied = await Fails(() => _sut.SetOverrideAsync(_lucia, fotos.Id.Value, new SetVersioningCommand(null, 3, 30), null, default));
+        Assert.Equal(StorageAuthorizationErrorCodes.NodeActionDenied, denied.Code);
+        Assert.Contains(_audit.Records, r => r.Action == StorageAuditActions.AccessDenied && r.Outcome == AuditOutcome.Denied);
+
+        _authorization.Denied.Clear();
+        var invalid = await Fails(() => _sut.SetOverrideAsync(_lucia, fotos.Id.Value, new SetVersioningCommand(null, 3, 30), null, default));
+        Assert.Equal("invalid_policy", invalid.Code);
+        var space = await Fails(() => _sut.SetSpaceAsync(_lucia, _space.Id.Value, new SetVersioningCommand(null, 3, 30), null, default));
+        Assert.Equal("invalid_policy", space.Code);
+    }
+
+    [Fact]
+    public async Task Overrides_cannot_be_set_or_removed_in_a_Space_that_is_being_deleted()
+    {
+        var fotos = Add(_root, "Fotos");
+        await _sut.SetOverrideAsync(_lucia, fotos.Id.Value, new SetVersioningCommand(true, 50, null, true), null, default);
+        _audit.Records.Clear();
+        var writes = _store.Writes;
+        _spaces.Spaces[_space.Id] = Space.Rehydrate(_space.Id, _space.Name, _space.Kind, _space.OwnerUserId, null, _space.RootNodeId, null, 30,
+            _space.Versioning, SpaceState.Deleting, null, Now, Now);
+
+        var set = await Fails(() => _sut.SetOverrideAsync(_lucia, fotos.Id.Value, new SetVersioningCommand(true, 5, 5, true), null, default));
+        var remove = await Fails(() => _sut.RemoveOverrideAsync(_lucia, fotos.Id.Value, true, null, default));
+
+        Assert.All([set, remove], e => Assert.Equal("space_deleting", e.Code));
+        Assert.Equal(writes, _store.Writes);
+        Assert.Empty(_audit.Records);
+    }
 }

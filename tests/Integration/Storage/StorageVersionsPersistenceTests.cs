@@ -209,6 +209,9 @@ public sealed class StorageVersionsPersistenceTests(StorageDatabaseFixture fixtu
         var nearest = await overrides.FindNearestAsync(c.Id, CancellationToken.None);
 
         Assert.Equal(2, nearest!.MaxVersions);
+        var origin = await overrides.FindNearestOverrideAsync(c.Id, CancellationToken.None);
+        Assert.Equal((b.Id, 2), (origin!.NodeId, origin.Policy.MaxVersions)); // the Node it comes from
+        Assert.Equal(b.Id, (await overrides.FindNearestOverrideAsync(b.Id, CancellationToken.None))!.NodeId); // a Node with its own override is its own nearest
         // Setting again replaces it; removing it falls back to the ancestor.
         await overrides.SetAsync(new NodeVersioningOverride(b.Id, VersioningPolicy.Create(false, null, null), Now, By(tree.Owner)), CancellationToken.None);
         Assert.False((await overrides.FindNearestAsync(c.Id, CancellationToken.None))!.Enabled);

@@ -8,6 +8,13 @@ public interface ISpaceRepository
     Task<Space?> GetAsync(SpaceId id, CancellationToken ct);
     Task<Space?> FindPersonalAsync(UserId owner, CancellationToken ct);
 
+    /// <summary>
+    /// Reads the row again with <c>FOR NO KEY UPDATE</c> (level 2 of storage.md 6.4) and returns its current values, even if this scope had read the
+    /// Space before: the tracked copy is replaced, so a later <see cref="UpdateAsync"/> checks the version read under the lock. Needs an open
+    /// transaction. Null if it does not exist.
+    /// </summary>
+    Task<Space?> GetForUpdateAsync(SpaceId id, CancellationToken ct);
+
     /// <summary>Whether a Space with this normalized name exists (<see cref="NodeName.NormalizedName"/>).</summary>
     Task<bool> NameExistsAsync(string normalizedName, CancellationToken ct);
 

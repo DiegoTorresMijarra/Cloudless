@@ -6,7 +6,11 @@ using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
 using DeviceCloud.Integration.Tests.Identity;
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Application.Versions;
 using DeviceCloud.Storage.Contracts;
+using DeviceCloud.Storage.Application.Nodes;
+using SpaceId = DeviceCloud.Storage.Domain.SpaceId;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -366,5 +370,63 @@ public sealed class VersioningPolicyEndpointsTests(IdentityDatabaseFixture fixtu
         Assert.Contains(responses, r => r.StatusCode == HttpStatusCode.NoContent);
         var space = await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/spaces/{w.Space}", null, w.Bearer));
         Assert.InRange(space.GetProperty("versioning").GetProperty("maxVersions").GetInt32(), 100, 105);
+    }
+
+    /// <summary>
+    /// Review of 0059, finding 1: a Space read before the transaction stays tracked, and the read under the lock must not return that stale copy.
+    /// Writer B has already read the Space at 10/90 when writer A commits 100/365: B asking for 10/90 is now stricter, not "no change".
+    /// </summary>
+    [Fact]
+    public async Task A_Space_read_before_the_lock_does_not_hide_a_change_committed_in_between()
+    {
+        await using var host = await StartAsync();
+        var w = await LuciaAsync(host);
+        await using var scopeB = host.Factory.Services.CreateAsyncScope();
+        var spacesB = scopeB.ServiceProvider.GetRequiredService<ISpaceRepository>();
+        Assert.Equal(10, (await spacesB.GetAsync(new SpaceId(w.Space), default))!.Versioning.MaxVersions); // B reads: tracked at 10/90
+        Assert.Equal(HttpStatusCode.NoContent, (await PutSpaceAsync(w, new { enabled = true, maxVersions = 100, maxAgeDays = 365, confirm = true })).StatusCode); // A commits
+
+        var thrown = await Assert.ThrowsAsync<NodeException>(() => scopeB.ServiceProvider.GetRequiredService<VersioningPolicies>().SetSpaceAsync(
+            AsUser(w.User), w.Space, new SetVersioningCommand(true, 10, 90), null, default));
+
+        Assert.Equal("confirmation_required", thrown.Code);
+        var space = await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/spaces/{w.Space}", null, w.Bearer));
+        Assert.Equal(100, space.GetProperty("versioning").GetProperty("maxVersions").GetInt32());
+    }
+
+    [Fact]
+    public async Task Delete_takes_confirm_from_the_query_string()
+    {
+        await using var host = await StartAsync();
+        var w = await LuciaAsync(host);
+        var fotos = await FolderAsync(w, w.Root, "Fotos");
+        for (var i = 0; i < 9; i++)
+            await CommitAsync(w, fotos, "doc.txt", i);
+        Assert.Equal(HttpStatusCode.NoContent, (await PutOverrideAsync(w, fotos, new { enabled = true, maxVersions = 50, maxAgeDays = (int?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await PutSpaceAsync(w, new { enabled = true, maxVersions = 3, maxAgeDays = 30, confirm = true })).StatusCode);
+
+        var refused = await SendAsync(host, HttpMethod.Delete, $"/api/nodes/{fotos}/versioning?confirm=false", null, w.Bearer);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+
+        var confirmed = await SendAsync(host, HttpMethod.Delete, $"/api/nodes/{fotos}/versioning?confirm=true", null, w.Bearer);
+
+        Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await GetOverrideAsync(w, fotos)).GetProperty("override").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_body_without_enabled_is_404_on_a_missing_Node_and_403_audited_without_admin()
+    {
+        await using var host = await StartAsync();
+        var w = await LuciaAsync(host);
+        var fotos = await FolderAsync(w, w.Root, "Fotos");
+        var limited = await TokenAsync(host, w.User, w.Root, "read", "write");
+
+        var missing = await PutOverrideAsync(w, Guid.NewGuid(), new { maxVersions = 3 });
+        var denied = await PutOverrideAsync(w, fotos, new { maxVersions = 3 }, limited);
+
+        Assert.Equal((HttpStatusCode.NotFound, "node_not_found"), (missing.StatusCode, await CodeAsync(missing)));
+        Assert.Equal((HttpStatusCode.Forbidden, "node_action_denied"), (denied.StatusCode, await CodeAsync(denied)));
+        Assert.Contains(("storage.access.denied", "Denied"), await AuditAsync(host));
     }
 }

@@ -99,7 +99,7 @@ public sealed class NodeMovesPersistenceTests(StorageDatabaseFixture fixture) : 
     private static async Task<long> VersionsAndBlobsFingerprintAsync(StorageTestDatabase db) => await db.ScalarAsync<long>("""
         SELECT (SELECT count(*) FROM storage.file_versions) * 1000000
              + (SELECT count(*) FROM storage.blobs) * 1000
-             + COALESCE((SELECT sum("RefCount") FROM storage.blobs), 0)
+             + COALESCE((SELECT sum("RefCount") FROM storage.blobs), 0)::bigint
         """);
 
     private static async Task AddVersionsAsync(StorageTestDatabase db, TreeDriver tree, Node file, int nonCurrent, int seed)

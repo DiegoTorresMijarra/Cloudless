@@ -80,13 +80,17 @@ public interface IBlobIndex
     Task<BlobRecord?> GetAsync(BlobHash hash, CancellationToken ct);
 
     /// <summary>
-    /// Before the PUT, with the row locked: no row inserts <c>Pending</c>; <c>Pending</c> renews <c>ReservedAt</c>; <c>Present</c> answers
+    /// Before the PUT, with the row locked: no row inserts <c>Pending</c>; <c>Pending</c> renews <c>ReservedAt</c> and takes the new <c>Size</c> (the last reservation wins; the confirmation writes the verified one); <c>Present</c> answers
     /// <see cref="BlobReservation.AlreadyPresent"/> and clears <c>OrphanedAt</c>; <c>Deleting</c> answers <see cref="BlobReservation.Unavailable"/>.
     /// </summary>
     Task<BlobReservation> ReserveAsync(BlobHash hash, long size, DateTimeOffset at, CancellationToken ct);
 
-    /// <summary>After the PUT, with the row locked: <c>Pending</c> or <c>Present</c> become <c>Present</c> and clear <c>OrphanedAt</c>; no row or <c>Deleting</c> is <see cref="BlobConfirmation.Unavailable"/>. Never inserts.</summary>
-    Task<BlobConfirmation> ConfirmAsync(BlobHash hash, DateTimeOffset at, CancellationToken ct);
+    /// <summary>
+    /// After the PUT, with the row locked: <c>Pending</c> or <c>Present</c> become <c>Present</c> and clear <c>OrphanedAt</c>; no row or <c>Deleting</c> is
+    /// <see cref="BlobConfirmation.Unavailable"/>. Never inserts. <paramref name="verifiedSize"/>, when given, is the size of the content that was verified
+    /// against the hash: it is written, so a size left by an abandoned reservation never survives the confirmation.
+    /// </summary>
+    Task<BlobConfirmation> ConfirmAsync(BlobHash hash, DateTimeOffset at, CancellationToken ct, long? verifiedSize = null);
 
     /// <summary><c>SELECT … FOR UPDATE</c> of the row inside the unit of work; null if there is none.</summary>
     Task<BlobRecord?> LockAsync(BlobHash hash, CancellationToken ct);

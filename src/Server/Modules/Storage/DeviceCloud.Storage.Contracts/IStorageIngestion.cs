@@ -19,7 +19,55 @@ public abstract record FolderResult
     public sealed record Invalid(string Code) : FolderResult;
 }
 
-/// <summary>Facade of Storage for Ingest and Backup (storage.md 3.3). Each issue adds its members; this one brings the folder path.</summary>
+/// <summary>Outcome of <see cref="IStorageIngestion.StoreBlobAsync"/> (storage.md 6.5). <c>Unavailable</c> and <c>Busy</c> are retryable.</summary>
+public enum BlobStoreResult
+{
+    /// <summary>The content was uploaded and the Blob is <c>Present</c>.</summary>
+    Stored,
+
+    /// <summary>The Blob was already <c>Present</c>: nothing was uploaded.</summary>
+    AlreadyPresent,
+
+    /// <summary>The garbage collector is deleting the Blob, or the reservation vanished before the confirmation: retry from the start.</summary>
+    Unavailable,
+
+    /// <summary>The retries of the unit of work ran out.</summary>
+    Busy,
+
+    /// <summary>The SHA-256 of the content is not the declared hash (<c>hash_mismatch</c>). The Blob is not registered as <c>Present</c>.</summary>
+    HashMismatch,
+}
+
+/// <summary>A Version to commit under <see cref="ParentNodeId"/> with <see cref="Name"/>. The Blob must have been stored with <see cref="IStorageIngestion.StoreBlobAsync"/>.</summary>
+public sealed record CommitVersionRequest(Guid ParentNodeId, string Name, string Sha256, long Size, DateTimeOffset SourceMTime, Guid? DeviceId);
+
+/// <summary>Outcome of <see cref="IStorageIngestion.CommitVersionAsync"/> (storage.md 6.5). 0056 adds <c>QuotaExceeded</c>.</summary>
+public abstract record CommitVersionResult
+{
+    /// <summary>The Version exists. <see cref="IsCurrent"/> is false when it is older than the current one (versioning on).</summary>
+    public sealed record Created(Guid VersionId, Guid NodeId, bool IsCurrent) : CommitVersionResult;
+
+    /// <summary>Same Blob as the current Version, or a retry of an existing (Blob, SourceMTime): nothing changed.</summary>
+    public sealed record Unchanged : CommitVersionResult;
+
+    /// <summary>Versioning is off and the Version is older than the current one: it was discarded.</summary>
+    public sealed record Superseded : CommitVersionResult;
+
+    /// <summary>The Blob is not <c>Present</c> (or is being deleted): store it again and retry.</summary>
+    public sealed record BlobUnavailable : CommitVersionResult;
+
+    /// <summary>An active folder or DeviceRoot has that name in the parent.</summary>
+    public sealed record NameConflict : CommitVersionResult;
+
+    public sealed record NodeInTrash : CommitVersionResult;
+    public sealed record Denied : CommitVersionResult;
+    public sealed record Busy : CommitVersionResult;
+
+    /// <summary>The parent does not exist or is a File, the name or the hash are not valid, or the path is too deep. <see cref="Code"/> is the stable error code.</summary>
+    public sealed record Invalid(string Code) : CommitVersionResult;
+}
+
+/// <summary>Facade of Storage for Ingest and Backup (storage.md 3.3). Each issue adds its members.</summary>
 public interface IStorageIngestion
 {
     /// <summary>
@@ -27,4 +75,23 @@ public interface IStorageIngestion
     /// Each segment is its own short transaction (storage.md 6.14, N2), so folders already created stay if a later segment fails.
     /// </summary>
     Task<FolderResult> EnsureFolderPathAsync(CurrentPrincipal principal, Guid baseNodeId, string relativePath, CancellationToken ct);
+
+    /// <summary>Whether the Blob is <c>Present</c> in the index (a Blob that is <c>Pending</c> or <c>Deleting</c> is not available).</summary>
+    Task<bool> IsBlobAvailableAsync(string sha256, CancellationToken ct);
+
+    /// <summary>
+    /// Reserves the Blob, uploads <paramref name="content"/> and confirms it (storage.md 6.5). Nothing is uploaded if it is already <c>Present</c>.
+    /// The content is verified while it is read: if its SHA-256 is not <paramref name="sha256"/> the result is <see cref="BlobStoreResult.HashMismatch"/>
+    /// and the Blob never becomes <c>Present</c> (its <c>Pending</c> reservation expires for the garbage collector).
+    /// </summary>
+    Task<BlobStoreResult> StoreBlobAsync(string sha256, Stream content, long size, CancellationToken ct);
+
+    /// <summary>
+    /// Creates the Version in one transaction that follows the lock order of storage.md 6.4 (Nodes, Blobs, counters). Needs <c>write</c> on the parent.
+    /// A File that does not exist is created; if another commit creates it first this one uses it, it never answers <c>NameConflict</c> for that race.
+    /// </summary>
+    Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct);
+
+    /// <summary>The <c>BlobHash</c> of the current Version of the active File with that name under the parent, or null if there is none.</summary>
+    Task<string?> GetCurrentHashAsync(Guid parentNodeId, string name, CancellationToken ct);
 }

@@ -12,6 +12,7 @@ public static class StorageAuditActions
     public const string PersonalSpaceCreated = "storage.personal_space.created";
     public const string SpaceOwnerInactive = "storage.space.owner_inactive";
     public const string NodeCreated = "storage.node.created";
+    public const string VersionCreated = "storage.version.created";
     public const string DeviceRootCreated = "storage.device_root.created";
     public const string NodeMoved = "storage.node.moved";
     public const string NodeRenamed = "storage.node.renamed";

@@ -31,8 +31,20 @@ internal sealed class FakeNodeRepository : INodeRepository
                 : null);
     }
 
+    /// <summary>How many times the active child was looked up.</summary>
+    public int Lookups { get; private set; }
+
+    /// <summary>Changes what the ordered lock returns (a Node that changed between the lookup and the lock).</summary>
+    public Func<IReadOnlyList<Node>, IReadOnlyList<Node>>? AfterLock { get; set; }
+
     public Task<Node?> FindActiveChildAsync(NodeId parentId, string normalizedName, CancellationToken ct) =>
-        Task.FromResult(Nodes.Values.FirstOrDefault(n => n.ParentId == parentId && n.State == NodeState.Active && n.Name.NormalizedName == normalizedName));
+        Task.FromResult(CountLookup() ? Nodes.Values.FirstOrDefault(n => n.ParentId == parentId && n.State == NodeState.Active && n.Name.NormalizedName == normalizedName) : null);
+
+    private bool CountLookup()
+    {
+        Lookups++;
+        return true;
+    }
 
     public Task<Page<NodeListItem>> ListChildrenAsync(NodeId parentId, ChildrenQuery query, CancellationToken ct)
     {
@@ -54,6 +66,7 @@ internal sealed class FakeNodeRepository : INodeRepository
 
     public Task AddAsync(Node node, CancellationToken ct)
     {
+        BeforeAdd?.Invoke(node);
         if (Nodes.Values.Any(n => n.ParentId == node.ParentId && n.State == NodeState.Active && n.Name.NormalizedName == node.Name.NormalizedName))
             throw new StorageDomainException(StorageErrorCodes.NameConflict);
         Nodes[node.Id] = node;
@@ -113,7 +126,22 @@ internal sealed class FakeNodeRepository : INodeRepository
         OnLock?.Invoke(root);
         return Task.CompletedTask;
     }
-    public Task<IReadOnlyList<Node>> LockNodesInOrderAsync(IReadOnlyList<NodeLockRequest> requests, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>What a test wants to see in order (lock requests, inserts); shared with the other fakes of the same test.</summary>
+    public List<string> Log { get; set; } = [];
+
+    /// <summary>Runs just before an insert: a test uses it to make another writer win the race.</summary>
+    public Action<Node>? BeforeAdd { get; set; }
+
+    public Task<IReadOnlyList<Node>> LockNodesInOrderAsync(IReadOnlyList<NodeLockRequest> requests, CancellationToken ct)
+    {
+        var ordered = requests.OrderBy(r => r.Id.Value.ToString("D"), StringComparer.Ordinal).ToList();
+        foreach (var r in ordered)
+            Log.Add($"node:{r.Mode}:{r.Id.Value:D}");
+        IReadOnlyList<Node> locked = ordered.Select(r => Nodes.GetValueOrDefault(r.Id)).OfType<Node>().ToList();
+        return Task.FromResult(AfterLock?.Invoke(locked) ?? locked);
+    }
+
     public Task<int> TrashSubtreeAsync(NodeId root, PrincipalRef by, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> RestoreSubtreeAsync(NodeId trashRoot, NodeId parentId, NodeName name, CancellationToken ct) => throw new NotSupportedException();
     public Task<Page<TrashEntry>> ListTrashAsync(SpaceId space, TrashQuery query, CancellationToken ct) => throw new NotSupportedException();

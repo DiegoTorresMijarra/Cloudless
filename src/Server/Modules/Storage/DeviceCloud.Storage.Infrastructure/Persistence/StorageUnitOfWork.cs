@@ -74,6 +74,34 @@ internal sealed class StorageUnitOfWork(StorageDbContext db, IStorageSettings se
         }
     }
 
+    public async Task<T> WithSavepointAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct)
+    {
+        var tx = db.Database.CurrentTransaction
+                 ?? throw new InvalidOperationException("A savepoint needs an open transaction: call it inside IStorageUnitOfWork.ExecuteAsync.");
+        var name = $"sp_{Guid.NewGuid():N}";
+        await tx.CreateSavepointAsync(name, ct);
+        T result;
+        try
+        {
+            result = await work(ct);
+        }
+        catch
+        {
+            db.ChangeTracker.Clear();
+            try
+            {
+                await tx.RollbackToSavepointAsync(name, CancellationToken.None);
+            }
+            catch
+            {
+                // The connection is gone or the transaction is already finished: the original exception is the one that matters.
+            }
+            throw;
+        }
+        await tx.ReleaseSavepointAsync(name, ct);
+        return result;
+    }
+
     private static TimeSpan Backoff(TimeSpan baseDelay, int attempt)
     {
         var jitter = 0.5 + Random.Shared.NextDouble(); // 0.5 .. 1.5

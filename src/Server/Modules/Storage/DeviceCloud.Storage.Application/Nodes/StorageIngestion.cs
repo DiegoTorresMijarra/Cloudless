@@ -31,9 +31,9 @@ public sealed class StorageIngestion(INodeRepository nodes, NodeUseCases useCase
                 return new FolderResult.Invalid(NodeErrorCodes.NodeNotFound);
             if (current.Kind == NodeKind.File)
                 return new FolderResult.Invalid(StorageErrorCodes.ParentNotFolder);
-            if (!(await guard.RequireAsync(principal, NodeActions.Write, baseNodeId, null, ct)).IsAllowed)
-                return new FolderResult.Denied();
-
+            if (current.State != NodeState.Active)
+                return new FolderResult.NodeInTrash();
+            // Writing on the base is needed only if something is created; each created segment is authorized on its own parent (below).
             foreach (var name in names)
             {
                 var child = await FindOrCreateAsync(principal, current.Id, name, ct);
@@ -42,6 +42,10 @@ public sealed class StorageIngestion(INodeRepository nodes, NodeUseCases useCase
                 current = child;
             }
             return new FolderResult.Ok(current.Id.Value);
+        }
+        catch (DeniedException)
+        {
+            return new FolderResult.Denied();
         }
         catch (StorageBusyException)
         {
@@ -61,10 +65,15 @@ public sealed class StorageIngestion(INodeRepository nodes, NodeUseCases useCase
         }
     }
 
+    private sealed class DeniedException : Exception;
+
     private async Task<Node> FindOrCreateAsync(CurrentPrincipal principal, NodeId parentId, NodeName name, CancellationToken ct)
     {
         if (await nodes.FindActiveChildAsync(parentId, name.NormalizedName, ct) is { } existing)
             return existing;
+        // Write on the parent of every folder we create (an E3 deny on an intermediate folder must hold); existing segments need nothing.
+        if (!(await guard.RequireAsync(principal, NodeActions.Write, parentId.Value, null, ct)).IsAllowed)
+            throw new DeniedException();
         try
         {
             return await useCases.CreateChildFolderAsync(principal, parentId, name, null, ct);

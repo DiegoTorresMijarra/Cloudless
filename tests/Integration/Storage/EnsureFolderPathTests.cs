@@ -17,15 +17,24 @@ namespace DeviceCloud.Integration.Tests.Storage;
 /// </summary>
 public sealed class EnsureFolderPathTests(StorageDatabaseFixture fixture) : IClassFixture<StorageDatabaseFixture>
 {
-    private sealed class AllowAll(bool allowed = true) : IAuthorizationService
+    /// <summary>Allows everything (or nothing) except the Nodes in <paramref name="deniedNodes"/>, which stand for an E3 <c>deny</c> on that Node.</summary>
+    private sealed class AllowAll(bool allowed = true, HashSet<Guid>? deniedNodes = null) : IAuthorizationService
     {
         public Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct) =>
-            Task.FromResult<AuthorizationDecision>(allowed ? new AuthorizationDecision.Allowed(false) : new AuthorizationDecision.Denied(DenialReason.NodeNotFound));
+            Task.FromResult<AuthorizationDecision>(allowed && deniedNodes?.Contains(nodeId) != true
+                ? new AuthorizationDecision.Allowed(false)
+                : new AuthorizationDecision.Denied(DenialReason.NodeNotFound));
     }
 
-    private sealed class NullAudit : IAuditLog
+    private sealed class NullAudit(List<AuditRecord>? records = null) : IAuditLog
     {
-        public Task RecordAsync(AuditRecord record, CancellationToken ct) => Task.CompletedTask;
+        public Task RecordAsync(AuditRecord record, CancellationToken ct)
+        {
+            if (records is not null)
+                lock (records)
+                    records.Add(record);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class NullEvents : IStorageEventPublisher
@@ -36,11 +45,11 @@ public sealed class EnsureFolderPathTests(StorageDatabaseFixture fixture) : ICla
     private static readonly CurrentPrincipal Lucia = new(DeviceCloud.Identity.Contracts.PrincipalType.User, Guid.NewGuid(), Guid.NewGuid(),
         DeviceCloud.Identity.Contracts.GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
 
-    private Task<StorageTestDatabase> NewDatabaseAsync(bool allowed = true, int attempts = 3) =>
+    private Task<StorageTestDatabase> NewDatabaseAsync(bool allowed = true, int attempts = 3, HashSet<Guid>? deniedNodes = null, List<AuditRecord>? audit = null) =>
         fixture.CreateAsync(services =>
         {
-            services.AddSingleton<IAuthorizationService>(new AllowAll(allowed));
-            services.AddSingleton<IAuditLog>(new NullAudit());
+            services.AddSingleton<IAuthorizationService>(new AllowAll(allowed, deniedNodes));
+            services.AddSingleton<IAuditLog>(new NullAudit(audit));
             services.AddSingleton<IStorageEventPublisher>(new NullEvents());
         }, new TransactionRetrySettings(attempts, TimeSpan.FromMilliseconds(10)));
 
@@ -215,6 +224,92 @@ public sealed class EnsureFolderPathTests(StorageDatabaseFixture fixture) : ICla
         await Within(trash);
         Assert.IsType<FolderResult.NodeInTrash>(await Within(ensure));
         Assert.Equal(3, await CountAsync(db)); // root, A and B: C was never created
+    }
+
+    // Hallazgo 1: authorization (E3 deny) on an intermediate folder is checked for every segment that is created.
+    [Fact]
+    public async Task A_deny_on_an_intermediate_folder_stops_the_creation_below_it_and_is_audited()
+    {
+        var denied = new HashSet<Guid>();
+        var audit = new List<AuditRecord>();
+        await using var db = await NewDatabaseAsync(deniedNodes: denied, audit: audit);
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var a = await tree.AddAsync(tree.Root, "A");
+        denied.Add(a.Id.Value);
+
+        var result = await EnsureAsync(db, tree.Root.Id.Value, "A/B/C");
+
+        Assert.IsType<FolderResult.Denied>(result);
+        Assert.Equal(2, await CountAsync(db)); // the root and A: nothing below the denied folder
+        var record = Assert.Single(audit);
+        Assert.Equal((StorageAuditActions.AccessDenied, AuditOutcome.Denied, a.Id.Value), (record.Action, record.Outcome, record.NodeId));
+    }
+
+    [Fact]
+    public async Task Existing_segments_need_no_write_but_the_first_created_one_does()
+    {
+        var denied = new HashSet<Guid>();
+        await using var db = await NewDatabaseAsync(deniedNodes: denied);
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var a = await tree.AddAsync(tree.Root, "A");
+        var b = await tree.AddAsync(a, "B");
+        denied.Add(a.Id.Value); // only a needs write if something is created under it, and nothing is
+
+        var ok = Assert.IsType<FolderResult.Ok>(await EnsureAsync(db, tree.Root.Id.Value, "A/B"));
+
+        Assert.Equal(b.Id.Value, ok.FolderNodeId);
+        Assert.Equal(3, await CountAsync(db));
+    }
+
+    // Hallazgo 2: this one tells the chosen design from "one transaction, top-down".
+    [Fact]
+    public async Task N2_EnsureFolderPath_locks_only_the_parent_of_the_folder_it_creates_and_never_waits_while_holding_another_Node()
+    {
+        await using var db = await NewDatabaseAsync(attempts: 1);
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var a = await tree.AddAsync(tree.Root, "A", id: OrderedId(0xF0));
+        var b = await tree.AddAsync(a, "B", id: OrderedId(0x01));
+        var taken = new List<string>();
+        var holdsB = Signal();
+        var release = Signal();
+        db.Hook.OnLock = async (point, key, _) =>
+        {
+            if (point != StorageLockPoints.ParentForInsert)
+                return;
+            lock (taken)
+                taken.Add(key.ToLowerInvariant());
+            if (key.Equals(b.Id.Value.ToString("D"), StringComparison.OrdinalIgnoreCase))
+            {
+                holdsB.TrySetResult();
+                await release.Task;
+            }
+        };
+
+        var ensure = EnsureAsync(db, tree.Root.Id.Value, "A/B/C");
+        await Within(holdsB.Task);
+        var trash = tree.TrashAsync(a); // takes B (lowest Id) and then A: B waits for the share lock held by the ensure
+        await Task.Delay(500);
+        release.SetResult();
+
+        var outcomes = await Within(Task.WhenAll(Attempt(ensure), Attempt(trash)));
+
+        Assert.All(outcomes, e => Assert.False(e is StorageBusyException, "nobody may be the victim of a deadlock"));
+        Assert.Equal([b.Id.Value.ToString("D")], taken); // A and the base were never locked: a top-down transaction would have locked them first
+        var result = await ensure;
+        Assert.True(result is FolderResult.Ok or FolderResult.NodeInTrash, result.ToString());
+    }
+
+    // Hallazgo 8
+    [Fact]
+    public async Task An_empty_path_on_a_trashed_base_is_NodeInTrash()
+    {
+        await using var db = await NewDatabaseAsync();
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var a = await tree.AddAsync(tree.Root, "A");
+        await tree.TrashAsync(a);
+
+        Assert.IsType<FolderResult.NodeInTrash>(await EnsureAsync(db, a.Id.Value, ""));
+        Assert.IsType<FolderResult.NodeInTrash>(await EnsureAsync(db, a.Id.Value, "B"));
     }
 
     private static async Task<Exception?> Attempt(Task task)

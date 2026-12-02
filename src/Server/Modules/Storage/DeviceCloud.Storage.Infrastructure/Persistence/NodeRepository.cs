@@ -343,7 +343,7 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         var root = trashRoot.Value;
         var peek = await ReadRootAsync(root, ct) ?? throw new InvalidOperationException($"Node {root} does not exist.");
         var space = new SpaceId(peek.SpaceId);
-        var gone = new PurgeResult(space, 0, false, [], []);
+        var gone = new PurgeResult(space, 0, false, [], [], RootGone: true);
 
         Guid[] batchIds;
         if (peek.PurgeStartedAt is null)
@@ -363,26 +363,30 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         }
         else
         {
-            // Later batches: the root and the rows of this batch, one statement, Id order.
+            // Later batches: the root and the rows of this batch, one statement, Id order. The ids were read before the lock: whatever another purge
+            // deleted while this one waited is not returned by the locking statement, so only the rows that still exist are deleted (N5).
             var ids = await NextBatchAsync(root, batch, ct);
             var toLock = ids.Append(root).Distinct().OrderBy(i => i.ToString("D"), StringComparer.Ordinal).ToArray();
-            await db.Database.SqlQuery<Guid>($"""
+            var lockedIds = await db.Database.SqlQuery<Guid>($"""
                 SELECT n."Id" AS "Value" FROM storage.nodes n WHERE n."Id" = ANY({toLock}) ORDER BY n."Id" FOR UPDATE
                 """).ToListAsync(ct);
             await hook.AfterLockAsync(StorageLockPoints.PurgeBatch, root.ToString("D"), ct);
             if (await ReadRootAsync(root, ct) is not { } locked) return gone;
             EnsureTrashRoot(locked);
-            batchIds = ids;
+            var still = lockedIds.ToHashSet();
+            batchIds = ids.Where(still.Contains).ToArray();
         }
 
-        if (batchIds.Length == 0) return gone;
+        // Empty because another purge deleted the rows of this batch: the root is still there, the caller asks for the next batch.
+        if (batchIds.Length == 0) return new PurgeResult(space, 0, false, [], [], RootGone: false);
 
         var versions = await DeleteVersionsOfAsync(batchIds, ct);
         await db.Database.ExecuteSqlAsync($"""
             DELETE FROM storage.node_closure WHERE "DescendantId" = ANY({batchIds}) OR "AncestorId" = ANY({batchIds})
             """, ct);
         var deletedIds = await db.Database.SqlQuery<Guid>($"DELETE FROM storage.nodes WHERE \"Id\" = ANY({batchIds}) RETURNING \"Id\" AS \"Value\"").ToListAsync(ct);
-        return new PurgeResult(space, deletedIds.Count, deletedIds.Contains(root), versions, deletedIds.Select(i => new NodeId(i)).ToList());
+        var rootDeleted = deletedIds.Contains(root);
+        return new PurgeResult(space, deletedIds.Count, rootDeleted, versions, deletedIds.Select(i => new NodeId(i)).ToList(), RootGone: rootDeleted);
     }
 
     private static void EnsureTrashRoot(NodeRow row)

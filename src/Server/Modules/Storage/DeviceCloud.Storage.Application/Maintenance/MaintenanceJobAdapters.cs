@@ -76,7 +76,7 @@ public sealed class TrashPurgeMaintenanceJob(PurgeTrash purge) : IMaintenanceJob
             ["bytesFreed"] = r.BytesFreed,
             ["batches"] = r.Batches,
             ["failedRoots"] = r.FailedRoots,
-        }, r.Interruption ?? (r.FailedRoots > 0 ? "partial_failure" : null), r.Error is null ? null : [r.Error]);
+        }, r.Interruption ?? (r.FailedRoots > 0 ? "partial_failure" : null), r.Errors);
     }
 }
 

@@ -11,7 +11,7 @@ using DeviceCloud.Storage.Domain;
 namespace DeviceCloud.Storage.Application.Nodes;
 
 /// <summary>What a pass of <see cref="PurgeTrash.ExecuteExpiredAsync"/> did. <see cref="FailedRoots"/> are the roots whose purge broke off: the next pass resumes them.</summary>
-public sealed record TrashPurgeResult(int RootsPurged, int NodesPurged, int VersionsPurged, long BytesFreed, int Batches, int FailedRoots, string? Interruption = null, Exception? Error = null);
+public sealed record TrashPurgeResult(int RootsPurged, int NodesPurged, int VersionsPurged, long BytesFreed, int Batches, int FailedRoots, string? Interruption = null, IReadOnlyList<Exception>? Errors = null);
 
 /// <summary>Answer of <c>POST /api/spaces/{id}/trash/empty</c>: the trash roots this call purged.</summary>
 public sealed record EmptiedTrash(int PurgedRoots);
@@ -40,6 +40,9 @@ public sealed class PurgeTrash(
 
     /// <summary>How many Nodes each transaction deletes.</summary>
     public int BatchSize { get; init; } = 500;
+
+    /// <summary>How many batches in a row may delete nothing (another purge took their rows) before the purge gives up with <see cref="StorageBusyException"/>.</summary>
+    public const int MaxEmptyBatchesInARow = 5;
 
     /// <summary>How many trash roots are read at a time.</summary>
     private const int RootsPageSize = 100;
@@ -89,8 +92,11 @@ public sealed class PurgeTrash(
         {
             await PurgeRootAsync(id, node.SpaceId, progress, ct);
         }
-        catch (Exception)
+        catch (Exception e)
         {
+            // Nothing was deleted and the purge was refused or lost the race (not in trash, storage busy): there is nothing to audit as an interruption.
+            if (progress.Nodes == 0 && e is StorageDomainException { Code: StorageErrorCodes.NotInTrash } or StorageBusyException)
+                throw;
             await RecordAsync(principal, StorageAuditActions.NodePurged, AuditOutcome.Failed, id.Value, sourceAddress, new Dictionary<string, string>
             {
                 ["name"] = node.Name.Value,
@@ -199,7 +205,7 @@ public sealed class PurgeTrash(
         var failed = 0;
         var attempted = new HashSet<NodeId>();
         string? interruption = null;
-        Exception? error = null;
+        var errors = new List<Exception>();
         try
         {
             while (true)
@@ -228,6 +234,7 @@ public sealed class PurgeTrash(
                     catch (Exception e) when (e is not OperationCanceledException)
                     {
                         failed++;
+                        errors.Add(e);
                     }
                     finally
                     {
@@ -242,10 +249,11 @@ public sealed class PurgeTrash(
         {
             // Cancelled or broken between roots: what was committed stays purged, so it is reported and not lost with the exception.
             interruption = ct.IsCancellationRequested ? "cancelled" : "unexpected";
-            error = e is OperationCanceledException ? null : e;
+            if (e is not OperationCanceledException)
+                errors.Add(e);
         }
 
-        if (purgedRoots > 0 || failed > 0 || (interruption is not null && total.Nodes > 0))
+        if (total.Nodes > 0 || failed > 0 || interruption is not null)
             await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, StorageAuditActions.TrashExpired,
                 failed == 0 && interruption is null ? AuditOutcome.Succeeded : AuditOutcome.Failed, null, null, new Dictionary<string, string>
                 {
@@ -258,7 +266,7 @@ public sealed class PurgeTrash(
                     ["interruption"] = interruption ?? "none",
                 }, null), CancellationToken.None);
 
-        return new TrashPurgeResult(purgedRoots, total.Nodes, total.Versions, total.Bytes, total.Batches, failed, interruption, error);
+        return new TrashPurgeResult(purgedRoots, total.Nodes, total.Versions, total.Bytes, total.Batches, failed, interruption, errors.Count == 0 ? null : errors);
     }
 
     // ---- the purge of one trash root ----
@@ -268,6 +276,7 @@ public sealed class PurgeTrash(
     /// <summary>Purges the subtree batch by batch until the root itself is gone (or was already gone). Whatever was done stays in <paramref name="progress"/>, also on failure.</summary>
     private async Task PurgeRootAsync(NodeId root, SpaceId space, Progress progress, CancellationToken ct)
     {
+        var emptyInARow = 0;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -284,8 +293,13 @@ public sealed class PurgeTrash(
             // The batch is committed: its events go out whatever happens next.
             await PublishAsync(outcome, CancellationToken.None);
 
-            if (result.RootDeleted || result.NodesDeleted == 0)
+            if (result.RootGone)
                 return;
+            // The root is alive: a batch that deleted nothing lost the race against another purge of the same root. Ask again, with a limit so that
+            // a root that nobody manages to empty does not spin forever.
+            emptyInARow = result.NodesDeleted == 0 ? emptyInARow + 1 : 0;
+            if (emptyInARow > MaxEmptyBatchesInARow)
+                throw new StorageBusyException($"Purge of {root}: {emptyInARow} batches in a row deleted nothing and the root is still there.");
         }
     }
 

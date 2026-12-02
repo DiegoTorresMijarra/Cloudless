@@ -420,6 +420,39 @@ public class PurgeTrashTests
         Assert.Contains(_audit.Records, r => r.Action == StorageAuditActions.TrashExpired && r.Outcome == AuditOutcome.Failed);
     }
 
+    // Una purga que no borro nada y pierde (StorageBusy) no deja una auditoria Failed con interruption
+    [Fact]
+    public async Task A_purge_that_deleted_nothing_and_ends_busy_is_not_audited_as_an_interruption()
+    {
+        var fotos = Add(_root, "Fotos");
+        AddFile(fotos, "a.txt");
+        Trash(fotos, TimeSpan.FromDays(1));
+        _nodes.OnPurgeBatch = _ => throw new StorageBusyException("retries exhausted");
+
+        await Assert.ThrowsAsync<StorageBusyException>(() => Sut().PurgeNodeAsync(_principal, fotos.Id.Value, true, null, default));
+
+        Assert.DoesNotContain(_audit.Records, r => r.Action == StorageAuditActions.NodePurged);
+    }
+
+    // Los errores por raiz del trabajo diario se acumulan para el MaintenanceRun
+    [Fact]
+    public async Task The_expired_pass_reports_the_error_of_each_failed_root()
+    {
+        var a = Add(_root, "A");
+        var b = Add(_root, "B");
+        AddFile(a, "a.txt");
+        AddFile(b, "b.txt");
+        Trash(a, TimeSpan.FromDays(40));
+        Trash(b, TimeSpan.FromDays(40));
+        _nodes.OnPurgeBatch = _ => throw new InvalidOperationException("boom");
+
+        var result = await Sut().ExecuteExpiredAsync(default);
+
+        Assert.Equal(2, result.FailedRoots);
+        Assert.Equal(2, result.Errors!.Count);
+        Assert.Contains(_audit.Records, r => r.Action == StorageAuditActions.TrashExpired && r.Outcome == AuditOutcome.Failed);
+    }
+
     // Reglas 6.4 y N5
     [Fact]
     public async Task The_first_batch_takes_the_space_lock_and_the_later_ones_do_not()

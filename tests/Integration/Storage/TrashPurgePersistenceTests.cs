@@ -156,7 +156,7 @@ public sealed class TrashPurgePersistenceTests(StorageDatabaseFixture fixture) :
     public async Task A_purge_interrupted_at_the_second_batch_blocks_the_restore_and_resumes_without_discounting_twice()
     {
         await using var rig = await NewRigAsync();
-        var folder = await FolderWithFilesAsync(rig, 5);
+        var folder = await FolderWithFilesAsync(rig, 12);
         await rig.Tree.TrashWithUseCaseAsync(folder);
         Assert.True(await SpaceUsageAsync(rig) > 0);
         var batches = 0;
@@ -170,19 +170,30 @@ public sealed class TrashPurgePersistenceTests(StorageDatabaseFixture fixture) :
         await Assert.ThrowsAnyAsync<Exception>(() => PurgeAsync(rig, folder, batchSize: 2));
 
         Assert.Equal(1L, await rig.Db.ScalarAsync<long>($"SELECT count(*) FROM storage.nodes WHERE \"Id\" = '{folder.Id.Value}' AND \"PurgeStartedAt\" IS NOT NULL"));
-        Assert.True(await VersionsAsync(rig) < 5);
+        Assert.InRange(await VersionsAsync(rig), 1, 11);
         var restore = await Assert.ThrowsAsync<NodeException>(() => RestoreAsync(rig, folder));
         Assert.Equal("purge_in_progress", restore.Code);
 
         rig.Db.Hook.OnLock = null;
-        await PurgeAsync(rig, folder, batchSize: 2);
+        // The daily pass resumes it although it has not expired: PurgeStartedAt is what selects it.
+        var resumed = await InScopeAsync(rig, sp => NewPurge(sp, 2).ExecuteExpiredAsync(CancellationToken.None));
+        Assert.Equal(1, resumed.RootsPurged);
+        Assert.Equal(0, resumed.FailedRoots);
 
+        // What the incremental discounts left equals what a recount from the Versions says.
+        await InScopeAsync(rig, async sp =>
+        {
+            var counters = sp.GetRequiredService<IUsageCounterStore>();
+            Assert.Equal(0L, await counters.RecomputeAsync(UsageScope.ForSpace(rig.Tree.Space.Id), CancellationToken.None));
+            Assert.Equal(0L, await counters.RecomputeAsync(UsageScope.ForUser(rig.Tree.Owner), CancellationToken.None));
+            return 0;
+        });
         Assert.Equal(0L, await VersionsAsync(rig));
         Assert.Equal(0L, await RefCountsAsync(rig));
         Assert.Equal(0L, await SpaceUsageAsync(rig));
         Assert.Equal(1L, await NodeCountAsync(rig)); // only the Space root
         Assert.Equal(0L, await rig.Db.ScalarAsync<long>("SELECT count(*) FROM storage.node_closure WHERE \"DescendantId\" <> \"AncestorId\""));
-        Assert.Equal(5, rig.Events.Published.OfType<FileVersionPurged>().Count());
+        Assert.Equal(12, rig.Events.Published.OfType<FileVersionPurged>().Select(e => e.VersionId).Distinct().Count());
     }
 
     // Escenario: restaurar durante la purga (determinista con los ganchos)
@@ -270,6 +281,149 @@ public sealed class TrashPurgePersistenceTests(StorageDatabaseFixture fixture) :
         Assert.Equal(0L, await VersionsAsync(rig));
         Assert.Equal(0L, await RefCountsAsync(rig));
         Assert.Equal(0L, await SpaceUsageAsync(rig));
+    }
+
+    private static readonly AsyncLocal<string?> Who = new();
+
+    private static Task PurgeAsAsync(Rig rig, string who, Node node, int batchSize) => Task.Run(async () =>
+    {
+        Who.Value = who;
+        await PurgeAsync(rig, node, batchSize);
+    });
+
+    // Escenario (N5, lotes obsoletos): la segunda purga espera el bloqueo de un lote posterior, el lote que leyo ya lo borro la primera y ella no sale
+    // hasta que la raiz desaparece (no responde 204 con la raiz viva). Sin FOR UPDATE en los lotes posteriores la segunda no esperaria.
+    [Fact]
+    public async Task A_second_purge_that_loses_a_later_batch_keeps_going_until_the_root_is_gone()
+    {
+        await using var rig = await NewRigAsync();
+        var folder = await FolderWithFilesAsync(rig, 9);
+        await rig.Tree.TrashWithUseCaseAsync(folder);
+        var held = Signal();
+        var release = Signal();
+        var batchesOfA = 0;
+        rig.Db.Hook.OnLock = async (point, _, _) =>
+        {
+            if (point != StorageLockPoints.PurgeBatch || Who.Value != "A")
+                return;
+            var n = Interlocked.Increment(ref batchesOfA);
+            if (n == 2)
+            {
+                held.TrySetResult();
+                await release.Task;
+            }
+            else if (n > 2)
+                await Task.Delay(1000); // A stays slow: B cannot be done before the root is gone
+        };
+        var a = PurgeAsAsync(rig, "A", folder, 2);
+        await Within(held.Task);
+
+        var b = PurgeAsAsync(rig, "B", folder, 2);
+        await Task.Delay(500);
+        Assert.False(b.IsCompleted, "B must wait for the row locks of the batch that A holds"); // fails without FOR UPDATE in later batches
+        release.SetResult();
+
+        await Within(b.ContinueWith(_ => 0), 60);
+        Assert.Equal(0L, await NodeCountOfAsync(rig, folder)); // fails if B answers success with the root alive
+        await Within(a, 60);
+        Assert.True(b.Status == TaskStatus.RanToCompletion || b.Exception!.GetBaseException() is NodeException { Code: "node_not_found" or "not_in_trash" }, b.Exception?.ToString());
+        Assert.Equal(0L, await SpaceUsageAsync(rig));
+        Assert.Equal(0L, await RefCountsAsync(rig));
+        Assert.Equal(0L, await VersionsAsync(rig));
+        var versions = rig.Events.Published.OfType<FileVersionPurged>().Select(e => e.VersionId).ToList();
+        Assert.Equal(9, versions.Count);
+        Assert.Equal(9, versions.Distinct().Count());
+        var nodes = rig.Events.Published.OfType<NodePurged>().SelectMany(e => e.NodeIds).ToList();
+        Assert.Equal(10, nodes.Count);
+        Assert.Equal(10, nodes.Distinct().Count());
+    }
+
+    private static Task<long> NodeCountOfAsync(Rig rig, Node node) => rig.Db.ScalarAsync<long>($"SELECT count(*) FROM storage.nodes WHERE \"Id\" = '{node.Id.Value}'");
+
+    // Escenario: restaurar y purgar a la vez, gana la restauracion: la purga responde not_in_trash sin borrar nada
+    [Fact]
+    public async Task A_purge_that_waits_for_a_restore_answers_not_in_trash_and_deletes_nothing()
+    {
+        await using var rig = await NewRigAsync();
+        var folder = await FolderWithFilesAsync(rig, 3);
+        await rig.Tree.TrashWithUseCaseAsync(folder);
+        var holdsTree = Signal();
+        var release = Signal();
+        var held = 0;
+        rig.Db.Hook.OnLock = async (point, _, _) =>
+        {
+            if (point == StorageLockPoints.Subtree && Interlocked.Increment(ref held) == 1)
+            {
+                holdsTree.TrySetResult();
+                await release.Task;
+            }
+        };
+        var restore = RestoreAsync(rig, folder);
+        await Within(holdsTree.Task);
+
+        var purge = PurgeAsync(rig, folder, batchSize: 2);
+        await Task.Delay(500);
+        Assert.False(purge.IsCompleted); // waits for the Space lock that the restore holds
+        release.SetResult();
+
+        await Within(restore);
+        var error = await Assert.ThrowsAsync<NodeException>(() => Within(purge));
+        Assert.Equal("not_in_trash", error.Code);
+        Assert.Equal(3L, await VersionsAsync(rig));
+        Assert.Equal(1L, await NodeCountOfAsync(rig, folder));
+        Assert.Equal(0L, await rig.Db.ScalarAsync<long>($"SELECT count(*) FROM storage.nodes WHERE \"PurgeStartedAt\" IS NOT NULL"));
+        Assert.Empty(rig.Events.Published.OfType<FileVersionPurged>());
+    }
+
+    // Escenario: purga contra alta de Version sobre el mismo Blob (gancho de 0044 tras el bloqueo de los Blobs de la purga)
+    [Fact]
+    public async Task A_commit_of_the_same_content_waits_for_the_purge_that_holds_the_Blob_and_keeps_its_reference()
+    {
+        await using var rig = await NewRigAsync();
+        var folder = await rig.Tree.AddAsync(rig.Tree.Root, "Fotos");
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(rig, folder, "a.txt", "same"));
+        await rig.Tree.TrashWithUseCaseAsync(folder);
+        var holdsBlob = Signal();
+        var release = Signal();
+        rig.Db.Hook.OnLock = async (point, _, _) =>
+        {
+            if (point == StorageLockPoints.Blobs && Who.Value == "P")
+            {
+                holdsBlob.TrySetResult();
+                await release.Task;
+            }
+        };
+        var purge = PurgeAsAsync(rig, "P", folder, 500);
+        await Within(holdsBlob.Task);
+
+        var commit = CommitAsync(rig, rig.Tree.Root, "b.txt", "same");
+        await Task.Delay(500);
+        Assert.False(commit.IsCompleted); // the Blob row is locked by the purge
+        release.SetResult();
+
+        await Within(purge);
+        Assert.IsType<CommitVersionResult.Created>(await Within(commit));
+        Assert.Equal(1L, await RefCountsAsync(rig));
+        Assert.Equal(1L, await VersionsAsync(rig));
+        Assert.Equal(0L, await rig.Db.ScalarAsync<long>("SELECT count(*) FROM storage.blobs WHERE \"OrphanedAt\" IS NOT NULL"));
+        Assert.Equal(4L, await SpaceUsageAsync(rig));
+        await InScopeAsync(rig, async sp =>
+        {
+            Assert.Equal(0L, await sp.GetRequiredService<IUsageCounterStore>().RecomputeAsync(UsageScope.ForSpace(rig.Tree.Space.Id), CancellationToken.None));
+            return 0;
+        });
+    }
+
+    // Migracion AddNodesParentIndex: sin este indice, la comprobacion de la FK ParentId hace un recorrido completo por cada Nodo borrado
+    [Fact]
+    public async Task The_nodes_table_has_a_plain_index_on_ParentId()
+    {
+        await using var rig = await NewRigAsync();
+
+        var definition = await rig.Db.ScalarAsync<string>("SELECT indexdef FROM pg_indexes WHERE schemaname = 'storage' AND tablename = 'nodes' AND indexname = 'ix_nodes_parent'");
+
+        Assert.Contains("(\"ParentId\")", definition);
+        Assert.DoesNotContain("WHERE", definition);
     }
 
     // Escenario (N5): dos purgas concurrentes de la misma raiz descuentan una sola vez

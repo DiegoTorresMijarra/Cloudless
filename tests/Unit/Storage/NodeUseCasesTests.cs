@@ -246,7 +246,7 @@ internal sealed class FakeNodeRepository : INodeRepository
         var purged = PurgeVersionsOf?.Invoke(ids) ?? [];
         foreach (var id in ids)
             Nodes.Remove(id);
-        return Task.FromResult(new PurgeResult(root.SpaceId, ids.Count, ids.Contains(trashRoot), purged, ids));
+        return Task.FromResult(new PurgeResult(root.SpaceId, ids.Count, ids.Contains(trashRoot), purged, ids, ids.Contains(trashRoot)));
     }
 
     /// <summary>Active <c>DeviceRoot</c> of a Device in a Space, set by the tests that need one.</summary>

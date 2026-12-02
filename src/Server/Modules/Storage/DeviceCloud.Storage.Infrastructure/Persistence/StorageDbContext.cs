@@ -19,6 +19,7 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     public const string SpaceNameIndex = "ux_spaces_normalized_name";
     public const string PersonalSpaceIndex = "ux_spaces_personal_owner";
     public const string ActiveNodeNameIndex = "ux_nodes_active_parent_name";
+    public const string ParentIndex = "ix_nodes_parent";
     public const string RootNodeIndex = "ux_nodes_space_root";
     public const string DeviceRootIndex = "ux_nodes_active_device_root";
     public const string CurrentVersionIndex = "ux_file_versions_current";
@@ -69,6 +70,8 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             // Unique name among the active children; a trashed Node does not block the name (section 2.2).
             b.HasIndex(n => new { n.ParentId, n.NormalizedName }).IsUnique().HasDatabaseName(ActiveNodeNameIndex)
                 .HasFilter("\"State\" = 'Active'");
+            // Plain index on the parent: the FK check of every deleted Node (purge) and the children listing need it; the partial one above only covers Active.
+            b.HasIndex(n => n.ParentId).HasDatabaseName(ParentIndex);
             b.HasIndex(n => n.SpaceId).IsUnique().HasDatabaseName(RootNodeIndex).HasFilter("\"ParentId\" IS NULL");
             b.HasIndex(n => new { n.SpaceId, n.DeviceId }).IsUnique().HasDatabaseName(DeviceRootIndex)
                 .HasFilter("\"Kind\" = 'DeviceRoot' AND \"State\" = 'Active'");

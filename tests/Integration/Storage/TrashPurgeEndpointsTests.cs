@@ -1,6 +1,9 @@
 using System.Net;
 using System.Text.Json;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Domain;
 using DeviceCloud.Integration.Tests.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using IdentityRole = DeviceCloud.Identity.Domain.GlobalRole;
 using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
@@ -23,7 +26,7 @@ public sealed class TrashPurgeEndpointsTests(IdentityDatabaseFixture fixture) : 
             settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
     }
 
-    private sealed record World(OidcTestHost Host, string Bearer, Guid Space, Guid Root);
+    private sealed record World(OidcTestHost Host, string Bearer, Guid Space, Guid Root, Guid User);
 
     private static async Task<World> LuciaAsync(OidcTestHost host)
     {
@@ -33,7 +36,7 @@ public sealed class TrashPurgeEndpointsTests(IdentityDatabaseFixture fixture) : 
         var created = await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "Lucía", ownerUserId = lucia.Value }, admin);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var body = await JsonAsync(created);
-        return new World(host, await LoginAsync(host, "lucia"), body.GetProperty("id").GetGuid(), body.GetProperty("rootNodeId").GetGuid());
+        return new World(host, await LoginAsync(host, "lucia"), body.GetProperty("id").GetGuid(), body.GetProperty("rootNodeId").GetGuid(), lucia.Value);
     }
 
     private static async Task<Guid> TrashedFolderAsync(World w, string name)
@@ -43,6 +46,17 @@ public sealed class TrashPurgeEndpointsTests(IdentityDatabaseFixture fixture) : 
         var id = (await JsonAsync(created)).GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(w.Host, HttpMethod.Delete, $"/api/nodes/{id}", null, w.Bearer)).StatusCode);
         return id;
+    }
+
+    private static async Task<string> TokenAsync(OidcTestHost host, Guid user, Guid scopeNode, params string[] actions)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
+        var now = DateTimeOffset.UtcNow;
+        await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(
+            Token.Issue(TokenId.New(), new UserId(user), TokenKind.Ai, "limitado", generated.Prefix, generated.Hash,
+                TokenScope.Create([scopeNode], actions), now, now.AddDays(30), TimeSpan.FromDays(365)), CancellationToken.None);
+        return generated.Secret;
     }
 
     private static async Task<string> CodeAsync(HttpResponseMessage response) => (await JsonAsync(response)).GetProperty("code").GetString()!;
@@ -115,4 +129,23 @@ public sealed class TrashPurgeEndpointsTests(IdentityDatabaseFixture fixture) : 
 
         Assert.Equal(HttpStatusCode.Accepted, run.StatusCode);
     }
+
+    // Escenario: un Token con read y delete no puede vaciar la papelera (hace falta admin)
+    [Fact]
+    public async Task A_token_with_read_and_delete_cannot_empty_the_trash()
+    {
+        await using var host = await StartAsync();
+        var w = await LuciaAsync(host);
+        var folder = await TrashedFolderAsync(w, "Fotos");
+        var limited = await TokenAsync(host, UserOf(w), w.Root, "read", "delete");
+
+        var response = await SendAsync(host, HttpMethod.Post, $"/api/spaces/{w.Space}/trash/empty", new { confirm = true }, limited);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(response));
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(host, HttpMethod.Get, $"/api/spaces/{w.Space}/trash", null, w.Bearer)).StatusCode);
+        Assert.Contains(folder.ToString(), await (await SendAsync(host, HttpMethod.Get, $"/api/spaces/{w.Space}/trash", null, w.Bearer)).Content.ReadAsStringAsync());
+    }
+
+    private static Guid UserOf(World w) => w.User;
 }

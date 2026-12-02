@@ -134,14 +134,85 @@ public class ReassignUserSpacesTests
     }
 
     [Fact]
-    public async Task A_Space_being_deleted_stays_where_it_was_and_a_user_without_Spaces_to_move_audits_nothing()
+    public async Task A_Space_being_deleted_stays_and_is_listed_as_skipped_and_nothing_to_move_is_still_audited_with_count_zero()
     {
         var deleting = AddSpace("Borrando", _lucia.Id, state: SpaceState.Deleting);
 
         var ids = await Reassign(_root, _lucia.Id, _pablo.Id);
 
         Assert.Empty(ids);
-        AssertNothingChanged(deleting);
+        Assert.Equal(0, _spaces.Updates);
+        Assert.Empty(_events.Published);
+        Assert.Equal(_lucia.Id, deleting.OwnerUserId.Value);
+        var record = Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.UserSpacesReassigned);
+        Assert.Equal("0", record.Details["count"]);
+        Assert.Equal("", record.Details["spaces"]);
+        Assert.Equal(deleting.Id.Value.ToString(), record.Details["skipped"]);
+    }
+
+    [Fact]
+    public async Task A_user_without_any_Space_is_audited_with_count_zero()
+    {
+        var ids = await Reassign(_root, _lucia.Id, _pablo.Id);
+
+        Assert.Empty(ids);
+        var record = Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.UserSpacesReassigned);
+        Assert.Equal("0", record.Details["count"]);
+        Assert.Equal("", record.Details["skipped"]);
+    }
+
+    [Fact]
+    public async Task The_Spaces_are_locked_in_the_order_of_their_Id_and_the_answer_stays_in_the_order_of_their_names()
+    {
+        var late = AddSpaceWithId(new Guid("ffffffff-0000-0000-0000-000000000001"), "Alfa", _lucia.Id);
+        var early = AddSpaceWithId(new Guid("00000000-0000-0000-0000-000000000001"), "Zeta", _lucia.Id);
+        var locked = new List<Guid>();
+        _spaces.OnGet = id => locked.Add(id.Value);
+
+        var ids = await Reassign(_root, _lucia.Id, _pablo.Id);
+
+        Assert.Equal([early.Id.Value, late.Id.Value], locked);
+        Assert.Equal([late.Id.Value, early.Id.Value], ids); // "Alfa" before "Zeta"
+    }
+
+    private Space AddSpaceWithId(Guid id, string name, Guid owner)
+    {
+        var (space, root) = Space.Create(new SpaceId(id), NodeId.New(), NodeName.Create(name), SpaceKind.Shared, new UserId(owner), null, null, 30, Now);
+        space.MarkOwnerInactive(Now);
+        _spaces.Spaces[space.Id] = space;
+        _spaces.Roots[space.Id] = root;
+        return space;
+    }
+
+    // E2 fija que el admin puede ser destino de sí mismo; E3 (0081) lo sustituye por 403 cannot_take_ownership.
+    [Fact]
+    public async Task In_E2_an_admin_may_be_the_target_of_the_reassignment_to_himself()
+    {
+        var ana = _identity.Add("ana", GlobalRole.Admin);
+        var space = AddSpace("Viajes", _lucia.Id);
+
+        await Reassign(ana, _lucia.Id, ana.Id);
+
+        Assert.Equal(ana.Id, _spaces.Spaces[space.Id].OwnerUserId.Value);
+    }
+
+    // TOCTOU: el origen se reactiva entre la comprobación de estado y la transacción
+    [Fact]
+    public async Task An_origin_reactivated_before_the_writes_is_refused_inside_the_transaction_and_nothing_moves()
+    {
+        var personal = AddSpace("lucia", _lucia.Id, SpaceKind.Personal);
+        var trips = AddSpace("Viajes", _lucia.Id);
+        var reads = 0;
+        _identity.OnGetUser = id =>
+        {
+            if (id == _lucia.Id && ++reads == 2) // the second reading is the one inside the unit of work
+                _identity.SetStatus(_lucia.Id, IdentityUserStatus.Active);
+        };
+
+        Assert.Equal("user_not_deactivated", (await Fails(() => Reassign(_root, _lucia.Id, _pablo.Id))).Code);
+
+        AssertNothingChanged(personal, trips);
+        Assert.Equal(2, reads);
     }
 
     // Escenario: usuario no desactivado
@@ -270,19 +341,6 @@ public class ReassignUserSpacesTests
     }
 
     [Fact]
-    public async Task A_lost_race_on_a_Space_is_retried_from_the_current_state()
-    {
-        var trips = AddSpace("Viajes", _lucia.Id);
-        var faults = 0;
-        _spaces.UpdateFault = _ => faults++ == 0 ? new StorageConcurrencyException("raced") : null;
-
-        var ids = await Reassign(_root, _lucia.Id, _pablo.Id);
-
-        Assert.Equal([trips.Id.Value], ids);
-        Assert.Equal(_pablo.Id, _spaces.Spaces[trips.Id].OwnerUserId.Value);
-    }
-
-    [Fact]
     public async Task A_Space_that_changed_owner_meanwhile_is_left_alone()
     {
         var trips = AddSpace("Viajes", _lucia.Id);
@@ -299,17 +357,5 @@ public class ReassignUserSpacesTests
         Assert.Equal([other.Id.Value], ids);
         Assert.Equal(taken.Id, _spaces.Spaces[trips.Id].OwnerUserId.Value);
         Assert.Equal("1", Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.UserSpacesReassigned).Details["count"]);
-    }
-
-    [Fact]
-    public async Task A_persistent_conflict_surfaces_as_a_concurrency_failure_and_publishes_nothing()
-    {
-        AddSpace("Viajes", _lucia.Id);
-        _spaces.UpdateFault = _ => new StorageConcurrencyException("raced");
-
-        await Assert.ThrowsAsync<StorageConcurrencyException>(() => Reassign(_root, _lucia.Id, _pablo.Id));
-
-        Assert.Empty(_events.Published);
-        Assert.DoesNotContain(_audit.Records, r => r.Action == StorageAuditActions.UserSpacesReassigned);
     }
 }

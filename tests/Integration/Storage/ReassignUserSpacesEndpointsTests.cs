@@ -19,7 +19,7 @@ namespace DeviceCloud.Integration.Tests.Storage;
 /// <summary>Issue 0069: reassigning the Spaces of a deactivated user, with the real Host, the real events of Identity and PostgreSQL.</summary>
 public sealed class ReassignUserSpacesEndpointsTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
-    private async Task<OidcTestHost> StartAsync()
+    private async Task<(OidcTestHost Host, string ConnectionString)> StartAsync(Action<IServiceCollection>? configureServices = null)
     {
         var database = $"reassign_{Guid.NewGuid():N}";
         await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -28,8 +28,9 @@ public sealed class ReassignUserSpacesEndpointsTests(IdentityDatabaseFixture fix
             await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {database}", admin);
             await create.ExecuteNonQueryAsync();
         }
-        return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
-            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
+        var connectionString = fixture.ConnectionStringFor(database);
+        return (await OidcTestHost.StartAsync(connectionString, harness: true,
+            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" }, configureServices: configureServices), connectionString);
     }
 
     private static async Task<T> WithScopeAsync<T>(OidcTestHost host, Func<IServiceProvider, Task<T>> action)
@@ -38,14 +39,14 @@ public sealed class ReassignUserSpacesEndpointsTests(IdentityDatabaseFixture fix
         return await action(scope.ServiceProvider);
     }
 
-    private sealed record World(OidcTestHost Host, string Root, Guid Lucia, Guid Pablo, Guid PersonalId, Guid Trips, Guid TripsRoot);
+    private sealed record World(OidcTestHost Host, string ConnectionString, string Root, Guid Lucia, Guid Pablo, Guid PersonalId, Guid Trips, Guid TripsRoot);
 
     private static CurrentPrincipal AsUser(Guid user) => new(DeviceCloud.Identity.Contracts.PrincipalType.User, user, user, DeviceCloud.Identity.Contracts.GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
 
     /// <summary>"lucia" owns her personal Space and "Viajes" (active, not yet deactivated); "pablo" is a plain user.</summary>
-    private async Task<World> SeedAsync()
+    private async Task<World> SeedAsync(Action<IServiceCollection>? configureServices = null)
     {
-        var host = await StartAsync();
+        var (host, connectionString) = await StartAsync(configureServices);
         await SeedUserAsync(host, "root", IdentityRole.Superadmin);
         var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;
         var pablo = (await SeedUserAsync(host, "pablo", IdentityRole.User)).Value;
@@ -54,7 +55,7 @@ public sealed class ReassignUserSpacesEndpointsTests(IdentityDatabaseFixture fix
         var created = await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "Viajes", ownerUserId = lucia }, root);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var body = await JsonAsync(created);
-        return new World(host, root, lucia, pablo, personal.Id.Value, body.GetProperty("id").GetGuid(), body.GetProperty("rootNodeId").GetGuid());
+        return new World(host, connectionString, root, lucia, pablo, personal.Id.Value, body.GetProperty("id").GetGuid(), body.GetProperty("rootNodeId").GetGuid());
     }
 
     private static Task<HttpResponseMessage> Deactivate(World w) => SendAsync(w.Host, HttpMethod.Post, $"/api/admin/users/{w.Lucia}/deactivate", null, w.Root);
@@ -237,29 +238,114 @@ public sealed class ReassignUserSpacesEndpointsTests(IdentityDatabaseFixture fix
         await AssertOwnedBy(w, w.Pablo, w.PersonalId, w.Trips);
     }
 
-    // Concurrencia: dos reasignaciones a la vez y una reactivación en medio: nunca un 5xx
+    // Concurrencia determinista: otra conexión retiene el bloqueo del Espacio personal; las dos reasignaciones esperan y se liberan juntas.
     [Fact]
-    public async Task Concurrent_reassignments_and_a_reactivation_never_answer_5xx_and_leave_no_Space_half_moved()
+    public async Task Two_reassignments_blocked_on_the_same_Space_are_serialized_one_moves_everything_and_the_other_finds_nothing()
     {
         var w = await SeedAsync();
         await using var _ = w.Host;
         var marta = (await SeedUserAsync(w.Host, "marta", IdentityRole.User)).Value;
         await Deactivate(w);
 
-        var results = await Task.WhenAll(
-            Reassign(w, w.Root, w.Lucia, w.Pablo),
-            Reassign(w, w.Root, w.Lucia, marta),
-            SendAsync(w.Host, HttpMethod.Post, $"/api/admin/users/{w.Lucia}/reactivate", null, w.Root));
-
-        Assert.All(results, r => Assert.True((int)r.StatusCode < 500, $"{r.StatusCode}"));
-        foreach (var id in new[] { w.PersonalId, w.Trips })
+        await using var holder = new Npgsql.NpgsqlConnection(w.ConnectionString);
+        await holder.OpenAsync();
+        var tx = await holder.BeginTransactionAsync();
+        await using (var lockRow = new Npgsql.NpgsqlCommand("SELECT \"Id\" FROM storage.spaces WHERE \"Id\" = @id FOR UPDATE", holder, tx))
         {
-            var space = (await GetSpace(w.Host, id))!;
-            Assert.Contains(space.OwnerUserId.Value, new[] { w.Pablo, marta, w.Lucia });
-            Assert.Null(space.OwnerInactiveSince is not null && space.OwnerUserId.Value != w.Lucia ? space : null);
+            lockRow.Parameters.AddWithValue("id", w.PersonalId);
+            await lockRow.ExecuteScalarAsync();
         }
-        // Whatever the order, an Active user ends with a personal Space once the reconciliation has run.
-        await WithScopeAsync(w.Host, sp => sp.GetRequiredService<PersonalSpaces>().ReconcileAsync(default));
-        Assert.NotNull(await WithScopeAsync(w.Host, sp => sp.GetRequiredService<ISpaceRepository>().FindPersonalAsync(new UserId(w.Lucia), default)));
+        var toPablo = Reassign(w, w.Root, w.Lucia, w.Pablo);
+        var toMarta = Reassign(w, w.Root, w.Lucia, marta);
+        await WaitUntilBlockedAsync(w.ConnectionString, 2);
+        Assert.False(toPablo.IsCompleted || toMarta.IsCompleted);
+        await tx.CommitAsync();
+        var responses = await Task.WhenAll(toPablo, toMarta);
+
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        var bodies = new List<List<Guid>>();
+        foreach (var r in responses)
+            bodies.Add((await JsonAsync(r)).GetProperty("reassignedSpaceIds").EnumerateArray().Select(e => e.GetGuid()).Order().ToList());
+        Assert.Single(bodies, ids => ids.Count == 2);
+        Assert.Single(bodies, ids => ids.Count == 0);
+        var winner = bodies.FindIndex(ids => ids.Count == 2);
+        Assert.Equal(new[] { w.PersonalId, w.Trips }.Order(), bodies[winner]);
+        var target = winner == 0 ? w.Pablo : marta;
+        await AssertOwnedBy(w, target, w.PersonalId, w.Trips);
+        var audits = await AuditAsync(w.Host, "storage.user.spaces_reassigned");
+        Assert.Equal(2, audits.Count);
+        var moved = Assert.Single(audits, a => a.Data.GetProperty("count").GetString() == "2");
+        Assert.Equal(target.ToString(), moved.Data.GetProperty("to").GetString());
+        Assert.Single(audits, a => a.Data.GetProperty("count").GetString() == "0"); // the loser audits that it found nothing
+    }
+
+    private static async Task WaitUntilBlockedAsync(string connectionString, int expected)
+    {
+        await using var monitor = new Npgsql.NpgsqlConnection(connectionString);
+        await monitor.OpenAsync();
+        await using var command = new Npgsql.NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()", monitor);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            if ((long)(await command.ExecuteScalarAsync())! >= expected)
+                return;
+            await Task.Delay(50);
+        }
+        Assert.Fail($"Fewer than {expected} sessions waited for a lock.");
+    }
+
+    /// <summary>Reactivates "lucia" right after the reassignment checked her status, the way a request that crosses would.</summary>
+    private sealed class ReactivatingIdentityQueries(IIdentityQueries inner, ReactivationHook hook) : IIdentityQueries
+    {
+        public async Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct)
+        {
+            var summary = await inner.GetUserSummaryAsync(userId, ct);
+            if (userId == hook.User && hook.Take())
+                await hook.Run!();
+            return summary;
+        }
+
+        public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => inner.IsUserActiveAsync(userId, ct);
+        public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => inner.GetDeviceOwnerAsync(deviceId, ct);
+        public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => inner.GetDeviceSummaryAsync(deviceId, ct);
+        public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => inner.ListUsersAsync(filter, ct);
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => inner.ListActiveDevicesAsync(skip, take, ct);
+    }
+
+    private sealed class ReactivationHook
+    {
+        private int _armed;
+        public Guid User { get; set; }
+        public Func<Task>? Run { get; set; }
+        public void Arm() => Interlocked.Exchange(ref _armed, 1);
+        public bool Take() => Interlocked.CompareExchange(ref _armed, 0, 1) == 1;
+    }
+
+    // Reactivación cruzada: ocurre tras la comprobación de estado y antes de la transacción; la relectura dentro de ella lo detecta.
+    [Fact]
+    public async Task A_reactivation_that_lands_after_the_status_check_makes_the_reassignment_answer_409_and_moves_nothing()
+    {
+        var hook = new ReactivationHook();
+        var w = await SeedAsync(services =>
+        {
+            var descriptor = services.Single(d => d.ServiceType == typeof(IIdentityQueries));
+            services.Remove(descriptor);
+            services.AddScoped<IIdentityQueries>(sp => new ReactivatingIdentityQueries(
+                (IIdentityQueries)ActivatorUtilities.CreateInstance(sp, descriptor.ImplementationType!), hook));
+        });
+        await using var _ = w.Host;
+        await Deactivate(w);
+        hook.User = w.Lucia;
+        hook.Run = async () => Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(w.Host, HttpMethod.Post, $"/api/admin/users/{w.Lucia}/reactivate", null, w.Root)).StatusCode);
+        hook.Arm();
+
+        var response = await Reassign(w, w.Root, w.Lucia, w.Pablo);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("user_not_deactivated", await CodeAsync(response));
+        await AssertOwnedBy(w, w.Lucia, w.PersonalId, w.Trips);
+        Assert.Equal(SpaceKind.Personal, (await GetSpace(w.Host, w.PersonalId))!.Kind);
+        Assert.Empty(await AuditAsync(w.Host, "storage.user.spaces_reassigned"));
     }
 }

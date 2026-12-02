@@ -131,10 +131,15 @@ public sealed class Space
 
     /// <summary>
     /// Hands the Space to another user when its owner is deactivated (storage.md 6.11). A personal Space becomes shared (name and content stay);
-    /// the mark of an inactive owner is cleared. Unlike <see cref="ChangeOwner"/>, it accepts a personal Space.
+    /// the mark of an inactive owner is cleared. Unlike <see cref="ChangeOwner"/>, it accepts a personal Space. A Space being deleted
+    /// is refused (<c>space_deleting</c>); handing a Space to its current owner changes nothing.
     /// </summary>
     public void ReassignFromDeactivatedOwner(UserId newOwner, DateTimeOffset now)
     {
+        if (State != SpaceState.Active)
+            throw new StorageDomainException(StorageErrorCodes.SpaceDeleting, "The Space is being deleted.");
+        if (newOwner == OwnerUserId)
+            return;
         Kind = SpaceKind.Shared;
         OwnerUserId = newOwner;
         OwnerInactiveSince = null;

@@ -26,8 +26,6 @@ public sealed class ReassignUserSpaces(
     IStorageEventPublisher events,
     TimeProvider time)
 {
-    private const int Attempts = 3;
-
     public const string UserNotFound = "user_not_found";
     public const string UserNotDeactivated = "user_not_deactivated";
     public const string TargetNotActive = "target_not_active";
@@ -52,14 +50,12 @@ public sealed class ReassignUserSpaces(
         if (to.Status != IdentityUserStatus.Active)
             throw new SpaceException(TargetNotActive, "The target is not Active.");
 
-        var moved = await MoveAsync(from.Id, to.Id, ct);
+        var (moved, skipped) = await MoveAsync(from.Id, to.Id, ct);
 
-        // A reactivation that crossed with the reassignment finds no personal Space (it was just turned shared): ensure one now, as the
-        // handler of UserReactivated does. If it fails, the reconciliation of the personal Spaces repairs it (the user is Active by then).
+        // Residual window: a reactivation that lands after the check inside the transaction. It finds no personal Space (it was just turned
+        // shared): ensure one now, as the handler of UserReactivated does. If it fails, the reconciliation of the personal Spaces repairs it.
         await EnsurePersonalIfReactivatedAsync(from.Id, ct);
 
-        if (moved.Count == 0)
-            return [];
         var ids = moved.Select(m => m.SpaceId).ToList();
         await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.UserSpacesReassigned,
             AuditOutcome.Succeeded, null, from.Id,
@@ -70,6 +66,7 @@ public sealed class ReassignUserSpaces(
                 ["count"] = ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["spaces"] = string.Join(",", ids.Order()),
                 ["personal"] = string.Join(",", moved.Where(m => m.WasPersonal).Select(m => m.SpaceId).Order()),
+                ["skipped"] = string.Join(",", skipped.Order()),
             }, sourceAddress), ct);
         foreach (var m in moved)
             await events.PublishAsync(new SpaceOwnerChanged(m.SpaceId, from.Id, to.Id), ct);
@@ -78,36 +75,42 @@ public sealed class ReassignUserSpaces(
 
     private sealed record Moved(Guid SpaceId, bool WasPersonal);
 
-    private async Task<IReadOnlyList<Moved>> MoveAsync(Guid from, Guid to, CancellationToken ct)
-    {
-        for (var attempt = 1; ; attempt++)
+    private async Task<(IReadOnlyList<Moved> Moved, IReadOnlyList<Guid> Skipped)> MoveAsync(Guid from, Guid to, CancellationToken ct) =>
+        await unitOfWork.ExecuteAsync(async token =>
         {
-            try
+            var moved = new List<Moved>();
+            var skipped = new List<Guid>();
+            var listed = await spaces.ListAsync(new SpaceQuery(Owner: new UserId(from)), token); // in the order of their names
+            var byName = listed.Select((s, i) => (s.Id.Value, i)).ToDictionary(x => x.Value, x => x.i);
+            // Locks in the order of Id, so two concurrent reassignments (or any other writer that locks several Spaces) cannot deadlock.
+            // The row is read again with its lock: a Space that changed owner meanwhile stays as it is, and one being deleted is skipped.
+            var locked = new List<Space>();
+            foreach (var entry in listed.OrderBy(s => s.Id.Value))
             {
-                return await unitOfWork.ExecuteAsync<IReadOnlyList<Moved>>(async token =>
-                {
-                    var moved = new List<Moved>();
-                    var query = new SpaceQuery(Owner: new UserId(from), State: SpaceState.Active);
-                    foreach (var listed in await spaces.ListAsync(query, token))
-                    {
-                        // The row is read again with its lock: a Space that changed owner or started deleting meanwhile stays as it is.
-                        var space = await spaces.GetForUpdateAsync(listed.Id, token);
-                        if (space is null || space.OwnerUserId.Value != from || space.State != SpaceState.Active)
-                            continue;
-                        var wasPersonal = space.Kind == SpaceKind.Personal;
-                        space.ReassignFromDeactivatedOwner(new UserId(to), time.GetUtcNow());
-                        await spaces.UpdateAsync(space, token);
-                        moved.Add(new Moved(space.Id.Value, wasPersonal));
-                    }
-                    return moved;
-                }, ct);
+                var space = await spaces.GetForUpdateAsync(entry.Id, token);
+                if (space is null || space.OwnerUserId.Value != from)
+                    continue;
+                if (space.State != SpaceState.Active)
+                    skipped.Add(space.Id.Value);
+                else
+                    locked.Add(space);
             }
-            catch (StorageConcurrencyException) when (attempt < Attempts)
+            // The origin is read again once the Spaces are locked (the check before the transaction may be old): if it is no longer
+            // Deactivated, everything is undone. The writes come after this reading.
+            if (locked.Count > 0 && !await StillDeactivatedAsync(from, token))
+                throw new SpaceException(UserNotDeactivated, "The user is not deactivated.");
+            foreach (var space in locked)
             {
-                // Someone else (a mark, a rename, an owner change) wrote one of the Spaces first: nothing was committed, start again.
+                var wasPersonal = space.Kind == SpaceKind.Personal;
+                space.ReassignFromDeactivatedOwner(new UserId(to), time.GetUtcNow());
+                await spaces.UpdateAsync(space, token);
+                moved.Add(new Moved(space.Id.Value, wasPersonal));
             }
-        }
-    }
+            return ((IReadOnlyList<Moved>)moved.OrderBy(m => byName[m.SpaceId]).ToList(), (IReadOnlyList<Guid>)skipped);
+        }, ct);
+
+    private async Task<bool> StillDeactivatedAsync(Guid userId, CancellationToken ct) =>
+        await identity.GetUserSummaryAsync(userId, ct) is { Status: IdentityUserStatus.Deactivated };
 
     private async Task EnsurePersonalIfReactivatedAsync(Guid userId, CancellationToken ct)
     {

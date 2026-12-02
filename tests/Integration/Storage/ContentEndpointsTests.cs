@@ -509,8 +509,8 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
             {
                 sha.AppendData(buffer, 0, n);
                 read += n;
-                if ((read & 0xFFFFF) < buffer.Length)
-                    peak = Math.Max(peak, GC.GetTotalMemory(forceFullCollection: false));
+                if ((read & 0x1FFFFFF) < buffer.Length) // every 32 MB, after a full collection: only live memory counts, not garbage
+                    peak = Math.Max(peak, GC.GetTotalMemory(forceFullCollection: true));
             }
             Assert.Equal(size, read);
         }

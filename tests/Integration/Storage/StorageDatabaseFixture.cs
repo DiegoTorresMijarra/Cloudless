@@ -1,3 +1,5 @@
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Application.Nodes;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Storage.Domain;
@@ -142,6 +144,20 @@ internal sealed class TreeDriver(StorageTestDatabase db)
             await nodes.TrashSubtreeAsync(node.Id, PrincipalRef.ForUser(Owner), Now, ct);
             return 0;
         }, CancellationToken.None);
+    }
+
+    /// <summary>The principal of <see cref="Owner"/> as a PWA session would present it.</summary>
+    public CurrentPrincipal OwnerPrincipal => new(DeviceCloud.Identity.Contracts.PrincipalType.User, Owner.Value, Owner.Value,
+        DeviceCloud.Identity.Contracts.GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
+
+    /// <summary>
+    /// Like <see cref="TrashAsync"/> but through the real use case (issue 0061), which follows the protocol of storage.md 6.4 itself. The
+    /// database needs the ports it asks for: authorization, audit and events.
+    /// </summary>
+    public async Task<TrashedNode> TrashWithUseCaseAsync(Node node)
+    {
+        await using var scope = db.Scope();
+        return await scope.ServiceProvider.GetRequiredService<NodeTrash>().TrashAsync(OwnerPrincipal, node.Id.Value, null, CancellationToken.None);
     }
 
     public async Task<IReadOnlyList<(Guid Node, int Depth)>> AncestorsAsync(Node node)

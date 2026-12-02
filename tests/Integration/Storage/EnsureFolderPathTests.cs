@@ -198,7 +198,7 @@ public sealed class EnsureFolderPathTests(StorageDatabaseFixture fixture) : ICla
             }, CancellationToken.None);
         });
         await Within(holdsA.Task);
-        var trash = tree.TrashAsync(a);
+        var trash = tree.TrashWithUseCaseAsync(a);
         await Task.Delay(500); // the trash now holds B and waits for A
         release.SetResult();
 
@@ -226,7 +226,7 @@ public sealed class EnsureFolderPathTests(StorageDatabaseFixture fixture) : ICla
             }
         };
 
-        var trash = tree.TrashAsync(a); // locks A and B (B first), then waits here
+        var trash = tree.TrashWithUseCaseAsync(a); // locks A and B (B first), then waits here
         await Within(trashHoldsLocks.Task);
         var ensure = EnsureAsync(db, a.Id.Value, "B/C");
         await Task.Delay(500);
@@ -299,7 +299,7 @@ public sealed class EnsureFolderPathTests(StorageDatabaseFixture fixture) : ICla
 
         var ensure = EnsureAsync(db, tree.Root.Id.Value, "A/B/C");
         await Within(holdsB.Task);
-        var trash = tree.TrashAsync(a); // takes B (lowest Id) and then A: B waits for the share lock held by the ensure
+        var trash = tree.TrashWithUseCaseAsync(a); // takes B (lowest Id) and then A: B waits for the share lock held by the ensure
         await Task.Delay(500);
         release.SetResult();
 
@@ -318,7 +318,7 @@ public sealed class EnsureFolderPathTests(StorageDatabaseFixture fixture) : ICla
         await using var db = await NewDatabaseAsync();
         var tree = await new TreeDriver(db).CreateSpaceAsync();
         var a = await tree.AddAsync(tree.Root, "A");
-        await tree.TrashAsync(a);
+        await tree.TrashWithUseCaseAsync(a);
 
         Assert.IsType<FolderResult.NodeInTrash>(await EnsureAsync(db, a.Id.Value, ""));
         Assert.IsType<FolderResult.NodeInTrash>(await EnsureAsync(db, a.Id.Value, "B"));

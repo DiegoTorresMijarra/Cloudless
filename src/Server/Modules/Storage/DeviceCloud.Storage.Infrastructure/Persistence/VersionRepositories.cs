@@ -85,7 +85,7 @@ internal sealed class FileVersionRepository(StorageDbContext db) : IFileVersionR
             SELECT r."NodeId" AS "FileId", r."Id" AS "VersionId" FROM ranked r
             WHERE (NOT r.enabled
                    OR (r.max_versions IS NOT NULL AND r.rn > r.max_versions)
-                   OR (r.max_age_days IS NOT NULL AND r."SupersededAt" <= {nowUtc}::timestamptz - make_interval(days => r.max_age_days)))
+                   OR (r.max_age_days IS NOT NULL AND r."SupersededAt" <= {nowUtc}::timestamptz - r.max_age_days * interval '24 hours'))
             ORDER BY r."NodeId", r."Id"
             LIMIT {batch}
             """).ToListAsync(ct);

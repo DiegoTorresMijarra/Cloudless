@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using DeviceCloud.Audit.Infrastructure.Persistence;
 using DeviceCloud.Integration.Tests.Identity;
+using DeviceCloud.Storage.Application.Maintenance;
 using DeviceCloud.Storage.Application.Ports;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -64,6 +65,7 @@ public sealed class MaintenanceEndpointsTests(IdentityDatabaseFixture fixture) :
         var runId = (await JsonAsync(response)).GetProperty("runId").GetGuid();
         var run = await WaitForRunAsync(host, token, "retention", runId);
         Assert.Equal("Succeeded", run.GetProperty("status").GetString());
+        Assert.Equal("retention", run.GetProperty("kind").GetString());
         Assert.Equal(0, run.GetProperty("stats").GetProperty("versionsPurged").GetInt64());
         Assert.Contains("storage.maintenance.triggered", await AuditActionsAsync(host));
     }
@@ -117,5 +119,19 @@ public sealed class MaintenanceEndpointsTests(IdentityDatabaseFixture fixture) :
 
         Assert.Equal((HttpStatusCode.NotFound, "maintenance_kind_not_found"), (response.StatusCode, await CodeAsync(response)));
         Assert.Empty((await JsonAsync(list)).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task The_list_names_the_kind_the_way_the_API_does_and_an_unknown_kind_filter_is_404()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+        var token = await LoginAsync(host, "root");
+
+        var all = await SendAsync(host, HttpMethod.Get, "/api/admin/storage/maintenance", null, token);
+        var unknown = await SendAsync(host, HttpMethod.Get, "/api/admin/storage/maintenance?kind=defrag", null, token);
+
+        Assert.All((await JsonAsync(all)).EnumerateArray(), r => Assert.Contains(r.GetProperty("kind").GetString(), new[] { "retention", "usage", "reconcile" }));
+        Assert.Equal((HttpStatusCode.NotFound, "maintenance_kind_not_found"), (unknown.StatusCode, await CodeAsync(unknown)));
     }
 }

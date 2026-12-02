@@ -8,7 +8,7 @@ using DeviceCloud.Storage.Domain;
 namespace DeviceCloud.Storage.Application.Maintenance;
 
 /// <summary>What a retention pass did. <see cref="Batches"/> counts every transaction tried, <see cref="FailedBatches"/> those that were rolled back.</summary>
-public sealed record RetentionResult(int VersionsPurged, int FilesAffected, long BytesFreed, int Batches, int FailedBatches);
+public sealed record RetentionResult(int VersionsPurged, int FilesAffected, long BytesFreed, int Batches, int FailedBatches, string? Interruption = null, Exception? Error = null);
 
 /// <summary>
 /// Retention of storage.md 6.8: purges the non-current Versions that the effective policy of each active File no longer keeps. The list of
@@ -42,46 +42,59 @@ public sealed class RunRetention(
         var failed = 0;
         NodeId? cursor = null;
 
-        while (true)
+        string? interruption = null;
+        Exception? error = null;
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            var page = await versions.ListRetentionCandidatesAsync(time.GetUtcNow(), BatchSize, cursor, ct);
-            if (page.Count == 0)
-                break;
-            cursor = page[^1].FileId;
-            batches++;
-
-            BatchOutcome outcome;
-            try
+            while (true)
             {
-                var fileIds = page.Select(c => c.FileId).Distinct().ToList();
-                outcome = await unitOfWork.ExecuteAsync(token => PurgeBatchAsync(fileIds, time.GetUtcNow(), token), ct);
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                // One batch that fails (a deadlock after the retries, a connection that dropped) leaves the others to run; the next pass retries it.
-                failed++;
-                continue;
-            }
+                ct.ThrowIfCancellationRequested();
+                var page = await versions.ListRetentionCandidatesAsync(time.GetUtcNow(), BatchSize, cursor, ct);
+                if (page.Count == 0)
+                    break;
+                cursor = page[^1].FileId;
+                batches++;
 
-            purged += outcome.Purged.Count;
-            files += outcome.Purged.Select(p => p.File.Id).Distinct().Count();
-            bytes += outcome.Purged.Sum(p => p.Version.Size);
-            await PublishAsync(outcome, ct);
+                BatchOutcome outcome;
+                try
+                {
+                    var fileIds = page.Select(c => c.FileId).Distinct().ToList();
+                    outcome = await unitOfWork.ExecuteAsync(token => PurgeBatchAsync(fileIds, time.GetUtcNow(), token), ct);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    // One batch that fails (a deadlock after the retries, a connection that dropped) leaves the others to run; the next pass retries it.
+                    failed++;
+                    continue;
+                }
+
+                purged += outcome.Purged.Count;
+                files += outcome.Purged.Select(p => p.File.Id).Distinct().Count();
+                bytes += outcome.Purged.Sum(p => p.Version.Size);
+                // The batch is committed: its events go out whatever happens to the pass.
+                await PublishAsync(outcome, CancellationToken.None);
+            }
+        }
+        catch (Exception e)
+        {
+            // Cancelled or broken between batches: what was committed stays purged, so it is reported (audit, stats) and not lost with the exception.
+            interruption = ct.IsCancellationRequested ? "cancelled" : "unexpected";
+            error = e is OperationCanceledException ? null : e;
         }
 
         if (purged > 0 || failed > 0)
             await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, StorageAuditActions.RetentionApplied,
-                failed == 0 ? AuditOutcome.Succeeded : AuditOutcome.Failed, null, null, new Dictionary<string, string>
+                failed == 0 && interruption is null ? AuditOutcome.Succeeded : AuditOutcome.Failed, null, null, new Dictionary<string, string>
                 {
                     ["purged"] = purged.ToString(CultureInfo.InvariantCulture),
                     ["files"] = files.ToString(CultureInfo.InvariantCulture),
                     ["bytesFreed"] = bytes.ToString(CultureInfo.InvariantCulture),
                     ["batches"] = batches.ToString(CultureInfo.InvariantCulture),
                     ["failedBatches"] = failed.ToString(CultureInfo.InvariantCulture),
-                }, null), ct);
+                    ["interruption"] = interruption ?? "none",
+                }, null), CancellationToken.None);
 
-        return new RetentionResult(purged, files, bytes, batches, failed);
+        return new RetentionResult(purged, files, bytes, batches, failed, interruption, error);
     }
 
     private sealed record PurgedVersion(Node File, FileVersion Version, IReadOnlyList<Guid> AncestorIds);

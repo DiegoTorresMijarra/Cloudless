@@ -75,8 +75,15 @@ public sealed class MaintenanceJobs(IMaintenanceLock maintenanceLock, IMaintenan
             {
                 status = MaintenanceStatus.Failed;
                 stats = new Dictionary<string, long>();
-                errorCode = "unexpected_error";
+                errorCode = "unexpected";
                 errors = [e];
+            }
+
+            // A session lock dies with its connection: if it did, another process may have started the kind meanwhile. The result is stored all the same, flagged.
+            if (ticket.Lock is IMaintenanceLockHandle handle && !await IsHeldAsync(handle))
+            {
+                stats = new Dictionary<string, long>(stats) { ["lockLost"] = 1 };
+                errors = [.. errors, new InvalidOperationException($"The lock of {ticket.Kind} was lost while the run was in progress.")];
             }
 
             await runs.CompleteAsync(ticket.RunId, status, stats, errorCode, time.GetUtcNow(), CancellationToken.None);
@@ -87,6 +94,31 @@ public sealed class MaintenanceJobs(IMaintenanceLock maintenanceLock, IMaintenan
         finally
         {
             await ticket.Lock.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// How long to wait before the next scheduled pass of the kind: the interval less what has passed since the last run of the kind started (zero if it is
+    /// overdue, never more than the interval, a whole interval if there is no run yet). The schedule is thus kept across restarts of the Host.
+    /// </summary>
+    public async Task<TimeSpan> NextDelayAsync(MaintenanceKind kind, TimeSpan interval, CancellationToken ct)
+    {
+        var last = (await runs.ListAsync(kind, 1, ct)).FirstOrDefault();
+        if (last is null)
+            return interval;
+        var due = last.StartedAt + interval - time.GetUtcNow();
+        return due > TimeSpan.Zero ? (due < interval ? due : interval) : TimeSpan.Zero;
+    }
+
+    private static async Task<bool> IsHeldAsync(IMaintenanceLockHandle handle)
+    {
+        try
+        {
+            return await handle.IsHeldAsync(CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 

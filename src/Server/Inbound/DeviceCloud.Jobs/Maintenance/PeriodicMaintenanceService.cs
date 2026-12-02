@@ -1,5 +1,4 @@
 using DeviceCloud.Storage.Application.Maintenance;
-using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -15,6 +14,9 @@ namespace DeviceCloud.Jobs.Maintenance;
 /// </summary>
 public abstract class PeriodicMaintenanceService(IServiceScopeFactory scopes, IStorageSettings settings, TimeProvider time, ILogger logger) : BackgroundService
 {
+    /// <summary>The least wait after a pass that was skipped or could not start.</summary>
+    public static readonly TimeSpan RetryBackoff = TimeSpan.FromMinutes(1);
+
     protected abstract MaintenanceKind Kind { get; }
 
     protected abstract TimeSpan IntervalOf(MaintenanceSettings maintenance);
@@ -26,10 +28,20 @@ public abstract class PeriodicMaintenanceService(IServiceScopeFactory scopes, IS
     {
         try
         {
+            var productive = true;
             while (!stoppingToken.IsCancellationRequested)
             {
-                await WaitAsync(await NextDelayAsync(stoppingToken), stoppingToken);
-                await RunOnceAsync(stoppingToken);
+                var delay = await NextDelayAsync(stoppingToken);
+                // A pass that was skipped (the kind runs elsewhere) or that could not even start leaves nothing new stored: the schedule would say "overdue"
+                // again at once. Back off instead of spinning.
+                if (!productive)
+                {
+                    var floor = TimeSpan.FromTicks(Math.Min(IntervalOf(settings.Current.Maintenance).Ticks, RetryBackoff.Ticks));
+                    delay = delay > floor ? delay : floor;
+                }
+                await WaitAsync(delay, stoppingToken);
+                var outcome = await RunOnceAsync(stoppingToken);
+                productive = outcome is not null;
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -45,18 +57,13 @@ public abstract class PeriodicMaintenanceService(IServiceScopeFactory scopes, IS
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            var last = (await scope.ServiceProvider.GetRequiredService<IMaintenanceRunRepository>().ListAsync(Kind, 1, ct)).FirstOrDefault();
-            if (last is not null)
-            {
-                var due = last.StartedAt + interval - time.GetUtcNow();
-                return due > TimeSpan.Zero ? (due < interval ? due : interval) : TimeSpan.Zero;
-            }
+            return await scope.ServiceProvider.GetRequiredService<MaintenanceJobs>().NextDelayAsync(Kind, interval, ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             logger.LogWarning(e, "The last run of {Kind} could not be read; waiting a whole interval.", Kind);
+            return interval;
         }
-        return interval;
     }
 
     /// <summary>One pass in its own scope. Returns the outcome, or null if the kind was already running or the pass could not even start.</summary>

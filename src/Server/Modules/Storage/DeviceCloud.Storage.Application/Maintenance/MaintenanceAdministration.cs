@@ -50,8 +50,18 @@ public sealed class MaintenanceAdministration(MaintenanceJobs jobs, IMaintenance
         catch
         {
             // Nobody will execute it: give the lock back and do not leave a row Running.
-            await runs.CompleteAsync(ticket.RunId, MaintenanceStatus.Failed, new Dictionary<string, long>(), "not_started", time.GetUtcNow(), CancellationToken.None);
-            await ticket.Lock.DisposeAsync();
+            try
+            {
+                await runs.CompleteAsync(ticket.RunId, MaintenanceStatus.Failed, new Dictionary<string, long>(), "not_started", time.GetUtcNow(), CancellationToken.None);
+            }
+            catch (Exception)
+            {
+                // Best effort: the row left Running is failed as interrupted by the next run of the kind. The original failure is the one to report.
+            }
+            finally
+            {
+                await ticket.Lock.DisposeAsync();
+            }
             throw;
         }
         return ticket.RunId;
@@ -64,6 +74,9 @@ public sealed class MaintenanceAdministration(MaintenanceJobs jobs, IMaintenance
         MaintenanceKind? parsed = kind is null ? null : Parse(kind);
         return await runs.ListAsync(parsed, ListLimit, ct);
     }
+
+    /// <summary>The name of the kind in the API (the inverse of the names that <c>POST</c> accepts).</summary>
+    public static string NameOf(MaintenanceKind kind) => Kinds.First(k => k.Value == kind).Key;
 
     private static MaintenanceKind Parse(string kind) =>
         Kinds.TryGetValue(kind, out var parsed) ? parsed : throw new SpaceException(KindNotFound);

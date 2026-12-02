@@ -69,10 +69,14 @@ public sealed class RetentionMaintenanceTests(StorageDatabaseFixture fixture) : 
                 await sp.GetRequiredService<IBlobIndex>().ConfirmAsync(hash, Now, ct);
                 var by = new PrincipalRef(PrincipalType.User, tree.Owner.Value, tree.Owner);
                 var current = i == supersededDaysAgo.Length;
+                // The current Version is the newest and was uploaded 400 days ago: age alone never purges it.
+                var uploaded = Now.AddDays(-400 - (supersededDaysAgo.Length - i));
                 await sp.GetRequiredService<IFileVersionRepository>().AddAsync(
-                    new FileVersion(FileVersionId.New(), file.Id, hash, 10, Now.AddDays(-400 + i), Now, by, null, current, current ? null : Now.AddDays(-supersededDaysAgo[i])), ct);
+                    new FileVersion(FileVersionId.New(), file.Id, hash, 10, uploaded, uploaded, by, null, current, current ? null : Now.AddDays(-supersededDaysAgo[i])), ct);
             }
-            await sp.GetRequiredService<IUsageCounterStore>().TryAddAsync(UsageScope.ForSpace(tree.Space.Id), 10L * (supersededDaysAgo.Length + 1), null, ct);
+            var total = 10L * (supersededDaysAgo.Length + 1);
+            await sp.GetRequiredService<IUsageCounterStore>().TryAddAsync(UsageScope.ForSpace(tree.Space.Id), total, null, ct);
+            await sp.GetRequiredService<IUsageCounterStore>().TryAddAsync(UsageScope.ForUser(tree.Owner), total, null, ct);
             return 0;
         }, CancellationToken.None);
     }
@@ -95,6 +99,12 @@ public sealed class RetentionMaintenanceTests(StorageDatabaseFixture fixture) : 
         return (await scope.ServiceProvider.GetRequiredService<IUsageCounterStore>().GetAsync(UsageScope.ForSpace(tree.Space.Id), CancellationToken.None)).UsedBytes;
     }
 
+    private static async Task<long> UserUsedAsync(StorageTestDatabase db, TreeDriver tree)
+    {
+        await using var scope = db.Scope();
+        return (await scope.ServiceProvider.GetRequiredService<IUsageCounterStore>().GetAsync(UsageScope.ForUser(tree.Owner), CancellationToken.None)).UsedBytes;
+    }
+
     // Escenario: retencion por numero de Versiones
     [Fact]
     public async Task By_count_13_non_current_Versions_keep_the_current_and_10_and_the_usage_drops_by_3_Versions()
@@ -110,6 +120,7 @@ public sealed class RetentionMaintenanceTests(StorageDatabaseFixture fixture) : 
         Assert.Equal(3, result.VersionsPurged);
         Assert.Equal(11, await VersionCountAsync(db, file));
         Assert.Equal(110L, await UsedAsync(db, tree));
+        Assert.Equal(110L, await UserUsedAsync(db, tree));
         var purged = capture.Events.OfType<FileVersionPurged>().ToList();
         Assert.Equal(3, purged.Count);
         Assert.All(purged, p => Assert.False(p.WasCurrent));
@@ -245,5 +256,91 @@ public sealed class RetentionMaintenanceTests(StorageDatabaseFixture fixture) : 
         Assert.Equal(MaintenanceStatus.Running, (await runs.GetAsync(other.Id, default))!.Status);
         var listed = await runs.ListAsync(MaintenanceKind.Retention, 10, default);
         Assert.Equal([dead.Id, done.Id], listed.Select(r => r.Id));
+    }
+
+    public static TheoryData<bool, int?, int?> PolicyCombinations()
+    {
+        var data = new TheoryData<bool, int?, int?>();
+        foreach (var e in new[] { true, false })
+            foreach (var v in new int?[] { null, 3, 10 })
+                foreach (var d in new int?[] { null, 30, 90 })
+                    data.Add(e, v, d);
+        return data;
+    }
+
+    /// <summary>
+    /// The SQL hint and <see cref="RetentionEvaluator"/> agree for every combination of the policy of a folder, with a nearer override inside it
+    /// (enabled, under the one that may be disabled), a File of each and a File in the trash.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PolicyCombinations))]
+    public async Task The_SQL_candidates_are_exactly_what_the_evaluator_purges_for_each_policy_with_nested_overrides_and_the_trash(bool enabled, int? maxVersions, int? maxAgeDays)
+    {
+        var (db, _) = await NewAsync();
+        await using var _ = db;
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var outer = await tree.AddAsync(tree.Root, "Outer");
+        var inner = await tree.AddAsync(outer, "Inner");
+        var inOuter = await tree.AddAsync(outer, "a.txt", NodeKind.File);
+        var inInner = await tree.AddAsync(inner, "b.txt", NodeKind.File);
+        var trashed = await tree.AddAsync(outer, "c.txt", NodeKind.File);
+        var outerPolicy = VersioningPolicy.Create(enabled, maxVersions, maxAgeDays);
+        var innerPolicy = VersioningPolicy.Create(true, 4, 45);
+        foreach (var file in new[] { inOuter, inInner, trashed })
+            await AddVersionsAsync(db, tree, file, 100, 95, 60, 40, 20, 10, 5, 3, 2, 1);
+        await using (var scope = db.Scope())
+        {
+            var overrides = scope.ServiceProvider.GetRequiredService<INodeVersioningOverrideRepository>();
+            await overrides.SetAsync(new NodeVersioningOverride(outer.Id, outerPolicy, Now, PrincipalRef.ForUser(tree.Owner)), CancellationToken.None);
+            await overrides.SetAsync(new NodeVersioningOverride(inner.Id, innerPolicy, Now, PrincipalRef.ForUser(tree.Owner)), CancellationToken.None);
+        }
+        await tree.TrashAsync(trashed);
+
+        await using var read = db.Scope();
+        var versions = read.ServiceProvider.GetRequiredService<IFileVersionRepository>();
+        var hint = (await versions.ListRetentionCandidatesAsync(Now, 10_000, null, CancellationToken.None)).Select(c => c.VersionId.Value).Order().ToList();
+        var expected = RetentionEvaluator.Purgeable((await versions.ListAsync(inOuter.Id, CancellationToken.None)).ToList(), outerPolicy, Now)
+            .Concat(RetentionEvaluator.Purgeable((await versions.ListAsync(inInner.Id, CancellationToken.None)).ToList(), innerPolicy, Now))
+            .Select(v => v.Id.Value).Order().ToList();
+
+        Assert.Equal(expected, hint);
+        if (enabled is false)
+            Assert.NotEmpty(hint);
+    }
+
+    private static async Task<RetentionResult> RunInBatchesOfAsync(StorageTestDatabase db, int batchSize)
+    {
+        await using var scope = db.Scope();
+        var sp = scope.ServiceProvider;
+        var run = new RunRetention(sp.GetRequiredService<INodeRepository>(), sp.GetRequiredService<ISpaceRepository>(), sp.GetRequiredService<IFileVersionRepository>(),
+            sp.GetRequiredService<INodeVersioningOverrideRepository>(), sp.GetRequiredService<IBlobIndex>(), sp.GetRequiredService<IUsageCounterStore>(),
+            sp.GetRequiredService<IUserQuotaRepository>(), sp.GetRequiredService<IStorageUnitOfWork>(), sp.GetRequiredService<IAuditLog>(),
+            sp.GetRequiredService<IStorageEventPublisher>(), sp.GetRequiredService<TimeProvider>()) { BatchSize = batchSize };
+        return await run.ExecuteAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task With_batches_of_two_Versions_every_File_is_still_purged_completely()
+    {
+        var (db, capture) = await NewAsync();
+        await using var _ = db;
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var files = new List<Node>();
+        for (var f = 0; f < 5; f++)
+        {
+            var file = await tree.AddAsync(tree.Root, $"f{f}.txt", NodeKind.File);
+            files.Add(file);
+            await AddVersionsAsync(db, tree, file, Enumerable.Range(1, 13).Select(i => 14 - i).ToArray());
+        }
+
+        var result = await RunInBatchesOfAsync(db, batchSize: 2);
+
+        Assert.Equal((15, 0), (result.VersionsPurged, result.FailedBatches));
+        Assert.True(result.Batches >= 2);
+        foreach (var file in files)
+            Assert.Equal(11, await VersionCountAsync(db, file));
+        Assert.Equal(5 * 110L, await UsedAsync(db, tree));
+        Assert.Equal(15, capture.Events.OfType<FileVersionPurged>().Count());
+        Assert.Equal(0, (await RunInBatchesOfAsync(db, batchSize: 2)).VersionsPurged);
     }
 }

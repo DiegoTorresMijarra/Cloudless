@@ -15,6 +15,9 @@ internal sealed class FakeMaintenanceLock : IMaintenanceLock
     public HashSet<MaintenanceKind> Held { get; } = [];
     public List<string> Log { get; } = [];
 
+    /// <summary>The kinds whose handle says it no longer holds the lock (its connection died).</summary>
+    public HashSet<MaintenanceKind> Lost { get; } = [];
+
     public Task<IAsyncDisposable?> TryAcquireAsync(MaintenanceKind kind, CancellationToken ct)
     {
         if (!Held.Add(kind))
@@ -23,8 +26,10 @@ internal sealed class FakeMaintenanceLock : IMaintenanceLock
         return Task.FromResult<IAsyncDisposable?>(new Handle(this, kind));
     }
 
-    private sealed class Handle(FakeMaintenanceLock owner, MaintenanceKind kind) : IAsyncDisposable
+    private sealed class Handle(FakeMaintenanceLock owner, MaintenanceKind kind) : IMaintenanceLockHandle
     {
+        public Task<bool> IsHeldAsync(CancellationToken ct) => Task.FromResult(!owner.Lost.Contains(kind));
+
         public ValueTask DisposeAsync()
         {
             owner.Held.Remove(kind);
@@ -38,8 +43,16 @@ internal sealed class FakeMaintenanceRuns(List<string> log) : IMaintenanceRunRep
 {
     public Dictionary<Guid, MaintenanceRun> Rows { get; } = [];
 
+    /// <summary>Thrown by <see cref="CompleteAsync"/> when set.</summary>
+    public Exception? CompleteFailure { get; set; }
+
+    /// <summary>Thrown by <see cref="StartAsync"/> when set.</summary>
+    public Exception? StartFailure { get; set; }
+
     public Task<MaintenanceRun> StartAsync(MaintenanceKind kind, DateTimeOffset at, CancellationToken ct)
     {
+        if (StartFailure is not null)
+            throw StartFailure;
         log.Add($"start:{kind}");
         var run = new MaintenanceRun(Guid.NewGuid(), kind, at, null, MaintenanceStatus.Running, new Dictionary<string, long>(), null);
         Rows[run.Id] = run;
@@ -48,6 +61,8 @@ internal sealed class FakeMaintenanceRuns(List<string> log) : IMaintenanceRunRep
 
     public Task CompleteAsync(Guid id, MaintenanceStatus status, IReadOnlyDictionary<string, long> stats, string? errorCode, DateTimeOffset at, CancellationToken ct)
     {
+        if (CompleteFailure is not null)
+            throw CompleteFailure;
         log.Add($"complete:{status}");
         Rows[id] = Rows[id] with { Status = status, Stats = stats, ErrorCode = errorCode, FinishedAt = at };
         return Task.CompletedTask;
@@ -145,6 +160,37 @@ public class MaintenanceJobsTests
     }
 
     [Fact]
+    public async Task A_lock_whose_connection_died_is_reported_in_the_stats_and_the_errors()
+    {
+        _lock.Lost.Add(MaintenanceKind.Retention);
+
+        var outcome = await Sut(_ => Task.FromResult(new MaintenanceJobResult(new Dictionary<string, long> { ["versionsPurged"] = 3 })))
+            .RunScheduledAsync(MaintenanceKind.Retention, CancellationToken.None);
+
+        Assert.NotNull(outcome);
+        Assert.Equal(1, outcome.Run.Stats["lockLost"]);
+        Assert.Equal(3, outcome.Run.Stats["versionsPurged"]);
+        Assert.Single(outcome.Errors);
+        Assert.Empty(_lock.Held);
+    }
+
+    [Fact]
+    public async Task The_next_delay_is_the_interval_less_what_passed_since_the_last_run_of_the_kind_started()
+    {
+        var sut = Sut(_ => Task.FromResult(new MaintenanceJobResult(new Dictionary<string, long>())));
+        var interval = TimeSpan.FromHours(24);
+        Assert.Equal(interval, await sut.NextDelayAsync(MaintenanceKind.Retention, interval, CancellationToken.None));
+
+        await _runs.StartAsync(MaintenanceKind.Retention, Now.AddHours(-10), CancellationToken.None);
+        await _runs.StartAsync(MaintenanceKind.Reconcile, Now.AddMinutes(-1), CancellationToken.None);
+        Assert.Equal(TimeSpan.FromHours(14), await sut.NextDelayAsync(MaintenanceKind.Retention, interval, CancellationToken.None));
+
+        await _runs.StartAsync(MaintenanceKind.Retention, Now.AddDays(-3), CancellationToken.None);
+        _runs.Rows.Values.Where(r => r.Kind == MaintenanceKind.Retention).ToList().ForEach(r => _runs.Rows[r.Id] = r with { StartedAt = Now.AddDays(-3) });
+        Assert.Equal(TimeSpan.Zero, await sut.NextDelayAsync(MaintenanceKind.Retention, interval, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task A_job_that_throws_leaves_a_failed_run_keeps_the_error_and_releases_the_lock()
     {
         var boom = new InvalidOperationException("boom");
@@ -152,7 +198,7 @@ public class MaintenanceJobsTests
         var outcome = await Sut(_ => throw boom).RunScheduledAsync(MaintenanceKind.Retention, CancellationToken.None);
 
         Assert.NotNull(outcome);
-        Assert.Equal((MaintenanceStatus.Failed, "unexpected_error"), (outcome.Run.Status, outcome.Run.ErrorCode));
+        Assert.Equal((MaintenanceStatus.Failed, "unexpected"), (outcome.Run.Status, outcome.Run.ErrorCode));
         Assert.Same(boom, Assert.Single(outcome.Errors));
         Assert.Empty(_lock.Held);
     }
@@ -300,6 +346,24 @@ public class MaintenanceAdministrationTests
 
     // Escenario: ejecución solapada
     [Fact]
+    public async Task The_lock_is_released_even_when_giving_up_the_run_fails_too()
+    {
+        _queue.Failure = new InvalidOperationException("queue closed");
+        _runs.CompleteFailure = new InvalidOperationException("database down");
+
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => Sut().RunNowAsync(Principal(GlobalRole.Superadmin), "retention", null, CancellationToken.None));
+
+        Assert.Empty(_lock.Held);
+    }
+
+    [Theory]
+    [InlineData(MaintenanceKind.Retention, "retention")]
+    [InlineData(MaintenanceKind.UsageRecompute, "usage")]
+    [InlineData(MaintenanceKind.Reconcile, "reconcile")]
+    public void The_API_names_of_the_kinds_are_the_ones_the_launch_accepts(MaintenanceKind kind, string name) =>
+        Assert.Equal(name, MaintenanceAdministration.NameOf(kind));
+
+    [Fact]
     public async Task A_kind_that_is_already_running_is_a_conflict()
     {
         _lock.Held.Add(MaintenanceKind.Retention);
@@ -344,7 +408,13 @@ public class MaintenanceAdministrationTests
     private sealed class QueueRecorder : IMaintenanceQueue
     {
         public List<MaintenanceTicket> Tickets { get; } = [];
+        public Exception? Failure { get; set; }
 
-        public void Enqueue(MaintenanceTicket ticket) => Tickets.Add(ticket);
+        public void Enqueue(MaintenanceTicket ticket)
+        {
+            if (Failure is not null)
+                throw Failure;
+            Tickets.Add(ticket);
+        }
     }
 }

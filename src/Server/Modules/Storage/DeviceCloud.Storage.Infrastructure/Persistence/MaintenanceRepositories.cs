@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DeviceCloud.Storage.Application.Maintenance;
 using DeviceCloud.Storage.Application.Ports;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -68,14 +69,14 @@ internal sealed class MaintenanceRunRepository(StorageDbContext db) : IMaintenan
 
 /// <summary>
 /// <see cref="IMaintenanceLock"/> with <c>pg_try_advisory_lock</c> (a session lock) on a connection of its own, opened outside the pool with
-/// <c>Pooling=false</c>: closing it releases the lock, and a pool reset can never release it behind the back of a running job. If the process dies the
+/// <c>Pooling=false</c> and a TCP keepalive: closing it releases the lock, and a pool reset can never release it behind the back of a running job. If the process dies the
 /// server drops the connection and with it the lock.
 /// </summary>
 internal sealed class MaintenanceLock(StoragePersistenceOptions options) : IMaintenanceLock
 {
     public async Task<IAsyncDisposable?> TryAcquireAsync(MaintenanceKind kind, CancellationToken ct)
     {
-        var builder = new NpgsqlConnectionStringBuilder(options.ConnectionString) { Pooling = false };
+        var builder = new NpgsqlConnectionStringBuilder(options.ConnectionString) { Pooling = false, KeepAlive = 30 };
         var connection = new NpgsqlConnection(builder.ConnectionString);
         try
         {
@@ -95,8 +96,23 @@ internal sealed class MaintenanceLock(StoragePersistenceOptions options) : IMain
         return null;
     }
 
-    private sealed class Handle(NpgsqlConnection connection) : IAsyncDisposable
+    private sealed class Handle(NpgsqlConnection connection) : IMaintenanceLockHandle
     {
+        /// <summary>A round trip on the lock connection: if it died, so did the session lock.</summary>
+        public async Task<bool> IsHeldAsync(CancellationToken ct)
+        {
+            try
+            {
+                await using var command = new NpgsqlCommand("SELECT 1", connection);
+                await command.ExecuteScalarAsync(ct);
+                return true;
+            }
+            catch (Exception e) when (e is NpgsqlException or InvalidOperationException or System.IO.IOException)
+            {
+                return false;
+            }
+        }
+
         public ValueTask DisposeAsync() => connection.DisposeAsync();
     }
 }

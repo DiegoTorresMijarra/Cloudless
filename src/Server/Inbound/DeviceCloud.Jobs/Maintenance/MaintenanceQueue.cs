@@ -28,17 +28,30 @@ public sealed class ChannelMaintenanceQueue : IMaintenanceQueue
 /// <summary>Executes the queued manual runs one at a time, each in its own scope.</summary>
 public sealed class MaintenanceRunnerService(ChannelMaintenanceQueue queue, IServiceScopeFactory scopes, ILogger<MaintenanceRunnerService> logger) : BackgroundService
 {
+    private readonly List<Task> _running = [];
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
+            // Every ticket in its own task: a long retention pass must not hold back a usage recomputation (each kind has its own lock anyway).
             await foreach (var ticket in queue.Reader.ReadAllAsync(stoppingToken))
-                await RunAsync(ticket, stoppingToken);
+            {
+                lock (_running)
+                {
+                    _running.RemoveAll(t => t.IsCompleted);
+                    _running.Add(Task.Run(() => RunAsync(ticket, stoppingToken), CancellationToken.None));
+                }
+            }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             // Shutdown: what is still queued is released below.
         }
+        Task[] pending;
+        lock (_running)
+            pending = [.. _running];
+        await Task.WhenAll(pending);
     }
 
     /// <summary>Executes one ticket. Public so that tests drive it without the loop.</summary>

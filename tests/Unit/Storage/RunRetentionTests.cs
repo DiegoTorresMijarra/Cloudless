@@ -302,19 +302,104 @@ public class RunRetentionTests
     }
 
     [Fact]
-    public async Task Cancellation_stops_the_pass()
+    public async Task Cancellation_before_the_first_batch_returns_an_empty_interrupted_result()
     {
         AddVersions(AddFile("doc.txt"), 13);
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Sut().ExecuteAsync(cts.Token));
+        var result = await Sut().ExecuteAsync(cts.Token);
+
+        Assert.Equal(("cancelled", 0), (result.Interruption, result.VersionsPurged));
+        Assert.Empty(_audit.Records);
+    }
+
+    [Fact]
+    public async Task Cancelling_between_batches_keeps_what_was_committed_its_audit_its_events_and_its_stats()
+    {
+        for (var i = 0; i < 4; i++)
+            AddVersions(AddFile($"f{i}.txt"), 11);
+        using var cts = new CancellationTokenSource();
+        _uow.AfterCommit = n =>
+        {
+            if (n == 2)
+                cts.Cancel();
+        };
+
+        var result = await Sut(batchSize: 1).ExecuteAsync(cts.Token);
+
+        Assert.Equal("cancelled", result.Interruption);
+        Assert.Equal((2, 2), (result.VersionsPurged, result.Batches));
+        Assert.Equal(2, _events.Purged.Count);
+        var record = Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.RetentionApplied);
+        Assert.Equal("2", record.Details["purged"]);
+        Assert.Equal(AuditOutcome.Failed, record.Outcome);
+    }
+
+    [Fact]
+    public async Task An_unexpected_failure_after_committed_batches_keeps_the_audit_and_the_partial_result()
+    {
+        for (var i = 0; i < 4; i++)
+            AddVersions(AddFile($"f{i}.txt"), 11);
+        _versions.FailListFromCall = 3;
+
+        var result = await Sut(batchSize: 1).ExecuteAsync(CancellationToken.None);
+
+        Assert.Equal(("unexpected", 2), (result.Interruption, result.VersionsPurged));
+        Assert.IsType<InvalidOperationException>(result.Error);
+        Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.RetentionApplied);
+    }
+
+    [Fact]
+    public async Task Small_batches_still_purge_every_candidate_of_every_file()
+    {
+        var files = Enumerable.Range(0, 7).Select(i => AddFile($"f{i}.txt")).ToList();
+        foreach (var file in files)
+            AddVersions(file, 14); // 4 purgeable each
+        var before = SpaceUsed;
+
+        var result = await Sut(batchSize: 2).ExecuteAsync(CancellationToken.None);
+
+        Assert.Equal(28, result.VersionsPurged);
+        Assert.Equal(0, result.FailedBatches);
+        Assert.All(files, f => Assert.Equal(11, _versions.All.Count(v => v.NodeId == f.Id)));
+        Assert.Equal(before - 280, SpaceUsed);
+        Assert.Equal(0, (await Sut(batchSize: 2).ExecuteAsync(CancellationToken.None)).VersionsPurged);
+    }
+
+    [Fact]
+    public async Task Several_files_and_blobs_are_locked_once_per_level_and_the_Space_counter_goes_before_the_users()
+    {
+        var other = new Guid("00000000-0000-0000-0000-00000000000f");
+        var files = Enumerable.Range(0, 3).Select(i => AddFile($"f{i}.txt")).ToList();
+        foreach (var file in files)
+            AddVersions(file, 12);
+        // A second uploader, whose Id sorts before the first one, so the users must come out sorted.
+        var extra = _versions.All.Where(v => !v.IsCurrent).Take(1).Single();
+        _versions.All[_versions.All.IndexOf(extra)] = new FileVersion(extra.Id, extra.NodeId, extra.BlobHash, extra.Size, extra.SourceMTime, extra.UploadedAt,
+            PrincipalRef.ForUser(new UserId(other)), null, false, extra.SupersededAt);
+        _counters.Used[UsageScope.ForUser(new UserId(other))] = 10;
+        _log.Clear();
+
+        await Sut().ExecuteAsync(CancellationToken.None);
+
+        // The ports order what they lock (the integration test of the real adapters proves it): the use case asks once per level, for the whole batch.
+        Assert.Equal(3, _log.Count(l => l.StartsWith("node:Update:", StringComparison.Ordinal)));
+        Assert.Single(_log, l => l.StartsWith("blob:lock:", StringComparison.Ordinal));
+        Assert.True(_log.FindIndex(l => l.StartsWith("blob:lock:", StringComparison.Ordinal)) > _log.FindLastIndex(l => l.StartsWith("node:Update:", StringComparison.Ordinal)));
+        var counters = _log.Where(l => l.StartsWith("counter:", StringComparison.Ordinal)).ToList();
+        var firstUser = counters.FindIndex(c => c.Contains("User", StringComparison.Ordinal));
+        var lastSpace = counters.FindLastIndex(c => c.Contains("Space", StringComparison.Ordinal));
+        Assert.True(lastSpace >= 0 && firstUser > lastSpace, string.Join(" | ", counters));
     }
 
     private sealed class CountingUnitOfWork : IStorageUnitOfWork
     {
         public List<string> Log { get; set; } = [];
         public int Executions { get; private set; }
+
+        /// <summary>Runs after each commit with its (1-based) number.</summary>
+        public Action<int>? AfterCommit { get; set; }
 
         /// <summary>The (1-based) execution that throws, 0 for none.</summary>
         public int FailExecution { get; set; }
@@ -326,6 +411,7 @@ public class RunRetentionTests
                 throw new InvalidOperationException("boom");
             var result = await work(ct);
             Log.Add("uow:commit");
+            AfterCommit?.Invoke(Executions);
             return result;
         }
 

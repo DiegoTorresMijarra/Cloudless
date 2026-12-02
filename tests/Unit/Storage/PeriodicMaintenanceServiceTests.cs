@@ -130,6 +130,36 @@ public class PeriodicMaintenanceServiceTests
         Assert.All(sut.Waits.Take(4), w => Assert.Equal(TimeSpan.FromHours(24), w));
     }
 
+    [Fact]
+    public async Task A_skipped_pass_does_not_make_the_loop_spin_it_waits_at_least_a_minute()
+    {
+        await _runs.StartAsync(MaintenanceKind.Retention, Now.AddDays(-3), CancellationToken.None); // overdue: the delay is zero
+        _lock.Held.Add(MaintenanceKind.Retention);
+        using var cts = new CancellationTokenSource();
+        var sut = new LoopProbe(_provider.GetRequiredService<IServiceScopeFactory>(), _settings, _time, cts);
+
+        await sut.StartAsync(cts.Token);
+        await sut.ExecuteTask!;
+
+        Assert.Equal(0, _calls);
+        Assert.Equal(TimeSpan.Zero, sut.Waits[0]);
+        Assert.All(sut.Waits.Skip(1), w => Assert.True(w >= TimeSpan.FromMinutes(1), $"waited only {w}"));
+    }
+
+    [Fact]
+    public async Task A_pass_that_throws_before_storing_its_run_waits_at_least_a_minute_too()
+    {
+        await _runs.StartAsync(MaintenanceKind.Retention, Now.AddDays(-3), CancellationToken.None);
+        _runs.StartFailure = new InvalidOperationException("database down");
+        using var cts = new CancellationTokenSource();
+        var sut = new LoopProbe(_provider.GetRequiredService<IServiceScopeFactory>(), _settings, _time, cts);
+
+        await sut.StartAsync(cts.Token);
+        await sut.ExecuteTask!;
+
+        Assert.All(sut.Waits.Skip(1), w => Assert.True(w >= TimeSpan.FromMinutes(1), $"waited only {w}"));
+    }
+
     private sealed class SettingsStub : IStorageSettings
     {
         public MaintenanceSettings Maintenance { get; set; } = new();
@@ -155,5 +185,49 @@ public class PeriodicMaintenanceServiceTests
             ct.ThrowIfCancellationRequested();
             return Task.CompletedTask;
         }
+    }
+}
+
+/// <summary>Issue 0060 (review): the queue of manual runs executes each ticket in its own task.</summary>
+public class MaintenanceRunnerServiceTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task A_long_run_does_not_hold_back_the_next_ticket_of_another_kind()
+    {
+        var log = new List<string>();
+        var locks = new FakeMaintenanceLock();
+        var runs = new FakeMaintenanceRuns(log);
+        var release = new TaskCompletionSource();
+        var usageDone = new TaskCompletionSource();
+        var jobs = new MaintenanceJobs(locks, runs,
+        [
+            new FakeMaintenanceJob(MaintenanceKind.Retention, async _ =>
+            {
+                await release.Task;
+                return new MaintenanceJobResult(new Dictionary<string, long>());
+            }),
+            new FakeMaintenanceJob(MaintenanceKind.UsageRecompute, _ =>
+            {
+                usageDone.SetResult();
+                return Task.FromResult(new MaintenanceJobResult(new Dictionary<string, long>()));
+            }),
+        ], new FakeTimeProvider(Now));
+        var services = new ServiceCollection();
+        services.AddSingleton(jobs);
+        await using var provider = services.BuildServiceProvider();
+        var queue = new ChannelMaintenanceQueue();
+        using var runner = new MaintenanceRunnerService(queue, provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<MaintenanceRunnerService>.Instance);
+
+        queue.Enqueue((await jobs.TryBeginAsync(MaintenanceKind.Retention, CancellationToken.None))!);
+        queue.Enqueue((await jobs.TryBeginAsync(MaintenanceKind.UsageRecompute, CancellationToken.None))!);
+        await runner.StartAsync(CancellationToken.None);
+
+        await usageDone.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Contains(MaintenanceKind.Retention, locks.Held);
+        release.SetResult();
+        await runner.StopAsync(CancellationToken.None);
+        Assert.Empty(locks.Held);
     }
 }

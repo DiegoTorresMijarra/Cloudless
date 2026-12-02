@@ -190,10 +190,10 @@ internal sealed class UsageCounterRow
 internal sealed class MaintenanceRunRow
 {
     public Guid Id { get; set; }
-    public Application.Ports.MaintenanceKind Kind { get; set; }
+    public Application.Maintenance.MaintenanceKind Kind { get; set; }
     public DateTimeOffset StartedAt { get; set; }
     public DateTimeOffset? FinishedAt { get; set; }
-    public Application.Ports.MaintenanceStatus Status { get; set; }
+    public Application.Maintenance.MaintenanceStatus Status { get; set; }
     public string Stats { get; set; } = "{}";
     public string? ErrorCode { get; set; }
 }

@@ -15,7 +15,7 @@ public sealed record MaintenanceRunResponse(
     Guid Id, string Kind, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string Status, IReadOnlyDictionary<string, long> Stats, string? ErrorCode)
 {
     public static MaintenanceRunResponse From(MaintenanceRun r) =>
-        new(r.Id, r.Kind.ToString(), r.StartedAt, r.FinishedAt, r.Status.ToString(), r.Stats, r.ErrorCode);
+        new(r.Id, MaintenanceAdministration.NameOf(r.Kind), r.StartedAt, r.FinishedAt, r.Status.ToString(), r.Stats, r.ErrorCode);
 }
 
 /// <summary>Maintenance endpoints (issue 0060, storage.md 9.3). They only call <see cref="MaintenanceAdministration"/>.</summary>

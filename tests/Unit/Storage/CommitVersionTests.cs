@@ -41,8 +41,15 @@ internal sealed class FakeVersions : IFileVersionRepository, INodeVersioningOver
     }
 
     /// <summary>The same rule as the SQL: <see cref="RetentionEvaluator"/> over the active Files, ordered by File (and Version).</summary>
+    /// <summary>The (1-based) call of <see cref="ListRetentionCandidatesAsync"/> that throws, 0 for none.</summary>
+    public int FailListFromCall { get; set; }
+
+    private int _listCalls;
+
     public Task<IReadOnlyList<RetentionCandidate>> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, NodeId? afterFile, CancellationToken ct)
     {
+        if (FailListFromCall > 0 && ++_listCalls >= FailListFromCall)
+            throw new InvalidOperationException("database down");
         var candidates = All.GroupBy(v => v.NodeId).Where(g => FileIsActive(g.Key)).OrderBy(g => g.Key.Value)
             .Where(g => afterFile is not { } after || g.Key.Value.CompareTo(after.Value) > 0)
             .SelectMany(g => RetentionEvaluator.Purgeable(g.ToList(), FindNearestAsync(g.Key, ct).Result ?? SpacePolicy, now)

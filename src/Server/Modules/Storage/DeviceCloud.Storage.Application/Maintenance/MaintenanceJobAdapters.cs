@@ -55,7 +55,7 @@ public sealed class RetentionMaintenanceJob(RunRetention retention) : IMaintenan
             ["bytesFreed"] = r.BytesFreed,
             ["batches"] = r.Batches,
             ["failedBatches"] = r.FailedBatches,
-        }, r.FailedBatches > 0 ? "partial_failure" : null);
+        }, r.Interruption ?? (r.FailedBatches > 0 ? "partial_failure" : null), r.Error is null ? null : [r.Error]);
     }
 }
 

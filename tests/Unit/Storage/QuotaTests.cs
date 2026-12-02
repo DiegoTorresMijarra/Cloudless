@@ -97,6 +97,17 @@ public class QuotaTests
         Assert.Equal(100, again.NewWarnedThreshold);
     }
 
+    // A threshold stored above the real usage (a rejection at half usage, or a raised quota) must not hide the next warning.
+    [Fact]
+    public void A_warned_threshold_above_the_usage_before_the_change_is_ignored()
+    {
+        var afterRejection = new UsageCounter(50, 100, 100).Evaluate(35);
+        var raisedQuotaCrossing = new UsageCounter(700, 1000, 80).Evaluate(100);
+
+        Assert.Equal((80, 80), (afterRejection.ThresholdReached, afterRejection.NewWarnedThreshold));
+        Assert.Equal((80, 80), (raisedQuotaCrossing.ThresholdReached, raisedQuotaCrossing.NewWarnedThreshold));
+    }
+
     // Bajadas de uso (§2.6)
     [Theory]
     [InlineData(100L, 100, -10L, 80, null)] // 100 -> 90: still >= 80, so warned drops to 80 and 100 can warn again

@@ -42,6 +42,7 @@ public static class StoragePersistenceModule
         services.AddScoped<IUsageCounterStore, UsageCounterStore>();
         services.AddScoped<IUserQuotaRepository, UserQuotaRepository>();
         services.AddScoped<DeviceCloud.Storage.Application.Spaces.SpaceUseCases>();
+        services.AddScoped<DeviceCloud.Storage.Application.Quota.StorageQuotas>();
         services.AddScoped<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeUseCases>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeMoves>();

@@ -47,12 +47,27 @@ public sealed record UsageCounter(long UsedBytes, long? QuotaBytes, int? WarnedT
 
         var used = Math.Max(0, UsedBytes + deltaBytes);
         var level = LevelOf(used, quota);
-        var warned = Rank(WarnedThreshold);
+        // A stored threshold above the level the usage had before the change is stale (a rejection stored 100 % at half usage, or the quota was
+        // raised): it must not hide the next warning, so it is lowered to that level first.
+        var warned = Math.Min(Rank(WarnedThreshold), LevelOf(UsedBytes, quota));
+        var effective = warned == 0 ? null : (int?)warned;
         if (deltaBytes > 0 && level > warned)
             return new UsageEvaluation(true, used, level == 0 ? null : level, level);
         if (level < warned)
             return new UsageEvaluation(true, used, level == 0 ? null : level, null);
-        return new UsageEvaluation(true, used, WarnedThreshold, null);
+        return new UsageEvaluation(true, used, effective, null);
+    }
+
+    /// <summary>The threshold this usage is at (80, 100 or null), whatever was warned before; null without a quota.</summary>
+    public int? Level
+    {
+        get
+        {
+            if (QuotaBytes is not { } quota)
+                return null;
+            var level = LevelOf(UsedBytes, quota);
+            return level == 0 ? null : level;
+        }
     }
 
     private static int Rank(int? threshold) => threshold ?? 0;

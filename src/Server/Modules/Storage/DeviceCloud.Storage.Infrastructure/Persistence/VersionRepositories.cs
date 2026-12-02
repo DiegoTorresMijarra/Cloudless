@@ -136,6 +136,15 @@ internal sealed class UserQuotaRepository(StorageDbContext db) : IUserQuotaRepos
         return r is null ? null : new UserQuota(new UserId(r.UserId), r.QuotaBytes);
     }
 
+    public async Task<UserQuota?> GetForUpdateAsync(UserId user, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(GetForUpdateAsync));
+        // A row lock cannot cover a row that does not exist yet, so the writers of one user are serialized with a transaction-scoped advisory lock.
+        var key = $"storage.user_quota:{user.Value:D}";
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+        return await GetAsync(user, ct);
+    }
+
     public async Task SetAsync(UserQuota quota, CancellationToken ct)
     {
         if (quota.QuotaBytes is < 0)
@@ -321,6 +330,12 @@ internal sealed class UsageCounterStore(StorageDbContext db, IStorageLockHook ho
             UPDATE storage.usage_counters SET "WarnedThreshold" = {threshold} WHERE "ScopeType" = {type} AND "ScopeId" = {id} AND "WarnedThreshold" IS DISTINCT FROM {threshold}
             """, ct);
         return changed == 1;
+    }
+
+    public async Task<IReadOnlyList<UsageScope>> ListScopesAsync(CancellationToken ct)
+    {
+        var rows = await db.UsageCounters.AsNoTracking().OrderBy(c => c.ScopeType).ThenBy(c => c.ScopeId).Select(c => new { c.ScopeType, c.ScopeId }).ToListAsync(ct);
+        return rows.Select(r => new UsageScope(r.ScopeType, r.ScopeId)).ToList();
     }
 
     public Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct) =>

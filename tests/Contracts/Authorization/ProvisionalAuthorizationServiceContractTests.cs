@@ -32,6 +32,8 @@ internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorag
 
     public Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Guid>>(world.Nodes.Where(n => n.DeviceId == deviceId).Select(n => n.Id).ToList());
+
+    public Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
 }
 
 internal sealed class InMemoryIdentityQueries(AuthorizationWorld world) : IIdentityQueries

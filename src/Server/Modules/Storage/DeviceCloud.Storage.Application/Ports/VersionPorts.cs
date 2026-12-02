@@ -125,11 +125,21 @@ public interface IUsageCounterStore
 
     /// <summary>Recalculates the counter from the sum of <c>FileVersion.Size</c> and returns the drift it corrected (real minus stored).</summary>
     Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct);
+
+    /// <summary>Every counter that exists (a scope that was never charged has no row), ordered by type and id; for the recalculation of section 2.6.</summary>
+    Task<IReadOnlyList<UsageScope>> ListScopesAsync(CancellationToken ct);
 }
 
 public interface IUserQuotaRepository
 {
     Task<UserQuota?> GetAsync(UserId user, CancellationToken ct);
+
+    /// <summary>
+    /// The quota as <see cref="GetAsync"/> does, but serialized with the other writers of the same user (a transaction-scoped lock, also when the row
+    /// does not exist yet) until the end of the unit of work. Call it inside <see cref="IStorageUnitOfWork.ExecuteAsync{T}"/> before <see cref="SetAsync"/>.
+    /// </summary>
+    Task<UserQuota?> GetForUpdateAsync(UserId user, CancellationToken ct);
+
     Task SetAsync(UserQuota quota, CancellationToken ct);
     Task RemoveAsync(UserId user, CancellationToken ct);
 }

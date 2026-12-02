@@ -1,5 +1,6 @@
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Storage.Application.Spaces;
 using DeviceCloud.Storage.Contracts;
@@ -25,8 +26,8 @@ public class OwnerInactivityTests
     public OwnerInactivityTests()
     {
         var settings = new FixedStorageSettings(new StorageSettingsSnapshot());
-        _sut = new OwnerInactivity(_spaces, new FakeUnitOfWork(), _identity, _audit, _time);
         _personal = new PersonalSpaces(_spaces, new FakeUnitOfWork(), new FakeUsageCounters(), new FakeUserQuotas(), _identity, settings, _audit, _events, _time);
+        _sut = new OwnerInactivity(_spaces, new FakeUnitOfWork(), _identity, _personal, _audit, _time);
     }
 
     private Space AddSpace(string name, Guid owner, SpaceKind kind = SpaceKind.Shared)
@@ -52,7 +53,15 @@ public class OwnerInactivityTests
         Assert.Equal(Now, mine.OwnerInactiveSince);
         Assert.Equal(Now, trips.OwnerInactiveSince);
         Assert.Null(other.OwnerInactiveSince);
-        Assert.Equal(2, _audit.Records.Count(r => r.Action == StorageAuditActions.SpaceOwnerInactive && r.Principal == AuditPrincipal.System));
+        Assert.Equal(2, _spaces.Updates);
+        var marked = _audit.Records.Where(r => r.Action == StorageAuditActions.SpaceOwnerInactive).ToList();
+        Assert.Equal(2, marked.Count);
+        Assert.All(marked, r =>
+        {
+            Assert.Equal(AuditPrincipal.System, r.Principal);
+            Assert.Equal("marked", r.Details!["state"]);
+            Assert.Equal(lucia.Id.ToString(), r.Details["owner"]);
+        });
     }
 
     [Fact]
@@ -93,7 +102,7 @@ public class OwnerInactivityTests
         var trips = AddSpace("Viajes", lucia.Id);
         mine.MarkOwnerInactive(Now);
         trips.MarkOwnerInactive(Now);
-        var handler = new UserReactivatedHandler(_sut, _personal);
+        var handler = new UserReactivatedHandler(_sut);
 
         await handler.HandleAsync(new UserReactivated(lucia.Id), default);
         await handler.HandleAsync(new UserReactivated(lucia.Id), default);
@@ -101,6 +110,14 @@ public class OwnerInactivityTests
         Assert.Null(mine.OwnerInactiveSince);
         Assert.Null(trips.OwnerInactiveSince);
         Assert.Equal(2, _spaces.Spaces.Count);
+        Assert.Equal(2, _spaces.Updates);
+        var cleared = _audit.Records.Where(r => r.Action == StorageAuditActions.SpaceOwnerInactive).ToList();
+        Assert.Equal(2, cleared.Count);
+        Assert.All(cleared, r =>
+        {
+            Assert.Equal("cleared", r.Details!["state"]);
+            Assert.Equal(lucia.Id.ToString(), r.Details["owner"]);
+        });
     }
 
     [Fact]
@@ -108,7 +125,7 @@ public class OwnerInactivityTests
     {
         var lucia = _identity.Add("lucia");
 
-        await new UserReactivatedHandler(_sut, _personal).HandleAsync(new UserReactivated(lucia.Id), default);
+        await new UserReactivatedHandler(_sut).HandleAsync(new UserReactivated(lucia.Id), default);
 
         Assert.NotNull(await _spaces.FindPersonalAsync(new UserId(lucia.Id), default));
     }
@@ -120,7 +137,7 @@ public class OwnerInactivityTests
         var trips = AddSpace("Viajes", lucia.Id);
         trips.MarkOwnerInactive(Now);
 
-        await new UserReactivatedHandler(_sut, _personal).HandleAsync(new UserReactivated(lucia.Id), default);
+        await new UserReactivatedHandler(_sut).HandleAsync(new UserReactivated(lucia.Id), default);
 
         Assert.Equal(Now, trips.OwnerInactiveSince);
         Assert.Single(_spaces.Spaces);
@@ -141,5 +158,104 @@ public class OwnerInactivityTests
         Assert.NotNull(trips.OwnerInactiveSince);
         Assert.Null(stale.OwnerInactiveSince);
         Assert.Equal(0, await _sut.ReconcileAsync(default));
+        Assert.Equal(2, _spaces.Updates);
+    }
+
+    [Fact]
+    public async Task A_reactivation_that_overtakes_the_deactivation_handler_leaves_no_mark_on_an_active_user()
+    {
+        var lucia = _identity.Add("lucia", status: IdentityUserStatus.Deactivated);
+        var trips = AddSpace("Viajes", lucia.Id);
+        var reads = 0;
+        _identity.OnGetUser = id =>
+        {
+            if (++reads == 2) // the handler read Deactivated; by the time it looks again the user is Active
+                _identity.SetStatus(id, IdentityUserStatus.Active);
+        };
+
+        await _sut.MarkAsync(lucia.Id, default);
+
+        Assert.Null(trips.OwnerInactiveSince);
+    }
+
+    [Fact]
+    public async Task A_deactivation_that_overtakes_the_reactivation_handler_leaves_the_mark_on_a_deactivated_user()
+    {
+        var lucia = _identity.Add("lucia");
+        var trips = AddSpace("Viajes", lucia.Id);
+        trips.MarkOwnerInactive(Now);
+        var reads = 0;
+        _identity.OnGetUser = id =>
+        {
+            if (++reads == 2)
+                _identity.SetStatus(id, IdentityUserStatus.Deactivated);
+        };
+
+        await _sut.ClearAsync(lucia.Id, default);
+
+        Assert.NotNull(trips.OwnerInactiveSince);
+    }
+
+    [Fact]
+    public async Task A_concurrency_failure_is_retried_and_audited_once()
+    {
+        var lucia = _identity.Add("lucia", status: IdentityUserStatus.Deactivated);
+        var trips = AddSpace("Viajes", lucia.Id);
+        var failed = false;
+        _spaces.UpdateFault = _ =>
+        {
+            if (failed) return null;
+            failed = true;
+            return new StorageConcurrencyException("xmin");
+        };
+
+        await _sut.MarkAsync(lucia.Id, default);
+
+        Assert.NotNull(_spaces.Spaces[trips.Id].OwnerInactiveSince);
+        Assert.Equal(1, _spaces.Updates);
+        Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.SpaceOwnerInactive);
+    }
+
+    [Fact]
+    public async Task A_Space_reassigned_between_the_listing_and_its_reading_is_left_alone()
+    {
+        var lucia = _identity.Add("lucia", status: IdentityUserStatus.Deactivated);
+        var pablo = _identity.Add("pablo");
+        var trips = AddSpace("Viajes", lucia.Id);
+        _spaces.OnGet = _ => trips.ChangeOwner(new UserId(pablo.Id), Now);
+
+        await _sut.MarkAsync(lucia.Id, default);
+
+        Assert.Null(trips.OwnerInactiveSince);
+        Assert.Equal(0, _spaces.Updates);
+        Assert.Empty(_audit.Records);
+    }
+
+    [Fact]
+    public async Task A_Space_that_fails_is_recorded_and_the_others_are_still_marked()
+    {
+        var lucia = _identity.Add("lucia", status: IdentityUserStatus.Deactivated);
+        var broken = AddSpace("Roto", lucia.Id);
+        var fine = AddSpace("Viajes", lucia.Id);
+        _spaces.UpdateFault = s => s.Id == broken.Id ? new InvalidOperationException("boom") : null;
+
+        await _sut.MarkAsync(lucia.Id, default);
+
+        Assert.Null(_spaces.Spaces[broken.Id].OwnerInactiveSince); // the failed write persisted nothing
+        Assert.NotNull(_spaces.Spaces[fine.Id].OwnerInactiveSince);
+        Assert.Contains(_audit.Records, r => r.Outcome == AuditOutcome.Failed && r.TargetId == broken.Id.Value);
+    }
+
+    [Fact]
+    public async Task The_personal_Space_is_ensured_on_reactivation_even_if_clearing_a_mark_fails()
+    {
+        var lucia = _identity.Add("lucia");
+        var trips = AddSpace("Viajes", lucia.Id);
+        trips.MarkOwnerInactive(Now);
+        _spaces.UpdateFault = _ => new InvalidOperationException("boom");
+
+        await new UserReactivatedHandler(_sut).HandleAsync(new UserReactivated(lucia.Id), default);
+
+        Assert.NotNull(await _spaces.FindPersonalAsync(new UserId(lucia.Id), default));
     }
 }

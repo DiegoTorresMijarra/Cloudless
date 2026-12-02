@@ -13,7 +13,25 @@ internal sealed class FakeSpaceRepository : ISpaceRepository
     public Dictionary<SpaceId, Space> Spaces { get; } = [];
     public Dictionary<SpaceId, Node> Roots { get; } = [];
 
-    public Task<Space?> GetAsync(SpaceId id, CancellationToken ct) => Task.FromResult(Spaces.GetValueOrDefault(id));
+    /// <summary>Called before each <see cref="GetAsync"/> answers (to simulate a Space changed between a listing and its reading).</summary>
+    public Action<SpaceId>? OnGet { get; set; }
+
+    /// <summary>Returns an exception to make <see cref="UpdateAsync"/> fail for that Space (before counting the write).</summary>
+    public Func<Space, Exception?>? UpdateFault { get; set; }
+
+    public Task<Space?> GetAsync(SpaceId id, CancellationToken ct)
+    {
+        OnGet?.Invoke(id);
+        var space = Spaces.GetValueOrDefault(id);
+        if (space is not null)
+            _read[id] = Copy(space);
+        return Task.FromResult(space);
+    }
+
+    private readonly Dictionary<SpaceId, Space> _read = [];
+
+    private static Space Copy(Space s) => Space.Rehydrate(s.Id, s.Name, s.Kind, s.OwnerUserId, s.CreatedByUserId, s.RootNodeId, s.QuotaBytes,
+        s.TrashDays, s.Versioning, s.State, s.OwnerInactiveSince, s.CreatedAt, s.UpdatedAt);
 
     public Task<Space?> FindPersonalAsync(UserId owner, CancellationToken ct) =>
         Task.FromResult(Spaces.Values.FirstOrDefault(s => s.Kind == SpaceKind.Personal && s.OwnerUserId == owner));
@@ -41,6 +59,13 @@ internal sealed class FakeSpaceRepository : ISpaceRepository
 
     public Task UpdateAsync(Space space, CancellationToken ct)
     {
+        if (UpdateFault?.Invoke(space) is { } fault)
+        {
+            // A failed write persists nothing: the next reading sees the state this writer read (a new instance, like the real repository).
+            if (_read.TryGetValue(space.Id, out var before))
+                Spaces[space.Id] = before;
+            throw fault;
+        }
         Updates++;
         Spaces[space.Id] = space;
         return Task.CompletedTask;

@@ -284,17 +284,22 @@ public interface IBlobIndex
     Task<IReadOnlyList<BlobRecord>> LockManyAsync(IReadOnlyCollection<BlobHash> hashes, CancellationToken ct); // en orden de hash
     Task AddReferenceAsync(BlobHash hash, CancellationToken ct);            // RefCount++ y OrphanedAt = null
     Task RemoveReferenceAsync(BlobHash hash, CancellationToken ct);         // RefCount-- (el GC no se fía de él)
-    Task<long> CountReferencesAsync(BlobHash hash, CancellationToken ct);   // recalculado: FileVersion + Thumbnail.ThumbBlobHash
-    Task<MarkStats> MarkAsync(DateTimeOffset now, CancellationToken ct);    // recalcula referencias, marca y desmarca huérfanos
-    IAsyncEnumerable<BlobHash> ListSweepCandidatesAsync(DateTimeOffset orphanedBefore, CancellationToken ct);
-    Task<bool> TryBeginDeleteAsync(BlobHash hash, DateTimeOffset orphanedBefore, DateTimeOffset now, CancellationToken ct);
-    Task CompleteDeleteAsync(BlobHash hash, CancellationToken ct);          // borra la fila Deleting (y sus miniaturas)
-    // Filas Deleting con DeletingSince <= límite (proceso caído entre la marca y CompleteDeleteAsync), vengan de donde vengan.
+    Task<long> CountReferencesAsync(BlobHash hash, CancellationToken ct);   // (0063) recalculado en SQL: FileVersion (+ Thumbnail.ThumbBlobHash en 0066); única fuente del recuento
+    // (0063) Un lote del mark: bloquea las filas Present del lote en orden de hash, recalcula, marca/desmarca y corrige RefCount (drift).
+    Task<MarkBatch> MarkAsync(BlobHash? after, int batchSize, DateTimeOffset now, CancellationToken ct, BlobHeldCheck? isHeld = null);
+    IAsyncEnumerable<BlobHash> ListSweepCandidatesAsync(DateTimeOffset orphanedBefore, CancellationToken ct); // (0063)
+    // (0063) Bajo bloqueo de la fila: vuelve a contar, y solo pasa a Deleting si sigue marcado, sin referencias y sin retención.
+    Task<bool> TryBeginDeleteAsync(BlobHash hash, DateTimeOffset orphanedBefore, DateTimeOffset now, CancellationToken ct, BlobHeldCheck? isHeld = null);
+    Task CompleteDeleteAsync(BlobHash hash, CancellationToken ct);          // (0063) borra la fila Deleting (y sus miniaturas desde 0066)
+    // (0063) Filas Deleting con DeletingSince <= límite (proceso caído entre la marca y CompleteDeleteAsync), vengan de donde vengan.
     IAsyncEnumerable<BlobHash> ListStalledDeletionsAsync(DateTimeOffset deletingBefore, CancellationToken ct);
-    Task<bool> TryClaimStrayAsync(BlobHash hash, DateTimeOffset seenBefore, DateTimeOffset now, CancellationToken ct);
-    // Reservas Pending abandonadas (ReservedAt <= límite) => Deleting, bajo bloqueo; nunca hay referencias a un Pending.
+    IAsyncEnumerable<BlobHash> ListAbandonedReservationsAsync(DateTimeOffset reservedBefore, CancellationToken ct); // (0063)
+    // (0063) Reservas Pending abandonadas (ReservedAt <= límite) => Deleting, bajo bloqueo; nunca hay referencias a un Pending.
     Task<bool> TryBeginDeleteAbandonedAsync(BlobHash hash, DateTimeOffset reservedBefore, DateTimeOffset now, CancellationToken ct);
-    Task RecordStraysAsync(IReadOnlyCollection<BlobHash> hashes, DateTimeOffset now, CancellationToken ct);
+    // (0063) Objetos del motor sin fila: se anotan (nunca si hay fila, aunque sea Pending) y se reclaman pasada la gracia (§6.4: primero la fila, luego se retira la nota).
+    Task<int> RecordStraysAsync(IReadOnlyCollection<BlobHash> hashes, DateTimeOffset now, CancellationToken ct);
+    IAsyncEnumerable<BlobHash> ListStrayCandidatesAsync(DateTimeOffset seenBefore, CancellationToken ct);
+    Task<bool> TryClaimStrayAsync(BlobHash hash, DateTimeOffset seenBefore, DateTimeOffset now, CancellationToken ct);
 }
 
 public interface IUsageCounterStore
@@ -733,7 +738,11 @@ El GC no corre a la vez que otro GC (`IMaintenanceLock`). Estadísticas en `Main
 - `IBlobIndex.MarkAsync(after, batchSize, now, ct, isHeld)` trabaja por lote (no `MarkAsync(now, ct)` entero) para que el caso de uso controle la transacción de cada lote; se añaden `CountReferencesAsync`, `ListSweepCandidatesAsync`, `TryBeginDeleteAsync`, `CompleteDeleteAsync`, `ListStalledDeletionsAsync`, `ListAbandonedReservationsAsync`, `TryBeginDeleteAbandonedAsync`, `RecordStraysAsync`, `ListStrayCandidatesAsync` y `TryClaimStrayAsync`. Las retenciones llegan como `BlobHeldCheck` (delegado), así que el índice no conoce a los proveedores.
 - `IBlobHoldProvider` (Contracts) solo tiene `IsHeldAsync(sha256, ct)`; `FilterHeldAsync` llega con E11. Un proveedor que falla cuenta como retención (modo seguro) y suma a `holdFailures`.
 - Sin miniaturas hasta 0066: el recuento solo cuenta `FileVersion` (más retenciones).
-- El tipo se llama `gc` en la API (como pide el issue 0063), no `blob-gc`. La planificación es por intervalo, sin orden forzado tras retención y papelera: el solape entre las tres está cubierto por el bloqueo de filas en orden de hash y por el recuento bajo bloqueo.
+- El tipo se llama `gc` en la API (como pide el issue 0063).
+- **Orden diario.** `GcJobService` espera, antes de su pasada programada, a que la retención y la purga de papelera no estén en curso ni vencidas sin empezar (`MaintenanceJobs.IsPendingAsync`; sondeo cada 30 s, hasta 6 h para que un trabajo atascado no bloquee el GC para siempre). El disparo manual (`POST …/maintenance/gc`) no espera. Aun así los tres pueden solaparse (manual, otro proceso): lo cubren el bloqueo de filas en orden de hash y el recuento bajo bloqueo, con un test que fuerza el cruce y comprueba 0 fallos y 0 deriva.
+- **Consultas por hash.** `Hash` es `character(64)` y Npgsql envía `string` como `text`: comparar sin conversión pierde el índice de la clave primaria (un `Filter` sobre un recorrido en lugar de un `Index Cond`). Todo SQL propio sobre `Hash`/`BlobHash` usa `::char(64)`; `BlobIndexQueryPlanTests` lee el `EXPLAIN` de cada sentencia y falla si no usa el índice.
+- **Tiempos.** El borrado del objeto en el motor se corta a `min(5 min, BlobGcResumeAfter / 4)` (`EffectiveDeleteTimeout`); cualquier cancelación que no venga del token de la pasada es un fallo de ese Blob (la fila queda `Deleting`), nunca aborta la pasada. Igual para un proveedor de retención que agota su tiempo (modo seguro).
+- **Retenciones (para 0420).** `isHeld` se evalúa con la fila bloqueada (en el mark y en `TryBeginDeleteAsync`); `holdFailures` se recuenta en cada reintento de una transacción; un fallo del proveedor cuenta Blob a Blob (no filtra por lotes). Si 0420 quiere `FilterHeldAsync` por lotes, debe resolverlo antes de tomar los bloqueos o aceptar este coste: no se cambia en 0063.
 - La detección de `blob_missing` en el GC no se implementa en 0063 (no está en su alcance).
 
 ### 6.10 Miniaturas
@@ -986,7 +995,7 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 | `POST /api/admin/storage/maintenance/{kind}` | - | `202 {runId}` | `403`, `404` (tipo desconocido), `409 maintenance_already_running` |
 | `GET /api/admin/storage/maintenance` | `?kind=` | `200 [MaintenanceRun]` | `403` |
 
-**Implementado en 0060.** `kind` es `retention`, `trash-purge` (0062), `gc` (0063), `usage` o `reconcile` (`404 maintenance_kind_not_found` si no; `blob-gc`, etc. llegan con sus issues). Ambas rutas son de `superadmin` con Sesión interactiva (`Pwa`): un admin recibe `403 superadmin_required` y un Token o una Sesión no interactiva `403 interactive_session_required`, con `storage.access.denied`. `POST` devuelve `202 {runId}` con la fila ya en `Running` y audita `storage.maintenance.triggered`; si el tipo ya corre, `409 maintenance_already_running`. Cada `MaintenanceRun` se serializa como `{id, kind, startedAt, finishedAt, status, stats, errorCode}`, con `kind` en los nombres de la API (`retention`, `usage`, `reconcile`). Un `?kind=` desconocido en el `GET` da `404 maintenance_kind_not_found`, igual que el `POST`.
+**Implementado en 0060.** `kind` es `retention`, `trash-purge` (0062), `gc` (0063), `usage` o `reconcile` (`404 maintenance_kind_not_found` si no; `gc` ya existe desde 0063). Ambas rutas son de `superadmin` con Sesión interactiva (`Pwa`): un admin recibe `403 superadmin_required` y un Token o una Sesión no interactiva `403 interactive_session_required`, con `storage.access.denied`. `POST` devuelve `202 {runId}` con la fila ya en `Running` y audita `storage.maintenance.triggered`; si el tipo ya corre, `409 maintenance_already_running`. Cada `MaintenanceRun` se serializa como `{id, kind, startedAt, finishedAt, status, stats, errorCode}`, con `kind` en los nombres de la API (`retention`, `usage`, `reconcile`). Un `?kind=` desconocido en el `GET` da `404 maintenance_kind_not_found`, igual que el `POST`.
 
 Códigos HTTP **(decisión local)**: `507 quota_exceeded` (Insufficient Storage, como Nextcloud); `503 blob_unavailable` con `Retry-After` en las fachadas que lo propagan a E4; `503 storage_busy` con `Retry-After` cuando se agotan los reintentos por interbloqueo o serialización (§6.4), en cualquier endpoint de Storage.
 

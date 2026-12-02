@@ -186,13 +186,14 @@ internal sealed class UsageCounterRow
     public int? WarnedThreshold { get; set; }
 }
 
-/// <summary>Row of <c>maintenance_runs</c> (storage.md 2.1): <c>Stats</c> is a JSON object of counters.</summary>
+/// <summary>Row of <c>stray_objects</c>: an object of the engine without a row in <c>blobs</c>, noted the first time the garbage collector saw it (storage.md 6.9).</summary>
 internal sealed class StrayObjectRow
 {
     public string Hash { get; set; } = "";
     public DateTimeOffset FirstSeenAt { get; set; }
 }
 
+/// <summary>Row of <c>maintenance_runs</c> (storage.md 2.1): <c>Stats</c> is a JSON object of counters.</summary>
 internal sealed class MaintenanceRunRow
 {
     public Guid Id { get; set; }

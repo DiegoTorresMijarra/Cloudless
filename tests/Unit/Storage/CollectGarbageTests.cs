@@ -143,6 +143,9 @@ internal sealed class GcFakeBlobStore : IBlobStore
     public bool FailDeletes { get; set; }
     public Action<BlobHash>? OnDelete { get; set; }
 
+    /// <summary>Deleting these hashes never answers: it ends only when the token is cancelled (a hung engine).</summary>
+    public HashSet<BlobHash> Hangs { get; } = [];
+
     public Task<bool> ExistsAsync(BlobHash hash, CancellationToken ct) => Task.FromResult(Objects.Contains(hash));
     public Task PutAsync(BlobHash hash, Stream content, long size, CancellationToken ct) => throw new NotSupportedException();
     public Task<Stream> OpenReadAsync(BlobHash hash, ByteRange? range, CancellationToken ct) => throw new NotSupportedException();
@@ -150,6 +153,8 @@ internal sealed class GcFakeBlobStore : IBlobStore
     public Task DeleteAsync(BlobHash hash, CancellationToken ct)
     {
         OnDelete?.Invoke(hash);
+        if (Hangs.Contains(hash))
+            return Task.Delay(Timeout.Infinite, ct);
         if (FailDeletes)
             throw new IOException("the engine is down");
         Objects.Remove(hash);
@@ -167,8 +172,10 @@ internal sealed class GcFakeBlobStore : IBlobStore
 internal sealed class FakeHold(Func<string, bool> held) : IBlobHoldProvider
 {
     public bool Fails { get; set; }
+    public bool TimesOut { get; set; }
 
     public Task<bool> IsHeldAsync(string sha256, CancellationToken ct) =>
+        TimesOut ? throw new TaskCanceledException("the provider timed out") :
         Fails ? throw new InvalidOperationException("the provider is down") : Task.FromResult(held(sha256));
 }
 
@@ -350,6 +357,7 @@ public class CollectGarbageTests
         Assert.Equal(1, result.BlobsDeleted);
         Assert.Contains(h, _store.Objects);
         Assert.Equal(BlobState.Pending, _index.Rows[h].State);
+        Assert.Null(_index.Rows[h].OrphanedAt);
         Assert.Empty(_index.Strays);
         Assert.Equal(0, result.StraysNoted);
     }
@@ -473,5 +481,58 @@ public class CollectGarbageTests
         Assert.Equal("partial_failure", result.ErrorCode);
         Assert.Equal(1, result.Stats["failed"]);
         Assert.NotNull(result.Errors);
+    }
+
+    // ---- a timeout of the engine is a failure of that Blob, not of the pass (review of 0063) ----
+
+    [Fact]
+    public async Task A_hung_engine_deletion_times_out_as_a_failure_of_that_Blob_and_the_rest_of_the_pass_completes()
+    {
+        var hung = Present(orphanedAt: Now.AddDays(-8));
+        var fine = Present(orphanedAt: Now.AddDays(-8));
+        var abandoned = Row(BlobState.Pending, reservedAt: Now.AddDays(-8));
+        var stray = NewHash();
+        _store.Objects.Add(stray);
+        _store.Hangs.Add(hung);
+
+        var result = await new CollectGarbage(_index, _store, _uow, new FixedStorageSettings(), _holds, _audit, _time)
+            { MarkBatchSize = 2, DeleteTimeout = TimeSpan.FromMilliseconds(50) }.ExecuteAsync(CancellationToken.None);
+
+        Assert.Null(result.Interruption);
+        Assert.Equal(1, result.Failed);
+        Assert.Single(result.Errors!);
+        Assert.IsAssignableFrom<OperationCanceledException>(result.Errors![0]);
+        Assert.Equal(BlobState.Deleting, _index.Rows[hung].State);
+        Assert.False(_index.Rows.ContainsKey(fine));
+        Assert.False(_index.Rows.ContainsKey(abandoned));
+        Assert.Equal(1, result.BlobsDeleted);
+        Assert.Equal(1, result.AbandonedDeleted);
+        Assert.Equal(1, result.StraysNoted);
+    }
+
+    [Fact]
+    public async Task A_provider_that_times_out_is_safe_mode_and_does_not_abort_the_pass()
+    {
+        var h = Present(orphanedAt: Now.AddDays(-8));
+        _holds.Add(new FakeHold(_ => false) { TimesOut = true });
+
+        var result = await Sut().ExecuteAsync(CancellationToken.None);
+
+        Assert.Null(result.Interruption);
+        Assert.True(result.HoldFailures >= 1);
+        Assert.Equal(0, result.BlobsDeleted);
+        Assert.Contains(h, _store.Objects);
+    }
+
+    [Fact]
+    public void The_deletion_timeout_never_exceeds_a_quarter_of_the_resume_period()
+    {
+        var settings = new FixedStorageSettings(new StorageSettingsSnapshot { BlobGcResumeAfter = TimeSpan.FromMinutes(20) });
+
+        // The default timeout is 5 minutes; with a resume period of 20 minutes the effective limit is 5, and with 5 minutes it must be 1 minute 15 s.
+        var sut = new CollectGarbage(_index, _store, _uow, settings, _holds, _audit, _time) { DeleteTimeout = TimeSpan.FromHours(1) };
+        Assert.Equal(TimeSpan.FromMinutes(5), sut.EffectiveDeleteTimeout);
+        var tight = new CollectGarbage(_index, _store, _uow, new FixedStorageSettings(new StorageSettingsSnapshot { BlobGcResumeAfter = TimeSpan.FromMinutes(5) }), _holds, _audit, _time);
+        Assert.Equal(TimeSpan.FromSeconds(75), tight.EffectiveDeleteTimeout);
     }
 }

@@ -160,6 +160,77 @@ public class PeriodicMaintenanceServiceTests
         Assert.All(sut.Waits.Skip(1), w => Assert.True(w >= TimeSpan.FromMinutes(1), $"waited only {w}"));
     }
 
+    [Fact]
+    public async Task The_GC_waits_for_the_retention_and_the_trash_purge_of_the_day_before_it_runs()
+    {
+        var retention = await _runs.StartAsync(MaintenanceKind.Retention, Now.AddDays(-1), CancellationToken.None); // due, not started today
+        await _runs.CompleteAsync(retention.Id, MaintenanceStatus.Succeeded, new Dictionary<string, long>(), null, Now.AddDays(-1), CancellationToken.None);
+        var purge = await _runs.StartAsync(MaintenanceKind.TrashPurge, Now.AddHours(-1), CancellationToken.None); // still running
+        var sut = new GcProbe(_provider.GetRequiredService<IServiceScopeFactory>(), _settings, _time);
+        MaintenanceRun? today = null;
+        sut.OnWait = n =>
+        {
+            if (n == 2) // retention starts
+                today = _runs.StartAsync(MaintenanceKind.Retention, Now, CancellationToken.None).GetAwaiter().GetResult();
+            if (n == 4) // and both end
+            {
+                _runs.CompleteAsync(today!.Id, MaintenanceStatus.Succeeded, new Dictionary<string, long>(), null, Now, CancellationToken.None).GetAwaiter().GetResult();
+                _runs.CompleteAsync(purge.Id, MaintenanceStatus.Succeeded, new Dictionary<string, long>(), null, Now, CancellationToken.None).GetAwaiter().GetResult();
+            }
+        };
+
+        await sut.WaitForPredecessorsAsync(CancellationToken.None);
+
+        // Waits: retention due (1), retention and purge running (2-4), both finished: the pass goes ahead.
+        Assert.Equal(4, sut.WaitCount);
+    }
+
+    [Fact]
+    public async Task The_GC_does_not_wait_forever_for_a_predecessor_that_never_runs()
+    {
+        await _runs.StartAsync(MaintenanceKind.Retention, Now.AddDays(-3), CancellationToken.None);
+        var sut = new GcProbe(_provider.GetRequiredService<IServiceScopeFactory>(), _settings, _time);
+
+        await sut.WaitForPredecessorsAsync(CancellationToken.None);
+
+        Assert.Equal((int)(PeriodicMaintenanceService.PredecessorWaitCap / PeriodicMaintenanceService.PredecessorPoll), sut.WaitCount);
+    }
+
+    [Fact]
+    public async Task The_GC_goes_ahead_at_once_when_nothing_before_it_is_pending()
+    {
+        var sut = new GcProbe(_provider.GetRequiredService<IServiceScopeFactory>(), _settings, _time);
+
+        await sut.WaitForPredecessorsAsync(CancellationToken.None);
+
+        Assert.Equal(0, sut.WaitCount);
+    }
+
+    private sealed class GcProbe(IServiceScopeFactory scopes, IStorageSettings settings, TimeProvider time)
+        : PeriodicMaintenanceService(scopes, settings, time, NullLogger.Instance)
+    {
+        public int WaitCount { get; private set; }
+
+        public Action<int> OnWait { get; set; } = _ => { };
+
+        protected override MaintenanceKind Kind => MaintenanceKind.BlobGc;
+
+        protected override TimeSpan IntervalOf(MaintenanceSettings maintenance) => maintenance.CollectGarbageInterval;
+
+        protected override IReadOnlyList<(MaintenanceKind Kind, Func<MaintenanceSettings, TimeSpan> Interval)> Predecessors =>
+        [
+            (MaintenanceKind.Retention, m => m.RunRetentionInterval),
+            (MaintenanceKind.TrashPurge, m => m.PurgeExpiredTrashInterval),
+        ];
+
+        protected override Task WaitAsync(TimeSpan delay, CancellationToken ct)
+        {
+            WaitCount++;
+            OnWait(WaitCount);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class SettingsStub : IStorageSettings
     {
         public MaintenanceSettings Maintenance { get; set; } = new();

@@ -46,8 +46,11 @@ public sealed class CollectGarbage(
     /// <summary>How many rows each mark transaction looks at.</summary>
     public int MarkBatchSize { get; init; } = 500;
 
-    /// <summary>How long the engine has to delete one object: always far below <c>BlobGcResumeAfter</c>, so a resumption never overlaps a deletion still in progress.</summary>
+    /// <summary>How long the engine has to delete one object, at most (see <see cref="EffectiveDeleteTimeout"/>). A timeout, like any cancellation that does not come from the caller, fails that Blob only.</summary>
     public TimeSpan DeleteTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>The limit actually applied: never more than a quarter of <c>BlobGcResumeAfter</c>, so that a resumption cannot overlap a deletion still running.</summary>
+    public TimeSpan EffectiveDeleteTimeout => TimeSpan.FromTicks(Math.Min(DeleteTimeout.Ticks, settings.Current.BlobGcResumeAfter.Ticks / 4));
 
     /// <summary>How many engine hashes are checked against the index at a time.</summary>
     private const int StrayBatchSize = 500;
@@ -86,7 +89,7 @@ public sealed class CollectGarbage(
         {
             // Cancelled or broken between phases: what was committed stays done, so it is reported and not lost with the exception.
             interruption = ct.IsCancellationRequested ? "cancelled" : "unexpected";
-            if (e is not OperationCanceledException)
+            if (!ct.IsCancellationRequested)
                 tally.Errors.Add(e);
         }
 
@@ -96,7 +99,7 @@ public sealed class CollectGarbage(
         return result;
     }
 
-    /// <summary>A phase that fails (the store is unreachable, retries exhausted) does not skip the next ones; only cancellation does.</summary>
+    /// <summary>A phase that fails (the store is unreachable, retries exhausted) does not skip the next ones; only cancellation requested by the caller does.</summary>
     private static async Task PhaseAsync(Func<Task> phase, Tally tally, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -104,7 +107,7 @@ public sealed class CollectGarbage(
         {
             await phase();
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (!ct.IsCancellationRequested)
         {
             tally.Fail(e);
         }
@@ -120,7 +123,7 @@ public sealed class CollectGarbage(
                 if (await provider.IsHeldAsync(hash.Value, ct))
                     return true;
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception) when (!ct.IsCancellationRequested)
             {
                 tally.HoldFailures++;
                 return true;
@@ -142,7 +145,7 @@ public sealed class CollectGarbage(
                 await FinishDeletionAsync(hash, ct);
                 tally.Resumed++;
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e) when (!ct.IsCancellationRequested)
             {
                 tally.Fail(e);
             }
@@ -184,7 +187,7 @@ public sealed class CollectGarbage(
                 tally.Deleted++;
                 tally.Bytes += size;
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e) when (!ct.IsCancellationRequested)
             {
                 tally.Fail(e);
             }
@@ -203,7 +206,7 @@ public sealed class CollectGarbage(
                 await FinishDeletionAsync(hash, ct);
                 tally.Abandoned++;
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e) when (!ct.IsCancellationRequested)
             {
                 tally.Fail(e);
             }
@@ -235,7 +238,7 @@ public sealed class CollectGarbage(
                 await FinishDeletionAsync(hash, ct);
                 tally.StraysDeleted++;
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e) when (!ct.IsCancellationRequested)
             {
                 tally.Fail(e);
             }
@@ -251,7 +254,7 @@ public sealed class CollectGarbage(
         {
             tally.StraysNoted += await unitOfWork.ExecuteAsync(token => blobs.RecordStraysAsync(hashes, now, token), ct);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (!ct.IsCancellationRequested)
         {
             tally.Fail(e);
         }
@@ -267,7 +270,7 @@ public sealed class CollectGarbage(
     {
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            limit.CancelAfter(DeleteTimeout);
+            limit.CancelAfter(EffectiveDeleteTimeout);
             await store.DeleteAsync(hash, limit.Token);
         }
         await unitOfWork.ExecuteAsync(token => Complete(hash, token), CancellationToken.None);

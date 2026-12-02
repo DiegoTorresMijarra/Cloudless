@@ -24,6 +24,46 @@ public abstract class PeriodicMaintenanceService(IServiceScopeFactory scopes, IS
     /// <summary>The wait between passes; tests replace it with one that does not depend on the wall clock.</summary>
     protected virtual Task WaitAsync(TimeSpan delay, CancellationToken ct) => Task.Delay(delay, time, ct);
 
+    /// <summary>Kinds that must have run (and finished) before this one in the same cycle, with their interval. Empty by default.</summary>
+    protected virtual IReadOnlyList<(MaintenanceKind Kind, Func<MaintenanceSettings, TimeSpan> Interval)> Predecessors => [];
+
+    /// <summary>How often the predecessors are looked at while waiting for them.</summary>
+    public static readonly TimeSpan PredecessorPoll = TimeSpan.FromSeconds(30);
+
+    /// <summary>The most a pass waits for its predecessors: a predecessor that cannot run must not block this kind forever.</summary>
+    public static readonly TimeSpan PredecessorWaitCap = TimeSpan.FromHours(6);
+
+    /// <summary>Waits while a predecessor is running or due and not started, up to <see cref="PredecessorWaitCap"/>. The manual trigger does not pass through here.</summary>
+    public async Task WaitForPredecessorsAsync(CancellationToken ct)
+    {
+        var waited = TimeSpan.Zero;
+        while (waited < PredecessorWaitCap && await AnyPredecessorPendingAsync(ct))
+        {
+            await WaitAsync(PredecessorPoll, ct);
+            waited += PredecessorPoll;
+        }
+    }
+
+    private async Task<bool> AnyPredecessorPendingAsync(CancellationToken ct)
+    {
+        if (Predecessors.Count == 0)
+            return false;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var jobs = scope.ServiceProvider.GetRequiredService<MaintenanceJobs>();
+            foreach (var (kind, interval) in Predecessors)
+                if (await jobs.IsPendingAsync(kind, interval(settings.Current.Maintenance), ct))
+                    return true;
+            return false;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "The runs before {Kind} could not be read; it goes ahead.", Kind);
+            return false;
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
@@ -40,6 +80,7 @@ public abstract class PeriodicMaintenanceService(IServiceScopeFactory scopes, IS
                     delay = delay > floor ? delay : floor;
                 }
                 await WaitAsync(delay, stoppingToken);
+                await WaitForPredecessorsAsync(stoppingToken);
                 var outcome = await RunOnceAsync(stoppingToken);
                 productive = outcome is not null;
             }
@@ -124,6 +165,13 @@ public sealed class GcJobService(IServiceScopeFactory scopes, IStorageSettings s
     : PeriodicMaintenanceService(scopes, settings, time, logger)
 {
     protected override MaintenanceKind Kind => MaintenanceKind.BlobGc;
+
+    // Daily order of storage.md 6.13: retention, trash purge, then the GC, so the Blobs they leave orphaned are marked the same day.
+    protected override IReadOnlyList<(MaintenanceKind Kind, Func<MaintenanceSettings, TimeSpan> Interval)> Predecessors =>
+    [
+        (MaintenanceKind.Retention, m => m.RunRetentionInterval),
+        (MaintenanceKind.TrashPurge, m => m.PurgeExpiredTrashInterval),
+    ];
 
     protected override TimeSpan IntervalOf(MaintenanceSettings maintenance) => maintenance.CollectGarbageInterval;
 }

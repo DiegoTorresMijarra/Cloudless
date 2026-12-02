@@ -92,8 +92,20 @@ internal sealed class FakeNodeRepository : INodeRepository
     }
 
     public Task LockTreeAsync(SpaceId space, CancellationToken ct) => Task.CompletedTask;
-    public Task<Node?> LockForUpdateAsync(NodeId id, CancellationToken ct) => GetAsync(id, ct);
-    public Task LockSubtreeForUpdateAsync(NodeId root, CancellationToken ct) => Task.CompletedTask;
+    /// <summary>Runs when a lock on a Node is taken: a test uses it to change the tree the way a concurrent request would between the read and the lock.</summary>
+    public Action<NodeId>? OnLock { get; set; }
+
+    public Task<Node?> LockForUpdateAsync(NodeId id, CancellationToken ct)
+    {
+        OnLock?.Invoke(id);
+        return GetAsync(id, ct);
+    }
+
+    public Task LockSubtreeForUpdateAsync(NodeId root, CancellationToken ct)
+    {
+        OnLock?.Invoke(root);
+        return Task.CompletedTask;
+    }
     public Task<IReadOnlyList<Node>> LockNodesInOrderAsync(IReadOnlyList<NodeLockRequest> requests, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> TrashSubtreeAsync(NodeId root, PrincipalRef by, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> RestoreSubtreeAsync(NodeId trashRoot, NodeId parentId, NodeName name, CancellationToken ct) => throw new NotSupportedException();
@@ -109,10 +121,10 @@ internal sealed class NoVersions : IFileVersionRepository, INodeVersioningOverri
     public Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) => Task.FromResult<FileVersion?>(null);
 
     /// <summary>What <see cref="CountRetentionCandidatesAsync"/> answers, and the policy it was asked about.</summary>
-    public long Candidates { get; set; }
+    public int Candidates { get; set; }
     public VersioningPolicy? CountedWith { get; private set; }
 
-    public Task<long> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct)
+    public Task<int> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct)
     {
         CountedWith = policy;
         return Task.FromResult(Candidates);
@@ -124,7 +136,9 @@ internal sealed class NoVersions : IFileVersionRepository, INodeVersioningOverri
     public Task AddAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();
     public Task UpdateAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();
     public Task DeleteAsync(FileVersionId id, CancellationToken ct) => throw new NotSupportedException();
-    Task<NodeVersioningOverride?> INodeVersioningOverrideRepository.GetAsync(NodeId node, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>The override of the Node itself, if the test gives it one.</summary>
+    public Func<NodeId, NodeVersioningOverride?>? Own { get; set; }
+    Task<NodeVersioningOverride?> INodeVersioningOverrideRepository.GetAsync(NodeId node, CancellationToken ct) => Task.FromResult(Own?.Invoke(node));
     public Task SetAsync(NodeVersioningOverride value, CancellationToken ct) => throw new NotSupportedException();
     public Task RemoveAsync(NodeId node, CancellationToken ct) => throw new NotSupportedException();
 }

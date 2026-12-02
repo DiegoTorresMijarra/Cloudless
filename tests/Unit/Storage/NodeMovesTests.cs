@@ -253,6 +253,59 @@ public class NodeMovesTests
         Assert.Equal(StorageAuditActions.AccessDenied, Assert.Single(_audit.Records).Action);
     }
 
+    private void MoveBehindTheScenes(Node node, Node newParent)
+    {
+        var n = _nodes.Nodes[node.Id];
+        _nodes.Nodes[node.Id] = Node.Rehydrate(n.Id, n.SpaceId, newParent.Id, n.Kind, n.Name, n.DeviceId, n.State, n.TrashedAt, n.TrashedBy, n.TrashRootId,
+            n.PurgeStartedAt, n.CreatedAt, n.UpdatedAt);
+    }
+
+    // Revisión: la decisión se toma con el ParentId releído bajo el bloqueo.
+    [Fact]
+    public async Task If_the_Node_was_moved_away_from_parentId_before_the_lock_it_is_moved_back_with_write_on_the_destination()
+    {
+        var fotos = Add(_root, "Fotos");
+        var y2026 = Add(fotos, "2026");
+        var otro = Add(_root, "Otro");
+        _nodes.OnLock = id =>
+        {
+            if (id == y2026.Id)
+            {
+                _nodes.OnLock = null;
+                MoveBehindTheScenes(y2026, otro); // another request moved it between our read and our lock
+            }
+        };
+
+        await Update(y2026, parent: fotos); // the request says: it is under 'fotos' (it was, when it was read)
+
+        Assert.Equal(fotos.Id, Current(y2026).ParentId); // never a 204 with the Node somewhere else
+        Assert.Contains(("write", fotos.Id.Value), _authorization.Checked);
+        var moved = Assert.IsType<NodeMoved>(Assert.Single(_events.Published));
+        Assert.Equal((otro.Id.Value, fotos.Id.Value), (moved.OldParentId, moved.NewParentId));
+    }
+
+    [Fact]
+    public async Task If_the_Node_already_sits_under_parentId_when_the_lock_is_taken_nothing_is_moved()
+    {
+        var fotos = Add(_root, "Fotos");
+        var y2026 = Add(fotos, "2026");
+        var archivo = Add(_root, "Archivo");
+        _nodes.OnLock = id =>
+        {
+            if (id == y2026.Id)
+            {
+                _nodes.OnLock = null;
+                MoveBehindTheScenes(y2026, archivo); // another request already did what this one asks
+            }
+        };
+
+        await Update(y2026, parent: archivo);
+
+        Assert.Equal(archivo.Id, Current(y2026).ParentId);
+        Assert.Empty(_events.Published);
+        Assert.Empty(_nodes.Writes);
+    }
+
     // Escenario: mover a una carpeta con política más estricta
     [Fact]
     public async Task A_stricter_policy_at_the_destination_asks_for_confirmation_with_the_affected_Versions()
@@ -265,7 +318,7 @@ public class NodeMovesTests
         var failure = await Fails(() => Update(fotos, parent: archivo));
 
         Assert.Equal("confirmation_required", failure.Code);
-        Assert.Equal(5L, failure.Extensions!["affectedVersions"]);
+        Assert.Equal(5, failure.Extensions!["affectedVersions"]);
         Assert.Equal(VersioningPolicy.Create(true, 3, null), _versions.CountedWith);
         Assert.Equal(_root.Id, Current(fotos).ParentId);
         Assert.Empty(_audit.Records);
@@ -281,6 +334,23 @@ public class NodeMovesTests
         var fotos = Add(_root, "Fotos");
         var archivo = Add(_root, "Archivo");
         _versions.Nearest = node => node == archivo.Id ? VersioningPolicy.Create(true, 50, null) : null;
+        _versions.Candidates = 5;
+
+        await Update(fotos, parent: archivo);
+
+        Assert.Equal(archivo.Id, Current(fotos).ParentId);
+        Assert.Null(_versions.CountedWith);
+    }
+
+    [Fact]
+    public async Task A_moved_Node_with_its_own_override_needs_no_confirmation_and_counts_nothing()
+    {
+        var fotos = Add(_root, "Fotos");
+        var archivo = Add(_root, "Archivo");
+        _versions.Nearest = node => node == archivo.Id ? VersioningPolicy.Create(true, 3, null) : null;
+        _versions.Own = node => node == fotos.Id
+            ? new NodeVersioningOverride(fotos.Id, VersioningPolicy.Create(true, 50, null), Now, PrincipalRef.ForUser(new UserId(Guid.NewGuid())))
+            : null;
         _versions.Candidates = 5;
 
         await Update(fotos, parent: archivo);

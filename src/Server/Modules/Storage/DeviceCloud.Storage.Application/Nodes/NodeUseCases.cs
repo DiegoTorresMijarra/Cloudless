@@ -18,6 +18,8 @@ public static class NodeErrorCodes
     public const string NotAFolder = "not_a_folder";
     public const string InvalidCursor = "invalid_cursor";
     public const string InvalidLimit = "invalid_limit";
+    public const string ConfirmationRequired = "confirmation_required";
+    public const string ConcurrentUpdate = "concurrent_update";
 }
 
 public sealed class NodeException(string code, string? message = null) : Exception(message ?? code)

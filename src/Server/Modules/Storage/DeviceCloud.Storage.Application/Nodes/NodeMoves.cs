@@ -30,8 +30,8 @@ public sealed class NodeMoves(
     IStorageEventPublisher events,
     TimeProvider time)
 {
-    public const string ConfirmationRequired = "confirmation_required";
-    public const string CrossSpaceMoveNotSupported = StorageErrorCodes.CrossSpaceMoveNotSupported;
+    /// <summary>How many times the request is decided again when, under the lock, the Node is not where it was read (another request moved it).</summary>
+    private const int MaxAttempts = 3;
 
     private sealed record Outcome(NodeId Node, NodeId OldParent, NodeId NewParent, string OldName, string NewName)
     {
@@ -48,21 +48,42 @@ public sealed class NodeMoves(
 
     private async Task UpdateCoreAsync(CurrentPrincipal principal, NodeId id, UpdateNodeCommand command, string? sourceAddress, CancellationToken ct)
     {
-        var node = await nodes.GetAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-        await RequireAsync(principal, NodeActions.Move, id.Value, sourceAddress, ct);
         var name = command.Name is null ? (NodeName?)null : NodeName.Create(command.Name);
-
-        Node? target = null;
-        if (command.ParentId is { } parentId && parentId != node.ParentId?.Value)
+        var checkedMove = false;
+        Outcome? outcome = null;
+        for (var attempt = 1; ; attempt++)
         {
-            target = await nodes.GetAsync(new NodeId(parentId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-            // Before authorizing the destination: another Space is a not-supported answer, not a permission one (Q38 belongs to E5).
-            if (target.SpaceId != node.SpaceId)
-                throw new NodeException(StorageErrorCodes.CrossSpaceMoveNotSupported);
-            await RequireAsync(principal, NodeActions.Write, parentId, sourceAddress, ct);
+            var node = await nodes.GetAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+            if (!checkedMove)
+            {
+                await RequireAsync(principal, NodeActions.Move, id.Value, sourceAddress, ct);
+                checkedMove = true;
+            }
+
+            Node? target = null;
+            if (command.ParentId is { } parentId && parentId != node.ParentId?.Value)
+            {
+                target = await nodes.GetAsync(new NodeId(parentId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+                // Before authorizing the destination: another Space is a not-supported answer, not a permission one (Q38 belongs to E5).
+                // Known leak, to be reviewed in E5: checking the Space before 'write' tells 404/409/403 apart by parentId.
+                if (target.SpaceId != node.SpaceId)
+                    throw new NodeException(StorageErrorCodes.CrossSpaceMoveNotSupported);
+                await RequireAsync(principal, NodeActions.Write, parentId, sourceAddress, ct);
+            }
+
+            var result = await unitOfWork.ExecuteAsync(
+                token => ApplyAsync(id, node.SpaceId, name, target?.Id, command.ParentId is { } p ? new NodeId(p) : null, command.Confirm, token), ct);
+            if (!result.Restart)
+            {
+                outcome = result.Outcome;
+                break;
+            }
+            // Under the lock the Node was somewhere else than where it was read, and parentId is not where it is now: decide again with
+            // the fresh parent, which authorizes 'write' on the destination (the movement path).
+            if (attempt >= MaxAttempts)
+                throw new NodeException(NodeErrorCodes.ConcurrentUpdate, "The Node keeps changing place: try again.");
         }
 
-        var outcome = await unitOfWork.ExecuteAsync(token => ApplyAsync(id, node.SpaceId, name, target?.Id, command.Confirm, token), ct);
         if (outcome is null)
             return;
 
@@ -82,13 +103,23 @@ public sealed class NodeMoves(
         }
     }
 
-    /// <summary>Returns null when, once the locks are taken, there is nothing to change.</summary>
-    private async Task<Outcome?> ApplyAsync(NodeId id, SpaceId space, NodeName? newName, NodeId? targetId, bool confirm, CancellationToken ct)
+    private readonly record struct Applied(Outcome? Outcome, bool Restart = false);
+
+    /// <summary>
+    /// Decides under the locks, with the Node as it is now. <paramref name="wanted"/> is the <c>parentId</c> of the request: if the Node is not
+    /// under it and no destination was authorized (it was under it when it was read), the request has to be decided again.
+    /// Nothing to change is a null outcome.
+    /// </summary>
+    private async Task<Applied> ApplyAsync(NodeId id, SpaceId space, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm, CancellationToken ct)
     {
         await nodes.LockTreeAsync(space, ct);
         Node node;
         if (targetId is null)
+        {
             node = await nodes.LockForUpdateAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+            if (wanted is { } w && node.ParentId != w)
+                return new Applied(null, Restart: true);
+        }
         else
         {
             await nodes.LockSubtreeForUpdateAsync(id, ct);
@@ -112,17 +143,17 @@ public sealed class NodeMoves(
             if (!confirm)
                 await RequireConfirmationIfStricterAsync(node, oldParent, target, now, ct);
             await nodes.MoveAsync(id, target.Id, name, ct);
-            return new Outcome(id, oldParent, target.Id, oldName.Value, name.Value);
+            return new Applied(new Outcome(id, oldParent, target.Id, oldName.Value, name.Value));
         }
 
         if (!renames)
         {
             TreePolicy.ValidateRename(node); // a root or trashed Node is reported even when there is nothing to change
-            return null;
+            return new Applied(null);
         }
         node.Rename(name, now);
         await nodes.RenameAsync(id, name, ct);
-        return new Outcome(id, oldParent, oldParent, oldName.Value, name.Value);
+        return new Applied(new Outcome(id, oldParent, oldParent, oldName.Value, name.Value));
     }
 
     /// <summary>
@@ -131,6 +162,8 @@ public sealed class NodeMoves(
     /// </summary>
     private async Task RequireConfirmationIfStricterAsync(Node node, NodeId oldParent, Node target, DateTimeOffset now, CancellationToken ct)
     {
+        if (await overrides.GetAsync(node.Id, ct) is not null)
+            return; // the moved Node has its own policy: nothing it contains inherits the destination's
         var space = await spaces.GetAsync(node.SpaceId, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var previous = await overrides.FindNearestAsync(oldParent, ct) ?? space.Versioning;
         var next = await overrides.FindNearestAsync(target.Id, ct) ?? space.Versioning;
@@ -138,7 +171,7 @@ public sealed class NodeMoves(
             return;
         var affected = await versions.CountRetentionCandidatesAsync(node.Id, next, now, ct);
         if (affected > 0)
-            throw new NodeException(ConfirmationRequired, "The destination keeps less history: confirm to apply it.")
+            throw new NodeException(NodeErrorCodes.ConfirmationRequired, "The destination keeps less history: confirm to apply it.")
             {
                 Extensions = new Dictionary<string, object?> { ["affectedVersions"] = affected },
             };

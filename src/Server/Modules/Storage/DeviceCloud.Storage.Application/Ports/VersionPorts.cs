@@ -2,7 +2,10 @@ using DeviceCloud.Storage.Domain;
 
 namespace DeviceCloud.Storage.Application.Ports;
 
-/// <summary>Persistence of the Versions of a File (storage.md section 3.1). The retention queries arrive with the retention issue.</summary>
+/// <summary>A non-current Version that the retention of the effective policy of its File would purge (<see cref="IFileVersionRepository.ListRetentionCandidatesAsync"/>).</summary>
+public sealed record RetentionCandidate(NodeId FileId, FileVersionId VersionId);
+
+/// <summary>Persistence of the Versions of a File (storage.md section 3.1).</summary>
 public interface IFileVersionRepository
 {
     Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct);
@@ -18,6 +21,20 @@ public interface IFileVersionRepository
     Task UpdateAsync(FileVersion version, CancellationToken ct);
 
     Task DeleteAsync(FileVersionId id, CancellationToken ct);
+
+    /// <summary>
+    /// <c>DELETE … WHERE Id</c>: true only if this call removed the row. Whoever frees quota for a Version deletes with this and charges only
+    /// what it really deleted (N5 of storage.md 6.14).
+    /// </summary>
+    Task<bool> TryDeleteAsync(FileVersionId id, CancellationToken ct);
+
+    /// <summary>
+    /// One page of the non-current Versions of the active Files that the effective policy of each File (nearest override by <c>NodeClosure</c>,
+    /// else the one of its Space) would purge: the rule of <see cref="RetentionEvaluator"/> in SQL, like <see cref="CountRetentionCandidatesAsync"/>.
+    /// At most <paramref name="batch"/> Versions, ordered by File and Version, of the Files that come after <paramref name="afterFile"/> in that order
+    /// (null: from the start). It is a hint without locks: the caller locks the Files and decides again with the evaluator before it deletes anything.
+    /// </summary>
+    Task<IReadOnlyList<RetentionCandidate>> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, NodeId? afterFile, CancellationToken ct);
 
     /// <summary>
     /// How many non-current Versions <paramref name="policy"/> would purge (the rule of <see cref="RetentionEvaluator"/>, computed in SQL) among

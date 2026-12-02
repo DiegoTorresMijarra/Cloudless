@@ -133,6 +133,42 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                     b.ToTable("file_versions", "storage");
                 });
 
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.MaintenanceRunRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Stats")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "StartedAt");
+
+                    b.ToTable("maintenance_runs", "storage");
+                });
+
             modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.NodeClosureRow", b =>
                 {
                     b.Property<Guid>("AncestorId")

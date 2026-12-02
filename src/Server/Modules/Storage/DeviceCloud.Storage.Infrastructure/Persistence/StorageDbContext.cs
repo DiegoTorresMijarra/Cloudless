@@ -31,6 +31,7 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     internal DbSet<NodeVersioningOverrideRow> VersioningOverrides => Set<NodeVersioningOverrideRow>();
     internal DbSet<UserQuotaRow> UserQuotas => Set<UserQuotaRow>();
     internal DbSet<UsageCounterRow> UsageCounters => Set<UsageCounterRow>();
+    internal DbSet<MaintenanceRunRow> MaintenanceRuns => Set<MaintenanceRunRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -140,6 +141,18 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             });
             b.HasKey(c => new { c.ScopeType, c.ScopeId });
             b.Property(c => c.ScopeType).HasConversion<string>().HasMaxLength(16);
+        });
+
+        modelBuilder.Entity<MaintenanceRunRow>(b =>
+        {
+            b.ToTable("maintenance_runs");
+            b.HasKey(r => r.Id);
+            b.Property(r => r.Id).ValueGeneratedNever();
+            b.Property(r => r.Kind).HasConversion<string>().HasMaxLength(32);
+            b.Property(r => r.Status).HasConversion<string>().HasMaxLength(16);
+            b.Property(r => r.Stats).HasColumnType("jsonb");
+            b.Property(r => r.ErrorCode).HasMaxLength(64);
+            b.HasIndex(r => new { r.Kind, r.StartedAt });
         });
     }
 

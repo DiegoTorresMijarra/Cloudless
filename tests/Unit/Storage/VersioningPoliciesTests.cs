@@ -43,6 +43,10 @@ internal sealed class FakeOverrideStore(FakeNodeRepository nodes) : INodeVersion
         return Task.CompletedTask;
     }
 
+    public Task<bool> TryDeleteAsync(FileVersionId id, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<RetentionCandidate>> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, NodeId? afterFile, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<int> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct)
     {
         Counted.Add((subtreeRoot, policy));

@@ -382,6 +382,8 @@ public class SpaceUseCasesTests
         Assert.Equal(5000, (await _sut.SetQuotaAsync(Principal(root), created.Id, 5000, null, default)).QuotaBytes);
         Assert.Null((await _sut.SetQuotaAsync(Principal(root), created.Id, null, null, default)).QuotaBytes);
         Assert.Equal([StorageAuditActions.QuotaChanged, StorageAuditActions.QuotaChanged], _audit.Records.Select(r => r.Action));
+        Assert.All(_audit.Records, r => Assert.Equal("space", r.Details["scope"]));
+        Assert.Equal(("none", "5000"), (_audit.Records[0].Details["previousQuotaBytes"], _audit.Records[0].Details["quotaBytes"]));
         Assert.Equal("invalid_quota", (await Fails(() => _sut.SetQuotaAsync(Principal(root), created.Id, -1, null, default))).Code);
     }
 

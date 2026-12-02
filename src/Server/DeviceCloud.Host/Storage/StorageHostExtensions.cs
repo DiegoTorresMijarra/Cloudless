@@ -45,6 +45,7 @@ public static class StorageHostExtensions
             return app;
         app.MapSpaceEndpoints();
         app.MapNodeEndpoints();
+        app.MapQuotaEndpoints();
         app.MapContentEndpoints();
         return app;
     }

@@ -176,6 +176,7 @@ public class CommitVersionTests
     private readonly FakeBlobIndex _blobs = new();
     private readonly FakeBlobStore _store = new();
     private readonly FakeUsageCounters _counters = new();
+    private readonly FakeUserQuotas _userQuotas = new();
     private readonly FakeUnitOfWork _uow = new();
     private readonly FakeAuditLog _audit = new();
     private readonly CapturingStorageEvents _events = new();
@@ -189,6 +190,7 @@ public class CommitVersionTests
 
     public CommitVersionTests()
     {
+        _uow.Counters = _counters;
         _nodes.Log = _log;
         _versions.Log = _log;
         _versions.SelfAndAncestors = node =>
@@ -225,7 +227,7 @@ public class CommitVersionTests
         var guard = new NodeAccessGuard(new DecidingAuthorization(_decide), _audit, _time);
         var settings = new FixedStorageSettings();
         var useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, uow ?? _uow, settings, guard, _audit, _events, _time);
-        return new StorageIngestion(_nodes, useCases, guard, _spaces, _versions, _versions, _blobs, _store, _counters, uow ?? _uow, settings, _audit, _events, _time);
+        return new StorageIngestion(_nodes, useCases, guard, _spaces, _versions, _versions, _blobs, _store, _counters, _userQuotas, uow ?? _uow, settings, _audit, _events, _time);
     }
 
     private CurrentPrincipal Principal(Guid? user = null) =>
@@ -727,4 +729,294 @@ public class CommitVersionTests
         Assert.Equal(BlobStoreResult.Busy, result);
         Assert.Equal(0, _store.Puts);
     }
+
+    // ---- 0056: cuotas por Espacio y por usuario --------------------------------------------------------------------------------
+
+    private const long MB = 1_000_000;
+
+    private UsageScope SpaceScope => UsageScope.ForSpace(_space.Id);
+    private static UsageScope UserScope(Guid user) => UsageScope.ForUser(new UserId(user));
+
+    private async Task<CommitVersionResult> CommitSizedAsync(StorageIngestion sut, string name, char hash, long size, Guid? user = null, DateTimeOffset? mtime = null)
+    {
+        Present(H(hash), size);
+        return await sut.CommitVersionAsync(Principal(user), Request(_docs, name, H(hash), size, mtime ?? T10), default);
+    }
+
+    // Escenario: Versión rechazada por la cuota del Espacio
+    [Fact]
+    public async Task A_version_that_does_not_fit_in_the_space_quota_is_QuotaExceeded_space_and_nothing_is_created()
+    {
+        _space.SetQuota(1000 * MB, Now);
+        _counters.Used[SpaceScope] = 950 * MB;
+        var sut = Sut();
+
+        var result = await CommitSizedAsync(sut, "big.bin", 'a', 100 * MB);
+
+        Assert.Equal("space", Assert.IsType<CommitVersionResult.QuotaExceeded>(result).Scope);
+        Assert.Empty(_versions.All);
+        Assert.Equal(0, _blobs.Rows[H('a')].RefCount);
+        Assert.Equal(950 * MB, _counters.Used[SpaceScope]);
+        Assert.Equal(1, _uow.SavepointRollbacks);
+        Assert.DoesNotContain(_events.Published, e => e is FileVersionCreated or NodeCreated);
+        var exceeded = Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.QuotaExceeded);
+        Assert.Equal(_space.Id.Value, exceeded.TargetId);
+        Assert.Equal("space", exceeded.Details["scope"]);
+        Assert.DoesNotContain(_audit.Records, r => r.Action == StorageAuditActions.VersionCreated);
+    }
+
+    // Escenario: Versión rechazada por la cuota del usuario
+    [Fact]
+    public async Task A_version_that_does_not_fit_in_the_user_quota_is_QuotaExceeded_user_even_in_a_space_without_quota()
+    {
+        _userQuotas.Quotas[new UserId(_pablo)] = new UserQuota(new UserId(_pablo), 500 * MB);
+        _counters.Used[UserScope(_pablo)] = 480 * MB;
+
+        var result = await CommitSizedAsync(Sut(), "x.bin", 'a', 30 * MB, _pablo);
+
+        Assert.Equal("user", Assert.IsType<CommitVersionResult.QuotaExceeded>(result).Scope);
+        Assert.Empty(_versions.All);
+        Assert.Equal(480 * MB, _counters.Used[UserScope(_pablo)]);
+        Assert.Contains(_audit.Records, r => r.Action == StorageAuditActions.QuotaExceeded && r.Details["scope"] == "user" && r.TargetId == _pablo);
+    }
+
+    // Orden de contadores: el Espacio se comprueba antes que el usuario.
+    [Fact]
+    public async Task The_space_counter_is_checked_before_the_user_counter_and_both_quotas_are_enforced()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _userQuotas.Quotas[new UserId(_pablo)] = new UserQuota(new UserId(_pablo), 10 * MB);
+        _counters.Used[SpaceScope] = 95 * MB;
+        _counters.Used[UserScope(_pablo)] = 8 * MB;
+
+        // 8 MB: no cabe en el Espacio (103 > 100) ni en el usuario (16 > 10): responde el Espacio, el primero del orden.
+        var both = await CommitSizedAsync(Sut(), "x.bin", 'a', 8 * MB, _pablo);
+        // 4 MB: cabe en el Espacio, no en el usuario.
+        var onlyUser = await CommitSizedAsync(Sut(), "y.bin", 'b', 4 * MB, _pablo);
+
+        Assert.Equal("space", Assert.IsType<CommitVersionResult.QuotaExceeded>(both).Scope);
+        Assert.Equal("user", Assert.IsType<CommitVersionResult.QuotaExceeded>(onlyUser).Scope);
+    }
+
+    // Escenario: aviso al 80 %
+    [Fact]
+    public async Task Crossing_80_percent_publishes_the_threshold_once()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _counters.Used[SpaceScope] = 70 * MB;
+        var sut = Sut();
+
+        Assert.IsType<CommitVersionResult.Created>(await CommitSizedAsync(sut, "a.bin", 'a', 15 * MB));
+        Assert.IsType<CommitVersionResult.Created>(await CommitSizedAsync(sut, "b.bin", 'b', 1 * MB));
+
+        var reached = Assert.Single(_events.Published.OfType<QuotaThresholdReached>());
+        Assert.Equal(("space", _space.Id.Value, 80, 85 * MB, 100 * MB), (reached.ScopeType, reached.ScopeId, reached.Percent, reached.UsedBytes, reached.QuotaBytes));
+        Assert.Equal(80, _counters.Warned[SpaceScope]);
+    }
+
+    [Fact]
+    public async Task Filling_the_quota_exactly_publishes_100_and_a_user_quota_warns_the_user()
+    {
+        _userQuotas.Quotas[new UserId(_lucia)] = new UserQuota(new UserId(_lucia), 100 * MB);
+        _counters.Used[UserScope(_lucia)] = 90 * MB;
+        var sut = Sut();
+
+        await CommitSizedAsync(sut, "a.bin", 'a', 10 * MB);
+
+        var reached = Assert.Single(_events.Published.OfType<QuotaThresholdReached>());
+        Assert.Equal(("user", _lucia, 100), (reached.ScopeType, reached.ScopeId, reached.Percent));
+        Assert.Equal(100, _counters.Warned[UserScope(_lucia)]);
+    }
+
+    [Fact]
+    public async Task A_version_without_any_quota_never_warns()
+    {
+        await CommitSizedAsync(Sut(), "a.bin", 'a', 10 * MB);
+
+        Assert.Empty(_events.Published.OfType<QuotaThresholdReached>());
+    }
+
+    // Escenario: aviso del 100 % al rechazar
+    [Fact]
+    public async Task The_first_rejection_publishes_100_once_and_the_second_one_does_not()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _counters.Used[SpaceScope] = 95 * MB;
+        _counters.Warned[SpaceScope] = 80;
+        var sut = Sut();
+
+        Assert.IsType<CommitVersionResult.QuotaExceeded>(await CommitSizedAsync(sut, "a.bin", 'a', 10 * MB));
+        Assert.IsType<CommitVersionResult.QuotaExceeded>(await CommitSizedAsync(sut, "b.bin", 'b', 10 * MB));
+
+        var reached = Assert.Single(_events.Published.OfType<QuotaThresholdReached>());
+        Assert.Equal((100, 95 * MB, 100 * MB), (reached.Percent, reached.UsedBytes, reached.QuotaBytes));
+        Assert.Equal(100, _counters.Warned[SpaceScope]);
+        Assert.Equal(2, _audit.Records.Count(r => r.Action == StorageAuditActions.QuotaExceeded));
+    }
+
+    [Fact]
+    public async Task The_100_percent_warning_of_a_rejection_is_stored_in_its_own_transaction_after_the_rollback()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _counters.Used[SpaceScope] = 95 * MB;
+        var uow = new RecordingUnitOfWork(_uow);
+
+        await CommitSizedAsync(Sut(uow), "a.bin", 'a', 10 * MB);
+
+        // The commit transaction ended (rolled back) before the one that stores the warning started.
+        Assert.Equal(["begin", "end:abort", "begin", "end:ok"], uow.Trace);
+        Assert.Equal(100, _counters.Warned[SpaceScope]);
+    }
+
+    // Escenario: reemplazo sin versionado con la cuota llena
+    [Fact]
+    public async Task Replacing_with_versioning_off_in_a_full_space_charges_only_the_net_delta()
+    {
+        _versions.Overrides[_docs.Id] = VersioningPolicy.Create(false, null, null);
+        var sut = Sut();
+        await CommitSizedAsync(sut, "doc.txt", 'a', 10 * MB, mtime: T09);
+        _counters.Used[SpaceScope] = 100 * MB;
+        _space.SetQuota(100 * MB, Now);
+
+        var same = await CommitSizedAsync(sut, "doc.txt", 'b', 10 * MB);
+        var bigger = await CommitSizedAsync(sut, "doc.txt", 'c', 11 * MB, mtime: T10.AddHours(1));
+
+        Assert.IsType<CommitVersionResult.Created>(same);
+        Assert.Equal("space", Assert.IsType<CommitVersionResult.QuotaExceeded>(bigger).Scope);
+        Assert.Equal(100 * MB, _counters.Used[SpaceScope]);
+        Assert.Equal(H('b'), Assert.Single(_versions.All).BlobHash);
+    }
+
+    [Fact]
+    public async Task Replacing_a_version_of_another_author_releases_theirs_and_checks_the_new_authors_quota()
+    {
+        _versions.Overrides[_docs.Id] = VersioningPolicy.Create(false, null, null);
+        var sut = Sut();
+        await CommitSizedAsync(sut, "doc.txt", 'a', 10 * MB, _lucia, T09);
+        _userQuotas.Quotas[new UserId(_pablo)] = new UserQuota(new UserId(_pablo), 20 * MB);
+        _counters.Used[UserScope(_pablo)] = 15 * MB;
+
+        // Pablo would reach 15 + 8 = 23 > 20: rejected even though the net change in the Space is negative.
+        var rejected = await CommitSizedAsync(sut, "doc.txt", 'b', 8 * MB, _pablo);
+        var accepted = await CommitSizedAsync(sut, "doc.txt", 'c', 5 * MB, _pablo);
+
+        Assert.Equal("user", Assert.IsType<CommitVersionResult.QuotaExceeded>(rejected).Scope);
+        Assert.IsType<CommitVersionResult.Created>(accepted);
+        Assert.Equal(0, _counters.Used[UserScope(_lucia)]);
+        Assert.Equal(20 * MB, _counters.Used[UserScope(_pablo)]);
+        Assert.Equal(5 * MB, _counters.Used[SpaceScope]);
+    }
+
+    // Escenario: cuota por debajo del uso
+    [Fact]
+    public async Task A_quota_below_the_usage_rejects_any_new_version()
+    {
+        _counters.Used[SpaceScope] = 800 * MB;
+        _space.SetQuota(500 * MB, Now);
+
+        var result = await CommitSizedAsync(Sut(), "a.bin", 'a', 1);
+
+        Assert.Equal("space", Assert.IsType<CommitVersionResult.QuotaExceeded>(result).Scope);
+    }
+
+    [Fact]
+    public async Task Releasing_below_the_threshold_lowers_the_warned_threshold_without_publishing()
+    {
+        _versions.Overrides[_docs.Id] = VersioningPolicy.Create(false, null, null);
+        var sut = Sut();
+        await CommitSizedAsync(sut, "doc.txt", 'a', 60 * MB, mtime: T09);
+        _space.SetQuota(100 * MB, Now);
+        _counters.Warned[SpaceScope] = 80;
+        _counters.Used[SpaceScope] = 85 * MB;
+
+        await CommitSizedAsync(sut, "doc.txt", 'b', 10 * MB);
+
+        Assert.Equal(35 * MB, _counters.Used[SpaceScope]);
+        Assert.Null(_counters.Warned[SpaceScope]);
+        Assert.Empty(_events.Published.OfType<QuotaThresholdReached>());
+    }
+
+    // Hallazgo 2: WarnedThreshold por encima del uso real no debe tapar el aviso del 80 %.
+    [Fact]
+    public async Task A_stored_100_percent_warning_left_by_a_rejection_at_half_usage_does_not_hide_the_next_80_percent_warning()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _counters.Used[SpaceScope] = 50 * MB;
+        var sut = Sut();
+        Assert.IsType<CommitVersionResult.QuotaExceeded>(await CommitSizedAsync(sut, "huge.bin", 'a', 60 * MB));
+        Assert.Equal(100, _counters.Warned[SpaceScope]);
+        _events.Published.Clear();
+
+        Assert.IsType<CommitVersionResult.Created>(await CommitSizedAsync(sut, "b.bin", 'b', 35 * MB));
+
+        var reached = Assert.Single(_events.Published.OfType<QuotaThresholdReached>());
+        Assert.Equal((80, 85 * MB), (reached.Percent, reached.UsedBytes));
+        Assert.Equal(80, _counters.Warned[SpaceScope]);
+    }
+
+    [Fact]
+    public async Task Raising_the_quota_after_the_80_percent_warning_lets_the_warning_fire_again_at_the_new_80_percent()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _counters.Used[SpaceScope] = 70 * MB;
+        var sut = Sut();
+        Assert.IsType<CommitVersionResult.Created>(await CommitSizedAsync(sut, "a.bin", 'a', 15 * MB));
+        _space.SetQuota(1000 * MB, Now);
+        _events.Published.Clear();
+
+        Assert.IsType<CommitVersionResult.Created>(await CommitSizedAsync(sut, "b.bin", 'b', 800 * MB));
+
+        var reached = Assert.Single(_events.Published.OfType<QuotaThresholdReached>());
+        Assert.Equal((80, 885 * MB, 1000 * MB), (reached.Percent, reached.UsedBytes, reached.QuotaBytes));
+    }
+
+    // Hallazgo 9: un fallo al avisar del 100 % no cambia el resultado.
+    [Fact]
+    public async Task A_failure_while_reporting_a_rejection_is_recorded_and_the_result_is_still_QuotaExceeded()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _counters.Used[SpaceScope] = 95 * MB;
+        _counters.SetWarnedFault = new InvalidOperationException("connection reset");
+
+        var result = await CommitSizedAsync(Sut(), "a.bin", 'a', 10 * MB);
+
+        Assert.Equal("space", Assert.IsType<CommitVersionResult.QuotaExceeded>(result).Scope);
+        var failed = Assert.Single(_audit.Records, r => r.Action == StorageAuditActions.QuotaWarningFailed);
+        Assert.Equal((DeviceCloud.Audit.Contracts.AuditOutcome.Failed, _space.Id.Value), (failed.Outcome, failed.TargetId));
+        Assert.DoesNotContain(_events.Published, e => e is QuotaThresholdReached);
+    }
+
+    [Fact]
+    public async Task A_cancellation_while_reporting_a_rejection_is_not_swallowed()
+    {
+        _space.SetQuota(100 * MB, Now);
+        _counters.Used[SpaceScope] = 95 * MB;
+        _counters.SetWarnedFault = new OperationCanceledException();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CommitSizedAsync(Sut(), "a.bin", 'a', 10 * MB));
+    }
+}
+
+/// <summary>Records when each unit of work begins and ends (and whether an exception aborted it), delegating to a fake.</summary>
+internal sealed class RecordingUnitOfWork(FakeUnitOfWork inner) : IStorageUnitOfWork
+{
+    public List<string> Trace { get; } = [];
+
+    public async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct)
+    {
+        Trace.Add("begin");
+        try
+        {
+            var result = await inner.ExecuteAsync(work, ct);
+            Trace.Add("end:ok");
+            return result;
+        }
+        catch
+        {
+            Trace.Add("end:abort");
+            throw;
+        }
+    }
+
+    public Task<T> WithSavepointAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct) => inner.WithSavepointAsync(work, ct);
 }

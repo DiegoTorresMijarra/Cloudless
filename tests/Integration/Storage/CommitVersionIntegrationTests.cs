@@ -417,7 +417,7 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
 
         var commit = CommitAsync(rig, Phone, dcim.Id.Value, "a.jpg", bytes, T10);
         await Within(holdsParent.Task);
-        var trash = tree.TrashAsync(dcim); // waits for the share lock on DCIM held by the commit
+        var trash = tree.TrashWithUseCaseAsync(dcim); // waits for the share lock on DCIM held by the commit
         await Task.Delay(500);
         release.SetResult();
 
@@ -446,7 +446,7 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
             }
         };
 
-        var trash = tree.TrashAsync(dcim);
+        var trash = tree.TrashWithUseCaseAsync(dcim);
         await Within(trashHolds.Task);
         var commit = CommitAsync(rig, Phone, dcim.Id.Value, "a.jpg", bytes, T10);
         await Task.Delay(500);
@@ -623,7 +623,7 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
             }
         };
 
-        var trash = tree.TrashAsync(dcim);
+        var trash = tree.TrashWithUseCaseAsync(dcim);
         await Within(trashHolds.Task);
         var commit = CommitAsync(rig, Phone, dcim.Id.Value, "a.jpg", second, T10);
         await Task.Delay(500);
@@ -662,7 +662,7 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
 
         var commit = CommitAsync(rig, Phone, dcim.Id.Value, "a.jpg", second, T10);
         await Within(holdsBoth.Task);
-        var trash = tree.TrashAsync(dcim);
+        var trash = tree.TrashWithUseCaseAsync(dcim);
         await Task.Delay(500);
         release.SetResult();
 

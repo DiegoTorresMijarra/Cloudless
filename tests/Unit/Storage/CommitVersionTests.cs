@@ -255,7 +255,8 @@ public class CommitVersionTests
         var guard = new NodeAccessGuard(new DecidingAuthorization(_decide), _audit, _time);
         var settings = new FixedStorageSettings();
         var useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, uow ?? _uow, settings, guard, _audit, _events, _time);
-        return new StorageIngestion(_nodes, useCases, guard, _spaces, _versions, _versions, _blobs, _store, _counters, _userQuotas, uow ?? _uow, settings, _audit, _events, _time);
+        var trash = new NodeTrash(_nodes, _spaces, uow ?? _uow, settings, guard, new DecidingAuthorization(_decide), _audit, _events, _time);
+        return new StorageIngestion(_nodes, useCases, trash, guard, _spaces, _versions, _versions, _blobs, _store, _counters, _userQuotas, uow ?? _uow, settings, _audit, _events, _time);
     }
 
     private CurrentPrincipal Principal(Guid? user = null) =>

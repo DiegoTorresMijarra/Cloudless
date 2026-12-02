@@ -2,6 +2,9 @@ using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Contracts;
+using DomainPrincipalRef = DeviceCloud.Storage.Domain.PrincipalRef;
+using DomainPrincipalType = DeviceCloud.Storage.Domain.PrincipalType;
+using DomainUserId = DeviceCloud.Storage.Domain.UserId;
 
 namespace DeviceCloud.Storage.Application.Authorization;
 
@@ -40,6 +43,10 @@ public sealed class NodeAccessGuard(IAuthorizationService authorization, IAuditL
             details["reason"] = r.ToString();
         return audit.RecordAsync(new AuditRecord(time.GetUtcNow(), ToAuditPrincipal(principal), auditAction, outcome, nodeId, null, details, sourceAddress), ct);
     }
+
+    /// <summary>The principal as the domain records it (who trashed, who uploaded).</summary>
+    internal static DomainPrincipalRef ToPrincipalRef(CurrentPrincipal p) =>
+        new(Enum.Parse<DomainPrincipalType>(p.Type.ToString()), p.PrincipalId, new DomainUserId(p.UserId));
 
     internal static AuditPrincipal ToAuditPrincipal(CurrentPrincipal p) => p.Type switch
     {

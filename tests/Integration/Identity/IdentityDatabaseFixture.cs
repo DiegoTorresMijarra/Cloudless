@@ -45,7 +45,12 @@ public sealed class IdentityTestDatabase(ServiceProvider provider, FakeClock clo
     /// <summary>A new DI scope: its own DbContext, as one request would have.</summary>
     public AsyncServiceScope Scope() => provider.CreateAsyncScope();
 
-    public ValueTask DisposeAsync() => provider.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await provider.DisposeAsync();
+        using var connection = new Npgsql.NpgsqlConnection(ConnectionString);
+        Npgsql.NpgsqlConnection.ClearPool(connection); // each test has its own database: do not leave its idle connections to the container limit
+    }
 }
 
 public sealed class FakeClock : TimeProvider

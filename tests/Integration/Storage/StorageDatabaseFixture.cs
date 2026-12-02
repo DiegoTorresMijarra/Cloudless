@@ -56,7 +56,12 @@ public sealed class StorageTestDatabase(ServiceProvider provider, ScriptedLockHo
     /// <summary>A new DI scope: its own DbContext and repositories, as one request would have.</summary>
     public AsyncServiceScope Scope() => Provider.CreateAsyncScope();
 
-    public ValueTask DisposeAsync() => Provider.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await Provider.DisposeAsync();
+        using var connection = new Npgsql.NpgsqlConnection(ConnectionString);
+        Npgsql.NpgsqlConnection.ClearPool(connection); // each test has its own database: do not leave its idle connections to the container limit
+    }
 
     /// <summary>Runs one SQL statement that returns a single value, on its own connection.</summary>
     public async Task<T> ScalarAsync<T>(string sql)

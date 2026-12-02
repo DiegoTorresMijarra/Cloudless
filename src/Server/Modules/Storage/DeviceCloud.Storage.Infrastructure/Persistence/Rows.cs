@@ -185,3 +185,15 @@ internal sealed class UsageCounterRow
     public long UsedBytes { get; set; }
     public int? WarnedThreshold { get; set; }
 }
+
+/// <summary>Row of <c>maintenance_runs</c> (storage.md 2.1): <c>Stats</c> is a JSON object of counters.</summary>
+internal sealed class MaintenanceRunRow
+{
+    public Guid Id { get; set; }
+    public Application.Maintenance.MaintenanceKind Kind { get; set; }
+    public DateTimeOffset StartedAt { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+    public Application.Maintenance.MaintenanceStatus Status { get; set; }
+    public string Stats { get; set; } = "{}";
+    public string? ErrorCode { get; set; }
+}

@@ -1,5 +1,8 @@
 using DeviceCloud.Api.Storage;
 using DeviceCloud.Identity.Application.Settings;
+using DeviceCloud.Jobs.Maintenance;
+using DeviceCloud.Storage.Application.Maintenance;
+using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Spaces;
 using DeviceCloud.Storage.Infrastructure;
 using DeviceCloud.Storage.Infrastructure.Settings;
@@ -35,6 +38,8 @@ public static class StorageHostExtensions
             builder.Services.AddHostedService<StorageMigrationHostedService>();
         // After the migrations (registration order). Repairs the personal Spaces whose UserCreated event was lost (issue 0051).
         builder.Services.AddHostedService<IdentityReconciliationHostedService>();
+        // The periodic maintenance (issue 0060): retention, usage recalculation and reconciliation, and the queue of the manual runs.
+        builder.Services.AddStorageJobs();
         return builder;
     }
 
@@ -47,50 +52,37 @@ public static class StorageHostExtensions
         app.MapNodeEndpoints();
         app.MapQuotaEndpoints();
         app.MapContentEndpoints();
+        app.MapMaintenanceEndpoints();
         return app;
     }
 }
 
 /// <summary>
-/// Reconciles Storage with Identity at start (periodic scheduling is issue 0060): creates the missing personal Spaces (issue 0051), the missing DeviceRoots (issue 0054) and
-/// corrects the owner-inactive marks (issue 0067). Each reconciliation has its own <c>try</c>: a failure is logged and neither aborts the
-/// start nor skips the other, because the next start or a later event repairs it.
+/// Reconciles Storage with Identity at start (the periodic runs are <c>ReconcileJobService</c>, issue 0060): creates the missing personal Spaces (issue 0051),
+/// corrects the owner-inactive marks (issue 0067) and creates the missing DeviceRoots (issue 0054). It goes through <see cref="MaintenanceJobs"/> like every
+/// other pass, so it leaves a <c>MaintenanceRun</c> and takes the lock of the kind. A failure is logged and never aborts the start, because the next pass
+/// or a later event repairs it.
 /// </summary>
 internal sealed class IdentityReconciliationHostedService(IServiceScopeFactory scopes, ILogger<IdentityReconciliationHostedService> logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        await RunAsync("personal Spaces", async (sp, ct) =>
-        {
-            var created = await sp.GetRequiredService<PersonalSpaces>().ReconcileAsync(ct);
-            if (created > 0)
-                logger.LogInformation("Reconciliation created {Count} missing personal Spaces.", created);
-        }, cancellationToken);
-        await RunAsync("owner-inactive marks", async (sp, ct) =>
-        {
-            var marks = await sp.GetRequiredService<OwnerInactivity>().ReconcileAsync(ct);
-            if (marks > 0)
-                logger.LogInformation("Reconciliation corrected {Count} owner-inactive marks.", marks);
-        }, cancellationToken);
-        // After the personal Spaces: a DeviceRoot goes under the root of the personal Space (issue 0054).
-        await RunAsync("DeviceRoots", async (sp, ct) =>
-        {
-            var created = await sp.GetRequiredService<DeviceCloud.Storage.Application.Devices.DeviceRoots>().ReconcileAsync(ct);
-            if (created > 0)
-                logger.LogInformation("Reconciliation created {Count} missing DeviceRoots.", created);
-        }, cancellationToken);
-    }
-
-    private async Task RunAsync(string what, Func<IServiceProvider, CancellationToken, Task> reconcile, CancellationToken cancellationToken)
-    {
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            await reconcile(scope.ServiceProvider, cancellationToken);
+            var outcome = await scope.ServiceProvider.GetRequiredService<MaintenanceJobs>().RunScheduledAsync(MaintenanceKind.Reconcile, cancellationToken);
+            if (outcome is null)
+                logger.LogInformation("The reconciliation with Identity is already running elsewhere; it is skipped at start.");
+            else
+            {
+                logger.LogInformation("Reconciliation at start: {Stats}.", string.Join(", ", outcome.Run.Stats.Select(s => $"{s.Key}={s.Value}")));
+                foreach (var error in outcome.Errors)
+                    logger.LogWarning(error, "A reconciliation step failed; it will run again at the next pass.");
+            }
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            logger.LogWarning(e, "The reconciliation of {What} failed; it will run again at the next start.", what);
+            logger.LogWarning(e, "The reconciliation with Identity failed at start; it will run again at the next pass.");
         }
     }
 

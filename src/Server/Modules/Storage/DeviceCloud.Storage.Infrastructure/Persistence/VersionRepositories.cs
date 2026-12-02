@@ -55,6 +55,45 @@ internal sealed class FileVersionRepository(StorageDbContext db) : IFileVersionR
     public async Task DeleteAsync(FileVersionId id, CancellationToken ct) =>
         await db.FileVersions.Where(v => v.Id == id.Value).ExecuteDeleteAsync(ct);
 
+    public async Task<bool> TryDeleteAsync(FileVersionId id, CancellationToken ct) =>
+        await db.FileVersions.Where(v => v.Id == id.Value).ExecuteDeleteAsync(ct) > 0;
+
+    public async Task<IReadOnlyList<RetentionCandidate>> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, NodeId? afterFile, CancellationToken ct)
+    {
+        var nowUtc = now.ToUniversalTime();
+        Guid? after = afterFile?.Value;
+        // Per active File: the policy of its nearest override (smallest NodeClosure depth) or else the one of its Space; its non-current Versions
+        // numbered newest first (section 2.4) and filtered with the rule of RetentionEvaluator (SupersededAt <= now - MaxAgeDays).
+        var rows = await db.Database.SqlQuery<RetentionCandidateRow>($"""
+            WITH files AS (
+                SELECT n."Id",
+                       COALESCE(o."VersioningEnabled", s."VersioningEnabled") AS enabled,
+                       CASE WHEN o."NodeId" IS NULL THEN s."MaxVersions" ELSE o."MaxVersions" END AS max_versions,
+                       CASE WHEN o."NodeId" IS NULL THEN s."MaxAgeDays" ELSE o."MaxAgeDays" END AS max_age_days
+                FROM storage.nodes n
+                JOIN storage.spaces s ON s."Id" = n."SpaceId"
+                LEFT JOIN LATERAL (
+                    SELECT ov.* FROM storage.node_closure c
+                    JOIN storage.node_versioning_overrides ov ON ov."NodeId" = c."AncestorId"
+                    WHERE c."DescendantId" = n."Id" ORDER BY c."Depth" LIMIT 1) o ON TRUE
+                WHERE n."Kind" = 'File' AND n."State" = 'Active' AND ({after}::uuid IS NULL OR n."Id" > {after}::uuid)),
+            ranked AS (
+                SELECT v."NodeId", v."Id", v."SupersededAt", v."IsCurrent", f.enabled, f.max_versions, f.max_age_days,
+                       ROW_NUMBER() OVER (PARTITION BY v."NodeId" ORDER BY v."SourceMTime" DESC, v."UploadedAt" DESC, v."Id" DESC) AS rn
+                FROM storage.file_versions v JOIN files f ON f."Id" = v."NodeId"
+                WHERE NOT v."IsCurrent")
+            SELECT r."NodeId" AS "FileId", r."Id" AS "VersionId" FROM ranked r
+            WHERE (NOT r.enabled
+                   OR (r.max_versions IS NOT NULL AND r.rn > r.max_versions)
+                   OR (r.max_age_days IS NOT NULL AND r."SupersededAt" <= {nowUtc}::timestamptz - r.max_age_days * interval '24 hours'))
+            ORDER BY r."NodeId", r."Id"
+            LIMIT {batch}
+            """).ToListAsync(ct);
+        return rows.Select(r => new RetentionCandidate(new NodeId(r.FileId), new FileVersionId(r.VersionId))).ToList();
+    }
+
+    private sealed record RetentionCandidateRow(Guid FileId, Guid VersionId);
+
     public async Task<int> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct)
     {
         var root = subtreeRoot.Value;

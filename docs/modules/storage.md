@@ -97,7 +97,7 @@ UsageCounter(ScopeType{Space|User}, ScopeId, UsedBytes, WarnedThreshold?{80|100}
 
 StrayObject(Hash PK, FirstSeenAt)                      -- objetos sueltos detectados por el GC
 MaintenanceRun(Id, Kind{Retention|TrashPurge|BlobGc|UsageRecompute|Reconcile|SpaceDeletion},
-               StartedAt, FinishedAt?, Status{Running|Succeeded|Failed}, Stats jsonb)
+               StartedAt, FinishedAt?, Status{Running|Succeeded|Failed}, Stats jsonb, ErrorCode?)  -- ErrorCode: código estable si Failed (0060)
 ```
 
 Correspondencia con la [arquitectura §3](../research/03-arquitectura-propuesta.md#3-modelo-de-datos-núcleo):
@@ -251,8 +251,11 @@ public interface IFileVersionRepository
     Task AddAsync(FileVersion version, CancellationToken ct);
     Task UpdateAsync(FileVersion version, CancellationToken ct);
     Task DeleteAsync(FileVersionId id, CancellationToken ct);
-    // Versiones no actuales de File activos que la política efectiva manda purgar, por lotes. Implementado en 0059/0060.
-    IAsyncEnumerable<RetentionCandidate> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, CancellationToken ct);
+    // Implementado en 0060. Una página de a lo sumo `batch` Versiones no actuales de File activos que la política efectiva manda purgar, ordenadas por
+    // File y Versión, de los File posteriores a `afterFile` (null: desde el principio). Es una pista sin bloqueos: quien purga bloquea los File y decide otra vez con RetentionEvaluator.
+    Task<IReadOnlyList<RetentionCandidate>> ListRetentionCandidatesAsync(DateTimeOffset now, int batch, NodeId? afterFile, CancellationToken ct);
+    // Implementado en 0060. DELETE ... WHERE Id: true solo si esta llamada borró la fila (N5 de §6.14: se descuenta solo lo realmente borrado).
+    Task<bool> TryDeleteAsync(FileVersionId id, CancellationToken ct);
     // Implementado en 0053 (lo reutiliza 0059). Cuenta en SQL (ROW_NUMBER por File, mismo resultado que RetentionEvaluator) las Versiones no
     // actuales que `policy` purgaría entre los File activos del subárbol que no cuelgan de un override situado por debajo de la raíz
     // (el override de la propia raíz no excluye nada; el llamador decide qué hacer con él). Los File en la papelera no cuentan.
@@ -684,6 +687,8 @@ Ver §2.6. Además:
 3. Eventos `FileVersionPurged` (motivo `Retention`); una entrada de auditoría agregada `storage.retention.applied` por pasada con el recuento (no una por Versión) **(decisión local)**; estadísticas en `MaintenanceRun`.
 4. Nunca toca la Versión actual ni Nodos en la papelera.
 
+**Implementado en 0060.** `RunRetention` (`Storage.Application/Maintenance`) pide páginas de 200 Versiones candidatas y, por página, abre una transacción corta: **no** toma `LockTreeAsync` (no mueve ni borra Nodos, solo Versiones), sino los File de la página en orden de Id (`FOR NO KEY UPDATE`), los Blobs en orden de hash y los contadores en orden `(tipo, id)` (§6.4); vuelve a decidir con `RetentionEvaluator.Purgeable` sobre las Versiones ya bloqueadas y borra con `TryDeleteAsync`. Reutiliza `VersionWriter` para descontar contadores y referencias de lo realmente borrado. Eventos `FileVersionPurged` (`WasCurrent=false`, `AncestorIds`) y la auditoría agregada `storage.retention.applied` van tras el commit; la auditoría solo se escribe si se purgó algo o falló un lote (entonces con resultado `Failed`). Un lote que falla (interbloqueo agotado, conexión caída) no detiene a los demás; la pasada termina `Failed` con `partial_failure` y la siguiente lo reintenta. Estadísticas: `versionsPurged`, `filesAffected`, `bytesFreed`, `batches`, `failedBatches`. La política se lee sin el bloqueo del Espacio: una carrera con un cambio de política solo aplica la anterior una pasada más (ventana aceptada). **Carrera declarada:** un lote en curso puede purgar con la política anterior aunque alguien la haya relajado y confirmado entretanto, porque el cambio de política no bloquea los File. Una página toma 200 candidatas, pero purga todo lo que corresponde en los File de esa página (puede ser más de 200 Versiones). Si la pasada se cancela o falla entre lotes, lo ya confirmado queda purgado y se informa (auditoría con `interruption`, estadísticas y `ErrorCode` `cancelled` o `unexpected`; `RunRetention` ya no lanza). **Coste:** `ListRetentionCandidatesAsync` pagina por File y evalúa las Versiones de cada File, de modo que cuesta O(páginas × Versiones); si hiciera falta, un índice `(NodeId, SourceMTime DESC, UploadedAt DESC, Id DESC)` evitaría la ordenación (no se mide ni se crea ahora).
+
 ### 6.9 GC de Blobs (mark and sweep)
 Decisión del usuario: recalcula las referencias desde `FileVersion` (no se fía solo de `RefCount`), marca los huérfanos con fecha y los borra tras la gracia (`BlobGcGracePeriod`, 7 días por defecto). ADR-0004 exige el test de propiedades.
 
@@ -740,6 +745,8 @@ Decisión del usuario: solo imágenes (Q5); WebP de lado máximo 256 px (S) y 10
 
 ### 6.13 Trabajos de mantenimiento
 Viven en `DeviceCloud.Jobs` como `BackgroundService` con `PeriodicTimer`; solo llaman a casos de uso. Cada tipo usa `IMaintenanceLock` para no solaparse y deja un `MaintenanceRun` **(decisión local)**.
+
+**Implementado en 0060.** `MaintenanceJobs` (Application) es el marco común: toma `IMaintenanceLock` (`pg_try_advisory_lock(hashtextextended('storage:maintenance:<kind>',0))` en una conexión dedicada con `Pooling=false`), marca como `Failed/interrupted` las filas `Running` huérfanas del tipo, crea el `MaintenanceRun`, ejecuta el `IMaintenanceJob` y cierra la fila con estadísticas; el bloqueo se libera siempre. Códigos de `ErrorCode`: `partial_failure`, `unexpected`, `cancelled`, `interrupted`, `not_started`. `RetentionJobService`, `UsageRecomputeJobService` y `ReconcileJobService` (`DeviceCloud.Jobs`) esperan el intervalo de `IStorageSettings` (releído en cada ciclo) con `Task.Delay(TimeProvider)` y no con `PeriodicTimer`, porque el intervalo se relee en cada ciclo y cambia entre pasadas, y `Task.Delay` acepta el `TimeProvider` de los tests (`PeriodicTimer` fija su periodo al crearse); la próxima pasada vence un intervalo después del inicio de la última `MaintenanceRun` del tipo, también tras reiniciar el Host. `ReconcileWithIdentity` agrupa las reconciliaciones de Espacios personales, DeviceRoot y marcas de propietario inactivo; al arrancar se sigue esperando, pero ahora deja un `MaintenanceRun`. Los lanzamientos manuales dejan un ticket (con el bloqueo) en un `Channel` que ejecuta `MaintenanceRunnerService` en un ámbito nuevo. No se podan las filas de `MaintenanceRun`; el listado devuelve las 100 últimas. Tras una pasada omitida (el tipo ya corría) o que falla antes de guardar su fila, el servicio espera al menos `min(intervalo, 1 min)` para no girar en vacío con una pasada vencida. Los modelos `MaintenanceKind`, `MaintenanceStatus` y `MaintenanceRun` viven en `Storage.Application.Maintenance` (el planificador no nombra los puertos); `MaintenanceJobs.NextDelayAsync` calcula la espera. El bloqueo es `IMaintenanceLockHandle`: antes de cerrar la fila se comprueba la conexión (`Keepalive=30`) y, si se perdió, las estadísticas llevan `lockLost=1`. Cada ticket manual corre en su propia tarea. La publicación de `StorageMaintenanceFailed` es de E9 (§15.2) y no está implementada.
 
 | Trabajo | Frecuencia por defecto | Qué hace |
 |---|---|---|
@@ -962,6 +969,8 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 `409 space_owner_changed` (E3): `PUT …/owner`, `DELETE /api/spaces/{id}` y `…/spaces/reassign` escriben de forma condicional sobre el propietario leído al empezar; si cambió entre medias, responden `409` sin aplicar nada, aunque la autorización no dependiera del propietario (authorization.md §7.6).
 | `POST /api/admin/storage/maintenance/{kind}` | - | `202 {runId}` | `403`, `404` (tipo desconocido), `409 maintenance_already_running` |
 | `GET /api/admin/storage/maintenance` | `?kind=` | `200 [MaintenanceRun]` | `403` |
+
+**Implementado en 0060.** `kind` es `retention`, `usage` o `reconcile` (`404 maintenance_kind_not_found` si no; `trash-purge`, `blob-gc`, etc. llegan con sus issues). Ambas rutas son de `superadmin` con Sesión interactiva (`Pwa`): un admin recibe `403 superadmin_required` y un Token o una Sesión no interactiva `403 interactive_session_required`, con `storage.access.denied`. `POST` devuelve `202 {runId}` con la fila ya en `Running` y audita `storage.maintenance.triggered`; si el tipo ya corre, `409 maintenance_already_running`. Cada `MaintenanceRun` se serializa como `{id, kind, startedAt, finishedAt, status, stats, errorCode}`, con `kind` en los nombres de la API (`retention`, `usage`, `reconcile`). Un `?kind=` desconocido en el `GET` da `404 maintenance_kind_not_found`, igual que el `POST`.
 
 Códigos HTTP **(decisión local)**: `507 quota_exceeded` (Insufficient Storage, como Nextcloud); `503 blob_unavailable` con `Retry-After` en las fachadas que lo propagan a E4; `503 storage_busy` con `Retry-After` cuando se agotan los reintentos por interbloqueo o serialización (§6.4), en cualquier endpoint de Storage.
 

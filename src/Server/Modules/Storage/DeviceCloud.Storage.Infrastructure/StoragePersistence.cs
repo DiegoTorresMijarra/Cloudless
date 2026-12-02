@@ -58,6 +58,15 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Spaces.OwnerInactivity>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserDeactivated>, DeviceCloud.Storage.Application.Spaces.UserDeactivatedHandler>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserReactivated>, DeviceCloud.Storage.Application.Spaces.UserReactivatedHandler>();
+        services.AddScoped<IMaintenanceRunRepository, MaintenanceRunRepository>();
+        services.AddSingleton<IMaintenanceLock, MaintenanceLock>();
+        services.AddScoped<DeviceCloud.Storage.Application.Maintenance.RunRetention>();
+        services.AddScoped<DeviceCloud.Storage.Application.Maintenance.ReconcileWithIdentity>();
+        services.AddScoped<DeviceCloud.Storage.Application.Maintenance.IMaintenanceJob, DeviceCloud.Storage.Application.Maintenance.RetentionMaintenanceJob>();
+        services.AddScoped<DeviceCloud.Storage.Application.Maintenance.IMaintenanceJob, DeviceCloud.Storage.Application.Maintenance.UsageRecomputeMaintenanceJob>();
+        services.AddScoped<DeviceCloud.Storage.Application.Maintenance.IMaintenanceJob, DeviceCloud.Storage.Application.Maintenance.ReconcileMaintenanceJob>();
+        services.AddScoped<DeviceCloud.Storage.Application.Maintenance.MaintenanceJobs>();
+        services.AddScoped<DeviceCloud.Storage.Application.Maintenance.MaintenanceAdministration>();
         services.AddSingleton<StorageMigrator>();
         return services;
     }

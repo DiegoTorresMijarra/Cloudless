@@ -1,6 +1,7 @@
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Application;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Storage.Contracts;
@@ -37,6 +38,16 @@ public sealed class EnsureFolderPathTests(StorageDatabaseFixture fixture) : ICla
         }
     }
 
+    /// <summary>The facade needs a Blob store since 0055; folder paths never touch it.</summary>
+    private sealed class UnusedBlobStore : IBlobStore
+    {
+        public Task<bool> ExistsAsync(BlobHash hash, CancellationToken ct) => throw new NotSupportedException();
+        public Task PutAsync(BlobHash hash, Stream content, long size, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Stream> OpenReadAsync(BlobHash hash, ByteRange? range, CancellationToken ct) => throw new NotSupportedException();
+        public Task DeleteAsync(BlobHash hash, CancellationToken ct) => throw new NotSupportedException();
+        public IAsyncEnumerable<BlobHash> ListAsync(CancellationToken ct) => throw new NotSupportedException();
+    }
+
     private sealed class NullEvents : IStorageEventPublisher
     {
         public Task PublishAsync(IStorageEvent @event, CancellationToken ct) => Task.CompletedTask;
@@ -51,6 +62,7 @@ public sealed class EnsureFolderPathTests(StorageDatabaseFixture fixture) : ICla
             services.AddSingleton<IAuthorizationService>(new AllowAll(allowed, deniedNodes));
             services.AddSingleton<IAuditLog>(new NullAudit(audit));
             services.AddSingleton<IStorageEventPublisher>(new NullEvents());
+            services.AddSingleton<IBlobStore>(new UnusedBlobStore());
         }, new TransactionRetrySettings(attempts, TimeSpan.FromMilliseconds(10)));
 
     private static async Task<FolderResult> EnsureAsync(StorageTestDatabase db, Guid baseNode, string path, CurrentPrincipal? principal = null)

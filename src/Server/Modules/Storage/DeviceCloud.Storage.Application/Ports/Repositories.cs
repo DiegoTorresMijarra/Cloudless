@@ -93,4 +93,11 @@ public interface IStorageUnitOfWork
     /// <paramref name="work"/> must have no effects outside the transaction. Called inside a running unit of work it just runs the work.
     /// </summary>
     Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);
+
+    /// <summary>
+    /// Runs <paramref name="work"/> under a savepoint of the open transaction (call it inside <see cref="ExecuteAsync{T}"/>). If it throws, the
+    /// transaction goes back to the savepoint (what the work did, locks included, is undone), the change tracker forgets what it held and the
+    /// exception goes on. Needed where a violated constraint must not abort the whole transaction (storage.md 6.5, step 3.2).
+    /// </summary>
+    Task<T> WithSavepointAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);
 }

@@ -81,6 +81,22 @@ internal sealed class FakeSpaceRepository : ISpaceRepository
 internal sealed class FakeUnitOfWork : IStorageUnitOfWork
 {
     public Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct) => work(ct);
+
+    /// <summary>How many savepoints were rolled back (the work threw).</summary>
+    public int SavepointRollbacks { get; private set; }
+
+    public async Task<T> WithSavepointAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct)
+    {
+        try
+        {
+            return await work(ct);
+        }
+        catch
+        {
+            SavepointRollbacks++;
+            throw;
+        }
+    }
 }
 
 internal sealed class FakeUsageCounters : IUsageCounterStore
@@ -92,12 +108,20 @@ internal sealed class FakeUsageCounters : IUsageCounterStore
 
     public Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, CancellationToken ct)
     {
+        Log.Add($"counter:{scope.Type}:{scope.Id:D}:{delta}");
         var before = Used.GetValueOrDefault(scope);
         Used[scope] = before + delta;
         return Task.FromResult(new UsageChange(scope, false, before, before + delta));
     }
 
-    public Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct) => throw new NotSupportedException();
+    public List<string> Log { get; set; } = [];
+
+    public Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct)
+    {
+        var before = Used.GetValueOrDefault(scope);
+        Used[scope] = Math.Max(0, before - delta);
+        return Task.FromResult(new UsageChange(scope, false, before, Used[scope]));
+    }
     public Task<bool> SetWarnedAsync(UsageScope scope, int? threshold, CancellationToken ct) => throw new NotSupportedException();
     public Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct) => throw new NotSupportedException();
 }

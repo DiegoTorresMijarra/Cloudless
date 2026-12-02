@@ -24,7 +24,7 @@ public interface IStorageEventPublisher
 /// <summary>A Space was created (storage.md 7.1). <c>Kind</c> is <c>personal</c> or <c>shared</c> (Contracts do not see the Domain enum).</summary>
 public sealed record SpaceCreated(Guid SpaceId, Guid RootNodeId, Guid OwnerUserId, string Kind) : IStorageEvent;
 
-/// <summary>A Node was created in a Space (storage.md 7.1). In 0052 only folders are created, so <c>Kind</c> is <c>folder</c>; 0054 adds <c>deviceroot</c> and 0055 decides for files (Contracts do not see the Domain enum).</summary>
+/// <summary>A Node was created in a Space (storage.md 7.1). In 0052 only folders are created, so <c>Kind</c> is <c>folder</c>; 0054 adds <c>deviceroot</c> and 0055 publishes <c>file</c> when a commit creates the File (Contracts do not see the Domain enum).</summary>
 public sealed record NodeCreated(Guid NodeId, Guid SpaceId, Guid ParentId, string Kind) : IStorageEvent;
 
 /// <summary>The <c>DeviceRoot</c> of a Device was created in a Space (storage.md 6.3, 7.1). Not published when it already existed.</summary>
@@ -32,3 +32,22 @@ public sealed record DeviceRootCreated(Guid NodeId, Guid DeviceId, Guid SpaceId)
 
 /// <summary>The owner of a shared Space changed (storage.md 7.1).</summary>
 public sealed record SpaceOwnerChanged(Guid SpaceId, Guid OldOwnerUserId, Guid NewOwnerUserId) : IStorageEvent;
+
+/// <summary>A Version was created (storage.md 7.1). <c>IsCurrent</c> is false for an older Version kept in the history.</summary>
+public sealed record FileVersionCreated(Guid VersionId, Guid NodeId, Guid SpaceId, string BlobHash, long Size, bool IsCurrent, Guid UploadedByUserId) : IStorageEvent;
+
+/// <summary>Why a Version was removed (storage.md 7.1).</summary>
+public enum FilePurgeReason
+{
+    Retention,
+    Manual,
+    Trash,
+
+    /// <summary>Versioning is off and a newer Version took its place.</summary>
+    Replaced,
+    SpaceDeleted,
+}
+
+/// <summary>A Version was removed (storage.md 7.1). <c>AncestorIds</c> go from the parent of the File up to the root of the Space.</summary>
+public sealed record FileVersionPurged(
+    Guid VersionId, Guid NodeId, Guid SpaceId, string BlobHash, FilePurgeReason Reason, IReadOnlyList<Guid> AncestorIds, string Name, bool WasCurrent) : IStorageEvent;

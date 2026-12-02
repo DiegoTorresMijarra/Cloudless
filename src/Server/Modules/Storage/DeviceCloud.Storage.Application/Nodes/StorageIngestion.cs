@@ -1,9 +1,12 @@
+using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
+using DomainPrincipalType = DeviceCloud.Storage.Domain.PrincipalType;
 
 namespace DeviceCloud.Storage.Application.Nodes;
 
@@ -12,8 +15,283 @@ namespace DeviceCloud.Storage.Application.Nodes;
 /// transaction that holds a single node lock (<c>FOR SHARE</c> on the parent), so it can never cross with a subtree operation that locks by
 /// <c>Id</c> (storage.md 6.14, N2). A folder created before a later segment fails stays: the call is idempotent and the retry continues.
 /// </summary>
-public sealed class StorageIngestion(INodeRepository nodes, NodeUseCases useCases, NodeAccessGuard guard) : IStorageIngestion
+public sealed class StorageIngestion(
+    INodeRepository nodes,
+    NodeUseCases useCases,
+    NodeAccessGuard guard,
+    ISpaceRepository spaces,
+    IFileVersionRepository versions,
+    INodeVersioningOverrideRepository overrides,
+    IBlobIndex blobs,
+    IBlobStore blobStore,
+    IUsageCounterStore counters,
+    IStorageUnitOfWork unitOfWork,
+    IStorageSettings settings,
+    IAuditLog audit,
+    IStorageEventPublisher events,
+    TimeProvider time) : IStorageIngestion
 {
+    private const int MaxLookups = 3;
+    private const string InvalidHash = "invalid_hash";
+    private const string InvalidSize = "invalid_size";
+    private const string SizeMismatch = "size_mismatch";
+
+    // ---- blobs ---------------------------------------------------------------------------------------------------------------
+
+    public async Task<bool> IsBlobAvailableAsync(string sha256, CancellationToken ct) =>
+        BlobHash.TryParse(sha256, out var hash) && (await blobs.GetAsync(hash, ct))?.State == BlobState.Present;
+
+    public async Task<BlobStoreResult> StoreBlobAsync(string sha256, Stream content, long size, CancellationToken ct)
+    {
+        if (!BlobHash.TryParse(sha256, out var hash))
+            throw new ArgumentException("A SHA-256 is 64 lowercase hexadecimal characters.", nameof(sha256));
+        ArgumentOutOfRangeException.ThrowIfNegative(size);
+        ArgumentNullException.ThrowIfNull(content);
+        try
+        {
+            // 1. Reserve before the PUT, in its own short transaction (the row is not held during the upload).
+            var reservation = await unitOfWork.ExecuteAsync(token => blobs.ReserveAsync(hash, size, time.GetUtcNow(), token), ct);
+            if (reservation == BlobReservation.AlreadyPresent) return BlobStoreResult.AlreadyPresent;
+            if (reservation == BlobReservation.Unavailable) return BlobStoreResult.Unavailable;
+
+            // 2. The PUT (idempotent). The content is verified while it is read, so a wrong content never completes an object.
+            using var verifying = new HashVerifyingStream(content, Convert.FromHexString(hash.Value), size);
+            try
+            {
+                await blobStore.PutAsync(hash, verifying, size, ct);
+            }
+            catch (Exception) when (verifying.Mismatched)
+            {
+                // The Pending reservation stays: the garbage collector expires it (0063). It never becomes Present.
+                return BlobStoreResult.HashMismatch;
+            }
+
+            // 3. Confirm. Never inserts: no row or Deleting means the collector got there first.
+            var confirmation = await unitOfWork.ExecuteAsync(token => blobs.ConfirmAsync(hash, time.GetUtcNow(), token), ct);
+            return confirmation == BlobConfirmation.Confirmed ? BlobStoreResult.Stored : BlobStoreResult.Unavailable;
+        }
+        catch (StorageBusyException)
+        {
+            return BlobStoreResult.Busy;
+        }
+    }
+
+    public async Task<string?> GetCurrentHashAsync(Guid parentNodeId, string name, CancellationToken ct)
+    {
+        if (!NodeName.TryCreate(name, out var parsed)) return null;
+        var child = await nodes.FindActiveChildAsync(new NodeId(parentNodeId), parsed.NormalizedName, ct);
+        if (child is not { Kind: NodeKind.File }) return null;
+        return (await versions.GetCurrentAsync(child.Id, ct))?.BlobHash.Value;
+    }
+
+    // ---- versions ------------------------------------------------------------------------------------------------------------
+
+    /// <summary>A non-<c>Created</c> outcome that must undo the whole transaction (the File that was about to be created included).</summary>
+    private sealed class CommitAborted(CommitVersionResult result) : Exception
+    {
+        public CommitVersionResult Result { get; } = result;
+    }
+
+    /// <summary>The File or the name changed between the lookup and the lock (or the insert lost the race): back to the savepoint and look again.</summary>
+    private sealed class LookupChanged : Exception;
+
+    private sealed record Committed(Node File, bool FileCreated, FileVersion Stored, FileVersion? Replaced, IReadOnlyList<Guid> AncestorIds);
+
+    public async Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct)
+    {
+        if (!BlobHash.TryParse(request.Sha256, out var hash)) return new CommitVersionResult.Invalid(InvalidHash);
+        if (request.Size < 0) return new CommitVersionResult.Invalid(InvalidSize);
+        if (!NodeName.TryCreate(request.Name, out var name)) return new CommitVersionResult.Invalid(StorageErrorCodes.InvalidName);
+
+        var parentId = new NodeId(request.ParentNodeId);
+        var parent = await nodes.GetAsync(parentId, ct);
+        if (parent is null) return new CommitVersionResult.Invalid(NodeErrorCodes.NodeNotFound);
+        if (parent.Kind == NodeKind.File) return new CommitVersionResult.Invalid(StorageErrorCodes.ParentNotFolder);
+        // Write on the parent, before the transaction (a denial must not hold locks). A parent in the trash is decided under the lock.
+        if (!(await guard.RequireAsync(principal, NodeActions.Write, parentId.Value, null, ct)).IsAllowed)
+            return new CommitVersionResult.Denied();
+
+        var by = new PrincipalRef(Enum.Parse<DomainPrincipalType>(principal.Type.ToString()), principal.PrincipalId, new UserId(principal.UserId));
+        DeviceId? device = request.DeviceId is { } d ? new DeviceId(d) : null;
+        Committed committed;
+        try
+        {
+            committed = await unitOfWork.ExecuteAsync(token => CommitCoreAsync(parentId, name, hash, request.Size, request.SourceMTime, by, device, token), ct);
+        }
+        catch (CommitAborted aborted)
+        {
+            return aborted.Result;
+        }
+        catch (StorageBusyException)
+        {
+            return new CommitVersionResult.Busy();
+        }
+        catch (StorageDomainException e) when (e.Code == StorageErrorCodes.NodeInTrash)
+        {
+            return new CommitVersionResult.NodeInTrash();
+        }
+        catch (StorageDomainException e)
+        {
+            return new CommitVersionResult.Invalid(e.Code);
+        }
+
+        await PublishAsync(principal, committed, ct);
+        return new CommitVersionResult.Created(committed.Stored.Id.Value, committed.File.Id.Value, committed.Stored.IsCurrent);
+    }
+
+    /// <summary>Inside the transaction. The lookup of the File is repeated, at most <see cref="MaxLookups"/> times, from a savepoint taken before the locks.</summary>
+    private async Task<Committed> CommitCoreAsync(NodeId parentId, NodeName name, BlobHash hash, long size, DateTimeOffset sourceMTime,
+        PrincipalRef by, DeviceId? device, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await unitOfWork.WithSavepointAsync(token => TryCommitAsync(parentId, name, hash, size, sourceMTime, by, device, token), ct);
+            }
+            catch (LookupChanged) when (attempt < MaxLookups)
+            {
+                // Look again from the start: the savepoint released the locks.
+            }
+            catch (LookupChanged e)
+            {
+                throw new StorageBusyException($"The File '{name.Value}' kept changing while its Version was committed.", e);
+            }
+        }
+    }
+
+    private async Task<Committed> TryCommitAsync(NodeId parentId, NodeName name, BlobHash hash, long size, DateTimeOffset sourceMTime,
+        PrincipalRef by, DeviceId? device, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+
+        // 1. Nodes (global order, storage.md 6.4): a lookup without locks, then the parent FOR SHARE and the File FOR UPDATE in Id order.
+        var found = await nodes.FindActiveChildAsync(parentId, name.NormalizedName, ct);
+        if (found is { Kind: not NodeKind.File })
+            throw new CommitAborted(new CommitVersionResult.NameConflict());
+        var requests = new List<NodeLockRequest> { new(parentId, NodeLockMode.Share) };
+        if (found is not null)
+            requests.Add(new NodeLockRequest(found.Id, NodeLockMode.Update));
+        var locked = await nodes.LockNodesInOrderAsync(requests, ct);
+
+        // Revalidation under the locks.
+        var parent = locked.FirstOrDefault(n => n.Id == parentId) ?? throw new CommitAborted(new CommitVersionResult.Invalid(NodeErrorCodes.NodeNotFound));
+        if (parent.State != NodeState.Active)
+            throw new StorageDomainException(StorageErrorCodes.NodeInTrash);
+
+        Node file;
+        var fileCreated = found is null;
+        if (found is not null)
+        {
+            file = locked.FirstOrDefault(n => n.Id == found.Id) ?? throw new LookupChanged();
+            if (file.State != NodeState.Active || file.Kind != NodeKind.File || file.ParentId != parentId || file.Name.NormalizedName != name.NormalizedName)
+                throw new LookupChanged();
+        }
+        else
+        {
+            // 2. A File that does not exist is created under the savepoint. Losing the race for the name is not a NameConflict: look again.
+            var ancestors = (await nodes.GetAncestorsAsync(parentId, ct)).Where(a => a.Depth > 0).Select(a => a.Node).ToList();
+            file = Node.CreateChild(NodeId.New(), NodeKind.File, name, parent, ancestors, settings.Current.MaxNodeDepth, null, now);
+            try
+            {
+                await nodes.AddAsync(file, ct);
+            }
+            catch (StorageDomainException e) when (e.Code == StorageErrorCodes.NameConflict)
+            {
+                throw new LookupChanged();
+            }
+        }
+
+        // 3. Decide with the Versions of the File (they cannot change: the File is locked) and the effective policy.
+        var existing = fileCreated ? [] : await versions.ListAsync(file.Id, ct);
+        var policy = await overrides.FindNearestAsync(file.Id, ct)
+                     ?? (await spaces.GetAsync(file.SpaceId, ct))?.Versioning
+                     ?? VersioningPolicy.Default;
+        var incoming = new FileVersion(FileVersionId.New(), file.Id, hash, size, sourceMTime, now, by, device);
+        var admission = VersionHistory.Admit(existing, incoming, policy.Enabled, now);
+
+        // 4. Blobs in hash order (the new one and, with a replacement, the old one).
+        var hashes = new List<BlobHash> { hash };
+        if (admission.Replaced is { } replacedVersion)
+            hashes.Add(replacedVersion.BlobHash);
+        var lockedBlobs = await blobs.LockManyAsync(hashes, ct);
+        var blob = lockedBlobs.FirstOrDefault(b => b.Hash == hash);
+        if (blob is not { State: BlobState.Present })
+            throw new CommitAborted(new CommitVersionResult.BlobUnavailable());
+        if (blob.Size != size)
+            throw new CommitAborted(new CommitVersionResult.Invalid(SizeMismatch));
+
+        switch (admission.Outcome)
+        {
+            case VersionOutcome.Unchanged:
+                throw new CommitAborted(new CommitVersionResult.Unchanged());
+            case VersionOutcome.Superseded:
+                throw new CommitAborted(new CommitVersionResult.Superseded());
+        }
+        var stored = admission.Stored!;
+
+        // 5. Counters (Space before users, by Id): the net delta of storage.md 2.6. No limit yet (0056 passes the quotas here).
+        await ApplyUsageAsync(file.SpaceId, UsagePlan.ForAdmission(stored, admission.Replaced), ct);
+
+        // 6. The Version. The old current one stops being current (or goes) before the new one is inserted: there is one current per File.
+        foreach (var demoted in admission.Demoted)
+            await versions.UpdateAsync(demoted, ct);
+        if (admission.Replaced is { } replaced)
+        {
+            await versions.DeleteAsync(replaced.Id, ct);
+            await blobs.RemoveReferenceAsync(replaced.BlobHash, ct);
+        }
+        await versions.AddAsync(stored, ct);
+        await blobs.AddReferenceAsync(hash, ct);
+
+        IReadOnlyList<Guid> ancestorIds = admission.Replaced is null
+            ? []
+            : (await nodes.GetAncestorsAsync(file.Id, ct)).Where(a => a.Depth > 0).OrderBy(a => a.Depth).Select(a => a.Node.Id.Value).ToList();
+        return new Committed(file, fileCreated, stored, admission.Replaced, ancestorIds);
+    }
+
+    /// <summary>
+    /// Applies the net change to the counters. The quota is <c>null</c> here: 0056 replaces it with the quota of each scope and turns
+    /// <see cref="UsageChange.Exceeded"/> into <c>QuotaExceeded</c>.
+    /// </summary>
+    private async Task ApplyUsageAsync(SpaceId space, UsagePlan plan, CancellationToken ct)
+    {
+        if (plan.SpaceDeltaBytes != 0)
+            await counters.TryAddAsync(UsageScope.ForSpace(space), plan.SpaceDeltaBytes, null, ct);
+        foreach (var delta in plan.UserDeltas.Where(u => u.DeltaBytes != 0).OrderBy(u => u.UserId.Value.ToString("D"), StringComparer.Ordinal))
+            await counters.TryAddAsync(UsageScope.ForUser(delta.UserId), delta.DeltaBytes, null, ct);
+    }
+
+    private async Task PublishAsync(CurrentPrincipal principal, Committed committed, CancellationToken ct)
+    {
+        var (file, created, stored, replaced, ancestorIds) = committed;
+        var parentId = file.ParentId!.Value.Value;
+        var details = new Dictionary<string, string>
+        {
+            ["name"] = file.Name.Value,
+            ["spaceId"] = file.SpaceId.Value.ToString(),
+            ["parentId"] = parentId.ToString(),
+            ["blobHash"] = stored.BlobHash.Value,
+            ["size"] = stored.Size.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["isCurrent"] = stored.IsCurrent ? "true" : "false",
+            ["fileCreated"] = created ? "true" : "false",
+        };
+        if (stored.DeviceId is { } device)
+            details["deviceId"] = device.Value.ToString();
+        await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.VersionCreated,
+            AuditOutcome.Succeeded, file.Id.Value, stored.Id.Value, details, null), ct);
+
+        if (created)
+            await events.PublishAsync(new NodeCreated(file.Id.Value, file.SpaceId.Value, parentId, "file"), ct);
+        await events.PublishAsync(new FileVersionCreated(stored.Id.Value, file.Id.Value, file.SpaceId.Value, stored.BlobHash.Value, stored.Size,
+            stored.IsCurrent, stored.UploadedByUserId.Value), ct);
+        if (replaced is not null)
+            await events.PublishAsync(new FileVersionPurged(replaced.Id.Value, file.Id.Value, file.SpaceId.Value, replaced.BlobHash.Value,
+                FilePurgeReason.Replaced, ancestorIds, file.Name.Value, replaced.IsCurrent), ct);
+    }
+
+    // ---- folders -------------------------------------------------------------------------------------------------------------
+
     public async Task<FolderResult> EnsureFolderPathAsync(CurrentPrincipal principal, Guid baseNodeId, string relativePath, CancellationToken ct)
     {
         try

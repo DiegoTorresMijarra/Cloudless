@@ -118,8 +118,12 @@ internal sealed class SpaceRepository(StorageDbContext db) : ISpaceRepository
             if (await db.Nodes.AnyAsync(n => n.SpaceId == space && n.Id != root, ct))
                 throw new InvalidOperationException("A Space can only be removed after purging its content.");
             await db.Database.ExecuteSqlAsync($"DELETE FROM storage.node_closure WHERE \"AncestorId\" = {root} OR \"DescendantId\" = {root}", ct);
+            // A policy of its own on the root (SetOverride accepts it) has an FK to the Node: it goes with the Space (the batches already took the ones below).
+            await db.Database.ExecuteSqlAsync($"DELETE FROM storage.node_versioning_overrides WHERE \"NodeId\" = {root}", ct);
             await db.Database.ExecuteSqlAsync($"DELETE FROM storage.nodes WHERE \"Id\" = {root}", ct);
             await db.Database.ExecuteSqlAsync($"DELETE FROM storage.spaces WHERE \"Id\" = {space}", ct);
+            // The counter of the Space goes with it (level 4 of 6.4: after the rows it counts).
+            await db.Database.ExecuteSqlAsync($"DELETE FROM storage.usage_counters WHERE \"ScopeType\" = 'Space' AND \"ScopeId\" = {space}", ct);
         }, ct);
         db.ChangeTracker.Clear();
     }

@@ -17,6 +17,9 @@ public static class SpaceErrorCodes
     public const string OwnerNotFound = "owner_not_found";
     public const string OwnerNotActive = "owner_not_active";
     public const string InvalidOwner = "invalid_owner";
+    public const string ConfirmationMismatch = "confirmation_mismatch";
+    public const string PersonalSpaceInUse = "personal_space_in_use";
+    public const string ConcurrentUpdate = "concurrent_update";
     public const string InteractiveSessionRequired = StorageAdministrationPolicy.InteractiveSessionRequiredCode;
 }
 
@@ -113,7 +116,7 @@ public sealed class SpaceUseCases(
     {
         var visible = new List<SpaceView>();
         var foreign = 0;
-        var query = new SpaceQuery(ownerUserId is { } o ? new UserId(o) : null, null, ownerInactive);
+        var query = new SpaceQuery(ownerUserId is { } o ? new UserId(o) : null, SpaceState.Active, ownerInactive);
         foreach (var space in await spaces.ListAsync(query, ct))
         {
             if (await authorization.AuthorizeAsync(principal, NodeActions.Read, space.RootNodeId.Value, ct) is not AuthorizationDecision.Allowed allowed)

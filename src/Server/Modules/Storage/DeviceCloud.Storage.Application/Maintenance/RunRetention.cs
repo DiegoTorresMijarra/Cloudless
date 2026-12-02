@@ -55,24 +55,27 @@ public sealed class RunRetention(
                 cursor = page[^1].FileId;
                 batches++;
 
-                BatchOutcome outcome;
-                try
+                var fileIds = page.Select(c => c.FileId).Distinct().ToList();
+                var outcomes = new List<BatchOutcome>();
+                var result = await TryBatchAsync(fileIds, outcomes, ct);
+                if (result == BatchResult.SpaceDeleting && fileIds.Count > 1)
                 {
-                    var fileIds = page.Select(c => c.FileId).Distinct().ToList();
-                    outcome = await unitOfWork.ExecuteAsync(token => PurgeBatchAsync(fileIds, time.GetUtcNow(), token), ct);
+                    // A Space that went Deleting between the list and the lock must not take the Files of the others with it: one transaction per File.
+                    foreach (var fileId in fileIds)
+                        if (await TryBatchAsync([fileId], outcomes, ct) == BatchResult.Failed)
+                            failed++;
                 }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    // One batch that fails (a deadlock after the retries, a connection that dropped) leaves the others to run; the next pass retries it.
+                else if (result == BatchResult.Failed)
                     failed++;
-                    continue;
-                }
 
-                purged += outcome.Purged.Count;
-                files += outcome.Purged.Select(p => p.File.Id).Distinct().Count();
-                bytes += outcome.Purged.Sum(p => p.Version.Size);
-                // The batch is committed: its events go out whatever happens to the pass.
-                await PublishAsync(outcome, CancellationToken.None);
+                foreach (var outcome in outcomes)
+                {
+                    purged += outcome.Purged.Count;
+                    files += outcome.Purged.Select(p => p.File.Id).Distinct().Count();
+                    bytes += outcome.Purged.Sum(p => p.Version.Size);
+                    // The batch is committed: its events go out whatever happens to the pass.
+                    await PublishAsync(outcome, CancellationToken.None);
+                }
             }
         }
         catch (Exception e)
@@ -95,6 +98,27 @@ public sealed class RunRetention(
                 }, null), CancellationToken.None);
 
         return new RetentionResult(purged, files, bytes, batches, failed, interruption, error);
+    }
+
+    private enum BatchResult { Done, SpaceDeleting, Failed }
+
+    /// <summary>One transaction. A Space that is being deleted takes its Versions with it (issue 0068): it is not a failure. Any other error is, and the next pass retries it.</summary>
+    private async Task<BatchResult> TryBatchAsync(IReadOnlyList<NodeId> fileIds, List<BatchOutcome> outcomes, CancellationToken ct)
+    {
+        try
+        {
+            outcomes.Add(await unitOfWork.ExecuteAsync(token => PurgeBatchAsync(fileIds, time.GetUtcNow(), token), ct));
+            return BatchResult.Done;
+        }
+        catch (StorageDomainException e) when (e.Code == StorageErrorCodes.SpaceDeleting)
+        {
+            return BatchResult.SpaceDeleting;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // One batch that fails (a deadlock after the retries, a connection that dropped) leaves the others to run.
+            return BatchResult.Failed;
+        }
     }
 
     private sealed record PurgedVersion(Node File, FileVersion Version, IReadOnlyList<Guid> AncestorIds);

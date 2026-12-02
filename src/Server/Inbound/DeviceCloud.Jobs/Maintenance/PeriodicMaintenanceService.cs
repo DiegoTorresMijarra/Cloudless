@@ -136,3 +136,15 @@ public sealed class ReconcileJobService(IServiceScopeFactory scopes, IStorageSet
 
     protected override TimeSpan IntervalOf(MaintenanceSettings maintenance) => maintenance.ReconcileWithIdentityInterval;
 }
+
+/// <c>SpaceDeletion.ProcessAsync</c> every <see cref="Interval"/> (issue 0068): it finds the Spaces in <c>Deleting</c> and purges them. Not configurable: it is cheap when
+/// there is nothing to do, and a deletion should not wait for the day.
+public sealed class SpaceDeletionJobService(IServiceScopeFactory scopes, IStorageSettings settings, TimeProvider time, ILogger<SpaceDeletionJobService> logger)
+    : PeriodicMaintenanceService(scopes, settings, time, logger)
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+
+    protected override MaintenanceKind Kind => MaintenanceKind.SpaceDeletion;
+
+    protected override TimeSpan IntervalOf(MaintenanceSettings maintenance) => Interval;
+}

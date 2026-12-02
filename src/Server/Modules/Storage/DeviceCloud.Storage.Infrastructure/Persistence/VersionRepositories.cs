@@ -76,7 +76,7 @@ internal sealed class FileVersionRepository(StorageDbContext db) : IFileVersionR
                     SELECT ov.* FROM storage.node_closure c
                     JOIN storage.node_versioning_overrides ov ON ov."NodeId" = c."AncestorId"
                     WHERE c."DescendantId" = n."Id" ORDER BY c."Depth" LIMIT 1) o ON TRUE
-                WHERE n."Kind" = 'File' AND n."State" = 'Active' AND ({after}::uuid IS NULL OR n."Id" > {after}::uuid)),
+                WHERE n."Kind" = 'File' AND n."State" = 'Active' AND s."State" = 'Active' AND ({after}::uuid IS NULL OR n."Id" > {after}::uuid)),
             ranked AS (
                 SELECT v."NodeId", v."Id", v."SupersededAt", v."IsCurrent", f.enabled, f.max_versions, f.max_age_days,
                        ROW_NUMBER() OVER (PARTITION BY v."NodeId" ORDER BY v."SourceMTime" DESC, v."UploadedAt" DESC, v."Id" DESC) AS rn
@@ -386,6 +386,14 @@ internal sealed class UsageCounterStore(StorageDbContext db, IStorageLockHook ho
     public Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct) =>
         Transactions.AtomicAsync(db, async () =>
         {
+            if (scope.Type == QuotaScope.Space)
+            {
+                // A Space that is gone (issue 0068) has no counter to correct: recreating its row would leave an orphan.
+                var spaceId = scope.Id;
+                var exists = await db.Database.SqlQuery<int>($"""SELECT 1 AS "Value" FROM storage.spaces WHERE "Id" = {spaceId} FOR SHARE""").ToListAsync(ct);
+                if (exists.Count == 0)
+                    return 0L;
+            }
             await EnsureRowAsync(scope, ct);
             var type = scope.Type.ToString();
             var id = scope.Id;

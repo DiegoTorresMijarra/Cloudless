@@ -44,6 +44,7 @@ internal sealed class FakeSpaceRepository : ISpaceRepository
     public Task<IReadOnlyList<Space>> ListAsync(SpaceQuery query, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Space>>(Spaces.Values
             .Where(s => query.Owner is not { } o || s.OwnerUserId == o)
+            .Where(s => query.State is not { } state || s.State == state)
             .Where(s => query.OwnerInactive is not { } inactive || (s.OwnerInactiveSince is not null) == inactive)
             .OrderBy(s => s.Name.NormalizedName).ToList());
 

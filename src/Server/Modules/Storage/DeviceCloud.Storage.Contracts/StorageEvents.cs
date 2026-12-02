@@ -33,6 +33,9 @@ public sealed record DeviceRootCreated(Guid NodeId, Guid DeviceId, Guid SpaceId)
 /// <summary>The owner of a shared Space changed (storage.md 7.1).</summary>
 public sealed record SpaceOwnerChanged(Guid SpaceId, Guid OldOwnerUserId, Guid NewOwnerUserId) : IStorageEvent;
 
+/// <summary>A Space and everything in it is gone (storage.md 6.12, 7.1). Published once, after the last batch of the deletion has committed.</summary>
+public sealed record SpaceDeleted(Guid SpaceId) : IStorageEvent;
+
 /// <summary>A Version was created (storage.md 7.1). <c>IsCurrent</c> is false for an older Version kept in the history.</summary>
 public sealed record FileVersionCreated(Guid VersionId, Guid NodeId, Guid SpaceId, string BlobHash, long Size, bool IsCurrent, Guid UploadedByUserId) : IStorageEvent;
 

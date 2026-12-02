@@ -80,6 +80,26 @@ public sealed class TrashPurgeMaintenanceJob(PurgeTrash purge) : IMaintenanceJob
     }
 }
 
+/// <summary><see cref="SpaceDeletion.ProcessAsync"/> as a maintenance job (<c>space-deletion</c>, issue 0068).</summary>
+public sealed class SpaceDeletionMaintenanceJob(SpaceDeletion deletion) : IMaintenanceJob
+{
+    public MaintenanceKind Kind => MaintenanceKind.SpaceDeletion;
+
+    public async Task<MaintenanceJobResult> RunAsync(CancellationToken ct)
+    {
+        var r = await deletion.ProcessAsync(ct);
+        return new MaintenanceJobResult(new Dictionary<string, long>
+        {
+            ["spacesCompleted"] = r.SpacesCompleted,
+            ["nodesPurged"] = r.NodesPurged,
+            ["versionsPurged"] = r.VersionsPurged,
+            ["bytesFreed"] = r.BytesFreed,
+            ["batches"] = r.Batches,
+            ["failedSpaces"] = r.FailedSpaces,
+        }, r.Interruption ?? (r.FailedSpaces > 0 ? "partial_failure" : null), r.Errors);
+    }
+}
+
 /// <summary><see cref="StorageQuotas.RecomputeUsageAsync"/> as a maintenance job.</summary>
 public sealed class UsageRecomputeMaintenanceJob(StorageQuotas quotas) : IMaintenanceJob
 {

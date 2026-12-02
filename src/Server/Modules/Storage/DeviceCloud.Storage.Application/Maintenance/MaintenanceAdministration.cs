@@ -34,6 +34,7 @@ public sealed class MaintenanceAdministration(MaintenanceJobs jobs, IMaintenance
         ["trash-purge"] = MaintenanceKind.TrashPurge,
         ["usage"] = MaintenanceKind.UsageRecompute,
         ["reconcile"] = MaintenanceKind.Reconcile,
+        ["space-deletion"] = MaintenanceKind.SpaceDeletion,
     };
 
     /// <summary>Starts the run and returns its id; the work itself goes to <see cref="IMaintenanceQueue"/>. <c>maintenance_already_running</c> if the kind is running.</summary>

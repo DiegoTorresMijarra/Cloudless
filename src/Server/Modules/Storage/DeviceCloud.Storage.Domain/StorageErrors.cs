@@ -16,6 +16,9 @@ public static class StorageErrorCodes
     public const string MaxDepthExceeded = "max_depth_exceeded";
     public const string NodeInTrash = "node_in_trash";
     public const string NotInTrash = "not_in_trash";
+    public const string NotATrashRoot = "not_a_trash_root";
+    public const string ParentInTrash = "parent_in_trash";
+    public const string PurgeInProgress = "purge_in_progress";
     public const string InvalidPolicy = "invalid_policy";
     public const string VersionAlreadyCurrent = "version_already_current";
     public const string VersionNotFound = "version_not_found";

@@ -294,6 +294,30 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         return new Page<TrashEntry>(items, next);
     }
 
+    public async Task<IReadOnlyDictionary<NodeId, TrashEntryDetails>> DescribeTrashRootsAsync(IReadOnlyCollection<NodeId> roots, CancellationToken ct)
+    {
+        if (roots.Count == 0) return new Dictionary<NodeId, TrashEntryDetails>();
+        var ids = roots.Select(r => r.Value).Distinct().ToArray();
+        // Names of the ancestors, from the top, without the root Node of the Space (its name is the Space's, not part of the path).
+        var names = await RawSql.QueryAsync(db, """
+            SELECT c."DescendantId", n."Name"
+            FROM storage.node_closure c JOIN storage.nodes n ON n."Id" = c."AncestorId"
+            WHERE c."DescendantId" = ANY(@ids) AND c."Depth" > 0 AND n."ParentId" IS NOT NULL
+            ORDER BY c."DescendantId", c."Depth" DESC
+            """, r => (Root: r.GetGuid(0), Name: r.GetString(1)), ct, ("ids", ids));
+        var sizes = await RawSql.QueryAsync(db, """
+            SELECT c."AncestorId", COALESCE(SUM(v."Size"), 0)::bigint
+            FROM storage.node_closure c JOIN storage.file_versions v ON v."NodeId" = c."DescendantId"
+            WHERE c."AncestorId" = ANY(@ids)
+            GROUP BY c."AncestorId"
+            """, r => (Root: r.GetGuid(0), Size: r.GetInt64(1)), ct, ("ids", ids));
+        var existing = await db.Nodes.AsNoTracking().Where(n => ids.Contains(n.Id)).Select(n => n.Id).ToListAsync(ct);
+        var namesByRoot = names.GroupBy(x => x.Root).ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.Name).ToList());
+        var sizeByRoot = sizes.ToDictionary(x => x.Root, x => x.Size);
+        return existing.ToDictionary(id => new NodeId(id),
+            id => new TrashEntryDetails(namesByRoot.GetValueOrDefault(id, []), sizeByRoot.GetValueOrDefault(id)));
+    }
+
     public async Task<IReadOnlyList<NodeId>> ListExpiredTrashRootsAsync(DateTimeOffset now, int batch, CancellationToken ct)
     {
         var at = now.ToUniversalTime();

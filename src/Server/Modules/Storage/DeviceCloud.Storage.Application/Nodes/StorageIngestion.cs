@@ -19,6 +19,7 @@ namespace DeviceCloud.Storage.Application.Nodes;
 public sealed class StorageIngestion(
     INodeRepository nodes,
     NodeUseCases useCases,
+    NodeTrash trash,
     NodeAccessGuard guard,
     ISpaceRepository spaces,
     IFileVersionRepository versions,
@@ -377,6 +378,37 @@ public sealed class StorageIngestion(
                 FilePurgeReason.Replaced, ancestorIds, file.Name.Value, replaced.IsCurrent), ct);
         foreach (var warning in warnings)
             await events.PublishAsync(warning, ct);
+    }
+
+    // ---- trash ----------------------------------------------------------------------------------------------------------------
+
+    public async Task<TrashResult> TrashAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct)
+    {
+        try
+        {
+            var trashed = await trash.TrashAsync(principal, nodeId, null, ct);
+            return new TrashResult.Trashed(trashed.TrashRootId, trashed.NodeCount);
+        }
+        catch (StorageBusyException)
+        {
+            return new TrashResult.Busy();
+        }
+        catch (NodeException e) when (e.Code == StorageAuthorizationErrorCodes.NodeActionDenied)
+        {
+            return new TrashResult.Denied();
+        }
+        catch (NodeException e) when (e.Code == NodeErrorCodes.NodeNotFound)
+        {
+            return new TrashResult.NotFound();
+        }
+        catch (NodeException e) when (e.Code == StorageErrorCodes.NodeInTrash)
+        {
+            return new TrashResult.NodeInTrash();
+        }
+        catch (NodeException e) when (e.Code == StorageErrorCodes.RootNodeImmutable)
+        {
+            return new TrashResult.RootNodeImmutable();
+        }
     }
 
     // ---- folders -------------------------------------------------------------------------------------------------------------

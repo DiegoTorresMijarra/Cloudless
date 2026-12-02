@@ -82,6 +82,12 @@ public interface INodeRepository
 
     Task<Page<TrashEntry>> ListTrashAsync(SpaceId space, TrashQuery query, CancellationToken ct);
 
+    /// <summary>
+    /// Original path (names of the ancestors below the root of the Space, from the top) and size (sum of the Versions of the whole subtree) of
+    /// several trash roots, in two statements whatever their number. A root that does not exist is missing from the result.
+    /// </summary>
+    Task<IReadOnlyDictionary<NodeId, TrashEntryDetails>> DescribeTrashRootsAsync(IReadOnlyCollection<NodeId> roots, CancellationToken ct);
+
     /// <summary>Trash roots whose time has passed (<c>TrashedAt + TrashDays &lt; now</c>) or whose purge already started.</summary>
     Task<IReadOnlyList<NodeId>> ListExpiredTrashRootsAsync(DateTimeOffset now, int batch, CancellationToken ct);
 

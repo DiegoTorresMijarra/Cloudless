@@ -72,6 +72,24 @@ public abstract record CommitVersionResult
     public sealed record Invalid(string Code) : CommitVersionResult;
 }
 
+/// <summary>Outcome of <see cref="IStorageIngestion.TrashAsync"/> (storage.md 6.7). <c>Busy</c>: the retries of the unit of work ran out; try later.</summary>
+public abstract record TrashResult
+{
+    /// <summary>The Node and its active descendants are in the trash. <see cref="NodeCount"/> includes the trash root.</summary>
+    public sealed record Trashed(Guid TrashRootId, int NodeCount) : TrashResult;
+
+    public sealed record NotFound : TrashResult;
+
+    /// <summary>The Node is already in the trash (a concurrent trash got there first).</summary>
+    public sealed record NodeInTrash : TrashResult;
+
+    /// <summary>The root Node of a Space cannot be trashed.</summary>
+    public sealed record RootNodeImmutable : TrashResult;
+
+    public sealed record Denied : TrashResult;
+    public sealed record Busy : TrashResult;
+}
+
 /// <summary>Facade of Storage for Ingest and Backup (storage.md 3.3). Each issue adds its members.</summary>
 public interface IStorageIngestion
 {
@@ -99,4 +117,11 @@ public interface IStorageIngestion
 
     /// <summary>The <c>BlobHash</c> of the current Version of the active File with that name under the parent, or null if there is none.</summary>
     Task<string?> GetCurrentHashAsync(Guid parentNodeId, string name, CancellationToken ct);
+
+    /// <summary>
+    /// Sends a Node and its subtree to the trash (<c>DeleteMode = propagate</c> of E4, storage.md 6.7). Needs <c>delete</c> on the Node. Takes the
+    /// locks of storage.md 6.4 in one transaction, so an upload or a folder created below it at the same time either ends up in the trash with it or
+    /// fails with <c>NodeInTrash</c>.
+    /// </summary>
+    Task<TrashResult> TrashAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct);
 }

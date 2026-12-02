@@ -19,6 +19,13 @@ public sealed record TokenQuery(UserId? Owner = null, bool IncludeRevoked = fals
 public interface IUserRepository
 {
     Task<User?> GetAsync(UserId id, CancellationToken ct);
+
+    /// <summary>
+    /// Reads the user as it is now, without tracking it: a read-only query must not get the copy a tracking context kept from an earlier
+    /// reading in the same scope (Storage re-reads the status of a user inside its transaction, storage.md 6.11). Defaults to <see cref="GetAsync"/>.
+    /// </summary>
+    Task<User?> GetUntrackedAsync(UserId id, CancellationToken ct) => GetAsync(id, ct);
+
     Task<User?> FindByUserNameAsync(NormalizedUserName name, CancellationToken ct);
     Task<IReadOnlyList<User>> ListAsync(UserQuery query, CancellationToken ct);
     Task<int> CountActiveByRoleAsync(GlobalRole role, CancellationToken ct);

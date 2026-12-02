@@ -54,6 +54,37 @@ internal sealed class FileVersionRepository(StorageDbContext db) : IFileVersionR
 
     public async Task DeleteAsync(FileVersionId id, CancellationToken ct) =>
         await db.FileVersions.Where(v => v.Id == id.Value).ExecuteDeleteAsync(ct);
+
+    public async Task<int> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct)
+    {
+        var root = subtreeRoot.Value;
+        var enabled = policy.Enabled;
+        int? maxVersions = policy.MaxVersions;
+        // Same rule as RetentionEvaluator: SupersededAt <= now - MaxAgeDays.
+        DateTimeOffset? cutoff = policy.MaxAgeDays is { } days ? now.AddDays(-days).ToUniversalTime() : null;
+        // The Files that inherit the policy: active, in the subtree and with no override on their path below the root (the root's own is not
+        // looked at). Then the non-current Versions of each File are numbered newest first by the order key of section 2.4, and counted.
+        return await db.Database.SqlQuery<int>($"""
+            WITH files AS (
+                SELECT n."Id" FROM storage.nodes n
+                JOIN storage.node_closure c ON c."DescendantId" = n."Id" AND c."AncestorId" = {root}
+                WHERE n."Kind" = 'File' AND n."State" = 'Active'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM storage.node_closure below
+                      JOIN storage.node_versioning_overrides o ON o."NodeId" = below."DescendantId"
+                      JOIN storage.node_closure onpath ON onpath."AncestorId" = below."DescendantId" AND onpath."DescendantId" = n."Id"
+                      WHERE below."AncestorId" = {root} AND below."Depth" > 0)),
+            ranked AS (
+                SELECT v."SupersededAt",
+                       ROW_NUMBER() OVER (PARTITION BY v."NodeId" ORDER BY v."SourceMTime" DESC, v."UploadedAt" DESC, v."Id" DESC) AS rn
+                FROM storage.file_versions v JOIN files f ON f."Id" = v."NodeId"
+                WHERE NOT v."IsCurrent")
+            SELECT count(*)::int AS "Value" FROM ranked
+            WHERE NOT {enabled}::boolean
+               OR ({maxVersions}::int IS NOT NULL AND rn > {maxVersions}::int)
+               OR ({cutoff}::timestamptz IS NOT NULL AND "SupersededAt" <= {cutoff}::timestamptz)
+            """).SingleAsync(ct);
+    }
 }
 
 internal sealed class NodeVersioningOverrideRepository(StorageDbContext db) : INodeVersioningOverrideRepository

@@ -83,6 +83,7 @@ internal sealed class DeviceRootNodes(FakeSpaceRepository spaces) : INodeReposit
     public Task<bool> IsInSubtreeAsync(NodeId node, IReadOnlyCollection<NodeId> roots, CancellationToken ct) => throw new NotSupportedException();
     public Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct) => throw new NotSupportedException();
     public Task RenameAsync(NodeId id, NodeName name, CancellationToken ct) => throw new NotSupportedException();
+    public Task<SubtreeStats> GetSubtreeStatsAsync(NodeId root, CancellationToken ct) => throw new NotSupportedException();
     public Task LockTreeAsync(SpaceId space, CancellationToken ct) => throw new NotSupportedException();
     public Task<Node?> LockForUpdateAsync(NodeId id, CancellationToken ct) => throw new NotSupportedException();
     public Task LockSubtreeForUpdateAsync(NodeId root, CancellationToken ct) => throw new NotSupportedException();

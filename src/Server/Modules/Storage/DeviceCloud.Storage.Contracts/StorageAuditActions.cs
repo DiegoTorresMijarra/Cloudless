@@ -14,6 +14,8 @@ public static class StorageAuditActions
     public const string NodeCreated = "storage.node.created";
     public const string VersionCreated = "storage.version.created";
     public const string DeviceRootCreated = "storage.device_root.created";
+    public const string NodeMoved = "storage.node.moved";
+    public const string NodeRenamed = "storage.node.renamed";
 }
 
 /// <summary>Stable error codes of the authorization of Storage (storage.md 5.1).</summary>

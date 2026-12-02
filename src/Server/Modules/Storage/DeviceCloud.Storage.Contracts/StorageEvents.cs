@@ -51,3 +51,9 @@ public enum FilePurgeReason
 /// <summary>A Version was removed (storage.md 7.1). <c>AncestorIds</c> go from the parent of the File up to the root of the Space.</summary>
 public sealed record FileVersionPurged(
     Guid VersionId, Guid NodeId, Guid SpaceId, string BlobHash, FilePurgeReason Reason, IReadOnlyList<Guid> AncestorIds, string Name, bool WasCurrent) : IStorageEvent;
+
+/// <summary>A Node got another parent inside its Space (storage.md 7.1). Published also when the same request renames it (then <see cref="NodeRenamed"/> too).</summary>
+public sealed record NodeMoved(Guid NodeId, Guid OldParentId, Guid NewParentId) : IStorageEvent;
+
+/// <summary>A Node got another name (storage.md 7.1).</summary>
+public sealed record NodeRenamed(Guid NodeId, string OldName, string NewName) : IStorageEvent;

@@ -18,11 +18,16 @@ public static class NodeErrorCodes
     public const string NotAFolder = "not_a_folder";
     public const string InvalidCursor = "invalid_cursor";
     public const string InvalidLimit = "invalid_limit";
+    public const string ConfirmationRequired = "confirmation_required";
+    public const string ConcurrentUpdate = "concurrent_update";
 }
 
 public sealed class NodeException(string code, string? message = null) : Exception(message ?? code)
 {
     public string Code { get; } = code;
+
+    /// <summary>Extra fields of the Problem Details answer (for example <c>affectedVersions</c> of <c>confirmation_required</c>).</summary>
+    public IReadOnlyDictionary<string, object?>? Extensions { get; init; }
 }
 
 public sealed record PathItem(Guid Id, string Name);

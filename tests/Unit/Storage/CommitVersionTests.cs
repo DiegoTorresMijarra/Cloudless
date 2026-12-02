@@ -21,6 +21,7 @@ internal sealed class FakeVersions : IFileVersionRepository, INodeVersioningOver
     public Dictionary<NodeId, VersioningPolicy> Overrides { get; } = [];
     public List<string> Log { get; set; } = [];
 
+    public Task<int> CountRetentionCandidatesAsync(NodeId subtreeRoot, VersioningPolicy policy, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
     public Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct) => Task.FromResult(All.FirstOrDefault(v => v.Id == id));
     public Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) => Task.FromResult(All.FirstOrDefault(v => v.NodeId == file && v.IsCurrent));
 

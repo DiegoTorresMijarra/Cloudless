@@ -62,6 +62,7 @@ public interface IStorageLockHook
 public static class StorageLockPoints
 {
     public const string Tree = "tree";
+    public const string SpaceRow = "space_row";
     public const string ParentForInsert = "parent_for_insert";
     public const string ForUpdate = "for_update";
     public const string Subtree = "subtree";

@@ -22,6 +22,9 @@ public sealed record SetSpaceQuotaRequest(long? QuotaBytes);
 /// <summary>Body of <c>PUT /api/spaces/{id}/owner</c>.</summary>
 public sealed record ChangeSpaceOwnerRequest(Guid? OwnerUserId);
 
+/// <summary>Body of <c>DELETE /api/spaces/{id}</c> (issue 0068): the exact name of the Space, as confirmation. It can also come as <c>?confirmName=</c>.</summary>
+public sealed record DeleteSpaceRequest(string? ConfirmName);
+
 /// <summary>Body of <c>POST /api/admin/users/{id}/spaces/reassign</c>.</summary>
 public sealed record ReassignUserSpacesRequest(Guid? ToUserId);
 
@@ -57,7 +60,7 @@ internal static class StorageProblemResults
         "space_not_found" or "owner_not_found" or "node_not_found" or "user_not_found" or "version_not_found" or "maintenance_kind_not_found" => StatusCodes.Status404NotFound,
         "range_not_satisfiable" => StatusCodes.Status416RangeNotSatisfiable,
         "blob_missing" => StatusCodes.Status500InternalServerError,
-        "name_conflict" or "node_in_trash" or "cross_space_move_not_supported" or "root_node_immutable" or "confirmation_required" or "space_name_taken" or "owner_not_active" or "personal_space_owner_fixed" or "space_deleting" or "concurrent_update" or "user_not_deactivated" or "target_not_active" or "same_user" or "not_in_trash" or "not_a_trash_root" or "parent_in_trash" or "device_root_conflict" or "device_root_in_trash" or "purge_in_progress" or "version_already_current" or "cannot_delete_current_version" or "maintenance_already_running" => StatusCodes.Status409Conflict,
+        "name_conflict" or "node_in_trash" or "cross_space_move_not_supported" or "root_node_immutable" or "confirmation_required" or "space_name_taken" or "owner_not_active" or "personal_space_owner_fixed" or "space_deleting" or "personal_space_in_use" or "concurrent_update" or "user_not_deactivated" or "target_not_active" or "same_user" or "not_in_trash" or "not_a_trash_root" or "parent_in_trash" or "device_root_conflict" or "device_root_in_trash" or "purge_in_progress" or "version_already_current" or "cannot_delete_current_version" or "maintenance_already_running" => StatusCodes.Status409Conflict,
         "quota_exceeded" => StatusCodes.Status507InsufficientStorage,
         _ => StatusCodes.Status400BadRequest,
     };
@@ -124,6 +127,15 @@ public static class SpaceEndpoints
             {
                 await useCases.ChangeOwnerAsync(accessor.Current!, id, request.OwnerUserId ?? Guid.Empty, Source(http), ct);
                 return Results.NoContent();
+            })).RequireCurrentPrincipal();
+
+        // Marks the Space as Deleting and answers 202: the purge runs in the background (maintenance job space-deletion).
+        routes.MapDelete("/api/spaces/{id:guid}", (Guid id, [Microsoft.AspNetCore.Mvc.FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] DeleteSpaceRequest? request, string? confirmName,
+            ICurrentPrincipalAccessor accessor, SpaceDeletion deletion, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                await deletion.DeleteAsync(accessor.Current!, id, request?.ConfirmName ?? confirmName, Source(http), ct);
+                return Results.Accepted();
             })).RequireCurrentPrincipal();
 
         routes.MapPost("/api/admin/users/{id:guid}/spaces/reassign", (Guid id, ReassignUserSpacesRequest request, ICurrentPrincipalAccessor accessor, ReassignUserSpaces useCase, HttpContext http, CancellationToken ct) =>

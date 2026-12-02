@@ -8,6 +8,8 @@ public static class StorageAuditActions
     public const string SpaceCreated = "storage.space.created";
     public const string SpaceUpdated = "storage.space.updated";
     public const string SpaceOwnerChanged = "storage.space.owner_changed";
+    public const string SpaceDeleted = "storage.space.deleted";
+    public const string SpaceDeletionCompleted = "storage.space.deletion_completed";
     public const string QuotaChanged = "storage.quota.changed";
     public const string QuotaExceeded = "storage.quota.exceeded";
     public const string QuotaWarningFailed = "storage.quota.warning_failed";

@@ -34,6 +34,7 @@ public static class StoragePersistenceModule
         services.AddScoped<ISpaceRepository, SpaceRepository>();
         services.AddScoped<INodeRepository, NodeRepository>();
         services.AddScoped<IStorageUnitOfWork, StorageUnitOfWork>();
+        services.AddScoped<DeviceCloud.Storage.Application.Ports.ISpaceContentPurger>(sp => (DeviceCloud.Storage.Application.Ports.ISpaceContentPurger)sp.GetRequiredService<INodeRepository>());
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageQueries, StorageQueries>();
         services.AddScoped<DeviceCloud.Storage.Application.Authorization.NodeAccessGuard>();
         services.AddScoped<IFileVersionRepository, FileVersionRepository>();
@@ -64,6 +65,8 @@ public static class StoragePersistenceModule
         services.AddSingleton<IMaintenanceLock, MaintenanceLock>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.RunRetention>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.PurgeTrash>();
+        services.AddScoped<DeviceCloud.Storage.Application.Spaces.SpaceDeletion>();
+        services.AddScoped<DeviceCloud.Storage.Application.Maintenance.IMaintenanceJob, DeviceCloud.Storage.Application.Maintenance.SpaceDeletionMaintenanceJob>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.IMaintenanceJob, DeviceCloud.Storage.Application.Maintenance.TrashPurgeMaintenanceJob>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.ReconcileWithIdentity>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.IMaintenanceJob, DeviceCloud.Storage.Application.Maintenance.RetentionMaintenanceJob>();

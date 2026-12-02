@@ -11,7 +11,7 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence;
 /// <c>FOR NO KEY UPDATE</c> on the Nodes of a trash or restore and <c>FOR UPDATE</c> only for purge (N1), always in ascending
 /// <c>Id</c> order (the order of PostgreSQL's <c>uuid</c>, not of <see cref="Guid.CompareTo(Guid)"/>).
 /// </summary>
-internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, IStorageLockHook hook) : INodeRepository
+internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, IStorageLockHook hook) : INodeRepository, ISpaceContentPurger
 {
 
     public async Task<Node?> GetAsync(NodeId id, CancellationToken ct) =>
@@ -129,12 +129,39 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         var key = $"storage:space:{space.Value:D}";
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
         await hook.AfterLockAsync(StorageLockPoints.Tree, space.Value.ToString("D"), ct);
+        await GateSpacesAsync([space.Value], ct);
+    }
+
+    /// <summary>
+    /// N4 of 6.14: a Space that is being deleted accepts no writer. Every primitive that starts a write locks the Space row <c>FOR SHARE</c> (level 2 of 6.4) and
+    /// checks its state under that lock; the transition to <c>Deleting</c> takes <c>FOR NO KEY UPDATE</c>, so it waits for the writers in flight and the ones
+    /// that come later see the state it committed. (The foreign key of a Node only takes <c>FOR KEY SHARE</c>, which does not conflict with that: the check
+    /// has to be explicit.) A Space that no longer exists means its deletion finished.
+    /// </summary>
+    private async Task GateSpacesAsync(IEnumerable<Guid> spaceIds, CancellationToken ct)
+    {
+        foreach (var id in spaceIds.Distinct().OrderBy(i => i.ToString("D"), StringComparer.Ordinal))
+        {
+            var states = await db.Database.SqlQuery<string>($"SELECT s.\"State\" AS \"Value\" FROM storage.spaces s WHERE s.\"Id\" = {id} FOR SHARE").ToListAsync(ct);
+            await hook.AfterLockAsync(StorageLockPoints.SpaceRow, id.ToString("D"), ct);
+            if (states.Count == 0 || states[0] != nameof(SpaceState.Active))
+                throw new StorageDomainException(StorageErrorCodes.SpaceDeleting, "The Space is being deleted.");
+        }
+    }
+
+    private async Task<Dictionary<Guid, Guid>> SpacesOfAsync(IEnumerable<Guid> nodeIds, CancellationToken ct)
+    {
+        var ids = nodeIds.Distinct().ToArray();
+        var rows = await RawSql.QueryAsync(db, "SELECT \"Id\", \"SpaceId\" FROM storage.nodes WHERE \"Id\" = ANY(@ids)",
+            r => (Id: r.GetGuid(0), Space: r.GetGuid(1)), ct, ("ids", ids));
+        return rows.ToDictionary(x => x.Id, x => x.Space);
     }
 
     public async Task<Node?> LockParentForInsertAsync(NodeId parentId, CancellationToken ct)
     {
         Transactions.RequireTransaction(db, nameof(LockParentForInsertAsync));
         var id = parentId.Value;
+        await GateSpacesAsync((await SpacesOfAsync([id], ct)).Values, ct);
         var rows = await db.Nodes.FromSql($"SELECT n.*, n.xmin FROM storage.nodes n WHERE n.\"Id\" = {id} FOR SHARE").AsNoTracking().ToListAsync(ct);
         await hook.AfterLockAsync(StorageLockPoints.ParentForInsert, id.ToString("D"), ct);
         if (rows.Count == 0) return null;
@@ -148,6 +175,7 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
     {
         Transactions.RequireTransaction(db, nameof(LockForUpdateAsync));
         var value = id.Value;
+        await GateSpacesAsync((await SpacesOfAsync([value], ct)).Values, ct);
         var rows = await db.Nodes.FromSql($"SELECT n.*, n.xmin FROM storage.nodes n WHERE n.\"Id\" = {value} FOR NO KEY UPDATE").AsNoTracking().ToListAsync(ct);
         await hook.AfterLockAsync(StorageLockPoints.ForUpdate, value.ToString("D"), ct);
         return rows.Count == 0 ? null : rows[0].ToDomain();
@@ -193,6 +221,7 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         var ordered = requests.GroupBy(r => r.Id.Value)
             .Select(g => (Id: g.Key, Mode: g.Any(r => r.Mode == NodeLockMode.Update) ? NodeLockMode.Update : NodeLockMode.Share))
             .OrderBy(x => x.Id.ToString("D"), StringComparer.Ordinal);
+        await GateSpacesAsync((await SpacesOfAsync(requests.Select(r => r.Id.Value), ct)).Values, ct);
         var locked = new List<Node>();
         foreach (var (id, mode) in ordered)
         {
@@ -387,6 +416,47 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         var deletedIds = await db.Database.SqlQuery<Guid>($"DELETE FROM storage.nodes WHERE \"Id\" = ANY({batchIds}) RETURNING \"Id\" AS \"Value\"").ToListAsync(ct);
         var rootDeleted = deletedIds.Contains(root);
         return new PurgeResult(space, deletedIds.Count, rootDeleted, versions, deletedIds.Select(i => new NodeId(i)).ToList(), RootGone: rootDeleted);
+    }
+
+    /// <summary>
+    /// One batch of the deletion of a Space (storage.md 6.12, issue 0068). It takes the advisory lock of the Space (level 1 of 6.4) without the gate of
+    /// <see cref="GateSpacesAsync"/>: this is the only writer that may work on a Space that is being deleted. The rows of the batch (leaves first, never the
+    /// root of the Space) are locked <c>FOR UPDATE</c> in Id order; only those that still exist afterwards are deleted, and the Versions come out with
+    /// <c>DELETE ... RETURNING</c>, so a retention or trash purge that got there first is not counted twice (N5).
+    /// </summary>
+    public async Task<PurgeResult> PurgeSpaceBatchAsync(SpaceId space, NodeId rootNode, int batch, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(PurgeSpaceBatchAsync));
+        var root = rootNode.Value;
+        var key = $"storage:space:{space.Value:D}";
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+        await hook.AfterLockAsync(StorageLockPoints.Tree, space.Value.ToString("D"), ct);
+
+        var candidates = (await db.Database.SqlQuery<Guid>($"""
+            SELECT c."DescendantId" AS "Value" FROM storage.node_closure c WHERE c."AncestorId" = {root} AND c."DescendantId" <> {root}
+            ORDER BY c."Depth" DESC, c."DescendantId" LIMIT {batch}
+            """).ToListAsync(ct)).OrderBy(i => i.ToString("D"), StringComparer.Ordinal).ToArray();
+        var lockedIds = await db.Database.SqlQuery<Guid>($"""
+            SELECT n."Id" AS "Value" FROM storage.nodes n WHERE n."Id" = ANY({candidates}) ORDER BY n."Id" FOR UPDATE
+            """).ToListAsync(ct);
+        await hook.AfterLockAsync(StorageLockPoints.PurgeBatch, root.ToString("D"), ct);
+        var still = lockedIds.ToHashSet();
+        var batchIds = candidates.Where(still.Contains).ToArray();
+
+        IReadOnlyList<PurgedVersion> versions = [];
+        List<Guid> deletedIds = [];
+        if (batchIds.Length > 0)
+        {
+            versions = await DeleteVersionsOfAsync(batchIds, ct);
+            await db.Database.ExecuteSqlAsync($"""
+                DELETE FROM storage.node_closure WHERE "DescendantId" = ANY({batchIds}) OR "AncestorId" = ANY({batchIds})
+                """, ct);
+            deletedIds = await db.Database.SqlQuery<Guid>($"DELETE FROM storage.nodes WHERE \"Id\" = ANY({batchIds}) RETURNING \"Id\" AS \"Value\"").ToListAsync(ct);
+        }
+        var remaining = await db.Database.SqlQuery<Guid>($"""
+            SELECT c."DescendantId" AS "Value" FROM storage.node_closure c WHERE c."AncestorId" = {root} AND c."DescendantId" <> {root} LIMIT 1
+            """).ToListAsync(ct);
+        return new PurgeResult(space, deletedIds.Count, false, versions, deletedIds.Select(i => new NodeId(i)).ToList(), RootGone: remaining.Count == 0);
     }
 
     private static void EnsureTrashRoot(NodeRow row)

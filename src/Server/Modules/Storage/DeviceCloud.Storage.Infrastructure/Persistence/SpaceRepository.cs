@@ -120,6 +120,8 @@ internal sealed class SpaceRepository(StorageDbContext db) : ISpaceRepository
             await db.Database.ExecuteSqlAsync($"DELETE FROM storage.node_closure WHERE \"AncestorId\" = {root} OR \"DescendantId\" = {root}", ct);
             await db.Database.ExecuteSqlAsync($"DELETE FROM storage.nodes WHERE \"Id\" = {root}", ct);
             await db.Database.ExecuteSqlAsync($"DELETE FROM storage.spaces WHERE \"Id\" = {space}", ct);
+            // The counter of the Space goes with it (level 4 of 6.4: after the rows it counts).
+            await db.Database.ExecuteSqlAsync($"DELETE FROM storage.usage_counters WHERE \"ScopeType\" = 'Space' AND \"ScopeId\" = {space}", ct);
         }, ct);
         db.ChangeTracker.Clear();
     }

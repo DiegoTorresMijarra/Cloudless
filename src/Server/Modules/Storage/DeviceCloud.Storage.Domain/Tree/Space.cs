@@ -146,6 +146,18 @@ public sealed class Space
         UpdatedAt = now;
     }
 
+    /// <summary>
+    /// Starts the deletion of the Space (storage.md 6.12): from now on it rejects every operation but the query (<c>space_deleting</c>) and does not appear
+    /// in listings. It is final: only the background purge ends it, by removing the Space. A Space that is already being deleted is refused.
+    /// </summary>
+    public void BeginDeletion(DateTimeOffset now)
+    {
+        if (State == SpaceState.Deleting)
+            throw new StorageDomainException(StorageErrorCodes.SpaceDeleting, "The Space is being deleted.");
+        State = SpaceState.Deleting;
+        UpdatedAt = now;
+    }
+
     /// <summary>Creates a Space together with its root Node (a <c>Folder</c> without parent, named like the Space).</summary>
     public static (Space Space, Node Root) Create(SpaceId id, NodeId rootNodeId, NodeName name, SpaceKind kind, UserId ownerUserId,
         UserId? createdByUserId, long? quotaBytes, int trashDays, DateTimeOffset now, VersioningPolicy? versioning = null)

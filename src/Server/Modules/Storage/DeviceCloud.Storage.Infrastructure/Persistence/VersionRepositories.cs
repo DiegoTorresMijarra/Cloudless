@@ -76,7 +76,7 @@ internal sealed class FileVersionRepository(StorageDbContext db) : IFileVersionR
                     SELECT ov.* FROM storage.node_closure c
                     JOIN storage.node_versioning_overrides ov ON ov."NodeId" = c."AncestorId"
                     WHERE c."DescendantId" = n."Id" ORDER BY c."Depth" LIMIT 1) o ON TRUE
-                WHERE n."Kind" = 'File' AND n."State" = 'Active' AND ({after}::uuid IS NULL OR n."Id" > {after}::uuid)),
+                WHERE n."Kind" = 'File' AND n."State" = 'Active' AND s."State" = 'Active' AND ({after}::uuid IS NULL OR n."Id" > {after}::uuid)),
             ranked AS (
                 SELECT v."NodeId", v."Id", v."SupersededAt", v."IsCurrent", f.enabled, f.max_versions, f.max_age_days,
                        ROW_NUMBER() OVER (PARTITION BY v."NodeId" ORDER BY v."SourceMTime" DESC, v."UploadedAt" DESC, v."Id" DESC) AS rn

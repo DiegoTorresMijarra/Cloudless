@@ -130,6 +130,8 @@ public sealed class PurgeTrash(
     {
         var space = await spaces.GetAsync(spaceId, ct) ?? throw new NodeException(SpaceErrorCodes.SpaceNotFound);
         await RequireAsync(principal, NodeActions.Admin, space.RootNodeId.Value, sourceAddress, ct);
+        if (space.State == SpaceState.Deleting)
+            throw new StorageDomainException(StorageErrorCodes.SpaceDeleting, "The Space is being deleted.");
         if (!confirm)
             throw new NodeException(NodeErrorCodes.ConfirmationRequired, "Emptying the trash is irreversible: confirm it.");
 
@@ -230,6 +232,10 @@ public sealed class PurgeTrash(
                     catch (StorageDomainException e) when (e.Code == StorageErrorCodes.NotInTrash)
                     {
                         // restored since it was listed
+                    }
+                    catch (StorageDomainException e) when (e.Code == StorageErrorCodes.SpaceDeleting)
+                    {
+                        // its Space is being deleted: the deletion takes the trash with it
                     }
                     catch (Exception e) when (e is not OperationCanceledException)
                     {

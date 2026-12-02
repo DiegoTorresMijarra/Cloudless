@@ -61,6 +61,10 @@ public sealed class RunRetention(
                     var fileIds = page.Select(c => c.FileId).Distinct().ToList();
                     outcome = await unitOfWork.ExecuteAsync(token => PurgeBatchAsync(fileIds, time.GetUtcNow(), token), ct);
                 }
+                catch (StorageDomainException e) when (e.Code == StorageErrorCodes.SpaceDeleting)
+                {
+                    continue; // a Space being deleted takes its Versions with it (issue 0068): nothing to retain there
+                }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
                     // One batch that fails (a deadlock after the retries, a connection that dropped) leaves the others to run; the next pass retries it.

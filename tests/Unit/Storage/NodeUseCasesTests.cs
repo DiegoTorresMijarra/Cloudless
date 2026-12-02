@@ -16,6 +16,7 @@ internal sealed class FakeNodeRepository : INodeRepository
 {
     public Dictionary<NodeId, Node> Nodes { get; } = [];
     public int Inserts { get; private set; }
+    public ChildrenQuery? LastQuery { get; private set; }
 
     public Task<Node?> GetAsync(NodeId id, CancellationToken ct) => Task.FromResult(Nodes.GetValueOrDefault(id));
 
@@ -24,6 +25,7 @@ internal sealed class FakeNodeRepository : INodeRepository
 
     public Task<Page<NodeListItem>> ListChildrenAsync(NodeId parentId, ChildrenQuery query, CancellationToken ct)
     {
+        LastQuery = query;
         var all = Nodes.Values.Where(n => n.ParentId == parentId && n.State == NodeState.Active)
             .Where(n => query.Cursor is null || string.CompareOrdinal(n.Name.NormalizedName, query.Cursor) > 0)
             .OrderBy(n => n.Name.NormalizedName, StringComparer.Ordinal).Take(query.PageSize + 1).ToList();
@@ -206,5 +208,42 @@ public class NodeUseCasesTests
         Assert.Equal(5, (await _sut.ListChildrenAsync(principal, _root.Id.Value, 100000, null, null, default)).Items.Count);
         Assert.Equal("invalid_limit", (await Fails(() => _sut.ListChildrenAsync(principal, _root.Id.Value, 0, null, null, default))).Code);
         Assert.Equal("invalid_cursor", (await Fails(() => _sut.ListChildrenAsync(principal, _root.Id.Value, null, "%%", null, default))).Code);
+    }
+
+    [Fact]
+    public async Task A_limit_above_ListPageMaxSize_is_capped_to_it_and_no_limit_means_the_maximum()
+    {
+        var principal = Principal(_lucia);
+        var max = new FixedStorageSettings().Current.ListPageMaxSize;
+
+        await _sut.ListChildrenAsync(principal, _root.Id.Value, 100000, null, null, default);
+        Assert.Equal(max, _nodes.LastQuery!.PageSize);
+        await _sut.ListChildrenAsync(principal, _root.Id.Value, null, null, null, default);
+        Assert.Equal(max, _nodes.LastQuery!.PageSize);
+        await _sut.ListChildrenAsync(principal, _root.Id.Value, 7, null, null, default);
+        Assert.Equal(7, _nodes.LastQuery!.PageSize);
+    }
+
+    [Theory]
+    [InlineData("AA")] // decodes to U+0000
+    [InlineData("Cg")] // U+000A
+    [InlineData("fw")] // U+007F
+    [InlineData("YWJj")] // "abc": lower case is not the normalized form
+    [InlineData("w6k")] // lower case "é"
+    public async Task A_cursor_that_is_not_a_normalized_name_is_invalid_cursor(string cursor)
+    {
+        var failure = await Fails(() => _sut.ListChildrenAsync(Principal(_lucia), _root.Id.Value, null, cursor, null, default));
+
+        Assert.Equal("invalid_cursor", failure.Code);
+    }
+
+    [Fact]
+    public async Task A_cursor_longer_than_255_characters_is_invalid_cursor()
+    {
+        var cursor = Convert.ToBase64String(new string('A', 256).Select(c => (byte)c).ToArray()).TrimEnd('=');
+
+        var failure = await Fails(() => _sut.ListChildrenAsync(Principal(_lucia), _root.Id.Value, null, cursor, null, default));
+
+        Assert.Equal("invalid_cursor", failure.Code);
     }
 }

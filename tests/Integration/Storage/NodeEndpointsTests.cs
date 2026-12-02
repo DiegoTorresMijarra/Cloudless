@@ -164,10 +164,12 @@ public sealed class NodeEndpointsTests(IdentityDatabaseFixture fixture) : IClass
 
         var capped = await SendAsync(host, HttpMethod.Get, $"/api/nodes/{root}/children?limit=100000", null, bearer);
         var badCursor = await SendAsync(host, HttpMethod.Get, $"/api/nodes/{root}/children?cursor=%25%25", null, bearer);
+        var nulCursor = await SendAsync(host, HttpMethod.Get, $"/api/nodes/{root}/children?cursor=AA", null, bearer); // decodes to U+0000
         var badLimit = await SendAsync(host, HttpMethod.Get, $"/api/nodes/{root}/children?limit=0", null, bearer);
 
         Assert.Equal(HttpStatusCode.OK, capped.StatusCode);
         Assert.Equal(("invalid_cursor", HttpStatusCode.BadRequest), (await CodeAsync(badCursor), badCursor.StatusCode));
+        Assert.Equal(("invalid_cursor", HttpStatusCode.BadRequest), (await CodeAsync(nulCursor), nulCursor.StatusCode));
         Assert.Equal(("invalid_limit", HttpStatusCode.BadRequest), (await CodeAsync(badLimit), badLimit.StatusCode));
     }
 

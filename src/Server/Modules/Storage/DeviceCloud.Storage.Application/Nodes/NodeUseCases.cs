@@ -149,20 +149,27 @@ public sealed class NodeUseCases(
     /// <summary>The cursor is the opaque form (base64url) of the normalized name of the last item; names are unique among active siblings, so it is a total order.</summary>
     private static string EncodeCursor(string normalizedName) => Convert.ToBase64String(Encoding.UTF8.GetBytes(normalizedName)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
 
+    private const int MaxCursorLength = 255;
+
     private static string? DecodeCursor(string? cursor)
     {
         if (string.IsNullOrEmpty(cursor))
             return null;
+        string decoded;
         try
         {
             var s = cursor.Replace('-', '+').Replace('_', '/');
             s = s.PadRight(s.Length + (4 - s.Length % 4) % 4, '=');
-            return new UTF8Encoding(false, true).GetString(Convert.FromBase64String(s));
+            decoded = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(s));
         }
         catch (Exception e) when (e is FormatException or ArgumentException)
         {
             throw new NodeException(NodeErrorCodes.InvalidCursor, "The cursor is not valid.");
         }
+        // A cursor we issued is the normalized name of a Node: anything else (control characters, too long, not normalized) is not ours.
+        if (decoded.Length > MaxCursorLength || decoded.Any(c => c <= '\u001F' || c == '\u007F') || decoded != NodeName.Normalize(decoded))
+            throw new NodeException(NodeErrorCodes.InvalidCursor, "The cursor is not valid.");
+        return decoded;
     }
 
     internal static async Task<T> TranslateAsync<T>(Func<Task<T>> action)

@@ -23,6 +23,7 @@ public sealed class ThumbnailOptions
     public int TimeoutSeconds { get; set; } = new ThumbnailSettings().TimeoutSeconds;
     public int MaxAttempts { get; set; } = new ThumbnailSettings().MaxAttempts;
     public int Concurrency { get; set; } = new ThumbnailSettings().Concurrency;
+    public bool HeicEnabled { get; set; } = new ThumbnailSettings().HeicEnabled;
 }
 
 public sealed class MaintenanceOptions
@@ -94,6 +95,7 @@ public sealed class StorageOptions
             TimeoutSeconds = Thumbnails.TimeoutSeconds,
             MaxAttempts = Thumbnails.MaxAttempts,
             Concurrency = Thumbnails.Concurrency,
+            HeicEnabled = Thumbnails.HeicEnabled,
         },
         Maintenance = new()
         {

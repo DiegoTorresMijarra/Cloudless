@@ -24,6 +24,7 @@ public static class NodeErrorCodes
     public const string VersionNotFound = "version_not_found";
     public const string RangeNotSatisfiable = "range_not_satisfiable";
     public const string BlobMissing = "blob_missing";
+    public const string ThumbnailNotAvailable = "thumbnail_not_available";
 }
 
 public class NodeException(string code, string? message = null) : Exception(message ?? code)

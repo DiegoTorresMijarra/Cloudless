@@ -24,7 +24,18 @@ public sealed class BlobIndexQueryPlanTests(StorageDatabaseFixture fixture) : IC
         ["update one row (reference, mark, confirm)", "UPDATE storage.blobs SET \"OrphanedAt\" = NULL WHERE \"Hash\" = @h::char(64)", true],
         ["delete one row (CompleteDeleteAsync)", "DELETE FROM storage.blobs WHERE \"Hash\" = @h::char(64) AND \"State\" = 'Deleting'", false],
         ["stray row lock (TryClaimStrayAsync)", "SELECT \"FirstSeenAt\" FROM storage.stray_objects WHERE \"Hash\" = @h::char(64) FOR UPDATE", true],
-        ["count references of one hash", "SELECT count(*) FROM storage.file_versions WHERE \"BlobHash\" = ANY(@hs::char(64)[]) GROUP BY \"BlobHash\"", true],
+        ["count references of one hash (versions)", "SELECT count(*) FROM storage.file_versions WHERE \"BlobHash\" = ANY(@hs::char(64)[]) GROUP BY \"BlobHash\"", true],
+        // Issue 0066: the statements of the thumbnails. The count of a WebP by ThumbBlobHash is the second branch of CountByHashAsync.
+        ["count references of one hash (thumbnails)", "SELECT \"ThumbBlobHash\" AS h, COUNT(*) AS c FROM storage.thumbnails WHERE \"ThumbBlobHash\" = ANY(@hs::char(64)[]) GROUP BY \"ThumbBlobHash\"", true],
+        ["delete the thumbnails of an origin", "DELETE FROM storage.thumbnails WHERE \"BlobHash\" = @h::char(64)", true],
+        ["delete the thumbnails of a Deleting origin (CompleteDeleteAsync)", "DELETE FROM storage.thumbnails WHERE \"BlobHash\" IN (SELECT \"Hash\" FROM storage.blobs WHERE \"Hash\" = @h::char(64) AND \"State\" = 'Deleting')", false],
+        ["delete the task of an origin", "DELETE FROM storage.thumbnail_tasks WHERE \"BlobHash\" = @h::char(64)", true],
+        ["enqueue (EnqueueAsync)", "INSERT INTO storage.thumbnail_tasks (\"BlobHash\", \"Status\", \"Attempts\", \"CreatedAt\", \"UpdatedAt\") SELECT b.\"Hash\", 'Pending', 0, now(), now() FROM storage.blobs b WHERE b.\"Hash\" = @h::char(64) AND b.\"State\" = 'Present' ON CONFLICT (\"BlobHash\") DO NOTHING", true],
+        // The next three also filter on Status: on the empty table of this test the planner may pick IX_thumbnail_tasks_Status_NextAttemptAt (still an index, never a scan) instead of the primary key on the hash, so the hash is not required in an Index Cond.
+        ["complete the task (CompleteAsync)", "UPDATE storage.thumbnail_tasks SET \"Status\" = 'Ready', \"LeasedUntil\" = NULL WHERE \"BlobHash\" = @h::char(64) AND \"Status\" = 'Processing' AND \"LeasedUntil\" = now()", false],
+        ["release the task (ReleaseAsync)", "UPDATE storage.thumbnail_tasks SET \"Status\" = 'Pending', \"Attempts\" = \"Attempts\" - 1 WHERE \"BlobHash\" = @h::char(64) AND \"Status\" = 'Processing' AND \"LeasedUntil\" = now()", false],
+        ["discard the task (DiscardAsync)", "DELETE FROM storage.thumbnail_tasks WHERE \"BlobHash\" = @h::char(64) AND \"Status\" = 'Processing' AND \"LeasedUntil\" = now()", false],
+        ["read one thumbnail (GetAsync)", "SELECT * FROM storage.thumbnails WHERE \"BlobHash\" = @h::char(64) AND \"Size\" = 'M'", true],
     ];
 
     [Theory]
@@ -58,7 +69,7 @@ public sealed class BlobIndexQueryPlanTests(StorageDatabaseFixture fixture) : IC
             if (node.TryGetProperty("Index Cond", out var cond))
                 conditions.Add(cond.GetString()!);
             if (node.TryGetProperty("Node Type", out var type) && type.GetString() == "Seq Scan"
-                && node.TryGetProperty("Relation Name", out var rel) && rel.GetString() is "blobs" or "stray_objects" or "file_versions")
+                && node.TryGetProperty("Relation Name", out var rel) && rel.GetString() is "blobs" or "stray_objects" or "file_versions" or "thumbnails" or "thumbnail_tasks")
                 found = true;
             if (node.TryGetProperty("Plans", out var children))
                 foreach (var child in children.EnumerateArray())

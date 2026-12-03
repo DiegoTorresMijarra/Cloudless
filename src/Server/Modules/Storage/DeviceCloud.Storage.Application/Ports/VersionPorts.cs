@@ -133,7 +133,7 @@ public interface IBlobIndex
     /// <summary><c>RefCount--</c> (never below zero).</summary>
     Task RemoveReferenceAsync(BlobHash hash, CancellationToken ct);
 
-    /// <summary>The references recalculated from the Versions (<c>FileVersion.BlobHash</c>); thumbnails will add theirs in 0066. Never trusts <c>RefCount</c>.</summary>
+    /// <summary>The references recalculated from the Versions (<c>FileVersion.BlobHash</c>) plus the thumbnails that use the Blob as their WebP (<c>Thumbnail.ThumbBlobHash</c>, issue 0066). Never trusts <c>RefCount</c>.</summary>
     Task<long> CountReferencesAsync(BlobHash hash, CancellationToken ct);
 
     /// <summary>

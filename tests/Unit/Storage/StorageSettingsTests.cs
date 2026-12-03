@@ -33,6 +33,7 @@ public class StorageSettingsTests
         Assert.Equal(60, s.Thumbnails.TimeoutSeconds);
         Assert.Equal(3, s.Thumbnails.MaxAttempts);
         Assert.Equal(1, s.Thumbnails.Concurrency);
+        Assert.True(s.Thumbnails.HeicEnabled);
         Assert.Equal(TimeSpan.FromHours(24), s.Maintenance.RunRetentionInterval);
         Assert.Equal(TimeSpan.FromDays(7), s.Maintenance.RecomputeUsageInterval);
         Assert.Equal(TimeSpan.FromMinutes(5), s.Maintenance.ProcessSpaceDeletionInterval);

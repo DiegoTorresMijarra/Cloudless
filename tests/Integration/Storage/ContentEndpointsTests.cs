@@ -8,6 +8,7 @@ using DeviceCloud.Identity.Domain;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Integration.Tests.Identity;
 using DeviceCloud.Storage.Application;
+using DeviceCloud.Storage.Application.Nodes;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
@@ -159,6 +160,23 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
         Assert.Equal("bytes", Assert.Single(response.Headers.AcceptRanges));
         Assert.Equal("attachment", response.Content.Headers.ContentDisposition!.DispositionType);
         Assert.Equal("a.jpg", response.Content.Headers.ContentDisposition.FileName);
+    }
+
+    [Fact]
+    public async Task The_thumbnail_endpoint_rejects_an_unknown_size_and_answers_404_with_the_status_while_there_is_none()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var node = await CommitAsync(host, lucia, "doc.pdf", Bytes(100, 7), T09);
+
+        var invalid = await GetAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=xl");
+        var none = await GetAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=s");
+
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+        var body = await JsonAsync(none);
+        Assert.Equal("thumbnail_not_available", body.GetProperty("code").GetString());
+        Assert.Contains(body.GetProperty("status").GetString(), new[] { "pending", "unsupported" });
     }
 
     [Fact]
@@ -551,5 +569,175 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
         }
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => ValueTask.FromResult(Read(buffer.Span));
+    }
+
+    // ---- Issue 0066: GET /api/nodes/{id}/thumbnail ----
+
+    private static byte[] SampleJpeg(SkiaSharp.SKColor? color = null)
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(800, 600);
+        bitmap.Erase(color ?? SkiaSharp.SKColors.SteelBlue);
+        using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 85);
+        return data.ToArray();
+    }
+
+    /// <summary>Runs the thumbnail worker by hand until it has nothing left (the hosted one may race with it; the claim keeps them apart).</summary>
+    private static async Task DrainThumbnailsAsync(OidcTestHost host)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var process = scope.ServiceProvider.GetRequiredService<ProcessThumbnails>();
+        for (var i = 0; i < 20 && await process.RunOnceAsync(CancellationToken.None) != ThumbnailRunOutcome.Idle; i++)
+        {
+        }
+    }
+
+    /// <summary>Commits a JPEG and generates its thumbnails; returns the Node and the hash of the M WebP.</summary>
+    private static async Task<(Guid Node, string Webp)> NodeWithThumbnailAsync(OidcTestHost host, Lucia lucia)
+    {
+        var content = SampleJpeg();
+        var node = await CommitAsync(host, lucia, "photo.jpg", content, T09);
+        await DrainThumbnailsAsync(host);
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var thumbnail = await scope.ServiceProvider.GetRequiredService<IThumbnailRepository>().GetAsync(new BlobHash(Convert.ToHexStringLower(SHA256.HashData(content))), ThumbnailSize.M, default);
+        return (node, Assert.IsType<Thumbnail>(thumbnail).ThumbBlob.Value);
+    }
+
+    private static async Task<HttpResponseMessage> GetThumbnailAsync(OidcTestHost host, string bearer, string path, string? ifNoneMatch = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Authorization = new("Bearer", bearer);
+        if (ifNoneMatch is not null)
+            request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+        return await host.SecureClient().SendAsync(request);
+    }
+
+    [Fact]
+    public async Task The_thumbnail_is_a_200_webp_with_ETag_nosniff_and_private_no_cache_and_a_matching_ETag_is_304_with_the_same_headers()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var (node, webp) = await NodeWithThumbnailAsync(host, lucia);
+        var etag = $"\"{webp}\"";
+
+        var ok = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m");
+        var exact = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", etag);
+        var inList = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", $"\"other\", {etag}");
+        var weak = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", $"W/{etag}");
+        var star = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", "*");
+        var different = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", "\"other\"");
+
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal("image/webp", ok.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(etag, ok.Headers.ETag!.Tag);
+        Assert.Equal("nosniff", Assert.Single(ok.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("no-cache, private", string.Join(", ", ok.Headers.CacheControl!.ToString().Split(", ").Order()));
+        var body = await ok.Content.ReadAsByteArrayAsync();
+        Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(body, 0, 4));
+        Assert.Equal("WEBP", System.Text.Encoding.ASCII.GetString(body, 8, 4));
+        Assert.Equal(webp, Convert.ToHexStringLower(SHA256.HashData(body)));
+        foreach (var notModified in new[] { exact, inList, weak, star })
+        {
+            Assert.Equal(HttpStatusCode.NotModified, notModified.StatusCode);
+            Assert.Equal(etag, notModified.Headers.ETag!.Tag);
+            Assert.Equal("no-cache, private", string.Join(", ", notModified.Headers.CacheControl!.ToString().Split(", ").Order()));
+        }
+        Assert.Equal(HttpStatusCode.OK, different.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_304_does_not_open_the_object_in_the_engine_but_a_200_answers_500_blob_missing_when_the_WebP_is_gone()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var (node, webp) = await NodeWithThumbnailAsync(host, lucia);
+        await host.Factory.Services.GetRequiredService<IBlobStore>().DeleteAsync(new BlobHash(webp), default);
+
+        var cached = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", $"\"{webp}\"");
+        var missing = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m");
+
+        Assert.Equal(HttpStatusCode.NotModified, cached.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, missing.StatusCode);
+        var body = await missing.Content.ReadAsStringAsync();
+        Assert.Equal("blob_missing", JsonDocument.Parse(body).RootElement.GetProperty("code").GetString());
+        Assert.DoesNotContain(webp, body);
+    }
+
+    [Fact]
+    public async Task A_Token_without_read_gets_403_and_a_previous_Version_needs_history_for_its_thumbnail()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var node = await CommitAsync(host, lucia, "photo.jpg", SampleJpeg(), T09);
+        await CommitAsync(host, lucia, "photo.jpg", SampleJpeg(SkiaSharp.SKColors.Orange), T10);
+        await DrainThumbnailsAsync(host);
+        var (current, previous) = await VersionsOfAsync(host, node);
+        var readOnly = await TokenAsync(host, lucia, "read");
+        var historian = await TokenAsync(host, lucia, "history");
+
+        var withoutRead = await GetThumbnailAsync(host, historian, $"/api/nodes/{node}/thumbnail");
+        var olderWithoutHistory = await GetThumbnailAsync(host, readOnly, $"/api/nodes/{node}/thumbnail?versionId={previous}");
+        var currentById = await GetThumbnailAsync(host, readOnly, $"/api/nodes/{node}/thumbnail?versionId={current}");
+        var olderWithHistory = await GetThumbnailAsync(host, historian, $"/api/nodes/{node}/thumbnail?versionId={previous}");
+
+        Assert.Equal(HttpStatusCode.Forbidden, withoutRead.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, olderWithoutHistory.StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(olderWithoutHistory));
+        Assert.Equal(HttpStatusCode.OK, currentById.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, olderWithHistory.StatusCode);
+    }
+
+    /// <summary>
+    /// The real iPhone photos of issue 0066 (the development environment cannot encode HEIC, so there is no sample to commit). It does nothing unless
+    /// <c>HEIC_SAMPLES_DIR</c> names a directory with .heic or .heif files; see docs/modules/storage.md 18.1.
+    /// </summary>
+    [HeicSamplesFact]
+    public async Task Real_HEIC_photos_get_both_thumbnails_through_the_real_Host_and_are_written_for_a_visual_check()
+    {
+        var samples = Environment.GetEnvironmentVariable("HEIC_SAMPLES_DIR")!;
+        var output = Environment.GetEnvironmentVariable("HEIC_OUT_DIR") is { Length: > 0 } o ? o : Path.Combine(samples, "out");
+        Directory.CreateDirectory(output);
+        var files = Directory.EnumerateFiles(samples).Where(f => f.EndsWith(".heic", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".heif", StringComparison.OrdinalIgnoreCase)).Order().ToList();
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var problems = new List<string>();
+
+        foreach (var file in files)
+        {
+            var content = await File.ReadAllBytesAsync(file);
+            var name = Path.GetFileName(file);
+            var node = await CommitAsync(host, lucia, name, content, T09);
+            await DrainThumbnailsAsync(host);
+            await using var scope = host.Factory.Services.CreateAsyncScope();
+            var task = await scope.ServiceProvider.GetRequiredService<IThumbnailRepository>().GetTaskAsync(new BlobHash(Convert.ToHexStringLower(SHA256.HashData(content))), default);
+            foreach (var size in new[] { "m", "s" })
+            {
+                var response = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size={size}");
+                if (response.StatusCode != HttpStatusCode.OK)
+                {
+                    problems.Add($"{name} size={size}: HTTP {(int)response.StatusCode}; task status={task?.Status}, attempts={task?.Attempts}, lastError={task?.LastError}");
+                    continue;
+                }
+                var webp = await response.Content.ReadAsByteArrayAsync();
+                await File.WriteAllBytesAsync(Path.Combine(output, $"{Path.GetFileNameWithoutExtension(name)}.{size}.webp"), webp);
+                using var decoded = SkiaSharp.SKBitmap.Decode(webp);
+                var expected = size == "m" ? 1024 : 256;
+                // A photo smaller than the side is not enlarged, so the side is a ceiling; a camera photo reaches it.
+                if (decoded is null || Math.Max(decoded.Width, decoded.Height) is var longest && (longest > expected || longest < expected / 2))
+                    problems.Add($"{name} size={size}: expected the longest side to be about {expected}, got {decoded?.Width}x{decoded?.Height}");
+            }
+        }
+
+        Assert.True(problems.Count == 0, "Problems with the HEIC photos:\n" + string.Join("\n", problems));
+    }
+}
+
+/// <summary>xunit 2 has no dynamic skip: skipped, with the reason, unless <c>HEIC_SAMPLES_DIR</c> names a directory with real HEIC photos.</summary>
+public sealed class HeicSamplesFactAttribute : FactAttribute
+{
+    public HeicSamplesFactAttribute()
+    {
+        var dir = Environment.GetEnvironmentVariable("HEIC_SAMPLES_DIR");
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+            Skip = "Set HEIC_SAMPLES_DIR to a directory with .heic photos to try the real decoder (docs/modules/storage.md 18.1).";
     }
 }

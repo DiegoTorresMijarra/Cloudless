@@ -34,6 +34,8 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     internal DbSet<UsageCounterRow> UsageCounters => Set<UsageCounterRow>();
     internal DbSet<MaintenanceRunRow> MaintenanceRuns => Set<MaintenanceRunRow>();
     internal DbSet<StrayObjectRow> StrayObjects => Set<StrayObjectRow>();
+    internal DbSet<ThumbnailTaskRow> ThumbnailTasks => Set<ThumbnailTaskRow>();
+    internal DbSet<ThumbnailRow> Thumbnails => Set<ThumbnailRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -153,6 +155,32 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             b.HasKey(x => x.Hash);
             b.Property(x => x.Hash).HasMaxLength(64).IsFixedLength();
             b.HasIndex(x => x.FirstSeenAt);
+        });
+
+        modelBuilder.Entity<ThumbnailTaskRow>(b =>
+        {
+            b.ToTable("thumbnail_tasks");
+            b.HasKey(t => t.BlobHash);
+            b.Property(t => t.BlobHash).HasMaxLength(64).IsFixedLength();
+            b.Property(t => t.Status).HasConversion<string>().HasMaxLength(16);
+            b.Property(t => t.LastError).HasMaxLength(500);
+            // The origin Blob is deleted only by the garbage collector, which deletes the task first (issue 0066).
+            b.HasOne<BlobRow>().WithMany().HasForeignKey(t => t.BlobHash).OnDelete(DeleteBehavior.Restrict);
+            // The worker looks for the next due task: Pending by NextAttemptAt, Processing by an expired lease.
+            b.HasIndex(t => new { t.Status, t.NextAttemptAt });
+        });
+
+        modelBuilder.Entity<ThumbnailRow>(b =>
+        {
+            b.ToTable("thumbnails");
+            b.HasKey(t => new { t.BlobHash, t.Size });
+            b.Property(t => t.BlobHash).HasMaxLength(64).IsFixedLength();
+            b.Property(t => t.ThumbBlobHash).HasMaxLength(64).IsFixedLength();
+            b.Property(t => t.Size).HasConversion<string>().HasMaxLength(1);
+            b.HasOne<BlobRow>().WithMany().HasForeignKey(t => t.BlobHash).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<BlobRow>().WithMany().HasForeignKey(t => t.ThumbBlobHash).OnDelete(DeleteBehavior.Restrict);
+            // The reference count of the garbage collector counts these rows by ThumbBlobHash.
+            b.HasIndex(t => t.ThumbBlobHash);
         });
 
         modelBuilder.Entity<MaintenanceRunRow>(b =>

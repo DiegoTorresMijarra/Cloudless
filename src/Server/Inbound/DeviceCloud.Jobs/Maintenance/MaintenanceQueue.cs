@@ -93,6 +93,7 @@ public static class StorageJobsExtensions
         services.AddHostedService<UsageRecomputeJobService>();
         services.AddHostedService<ReconcileJobService>();
         services.AddHostedService<SpaceDeletionJobService>();
+        services.AddHostedService<ThumbnailWorkerService>();
         return services;
     }
 }

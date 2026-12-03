@@ -414,6 +414,77 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                     b.ToTable("stray_objects", "storage");
                 });
 
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.ThumbnailRow", b =>
+                {
+                    b.Property<string>("BlobHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
+                    b.Property<string>("Size")
+                        .HasMaxLength(1)
+                        .HasColumnType("character varying(1)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ThumbBlobHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
+                    b.Property<int>("Width")
+                        .HasColumnType("integer");
+
+                    b.HasKey("BlobHash", "Size");
+
+                    b.HasIndex("ThumbBlobHash");
+
+                    b.ToTable("thumbnails", "storage");
+                });
+
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.ThumbnailTaskRow", b =>
+                {
+                    b.Property<string>("BlobHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("LeasedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("BlobHash");
+
+                    b.HasIndex("Status", "NextAttemptAt");
+
+                    b.ToTable("thumbnail_tasks", "storage");
+                });
+
             modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.UsageCounterRow", b =>
                 {
                     b.Property<string>("ScopeType")
@@ -504,6 +575,30 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                     b.HasOne("DeviceCloud.Storage.Infrastructure.Persistence.NodeRow", null)
                         .WithMany()
                         .HasForeignKey("NodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.ThumbnailRow", b =>
+                {
+                    b.HasOne("DeviceCloud.Storage.Infrastructure.Persistence.BlobRow", null)
+                        .WithMany()
+                        .HasForeignKey("BlobHash")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DeviceCloud.Storage.Infrastructure.Persistence.BlobRow", null)
+                        .WithMany()
+                        .HasForeignKey("ThumbBlobHash")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.ThumbnailTaskRow", b =>
+                {
+                    b.HasOne("DeviceCloud.Storage.Infrastructure.Persistence.BlobRow", null)
+                        .WithMany()
+                        .HasForeignKey("BlobHash")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

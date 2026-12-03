@@ -362,15 +362,30 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
     }
 
     /// <summary>
-    /// The only place that counts the references of Blobs (mark and sweep both come here). Today a reference is a <c>FileVersion</c>; issue 0066 adds
-    /// <c>Thumbnail.ThumbBlobHash</c> to this query, and the holds of <c>IBlobHoldProvider</c> are added by the caller.
+    /// The only place that counts the references of Blobs (mark and sweep both come here). A reference is a <c>FileVersion</c> or a
+    /// <c>Thumbnail.ThumbBlobHash</c> (issue 0066: a WebP in use is never collected); the holds of <c>IBlobHoldProvider</c> are added by the caller.
     /// </summary>
     private async Task<Dictionary<string, long>> CountByHashAsync(string[] hashes, CancellationToken ct)
     {
         var counts = await RawSql.QueryAsync(db, """
-            SELECT "BlobHash", COUNT(*) FROM storage.file_versions WHERE "BlobHash" = ANY(@hashes::char(64)[]) GROUP BY "BlobHash"
+            SELECT h, SUM(c)::bigint FROM (
+                SELECT "BlobHash" AS h, COUNT(*) AS c FROM storage.file_versions WHERE "BlobHash" = ANY(@hashes::char(64)[]) GROUP BY "BlobHash"
+                UNION ALL
+                SELECT "ThumbBlobHash" AS h, COUNT(*) AS c FROM storage.thumbnails WHERE "ThumbBlobHash" = ANY(@hashes::char(64)[]) GROUP BY "ThumbBlobHash"
+            ) refs GROUP BY h
             """, r => (Hash: r.GetString(0), Count: r.GetInt64(1)), ct, ("@hashes", hashes));
         return counts.ToDictionary(c => c.Hash, c => c.Count);
+    }
+
+    /// <summary>
+    /// The thumbnails and the task of a Blob that is going away (issue 0066). Called with the row of the Blob locked, before it is marked <c>Deleting</c> or
+    /// deleted, so no foreign key keeps the row and nobody sees a thumbnail of a Blob that is gone. The WebPs stay: they lose their reference here and the next
+    /// mark finds them unreferenced (their <c>RefCount</c> is corrected then, as any drift).
+    /// </summary>
+    private async Task DeleteThumbnailsOfAsync(string key, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync($"DELETE FROM storage.thumbnails WHERE \"BlobHash\" = {key}::char(64)", ct);
+        await db.Database.ExecuteSqlAsync($"DELETE FROM storage.thumbnail_tasks WHERE \"BlobHash\" = {key}::char(64)", ct);
     }
 
     /// <summary>The hashes of a query that returns them in order, read page by page (keyset on the hash) so that the caller may delete rows meanwhile.</summary>
@@ -430,6 +445,7 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
             return false;
 
         var when = now.ToUniversalTime();
+        await DeleteThumbnailsOfAsync(key, ct);
         await db.Database.ExecuteSqlAsync($"UPDATE storage.blobs SET \"State\" = 'Deleting', \"DeletingSince\" = {when} WHERE \"Hash\" = {key}::char(64)", ct);
         return true;
     }
@@ -449,6 +465,10 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
     public async Task CompleteDeleteAsync(BlobHash hash, CancellationToken ct)
     {
         var key = hash.Value;
+        // A registration that slipped past the sweep would keep the row through its foreign key and stall the collector for good: its thumbnails go too.
+        await db.Database.ExecuteSqlAsync($"DELETE FROM storage.thumbnails WHERE \"BlobHash\" IN (SELECT \"Hash\" FROM storage.blobs WHERE \"Hash\" = {key}::char(64) AND \"State\" = 'Deleting')", ct);
+        // A task queued after the sweep began (the insert waited for the lock) would keep the row through its foreign key: remove it first, only if the row is Deleting.
+        await db.Database.ExecuteSqlAsync($"DELETE FROM storage.thumbnail_tasks WHERE \"BlobHash\" IN (SELECT \"Hash\" FROM storage.blobs WHERE \"Hash\" = {key}::char(64) AND \"State\" = 'Deleting')", ct);
         // Only a Deleting row goes: a stale caller can never remove a row that was reserved again.
         await db.Database.ExecuteSqlAsync($"DELETE FROM storage.blobs WHERE \"Hash\" = {key}::char(64) AND \"State\" = 'Deleting'", ct);
     }

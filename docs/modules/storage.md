@@ -869,6 +869,8 @@ Constantes en `Storage.Contracts` (`StorageAuditActions`). Todas llevan principa
 | `storage.superadmin.access` | Lectura de un superadmin en un Espacio ajeno | Superadmin |
 | `storage.access.denied` | `403` en un caso de uso de Storage | Cualquiera |
 
+> **Cobertura (0071).** Tres tests la fijan. `StorageAuditCoverageTests` de Architecture comprueba por reflexión que cada constante de `StorageAuditActions` la escribe un caso de uso de `Storage.Application`, la afirma algún test y figura en esta tabla; lo documentado y no declarado solo se admite si es de otra épica (hoy `storage.quota.reservations_expired`, 0102). `StorageAuditCoverageTests` de Integración recorre las 19 rutas mutadoras de §9 y las fachadas `CommitVersionAsync` y `EnsureFolderPathAsync`, exige la entrada exacta con principal, `NodeId` y resultado, provoca el `403` de cada ruta (`storage.access.denied` con la acción intentada en `action` u `operation`), fija `storage.superadmin.access` y comprueba que ningún `Details` lleva contenido, rutas locales ni secretos. Un superadmin que muta en un Espacio ajeno deja además `storage.superadmin.access` (ADR-0007). Un `File` nuevo solo audita `storage.version.created` (con `fileCreated`), no `storage.node.created`: una entrada por Versión (Q43).
+
 ## 8. Ajustes
 
 Expuestos por `IStorageSettings`, leídos de configuración (sección `Storage`) y validados al arrancar (un valor fuera de rango impide arrancar el Host).

@@ -60,7 +60,7 @@ public sealed class CollectGarbageConcurrencyPropertyTests(StorageDatabaseFixtur
 
     private static readonly TimeSpan[] Jumps = [TimeSpan.FromMinutes(1), TimeSpan.FromHours(2), TimeSpan.FromDays(3), TimeSpan.FromDays(8)];
 
-    private sealed class ShiftingClock(DateTimeOffset start) : TimeProvider
+    internal sealed class ShiftingClock(DateTimeOffset start) : TimeProvider
     {
         private long _ticks = start.UtcTicks;
         public DateTimeOffset Now => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
@@ -69,7 +69,7 @@ public sealed class CollectGarbageConcurrencyPropertyTests(StorageDatabaseFixtur
     }
 
     /// <summary>The file-system engine plus a one-shot failure per hash, a hook before each deletion and the check that nothing referenced is deleted.</summary>
-    private sealed class ProbeStore(IBlobStore inner) : IBlobStore
+    internal sealed class ProbeStore(IBlobStore inner) : IBlobStore
     {
         public ConcurrentDictionary<string, byte> Failing { get; } = new();
         public Func<BlobHash, Task>? BeforeDelete { get; set; }
@@ -417,7 +417,7 @@ public sealed class CollectGarbageConcurrencyPropertyTests(StorageDatabaseFixtur
     public async Task The_garbage_collector_never_loses_data_and_eventually_collects_with_concurrent_uploads()
     {
         await using var rig = await CreateRigAsync();
-        await ScriptGen.SampleAsync(script => RunCaseAsync(rig, script), iter: PropertySettings.Cases(25), seed: PropertySettings.Seed, threads: 1,
+        await ScriptGen.SampleAsync(script => RunCaseAsync(rig, script), iter: PropertySettings.Cases(80), seed: PropertySettings.Seed, threads: 1,
             print: s => s.ToString(), writeLine: Console.WriteLine);
     }
 }

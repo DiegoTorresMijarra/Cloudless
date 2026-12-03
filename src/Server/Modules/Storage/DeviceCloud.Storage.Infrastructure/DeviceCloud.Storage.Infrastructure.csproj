@@ -13,6 +13,12 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <!-- Thumbnails (issue 0066, decisions of the user on spike S6): Skia decodes JPEG/PNG/WebP and encodes WebP, Magick.NET Q16 decodes HEIC. -->
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
+    <PackageReference Include="Magick.NET-Q16-AnyCPU" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Options and DependencyInjection come with the shared framework: no new NuGet package (issue 0043). -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>

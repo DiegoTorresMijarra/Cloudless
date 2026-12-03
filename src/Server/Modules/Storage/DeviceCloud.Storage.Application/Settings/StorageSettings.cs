@@ -21,6 +21,9 @@ public sealed record ThumbnailSettings
     public int TimeoutSeconds { get; init; } = 60;
     public int MaxAttempts { get; init; } = 3;
     public int Concurrency { get; init; } = 1;
+
+    /// <summary>HEIC through Magick.NET (decision of the user on spike 0065). Off: HEIC has no thumbnail (<c>Unsupported</c>) and never fails.</summary>
+    public bool HeicEnabled { get; init; } = true;
 }
 
 /// <summary>Intervals of the maintenance jobs (storage.md section 6.13).</summary>

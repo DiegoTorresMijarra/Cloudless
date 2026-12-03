@@ -10,15 +10,15 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: solo el superadmin en Sesión `Pwa` crea Destinos S3 (credenciales de la instancia) desde la PWA. Casos de uso en [replication.md §18.9](../../docs/modules/replication.md#189-casos-de-uso) y API en [§18.18](../../docs/modules/replication.md#1818-api-rest). La revisión del PR #23 dividió el issue original: la edición, la conexión, las credenciales, habilitar y Object Lock van en 0413.
+Decisión del usuario: solo el superadmin en Sesión `Pwa` crea Destinos S3 (credenciales de la instancia) desde la PWA. Casos de uso en [replication-s3.md §9](../../docs/modules/replication-s3.md#9-casos-de-uso) y API en [§18](../../docs/modules/replication-s3.md#18-api-rest). La revisión del PR #23 dividió el issue original: la edición, la conexión, las credenciales, habilitar y Object Lock van en 0413.
 
 ## Alcance
 - `ListTargetKinds` (descriptores por tipo, con `features.objectLockAvailable` y `LocalDisk` apuntando al asistente de E10), `TestReplicaConnection` (con `ProbesPerMinute`), `RegisterReplicaTarget` con `mode: new` (`attach` y `readonly` los hace 0425) y `GET /api/replication/targets`.
 - `TestReplicaConnection` con `targetId` **solo** usa las credenciales guardadas contra la conexión guardada; con otro endpoint, contenedor o prefijo exige una prueba `replica_key` (`403 reauthentication_required`), para que una Sesión robada no pueda mandar las credenciales a otro sitio (revisión del PR #23).
-- Alta: valida §18.4, exige un test de conexión correcto (incluidas las reglas de ciclo de vida, `lifecycle_expires_objects`), comprueba que el prefijo no tiene marcador (`remote_not_empty`), guarda los secretos, deja `PendingKit` y devuelve **el kit en la misma respuesta** (0405). Con Object Lock, exige que el test lo haya visto activo (`object_lock_not_supported`) y la función disponible (`object_lock_unavailable`).
+- Alta: valida §4, exige un test de conexión correcto (incluidas las reglas de ciclo de vida, `lifecycle_expires_objects`), comprueba que el prefijo no tiene marcador (`remote_not_empty`), guarda los secretos, deja `PendingKit` y devuelve **el kit en la misma respuesta** (0405). Con Object Lock, exige que el test lo haya visto activo (`object_lock_not_supported`) y la función disponible (`object_lock_unavailable`).
 - Al confirmar el kit (0405), escribe `replica.json` y `keycheck` en el proveedor con el adaptador; si falla, el Destino sigue `Active` con `ReconcileRequired` y se reintenta al abrir la primera sesión.
 - Credenciales enmascaradas en las respuestas (identificador de clave de acceso con los 4 últimos caracteres), nunca la clave secreta.
-- Ajustes de negocio de [§18.21](../../docs/modules/replication.md#1821-ajustes) (salvo la lista permitida, de 0402, y los de retención, de 0420) con `ISettingCatalogContribution`, copiados al crear.
+- Ajustes de negocio de [§21](../../docs/modules/replication-s3.md#21-ajustes) (salvo la lista permitida, de 0402, y los de retención, de 0420) con `ISettingCatalogContribution`, copiados al crear.
 - `MaxS3Targets` (10).
 - **Rutas REST de E10 solo para `LocalDisk`** (revisión del PR #23): `/api/exports/targets…` (listar, candidatos, alta, edición, baja, habilitar, adoptar, lanzar, verificar) filtran por tipo; con un Destino S3 → `404 target_not_found`. Las de Ejecuciones (`/api/exports/runs/{runId}`) admiten los dos tipos. Las tools y `configure_replication` las filtra 0434.
 - La acción `admin` sobre un Nodo no permite nada de esto ([Q131](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).

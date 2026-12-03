@@ -10,12 +10,12 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: los errores de la réplica van al panel de salud y a Notifications. Ver [replication.md §18.20](../../docs/modules/replication.md#1820-eventos-auditoría-avisos-y-panel-de-salud).
+Decisión del usuario: los errores de la réplica van al panel de salud y a Notifications. Ver [replication-s3.md §20](../../docs/modules/replication-s3.md#20-eventos-auditoría-avisos-y-panel-de-salud).
 
 ## Alcance
 - Eventos `ReplicaRunFinished`, `ReplicaOverdue`, `ReplicaCredentialsRejected`, `ReplicaBlobsReleased`, `ReplicaTargetDisabled` (`secrets_unreadable`, `remote_taken_over`), `ReplicaProviderBehind` y `ReplicaTargetRetired`, tras el commit.
 - `IReplicationQueries` amplía con `ListFailedReplicaRunsAsync`, `ListOverdueReplicaBindingsAsync`, `ListCredentialsRejectedTargetsAsync`, `ListDisabledReplicaTargetsAsync` y `ListProviderBehindTargetsAsync` (para la reconciliación de Notifications).
-- `GET /api/admin/health/replication` añade `replicas` con el formato de §18.20 (modo de acceso, Object Lock con su fin de retención, proveedor por detrás) y `gcHolds` (modo seguro del GC, de 0420), sin rutas ni nombres de ficheros; solo superadmin en Sesión `Pwa`.
+- `GET /api/admin/health/replication` añade `replicas` con el formato de §20 (modo de acceso, Object Lock con su fin de retención, proveedor por detrás) y `gcHolds` (modo seguro del GC, de 0420), sin rutas ni nombres de ficheros; solo superadmin en Sesión `Pwa`.
 
 ## Fuera de alcance
 - Avisos (0433), pantalla (0442).

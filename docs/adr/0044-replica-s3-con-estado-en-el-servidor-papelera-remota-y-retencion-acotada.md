@@ -66,4 +66,4 @@ En la revisión del PR #23 el usuario precisó Object Lock (U1: `GOVERNANCE` por
   - Object Lock en modo `COMPLIANCE` impide borrar antes de tiempo también al superadmin, y renovar la retención cuesta peticiones; `GOVERNANCE` depende de que las credenciales no puedan saltarse la retención.
   - Un S3 de la red de casa necesita `https` y una entrada en la lista permitida.
   - Extraer la política de destinos salientes toca código de E9, y ampliar el evento de purga toca los cinco puntos de Storage que lo publican.
-- Implementación: [replication.md §18](../modules/replication.md#18-ampliaciones-de-e11-réplica-a-s3), [storage.md §17](../modules/storage.md#17-ampliaciones-de-e11), [notifications.md §18](../modules/notifications.md#18-ampliaciones-de-e11) e issues de [11-replica](../../issues/README.md#e11-réplica-11-replica).
+- Implementación: [replication-s3.md](../modules/replication-s3.md), [storage.md §17](../modules/storage.md#17-ampliaciones-de-e11), [notifications.md §18](../modules/notifications.md#18-ampliaciones-de-e11) e issues de [11-replica](../../issues/README.md#e11-réplica-11-replica).

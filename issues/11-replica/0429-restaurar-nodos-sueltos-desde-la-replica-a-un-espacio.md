@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: restaurar Nodos sueltos (fichero o carpeta perdidos en el servidor) desde la PWA a un Espacio, desde la réplica, con las reglas de autorización y cuota de restauración existentes. En la revisión del PR #23 (U3, resuelve Q132): restaura quien tenga `restore` + `read`, y el contenido siempre se descarga y descifra de la nube, nunca se reutiliza un Blob local por hash (*confused deputy*). Ver [replication.md §18.16](../../docs/modules/replication.md#1816-restauración) y [storage.md §17.3](../../docs/modules/storage.md#173-restauración-desde-la-réplica).
+Decisión del usuario: restaurar Nodos sueltos (fichero o carpeta perdidos en el servidor) desde la PWA a un Espacio, desde la réplica, con las reglas de autorización y cuota de restauración existentes. En la revisión del PR #23 (U3, resuelve Q132): restaura quien tenga `restore` + `read`, y el contenido siempre se descarga y descifra de la nube, nunca se reutiliza un Blob local por hash (*confused deputy*). Ver [replication-s3.md §16](../../docs/modules/replication-s3.md#16-restauración) y [storage.md §17.3](../../docs/modules/storage.md#173-restauración-desde-la-réplica).
 
 ## Alcance
 - `RequestReplicaRestore` (`POST …/restores`), para cualquier usuario en Sesión `Pwa`: `items` (Nodos o Versiones de la réplica) autorizados con la regla de 0428 (`restore` + `read`, Nodos purgados con la regla conservadora, superadmin con `storage.superadmin.access`), con la regla del `404`; `destinationFolderId` con `write`; comprobación previa de tamaño (`MaxRestoreBytesPerJob`, `MaxRestoreItemsPerJob`) y de cuota del destino; `MaxQueuedRestoreJobs`.
@@ -18,7 +18,7 @@ Decisión del usuario: restaurar Nodos sueltos (fichero o carpeta perdidos en el
 - Funciona también con Destinos `ReadOnly` (simulacros y réplicas de otro servidor).
 - Conflictos de nombre: ` (restaurado)` y ` (restaurado n)` antes de la extensión.
 - Primer `QuotaExceeded` → `CompletedWithErrors` y el resto sin restaurar en el informe; `node_in_trash` si el destino va a la papelera durante el trabajo.
-- `GetReplicaRestore`, incidencias por páginas y `CancelReplicaRestore`: solo lo ven y lo cancelan **quien lo pidió** y el **superadmin** en su Sesión `Pwa`; para cualquier otro usuario, `404 restore_not_found`, sin revelar que existe (regla del `404`; [replication.md §18.16](../../docs/modules/replication.md#1816-restauración); auditoría de coherencia, 2026-11-24, I14).
+- `GetReplicaRestore`, incidencias por páginas y `CancelReplicaRestore`: solo lo ven y lo cancelan **quien lo pidió** y el **superadmin** en su Sesión `Pwa`; para cualquier otro usuario, `404 restore_not_found`, sin revelar que existe (regla del `404`; [replication-s3.md §16](../../docs/modules/replication-s3.md#16-restauración); auditoría de coherencia, 2026-11-24, I14).
 - Arquitectura: Replication puede usar `IStorageIngestion`; `CommitVersionRequest.Origin` aditivo.
 - Auditoría `replication.replica.restore.requested` y `.finished`.
 

@@ -26,7 +26,7 @@ Quedaban por decidir: el formato del objeto cifrado (un Blob puede pesar decenas
 
 ## Decisión
 1. **Puerto** `IContentCipher` en `DeviceCloud.Replication.Application`; adaptador `AesGcmContentCipher` en `DeviceCloud.Replication.Infrastructure` con `System.Security.Cryptography` (`AesGcm`, `HKDF`, `HMACSHA256`), **sin dependencias nuevas**.
-2. **Formato del objeto cifrado, versión 1** (formato B), fijado byte a byte en [replication.md §18.8](../modules/replication.md#188-cifrado-y-custodia-de-la-clave):
+2. **Formato del objeto cifrado, versión 1** (formato B), fijado byte a byte en [replication-s3.md §8](../modules/replication-s3.md#8-cifrado-y-custodia-de-la-clave):
    - Cabecera en claro de 43 bytes: `DCRE` (4), versión (1), tipo de objeto (1: `blob`, `meta`, `commit`, `dump`, `keycheck`), `KeyId` (4, 1 en E11), log2 del tamaño de trozo (1; solo `20`, 1 MiB, comprobado antes de reservar memoria) y una **sal aleatoria de 32 bytes** por objeto.
    - Clave del objeto = `HKDF-SHA256(clave maestra, sal, "devicecloud/replica/v1/content/<tipo>")`. Como cada objeto tiene su propia clave, el nonce de 96 bits es el número de trozo (64 bits) más un byte que marca el **último** trozo y tres bytes a cero: el número de trozos queda **autenticado** y no se puede reordenar, quitar, añadir ni truncar sin que falle la autenticación. Bytes después del último trozo son un error.
    - Datos adicionales autenticados de cada trozo: la cabecera y el **nombre del objeto**. Un proveedor que cambie un objeto por otro hace fallar el descifrado.
@@ -61,4 +61,4 @@ Quedaban por decidir: el formato del objeto cifrado (un Blob puede pesar decenas
   - Rotar la clave exige volver a subir toda la réplica.
   - El proveedor ve tamaños exactos, fechas y deduplicación: puede confirmar ficheros conocidos de tamaño poco común.
   - El robo de la base de datos entera o del host da la clave (Q133).
-- Implementación: [replication.md §18](../modules/replication.md#18-ampliaciones-de-e11-réplica-a-s3), [identity.md §18](../modules/identity.md#18-ampliaciones-de-e11) e issues de [11-replica](../../issues/README.md#e11-réplica-11-replica).
+- Implementación: [replication-s3.md](../modules/replication-s3.md), [identity.md §18](../modules/identity.md#18-ampliaciones-de-e11) e issues de [11-replica](../../issues/README.md#e11-réplica-11-replica).

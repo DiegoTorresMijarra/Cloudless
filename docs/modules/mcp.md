@@ -469,7 +469,7 @@ Un Destino no visible responde `target_not_found` (regla del `404`). Las raíces
 
 ## 15. Ampliaciones de E11
 
-> **Ampliado por E11** (2026-11-23; issues [0434](../../issues/11-replica/0434-limitar-las-superficies-del-export-a-los-destinos-localdisk.md), [0435](../../issues/11-replica/0435-crear-las-tools-mcp-de-consulta-y-lanzamiento-de-la-replica.md) y [0436](../../issues/11-replica/0436-configurar-vinculos-de-replica-por-aprobacion-con-configure-replication.md)). Decisión del usuario: MCP con las **mismas reglas que E10 tras Q128**: consultar y lanzar las réplicas de alcance parcial, nunca las de servidor completo; configurar solo por `configure_replication` con aprobación y reautenticación si añade el volcado. Módulo: [replication.md §18.19](replication.md#1819-mcp-y-aprobaciones).
+> **Ampliado por E11** (2026-11-23; issues [0434](../../issues/11-replica/0434-limitar-las-superficies-del-export-a-los-destinos-localdisk.md), [0435](../../issues/11-replica/0435-crear-las-tools-mcp-de-consulta-y-lanzamiento-de-la-replica.md) y [0436](../../issues/11-replica/0436-configurar-vinculos-de-replica-por-aprobacion-con-configure-replication.md)). Decisión del usuario: MCP con las **mismas reglas que E10 tras Q128**: consultar y lanzar las réplicas de alcance parcial, nunca las de servidor completo; configurar solo por `configure_replication` con aprobación y reautenticación si añade el volcado. Módulo: [replication-s3.md §19](replication-s3.md#19-mcp-y-aprobaciones).
 
 ### 15.1 Qué réplicas ve una IA
 

@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: papelera remota de 30 días configurable por Destino; lo borrado o purgado en el servidor se marca en el manifiesto y los objetos se borran al vencer. Object Lock, con la misma retención. Ver [replication.md §18.11](../../docs/modules/replication.md#1811-papelera-remota-y-object-lock).
+Decisión del usuario: papelera remota de 30 días configurable por Destino; lo borrado o purgado en el servidor se marca en el manifiesto y los objetos se borran al vencer. Object Lock, con la misma retención. Ver [replication-s3.md §11](../../docs/modules/replication-s3.md#11-papelera-remota-y-object-lock).
 
 ## Alcance
 - Marcado en la confirmación: Nodos y Versiones del vínculo que faltan en el inventario con su motivo (`deleted`, `replaced`, `out_of_scope`, `purged_on_server`, `moved`) y `PurgeAfter`; objetos `Trashed` cuando ninguna Versión viva de ningún vínculo los referencia y no están en `ReplicaDumpBlob`; revivir lo que vuelve.

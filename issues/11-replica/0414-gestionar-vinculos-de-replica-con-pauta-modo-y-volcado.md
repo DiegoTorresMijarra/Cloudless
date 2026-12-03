@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisiones del usuario: vínculos por Espacio o carpeta con pauta por vínculo (diaria por defecto); con servidor completo, el volcado cifrado, cuya configuración exige reautenticación `export_dump`. Ver [replication.md §18.4](../../docs/modules/replication.md#184-reglas-de-configuración).
+Decisiones del usuario: vínculos por Espacio o carpeta con pauta por vínculo (diaria por defecto); con servidor completo, el volcado cifrado, cuya configuración exige reautenticación `export_dump`. Ver [replication-s3.md §4](../../docs/modules/replication-s3.md#4-reglas-de-configuración).
 
 ## Alcance
 - `AddBinding`, `UpdateBinding`, `RemoveBinding`, `PauseBinding`, `ResumeBinding` y sus rutas `…/bindings`.

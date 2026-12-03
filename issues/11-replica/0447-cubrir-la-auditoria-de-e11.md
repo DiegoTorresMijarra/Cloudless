@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Catálogo de auditoría de [replication.md §18.20](../../docs/modules/replication.md#1820-eventos-auditoría-avisos-y-panel-de-salud).
+Catálogo de auditoría de [replication-s3.md §20](../../docs/modules/replication-s3.md#20-eventos-auditoría-avisos-y-panel-de-salud).
 
 ## Alcance
 - Test de catálogo: cada acción `replication.replica.*` se escribe en su caso de uso con el principal correcto (usuario, aprobador con `approvalId` o Sistema) y con los `Details` de la tabla.

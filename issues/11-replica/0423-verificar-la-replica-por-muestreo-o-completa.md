@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-E10 verifica por muestreo; en S3 releer cuesta peticiones y salida, así que el muestreo por defecto es barato. Ver [replication.md §18.14](../../docs/modules/replication.md#1814-fallos-reintentos-reanudación-y-costes), «Verificación».
+E10 verifica por muestreo; en S3 releer cuesta peticiones y salida, así que el muestreo por defecto es barato. Ver [replication-s3.md §14](../../docs/modules/replication-s3.md#14-fallos-reintentos-reanudación-y-costes), «Verificación».
 
 ## Alcance
 - Muestreo por Ejecución: `HEAD` de `VerifySampleObjects` (100) objetos subidos en ella (tamaño = `StoredSize`); descarga y descifrado de `VerifyDeepSampleObjects` (5) objetos al azar de todo el Destino, de como mucho `DeepVerifyMaxObjectBytes`; `HEAD` del volcado subido.

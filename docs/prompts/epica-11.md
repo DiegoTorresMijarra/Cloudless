@@ -3,7 +3,7 @@
 Registro de cómo se especificó la épica E11. La lanzó el orquestador local como subagente `especificador`, en una rama `epica-11` creada desde `origin/master` con la Fase 0, E1–E10 (PR #22, commit 7458e61) y las resoluciones de preguntas abiertas hasta Q128 ya integradas. El usuario dio sus decisiones por adelantado en el propio prompt (entrevista del 2026-11-23) y pidió que la sesión no se detuviera a preguntar: lo que no estaba decidido y no era un detalle técnico menor se registró como pregunta abierta con la opción conservadora aplicada de forma provisional (**Q129–Q132**). La sesión:
 - cambió la línea de estado de [ADR-0014](../adr/0014-cifrado.md) y [ADR-0015](../adr/0015-replica-nube-externa.md) (primero a `Aceptado`; tras la revisión del PR #23, U4, a «Sustituido parcialmente»);
 - creó [ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md) (cifrado y custodia de la clave), [ADR-0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md) (réplica S3, estado en el servidor, papelera remota, retención en el GC, destinos salientes) y [ADR-0045](../adr/0045-restauracion-desde-la-replica-y-relevo-entre-servidores.md) (restauración y relevo);
-- añadió la sección §18 de [replication.md](../modules/replication.md#18-ampliaciones-de-e11-réplica-a-s3) y las «Ampliaciones de E11» de Storage, Identity, Notifications, MCP, Approvals, la PWA, Settings y Backup;
+- añadió la sección §18 de `replication.md` (hoy [replication-s3.md](../modules/replication-s3.md)) y las «Ampliaciones de E11» de Storage, Identity, Notifications, MCP, Approvals, la PWA, Settings y Backup;
 - escribió los issues 0399–0441, que la revisión del PR #23 amplió y renumeró a 0399–0447.
 
 La implementación se hace en local con [implementacion-local-e11.md](implementacion-local-e11.md).
@@ -36,13 +36,13 @@ Decisiones del usuario:
 - **U3 · Q132** (cambia lo aplicado): restaura quien tenga `restore` + `read` sobre el Nodo, con las reglas existentes; el Nodo debe existir en el servidor con esos permisos y, para uno purgado, el agente fija la regla conservadora (permisos del antepasado existente si la cadena purgada no tenía ACE propias; si no, solo el superadmin). Siempre se descarga y descifra de la nube, nunca se reutiliza un Blob local por hash (*confused deputy*). El superadmin explora y restaura con `storage.superadmin.access`.
 - **U4 · ADR-0014 y ADR-0015**: «Sustituido parcialmente por ADR-0043» y «Sustituido parcialmente por ADR-0043 y ADR-0044»; los ADR nuevos declaran qué parte sustituyen; nota en `00-contexto-y-requisitos.md` (cifrado de la réplica obligatorio).
 - **U5 · Simulacros**: conexión **solo lectura** de una réplica (sin relevo, sin Ejecuciones, sin escribir el marcador) para explorar, restaurar y hacer simulacros; confirmación explícita para tomar una réplica cuya última confirmación es posterior al estado local o al volcado; avisos en `restore-from-replica --dry-run` y en la guía.
-- **U6 · Fuga por tamaño**: aceptada como riesgo residual, sin relleno; corregida la afirmación de ADR-0043 y §18.8 (el tamaño exacto permite confirmar ficheros conocidos y el HMAC revela la deduplicación).
+- **U6 · Fuga por tamaño**: aceptada como riesgo residual, sin relleno; corregida la afirmación de ADR-0043 y replication-s3.md §8 (el tamaño exacto permite confirmar ficheros conocidos y el HMAC revela la deduplicación).
 - **Q129** resuelta (`QRCoder`, MIT, SVG); **Q130** resuelta (solo `https`); **Q131** registrada como discrepancia resuelta por la decisión 6 (nota en el glosario junto a `admin`).
 
 Correcciones sin el usuario:
 1. **Relevo atómico**: `registrationId` en cada confirmación, `previousRegistrations` con `untilSeq` en el marcador, `If-None-Match: *` en `c/` cuando el proveedor lo admite, proveedor «por detrás» → `ReconcileRequired` y aviso; carrera inyectada en 0425.
 2. **Superficies de E10 solo `LocalDisk`**: rutas REST en 0412, tools y `configure_replication` en 0434, con escenarios en 0412, 0435, 0436 y la matriz de 0444.
-3. **Robo de la base de datos**: corregido en ADR-0043 y §18.24; nueva **Q133** (proteger el anillo en reposo; provisional, no hacer nada en E11).
+3. **Robo de la base de datos**: corregido en ADR-0043 y replication-s3.md §24; nueva **Q133** (proteger el anillo en reposo; provisional, no hacer nada en E11).
 4. **Retención por vínculo**: `FileVersionPurged` con antepasados, nombre y `WasCurrent` en todos sus puntos (0415).
 5. **Ciclo de vida y verificación**: el test de conexión rechaza reglas que expiran objetos; porción rotatoria de `HEAD` (30 días); un 404 fuerza la reconciliación.
 6. **Volcado** cifrado a un temporal del staging y subido después, desacoplado de `pg_dump`.
@@ -54,33 +54,33 @@ Correcciones sin el usuario:
 12. **GC en modo seguro** con aviso tras 3 pasadas.
 13. **Costes**: `LIST` con `start-after`, confirmaciones antiguas a la papelera, abortar multiparte al dar de baja, `AbortIncompleteMultipartUpload` en la guía, borrado por versión con versionado.
 14. **Pauta**: espera exponencial por vínculo tras fallos y elección por antigüedad de la pauta vencida.
-15. **Issues**: dependencias 0416→0367 y 0419→0406; escenario imposible de 0435 corregido; divididos el alta (0412/0413), la conexión (0425/0426), la PWA (0440/0441) y la seguridad (0443/0444); nuevos 0415 y 0434; `RequestVerifyRun` en §18.9. El tramo 0413–0447 se **renumeró** para que todas las dependencias apunten a números menores.
+15. **Issues**: dependencias 0416→0367 y 0419→0406; escenario imposible de 0435 corregido; divididos el alta (0412/0413), la conexión (0425/0426), la PWA (0440/0441) y la seguridad (0443/0444); nuevos 0415 y 0434; `RequestVerifyRun` en replication-s3.md §9. El tramo 0413–0447 se **renumeró** para que todas las dependencias apunten a números menores.
 16. **`TestReplicaConnection` con `targetId`**: solo la conexión guardada; otra exige `replica_key`.
 
 ## Cómo se aplicaron (resumen)
 
-- **Decisión 1** → ADR-0044 y [replication.md §18.7](../modules/replication.md#187-formato-remoto-versión-1): marcador en claro sin secretos, CAS `b/`, manifiesto en diario (`m/`) con instantáneas (`s/`), confirmaciones (`c/`) y volcado (`d/`), todo cifrado salvo el marcador.
+- **Decisión 1** → ADR-0044 y [replication-s3.md §7](../modules/replication-s3.md#7-formato-remoto-versión-1): marcador en claro sin secretos, CAS `b/`, manifiesto en diario (`m/`) con instantáneas (`s/`), confirmaciones (`c/`) y volcado (`d/`), todo cifrado salvo el marcador.
 - **Decisión 2** → ADR-0043:
   - AES-256-GCM por trozos de 1 MiB, con clave por objeto (HKDF y sal aleatoria) y el nombre del objeto como dato autenticado.
   - **Nombres de Blob con HMAC** del SHA-256: el hash en claro dejaría al proveedor confirmar si guardamos un fichero conocido y correlacionar réplicas.
   - Kit en Base32 de Crockford con suma de control y QR (biblioteca en **Q129**), entregado una vez tras reautenticarse con el propósito nuevo **`replica_key`**, y confirmado escribiendo el último grupo.
   - Clave y credenciales protegidas con Data Protection en una tabla excluida del volcado.
   - **Sin rotación de la clave en sitio** (Destino nuevo y baja del antiguo); credenciales rotables.
-- **Decisión 3** → §18.10: el volcado se cifra y sube en flujo desde la misma instantánea, sin temporales.
-- **Decisión 4** → ADR-0044, punto 6, y §18.12: solo se retiene lo que Storage purga antes de llegar al Destino, por Espacio, con topes de bytes y de Blobs por Destino; la Ejecución lo sube a la papelera remota. Storage gana `SpaceId` en `FileVersionPurged` y `FilterHeldAsync`.
-- **Decisión 5 y 10** → §18.11: papelera remota marcada en el manifiesto y en el estado de réplica; Object Lock en modo `COMPLIANCE` con renovación, purga por versión.
-- **Decisión 6** → §18.9 y §18.19: superadmin en Sesión `Pwa`; MCP con visibilidad por **vínculo** (la unidad de una Ejecución de réplica); `configure_replication` solo para vínculos de Destinos S3 existentes. Las credenciales y la clave nunca pasan por MCP. La acción `admin` sobre un Nodo no configura su réplica: **Q131**.
-- **Decisión 7** → §18.13: pauta por vínculo, «ejecutar ahora», ventana con parada limpia (`window_closed`), limitador de subida por Destino y el `IExportThrottle` de E10 para la lectura.
-- **Decisión 8** → ADR-0045 y §18.16:
+- **Decisión 3** → replication-s3.md §10: el volcado se cifra y sube en flujo desde la misma instantánea, sin temporales.
+- **Decisión 4** → ADR-0044, punto 6, y replication-s3.md §12: solo se retiene lo que Storage purga antes de llegar al Destino, por Espacio, con topes de bytes y de Blobs por Destino; la Ejecución lo sube a la papelera remota. Storage gana `SpaceId` en `FileVersionPurged` y `FilterHeldAsync`.
+- **Decisión 5 y 10** → replication-s3.md §11: papelera remota marcada en el manifiesto y en el estado de réplica; Object Lock en modo `COMPLIANCE` con renovación, purga por versión.
+- **Decisión 6** → replication-s3.md §9 y §19: superadmin en Sesión `Pwa`; MCP con visibilidad por **vínculo** (la unidad de una Ejecución de réplica); `configure_replication` solo para vínculos de Destinos S3 existentes. Las credenciales y la clave nunca pasan por MCP. La acción `admin` sobre un Nodo no configura su réplica: **Q131**.
+- **Decisión 7** → replication-s3.md §13: pauta por vínculo, «ejecutar ahora», ventana con parada limpia (`window_closed`), limitador de subida por Destino y el `IExportThrottle` de E10 para la lectura.
+- **Decisión 8** → ADR-0045 y replication-s3.md §16:
   - `restore-from-replica` sobre la tubería de E10 con dos orígenes;
   - «conectar una réplica existente» para servidores nuevos;
   - reconexión tras restaurar con una Ejecución manual obligatoria;
   - relevo por el identificador de registro del marcador;
   - restauración de Nodos sueltos desde la PWA (al principio solo el superadmin, **Q132**; tras U3, quien tenga `restore` + `read`).
-- **Decisión 9** → §18.17 y §18.22: la política de ADR-0038 se extrae a una biblioteca común (`DeviceCloud.OutboundHttp`) con una lista permitida propia de la réplica; un S3 de casa es legítimo con una entrada en la lista; los servicios del despliegue (incluido el motor de Blobs propio), nunca; solo `https` (**Q130**). Perfiles con valores por defecto «sin probar»; la suite corre contra el motor de S1 (0411).
+- **Decisión 9** → replication-s3.md §17 y §22: la política de ADR-0038 se extrae a una biblioteca común (`DeviceCloud.OutboundHttp`) con una lista permitida propia de la réplica; un S3 de casa es legítimo con una entrada en la lista; los servicios del despliegue (incluido el motor de Blobs propio), nunca; solo `https` (**Q130**). Perfiles con valores por defecto «sin probar»; la suite corre contra el motor de S1 (0411).
 - **Decisión 11** → [notifications.md §18](../modules/notifications.md#18-ampliaciones-de-e11): `replica.run_failed`, `replica.overdue`, `replica.credentials_rejected` y `replica.blobs_released`, a los superadmins.
 - **Decisión 13** → descriptor por tipo de adaptador y formulario genérico ([pwa.md §19](../modules/pwa.md#19-ampliaciones-de-e11)).
-- Riesgos y casos límite en [replication.md §18.23](../modules/replication.md#1823-riesgos-y-casos-límite).
+- Riesgos y casos límite en [replication-s3.md §23](../modules/replication-s3.md#23-riesgos-y-casos-límite).
 
 ## Prompt (resumen del encargo)
 
@@ -100,7 +100,7 @@ Especificar **solo la épica E11 «Réplica»** de Device Cloud: documentación,
 - los efectos de `server_restored`.
 
 Entregables:
-- §18 de `replication.md` y «Ampliaciones de E11» en los módulos afectados;
+- §18 de `replication.md` (hoy `replication-s3.md`) y «Ampliaciones de E11» en los módulos afectados;
 - ADRs desde el 0043;
 - issues desde el 0399 (S o M, dependencias solo hacia atrás, con ADRs);
 - este registro y el prompt de implementación local;

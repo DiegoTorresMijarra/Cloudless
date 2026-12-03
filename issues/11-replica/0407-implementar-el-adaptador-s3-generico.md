@@ -10,12 +10,12 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: adaptador S3 genérico (endpoint, región, estilo de direcciones y credenciales) con perfiles. Formato remoto v1 en [replication.md §18.7](../../docs/modules/replication.md#187-formato-remoto-versión-1) y adaptadores en [§18.6](../../docs/modules/replication.md#186-adaptadores-previstos).
+Decisión del usuario: adaptador S3 genérico (endpoint, región, estilo de direcciones y credenciales) con perfiles. Formato remoto v1 en [replication-s3.md §7](../../docs/modules/replication-s3.md#7-formato-remoto-versión-1) y adaptadores en [§6](../../docs/modules/replication-s3.md#6-adaptadores-previstos).
 
 ## Alcance
-- `DeviceCloud.Adapters.Replication.S3` con `AWSSDK.S3` (el paquete de ADR-0005): `IReplicationTarget` (capacidades de §18.5), `IReplicaSession` e `IReplicaReaderFactory`.
+- `DeviceCloud.Adapters.Replication.S3` con `AWSSDK.S3` (el paquete de ADR-0005): `IReplicationTarget` (capacidades de §5), `IReplicaSession` e `IReplicaReaderFactory`.
 - Cliente por Destino construido desde `S3ConnectionSpec` y los secretos, con el manejador HTTP de `DeviceCloud.OutboundHttp` (`HttpClientFactory` del SDK) y `PooledConnectionLifetime` de 5 min; firma SigV4; estilo de direcciones de ruta o de host virtual; reintentos del SDK desactivados (los gestiona 0408).
-- Perfiles `Generic`, `Aws`, `BackblazeB2`, `Wasabi`, `CloudflareR2`, `SeaweedFs` y `RustFs` con sus valores por defecto ([§18.22](../../docs/modules/replication.md#1822-perfiles-de-proveedores-sin-probar)).
+- Perfiles `Generic`, `Aws`, `BackblazeB2`, `Wasabi`, `CloudflareR2`, `SeaweedFs` y `RustFs` con sus valores por defecto ([§22](../../docs/modules/replication-s3.md#22-perfiles-de-proveedores-sin-probar)).
 - Marcador `replica.json`: lectura estricta (≤ 64 KiB, JSON estricto, campos desconocidos ignorados, versión mayor → `remote_format_unsupported`) y escritura; objeto `keycheck`.
 - `PutBlobAsync` en una sola petición para objetos de menos de `MultipartThreshold`, con el flujo cifrado de 0403 y el nombre HMAC; `HasBlobAsync` contra el estado de réplica (sin `HEAD`).
 - Lector: marcador, listado paginado por área con `start-after` (`b/`, `m/`, `s/`, `c/`, `d/`), apertura y `HEAD` de un objeto, y con versionado `ListObjectVersions` y lectura por `versionId` (U2).

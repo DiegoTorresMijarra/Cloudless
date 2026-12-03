@@ -10,14 +10,14 @@ estado: pendiente
 ---
 
 ## Contexto
-Sale de dividir las pruebas de seguridad en la revisión del PR #23. Ver [replication.md §18.23 y §18.24](../../docs/modules/replication.md#1824-seguridad).
+Sale de dividir las pruebas de seguridad en la revisión del PR #23. Ver [replication-s3.md §23 y §24](../../docs/modules/replication-s3.md#24-seguridad).
 
 ## Alcance
 - **Objetos manipulados**: Blob cambiado, cambiado de nombre, truncado o con datos sobrantes; segmento del manifiesto alterado; confirmación de un registro no aceptado; marcador con JSON hostil o enorme; manifiesto con nombres con `../` o caracteres de control → falla el descifrado o la validación, nunca se escribe fuera del destino; con versionado, se recupera la última versión buena.
 - **Relevo**: dos instancias sobre la misma réplica con la carrera inyectada (el servidor relevado sube `c/` justo después del relevo), con y sin escrituras condicionales; el estado leído por un tercero solo incluye confirmaciones aceptadas.
 - **Matriz de permisos** con superadmin Pwa, admin, user (con y sin `read`/`restore`), Token, OAuthClient y Device, sobre:
-  - todas las rutas de §18.18;
-  - las tools de §18.19;
+  - todas las rutas de §18;
+  - las tools de §19;
   - las superficies de E10 con Destinos S3 (0434), que responden `404 target_not_found`;
   - `GetReplicaRestore` y `CancelReplicaRestore` sobre un trabajo ajeno: `404 restore_not_found` salvo para quien lo pidió y el superadmin en Sesión `Pwa` (auditoría de coherencia, 2026-11-24, I14).
 - **Restauración** (U3): un usuario sin `read` sobre un Nodo no puede restaurarlo aunque conozca su hash y el Blob esté en el servidor (*confused deputy*); el contenido restaurado siempre viene de la réplica.

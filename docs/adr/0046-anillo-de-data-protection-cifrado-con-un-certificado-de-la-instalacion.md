@@ -74,4 +74,4 @@ Quedaban por decidir: en qué paso se genera, cómo se comporta el servidor si e
   - La instalación tiene un paso previo obligatorio, también en desarrollo: sin certificado el Host no arranca. Los tests generan uno efímero.
   - Un certificado rotado no se puede retirar mientras el anillo tenga claves cifradas con él.
   - El robo del host entero sin cifrar sigue dándolo todo.
-- Implementación: [identity.md §19](../modules/identity.md#19-cifrado-del-anillo-en-reposo-q133), [replication.md §18.8 y §18.24](../modules/replication.md#188-cifrado-y-custodia-de-la-clave) e issues 0022, 0405, 0443, 0448, 0449 y 0450.
+- Implementación: [identity.md §19](../modules/identity.md#19-cifrado-del-anillo-en-reposo-q133), [replication-s3.md §8 y §24](../modules/replication-s3.md#8-cifrado-y-custodia-de-la-clave) e issues 0022, 0405, 0443, 0448, 0449 y 0450.

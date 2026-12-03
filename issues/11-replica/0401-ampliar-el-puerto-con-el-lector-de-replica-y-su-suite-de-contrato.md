@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0044 (punto 4) añade al puerto de ADR-0040, de forma aditiva, `IReplicaReader` (capacidad `Readback`) para la reconciliación, la restauración y la reconstrucción. El S3 no tiene árbol legible. Ver [replication.md §18.5](../../docs/modules/replication.md#185-puertos).
+ADR-0044 (punto 4) añade al puerto de ADR-0040, de forma aditiva, `IReplicaReader` (capacidad `Readback`) para la reconciliación, la restauración y la reconstrucción. El S3 no tiene árbol legible. Ver [replication-s3.md §5](../../docs/modules/replication-s3.md#5-puertos).
 
 ## Alcance
 - `IReplicaReader` e `IReplicaReaderFactory` en `Replication.Application`; capacidad `Readback` en `TargetCapabilities`. El lector lista por área con `startAfter` y, con versionado, lista las **versiones** de un objeto y lee una versión concreta (U2 de la revisión del PR #23), para recuperar la última que descifra.

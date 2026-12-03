@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisiones del usuario: pauta por vínculo (intervalo o cron simple, diaria por defecto) y «ejecutar ahora»; límite de ancho de banda y ventana horaria opcionales por Destino; el `IExportThrottle` compartido de E10 evita degradar los backups. Ver [replication.md §18.13](../../docs/modules/replication.md#1813-disparos-pauta-ventana-y-ancho-de-banda).
+Decisiones del usuario: pauta por vínculo (intervalo o cron simple, diaria por defecto) y «ejecutar ahora»; límite de ancho de banda y ventana horaria opcionales por Destino; el `IExportThrottle` compartido de E10 evita degradar los backups. Ver [replication-s3.md §13](../../docs/modules/replication-s3.md#13-disparos-pauta-ventana-y-ancho-de-banda).
 
 ## Alcance
 - `ScheduleReplicas` (cada minuto): `ScheduleDueSince` al vencer la pauta; una Ejecución por vínculo cuando el Destino puede; las ocurrencias perdidas no se acumulan. Entre varios vínculos vencidos, el de `ScheduleDueSince` más antiguo (a igualdad, `Position`).

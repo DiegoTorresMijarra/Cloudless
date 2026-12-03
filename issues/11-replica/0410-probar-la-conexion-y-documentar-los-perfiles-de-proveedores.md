@@ -10,10 +10,10 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisiones del usuario: test de conexión en la UI de Destinos (ADR-0015), que también comprueba si el proveedor admite Object Lock; perfiles documentados sin probar. Ver [replication.md §18.9.1](../../docs/modules/replication.md#1891-test-de-conexión) y [§18.22](../../docs/modules/replication.md#1822-perfiles-de-proveedores-sin-probar).
+Decisiones del usuario: test de conexión en la UI de Destinos (ADR-0015), que también comprueba si el proveedor admite Object Lock; perfiles documentados sin probar. Ver [replication-s3.md §9.1](../../docs/modules/replication-s3.md#91-test-de-conexión) y [§22](../../docs/modules/replication-s3.md#22-perfiles-de-proveedores-sin-probar).
 
 ## Alcance
-- `IReplicaConnectionProbe` en el adaptador: los nueve pasos de §18.9.1 en orden, cada uno con estado y código, con `ProbeConnectionTimeout` (30 s); los objetos `t/<aleatorio>` se borran siempre. Incluye (revisión del PR #23):
+- `IReplicaConnectionProbe` en el adaptador: los nueve pasos de §9.1 en orden, cada uno con estado y código, con `ProbeConnectionTimeout` (30 s); los objetos `t/<aleatorio>` se borran siempre. Incluye (revisión del PR #23):
   - **escrituras condicionales**: dos `PUT` con `If-None-Match: *`; si el segundo da `412`, `ConditionalWrites = true`;
   - **reglas de ciclo de vida** del contenedor: las que expiran o mueven objetos bajo el prefijo → `lifecycle_expires_objects` (el alta y el cambio de conexión se rechazan); `AbortIncompleteMultipartUpload` → bien; sin permiso para leerlas → aviso `lifecycle_unknown`;
   - **marcador**: presencia, instancia y última confirmación remota aceptada frente al estado local (`remoteAhead`, U5).

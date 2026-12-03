@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Sale de dividir el issue de alta de Destinos S3 en la revisión del PR #23. La edición, la rotación de credenciales y Object Lock (U1: `GOVERNANCE` por defecto, `COMPLIANCE` avanzado con tope, reautenticación para activarlo, cambiar de modo o alargar la papelera) van aquí. Ver [replication.md §18.4 y §18.9](../../docs/modules/replication.md#184-reglas-de-configuración).
+Sale de dividir el issue de alta de Destinos S3 en la revisión del PR #23. La edición, la rotación de credenciales y Object Lock (U1: `GOVERNANCE` por defecto, `COMPLIANCE` avanzado con tope, reautenticación para activarlo, cambiar de modo o alargar la papelera) van aquí. Ver [replication-s3.md §4 y §9](../../docs/modules/replication-s3.md#4-reglas-de-configuración).
 
 ## Alcance
 - `UpdateReplicaTarget` (`If-Match`): nombre, papelera remota, ventana, ancho de banda, verificación; conexión o credenciales con prueba `replica_key`, test correcto (incluidas las reglas de ciclo de vida) y marcador remoto del propio Destino (`remote_marker_mismatch`).

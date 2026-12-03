@@ -554,11 +554,11 @@ Con volcado (registrar, activarlo, *override* que lo añade, adoptar), la PWA pi
 
 ## 19. Ampliaciones de E11
 
-> **Ampliado por E11** (2026-11-23, con la revisión del PR #23; issues [0437](../../issues/11-replica/0437-crear-la-ui-generica-de-destinos-y-el-alta-s3-con-test-de-conexion.md)–[0442](../../issues/11-replica/0442-mostrar-la-replica-en-el-panel-de-salud-y-los-avisos-de-la-pwa.md)). Servidor: [replication.md §18](replication.md#18-ampliaciones-de-e11-réplica-a-s3). Decisión del usuario: **UI genérica de Destinos por tipo de adaptador** (ADR-0015): alta, edición, test de conexión y estado. Las reglas de este documento siguen valiendo.
+> **Ampliado por E11** (2026-11-23, con la revisión del PR #23; issues [0437](../../issues/11-replica/0437-crear-la-ui-generica-de-destinos-y-el-alta-s3-con-test-de-conexion.md)–[0442](../../issues/11-replica/0442-mostrar-la-replica-en-el-panel-de-salud-y-los-avisos-de-la-pwa.md)). Servidor: [replication-s3.md](replication-s3.md). Decisión del usuario: **UI genérica de Destinos por tipo de adaptador** (ADR-0015): alta, edición, test de conexión y estado. Las reglas de este documento siguen valiendo.
 
 ### 19.1 Rutas nuevas
 
-Todas solo para el **superadmin** (guarda de ruta por rol; un usuario o admin que llega por URL ve «No tienes acceso»), salvo las de **restauración** (`/replicas/:targetId/browse`, `/replicas/restores/:jobId` y la acción «Restaurar desde la réplica» del explorador de E5), que admiten a cualquier usuario con las reglas de [replication.md §18.16](replication.md#1816-restauración) (U3, revisión del PR #23).
+Todas solo para el **superadmin** (guarda de ruta por rol; un usuario o admin que llega por URL ve «No tienes acceso»), salvo las de **restauración** (`/replicas/:targetId/browse`, `/replicas/restores/:jobId` y la acción «Restaurar desde la réplica» del explorador de E5), que admiten a cualquier usuario con las reglas de [replication-s3.md §16](replication-s3.md#16-restauración) (U3, revisión del PR #23).
 
 | Ruta | Pantalla | API principal | Issue |
 |---|---|---|---|

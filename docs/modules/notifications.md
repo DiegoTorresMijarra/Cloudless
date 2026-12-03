@@ -645,7 +645,7 @@ Dependencias de otras épicas: E1 (Sesiones, restablecimiento, revinculación, e
 | `replica.provider_behind` | `ReplicaProviderBehind` (revisión del PR #23) | Igual | Activado | `Warning` | `replica-target` |
 | `system.maintenance_failed` (existente) | `StorageMaintenanceFailed` con el trabajo `gc_holds_unavailable`, tras 3 pasadas del GC en modo seguro (storage.md §17.1; revisión del PR #23) | Superadmins | Activado | `Warning` | `health` |
 
-Sin aviso de éxito (no lo pidió el usuario; el informe y el panel de salud lo muestran) **(decisión local)**. **`ReplicaTargetRetired`** (replication.md §18.20) no crea ningún aviso: como `ExportTargetRetired`, cierra los episodios abiertos del Destino (`replica.overdue`, `replica.credentials_rejected`, `replica.blobs_released`, `replica.target_disabled`, `replica.provider_behind` y los agregados de `replica.run_failed`) y desde entonces ya no se crean avisos de ese Destino. Los Destinos S3 son de la instancia: avisos a todos los superadmins activos, como los `system.*`.
+Sin aviso de éxito (no lo pidió el usuario; el informe y el panel de salud lo muestran) **(decisión local)**. **`ReplicaTargetRetired`** (replication-s3.md §20) no crea ningún aviso: como `ExportTargetRetired`, cierra los episodios abiertos del Destino (`replica.overdue`, `replica.credentials_rejected`, `replica.blobs_released`, `replica.target_disabled`, `replica.provider_behind` y los agregados de `replica.run_failed`) y desde entonces ya no se crean avisos de ese Destino. Los Destinos S3 son de la instancia: avisos a todos los superadmins activos, como los `system.*`.
 
 ### 18.2 Plantillas y enlaces
 

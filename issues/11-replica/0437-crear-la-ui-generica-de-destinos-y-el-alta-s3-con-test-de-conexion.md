@@ -31,7 +31,7 @@ Decisión del usuario: UI genérica de Destinos por tipo de adaptador (ADR-0015)
 Escenario: alta con test
   Dado el superadmin en la PWA
   Cuando rellena el perfil SeaweedFs, la conexión y las credenciales y pulsa «Probar conexión»
-  Entonces ve los nueve pasos en verde y puede continuar (replication.md §18.9.1)
+  Entonces ve los nueve pasos en verde y puede continuar (replication-s3.md §9.1)
 
 Escenario: test fallido
   Cuando las credenciales son incorrectas

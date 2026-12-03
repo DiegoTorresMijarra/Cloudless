@@ -56,4 +56,4 @@ Faltaba decidir cómo se usa una réplica cuando el servidor que la creó ya no 
   - Un Nodo purgado con ACE propias solo lo restaura el superadmin.
   - Tras restaurar, hay que volver a introducir credenciales y kit, y aceptar una Ejecución manual por vínculo.
   - El servidor relevado deja de replicar sin que nadie lo apague; se avisa y se audita.
-- Implementación: [replication.md §18](../modules/replication.md#18-ampliaciones-de-e11-réplica-a-s3) e issues de [11-replica](../../issues/README.md#e11-réplica-11-replica).
+- Implementación: [replication-s3.md](../modules/replication-s3.md) e issues de [11-replica](../../issues/README.md#e11-réplica-11-replica).

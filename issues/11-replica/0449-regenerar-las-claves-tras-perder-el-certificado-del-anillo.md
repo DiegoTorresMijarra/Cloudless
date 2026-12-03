@@ -16,7 +16,7 @@ Decisión del usuario en [Q133](../../docs/research/04-handoff-especificador.md#
 - secretos de canales reintroducidos;
 - Destinos de réplica reconectados con su kit.
 
-El procedimiento se documenta. Con el certificado perdido el Host no arranca (0448) y nada se regenera en silencio. Este issue da la salida explícita: un comando que deja el servidor como tras una reconstrucción, pero **con las contraseñas**. Ver [ADR-0046](../../docs/adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md), punto 8, [identity.md §19.5](../../docs/modules/identity.md#195-certificado-perdido) y [replication.md §18.8](../../docs/modules/replication.md#188-cifrado-y-custodia-de-la-clave).
+El procedimiento se documenta. Con el certificado perdido el Host no arranca (0448) y nada se regenera en silencio. Este issue da la salida explícita: un comando que deja el servidor como tras una reconstrucción, pero **con las contraseñas**. Ver [ADR-0046](../../docs/adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md), punto 8, [identity.md §19.5](../../docs/modules/identity.md#195-certificado-perdido) y [replication-s3.md §8](../../docs/modules/replication-s3.md#8-cifrado-y-custodia-de-la-clave).
 
 **Por qué está en E11**: reutiliza el catálogo de exclusiones (0359) y los pasos de reinicio de E10 (0372, 0398), y su consecuencia más cara es la reconexión de los Destinos S3 con su kit (0426). Va después de todos ellos para que las dependencias apunten a números menores.
 

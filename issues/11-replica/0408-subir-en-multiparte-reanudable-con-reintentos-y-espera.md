@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0015 avisa de las cuotas y límites de API de cada proveedor. Detalle en [replication.md §18.14](../../docs/modules/replication.md#1814-fallos-reintentos-reanudación-y-costes).
+ADR-0015 avisa de las cuotas y límites de API de cada proveedor. Detalle en [replication-s3.md §14](../../docs/modules/replication-s3.md#14-fallos-reintentos-reanudación-y-costes).
 
 ## Alcance
 - Multiparte para objetos de más de `MultipartThreshold` (64 MiB): partes de `ChunksPerPart` trozos cifrados (16; más si superaría 10 000 partes), la primera con la cabecera; hasta `MaxConcurrentParts` (4) en paralelo; ETag comprobado por parte.

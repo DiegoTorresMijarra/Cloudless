@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: la clave maestra aleatoria del Destino se entrega una sola vez al superadmin como kit de recuperación (texto y QR), con confirmación de que la ha guardado, y en el servidor se guarda protegida. La revisión del PR #23 precisó la entrega (con el alta, para no pedir la contraseña dos veces), el grupo de confirmación, que no se escriba nada en el proveedor antes de confirmar, la redacción de logs y «Comprobar mi kit». Ver [replication.md §18.8](../../docs/modules/replication.md#188-cifrado-y-custodia-de-la-clave).
+Decisión del usuario: la clave maestra aleatoria del Destino se entrega una sola vez al superadmin como kit de recuperación (texto y QR), con confirmación de que la ha guardado, y en el servidor se guarda protegida. La revisión del PR #23 precisó la entrega (con el alta, para no pedir la contraseña dos veces), el grupo de confirmación, que no se escriba nada en el proveedor antes de confirmar, la redacción de logs y «Comprobar mi kit». Ver [replication-s3.md §8](../../docs/modules/replication-s3.md#8-cifrado-y-custodia-de-la-clave).
 
 ## Alcance
 - Generación de 256 bits con `RandomNumberGenerator` al crear el Destino; `KeyId = 1`; `KeyCheck`.

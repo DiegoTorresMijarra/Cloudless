@@ -8,7 +8,7 @@ Vamos a **implementar** la épica **E11 Réplica** de Device Cloud. No uses el a
 
 ## Objetivo
 
-Implementar los issues de `issues/11-replica/` (0399–0447, y 0449–0450, añadidos al resolver Q133) siguiendo `docs/modules/replication.md` §18 y las secciones «Ampliaciones de E11» de `storage.md` (§17), `identity.md` (§18), `notifications.md` (§18), `mcp.md` (§15), `approvals.md` (§16), `pwa.md` (§19), `settings.md` (§16) y `backup.md` (§20). Eso incluye:
+Implementar los issues de `issues/11-replica/` (0399–0447, y 0449–0450, añadidos al resolver Q133) siguiendo `docs/modules/replication-s3.md` y las secciones «Ampliaciones de E11» de `storage.md` (§17), `identity.md` (§18), `notifications.md` (§18), `mcp.md` (§15), `approvals.md` (§16), `pwa.md` (§19), `settings.md` (§16) y `backup.md` (§20). Eso incluye:
 - la réplica **cifrada** a S3, con la clave maestra y el kit de recuperación;
 - el adaptador S3 genérico y su suite de contrato contra el motor local;
 - el estado de réplica en el servidor, los vínculos con pauta, el manifiesto cifrado, la papelera remota y Object Lock;
@@ -35,7 +35,7 @@ Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por 
 4. **Sin proveedores reales**: ningún test ni comando de esta sesión se conecta a AWS, Backblaze B2, Wasabi ni Cloudflare R2 (decisión del usuario). Los perfiles quedan documentados sin probar.
 5. Lee, en este orden:
    - `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`;
-   - `docs/modules/replication.md` entero (E10 y §18) y las secciones de E11 de los demás módulos;
+   - `docs/modules/replication-s3.md` entero, las secciones de `docs/modules/replication.md` (núcleo de E10) a las que enlaza y las secciones de E11 de los demás módulos;
    - ADR-0002, ADR-0004, ADR-0005, **ADR-0014**, **ADR-0015**, ADR-0017, ADR-0024, ADR-0025, ADR-0035, ADR-0036, ADR-0037, ADR-0038, ADR-0040, ADR-0042, **ADR-0043**, **ADR-0044**, **ADR-0045** y **ADR-0046**;
    - la plantilla `docs/templates/issue.md`;
    - los issues de la fase que vayas a implementar y los de otras épicas de los que dependen.
@@ -102,7 +102,7 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
   - sin paquetes criptográficos nuevos.
 - **Secretos**: la clave maestra, el kit y las credenciales nunca van a logs (tampoco los cuerpos de las peticiones que los llevan), auditoría, avisos, MCP, volcado ni almacenamiento del navegador. El kit se entrega una vez, en la respuesta del alta; la clave nunca se vuelve a mostrar tras confirmarlo. Data Protection con `SetApplicationName` fijo.
 - **Permisos**: solo el superadmin en Sesión `Pwa` gestiona Destinos S3 y vínculos. `replica_key` para crear (también conectar), generar un kit nuevo, cambiar la conexión o las credenciales, probar las guardadas contra otra conexión, activar Object Lock, cambiar su modo o alargar la papelera con él, reconectar y borrar lo remoto; `export_dump` para activar el volcado. Las superficies de E10 solo aceptan `LocalDisk`.
-- **Restaurar Nodos** (U3): cualquier usuario con `restore` + `read` (Nodos purgados: regla conservadora de §18.16); el contenido **siempre** se descarga y descifra de la réplica, nunca se reutiliza por hash.
+- **Restaurar Nodos** (U3): cualquier usuario con `restore` + `read` (Nodos purgados: regla conservadora de replication-s3.md §16); el contenido **siempre** se descarga y descifra de la réplica, nunca se reutiliza por hash.
 - **Object Lock** (U1, U2): `GOVERNANCE` por defecto, `COMPLIANCE` avanzado con tope de 90 días; «no disponible en esta versión» hasta que la suite de 0411 pase en verde; sin imágenes de pruebas nuevas.
 - **Destinos salientes**: la política de ADR-0038 para todo endpoint S3, solo `https`, con la lista permitida propia de la réplica; nunca los servicios del propio despliegue.
 - **Retención**: solo lo purgado antes de replicarse **dentro del alcance de un vínculo**, con topes y 14 días; un Destino deshabilitado no retiene nada; GC en modo seguro si no puede consultar.
@@ -146,7 +146,7 @@ El motor S3 local se levanta con Testcontainers (imagen del compose). Los tests 
 
 - Todos los escenarios Gherkin del issue cubiertos por tests automatizados, incluidos los de error y de permiso denegado. En las pantallas, axe sin infracciones `serious` ni `critical` en tema claro y oscuro.
 - Tests de arquitectura en verde; build sin avisos.
-- `docs/modules/replication.md` §18 y las secciones de E11 al día con lo implementado; `issues/README.md` sin cambios de numeración.
+- `docs/modules/replication-s3.md` y las secciones de E11 al día con lo implementado; `issues/README.md` sin cambios de numeración.
 - Al cerrar la épica:
   - las suites de E1–E10 siguen en verde;
   - 0411 (contrato contra el motor de S1), 0431 (reconstrucción desde la réplica), 0443, 0444 y 0450 (seguridad), 0445 (costes y límites), 0446 (E2E) y 0449 (certificado perdido) en verde.

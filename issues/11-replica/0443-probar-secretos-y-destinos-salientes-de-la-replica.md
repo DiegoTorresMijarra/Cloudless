@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Tabla de amenazas de [replication.md §18.24](../../docs/modules/replication.md#1824-seguridad) y riesgos de [§18.23](../../docs/modules/replication.md#1823-riesgos-y-casos-límite). La revisión del PR #23 dividió las pruebas de seguridad: objetos manipulados, relevo y la matriz de permisos van en 0444.
+Tabla de amenazas de [replication-s3.md §24](../../docs/modules/replication-s3.md#24-seguridad) y riesgos de [§23](../../docs/modules/replication-s3.md#23-riesgos-y-casos-límite). La revisión del PR #23 dividió las pruebas de seguridad: objetos manipulados, relevo y la matriz de permisos van en 0444.
 
 ## Alcance
 - **Secretos**: una pasada completa con captura de logs, cuerpos del registro de peticiones, auditoría, avisos, respuestas de la API, el volcado y la salida `--json` de `restore-from-replica`:

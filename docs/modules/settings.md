@@ -276,7 +276,7 @@ La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado 
 
 ## 16. Ampliaciones de E11
 
-> **Ampliado por E11** (2026-11-23; issues [0402](../../issues/11-replica/0402-extraer-la-politica-de-destinos-salientes-a-una-biblioteca-comun.md), [0412](../../issues/11-replica/0412-dar-de-alta-destinos-s3-con-el-kit-y-el-test-de-conexion.md) y [0420](../../issues/11-replica/0420-retener-en-el-gc-los-blobs-purgados-antes-de-replicarse.md)). Decisiones del usuario: papelera remota de **30 días** configurable por Destino, retención de **14 días** y pauta **diaria** por defecto (las cifras de 30 y 14 días son **decisión del usuario**; sus rangos, propuesta local). Los demás valores son **propuesta local**. Los valores por defecto se copian al Destino o al vínculo al crearlos ([replication.md §18.21](replication.md#1821-ajustes)).
+> **Ampliado por E11** (2026-11-23; issues [0402](../../issues/11-replica/0402-extraer-la-politica-de-destinos-salientes-a-una-biblioteca-comun.md), [0412](../../issues/11-replica/0412-dar-de-alta-destinos-s3-con-el-kit-y-el-test-de-conexion.md) y [0420](../../issues/11-replica/0420-retener-en-el-gc-los-blobs-purgados-antes-de-replicarse.md)). Decisiones del usuario: papelera remota de **30 días** configurable por Destino, retención de **14 días** y pauta **diaria** por defecto (las cifras de 30 y 14 días son **decisión del usuario**; sus rangos, propuesta local). Los demás valores son **propuesta local**. Los valores por defecto se copian al Destino o al vínculo al crearlos ([replication-s3.md §21](replication-s3.md#21-ajustes)).
 
 | Clave | Módulo | Tipo | Por defecto | Rango | Se aplica a |
 |---|---|---|---|---|---|

@@ -1395,7 +1395,7 @@ Fachada nueva `IStorageDisasterRecovery` en `Storage.Contracts`, que solo usa el
 
 ## 17. Ampliaciones de E11
 
-> **Ampliado por E11** (2026-11-23, con la revisión del PR #23; issues [0415](../../issues/11-replica/0415-ampliar-fileversionpurged-con-antepasados-nombre-y-version-actual.md), [0420](../../issues/11-replica/0420-retener-en-el-gc-los-blobs-purgados-antes-de-replicarse.md), [0429](../../issues/11-replica/0429-restaurar-nodos-sueltos-desde-la-replica-a-un-espacio.md) y [0430](../../issues/11-replica/0430-reconstruir-el-servidor-desde-la-replica-con-restore-from-replica.md)). Replication replica a S3 ([replication.md §18](replication.md#18-ampliaciones-de-e11-réplica-a-s3)). Decisión del usuario: el S3 **implementa `IBlobHoldProvider`** y retiene hasta **14 días** los Blobs pendientes de un Destino activo ([ADR-0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md), aplica [Q45](../research/04-handoff-especificador.md#preguntas-abiertas)). Cambios aditivos; la API REST de Storage no cambia.
+> **Ampliado por E11** (2026-11-23, con la revisión del PR #23; issues [0415](../../issues/11-replica/0415-ampliar-fileversionpurged-con-antepasados-nombre-y-version-actual.md), [0420](../../issues/11-replica/0420-retener-en-el-gc-los-blobs-purgados-antes-de-replicarse.md), [0429](../../issues/11-replica/0429-restaurar-nodos-sueltos-desde-la-replica-a-un-espacio.md) y [0430](../../issues/11-replica/0430-reconstruir-el-servidor-desde-la-replica-con-restore-from-replica.md)). Replication replica a S3 ([replication-s3.md](replication-s3.md)). Decisión del usuario: el S3 **implementa `IBlobHoldProvider`** y retiene hasta **14 días** los Blobs pendientes de un Destino activo ([ADR-0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md), aplica [Q45](../research/04-handoff-especificador.md#preguntas-abiertas)). Cambios aditivos; la API REST de Storage no cambia.
 
 ### 17.1 Retenciones en el GC
 
@@ -1407,7 +1407,7 @@ Fachada nueva `IStorageDisasterRecovery` en `Storage.Contracts`, que solo usa el
 
 ### 17.2 Evento `FileVersionPurged`
 
-Gana, de forma **aditiva**, los campos que Replication necesita para decidir qué **vínculos** retienen el Blob sin consultar un Nodo que quizá ya se ha purgado ([replication.md §18.12](replication.md#1812-retención-en-el-gc), revisión del PR #23):
+Gana, de forma **aditiva**, los campos que Replication necesita para decidir qué **vínculos** retienen el Blob sin consultar un Nodo que quizá ya se ha purgado ([replication-s3.md §12](replication-s3.md#12-retención-en-el-gc), revisión del PR #23):
 - `SpaceId`;
 - `AncestorIds`: los antepasados del Nodo en el momento de la purga, del padre al Nodo raíz del Espacio (de `NodeClosure`, leídos en la misma transacción que la purga);
 - `Name`: el nombre del `File`;

@@ -132,7 +132,7 @@ ApprovalRequest(Id, RequestedBy, Operation, ParamsHash, Status, ExpiresAt, Decid
 AuditEntry(Id, At, Principal, Action, NodeId?, Details)
 ```
 
-> **Nota (2026-11-24)**: el campo `Encrypt` de `ReplicationTarget` ya no es opcional para la réplica a la nube: el cifrado es **obligatorio** en todo Destino de réplica, con una clave maestra por Destino ([ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md), que sustituye parcialmente a ADR-0014 y ADR-0015). El modelo vigente de Replication está en [replication.md §2 y §18](../modules/replication.md).
+> **Nota (2026-11-24)**: el campo `Encrypt` de `ReplicationTarget` ya no es opcional para la réplica a la nube: el cifrado es **obligatorio** en todo Destino de réplica, con una clave maestra por Destino ([ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md), que sustituye parcialmente a ADR-0014 y ADR-0015). El modelo vigente de Replication está en [replication.md §2](../modules/replication.md#2-modelo-de-datos) y [replication-s3.md](../modules/replication-s3.md).
 
 ### Clave de blob en el motor
 `blobs/{hash[0..2]}/{hash[2..4]}/{hash}`. El contenedor del motor es único (`devicecloud-blobs`), salvo que el spike aconseje separarlo.
@@ -175,7 +175,7 @@ Las decisiones se cachean por petición. Todas las mutaciones se auditan.
 ### 5.4 Réplica / export programado
 Por cada `ReplicationBinding` se calcula el delta contra `ReplicaState` y se envían los blobs/versiones nuevos al adaptador del destino (con cifrado opcional). Los destinos de nube están desarrollados pero fuera de las pruebas del MVP. El destino **LocalDisk** (§5.6) sí entra en el MVP.
 
-> **Nota (2026-11-24)**: el cifrado de la réplica a la nube es **obligatorio**, no opcional ([ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md)); el export a disco externo sigue en claro. El flujo vigente de la réplica (estado en el servidor, papelera remota, reconciliación) está en [ADR-0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md) y [replication.md §18](../modules/replication.md).
+> **Nota (2026-11-24)**: el cifrado de la réplica a la nube es **obligatorio**, no opcional ([ADR-0043](../adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md)); el export a disco externo sigue en claro. El flujo vigente de la réplica (estado en el servidor, papelera remota, reconciliación) está en [ADR-0044](../adr/0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md) y [replication-s3.md](../modules/replication-s3.md).
 
 ### 5.5 Acción destructiva desde MCP
 `tool: delete_node` → autorizar → si es destructiva: devolver `input_required` (MRTR) con resumen escapado → el cliente reintenta con la confirmación → ejecutar. Si el cliente no soporta MRTR o el agente no tiene humano: crear `ApprovalRequest` → aprobación desde la PWA → la ejecución se completa (o el agente la reintenta con el id de aprobación).

@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0044 (punto 9) aplica la política de destinos salientes de ADR-0038 a los endpoints S3. La política vive en Notifications (0314) y el conector protegido en su adaptador HTTP (0328); Replication no puede referenciar internals de otro módulo (ADR-0002). Ver [replication.md §18.17](../../docs/modules/replication.md#1817-destinos-salientes) y [notifications.md §18.3](../../docs/modules/notifications.md#183-política-de-destinos-salientes-compartida).
+ADR-0044 (punto 9) aplica la política de destinos salientes de ADR-0038 a los endpoints S3. La política vive en Notifications (0314) y el conector protegido en su adaptador HTTP (0328); Replication no puede referenciar internals de otro módulo (ADR-0002). Ver [replication-s3.md §17](../../docs/modules/replication-s3.md#17-destinos-salientes) y [notifications.md §18.3](../../docs/modules/notifications.md#183-política-de-destinos-salientes-compartida).
 
 ## Alcance
 - Proyecto nuevo `src/Server/Shared/DeviceCloud.OutboundHttp`, sin referencias a módulos ni a ASP.NET Core: la tabla de direcciones de [notifications.md §8.6](../../docs/modules/notifications.md#86-destinos-salientes-ssrf), la validación de URL, los servicios del despliegue y el `SocketsHttpHandler` con `ConnectCallback` a la IP validada, sin proxy ni redirecciones, con el resolvedor y el conector inyectables.

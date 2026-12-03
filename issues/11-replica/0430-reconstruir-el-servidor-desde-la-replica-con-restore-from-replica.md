@@ -10,11 +10,11 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: DR completo desde la nube, reutilizando y ampliando el comando de reconstrucción de E10, con el kit de recuperación. Ver [replication.md §18.16](../../docs/modules/replication.md#1816-restauración) y [ADR-0045](../../docs/adr/0045-restauracion-desde-la-replica-y-relevo-entre-servidores.md).
+Decisión del usuario: DR completo desde la nube, reutilizando y ampliando el comando de reconstrucción de E10, con el kit de recuperación. Ver [replication-s3.md §16](../../docs/modules/replication-s3.md#16-restauración) y [ADR-0045](../../docs/adr/0045-restauracion-desde-la-replica-y-relevo-entre-servidores.md).
 
 ## Alcance
 - `IRestoreSource` con dos implementaciones (disco de E10 y réplica); `restore-from-export` pasa a usarla sin cambiar su comportamiento.
-- Comando `devicecloud-server restore-from-replica` con las opciones de §18.16; credenciales por variables de entorno; kit por `--kit-file` o `--kit-stdin` (nunca por argumento); `--dry-run`, `--json`, `--commit`, `--new-instance-id`.
+- Comando `devicecloud-server restore-from-replica` con las opciones de §16; credenciales por variables de entorno; kit por `--kit-file` o `--kit-stdin` (nunca por argumento); `--dry-run`, `--json`, `--commit`, `--new-instance-id`.
 - Comprobaciones: política de destinos salientes con la lista permitida de la configuración; marcador; kit (`kit_mismatch`); última confirmación con volcado **de un registro aceptado** (regla de 0417); descarga descifrada a `restore-dump.part` y suma; las comprobaciones de E10.
 - **Réplica activa** (U5): si hay confirmaciones aceptadas posteriores a la elegida (otro servidor sigue escribiendo), el comando lo avisa con su fecha; con `--dry-run`, en el informe.
 - Pasos de E10 con Blobs desde la réplica (por nombre HMAC, descifrados, comprobados, `ImportBlobAsync`, 4 en paralelo, reanudable) y `missingBlobs`; con versionado, si un objeto falta o no descifra, la última versión que descifra y da el hash (`ListObjectVersions` y lectura por versión, U2).

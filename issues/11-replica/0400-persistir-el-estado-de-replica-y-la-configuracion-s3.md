@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0044 guarda el estado de réplica del S3 en el servidor (ADR-0040 lo anticipaba). Tablas en [replication.md §18.2](../../docs/modules/replication.md#182-modelo-de-datos).
+ADR-0044 guarda el estado de réplica del S3 en el servidor (ADR-0040 lo anticipaba). Tablas en [replication-s3.md §2](../../docs/modules/replication-s3.md#2-modelo-de-datos).
 
 ## Alcance
 - Migración del esquema `replication`: columnas nuevas de `ReplicationTarget`, `ReplicationBinding` y `ExportRun`; tablas `S3TargetSettings`, `ReplicationTargetSecret`, `ReplicaObject`, `ReplicaStrayObject`, `ReplicaStaleVersion`, `ReplicaSpace`, `ReplicaNode`, `ReplicaVersion`, `ReplicaAcl`, `ReplicaCommit`, `ReplicaDumpBlob`, `ReplicaLease`, `ReplicaMultipartUpload`, `ReplicaBlobHold`, `ReplicaRestoreJob`, `ReplicaRestoreIssue`; `RestoreProgress` con `SourceKind` y `SourceDescriptor`.

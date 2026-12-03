@@ -162,6 +162,23 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
     }
 
     [Fact]
+    public async Task The_thumbnail_endpoint_rejects_an_unknown_size_and_answers_404_with_the_status_while_there_is_none()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var node = await CommitAsync(host, lucia, "doc.pdf", Bytes(100, 7), T09);
+
+        var invalid = await GetAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=xl");
+        var none = await GetAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=s");
+
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+        var body = await JsonAsync(none);
+        Assert.Equal("thumbnail_not_available", body.GetProperty("code").GetString());
+        Assert.Contains(body.GetProperty("status").GetString(), new[] { "pending", "unsupported" });
+    }
+
+    [Fact]
     public async Task The_file_name_travels_in_UTF8_even_with_non_ASCII_characters_and_quotes()
     {
         await using var host = await StartAsync();

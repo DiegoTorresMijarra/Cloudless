@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Storage.Application.Nodes;
+using DeviceCloud.Storage.Application.Ports;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -106,6 +107,32 @@ public sealed class ContentStreamResult(ContentDownload download) : IResult
     }
 }
 
+/// <summary>Writes the WebP of a thumbnail (issue 0066). The ETag is the hash of the WebP; it is private to the user because the access is checked per request.</summary>
+public sealed class ThumbnailStreamResult(ThumbnailDownload download) : IResult
+{
+    public async Task ExecuteAsync(HttpContext http)
+    {
+        await using (download)
+        {
+            var response = http.Response;
+            var etag = $"\"{download.Hash}\"";
+            response.Headers.ETag = etag;
+            response.Headers.CacheControl = "private, max-age=3600";
+            response.Headers.XContentTypeOptions = "nosniff";
+            if (http.Request.Headers.IfNoneMatch.ToString() == etag)
+            {
+                response.StatusCode = StatusCodes.Status304NotModified;
+                return;
+            }
+            response.StatusCode = StatusCodes.Status200OK;
+            response.ContentType = "image/webp";
+            if (download.Length > 0)
+                response.ContentLength = download.Length;
+            await download.Content.CopyToAsync(response.Body, http.RequestAborted);
+        }
+    }
+}
+
 /// <summary>Answers <paramref name="inner"/> with one more header.</summary>
 internal sealed class HeaderResult(IResult inner, string name, string value) : IResult
 {
@@ -140,6 +167,23 @@ public static class ContentEndpoints
                 catch (NodeException e) when (e.Code == NodeErrorCodes.RangeNotSatisfiable && e.Extensions?["size"] is long size)
                 {
                     return new HeaderResult(StorageProblemResults.From(e.Code, e.Extensions), "Content-Range", $"bytes */{size}");
+                }
+            })).RequireCurrentPrincipal();
+
+        routes.MapGet("/api/nodes/{id:guid}/thumbnail", (Guid id, string? size, Guid? versionId, ICurrentPrincipalAccessor accessor, NodeThumbnails thumbnails, ILoggerFactory loggers, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                var which = (size ?? "m").ToLowerInvariant() switch { "s" => (ThumbnailSize?)ThumbnailSize.S, "m" => ThumbnailSize.M, _ => null };
+                if (which is null)
+                    return StorageProblemResults.From("invalid_thumbnail_size");
+                try
+                {
+                    return new ThumbnailStreamResult(await thumbnails.GetAsync(accessor.Current!, id, which.Value, versionId, Source(http), ct));
+                }
+                catch (BlobMissingException e)
+                {
+                    loggers.CreateLogger("DeviceCloud.Storage.Content").LogError(e.EngineError, "The thumbnail Blob {Hash} of Node {NodeId} is missing from the engine.", e.Hash, id);
+                    throw;
                 }
             })).RequireCurrentPrincipal();
 

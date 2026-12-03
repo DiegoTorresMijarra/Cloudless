@@ -72,9 +72,12 @@ internal sealed class OpenIddictHarness : IIdentityProviderTestHarness
 
     private readonly WebApplicationFactory<Program> _factory;
 
-    private OpenIddictHarness(WebApplicationFactory<Program> factory, IdentitySettingsSnapshot settings, FakeIdentityGrantService grants, ManualClock clock)
+    private readonly string _connectionString;
+
+    private OpenIddictHarness(WebApplicationFactory<Program> factory, string connectionString, IdentitySettingsSnapshot settings, FakeIdentityGrantService grants, ManualClock clock)
     {
         _factory = factory;
+        _connectionString = connectionString;
         Settings = settings;
         Grants = grants;
         Clock = clock;
@@ -97,6 +100,7 @@ internal sealed class OpenIddictHarness : IIdentityProviderTestHarness
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", connectionString);
+            b.UseSetting("Storage:BlobStore:FileSystem:RootPath", Path.Combine(Path.GetTempPath(), "dc-contract-blobs", Guid.NewGuid().ToString("N")));
             b.UseSetting("DataProtection:CertificatePath", Certificate.Value);
             b.UseSetting("Identity:PublicUrls:0", PublicUrl);
             b.UseSetting("Identity:Argon2:MemoryKiB", "19456");
@@ -116,7 +120,7 @@ internal sealed class OpenIddictHarness : IIdentityProviderTestHarness
             });
         });
         _ = factory.Server; // starts the Host: migrations, keys and first-party clients
-        return Task.FromResult(new OpenIddictHarness(factory, settings, grants, clock));
+        return Task.FromResult(new OpenIddictHarness(factory, connectionString, settings, grants, clock));
     }
 
     private static string Format(TimeSpan value) => value.ToString("c", CultureInfo.InvariantCulture);
@@ -153,7 +157,16 @@ internal sealed class OpenIddictHarness : IIdentityProviderTestHarness
         return await action(scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
     }
 
-    public ValueTask DisposeAsync() => _factory.DisposeAsync();
+    /// <summary>
+    /// Disposing the Host does not close the idle connections of its Npgsql pool (they live 5 minutes) and every harness has its own database, so they
+    /// pile up until <c>max_connections</c> ("too many clients"). The pool is cleared, as <c>OidcTestHost</c> does.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        await _factory.DisposeAsync();
+        using var connection = new Npgsql.NpgsqlConnection(_connectionString);
+        Npgsql.NpgsqlConnection.ClearPool(connection);
+    }
 
     private sealed class ProbeEndpoint : IStartupFilter
     {

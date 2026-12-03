@@ -26,14 +26,19 @@ RUN find src -type f ! -name '*.csproj' -delete
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG VERSION=0.0.0-dev
+# The native libraries of Magick.NET (HEIC) and SkiaSharp ship for every platform (about 700 MB in total): publish for the one of the image only.
+# Framework-dependent (the runtime image has it), so only the native assets of the RID are added. amd64 -> linux-x64, arm64 -> linux-arm64.
+ARG TARGETARCH
 WORKDIR /repo
 COPY --from=extra-ca / /usr/local/share/ca-certificates/extra/
 RUN update-ca-certificates
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY --from=project-files /repo/src ./src
-RUN dotnet restore src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj
+RUN RID="linux-$([ "${TARGETARCH:-amd64}" = "arm64" ] && echo arm64 || echo x64)" \
+    && dotnet restore src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj -r "$RID"
 COPY src ./src
-RUN dotnet publish src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj -c Release --no-restore \
+RUN RID="linux-$([ "${TARGETARCH:-amd64}" = "arm64" ] && echo arm64 || echo x64)" \
+    && dotnet publish src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj -c Release --no-restore -r "$RID" --self-contained false \
     -p:Version=${VERSION} -p:UseAppHost=false -o /app/publish
 
 # Final image: ASP.NET runtime only (no SDK), non-root user "app" (uid 1654) that ships with the base image.

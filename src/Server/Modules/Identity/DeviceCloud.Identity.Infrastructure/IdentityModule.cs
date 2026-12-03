@@ -1,8 +1,10 @@
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Application.Devices;
 using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Login;
 using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Application.Queries;
 using DeviceCloud.Identity.Application.Recovery;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Application.Sessions;
@@ -112,6 +114,8 @@ public static class IdentityModule
         services.AddScoped<IInstallationRepository, InstallationRepository>();
         services.AddScoped<IInvitationRepository, InvitationRepository>();
         services.AddScoped<IDeviceRepository, DeviceRepository>();
+        services.AddScoped<IDeviceDirectory, DeviceRepository>();
+        services.AddScoped<IIdentityQueries, IdentityQueries>();
         services.AddScoped<IDeviceLinkCodeRepository, DeviceLinkCodeRepository>();
         services.AddScoped<ITokenStore, TokenStore>();
         services.AddScoped<IUserDeactivationStore, UserDeactivationStore>();

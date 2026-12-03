@@ -51,7 +51,8 @@ public sealed class CompleteSetup(
     IPasswordPolicyValidator passwordPolicy,
     IPasswordHasher hasher,
     IAuditLog audit,
-    TimeProvider clock)
+    TimeProvider clock,
+    IIdentityEventPublisher events)
 {
     public async Task<CompleteSetupResult> ExecuteAsync(CompleteSetupCommand command, CancellationToken ct)
     {
@@ -104,6 +105,7 @@ public sealed class CompleteSetup(
             AuditOutcome.Succeeded, null, superadmin.Id.Value, details, command.SourceAddress), ct);
         await audit.RecordAsync(new AuditRecord(now, AuditPrincipal.Anonymous, IdentityAuditActions.UserCreated,
             AuditOutcome.Succeeded, null, superadmin.Id.Value, details, command.SourceAddress), ct);
+        await events.PublishAsync(new UserCreated(superadmin.Id.Value, DeviceCloud.Identity.Contracts.GlobalRole.Superadmin, null), ct);
         return CompleteSetupResult.Created(superadmin.Id.Value);
     }
 }

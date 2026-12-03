@@ -1,0 +1,62 @@
+using DeviceCloud.Storage.Contracts;
+using DeviceCloud.Storage.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace DeviceCloud.Storage.Infrastructure.Persistence;
+
+/// <summary>
+/// <see cref="IStorageQueries"/> over PostgreSQL (issue 0049): plain reads without locks, over <c>storage.nodes</c> and <c>storage.node_closure</c>.
+/// It depends on no facade of Authorization, so there is no constructor cycle with the service that uses it (authorization.md 3.4).
+/// </summary>
+internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
+{
+    public async Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct)
+    {
+        var row = await db.Nodes.AsNoTracking().Where(n => n.Id == nodeId)
+            .Join(db.Spaces.AsNoTracking(), n => n.SpaceId, s => s.Id, (n, s) => new { n.SpaceId, s.OwnerUserId, n.Kind, n.DeviceId, n.State })
+            .FirstOrDefaultAsync(ct);
+        return row is null
+            ? null
+            : new NodeLocation(row.SpaceId, row.OwnerUserId, ToContract(row.Kind), row.DeviceId, row.State == NodeState.Trashed ? StorageNodeState.Trashed : StorageNodeState.Active);
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct) =>
+        await db.NodeClosure.AsNoTracking().Where(c => c.DescendantId == nodeId).OrderBy(c => c.Depth).Select(c => c.AncestorId).ToListAsync(ct);
+
+    public Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct)
+    {
+        if (roots.Count == 0)
+            return Task.FromResult(false);
+        var ids = roots.ToArray();
+        return db.NodeClosure.AsNoTracking().AnyAsync(c => c.DescendantId == nodeId && ids.Contains(c.AncestorId), ct);
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct) =>
+        await db.Nodes.AsNoTracking().Where(n => n.DeviceId == deviceId && n.Kind == NodeKind.DeviceRoot && n.State == NodeState.Active)
+            .OrderBy(n => n.Id).Select(n => n.Id).ToListAsync(ct);
+
+    public async Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct)
+    {
+        var user = QuotaScope.User;
+        var space = QuotaScope.Space;
+        var used = await db.UsageCounters.AsNoTracking().Where(c => c.ScopeType == user && c.ScopeId == userId).Select(c => c.UsedBytes).FirstOrDefaultAsync(ct);
+        var quota = await db.UserQuotas.AsNoTracking().Where(q => q.UserId == userId).Select(q => q.QuotaBytes).FirstOrDefaultAsync(ct);
+        var rows = await (
+            from s in db.Spaces.AsNoTracking()
+            where s.OwnerUserId == userId && s.State == SpaceState.Active
+            join c in db.UsageCounters.AsNoTracking().Where(c => c.ScopeType == space) on s.Id equals c.ScopeId into counters
+            from c in counters.DefaultIfEmpty()
+            orderby s.NormalizedName
+            select new { s.Id, s.Name, s.Kind, s.QuotaBytes, Used = (long?)c.UsedBytes }).ToListAsync(ct);
+        return new UserStorageSummary(userId, used, quota,
+            rows.Select(r => new SpaceStorageSummary(r.Id, r.Name, r.Kind.ToString().ToLowerInvariant(), r.Used ?? 0, r.QuotaBytes)).ToList());
+    }
+
+    private static StorageNodeKind ToContract(NodeKind kind) => kind switch
+    {
+        NodeKind.Folder => StorageNodeKind.Folder,
+        NodeKind.File => StorageNodeKind.File,
+        NodeKind.DeviceRoot => StorageNodeKind.DeviceRoot,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+    };
+}

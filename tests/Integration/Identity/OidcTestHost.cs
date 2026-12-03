@@ -35,7 +35,13 @@ internal sealed class OidcTestHost : IAsyncDisposable
 
     public WebApplicationFactory<Program> Factory { get; }
 
-    private OidcTestHost(WebApplicationFactory<Program> factory) => Factory = factory;
+    private readonly string _connectionString;
+
+    private OidcTestHost(WebApplicationFactory<Program> factory, string connectionString)
+    {
+        Factory = factory;
+        _connectionString = connectionString;
+    }
 
     public static async Task<OidcTestHost> StartAsync(string connectionString, bool harness = true, string? certificatePath = null,
         string[]? publicUrls = null, IReadOnlyDictionary<string, string>? settings = null, TimeProvider? clock = null,
@@ -45,6 +51,7 @@ internal sealed class OidcTestHost : IAsyncDisposable
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:DeviceCloud", connectionString);
+            b.UseTemporaryBlobRoot();
             b.UseDataProtectionCertificate(certificatePath);
             for (var i = 0; i < publicUrls.Length; i++)
                 b.UseSetting($"Identity:PublicUrls:{i}", publicUrls[i]);
@@ -62,7 +69,7 @@ internal sealed class OidcTestHost : IAsyncDisposable
                 b.ConfigureServices(services => services.AddSingleton(clock)); // last registration wins: OpenIddict, Identity and the audit use it
         });
         _ = factory.Server; // starts the Host: migrations, keys and clients
-        var host = new OidcTestHost(factory);
+        var host = new OidcTestHost(factory, connectionString);
         if (harness)
             await host.EnsureMinterAsync();
         return host;
@@ -234,5 +241,15 @@ internal sealed class OidcTestHost : IAsyncDisposable
 
     public async Task<string> JwksAsync() => await Client().GetStringAsync("/.well-known/jwks");
 
-    public ValueTask DisposeAsync() => Factory.DisposeAsync();
+    /// <summary>
+    /// Disposing a Host does not close the idle connections of its Npgsql pool (they live 5 minutes), and every Host leaves 4 to 6 of them: the periodic
+    /// services read their last run at start at the same time. Each test has its own database, so they pile up until the container's <c>max_connections</c>
+    /// (53300). The pool is cleared here; in production there is one Host and one pool.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        await Factory.DisposeAsync();
+        using var connection = new Npgsql.NpgsqlConnection(_connectionString);
+        Npgsql.NpgsqlConnection.ClearPool(connection);
+    }
 }

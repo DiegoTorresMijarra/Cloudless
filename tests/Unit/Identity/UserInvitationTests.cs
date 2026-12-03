@@ -64,6 +64,12 @@ public sealed class UserInvitationTests
         }
     }
 
+    private sealed class FakeEvents : IIdentityEventPublisher
+    {
+        public List<IIdentityEvent> Published { get; } = [];
+        public Task PublishAsync(IIdentityEvent @event, CancellationToken ct) { Published.Add(@event); return Task.CompletedTask; }
+    }
+
     private sealed class FakeSettings : IIdentitySettings
     {
         public IdentitySettingsSnapshot Current { get; } = new() { PublicUrls = ["https://nube.example.org/"], InvitationLifetime = TimeSpan.FromHours(72) };
@@ -117,7 +123,8 @@ public sealed class UserInvitationTests
     }
 
     private InvitationIssuer Issuer() => new(_invitations, new FakeSettings(), _clock);
-    private CreateUser Create() => new(_users, Issuer(), _audit, _clock);
+    private readonly FakeEvents _events = new();
+    private CreateUser Create() => new(_users, Issuer(), _audit, _clock, _events);
     private ReissueActivationInvitation Reissue() => new(_users, Issuer(), _audit, _clock);
     private InspectInvitation Inspect() => new(_invitations, _users);
     private AcceptInvitation Accept() => new(_invitations, _users, new FakeLockoutStore(id => _users.Users.GetValueOrDefault(id.Value)), new PasswordPolicyValidator(new NoCommon()), new FakeHasher(), new NoProvider(), _audit, _clock);
@@ -159,6 +166,29 @@ public sealed class UserInvitationTests
     {
         Assert.True((await CreateAs(_superadmin, "otro1", "admin")).Succeeded);
         Assert.True((await CreateAs(_superadmin, "otro2", "superadmin")).Succeeded);
+    }
+
+    // Escenario: UserCreated lleva quién lo creó / llega después del commit
+    [Fact]
+    public async Task CreateUser_publishes_UserCreated_with_the_id_the_role_and_the_creator()
+    {
+        var result = await CreateAs(_admin, "lucia", "user");
+
+        var created = Assert.IsType<UserCreated>(Assert.Single(_events.Published));
+        Assert.Equal(new UserCreated(result.User!.Id, ContractsRole.User, _admin.Id.Value), created);
+    }
+
+    // Escenario: no se publica si la transacción falla
+    [Fact]
+    public async Task A_CreateUser_that_fails_with_username_taken_publishes_nothing()
+    {
+        await CreateAs(_superadmin, "lucia");
+        _events.Published.Clear();
+
+        var again = await CreateAs(_superadmin, "lucia");
+
+        Assert.Equal(IdentityErrorCodes.UsernameTaken, again.ErrorCode);
+        Assert.Empty(_events.Published);
     }
 
     [Theory]

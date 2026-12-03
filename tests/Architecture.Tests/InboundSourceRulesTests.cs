@@ -49,6 +49,34 @@ public class InboundSourceRulesTests
         Assert.True(violations.Count == 0, "Inbound adapters only use Application and Contracts:\n" + string.Join("\n", violations));
     }
 
+    private static readonly Regex PortsOfApplication = new(
+        $@"\bDeviceCloud\.({string.Join("|", ArchitectureModel.Modules)})\.Application\.Ports\b", RegexOptions.Compiled);
+
+    private static IEnumerable<string> PortViolations(string file, string source) =>
+        source.Split('\n')
+            .Select((line, i) => (line, i))
+            .Where(l => !l.line.TrimStart().StartsWith("//", StringComparison.Ordinal) && PortsOfApplication.IsMatch(l.line))
+            .Select(l => $"{file}:{l.i + 1}: {l.line.Trim()}");
+
+    /// <summary>Issue 0060 (review): the scheduler of <c>DeviceCloud.Jobs</c> reaches the module through its use cases (<c>MaintenanceJobs</c>), never through a port.</summary>
+    [Fact]
+    public void The_scheduler_does_not_use_the_ports_of_an_Application_directly()
+    {
+        var jobs = SourceFiles(RepoPaths.Root).Where(f => f.Replace('\\', '/').Contains("/Inbound/DeviceCloud.Jobs/", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(jobs);
+
+        var violations = jobs.SelectMany(f => PortViolations(Path.GetRelativePath(RepoPaths.Root, f), File.ReadAllText(f))).ToList();
+
+        Assert.True(violations.Count == 0, "Jobs call use cases, not ports:\n" + string.Join("\n", violations));
+    }
+
+    [Theory]
+    [InlineData("using DeviceCloud.Storage.Application.Ports;", 1)]
+    [InlineData("var r = scope.GetRequiredService<DeviceCloud.Storage.Application.Ports.IMaintenanceRunRepository>();", 1)]
+    [InlineData("using DeviceCloud.Storage.Application.Maintenance;", 0)]
+    public void The_port_rule_catches_a_using_or_a_qualified_name(string line, int expected) =>
+        Assert.Equal(expected, PortViolations("canary.cs", line).Count());
+
     [Theory]
     [InlineData("using DeviceCloud.Identity.Domain.Errors;")]
     [InlineData("var code = DeviceCloud.Identity.Domain.Errors.IdentityErrorCodes.UserNotFound;")]

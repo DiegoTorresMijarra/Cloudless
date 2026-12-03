@@ -1,3 +1,4 @@
+using DeviceCloud.Adapters.BlobStore.FileSystem;
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Host.Audit;
 using DeviceCloud.Host.CommandLine;
@@ -5,6 +6,7 @@ using DeviceCloud.Host.Identity;
 using DeviceCloud.Host.Network;
 using DeviceCloud.Host.Observability;
 using DeviceCloud.Host.Pwa;
+using DeviceCloud.Host.Storage;
 
 // Command-line mode (issue 0040): `dotnet DeviceCloud.Host.dll identity recover --user <nombre>` runs one command and exits;
 // the server below never starts.
@@ -26,14 +28,19 @@ catch (DataProtectionCertificateException e)
 }
 
 builder.AddAuditModule();
+builder.AddStorageModule();
+builder.AddBlobStore();
+builder.AddAuthorizationModule();
 
 var app = builder.Build();
 app.UseDeviceCloudForwardedHeaders(); // first: everything after sees the real client address
 app.UseRouting(); // explicit, so routing runs after the forwarded scheme/address are applied
 app.UseDeviceCloudObservability();
+app.UseStorageBusyMapping();
 // After routing (a matched endpoint never falls back to the SPA) and before authentication (the PWA files are public).
 app.UseDeviceCloudPwa();
 app.MapIdentityApi();
+app.MapStorageApi();
 
 try
 {
@@ -43,6 +50,12 @@ catch (DataProtectionKeyRingException e)
 {
     // ADR-0046 point 5 (issue 0448): the ring cannot be opened with the mounted certificates. The check runs before any
     // hosted service, so nothing has been written: no key was created and the OpenIddict keys were not regenerated.
+    Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
+    return 1;
+}
+catch (BlobStoreRootException e)
+{
+    // Issue 0046: the Blob directory cannot be used (not a directory, not writable). The message names the path.
     Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
     return 1;
 }

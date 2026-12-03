@@ -103,7 +103,7 @@ public sealed record CreateUserResult(UserSummary? User, InvitationLink? Invitat
 /// Use case <c>CreateUser</c> (identity.md 6.3). The role of the actor is read again from the database (defense in depth): a
 /// <c>user</c> or an inactive actor is denied <c>insufficient_role</c>; an <c>admin</c> creating a non-<c>user</c> gets <c>role_not_assignable</c>.
 /// </summary>
-public sealed class CreateUser(IUserRepository users, InvitationIssuer issuer, IAuditLog audit, TimeProvider clock)
+public sealed class CreateUser(IUserRepository users, InvitationIssuer issuer, IAuditLog audit, TimeProvider clock, IIdentityEventPublisher events)
 {
     private const string Operation = "user.create";
 
@@ -144,6 +144,7 @@ public sealed class CreateUser(IUserRepository users, InvitationIssuer issuer, I
             new Dictionary<string, string> { ["userName"] = user.UserName.Value, ["role"] = RoleNames.Name(role) }, command.SourceAddress), ct);
         await audit.RecordAsync(new AuditRecord(now, principal, IdentityAuditActions.InvitationIssued, AuditOutcome.Succeeded, null, user.Id.Value,
             new Dictionary<string, string> { ["purpose"] = "activation", ["expiresAt"] = link.ExpiresAt.ToString("O") }, command.SourceAddress), ct);
+        await events.PublishAsync(new UserCreated(user.Id.Value, UserManagementSupport.ToContracts(user.Role), actor.Id.Value), ct);
         return new CreateUserResult(UserSummary.From(user, now), link, null);
     }
 

@@ -1,0 +1,280 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DeviceCloud.Api.Security;
+using DeviceCloud.Audit.Domain;
+using DeviceCloud.Audit.Infrastructure.Persistence;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Domain;
+using DeviceCloud.Integration.Tests.Identity;
+using DeviceCloud.Storage.Application.Authorization;
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Domain;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using StorageUserId = DeviceCloud.Storage.Domain.UserId;
+using StorageDeviceId = DeviceCloud.Storage.Domain.DeviceId;
+
+namespace DeviceCloud.Integration.Tests.Authorization;
+
+/// <summary>
+/// Issue 0049: the provisional policy of E2 with real E1 principals, real PostgreSQL and the real Host. The endpoint
+/// <c>/test/authorize/{action}/{nodeId}</c> exists only here (there is no public endpoint yet): it is what a Storage use case does with
+/// <see cref="NodeAccessGuard"/> (ADR-0017, integration layer).
+/// </summary>
+public sealed class NodeAuthorizationHttpTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+{
+    private sealed class AuthorizeEndpoint : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            next(app);
+            app.UseRouting();
+            app.UseAuthentication();
+            app.UseAuthorization();
+            app.UseEndpoints(e => e.MapGet("/test/authorize/{action}/{nodeId:guid}",
+                async (string action, Guid nodeId, ICurrentPrincipalAccessor accessor, NodeAccessGuard guard, CancellationToken ct) =>
+                {
+                    var result = await guard.RequireAsync(accessor.Current!, action, nodeId, "127.0.0.1", ct);
+                    return result.IsAllowed ? Results.Ok(new { ok = true }) : Results.Json(new { code = result.ErrorCode }, statusCode: 403);
+                }).RequireCurrentPrincipal());
+        };
+    }
+
+    private async Task<OidcTestHost> StartAsync()
+    {
+        var database = $"authz_{Guid.NewGuid():N}";
+        await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
+        {
+            await admin.OpenAsync();
+            await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {database}", admin);
+            await create.ExecuteNonQueryAsync();
+        }
+        return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
+            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" },
+            configureServices: s => s.AddTransient<IStartupFilter, AuthorizeEndpoint>());
+    }
+
+    /// <summary>A Space of <paramref name="owner"/> with a folder and a DeviceRoot of <paramref name="device"/> below its root.</summary>
+    private sealed record Tree(Guid Root, Guid Folder, Guid File, Guid DeviceRoot);
+
+    private static async Task<Tree> SeedTreeAsync(OidcTestHost host, Guid owner, Guid device)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var now = DateTimeOffset.UtcNow;
+        var (space, root) = Space.Create(SpaceId.New(), NodeId.New(), NodeName.Create("Space-" + owner.ToString("N")[..8]), SpaceKind.Shared, new StorageUserId(owner), null, null, 30, now);
+        await sp.GetRequiredService<ISpaceRepository>().AddAsync(space, root, CancellationToken.None);
+        var nodes = sp.GetRequiredService<INodeRepository>();
+        var unit = sp.GetRequiredService<IStorageUnitOfWork>();
+
+        async Task<Node> AddAsync(Node parent, string name, NodeKind kind, StorageDeviceId? deviceId = null) =>
+            await unit.ExecuteAsync(async ct =>
+            {
+                var locked = await nodes.LockParentForInsertAsync(parent.Id, ct) ?? throw new InvalidOperationException("no parent");
+                var ancestors = (await nodes.GetAncestorsAsync(locked.Id, ct)).Skip(1).Select(a => a.Node).ToList();
+                var child = Node.CreateChild(NodeId.New(), kind, NodeName.Create(name), locked, ancestors, 128, deviceId, now);
+                await nodes.AddAsync(child, ct);
+                return child;
+            }, CancellationToken.None);
+
+        var folder = await AddAsync(root, "Docs", NodeKind.Folder);
+        var file = await AddAsync(folder, "a.txt", NodeKind.File);
+        var phone = await AddAsync(root, "Móvil", NodeKind.DeviceRoot, new StorageDeviceId(device));
+        return new Tree(root.Id.Value, folder.Id.Value, file.Id.Value, phone.Id.Value);
+    }
+
+    private static async Task<string> SeedTokenAsync(OidcTestHost host, Guid owner, Guid[] nodeIds, string[] actions)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
+        var now = DateTimeOffset.UtcNow;
+        await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(
+            Token.Issue(TokenId.New(), new DeviceCloud.Identity.Domain.UserId(owner), TokenKind.Ai, "fixture", generated.Prefix, generated.Hash,
+                TokenScope.Create(nodeIds, actions), now, now.AddDays(30), TimeSpan.FromDays(365)), CancellationToken.None);
+        return generated.Secret;
+    }
+
+    private static async Task<HttpResponseMessage> CallAsync(OidcTestHost host, string bearer, string action, Guid node)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/test/authorize/{action}/{node}");
+        request.Headers.Authorization = new("Bearer", bearer);
+        return await host.SecureClient().SendAsync(request);
+    }
+
+    private static async Task<string?> CodeAsync(HttpResponseMessage response) =>
+        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("code").GetString();
+
+    private static async Task<List<AuditEntry>> AuditAsync(OidcTestHost host, string action)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking().Where(e => e.Action == action).ToListAsync();
+    }
+
+    // Escenario: el propietario actúa sobre su Espacio
+    [Fact]
+    public async Task The_owner_acts_on_a_Node_of_their_Space_and_nothing_is_audited()
+    {
+        await using var host = await StartAsync();
+        var owner = Guid.NewGuid();
+        var bearer = await host.MintAsync("pwa", owner);
+        var tree = await SeedTreeAsync(host, owner, Guid.NewGuid());
+
+        var response = await CallAsync(host, bearer, "write", tree.File);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty(await AuditAsync(host, "storage.access.denied"));
+        Assert.Empty(await AuditAsync(host, "storage.superadmin.access"));
+    }
+
+    // Escenario: otro usuario no puede actuar sobre un Nodo ajeno
+    [Fact]
+    public async Task Another_user_is_denied_with_403_node_action_denied_and_the_denial_is_audited()
+    {
+        await using var host = await StartAsync();
+        var owner = Guid.NewGuid();
+        var tree = await SeedTreeAsync(host, owner, Guid.NewGuid());
+        var stranger = Guid.NewGuid();
+        var bearer = await host.MintAsync("pwa", stranger);
+
+        var response = await CallAsync(host, bearer, "read", tree.File);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(response));
+        var entry = Assert.Single(await AuditAsync(host, "storage.access.denied"));
+        Assert.Equal(tree.File, entry.NodeId);
+        Assert.Equal(stranger, entry.PrincipalId);
+        Assert.Contains("read", entry.DetailsJson);
+    }
+
+    // Escenario: un Dispositivo no comparte, administra ni emite tokens (Q49)
+    [Theory]
+    [InlineData("share")]
+    [InlineData("admin")]
+    [InlineData("token.issue")]
+    public async Task A_Device_never_exercises_share_admin_or_token_issue_even_inside_its_DeviceRoot(string action)
+    {
+        await using var host = await StartAsync();
+        var owner = Guid.NewGuid();
+        var device = Guid.NewGuid();
+        var tree = await SeedTreeAsync(host, owner, device);
+        var bearer = await host.MintAsync("device", owner, device);
+
+        var response = await CallAsync(host, bearer, action, tree.DeviceRoot);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(response));
+        Assert.Single(await AuditAsync(host, "storage.access.denied"));
+    }
+
+    [Fact]
+    public async Task A_Device_acts_inside_its_DeviceRoot_but_not_outside_it()
+    {
+        await using var host = await StartAsync();
+        var owner = Guid.NewGuid();
+        var device = Guid.NewGuid();
+        var tree = await SeedTreeAsync(host, owner, device);
+        var bearer = await host.MintAsync("device", owner, device);
+
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, bearer, "write", tree.DeviceRoot)).StatusCode);
+        var outside = await CallAsync(host, bearer, "write", tree.Folder);
+        Assert.Equal(HttpStatusCode.Forbidden, outside.StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(outside));
+    }
+
+    // Escenario: un cliente OAuth no comparte ni administra (Q26)
+    [Theory]
+    [InlineData("share")]
+    [InlineData("admin")]
+    [InlineData("token.issue")]
+    public async Task An_OAuth_client_never_exercises_share_admin_or_token_issue_on_the_Space_of_its_user(string action)
+    {
+        await using var host = await StartAsync();
+        var owner = Guid.NewGuid();
+        var tree = await SeedTreeAsync(host, owner, Guid.NewGuid());
+        var bearer = await host.MintAsync("oauth_client", owner);
+
+        var denied = await CallAsync(host, bearer, action, tree.Folder);
+        var allowed = await CallAsync(host, bearer, "read", tree.Folder);
+
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(denied));
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        Assert.Single(await AuditAsync(host, "storage.access.denied"));
+    }
+
+    // Escenario: el superadmin accede a un Espacio ajeno y queda auditado
+    [Fact]
+    public async Task A_superadmin_reaches_the_Space_of_another_user_and_it_is_audited_but_not_their_own()
+    {
+        await using var host = await StartAsync();
+        var owner = Guid.NewGuid();
+        var tree = await SeedTreeAsync(host, owner, Guid.NewGuid());
+        var superadmin = Guid.NewGuid();
+        var bearer = await host.MintAsync("pwa", superadmin, role: "superadmin");
+        var own = await SeedTreeAsync(host, superadmin, Guid.NewGuid());
+
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, bearer, "read", tree.File)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, bearer, "read", own.File)).StatusCode);
+
+        var entry = Assert.Single(await AuditAsync(host, "storage.superadmin.access"));
+        Assert.Equal(tree.File, entry.NodeId);
+        Assert.Equal(superadmin, entry.PrincipalId);
+    }
+
+    // Escenario: un admin alcanza el Espacio de un usuario pero no el de otro admin (regla 6)
+    [Fact]
+    public async Task An_admin_reaches_the_Space_of_a_user_but_not_the_Space_of_another_admin()
+    {
+        await using var host = await StartAsync();
+        var plainUser = Guid.NewGuid();
+        await host.MintAsync("pwa", plainUser, role: "user");
+        var otherAdmin = Guid.NewGuid();
+        await host.MintAsync("pwa", otherAdmin, role: "admin");
+        var userTree = await SeedTreeAsync(host, plainUser, Guid.NewGuid());
+        var adminTree = await SeedTreeAsync(host, otherAdmin, Guid.NewGuid());
+        var bearer = await host.MintAsync("pwa", Guid.NewGuid(), role: "admin");
+
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, bearer, "read", userTree.File)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await CallAsync(host, bearer, "read", adminTree.File)).StatusCode);
+        Assert.Empty(await AuditAsync(host, "storage.superadmin.access"));
+        Assert.Single(await AuditAsync(host, "storage.access.denied"));
+    }
+
+    // Escenario: un Token solo actúa dentro de su alcance
+    [Fact]
+    public async Task A_Token_acts_inside_its_scope_and_is_denied_outside_it_and_for_actions_it_does_not_hold()
+    {
+        await using var host = await StartAsync();
+        var owner = Guid.NewGuid();
+        await host.MintAsync("pwa", owner);
+        var tree = await SeedTreeAsync(host, owner, Guid.NewGuid());
+        var secret = await SeedTokenAsync(host, owner, [tree.Folder], ["read"]);
+
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, secret, "read", tree.File)).StatusCode);
+        var otherAction = await CallAsync(host, secret, "write", tree.File);
+        var outside = await CallAsync(host, secret, "read", tree.DeviceRoot);
+
+        Assert.Equal(HttpStatusCode.Forbidden, otherAction.StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(otherAction));
+        Assert.Equal(HttpStatusCode.Forbidden, outside.StatusCode);
+        Assert.Equal(2, (await AuditAsync(host, "storage.access.denied")).Count);
+    }
+
+    [Fact]
+    public async Task A_Node_that_does_not_exist_is_denied_with_the_same_403()
+    {
+        await using var host = await StartAsync();
+        var bearer = await host.MintAsync("pwa", Guid.NewGuid());
+
+        var response = await CallAsync(host, bearer, "read", Guid.NewGuid());
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(response));
+    }
+}

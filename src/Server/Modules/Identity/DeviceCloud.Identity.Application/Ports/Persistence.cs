@@ -10,7 +10,8 @@ public sealed class IdentityConcurrencyException(string message, Exception? inne
 
 /// <summary>Filter for <see cref="IUserRepository.ListAsync"/>. Results are ordered by user name.</summary>
 /// <param name="Search">Case-insensitive text contained in the user name or the display name.</param>
-public sealed record UserQuery(GlobalRole? Role = null, UserStatus? Status = null, int Skip = 0, int Take = 100, string? Search = null);
+/// <param name="CreatedBy">Only users created by this user (<c>CreatedByUserId</c>; issue 0048).</param>
+public sealed record UserQuery(GlobalRole? Role = null, UserStatus? Status = null, int Skip = 0, int Take = 100, string? Search = null, UserId? CreatedBy = null);
 
 /// <summary>Filter for <see cref="ITokenStore.ListAsync"/>. Results are ordered by creation, newest first.</summary>
 public sealed record TokenQuery(UserId? Owner = null, bool IncludeRevoked = false, int Skip = 0, int Take = 100);
@@ -18,6 +19,13 @@ public sealed record TokenQuery(UserId? Owner = null, bool IncludeRevoked = fals
 public interface IUserRepository
 {
     Task<User?> GetAsync(UserId id, CancellationToken ct);
+
+    /// <summary>
+    /// Reads the user as it is now, without tracking it: a read-only query must not get the copy a tracking context kept from an earlier
+    /// reading in the same scope (Storage re-reads the status of a user inside its transaction, storage.md 6.11). Defaults to <see cref="GetAsync"/>.
+    /// </summary>
+    Task<User?> GetUntrackedAsync(UserId id, CancellationToken ct) => GetAsync(id, ct);
+
     Task<User?> FindByUserNameAsync(NormalizedUserName name, CancellationToken ct);
     Task<IReadOnlyList<User>> ListAsync(UserQuery query, CancellationToken ct);
     Task<int> CountActiveByRoleAsync(GlobalRole role, CancellationToken ct);
@@ -134,6 +142,13 @@ public interface IDeviceRepository
 
     /// <summary>Atomic: sets <c>LastSeenAt</c> only if it is empty or older than <see cref="Device.LastSeenResolution"/>. True if it changed.</summary>
     Task<bool> TryTouchLastSeenAsync(DeviceId id, DateTimeOffset at, CancellationToken ct);
+}
+
+/// <summary>Read-only listing of Devices across users, for <c>IIdentityQueries</c> (issue 0048); apart from <see cref="IDeviceRepository"/> so its fakes stay untouched.</summary>
+public interface IDeviceDirectory
+{
+    /// <summary>Devices not revoked (Active and RelinkRequired), by <c>LinkedAt</c> then id.</summary>
+    Task<IReadOnlyList<Device>> ListNotRevokedAsync(int skip, int take, CancellationToken ct);
 }
 
 public interface IDeviceLinkCodeRepository

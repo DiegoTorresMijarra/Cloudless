@@ -36,6 +36,12 @@ public sealed class CompleteSetupTests
         }
     }
 
+    private sealed class FakeEvents : IIdentityEventPublisher
+    {
+        public List<IIdentityEvent> Published { get; } = [];
+        public Task PublishAsync(IIdentityEvent @event, CancellationToken ct) { Published.Add(@event); return Task.CompletedTask; }
+    }
+
     private sealed class FakeCodeStore : IInstallationCodeStore
     {
         public bool Invalidated { get; private set; }
@@ -60,10 +66,11 @@ public sealed class CompleteSetupTests
     private readonly FakeInstallations _installations = new();
     private readonly FakeCodeStore _codes = new();
     private readonly FakeAuditLog _audit = new();
+    private readonly FakeEvents _events = new();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 26, 12, 0, 0, TimeSpan.Zero));
 
     private CompleteSetup Sut() =>
-        new(_installations, _codes, new PasswordPolicyValidator(new CommonList()), new FakeHasher(), _audit, _clock);
+        new(_installations, _codes, new PasswordPolicyValidator(new CommonList()), new FakeHasher(), _audit, _clock, _events);
 
     private static CompleteSetupCommand Command(string? code = Code, string? userName = "admin", string? password = Password) =>
         new(code, userName, "Administrador", password, "192.0.2.10");
@@ -81,6 +88,26 @@ public sealed class CompleteSetupTests
         Assert.Equal("admin", user.UserName.Value);
         Assert.StartsWith("$argon2id$", _installations.Credential!.Secret);
         Assert.True(_codes.Invalidated);
+    }
+
+    // Escenario: el asistente de primer arranque también publica UserCreated (CreatedBy nulo)
+    [Fact]
+    public async Task Completing_the_wizard_publishes_UserCreated_of_the_superadmin_without_a_creator()
+    {
+        var result = await Sut().ExecuteAsync(Command(), CancellationToken.None);
+
+        var created = Assert.IsType<UserCreated>(Assert.Single(_events.Published));
+        Assert.Equal(new UserCreated(result.UserId!.Value, DeviceCloud.Identity.Contracts.GlobalRole.Superadmin, null), created);
+    }
+
+    [Fact]
+    public async Task Losing_the_race_publishes_nothing()
+    {
+        _installations.LoseRace = true;
+
+        await Sut().ExecuteAsync(Command(), CancellationToken.None);
+
+        Assert.Empty(_events.Published);
     }
 
     [Fact]

@@ -25,6 +25,7 @@ public class CanaryTests
         ["Contracts do not depend on module internals"] = ["ContractsUseDomain"],
         ["Modules do not depend on adapters, inbound projects or Host"] = ["UsesAdapter"],
         ["Ingest depends only on Contracts of other modules"] = ["IngestUsesStorageDomain"],
+        ["Storage depends only on Contracts of other modules"] = ["StorageHandlerUsesIdentityApplication"],
         ["Backup depends only on Contracts of other modules"] = ["BackupUsesStorageApplication"],
         ["Inbound adapters do not depend on Domain or Infrastructure of any module"] = ["ApiUsesDomain"],
         ["Inbound adapters do not depend on outbound adapters or Host"] = ["UploadUsesAdapter"],
@@ -76,6 +77,8 @@ public class CanaryTests
             ("DeviceCloud.Agent.Pc", "DeviceCloud.Storage.Application"),
             ("DeviceCloud.Contracts", "DeviceCloud.Storage.Domain"),
             ("DeviceCloud.Storage.Application", "DeviceCloud.Host"),
+            ("DeviceCloud.Storage.Application", "DeviceCloud.Identity.Application"),
+            ("DeviceCloud.Storage.Infrastructure", "DeviceCloud.Identity.Domain"),
         ];
         (string From, string To)[] legal =
         [
@@ -83,6 +86,8 @@ public class CanaryTests
             ("DeviceCloud.Storage.Application", "DeviceCloud.Storage.Contracts"),
             ("DeviceCloud.Storage.Infrastructure", "DeviceCloud.Storage.Application"),
             ("DeviceCloud.Ingest.Application", "DeviceCloud.Storage.Contracts"),
+            ("DeviceCloud.Storage.Application", "DeviceCloud.Identity.Contracts"),
+            ("DeviceCloud.Storage.Infrastructure", "DeviceCloud.Identity.Contracts"),
             ("DeviceCloud.Api", "DeviceCloud.Storage.Application"),
             ("DeviceCloud.Api", "DeviceCloud.Storage.Contracts"),
             ("DeviceCloud.Adapters.BlobStore.S3", "DeviceCloud.Storage.Application"),

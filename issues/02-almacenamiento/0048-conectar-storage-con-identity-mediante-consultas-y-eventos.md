@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-E2 es el primer módulo que consume eventos de otro. identity.md §3.4 prevé `IIdentityQueries` y §7.1 el evento `UserCreated`, pero ningún issue de E1 los crea, y Q27 dejó para E2 el mecanismo común. Este issue aplica la decisión del usuario en [Q36](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta; concreta Q27): cada módulo define sus manejadores en su `Contracts`, el publicador despacha tras el commit y los manejadores son idempotentes. Ver [storage.md §3.4 y §7.1](../../docs/modules/storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage).
+E2 es el primer módulo que consume eventos de otro. identity.md §3.4 prevé `IIdentityQueries` y §7.1 el evento `UserCreated`, pero ningún issue de E1 los crea, y Q27 dejó para E2 el mecanismo común. Este issue aplica la decisión del usuario en [Q36](../../docs/research/05-preguntas-resueltas.md#q36) (resuelta; concreta Q27): cada módulo define sus manejadores en su `Contracts`, el publicador despacha tras el commit y los manejadores son idempotentes. Ver [storage.md §3.4 y §7.1](../../docs/modules/storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage).
 
 ## Alcance
 - En `Identity.Contracts`: `IIdentityEventHandler<TEvent>` y la fachada `IIdentityQueries` con `GetUserSummaryAsync` (id, nombre, rol, estado), `IsUserActiveAsync`, `GetDeviceOwnerAsync`, `GetDeviceSummaryAsync` (id, usuario, nombre, plataforma, estado), `ListUsersAsync` (paginado y filtrable por estado, para la reconciliación; y, con filtros aditivos, por **rol**, que usa 0324 para los superadmins activos, y por **creador** `CreatedByUserId`, que usa 0090 para `targetCreatedBy`; (auditoría de coherencia, 2026-11-24, hallazgo I9)) y `ListActiveDevicesAsync`; implementación en `Identity.Application`.
@@ -20,7 +20,7 @@ E2 es el primer módulo que consume eventos de otro. identity.md §3.4 prevé `I
 - Regla de arquitectura: un manejador de otro módulo solo referencia el `Contracts` del módulo emisor.
 
 ## Fuera de alcance
-- Manejadores concretos de Storage (0051, 0054, 0067). Outbox transaccional (descartado en [Q36](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Manejadores concretos de Storage (0051, 0054, 0067). Outbox transaccional (descartado en [Q36](../../docs/research/05-preguntas-resueltas.md#q36)).
 
 ## Criterios de aceptación
 ```gherkin
@@ -75,7 +75,7 @@ Escenario: dependencia prohibida
 | Arquitectura | Regla "los manejadores solo usan el `Contracts` del emisor" con un canario |
 
 ## Notas de diseño
-- Despacho síncrono en proceso tras el commit; si el proceso cae entre el commit y el despacho, el evento se pierde y lo repara la reconciliación de Storage (0051, 0054, 0067). Sin outbox por decisión de [Q36](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+- Despacho síncrono en proceso tras el commit; si el proceso cae entre el commit y el despacho, el evento se pierde y lo repara la reconciliación de Storage (0051, 0054, 0067). Sin outbox por decisión de [Q36](../../docs/research/05-preguntas-resueltas.md#q36).
 - Toca código de Identity (E1) por ser una necesidad de E2 sin issue asignado; se registra en el PR.
 
 ## Definición de hecho

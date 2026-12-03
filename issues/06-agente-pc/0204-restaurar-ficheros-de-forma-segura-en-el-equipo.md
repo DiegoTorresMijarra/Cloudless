@@ -15,7 +15,7 @@ Decisión del usuario: restaurar no sobrescribe por defecto (carpeta nueva o sal
 ## Alcance
 - `RestoreEngine` en `Core`: plan desde el listado (0189) guardado en `RestoreItem`, también con los Nodos en la papelera si se pidió `includeTrash` (decisión del usuario U2, 2026-11-09); saneado de nombres por plataforma (`PathRules`) con colisiones ` (n)`; comprobación del prefijo tras `GetFullPath`.
 - **Sin ventana de carrera** (revisión del PR #14, N9): la ruta destino se recorre con manejadores de carpeta abiertos sin seguir enlaces (`OpenDestinationRootAsync`, `OpenOrCreateChildDirectoryAsync`); rechazo de un destino que otros usuarios pueden escribir; temporal `.dc-restore-<aleatorio>.tmp` con `O_CREAT | O_EXCL | O_NOFOLLOW`.
-- Descarga al temporal (4 a la vez), verificación del SHA-256 (un reintento), `mtime` = `SourceMTime` ([Q102](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), confirmada por el usuario el 2026-11-09 con la precisión N12), movimiento atómico dentro del manejador de carpeta.
+- Descarga al temporal (4 a la vez), verificación del SHA-256 (un reintento), `mtime` = `SourceMTime` ([Q102](../../docs/research/05-preguntas-resueltas.md#q102), confirmada por el usuario el 2026-11-09 con la precisión N12), movimiento atómico dentro del manejador de carpeta.
 - Lo que existe: se salta (o cuenta como restaurado si tiene el mismo hash); con `overwrite`, `ITrashBin` y, si no hay papelera, renombrado `.dc-replaced-<fecha>`.
 - Índice (N12): si la ruta está en un origen, `Confirmed` con lo restaurado siempre que el hash coincida con el de la **Versión restaurada** (actual o anterior), para no crear una Versión duplicada.
 - `--in-place` se serializa con las Ejecuciones del mismo Job (N10).

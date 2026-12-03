@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-`get_metadata` devuelve lo que se sabe de un fichero sin descargarlo. El EXIF necesita una biblioteca: el usuario aprobó `MetadataExtractor` el 2026-11-11 ([Q108](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta) y el adaptador real es [0279](0279-leer-el-exif-sin-ubicacion-en-get-metadata.md); este issue deja el puerto con un adaptador nulo, que sigue sirviendo para los tests y como reserva. Ver [mcp.md §6.2](../../docs/modules/mcp.md#62-get_metadata-decisión-del-usuario) y [storage.md §14.2](../../docs/modules/storage.md#142-exif-q108).
+`get_metadata` devuelve lo que se sabe de un fichero sin descargarlo. El EXIF necesita una biblioteca: el usuario aprobó `MetadataExtractor` el 2026-11-11 ([Q108](../../docs/research/05-preguntas-resueltas.md#q108), resuelta) y el adaptador real es [0279](0279-leer-el-exif-sin-ubicacion-en-get-metadata.md); este issue deja el puerto con un adaptador nulo, que sigue sirviendo para los tests y como reserva. Ver [mcp.md §6.2](../../docs/modules/mcp.md#62-get_metadata-decisión-del-usuario) y [storage.md §14.2](../../docs/modules/storage.md#142-exif-q108).
 
 ## Alcance
 - Puerto `IImageMetadataReader` (Storage.Application) y adaptador nulo (`exifStatus = "unavailable"`).

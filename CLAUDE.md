@@ -10,13 +10,14 @@ El proyecto está en **fase de especificación**. Antes de hacer nada, lee `docs
 3. `docs/research/03-arquitectura-propuesta.md`: módulos, modelo de datos y flujos.
 4. `docs/research/01-glosario.md`: vocabulario obligatorio.
 5. `docs/research/04-handoff-especificador.md`: fases, spikes, épicas y preguntas abiertas.
+6. `docs/research/05-preguntas-resueltas.md`: preguntas resueltas, con un ancla por id (`#qNN`); se consultan por id, no enteras.
 
 Si dos fuentes se contradicen, no elijas tú: añade una pregunta abierta y pregunta al usuario.
 
 ## Reglas de trabajo
 - **Pregunta antes de producir.** Al empezar una fase, lee la documentación y lista tus dudas antes de escribir ficheros. El usuario prefiere resolver dudas antes de pasar a la acción.
 - **Una fase por sesión.** No empieces la siguiente fase ni la siguiente épica sin que el usuario haya aprobado el PR de la actual.
-- **No reabras decisiones en silencio.** Si discrepas de un ADR, añade la duda a la tabla de preguntas abiertas de `04-handoff-especificador.md` y sigue con lo demás. Un ADR aceptado nunca se edita para cambiar la decisión: se crea uno nuevo con `Sustituye a ADR-XXXX` y el antiguo pasa a `Sustituido por ADR-YYYY`.
+- **No reabras decisiones en silencio.** Si discrepas de un ADR, añade la duda a la tabla de preguntas abiertas de `04-handoff-especificador.md` y sigue con lo demás; cuando se resuelve, la pregunta se mueve a `05-preguntas-resueltas.md`. Un ADR aceptado nunca se edita para cambiar la decisión: se crea uno nuevo con `Sustituye a ADR-XXXX` y el antiguo pasa a `Sustituido por ADR-YYYY`.
 - **Decisiones propias, siempre visibles.** Toda decisión que tomes sin que esté en la documentación va en la descripción del PR, en una sección "Decisiones tomadas por el agente".
 - **Vocabulario**: usa los términos del glosario (Espacio, Nodo, Versión, Blob, Job, Ejecución, Destino…). No inventes sinónimos.
 - **Idioma**: documentación, issues, ADRs y descripciones de PR en español. Código, identificadores, nombres de proyectos y mensajes de commit en inglés.

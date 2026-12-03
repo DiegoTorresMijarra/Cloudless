@@ -2,14 +2,14 @@
 
 - Estado: Aceptado
 - Fecha: 2026-11-23
-- Complementa a [ADR-0015](0015-replica-nube-externa.md) (no lo sustituye ni cambia su decisión): concreta la firma del puerto `IReplicationTarget` que ADR-0015 esbozaba por Blob. Aplica [ADR-0019](0019-export-disco-externo.md) y la resolución de [Q29](../research/04-handoff-especificador.md#preguntas-abiertas)
+- Complementa a [ADR-0015](0015-replica-nube-externa.md) (no lo sustituye ni cambia su decisión): concreta la firma del puerto `IReplicationTarget` que ADR-0015 esbozaba por Blob. Aplica [ADR-0019](0019-export-disco-externo.md) y la resolución de [Q29](../research/05-preguntas-resueltas.md#q29)
 
 ## Contexto y problema
 [ADR-0015](0015-replica-nube-externa.md) decide un puerto `IReplicationTarget` con adaptadores (`S3`, `LocalDisk`, nubes) y lo esboza **por Blob**: `PutBlobAsync`, `HasAsync`, `DeleteAsync` y un `PutManifestAsync` con «metadatos de versiones/árbol». Añade `ReplicationBinding` (qué se replica, con qué pauta y modo) y `ReplicaState` (estado por Destino para deltas idempotentes).
 
 [ADR-0019](0019-export-disco-externo.md) hace del disco externo «un destino más de ADR-0015» (`LocalDisk`), pero con un formato que no es un almacén de Blobs: un **árbol legible** con la Versión actual de cada fichero, un CAS opcional con las Versiones anteriores (`versions/{hh}/{hash}`), un manifiesto SQLite, un volcado de la base de datos, una papelera del disco y un marcador. El estado del incremental vive en el propio disco (el manifiesto), porque el disco se desconecta, se lleva a otro sitio y puede volver con otro contenido.
 
-[Q29](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta) dejó a E10 definir el puerto, `ReplicationBinding` y `ReplicaState` mínimos, y a E11 el adaptador S3 y la UI genérica. En la entrevista de E10 (2026-11-23) el usuario decidió: el puerto de ADR-0015 por Blob no encaja con un árbol legible; hay que definir un **puerto mínimo** que sirva a `LocalDisk` y al S3 de E11, en un ADR nuevo que complemente a ADR-0015 sin editarlo.
+[Q29](../research/05-preguntas-resueltas.md#q29) (resuelta) dejó a E10 definir el puerto, `ReplicationBinding` y `ReplicaState` mínimos, y a E11 el adaptador S3 y la UI genérica. En la entrevista de E10 (2026-11-23) el usuario decidió: el puerto de ADR-0015 por Blob no encaja con un árbol legible; hay que definir un **puerto mínimo** que sirva a `LocalDisk` y al S3 de E11, en un ADR nuevo que complemente a ADR-0015 sin editarlo.
 
 ## Opciones consideradas
 - **A.** Mantener el puerto por Blob de ADR-0015 y que `LocalDisk` interprete cada `PutBlob` como «escribir en el árbol»: el adaptador no sabe en qué ruta va un Blob (un mismo Blob puede ser varios ficheros), ni si es la Versión actual o una anterior, ni cuándo termina una pasada.

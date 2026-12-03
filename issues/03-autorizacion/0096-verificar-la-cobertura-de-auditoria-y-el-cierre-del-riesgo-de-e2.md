@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Cierre de E3. Cada issue audita lo suyo; este comprueba el conjunto con la política del usuario (mutaciones, todas las denegaciones agregadas, accesos privilegiados; lecturas normales no) y que el riesgo aceptado de E2 ([Q37](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): un `admin` veía los Espacios de cualquier `user` sin auditoría) queda cerrado. Ver [authorization.md §8.2](../../docs/modules/authorization.md#82-catálogo-de-auditoría-de-authorization).
+Cierre de E3. Cada issue audita lo suyo; este comprueba el conjunto con la política del usuario (mutaciones, todas las denegaciones agregadas, accesos privilegiados; lecturas normales no) y que el riesgo aceptado de E2 ([Q37](../../docs/research/05-preguntas-resueltas.md#q37): un `admin` veía los Espacios de cualquier `user` sin auditoría) queda cerrado. Ver [authorization.md §8.2](../../docs/modules/authorization.md#82-catálogo-de-auditoría-de-authorization).
 
 ## Alcance
 - Test de integración que recorre todos los endpoints mutadores de authorization.md §10 y comprueba su acción de `AuthorizationAuditActions` con principal, `NodeId`/`SpaceId`/`TargetId` y resultado.

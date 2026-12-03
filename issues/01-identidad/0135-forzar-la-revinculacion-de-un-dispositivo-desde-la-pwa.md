@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-`ValidateSessionAsync` solo acepta la Sesión `Device` vigente (`SessionId == Device.CredentialId`, [Q64](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), issue 0034). Si el agente pierde la respuesta del canje de vinculación o de revinculación, el `Device` queda `Active` con una credencial que nadie tiene, y no se puede revincular porque solo se revincula un Dispositivo en `RelinkRequired` (0029). Decisión del usuario en [Q69](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta, 2026-11-06): el propietario puede **forzar `RelinkRequired`** desde la PWA y revincularlo después sobre el mismo `Device`, con su `DeviceRoot`. Ver [identity.md §6.6](../../docs/modules/identity.md#66-vinculación-de-dispositivos), punto 7.
+`ValidateSessionAsync` solo acepta la Sesión `Device` vigente (`SessionId == Device.CredentialId`, [Q64](../../docs/research/05-preguntas-resueltas.md#q64), issue 0034). Si el agente pierde la respuesta del canje de vinculación o de revinculación, el `Device` queda `Active` con una credencial que nadie tiene, y no se puede revincular porque solo se revincula un Dispositivo en `RelinkRequired` (0029). Decisión del usuario en [Q69](../../docs/research/05-preguntas-resueltas.md#q69) (resuelta, 2026-11-06): el propietario puede **forzar `RelinkRequired`** desde la PWA y revincularlo después sobre el mismo `Device`, con su `DeviceRoot`. Ver [identity.md §6.6](../../docs/modules/identity.md#66-vinculación-de-dispositivos), punto 7.
 
 0029 ya tiene 17 escenarios; este caso va en un issue aparte para que ninguno de los dos pase de M.
 

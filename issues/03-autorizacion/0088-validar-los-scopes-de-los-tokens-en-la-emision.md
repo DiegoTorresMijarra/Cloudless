@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-[Q24](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): en E1 cualquier usuario con sesión interactiva emite Tokens para sí mismo y solo se valida el formato de `scopeNodeIds`; E3 añade la comprobación de `token.issue` por Nodo en la emisión. Este issue la cierra. Ver [authorization.md §7.8](../../docs/modules/authorization.md#78-emisión-de-tokens-q24).
+[Q24](../../docs/research/05-preguntas-resueltas.md#q24): en E1 cualquier usuario con sesión interactiva emite Tokens para sí mismo y solo se valida el formato de `scopeNodeIds`; E3 añade la comprobación de `token.issue` por Nodo en la emisión. Este issue la cierra. Ver [authorization.md §7.8](../../docs/modules/authorization.md#78-emisión-de-tokens-q24).
 
 ## Alcance
 - Fachada `ITokenScopeValidator` en `Authorization.Contracts` con su implementación: cada `scopeNodeId` existe y está activo (si no, `InvalidScope`) y el emisor tiene `token.issue` sobre él con `IAuthorizationService` (si no, `Denied`).

@@ -73,7 +73,7 @@ Escenario: privado por defecto
 ## Notas de diseño
 - El orden de los pasos es el de authorization.md §5.1: los filtros por tipo de principal van **antes** que el superadmin (como en E2), no después como en la arquitectura §4.
 - **La base `AdminAssignment` solo en Sesión `Pwa`** (decisión del usuario en la revisión del PR #8, ADR-0023) es una regla del dominio: `AccessEvaluator` ya recibe el tipo de principal y el `SessionKind`, y el oráculo la aplica igual. Para un Token, una Sesión `OAuthClient` o un Dispositivo de un admin, el paso 6 se salta y decide la ACL.
-- **La base `Superadmin` también solo en Sesión `Pwa`** (decisión del usuario en [Q70](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0025](../../docs/adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)): para un Token, una Sesión `OAuthClient` o un Dispositivo del superadmin, el paso 4 se salta y deciden la propiedad y la ACL, igual que para cualquier usuario. El oráculo la aplica igual.
+- **La base `Superadmin` también solo en Sesión `Pwa`** (decisión del usuario en [Q70](../../docs/research/05-preguntas-resueltas.md#q70), resuelta; [ADR-0025](../../docs/adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md)): para un Token, una Sesión `OAuthClient` o un Dispositivo del superadmin, el paso 4 se salta y deciden la propiedad y la ACL, igual que para cualquier usuario. El oráculo la aplica igual.
 - «Quitar a un usuario de un grupo nunca concede» **no** es una propiedad del modelo (authorization.md §5.3); hay un test que documenta el contraejemplo.
 
 ## Definición de hecho

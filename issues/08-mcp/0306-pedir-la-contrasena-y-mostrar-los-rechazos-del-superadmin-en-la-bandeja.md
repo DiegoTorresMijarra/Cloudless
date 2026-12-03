@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Dos resoluciones del usuario (2026-11-11) sobre la misma pantalla, la bandeja de aprobaciones de [0292](0292-crear-la-bandeja-de-aprobaciones-en-la-pwa.md): [Q117](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), aprobar una operación sensible (y, por D1 de la revisión del PR #19, crear o editar un Job) pide la contraseña ([ADR-0037](../../docs/adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)); y [Q113](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), el superadmin puede rechazar solicitudes ajenas y el dueño lo ve en su bandeja. Ver [pwa.md §16.2](../../docs/modules/pwa.md#162-bandeja-de-aprobaciones).
+Dos resoluciones del usuario (2026-11-11) sobre la misma pantalla, la bandeja de aprobaciones de [0292](0292-crear-la-bandeja-de-aprobaciones-en-la-pwa.md): [Q117](../../docs/research/05-preguntas-resueltas.md#q117), aprobar una operación sensible (y, por D1 de la revisión del PR #19, crear o editar un Job) pide la contraseña ([ADR-0037](../../docs/adr/0037-reautenticacion-con-contrasena-para-aprobar-operaciones-sensibles.md)); y [Q113](../../docs/research/05-preguntas-resueltas.md#q113), el superadmin puede rechazar solicitudes ajenas y el dueño lo ve en su bandeja. Ver [pwa.md §16.2](../../docs/modules/pwa.md#162-bandeja-de-aprobaciones).
 
 ## Alcance
 - Diálogo de aprobación con campo de contraseña cuando el detalle trae `requiresReauthentication`: `POST /api/auth/reauthenticate` y después `POST …/approve` con `reauthProof`; contraseña y prueba solo en el componente, borradas al cerrar.

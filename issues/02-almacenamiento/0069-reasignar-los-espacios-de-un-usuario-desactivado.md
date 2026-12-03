@@ -19,7 +19,7 @@ E1 deja a E2 la reasignación de la propiedad de los Espacios y Versiones de los
 - Eventos `SpaceOwnerChanged`; auditoría `storage.user.spaces_reassigned` con la lista de Espacios.
 
 ## Fuera de alcance
-- Borrado definitivo del usuario: fuera del MVP ([Q42](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); el usuario sigue `Deactivated` tras la reasignación.
+- Borrado definitivo del usuario: fuera del MVP ([Q42](../../docs/research/05-preguntas-resueltas.md#q42)); el usuario sigue `Deactivated` tras la reasignación.
 
 ## Criterios de aceptación
 ```gherkin
@@ -62,7 +62,7 @@ Escenario: la reconciliación no deshace la reasignación
 
 ## Notas de diseño
 - El Espacio personal reasignado pasa a compartido (decisión local). Mientras el usuario siga `Deactivated`, la reconciliación **no** le crea otro (0051); si se reactiva, vuelve a ser `Active` y la reconciliación le crea uno nuevo.
-- Reglas de E3 (0081, decisión del usuario en [Q58](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta): un `admin` nunca es el destino de la reasignación (`403 cannot_take_ownership`) y, si el destino es un usuario que él tiene asignado, la reasignación la hace el superadmin (`403 owner_change_requires_superadmin`, revisión del PR #8); el `superadmin` sí puede ser destino, con auditoría; no se crea ninguna ACE automática para el propietario anterior. El Espacio personal solo lo reasigna el superadmin, aunque el admin acceda a él por [Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) ([Q67](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). La escritura es condicional sobre el propietario leído (`409 space_owner_changed`).
+- Reglas de E3 (0081, decisión del usuario en [Q58](../../docs/research/05-preguntas-resueltas.md#q58), resuelta): un `admin` nunca es el destino de la reasignación (`403 cannot_take_ownership`) y, si el destino es un usuario que él tiene asignado, la reasignación la hace el superadmin (`403 owner_change_requires_superadmin`, revisión del PR #8); el `superadmin` sí puede ser destino, con auditoría; no se crea ninguna ACE automática para el propietario anterior. El Espacio personal solo lo reasigna el superadmin, aunque el admin acceda a él por [Q53](../../docs/research/05-preguntas-resueltas.md#q53) ([Q67](../../docs/research/05-preguntas-resueltas.md#q67), resuelta). La escritura es condicional sobre el propietario leído (`409 space_owner_changed`).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

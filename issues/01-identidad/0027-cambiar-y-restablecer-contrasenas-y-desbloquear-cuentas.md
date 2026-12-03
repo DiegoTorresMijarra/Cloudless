@@ -67,7 +67,7 @@ Escenario: un user intenta desbloquear
 
 ## Notas de diseño
 - Cambiar la contraseña no revoca Dispositivos ni Tokens: son credenciales independientes y no comprueban el stamp (decisión local). Se prueba en 0039.
-- Un superadmin único bloqueado o sin contraseña no tiene recuperación dentro de la aplicación; se recupera con el comando fuera de banda del issue 0040 ([Q32](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). En el perfil Internet el bloqueo es por cuenta y dirección de origen (0073), y el desbloqueo de este issue limpia también esos pares.
+- Un superadmin único bloqueado o sin contraseña no tiene recuperación dentro de la aplicación; se recupera con el comando fuera de banda del issue 0040 ([Q32](../../docs/research/05-preguntas-resueltas.md#q32), resuelta). En el perfil Internet el bloqueo es por cuenta y dirección de origen (0073), y el desbloqueo de este issue limpia también esos pares.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

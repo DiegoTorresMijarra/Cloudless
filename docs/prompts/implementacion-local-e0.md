@@ -30,7 +30,7 @@ Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por 
    - ningún módulo tiene código de negocio y ningún spike tiene resultado registrado (hay material preparado en `spikes/s3-android/` y `spikes/s4-usb-docker/`).
 
    Si algo de esto ya no es así (otra sesión lo hizo), dímelo y quita ese issue del alcance.
-2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; los seis issues; `README.md` y `deploy/README.md`; la [arquitectura §1 y §2](../research/03-arquitectura-propuesta.md); ADR-0002, ADR-0003, ADR-0005, ADR-0010, ADR-0017, ADR-0018, ADR-0019, ADR-0022 y ADR-0031 (sustituye a ADR-0011, que cita 0013); la plantilla `docs/templates/issue.md`; en la tabla de preguntas de `docs/research/04-handoff-especificador.md`, Q12, Q13, Q30 y Q35.
+2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; los seis issues; `README.md` y `deploy/README.md`; la [arquitectura §1 y §2](../research/03-arquitectura-propuesta.md); ADR-0002, ADR-0003, ADR-0005, ADR-0010, ADR-0017, ADR-0018, ADR-0019, ADR-0022 y ADR-0031 (sustituye a ADR-0011, que cita 0013); la plantilla `docs/templates/issue.md`; en `docs/research/05-preguntas-resueltas.md` (resueltas; se consultan por id), Q12, Q13, Q30 y Q35.
 3. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código. Incluye las de la sección final.
 
 ## Prerrequisitos y orden por fases

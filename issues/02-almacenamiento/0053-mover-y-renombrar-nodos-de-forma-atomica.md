@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: mover y renombrar son operaciones atómicas de metadatos (`ParentId`/`Name` y `NodeClosure`), sin tocar Blobs ni Versiones; fallan si colisiona el nombre. Mover entre Espacios queda fuera de E2 (`409 cross_space_move_not_supported`); se permitirá y se especifica en E5 ([Q38](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Ver [storage.md §6.4](../../docs/modules/storage.md#64-crear-mover-y-renombrar-nodos).
+Decisión del usuario: mover y renombrar son operaciones atómicas de metadatos (`ParentId`/`Name` y `NodeClosure`), sin tocar Blobs ni Versiones; fallan si colisiona el nombre. Mover entre Espacios queda fuera de E2 (`409 cross_space_move_not_supported`); se permitirá y se especifica en E5 ([Q38](../../docs/research/05-preguntas-resueltas.md#q38), resuelta). Ver [storage.md §6.4](../../docs/modules/storage.md#64-crear-mover-y-renombrar-nodos).
 
 ## Alcance
 - Casos de uso `RenameNode` y `MoveNode` (también ambos a la vez) en `PATCH /api/nodes/{id}`.

@@ -92,7 +92,7 @@ Escenario: la URL enmascarada no revela el secreto
 
 ## Notas de diseño
 - Solo `System.Net.IPAddress` y aritmética de prefijos; sin dependencias.
-- `http` no se admite ni para la lista permitida ([Q121](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- `http` no se admite ni para la lista permitida ([Q121](../../docs/research/05-preguntas-resueltas.md#q121)).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

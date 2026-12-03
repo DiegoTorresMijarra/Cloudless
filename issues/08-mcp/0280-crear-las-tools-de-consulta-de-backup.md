@@ -61,7 +61,7 @@ Escenario: la API REST sigue cerrada
 | Integración | Tools con el cliente del SDK y datos de E4 |
 
 ## Notas de diseño
-- Los borrados masivos pendientes siguen siendo solo del propietario en Sesión `Pwa` (Q83; [Q109](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), confirmada por el usuario el 2026-11-11).
+- Los borrados masivos pendientes siguen siendo solo del propietario en Sesión `Pwa` (Q83; [Q109](../../docs/research/05-preguntas-resueltas.md#q109), confirmada por el usuario el 2026-11-11).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

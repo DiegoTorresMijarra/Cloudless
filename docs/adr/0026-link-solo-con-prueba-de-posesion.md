@@ -11,7 +11,7 @@ Si el servidor concede `link` a cualquiera que conozca el hash, un Dispositivo p
 - saber si **otro usuario** tiene un fichero concreto (la respuesta es `link` en lugar de `upload`), y
 - **obtener su contenido**: con `link` se crea una Versión propia que referencia ese Blob y después se descarga.
 
-Es la pregunta [Q71](../research/04-handoff-especificador.md#preguntas-abiertas), que el usuario ha resuelto (2026-11-06).
+Es la pregunta [Q71](../research/05-preguntas-resueltas.md#q71), que el usuario ha resuelto (2026-11-06).
 
 ## Opciones consideradas
 - **A.** `link` entre todos los usuarios: menos tráfico, con el riesgo descrito.

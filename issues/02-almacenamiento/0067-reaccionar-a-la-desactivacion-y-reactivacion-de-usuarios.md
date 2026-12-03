@@ -19,7 +19,7 @@ E1 desactiva sin borrar y publica `UserDeactivated`; sus Espacios, Nodos y Versi
 - Auditoría `storage.space.owner_inactive` (principal Sistema).
 
 ## Fuera de alcance
-- Reasignación (0069). Cancelar Ejecuciones (E4). Borrado definitivo de usuarios (fuera del MVP, [Q42](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Reasignación (0069). Cancelar Ejecuciones (E4). Borrado definitivo de usuarios (fuera del MVP, [Q42](../../docs/research/05-preguntas-resueltas.md#q42)).
 
 ## Criterios de aceptación
 ```gherkin

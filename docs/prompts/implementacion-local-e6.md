@@ -13,8 +13,19 @@ Implementar los issues de `issues/06-agente-pc/` (0179–0220; 0217–0220 salen
 ## Antes de escribir código
 
 1. **Comprueba los prerrequisitos en el código, no en la documentación.** Para cada fase de abajo, verifica que existen los tipos, tablas, endpoints y pantallas que nombran sus issues previos (p. ej. los DTOs de `Shared/DeviceCloud.Contracts` y el filtro de versión de 0108, `GET /api/backup/device/jobs` de 0110, el endpoint tus y el cliente tus de pruebas de 0115–0117, `IBackupQueries` y `GET /api/backup/devices/{id}/status` de 0127, la gracia de las Sesiones `Device` de 0034, `POST /api/devices/{id}/force-relink` de 0135, el filtrado por `read` de 0139, el `write` sobre el `File` existente de 0145, la pantalla de Jobs de 0169, el Dockerfile de 0012 y el *workflow* de release de 0013). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de otras épicas en esta sesión (una épica por PR).
-2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/agente-pc.md` y `cliente-dotnet.md` enteros; `protocolo-backup.md` entero (es el contrato); las secciones de E6 de `backup.md`, `identity.md`, `storage.md`, `authorization.md` y `pwa.md`, y además `identity.md` §6.5 y §6.6 y `backup.md` §2.4, §2.6 y §6; ADR-0002, ADR-0008, ADR-0012, ADR-0013, ADR-0017, ADR-0018, ADR-0026, ADR-0031 y ADR-0032; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E5 de los que dependen; las preguntas abiertas de `docs/research/04-handoff-especificador.md` y, por id, las resueltas de `docs/research/05-preguntas-resueltas.md` (Q94–Q104 y las que se abran después).
+2. **Lectura del PM (una vez, al planificar la épica).** Lee, en este orden: `CLAUDE.md`; de `docs/README.md`, solo «Notas sobre ADR aceptados»; de `docs/roadmap.md`, solo lo que afecta a E6: sus filas en «Estado» y en «Dependencias entre épicas», los párrafos de «Estado» que la nombran y las filas de «Qué spike bloquea qué» que la citan; `docs/modules/agente-pc.md` y `cliente-dotnet.md` enteros; `protocolo-backup.md` entero (es el contrato); de los demás módulos, estas secciones (las ampliaciones de E6 y las que citan sus issues): `identity.md` §6.5, §6.6, §13; `storage.md` §13; `authorization.md` §15; `backup.md` §2.2, §2.4, §2.6, §6, §14.3, §15; `ingest.md` §7.1; `pwa.md` §14; ADR-0002, ADR-0008, ADR-0012, ADR-0013, ADR-0017, ADR-0018, ADR-0026, ADR-0031 y ADR-0032; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E5 de los que dependen; las preguntas abiertas de `docs/research/04-handoff-especificador.md` y, por id, las resueltas de `docs/research/05-preguntas-resueltas.md` (Q94–Q104 y las que se abran después). Los workers y los revisores no hacen esta lectura: leen solo lo de [«Lectura del worker y del revisor (por issue)»](#lectura-del-worker-y-del-revisor-por-issue). Al encargar un issue que hable con el servidor (protocolo, cliente o API del Dispositivo), añade al encargo las secciones de `protocolo-backup.md` que use.
 3. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
+
+### Lectura del worker y del revisor (por issue)
+
+Los workers y los revisores no repiten la lectura del PM. Cada uno lee solo esto, y por partes:
+- el issue o los issues que le encarga el PM;
+- las secciones de `docs/modules/` que el issue enlaza o cita por §, más las que el PM liste en el encargo: localízalas con `grep -n '^#' docs/modules/<módulo>.md` y léelas con `offset`/`limit`, nunca el fichero entero;
+- solo los ADR de la cabecera `adrs:` del issue;
+- las preguntas que cite el issue, buscadas por id (`grep -n '### Q45' docs/research/05-preguntas-resueltas.md`) y leídas con `offset`/`limit`; si una no está ahí, sigue abierta: pregunta al PM;
+- la sección [«Reglas de la épica»](#reglas-de-la-épica) de este prompt y las líneas del resto del prompt que nombran su issue (`grep -n '<número>' docs/prompts/implementacion-local-e6.md`).
+
+No leen `docs/README.md`, `docs/roadmap.md`, el handoff ni documentos de módulo enteros.
 
 ## Prerrequisitos y orden por fases
 
@@ -50,7 +61,11 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 
 **PRs**: si E1–E5 están completos, toda E6 va en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E6 y con su lista de issues cerrados.
 
-## Reglas que aplican (de `CLAUDE.md`, ADR-0002 y ADR-0031)
+## Reglas de la épica
+
+Lectura obligatoria del worker y del revisor: todas las secciones que siguen, hasta el final del prompt.
+
+### Reglas que aplican (de `CLAUDE.md`, ADR-0002 y ADR-0031)
 
 - Servidor: monolito modular hexagonal; los adaptadores de entrada (`DeviceCloud.Api`) solo llaman a casos de uso (también el filtro de versión que anota el `426`, 0180); los módulos se comunican por `Contracts` o eventos en proceso tras el commit (Q36); Backup comprueba el `DeviceRoot` **antes** de pedir a Storage la lectura (ADR-0032).
 - Agente: `Agent.Pc.Core` sin referencias a plataforma, SQLite, DPAPI ni APIs de Windows; los adaptadores de cada plataforma no se referencian entre sí; `DeviceCloud.Client` solo referencia `DeviceCloud.Contracts` y ningún paquete fuera de .NET; nada del agente referencia código de servidor (tests de arquitectura de 0186).
@@ -61,14 +76,14 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - Conventional Commits (`feat:`, `test:`, `fix:`, `docs:`, `chore:`), agrupados por issue o por tema, terminando con las líneas de atribución que tengas configuradas.
 - Toda decisión que tomes y no esté en la documentación va al PR en una sección «Decisiones tomadas por el agente». Si cambia un contrato, actualiza el documento del módulo afectado en el mismo PR.
 
-## Límites
+### Límites
 
 - **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición, nunca con `sed`, y comprueba después que el H1 sigue intacto y que la tabla es contigua y sin duplicados.
 - No cambies el stack ni añadas dependencias NuGet, npm ni herramientas que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Aprobadas en Q94 (resuelta el 2026-11-09, [agente-pc.md §2.5](../modules/agente-pc.md#25-dependencias-aprobadas-q94)): `Microsoft.Data.Sqlite`, `System.Security.Cryptography.ProtectedData`, `System.CommandLine` (CLI, solo en `DeviceCloud.Agent.Pc`), `Microsoft.Extensions.FileSystemGlobbing` (filtros, solo en `Agent.Pc.Core` detrás de `JobFilterMatcher`) y WiX Toolset (versión fijada tras revisar su licencia); el log a ficheros sigue siendo propio y sin Serilog; el cliente tus es propio (Q95, confirmada). `dpkg-deb`, `shellcheck` y `minisign` (U3) son herramientas del runner y del usuario, no dependencias del código. El agente no verifica firmas él mismo (no hay Ed25519 en .NET sin una dependencia nueva).
 - Las preguntas Q94–Q104 están **todas resueltas** (Q98 y Q103 en la revisión del PR #14; las demás el 2026-11-09 en el PR #15): impleméntalas como dicen los issues.
 - No implementes nada de E7 en adelante: ni la app Android, ni el export a disco (E10), ni la lectura de iCloud, ni autoactualización, ni winget ni `.rpm`. La firma minisign de los paquetes sí (U3, 0209).
 
-## Cómo ejecutar build y tests en local
+### Cómo ejecutar build y tests en local
 
 Requisitos: .NET SDK 10 (`global.json`), Node 22 y npm, Docker en marcha (Testcontainers y la imagen del servidor). En Linux, `dpkg-deb`, `shellcheck` y una sesión con `systemd --user` para probar la unidad; en Windows, WiX (la herramienta local que fije 0207) y un usuario estándar para probar el MSI sin elevación.
 
@@ -93,7 +108,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 - Los tests que tocan `systemd --user`, la tarea programada o el MSI se marcan con su categoría y se omiten donde no se pueden ejecutar; la CI los ejecuta en su runner.
 - Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`), más el job de Windows y el E2E del agente cuando existan.
 
-## Definición de hecho (por issue y para la épica)
+### Definición de hecho (por issue y para la épica)
 
 - Todos los escenarios Gherkin del issue cubiertos por tests automatizados, incluidos los de error y de permiso denegado, en las capas que pide su tabla «Tests requeridos». En las pantallas, axe sin infracciones `serious` ni `critical` en tema claro y oscuro.
 - Tests de arquitectura en verde; build sin avisos (`TreatWarningsAsErrors`) en Linux y en Windows; publicación autocontenida de `win-x64` y `linux-x64`.
@@ -102,7 +117,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 - Al cerrar la épica: las suites de E1–E5 siguen en verde; 0212 (E2E en Linux), 0213 (Windows), 0214 (fallos), 0215 (seguridad) y 0216 (auditoría) en verde; el tamaño real de la imagen con los paquetes (Q99) está en el PR.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
-## Preguntas que afectan a E6
+### Preguntas que afectan a E6
 
 Las decisiones del usuario de E6 (2026-11-09) ya están en los issues. Todas las preguntas que se abrieron al especificar E6 están resueltas: Q98 y Q103 en la revisión del PR #14 (U3 y U2) y las demás el 2026-11-09 en el PR #15. Solo **Q94** y **Q100** cambian lo que se había aplicado; las fases y las dependencias entre issues no cambian (Q100 cambia 0148 y 0169, que ya eran prerrequisitos de la fase F):
 

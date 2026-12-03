@@ -370,7 +370,10 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
     {
         Transactions.RequireTransaction(db, nameof(PurgeTrashedSubtreeAsync));
         var root = trashRoot.Value;
-        var peek = await ReadRootAsync(root, ct) ?? throw new InvalidOperationException($"Node {root} does not exist.");
+        // Another purge of the same root may have finished between the caller reading it and this transaction: nothing is left to delete (the Space is
+        // only needed to report what was deleted, and nothing was).
+        if (await ReadRootAsync(root, ct) is not { } peek)
+            return new PurgeResult(new SpaceId(Guid.Empty), 0, false, [], [], RootGone: true);
         var space = new SpaceId(peek.SpaceId);
         var gone = new PurgeResult(space, 0, false, [], [], RootGone: true);
 

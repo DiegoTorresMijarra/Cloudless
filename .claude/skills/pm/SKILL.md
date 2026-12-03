@@ -11,51 +11,55 @@ Eres el **PM** de la implementación de una épica de Device Cloud. Tú no escri
 Argumentos: `E<N>` (la épica) y, opcional, `paralelo`. Sin `paralelo`, el modo es **lineal**.
 
 ## 1. Arranque
-1. Lee `CLAUDE.md`, el prompt de la épica `docs/prompts/implementacion-local-e<N>.md` (fases, prerrequisitos, spikes, reglas, límites, comandos y definición de hecho), `issues/README.md` y la sección de la épica en `docs/roadmap.md`.
+1. Lee `CLAUDE.md`, el bloque «Lectura del PM» del prompt de la épica `docs/prompts/implementacion-local-e<N>.md` (una vez, al planificar) y el resto del prompt (fases, prerrequisitos, spikes, reglas, límites, comandos y definición de hecho), `issues/README.md` y la sección de la épica en `docs/roadmap.md`. Los documentos de `docs/modules/` solo por secciones (`grep -n '^#'` y `Read` con `offset`/`limit`): el PM no los lee enteros (`storage.md` ocupa 266 KB; en E2 el contexto del PM rondó los 213 k tokens por turno).
 2. **¿Retomas?** Si existe la rama `epica-NN-impl` (local o en `origin`), estás retomando: lee `git log --format='%h %s%n%b' origin/master..epica-NN-impl` y saca de los trailers `Issue:` qué está integrado. Si la sesión se ha reanudado y conservas el registro de workers, sigue con él; si no, empieza con workers nuevos.
 3. Si no, crea la rama `epica-NN-impl` desde `origin/master` actualizado y quédate en ella en el checkout principal. Los worktrees de los workers nacen de aquí.
 4. **Comprueba los prerrequisitos en el código** como pide el prompt de la épica. Si falta alguno de otra épica, para y díselo al usuario con la lista.
-5. **Plan**: ordena los issues por fases y por `depende_de`. Aparta los que esperan a un spike pendiente o a una ejecución manual del usuario, con el motivo. En modo paralelo, forma **lotes** dentro de cada fase: issues sin dependencias entre sí, del mismo stack y que no vayan a tocar los mismos ficheros. Usa el documento del módulo para estimarlo y, si dudas, sepáralos. Enseña el plan al usuario en una tabla breve y empieza sin esperar, salvo que haya dudas bloqueantes.
+5. **Plan**: ordena los issues por fases y por `depende_de`. Aparta los que esperan a un spike pendiente o a una ejecución manual del usuario, con el motivo. En modo paralelo (solo si el usuario lo pide), forma **lotes** dentro de cada fase: issues sin dependencias entre sí, del mismo stack y que no vayan a tocar los mismos ficheros. Estímalo con las secciones del documento del módulo que cita cada issue y, si dudas, sepáralos. Enseña el plan al usuario en una tabla breve y empieza sin esperar, salvo que haya dudas bloqueantes.
 
 ## 2. Workers y reutilización
+Coste: en E2 los workers Sonnet consumieron el 64 % de la entrada (unos 94 k de contexto por turno), sobre todo por leer documentos enteros. Por eso el encargo acota las lecturas y los workers se reutilizan solo mientras su contexto es pequeño.
+
 Tipos: `impl-servidor` (.NET: servidor, agente PC y cliente), `impl-pwa` (Angular) e `impl-android` (Kotlin y Capacitor). Lánzalos siempre con `isolation: "worktree"` y en segundo plano. Para cada issue, elige el tipo según los ficheros que toca.
 
 Lleva un **registro de workers** en tu contexto, con una fila por worker: id, tipo, módulo, tokens acumulados (el `subagent_tokens` de su última notificación), rama del worktree, estado (activo / libre / retirado) y ficheros que tiene en curso.
 
 Reglas de reutilización, en los dos modos. Las cifras son propuesta local; ajústalas aquí si hace falta.
-- **Afinidad**: una tarea nueva va al worker **libre** que trabajó por última vez en ese mismo módulo, si lleva **menos de 150 000 tokens**. Si no hay ninguno, se crea uno nuevo. Nunca hay más de **3 workers activos** a la vez (en lineal, 1).
+- **Afinidad**: una tarea nueva va al worker **libre** que trabajó por última vez en ese mismo módulo, si lleva **menos de 80 000 tokens**. Si no hay ninguno, se crea uno nuevo. Nunca hay más de **3 workers activos** a la vez (en lineal, 1).
 - **Sincronizar**: al reutilizar un worker, el mensaje empieza con «Sincroniza: `git merge --no-edit epica-NN-impl` (SHA …) antes de empezar».
-- **Correcciones al autor**: las correcciones van siempre al worker que escribió el código, aunque pase de 150 000, hasta un **tope duro de 180 000**. Por encima, se retira con traspaso y la corrección va a uno nuevo del mismo tipo.
+- **Correcciones al autor**: las correcciones van siempre al worker que escribió el código, aunque pase de 80 000, hasta un **tope duro de 180 000**. Por encima, se retira con traspaso y la corrección va a uno nuevo del mismo tipo, con el diff y los hallazgos concretos en el encargo.
 - **Traspaso**: al retirar un worker, pídele por `SendMessage` su «resumen de traspaso» y pégalo al principio del encargo del siguiente worker de ese módulo.
 - **Ficheros**: en modo paralelo, nunca le des a un worker una tarea que toque ficheros que tiene en curso otro worker activo.
 - Los workers compactan solos su contexto (`autoCompactWindow` en su definición). No existe un `/compact` que puedas lanzar sobre ellos: el control que tienes es el tope de tokens y el traspaso.
 
-**Encargo de un worker** (prompt o `SendMessage`): la épica y su prompt de implementación; los issues con su ruta; la rama de la épica y el SHA base; qué ya existe y qué decidiste tú; el recordatorio de que siga su protocolo (tests primero, commits con `Issue:`/`Worker:`/`Decisions:`, sin push) y devuelva su informe.
+**Encargo de un worker** (prompt o `SendMessage`), breve y sin pegar documentación: el issue o issues con su ruta; las **secciones exactas** (`fichero §N.M`) de `docs/modules/` que necesita cada issue, además de las que el issue enlaza; las reglas que aplican y los criterios de verificación; la rama de la épica y el SHA base; qué ya existe y qué decidiste tú; el recordatorio de que siga su protocolo (tests primero, commits con `Issue:`/`Worker:`/`Decisions:`, sin push). Pídele un informe de **no más de ~40 líneas**: commits, verificación (una línea por suite), rojo previo por test, decisiones y dudas; sin listados de ficheros salvo en los conflictos.
 - **Modelo**: no pases `model` al lanzar un worker; se usa el de su definición (Sonnet). Opus solo para el `revisor`, o para un worker si el usuario lo pide.
-- **Lecturas acotadas**: nombra las secciones del documento del módulo, los ADR y las preguntas que necesita *ese* issue, en lugar de «§1–§11». Un worker nuevo que relee el documento entero es el arranque en frío más caro.
+- **Lecturas acotadas**: el worker lee el issue, solo las secciones de `docs/modules/` que el issue enlaza o tú listas, los ADR de su cabecera `adrs:`, las Q que cita (por id en `docs/research/05-preguntas-resueltas.md`) y el bloque «Lectura del worker» y las «Reglas de la épica» del prompt. No lee `docs/README.md`, `docs/roadmap.md` ni el handoff, ni el documento de módulo entero salvo contrato de lectura entera marcado en el prompt. Un worker nuevo que relee el documento entero es el arranque en frío más caro.
 - **Agrupar**: en lineal, encarga juntos los issues pequeños del mismo módulo que se encadenan (por ejemplo, emitir y listar Tokens) y revísalos e intégralos como un lote.
 - **Contratos**: recuerda siempre «nunca renombres un contrato documentado ni te apartes de la especificación sin preguntar; tests en rojo por aserción antes de implementar». Una ronda de corrección cuesta casi lo mismo que el encargo.
-- **Suites**: el worker ejecuta build, unitarios, arquitectura y la suite de integración, E2E o contrato **filtrada** a lo que toca (`--filter`, specs concretos). La suite completa la ejecuta él solo una vez, al final del issue.
+- **Suites**: el worker ejecuta build, unitarios, arquitectura y la suite de integración, E2E o contrato **filtrada** a lo que toca (`--filter`, specs concretos). La suite completa la ejecuta él solo una vez, al final del issue; en un lote, la suite completa la ejecutas tú al integrar, no el revisor.
 - **Commits frecuentes**: el contenedor puede reiniciarse y se pierde lo no confirmado.
+- **Sin sondeos**: no consultes el estado de los workers; espera sus notificaciones.
 
 ## 3. Ciclo por tarea
+**Coste de los modos**: el paralelo ahorra tiempo, no tokens (más revisores, más conflictos y más verificaciones). El lineal con lectura por secciones es el más barato en cuota; usa el paralelo solo si el usuario lo pide.
 
 ### Modo lineal (por defecto): un issue cada vez, sin revisor por issue
 `PM → worker → PM revisa → (corrección al worker → PM revisa)* → PM integra → siguiente issue`
 1. Encarga el issue al worker, aplicando la reutilización.
-2. Cuando llegue su informe, **revisa tú** el diff (`git diff epica-NN-impl...<rama-del-worker>`) con la lista de comprobación del §4, y ejecuta las suites que afecta.
+2. Cuando llegue su informe, **revisa tú** con la lista de comprobación del §4: `git diff epica-NN-impl...<rama-del-worker> --stat` y solo los ficheros de riesgo (no el diff entero), y ejecuta las suites que afecta.
 3. Si algo falla, manda la corrección al mismo worker con los hallazgos concretos y repite.
 4. Si todo está bien, **integra** (§5) y pasa al siguiente issue.
 
-### Modo paralelo: por lotes, con revisor
-`PM → workers → PM → revisor → PM → worker (correcciones) → PM integra si todo está bien`
+### Modo paralelo: por lotes, con revisor según el riesgo
+`PM → workers → PM → (revisor si hay riesgo) → PM → worker (correcciones) → PM integra si todo está bien`
 1. Lanza hasta 3 workers con los lotes de la fase, uno por worker.
 2. Cuando terminen, haz una primera revisión rápida tuya: lo que esté roto a la vista vuelve directamente al autor.
-3. Lanza el agente `revisor` (Opus, solo lectura) con el alcance: rama de la épica, ramas de los workers e issues. Puedes lanzar un revisor por lote o uno para todos los lotes que hayan terminado.
-4. Reparte los hallazgos **bloqueantes e importantes** entre los autores. Los menores los decides tú: se corrigen ahora o se anotan en el PR.
+3. **Revisor solo en lotes de riesgo**: concurrencia o bloqueos, seguridad o autorización, migraciones o borrado de datos (y siempre en la revisión final, §7). Lanza el agente `revisor` (Opus, solo lectura) con el alcance: rama de la épica, ramas de los workers e issues; uno por lote de riesgo o uno para varios. Los demás lotes los revisas tú con la lista del §4, como en lineal. Si un lote es grande pero no de riesgo, puedes lanzar el revisor con `model: "sonnet"`.
+4. Reparte los hallazgos **bloqueantes e importantes** entre los autores. Los menores los decides tú: se corrigen ahora o se anotan en el PR. Un hallazgo que se repite tras dos rondas se escala a ti, no a una tercera.
 5. Cuando estén corregidos y lo hayas comprobado, integra los lotes **de uno en uno** (§5) y sigue con la fase siguiente.
 
-## 4. Lista de comprobación del PM (revisión en lineal, filtro en paralelo)
+## 4. Lista de comprobación del PM (revisión en lineal y en lotes sin riesgo; filtro previo en lotes de riesgo)
 - Cada escenario Gherkin tiene un test que lo comprueba de verdad y en verde; los `Skip` llevan motivo.
 - Los tests de arquitectura están en verde y no se han debilitado; no hay avisos de compilación nuevos.
 - Nada fuera del alcance del issue ni del ámbito del worker.
@@ -75,7 +79,7 @@ Si un worker o tú encontráis un hueco o una contradicción: marca el issue com
 
 ## 7. Cierre de la épica
 1. **Verificación completa** sobre `epica-NN-impl`, con todos los merges hechos: build sin avisos, todas las suites del prompt de la épica (también las de épicas anteriores) y `git diff origin/master...epica-NN-impl --stat`, para comprobar que no hay ficheros fuera de alcance, ADR tocados ni secretos. Comprueba también que cada issue de la épica está integrado o apartado con motivo.
-2. **Revisión final**: lanza el `revisor` sobre todo el diff de la épica, en modo adversario. Los bloqueantes e importantes vuelven a los workers con el ciclo de siempre; después, se repite la verificación del punto 1.
+2. **Revisión final**: lanza siempre el `revisor` (Opus) sobre todo el diff de la épica, en modo adversario. Los bloqueantes e importantes vuelven a los workers con el ciclo de siempre; después, se repite la verificación del punto 1. Compacta tu contexto al terminar.
 3. **PR** contra `master` con título en inglés en Conventional Commits y cuerpo en español: Resumen, Issues cerrados y apartados (con motivo), Verificación (comandos y resultados), **Decisiones tomadas por el agente** (las tuyas y las de los workers), Preguntas abiertas nuevas y Siguiente paso. Termina con `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 4. **Integración en master** con la política del usuario: sin bloqueantes, CI en verde **sobre el mismo commit** y diff verificado, `gh pr merge <n> --squash --match-head-commit <sha>`. Esta política sustituye a la línea «Sin merge: lo apruebo yo» de los prompts antiguos. Después, avisa al usuario con el resumen.
 5. No empieces la siguiente épica sin que el usuario lo pida.
@@ -86,5 +90,6 @@ Si un worker o tú encontráis un hueco o una contradicción: marca el issue com
 - Para dudas sobre bibliotecas, usa el CLI `ctx7` (máximo 3 consultas por pregunta).
 - Si un worker se corta por el límite de uso, retómalo con `SendMessage` cuando se restablezca. Si se corta la sesión del PM, el usuario la reanuda y tú retomas desde el §1.2.
 - En la nube, Docker se arranca como demonio independiente: `setsid -f dockerd > /tmp/claude-0/dockerd.log 2>&1 < /dev/null`. No lo lances como tarea en segundo plano de la sesión, que se para a las 2 h.
+- **Compacta tu contexto** (`/compact`; si no puedes lanzarlo, pídeselo al usuario) al cerrar cada fase y tras cada revisión final.
 - El mejor momento para que el usuario compacte o cambie de sesión es justo después del merge de una épica en master; díselo entonces.
 - Mantén informado al usuario con mensajes cortos: issue integrado, lote revisado, bloqueo o pregunta.

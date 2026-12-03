@@ -218,15 +218,15 @@ public sealed class SpaceDeletion(
         if (current is null || current.State != SpaceState.Deleting)
             return null;
 
-        // Levels 1 and 2 of 6.4 are taken by the repository (the lock of the Space and the rows of the batch, FOR UPDATE in Id order).
+        // Levels 1 and 3 of 6.4 are taken by the repository (the lock of the Space and the Node rows of the batch, FOR UPDATE in Id order).
         var result = await purger.PurgeSpaceBatchAsync(id, current.RootNodeId, BatchSize, ct);
         if (result.Versions.Count > 0)
         {
-            // Level 3: the Blobs in hash order, once for the batch; N5 of 6.14: only the Versions this batch deleted release a reference and bytes.
+            // Level 4: the Blobs in hash order, once for the batch; N5 of 6.14: only the Versions this batch deleted release a reference and bytes.
             await blobs.LockManyAsync(result.Versions.Select(v => v.BlobHash).Distinct().ToList(), ct);
             foreach (var version in result.Versions)
                 await blobs.RemoveReferenceAsync(version.BlobHash, ct);
-            // Level 4: the counter of the Space first, then the users in Id order. The warnings are not published: the Space is going away.
+            // Level 5: the counter of the Space first, then the users in Id order. The warnings are not published: the Space is going away.
             var users = result.Versions.GroupBy(v => v.UploadedByUserId).OrderBy(g => g.Key.Value)
                 .Select(g => new UserUsageDelta(g.Key, -g.Sum(v => v.Size))).ToList();
             await _writer.ApplyUsageAsync(id, new UsagePlan(-result.Versions.Sum(v => v.Size), users), 0, ct);

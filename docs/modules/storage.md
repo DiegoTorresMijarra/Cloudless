@@ -89,8 +89,8 @@ Blob(Hash PK, Size, ReservedAt, StoredAt?, RefCount, State{Pending|Present|Delet
      -- EncryptionInfo reservado (ADR-0014), siempre null en E2
 
 Thumbnail(BlobHash, Size{S|M}, ThumbBlobHash, Width, Height, CreatedAt)   -- PK (BlobHash, Size)
-ThumbnailTask(BlobHash PK, Status{Pending|Ready|Failed|Unsupported}, Attempts,
-              NextAttemptAt?, LastError?, CreatedAt, UpdatedAt)
+ThumbnailTask(BlobHash PK, Status{Pending|Processing|Ready|Failed|Unsupported}, Attempts,
+              NextAttemptAt?, LeasedUntil?, LastError?, CreatedAt, UpdatedAt)   -- LeasedUntil: arrendamiento de Processing, también su testigo (§6.10)
 
 UserQuota(UserId PK, QuotaBytes?)                      -- null = sin límite
 UsageCounter(ScopeType{Space|User}, ScopeId, UsedBytes, WarnedThreshold?{80|100})   -- PK (ScopeType, ScopeId)
@@ -204,7 +204,7 @@ public interface ISpaceRepository
     Task<Space?> GetAsync(SpaceId id, CancellationToken ct);
     Task<Space?> GetForUpdateAsync(SpaceId id, CancellationToken ct);   // FOR NO KEY UPDATE, valores frescos; dentro de una transacción (0059)
     Task<Space?> FindPersonalAsync(UserId owner, CancellationToken ct);
-    Task<bool> NameExistsAsync(NormalizedName name, CancellationToken ct);
+    Task<bool> NameExistsAsync(string normalizedName, CancellationToken ct);   // NodeName.NormalizedName
     Task<IReadOnlyList<Space>> ListAsync(SpaceQuery query, CancellationToken ct);   // por dueño, estado, OwnerInactive
     Task AddAsync(Space space, Node root, CancellationToken ct);  // Espacio + Nodo raíz + NodeClosure (raíz, raíz, 0)
     Task UpdateAsync(Space space, CancellationToken ct);          // concurrencia optimista por RowVersion
@@ -214,7 +214,7 @@ public interface ISpaceRepository
 public interface INodeRepository
 {
     Task<Node?> GetAsync(NodeId id, CancellationToken ct);
-    Task<Node?> FindActiveChildAsync(NodeId parentId, NormalizedName name, CancellationToken ct);
+    Task<Node?> FindActiveChildAsync(NodeId parentId, string normalizedName, CancellationToken ct);   // NodeName.NormalizedName
     Task<Page<NodeListItem>> ListChildrenAsync(NodeId parentId, ChildrenQuery query, CancellationToken ct); // keyset por NormalizedName
     Task<IReadOnlyList<NodeAncestor>> GetAncestorsAsync(NodeId id, CancellationToken ct);  // Depth ascendente, incluye el propio
     // Altura del subárbol (profundidad del descendiente más hondo, 0 si es una hoja) y si contiene un DeviceRoot. Añadido en 0053.
@@ -226,7 +226,7 @@ public interface INodeRepository
     Task LockTreeAsync(SpaceId space, CancellationToken ct);      // bloqueo consultivo por Espacio: mover, papelera, restaurar, purgar
     // Protocolo de §6.4: FOR SHARE sobre el padre y comprobación de que sigue Active. Devuelve null si no existe.
     Task<Node?> LockParentForInsertAsync(NodeId parentId, CancellationToken ct);
-    Task<Node?> LockForUpdateAsync(NodeId id, CancellationToken ct);       // FOR UPDATE de una fila (File en alta de Versión)
+    Task<Node?> LockForUpdateAsync(NodeId id, CancellationToken ct);       // FOR NO KEY UPDATE de una fila (File en alta de Versión)
     Task LockSubtreeForUpdateAsync(NodeId root, CancellationToken ct);     // FOR UPDATE de todo el subárbol, en orden de Id
     // Bloquea varios Nodos en orden ascendente de Id con su modo (FOR SHARE / FOR UPDATE): orden global de §6.4.
     Task<IReadOnlyList<Node>> LockNodesInOrderAsync(IReadOnlyList<NodeLockRequest> requests, CancellationToken ct);
@@ -279,7 +279,7 @@ public interface IBlobIndex
     Task<BlobReservation> ReserveAsync(BlobHash hash, long size, DateTimeOffset at, CancellationToken ct);
     // DESPUÉS del PUT, con la fila bloqueada: Pending => Present (Confirmed); Present => Confirmed; limpia OrphanedAt;
     // sin fila o Deleting => Unavailable (nunca inserta una fila nueva).
-    Task<BlobConfirmation> ConfirmAsync(BlobHash hash, DateTimeOffset at, CancellationToken ct);
+    Task<BlobConfirmation> ConfirmAsync(BlobHash hash, DateTimeOffset at, CancellationToken ct, long? verifiedSize = null); // verifiedSize: tamaño del contenido verificado contra el hash; se escribe
     Task<BlobRecord?> LockAsync(BlobHash hash, CancellationToken ct);       // SELECT … FOR UPDATE en la unidad de trabajo
     Task<IReadOnlyList<BlobRecord>> LockManyAsync(IReadOnlyCollection<BlobHash> hashes, CancellationToken ct); // en orden de hash
     Task AddReferenceAsync(BlobHash hash, CancellationToken ct);            // RefCount++ y OrphanedAt = null
@@ -332,25 +332,33 @@ public interface IQuotaReservationRepository
 public interface IUserQuotaRepository
 {
     Task<UserQuota?> GetAsync(UserId user, CancellationToken ct);
+    Task<UserQuota?> GetForUpdateAsync(UserId user, CancellationToken ct);  // como GetAsync, serializado con los demás escritores del usuario (bloqueo asesor de transacción; también si la fila no existe) hasta el final de la unidad de trabajo
     Task SetAsync(UserQuota quota, CancellationToken ct);
     Task RemoveAsync(UserId user, CancellationToken ct);
 }
 
 public interface IThumbnailRepository
 {
-    Task EnqueueAsync(BlobHash source, DateTimeOffset at, CancellationToken ct);       // idempotente
-    Task<ThumbnailTask?> ClaimNextAsync(DateTimeOffset now, CancellationToken ct);     // FOR UPDATE SKIP LOCKED
-    Task CompleteAsync(BlobHash source, IReadOnlyList<Thumbnail> thumbnails, CancellationToken ct);
-    Task FailAsync(BlobHash source, ThumbnailFailure failure, DateTimeOffset? retryAt, CancellationToken ct);
+    Task<bool> EnqueueAsync(BlobHash source, DateTimeOffset now, CancellationToken ct);   // idempotente; solo si el Blob está Present; true si creó la tarea
+    // Una sentencia corta, sin transacción abierta después: toma la siguiente tarea vencida (Pending con NextAttemptAt cumplido, o Processing con el
+    // arrendamiento caducado) con FOR UPDATE SKIP LOCKED, la pasa a Processing, LeasedUntil = now + lease, Attempts + 1. Null si no hay.
+    Task<ThumbnailTask?> ClaimNextAsync(DateTimeOffset now, TimeSpan lease, CancellationToken ct);
+    // Dentro de la unidad de trabajo y con los Blobs ya bloqueados (§6.4): si el arrendamiento sigue siendo del titular, sustituye las miniaturas y deja la tarea Ready. False (sin escribir) si lo perdió.
+    Task<bool> CompleteAsync(BlobHash source, DateTimeOffset lease, IReadOnlyList<Thumbnail> thumbnails, DateTimeOffset now, CancellationToken ct);
+    // Termina el intento sin miniaturas: Pending (reintento en nextAttemptAt), Failed o Unsupported. refundAttempt: el intento no cuenta (apagado), Attempts - 1. False si perdió el arrendamiento.
+    Task<bool> ReleaseAsync(BlobHash source, DateTimeOffset lease, ThumbnailStatus status, DateTimeOffset? nextAttemptAt, string? error, DateTimeOffset now, CancellationToken ct, bool refundAttempt = false);
+    // Borra la tarea del titular del arrendamiento: su origen ya no está Present, no hay nada que hacer. False si perdió el arrendamiento.
+    Task<bool> DiscardAsync(BlobHash source, DateTimeOffset lease, CancellationToken ct);
+    Task<ThumbnailTask?> GetTaskAsync(BlobHash source, CancellationToken ct);
     Task<Thumbnail?> GetAsync(BlobHash source, ThumbnailSize size, CancellationToken ct);
-    Task<ThumbnailStatus?> GetStatusAsync(BlobHash source, CancellationToken ct);
 }
 
 public interface IThumbnailGenerator
 {
-    ImageFormat? Probe(ReadOnlySpan<byte> header);        // JPEG, PNG, WebP, HEIC (si el spike lo valida) o null
-    Task<ThumbnailResult> GenerateAsync(Stream source, ThumbnailSpec spec, CancellationToken ct);
-    // ThumbnailSpec: lado máximo (256 o 1024), WebP; ThumbnailResult: Ok(stream WebP, ancho, alto) | Unsupported | Failed(motivo)
+    ImageFormat? Probe(ReadOnlySpan<byte> header);        // JPEG, PNG, WebP, HEIC (si está activado) o null
+    // `source` seekable. Una decodificación produce S y M (spike S6). Los adaptadores no lanzan por una imagen mala: devuelven Failed.
+    Task<ThumbnailResult> GenerateAsync(Stream source, ImageFormat format, ThumbnailSpec spec, CancellationToken ct);
+    // ThumbnailSpec: lados de S y M, MaxSourcePixels y calidad; ThumbnailResult: Ok(lista de GeneratedThumbnail) | Unsupported | Failed(motivo, Permanent)
 }
 
 public interface IStorageUnitOfWork
@@ -409,12 +417,12 @@ public interface IStorageIngestion
 {
     Task<bool> IsBlobAvailableAsync(string sha256, CancellationToken ct);       // Blob Present; desde E4 el "link" usa IsBlobLinkableAsync (prueba de posesión)
     Task<BlobStoreResult> StoreBlobAsync(string sha256, Stream content, long size, CancellationToken ct); // Stored | AlreadyPresent | Unavailable | Busy (reintentables) | HashMismatch (el contenido no es el SHA-256 declarado; no reintentable); reserva, PUT y confirmación (§6.5). Si el objeto ya existe en el motor, un contenido erróneo devuelve Stored sin daño: el objeto guardado es el que se verificó al guardarlo
-    Task<FolderResult> EnsureFolderPathAsync(CurrentPrincipal principal, Guid baseNodeId, string relativePath, CancellationToken ct); // Ok | NameConflict | NodeInTrash | Denied | Busy | Invalid(Code): invalid_name, max_depth_exceeded, node_not_found, parent_not_folder. Los consumidores de E4/E5 lo tratan como error por entrada (no abortan el lote)
+    Task<FolderResult> EnsureFolderPathAsync(CurrentPrincipal principal, Guid baseNodeId, string relativePath, CancellationToken ct); // Ok | NameConflict | NodeInTrash | Denied | Busy | Invalid(Code): invalid_name, max_depth_exceeded, node_not_found, parent_not_folder, space_deleting (el Espacio se está eliminando; no reintentable). Los consumidores de E4/E5 lo tratan como error por entrada (no abortan el lote)
     Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct);
     // CommitVersionRequest: ParentNodeId, Name, Sha256, Size, SourceMTime, DeviceId?
     // CommitVersionResult: Created(VersionId, NodeId, IsCurrent) | Unchanged | Superseded   (sin QuotaWarning: el aviso viaja solo por el evento QuotaThresholdReached, 0056)
     //                      | QuotaExceeded(Scope) | BlobUnavailable | NameConflict | NodeInTrash | Denied | Busy
-    //                      | Invalid(Code): invalid_hash, invalid_size, invalid_name, node_not_found, parent_not_folder, size_mismatch
+    //                      | Invalid(Code): invalid_hash, invalid_size, invalid_name, node_not_found, parent_not_folder, size_mismatch, space_deleting (no reintentable)
     Task<string?> GetCurrentHashAsync(Guid parentNodeId, string name, CancellationToken ct); // implementado en 0055 por padre y nombre
     Task<TrashResult> TrashAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct); // Trashed(TrashRootId, NodeCount) | NotFound | AlreadyInTrash | RootNodeImmutable | Denied | Busy (implementado en 0061; `RootNodeImmutable` es una ampliación de 0061 a los resultados especificados: el Nodo raíz de un Espacio no se envía a la papelera)
     // Busy: se agotaron los reintentos de IStorageUnitOfWork (40P01/40001); el llamante reintenta más tarde.
@@ -556,7 +564,7 @@ Un permiso denegado responde `403 node_action_denied` (o `space_not_manageable` 
 | `StoreBlob` | `sha256`, contenido, `size` | `Stored` / `AlreadyPresent` | `hash_mismatch`, `blob_unavailable` (reintentable) | Interno (llamado por Ingest tras autorizar la subida) |
 | `CommitVersion` | `parentNodeId`, `name`, `sha256`, `size`, `sourceMTime`, `deviceId?` | `Created` / `Unchanged` / `Superseded` | `node_not_found`, `name_conflict` (existe un `Folder`), `node_in_trash`, `blob_unavailable`, `quota_exceeded` | `write` sobre el padre. **E5** (D5, §12.6): y `write` sobre el `File` si ya existe. **E5** (Q89, §12.6): `makeCurrent?` (solo Ingest, subidas interactivas) |
 | `DownloadContent` | `nodeId`, `versionId?`, rango | flujo de bytes (`206` con rango) | `node_not_found`, `not_a_file`, `version_not_found`, `range_not_satisfiable`, `blob_missing` | `read` (actual); `history` (anterior) |
-| `GetThumbnail` | `nodeId`, `size` (`s`/`m`), `versionId?` | WebP | `node_not_found`, `not_a_file`, `thumbnail_not_available` (con `status`) | `read` (actual); `history` (anterior) |
+| `GetThumbnail` | `nodeId`, `size` (`s`/`m`), `versionId?` | WebP | `invalid_thumbnail_size` (400), `node_not_found`, `not_a_file`, `thumbnail_not_available` (con `status`: `pending`, `failed`, `unsupported` o `unavailable`), `304` con `If-None-Match`, `500 blob_missing` | `read` (actual); `history` (anterior) |
 | `ListVersions` | `nodeId` | Versiones con autor, tamaño, fechas y `isCurrent` | `node_not_found`, `not_a_file` | `history` |
 | `RestoreVersion` | `nodeId`, `versionId` | Versión nueva (actual) | `node_not_found`, `not_a_file`, `version_not_found`, `version_already_current`, `quota_exceeded`, `node_in_trash`, `blob_missing` | `restore` |
 | `DeleteVersion` | `nodeId`, `versionId`, `confirm` | - | `node_not_found`, `not_a_file`, `version_not_found`, `cannot_delete_current_version`, `confirmation_required`, `node_in_trash` | `delete` y `history` **(decisión local)** |
@@ -615,7 +623,7 @@ Decisiones de 0054 que no estaban en la especificación: (1) la fachada valida e
 **Orden global de adquisición de bloqueos** **(decisión local)**. Todas las transacciones de Storage adquieren los bloqueos en este orden, sin volver atrás:
 1. Bloqueo consultivo del Espacio (`LockTreeAsync`), solo en operaciones sobre subárboles.
 2. Filas de **`Space`** (comprobación de estado bajo bloqueo, cambios de propietario, cuota o política, eliminación), en orden de `Id`.
-3. **Nodos**, siempre en orden ascendente de `Id` y con `LockNodesInOrderAsync` cuando son varios con modos distintos. Por ejemplo, el padre con `FOR SHARE` y el `File` con `FOR UPDATE` en el alta de Versión: si `Id(File) < Id(padre)`, primero el `File`. Los Nodos se localizan antes sin bloquear y, una vez bloqueados, se vuelve a comprobar su estado y su relación (que el `File` sigue activo y bajo ese padre); si ha cambiado, se vuelve a un *savepoint* anterior a los bloqueos y se repite la búsqueda (o se lanza un error reintentable).
+3. **Nodos**, siempre en orden ascendente de `Id` y con `LockNodesInOrderAsync` cuando son varios con modos distintos. Por ejemplo, el padre con `FOR SHARE` y el `File` con `FOR NO KEY UPDATE` en el alta de Versión: si `Id(File) < Id(padre)`, primero el `File`. Los Nodos se localizan antes sin bloquear y, una vez bloqueados, se vuelve a comprobar su estado y su relación (que el `File` sigue activo y bajo ese padre); si ha cambiado, se vuelve a un *savepoint* anterior a los bloqueos y se repite la búsqueda (o se lanza un error reintentable).
 4. **Blobs**, en orden ascendente de hash (`LockManyAsync`); incluye las actualizaciones de `RefCount` (`AddReferenceAsync`, `RemoveReferenceAsync`) y el Blob de origen y los WebP de las miniaturas.
 5. **Contadores** (`UsageCounter`), en orden de (`ScopeType`, `ScopeId`). **5 bis** (E4, §2.7): después de los contadores, la fila de la **reserva de cuota** (`QuotaReservation`); toda operación que la toca (reservar, consumir en el alta, prorrogar, liberar, caducar, recalcular) bloquea antes los dos contadores de su ámbito, localizándolos sin bloquear y comprobando de nuevo la reserva una vez bloqueados.
 6. Filas de miniaturas, cola y tablas sin contención (`Thumbnail`, `ThumbnailTask`, `StrayObject`, `MaintenanceRun`).
@@ -745,14 +753,14 @@ El GC no corre a la vez que otro GC (`IMaintenanceLock`). Estadísticas en `Main
 - **Retenciones (para 0420).** `isHeld` se evalúa con la fila bloqueada (en el mark y en `TryBeginDeleteAsync`); `holdFailures` se recuenta en cada reintento de una transacción; un fallo del proveedor cuenta Blob a Blob (no filtra por lotes). Si 0420 quiere `FilterHeldAsync` por lotes, debe resolverlo antes de tomar los bloqueos o aceptar este coste: no se cambia en 0063.
 - La detección de `blob_missing` en el GC no se implementa en 0063 (no está en su alcance).
 
-**Tests de propiedades (0064).** Dos variantes con CsCheck, categoría `Property`, casos por `DC_PROPERTY_CASES` y semilla por `DC_PROPERTY_SEED` (o `CsCheck_Seed`; un fallo imprime la semilla y el guion). `tests/Unit/Storage/CollectGarbagePropertyTests.cs` (cada commit, 300 casos): un intercalado generado de escritores lentos (reserva, PUT, confirmación), commits, referencias liberadas, objetos sueltos, borrados caídos, carreras commit/sweep y saltos de reloj contra los fakes; tras cada paso, todo Blob referenciado es `Present` y tiene objeto, y al final dos pasadas con el reloj a 2× la gracia no dejan nada sin referencias. `tests/Integration/Storage/CollectGarbageConcurrencyPropertyTests.cs`: el mismo modelo con tres carriles concurrentes contra PostgreSQL y FileSystem (con `StoreBlob`, `CommitVersion`, borrado de Versión, papelera, purga, retención, mark, GC, sueltos, escritores lentos y borrados caídos); comprueba al borrar del motor que ninguna Versión referencia el hash, y al final legibilidad íntegra, ausencia de huérfanos y de filas no `Present`, motor igual a índice, `RefCount` igual a las Versiones, `RecomputeUsage` sin deriva y ningún error no mapeado. El planificador de hilos no entra en la semilla. Por defecto la variante de integración corre 80 casos (unos 50 s con el contenedor). Los escenarios deterministas (sweep contra PUT rezagado, objeto suelto contra reserva `Pending`, commit contra sweep, purga de una raíz ya purgada) están en `tests/Integration/Storage/CollectGarbageInterleavingTests.cs`. Pendiente para 0066: el caso de miniaturas contra el GC.
+**Tests de propiedades (0064).** Dos variantes con CsCheck, categoría `Property`, casos por `DC_PROPERTY_CASES` y semilla por `DC_PROPERTY_SEED` (o `CsCheck_Seed`; un fallo imprime la semilla y el guion). `tests/Unit/Storage/CollectGarbagePropertyTests.cs` (cada commit, 300 casos): un intercalado generado de escritores lentos (reserva, PUT, confirmación), commits, referencias liberadas, objetos sueltos, borrados caídos, carreras commit/sweep y saltos de reloj contra los fakes; tras cada paso, todo Blob referenciado es `Present` y tiene objeto, y al final dos pasadas con el reloj a 2× la gracia no dejan nada sin referencias. `tests/Integration/Storage/CollectGarbageConcurrencyPropertyTests.cs`: el mismo modelo con tres carriles concurrentes contra PostgreSQL y FileSystem (con `StoreBlob`, `CommitVersion`, borrado de Versión, papelera, purga, retención, mark, GC, sueltos, escritores lentos y borrados caídos); comprueba al borrar del motor que ninguna Versión referencia el hash, y al final legibilidad íntegra, ausencia de huérfanos y de filas no `Present`, motor igual a índice, `RefCount` igual a las Versiones, `RecomputeUsage` sin deriva y ningún error no mapeado. El planificador de hilos no entra en la semilla. Por defecto la variante de integración corre 80 casos (unos 50 s con el contenedor). Los escenarios deterministas (sweep contra PUT rezagado, objeto suelto contra reserva `Pending`, commit contra sweep, purga de una raíz ya purgada) están en `tests/Integration/Storage/CollectGarbageInterleavingTests.cs`. El caso de miniaturas contra el GC se cubrió en 0066: ver §18 («Conocido (1)»).
 
 ### 6.10 Miniaturas
 Decisión del usuario: solo imágenes (Q5); WebP de lado máximo 256 px (S) y 1024 px (M); trabajo asíncrono tras el alta de Versión, sin bloquear la subida; icono genérico si falla.
 1. El manejador de `FileVersionCreated` encola una `ThumbnailTask(Pending)` por Blob nuevo (idempotente por hash: un Blob deduplicado se procesa una vez).
-2. El trabajador de `DeviceCloud.Jobs` reclama tareas (`FOR UPDATE SKIP LOCKED`), lee la cabecera del Blob y llama a `Probe`. Si no es una imagen soportada → `Unsupported`.
+2. El trabajador de `DeviceCloud.Jobs` **reclama con arrendamiento** (N7): `ClaimNextAsync` toma la siguiente tarea vencida (`Pending` con `NextAttemptAt` cumplido, o `Processing` con el arrendamiento caducado) con `FOR UPDATE SKIP LOCKED` en una sentencia corta, la deja `Processing` con `LeasedUntil = ahora + arrendamiento` y `Attempts + 1`, y no mantiene ninguna transacción. Después lee la cabecera del Blob y llama a `Probe`. Si no es una imagen soportada → `Unsupported`.
 3. Genera S y M (respeta la orientación EXIF, elimina metadatos, sin ampliar imágenes pequeñas), guarda cada WebP con `StoreBlob` (mismo protocolo de reserva) y registra las filas `Thumbnail` en una transacción que bloquea, en orden de hash, el **Blob de origen** y los Blobs WebP. Exige que todos estén `Present`: si el origen está `Deleting` o ya no existe, descarta las miniaturas (los WebP quedan huérfanos y los recoge el GC) y la tarea termina; si un WebP no está `Present`, reintenta. Así el sweep del origen, que borra sus filas `Thumbnail` con la fila del origen bloqueada, nunca deja una `Thumbnail` sin origen → `Ready`.
-4. Límites **(decisión local)**: origen de hasta `ThumbnailMaxSourceBytes` (256 MiB) y `ThumbnailMaxSourcePixels` (100 megapíxeles, contra bombas de descompresión), 60 s por imagen. Fallo → reintento con espera creciente hasta 3 intentos → `Failed`.
+4. Límites **(decisión local)**: origen de hasta `ThumbnailMaxSourceBytes` (256 MiB) y `ThumbnailMaxSourcePixels` (100 megapíxeles, contra bombas de descompresión), 60 s por imagen. Un fallo permanente (límite de píxeles o de bytes superado) → `Failed` sin reintento; un fallo de decodificación → reintento con espera creciente hasta `Thumbnails.MaxAttempts` y después `Failed`; un tiempo agotado gasta intento y un apagado no. Si el origen deja de estar `Present`, la tarea se **descarta** (`DiscardAsync`) y no queda en `Failed`. Detalle en §18.
 5. `GET /api/nodes/{id}/thumbnail?size=s|m` sirve la miniatura de la Versión actual (o `versionId`); si no está lista, `404 thumbnail_not_available` con `status` (`pending`, `failed`, `unsupported`) y la PWA muestra el icono genérico.
 6. Las miniaturas se borran con su Blob de origen (sweep) y su Blob derivado queda huérfano para el GC.
 7. **Biblioteca** ([Q41](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta): SkiaSharp para JPEG, PNG y WebP. **HEIC**: Magick.NET solo si el spike 0065 valida su decodificación, su licencia y el tamaño que añade a la imagen; si no, HEIC queda `Unsupported` (icono genérico).
@@ -798,9 +806,9 @@ Viven en `DeviceCloud.Jobs` como `BackgroundService` con `PeriodicTimer`; solo l
 
 `POST /api/admin/storage/maintenance/{kind}` permite al `superadmin` lanzar uno a mano (`409 maintenance_already_running` si ya corre).
 
-### 6.14 Riesgos de concurrencia detectados en revisión (pendientes de resolver en la implementación)
+### 6.14 Riesgos de concurrencia detectados en revisión (y cómo quedó cada uno)
 
-La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato, pero sí el protocolo de bloqueo, así que se resuelven al implementar el issue indicado, con un test que reproduzca el escenario de fallo. Cada issue afectado los enlaza como criterio "pendiente de diseño".
+La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato, pero sí el protocolo de bloqueo, así que se resolvieron al implementar el issue indicado, con un test que reproduce el escenario de fallo. La última columna dice el issue; el texto de cada fila, cómo quedó.
 
 | Id | Riesgo | Escenario de fallo | Propuesta | Issues |
 |---|---|---|---|---|
@@ -808,7 +816,7 @@ La tercera revisión del PR de E2 detectó estos riesgos. No cambian el contrato
 | N2 | `EnsureFolderPathAsync` bloquea de arriba abajo | Crea las carpetas intermedias bloqueando cada padre en orden de profundidad, no de `Id`, y puede cruzarse con una papelera que bloquea el subárbol por `Id` | Una transacción corta por segmento (bloquea solo el padre de ese segmento y confirma) o bloqueo previo de todos los Nodos ya existentes de la ruta en orden de `Id` | 0052. **Resuelto en 0052:** una transacción corta por segmento. `EnsureFolderPathAsync` resuelve la ruta segmento a segmento y cada segmento toma solo `FOR SHARE` sobre su padre; los segmentos que ya existen no bloquean nada. Nunca se retiene un Nodo mientras se espera por otro, así que no puede cruzarse con un bloqueo de subárbol por `Id`. Si una carpeta intermedia se crea y un segmento posterior falla, la intermedia permanece (la llamada es idempotente y el reintento continúa). Dos llamadas simultáneas para la misma ruta convergen: el perdedor de `name_conflict` en un segmento relee y usa la carpeta del ganador. Tests: `EnsureFolderPathTests` reproduce el ciclo con una sola transacción de arriba abajo (`N2_one_transaction_..._crosses_...`, PostgreSQL rompe el ciclo con `40P01`) y comprueba que el diseño elegido termina con `NodeInTrash` sin ciclo. |
 | N4 | Eliminación de Espacio con Nodos `Active` | En `Deleting`, los Nodos siguen `Active` y `space_deleting` no se comprueba bajo bloqueo: un alta concurrente puede colgar un Nodo de una carpeta que el lote ya ha purgado (huérfano sin FK) | Comprobar el estado del Espacio bajo bloqueo de la fila `Space` (`FOR SHARE`, nivel 2 del orden global) en toda operación que cuelga algo, o que cada lote bloquee el subárbol entero | 0068. **Resuelto en 0068:** toda primitiva que empieza una escritura (`LockTreeAsync`, `LockParentForInsertAsync`, `LockForUpdateAsync`, `LockNodesInOrderAsync`) bloquea la fila del Espacio con `FOR SHARE` y comprueba su estado bajo ese bloqueo (gancho `space_row` en las pruebas); `DeleteSpace` la toma con `FOR NO KEY UPDATE`, así que espera a los escritores en vuelo y los posteriores ven `Deleting`. Un Espacio que ya no existe responde igual (`space_deleting`). **Excepción:** los lotes siguientes de una purga de la papelera ya empezada (`PurgeStartedAt`) no toman `LockTreeAsync` y no pasan la comprobación; solo borran, y N5 evita el doble descuento. `LockSubtreeForUpdateAsync` no la repite porque va siempre tras `LockTreeAsync`. Un test de reflexión (`NodeLockGateCanaryTests`) obliga a clasificar cada `Lock*` nuevo de `INodeRepository` La FK de un Nodo solo toma `FOR KEY SHARE`, que no choca con el cambio de estado: por eso hacía falta la comprobación explícita. Tests (`SpaceDeletionPersistenceTests`): alta y restauración cruzadas con la baja en los dos órdenes; sin la comprobación, la baja no espera al escritor y un alta posterior cuelga un Nodo de un Espacio en `Deleting` |
 | N5 | Contadores con borrados solapados | Retención, purga manual y eliminación de Espacio pueden borrar la misma `FileVersion`: si cada una descuenta por lo que *pensaba* borrar, el contador se descuenta dos veces | Descontar solo por las filas que cada operación borra de verdad (`DELETE … RETURNING Size, UploadedByUserId`). **Resuelto en 0062 para la papelera** (`DELETE … RETURNING` de Versiones y Nodos; el caso de eliminación de Espacio queda para 0068). **Resuelto en 0068:** los lotes de la eliminación bloquean sus Nodos `FOR UPDATE`, descartan los que ya no existen y borran las Versiones con `DELETE … RETURNING`; solo esas descuentan contadores y referencias. Test: una retención simulada borra una Versión y la descuenta mientras el lote espera el bloqueo del fichero; sin el `RETURNING` posterior al bloqueo, la Versión se descontaría dos veces (`VersionsPurged` 2 en vez de 1) | 0062, 0068 |
-| N7 | Reclamación de miniaturas abierta durante la generación | `ProcessThumbnails` reclama con `FOR UPDATE SKIP LOCKED` y, si mantiene la transacción abierta mientras decodifica (hasta 60 s), retiene bloqueos y conexiones | Reclamación corta con *lease* (`LeasedUntil`, estado `Processing`) y confirmación, generación fuera de transacción, y registro de las miniaturas en una transacción aparte. Un *lease* vencido se vuelve a reclamar | 0066 |
+| N7 | Reclamación de miniaturas abierta durante la generación | `ProcessThumbnails` reclama con `FOR UPDATE SKIP LOCKED` y, si mantiene la transacción abierta mientras decodifica (hasta 60 s), retiene bloqueos y conexiones | Reclamación corta con *lease* (`LeasedUntil`, estado `Processing`) y confirmación, generación fuera de transacción, y registro de las miniaturas en una transacción aparte. Un *lease* vencido se vuelve a reclamar. **Resuelto en 0066:** `ClaimNextAsync` toma la tarea con `FOR UPDATE SKIP LOCKED` en una sentencia corta y la deja `Processing` con `LeasedUntil`; la generación va fuera de toda transacción; el registro es otra transacción que bloquea los Blobs con `LockManyAsync`, y `CompleteAsync`/`ReleaseAsync`/`DiscardAsync` exigen `Processing` y el mismo `LeasedUntil`. Detalle y límites conocidos en §18. Tests: `ThumbnailIntegrationTests` (incluido el de `SKIP LOCKED`) | 0066 |
 
 ### 6.15 Reservas de cuota: caducidad, recálculo y eliminación de Espacios (E4)
 > **Ampliado por E4** (issue [0102](../../issues/04-ingesta-backup/0102-caducar-reservas-de-cuota-y-recalcular-lo-reservado.md)).
@@ -929,7 +937,7 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 | `PATCH /api/nodes/{id}` | `{name?, parentId?, confirm?}` | `204` | `400 invalid_name`, `400 invalid_move`, `400 parent_not_folder`, `400 device_root_nesting`, `400 max_depth_exceeded`, `403`, `404`, `409 name_conflict`, `409 cross_space_move_not_supported`, `409 root_node_immutable`, `409 node_in_trash`, `409 confirmation_required` (`affectedVersions`), `409 concurrent_update` |
 | `DELETE /api/nodes/{id}` | - | `200 {trashRootId, nodeCount, expiresAt}` | `403`, `404`, `409 node_in_trash`, `409 root_node_immutable` |
 | `GET /api/nodes/{id}/content` | `?versionId=`, cabecera `Range` | `200`/`206` con `ETag` = hash, `Content-Length`, `Content-Disposition` | `400 not_a_file`, `403`, `404 version_not_found`, `416 range_not_satisfiable`, `500 blob_missing` |
-| `GET /api/nodes/{id}/thumbnail` | `?size=s\|m&versionId=` | `200 image/webp` | `400 not_a_file`, `403`, `404 thumbnail_not_available` (`status`) |
+| `GET /api/nodes/{id}/thumbnail` | `?size=s\|m&versionId=` | `200 image/webp` o `304` | `400 not_a_file`, `400 invalid_thumbnail_size`, `403`, `404 thumbnail_not_available` (`status`: `pending`, `failed`, `unsupported`, `unavailable`), `500 blob_missing` |
 | `GET /api/nodes/{id}/versions` | - | `200 [{id, size, sourceMTime, uploadedAt, uploadedBy: {type, id, userId}, deviceId, isCurrent, restoredFromVersionId}]` | `400 not_a_file`, `403`, `404` |
 | `POST /api/nodes/{id}/versions/{versionId}/restore` | - | `201 {versionId}` | `400 not_a_file`, `403`, `404 node_not_found`, `404 version_not_found`, `409 version_already_current`, `409 node_in_trash`, `507 quota_exceeded` (con `scope`) |
 | `DELETE /api/nodes/{id}/versions/{versionId}` | `{confirm: true}` o `?confirm=true` | `204` | `400 not_a_file`, `403`, `404 node_not_found`, `404 version_not_found`, `409 cannot_delete_current_version`, `409 confirmation_required`, `409 node_in_trash` |
@@ -1009,7 +1017,7 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 | `POST /api/admin/storage/maintenance/{kind}` | - | `202 {runId}` | `403`, `404` (tipo desconocido), `409 maintenance_already_running` |
 | `GET /api/admin/storage/maintenance` | `?kind=` | `200 [MaintenanceRun]` | `403` |
 
-**Implementado en 0060.** `kind` es `retention`, `trash-purge` (0062), `gc` (0063), `usage` o `reconcile` (`404 maintenance_kind_not_found` si no; `gc` ya existe desde 0063). Ambas rutas son de `superadmin` con Sesión interactiva (`Pwa`): un admin recibe `403 superadmin_required` y un Token o una Sesión no interactiva `403 interactive_session_required`, con `storage.access.denied`. `POST` devuelve `202 {runId}` con la fila ya en `Running` y audita `storage.maintenance.triggered`; si el tipo ya corre, `409 maintenance_already_running`. Cada `MaintenanceRun` se serializa como `{id, kind, startedAt, finishedAt, status, stats, errorCode}`, con `kind` en los nombres de la API (`retention`, `usage`, `reconcile`). Un `?kind=` desconocido en el `GET` da `404 maintenance_kind_not_found`, igual que el `POST`.
+**Implementado en 0060.** `kind` es `retention`, `trash-purge` (0062), `gc` (0063), `space-deletion` (0068), `usage` o `reconcile` (`404 maintenance_kind_not_found` si no; `gc` ya existe desde 0063). Ambas rutas son de `superadmin` con Sesión interactiva (`Pwa`): un admin recibe `403 superadmin_required` y un Token o una Sesión no interactiva `403 interactive_session_required`, con `storage.access.denied`. `POST` devuelve `202 {runId}` con la fila ya en `Running` y audita `storage.maintenance.triggered`; si el tipo ya corre, `409 maintenance_already_running`. Cada `MaintenanceRun` se serializa como `{id, kind, startedAt, finishedAt, status, stats, errorCode}`, con `kind` en los nombres de la API (`retention`, `usage`, `reconcile`). Un `?kind=` desconocido en el `GET` da `404 maintenance_kind_not_found`, igual que el `POST`.
 
 Códigos HTTP **(decisión local)**: `507 quota_exceeded` (Insufficient Storage, como Nextcloud); `503 blob_unavailable` con `Retry-After` en las fachadas que lo propagan a E4; `503 storage_busy` con `Retry-After` cuando se agotan los reintentos por interbloqueo o serialización (§6.4), en cualquier endpoint de Storage.
 
@@ -1432,7 +1440,7 @@ Los rellenan **todos** los puntos que publican el evento: la purga y el reemplaz
 
 ### 18.1 Prueba de HEIC con archivos reales (pendiente del usuario)
 
-El entorno de desarrollo no puede codificar HEIC, así que la decodificación real de HEIC **no está verificada** (el test del contrato está en `Skip` con motivo). Hasta E3 el Servidor no tiene subida por REST ni tus: las Versiones solo se crean con la fachada de ingestión. Por eso la prueba con fotos reales es un test de integración que arranca el **Host real** con PostgreSQL (Testcontainers), guarda cada foto como Versión con la misma fachada que usará Ingest, deja correr el trabajador, pide `GET /api/nodes/{id}/thumbnail?size=m|s` por HTTP y escribe los WebP para mirarlos.
+El entorno de desarrollo no puede codificar HEIC, así que la decodificación real de HEIC **no está verificada** (el test del contrato está en `Skip` con motivo). Hasta E4 (endpoint tus, issue 0115) el Servidor no tiene subida de contenido por HTTP: las Versiones solo se crean con la fachada de ingestión. Por eso la prueba con fotos reales es un test de integración que arranca el **Host real** con PostgreSQL (Testcontainers), guarda cada foto como Versión con la misma fachada que usará Ingest, deja correr el trabajador, pide `GET /api/nodes/{id}/thumbnail?size=m|s` por HTTP y escribe los WebP para mirarlos.
 
 1. Requisitos: .NET 10 y Docker en marcha. Copiar 2 o 3 fotos `.heic` de un iPhone (con y sin rotación) a un directorio, por ejemplo `~/heic-pruebas`.
 2. Desde la raíz del repositorio:

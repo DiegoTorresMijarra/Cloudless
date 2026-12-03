@@ -322,13 +322,13 @@ public sealed class PurgeTrash(
         if (result.Versions.Count == 0)
             return new BatchOutcome(result, []);
 
-        // Level 3 of 6.4: the Blobs in hash order, once for the batch, after the Nodes that the repository locked.
+        // Level 4 of 6.4: the Blobs in hash order, once for the batch, after the Nodes that the repository locked.
         await blobs.LockManyAsync(result.Versions.Select(v => v.BlobHash).Distinct().ToList(), ct);
         // N5 of 6.14: the repository returned only the rows this batch deleted, so only they release a reference and bytes.
         foreach (var version in result.Versions)
             await blobs.RemoveReferenceAsync(version.BlobHash, ct);
 
-        // Level 4: the Space counter first, then the users in Id order.
+        // Level 5: the Space counter first, then the users in Id order.
         var users = result.Versions.GroupBy(v => v.UploadedByUserId).OrderBy(g => g.Key.Value)
             .Select(g => new UserUsageDelta(g.Key, -g.Sum(v => v.Size))).ToList();
         var warnings = await _writer.ApplyUsageAsync(result.Space, new UsagePlan(-result.Versions.Sum(v => v.Size), users), 0, ct);

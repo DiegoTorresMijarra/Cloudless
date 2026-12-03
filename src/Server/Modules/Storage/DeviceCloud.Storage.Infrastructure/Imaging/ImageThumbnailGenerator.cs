@@ -15,6 +15,48 @@ public sealed class ImageThumbnailGenerator(IStorageSettings settings) : IThumbn
 {
     private static readonly string[] HeicBrands = ["heic", "heix", "hevc", "hevx", "heim", "heis"];
 
+    /// <summary>
+    /// Magick only reads HEIC: every other coder (SVG, MVG, PDF, URL, text... the usual doors of ImageMagick) is denied, and the paths and delegates with them.
+    /// The policy is process-wide and can only be set once, before the first use of Magick.
+    /// </summary>
+    private const string MagickPolicy = """
+        <policymap>
+          <policy domain="delegate" rights="none" pattern="*" />
+          <policy domain="filter" rights="none" pattern="*" />
+          <policy domain="module" rights="none" pattern="*" />
+          <policy domain="path" rights="none" pattern="@*" />
+          <policy domain="coder" rights="none" pattern="*" />
+          <policy domain="coder" rights="read|write" pattern="{HEIC,HEIF}" />
+          <policy domain="coder" rights="write" pattern="{PNG}" />
+        </policymap>
+        """;
+
+    private static readonly object MagickLock = new();
+    private static bool _magickConfigured;
+
+    /// <summary>
+    /// The limits of Magick are process-wide too and are set once from the first settings: a pixel is 8 bytes in Q16 with alpha, so the area and the memory
+    /// cover a source of <c>MaxSourcePixels</c> (plus the copy that AutoOrient and Resize make, hence the factor 2); beyond that Magick fails instead of
+    /// taking the machine. A change of <c>Thumbnails:MaxSourcePixels</c> applies to Magick after a restart; the header check applies at once.
+    /// </summary>
+    public static void ConfigureMagick(ThumbnailSettings thumbnails)
+    {
+        lock (MagickLock)
+        {
+            if (_magickConfigured)
+                return;
+            var files = ImageMagick.Configuration.ConfigurationFiles.Default;
+            files.Policy.Data = MagickPolicy;
+            MagickNET.Initialize(files);
+            var bytes = (ulong)Math.Min(thumbnails.MaxSourcePixels, long.MaxValue / 16) * 8;
+            ResourceLimits.Width = 65_536;
+            ResourceLimits.Height = 65_536;
+            ResourceLimits.Area = bytes;
+            ResourceLimits.Memory = bytes * 2;
+            _magickConfigured = true;
+        }
+    }
+
     public ImageFormat? Probe(ReadOnlySpan<byte> header)
     {
         if (header.Length >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF)
@@ -118,7 +160,10 @@ public sealed class ImageThumbnailGenerator(IStorageSettings settings) : IThumbn
         if (!settings.Current.Thumbnails.HeicEnabled)
             return new ThumbnailResult.Unsupported();
 
-        var info = new MagickImageInfo(source);
+        ConfigureMagick(settings.Current.Thumbnails);
+        var readSettings = new MagickReadSettings { Format = MagickFormat.Heic };
+        var info = new MagickImageInfo();
+        info.Read(source, readSettings);
         if ((long)info.Width * info.Height > spec.MaxSourcePixels)
             return new ThumbnailResult.Failed($"exceeds MaxSourcePixels ({(long)info.Width * info.Height} pixels)", Permanent: true);
         ct.ThrowIfCancellationRequested();
@@ -128,16 +173,17 @@ public sealed class ImageThumbnailGenerator(IStorageSettings settings) : IThumbn
         string? warning = null;
         // A truncated or damaged file can decode "successfully" with a warning and a gray area (spike S6): a warning is an error.
         image.Warning += (_, e) => warning ??= e.Message;
-        image.Read(source, new MagickReadSettings { Format = MagickFormat.Heic });
+        image.Read(source, readSettings);
         if (warning is not null)
             return new ThumbnailResult.Failed($"decode_warning: {warning}", Permanent: false);
         ct.ThrowIfCancellationRequested();
 
+        // Shrink to the medium side first (never enlarge): orienting a 12 Mpx image only to throw 11 of them away costs memory and time.
+        // The orientation is applied afterwards on the small copy, and the common pipeline continues from an 8-bit PNG.
+        image.Resize(new MagickGeometry((uint)spec.MediumSide, (uint)spec.MediumSide) { Less = false, Greater = true });
         image.AutoOrient();
         image.Strip();
         image.Depth = 8;
-        // Shrink in Magick to the medium side (never enlarge) and let the common pipeline do the rest from an 8-bit PNG: the orientation is applied.
-        image.Resize(new MagickGeometry((uint)spec.MediumSide, (uint)spec.MediumSide) { Less = false, Greater = true });
         using var intermediate = new MemoryStream(image.ToByteArray(MagickFormat.Png));
         return GenerateWithSkia(intermediate, spec, ct, orient: false);
     }

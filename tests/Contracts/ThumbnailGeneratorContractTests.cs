@@ -261,6 +261,8 @@ public sealed class HeicEncoderFactAttribute : FactAttribute
     {
         try
         {
+            // Same configuration as production: the policy only takes effect before the first use of Magick in the process.
+            ImageThumbnailGenerator.ConfigureMagick(new ThumbnailSettings());
             using var image = new MagickImage(MagickColors.Red, 16, 16);
             image.Format = MagickFormat.Heic;
             return image.ToByteArray().Length > 0;
@@ -281,4 +283,26 @@ public sealed class ImageThumbnailGeneratorContractTests : IThumbnailGeneratorCo
 
     protected override IThumbnailGenerator Create(bool heicEnabled = true) =>
         new ImageThumbnailGenerator(new Fixed(new StorageSettingsSnapshot { Thumbnails = new ThumbnailSettings { HeicEnabled = heicEnabled } }));
+
+    // The HEIC path hands the file to ImageMagick, which has a long history of dangerous coders (SVG, MVG, PDF, URL...): only HEIC may be read.
+    [Fact]
+    public async Task Magick_reads_nothing_but_HEIC_and_its_limits_follow_the_pixel_setting()
+    {
+        var generator = Create();
+        var png = Png(40, 30);
+        var svg = Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\"/></svg>");
+
+        var pngAsHeic = await generator.GenerateAsync(new MemoryStream(png), ImageFormat.Heic, ThumbnailSpec.Default(100_000_000), default);
+        var svgAsHeic = await generator.GenerateAsync(new MemoryStream(svg), ImageFormat.Heic, ThumbnailSpec.Default(100_000_000), default);
+
+        Assert.IsType<ThumbnailResult.Failed>(pngAsHeic);
+        Assert.IsType<ThumbnailResult.Failed>(svgAsHeic);
+        // The policy is process-wide: any other use of Magick in this process is denied too, not only the one of the generator.
+        Assert.Throws<MagickPolicyErrorException>(() => new MagickImage(png));
+        Assert.Throws<MagickPolicyErrorException>(() => new MagickImage(svg));
+        Assert.Equal(65_536u, ResourceLimits.Width);
+        Assert.Equal(65_536u, ResourceLimits.Height);
+        Assert.Equal(100_000_000UL * 8, ResourceLimits.Area);
+        Assert.Equal(100_000_000UL * 16, ResourceLimits.Memory);
+    }
 }

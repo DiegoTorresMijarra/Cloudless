@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: la PWA sube por **tus vía Ingest** ([ADR-0028](../../docs/adr/0028-subida-interactiva-desde-la-pwa-por-tus.md)). El cliente tus es **`tus-js-client`** detrás de la interfaz `TusUploader` (decisión del usuario en [Q85](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta, 2026-11-07; [ADR-0030](../../docs/adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md)), en lugar del cliente propio que se había aplicado de forma provisional. Este issue pone el cliente, el registro y la cola con el botón «Subir ficheros»; arrastrar, carpetas y conflictos llegan en 0159. Ver [pwa.md §5](../../docs/modules/pwa.md#5-subida).
+Decisión del usuario: la PWA sube por **tus vía Ingest** ([ADR-0028](../../docs/adr/0028-subida-interactiva-desde-la-pwa-por-tus.md)). El cliente tus es **`tus-js-client`** detrás de la interfaz `TusUploader` (decisión del usuario en [Q85](../../docs/research/05-preguntas-resueltas.md#q85), resuelta, 2026-11-07; [ADR-0030](../../docs/adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md)), en lugar del cliente propio que se había aplicado de forma provisional. Este issue pone el cliente, el registro y la cola con el botón «Subir ficheros»; arrastrar, carpetas y conflictos llegan en 0159. Ver [pwa.md §5](../../docs/modules/pwa.md#5-subida).
 
 ## Alcance
 - Dependencia `tus-js-client` con versión exacta en `package.json` y `package-lock.json` (aprobada por ADR-0030).
@@ -75,7 +75,7 @@ Escenario: accesibilidad de la cola
 ## Notas de diseño
 - `tus-js-client` está detrás de `TusUploader`: la cola no conoce la biblioteca y otra implementación se enchufaría sin tocarla (ADR-0030).
 - La biblioteca usa su propia pila HTTP, no `HttpClient`: el interceptor de 0035 no la ve, por eso el adaptador pone el *bearer* en `onBeforeRequest` y trata el `401` en `onShouldRetry` (pwa.md §5.3).
-- La PWA no calcula el SHA-256 ([Q93](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
+- La PWA no calcula el SHA-256 ([Q93](../../docs/research/05-preguntas-resueltas.md#q93), resuelta).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

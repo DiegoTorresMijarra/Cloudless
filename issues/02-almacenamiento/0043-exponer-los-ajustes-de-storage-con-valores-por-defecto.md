@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Storage necesita valores configurables (política por defecto, papelera, gracia del GC, cuota por defecto, límites de miniaturas, intervalos de mantenimiento y proveedor de `IBlobStore`). Igual que Identity ([Q17](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), se leen de configuración con un puerto propio. Ver [storage.md §8](../../docs/modules/storage.md#8-ajustes).
+Storage necesita valores configurables (política por defecto, papelera, gracia del GC, cuota por defecto, límites de miniaturas, intervalos de mantenimiento y proveedor de `IBlobStore`). Igual que Identity ([Q17](../../docs/research/05-preguntas-resueltas.md#q17)), se leen de configuración con un puerto propio. Ver [storage.md §8](../../docs/modules/storage.md#8-ajustes).
 
 ## Alcance
 - Puerto `IStorageSettings` en `Storage.Application` y `StorageSettingsSnapshot`.
@@ -20,7 +20,7 @@ Storage necesita valores configurables (política por defecto, papelera, gracia 
 - `deploy/.env.example` documenta las variables (sin secretos).
 
 ## Fuera de alcance
-- Edición desde la PWA ([Q17](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Credenciales del motor S3 en el compose (0012, 0047).
+- Edición desde la PWA ([Q17](../../docs/research/05-preguntas-resueltas.md#q17)). Credenciales del motor S3 en el compose (0012, 0047).
 
 ## Criterios de aceptación
 ```gherkin

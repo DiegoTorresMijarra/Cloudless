@@ -10,14 +10,14 @@ estado: pendiente
 ---
 
 ## Contexto
-Para compartir, quien tiene `share` necesita elegir un usuario o un grupo, y `/api/admin/users` es solo para admins. Y quien recibe acceso a una carpeta de un Espacio ajeno no ve ese Espacio en `GET /api/spaces` (exige `read` en la raíz). Este issue añade un directorio mínimo de principales ([Q59](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), propuesta por defecto) y la lista «compartido conmigo». Ver [authorization.md §10.1](../../docs/modules/authorization.md#101-acl-de-un-nodo).
+Para compartir, quien tiene `share` necesita elegir un usuario o un grupo, y `/api/admin/users` es solo para admins. Y quien recibe acceso a una carpeta de un Espacio ajeno no ve ese Espacio en `GET /api/spaces` (exige `read` en la raíz). Este issue añade un directorio mínimo de principales ([Q59](../../docs/research/05-preguntas-resueltas.md#q59), propuesta por defecto) y la lista «compartido conmigo». Ver [authorization.md §10.1](../../docs/modules/authorization.md#101-acl-de-un-nodo).
 
 ## Alcance
 - `SearchPrincipals` y `GET /api/directory/principals?q=&type=user|group` (sesión interactiva): usuarios no desactivados (`id`, `userName`, `displayName`) y grupos (`id`, `name`), como mucho 50, por prefijo de nombre. Usuarios con `IIdentityQueries.ListUsersAsync`.
 - `ListSharedWithMe` y `GET /api/me/shared?cursor=&limit=` (sesión interactiva): Nodos con una ACE del usuario o de sus grupos que, evaluada con `IAuthorizationService`, concede `read`; con el principal de la ACE (`via`) y las acciones efectivas. Paginación con `SharedWithMePageMaxSize`. Excluye los Espacios propios.
 
 ## Fuera de alcance
-- Filtrar `ListChildren` o las migas por permisos (lo decide E5: [Q55](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Pantallas (E5).
+- Filtrar `ListChildren` o las migas por permisos (lo decide E5: [Q55](../../docs/research/05-preguntas-resueltas.md#q55), resuelta). Pantallas (E5).
 
 ## Criterios de aceptación
 ```gherkin

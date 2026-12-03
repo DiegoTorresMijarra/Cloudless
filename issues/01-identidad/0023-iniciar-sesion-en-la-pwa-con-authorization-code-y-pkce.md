@@ -82,8 +82,8 @@ Escenario: abuso del login
 | Integración | Flujo completo con `WebApplicationFactory` y PostgreSQL: PKCE, verifier incorrecto, bloqueo, 429 |
 
 ## Notas de diseño
-- La PWA se sirve en el mismo origen que la API: el Host sirve la salida de `ng build` ([Q30](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; issue 0035); la cookie no sirve para llamar a `/api`, solo para `/connect/authorize` y el consentimiento.
-- El límite de peticiones por dirección usa la dirección que resuelve `ForwardedHeaders`: desactivado por defecto y, con el perfil `proxy`, activado solo para los proxies declarados en configuración ([Q35](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; issue 0012). El valor de 10 peticiones/min sigue siendo propuesta local.
+- La PWA se sirve en el mismo origen que la API: el Host sirve la salida de `ng build` ([Q30](../../docs/research/05-preguntas-resueltas.md#q30), resuelta; issue 0035); la cookie no sirve para llamar a `/api`, solo para `/connect/authorize` y el consentimiento.
+- El límite de peticiones por dirección usa la dirección que resuelve `ForwardedHeaders`: desactivado por defecto y, con el perfil `proxy`, activado solo para los proxies declarados en configuración ([Q35](../../docs/research/05-preguntas-resueltas.md#q35), resuelta; issue 0012). El valor de 10 peticiones/min sigue siendo propuesta local.
 - POST con cookie: SameSite=Strict + cabecera antiforgery.
 
 ## Definición de hecho

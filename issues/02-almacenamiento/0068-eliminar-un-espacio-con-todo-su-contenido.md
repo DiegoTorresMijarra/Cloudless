@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-El superadmin controla los Espacios (requisito 11); eliminar o reasignar (0069) son las dos formas de resolver los Espacios de un usuario desactivado (en el MVP no hay borrado definitivo de usuarios, [Q42](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Eliminar un Espacio es destructivo: exige confirmación con su nombre y se procesa en segundo plano. Ver [storage.md §6.12](../../docs/modules/storage.md#612-eliminación-de-un-espacio) y [Q48](../../docs/research/04-handoff-especificador.md#preguntas-abiertas).
+El superadmin controla los Espacios (requisito 11); eliminar o reasignar (0069) son las dos formas de resolver los Espacios de un usuario desactivado (en el MVP no hay borrado definitivo de usuarios, [Q42](../../docs/research/05-preguntas-resueltas.md#q42)). Eliminar un Espacio es destructivo: exige confirmación con su nombre y se procesa en segundo plano. Ver [storage.md §6.12](../../docs/modules/storage.md#612-eliminación-de-un-espacio) y [Q48](../../docs/research/05-preguntas-resueltas.md#q48).
 
 ## Alcance
 - `DeleteSpace` (`DELETE /api/spaces/{id}` con `confirmName`): reglas de `StorageAdministrationPolicy`; el Espacio personal solo si su dueño está desactivado (`personal_space_in_use`); estado `Deleting` y `202`; `400 confirmation_mismatch` si el nombre no coincide.
@@ -65,8 +65,8 @@ Escenario: interrupción
 
 ## Notas de diseño
 - La propietaria de un Espacio no puede eliminarlo por sí misma en E2 (operación global): decisión del usuario en Q48 (resuelta: la propuesta de este issue tal cual).
-- Con E3, "`admin` sobre Espacios de usuarios `user`" pasa a "admin con el Espacio entre sus Espacios asignados" (0081), que incluye los Espacios de sus usuarios asignados ([Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Aun así, eliminar un Espacio **personal** lo hace solo el `superadmin` (decisión del usuario en [Q67](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; 0081). La eliminación escribe de forma condicional sobre el propietario leído al autorizar (`409 space_owner_changed`, 0081).
-- **Pendiente de diseño**: N4, N5 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
+- Con E3, "`admin` sobre Espacios de usuarios `user`" pasa a "admin con el Espacio entre sus Espacios asignados" (0081), que incluye los Espacios de sus usuarios asignados ([Q53](../../docs/research/05-preguntas-resueltas.md#q53)). Aun así, eliminar un Espacio **personal** lo hace solo el `superadmin` (decisión del usuario en [Q67](../../docs/research/05-preguntas-resueltas.md#q67), resuelta; 0081). La eliminación escribe de forma condicional sobre el propietario leído al autorizar (`409 space_owner_changed`, 0081).
+- **Pendiente de diseño**: N4, N5 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-y-cómo-quedó-cada-uno); resolver al implementar, sin cambiar el contrato.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

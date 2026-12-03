@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario para E5 ([Q17](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), [ADR-0029](../../docs/adr/0029-ajustes-de-negocio-en-base-de-datos.md)): los ajustes de negocio se guardan en la base de datos y se editan desde la PWA; la variable de entorno solo siembra el valor inicial y, si difiere de la base de datos una vez editado, se avisa en el log. El módulo Settings (`DeviceCloud.Settings.*`) existe vacío desde la Fase 0. Este issue pone el modelo, la persistencia, la siembra y la lectura; la API de edición llega en 0137 y el paso de los módulos a Settings en 0138. Ver [settings.md §3, §4 y §7.1](../../docs/modules/settings.md#3-modelo-de-datos).
+Decisión del usuario para E5 ([Q17](../../docs/research/05-preguntas-resueltas.md#q17), [ADR-0029](../../docs/adr/0029-ajustes-de-negocio-en-base-de-datos.md)): los ajustes de negocio se guardan en la base de datos y se editan desde la PWA; la variable de entorno solo siembra el valor inicial y, si difiere de la base de datos una vez editado, se avisa en el log. El módulo Settings (`DeviceCloud.Settings.*`) existe vacío desde la Fase 0. Este issue pone el modelo, la persistencia, la siembra y la lectura; la API de edición llega en 0137 y el paso de los módulos a Settings en 0138. Ver [settings.md §3, §4 y §7.1](../../docs/modules/settings.md#3-modelo-de-datos).
 
 ## Alcance
 - `Settings.Contracts`: `SettingDefinition`, `SettingKind`, `ISettingCatalogContribution`, `ISettingRuleContribution`, `ISettingsReader`, `ISettingsSnapshot`, el evento `SettingChanged` e `ISettingsEventHandler<T>` (settings.md §4.1).

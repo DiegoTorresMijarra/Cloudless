@@ -18,7 +18,7 @@ Decisión del usuario: una carpeta puede marcarse «sin herencia»; entonces sol
 - Transacción con el bloqueo de `NodeAcl`; `Version + 1`; evento `InheritanceChanged`; auditoría `authorization.inheritance.cut` / `authorization.inheritance.restored`; `Clear()` de la caché.
 - `GET /api/nodes/{id}/acl` (0084) muestra `inheritanceCut` y deja de listar como heredadas las ACEs por encima de la marca (`inheritanceStopsAt`).
 - Mover (`PATCH /api/nodes/{id}`, 0053) no cambia nada en Authorization: la marca va con el Nodo.
-- **Restablecer la herencia** (`inherit: true`) reactiva ACEs de ancestros y puede dar a terceros más de lo que tiene el actor. Decisión del usuario en [Q63](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta; ADR-0023), aplicada aquí: se exige el `share` limitado sobre las acciones que se reactivarían (unión de `Allow ∪ Deny` de las ACEs de los ancestros hasta el siguiente corte ⊆ permisos efectivos del actor); si no, `403 share_exceeds_own_permissions`. Cortar no tiene esta restricción (nunca concede).
+- **Restablecer la herencia** (`inherit: true`) reactiva ACEs de ancestros y puede dar a terceros más de lo que tiene el actor. Decisión del usuario en [Q63](../../docs/research/05-preguntas-resueltas.md#q63) (resuelta; ADR-0023), aplicada aquí: se exige el `share` limitado sobre las acciones que se reactivarían (unión de `Allow ∪ Deny` de las ACEs de los ancestros hasta el siguiente corte ⊆ permisos efectivos del actor); si no, `403 share_exceeds_own_permissions`. Cortar no tiene esta restricción (nunca concede).
 
 ## Fuera de alcance
 - Copiar las ACEs heredadas al cortar (no se hace en el MVP, decisión local). Explicación (0086).
@@ -74,7 +74,7 @@ Escenario: fichero o raíz
 
 ## Notas de diseño
 - Cortar nunca concede acceso por ACL (authorization.md §5.3); por eso no hay restricción de «afecta a sí mismo».
-- **Nota de cambio (E5, [Q90](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta el 2026-11-07; propagada en la auditoría de coherencia del 2026-11-24)**: en «cortar la herencia deja fuera las ACEs de los ancestros», «la marca viaja al mover la carpeta» y en el `403 node_action_denied` de `GET /api/nodes/{id}` que sufre «pablo» tras cortar, pasa a `404 node_not_found` porque pierde el `read`. Los `403 share_exceeds_own_permissions` y «permiso denegado sin share» (con `read`) no cambian; sin `read`, `PUT …/acl/inheritance` responde `404 node_not_found`. Lo actualiza el issue [0139](../05-pwa/0139-filtrar-listados-y-recortar-migas-por-permiso-de-lectura.md) en el mismo PR de E5; hasta entonces este issue conserva el `403` de su etapa. Con `read`, el `403` no cambia.
+- **Nota de cambio (E5, [Q90](../../docs/research/05-preguntas-resueltas.md#q90), resuelta el 2026-11-07; propagada en la auditoría de coherencia del 2026-11-24)**: en «cortar la herencia deja fuera las ACEs de los ancestros», «la marca viaja al mover la carpeta» y en el `403 node_action_denied` de `GET /api/nodes/{id}` que sufre «pablo» tras cortar, pasa a `404 node_not_found` porque pierde el `read`. Los `403 share_exceeds_own_permissions` y «permiso denegado sin share» (con `read`) no cambian; sin `read`, `PUT …/acl/inheritance` responde `404 node_not_found`. Lo actualiza el issue [0139](../05-pwa/0139-filtrar-listados-y-recortar-migas-por-permiso-de-lectura.md) en el mismo PR de E5; hasta entonces este issue conserva el `403` de su etapa. Con `read`, el `403` no cambia.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

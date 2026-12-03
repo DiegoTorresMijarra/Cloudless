@@ -78,7 +78,7 @@ Escenario: la biblioteca común no filtra URLs a las trazas
 | Arquitectura | Referencias de la biblioteca |
 
 ## Notas de diseño
-- `http` para un S3 de la red de casa: no (decisión del usuario en [Q130](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), revisión del PR #23).
+- `http` para un S3 de la red de casa: no (decisión del usuario en [Q130](../../docs/research/05-preguntas-resueltas.md#q130), revisión del PR #23).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

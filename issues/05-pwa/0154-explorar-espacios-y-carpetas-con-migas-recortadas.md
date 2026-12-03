@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-El explorador es la pantalla central de E5. Con [Q55](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) resuelta (0139), el servidor ya filtra los hijos y recorta las migas; a lo compartido en Espacios ajenos se llega por «Compartido conmigo» (0087). Ver [pwa.md §4](../../docs/modules/pwa.md#4-explorador).
+El explorador es la pantalla central de E5. Con [Q55](../../docs/research/05-preguntas-resueltas.md#q55) resuelta (0139), el servidor ya filtra los hijos y recorta las migas; a lo compartido en Espacios ajenos se llega por «Compartido conmigo» (0087). Ver [pwa.md §4](../../docs/modules/pwa.md#4-explorador).
 
 ## Alcance
 - `/files`: tarjetas de los Espacios visibles con uso y cuota (el personal primero) y entrada «Compartido conmigo».

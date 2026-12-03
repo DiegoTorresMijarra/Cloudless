@@ -2,7 +2,7 @@
 
 Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un servidor doméstico (portátil NAS) con backup incremental, versionado, árbol de carpetas/dispositivos con permisos, gestión por IA vía MCP y réplica opcional a nubes externas.
 
-> Estado (2026-11-24): **especificación completa de E0 a E11** (documentos técnicos de los módulos, 49 ADR y 448 issues); E12 (ampliación del catálogo MCP, [Q134](research/04-handoff-especificador.md#preguntas-abiertas)) se especificará después. La implementación está pendiente (la Fase 0 compila) y los spikes S1 a S5 siguen sin ejecutar (el spike S6, HEIC y miniaturas, sí se ejecutó: [research/06-spike-heic-miniaturas.md](research/06-spike-heic-miniaturas.md)); el estado de cada épica está en la [hoja de ruta](roadmap.md). El material de investigación de `research/` es la entrada original; las fuentes de verdad y su orden están en `CLAUDE.md`.
+> Estado (2026-11-24): **especificación completa de E0 a E11** (documentos técnicos de los módulos, 49 ADR y 448 issues); E12 (ampliación del catálogo MCP, [Q134](research/04-handoff-especificador.md#q134)) se especificará después. La implementación está pendiente (la Fase 0 compila) y los spikes S1 a S5 siguen sin ejecutar (el spike S6, HEIC y miniaturas, sí se ejecutó: [research/06-spike-heic-miniaturas.md](research/06-spike-heic-miniaturas.md)); el estado de cada épica está en la [hoja de ruta](roadmap.md). El material de investigación de `research/` es la entrada original; las fuentes de verdad y su orden están en `CLAUDE.md`.
 
 ## Índice
 
@@ -13,6 +13,7 @@ Nube autoalojada para dispositivos (Android, Linux, Windows) que corre en un ser
 | [research/02-investigacion-tecnologias.md](research/02-investigacion-tecnologias.md) | Comparativas y hallazgos por área, con fuentes |
 | [research/03-arquitectura-propuesta.md](research/03-arquitectura-propuesta.md) | Módulos, puertos/adaptadores, modelo de datos, flujos clave |
 | [research/04-handoff-especificador.md](research/04-handoff-especificador.md) | Instrucciones para el agente especificador: spikes, preguntas abiertas, épicas sugeridas |
+| [research/05-preguntas-resueltas.md](research/05-preguntas-resueltas.md) | Preguntas resueltas del handoff, una por ancla (`#qNN`), con índice de una línea por pregunta |
 | [research/06-spike-heic-miniaturas.md](research/06-spike-heic-miniaturas.md) | Spike S6 (issue 0065): decodificación HEIC y biblioteca de imágenes para miniaturas (SkiaSharp y Magick.NET), mediciones y recomendación |
 | [adr/](adr/) | Architecture Decision Records en formato MADR |
 | [templates/issue.md](templates/issue.md) | Plantilla obligatoria de issue |

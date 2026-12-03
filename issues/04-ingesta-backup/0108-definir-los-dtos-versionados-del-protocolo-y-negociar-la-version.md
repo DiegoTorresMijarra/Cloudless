@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: E4 especifica los DTOs versionados del protocolo en `Shared/DeviceCloud.Contracts` (solo los que consumen los clientes .NET, [Q9](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); cada petición lleva `DeviceCloud-Protocol: 1`; el servidor admite la versión actual y la anterior y, si no, responde `426 protocol_unsupported` con la mínima; el hash viaja como `sha256:<hex>`. Ver [protocolo-backup.md §2](../../docs/modules/protocolo-backup.md#2-versionado) y §7.
+Decisión del usuario: E4 especifica los DTOs versionados del protocolo en `Shared/DeviceCloud.Contracts` (solo los que consumen los clientes .NET, [Q9](../../docs/research/05-preguntas-resueltas.md#q9)); cada petición lleva `DeviceCloud-Protocol: 1`; el servidor admite la versión actual y la anterior y, si no, responde `426 protocol_unsupported` con la mínima; el hash viaja como `sha256:<hex>`. Ver [protocolo-backup.md §2](../../docs/modules/protocolo-backup.md#2-versionado) y §7.
 
 ## Alcance
 - DTOs de protocolo-backup.md §7 en `DeviceCloud.Contracts.Backup.V1` (records, `System.Text.Json`, *camelCase*, enumeraciones en *snake_case*), con `ContentHash` (parseo y formato estrictos de `sha256:<64 hex en minúsculas>`), `ProtocolErrorCodes` y las constantes de resultado de entrada (`unchanged`, `link`, `upload`, `accepted`, `ignored_keep_mode`, `ignored_conflicts_with_file`; sin `conflicting_entries`, revisión del PR #9, R4), `TusMetadataKeys` y `ProtocolHeaders`.

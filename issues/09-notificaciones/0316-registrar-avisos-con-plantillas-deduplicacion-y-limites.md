@@ -17,7 +17,7 @@ Decisión del usuario: contenido mínimo y con enlace, sin nombres de ficheros n
 - Plantillas en español en recursos del servidor con variables por nombre; `DisplayText.Sanitize` y recorte a 40 grafemas; título ≤ 80 y resumen ≤ 200.
 - Catálogo cerrado de etiquetas de operaciones aprobables, de `EndReason` y de trabajos de mantenimiento.
 - **Cambio de la revisión del PR #20 (N12)**: el tope por usuario y el *digest* salen a [0347](0347-limitar-los-avisos-por-usuario-y-enviar-el-resumen.md).
-- Destinatarios: el admin gestor no recibe avisos de sus asignados ([Q123](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Destinatarios: el admin gestor no recibe avisos de sus asignados ([Q123](../../docs/research/05-preguntas-resueltas.md#q123)).
 
 ## Fuera de alcance
 - Cada origen de eventos (0317–0324). Envío (0326 y siguientes).

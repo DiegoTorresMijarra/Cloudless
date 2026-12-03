@@ -41,7 +41,7 @@ E2 no tiene pantallas (el explorador es de E5). Cada issue se da por cerrado cua
    - la [arquitectura §4 y §5](../research/03-arquitectura-propuesta.md) y el [glosario](../research/01-glosario.md) (Espacio, Nodo, Versión, Blob, `DeviceRoot`, papelera);
    - ADR-0002, ADR-0003, ADR-0004, **ADR-0005**, ADR-0006, ADR-0007, ADR-0013, ADR-0017, **ADR-0021**, ADR-0022 y ADR-0031 (sustituye a ADR-0011, que cita 0054);
    - la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1 de los que dependen;
-   - en la tabla de preguntas de `docs/research/04-handoff-especificador.md`, Q3, Q5, Q7, Q8, Q9, Q18, Q34, Q36–Q49 y Q67.
+   - en `docs/research/05-preguntas-resueltas.md` (resueltas; se consultan por id), Q3, Q5, Q7, Q8, Q9, Q18, Q34, Q36–Q49 y Q67.
 3. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código. Incluye las de la sección final.
 
 ## Prerrequisitos y orden por fases

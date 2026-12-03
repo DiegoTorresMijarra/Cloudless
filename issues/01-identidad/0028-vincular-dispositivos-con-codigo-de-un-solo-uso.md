@@ -21,7 +21,7 @@ Decisión del usuario: un usuario autenticado genera en la PWA un código corto 
 - Publicación de `DeviceLinked`; auditoría `identity.device.link_code_issued` e `identity.device.linked`.
 
 ## Fuera de alcance
-- Listado, renombrado, revocación y reutilización de la credencial de Dispositivo (0029). Revinculación de un Dispositivo en `relink_required` sobre el mismo `Device` con un código de revinculación (0029, [Q34](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta): 0029 amplía este caso de uso y este grant sin cambiar su comportamiento para los códigos sin `deviceId`.
+- Listado, renombrado, revocación y reutilización de la credencial de Dispositivo (0029). Revinculación de un Dispositivo en `relink_required` sobre el mismo `Device` con un código de revinculación (0029, [Q34](../../docs/research/05-preguntas-resueltas.md#q34), resuelta): 0029 amplía este caso de uso y este grant sin cambiar su comportamiento para los códigos sin `deviceId`.
 - Cliente de vinculación en el agente PC (E6) y en Android (E7). Creación del `DeviceRoot` (E2/E4).
 - Pantalla (0037).
 
@@ -77,7 +77,7 @@ Escenario: fuerza bruta
 
 ## Notas de diseño
 - Nombre del grant, formato del código y validación de `invalid_request` antes de consumir el código: decisiones locales.
-- Responsabilidad de Dispositivos entre Identity y Backup ([Q18](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta): credencial y estado en Identity; Jobs, `DeviceRoot` y última conexión operativa en Backup; comunicación por `Contracts`.
+- Responsabilidad de Dispositivos entre Identity y Backup ([Q18](../../docs/research/05-preguntas-resueltas.md#q18), resuelta): credencial y estado en Identity; Jobs, `DeviceRoot` y última conexión operativa en Backup; comunicación por `Contracts`.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

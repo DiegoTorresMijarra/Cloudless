@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario en [Q32](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): se aprueba este comando fuera de banda, solo para superadmins y auditado.
+Decisión del usuario en [Q32](../../docs/research/05-preguntas-resueltas.md#q32) (resuelta): se aprueba este comando fuera de banda, solo para superadmins y auditado.
 
 El bloqueo por cuenta (5 fallos, duración configurable) es decisión del usuario. Tiene una consecuencia: quien conozca un nombre de usuario puede mantener la cuenta bloqueada indefinidamente. Además, un superadmin solo puede desbloquearlo otro superadmin. Con un único superadmin bloqueado, o que ha olvidado su contraseña, no hay vía de recuperación dentro de la aplicación (no hay correo). Este issue propone una vía fuera de banda que solo puede usar quien administra el host. Ver [identity.md §9](../../docs/modules/identity.md#9-seguridad).
 

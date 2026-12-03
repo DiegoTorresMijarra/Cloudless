@@ -38,7 +38,7 @@ Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por 
    - el [glosario](../research/01-glosario.md#identidad-y-permisos) (Sesión, Familia de refresh tokens, Invitación, Código de vinculación, Cliente OAuth);
    - ADR-0002, ADR-0003, ADR-0006, ADR-0007, **ADR-0008**, ADR-0009, ADR-0010, ADR-0017, ADR-0018, ADR-0022, ADR-0024, ADR-0027 (pantallas), ADR-0031 (sustituye a ADR-0011, que citan 0028 y 0054) y **ADR-0046**;
    - la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar;
-   - en la tabla de preguntas de `docs/research/04-handoff-especificador.md`, las que cita cada issue (sobre todo Q15–Q36, Q42, Q64–Q66, Q69 y Q133).
+   - en `docs/research/05-preguntas-resueltas.md` (resueltas; se consultan por id), las que cita cada issue (sobre todo Q15–Q36, Q42, Q64–Q66, Q69 y Q133).
 3. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código. Incluye las de la sección final.
 
 ## Prerrequisitos y orden por fases

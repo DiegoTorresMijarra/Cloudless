@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: auditoría de cada Versión ([Q43](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)) más el inicio y el fin de cada Ejecución. Q43 dejaba a E4 un resumen por Ejecución «si el volumen lo exige, con mediciones». Este issue comprueba que cada acción del catálogo se emite con los datos correctos y sin datos sensibles, y mide el volumen de una primera copia grande. Ver [backup.md §8.2](../../docs/modules/backup.md#82-catálogo-de-auditoría-de-e4-backup) e [ingest.md §7.4](../../docs/modules/ingest.md#74-auditoría).
+Decisión del usuario: auditoría de cada Versión ([Q43](../../docs/research/05-preguntas-resueltas.md#q43)) más el inicio y el fin de cada Ejecución. Q43 dejaba a E4 un resumen por Ejecución «si el volumen lo exige, con mediciones». Este issue comprueba que cada acción del catálogo se emite con los datos correctos y sin datos sensibles, y mide el volumen de una primera copia grande. Ver [backup.md §8.2](../../docs/modules/backup.md#82-catálogo-de-auditoría-de-e4-backup) e [ingest.md §7.4](../../docs/modules/ingest.md#74-auditoría).
 
 ## Alcance
 - Test de cobertura: cada constante de `BackupAuditActions` e `IngestAuditActions` tiene al menos un test que la provoca y comprueba principal, resultado y `Details`.

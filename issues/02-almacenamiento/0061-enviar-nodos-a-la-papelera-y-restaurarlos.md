@@ -98,8 +98,8 @@ Escenario: papelera contra alta de Versión sin interbloqueo
 
 ## Notas de diseño
 - `newName` en la restauración: decisión local (storage.md §6.7).
-- **Pendiente de diseño**: N1 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
-- **Nota de cambio (E5, [Q90](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta el 2026-11-07; propagada en la auditoría de coherencia del 2026-11-24)**: «permiso denegado» no cambia mientras el Token tenga `read`; si el principal no tiene `read` sobre el Nodo, pasa a `404 node_not_found`. Lo actualiza el issue [0139](../05-pwa/0139-filtrar-listados-y-recortar-migas-por-permiso-de-lectura.md) en el mismo PR de E5; hasta entonces este issue conserva el `403` de su etapa. Con `read`, el `403` no cambia.
+- **Pendiente de diseño**: N1 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-y-cómo-quedó-cada-uno); resolver al implementar, sin cambiar el contrato.
+- **Nota de cambio (E5, [Q90](../../docs/research/05-preguntas-resueltas.md#q90), resuelta el 2026-11-07; propagada en la auditoría de coherencia del 2026-11-24)**: «permiso denegado» no cambia mientras el Token tenga `read`; si el principal no tiene `read` sobre el Nodo, pasa a `404 node_not_found`. Lo actualiza el issue [0139](../05-pwa/0139-filtrar-listados-y-recortar-migas-por-permiso-de-lectura.md) en el mismo PR de E5; hasta entonces este issue conserva el `403` de su etapa. Con `read`, el `403` no cambia.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

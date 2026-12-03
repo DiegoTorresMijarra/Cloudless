@@ -10,14 +10,14 @@ estado: pendiente
 ---
 
 ## Contexto
-La subida interactiva usa el mismo endpoint tus `/uploads`, el mismo staging y la misma finalización que la de backup, con las diferencias de [ingest.md §12.4 y §12.5](../../docs/modules/ingest.md#124-transferencia): principal `Pwa` del mismo usuario, solo `uploadId` obligatorio en los metadatos, hash del cliente opcional ([Q93](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), límites por usuario y política de conflicto al crear la Versión.
+La subida interactiva usa el mismo endpoint tus `/uploads`, el mismo staging y la misma finalización que la de backup, con las diferencias de [ingest.md §12.4 y §12.5](../../docs/modules/ingest.md#124-transferencia): principal `Pwa` del mismo usuario, solo `uploadId` obligatorio en los metadatos, hash del cliente opcional ([Q93](../../docs/research/05-preguntas-resueltas.md#q93)), límites por usuario y política de conflicto al crear la Versión.
 
 > **Nota de cambio (auditoría de coherencia, 2026-11-24, hallazgo I4)**: el filtro de versión de 0108 solo actúa sobre las Sesiones `Device`, así que las peticiones de la Sesión `Pwa` a `/uploads` y `/api/uploads/*` no reciben `426` aunque no lleven `DeviceCloud-Protocol`.
 
 ## Alcance
 - Creación del recurso tus para `Kind = Interactive`: principal `Pwa` y propietario de la subida (si no, `404`); sin `DeviceCloud-Protocol`; metadatos `uploadId` obligatorio y `size`, `mtime` y `sha256` comparados si vienen; `MaxOpenUploadsPerUser`, `MaxStagedBytesPerUser` (`429 user_staging_limit`) y admisión global en el staging.
 - `PATCH` con la puerta de concurrencia por usuario (`MaxConcurrentPatchesPerUser`).
-- Finalización: hash recalculado (con comparación solo si la concesión trae `Sha256`), `StoreBlobAsync`, `EnsureFolderPathAsync` y `CommitVersionAsync` con `NamePolicy` y `MakeCurrent = true` (0145) y sin reserva; resultados a estados de ingest.md §12.5. Con `MakeCurrent`, una «nueva Versión» de un fichero más antiguo que la actual pasa igualmente a ser la actual (decisión del usuario en [Q89](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta, 2026-11-07).
+- Finalización: hash recalculado (con comparación solo si la concesión trae `Sha256`), `StoreBlobAsync`, `EnsureFolderPathAsync` y `CommitVersionAsync` con `NamePolicy` y `MakeCurrent = true` (0145) y sin reserva; resultados a estados de ingest.md §12.5. Con `MakeCurrent`, una «nueva Versión» de un fichero más antiguo que la actual pasa igualmente a ser la actual (decisión del usuario en [Q89](../../docs/research/05-preguntas-resueltas.md#q89), resuelta, 2026-11-07).
 - `GET /api/uploads/{uploadId}` y `POST /api/uploads/{uploadId}/finalize` para el propietario `Pwa` de una interactiva, con `finalName`, `isCurrent`, `nodeId` y `versionId`.
 - Límite `InteractiveTusRequestsPerMinute` por usuario en el limitador de 0126.
 

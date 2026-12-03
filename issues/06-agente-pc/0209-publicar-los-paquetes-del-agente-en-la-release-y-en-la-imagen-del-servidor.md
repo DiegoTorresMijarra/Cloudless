@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-0013 publica binarios del agente y deja los instaladores para E6. Decisión del usuario: el servidor sirve los instaladores de la versión compatible con su hash publicado. Propuesta aplicada en [Q99](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) y confirmada por el usuario el 2026-11-09: los paquetes van dentro de la imagen del servidor de la misma versión. **Firma con minisign** (decisión del usuario U3, 2026-11-09, revisión del PR #14; resuelve [Q98](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)): la clave privada la custodia el usuario fuera del repositorio; la pública se publica en la PWA y en la documentación. Ver [backup.md §15.3](../../docs/modules/backup.md#153-catálogo-de-versiones-y-paquetes-del-agente).
+0013 publica binarios del agente y deja los instaladores para E6. Decisión del usuario: el servidor sirve los instaladores de la versión compatible con su hash publicado. Propuesta aplicada en [Q99](../../docs/research/05-preguntas-resueltas.md#q99) y confirmada por el usuario el 2026-11-09: los paquetes van dentro de la imagen del servidor de la misma versión. **Firma con minisign** (decisión del usuario U3, 2026-11-09, revisión del PR #14; resuelve [Q98](../../docs/research/05-preguntas-resueltas.md#q98)): la clave privada la custodia el usuario fuera del repositorio; la pública se publica en la PWA y en la documentación. Ver [backup.md §15.3](../../docs/modules/backup.md#153-catálogo-de-versiones-y-paquetes-del-agente).
 
 ## Alcance
 - En `release.yml`: job en `windows-latest` que construye el MSI (0207) y job en `ubuntu-latest` que construye el `.deb` y el `tar.gz` (0208), con la versión del tag.

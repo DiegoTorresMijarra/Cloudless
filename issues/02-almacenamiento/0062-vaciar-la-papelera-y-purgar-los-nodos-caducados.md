@@ -98,7 +98,7 @@ Escenario: purga manual interrumpida antes de caducar
 
 ## Notas de diseño
 - `EmptyTrash` exige `admin` sobre la raíz del Espacio (decisión local, storage.md §5.2).
-- **Pendiente de diseño**: N1, N5 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
+- **Pendiente de diseño**: N1, N5 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-y-cómo-quedó-cada-uno); resolver al implementar, sin cambiar el contrato.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

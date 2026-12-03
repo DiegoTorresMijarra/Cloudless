@@ -10,13 +10,13 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario en [Q32](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta). La política de bloqueo no cambia: 5 fallos consecutivos y `LockoutDuration` configurable. En el perfil expuesto a Internet (perfil 3 de [ADR-0018](../../docs/adr/0018-exposicion-red.md)), los fallos se cuentan **por cuenta y dirección de origen, además de por cuenta**:
+Decisión del usuario en [Q32](../../docs/research/05-preguntas-resueltas.md#q32) (resuelta). La política de bloqueo no cambia: 5 fallos consecutivos y `LockoutDuration` configurable. En el perfil expuesto a Internet (perfil 3 de [ADR-0018](../../docs/adr/0018-exposicion-red.md)), los fallos se cuentan **por cuenta y dirección de origen, además de por cuenta**:
 - El bloqueo por par (cuenta, dirección) con umbral 5 evita que un tercero bloquee al usuario legítimo desde una sola dirección.
 - El bloqueo por cuenta se mantiene como **capa adicional**, con un umbral más alto. Así un atacante con muchas direcciones no consigue intentos ilimitados.
 
 La otra mitad de Q32 es la recuperación fuera de banda del superadmin (issue 0040). Ver [identity.md §2.3, §8 y §9](../../docs/modules/identity.md#9-seguridad).
 
-**Precondición cumplida: [Q35](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) resuelta.** La dirección de origen detrás del proxy sale de `ForwardedHeaders`, que el issue 0012 deja **desactivado por defecto** y, con el perfil `proxy` (Caddy), activado **solo** para los proxies declarados en configuración (`KnownProxies`/`KnownNetworks`). Si el Host confiara en un `X-Forwarded-For` que el cliente puede falsificar, el bloqueo por par no protegería nada y solo quedaría la capa por cuenta, con su umbral alto. Por eso el Host no arranca con `AccountAndSourceAddress` salvo que `Network:ForwardedHeaders:Enabled = true` y la lista de proxies de confianza (`KnownProxies` y `KnownNetworks`) no esté vacía (misma regla en identity.md §9 y en 0012).
+**Precondición cumplida: [Q35](../../docs/research/05-preguntas-resueltas.md#q35) resuelta.** La dirección de origen detrás del proxy sale de `ForwardedHeaders`, que el issue 0012 deja **desactivado por defecto** y, con el perfil `proxy` (Caddy), activado **solo** para los proxies declarados en configuración (`KnownProxies`/`KnownNetworks`). Si el Host confiara en un `X-Forwarded-For` que el cliente puede falsificar, el bloqueo por par no protegería nada y solo quedaría la capa por cuenta, con su umbral alto. Por eso el Host no arranca con `AccountAndSourceAddress` salvo que `Network:ForwardedHeaders:Enabled = true` y la lista de proxies de confianza (`KnownProxies` y `KnownNetworks`) no esté vacía (misma regla en identity.md §9 y en 0012).
 
 ## Alcance
 - Ajustes en `IIdentitySettings` (0019):
@@ -51,7 +51,7 @@ La otra mitad de Q32 es la recuperación fuera de banda del superadmin (issue 00
 - Auditoría: `identity.user.locked` con `SourceAddress` y `Details.scope` (`account` o `account_and_source`); `identity.user.unlocked` sin cambios.
 
 ## Fuera de alcance
-- Cambiar el umbral de 5 o la duración. La política de contraseñas ya sigue NIST SP 800-63B ([Q15](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; issue 0018) y no cambia el bloqueo.
+- Cambiar el umbral de 5 o la duración. La política de contraseñas ya sigue NIST SP 800-63B ([Q15](../../docs/research/05-preguntas-resueltas.md#q15), resuelta; issue 0018) y no cambia el bloqueo.
 - Configurar `ForwardedHeaders` y los proxies de confianza: lo hace el issue 0012 (Q35, resuelta).
 - Retardo creciente entre intentos (alternativa no elegida).
 - Comando de recuperación (0040).

@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-E5 necesitará la API para mostrar Jobs, Ejecuciones, informes y el panel de salud («últimos backups por dispositivo», arquitectura §7). Lectura para el propietario y, en sesión interactiva, para el `superadmin` o el `admin` que gestiona a ese usuario (decisión del usuario en [Q74](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Única excepción a «solo leen»: el `superadmin` puede **cancelar cualquier Ejecución** para liberar la cuota que retiene (decisión del usuario en [Q82](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta); el propietario del Espacio de destino no puede. Ver [backup.md §5.1](../../docs/modules/backup.md#51-permisos) y [§7.1](../../docs/modules/backup.md#71-pwa-sesión-interactiva).
+E5 necesitará la API para mostrar Jobs, Ejecuciones, informes y el panel de salud («últimos backups por dispositivo», arquitectura §7). Lectura para el propietario y, en sesión interactiva, para el `superadmin` o el `admin` que gestiona a ese usuario (decisión del usuario en [Q74](../../docs/research/05-preguntas-resueltas.md#q74), resuelta). Única excepción a «solo leen»: el `superadmin` puede **cancelar cualquier Ejecución** para liberar la cuota que retiene (decisión del usuario en [Q82](../../docs/research/05-preguntas-resueltas.md#q82), resuelta); el propietario del Espacio de destino no puede. Ver [backup.md §5.1](../../docs/modules/backup.md#51-permisos) y [§7.1](../../docs/modules/backup.md#71-pwa-sesión-interactiva).
 
 ## Alcance
 - `ListRuns` (`GET /api/backup/jobs/{id}/runs`, paginado), `GetRun` desde la PWA, `GetRunIssues` (`GET /api/backup/runs/{id}/issues`) y `GET /api/backup/devices/{deviceId}/status`.

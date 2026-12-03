@@ -21,7 +21,7 @@ Decisión del usuario: solo el superadmin en Sesión `Pwa` crea Destinos S3 (cre
 - Ajustes de negocio de [§21](../../docs/modules/replication-s3.md#21-ajustes) (salvo la lista permitida, de 0402, y los de retención, de 0420) con `ISettingCatalogContribution`, copiados al crear.
 - `MaxS3Targets` (10).
 - **Rutas REST de E10 solo para `LocalDisk`** (revisión del PR #23): `/api/exports/targets…` (listar, candidatos, alta, edición, baja, habilitar, adoptar, lanzar, verificar) filtran por tipo; con un Destino S3 → `404 target_not_found`. Las de Ejecuciones (`/api/exports/runs/{runId}`) admiten los dos tipos. Las tools y `configure_replication` las filtra 0434.
-- La acción `admin` sobre un Nodo no permite nada de esto ([Q131](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
+- La acción `admin` sobre un Nodo no permite nada de esto ([Q131](../../docs/research/05-preguntas-resueltas.md#q131), resuelta).
 - Rutas cerradas a la Sesión `Device` y a Tokens y Sesiones `OAuthClient`; auditoría `replication.replica.target.registered` y `.connection.tested`.
 
 ## Fuera de alcance

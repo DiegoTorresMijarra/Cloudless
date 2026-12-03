@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: sin UnifiedPush, el plugin consulta periódicamente. Decisión del agente (ADR-0039, [Q120](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)): la Sesión `Device` lee solo las entregas del canal Android de su Dispositivo. Ver [notifications.md §9](../../docs/modules/notifications.md#9-canal-android).
+Decisión del usuario: sin UnifiedPush, el plugin consulta periódicamente. Decisión del agente (ADR-0039, [Q120](../../docs/research/05-preguntas-resueltas.md#q120)): la Sesión `Device` lee solo las entregas del canal Android de su Dispositivo. Ver [notifications.md §9](../../docs/modules/notifications.md#9-canal-android).
 
 ## Alcance
 - `POST /api/notifications/channels/android {deviceId, enabledTypes?}` con Sesión `Pwa`: Dispositivo propio, `Android`, `Active`, uno por Dispositivo.

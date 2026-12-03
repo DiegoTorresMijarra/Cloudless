@@ -16,7 +16,7 @@ Sale de dividir las pruebas de seguridad en la revisión del PR #23. Ver [replic
 - **Objetos manipulados**: Blob cambiado, cambiado de nombre, truncado o con datos sobrantes; segmento del manifiesto alterado; confirmación de un registro no aceptado; marcador con JSON hostil o enorme; manifiesto con nombres con `../` o caracteres de control → falla el descifrado o la validación, nunca se escribe fuera del destino; con versionado, se recupera la última versión buena.
 - **Relevo**: dos instancias sobre la misma réplica con la carrera inyectada (el servidor relevado sube `c/` justo después del relevo), con y sin escrituras condicionales; el estado leído por un tercero solo incluye confirmaciones aceptadas.
 - **Matriz de permisos** con superadmin Pwa, admin, user (con y sin `read`/`restore`), Token, OAuthClient y Device, sobre:
-  - todas las rutas de §18;
+  - todas las rutas de `replication-s3.md` §18;
   - las tools de §19;
   - las superficies de E10 con Destinos S3 (0434), que responden `404 target_not_found`;
   - `GetReplicaRestore` y `CancelReplicaRestore` sobre un trabajo ajeno: `404 restore_not_found` salvo para quien lo pidió y el superadmin en Sesión `Pwa` (auditoría de coherencia, 2026-11-24, I14).

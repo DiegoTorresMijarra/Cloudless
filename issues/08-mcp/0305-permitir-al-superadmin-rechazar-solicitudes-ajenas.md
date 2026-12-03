@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario sobre [Q113](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-11): el superadmin puede **rechazar** las solicitudes de otros como freno de emergencia, en su Sesión `Pwa`; rechazar nunca ejecuta nada. Sigue sin poder aprobarlas. Se audita y el dueño lo ve en su bandeja. ADR-0036 lo marcaba como provisional y no se edita. Ver [approvals.md §5 y §6.3](../../docs/modules/approvals.md#63-rechazar).
+Decisión del usuario sobre [Q113](../../docs/research/05-preguntas-resueltas.md#q113) (2026-11-11): el superadmin puede **rechazar** las solicitudes de otros como freno de emergencia, en su Sesión `Pwa`; rechazar nunca ejecuta nada. Sigue sin poder aprobarlas. Se audita y el dueño lo ve en su bandeja. ADR-0036 lo marcaba como provisional y no se edita. Ver [approvals.md §5 y §6.3](../../docs/modules/approvals.md#63-rechazar).
 
 ## Alcance
 - `RejectRequest` admite al superadmin (Sesión `Pwa`) sobre cualquier solicitud `Pending`, con `If-Match` y la misma transición condicional; `ApproveRequest` sigue respondiendo `403 approval_owner_only`.

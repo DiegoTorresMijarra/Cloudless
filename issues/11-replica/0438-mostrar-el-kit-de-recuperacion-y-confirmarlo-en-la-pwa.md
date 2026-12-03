@@ -68,7 +68,7 @@ Escenario: volver más tarde
 | E2E | Lo cubre 0446 |
 
 ## Notas de diseño
-- El QR viene del servidor ([Q129](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); la PWA no añade dependencias.
+- El QR viene del servidor ([Q129](../../docs/research/05-preguntas-resueltas.md#q129)); la PWA no añade dependencias.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

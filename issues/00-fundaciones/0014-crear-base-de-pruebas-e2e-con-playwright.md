@@ -51,7 +51,7 @@ Escenario: acceso denegado a una ruta protegida
 | E2E | Humo de PWA + servidor; plantilla del test de acceso denegado |
 
 ## Notas de diseño
-- Decisión del usuario en [Q30](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): desde E1 el Host sirve la salida de `ng build` en el mismo origen que la API (issue 0035). Un contenedor nginx con esa salida queda solo como **alternativa de pruebas** (p. ej. para el test de humo si este issue se implementa antes que 0035).
+- Decisión del usuario en [Q30](../../docs/research/05-preguntas-resueltas.md#q30) (resuelta): desde E1 el Host sirve la salida de `ng build` en el mismo origen que la API (issue 0035). Un contenedor nginx con esa salida queda solo como **alternativa de pruebas** (p. ej. para el test de humo si este issue se implementa antes que 0035).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

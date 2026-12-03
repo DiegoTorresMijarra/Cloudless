@@ -16,7 +16,7 @@ E3 dejó la API de la ACL con plantillas, `share` limitado, marca «sin herencia
 - Diálogo «Compartir» (`share` o `admin`): ACEs propias y heredadas (`GET /api/nodes/{id}/acl`, con el Nodo de origen solo si es legible), plantillas Lector, Editor y Gestor traducidas, edición de `allow` y `deny` por acción, alta con el selector de usuarios y grupos (`GET /api/directory/principals`), quitar ACE, interruptor «sin herencia» (`PUT …/acl/inheritance`), todo con `If-Match` y recarga ante `412`.
 - Pestaña «¿Por qué?» con `GET /api/nodes/{id}/permissions?principalType=&principalId=`: acciones con su motivo, Nodo decisor y corte de herencia (con lo que la respuesta oculte cuando el actor no puede leer).
 - Mensajes de `share_exceeds_own_permissions`, `ace_affects_self`, `principal_not_active`, `acl_too_large` y `acl_version_mismatch`.
-- Avisos al conceder `move` (consecuencia de Q54 y de mover entre Espacios; con la **decisión del usuario en [Q87](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)**, resuelta, 2026-11-07, sacar algo de su Espacio exige `move` **y `delete`**; textos: decisión local):
+- Avisos al conceder `move` (consecuencia de Q54 y de mover entre Espacios; con la **decisión del usuario en [Q87](../../docs/research/05-preguntas-resueltas.md#q87)**, resuelta, 2026-11-07, sacar algo de su Espacio exige `move` **y `delete`**; textos: decisión local):
   - ACE que concede `move` y `delete` (como las plantillas Editor y Gestor): «Quien pueda mover y borrar también podrá llevárselo a otro Espacio en el que pueda escribir».
   - ACE que concede `move` sin `delete`: «Podrá reorganizarlo dentro de este Espacio, pero no sacarlo a otro».
 

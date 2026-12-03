@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario sobre [Q25](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-11): un cliente OAuth de IA tiene el alcance (carpetas y acciones) que el usuario elige en el consentimiento, como un Token de IA. Ese alcance se guarda en una **concesión de cliente** por usuario y cliente y se lee en cada petición. Ver [identity.md §15.1 y §15.4](../../docs/modules/identity.md#151-concesión-de-cliente-q25) y [ADR-0035](../../docs/adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md). **A revisar con S2**: depende de 0032, que sigue condicionado a los spikes 0003 y 0004.
+Decisión del usuario sobre [Q25](../../docs/research/05-preguntas-resueltas.md#q25) (2026-11-11): un cliente OAuth de IA tiene el alcance (carpetas y acciones) que el usuario elige en el consentimiento, como un Token de IA. Ese alcance se guarda en una **concesión de cliente** por usuario y cliente y se lee en cada petición. Ver [identity.md §15.1 y §15.4](../../docs/modules/identity.md#151-concesión-de-cliente-q25) y [ADR-0035](../../docs/adr/0035-concesion-de-alcance-por-cliente-oauth-y-audiencia-del-recurso-mcp.md). **A revisar con S2**: depende de 0032, que sigue condicionado a los spikes 0003 y 0004.
 
 ## Alcance
 - Agregado `ClientGrant` (Identity.Domain) con sus reglas: `ScopeNodeIds` no vacío y como mucho `Identity:ClientGrantMaxNodes` (50); `ScopeActions` no vacío, del catálogo de ADR-0007, sin `share`, `admin` ni `token.issue`; `GrantedScopes` (scopes OAuth consentidos, N2); `RequireOutOfBandApproval` (U3); una vigente por (usuario, cliente); `Version` para concurrencia optimista.

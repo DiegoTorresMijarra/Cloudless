@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: un Dispositivo revocado o en `relink_required` corta sus Ejecuciones y subidas en la siguiente petición. La autenticación de E1 ya rechaza sus peticiones; falta cerrar sus Ejecuciones, cancelar sus subidas y liberar sus reservas. [Q36](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): sin outbox, un consumidor que no se puede reconciliar con eventos debe reconciliarse con el estado de otros módulos; `relink_required` no tiene evento. Ver [backup.md §6.11](../../docs/modules/backup.md#611-dispositivo-revocado-en-relink_required-o-usuario-desactivado).
+Decisión del usuario: un Dispositivo revocado o en `relink_required` corta sus Ejecuciones y subidas en la siguiente petición. La autenticación de E1 ya rechaza sus peticiones; falta cerrar sus Ejecuciones, cancelar sus subidas y liberar sus reservas. [Q36](../../docs/research/05-preguntas-resueltas.md#q36): sin outbox, un consumidor que no se puede reconciliar con eventos debe reconciliarse con el estado de otros módulos; `relink_required` no tiene evento. Ver [backup.md §6.11](../../docs/modules/backup.md#611-dispositivo-revocado-en-relink_required-o-usuario-desactivado).
 
 ## Alcance
 - Manejadores idempotentes de `DeviceRevoked` (→ `Cancelled`, `device_revoked`) y `UserDeactivated` (→ `Cancelled`, `user_deactivated`, en todos los Dispositivos del usuario), con `RunTerminator` (0111).

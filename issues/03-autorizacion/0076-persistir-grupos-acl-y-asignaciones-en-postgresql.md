@@ -64,7 +64,7 @@ Escenario: la fila NodeAcl vacía desaparece
 
 ## Notas de diseño
 - La tabla se llama `UserGroup` para no chocar con `GROUP` de SQL; en el dominio y la API es «grupo» (decisión local).
-- `NodeAcl.SpaceId` está desnormalizado para limpiar al eliminar un Espacio (0091); es inmutable en E2 y E3; mover entre Espacios se especifica en E5 ([Q38](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta), que decidirá cómo se actualiza.
+- `NodeAcl.SpaceId` está desnormalizado para limpiar al eliminar un Espacio (0091); es inmutable en E2 y E3; mover entre Espacios se especifica en E5 ([Q38](../../docs/research/05-preguntas-resueltas.md#q38), resuelta), que decidirá cómo se actualiza.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

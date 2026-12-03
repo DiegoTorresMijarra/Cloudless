@@ -13,7 +13,7 @@ estado: pendiente
 Decisión del usuario: panel de salud solo para el superadmin, sin réplica: disco del almacén de Blobs y del staging, trabajos de mantenimiento, últimos backups y Jobs atrasados por Dispositivo. Los datos los da 0150. Ver [pwa.md §8](../../docs/modules/pwa.md#8-administración-compartir-y-cuenta).
 
 ## Alcance
-- `/admin/health` con tarjetas: almacén de Blobs (uso, libre, aviso; «no disponible» con S3, [Q92](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), staging (libre, comprometido, aviso), trabajos de mantenimiento de Storage, Ingest y Backup (última ejecución, estado y si corre ahora) y Dispositivos (última conexión, últimas Ejecuciones y Jobs atrasados, primero los más atrasados) con enlace a sus Jobs.
+- `/admin/health` con tarjetas: almacén de Blobs (uso, libre, aviso; «no disponible» con S3, [Q92](../../docs/research/05-preguntas-resueltas.md#q92)), staging (libre, comprometido, aviso), trabajos de mantenimiento de Storage, Ingest y Backup (última ejecución, estado y si corre ahora) y Dispositivos (última conexión, últimas Ejecuciones y Jobs atrasados, primero los más atrasados) con enlace a sus Jobs.
 - Recarga manual y cada 60 s mientras la página está visible **(propuesta local)**.
 
 ## Fuera de alcance

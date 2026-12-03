@@ -17,7 +17,7 @@ Primer issue de E1. Crea el dominio puro del módulo Identity descrito en [docs/
 - Objetos de valor con validación: `UserId`, `UserName`/`NormalizedUserName`, `DeviceId`, `TokenId`, `TokenPrefix`, `SecretHash`, `ScopeAction` (catálogo de ADR-0007).
 - Reglas de §2.3 que no dependen de otros agregados: transiciones de estado del usuario, bloqueo tras 5 fallos con duración recibida como parámetro, regeneración de `SecurityStamp` (cambio de rol, desactivación y aceptación de restablecimiento; **no** en el cambio de la propia contraseña), estado derivado del Dispositivo (`Active`, `RelinkRequired` si `CredentialId` es null, `Revoked`), consumo único y caducidad de Invitaciones y Códigos, restricciones de emisión de Token (caducidad obligatoria y acotada, acciones no vacías, sin `share`, `admin` ni `token.issue`), Dispositivo revocado no reactivable.
 - `UserManagementPolicy`: servicio de dominio con la tabla de verdad actor × objetivo × operación (incluida la protección del último superadmin, que recibe el recuento como parámetro).
-- `PasswordPolicy` como especificación pura con las reglas NIST de [Q15](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): NFKC, de 12 a 128 puntos de código, sin reglas de composición y sin contener el nombre de usuario. La comprobación contra la lista de contraseñas comunes la añade 0018 en `Application`.
+- `PasswordPolicy` como especificación pura con las reglas NIST de [Q15](../../docs/research/05-preguntas-resueltas.md#q15) (resuelta): NFKC, de 12 a 128 puntos de código, sin reglas de composición y sin contener el nombre de usuario. La comprobación contra la lista de contraseñas comunes la añade 0018 en `Application`.
 - Errores de dominio tipados con los códigos de §5 del documento del módulo.
 
 ## Fuera de alcance
@@ -71,7 +71,7 @@ Escenario: Invitación consumida o caducada
 ## Notas de diseño
 - Reloj: los métodos reciben `DateTimeOffset now`; el dominio no usa `TimeProvider` directamente.
 - Identificadores `uuid` v7 generados en la aplicación (`Guid.CreateVersion7`), decisión local.
-- Reglas de `admin` provisionales hasta E3 ([Q19](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)); varios superadmins permitidos: solo un superadmin promueve a otro, siempre queda al menos uno activo y nadie se degrada ni se desactiva a sí mismo ([Q20](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
+- Reglas de `admin` provisionales hasta E3 ([Q19](../../docs/research/05-preguntas-resueltas.md#q19)); varios superadmins permitidos: solo un superadmin promueve a otro, siempre queda al menos uno activo y nadie se degrada ni se desactiva a sí mismo ([Q20](../../docs/research/05-preguntas-resueltas.md#q20), resuelta).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

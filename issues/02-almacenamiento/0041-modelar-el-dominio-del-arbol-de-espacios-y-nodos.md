@@ -22,7 +22,7 @@ Primer issue de E2. Crea el dominio puro del árbol del módulo Storage descrito
 
 ## Fuera de alcance
 - Versiones, política de versionado y cuotas (0042). Persistencia y `NodeClosure` (0044). Casos de uso y API (0050 en adelante).
-- Mover entre Espacios: se rechaza siempre en E2 (`cross_space_move_not_supported`); se permitirá y se especifica en E5 ([Q38](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
+- Mover entre Espacios: se rechaza siempre en E2 (`cross_space_move_not_supported`); se permitirá y se especifica en E5 ([Q38](../../docs/research/05-preguntas-resueltas.md#q38), resuelta).
 
 ## Criterios de aceptación
 ```gherkin

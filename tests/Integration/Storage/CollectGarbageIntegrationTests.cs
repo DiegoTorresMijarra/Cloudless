@@ -29,13 +29,13 @@ public sealed class CollectGarbageIntegrationTests(StorageDatabaseFixture fixtur
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class AllowAll : IAuthorizationService
+    internal sealed class AllowAll : IAuthorizationService
     {
         public Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct) =>
             Task.FromResult<AuthorizationDecision>(new AuthorizationDecision.Allowed(false));
     }
 
-    private sealed class Sink : IAuditLog, IStorageEventPublisher
+    internal sealed class Sink : IAuditLog, IStorageEventPublisher
     {
         public List<AuditRecord> Records { get; } = [];
         public Task RecordAsync(AuditRecord record, CancellationToken ct)
@@ -64,7 +64,7 @@ public sealed class CollectGarbageIntegrationTests(StorageDatabaseFixture fixtur
     }
 
     /// <summary>RecomputeUsage only asks Identity for users these tests never manage.</summary>
-    private sealed class NoIdentity : IIdentityQueries
+    internal sealed class NoIdentity : IIdentityQueries
     {
         public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) => Task.FromResult<IdentityUserSummary?>(null);
         public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();

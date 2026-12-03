@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario en [Q133](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-23): perder el certificado del anillo equivale a regenerar las claves, igual que tras una restauración de E10:
+Decisión del usuario en [Q133](../../docs/research/05-preguntas-resueltas.md#q133) (2026-11-23): perder el certificado del anillo equivale a regenerar las claves, igual que tras una restauración de E10:
 - Sesiones y Tokens revocados;
 - Dispositivos revinculados;
 - secretos de canales reintroducidos;

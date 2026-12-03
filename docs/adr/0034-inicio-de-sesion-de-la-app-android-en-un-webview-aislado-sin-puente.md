@@ -2,7 +2,7 @@
 
 - Estado: Aceptado
 - Fecha: 2026-11-10
-- Sustituye a [ADR-0033](0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md) **solo** en el punto pendiente del inicio de sesión ([Q106](../research/04-handoff-especificador.md#preguntas-abiertas)); el resto de ADR-0033 sigue vigente. Complementa a [ADR-0008](0008-identidad-puerto-openiddict.md) y a [ADR-0010](0010-agente-android-capacitor.md)
+- Sustituye a [ADR-0033](0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md) **solo** en el punto pendiente del inicio de sesión ([Q106](../research/05-preguntas-resueltas.md#q106)); el resto de ADR-0033 sigue vigente. Complementa a [ADR-0008](0008-identidad-puerto-openiddict.md) y a [ADR-0010](0010-agente-android-capacitor.md)
 
 ## Contexto y problema
 La PWA empaquetada en el APK se sirve desde el origen local de Capacitor (`https://localhost`) y no puede usar la `redirect_uri` de `devicecloud-pwa`. Al especificar E7 se aplicó de forma provisional (ADR-0033, Q106) el inicio de sesión en el **navegador del sistema** con un cliente propio y redirección a un **esquema privado** (RFC 8252 §7.1). Con esa opción, otra app instalada en el móvil puede registrar el mismo esquema y recibir el código: PKCE impide que lo canjee, pero el código sale de la app, la sesión del navegador queda abierta fuera de ella y el usuario abandona la app para identificarse.

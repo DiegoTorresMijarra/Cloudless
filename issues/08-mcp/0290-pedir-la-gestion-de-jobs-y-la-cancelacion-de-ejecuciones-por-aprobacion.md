@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: crear, editar y borrar Jobs pasa por aprobación del dueño, coherente con Q74. Cancelar Ejecuciones, solo por aprobación del dueño (opción conservadora elegida por el agente y confirmada por el usuario el 2026-11-11, [Q109](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Ver [backup.md §17.2](../../docs/modules/backup.md#172-operaciones-aprobables-de-backup).
+Decisión del usuario: crear, editar y borrar Jobs pasa por aprobación del dueño, coherente con Q74. Cancelar Ejecuciones, solo por aprobación del dueño (opción conservadora elegida por el agente y confirmada por el usuario el 2026-11-11, [Q109](../../docs/research/05-preguntas-resueltas.md#q109)). Ver [backup.md §17.2](../../docs/modules/backup.md#172-operaciones-aprobables-de-backup).
 
 ## Alcance
 - Operaciones aprobables `backup.create_job`, `backup.update_job`, `backup.delete_job` y `backup.cancel_run` (`ApprovalOnly`) en `Backup.Application`, con las comprobaciones y huellas de backup.md §17.2.

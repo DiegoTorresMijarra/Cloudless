@@ -1,6 +1,6 @@
 # ADR-0039: Avisos del servidor en Android con la Sesión del Dispositivo, limitados a su canal
 
-- Estado: Aceptado (decisión del usuario U3, 2026-11-14, revisión del PR #20; resuelve [Q120](../research/04-handoff-especificador.md#preguntas-abiertas))
+- Estado: Aceptado (decisión del usuario U3, 2026-11-14, revisión del PR #20; resuelve [Q120](../research/05-preguntas-resueltas.md#q120))
 - Fecha: 2026-11-11 (aceptado el 2026-11-14)
 - Amplía la lista de rutas que admite una Sesión `Device` según la decisión U1 de E6 (revisión del PR #14)
 - Complementa a [ADR-0020](0020-notificaciones.md), [ADR-0033](0033-app-android-pwa-empaquetada-y-credencial-del-dispositivo-en-el-plugin.md) y [ADR-0038](0038-canales-de-avisos-webhooks-sin-telegram-y-destinos-salientes-protegidos.md) (no los sustituye ni cambia su decisión)

@@ -7,7 +7,7 @@
 ## Contexto y problema
 [ADR-0007](0007-modelo-autorizacion-arbol-acl.md) da al `superadmin` todos los permisos. [ADR-0023](0023-precisiones-de-e3-al-modelo-de-autorizacion.md) fija el orden de evaluación: primero los filtros por tipo de principal; después el `superadmin` («permitido, auditado en Espacios ajenos»); después el propietario, el admin asignado y la ACL. Para el admin asignado, ADR-0023 limita su base a las Sesiones interactivas `Pwa`: un Token, una Sesión `OAuthClient` o un Dispositivo del admin se evalúan con la propiedad, la ACL y sus scopes.
 
-El `superadmin` no tenía esa limitación. Superados los filtros, sus Tokens, Sesiones `OAuthClient` y Dispositivos conservaban la base `Superadmin`: un Token de IA del superadmin con un scope amplio veía los Espacios de todos los usuarios, aunque sin acciones sensibles. Es la pregunta [Q70](../research/04-handoff-especificador.md#preguntas-abiertas), que el usuario ha resuelto (2026-11-06).
+El `superadmin` no tenía esa limitación. Superados los filtros, sus Tokens, Sesiones `OAuthClient` y Dispositivos conservaban la base `Superadmin`: un Token de IA del superadmin con un scope amplio veía los Espacios de todos los usuarios, aunque sin acciones sensibles. Es la pregunta [Q70](../research/05-preguntas-resueltas.md#q70), que el usuario ha resuelto (2026-11-06).
 
 ## Opciones consideradas
 - **A.** Mantener la asimetría: el superadmin decide el scope de sus Tokens.

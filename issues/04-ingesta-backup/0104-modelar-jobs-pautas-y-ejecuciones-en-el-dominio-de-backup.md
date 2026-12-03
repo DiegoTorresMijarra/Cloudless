@@ -18,7 +18,7 @@ Primer issue del módulo Backup: el dominio puro, sin persistencia ni HTTP. Deci
 - `JobFilters`: `include`/`exclude` (hasta 50 patrones glob de hasta 256 caracteres con `*`, `**`, `?`), `maxFileSizeBytes`, `excludeHidden`; solo validación de sintaxis.
 - `BackupRun` con su máquina de estados y `PlanPhase{Open|Closing|Linking|Done}`: transiciones válidas de backup.md §2.3 e inválidas rechazadas; instantánea de `Revision` y `DeleteMode` al abrir.
 - `RelativePathKey`: estructura de la ruta (sin segmentos vacíos, ≤ `PathMaxChars`, ≤ `PathMaxSegments`) y clave normalizada a partir de los nombres ya normalizados por Storage (`ValidateName`, 0103, en la capa de aplicación).
-- `MassDeletionPolicy`: decide si un conjunto de borrados es masivo: más de `MassDeletionMaxFiles` (100) ficheros en la Ejecución, o más del `MassDeletionMaxPercent` (20 %) de algún origen que tenga al menos `MassDeletionMinSourceFiles` (50) `File` activos (decisión del usuario en [Q75](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; las tres cifras son configurables).
+- `MassDeletionPolicy`: decide si un conjunto de borrados es masivo: más de `MassDeletionMaxFiles` (100) ficheros en la Ejecución, o más del `MassDeletionMaxPercent` (20 %) de algún origen que tenga al menos `MassDeletionMinSourceFiles` (50) `File` activos (decisión del usuario en [Q75](../../docs/research/05-preguntas-resueltas.md#q75), resuelta; las tres cifras son configurables).
 
 ## Fuera de alcance
 - Persistencia (0106). Casos de uso y API (0109 y siguientes).

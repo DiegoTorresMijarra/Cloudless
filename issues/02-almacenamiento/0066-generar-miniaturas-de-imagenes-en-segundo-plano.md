@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: miniaturas WebP de lado máximo 256 px (S) y 1024 px (M), generadas por un trabajo asíncrono tras el alta de Versión (no bloquea la subida), icono genérico si falla. Biblioteca decidida en [Q41](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): SkiaSharp para JPEG, PNG y WebP; Magick.NET para HEIC solo si el spike 0065 lo valida. Ver [storage.md §6.10](../../docs/modules/storage.md#610-miniaturas).
+Decisión del usuario: miniaturas WebP de lado máximo 256 px (S) y 1024 px (M), generadas por un trabajo asíncrono tras el alta de Versión (no bloquea la subida), icono genérico si falla. Biblioteca decidida en [Q41](../../docs/research/05-preguntas-resueltas.md#q41): SkiaSharp para JPEG, PNG y WebP; Magick.NET para HEIC solo si el spike 0065 lo valida. Ver [storage.md §6.10](../../docs/modules/storage.md#610-miniaturas).
 
 ## Alcance
 - Puerto `IThumbnailGenerator` y adaptador en `Storage.Infrastructure` con SkiaSharp (Q41) y, si 0065 valida Magick.NET, decodificación HEIC con Magick.NET.
@@ -84,7 +84,7 @@ Escenario: el origen se borra mientras se generan las miniaturas
 - Adaptador dentro de `Storage.Infrastructure`, sin proyecto nuevo (decisión local).
 - Las miniaturas no cuentan para la cuota (storage.md §2.6).
 - **Pendiente de diseño**: N7 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
-- **Nota de cambio (E5, [Q90](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta el 2026-11-07; propagada en la auditoría de coherencia del 2026-11-24)**: el escenario «permiso denegado» (la miniatura, para quien no tiene relación con el Espacio) pasa a `404 node_not_found`. Quien tiene `read` y no `history` pidiendo la miniatura de una Versión anterior sigue en `403 node_action_denied`. Lo actualiza el issue [0139](../05-pwa/0139-filtrar-listados-y-recortar-migas-por-permiso-de-lectura.md) en el mismo PR de E5; hasta entonces este issue conserva el `403` de su etapa. Con `read`, el `403` no cambia.
+- **Nota de cambio (E5, [Q90](../../docs/research/05-preguntas-resueltas.md#q90), resuelta el 2026-11-07; propagada en la auditoría de coherencia del 2026-11-24)**: el escenario «permiso denegado» (la miniatura, para quien no tiene relación con el Espacio) pasa a `404 node_not_found`. Quien tiene `read` y no `history` pidiendo la miniatura de una Versión anterior sigue en `403 node_action_denied`. Lo actualiza el issue [0139](../05-pwa/0139-filtrar-listados-y-recortar-migas-por-permiso-de-lectura.md) en el mismo PR de E5; hasta entonces este issue conserva el `403` de su etapa. Con `read`, el `403` no cambia.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

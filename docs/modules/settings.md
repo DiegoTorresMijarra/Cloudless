@@ -2,7 +2,7 @@
 
 Épica: **E5 PWA** · ADRs: [0002](../adr/0002-monolito-modular-hexagonal.md), [0006](../adr/0006-persistencia-metadatos-postgresql.md), [0017](../adr/0017-estrategia-testing.md), [0022](../adr/0022-once-modulos-con-notifications-y-settings.md), [0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md) · Issues: [05-pwa](../../issues/README.md#e5-pwa-05-pwa) (0136–0138, 0167)
 
-> Este documento es el contrato del módulo Settings para la épica E5. Aplica la decisión del usuario del 2026-11-07 sobre [Q17](../research/04-handoff-especificador.md#preguntas-abiertas), registrada en [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md). Las decisiones que no salen de los ADRs ni de las decisiones del usuario están marcadas como **(decisión local)**; las cifras propias, como **propuesta local**.
+> Este documento es el contrato del módulo Settings para la épica E5. Aplica la decisión del usuario del 2026-11-07 sobre [Q17](../research/05-preguntas-resueltas.md#q17), registrada en [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md). Las decisiones que no salen de los ADRs ni de las decisiones del usuario están marcadas como **(decisión local)**; las cifras propias, como **propuesta local**.
 
 ## 1. Responsabilidad y límites
 
@@ -32,7 +32,7 @@
 
 ## 2. Catálogo de ajustes
 
-Catálogo **confirmado por el usuario ([Q91](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta, 2026-11-07)**: solo las categorías que nombró el usuario en sus ejemplos; la retención de la auditoría queda fuera (D1). Con esto queda resuelto el punto pendiente que anota [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md), que no se edita. El resto de ajustes de E1–E4 siguen solo en configuración. La clave coincide con la ruta de configuración que la siembra (`Storage:DefaultTrashDays` ↔ variable de entorno `Storage__DefaultTrashDays`). Los rangos y valores por defecto son los ya especificados en cada módulo; los nuevos de E5 se marcan.
+Catálogo **confirmado por el usuario ([Q91](../research/05-preguntas-resueltas.md#q91), resuelta, 2026-11-07)**: solo las categorías que nombró el usuario en sus ejemplos; la retención de la auditoría queda fuera (D1). Con esto queda resuelto el punto pendiente que anota [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md), que no se edita. El resto de ajustes de E1–E4 siguen solo en configuración. La clave coincide con la ruta de configuración que la siembra (`Storage:DefaultTrashDays` ↔ variable de entorno `Storage__DefaultTrashDays`). Los rangos y valores por defecto son los ya especificados en cada módulo; los nuevos de E5 se marcan.
 
 | Clave | Módulo | Tipo | Por defecto | Rango | Se aplica a |
 |---|---|---|---|---|---|
@@ -74,7 +74,7 @@ Setting(Key PK, ValueJson jsonb, Source{Default|Environment|Edited},
 
 ### 4.1 Fachadas públicas (`DeviceCloud.Settings.Contracts`)
 
-Según [Q8](../research/04-handoff-especificador.md#preguntas-abiertas): DTOs, fachadas y eventos, sin lógica.
+Según [Q8](../research/05-preguntas-resueltas.md#q8): DTOs, fachadas y eventos, sin lógica.
 
 ```csharp
 // Cada módulo aporta sus ajustes de negocio. La implementa la Infrastructure del módulo y se registra en DI.
@@ -230,8 +230,8 @@ La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado 
 
 | Pregunta | Efecto |
 |---|---|
-| [Q17](../research/04-handoff-especificador.md#preguntas-abiertas) | Aplicada en E5 con [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md) |
-| [Q91](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta (2026-11-07, PR #13): el catálogo de §2 es el definitivo, solo las categorías de los ejemplos del usuario y sin `Audit:RetentionDays` (D1). El «punto pendiente» de ADR-0029 queda resuelto sin editar el ADR |
+| [Q17](../research/05-preguntas-resueltas.md#q17) | Aplicada en E5 con [ADR-0029](../adr/0029-ajustes-de-negocio-en-base-de-datos.md) |
+| [Q91](../research/05-preguntas-resueltas.md#q91) | Resuelta (2026-11-07, PR #13): el catálogo de §2 es el definitivo, solo las categorías de los ejemplos del usuario y sin `Audit:RetentionDays` (D1). El «punto pendiente» de ADR-0029 queda resuelto sin editar el ADR |
 
 ## 13. Ampliaciones de E8
 

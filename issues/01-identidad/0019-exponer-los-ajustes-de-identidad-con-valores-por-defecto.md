@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Las duraciones de tokens, sesiones, bloqueo, Invitaciones y Códigos de vinculación deben ser configurables. Decisión del usuario en [Q17](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): Identity los lee con su puerto `IIdentitySettings` desde la configuración (variables de entorno); la edición desde la PWA se especifica con la administración de E5. Ver [identity.md §8](../../docs/modules/identity.md#8-ajustes).
+Las duraciones de tokens, sesiones, bloqueo, Invitaciones y Códigos de vinculación deben ser configurables. Decisión del usuario en [Q17](../../docs/research/05-preguntas-resueltas.md#q17) (resuelta): Identity los lee con su puerto `IIdentitySettings` desde la configuración (variables de entorno); la edición desde la PWA se especifica con la administración de E5. Ver [identity.md §8](../../docs/modules/identity.md#8-ajustes).
 
 ## Alcance
 - Puerto `IIdentitySettings` en `Identity.Application` con un `IdentitySettingsSnapshot` inmutable.
@@ -55,8 +55,8 @@ Escenario: URL pública ausente
 ## Notas de diseño
 - Los valores por defecto marcados como "decisión local" en §8 se listan en el PR.
 - El snapshot se lee en cada caso de uso; un cambio de configuración en caliente afecta a las nuevas emisiones, no a los tokens ya emitidos.
-- `RefreshReuseLeeway` (0 s, `Pwa` y `OAuthClient`) y `DeviceRefreshReuseLeeway` (10 s, `Device`) salen de [Q33](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta); la cifra de 10 s se revisa con el spike S3.
-- `RateLimits` (10 peticiones/min por dirección) sigue siendo propuesta local; la dirección que usan es la que resuelve `ForwardedHeaders` del Host, desactivado por defecto y activado solo para los proxies declarados ([Q35](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta; issue 0012).
+- `RefreshReuseLeeway` (0 s, `Pwa` y `OAuthClient`) y `DeviceRefreshReuseLeeway` (10 s, `Device`) salen de [Q33](../../docs/research/05-preguntas-resueltas.md#q33) (resuelta); la cifra de 10 s se revisa con el spike S3.
+- `RateLimits` (10 peticiones/min por dirección) sigue siendo propuesta local; la dirección que usan es la que resuelve `ForwardedHeaders` del Host, desactivado por defecto y activado solo para los proxies declarados ([Q35](../../docs/research/05-preguntas-resueltas.md#q35), resuelta; issue 0012).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

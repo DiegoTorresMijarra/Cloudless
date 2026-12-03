@@ -21,7 +21,7 @@ E1 creó un `IAuditLog` mínimo (0020) y dejó para E3 la consulta y la retenci�
 - `IAuditLog` sigue sin operaciones de modificación ni de borrado.
 
 ## Fuera de alcance
-- Retención (0098). Consulta por API (0090). Resumen de auditoría por Ejecución de backup: [Q43](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta) mantiene la auditoría por Versión y solo lo añadirá E4 si las mediciones de volumen lo exigen; `storage.version.created` no entra en la lista de acciones agregadas. Outbox (descartado en Q36).
+- Retención (0098). Consulta por API (0090). Resumen de auditoría por Ejecución de backup: [Q43](../../docs/research/05-preguntas-resueltas.md#q43) (resuelta) mantiene la auditoría por Versión y solo lo añadirá E4 si las mediciones de volumen lo exigen; `storage.version.created` no entra en la lista de acciones agregadas. Outbox (descartado en Q36).
 
 ## Criterios de aceptación
 ```gherkin
@@ -78,7 +78,7 @@ Escenario: la auditoría sigue siendo solo de inserción para los módulos
 | Integración | Migración con datos de E1 y E2 (PostgreSQL, Testcontainers); agregación concurrente; fallo de la BD de auditoría sin afectar al caso de uso (como en 0020) |
 
 ## Notas de diseño
-- Alcance del admin en la consulta ([Q57](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta, ampliada con [Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)): basta con guardar `SpaceId` y `PrincipalUserId`; qué Espacios cuentan como asignados (también los de propietario asignado) se calcula al consultar (0090), así que no se guarda el propietario del Espacio en la entrada.
+- Alcance del admin en la consulta ([Q57](../../docs/research/05-preguntas-resueltas.md#q57), resuelta, ampliada con [Q53](../../docs/research/05-preguntas-resueltas.md#q53)): basta con guardar `SpaceId` y `PrincipalUserId`; qué Espacios cuentan como asignados (también los de propietario asignado) se calcula al consultar (0090), así que no se guarda el propietario del Espacio en la entrada.
 - La lista cerrada de acciones agregadas, la dirección de origen en la clave y la agregación por Nodo de los accesos privilegiados son decisiones locales (authorization.md §8.3).
 - Ventana fija (`WindowStart`) en lugar de deslizante: atómica con un único `INSERT … ON CONFLICT`.
 

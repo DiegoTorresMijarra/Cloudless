@@ -20,7 +20,7 @@ El usuario lo decidió en la entrevista de E5 (2026-11-07). Este ADR lo registra
 - **Service worker**: cachea solo el **armazón de la aplicación** (HTML, JS, CSS, fuentes e iconos del build) para que sea instalable y arranque rápido. **No** cachea respuestas de la API ni contenido de ficheros (sin `dataGroups`, y los patrones de recursos del build no pueden coincidir con rutas de la API). Sin conexión, la PWA muestra «sin conexión».
 - **Idioma**: solo **español** en el MVP, con la internacionalización de Angular preparada (`@angular/localize`; los textos en ficheros de traducción, sin cadenas sueltas en las plantillas).
 - **Accesibilidad**: diseño responsive pensado primero para el móvil (la PWA va también dentro del APK). Objetivo **WCAG 2.1 AA básico**: uso completo con teclado, foco visible y contraste suficiente, comprobado con **axe** (`@axe-core/playwright`) en los E2E de Playwright. Tema claro y oscuro según la preferencia del sistema (`prefers-color-scheme`).
-- Dependencias que este ADR aprueba: `tailwindcss` (y su integración con el build de Angular), `@angular/cdk`, `@angular/localize` y `@axe-core/playwright` (solo en `tests/E2E`). Cualquier otra dependencia de la PWA se plantea como pregunta (por ejemplo, el cliente tus: [Q85](../research/04-handoff-especificador.md#preguntas-abiertas)).
+- Dependencias que este ADR aprueba: `tailwindcss` (y su integración con el build de Angular), `@angular/cdk`, `@angular/localize` y `@axe-core/playwright` (solo en `tests/E2E`). Cualquier otra dependencia de la PWA se plantea como pregunta (por ejemplo, el cliente tus: [Q85](../research/05-preguntas-resueltas.md#q85)).
 
 ## Consecuencias
 - Positivas:

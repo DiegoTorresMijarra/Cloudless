@@ -71,7 +71,7 @@ Reglas de reutilización, en los dos modos. Las cifras son propuesta local; ajú
 4. Los worktrees de los workers retirados ya integrados se borran con `git worktree remove` (son de este proyecto). Nunca borres uno con commits sin integrar.
 
 ## 6. Huecos en la especificación
-Si un worker o tú encontráis un hueco o una contradicción: marca el issue como **bloqueado**, pregunta al usuario con `AskUserQuestion` (bloques de hasta 4 preguntas, cada una con una opción «(Recomendado)») y sigue con los issues que no dependan de él. Nunca se reinterpreta en silencio. Lo que decida el usuario va al PR; si cambia la especificación, se aplica en un PR de documentación aparte o se anota como pregunta abierta en el handoff (siguiente número libre), según `CLAUDE.md`.
+Si un worker o tú encontráis un hueco o una contradicción: marca el issue como **bloqueado**, pregunta al usuario con `AskUserQuestion` (bloques de hasta 4 preguntas, cada una con una opción «(Recomendado)») y sigue con los issues que no dependan de él. Nunca se reinterpreta en silencio. Lo que decida el usuario va al PR; si cambia la especificación, se aplica en un PR de documentación aparte o se anota como pregunta abierta en el handoff (siguiente número libre), según `CLAUDE.md`; al resolverse, la pregunta se mueve a `docs/research/05-preguntas-resueltas.md`.
 
 ## 7. Cierre de la épica
 1. **Verificación completa** sobre `epica-NN-impl`, con todos los merges hechos: build sin avisos, todas las suites del prompt de la épica (también las de épicas anteriores) y `git diff origin/master...epica-NN-impl --stat`, para comprobar que no hay ficheros fuera de alcance, ADR tocados ni secretos. Comprueba también que cada issue de la épica está integrado o apartado con motivo.

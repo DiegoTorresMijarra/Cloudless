@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario sobre [Q118](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-11): la pantalla de clientes OAuth del superadmin ([0038](../01-identidad/0038-crear-las-pantallas-de-clientes-oauth-y-consentimiento.md)) permite elegir el tipo de cliente, y muestra el secreto de un confidencial una sola vez. Servidor en [0308](0308-registrar-clientes-oauth-confidenciales-con-secreto-mostrado-una-vez.md). El botón «Rotar secreto» pasa a [0310](0310-rotar-el-secreto-de-los-clientes-oauth-confidenciales.md) junto con la rotación del servidor (revisión del PR #19, N11). Ver [pwa.md §16.6](../../docs/modules/pwa.md#166-clientes-oauth-confidenciales-q118).
+Decisión del usuario sobre [Q118](../../docs/research/05-preguntas-resueltas.md#q118) (2026-11-11): la pantalla de clientes OAuth del superadmin ([0038](../01-identidad/0038-crear-las-pantallas-de-clientes-oauth-y-consentimiento.md)) permite elegir el tipo de cliente, y muestra el secreto de un confidencial una sola vez. Servidor en [0308](0308-registrar-clientes-oauth-confidenciales-con-secreto-mostrado-una-vez.md). El botón «Rotar secreto» pasa a [0310](0310-rotar-el-secreto-de-los-clientes-oauth-confidenciales.md) junto con la rotación del servidor (revisión del PR #19, N11). Ver [pwa.md §16.6](../../docs/modules/pwa.md#166-clientes-oauth-confidenciales-q118).
 
 ## Alcance
 - Selector «Tipo de cliente» en el alta de `/admin/oauth-clients` (público por defecto) con la explicación de cada tipo; aviso local de *loopback* no admitido en los confidenciales.

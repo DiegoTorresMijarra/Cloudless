@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario sobre [Q118](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-11): el superadmin puede registrar clientes OAuth **confidenciales** (p. ej. el conector remoto de claude.ai, que pide `client_id` y secreto a mano). El servidor genera el secreto, lo muestra una vez y lo guarda solo como hash; `client_secret_basic` o `client_secret_post`, y PKCE sigue siendo obligatorio. Cambia la decisión local de E1 «sin clientes confidenciales» ([0032](../01-identidad/0032-registrar-manualmente-clientes-oauth.md)). Ver [identity.md §15.9](../../docs/modules/identity.md#159-clientes-oauth-confidenciales-q118).
+Decisión del usuario sobre [Q118](../../docs/research/05-preguntas-resueltas.md#q118) (2026-11-11): el superadmin puede registrar clientes OAuth **confidenciales** (p. ej. el conector remoto de claude.ai, que pide `client_id` y secreto a mano). El servidor genera el secreto, lo muestra una vez y lo guarda solo como hash; `client_secret_basic` o `client_secret_post`, y PKCE sigue siendo obligatorio. Cambia la decisión local de E1 «sin clientes confidenciales» ([0032](../01-identidad/0032-registrar-manualmente-clientes-oauth.md)). Ver [identity.md §15.9](../../docs/modules/identity.md#159-clientes-oauth-confidenciales-q118).
 
 ## Alcance
 - `clientType` (`public` por defecto \| `confidential`) en `RegisterOAuthClient` y `POST /api/admin/oauth-clients`; con `confidential`, secreto `dc_cs_…` de 256 bits en `201 {clientId, clientSecret}` con `no-store`.

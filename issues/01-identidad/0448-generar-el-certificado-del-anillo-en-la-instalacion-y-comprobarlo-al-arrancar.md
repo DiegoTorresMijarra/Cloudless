@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario en [Q133](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-23): el anillo de Data Protection se cifra en reposo con `ProtectKeysWithCertificate`, con un certificado que genera la instalación y que se monta como secreto fuera del volumen de PostgreSQL. 0022 cifra el anillo y no arranca sin certificado. Este issue añade cuatro cosas:
+Decisión del usuario en [Q133](../../docs/research/05-preguntas-resueltas.md#q133) (2026-11-23): el anillo de Data Protection se cifra en reposo con `ProtectKeysWithCertificate`, con un certificado que genera la instalación y que se monta como secreto fuera del volumen de PostgreSQL. 0022 cifra el anillo y no arranca sin certificado. Este issue añade cuatro cosas:
 - la generación del certificado en la instalación;
 - su montaje en el compose;
 - la comprobación de que **cada** clave del anillo se descifra con un certificado montado, para que un certificado equivocado nunca provoque una regeneración silenciosa;

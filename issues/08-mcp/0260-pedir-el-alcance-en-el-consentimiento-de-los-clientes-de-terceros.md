@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Con [Q25](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) el consentimiento de E1 (0032) deja de ser un sí o un no: el usuario elige las carpetas (Nodos) y las acciones que concede al cliente, con las reglas de emisión de un Token de IA. Se aplica a todos los clientes de terceros, también a los que solo piden `dc.api` (decisión del usuario U6, 2026-11-11; resuelve [Q115](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). El consentimiento también elige «exigir aprobación fuera de banda» (U3) y guarda los scopes consentidos (`GrantedScopes`, N2). Ver [identity.md §15.2](../../docs/modules/identity.md#152-consentimiento-con-selección-de-alcance). **A revisar con S2** (registro de clientes).
+Con [Q25](../../docs/research/05-preguntas-resueltas.md#q25) el consentimiento de E1 (0032) deja de ser un sí o un no: el usuario elige las carpetas (Nodos) y las acciones que concede al cliente, con las reglas de emisión de un Token de IA. Se aplica a todos los clientes de terceros, también a los que solo piden `dc.api` (decisión del usuario U6, 2026-11-11; resuelve [Q115](../../docs/research/05-preguntas-resueltas.md#q115)). El consentimiento también elige «exigir aprobación fuera de banda» (U3) y guarda los scopes consentidos (`GrantedScopes`, N2). Ver [identity.md §15.2](../../docs/modules/identity.md#152-consentimiento-con-selección-de-alcance). **A revisar con S2** (registro de clientes).
 
 ## Alcance
 - `GET /api/auth/consent/{requestId}` (cookie `__Host-dc.auth`): cliente (`clientId`, `displayName`, `redirectHost`, quién lo registró y cuándo), scopes y recurso pedidos, y la concesión vigente si existe (con nombres y rutas recortadas).

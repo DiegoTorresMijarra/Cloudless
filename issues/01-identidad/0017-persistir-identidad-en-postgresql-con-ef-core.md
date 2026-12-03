@@ -66,7 +66,7 @@ Escenario: arranque sin base de datos
 ## Notas de diseño
 - Las colecciones (`ScopeNodeIds`, `ScopeActions`) se guardan como arrays de PostgreSQL (decisión local).
 - La migración inicial no siembra datos: no hay usuarios por defecto.
-- Los paquetes de EF Core y Npgsql solo en `Identity.Infrastructure`: lo verifican también las reglas de paquetes por capa del issue 0099 ([Q13](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
+- Los paquetes de EF Core y Npgsql solo en `Identity.Infrastructure`: lo verifican también las reglas de paquetes por capa del issue 0099 ([Q13](../../docs/research/05-preguntas-resueltas.md#q13), resuelta).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

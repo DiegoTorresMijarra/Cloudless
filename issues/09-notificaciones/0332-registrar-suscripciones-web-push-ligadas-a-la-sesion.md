@@ -13,7 +13,7 @@ estado: pendiente
 Una suscripción Web Push la crea el navegador y la envía la PWA; el *endpoint* es una URL a la que el servidor hará peticiones, así que es una vía de SSRF y de suplantación. Ver [notifications.md §8.4](../../docs/modules/notifications.md#84-web-push).
 
 ## Alcance
-- `PUT /api/notifications/channels/web-push` idempotente por *endpoint*: `https`, puerto 443, host en `AllowedEndpointHosts` ([Q122](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)), política con propósito `WebPush`, claves válidas.
+- `PUT /api/notifications/channels/web-push` idempotente por *endpoint*: `https`, puerto 443, host en `AllowedEndpointHosts` ([Q122](../../docs/research/05-preguntas-resueltas.md#q122)), política con propósito `WebPush`, claves válidas.
 - Vínculo con el usuario y la Sesión `Pwa` (Q124); traspaso del *endpoint* a la Sesión actual y borrado del de otro usuario.
 - `POST …/web-push/unregister {endpoint}`: solo las del propio usuario, idempotente.
 - Comprobación de la Sesión (`GetSessionStateAsync`, aditiva en Identity) antes de cada envío (en 0326 y 0333) y `PurgeStaleWebPush`.

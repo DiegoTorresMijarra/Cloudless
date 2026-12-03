@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Web Push para la PWA en navegador y escritorio. La implementación usa la biblioteca **`Lib.Net.Http.WebPush`** (MIT), aprobada por el usuario en [Q119](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta, 2026-11-15). Ver [notifications.md §8.4](../../docs/modules/notifications.md#84-web-push).
+Web Push para la PWA en navegador y escritorio. La implementación usa la biblioteca **`Lib.Net.Http.WebPush`** (MIT), aprobada por el usuario en [Q119](../../docs/research/05-preguntas-resueltas.md#q119) (resuelta, 2026-11-15). Ver [notifications.md §8.4](../../docs/modules/notifications.md#84-web-push).
 
 ## Alcance
 - `INotificationChannel` `WebPush` en `DeviceCloud.Adapters.Notifications.Http` con `Lib.Net.Http.WebPush`: `aes128gcm`, JWT VAPID ES256 con `aud`, `exp` ≤ 12 h y `sub`, y cabeceras `TTL`, `Urgency` y `Topic`. La biblioteca recibe el `HttpClient` del adaptador (handler de 0328, sin *pooling*); nunca crea el suyo.

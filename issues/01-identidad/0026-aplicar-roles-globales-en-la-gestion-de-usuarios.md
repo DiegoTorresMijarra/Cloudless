@@ -10,12 +10,12 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0007 y el usuario fijan tres roles globales: `superadmin` (todo; crea admins), `admin` (gestiona lo asignado) y `user` (según ACL, E3). En E1 no existe `AdminAssignment` (E3), así que el alcance del `admin` es provisional ([Q19](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)): gestiona usuarios con rol `user` y no cambia roles. Ver [identity.md §2.3 y §5](../../docs/modules/identity.md#5-casos-de-uso).
+ADR-0007 y el usuario fijan tres roles globales: `superadmin` (todo; crea admins), `admin` (gestiona lo asignado) y `user` (según ACL, E3). En E1 no existe `AdminAssignment` (E3), así que el alcance del `admin` es provisional ([Q19](../../docs/research/05-preguntas-resueltas.md#q19)): gestiona usuarios con rol `user` y no cambia roles. Ver [identity.md §2.3 y §5](../../docs/modules/identity.md#5-casos-de-uso).
 
 ## Alcance
 - Casos de uso `ListUsers`, `GetUser`, `UpdateUserProfile` y `ChangeUserRole`.
 - Endpoints `GET /api/admin/users`, `GET /api/admin/users/{id}`, `PATCH /api/admin/users/{id}` y `PUT /api/admin/users/{id}/role`.
-- `ChangeUserRole` (solo `superadmin`): permite asignar `superadmin` (solo un superadmin promueve a otro: [Q20](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta), protege al último superadmin, impide cambiarse el propio rol, regenera `SecurityStamp` y revoca las Sesiones `Pwa` y `OAuthClient` del usuario (los Dispositivos y Tokens se mantienen: no comprueban el stamp y su rol efectivo se lee del usuario en cada petición; ver tabla de §6.5 del módulo). El caso Dispositivo/Token tras un cambio de rol se prueba en 0039.
+- `ChangeUserRole` (solo `superadmin`): permite asignar `superadmin` (solo un superadmin promueve a otro: [Q20](../../docs/research/05-preguntas-resueltas.md#q20), resuelta), protege al último superadmin, impide cambiarse el propio rol, regenera `SecurityStamp` y revoca las Sesiones `Pwa` y `OAuthClient` del usuario (los Dispositivos y Tokens se mantienen: no comprueban el stamp y su rol efectivo se lee del usuario en cada petición; ver tabla de §6.5 del módulo). El caso Dispositivo/Token tras un cambio de rol se prueba en 0039.
 - Publicación de `UserRoleChanged` y auditoría `identity.user.role_changed`.
 - `UserDetail` incluye estado de bloqueo y recuento de Dispositivos y Tokens activos.
 

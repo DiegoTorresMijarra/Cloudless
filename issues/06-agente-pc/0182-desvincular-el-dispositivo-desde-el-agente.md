@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-El CLI del agente tiene `unlink` (decisión del usuario para E6). Revocar solo la propia Sesión dejaría el `Device` activo con una credencial muerta (el caso de Q69). Propuesta aplicada en [Q101](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) y confirmada por el usuario el 2026-11-09: `unlink` deja el Dispositivo en `relink_required` (revinculable sobre el mismo `Device`, Q34) y `--revoke` lo revoca. Ver [identity.md §13](../../docs/modules/identity.md#13-ampliaciones-de-e6).
+El CLI del agente tiene `unlink` (decisión del usuario para E6). Revocar solo la propia Sesión dejaría el `Device` activo con una credencial muerta (el caso de Q69). Propuesta aplicada en [Q101](../../docs/research/05-preguntas-resueltas.md#q101) y confirmada por el usuario el 2026-11-09: `unlink` deja el Dispositivo en `relink_required` (revinculable sobre el mismo `Device`, Q34) y `--revoke` lo revoca. Ver [identity.md §13](../../docs/modules/identity.md#13-ampliaciones-de-e6).
 
 ## Alcance
 - `POST /api/devices/me/unlink {revoke}` con la política `DeviceSession`.

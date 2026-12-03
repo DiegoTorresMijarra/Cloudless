@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Cuotas por Espacio y por usuario (Q3), con el uso reservado por los backups (E4). Decisión del usuario sobre [Q84](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): en la pantalla de cuotas, el superadmin consulta las Ejecuciones activas con reserva por Espacio y por usuario y puede cancelarlas ([Q82](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Ver [pwa.md §8](../../docs/modules/pwa.md#8-administración-compartir-y-cuenta) y [backup.md §14.1](../../docs/modules/backup.md#141-ejecuciones-activas-con-reserva-de-cuota-q84).
+Cuotas por Espacio y por usuario (Q3), con el uso reservado por los backups (E4). Decisión del usuario sobre [Q84](../../docs/research/05-preguntas-resueltas.md#q84): en la pantalla de cuotas, el superadmin consulta las Ejecuciones activas con reserva por Espacio y por usuario y puede cancelarlas ([Q82](../../docs/research/05-preguntas-resueltas.md#q82)). Ver [pwa.md §8](../../docs/modules/pwa.md#8-administración-compartir-y-cuenta) y [backup.md §14.1](../../docs/modules/backup.md#141-ejecuciones-activas-con-reserva-de-cuota-q84).
 
 ## Alcance
 - `/admin/quotas` con dos pestañas: Espacios (uso, reservado, cuota, porcentaje; editar cuota con `PUT /api/spaces/{id}/quota`) y usuarios (`GET /api/admin/users/{id}/storage` de los usuarios gestionables; editar con `PUT /api/admin/users/{id}/quota`). Barras con aviso al 80 % y al 100 %.

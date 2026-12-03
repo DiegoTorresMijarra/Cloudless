@@ -97,7 +97,7 @@ Escenario: rechazos concurrentes al 100 %
 
 ## Notas de diseño
 - `507 quota_exceeded` en la API (decisión local, storage.md §9.3).
-- La cuota del Espacio personal: sin cuota propia (`QuotaBytes = null`), limitada por la cuota del usuario ([Q47](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
+- La cuota del Espacio personal: sin cuota propia (`QuotaBytes = null`), limitada por la cuota del usuario ([Q47](../../docs/research/05-preguntas-resueltas.md#q47), resuelta).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

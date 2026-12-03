@@ -23,7 +23,7 @@ Decisiones del usuario: como mucho **una Ejecución activa por Job** (abrir otra
 - `RunTerminator` libera la reserva **por titular** (`ReleaseQuotaReservationAsync(BackupRun, runId)`) y termina fijando `CleanupCompletedAt`; el evento y la auditoría son «como mucho una vez» (Q36, N8).
 
 ## Fuera de alcance
-- Lotes, cierre del plan, subidas y `complete` (0112 en adelante). Abandono por inactividad (0123). Cancelación de cualquier Ejecución por el `superadmin` en Sesión `Pwa` ([Q82](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta: 0127).
+- Lotes, cierre del plan, subidas y `complete` (0112 en adelante). Abandono por inactividad (0123). Cancelación de cualquier Ejecución por el `superadmin` en Sesión `Pwa` ([Q82](../../docs/research/05-preguntas-resueltas.md#q82), resuelta: 0127).
 
 ## Criterios de aceptación
 ```gherkin

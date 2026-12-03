@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario sobre [Q84](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): consulta de las Ejecuciones activas con reserva de cuota por Espacio y por usuario, solo del superadmin en Sesión `Pwa`, en la pantalla de cuotas, con acceso a cancelar ([Q82](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Ver [backup.md §14.1](../../docs/modules/backup.md#141-ejecuciones-activas-con-reserva-de-cuota-q84).
+Decisión del usuario sobre [Q84](../../docs/research/05-preguntas-resueltas.md#q84): consulta de las Ejecuciones activas con reserva de cuota por Espacio y por usuario, solo del superadmin en Sesión `Pwa`, en la pantalla de cuotas, con acceso a cancelar ([Q82](../../docs/research/05-preguntas-resueltas.md#q82)). Ver [backup.md §14.1](../../docs/modules/backup.md#141-ejecuciones-activas-con-reserva-de-cuota-q84).
 
 ## Alcance
 - `IStorageQueries.ListActiveQuotaReservationsByScopeAsync(spaceId?, userId?)` (aditivo) con el nombre del Espacio.

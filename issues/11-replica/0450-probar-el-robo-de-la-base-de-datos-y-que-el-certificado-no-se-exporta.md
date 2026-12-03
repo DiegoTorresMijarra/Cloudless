@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario en [Q133](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-23):
+Decisión del usuario en [Q133](../../docs/research/05-preguntas-resueltas.md#q133) (2026-11-23):
 - el cifrado del anillo con el certificado de la instalación protege ante el robo de la base de datos, de su volumen o de un volcado;
 - el certificado se puede copiar por separado, pero **nunca** va en el volcado, en los exports ni en las réplicas.
 

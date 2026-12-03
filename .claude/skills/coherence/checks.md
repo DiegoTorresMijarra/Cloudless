@@ -7,7 +7,7 @@ Capa propia del proyecto. La skill la lee junto a `CLAUDE.md`. Para llevar la sk
 2. `docs/adr/`: ADR en MADR. El estado está en su línea `Estado:`. Un ADR aceptado no se edita: se sustituye o se complementa con otro.
 3. `docs/research/03-arquitectura-propuesta.md`: módulos, modelo de datos y flujos.
 4. `docs/research/01-glosario.md`: vocabulario obligatorio.
-5. `docs/research/04-handoff-especificador.md`: tabla de preguntas abiertas (Q1…). Las resueltas se marcan `~~Qn~~ **Resuelta** (fecha, PR #N)`.
+5. `docs/research/04-handoff-especificador.md`: tabla de preguntas abiertas (solo las no resueltas). Las nuevas se añaden ahí; al resolverse se marcan `~~Qn~~ **Resuelta** (fecha, PR #N)` y se mueven a `docs/research/05-preguntas-resueltas.md`, una por ancla (`#qNN`), donde se consultan por id.
 6. `docs/modules/*.md`: documento técnico por módulo, con sus secciones «Ampliaciones de EN».
 7. `issues/NN-*/NNNN-*.md`: issues con frontmatter (`id`, `epica`, `tamaño`, `adrs`, `depende_de`, `estado`) y 7 secciones, con escenarios Gherkin y la tabla «Tests requeridos».
 8. `issues/README.md`, `docs/roadmap.md` y `docs/README.md`: índices y estados.
@@ -17,7 +17,7 @@ Capa propia del proyecto. La skill la lee junto a `CLAUDE.md`. Para llevar la sk
 Si dos fuentes se contradicen, manda la de mayor autoridad salvo que la de menor sea una decisión posterior del usuario documentada (registro de la épica o pregunta resuelta). En ese caso el hallazgo es una «decisión no propagada».
 
 ## Checks propios
-- **Palabra prohibida**: «bucket». En prosa se dice «contenedor del motor» (el contenedor físico del almacén de Blobs, glosario) o «contenedor del proveedor» (réplica); nunca «bucket» para un Espacio (decisión del usuario D6, [Q140](../../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Cualquier otro uso es un hallazgo menor. Se admiten:
+- **Palabra prohibida**: «bucket». En prosa se dice «contenedor del motor» (el contenedor físico del almacén de Blobs, glosario) o «contenedor del proveedor» (réplica); nunca «bucket» para un Espacio (decisión del usuario D6, [Q140](../../../docs/research/05-preguntas-resueltas.md#q140)). Cualquier otro uso es un hallazgo menor. Se admiten:
   - `S3.Bucket` (y `Storage:BlobStore:S3:Bucket`) como identificador de configuración del adaptador S3, siempre entre comillas de código;
   - las citas históricas: ADR aceptados (ADR-0004, ADR-0019), el requisito original del usuario en `docs/research/00-contexto-y-requisitos.md` (fila «"Bucket"») y `docs/research/02-investigacion-tecnologias.md`, incluidos los títulos de sus fuentes;
   - los textos que prohíben la palabra (prompts, agentes, skills y este fichero).

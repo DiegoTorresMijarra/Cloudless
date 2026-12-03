@@ -17,7 +17,7 @@ Decisiones del usuario: la subida permite arrastrar ficheros y carpetas; la PWA 
 - Rutas relativas para las subidas de carpetas; carpetas vacías creadas con `POST /api/nodes/{id}/folders` por niveles.
 - `POST /api/nodes/{id}/path-lookup` por lotes de 1000 y diálogo de conflictos con las opciones de la tabla de pwa.md §5.1 según el estado (`file`, `folder`, `blocked`, `exists_hidden`), «Nueva Versión» por defecto y la casilla «Aplicar a todos los conflictos».
 - Política enviada por fichero (`FailIfExists`, `AddVersion`, `CreateWithSuffix`) y omitidos sin registrar.
-- Tras subir: nombre final si cambió; `name_conflict` al final vuelve al diálogo. Con «Nueva Versión», lo subido **siempre** queda como la Versión actual, aunque el fichero local sea más antiguo (decisión del usuario en [Q89](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta, 2026-11-07; [storage.md §12.6](../../docs/modules/storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)): **no** hay aviso «Se guardó como versión anterior» ni acción «Hacerla actual» (se quita lo que añadió N15 en la revisión del PR #12).
+- Tras subir: nombre final si cambió; `name_conflict` al final vuelve al diálogo. Con «Nueva Versión», lo subido **siempre** queda como la Versión actual, aunque el fichero local sea más antiguo (decisión del usuario en [Q89](../../docs/research/05-preguntas-resueltas.md#q89), resuelta, 2026-11-07; [storage.md §12.6](../../docs/modules/storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)): **no** hay aviso «Se guardó como versión anterior» ni acción «Hacerla actual» (se quita lo que añadió N15 en la revisión del PR #12).
 
 ## Fuera de alcance
 - Cliente tus y cola (0158).

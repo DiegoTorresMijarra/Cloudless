@@ -33,13 +33,26 @@ Cada issue se da por cerrado cuando sus escenarios Gherkin están cubiertos por 
 2. **Preguntas de E11**: Q129–Q132 están resueltas (revisión del PR #23). **Q133** (proteger el anillo de Data Protection en reposo) también está resuelta: el anillo se cifra con un certificado de la instalación ([ADR-0046](../adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md)). Lo hacen 0022 y 0448 de E1, y E11 añade la fase J (0449, 0450).
 3. **Spike S1**: comprueba si 0001 y 0002 tienen resultado. 0001 crea el proyecto `tests/Contracts` (ya lo pedía E10). **0411** (suite del adaptador S3 contra el motor elegido) no se cierra hasta que 0002 decida el motor. Mientras, puedes desarrollar y probar contra cualquiera de los dos perfiles del compose (`seaweedfs`, `rustfs`). Lo que el motor no admita (por ejemplo Object Lock) se omite con `Skip` y su motivo, nunca en verde silencioso.
 4. **Sin proveedores reales**: ningún test ni comando de esta sesión se conecta a AWS, Backblaze B2, Wasabi ni Cloudflare R2 (decisión del usuario). Los perfiles quedan documentados sin probar.
-5. Lee, en este orden:
-   - `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`;
-   - `docs/modules/replication-s3.md` entero, las secciones de `docs/modules/replication.md` (núcleo de E10) a las que enlaza y las secciones de E11 de los demás módulos;
+5. **Lectura del PM (una vez, al planificar la épica).** Lee, en este orden:
+   - `CLAUDE.md`; de `docs/README.md`, solo «Notas sobre ADR aceptados»; de `docs/roadmap.md`, solo lo que afecta a E11: sus filas en «Estado» y en «Dependencias entre épicas», los párrafos de «Estado» que la nombran y las filas de «Qué spike bloquea qué» que la citan;
+   - `docs/modules/replication-s3.md` entero; de `docs/modules/replication.md` (núcleo de E10), las secciones a las que enlaza: §1, §3.4, §6, §7.2, §8.1, §9.3, §9.6, §9.8, §11; y de los demás módulos, estas secciones (las ampliaciones de E11 y las que citan sus issues): `identity.md` §18, §19.5, §19.6; `storage.md` §17; `authorization.md` §15.1; `backup.md` §20; `settings.md` §16; `pwa.md` §19; `mcp.md` §8, §15; `approvals.md` §16; `notifications.md` §8.6, §18;
    - ADR-0002, ADR-0004, ADR-0005, **ADR-0014**, **ADR-0015**, ADR-0017, ADR-0024, ADR-0025, ADR-0035, ADR-0036, ADR-0037, ADR-0038, ADR-0040, ADR-0042, **ADR-0043**, **ADR-0044**, **ADR-0045** y **ADR-0046**;
    - la plantilla `docs/templates/issue.md`;
    - los issues de la fase que vayas a implementar y los de otras épicas de los que dependen.
+
+   Los workers y los revisores no hacen esta lectura: leen solo lo de [«Lectura del worker y del revisor (por issue)»](#lectura-del-worker-y-del-revisor-por-issue).
 6. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
+
+### Lectura del worker y del revisor (por issue)
+
+Los workers y los revisores no repiten la lectura del PM. Cada uno lee solo esto, y por partes:
+- el issue o los issues que le encarga el PM;
+- las secciones de `docs/modules/` que el issue enlaza o cita por §, más las que el PM liste en el encargo: localízalas con `grep -n '^#' docs/modules/<módulo>.md` y léelas con `offset`/`limit`, nunca el fichero entero;
+- solo los ADR de la cabecera `adrs:` del issue;
+- las preguntas que cite el issue, buscadas por id (`grep -n '### Q45' docs/research/05-preguntas-resueltas.md`) y leídas con `offset`/`limit`; si una no está ahí, sigue abierta: pregunta al PM;
+- la sección [«Reglas de la épica»](#reglas-de-la-épica) de este prompt y las líneas del resto del prompt que nombran su issue (`grep -n '<número>' docs/prompts/implementacion-local-e11.md`).
+
+No leen `docs/README.md`, `docs/roadmap.md`, el handoff ni documentos de módulo enteros.
 
 ## Prerrequisitos y orden por fases
 
@@ -88,7 +101,11 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 
 **PRs**: si E1–E10 están completas (con 0448 de E1), las fases A–J van en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E11 y con su lista de issues cerrados.
 
-## Reglas que aplican (de `CLAUDE.md`, ADR-0002, ADR-0025, ADR-0038 y ADR-0043 a ADR-0045)
+## Reglas de la épica
+
+Lectura obligatoria del worker y del revisor: todas las secciones que siguen, hasta el final del prompt, y además los pasos 2 (preguntas de E11), 3 (spike S1) y 4 (sin proveedores reales) de «Antes de escribir código» y la subsección «Qué depende de spikes» de «Prerrequisitos y orden por fases».
+
+### Reglas que aplican (de `CLAUDE.md`, ADR-0002, ADR-0025, ADR-0038 y ADR-0043 a ADR-0045)
 
 - **Arquitectura**:
   - el motor de réplica vive en `Replication.Application` y es el de E10;
@@ -115,7 +132,7 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - **Idioma**: código, identificadores y commits en inglés; documentación y textos en español.
 - Toda decisión que tomes y no esté en la documentación va al PR en «Decisiones tomadas por el agente».
 
-## Límites
+### Límites
 
 - **No edites ningún ADR.** Si discrepas, añade una fila a la tabla de preguntas abiertas del handoff (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición y comprueba después que la tabla es contigua y sin duplicados.
 - No añadas dependencias NuGet, npm, herramientas ni acciones de CI sin preguntarme. E11 solo usa:
@@ -125,7 +142,7 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - No implementes Drive, OneDrive ni Rclone, ni el cifrado del export a disco, ni la rotación de la clave maestra en sitio.
 - No ejecutes nada contra proveedores reales.
 
-## Cómo ejecutar build y tests en local
+### Cómo ejecutar build y tests en local
 
 ```bash
 dotnet restore DeviceCloud.slnx
@@ -142,7 +159,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 
 El motor S3 local se levanta con Testcontainers (imagen del compose). Los tests de Object Lock que el motor no admita se omiten con `Skip` explícito.
 
-## Definición de hecho (por issue y para la épica)
+### Definición de hecho (por issue y para la épica)
 
 - Todos los escenarios Gherkin del issue cubiertos por tests automatizados, incluidos los de error y de permiso denegado. En las pantallas, axe sin infracciones `serious` ni `critical` en tema claro y oscuro.
 - Tests de arquitectura en verde; build sin avisos.
@@ -152,7 +169,7 @@ El motor S3 local se levanta con Testcontainers (imagen del compose). Los tests 
   - 0411 (contrato contra el motor de S1), 0431 (reconstrucción desde la réplica), 0443, 0444 y 0450 (seguridad), 0445 (costes y límites), 0446 (E2E) y 0449 (certificado perdido) en verde.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
-## Preguntas que afectan a E11
+### Preguntas que afectan a E11
 
 | Pregunta | Qué hacer al implementar (si sigue abierta) |
 |---|---|

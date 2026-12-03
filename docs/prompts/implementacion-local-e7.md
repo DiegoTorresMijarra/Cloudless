@@ -13,8 +13,19 @@ Implementar los issues de `issues/07-app-android/` (0221–0258) siguiendo `docs
 ## Antes de escribir código
 
 1. **Comprueba los prerrequisitos en el código, no en la documentación.** Para cada fase de abajo, verifica que existen los tipos, tablas, endpoints y pantallas que nombran sus issues previos (p. ej. los DTOs y el filtro de versión de 0108, `GET /api/backup/device/jobs` de 0110, el endpoint tus y su suite de contrato de 0115–0117, la gracia de las Sesiones `Device` de 0034, `force-relink` de 0135, el `write` sobre el `File` existente de 0145, la subida interactiva de 0147, la validación de rutas de 0148, la base de la PWA de 0152–0153, la pantalla de Jobs de 0169, la versión del agente y el catálogo de 0180–0181, `unlink` de 0182, la API cerrada a las Sesiones `Device` de 0217, la release de 0209 y la página de instalación de 0210). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de otras épicas en esta sesión (una épica por PR).
-2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/app-android.md` entero; `agente-pc.md` §3, §4, §5, §7, §12 y §13 (las reglas de E6 que la app reutiliza y que app-android.md cita); `protocolo-backup.md` entero (es el contrato); las secciones de E7 de `identity.md`, `backup.md` y `pwa.md`, y además `identity.md` §6.4–§6.6; ADR-0002, ADR-0008, ADR-0010, ADR-0012, ADR-0013, ADR-0017, ADR-0018, ADR-0031, ADR-0032, **ADR-0033** y **ADR-0034**; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E6 de los que dependen; las preguntas abiertas de `docs/research/04-handoff-especificador.md` y, por id, las resueltas de `docs/research/05-preguntas-resueltas.md` (Q105–Q107 y las que se abran después); y, si ya existe, `docs/research/07-spike-s3-android.md` (resultado de 0006).
+2. **Lectura del PM (una vez, al planificar la épica).** Lee, en este orden: `CLAUDE.md`; de `docs/README.md`, solo «Notas sobre ADR aceptados»; de `docs/roadmap.md`, solo lo que afecta a E7: sus filas en «Estado» y en «Dependencias entre épicas», los párrafos de «Estado» que la nombran y las filas de «Qué spike bloquea qué» que la citan; `docs/modules/app-android.md` entero; `agente-pc.md` §3, §4, §5, §7, §12 y §13 (las reglas de E6 que la app reutiliza y que app-android.md cita); `protocolo-backup.md` entero (es el contrato); de los demás módulos, estas secciones (las ampliaciones de E7 y las que citan sus issues): `identity.md` §6.4, §6.5, §6.6, §14; `backup.md` §16; `pwa.md` §15; `agente-pc.md` §19; `cliente-dotnet.md` §2, §3, §5; ADR-0002, ADR-0008, ADR-0010, ADR-0012, ADR-0013, ADR-0017, ADR-0018, ADR-0031, ADR-0032, **ADR-0033** y **ADR-0034**; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E6 de los que dependen; las preguntas abiertas de `docs/research/04-handoff-especificador.md` y, por id, las resueltas de `docs/research/05-preguntas-resueltas.md` (Q105–Q107 y las que se abran después); y, si ya existe, `docs/research/07-spike-s3-android.md` (resultado de 0006). Los workers y los revisores no hacen esta lectura: leen solo lo de [«Lectura del worker y del revisor (por issue)»](#lectura-del-worker-y-del-revisor-por-issue). Al encargar un issue que hable con el servidor (protocolo, cliente o API del Dispositivo), añade al encargo las secciones de `protocolo-backup.md` que use.
 3. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
+
+### Lectura del worker y del revisor (por issue)
+
+Los workers y los revisores no repiten la lectura del PM. Cada uno lee solo esto, y por partes:
+- el issue o los issues que le encarga el PM;
+- las secciones de `docs/modules/` que el issue enlaza o cita por §, más las que el PM liste en el encargo: localízalas con `grep -n '^#' docs/modules/<módulo>.md` y léelas con `offset`/`limit`, nunca el fichero entero;
+- solo los ADR de la cabecera `adrs:` del issue;
+- las preguntas que cite el issue, buscadas por id (`grep -n '### Q45' docs/research/05-preguntas-resueltas.md`) y leídas con `offset`/`limit`; si una no está ahí, sigue abierta: pregunta al PM;
+- la sección [«Reglas de la épica»](#reglas-de-la-épica) de este prompt y las líneas del resto del prompt que nombran su issue (`grep -n '<número>' docs/prompts/implementacion-local-e7.md`).
+
+No leen `docs/README.md`, `docs/roadmap.md`, el handoff ni documentos de módulo enteros.
 
 ## Prerrequisitos y orden por fases
 
@@ -53,7 +64,11 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 
 **PRs**: si E1–E6 están completos, las fases A–G van en una rama y un PR; la fase H (0258 y 0257), en otro cuando esté 0006. Si no, un PR por fase, cada uno solo con issues de E7 y con su lista de issues cerrados.
 
-## Reglas que aplican (de `CLAUDE.md`, ADR-0002, ADR-0010, ADR-0033 y ADR-0034)
+## Reglas de la épica
+
+Lectura obligatoria del worker y del revisor: todas las secciones que siguen, hasta el final del prompt, y además la subsección «Qué espera a S3» de «Prerrequisitos y orden por fases».
+
+### Reglas que aplican (de `CLAUDE.md`, ADR-0002, ADR-0010, ADR-0033 y ADR-0034)
 
 - Servidor: monolito modular hexagonal; los adaptadores de entrada solo llaman a casos de uso; CORS solo para `Network:Cors:AppOrigins` y solo en las rutas con `Authorization` o los tickets de contenido (nunca en las de la cookie de autorización).
 - App: `:engine` sin Android ni Capacitor; los adaptadores no importan Capacitor ni `WebView`; el puente nunca devuelve ni acepta tokens; solo atiende al marco principal de `https://localhost` (sin puente heredado, `allowNavigation` vacío, sin `iframe`, marco principal limitado a `https://localhost/`, `CapacitorHttp` y `CapacitorCookies` desactivados y el plugin `WebView` sustituido); lo sensible (`configureServer`, confirmar `link` con la cuenta dueña, `unlink`, instalar) exige confirmación nativa. El inicio de sesión va en `AuthActivity`, en otro proceso y sin puente.
@@ -65,14 +80,14 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - Conventional Commits (`feat:`, `test:`, `fix:`, `docs:`, `chore:`), agrupados por issue o por tema, terminando con las líneas de atribución que tengas configuradas.
 - Toda decisión que tomes y no esté en la documentación va al PR en una sección «Decisiones tomadas por el agente». Si cambia un contrato, actualiza el documento del módulo afectado en el mismo PR.
 
-## Límites
+### Límites
 
 - **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición, nunca con `sed`, y comprueba después que el H1 sigue intacto y que la tabla es contigua y sin duplicados.
 - No cambies el stack ni añadas dependencias Gradle, npm, herramientas ni acciones de CI que no estén en los ADRs, en las preguntas resueltas o en la lista de Q105 (resuelta) sin preguntarme antes. Usa solo las de [app-android.md §2.5](../modules/app-android.md#25-dependencias-q105).
 - Q105, Q106 y Q107 están resueltas (PR #17) tal como estaban aplicadas: impleméntalas así. Las decisiones del usuario de la revisión del PR #16 (U1–U4, 2026-11-10) ya están en los issues: inicio de sesión en un WebView aislado (ADR-0034), `keep` propuesto para «Cámara y galería», ficheros sueltos y `org.json:json` con `kotlinx-coroutines-core` en `:engine`.
 - No implementes nada de E8 en adelante: ni Web Push, ni la consulta periódica de avisos del servidor (E9), ni restauración desde la app, ni autoactualización silenciosa, ni Google Play.
 
-## Cómo ejecutar build y tests en local
+### Cómo ejecutar build y tests en local
 
 Requisitos: .NET SDK 10 (`global.json`), Node 22 y npm, Docker en marcha (Testcontainers y la imagen del servidor), JDK 21, el SDK de Android con `platform-tools`, `build-tools`, `platforms;android-36` y las imágenes del emulador de las API 36 y 29 (con KVM o aceleración del sistema), y un móvil Android 15 o posterior para 0257.
 
@@ -94,7 +109,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 - Las pruebas instrumentadas necesitan el servidor en contenedor alcanzable desde el emulador en `10.0.2.2` con la CA de pruebas de `debug-overrides`.
 - Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`), más los *jobs* `android` y `android-e2e` cuando existan.
 
-## Definición de hecho (por issue y para la épica)
+### Definición de hecho (por issue y para la épica)
 
 - Todos los escenarios Gherkin del issue cubiertos por tests automatizados, incluidos los de error y de permiso denegado, en las capas que pide su tabla «Tests requeridos». En las pantallas, axe sin infracciones `serious` ni `critical` en tema claro y oscuro.
 - Tests de arquitectura en verde (.NET y las reglas de 0224); build sin avisos; `./gradlew check` en verde; APK de depuración y de publicación (sin firmar en los PR) construidos.
@@ -102,7 +117,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 - Al cerrar la épica: las suites de E1–E6 siguen en verde; 0254 (E2E en el emulador), 0255 (fallos) y 0256 (seguridad) en verde; 0257 ejecutado por mí con sus resultados en `docs/research/07-spike-s3-android.md` y las cifras ajustadas.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
-## Preguntas que afectan a E7
+### Preguntas que afectan a E7
 
 Las decisiones del usuario de E7 (2026-11-10) ya están en los issues. Estas preguntas se abrieron al especificar E7, con la propuesta conservadora aplicada de forma provisional:
 

@@ -14,8 +14,19 @@ Implementar los issues de `issues/08-mcp/` (0259–0311; 0300–0302 salen de la
 
 1. **Comprueba los prerrequisitos en el código, no en la documentación.** Para cada fase de abajo, verifica que existen los tipos, tablas, endpoints y pantallas que nombran sus issues previos (p. ej. OpenIddict y el `CurrentPrincipal` de 0022, los Tokens de 0030, los clientes OAuth de 0032, `ITokenScopeValidator` de 0088, la auditoría ampliada de 0089 y su consulta de 0090, la suite de `IAuthorizationService` de 0092, la regla del `404` de 0139, la búsqueda de 0140, los tickets y el detector de tipos de 0141, los conflictos y D5 de 0145, los ajustes de negocio de 0136–0138, los Jobs de 0109–0110 y 0127, y la PWA base de 0152–0155). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de otras épicas en esta sesión (una épica por PR).
 2. **Comprueba S2**: los spikes 0003 y 0004 tienen que estar hechos y su resultado en `docs/research/06-spike-s2-mcp.md` (versión del SDK, registro de clientes sin DCR, soporte real de MRTR, `resource` en los clientes reales, Tasks). Si no lo están, **para**: casi toda E8 depende de ellos (todo salvo 0269, 0270, 0303 y 0311). Si su conclusión contradice lo especificado (por ejemplo, otro mecanismo de registro de clientes, o que el SDK no sirve los metadatos por petición), **para** y abre una pregunta en el handoff; no cambies ADR-0009, ADR-0035 ni ADR-0036 por tu cuenta.
-3. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/mcp.md` y `docs/modules/approvals.md` enteros; las secciones de E8 de los demás módulos y además `identity.md` §6.5–§6.8, `authorization.md` §5 y `storage.md` §12.2–§12.6; ADR-0002, ADR-0007, ADR-0008, ADR-0009, ADR-0017, ADR-0018, ADR-0023, ADR-0024, ADR-0025, ADR-0029, **ADR-0035**, **ADR-0036** y **ADR-0037**; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E0–E5 de los que dependen; las preguntas abiertas de `docs/research/04-handoff-especificador.md` y, por id, las resueltas de `docs/research/05-preguntas-resueltas.md` (Q108–Q118, ya resueltas, y las que se abran después); y `docs/research/06-spike-s2-mcp.md`.
+3. **Lectura del PM (una vez, al planificar la épica).** Lee, en este orden: `CLAUDE.md`; de `docs/README.md`, solo «Notas sobre ADR aceptados»; de `docs/roadmap.md`, solo lo que afecta a E8: sus filas en «Estado» y en «Dependencias entre épicas», los párrafos de «Estado» que la nombran y las filas de «Qué spike bloquea qué» que la citan; `docs/modules/mcp.md` y `docs/modules/approvals.md` enteros; de los demás módulos, estas secciones (las ampliaciones de E8 y las que citan sus issues): `identity.md` §6.1, §6.5, §6.6, §6.7, §6.8, §15; `storage.md` §6.9, §12.2, §12.3, §12.4, §12.5, §12.6, §14; `authorization.md` §5, §16; `backup.md` §5.1, §17; `settings.md` §2, §13; `pwa.md` §16; ADR-0002, ADR-0007, ADR-0008, ADR-0009, ADR-0017, ADR-0018, ADR-0023, ADR-0024, ADR-0025, ADR-0029, **ADR-0035**, **ADR-0036** y **ADR-0037**; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E0–E5 de los que dependen; las preguntas abiertas de `docs/research/04-handoff-especificador.md` y, por id, las resueltas de `docs/research/05-preguntas-resueltas.md` (Q108–Q118, ya resueltas, y las que se abran después); y `docs/research/06-spike-s2-mcp.md`. Los workers y los revisores no hacen esta lectura: leen solo lo de [«Lectura del worker y del revisor (por issue)»](#lectura-del-worker-y-del-revisor-por-issue).
 4. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
+
+### Lectura del worker y del revisor (por issue)
+
+Los workers y los revisores no repiten la lectura del PM. Cada uno lee solo esto, y por partes:
+- el issue o los issues que le encarga el PM;
+- las secciones de `docs/modules/` que el issue enlaza o cita por §, más las que el PM liste en el encargo: localízalas con `grep -n '^#' docs/modules/<módulo>.md` y léelas con `offset`/`limit`, nunca el fichero entero;
+- solo los ADR de la cabecera `adrs:` del issue;
+- las preguntas que cite el issue, buscadas por id (`grep -n '### Q45' docs/research/05-preguntas-resueltas.md`) y leídas con `offset`/`limit`; si una no está ahí, sigue abierta: pregunta al PM;
+- la sección [«Reglas de la épica»](#reglas-de-la-épica) de este prompt y las líneas del resto del prompt que nombran su issue (`grep -n '<número>' docs/prompts/implementacion-local-e8.md`).
+
+No leen `docs/README.md`, `docs/roadmap.md`, el handoff ni documentos de módulo enteros.
 
 ## Prerrequisitos y orden por fases
 
@@ -54,7 +65,11 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 
 **PRs**: si E1–E5 y S2 están completos, las fases A–I van en una rama y un PR; 0299, en otro cuando lo haya ejecutado yo. Si no, un PR por fase, cada uno solo con issues de E8 y con su lista de issues cerrados.
 
-## Reglas que aplican (de `CLAUDE.md`, ADR-0002, ADR-0009, ADR-0024, ADR-0025, ADR-0035, ADR-0036 y ADR-0037)
+## Reglas de la épica
+
+Lectura obligatoria del worker y del revisor: todas las secciones que siguen, hasta el final del prompt, y además el paso 2 de «Antes de escribir código» (S2) y la subsección «Qué depende de S2» de «Prerrequisitos y orden por fases».
+
+### Reglas que aplican (de `CLAUDE.md`, ADR-0002, ADR-0009, ADR-0024, ADR-0025, ADR-0035, ADR-0036 y ADR-0037)
 
 - Monolito modular hexagonal: el adaptador MCP solo llama a casos de uso; ninguna tool usa `DbContext`, repositorios ni `IBlobStore`; ningún módulo referencia el SDK de MCP.
 - `/mcp` solo acepta Tokens `dc_ai_` y access tokens de Sesiones `OAuthClient` con la audiencia del recurso MCP; nunca tokens de la PWA ni de Dispositivos, ni reenvía tokens a otros servicios.
@@ -65,14 +80,14 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - Conventional Commits (`feat:`, `test:`, `fix:`, `docs:`, `chore:`), agrupados por issue o por tema, terminando con las líneas de atribución que tengas configuradas.
 - Toda decisión que tomes y no esté en la documentación va al PR en una sección «Decisiones tomadas por el agente». Si cambia un contrato, actualiza el documento del módulo afectado en el mismo PR.
 
-## Límites
+### Límites
 
 - **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición, nunca con `sed`, y comprueba después que el H1 sigue intacto y que la tabla es contigua y sin duplicados.
 - No cambies el stack ni añadas dependencias NuGet, npm, herramientas ni acciones de CI que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Las de E8: `ModelContextProtocol.AspNetCore` (ADR-0009, versión de S2), el paquete de la extensión Tasks del mismo SDK si S2 lo confirma (0307), y `MetadataExtractor` (Q108, con su dependencia `XmpCore`) solo en `Storage.Infrastructure`.
 - Q108–Q118 están resueltas (PR #19); impleméntalas como dicen los issues (tabla de abajo).
 - No implementes nada de E9 en adelante: ni Web Push ni webhooks de las aprobaciones, ni la tool `configure_replication` (E10/E11).
 
-## Cómo ejecutar build y tests en local
+### Cómo ejecutar build y tests en local
 
 Requisitos: .NET SDK 10 (`global.json`), Node 22 y npm, y Docker en marcha (Testcontainers y la imagen del servidor). Para 0299, dos clientes MCP reales instalados.
 
@@ -90,7 +105,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 
 - Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`).
 
-## Definición de hecho (por issue y para la épica)
+### Definición de hecho (por issue y para la épica)
 
 - Todos los escenarios Gherkin del issue cubiertos por tests automatizados, incluidos los de error y de permiso denegado, en las capas que pide su tabla «Tests requeridos». En las pantallas, axe sin infracciones `serious` ni `critical` en tema claro y oscuro.
 - Tests de arquitectura en verde; build sin avisos.
@@ -98,7 +113,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 - Al cerrar la épica: las suites de E1–E5 siguen en verde; 0295 (contrato MCP), 0296 (seguridad) y 0297 (E2E) en verde; 0299 ejecutado por mí con sus resultados en `docs/research/06-spike-s2-mcp.md`.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
-## Preguntas que afectan a E8
+### Preguntas que afectan a E8
 
 Las decisiones del usuario de E8 (2026-11-11) ya están en los issues. Estas preguntas se abrieron al especificar E8 y el usuario las resolvió el 2026-11-11 (PR #19):
 

@@ -27,7 +27,7 @@ Lleva un **registro de workers** en tu contexto, con una fila por worker: id, ti
 Reglas de reutilización, en los dos modos. Las cifras son propuesta local; ajústalas aquí si hace falta.
 - **Afinidad**: una tarea nueva va al worker **libre** que trabajó por última vez en ese mismo módulo, si lleva **menos de 80 000 tokens**. Si no hay ninguno, se crea uno nuevo. Nunca hay más de **3 workers activos** a la vez (en lineal, 1).
 - **Sincronizar**: al reutilizar un worker, el mensaje empieza con «Sincroniza: `git merge --no-edit epica-NN-impl` (SHA …) antes de empezar».
-- **Correcciones al autor**: las correcciones van siempre al worker que escribió el código, aunque pase de 80 000, hasta un **tope duro de 180 000**. Por encima, se retira con traspaso y la corrección va a uno nuevo del mismo tipo, con el diff y los hallazgos concretos en el encargo.
+- **Correcciones al autor**: las correcciones van siempre al worker que escribió el código, aunque pase de 80 000, hasta un **tope duro de 120 000** (el `autoCompactWindow` de los workers). Por encima, se retira con traspaso y la corrección va a uno nuevo del mismo tipo, con el diff y los hallazgos concretos en el encargo.
 - **Traspaso**: al retirar un worker, pídele por `SendMessage` su «resumen de traspaso» y pégalo al principio del encargo del siguiente worker de ese módulo.
 - **Ficheros**: en modo paralelo, nunca le des a un worker una tarea que toque ficheros que tiene en curso otro worker activo.
 - Los workers compactan solos su contexto (`autoCompactWindow` en su definición). No existe un `/compact` que puedas lanzar sobre ellos: el control que tienes es el tope de tokens y el traspaso.

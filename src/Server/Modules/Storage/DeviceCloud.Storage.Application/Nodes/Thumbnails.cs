@@ -324,7 +324,10 @@ public sealed class NodeThumbnails(
             if (task is null)
             {
                 // The event of the new Version was lost (there is no outbox, Q36): queue it now, it is idempotent.
-                await thumbnails.EnqueueAsync(version.BlobHash, time.GetUtcNow(), ct);
+                var queued = await thumbnails.EnqueueAsync(version.BlobHash, time.GetUtcNow(), ct);
+                // Not queued and still no task: the Blob is not Present (it is being deleted or is not confirmed), so there will be no thumbnail: do not say "pending" forever.
+                if (!queued && await thumbnails.GetTaskAsync(version.BlobHash, ct) is null)
+                    throw Unavailable("unavailable");
                 throw Unavailable("pending");
             }
             throw Unavailable(task.Status switch

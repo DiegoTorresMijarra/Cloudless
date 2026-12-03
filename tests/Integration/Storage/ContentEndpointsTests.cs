@@ -685,4 +685,59 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
         Assert.Equal(HttpStatusCode.OK, currentById.StatusCode);
         Assert.Equal(HttpStatusCode.OK, olderWithHistory.StatusCode);
     }
+
+    /// <summary>
+    /// The real iPhone photos of issue 0066 (the development environment cannot encode HEIC, so there is no sample to commit). It does nothing unless
+    /// <c>HEIC_SAMPLES_DIR</c> names a directory with .heic or .heif files; see docs/modules/storage.md 18.1.
+    /// </summary>
+    [HeicSamplesFact]
+    public async Task Real_HEIC_photos_get_both_thumbnails_through_the_real_Host_and_are_written_for_a_visual_check()
+    {
+        var samples = Environment.GetEnvironmentVariable("HEIC_SAMPLES_DIR")!;
+        var output = Environment.GetEnvironmentVariable("HEIC_OUT_DIR") is { Length: > 0 } o ? o : Path.Combine(samples, "out");
+        Directory.CreateDirectory(output);
+        var files = Directory.EnumerateFiles(samples).Where(f => f.EndsWith(".heic", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".heif", StringComparison.OrdinalIgnoreCase)).Order().ToList();
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var problems = new List<string>();
+
+        foreach (var file in files)
+        {
+            var content = await File.ReadAllBytesAsync(file);
+            var name = Path.GetFileName(file);
+            var node = await CommitAsync(host, lucia, name, content, T09);
+            await DrainThumbnailsAsync(host);
+            await using var scope = host.Factory.Services.CreateAsyncScope();
+            var task = await scope.ServiceProvider.GetRequiredService<IThumbnailRepository>().GetTaskAsync(new BlobHash(Convert.ToHexStringLower(SHA256.HashData(content))), default);
+            foreach (var size in new[] { "m", "s" })
+            {
+                var response = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size={size}");
+                if (response.StatusCode != HttpStatusCode.OK)
+                {
+                    problems.Add($"{name} size={size}: HTTP {(int)response.StatusCode}; task status={task?.Status}, attempts={task?.Attempts}, lastError={task?.LastError}");
+                    continue;
+                }
+                var webp = await response.Content.ReadAsByteArrayAsync();
+                await File.WriteAllBytesAsync(Path.Combine(output, $"{Path.GetFileNameWithoutExtension(name)}.{size}.webp"), webp);
+                using var decoded = SkiaSharp.SKBitmap.Decode(webp);
+                var expected = size == "m" ? 1024 : 256;
+                // A photo smaller than the side is not enlarged, so the side is a ceiling; a camera photo reaches it.
+                if (decoded is null || Math.Max(decoded.Width, decoded.Height) is var longest && (longest > expected || longest < expected / 2))
+                    problems.Add($"{name} size={size}: expected the longest side to be about {expected}, got {decoded?.Width}x{decoded?.Height}");
+            }
+        }
+
+        Assert.True(problems.Count == 0, "Problems with the HEIC photos:\n" + string.Join("\n", problems));
+    }
+}
+
+/// <summary>xunit 2 has no dynamic skip: skipped, with the reason, unless <c>HEIC_SAMPLES_DIR</c> names a directory with real HEIC photos.</summary>
+public sealed class HeicSamplesFactAttribute : FactAttribute
+{
+    public HeicSamplesFactAttribute()
+    {
+        var dir = Environment.GetEnvironmentVariable("HEIC_SAMPLES_DIR");
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+            Skip = "Set HEIC_SAMPLES_DIR to a directory with .heic photos to try the real decoder (docs/modules/storage.md 18.1).";
+    }
 }

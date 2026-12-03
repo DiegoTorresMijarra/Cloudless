@@ -396,7 +396,12 @@ public sealed class ThumbnailIntegrationTests(StorageDatabaseFixture fixture) : 
         var u = await UploadAsync(env, Jpeg(1200, 800));
         await env.RunAsync();
         var webps = (await env.ThumbnailsAsync(u.Hash)).Select(r => r.Thumb).ToList();
-        await env.ExecAsync($"DELETE FROM storage.file_versions WHERE \"BlobHash\" = '{u.Hash}'");
+        // The real path of a deletion: the File goes to the trash, its retention expires and PurgeTrash drops its Versions (and their references).
+        await u.Tree.TrashWithUseCaseAsync(u.File);
+        await env.ExecAsync($"UPDATE storage.nodes SET \"TrashedAt\" = TIMESTAMPTZ '2025-01-01 00:00:00+00' WHERE \"Id\" = '{u.File.Id.Value}'");
+        await using (var scope = env.Db.Scope())
+            Assert.Empty((await scope.ServiceProvider.GetRequiredService<PurgeTrash>().ExecuteExpiredAsync(CancellationToken.None)).Errors ?? []);
+        Assert.Equal(0, await env.CountAsync("file_versions"));
 
         await env.CollectAsync();
         Assert.Equal(2, await env.CountAsync("thumbnails")); // still inside the grace period
@@ -580,5 +585,19 @@ public sealed class ThumbnailIntegrationTests(StorageDatabaseFixture fixture) : 
         Assert.Same(claim, finished);
         Assert.Equal(b.Hash, (await claim)!.Source.Value);
         await transaction.RollbackAsync();
+    }
+
+    [Fact]
+    public async Task A_read_of_a_Version_whose_Blob_is_not_Present_answers_unavailable_not_pending_forever()
+    {
+        await using var env = await CreateAsync();
+        var u = await UploadAsync(env, Jpeg(800, 600));
+        await env.ExecAsync("DELETE FROM storage.thumbnail_tasks");
+        await env.ExecAsync($"UPDATE storage.blobs SET \"State\" = 'Deleting', \"DeletingSince\" = now() WHERE \"Hash\" = '{u.Hash}'");
+
+        var error = await ReadFailsAsync(env, u);
+
+        Assert.Equal("unavailable", error.Extensions!["status"]);
+        Assert.Null(await env.TaskAsync(u.Hash));
     }
 }

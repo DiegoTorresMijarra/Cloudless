@@ -18,7 +18,11 @@ internal sealed class GcFakeBlobIndex : IBlobIndex
     public Dictionary<BlobHash, DateTimeOffset> Strays { get; } = [];
     public Action<BlobHash>? BeforeBeginDelete { get; set; }
 
-    private long Count(BlobHash h) => Refs.GetValueOrDefault(h);
+    /// <summary>Issue 0066: the rows of <c>thumbnails</c> (origin, WebP) and the task queue. A WebP of a row is a reference, like a Version.</summary>
+    public List<(BlobHash Origin, BlobHash Webp)> Thumbs { get; } = [];
+    public Dictionary<BlobHash, DeviceCloud.Storage.Application.Ports.ThumbnailTask> Tasks { get; } = [];
+
+    private long Count(BlobHash h) => Refs.GetValueOrDefault(h) + Thumbs.Count(t => t.Webp == h);
 
     public Task<BlobRecord?> GetAsync(BlobHash hash, CancellationToken ct) => Task.FromResult(Rows.GetValueOrDefault(hash));
     public Task<long> CountReferencesAsync(BlobHash hash, CancellationToken ct) => Task.FromResult(Count(hash));
@@ -47,8 +51,14 @@ internal sealed class GcFakeBlobIndex : IBlobIndex
     }
 
     public Task<BlobRecord?> LockAsync(BlobHash hash, CancellationToken ct) => Task.FromResult(Rows.GetValueOrDefault(hash));
-    public Task<IReadOnlyList<BlobRecord>> LockManyAsync(IReadOnlyCollection<BlobHash> hashes, CancellationToken ct) => throw new NotSupportedException();
-    public Task AddReferenceAsync(BlobHash hash, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<BlobRecord>> LockManyAsync(IReadOnlyCollection<BlobHash> hashes, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<BlobRecord>>(hashes.Distinct().Where(Rows.ContainsKey).OrderBy(h => h.Value, StringComparer.Ordinal).Select(h => Rows[h]).ToList());
+    public Task AddReferenceAsync(BlobHash hash, CancellationToken ct)
+    {
+        Rows[hash] = Rows[hash] with { RefCount = Rows[hash].RefCount + 1 };
+        return Task.CompletedTask;
+    }
+
     public Task RemoveReferenceAsync(BlobHash hash, CancellationToken ct) => throw new NotSupportedException();
 
     public async Task<MarkBatch> MarkAsync(BlobHash? after, int batchSize, DateTimeOffset now, CancellationToken ct, BlobHeldCheck? isHeld = null)
@@ -89,13 +99,21 @@ internal sealed class GcFakeBlobIndex : IBlobIndex
             return false;
         }
         Rows[hash] = row with { State = BlobState.Deleting, DeletingSince = now };
+        Thumbs.RemoveAll(t => t.Origin == hash);
+        Tasks.Remove(hash);
         return true;
     }
 
     public Task CompleteDeleteAsync(BlobHash hash, CancellationToken ct)
     {
         if (Rows.TryGetValue(hash, out var row) && row.State == BlobState.Deleting)
+        {
+            // The foreign keys of the real tables (thumbnails.BlobHash is Restrict): a row that still points here would stall the collector for good.
+            if (Thumbs.Any(t => t.Origin == hash))
+                throw new InvalidOperationException($"A thumbnail row still points to the Blob {hash.Value} that is being deleted.");
+            Tasks.Remove(hash);
             Rows.Remove(hash);
+        }
         return Task.CompletedTask;
     }
 
@@ -148,7 +166,8 @@ internal sealed class GcFakeBlobStore : IBlobStore
 
     public Task<bool> ExistsAsync(BlobHash hash, CancellationToken ct) => Task.FromResult(Objects.Contains(hash));
     public Task PutAsync(BlobHash hash, Stream content, long size, CancellationToken ct) => throw new NotSupportedException();
-    public Task<Stream> OpenReadAsync(BlobHash hash, ByteRange? range, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Stream> OpenReadAsync(BlobHash hash, ByteRange? range, CancellationToken ct) =>
+        Objects.Contains(hash) ? Task.FromResult<Stream>(new MemoryStream(new byte[64])) : throw new BlobNotFoundException(hash);
 
     public Task DeleteAsync(BlobHash hash, CancellationToken ct)
     {

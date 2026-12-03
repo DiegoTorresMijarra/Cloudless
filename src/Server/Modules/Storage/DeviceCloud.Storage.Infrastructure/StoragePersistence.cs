@@ -78,6 +78,7 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.MaintenanceAdministration>();
         services.AddScoped<IThumbnailRepository, ThumbnailRepository>();
         services.TryAddSingleton<IThumbnailGenerator, DeviceCloud.Storage.Infrastructure.Imaging.ImageThumbnailGenerator>();
+        services.AddSingleton<DeviceCloud.Storage.Application.Nodes.AbandonedDecodes>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ProcessThumbnails>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeThumbnails>();
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageEventHandler<DeviceCloud.Storage.Contracts.FileVersionCreated>, DeviceCloud.Storage.Application.Nodes.FileVersionCreatedThumbnailHandler>();

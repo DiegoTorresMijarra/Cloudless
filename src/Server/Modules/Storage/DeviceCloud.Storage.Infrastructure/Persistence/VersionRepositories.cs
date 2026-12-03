@@ -465,6 +465,8 @@ internal sealed class BlobIndex(StorageDbContext db, IStorageLockHook hook) : IB
     public async Task CompleteDeleteAsync(BlobHash hash, CancellationToken ct)
     {
         var key = hash.Value;
+        // A registration that slipped past the sweep would keep the row through its foreign key and stall the collector for good: its thumbnails go too.
+        await db.Database.ExecuteSqlAsync($"DELETE FROM storage.thumbnails WHERE \"BlobHash\" IN (SELECT \"Hash\" FROM storage.blobs WHERE \"Hash\" = {key}::char(64) AND \"State\" = 'Deleting')", ct);
         // A task queued after the sweep began (the insert waited for the lock) would keep the row through its foreign key: remove it first, only if the row is Deleting.
         await db.Database.ExecuteSqlAsync($"DELETE FROM storage.thumbnail_tasks WHERE \"BlobHash\" IN (SELECT \"Hash\" FROM storage.blobs WHERE \"Hash\" = {key}::char(64) AND \"State\" = 'Deleting')", ct);
         // Only a Deleting row goes: a stale caller can never remove a row that was reserved again.

@@ -70,7 +70,11 @@ public interface IThumbnailRepository
     Task<bool> CompleteAsync(BlobHash source, DateTimeOffset lease, IReadOnlyList<Thumbnail> thumbnails, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>Ends the attempt without thumbnails: <c>Pending</c> (retry at <paramref name="nextAttemptAt"/>), <c>Failed</c> or <c>Unsupported</c>. False if the lease was lost.</summary>
-    Task<bool> ReleaseAsync(BlobHash source, DateTimeOffset lease, ThumbnailStatus status, DateTimeOffset? nextAttemptAt, string? error, DateTimeOffset now, CancellationToken ct);
+    /// <param name="refundAttempt">The attempt does not count (the process is shutting down): <c>Attempts - 1</c>.</param>
+    Task<bool> ReleaseAsync(BlobHash source, DateTimeOffset lease, ThumbnailStatus status, DateTimeOffset? nextAttemptAt, string? error, DateTimeOffset now, CancellationToken ct, bool refundAttempt = false);
+
+    /// <summary>Removes the task of the holder of the lease: its source is gone or is going (not <c>Present</c>), so there is nothing to do. False if the lease was lost.</summary>
+    Task<bool> DiscardAsync(BlobHash source, DateTimeOffset lease, CancellationToken ct);
 
     Task<ThumbnailTask?> GetTaskAsync(BlobHash source, CancellationToken ct);
 

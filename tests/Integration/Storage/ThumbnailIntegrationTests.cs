@@ -445,30 +445,52 @@ public sealed class ThumbnailIntegrationTests(StorageDatabaseFixture fixture) : 
         Assert.Equal(2, await env.CountAsync("thumbnails"));
     }
 
-    // Escenario: el origen se borra mientras se genera
+    // Escenario: el origen se borra mientras se genera (barrido real del GC)
     [Fact]
-    public async Task When_the_origin_is_deleted_while_generating_no_Thumbnail_row_is_written_and_the_WebPs_are_left_for_the_GC()
+    public async Task When_the_real_sweep_collects_the_origin_while_generating_no_Thumbnail_row_is_written_and_the_WebPs_are_left_for_the_GC()
     {
         await using var env = await CreateAsync();
         var u = await UploadAsync(env, Jpeg(1200, 800));
+        await env.ExecAsync($"DELETE FROM storage.file_versions WHERE \"BlobHash\" = '{u.Hash}'");
+        await env.CollectAsync(); // marks the origin orphan
+        env.Clock.Now = Start.AddDays(8);
         env.Generator.WhileGenerating = async () =>
         {
-            // What the sweep of the garbage collector does to the origin in the middle of the generation.
-            await env.ExecAsync($"DELETE FROM storage.file_versions WHERE \"BlobHash\" = '{u.Hash}'");
-            await env.ExecAsync($"DELETE FROM storage.thumbnail_tasks WHERE \"BlobHash\" = '{u.Hash}'");
-            await env.ExecAsync($"UPDATE storage.blobs SET \"State\" = 'Deleting', \"DeletingSince\" = now() WHERE \"Hash\" = '{u.Hash}'");
+            // The whole sweep (recount, Deleting, engine, row) runs in the middle of the generation; the task is the real one, nobody deletes it by hand.
+            env.Generator.WhileGenerating = null;
+            Assert.Equal(1, (await env.CollectAsync()).BlobsDeleted);
         };
 
         Assert.Equal(ThumbnailRunOutcome.Discarded, await env.RunAsync());
 
+        Assert.Equal("none", await env.StateAsync(u.Hash));
         Assert.Equal(0, await env.CountAsync("thumbnails"));
         Assert.Equal(0, await env.CountAsync("thumbnail_tasks"));
         // The two WebPs were stored before the registration: Present without references, so the next mark collects them.
-        Assert.Equal(2, await env.Db.ScalarAsync<int>($"SELECT count(*)::int FROM storage.blobs WHERE \"State\" = 'Present' AND \"RefCount\" = 0 AND \"Hash\" <> '{u.Hash}'"));
+        Assert.Equal(2, await env.Db.ScalarAsync<int>("SELECT count(*)::int FROM storage.blobs WHERE \"State\" = 'Present' AND \"RefCount\" = 0"));
         await env.CollectAsync();
-        env.Clock.Now = Start.AddDays(8);
+        env.Clock.Now = Start.AddDays(16);
         await env.CollectAsync();
-        Assert.Equal(0, await env.Db.ScalarAsync<int>($"SELECT count(*)::int FROM storage.blobs WHERE \"Hash\" <> '{u.Hash}'"));
+        Assert.Equal(0, await env.CountAsync("blobs"));
+    }
+
+    // Defensa: una fila de thumbnails que apunta a un origen Deleting no atasca el borrado
+    [Fact]
+    public async Task Completing_the_deletion_of_an_origin_also_removes_the_thumbnail_rows_that_point_to_it()
+    {
+        await using var env = await CreateAsync();
+        var u = await UploadAsync(env, Jpeg(1200, 800));
+        await env.RunAsync();
+        await env.ExecAsync($"DELETE FROM storage.file_versions WHERE \"BlobHash\" = '{u.Hash}'");
+        // A registration that slipped past the sweep: the origin is Deleting and a thumbnail row still points to it.
+        await env.ExecAsync($"UPDATE storage.blobs SET \"State\" = 'Deleting', \"DeletingSince\" = now() WHERE \"Hash\" = '{u.Hash}'");
+        Assert.Equal(2, await env.CountAsync("thumbnails"));
+
+        await using (var scope = env.Db.Scope())
+            await scope.ServiceProvider.GetRequiredService<IBlobIndex>().CompleteDeleteAsync(new BlobHash(u.Hash), CancellationToken.None);
+
+        Assert.Equal("none", await env.StateAsync(u.Hash));
+        Assert.Equal(0, await env.CountAsync("thumbnails"));
     }
 
     // Escenario (N7): el fallo del que lee la imagen con la transaccion abierta

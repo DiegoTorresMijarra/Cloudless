@@ -19,6 +19,35 @@ public sealed class FileVersionCreatedThumbnailHandler(IThumbnailRepository thum
     }
 }
 
+/// <summary>
+/// The decodes that outlived their timeout (issue 0066). A decoder cannot be interrupted, so the worker walks away from it; the temporary file it reads must
+/// stay until it ends, and nobody claims another task meanwhile (a second image in memory next to the first one is what the limit wants to avoid). Singleton.
+/// </summary>
+public sealed class AbandonedDecodes
+{
+    private int _count;
+
+    /// <summary>How many abandoned decodes are still running.</summary>
+    public int Count => Volatile.Read(ref _count);
+
+    /// <summary>Keeps <paramref name="resource"/> alive until <paramref name="decode"/> ends, and counts it meanwhile.</summary>
+    public void Track(Task decode, IAsyncDisposable resource)
+    {
+        Interlocked.Increment(ref _count);
+        _ = decode.ContinueWith(async _ =>
+        {
+            try
+            {
+                await resource.DisposeAsync();
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _count);
+            }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).Unwrap();
+    }
+}
+
 /// <summary>What one pass of <see cref="ProcessThumbnails"/> did.</summary>
 public enum ThumbnailRunOutcome { Idle, Ready, Unsupported, Failed, Retry, Discarded }
 
@@ -35,7 +64,8 @@ public sealed class ProcessThumbnails(
     IThumbnailGenerator generator,
     IStorageUnitOfWork unitOfWork,
     IStorageSettings settings,
-    TimeProvider time)
+    TimeProvider time,
+    AbandonedDecodes abandoned)
 {
     /// <summary>Margin added to the timeout so that a lease never expires while the work is still allowed to run.</summary>
     private static readonly TimeSpan LeaseMargin = TimeSpan.FromSeconds(60);
@@ -51,6 +81,9 @@ public sealed class ProcessThumbnails(
     /// <summary>Takes one due task and works on it. <see cref="ThumbnailRunOutcome.Idle"/> when there is nothing to do.</summary>
     public async Task<ThumbnailRunOutcome> RunOnceAsync(CancellationToken ct)
     {
+        // An abandoned decode (a timeout) is still using memory: no new image until it ends.
+        if (abandoned.Count > 0)
+            return ThumbnailRunOutcome.Idle;
         var s = settings.Current.Thumbnails;
         var lease = TimeSpan.FromSeconds(s.TimeoutSeconds) + LeaseMargin;
         var task = await thumbnails.ClaimNextAsync(time.GetUtcNow(), lease, ct);
@@ -68,7 +101,13 @@ public sealed class ProcessThumbnails(
             timeout.CancelAfter(TimeSpan.FromSeconds(s.TimeoutSeconds));
             return await WorkAsync(task, token, s, timeout.Token, ct);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The process is stopping: the attempt was not the image's fault. The task goes back without spending it, so the next process starts clean.
+            await ReleaseOnShutdownAsync(task, token);
+            throw;
+        }
+        catch (OperationCanceledException)
         {
             return await FailAttemptAsync(task, token, "timeout", permanent: false, s, ct);
         }
@@ -78,11 +117,28 @@ public sealed class ProcessThumbnails(
         }
     }
 
+    private async Task ReleaseOnShutdownAsync(ThumbnailTask task, DateTimeOffset token)
+    {
+        try
+        {
+            using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await thumbnails.ReleaseAsync(task.Source, token, ThumbnailStatus.Pending, null, null, time.GetUtcNow(), grace.Token, refundAttempt: true);
+        }
+        catch (Exception)
+        {
+            // Best effort: if it fails the lease expires and the task is taken again.
+        }
+    }
+
     private async Task<ThumbnailRunOutcome> WorkAsync(ThumbnailTask task, DateTimeOffset token, ThumbnailSettings s, CancellationToken work, CancellationToken stop)
     {
         var record = await blobs.GetAsync(task.Source, work);
         if (record is null || record.State != BlobState.Present)
-            return await FinishAsync(task, token, ThumbnailStatus.Failed, null, "source_not_present", stop);
+        {
+            // The source is gone or going: nothing to do and nothing to report. (The sweep removes the task too; this covers the one that was already claimed.)
+            await thumbnails.DiscardAsync(task.Source, token, stop);
+            return ThumbnailRunOutcome.Discarded;
+        }
         if (record.Size > s.MaxSourceBytes)
             return await FinishAsync(task, token, ThumbnailStatus.Failed, null, "source_too_large", stop);
 
@@ -100,12 +156,19 @@ public sealed class ProcessThumbnails(
             }
 
             // The decoders need a seekable input, and the object may live in S3: copy it to a temporary file, bounded by the limit.
-            await using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose))
+            // The file is not disposed here: if the decode outlives the timeout it keeps reading it (see AbandonedDecodes).
+            FileStream? file = new(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+            Task<ThumbnailResult>? decode = null;
+            try
             {
                 await using (var source = await OpenAsync(task.Source, work))
                     await CopyBoundedAsync(source, file, s.MaxSourceBytes, work);
                 file.Position = 0;
-                var result = await generator.GenerateAsync(file, format.Value, ThumbnailSpec.Default(s.MaxSourcePixels), work);
+                decode = generator.GenerateAsync(file, format.Value, ThumbnailSpec.Default(s.MaxSourcePixels), work);
+                // The generator may not be interruptible (a native decoder): stop waiting for it when the token of the timeout fires.
+                var result = await decode.WaitAsync(work);
+                await file.DisposeAsync();
+                file = null;
                 switch (result)
                 {
                     case ThumbnailResult.Ok ok:
@@ -118,15 +181,22 @@ public sealed class ProcessThumbnails(
                         throw new InvalidOperationException("Unknown thumbnail result.");
                 }
             }
+            catch (OperationCanceledException) when (decode is { IsCompleted: false } && file is not null)
+            {
+                // The decode is still running: it keeps the file and the memory until it ends; meanwhile nobody claims another task.
+                abandoned.Track(decode, file);
+                file = null;
+                throw;
+            }
+            finally
+            {
+                if (file is not null)
+                    await file.DisposeAsync();
+            }
         }
         catch (BlobNotFoundException)
         {
             return await FailAttemptAsync(task, token, "source_missing_in_engine", permanent: false, s, stop);
-        }
-        finally
-        {
-            if (File.Exists(temp))
-                File.Delete(temp);
         }
     }
 

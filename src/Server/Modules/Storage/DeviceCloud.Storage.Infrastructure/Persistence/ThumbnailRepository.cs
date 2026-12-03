@@ -73,19 +73,30 @@ internal sealed class ThumbnailRepository(StorageDbContext db) : IThumbnailRepos
         return true;
     }
 
-    public async Task<bool> ReleaseAsync(BlobHash source, DateTimeOffset lease, ThumbnailStatus status, DateTimeOffset? nextAttemptAt, string? error, DateTimeOffset now, CancellationToken ct)
+    public async Task<bool> ReleaseAsync(BlobHash source, DateTimeOffset lease, ThumbnailStatus status, DateTimeOffset? nextAttemptAt, string? error, DateTimeOffset now, CancellationToken ct, bool refundAttempt = false)
     {
         var key = source.Value;
         var when = now.ToUniversalTime();
         var token = lease.ToUniversalTime();
+        var refund = refundAttempt ? 1 : 0;
         var state = status.ToString();
         var next = nextAttemptAt?.ToUniversalTime();
         var message = error is { Length: > MaxErrorLength } ? error[..MaxErrorLength] : error;
         var released = await db.Database.ExecuteSqlAsync($"""
-            UPDATE storage.thumbnail_tasks SET "Status" = {state}, "NextAttemptAt" = {next}, "LeasedUntil" = NULL, "LastError" = {message}, "UpdatedAt" = {when}
+            UPDATE storage.thumbnail_tasks SET "Status" = {state}, "NextAttemptAt" = {next}, "LeasedUntil" = NULL, "LastError" = {message}, "UpdatedAt" = {when}, "Attempts" = "Attempts" - {refund}
             WHERE "BlobHash" = {key}::char(64) AND "Status" = 'Processing' AND "LeasedUntil" = {token}
             """, ct);
         return released == 1;
+    }
+
+    public async Task<bool> DiscardAsync(BlobHash source, DateTimeOffset lease, CancellationToken ct)
+    {
+        var key = source.Value;
+        var token = lease.ToUniversalTime();
+        var removed = await db.Database.ExecuteSqlAsync($"""
+            DELETE FROM storage.thumbnail_tasks WHERE "BlobHash" = {key}::char(64) AND "Status" = 'Processing' AND "LeasedUntil" = {token}
+            """, ct);
+        return removed == 1;
     }
 
     public async Task<ThumbnailTask?> GetTaskAsync(BlobHash source, CancellationToken ct)

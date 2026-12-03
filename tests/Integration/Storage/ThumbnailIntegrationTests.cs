@@ -557,4 +557,28 @@ public sealed class ThumbnailIntegrationTests(StorageDatabaseFixture fixture) : 
         Assert.Equal(1, await env.CountAsync("thumbnail_tasks"));
         Assert.Equal("Present", await env.StateAsync(u.Hash));
     }
+
+    [Fact]
+    public async Task A_claim_skips_the_task_another_transaction_holds_instead_of_waiting_for_it()
+    {
+        await using var env = await CreateAsync();
+        var a = await UploadAsync(env, Jpeg(300, 200));
+        var b = await UploadAsync(env, Jpeg(301, 200), a.Tree, "b.jpg");
+        await env.ExecAsync($"UPDATE storage.thumbnail_tasks SET \"CreatedAt\" = \"CreatedAt\" - interval '1 hour' WHERE \"BlobHash\" = '{a.Hash}'");
+
+        // Another worker has the first task locked and is not done.
+        await using var holder = new Npgsql.NpgsqlConnection(env.Db.ConnectionString);
+        await holder.OpenAsync();
+        await using var transaction = await holder.BeginTransactionAsync();
+        await using (var lockFirst = new Npgsql.NpgsqlCommand($"SELECT 1 FROM storage.thumbnail_tasks WHERE \"BlobHash\" = '{a.Hash}' FOR UPDATE", holder, transaction))
+            await lockFirst.ExecuteScalarAsync();
+
+        await using var scope = env.Db.Scope();
+        var claim = scope.ServiceProvider.GetRequiredService<IThumbnailRepository>().ClaimNextAsync(env.Clock.Now, TimeSpan.FromMinutes(2), CancellationToken.None);
+        var finished = await Task.WhenAny(claim, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        Assert.Same(claim, finished);
+        Assert.Equal(b.Hash, (await claim)!.Source.Value);
+        await transaction.RollbackAsync();
+    }
 }

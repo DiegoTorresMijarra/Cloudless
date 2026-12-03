@@ -8,6 +8,7 @@ using DeviceCloud.Identity.Domain;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Integration.Tests.Identity;
 using DeviceCloud.Storage.Application;
+using DeviceCloud.Storage.Application.Nodes;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
@@ -568,5 +569,120 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
         }
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => ValueTask.FromResult(Read(buffer.Span));
+    }
+
+    // ---- Issue 0066: GET /api/nodes/{id}/thumbnail ----
+
+    private static byte[] SampleJpeg(SkiaSharp.SKColor? color = null)
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(800, 600);
+        bitmap.Erase(color ?? SkiaSharp.SKColors.SteelBlue);
+        using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 85);
+        return data.ToArray();
+    }
+
+    /// <summary>Runs the thumbnail worker by hand until it has nothing left (the hosted one may race with it; the claim keeps them apart).</summary>
+    private static async Task DrainThumbnailsAsync(OidcTestHost host)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var process = scope.ServiceProvider.GetRequiredService<ProcessThumbnails>();
+        for (var i = 0; i < 20 && await process.RunOnceAsync(CancellationToken.None) != ThumbnailRunOutcome.Idle; i++)
+        {
+        }
+    }
+
+    /// <summary>Commits a JPEG and generates its thumbnails; returns the Node and the hash of the M WebP.</summary>
+    private static async Task<(Guid Node, string Webp)> NodeWithThumbnailAsync(OidcTestHost host, Lucia lucia)
+    {
+        var content = SampleJpeg();
+        var node = await CommitAsync(host, lucia, "photo.jpg", content, T09);
+        await DrainThumbnailsAsync(host);
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var thumbnail = await scope.ServiceProvider.GetRequiredService<IThumbnailRepository>().GetAsync(new BlobHash(Convert.ToHexStringLower(SHA256.HashData(content))), ThumbnailSize.M, default);
+        return (node, Assert.IsType<Thumbnail>(thumbnail).ThumbBlob.Value);
+    }
+
+    private static async Task<HttpResponseMessage> GetThumbnailAsync(OidcTestHost host, string bearer, string path, string? ifNoneMatch = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Authorization = new("Bearer", bearer);
+        if (ifNoneMatch is not null)
+            request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+        return await host.SecureClient().SendAsync(request);
+    }
+
+    [Fact]
+    public async Task The_thumbnail_is_a_200_webp_with_ETag_nosniff_and_private_no_cache_and_a_matching_ETag_is_304_with_the_same_headers()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var (node, webp) = await NodeWithThumbnailAsync(host, lucia);
+        var etag = $"\"{webp}\"";
+
+        var ok = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m");
+        var exact = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", etag);
+        var inList = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", $"\"other\", {etag}");
+        var weak = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", $"W/{etag}");
+        var star = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", "*");
+        var different = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", "\"other\"");
+
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal("image/webp", ok.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(etag, ok.Headers.ETag!.Tag);
+        Assert.Equal("nosniff", Assert.Single(ok.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("no-cache, private", string.Join(", ", ok.Headers.CacheControl!.ToString().Split(", ").Order()));
+        var body = await ok.Content.ReadAsByteArrayAsync();
+        Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(body, 0, 4));
+        Assert.Equal("WEBP", System.Text.Encoding.ASCII.GetString(body, 8, 4));
+        Assert.Equal(webp, Convert.ToHexStringLower(SHA256.HashData(body)));
+        foreach (var notModified in new[] { exact, inList, weak, star })
+        {
+            Assert.Equal(HttpStatusCode.NotModified, notModified.StatusCode);
+            Assert.Equal(etag, notModified.Headers.ETag!.Tag);
+            Assert.Equal("no-cache, private", string.Join(", ", notModified.Headers.CacheControl!.ToString().Split(", ").Order()));
+        }
+        Assert.Equal(HttpStatusCode.OK, different.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_304_does_not_open_the_object_in_the_engine_but_a_200_answers_500_blob_missing_when_the_WebP_is_gone()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var (node, webp) = await NodeWithThumbnailAsync(host, lucia);
+        await host.Factory.Services.GetRequiredService<IBlobStore>().DeleteAsync(new BlobHash(webp), default);
+
+        var cached = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m", $"\"{webp}\"");
+        var missing = await GetThumbnailAsync(host, lucia.Bearer, $"/api/nodes/{node}/thumbnail?size=m");
+
+        Assert.Equal(HttpStatusCode.NotModified, cached.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, missing.StatusCode);
+        var body = await missing.Content.ReadAsStringAsync();
+        Assert.Equal("blob_missing", JsonDocument.Parse(body).RootElement.GetProperty("code").GetString());
+        Assert.DoesNotContain(webp, body);
+    }
+
+    [Fact]
+    public async Task A_Token_without_read_gets_403_and_a_previous_Version_needs_history_for_its_thumbnail()
+    {
+        await using var host = await StartAsync();
+        var lucia = await LuciaAsync(host);
+        var node = await CommitAsync(host, lucia, "photo.jpg", SampleJpeg(), T09);
+        await CommitAsync(host, lucia, "photo.jpg", SampleJpeg(SkiaSharp.SKColors.Orange), T10);
+        await DrainThumbnailsAsync(host);
+        var (current, previous) = await VersionsOfAsync(host, node);
+        var readOnly = await TokenAsync(host, lucia, "read");
+        var historian = await TokenAsync(host, lucia, "history");
+
+        var withoutRead = await GetThumbnailAsync(host, historian, $"/api/nodes/{node}/thumbnail");
+        var olderWithoutHistory = await GetThumbnailAsync(host, readOnly, $"/api/nodes/{node}/thumbnail?versionId={previous}");
+        var currentById = await GetThumbnailAsync(host, readOnly, $"/api/nodes/{node}/thumbnail?versionId={current}");
+        var olderWithHistory = await GetThumbnailAsync(host, historian, $"/api/nodes/{node}/thumbnail?versionId={previous}");
+
+        Assert.Equal(HttpStatusCode.Forbidden, withoutRead.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, olderWithoutHistory.StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(olderWithoutHistory));
+        Assert.Equal(HttpStatusCode.OK, currentById.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, olderWithHistory.StatusCode);
     }
 }

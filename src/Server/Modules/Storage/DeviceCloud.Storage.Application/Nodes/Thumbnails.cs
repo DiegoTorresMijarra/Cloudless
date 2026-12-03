@@ -273,8 +273,11 @@ public sealed class ProcessThumbnails(
 }
 
 /// <summary>An open thumbnail. The caller must dispose it.</summary>
-public sealed class ThumbnailDownload(Stream content, string hash, long length, int width, int height) : IAsyncDisposable
+public sealed class ThumbnailDownload(Stream content, string hash, long length, int width, int height, bool notModified = false) : IAsyncDisposable
 {
+    /// <summary>The caller already has this WebP (its <c>If-None-Match</c> matched): the object was not opened and <see cref="Content"/> is empty.</summary>
+    public bool NotModified { get; } = notModified;
+
     public Stream Content { get; } = content;
 
     /// <summary>SHA-256 of the WebP Blob: the <c>ETag</c>.</summary>
@@ -299,7 +302,7 @@ public sealed class NodeThumbnails(
     IAuditLog audit,
     TimeProvider time)
 {
-    public async Task<ThumbnailDownload> GetAsync(CurrentPrincipal principal, Guid nodeId, ThumbnailSize size, Guid? versionId, string? sourceAddress, CancellationToken ct)
+    public async Task<ThumbnailDownload> GetAsync(CurrentPrincipal principal, Guid nodeId, ThumbnailSize size, Guid? versionId, string? sourceAddress, CancellationToken ct, Func<string, bool>? alreadyHas = null)
     {
         var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var version = versionId is { } id ? await versions.GetAsync(new FileVersionId(id), ct) : null;
@@ -331,6 +334,10 @@ public sealed class NodeThumbnails(
                 _ => "pending",
             });
         }
+
+        // The ETag is the hash of the WebP: when the caller has it, the engine is not touched.
+        if (alreadyHas?.Invoke(thumbnail.ThumbBlob.Value) == true)
+            return new ThumbnailDownload(Stream.Null, thumbnail.ThumbBlob.Value, 0, thumbnail.Width, thumbnail.Height, notModified: true);
 
         try
         {

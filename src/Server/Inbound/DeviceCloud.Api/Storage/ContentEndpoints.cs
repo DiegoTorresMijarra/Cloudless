@@ -117,9 +117,10 @@ public sealed class ThumbnailStreamResult(ThumbnailDownload download) : IResult
             var response = http.Response;
             var etag = $"\"{download.Hash}\"";
             response.Headers.ETag = etag;
-            response.Headers.CacheControl = "private, max-age=3600";
+            // The access is checked on every request, so the browser may keep the image but must ask before using it (a 304 costs no bytes).
+            response.Headers.CacheControl = "private, no-cache";
             response.Headers.XContentTypeOptions = "nosniff";
-            if (http.Request.Headers.IfNoneMatch.ToString() == etag)
+            if (download.NotModified)
             {
                 response.StatusCode = StatusCodes.Status304NotModified;
                 return;
@@ -130,6 +131,27 @@ public sealed class ThumbnailStreamResult(ThumbnailDownload download) : IResult
                 response.ContentLength = download.Length;
             await download.Content.CopyToAsync(response.Body, http.RequestAborted);
         }
+    }
+}
+
+internal static class ThumbnailHttp
+{
+    /// <summary>True when <c>If-None-Match</c> is <c>*</c> or lists the ETag of <paramref name="hash"/>; weak validators (<c>W/</c>) count (RFC 9110, weak comparison).</summary>
+    public static bool Matches(string? ifNoneMatch, string hash)
+    {
+        if (string.IsNullOrWhiteSpace(ifNoneMatch))
+            return false;
+        foreach (var raw in ifNoneMatch.Split(','))
+        {
+            var tag = raw.Trim();
+            if (tag == "*")
+                return true;
+            if (tag.StartsWith("W/", StringComparison.Ordinal))
+                tag = tag[2..];
+            if (tag == $"\"{hash}\"")
+                return true;
+        }
+        return false;
     }
 }
 
@@ -178,7 +200,7 @@ public static class ContentEndpoints
                     return StorageProblemResults.From("invalid_thumbnail_size");
                 try
                 {
-                    return new ThumbnailStreamResult(await thumbnails.GetAsync(accessor.Current!, id, which.Value, versionId, Source(http), ct));
+                    return new ThumbnailStreamResult(await thumbnails.GetAsync(accessor.Current!, id, which.Value, versionId, Source(http), ct, hash => ThumbnailHttp.Matches(http.Request.Headers.IfNoneMatch.ToString(), hash)));
                 }
                 catch (BlobMissingException e)
                 {

@@ -53,17 +53,6 @@ public sealed record PurgeResult(SpaceId Space, int NodesDeleted, bool RootDelet
 {
     /// <summary>The Nodes this batch really deleted (<c>NodePurged</c>).</summary>
     public IReadOnlyList<NodeId> DeletedNodes => NodeIds;
-
-    /// <summary>The bytes the batch released, per counter (the Space and each uploading user).</summary>
-    public IReadOnlyList<UsageRelease> Released()
-    {
-        var list = new List<UsageRelease>();
-        var total = Versions.Sum(v => v.Size);
-        if (total > 0) list.Add(new UsageRelease(UsageScope.ForSpace(Space), total));
-        list.AddRange(Versions.GroupBy(v => v.UploadedByUserId).OrderBy(g => g.Key.Value)
-            .Select(g => new UsageRelease(UsageScope.ForUser(g.Key), g.Sum(v => v.Size))));
-        return list;
-    }
 }
 
 /// <summary>Shape of the subtree of a Node, for validating a move: its height (depth of the deepest descendant below it, 0 for a leaf) and whether a <c>DeviceRoot</c> lives below it.</summary>

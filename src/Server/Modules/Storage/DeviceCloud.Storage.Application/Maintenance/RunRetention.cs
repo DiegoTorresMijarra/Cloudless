@@ -127,7 +127,7 @@ public sealed class RunRetention(
 
     private async Task<BatchOutcome> PurgeBatchAsync(IReadOnlyList<NodeId> fileIds, DateTimeOffset now, CancellationToken ct)
     {
-        // Level 2 of 6.4: the Nodes of the Files in Id order, FOR NO KEY UPDATE like a commit of a Version (N1).
+        // Level 3 of 6.4: the Nodes of the Files in Id order, FOR NO KEY UPDATE like a commit of a Version (N1).
         var locked = await nodes.LockNodesInOrderAsync(fileIds.Select(id => new NodeLockRequest(id, NodeLockMode.Update)).ToList(), ct);
 
         // Under the lock the hint is worthless: a File that is gone, in the trash or no longer a File is skipped, and what to purge is decided again.
@@ -141,7 +141,7 @@ public sealed class RunRetention(
         if (decided.Count == 0)
             return new BatchOutcome([], []);
 
-        // Level 3: the Blobs in hash order, once for the whole batch.
+        // Level 4: the Blobs in hash order, once for the whole batch.
         await blobs.LockManyAsync(decided.Select(d => d.Version.BlobHash).Distinct().ToList(), ct);
 
         // N5 of 6.14: counters and references only for the rows this call really deleted.
@@ -156,7 +156,7 @@ public sealed class RunRetention(
         if (deleted.Count == 0)
             return new BatchOutcome([], []);
 
-        // Level 4: counters by (type, id): every Space first, in Id order, then the users in Id order.
+        // Level 5: counters by (type, id): every Space first, in Id order, then the users in Id order.
         var warnings = new List<QuotaThresholdReached>();
         foreach (var space in deleted.GroupBy(d => d.File.SpaceId).OrderBy(g => g.Key.Value.ToString("D"), StringComparer.Ordinal))
             warnings.AddRange(await _writer.ApplyUsageAsync(space.Key, new UsagePlan(-space.Sum(d => d.Version.Size), []), 0, ct));

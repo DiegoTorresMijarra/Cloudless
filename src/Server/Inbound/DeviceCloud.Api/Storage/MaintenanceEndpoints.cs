@@ -1,6 +1,5 @@
 using DeviceCloud.Api.Security;
 using DeviceCloud.Storage.Application.Maintenance;
-using DeviceCloud.Storage.Application.Ports;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;

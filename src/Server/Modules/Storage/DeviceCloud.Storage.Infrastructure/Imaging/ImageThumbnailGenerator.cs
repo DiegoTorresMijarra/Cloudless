@@ -26,7 +26,7 @@ public sealed class ImageThumbnailGenerator(IStorageSettings settings) : IThumbn
           <policy domain="module" rights="none" pattern="*" />
           <policy domain="path" rights="none" pattern="@*" />
           <policy domain="coder" rights="none" pattern="*" />
-          <policy domain="coder" rights="read|write" pattern="{HEIC,HEIF}" />
+          <policy domain="coder" rights="read" pattern="{HEIC,HEIF}" />
           <policy domain="coder" rights="write" pattern="{PNG}" />
         </policymap>
         """;

@@ -46,7 +46,7 @@ Se usan los del [glosario](../research/01-glosario.md). Además:
 - **Tailwind CSS sin librería de componentes, con el Angular CDK** ([ADR-0027](../adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md)): `ScrollingModule` (listas y tablas virtuales), `Overlay` y `Dialog` (diálogos, menús, paneles), `DragDrop` y la API de arrastrar del navegador (subidas), `A11yModule` (`FocusTrap`, `LiveAnnouncer`, `FocusMonitor`).
 - `angular-auth-oidc-client` (Q22) para el login, como en 0035.
 - `@angular/localize` para los textos ([ADR-0027](../adr/0027-frontal-pwa-con-tailwind-y-angular-cdk.md)).
-- Cliente tus: **`tus-js-client`** detrás de la interfaz `TusUploader` (decisión del usuario en [Q85](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [ADR-0030](../adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md)).
+- Cliente tus: **`tus-js-client`** detrás de la interfaz `TusUploader` (decisión del usuario en [Q85](../research/05-preguntas-resueltas.md#q85), resuelta; [ADR-0030](../adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md)).
 - Tests: Vitest (el del esqueleto) para unidad y Playwright con `@axe-core/playwright` para E2E (base de 0014).
 
 ### 2.2 Estructura
@@ -133,7 +133,7 @@ Reglas **(decisión local)**, comprobadas por un test de la PWA (0152) que recor
 - **Carpeta**: lista virtual (CDK) con icono o miniatura S, nombre, tamaño, fecha de modificación y menú de acciones; selección múltiple con teclado (espacio, mayúsculas + flechas) y con toque largo en el móvil. Orden por nombre (el del servidor); ordenar por otra columna solo reordena lo cargado **(decisión local)**.
 - **Migas**: las de `GET /api/nodes/{id}` ([storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)); un tramo `{hidden: true}` se muestra como «…» sin enlace. Si `parentId` es null, el botón «subir un nivel» lleva a «Compartido conmigo».
 - **Acciones** (según `permissions/mine`): nueva carpeta (`write`), renombrar y mover (`move`; destino con el selector de carpeta, que lista los Espacios y carpetas con `write`; otros Espacios solo con `delete` sobre el elemento, Q87), enviar a la papelera (`delete`), descargar (`read`), descargar carpeta en ZIP (`read`), Versiones (`history`), compartir (`share` o `admin`), subir (`write`).
-- **Mover entre Espacios** ([storage.md §12.1](storage.md#121-mover-nodos-entre-espacios-q38)): exige `move` **y `delete`** sobre el elemento (decisión del usuario en [Q87](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta) y `write` sobre el destino. Si `permissions/mine` del elemento no incluye `delete`, el selector de carpeta solo ofrece destinos del mismo Espacio **(decisión local)**; si aun así el servidor responde `403 node_action_denied`, «No tienes permiso para sacar este contenido de su Espacio». Si el destino está en otro Espacio, la PWA lo dice antes («Se moverá a otro Espacio: cambian su cuota, su política de versionado y quién tiene acceso») y trata las respuestas: `409 confirmation_required` → diálogo con `affectedVersions` y `affectedTrashedNodes` y botón «Mover igualmente» (reenvía con `confirm: true`); `507 quota_exceeded` → «No cabe en el Espacio destino: faltan X»; `409 device_root_cross_space_move` → «Las carpetas de Dispositivo no se pueden mover a otro Espacio, ni se puede mover nada desde otro Espacio a una de ellas» (el selector de destino ya no ofrece carpetas de Dispositivo de otro Espacio, decisión del usuario D4); `403 move_requires_superadmin` → «Solo el superadmin puede mover este contenido a ese Espacio».
+- **Mover entre Espacios** ([storage.md §12.1](storage.md#121-mover-nodos-entre-espacios-q38)): exige `move` **y `delete`** sobre el elemento (decisión del usuario en [Q87](../research/05-preguntas-resueltas.md#q87), resuelta) y `write` sobre el destino. Si `permissions/mine` del elemento no incluye `delete`, el selector de carpeta solo ofrece destinos del mismo Espacio **(decisión local)**; si aun así el servidor responde `403 node_action_denied`, «No tienes permiso para sacar este contenido de su Espacio». Si el destino está en otro Espacio, la PWA lo dice antes («Se moverá a otro Espacio: cambian su cuota, su política de versionado y quién tiene acceso») y trata las respuestas: `409 confirmation_required` → diálogo con `affectedVersions` y `affectedTrashedNodes` y botón «Mover igualmente» (reenvía con `confirm: true`); `507 quota_exceeded` → «No cabe en el Espacio destino: faltan X»; `409 device_root_cross_space_move` → «Las carpetas de Dispositivo no se pueden mover a otro Espacio, ni se puede mover nada desde otro Espacio a una de ellas» (el selector de destino ya no ofrece carpetas de Dispositivo de otro Espacio, decisión del usuario D4); `403 move_requires_superadmin` → «Solo el superadmin puede mover este contenido a ese Espacio».
 - **Búsqueda**: campo en la barra de la carpeta; busca en la carpeta abierta (o en todo el Espacio desde su raíz) con el mínimo de caracteres que da `GET /api/storage/limits` (`searchMinChars`, 3 por defecto; N10) y 300 ms de espera tras teclear **(decisión local)**; resultados con su ruta recortada y enlace a la carpeta que los contiene.
 - **«Compartido conmigo»**: lista de `GET /api/me/shared` con quién lo comparte (`via`) y las acciones; abrir un elemento entra en el explorador por ese Nodo.
 
@@ -147,7 +147,7 @@ Decisiones del usuario: tus vía Ingest ([ADR-0028](../adr/0028-subida-interacti
 3. **Conflictos**: `POST /api/nodes/{id}/path-lookup` con las rutas (lotes de 1000). Por cada ruta existente, diálogo con las opciones de la tabla de abajo y la casilla «Aplicar a todos los conflictos»; por defecto, «Nueva Versión».
 4. **Registro**: `POST /api/uploads/interactive` por lotes de hasta `maxBatchItems`, con la política de cada fichero. Un `507 quota_exceeded` del lote → «No hay espacio: faltan X en el Espacio (o en tu cuota)» y no se sube nada de ese lote.
 5. **Transferencia**: la cola sube con el cliente tus (§5.3).
-6. **Resultado**: `GET /api/uploads/{uploadId}`; la carpeta se refresca. Con «Nueva Versión», lo subido **siempre** pasa a ser la Versión actual, aunque el fichero local sea más antiguo que la actual (decisión del usuario en [Q89](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta; [storage.md §12.6](storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)): no hay aviso de «versión anterior» ni acción «Hacerla actual» (desaparece lo que añadió N15 en la revisión del PR #12). Si el nombre final difiere (`finalName`), se muestra.
+6. **Resultado**: `GET /api/uploads/{uploadId}`; la carpeta se refresca. Con «Nueva Versión», lo subido **siempre** pasa a ser la Versión actual, aunque el fichero local sea más antiguo que la actual (decisión del usuario en [Q89](../research/05-preguntas-resueltas.md#q89), resuelta; [storage.md §12.6](storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)): no hay aviso de «versión anterior» ni acción «Hacerla actual» (desaparece lo que añadió N15 en la revisión del PR #12). Si el nombre final difiere (`finalName`), se muestra.
 7. Las carpetas vacías arrastradas se crean con `POST /api/nodes/{id}/folders` por niveles; un `409 name_conflict` con una carpeta existente se trata como «ya existe» **(decisión local)**.
 
 | Lo que hay en la ruta (`path-lookup`) | Opciones | Política enviada |
@@ -164,7 +164,7 @@ Decisiones del usuario: tus vía Ingest ([ADR-0028](../adr/0028-subida-interacti
 - Errores por fichero con su mensaje (§6) y «Reintentar» cuando tiene sentido (`503`, red, `name_conflict` → vuelve al diálogo, `quota_exceeded` → tras liberar espacio).
 
 ### 5.3 Cliente tus
-Decisión del usuario en [Q85](../research/04-handoff-especificador.md#preguntas-abiertas) (resuelta, 2026-11-07): **`tus-js-client`** (MIT, el cliente de referencia) detrás de la interfaz `TusUploader`, registrada en [ADR-0030](../adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md). Sustituye al cliente propio que se había aplicado de forma provisional. La cola (§5.2) solo conoce `TusUploader`; el adaptador `TusJsClientUploader` es el único fichero que importa la biblioteca **(decisión local)**. Comportamiento que el adaptador tiene que dar (configuración de `tus.Upload` **(decisión local)**):
+Decisión del usuario en [Q85](../research/05-preguntas-resueltas.md#q85) (resuelta, 2026-11-07): **`tus-js-client`** (MIT, el cliente de referencia) detrás de la interfaz `TusUploader`, registrada en [ADR-0030](../adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md). Sustituye al cliente propio que se había aplicado de forma provisional. La cola (§5.2) solo conoce `TusUploader`; el adaptador `TusJsClientUploader` es el único fichero que importa la biblioteca **(decisión local)**. Comportamiento que el adaptador tiene que dar (configuración de `tus.Upload` **(decisión local)**):
 - **Creación**: `endpoint` = `/uploads`, `metadata` = `{uploadId, size, mtime}` (sin `filename` ni otros campos), `parallelUploads: 1` (el servidor no admite la extensión *concatenation*), sin `uploadDataDuringCreation`. Cabeceras `Tus-Resumable: 1.0.0` y `Upload-Length`, las de la biblioteca.
 - **Nada en el navegador**: `storeFingerprintForResuming: false` (la biblioteca guardaría la URL de la subida en `localStorage`, y la PWA no guarda datos de la API, §2.3). Una subida no se reanuda tras recargar la página ([ingest.md §12.4](ingest.md#124-transferencia)).
 - **`Authorization`**: la biblioteca hace sus peticiones con su propia pila HTTP, no con `HttpClient`, así que el interceptor no la ve. El adaptador pone el *bearer* en `onBeforeRequest` con el access token en memoria del servicio de autenticación (0035), sin guardarlo en las opciones de la subida.
@@ -172,7 +172,7 @@ Decisión del usuario en [Q85](../research/04-handoff-especificador.md#preguntas
 - **Reintentos**: `retryDelays` = 1, 2, 4, 8, 16, 30, 30, 30, 30 y 30 s (como mucho 10 intentos seguidos sin avance; la cuenta vuelve a empezar cuando la subida avanza). En cada reintento la biblioteca hace `HEAD` y sigue desde `Upload-Offset`. `onShouldRetry` decide por la respuesta: error de red, `5xx` y `409` de desplazamiento → reintentar; `401` → pedir al servicio de autenticación que refresque el token y reintentar una vez; `410 upload_gone`, `460 hash_mismatch` y el resto de `4xx` → error final.
 - **Respuestas que la biblioteca no conoce**, las trata el adaptador: `429` y `503` → detener y volver a llamar a `start()` tras `Retry-After` (la biblioteca usaría sus esperas fijas); `409 upload_in_progress` al crear → nueva subida de la biblioteca con `uploadUrl` = la `Location` devuelta; `404` del recurso (caducado) → la biblioteca vuelve a crear uno en `endpoint` con el mismo `uploadId`.
 - Pausar y cancelar de la cola: `abort()`; reanudar: `start()` sobre la misma instancia.
-- La PWA no calcula el SHA-256 ([Q93](../research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
+- La PWA no calcula el SHA-256 ([Q93](../research/05-preguntas-resueltas.md#q93), resuelta).
 
 ## 6. Errores (Problem Details `code`)
 
@@ -183,7 +183,7 @@ Toda respuesta de error de la API es Problem Details con `code`. `core/http` lo 
 | `401` | Refresca el token y repite una vez; si vuelve a fallar, cierra la sesión y lleva a `/login` conservando la ruta |
 | `403 interactive_session_required` | No debería pasar en la PWA; se registra en la consola y se muestra «Esta acción no está disponible» |
 | `403` con otro `code` | Mensaje del `code` («No tienes permiso para…»); la pantalla no cambia |
-| `404` (`node_not_found`, `space_not_found`, `job_not_found`, `run_not_found`…) | «No existe o no tienes acceso»: el mismo texto para los dos casos, porque el servidor tampoco los distingue ([Q90](../research/04-handoff-especificador.md#preguntas-abiertas)). En una ruta, vuelve al nivel anterior visible |
+| `404` (`node_not_found`, `space_not_found`, `job_not_found`, `run_not_found`…) | «No existe o no tienes acceso»: el mismo texto para los dos casos, porque el servidor tampoco los distingue ([Q90](../research/05-preguntas-resueltas.md#q90)). En una ruta, vuelve al nivel anterior visible |
 | `409 confirmation_required` | Diálogo de confirmación con los datos de la respuesta y reenvío con `confirm: true` |
 | Otros `409` | Mensaje del `code` y recarga del recurso |
 | `412` | §2.3 |
@@ -328,14 +328,14 @@ Todas las preguntas de E5 están resueltas (Q88 en la revisión del PR #12; Q85�
 
 | Pregunta | Efecto en la PWA |
 |---|---|
-| [Q85](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: `tus-js-client` detrás de `TusUploader` ([ADR-0030](../adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md), §5.3) |
-| [Q87](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: mover a otro Espacio exige también `delete` sobre el elemento (§4) |
-| [Q88](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: tickets de descarga cortos para vídeo, audio, PDF, descargas y ZIP |
-| [Q89](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: «Nueva Versión» desde la PWA siempre queda como Versión actual; sin aviso ni «Hacerla actual» (§5.1) |
-| [Q90](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: mismo texto para «no existe» y «no tienes acceso» |
-| [Q91](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: la pantalla de ajustes muestra el catálogo de [settings.md §2](settings.md#2-catálogo-de-ajustes) |
-| [Q92](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: disco del almacén de Blobs «no disponible» con el motor S3 hasta que S1 decida el motor |
-| [Q93](../research/04-handoff-especificador.md#preguntas-abiertas) | Resuelta: la PWA no calcula el hash de lo que sube |
+| [Q85](../research/05-preguntas-resueltas.md#q85) | Resuelta: `tus-js-client` detrás de `TusUploader` ([ADR-0030](../adr/0030-cliente-tus-de-la-pwa-con-tus-js-client.md), §5.3) |
+| [Q87](../research/05-preguntas-resueltas.md#q87) | Resuelta: mover a otro Espacio exige también `delete` sobre el elemento (§4) |
+| [Q88](../research/05-preguntas-resueltas.md#q88) | Resuelta: tickets de descarga cortos para vídeo, audio, PDF, descargas y ZIP |
+| [Q89](../research/05-preguntas-resueltas.md#q89) | Resuelta: «Nueva Versión» desde la PWA siempre queda como Versión actual; sin aviso ni «Hacerla actual» (§5.1) |
+| [Q90](../research/05-preguntas-resueltas.md#q90) | Resuelta: mismo texto para «no existe» y «no tienes acceso» |
+| [Q91](../research/05-preguntas-resueltas.md#q91) | Resuelta: la pantalla de ajustes muestra el catálogo de [settings.md §2](settings.md#2-catálogo-de-ajustes) |
+| [Q92](../research/05-preguntas-resueltas.md#q92) | Resuelta: disco del almacén de Blobs «no disponible» con el motor S3 hasta que S1 decida el motor |
+| [Q93](../research/05-preguntas-resueltas.md#q93) | Resuelta: la PWA no calcula el hash de lo que sube |
 
 ## 14. Ampliaciones de E6
 
@@ -554,11 +554,11 @@ Con volcado (registrar, activarlo, *override* que lo añade, adoptar), la PWA pi
 
 ## 19. Ampliaciones de E11
 
-> **Ampliado por E11** (2026-11-23, con la revisión del PR #23; issues [0437](../../issues/11-replica/0437-crear-la-ui-generica-de-destinos-y-el-alta-s3-con-test-de-conexion.md)–[0442](../../issues/11-replica/0442-mostrar-la-replica-en-el-panel-de-salud-y-los-avisos-de-la-pwa.md)). Servidor: [replication.md §18](replication.md#18-ampliaciones-de-e11-réplica-a-s3). Decisión del usuario: **UI genérica de Destinos por tipo de adaptador** (ADR-0015): alta, edición, test de conexión y estado. Las reglas de este documento siguen valiendo.
+> **Ampliado por E11** (2026-11-23, con la revisión del PR #23; issues [0437](../../issues/11-replica/0437-crear-la-ui-generica-de-destinos-y-el-alta-s3-con-test-de-conexion.md)–[0442](../../issues/11-replica/0442-mostrar-la-replica-en-el-panel-de-salud-y-los-avisos-de-la-pwa.md)). Servidor: [replication-s3.md](replication-s3.md). Decisión del usuario: **UI genérica de Destinos por tipo de adaptador** (ADR-0015): alta, edición, test de conexión y estado. Las reglas de este documento siguen valiendo.
 
 ### 19.1 Rutas nuevas
 
-Todas solo para el **superadmin** (guarda de ruta por rol; un usuario o admin que llega por URL ve «No tienes acceso»), salvo las de **restauración** (`/replicas/:targetId/browse`, `/replicas/restores/:jobId` y la acción «Restaurar desde la réplica» del explorador de E5), que admiten a cualquier usuario con las reglas de [replication.md §18.16](replication.md#1816-restauración) (U3, revisión del PR #23).
+Todas solo para el **superadmin** (guarda de ruta por rol; un usuario o admin que llega por URL ve «No tienes acceso»), salvo las de **restauración** (`/replicas/:targetId/browse`, `/replicas/restores/:jobId` y la acción «Restaurar desde la réplica» del explorador de E5), que admiten a cualquier usuario con las reglas de [replication-s3.md §16](replication-s3.md#16-restauración) (U3, revisión del PR #23).
 
 | Ruta | Pantalla | API principal | Issue |
 |---|---|---|---|

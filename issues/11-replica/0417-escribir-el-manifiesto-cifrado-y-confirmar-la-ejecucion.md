@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisiones del usuario: CAS más un manifiesto (árbol, Versiones, ACL) cifrado, incluidos nombres y rutas. Formato en [replication.md §18.7](../../docs/modules/replication.md#187-formato-remoto-versión-1); pasos 5–7 de [§18.10](../../docs/modules/replication.md#1810-ejecución-de-réplica).
+Decisiones del usuario: CAS más un manifiesto (árbol, Versiones, ACL) cifrado, incluidos nombres y rutas. Formato en [replication-s3.md §7](../../docs/modules/replication-s3.md#7-formato-remoto-versión-1); pasos 5–7 de [§10](../../docs/modules/replication-s3.md#10-ejecución-de-réplica).
 
 ## Alcance
 - Cálculo de cambios contra `ReplicaSpace`, `ReplicaNode`, `ReplicaVersion` y `ReplicaAcl` del vínculo (altas, cambios, bajas, movidos dentro del vínculo sin subir nada).

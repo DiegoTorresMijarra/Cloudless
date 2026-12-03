@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-El motor de E10 sirve para todos los adaptadores (ADR-0040); el S3 guarda el estado de réplica en el servidor y compara sin listar el proveedor (ADR-0044). Pasos 1–4 de [replication.md §18.10](../../docs/modules/replication.md#1810-ejecución-de-réplica).
+El motor de E10 sirve para todos los adaptadores (ADR-0040); el S3 guarda el estado de réplica en el servidor y compara sin listar el proveedor (ADR-0044). Pasos 1–4 de [replication-s3.md §10](../../docs/modules/replication-s3.md#10-ejecución-de-réplica).
 
 ## Alcance
 - `ReplicaWorker` en `DeviceCloud.Jobs` (`MaxConcurrentReplicaRuns` = 1) que toma Ejecuciones `Replicate` en `Preparing`.

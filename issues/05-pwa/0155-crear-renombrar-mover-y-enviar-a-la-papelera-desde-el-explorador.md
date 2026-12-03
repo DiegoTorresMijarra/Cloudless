@@ -10,11 +10,11 @@ estado: pendiente
 ---
 
 ## Contexto
-Operaciones del árbol desde el explorador sobre la API de E2 (0052, 0053, 0061) y el movimiento entre Espacios de E5 ([Q38](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), 0143). Ver [pwa.md §4](../../docs/modules/pwa.md#4-explorador).
+Operaciones del árbol desde el explorador sobre la API de E2 (0052, 0053, 0061) y el movimiento entre Espacios de E5 ([Q38](../../docs/research/05-preguntas-resueltas.md#q38), 0143). Ver [pwa.md §4](../../docs/modules/pwa.md#4-explorador).
 
 ## Alcance
 - «Nueva carpeta» (`write`), «Renombrar» (`move`) y «Enviar a la papelera» (`delete`) sobre uno o varios elementos, con los mensajes de `name_conflict`, `invalid_name`, `node_in_trash` y `root_node_immutable`.
-- **Selector de carpeta** de `shared/ui` (diálogo con los Espacios y las carpetas en las que el usuario tiene `write`, navegable con teclado), que reutilizan 0169 y 0163. Al mover, no ofrece como destino un `DeviceRoot` (ni lo que contiene) de otro Espacio (decisión del usuario D4, 2026-11-07), y si `permissions/mine` del elemento no incluye `delete`, solo ofrece destinos de su mismo Espacio (decisión del usuario en [Q87](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): mover a otro Espacio exige `move` y `delete`; ocultarlos es decisión local, pwa.md §4).
+- **Selector de carpeta** de `shared/ui` (diálogo con los Espacios y las carpetas en las que el usuario tiene `write`, navegable con teclado), que reutilizan 0169 y 0163. Al mover, no ofrece como destino un `DeviceRoot` (ni lo que contiene) de otro Espacio (decisión del usuario D4, 2026-11-07), y si `permissions/mine` del elemento no incluye `delete`, solo ofrece destinos de su mismo Espacio (decisión del usuario en [Q87](../../docs/research/05-preguntas-resueltas.md#q87): mover a otro Espacio exige `move` y `delete`; ocultarlos es decisión local, pwa.md §4).
 - «Mover» con el selector; si el destino está en otro Espacio, aviso previo y tratamiento de `409 confirmation_required` (`affectedVersions`, `affectedTrashedNodes`, «Mover igualmente»), `507 quota_exceeded`, `409 device_root_cross_space_move`, `409 move_too_large`, `409 purge_in_progress`, `403 move_requires_superadmin` y `403 node_action_denied` («No tienes permiso para sacar este contenido de su Espacio»).
 - Arrastrar elementos a una carpeta de la lista o de las migas como atajo de mover (CDK `DragDrop`), con alternativa por teclado (menú «Mover a…»).
 

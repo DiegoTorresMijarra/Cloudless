@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: versionado configurable por Espacio (activado o desactivado, máximo de versiones, días) con override por carpeta heredado por su subárbol, con el mismo mecanismo `NodeClosure` que usará la ACL. Matiza Q7 y queda registrado en [ADR-0021](../../docs/adr/0021-politica-de-versionado-por-espacio-con-override.md) ([Q39](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Ver [storage.md §2.5](../../docs/modules/storage.md#25-política-de-versionado-retención-y-herencia).
+Decisión del usuario: versionado configurable por Espacio (activado o desactivado, máximo de versiones, días) con override por carpeta heredado por su subárbol, con el mismo mecanismo `NodeClosure` que usará la ACL. Matiza Q7 y queda registrado en [ADR-0021](../../docs/adr/0021-politica-de-versionado-por-espacio-con-override.md) ([Q39](../../docs/research/05-preguntas-resueltas.md#q39), resuelta). Ver [storage.md §2.5](../../docs/modules/storage.md#25-política-de-versionado-retención-y-herencia).
 
 ## Alcance
 - `SetSpaceVersioning` (`PUT /api/spaces/{id}/versioning`) con permiso `admin` sobre el Nodo raíz.

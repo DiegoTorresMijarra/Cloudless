@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Con E11, `ReplicationTarget` tiene dos tipos. Las superficies de E10 se diseñaron para discos y no deben gestionar Destinos S3 (credenciales, kit, relevo), que tienen las suyas. Corrección de la revisión del PR #23. Las rutas REST de E10 ya las filtra 0412; aquí van las de MCP y aprobaciones. Ver [replication.md §18.1](../../docs/modules/replication.md#181-responsabilidad-y-límites) y [mcp.md §15.2](../../docs/modules/mcp.md#152-tools-nuevas).
+Con E11, `ReplicationTarget` tiene dos tipos. Las superficies de E10 se diseñaron para discos y no deben gestionar Destinos S3 (credenciales, kit, relevo), que tienen las suyas. Corrección de la revisión del PR #23. Las rutas REST de E10 ya las filtra 0412; aquí van las de MCP y aprobaciones. Ver [replication-s3.md §1](../../docs/modules/replication-s3.md#1-responsabilidad-y-límites) y [mcp.md §15.2](../../docs/modules/mcp.md#152-tools-nuevas).
 
 ## Alcance
 - Tools `list_export_targets`, `list_export_candidates` y `run_export`: solo `LocalDisk`; un `targetId` S3 → `target_not_found`; los listados no lo incluyen.

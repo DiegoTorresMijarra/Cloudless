@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: mientras no exista ningún usuario, la PWA muestra un asistente de primer arranque; el primer usuario creado es el `superadmin` y el asistente se desactiva. Sin credenciales por defecto ni contraseñas en variables de entorno. Decisión del usuario en [Q23](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): para que nadie que alcance el servidor antes que el usuario pueda crear el superadmin, el asistente exige un **código de instalación de un solo uso** que se imprime en los logs del contenedor. Ver [identity.md §6.2](../../docs/modules/identity.md#62-primer-arranque). La pantalla se hace en 0035.
+Decisión del usuario: mientras no exista ningún usuario, la PWA muestra un asistente de primer arranque; el primer usuario creado es el `superadmin` y el asistente se desactiva. Sin credenciales por defecto ni contraseñas en variables de entorno. Decisión del usuario en [Q23](../../docs/research/05-preguntas-resueltas.md#q23) (resuelta): para que nadie que alcance el servidor antes que el usuario pueda crear el superadmin, el asistente exige un **código de instalación de un solo uso** que se imprime en los logs del contenedor. Ver [identity.md §6.2](../../docs/modules/identity.md#62-primer-arranque). La pantalla se hace en 0035.
 
 ## Alcance
 - Casos de uso `GetSetupStatus` y `CompleteSetup` en `Identity.Application`.

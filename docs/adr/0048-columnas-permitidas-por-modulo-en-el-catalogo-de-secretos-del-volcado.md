@@ -57,7 +57,7 @@ Decisión del usuario (D3, 2026-11-24): **se mantienen los patrones estrictos** 
    | Settings | `Setting.Key` | C2 | Nombre del ajuste de negocio; los ajustes de negocio no son secretos (los de infraestructura solo están en el entorno, ADR-0029) |
    | Replication | `DeviceExportVolume.VolumeKey` | C2 | Identificador de un volumen que informa el agente PC |
    | Replication | `S3TargetSettings.KeyId` | C3 | Número de la clave maestra, no la clave (ADR-0043) |
-   | Replication | `S3TargetSettings.KeyCheck` | C5 | Comprobación de 128 bits de un HMAC, no invertible (ADR-0043, replication.md §18.8) |
+   | Replication | `S3TargetSettings.KeyCheck` | C5 | Comprobación de 128 bits de un HMAC, no invertible (ADR-0043, replication-s3.md §8) |
    | Replication | `S3TargetSettings.CredentialsRejectedSince` | C3 | Fecha desde la que el proveedor rechaza las credenciales; no las contiene |
 
    Las tablas excluidas que ya clasificó ADR-0042 (`UserCredential`, `DeviceLinkCode`, `ReauthenticationProof`, `LoginLockout`, `oidc_tokens`, `oidc_authorizations`, el anillo y las claves de OpenIddict, `VapidKey`, `WebPushSubscription`, `WebhookChannel`, `ConfirmationNonce` y `ReplicationTargetSecret`) no necesitan columnas permitidas: sus columnas no viajan. En el modelo de datos actual no hay más columnas que casen con los patrones.

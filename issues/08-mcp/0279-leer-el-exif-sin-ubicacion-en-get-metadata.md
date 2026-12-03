@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: `get_metadata` con EXIF **sin la ubicación GPS** salvo petición explícita. Leer EXIF exige una biblioteca. **Cambio de Q108** (decisión del usuario del 2026-11-11, [Q108](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) resuelta): se aprueba **`MetadataExtractor`** (Apache-2.0), solo en `Storage.Infrastructure` detrás de `IImageMetadataReader`; este issue **ya no espera** a ninguna respuesta. Ver [storage.md §14.2](../../docs/modules/storage.md#142-exif-q108).
+Decisión del usuario: `get_metadata` con EXIF **sin la ubicación GPS** salvo petición explícita. Leer EXIF exige una biblioteca. **Cambio de Q108** (decisión del usuario del 2026-11-11, [Q108](../../docs/research/05-preguntas-resueltas.md#q108) resuelta): se aprueba **`MetadataExtractor`** (Apache-2.0), solo en `Storage.Infrastructure` detrás de `IImageMetadataReader`; este issue **ya no espera** a ninguna respuesta. Ver [storage.md §14.2](../../docs/modules/storage.md#142-exif-q108).
 
 ## Alcance
 - Adaptador de `IImageMetadataReader` con `MetadataExtractor` en `Storage.Infrastructure`: `ImageMetadataReader.ReadMetadata` sobre un flujo acotado que lee como mucho `Storage:Metadata:MaxHeaderBytes` (1 MiB) del Blob; directorios EXIF (IFD0 y SubIFD) y `GpsDirectory.TryGetGeoLocation` más la altitud. El Host lo registra en lugar del adaptador nulo de 0278.

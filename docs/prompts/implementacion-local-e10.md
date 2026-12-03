@@ -15,8 +15,19 @@ Implementar los issues de `issues/10-export-disco/` (0349–0398) siguiendo `doc
 1. **Comprueba los prerrequisitos en el código, no en la documentación.** Para cada fase de abajo, verifica que existen los tipos, tablas, endpoints y pantallas que nombran sus issues previos (p. ej. `IStorageRestoreReads` de 0183, la evaluación en lote de 0094, la reautenticación de 0303, la persistencia de Notifications de 0313 y de Approvals de 0270, el Dockerfile de 0012, la política `DeviceSession` y la tabla de rutas de 0217, `DeviceCloud.Client` de 0187–0190, los adaptadores de plataforma de 0193–0195, el CLI de 0203, el adaptador MCP de 0264 y el hueco de `configure_replication` de 0291, el panel de salud de 0150 y 0168). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de otras épicas en esta sesión (una épica por PR).
 2. **Q127 y Q128 están resueltas** (revisión del PR #22): las contraseñas no viajan en el volcado (U1: 0359, 0372, 0373) y MCP sigue las reglas de E8, con Destinos del servidor de alcance parcial para las credenciales de un superadmin y nunca el servidor completo (U2: 0384, 0385). Comprueba en `docs/research/04-handoff-especificador.md` si hay preguntas nuevas.
 3. **Spike S4**: comprueba si 0007 y 0008 tienen resultado. 0360 necesita el mecanismo de 0007 para sus tests; la identidad del disco dentro del contenedor y el procedimiento real salen de 0008. Mientras 0008 no dé el UUID (por ejemplo, montando `/dev/disk/by-uuid` en solo lectura), implementa la **identidad de reserva** (tipo y tamaño) como riesgo residual documentado y deja **desactivado el disparo «al conectar»** de los Destinos del servidor sin `fsUuid` (decisión del usuario U3; 0360, 0361, 0366, 0389).
-4. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/replication.md` entero; las secciones de E10 de los demás módulos; ADR-0002, ADR-0004, ADR-0005, ADR-0014, ADR-0015, ADR-0017, **ADR-0019**, ADR-0024, ADR-0025, ADR-0031, ADR-0032, ADR-0035, ADR-0036, ADR-0037, ADR-0038, **ADR-0040**, **ADR-0041** y **ADR-0042**; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de otras épicas de los que dependen.
+4. **Lectura del PM (una vez, al planificar la épica).** Lee, en este orden: `CLAUDE.md`; de `docs/README.md`, solo «Notas sobre ADR aceptados»; de `docs/roadmap.md`, solo lo que afecta a E10: sus filas en «Estado» y en «Dependencias entre épicas», los párrafos de «Estado» que la nombran y las filas de «Qué spike bloquea qué» que la citan; `docs/modules/replication.md` §1–§17 (la réplica a S3 de E11 está en `replication-s3.md` y no hace falta leerla); de los demás módulos, estas secciones (las ampliaciones de E10 y las que citan sus issues): `identity.md` §17; `storage.md` §16; `authorization.md` §17; `backup.md` §14.2, §19; `ingest.md` §14; `protocolo-backup.md` §10; `settings.md` §15; `pwa.md` §18; `agente-pc.md` §20; `cliente-dotnet.md` §3, §8; `mcp.md` §8, §14; `approvals.md` §15; `notifications.md` §17; ADR-0002, ADR-0004, ADR-0005, ADR-0014, ADR-0015, ADR-0017, **ADR-0019**, ADR-0024, ADR-0025, ADR-0031, ADR-0032, ADR-0035, ADR-0036, ADR-0037, ADR-0038, **ADR-0040**, **ADR-0041** y **ADR-0042**; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de otras épicas de los que dependen. Los workers y los revisores no hacen esta lectura: leen solo lo de [«Lectura del worker y del revisor (por issue)»](#lectura-del-worker-y-del-revisor-por-issue).
 5. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
+
+### Lectura del worker y del revisor (por issue)
+
+Los workers y los revisores no repiten la lectura del PM. Cada uno lee solo esto, y por partes:
+- el issue o los issues que le encarga el PM;
+- las secciones de `docs/modules/` que el issue enlaza o cita por §, más las que el PM liste en el encargo: localízalas con `grep -n '^#' docs/modules/<módulo>.md` y léelas con `offset`/`limit`, nunca el fichero entero;
+- solo los ADR de la cabecera `adrs:` del issue;
+- las preguntas que cite el issue, buscadas por id (`grep -n '### Q45' docs/research/05-preguntas-resueltas.md`) y leídas con `offset`/`limit`; si una no está ahí, sigue abierta: pregunta al PM;
+- la sección [«Reglas de la épica»](#reglas-de-la-épica) de este prompt y las líneas del resto del prompt que nombran su issue (`grep -n '<número>' docs/prompts/implementacion-local-e10.md`).
+
+No leen `docs/README.md`, `docs/roadmap.md`, el handoff ni documentos de módulo enteros.
 
 ## Prerrequisitos y orden por fases
 
@@ -53,7 +64,11 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 
 **PRs**: si E1–E9 están completas, las fases A–H van en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E10 y con su lista de issues cerrados.
 
-## Reglas que aplican (de `CLAUDE.md`, ADR-0002, ADR-0019, ADR-0025, ADR-0040, ADR-0041 y ADR-0042)
+## Reglas de la épica
+
+Lectura obligatoria del worker y del revisor: todas las secciones que siguen, hasta el final del prompt, y además los pasos 2 (Q127 y Q128) y 3 (spike S4) de «Antes de escribir código» y la subsección «Qué depende de spikes» de «Prerrequisitos y orden por fases».
+
+### Reglas que aplican (de `CLAUDE.md`, ADR-0002, ADR-0019, ADR-0025, ADR-0040, ADR-0041 y ADR-0042)
 
 - Monolito modular hexagonal: el motor del export vive en `Replication.Application` y solo usa puertos y fachadas `Contracts`; `IStorageExportReads`, `IStorageDisasterRecovery`, `AuthorizeAsUserAsync` e `IAuthorizationExportReads` solo los referencia Replication (tests de arquitectura).
 - La biblioteca `DeviceCloud.Export.LocalDisk` no referencia código de servidor ni del agente; `Agent.Pc.Core` no la referencia (la usa `Agent.Pc.Export`).
@@ -65,13 +80,13 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - Vocabulario del glosario (Destino de export, Marcador, Perfil de export, Ejecución de export, Inventario, Manifiesto del export, Papelera del disco, Volcado, Espacio, Nodo, Versión, Blob…). Código, identificadores y commits en inglés; documentación y textos en español.
 - Toda decisión que tomes y no esté en la documentación va al PR en «Decisiones tomadas por el agente».
 
-## Límites
+### Límites
 
 - **No edites ningún ADR.** Si discrepas, añade una fila a la tabla de preguntas abiertas del handoff (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición y comprueba después que la tabla es contigua y sin duplicados.
 - No añadas dependencias NuGet, npm, herramientas ni acciones de CI sin preguntarme. E10 solo usa `Microsoft.Data.Sqlite` (ya aprobada en Q94) en la biblioteca del formato y el **cliente de PostgreSQL** (`pg_dump`, `pg_restore`) de la misma versión mayor que la imagen `postgres` en la imagen del servidor.
 - No implementes nada de E11 (S3, cifrado, UI genérica de Destinos).
 
-## Cómo ejecutar build y tests en local
+### Cómo ejecutar build y tests en local
 
 ```bash
 dotnet restore DeviceCloud.slnx
@@ -89,7 +104,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 
 Los tests que montan sistemas de ficheros (`tmpfs`, imágenes de bucle) necesitan privilegios: si el entorno no los da, se omiten con `Skip` explícito, nunca en verde silencioso.
 
-## Definición de hecho (por issue y para la épica)
+### Definición de hecho (por issue y para la épica)
 
 - Todos los escenarios Gherkin del issue cubiertos por tests automatizados, incluidos los de error y de permiso denegado. En las pantallas, axe sin infracciones `serious` ni `critical` en tema claro y oscuro.
 - Tests de arquitectura en verde; build sin avisos.
@@ -97,7 +112,7 @@ Los tests que montan sistemas de ficheros (`tmpfs`, imágenes de bucle) necesita
 - Al cerrar la épica: las suites de E1–E9 siguen en verde; 0373 (reconstrucción), 0392 (seguridad), 0393 (Windows), 0394 y 0395 (E2E) en verde; 0397 queda para que la ejecute yo con el disco USB.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
-## Preguntas que afectan a E10
+### Preguntas que afectan a E10
 
 | Pregunta | Qué hacer al implementar (si sigue abierta) |
 |---|---|

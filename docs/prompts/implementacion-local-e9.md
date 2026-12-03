@@ -13,9 +13,20 @@ Implementar los issues de `issues/09-notificaciones/` (0312–0348) siguiendo `d
 ## Antes de escribir código
 
 1. **Comprueba los prerrequisitos en el código, no en la documentación.** Para cada fase de abajo, verifica que existen los tipos, tablas, endpoints y pantallas que nombran sus issues previos (p. ej. el mecanismo de eventos de 0048, `IAuditLog` de 0020 y su agregación de 0089, Settings de 0136–0138, `IsSessionActiveAsync` de 0141, el panel de salud de 0150, los eventos de Backup de 0119–0125, Approvals de 0271–0274 y 0305, la política `DeviceSession` de 0108, y el tick, el puente y las notificaciones del plugin de 0241, 0246 y 0250). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de otras épicas en esta sesión (una épica por PR).
-2. **Preguntas abiertas Q119–Q126**: compruébalas en `docs/research/04-handoff-especificador.md`. Si alguna sigue abierta, implementa la propuesta aplicada (es la conservadora) y dilo en el PR; si el usuario la resolvió de otra forma, sigue su resolución. Las de más efecto son **Q119** (Web Push con `Lib.Net.Http.WebPush`, resuelta, en 0333) y **Q121** (solo `https`, en 0314). Q120 y Q126 ya las resolvió el usuario (U3 y U2, 2026-11-14).
-3. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/notifications.md` entero; las secciones de E9 de los demás módulos; ADR-0002, ADR-0017, ADR-0018, ADR-0020, ADR-0022, ADR-0025, ADR-0027, ADR-0029, ADR-0033, **ADR-0038** y **ADR-0039**; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de otras épicas de los que dependen.
+2. **Preguntas abiertas Q119–Q126**: compruébalas por id en `docs/research/05-preguntas-resueltas.md` (resueltas) o en `docs/research/04-handoff-especificador.md` (abiertas). Si alguna sigue abierta, implementa la propuesta aplicada (es la conservadora) y dilo en el PR; si el usuario la resolvió de otra forma, sigue su resolución. Las de más efecto son **Q119** (Web Push con `Lib.Net.Http.WebPush`, resuelta, en 0333) y **Q121** (solo `https`, en 0314). Q120 y Q126 ya las resolvió el usuario (U3 y U2, 2026-11-14).
+3. **Lectura del PM (una vez, al planificar la épica).** Lee, en este orden: `CLAUDE.md`; de `docs/README.md`, solo «Notas sobre ADR aceptados»; de `docs/roadmap.md`, solo lo que afecta a E9: sus filas en «Estado» y en «Dependencias entre épicas», los párrafos de «Estado» que la nombran y las filas de «Qué spike bloquea qué» que la citan; `docs/modules/notifications.md` entero; de los demás módulos, estas secciones (las ampliaciones de E9): `identity.md` §16; `storage.md` §15; `backup.md` §18; `ingest.md` §13; `settings.md` §14; `pwa.md` §17; `app-android.md` §19; `approvals.md` §14; ADR-0002, ADR-0017, ADR-0018, ADR-0020, ADR-0022, ADR-0025, ADR-0027, ADR-0029, ADR-0033, **ADR-0038** y **ADR-0039**; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de otras épicas de los que dependen. Los workers y los revisores no hacen esta lectura: leen solo lo de [«Lectura del worker y del revisor (por issue)»](#lectura-del-worker-y-del-revisor-por-issue).
 4. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
+
+### Lectura del worker y del revisor (por issue)
+
+Los workers y los revisores no repiten la lectura del PM. Cada uno lee solo esto, y por partes:
+- el issue o los issues que le encarga el PM;
+- las secciones de `docs/modules/` que el issue enlaza o cita por §, más las que el PM liste en el encargo: localízalas con `grep -n '^#' docs/modules/<módulo>.md` y léelas con `offset`/`limit`, nunca el fichero entero;
+- solo los ADR de la cabecera `adrs:` del issue;
+- las preguntas que cite el issue, buscadas por id (`grep -n '### Q45' docs/research/05-preguntas-resueltas.md`) y leídas con `offset`/`limit`; si una no está ahí, sigue abierta: pregunta al PM;
+- la sección [«Reglas de la épica»](#reglas-de-la-épica) de este prompt y las líneas del resto del prompt que nombran su issue (`grep -n '<número>' docs/prompts/implementacion-local-e9.md`).
+
+No leen `docs/README.md`, `docs/roadmap.md`, el handoff ni documentos de módulo enteros.
 
 ## Prerrequisitos y orden por fases
 
@@ -46,7 +57,11 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 
 **PRs**: si E1–E8 están completas, las fases A–F van en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E9 y con su lista de issues cerrados.
 
-## Reglas que aplican (de `CLAUDE.md`, ADR-0002, ADR-0020, ADR-0025, ADR-0038 y ADR-0039)
+## Reglas de la épica
+
+Lectura obligatoria del worker y del revisor: todas las secciones que siguen, hasta el final del prompt, y además el paso 2 de «Antes de escribir código» (Q119–Q126) y la subsección «Qué depende de spikes» de «Prerrequisitos y orden por fases».
+
+### Reglas que aplican (de `CLAUDE.md`, ADR-0002, ADR-0020, ADR-0025, ADR-0038 y ADR-0039)
 
 - Monolito modular hexagonal: los manejadores solo llaman a `RecordNotice`; ningún módulo referencia `Notifications.Contracts`; el adaptador `DeviceCloud.Adapters.Notifications.Http` solo implementa puertos de Notifications.
 - Ningún aviso lleva nombres de ficheros, rutas, `clientPath`, nombres de Jobs, texto de una IA ni datos de otro usuario; ninguno permite actuar desde el mensaje; los enlaces son rutas de una lista cerrada sin tokens.
@@ -56,13 +71,13 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - Vocabulario del glosario (Aviso, Canal de avisos, Centro de avisos, Espacio, Dispositivo, Job, Ejecución…). Código, identificadores y commits en inglés; documentación y textos en español.
 - Toda decisión que tomes y no esté en la documentación va al PR en «Decisiones tomadas por el agente».
 
-## Límites
+### Límites
 
 - **No edites ningún ADR.** Si discrepas, añade una fila a la tabla de preguntas abiertas del handoff (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición y comprueba después que el H1 sigue intacto y que la tabla es contigua y sin duplicados.
 - No añadas dependencias NuGet, npm, herramientas ni acciones de CI sin preguntarme. E9 solo aprueba `Lib.Net.Http.WebPush` (Q119, resuelta) en `DeviceCloud.Adapters.Notifications.Http`; Angular ya trae `@angular/service-worker`).
 - No implementes nada de E10 en adelante.
 
-## Cómo ejecutar build y tests en local
+### Cómo ejecutar build y tests en local
 
 ```bash
 dotnet restore DeviceCloud.slnx
@@ -77,7 +92,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 cd android && ./gradlew test connectedDebugAndroidTest                            # 0340, 0345 (emulador)
 ```
 
-## Definición de hecho (por issue y para la épica)
+### Definición de hecho (por issue y para la épica)
 
 - Todos los escenarios Gherkin del issue cubiertos por tests automatizados, incluidos los de error y de permiso denegado. En las pantallas, axe sin infracciones `serious` ni `critical` en tema claro y oscuro.
 - Tests de arquitectura en verde; build sin avisos.
@@ -85,7 +100,7 @@ cd android && ./gradlew test connectedDebugAndroidTest                          
 - Al cerrar la épica: las suites de E1–E8 siguen en verde; 0342 y 0348 (seguridad), 0343 (E2E) y 0345 (emulador) en verde.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
-## Preguntas que afectan a E9
+### Preguntas que afectan a E9
 
 | Pregunta | Qué hacer al implementar (si sigue abierta) |
 |---|---|

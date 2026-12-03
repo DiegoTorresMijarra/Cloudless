@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Para restaurar Nodos sueltos hay que explorar lo que hay en la réplica, también lo que ya no existe en el servidor. Decisión del usuario U3 (revisión del PR #23, resuelve Q132): restaura quien tenga `restore` + `read` sobre el Nodo; el superadmin explora con la auditoría `storage.superadmin.access`. Ver [replication.md §18.16](../../docs/modules/replication.md#1816-restauración).
+Para restaurar Nodos sueltos hay que explorar lo que hay en la réplica, también lo que ya no existe en el servidor. Decisión del usuario U3 (revisión del PR #23, resuelve Q132): restaura quien tenga `restore` + `read` sobre el Nodo; el superadmin explora con la auditoría `storage.superadmin.access`. Ver [replication-s3.md §16](../../docs/modules/replication-s3.md#16-restauración).
 
 ## Alcance
 - **Regla de autorización** compartida con 0429 (`IReplicaRestoreAuthorizer`):

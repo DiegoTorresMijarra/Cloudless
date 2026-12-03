@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: Object Lock opcional por Destino, desactivado por defecto; si el proveedor lo admite, la retención es igual a la papelera remota. En la revisión del PR #23 el usuario fijó `GOVERNANCE` por defecto y `COMPLIANCE` como opción avanzada con tope (U1), y que la función solo se ofrezca cuando la suite pase en verde (U2). Ver [replication.md §18.11](../../docs/modules/replication.md#1811-papelera-remota-y-object-lock).
+Decisión del usuario: Object Lock opcional por Destino, desactivado por defecto; si el proveedor lo admite, la retención es igual a la papelera remota. En la revisión del PR #23 el usuario fijó `GOVERNANCE` por defecto y `COMPLIANCE` como opción avanzada con tope (U1), y que la función solo se ofrezca cuando la suite pase en verde (U2). Ver [replication-s3.md §11](../../docs/modules/replication-s3.md#11-papelera-remota-y-object-lock).
 
 ## Alcance
 - Detección: versionado y configuración de Object Lock del contenedor (para el test de conexión de 0410).

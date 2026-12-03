@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-El estado de réplica vive en el servidor (ADR-0044); hay que mantenerlo coherente con lo que hay de verdad en el proveedor. Ver [replication.md §18.15](../../docs/modules/replication.md#1815-reconciliación-conexión-relevo-y-baja).
+El estado de réplica vive en el servidor (ADR-0044); hay que mantenerlo coherente con lo que hay de verdad en el proveedor. Ver [replication-s3.md §15](../../docs/modules/replication-s3.md#15-reconciliación-conexión-relevo-y-baja).
 
 ## Alcance
 - Ejecución `Reconcile` con arrendamiento: cada `ReconcileEveryDays` (30), bajo demanda (`POST …/reconcile`), al habilitar tras más de ese tiempo y como paso de conectar y reconectar (0425).

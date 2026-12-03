@@ -101,7 +101,7 @@ Escenario: reintentos agotados
 ## Notas de diseño
 - SQL explícito para la reescritura de `NodeClosure` (EF Core no expresa bien el producto de ancestros por descendientes).
 - Sin claves foráneas hacia el esquema `identity` (decisión local, storage.md §2).
-- **Pendiente de diseño**: N1 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-pendientes-de-resolver-en-la-implementación); resolver al implementar, sin cambiar el contrato.
+- **Pendiente de diseño**: N1 de [storage.md §6.14](../../docs/modules/storage.md#614-riesgos-de-concurrencia-detectados-en-revisión-y-cómo-quedó-cada-uno); resolver al implementar, sin cambiar el contrato.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

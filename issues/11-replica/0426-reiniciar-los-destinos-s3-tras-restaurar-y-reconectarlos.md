@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Sale de dividir el issue de conexión y relevo en la revisión del PR #23. Tras cualquier reconstrucción los secretos de los Destinos S3 son ilegibles (el anillo no viaja) y el estado de réplica es el del volcado; un Destino `secrets_unreadable` o `remote_taken_over` también se reconecta. Ver [replication.md §18.15 y §18.16](../../docs/modules/replication.md#1816-restauración).
+Sale de dividir el issue de conexión y relevo en la revisión del PR #23. Tras cualquier reconstrucción los secretos de los Destinos S3 son ilegibles (el anillo no viaja) y el estado de réplica es el del volcado; un Destino `secrets_unreadable` o `remote_taken_over` también se reconecta. Ver [replication-s3.md §15 y §16](../../docs/modules/replication-s3.md#16-restauración).
 
 ## Alcance
 - **Pasos de reinicio** de Replication (amplía el de 0398, también tras `restore-from-export`): Destinos S3 `Disabled(server_restored)` con `ReconcileRequired` y `ManualRunRequired`; arrendamientos, subidas multiparte, retenciones y trabajos de restauración borrados o `Failed(server_restored)`.

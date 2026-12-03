@@ -17,7 +17,7 @@ Amenazas que pidió atender el usuario: path traversal y escritura fuera del des
 - Búsqueda automática de secretos (refresh token, access token, código de vinculación) en logs, `state.db`, salida del CLI y trazas tras una sesión completa.
 
 ## Fuera de alcance
-- Pruebas manuales de un instalador firmado ([Q98](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Pruebas manuales de un instalador firmado ([Q98](../../docs/research/05-preguntas-resueltas.md#q98)).
 
 ## Criterios de aceptación
 ```gherkin

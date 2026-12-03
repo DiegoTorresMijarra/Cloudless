@@ -12,7 +12,7 @@ estado: pendiente
 ## Contexto
 Los tests de arquitectura de la Fase 0 (`tests/Architecture.Tests`) comprueban las reglas de ADR-0002 por tipos (ArchUnitNET, `TypeDependencyRules`) y por referencias de proyecto en los csproj (`ProjectDependencyRules`). Con los ensamblados aún vacíos, la segunda es la que tiene efecto. Ninguna impide que un csproj de `Domain` o `Application` añada, por ejemplo, EF Core o ASP.NET Core como paquete: el fallo solo aparecería cuando algún tipo lo usara.
 
-Decisión del usuario en [Q13](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta): los tests de arquitectura prohíben también **paquetes NuGet concretos por capa**, a nivel de csproj. Afecta a los once módulos de [ADR-0022](../../docs/adr/0022-once-modulos-con-notifications-y-settings.md).
+Decisión del usuario en [Q13](../../docs/research/05-preguntas-resueltas.md#q13) (resuelta): los tests de arquitectura prohíben también **paquetes NuGet concretos por capa**, a nivel de csproj. Afecta a los once módulos de [ADR-0022](../../docs/adr/0022-once-modulos-con-notifications-y-settings.md).
 
 ## Alcance
 - Lectura de los `PackageReference` de cada csproj de la solución (y de los `FrameworkReference`, que es como llega ASP.NET Core) en `tests/Architecture.Tests`, igual que hoy se leen los `ProjectReference`.

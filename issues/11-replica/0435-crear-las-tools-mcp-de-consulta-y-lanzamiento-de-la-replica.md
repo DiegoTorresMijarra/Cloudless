@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: MCP con las mismas reglas que E10 tras Q128: consultar y lanzar las de alcance parcial; nunca las de servidor completo. Ver [mcp.md §15](../../docs/modules/mcp.md#15-ampliaciones-de-e11) y [replication.md §18.19](../../docs/modules/replication.md#1819-mcp-y-aprobaciones).
+Decisión del usuario: MCP con las mismas reglas que E10 tras Q128: consultar y lanzar las de alcance parcial; nunca las de servidor completo. Ver [mcp.md §15](../../docs/modules/mcp.md#15-ampliaciones-de-e11) y [replication-s3.md §19](../../docs/modules/replication-s3.md#19-mcp-y-aprobaciones).
 
 ## Alcance
 - Visibilidad por vínculo (§15.1): dueño superadmin; raíz en el alcance y legible sin bases (`AuthorizeManyAsUserAsync`); nunca servidor completo ni `Detached`; un Destino `ReadOnly` no es visible.

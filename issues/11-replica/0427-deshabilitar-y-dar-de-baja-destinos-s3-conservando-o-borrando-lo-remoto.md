@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Qué pasa con lo remoto cuando un Destino se deshabilita o se borra, y con Object Lock. Ver [replication.md §18.15](../../docs/modules/replication.md#1815-reconciliación-conexión-relevo-y-baja).
+Qué pasa con lo remoto cuando un Destino se deshabilita o se borra, y con Object Lock. Ver [replication-s3.md §15](../../docs/modules/replication-s3.md#15-reconciliación-conexión-relevo-y-baja).
 
 ## Alcance
 - Deshabilitar: sin Ejecuciones, sin retenciones (liberadas en el acto) ni atraso; lo remoto no cambia.

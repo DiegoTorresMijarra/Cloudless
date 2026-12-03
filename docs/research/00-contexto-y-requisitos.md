@@ -62,9 +62,9 @@ Móviles / PCs ──backup──▶ Servidor casero (almacén local, fuente de 
 | Acciones | Leer/listar/descargar · Escribir/subir/modificar · Borrar/restaurar versiones · Compartir/administrar nodo · Mover/renombrar · Ver historial de versiones · Gestionar jobs de backup · Generar tokens/API keys |
 | Autenticación | Detrás de un puerto hexagonal: IdP embebido por defecto, externo enchufable |
 
-> **Nota (2026-11-04)**: la política de contraseñas acordada en la entrevista de E1 (mínimo 8 caracteres con mayúsculas, minúsculas, números y símbolos) la sustituyó el usuario por una política según NIST SP 800-63B: ver [Q15](04-handoff-especificador.md#preguntas-abiertas) y [identity.md §2.3](../modules/identity.md#23-reglas-de-dominio). El bloqueo tras 5 fallos no cambia.
+> **Nota (2026-11-04)**: la política de contraseñas acordada en la entrevista de E1 (mínimo 8 caracteres con mayúsculas, minúsculas, números y símbolos) la sustituyó el usuario por una política según NIST SP 800-63B: ver [Q15](05-preguntas-resueltas.md#q15) y [identity.md §2.3](../modules/identity.md#23-reglas-de-dominio). El bloqueo tras 5 fallos no cambia.
 
-> **Nota (2026-11-24)**: el control total del **superadmin** («todo… y archivos de todos») y el del admin sobre lo que tiene asignado solo valen en una Sesión `Pwa`. Sus Tokens, sus Sesiones `OAuthClient` y sus Dispositivos se evalúan con la propiedad, la ACL y sus scopes ([ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [Q70](04-handoff-especificador.md#preguntas-abiertas)).
+> **Nota (2026-11-24)**: el control total del **superadmin** («todo… y archivos de todos») y el del admin sobre lo que tiene asignado solo valen en una Sesión `Pwa`. Sus Tokens, sus Sesiones `OAuthClient` y sus Dispositivos se evalúan con la propiedad, la ACL y sus scopes ([ADR-0025](../adr/0025-control-total-del-superadmin-solo-en-sesiones-pwa.md), [Q70](05-preguntas-resueltas.md#q70)).
 
 ### Almacenamiento
 | Tema | Decisión |
@@ -102,9 +102,9 @@ Móviles / PCs ──backup──▶ Servidor casero (almacén local, fuente de 
 | Control | Tokens con scope + confirmación humana en acciones destructivas |
 | Transporte | HTTP (Streamable) remoto |
 
-> **Nota (2026-11-04)**: las acciones sensibles (`share`, `admin`, `token.issue`) y las tools de administración no las ejecuta la IA directamente; pasan por aprobación humana fuera de banda ([Q26](04-handoff-especificador.md#preguntas-abiertas), [ADR-0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md)).
+> **Nota (2026-11-04)**: las acciones sensibles (`share`, `admin`, `token.issue`) y las tools de administración no las ejecuta la IA directamente; pasan por aprobación humana fuera de banda ([Q26](05-preguntas-resueltas.md#q26), [ADR-0024](../adr/0024-tools-mcp-sensibles-solo-con-aprobacion-humana.md)).
 
-> **Nota (2026-11-24)**: el catálogo de tools de E8 ([mcp.md](../modules/mcp.md)) todavía no cubre todo lo que un usuario puede hacer. El usuario decidió ampliarlo en una épica nueva, **E12 «Ampliación del catálogo MCP»**, posterior a E11 y fuera del MVP; E8 se implementa tal como está ([Q134](04-handoff-especificador.md#preguntas-abiertas), abierta; [roadmap](../roadmap.md)).
+> **Nota (2026-11-24)**: el catálogo de tools de E8 ([mcp.md](../modules/mcp.md)) todavía no cubre todo lo que un usuario puede hacer. El usuario decidió ampliarlo en una épica nueva, **E12 «Ampliación del catálogo MCP»**, posterior a E11 y fuera del MVP; E8 se implementa tal como está ([Q134](04-handoff-especificador.md#q134), abierta; [roadmap](../roadmap.md)).
 
 ### Testing y entregables
 | Tema | Decisión |

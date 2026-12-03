@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-[Q62](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) aceptó que un admin pueda restablecer la contraseña de un usuario que tiene asignado y entrar como él; la mitigación es avisar al usuario. Decisión del usuario para E5: tras el primer inicio de sesión después de un restablecimiento hecho por un admin, aviso con quién y cuándo hasta que el usuario lo marca como leído; también en «Mi cuenta», en la actividad reciente de seguridad. Ver [identity.md §12.1](../../docs/modules/identity.md#121-aviso-de-restablecimiento-por-un-admin-q62).
+[Q62](../../docs/research/05-preguntas-resueltas.md#q62) aceptó que un admin pueda restablecer la contraseña de un usuario que tiene asignado y entrar como él; la mitigación es avisar al usuario. Decisión del usuario para E5: tras el primer inicio de sesión después de un restablecimiento hecho por un admin, aviso con quién y cuándo hasta que el usuario lo marca como leído; también en «Mi cuenta», en la actividad reciente de seguridad. Ver [identity.md §12.1](../../docs/modules/identity.md#121-aviso-de-restablecimiento-por-un-admin-q62).
 
 ## Alcance
 - Tabla `identity.PasswordResetNotice` y migración; alta en la misma transacción que `AcceptInvitation` cuando la Invitación es `PasswordReset` y la generó otro usuario o el comando de recuperación (0040).

@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Todas las tools comparten tres reglas: los errores siguen la regla del `404` de [Q90](../../docs/research/04-handoff-especificador.md#preguntas-abiertas); los nombres que se muestran en textos se escapan y truncan (ADR-0009); y lo que procede de ficheros se marca como dato no confiable (inyección de prompt). Ver [mcp.md §5.5 y §7](../../docs/modules/mcp.md#7-respuestas-errores-y-datos-no-confiables).
+Todas las tools comparten tres reglas: los errores siguen la regla del `404` de [Q90](../../docs/research/05-preguntas-resueltas.md#q90); los nombres que se muestran en textos se escapan y truncan (ADR-0009); y lo que procede de ficheros se marca como dato no confiable (inyección de prompt). Ver [mcp.md §5.5 y §7](../../docs/modules/mcp.md#7-respuestas-errores-y-datos-no-confiables).
 
 ## Alcance
 - Traductor común de resultados de casos de uso y de `Denied` a resultados de tool (`isError`, `structuredContent = {code, message, retryAfterSeconds?, details?}`), con la regla del `404` para todo identificador de los argumentos (mismo criterio que 0139).

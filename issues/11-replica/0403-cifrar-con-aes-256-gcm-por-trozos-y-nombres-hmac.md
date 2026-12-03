@@ -10,11 +10,11 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: cifrado obligatorio de toda réplica a la nube con AES-256-GCM por Blob y claves derivadas de una clave maestra aleatoria del Destino; también los nombres, las rutas y los metadatos. Formato en [ADR-0043](../../docs/adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md) y [replication.md §18.8](../../docs/modules/replication.md#188-cifrado-y-custodia-de-la-clave).
+Decisión del usuario: cifrado obligatorio de toda réplica a la nube con AES-256-GCM por Blob y claves derivadas de una clave maestra aleatoria del Destino; también los nombres, las rutas y los metadatos. Formato en [ADR-0043](../../docs/adr/0043-cifrado-de-la-replica-y-custodia-de-la-clave-maestra-del-destino.md) y [replication-s3.md §8](../../docs/modules/replication-s3.md#8-cifrado-y-custodia-de-la-clave).
 
 ## Alcance
 - Puerto `IContentCipher` en `Replication.Application`; adaptador `AesGcmContentCipher` en `Replication.Infrastructure` con `System.Security.Cryptography` (`AesGcm`, `HKDF`, `HMACSHA256`), sin paquetes nuevos.
-- Formato de objeto v1 con la **disposición byte a byte** de [replication.md §18.8](../../docs/modules/replication.md#188-cifrado-y-custodia-de-la-clave): cabecera de 43 bytes (`DCRE`, versión, tipo, `KeyId` *big-endian*, log2 del tamaño de trozo, sal de 32 bytes), trozos de 1 MiB con etiqueta de 16 bytes, nonce = número de trozo (8 bytes) ‖ marca de último ‖ tres ceros, datos adicionales = cabecera + nombre del objeto.
+- Formato de objeto v1 con la **disposición byte a byte** de [replication-s3.md §8](../../docs/modules/replication-s3.md#8-cifrado-y-custodia-de-la-clave): cabecera de 43 bytes (`DCRE`, versión, tipo, `KeyId` *big-endian*, log2 del tamaño de trozo, sal de 32 bytes), trozos de 1 MiB con etiqueta de 16 bytes, nonce = número de trozo (8 bytes) ‖ marca de último ‖ tres ceros, datos adicionales = cabecera + nombre del objeto.
 - Validación **antes de reservar memoria**: versión, tipo y tamaño de trozo admitidos (solo `20` en la versión 1); cualquier otro → `unsupported_cipher_format` sin leer más.
 - El número de trozos queda autenticado por la marca de último trozo; **cualquier byte después** del último trozo es un error (`trailing_data`); un objeto sin ningún trozo marcado como último es truncado.
 - Tamaño cifrado exacto = 43 + tamaño en claro + 16 × max(1, ⌈tamaño / 1 MiB⌉), comprobado en las pruebas.

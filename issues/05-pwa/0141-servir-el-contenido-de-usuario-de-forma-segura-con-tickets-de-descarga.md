@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: vista previa de imagen, vídeo, audio y PDF con los reproductores y el visor del navegador y `Range`; el contenido de usuario se sirve de forma que un HTML o un SVG subido no ejecute nada en el origen de la PWA. Como la PWA guarda el access token solo en memoria, el navegador necesita una URL que funcione sin `Authorization`: los **tickets de descarga** ([Q88](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta el 2026-11-07, decisión del usuario). Ver [storage.md §12.4](../../docs/modules/storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga).
+Decisión del usuario: vista previa de imagen, vídeo, audio y PDF con los reproductores y el visor del navegador y `Range`; el contenido de usuario se sirve de forma que un HTML o un SVG subido no ejecute nada en el origen de la PWA. Como la PWA guarda el access token solo en memoria, el navegador necesita una URL que funcione sin `Authorization`: los **tickets de descarga** ([Q88](../../docs/research/05-preguntas-resueltas.md#q88), resuelta el 2026-11-07, decisión del usuario). Ver [storage.md §12.4](../../docs/modules/storage.md#124-contenido-servido-de-forma-segura-y-tickets-de-descarga).
 
 ## Alcance
 - Puerto `IContentTicketStore` con adaptador en memoria (hash SHA-256 del ticket, principal, Sesión, Nodo, Versión, disposición, tipo, creación, último uso; máximo por Sesión con descarte del más antiguo). Caducidad según la **decisión del usuario D3 (2026-11-07, revisión del PR #12)**: `attachment`, de un solo uso (lo consume el primer `GET`, no un `HEAD`) y caduca si no empieza en 60 s; `inline`, 10 min sin uso y como mucho 1 h de vida.

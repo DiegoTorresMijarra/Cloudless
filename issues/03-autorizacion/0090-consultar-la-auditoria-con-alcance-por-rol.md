@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: la consulta de la auditoría es solo para `admin` y `superadmin`. El superadmin ve todo; un admin, solo lo de su alcance (decisión del usuario en [Q57](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta, ampliada con [Q53](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): sus Espacios asignados incluyen los de sus usuarios asignados). Además, para revisar la vía del «usuario títere», la consulta permite filtrar las acciones de un admin sobre los usuarios que él creó ([Q62](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Ver [authorization.md §8.4 y §10.4](../../docs/modules/authorization.md#84-consulta).
+Decisión del usuario: la consulta de la auditoría es solo para `admin` y `superadmin`. El superadmin ve todo; un admin, solo lo de su alcance (decisión del usuario en [Q57](../../docs/research/05-preguntas-resueltas.md#q57), resuelta, ampliada con [Q53](../../docs/research/05-preguntas-resueltas.md#q53): sus Espacios asignados incluyen los de sus usuarios asignados). Además, para revisar la vía del «usuario títere», la consulta permite filtrar las acciones de un admin sobre los usuarios que él creó ([Q62](../../docs/research/05-preguntas-resueltas.md#q62), resuelta). Ver [authorization.md §8.4 y §10.4](../../docs/modules/authorization.md#84-consulta).
 
 ## Alcance
 - Puerto `IAuditQueries` en `Audit.Application` y caso de uso `QueryAudit`.

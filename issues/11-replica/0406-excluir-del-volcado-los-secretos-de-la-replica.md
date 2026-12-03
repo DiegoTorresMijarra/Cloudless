@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0042 reservaba para E11 la fila «Secretos de Destinos remotos: excluida». Las credenciales S3 y la clave maestra están protegidas con Data Protection, cuyo anillo no viaja. Ver [replication.md §18.8](../../docs/modules/replication.md#188-cifrado-y-custodia-de-la-clave).
+ADR-0042 reservaba para E11 la fila «Secretos de Destinos remotos: excluida». Las credenciales S3 y la clave maestra están protegidas con Data Protection, cuyo anillo no viaja. Ver [replication-s3.md §8](../../docs/modules/replication-s3.md#8-cifrado-y-custodia-de-la-clave).
 
 ## Alcance
 - `IDumpExclusionContribution` de Replication: `ReplicationTargetSecret` **excluida** (motivo: credenciales y clave maestra protegidas con el anillo).

@@ -18,7 +18,7 @@ ADR-0004 exige un GC de Blobs con periodo de gracia y advierte del riesgo de per
 - Retomar **borrados estancados**: toda fila `Deleting` con `DeletingSince <= ahora - BlobGcResumeAfter`, venga del sweep, de una reserva abandonada o de un objeto suelto (`ListStalledDeletionsAsync`), repite `DeleteAsync` y `CompleteDeleteAsync`.
 - `MarkAsync` no marca filas `Pending`; las transacciones de mark y sweep bloquean Blobs en orden de hash y pueden solaparse con retención y purga (orden global y reintento de 0044).
 - Invariante y razonamiento de storage.md §6.9 ("Por qué no pierde datos"), incluida la reserva antes del PUT de 0045/0055.
-- Punto de extensión `IBlobHoldProvider` en `Storage.Contracts` (sin implementaciones en E2; E10/E11 lo implementan si necesitan retener Blobs: decisión del usuario en [Q45](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta).
+- Punto de extensión `IBlobHoldProvider` en `Storage.Contracts` (sin implementaciones en E2; E10/E11 lo implementan si necesitan retener Blobs: decisión del usuario en [Q45](../../docs/research/05-preguntas-resueltas.md#q45), resuelta).
 - Registro del trabajo en la infraestructura de 0060 (diario, después de retención y papelera) y tipo `gc` (`POST /api/admin/storage/maintenance/gc`).
 - Auditoría `storage.gc.completed` con estadísticas (marcados, desmarcados, borrados, bytes, sueltos, deriva).
 
@@ -96,7 +96,7 @@ Escenario: retención, purga y mark solapados
 
 ## Notas de diseño
 - El GC no se fía de `RefCount`: lo corrige.
-- `ListAsync` sin paginación (ADR-0005); si el motor tiene millones de objetos, ver P2 de 0001 y [Q46](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta: se mantiene la propuesta hasta que S1 concluya).
+- `ListAsync` sin paginación (ADR-0005); si el motor tiene millones de objetos, ver P2 de 0001 y [Q46](../../docs/research/05-preguntas-resueltas.md#q46) (resuelta: se mantiene la propuesta hasta que S1 concluya).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

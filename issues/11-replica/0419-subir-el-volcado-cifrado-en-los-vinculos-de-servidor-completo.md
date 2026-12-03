@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: con alcance servidor completo, la réplica incluye el volcado sin secretos de ADR-0042, cifrado. Coherencia con los Blobs: la instantánea de E10. Ver [replication.md §18.10](../../docs/modules/replication.md#1810-ejecución-de-réplica), pasos 3 y 7.
+Decisión del usuario: con alcance servidor completo, la réplica incluye el volcado sin secretos de ADR-0042, cifrado. Coherencia con los Blobs: la instantánea de E10. Ver [replication-s3.md §10](../../docs/modules/replication-s3.md#10-ejecución-de-réplica), pasos 3 y 7.
 
 ## Alcance
 - Con `IncludeDbDump`, `pg_dump --snapshot` (0363) en la transacción del inventario, con el catálogo de exclusiones de E11 (0406); su salida se **cifra a un temporal del staging** (`<staging>/replica-dump/<runId>.part`), contado en el espacio del staging y comprobado contra su margen libre antes de empezar (`staging_full` si no cabe); suma SHA-256 del volcado en claro. La transacción de la instantánea no espera al proveedor (revisión del PR #23).

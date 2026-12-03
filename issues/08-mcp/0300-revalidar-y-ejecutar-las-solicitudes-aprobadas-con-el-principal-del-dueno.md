@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Sale de dividir 0272 en la revisión del PR #18 (N18). Decisión del usuario sobre [Q26](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-11): la acción aprobada se ejecuta con la identidad del dueño en su Sesión `Pwa` y con sus permisos; si no los tiene, falla; nadie gana permisos. **Excepción de orden**: se implementa justo después de 0272 y antes que 0273, y los issues 0284–0299 lo necesitan aunque no lo declaren (tienen número menor). Ver [approvals.md §6.2, §7 y §8](../../docs/modules/approvals.md#62-aprobar).
+Sale de dividir 0272 en la revisión del PR #18 (N18). Decisión del usuario sobre [Q26](../../docs/research/05-preguntas-resueltas.md#q26) (2026-11-11): la acción aprobada se ejecuta con la identidad del dueño en su Sesión `Pwa` y con sus permisos; si no los tiene, falla; nadie gana permisos. **Excepción de orden**: se implementa justo después de 0272 y antes que 0273, y los issues 0284–0299 lo necesitan aunque no lo declaren (tienen número menor). Ver [approvals.md §6.2, §7 y §8](../../docs/modules/approvals.md#62-aprobar).
 
 ## Alcance
 - Implementación de `IApprovalExecutor` (el puerto que deja 0272), para una solicitud ya en `Executing`:

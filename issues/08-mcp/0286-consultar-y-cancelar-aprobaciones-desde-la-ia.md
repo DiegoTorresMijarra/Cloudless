@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-La IA consulta el resultado de una aprobación por su id y puede retirar las suyas. **Cambio de Q114** (decisión del usuario del 2026-11-11, [Q114](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) resuelta): con un cliente que soporta la extensión Tasks, la solicitud se devuelve además como tarea ([0307](0307-devolver-las-aprobaciones-como-tareas-mcp.md)); estas dos tools siguen valiendo para todos los clientes y su alcance no cambia. Solo ve el resultado redactado. Ver [mcp.md §4.6](../../docs/modules/mcp.md#46-aprobaciones-desde-la-ia).
+La IA consulta el resultado de una aprobación por su id y puede retirar las suyas. **Cambio de Q114** (decisión del usuario del 2026-11-11, [Q114](../../docs/research/05-preguntas-resueltas.md#q114) resuelta): con un cliente que soporta la extensión Tasks, la solicitud se devuelve además como tarea ([0307](0307-devolver-las-aprobaciones-como-tareas-mcp.md)); estas dos tools siguen valiendo para todos los clientes y su alcance no cambia. Solo ve el resultado redactado. Ver [mcp.md §4.6](../../docs/modules/mcp.md#46-aprobaciones-desde-la-ia).
 
 ## Alcance
 - `GetApprovalForRequester` y `CancelApproval` en Approvals; tools `get_approval(approvalId)` y `cancel_approval(approvalId)`.

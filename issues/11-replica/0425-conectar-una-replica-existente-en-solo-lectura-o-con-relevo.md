@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Una réplica sin servidor tiene que poder conectarse desde uno nuevo, y dos servidores no deben escribir a la vez en ella. La revisión del PR #23 añadió el modo **solo lectura** para explorar, restaurar y hacer simulacros (U5), la confirmación para tomar una réplica en la que otro servidor sigue escribiendo, y el **relevo atómico**. La reconexión tras restaurar va en 0426. Ver [ADR-0045](../../docs/adr/0045-restauracion-desde-la-replica-y-relevo-entre-servidores.md) y [replication.md §18.7 y §18.15](../../docs/modules/replication.md#1815-reconciliación-conexión-relevo-y-baja).
+Una réplica sin servidor tiene que poder conectarse desde uno nuevo, y dos servidores no deben escribir a la vez en ella. La revisión del PR #23 añadió el modo **solo lectura** para explorar, restaurar y hacer simulacros (U5), la confirmación para tomar una réplica en la que otro servidor sigue escribiendo, y el **relevo atómico**. La reconexión tras restaurar va en 0426. Ver [ADR-0045](../../docs/adr/0045-restauracion-desde-la-replica-y-relevo-entre-servidores.md) y [replication-s3.md §7 y §15](../../docs/modules/replication-s3.md#15-reconciliación-conexión-relevo-y-baja).
 
 ## Alcance
 - `RegisterReplicaTarget` con `mode: readonly` (prueba `replica_key`): marcador presente (`remote_not_found`), kit válido contra `keyCheck` y `keycheck` (`kit_mismatch`), reconciliación de solo lectura, Destino `Active` con `AccessMode = ReadOnly`, vínculos `Detached`. **No** escribe nada en el proveedor, no toma el relevo, no tiene Ejecuciones de réplica ni retenciones.

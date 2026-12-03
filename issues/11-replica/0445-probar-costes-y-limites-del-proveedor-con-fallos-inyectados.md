@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0015: cada proveedor tiene cuotas y límites de API; los costes de `LIST`/`HEAD` importan. Ver [replication.md §18.14](../../docs/modules/replication.md#1814-fallos-reintentos-reanudación-y-costes).
+ADR-0015: cada proveedor tiene cuotas y límites de API; los costes de `LIST`/`HEAD` importan. Ver [replication-s3.md §14](../../docs/modules/replication-s3.md#14-fallos-reintentos-reanudación-y-costes).
 
 ## Alcance
 - Presupuesto de peticiones como test: una Ejecución sin cambios hace exactamente 1 `GET` del marcador, 1 `LIST` de `c/`, 1 listado de multipartes, 0 `PUT` de Blobs, 1 `PUT` de segmento y 1 de confirmación más la verificación; una Ejecución con N Blobs nuevos pequeños hace N `PUT` más eso.

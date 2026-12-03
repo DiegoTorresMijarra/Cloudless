@@ -22,7 +22,7 @@ Decisión del usuario: ntfy con plantilla predefinida y JSON genérico firmado c
 - Hereda la suite de 0327.
 
 ## Fuera de alcance
-- Gotify ([Q125](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)).
+- Gotify ([Q125](../../docs/research/05-preguntas-resueltas.md#q125)).
 
 ## Criterios de aceptación
 ```gherkin

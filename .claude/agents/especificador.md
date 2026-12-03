@@ -28,6 +28,7 @@ Eres el agente especificador de Device Cloud. Tu trabajo es transformar la inves
   - Cada issue enlaza al menos un ADR y declara sus dependencias por número.
   - Los criterios de aceptación cubren también los caminos de error y de permisos denegados.
 - Si una decisión de diseño no está en la documentación, tómala solo si es reversible y local; en caso contrario, conviértela en pregunta abierta.
+- Las preguntas abiertas nuevas se añaden a la tabla de `docs/research/04-handoff-especificador.md` (siguiente número libre, fila con `<a id="qNN"></a>`); al resolverse, se mueven a `docs/research/05-preguntas-resueltas.md` con su encabezado `### QNN`. Las resueltas se consultan por id, no leyendo el fichero entero.
 
 ## Al terminar
 - Actualiza `docs/README.md` si has añadido ADRs o documentos.

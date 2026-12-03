@@ -10,11 +10,11 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario en [Q133](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (2026-11-23):
+Decisión del usuario en [Q133](../../docs/research/05-preguntas-resueltas.md#q133) (2026-11-23):
 - el cifrado del anillo con el certificado de la instalación protege ante el robo de la base de datos, de su volumen o de un volcado;
 - el certificado se puede copiar por separado, pero **nunca** va en el volcado, en los exports ni en las réplicas.
 
-Este issue cierra la parte del antiguo riesgo residual que 0443 dejaba documentada como «con la base de datos entera, sí» y que ADR-0043 marcaba como provisional. Ver [ADR-0046](../../docs/adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md), puntos 9 y 10, [replication.md §18.24](../../docs/modules/replication.md#1824-seguridad) e [identity.md §19.6](../../docs/modules/identity.md#196-volcado-exports-y-réplica).
+Este issue cierra la parte del antiguo riesgo residual que 0443 dejaba documentada como «con la base de datos entera, sí» y que ADR-0043 marcaba como provisional. Ver [ADR-0046](../../docs/adr/0046-anillo-de-data-protection-cifrado-con-un-certificado-de-la-instalacion.md), puntos 9 y 10, [replication-s3.md §24](../../docs/modules/replication-s3.md#24-seguridad) e [identity.md §19.6](../../docs/modules/identity.md#196-volcado-exports-y-réplica).
 
 **Por qué está en E11**: necesita el volcado de la réplica (0419) y la batería de secretos de 0443, y tiene número mayor que ambos.
 

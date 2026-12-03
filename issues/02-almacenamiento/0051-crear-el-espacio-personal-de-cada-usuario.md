@@ -83,7 +83,7 @@ Escenario: el usuario se desactiva durante la reconciliación
 
 ## Notas de diseño
 - Nombre del Espacio personal y sufijos: decisión local (storage.md §6.2).
-- Interpretación de "cuota heredada de `UserQuota`" (decisión del usuario en [Q47](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta): el Espacio personal nace sin cuota propia (`QuotaBytes = null`) y lo limita la cuota del usuario; `DefaultUserQuotaBytes` es null salvo que se configure.
+- Interpretación de "cuota heredada de `UserQuota`" (decisión del usuario en [Q47](../../docs/research/05-preguntas-resueltas.md#q47), resuelta): el Espacio personal nace sin cuota propia (`QuotaBytes = null`) y lo limita la cuota del usuario; `DefaultUserQuotaBytes` es null salvo que se configure.
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

@@ -10,11 +10,11 @@ estado: pendiente
 ---
 
 ## Contexto
-El usuario ha decidido Argon2id y, en [Q15](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) (resuelta), una política de contraseñas según NIST SP 800-63B: mínimo **12** caracteres, máximo de al menos 64, **sin reglas de composición**, espacios y Unicode permitidos (normalizado NFKC), comprobación contra una **lista local** de contraseñas comunes incluida en la imagen (sin llamadas externas) y contra el nombre de usuario. El bloqueo tras 5 fallos (y por dirección en el perfil Internet, Q32) no cambia. Ver [identity.md §2.3 y §9](../../docs/modules/identity.md#9-seguridad). El bloqueo vive en el dominio (0016); este issue aporta el hash y la validación.
+El usuario ha decidido Argon2id y, en [Q15](../../docs/research/05-preguntas-resueltas.md#q15) (resuelta), una política de contraseñas según NIST SP 800-63B: mínimo **12** caracteres, máximo de al menos 64, **sin reglas de composición**, espacios y Unicode permitidos (normalizado NFKC), comprobación contra una **lista local** de contraseñas comunes incluida en la imagen (sin llamadas externas) y contra el nombre de usuario. El bloqueo tras 5 fallos (y por dirección en el perfil Internet, Q32) no cambia. Ver [identity.md §2.3 y §9](../../docs/modules/identity.md#9-seguridad). El bloqueo vive en el dominio (0016); este issue aporta el hash y la validación.
 
 ## Alcance
 - Puerto `IPasswordHasher` en `Identity.Application` (`Hash`, `Verify` → `Failed | Succeeded | SucceededRehashNeeded`).
-- Adaptador Argon2id en `Identity.Infrastructure` con `Konscious.Security.Cryptography.Argon2` (dependencia aprobada en [Q21](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta), cadena PHC y parámetros configurables (por defecto m = 64 MiB, t = 3, p = 1); sal aleatoria de 16 bytes; hash de 32 bytes. Se hashea la contraseña normalizada a NFKC en UTF-8.
+- Adaptador Argon2id en `Identity.Infrastructure` con `Konscious.Security.Cryptography.Argon2` (dependencia aprobada en [Q21](../../docs/research/05-preguntas-resueltas.md#q21), resuelta), cadena PHC y parámetros configurables (por defecto m = 64 MiB, t = 3, p = 1); sal aleatoria de 16 bytes; hash de 32 bytes. Se hashea la contraseña normalizada a NFKC en UTF-8.
 - Verificación en tiempo constante; `SucceededRehashNeeded` si los parámetros guardados son distintos de los actuales.
 - `PasswordPolicy` (0016) completada con la regla de §2.3: normalización NFKC, longitud de 12 a 128 puntos de código, sin reglas de composición, sin caracteres de control, rechazo si la contraseña está en la lista común o contiene el nombre de usuario (sin distinguir mayúsculas).
 - Motivos de `password_policy_violation` (lista `reasons`, [identity.md §2.3](../../docs/modules/identity.md)): `too_short`, `too_long` (rechazada antes de calcular ningún hash), `contains_control_characters`, `common_password` y `contains_username`; puede haber varios a la vez.
@@ -94,7 +94,7 @@ Escenario: cadena de hash corrupta
 | Aplicación/Infraestructura | Adaptador Argon2id: ida y vuelta, rehash, cadenas corruptas, sal distinta en cada hash; adaptador de la lista: carga del recurso y búsqueda sin distinguir mayúsculas |
 
 ## Notas de diseño
-- **Dependencias**: `Konscious.Security.Cryptography.Argon2` aprobada (Q21). El fichero de la lista común es un recurso de datos: las 100 000 contraseñas más comunes de SecLists, licencia MIT (decisión del usuario en [Q66](../../docs/research/04-handoff-especificador.md#preguntas-abiertas), resuelta). Los tests unitarios usan una lista mínima de fixtures; los de integración, la lista real.
+- **Dependencias**: `Konscious.Security.Cryptography.Argon2` aprobada (Q21). El fichero de la lista común es un recurso de datos: las 100 000 contraseñas más comunes de SecLists, licencia MIT (decisión del usuario en [Q66](../../docs/research/05-preguntas-resueltas.md#q66), resuelta). Los tests unitarios usan una lista mínima de fixtures; los de integración, la lista real.
 - Parámetros de Argon2id: decisión del usuario (Q21), por encima del mínimo de OWASP (19 MiB, t = 2, p = 1).
 - Máximo de 128 puntos de código: decisión local (el usuario exige al menos 64; 128 acota el coste de Argon2id). Las cifras no son configurables (decisión local).
 - «Contiene el nombre de usuario» y la comparación sin distinguir mayúsculas: decisión local.

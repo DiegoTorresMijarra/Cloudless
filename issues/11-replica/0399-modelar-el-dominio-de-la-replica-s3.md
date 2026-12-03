@@ -10,17 +10,17 @@ estado: pendiente
 ---
 
 ## Contexto
-E11 añade el tipo de Destino `S3` sobre el dominio de E10 ([replication.md §18.2–§18.4](../../docs/modules/replication.md#182-modelo-de-datos)). Decisiones del usuario: réplica por vínculo (Espacio o carpeta) con pauta propia, diaria por defecto; cifrado obligatorio con kit confirmado; papelera remota de 30 días; retención de 14 días en el GC.
+E11 añade el tipo de Destino `S3` sobre el dominio de E10 ([replication-s3.md §2–§4](../../docs/modules/replication-s3.md#2-modelo-de-datos)). Decisiones del usuario: réplica por vínculo (Espacio o carpeta) con pauta propia, diaria por defecto; cifrado obligatorio con kit confirmado; papelera remota de 30 días; retención de 14 días en el GC.
 
 ## Alcance
-- `ReplicationTarget` con `Kind = S3`, estados nuevos `PendingKit`, `Reconciling` y `Retiring`, los motivos `remote_taken_over` y `secrets_unreadable`, y `AccessMode` (`ReadWrite` o `ReadOnly`, U5); transiciones de §18.3 (habilitar no sale de `server_restored`, `remote_taken_over` ni `secrets_unreadable`: `target_requires_reconnect`; un `ReadOnly` no tiene vínculos activos ni Ejecuciones de réplica).
+- `ReplicationTarget` con `Kind = S3`, estados nuevos `PendingKit`, `Reconciling` y `Retiring`, los motivos `remote_taken_over` y `secrets_unreadable`, y `AccessMode` (`ReadWrite` o `ReadOnly`, U5); transiciones de §3 (habilitar no sale de `server_restored`, `remote_taken_over` ni `secrets_unreadable`: `target_requires_reconnect`; un `ReadOnly` no tiene vínculos activos ni Ejecuciones de réplica).
 - Object Lock: `ObjectLockMode` (`Off`, `Governance`, `Compliance`); con `Compliance`, `RemoteTrashDays + ObjectLockRenewSlack` ≤ `ComplianceMaxRetentionDays` (90), es decir, `RemoteTrashDays` ≤ 83 con `ObjectLockRenewSlack` = 7 (ADR-0049, D4); qué cambios exigen reautenticación (activar, cambiar de modo, subir la papelera con Object Lock activo), U1.
 - Relevo: marcador con `registrationId` y `previousRegistrations` (`untilSeq`); regla de aceptación de una confirmación (registro vigente, o anterior con `seq ≤ untilSeq`).
 - Espera tras fallos por vínculo (`ConsecutiveFailures`, `RetryNotBefore`) y elección del siguiente vínculo por la antigüedad de su pauta vencida.
-- Objeto de valor `S3ConnectionSpec` (perfil, endpoint, región, estilo de direcciones, contenedor del proveedor, prefijo) con las reglas de §18.4, sin secretos y con `ToString` redactado.
+- Objeto de valor `S3ConnectionSpec` (perfil, endpoint, región, estilo de direcciones, contenedor del proveedor, prefijo) con las reglas de §4, sin secretos y con `ToString` redactado.
 - Ajustes del Destino: papelera remota (1–3650), Object Lock, ventana (puede cruzar la medianoche), ancho de banda, verificación, reconciliación.
 - `ReplicationBinding` para S3: raíz (Espacio, `Folder`, `DeviceRoot` o servidor completo), modo propio, pauta `Interval` (1–168 h) o `Cron` (cinco campos, zona IANA, una ocurrencia por hora como mucho), `IncludeDbDump` solo con servidor completo, estados `Active`/`Paused`/`Detached`, `ManualRunRequired`, atraso (`max(3 × periodo, 48 h)`).
-- `ExportRun` con `Kind = Replicate | Reconcile | RemoteDelete`, `BindingId`, motivos de fin de §18.3.
+- `ExportRun` con `Kind = Replicate | Reconcile | RemoteDelete`, `BindingId`, motivos de fin de §3.
 - `ReplicaBlobHold` por vínculo (con antepasados, nombre y `WasCurrent`), con caducidad y topes, y la regla de cobertura: raíz del vínculo entre los antepasados (o servidor completo) y modo que incluía la Versión; `ReplicaObject` con sus estados (`Live`, `Trashed`, `Purging`, `Missing`) y `PurgeAfter` con Object Lock (máximo de papelera y retención).
 - Invariante de E10 «un solo modo por Destino» limitada a `LocalDisk`.
 
@@ -103,11 +103,11 @@ Escenario: purga con Object Lock
 ## Tests requeridos
 | Capa (ADR-0017) | Qué se prueba |
 |---|---|
-| Dominio | Tabla de estados, reglas de §18.4, pauta y atraso con reloj falso (cambio de hora), `PurgeAfter` con y sin Object Lock, topes de retención |
+| Dominio | Tabla de estados, reglas de §4, pauta y atraso con reloj falso (cambio de hora), `PurgeAfter` con y sin Object Lock, topes de retención |
 
 ## Notas de diseño
 - Sin dependencias de infraestructura (ADR-0002). La pauta `Cron` reutiliza la validación y el cálculo de ocurrencias de los Destinos programados de E10 (0349); `Interval` cuenta desde el fin de la última Ejecución terminada `Completed` o `CompletedWithErrors` **(decisión local)**.
-- Estados y motivos: [replication.md §18.3](../../docs/modules/replication.md#183-estados).
+- Estados y motivos: [replication-s3.md §3](../../docs/modules/replication-s3.md#3-estados).
 
 ## Definición de hecho
 - [ ] Criterios de aceptación cubiertos por tests automatizados

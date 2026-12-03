@@ -4,7 +4,7 @@
 
 ## 1. Responsabilidad y límites
 
-`src/Shared/DeviceCloud.Client` es el **cliente .NET del protocolo de backup** de E4 y de sus ampliaciones de E6, sobre los DTOs de `Shared/DeviceCloud.Contracts` ([Q9](../research/04-handoff-especificador.md#preguntas-abiertas): esos DTOs son los que consumen los clientes .NET). Lo usa el agente PC y queda **reutilizable** por cualquier otro cliente .NET: el export a disco en el PC (E10), herramientas de diagnóstico o el agente simulado de los tests de integración.
+`src/Shared/DeviceCloud.Client` es el **cliente .NET del protocolo de backup** de E4 y de sus ampliaciones de E6, sobre los DTOs de `Shared/DeviceCloud.Contracts` ([Q9](../research/05-preguntas-resueltas.md#q9): esos DTOs son los que consumen los clientes .NET). Lo usa el agente PC y queda **reutilizable** por cualquier otro cliente .NET: el export a disco en el PC (E10), herramientas de diagnóstico o el agente simulado de los tests de integración.
 
 Hace:
 - El **canal HTTP**: cabeceras del protocolo, Problem Details, reintentos, `Retry-After` y presupuesto de peticiones.
@@ -12,7 +12,7 @@ Hace:
 - Las llamadas del **protocolo de backup** (Jobs, Ejecuciones, lotes, cierre, subidas pendientes, `replan`, `complete`, `cancel`), de la **restauración** y del **catálogo de versiones**.
 - El **cliente tus** (creación, `PATCH` por trozos, reanudación, finalización).
 
-No hace: escaneo, índice, pauta, decisiones de qué copiar ni almacenamiento de secretos. Para guardar la credencial recibe un puerto (`ICredentialSink`) que implementa quien lo usa. No referencia nada del agente ni del servidor (test de arquitectura, [agente-pc.md §2.2](agente-pc.md#22-reglas-de-dependencia-tests-de-arquitectura)). No depende de ninguna biblioteca fuera de .NET ([Q95](../research/04-handoff-especificador.md#preguntas-abiertas), confirmada por el usuario el 2026-11-09; los paquetes que aprueba Q94 son del agente, no del cliente, [agente-pc.md §2.5](agente-pc.md#25-dependencias-aprobadas-q94)).
+No hace: escaneo, índice, pauta, decisiones de qué copiar ni almacenamiento de secretos. Para guardar la credencial recibe un puerto (`ICredentialSink`) que implementa quien lo usa. No referencia nada del agente ni del servidor (test de arquitectura, [agente-pc.md §2.2](agente-pc.md#22-reglas-de-dependencia-tests-de-arquitectura)). No depende de ninguna biblioteca fuera de .NET ([Q95](../research/05-preguntas-resueltas.md#q95), confirmada por el usuario el 2026-11-09; los paquetes que aprueba Q94 son del agente, no del cliente, [agente-pc.md §2.5](agente-pc.md#25-dependencias-aprobadas-q94)).
 
 ## 2. API pública
 
@@ -111,7 +111,7 @@ El cliente no sabe nada de procesos: el agente garantiza que solo un proceso lo 
 
 ## 5. Cliente tus
 
-Implementación propia sobre `HttpClient` de tus 1.0.0 con las extensiones que expone el servidor (`creation`, `creation-with-upload`, `expiration`, `termination`) ([Q95](../research/04-handoff-especificador.md#preguntas-abiertas), confirmada; el cliente tus de pruebas de 0115 puede pasar a usarlo):
+Implementación propia sobre `HttpClient` de tus 1.0.0 con las extensiones que expone el servidor (`creation`, `creation-with-upload`, `expiration`, `termination`) ([Q95](../research/05-preguntas-resueltas.md#q95), confirmada; el cliente tus de pruebas de 0115 puede pasar a usarlo):
 - **Crear**: `POST /uploads` con `Upload-Length` y `Upload-Metadata` con los cinco de ADR-0012 más `uploadId` ([ADR-0047](../adr/0047-flujo-de-subida-de-e4-con-pasos-idempotentes-replan-y-uploadid.md): `runId`, `nodePath`, `sha256`, `size`, `mtime` y `uploadId`; base64 sin saltos de línea). Devuelve la `Location`, que el agente guarda para reanudar.
 - **Enviar**: `PATCH` con trozos de `min(maxPatchBytes, UploadChunkMaxBytes)`, `Upload-Offset` y `Content-Type: application/offset+octet-stream`, leyendo de `IUploadSource` desde el desplazamiento y pasando por el limitador de ancho de banda. Un `PATCH` sin progreso durante 60 s se cancela y se reanuda.
 - **Reanudar**: `HEAD` y continuar desde `Upload-Offset`. `404` (recurso caducado a las 24 h): otro `POST` con el mismo `uploadId`, desde 0. `409 upload_in_progress`: continuar en la `Location` devuelta. `410 upload_gone`: resultado `Gone`.

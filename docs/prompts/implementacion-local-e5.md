@@ -13,8 +13,19 @@ Implementar los issues de `issues/05-pwa/` (0136–0178) siguiendo `docs/modules
 ## Antes de escribir código
 
 1. **Comprueba los prerrequisitos en el código, no en la documentación.** Para cada fase de abajo, verifica que existen los tipos, tablas, endpoints y pantallas que nombran sus issues previos (p. ej. `IAuthorizationQueries.AuthorizeManyAsync` de 0094, `IStorageIngestion` con la reserva de cuota de 0100–0103, el endpoint tus y el cliente tus de pruebas de 0115–0117, `IBackupQueries` de 0127, el armazón de la PWA de 0035, la base de E2E de 0014). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de otras épicas en esta sesión (una épica por PR).
-2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/pwa.md` y `settings.md` enteros; las secciones de E5 de `storage.md`, `ingest.md`, `backup.md`, `identity.md` y `authorization.md`, y además `storage.md` §2.6, §2.7, §6.4 y §6.5 y `ingest.md` §6; ADR-0002, ADR-0003, ADR-0007, ADR-0012, ADR-0017, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028, ADR-0029 y ADR-0030; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E4 de los que dependen; la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (Q85–Q93 y las que se abran después).
+2. **Lectura del PM (una vez, al planificar la épica).** Lee, en este orden: `CLAUDE.md`; de `docs/README.md`, solo «Notas sobre ADR aceptados»; de `docs/roadmap.md`, solo lo que afecta a E5: sus filas en «Estado» y en «Dependencias entre épicas», los párrafos de «Estado» que la nombran y las filas de «Qué spike bloquea qué» que la citan; `docs/modules/pwa.md` y `settings.md` enteros; de los demás módulos, estas secciones (las ampliaciones de E5 y las que citan sus issues): `identity.md` §12; `storage.md` §2.6, §2.7, §6.4, §6.5, §6.9, §12, §13.1; `authorization.md` §5.3, §5.5, §7.1, §7.10, §8.4, §10.1, §14; `backup.md` §7.1, §14; `ingest.md` §6, §12; `protocolo-backup.md` §6; ADR-0002, ADR-0003, ADR-0007, ADR-0012, ADR-0017, ADR-0022, ADR-0023, ADR-0025, ADR-0027, ADR-0028, ADR-0029 y ADR-0030; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E4 de los que dependen; las preguntas abiertas de `docs/research/04-handoff-especificador.md` y, por id, las resueltas de `docs/research/05-preguntas-resueltas.md` (Q85–Q93 y las que se abran después). Los workers y los revisores no hacen esta lectura: leen solo lo de [«Lectura del worker y del revisor (por issue)»](#lectura-del-worker-y-del-revisor-por-issue).
 3. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
+
+### Lectura del worker y del revisor (por issue)
+
+Los workers y los revisores no repiten la lectura del PM. Cada uno lee solo esto, y por partes:
+- el issue o los issues que le encarga el PM;
+- las secciones de `docs/modules/` que el issue enlaza o cita por §, más las que el PM liste en el encargo: localízalas con `grep -n '^#' docs/modules/<módulo>.md` y léelas con `offset`/`limit`, nunca el fichero entero;
+- solo los ADR de la cabecera `adrs:` del issue;
+- las preguntas que cite el issue, buscadas por id (`grep -n '### Q45' docs/research/05-preguntas-resueltas.md`) y leídas con `offset`/`limit`; si una no está ahí, sigue abierta: pregunta al PM;
+- la sección [«Reglas de la épica»](#reglas-de-la-épica) de este prompt y las líneas del resto del prompt que nombran su issue (`grep -n '<número>' docs/prompts/implementacion-local-e5.md`).
+
+No leen `docs/README.md`, `docs/roadmap.md`, el handoff ni documentos de módulo enteros.
 
 ## Prerrequisitos y orden por fases
 
@@ -33,7 +44,7 @@ Ningún issue depende de otro de una fase posterior, todas las dependencias decl
 
 Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden importantes:
 - 0136 → 0137 → 0138: Settings primero; cuando 0138 cambie los adaptadores de ajustes de los módulos, las suites de Identity, Storage, Backup e Ingest tienen que seguir en verde sin cambios.
-- 0139 cambia contratos de E2 y E3: los escenarios de lectura de 0052, 0057, 0061, 0066, 0084, 0085 y 0086 que esperaban `403` sin `read` pasan a `404` ([Q90](../research/04-handoff-especificador.md#preguntas-abiertas)). Actualiza esos tests en el mismo PR y dilo en la descripción.
+- 0139 cambia contratos de E2 y E3: los escenarios de lectura de 0052, 0057, 0061, 0066, 0084, 0085 y 0086 que esperaban `403` sin `read` pasan a `404` ([Q90](../research/05-preguntas-resueltas.md#q90)). Actualiza esos tests en el mismo PR y dilo en la descripción.
 - 0143 cambia contratos de E2: los escenarios de 0041 y 0053 que esperaban `409 cross_space_move_not_supported` dejan de esperarlo. Actualiza esos tests en el mismo PR y dilo en la descripción.
 - 0178 antes que 0143: leer el `SpaceId` tras bloquear y revalidar el bloqueo de árbol (storage.md §12.11) en mover, papelera, restaurar, purgar, eliminar un Espacio y en todo camino que cargue contadores. 0143 hace mutable el Espacio de un Nodo y 0144 tiene que ir justo después.
 - 0145 cambia un contrato de E2 por decisión del usuario (D5): todo `CommitVersion` sobre un `File` existente exige también `write` sobre ese `File`, también en el backup. Actualiza los tests de 0055, 0114 y 0116 afectados y dilo en el PR.
@@ -44,7 +55,11 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 
 **PRs**: si E1–E4 están completos, toda E5 va en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E5 y con su lista de issues cerrados.
 
-## Reglas que aplican (de `CLAUDE.md` y ADR-0002)
+## Reglas de la épica
+
+Lectura obligatoria del worker y del revisor: todas las secciones que siguen, hasta el final del prompt.
+
+### Reglas que aplican (de `CLAUDE.md` y ADR-0002)
 
 - Monolito modular hexagonal: por módulo `Domain`, `Application` (casos de uso y puertos), `Infrastructure` y `Contracts`. El dominio no referencia infraestructura ni frameworks web. Los adaptadores de entrada (`DeviceCloud.Api`, `DeviceCloud.Upload`, `DeviceCloud.Jobs`) solo llaman a casos de uso.
 - Los módulos se comunican solo por `Contracts` o eventos en proceso tras el commit (Q36). Solo las `Infrastructure` de los módulos referencian `Settings.Contracts`; `Settings.Application` solo usa `Identity.Contracts` y `Audit.Contracts`. **Ingest sigue sin referenciar `Backup.Contracts`**.
@@ -55,14 +70,14 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - Conventional Commits (`feat:`, `test:`, `fix:`, `docs:`, `chore:`), agrupados por issue o por tema, terminando con las líneas de atribución que tengas configuradas.
 - Toda decisión que tomes y no esté en la documentación va al PR en una sección «Decisiones tomadas por el agente». Si cambia un contrato, actualiza el documento del módulo afectado en el mismo PR.
 
-## Límites
+### Límites
 
 - **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella. Edita esa tabla con la herramienta de edición, nunca con `sed`, y comprueba después que el H1 sigue intacto y que la tabla es contigua y sin duplicados.
 - No cambies el stack ni añadas dependencias NuGet o npm que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. Aprobadas para E5 por ADR-0027: `tailwindcss` (con su integración en el build de Angular), `@angular/cdk`, `@angular/localize` y `@axe-core/playwright`. Aprobada por ADR-0030 (Q85): `tus-js-client`, con versión exacta y solo detrás de `TusUploader`. El ZIP usa `System.IO.Compression`; la búsqueda, la extensión `pg_trgm` de PostgreSQL.
 - Las preguntas Q85–Q93 están resueltas (2026-11-07, PR #13); se implementan como dicen los issues. Si cambio algo al revisar el PR, se ajusta en la misma rama.
 - No implementes nada de E6 en adelante: ni el agente PC ni la app Android (Capacitor, plugin Kotlin, selector de carpetas del Dispositivo), ni Web Push, ni MCP, ni export o réplica.
 
-## Cómo ejecutar build y tests en local
+### Cómo ejecutar build y tests en local
 
 Requisitos: .NET SDK 10 (`global.json`), Node 22 y npm, Docker Engine o Docker Desktop en marcha (Testcontainers y el stack de E2E lo usan por el socket local; no hace falta DinD).
 
@@ -85,7 +100,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 - Los E2E crean sus datos por la API (usuarios, Espacios, ACEs, ficheros subidos con un cliente tus de pruebas en Node y Ejecuciones con un agente simulado por HTTP); cada test deja la base de datos como la encontró o usa nombres únicos.
 - Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`): build, unitarios, arquitectura, integración y frontend, y además `tests/Contracts`. El job `e2e` de la CI solo corre en `push` a la rama por defecto y a mano (0014): ejecútalo en local antes de abrir el PR.
 
-## Definición de hecho (por issue y para la épica)
+### Definición de hecho (por issue y para la épica)
 
 - Todos los escenarios Gherkin del issue cubiertos por tests automatizados, incluidos los de error y de permiso denegado, en las capas que pide su tabla «Tests requeridos». En las pantallas, axe sin infracciones `serious` ni `critical` en tema claro y oscuro.
 - Tests de arquitectura y test de estructura de la PWA en verde; build sin avisos (`TreatWarningsAsErrors`).
@@ -94,7 +109,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 - Al cerrar la épica: las suites de E1–E4 siguen en verde (salvo los `403` → `404` de 0139, actualizados y explicados); 0173 y 0174 (intercalados), 0175 (seguridad) y 0177 (auditoría) en verde; las cifras de 0176 están en el PR y en la fila de Q56.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
-## Preguntas que afectan a E5
+### Preguntas que afectan a E5
 
 Las decisiones del usuario de E5 (2026-11-07) ya están en los issues: Q17 (ajustes de negocio en la base de datos, ADR-0029), Q38 (mover entre Espacios), Q55 (filtrar y recortar), Q62 (aviso de restablecimiento) y Q84 (Ejecuciones que retienen cuota). Las preguntas que se abrieron al especificar E5 están **todas resueltas** (Q88 en la revisión del PR #12; el resto el 2026-11-07, PR #13):
 

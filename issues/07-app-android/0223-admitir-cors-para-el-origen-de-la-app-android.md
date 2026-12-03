@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-La PWA del APK llama a la API desde `https://localhost` (aceptado por el usuario en [Q106](../../docs/research/04-handoff-especificador.md#preguntas-abiertas)). Sin cookies en la API, permitir ese origen no da acceso a nada sin un *bearer*. Ver [identity.md §14.2](../../docs/modules/identity.md#142-cors-para-el-origen-de-la-app).
+La PWA del APK llama a la API desde `https://localhost` (aceptado por el usuario en [Q106](../../docs/research/05-preguntas-resueltas.md#q106)). Sin cookies en la API, permitir ese origen no da acceso a nada sin un *bearer*. Ver [identity.md §14.2](../../docs/modules/identity.md#142-cors-para-el-origen-de-la-app).
 
 ## Alcance
 - Ajuste de infraestructura `Network:Cors:AppOrigins` (por defecto `["https://localhost"]`; vacío desactiva CORS), validado al arrancar (orígenes absolutos sin ruta).

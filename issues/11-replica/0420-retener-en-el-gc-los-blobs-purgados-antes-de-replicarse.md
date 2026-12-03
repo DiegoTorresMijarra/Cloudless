@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: el S3 implementa `IBlobHoldProvider` y retiene los Blobs pendientes de un Destino activo hasta 14 días; después se liberan con aviso y entrada en el panel de salud; un Destino deshabilitado no retiene nada. La revisión del PR #23 cambió la granularidad de «por Espacio» a «por vínculo» con el evento ampliado de 0415. Ver [replication.md §18.12](../../docs/modules/replication.md#1812-retención-en-el-gc) y [storage.md §17.1](../../docs/modules/storage.md#171-retenciones-en-el-gc).
+Decisión del usuario: el S3 implementa `IBlobHoldProvider` y retiene los Blobs pendientes de un Destino activo hasta 14 días; después se liberan con aviso y entrada en el panel de salud; un Destino deshabilitado no retiene nada. La revisión del PR #23 cambió la granularidad de «por Espacio» a «por vínculo» con el evento ampliado de 0415. Ver [replication-s3.md §12](../../docs/modules/replication-s3.md#12-retención-en-el-gc) y [storage.md §17.1](../../docs/modules/storage.md#171-retenciones-en-el-gc).
 
 ## Alcance
 - **Storage**: el GC consulta todas las implementaciones de `IBlobHoldProvider` en el *mark* (con `FilterHeldAsync` por lote) y bajo el bloqueo del *sweep* (`IsHeldAsync`); si el proveedor falla, el hash cuenta como retenido (**modo seguro**); estadística `heldSkipped`; contador de pasadas seguidas con fallo y, a las `HoldProviderFailureAlertAfter` (3), fallo de mantenimiento `gc_holds_unavailable` (lo avisa 0433 y lo muestra 0432); se cierra con la primera pasada sin fallo.

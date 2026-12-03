@@ -7,7 +7,7 @@
 ## Contexto y problema
 La auditoría de coherencia del 2026-11-24 encontró dos huecos.
 
-**Tope de `COMPLIANCE`** (M12, E11). [ADR-0044](0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md) limita a 90 días la retención con Object Lock en modo `COMPLIANCE`; el usuario fijó ese tope en la revisión del PR #23 (U1) y ADR-0044 lo etiqueta como «propuesta local». Cada objeto se sube con retención hasta `ahora + RemoteTrashDays + ObjectLockRenewSlack` (7 días, propuesta local; [replication.md §18.11](../modules/replication.md#1811-papelera-remota-y-object-lock)). Sin embargo, la validación de [replication.md](../modules/replication.md) solo limita `RemoteTrashDays` a 90. Con `RemoteTrashDays = 90`, la retención real llegaría a 97 días, por encima del tope que nadie, ni el superadmin, podría acortar.
+**Tope de `COMPLIANCE`** (M12, E11). [ADR-0044](0044-replica-s3-con-estado-en-el-servidor-papelera-remota-y-retencion-acotada.md) limita a 90 días la retención con Object Lock en modo `COMPLIANCE`; el usuario fijó ese tope en la revisión del PR #23 (U1) y ADR-0044 lo etiqueta como «propuesta local». Cada objeto se sube con retención hasta `ahora + RemoteTrashDays + ObjectLockRenewSlack` (7 días, propuesta local; [replication-s3.md §11](../modules/replication-s3.md#11-papelera-remota-y-object-lock)). Sin embargo, la validación de [replication.md](../modules/replication.md) solo limita `RemoteTrashDays` a 90. Con `RemoteTrashDays = 90`, la retención real llegaría a 97 días, por encima del tope que nadie, ni el superadmin, podría acortar.
 
 **Readopción tras `--new-instance-id`** (I18, E10). [ADR-0042](0042-volcado-de-la-base-de-datos-sin-secretos-y-reconstruccion-del-servidor.md) dice que `restore-from-export --new-instance-id` regenera el `InstanceId` «y los discos se adoptan de nuevo». Pero el marcador de cada disco conserva el `instanceId` antiguo, así que la validación de [replication.md §5.2](../modules/replication.md#52-marcador) lo clasifica como `Unknown` («otra instancia»). `AdoptDisk` solo admite marcadores en `IdentityMismatch`. El único camino era registrar el disco como nuevo, perdiendo la relación con el export y su papelera.
 
@@ -50,4 +50,4 @@ Decisiones del usuario (2026-11-24):
 - Negativas:
   - La papelera remota máxima con `COMPLIANCE` baja a 83 días, y depende de la holgura configurada.
   - `AdoptDisk` gana un segundo caso, con sus propios escenarios y errores.
-- Implementación: [replication.md §5.2, §6 y §18.11](../modules/replication.md#1811-papelera-remota-y-object-lock) e issues 0361, 0375 y 0398 (D5) y 0399 y 0413 (D4). Los propaga el PR 4 del plan de la auditoría de coherencia.
+- Implementación: [replication.md §5.2 y §6](../modules/replication.md#52-marcador) y [replication-s3.md §11](../modules/replication-s3.md#11-papelera-remota-y-object-lock) e issues 0361, 0375 y 0398 (D5) y 0399 y 0413 (D4). Los propaga el PR 4 del plan de la auditoría de coherencia.

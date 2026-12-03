@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario: los tests de contrato del adaptador corren contra el motor S3 local que elija el spike S1 (SeaweedFS o RustFS), con Testcontainers, nunca contra un proveedor real. **No se cierra hasta que 0002 decida el motor** (a revisar con S1). Ver [replication.md §18.25](../../docs/modules/replication.md#1825-estrategia-de-tests-adr-0017).
+Decisión del usuario: los tests de contrato del adaptador corren contra el motor S3 local que elija el spike S1 (SeaweedFS o RustFS), con Testcontainers, nunca contra un proveedor real. **No se cierra hasta que 0002 decida el motor** (a revisar con S1). Ver [replication-s3.md §25](../../docs/modules/replication-s3.md#25-estrategia-de-tests-adr-0017).
 
 ## Alcance
 - Clase `S3ReplicationTargetContractTests` que hereda `ReplicationTargetContract` (0401) con el motor elegido en un contenedor de Testcontainers (imagen fijada por 0002), un contenedor y prefijo por test.

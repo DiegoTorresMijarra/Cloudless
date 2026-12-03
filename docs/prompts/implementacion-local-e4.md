@@ -13,8 +13,20 @@ Implementar los issues de `issues/04-ingesta-backup/` (0100–0134) siguiendo `d
 ## Antes de escribir código
 
 1. **Comprueba los prerrequisitos en el código, no en la documentación.** Para cada fase de abajo, verifica que existen los tipos, tablas y endpoints que nombran sus issues previos (p. ej. `IStorageIngestion` y el protocolo de reserva de Blobs de 0055, `UsageCounter` y `TryAddAsync` de 0045/0056, `IDeviceRootProvisioning` de 0054, `IAuthorizationService` definitivo de 0077/0078, `CurrentPrincipal.SessionKind` de 0022, `IIdentityQueries.GetDeviceSummaryAsync` de 0048, el proyecto `tests/Contracts` de 0001). Si falta un prerrequisito, **para** y dímelo con la lista de issues que faltan: no implementes issues de E1, E2 ni E3 en esta sesión (una épica por PR).
-2. Lee, en este orden: `CLAUDE.md`; `docs/README.md` y `docs/roadmap.md`; `docs/modules/backup.md`, `ingest.md` y `protocolo-backup.md` enteros; `docs/modules/storage.md` §2.6, §2.7, §3.3, §6.4, §6.5, §6.9 y §6.15; `docs/modules/authorization.md` §3.3 y §5.1; `docs/modules/identity.md` §3.4, §6.5, §6.6 y §7; ADR-0002, ADR-0004, ADR-0005, ADR-0006, ADR-0007, ADR-0012, ADR-0013, ADR-0017, ADR-0023, ADR-0025 y ADR-0026; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E3 de los que dependen; la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (Q71–Q82, resueltas el 2026-11-06, y las abiertas desde Q83).
+2. **Lectura del PM (una vez, al planificar la épica).** Lee, en este orden: `CLAUDE.md`; de `docs/README.md`, solo «Notas sobre ADR aceptados»; de `docs/roadmap.md`, solo lo que afecta a E4: sus filas en «Estado» y en «Dependencias entre épicas», los párrafos de «Estado» que la nombran y las filas de «Qué spike bloquea qué» que la citan; `docs/modules/backup.md`, `ingest.md` y `protocolo-backup.md` enteros; `docs/modules/storage.md` §2.6, §2.7, §3.3, §6.4, §6.5, §6.9 y §6.15; `docs/modules/authorization.md` §3.3 y §5.1; `docs/modules/identity.md` §3.4, §6.5, §6.6 y §7; ADR-0002, ADR-0004, ADR-0005, ADR-0006, ADR-0007, ADR-0012, ADR-0013, ADR-0017, ADR-0023, ADR-0025 y ADR-0026; la plantilla `docs/templates/issue.md`; los issues de la fase que vayas a implementar y los de E1–E3 de los que dependen; las preguntas abiertas de `docs/research/04-handoff-especificador.md` y, por id, las resueltas de `docs/research/05-preguntas-resueltas.md` (Q71–Q82, resueltas el 2026-11-06, y las abiertas desde Q83). Los workers y los revisores no hacen esta lectura: leen solo lo de [«Lectura del worker y del revisor (por issue)»](#lectura-del-worker-y-del-revisor-por-issue).
 3. **Pregunta antes de producir**: devuélveme una lista numerada de dudas (contradicciones entre documentos, huecos, decisiones que tendrías que tomar), cada una con tu propuesta por defecto, y espera mi respuesta antes de escribir código.
+
+### Lectura del worker y del revisor (por issue)
+
+Los workers y los revisores no repiten la lectura del PM. Cada uno lee solo esto, y por partes:
+- el issue o los issues que le encarga el PM;
+- las secciones de `docs/modules/` que el issue enlaza o cita por §, más las que el PM liste en el encargo: localízalas con `grep -n '^#' docs/modules/<módulo>.md` y léelas con `offset`/`limit`, nunca el fichero entero;
+- **lectura entera para el worker**: `docs/modules/protocolo-backup.md`, el contrato de la épica (todos sus issues lo usan como interfaz);
+- solo los ADR de la cabecera `adrs:` del issue;
+- las preguntas que cite el issue, buscadas por id (`grep -n '### Q45' docs/research/05-preguntas-resueltas.md`) y leídas con `offset`/`limit`; si una no está ahí, sigue abierta: pregunta al PM;
+- la sección [«Reglas de la épica»](#reglas-de-la-épica) de este prompt y las líneas del resto del prompt que nombran su issue (`grep -n '<número>' docs/prompts/implementacion-local-e4.md`).
+
+No leen `docs/README.md`, `docs/roadmap.md`, el handoff ni documentos de módulo enteros, salvo `protocolo-backup.md`.
 
 ## Prerrequisitos y orden por fases
 
@@ -41,7 +53,11 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 
 **PRs**: si E1–E3 están completos, toda E4 (salvo 0132) va en una rama y un PR. Si no, un PR por fase, cada uno solo con issues de E4 y con su lista de issues cerrados. 0132, en su propio PR cuando tengas el resultado de 0006.
 
-## Reglas que aplican (de `CLAUDE.md` y ADR-0002)
+## Reglas de la épica
+
+Lectura obligatoria del worker y del revisor: todas las secciones que siguen, hasta el final del prompt.
+
+### Reglas que aplican (de `CLAUDE.md` y ADR-0002)
 
 - Monolito modular hexagonal: por módulo `Domain`, `Application` (casos de uso y puertos), `Infrastructure` y `Contracts`. El dominio no referencia infraestructura ni frameworks web. Los adaptadores de entrada (`DeviceCloud.Api`, `DeviceCloud.Upload`, `DeviceCloud.Jobs`) solo llaman a casos de uso.
 - Los módulos se comunican solo por `Contracts` (fachadas, DTOs y eventos) o eventos en proceso tras el commit (Q36). Backup referencia los `Contracts` de Identity, Authorization, Storage, Ingest y Audit. **Ingest nunca referencia `Backup.Contracts`**: no conoce los Jobs. Ninguno lee ni bloquea tablas de otro esquema.
@@ -53,14 +69,14 @@ Orden dentro de cada fase: el de la tabla de `issues/README.md`. Puntos de orden
 - Conventional Commits (`feat:`, `test:`, `fix:`, `docs:`, `chore:`), agrupados por issue o por tema, terminando con las líneas de atribución que tengas configuradas.
 - Toda decisión que tomes y no esté en la documentación va al PR en una sección «Decisiones tomadas por el agente». Si cambia un contrato, actualiza el documento del módulo afectado en el mismo PR.
 
-## Límites
+### Límites
 
 - **No edites ningún ADR.** Si discrepas de un ADR o de la especificación, añade una fila a la tabla de preguntas abiertas de `docs/research/04-handoff-especificador.md` (siguiente número libre) con tu propuesta por defecto, pregúntame y sigue con lo que no dependa de ella.
 - No cambies el stack ni añadas dependencias NuGet o npm que no estén en los ADRs o en las preguntas resueltas sin preguntarme antes. `tusdotnet` es la biblioteca de ADR-0012 y del spike 0005 (usa la versión que fijó 0005). El limitador de peticiones es el de ASP.NET Core. El cron simple y el cliente tus de pruebas se escriben sin bibliotecas. Para los tests de propiedades, **CsCheck** (aprobada por el usuario el 2026-11-23, la de 0064).
 - No implementes `IDeviceReachContributor`: E4 decidió que no hace falta (backup.md §2.2).
 - No implementes `DeviceCloud.Client` ni nada de los agentes (E6, E7), ni pantallas (E5).
 
-## Cómo ejecutar build y tests en local
+### Cómo ejecutar build y tests en local
 
 Requisitos: .NET SDK 10 (`global.json`), Docker Engine o Docker Desktop en marcha (Testcontainers lo usa por el socket local; no hace falta DinD).
 
@@ -80,7 +96,7 @@ DC_PROPERTY_CASES=2000 dotnet test tests/Integration -c Release --filter Categor
 - Los tests de staging usan un directorio temporal por test; el de `staging_full` usa un `IUploadStagingStore` de pruebas que informa de poco espacio libre (no llenes el disco).
 - Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`): build, unitarios, arquitectura, integración y frontend, y además `tests/Contracts` (si la CI aún no lo ejecuta, añádelo en el PR del primer issue que lo use).
 
-## Definición de hecho (por issue y para la épica)
+### Definición de hecho (por issue y para la épica)
 
 - Todos los escenarios Gherkin del issue cubiertos por tests automatizados, incluidos los de error y de permiso denegado, en las capas que pide su tabla «Tests requeridos».
 - Tests de arquitectura en verde; build sin avisos (`TreatWarningsAsErrors`).
@@ -89,7 +105,7 @@ DC_PROPERTY_CASES=2000 dotnet test tests/Integration -c Release --filter Categor
 - Al cerrar la épica: las suites de 0055–0058 y 0064 siguen en verde con la reserva de cuota; 0129 (propiedades de la reserva), 0130 (intercalados del plan), 0134 (intercalados de subidas y finalización, con I1–I8) y 0133 (seguridad y abuso, C10–C12) en verde; 0131 recorre el protocolo de extremo a extremo; las cifras de volumen de auditoría de 0128 están en el PR.
 - PR hacia `master` con Resumen, Verificación (comandos y resultados), Issues cerrados, **Decisiones tomadas por el agente**, Preguntas abiertas nuevas y Siguiente paso. Sin merge: lo apruebo yo.
 
-## Preguntas resueltas que afectan a E4
+### Preguntas resueltas que afectan a E4
 
 Resueltas el 2026-11-06 (PR #10). Los issues ya recogen cada decisión:
 

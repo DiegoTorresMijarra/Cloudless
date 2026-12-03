@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Idempotencia, reintentos y límites del proveedor; la sesión exclusiva con un bloqueo en la base de datos. Ver [replication.md §18.14](../../docs/modules/replication.md#1814-fallos-reintentos-reanudación-y-costes).
+Idempotencia, reintentos y límites del proveedor; la sesión exclusiva con un bloqueo en la base de datos. Ver [replication-s3.md §14](../../docs/modules/replication-s3.md#14-fallos-reintentos-reanudación-y-costes).
 
 ## Alcance
 - Corte por `ThrottleGiveUpAfter` (30 min de espera acumulada) → `Interrupted(provider_throttled)`; intentos agotados → `Interrupted(provider_unavailable)`.

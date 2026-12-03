@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-ADR-0017 («Recuperación») exige probar la reconstrucción de extremo a extremo; E10 lo hace desde un disco (0373). Ver [replication.md §18.16](../../docs/modules/replication.md#1816-restauración).
+ADR-0017 («Recuperación») exige probar la reconstrucción de extremo a extremo; E10 lo hace desde un disco (0373). Ver [replication-s3.md §16](../../docs/modules/replication-s3.md#16-restauración).
 
 ## Alcance
 - E2E en `tests/E2E.Recovery`: servidor con datos, un Dispositivo vinculado, ACL y Jobs → Destino S3 en el motor local con un vínculo de servidor completo y volcado → réplica confirmada → servidor nuevo vacío → `restore-from-replica` (también cortado y reanudado) → mismos usuarios, árbol, Versiones, ACL y Jobs; contraseñas por `identity recover` e Invitaciones; Destinos `Disabled(server_restored)`; reconectar el Destino S3 con credenciales y kit; primera Ejecución manual; el servidor original, si sigue, queda relevado.

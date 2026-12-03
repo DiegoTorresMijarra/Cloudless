@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Sale de dividir 0203 en la revisión del PR #14 (N13). Propuesta aplicada en [Q101](../../docs/research/04-handoff-especificador.md#preguntas-abiertas) y confirmada por el usuario el 2026-11-09: `unlink` deja el Dispositivo en `relink_required`, `--revoke` lo revoca y `--local-only` solo borra la credencial local. Una respuesta perdida no se reintenta a ciegas (N6). Ver [agente-pc.md §7.3](../../docs/modules/agente-pc.md#73-desvincular).
+Sale de dividir 0203 en la revisión del PR #14 (N13). Propuesta aplicada en [Q101](../../docs/research/05-preguntas-resueltas.md#q101) y confirmada por el usuario el 2026-11-09: `unlink` deja el Dispositivo en `relink_required`, `--revoke` lo revoca y `--local-only` solo borra la credencial local. Una respuesta perdida no se reintenta a ciegas (N6). Ver [agente-pc.md §7.3](../../docs/modules/agente-pc.md#73-desvincular).
 
 ## Alcance
 - `devicecloud-agent unlink [--revoke] [--local-only] [--disable-startup]`: cancela la Ejecución en curso, `POST /api/devices/me/unlink`, borra la credencial y el estado local; sin reintento automático; al repetirla tras una respuesta perdida, `401` o `409 device_not_active` cuentan como éxito.

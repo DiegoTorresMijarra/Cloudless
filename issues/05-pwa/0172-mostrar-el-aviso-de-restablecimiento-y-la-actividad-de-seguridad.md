@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-Decisión del usuario sobre [Q62](../../docs/research/04-handoff-especificador.md#preguntas-abiertas): tras el primer inicio de sesión después de un restablecimiento hecho por un admin, aviso con quién y cuándo hasta que el usuario lo marca como leído; también en «Mi cuenta», en la actividad reciente de seguridad. La API la da 0151. Ver [pwa.md §8](../../docs/modules/pwa.md#8-administración-compartir-y-cuenta) e [identity.md §12.1](../../docs/modules/identity.md#121-aviso-de-restablecimiento-por-un-admin-q62).
+Decisión del usuario sobre [Q62](../../docs/research/05-preguntas-resueltas.md#q62): tras el primer inicio de sesión después de un restablecimiento hecho por un admin, aviso con quién y cuándo hasta que el usuario lo marca como leído; también en «Mi cuenta», en la actividad reciente de seguridad. La API la da 0151. Ver [pwa.md §8](../../docs/modules/pwa.md#8-administración-compartir-y-cuenta) e [identity.md §12.1](../../docs/modules/identity.md#121-aviso-de-restablecimiento-por-un-admin-q62).
 
 ## Alcance
 - Tras cada inicio de sesión, `GET /api/me/security-notices`; si hay avisos, diálogo que no se cierra con `Escape` ni pulsando fuera: «Tu contraseña la restableció {nombre} ({usuario}) el {fecha}. Si no lo pediste, cámbiala y avisa al superadmin», con «Entendido» (`POST …/acknowledge`) y enlace a cambiar la contraseña. Con `issuedBy` null: «…se restableció desde el servidor».

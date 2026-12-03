@@ -10,7 +10,7 @@ estado: pendiente
 ---
 
 ## Contexto
-La revisión del PR #23 cambió la retención en el GC de «por Espacio» a «por vínculo»: Replication solo retiene un Blob purgado si la raíz de un vínculo era antepasada de su Nodo y el modo del vínculo incluía esa Versión. Tras una purga el Nodo puede no existir, así que el evento tiene que llevar esos datos. Ver [storage.md §17.2](../../docs/modules/storage.md#172-evento-fileversionpurged) y [replication.md §18.12](../../docs/modules/replication.md#1812-retención-en-el-gc).
+La revisión del PR #23 cambió la retención en el GC de «por Espacio» a «por vínculo»: Replication solo retiene un Blob purgado si la raíz de un vínculo era antepasada de su Nodo y el modo del vínculo incluía esa Versión. Tras una purga el Nodo puede no existir, así que el evento tiene que llevar esos datos. Ver [storage.md §17.2](../../docs/modules/storage.md#172-evento-fileversionpurged) y [replication-s3.md §12](../../docs/modules/replication-s3.md#12-retención-en-el-gc).
 
 ## Alcance
 - `FileVersionPurged` gana, de forma aditiva: `SpaceId`, `AncestorIds` (del padre al Nodo raíz del Espacio, leídos de `NodeClosure` en la misma transacción que la purga), `Name` (del `File`) y `WasCurrent`.

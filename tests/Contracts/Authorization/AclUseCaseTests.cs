@@ -215,6 +215,57 @@ public sealed class AclUseCaseTests
     }
 
     [Fact]
+    public async Task An_admin_assigned_over_the_owner_is_audited_via_the_owner_on_get_set_and_remove()
+    {
+        var rig = new MemoryRig(_world);
+        var fotos = _world["Lucía/Fotos"];
+
+        Assert.True((await rig.AclUseCases.GetNodeAclAsync(Pwa("admin"), fotos, Ct)).Succeeded);
+        Assert.True((await rig.AclUseCases.SetAceAsync(Pwa("admin"), fotos, "user", Id("pablo"), A("read"), A(), Ct)).Succeeded);
+        Assert.True((await rig.AclUseCases.RemoveAceAsync(Pwa("admin"), fotos, "user", Id("pablo"), Ct)).Succeeded);
+
+        var records = rig.Audit.Records.Where(r => r.Action == AuthorizationAuditActions.AdminAccess).ToArray();
+        Assert.Equal(3, records.Length);
+        Assert.All(records, record =>
+        {
+            Assert.Equal(AuditOutcome.Succeeded, record.Outcome);
+            Assert.Equal(fotos, record.NodeId);
+            Assert.Equal(AuditPrincipal.User(Id("admin")), record.Principal);
+            Assert.Equal(_world.Get(fotos).SpaceId.ToString(), record.Details["spaceId"]);
+            Assert.Equal("owner", record.Details["via"]);
+            Assert.Equal(Id("lucia").ToString(), record.Details["viaUserId"]);
+        });
+        Assert.All(records, record => Assert.Equal("share", record.Details["action"]));
+    }
+
+    [Fact]
+    public async Task An_admin_assigned_over_the_Space_is_audited_via_the_space()
+    {
+        var fotos = _world["Pablo/Fotos"];
+        _world.Assignments.Add((Id("admin"), AdminTargetType.Space, _world.Get(fotos).SpaceId));
+        var rig = new MemoryRig(_world);
+
+        var result = await rig.AclUseCases.SetAceAsync(Pwa("admin"), fotos, "user", Id("lucia"), A("read"), A(), Ct);
+
+        Assert.True(result.Succeeded);
+        var record = Single(rig, AuthorizationAuditActions.AdminAccess);
+        Assert.Equal("space", record.Details["via"]);
+        Assert.False(record.Details.ContainsKey("viaUserId"));
+        Assert.Equal("share", record.Details["action"]);
+    }
+
+    [Fact]
+    public async Task The_owner_and_a_non_admin_leave_no_admin_access_entry()
+    {
+        var rig = new MemoryRig(_world);
+
+        await rig.AclUseCases.GetNodeAclAsync(Pwa("lucia"), _world["Lucía/Fotos"], Ct);
+        await rig.AclUseCases.SetAceAsync(Pwa("lucia"), _world["Lucía/Fotos"], "user", Id("pablo"), A("read"), A(), Ct);
+
+        Assert.DoesNotContain(rig.Audit.Records, r => r.Action == AuthorizationAuditActions.AdminAccess);
+    }
+
+    [Fact]
     public async Task The_superadmin_in_their_own_Space_leaves_no_superadmin_entry()
     {
         var rig = new MemoryRig(_world);

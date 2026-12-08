@@ -26,6 +26,8 @@ public sealed class AclService(
     IAuthorizationEventPublisher events,
     TimeProvider time)
 {
+    private readonly AccessFactsReader reader = new(storage, identity, acls, groups, assignments, unitOfWork, settings, cache);
+
     private const string OpGet = "get_acl";
     private const string OpSet = "set_ace";
     private const string OpRemove = "remove_ace";
@@ -39,11 +41,18 @@ public sealed class AclService(
 
     /// <summary>The facts of one evaluation: where the Node is, who asks and what they can do on it.</summary>
     private sealed record Facts(
-        NodeLocation Location, EvaluationInput Input, IReadOnlyDictionary<NodeActions, EvaluationResult> Results, IReadOnlyList<Guid> Ancestors, AclSlice Slice)
+        NodeLocation Location, EvaluationInput Input, IReadOnlyDictionary<NodeActions, EvaluationResult> Results, IReadOnlyList<Guid> Ancestors, AclSlice Slice,
+        bool AssignedToOwner)
     {
         public bool Can(NodeActions action) => Results[action] is EvaluationResult.Allowed;
 
         public NodeActions Effective => NodeActionCatalog.Singles.Where(Can).Aggregate(NodeActions.None, (m, a) => m | a);
+
+        /// <summary>The permission that opens the ACL (<c>share</c>, or <c>admin</c> for a read) when it comes from an admin assignment.</summary>
+        public string? AdminAssignmentAction =>
+            Results[NodeActions.Share] is EvaluationResult.Allowed { Basis: AccessBasis.AdminAssignment } ? DeviceCloud.Authorization.Contracts.NodeActions.Share
+            : !Can(NodeActions.Share) && Results[NodeActions.Admin] is EvaluationResult.Allowed { Basis: AccessBasis.AdminAssignment } ? DeviceCloud.Authorization.Contracts.NodeActions.Admin
+            : null;
 
         public bool BySuperadmin => Results[NodeActions.Share] is EvaluationResult.Allowed { Basis: AccessBasis.Superadmin }
             || Results[NodeActions.Admin] is EvaluationResult.Allowed { Basis: AccessBasis.Superadmin };
@@ -72,6 +81,7 @@ public sealed class AclService(
         if (!facts.Can(NodeActions.Share) && !facts.Can(NodeActions.Admin))
             return await DeniedAsync<NodeAclView>(actor, OpGet, nodeId, null, location.SpaceId, new Failure(AclErrors.NodeActionDenied), ct);
 
+        await AuditAdminAccessAsync(actor, facts, nodeId, ct);
         var view = await BuildViewAsync(facts, nodeId, ct);
         await AuditSuperadminAsync(actor, facts, OpGet, nodeId, null, ct);
         return AclResult<NodeAclView>.Ok(view);
@@ -186,6 +196,10 @@ public sealed class AclService(
         // First pass without locks: whoever may not change the ACL never takes one.
         var existing = (await acls.GetAsync(nodeId, ct))?.Aces.FirstOrDefault(a => a.Principal == principal);
         var (failure, facts) = await CheckAsync(actor, nodeId, principal, newAce, existing, ct);
+
+        // The access is granted by the assignment as soon as the permission is there, whatever the later checks say (as AuthorizationService does).
+        if (facts is not null && facts.Can(NodeActions.Share))
+            await AuditAdminAccessAsync(actor, facts, nodeId, ct);
         if (failure is not null)
             return await FailedAsync(actor, operation, nodeId, principal.Id, facts?.Location.SpaceId, failure, ct);
 
@@ -288,59 +302,15 @@ public sealed class AclService(
 
     private async Task<Facts> ReadFactsAsync(CurrentPrincipal actor, NodeLocation location, Guid nodeId, CancellationToken ct)
     {
-        var isToken = actor.Type == PrincipalType.Token;
-        var isDevice = actor.Type == PrincipalType.Device || actor.SessionKind == SessionKind.Device;
-        var session = isDevice ? AccessSessionKind.Device
-            : actor.SessionKind == SessionKind.OAuthClient ? AccessSessionKind.OAuthClient
-            : AccessSessionKind.Pwa;
-        var role = (AccessRole)(int)actor.Role;
-        var input = new EvaluationInput
-        {
-            Principal = isToken ? PrincipalKind.Token : PrincipalKind.User,
-            Session = session,
-            UserId = actor.UserId,
-            Role = role,
-            OwnerUserId = location.OwnerUserId,
-        };
+        var shape = AccessFactsReader.ShapeOf(actor, location);
 
         // A Token, an OAuth client or a Device never holds the sensitive actions (share, admin): the evaluator denies them without more facts.
-        var restricted = isToken || session != AccessSessionKind.Pwa;
-        if (restricted)
-            return new Facts(location, input, AccessEvaluator.EvaluateAll(input), [nodeId], new AclSlice([]));
+        if (!shape.PwaUser)
+            return new Facts(location, shape.Input, AccessEvaluator.EvaluateAll(shape.Input), [nodeId], new AclSlice([]), false);
 
-        var assignedToSpace = false;
-        var assignedToOwner = false;
-        if (role == AccessRole.Admin)
-        {
-            assignedToSpace = await assignments.ExistsAsync(actor.UserId, AssignmentTarget.Space(location.SpaceId), ct);
-            if (!assignedToSpace)
-                assignedToOwner = await identity.GetUserSummaryAsync(location.OwnerUserId, ct) is { Role: GlobalRole.User }
-                    && await assignments.ExistsAsync(actor.UserId, AssignmentTarget.User(location.OwnerUserId), ct);
-        }
-
-        var (groupIds, slice, ancestors) = await ReadConsistentAsync(actor.UserId, nodeId, ct);
-        input = input with { AssignedToSpace = assignedToSpace, AssignedToOwner = assignedToOwner, GroupIds = groupIds, Path = slice.Nodes };
-        return new Facts(location, input, AccessEvaluator.EvaluateAll(input), ancestors, slice);
-    }
-
-    /// <summary>authorization.md 5.4: the path is read before and after the snapshot; if a move changed it, the read is repeated.</summary>
-    private async Task<(IReadOnlySet<Guid> Groups, AclSlice Slice, IReadOnlyList<Guid> Ancestors)> ReadConsistentAsync(Guid userId, Guid nodeId, CancellationToken ct)
-    {
-        var attempts = Math.Max(1, settings.Current.AncestorRecheckAttempts);
-        for (var attempt = 0; attempt < attempts; attempt++)
-        {
-            var before = await storage.GetAncestorIdsAsync(nodeId, ct);
-            var (groupIds, slice) = await unitOfWork.ReadSnapshotAsync(async token =>
-            {
-                var ids = await groups.ListGroupIdsOfUserAsync(userId, token);
-                return (ids, await acls.GetSliceAsync(before, userId, ids, token));
-            }, ct);
-            var after = await storage.GetAncestorIdsAsync(nodeId, ct);
-            if (before.SequenceEqual(after))
-                return (groupIds.ToHashSet(), slice, before);
-        }
-
-        throw new AuthorizationBusyException($"The path of Node {nodeId} kept changing during {attempts} reads.");
+        // Never cached: the checks are repeated inside the transaction and must see the current groups and assignments.
+        var pwa = await reader.ReadPwaFactsAsync(shape, location, nodeId, useCache: false, ct);
+        return new Facts(location, pwa.Input, AccessEvaluator.EvaluateAll(pwa.Input), pwa.Ancestors, pwa.Slice, pwa.AssignedToOwner);
     }
 
     // ---- audit and results ----
@@ -363,6 +333,23 @@ public sealed class AclService(
         }
 
         return AclResult<T>.Fail(failure.Code, failure.Excess);
+    }
+
+    /// <summary>Q37, authorization.md 8.2: an admin acting through an assignment leaves the same <c>authorization.admin.access</c> entry as <see cref="AuthorizationService"/>.</summary>
+    private Task AuditAdminAccessAsync(CurrentPrincipal actor, Facts facts, Guid nodeId, CancellationToken ct)
+    {
+        if (facts.AdminAssignmentAction is not { } action)
+            return Task.CompletedTask;
+        var details = new Dictionary<string, string>
+        {
+            ["spaceId"] = facts.Location.SpaceId.ToString(),
+            ["action"] = action,
+            ["via"] = facts.AssignedToOwner ? "owner" : "space",
+        };
+        if (facts.AssignedToOwner)
+            details["viaUserId"] = facts.Location.OwnerUserId.ToString();
+        return audit.RecordAsync(new AuditRecord(time.GetUtcNow(), PrincipalOf(actor), AuthorizationAuditActions.AdminAccess, AuditOutcome.Succeeded,
+            nodeId, facts.Location.SpaceId, details, null), ct);
     }
 
     /// <summary>The superadmin acting in a Space that is not theirs leaves a trace (authorization.md 8.2).</summary>

@@ -26,6 +26,8 @@ public sealed class AuthorizationService(
     TimeProvider time,
     IEnumerable<IDeviceReachContributor> reachContributors) : IAuthorizationService
 {
+    private readonly AccessFactsReader facts = new(storage, identity, acls, groups, assignments, unitOfWork, settings, cache);
+
     private sealed record DecisionKey(PrincipalType Type, Guid PrincipalId, Guid? SessionId, string Action, Guid NodeId);
 
     public Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct)
@@ -44,23 +46,9 @@ public sealed class AuthorizationService(
         if (location is null)
             return new AuthorizationDecision.Denied(DenialReason.NodeNotFound);
 
-        var isToken = principal.Type == PrincipalType.Token;
-        var isDevice = principal.Type == PrincipalType.Device || principal.SessionKind == SessionKind.Device;
-        var session = isDevice ? AccessSessionKind.Device
-            : principal.SessionKind == SessionKind.OAuthClient ? AccessSessionKind.OAuthClient
-            : AccessSessionKind.Pwa;
-        var role = (AccessRole)(int)principal.Role;
-        var pwaUser = !isToken && session == AccessSessionKind.Pwa;
-
-        var input = new EvaluationInput
-        {
-            Principal = isToken ? PrincipalKind.Token : PrincipalKind.User,
-            Session = session,
-            UserId = principal.UserId,
-            Role = role,
-            Action = flag,
-            OwnerUserId = location.OwnerUserId,
-        };
+        var shape = AccessFactsReader.ShapeOf(principal, location, flag);
+        var (isToken, isDevice, session) = (shape.IsToken, shape.IsDevice, shape.Session);
+        var input = shape.Input;
 
         // The sensitive actions never reach a Token, an OAuth client or a Device: no fact is worth reading.
         if ((isToken || session != AccessSessionKind.Pwa) && NodeActionCatalog.IsSensitive(flag))
@@ -91,49 +79,9 @@ public sealed class AuthorizationService(
             || early is EvaluationResult.Denied { Reason: AccessDenialReason.SensitiveActionNotAllowed or AccessDenialReason.OutOfTokenScope or AccessDenialReason.OutOfDeviceReach })
             return await MapAsync(early, location, nodeId, action, principal, null, ct);
 
-        var assignedToSpace = false;
-        var assignedToOwner = false;
-        if (pwaUser && role == AccessRole.Admin)
-        {
-            assignedToSpace = await cache.GetOrAddAsync("assignment", (principal.UserId, AdminTargetType.Space, location.SpaceId),
-                () => assignments.ExistsAsync(principal.UserId, AssignmentTarget.Space(location.SpaceId), ct));
-            if (!assignedToSpace)
-                assignedToOwner = await IsAssignedToOwnerAsync(principal.UserId, location.OwnerUserId, ct);
-        }
-
-        var (groupIds, slice) = await ReadConsistentAsync(principal.UserId, nodeId, ct);
-        input = input with { AssignedToSpace = assignedToSpace, AssignedToOwner = assignedToOwner, GroupIds = groupIds, Path = slice.Nodes };
-        return await MapAsync(AccessEvaluator.Evaluate(input), location, nodeId, action, principal, assignedToOwner ? location.OwnerUserId : null, ct);
-    }
-
-    /// <summary>Q53: an assignment over a user covers their Spaces only while that user has role <c>user</c>.</summary>
-    private async Task<bool> IsAssignedToOwnerAsync(Guid admin, Guid ownerUserId, CancellationToken ct)
-    {
-        var ownerIsUser = await cache.GetOrAddAsync("owner-role", ownerUserId,
-            async () => await identity.GetUserSummaryAsync(ownerUserId, ct) is { Role: GlobalRole.User });
-        return ownerIsUser
-            && await cache.GetOrAddAsync("assignment", (admin, AdminTargetType.User, ownerUserId),
-                () => assignments.ExistsAsync(admin, AssignmentTarget.User(ownerUserId), ct));
-    }
-
-    /// <summary>authorization.md 5.4: the path is read before and after the snapshot; if a move changed it, the read is repeated.</summary>
-    private async Task<(IReadOnlySet<Guid> Groups, AclSlice Slice)> ReadConsistentAsync(Guid userId, Guid nodeId, CancellationToken ct)
-    {
-        var attempts = Math.Max(1, settings.Current.AncestorRecheckAttempts);
-        for (var attempt = 0; attempt < attempts; attempt++)
-        {
-            var before = await storage.GetAncestorIdsAsync(nodeId, ct);
-            var (groupIds, slice) = await unitOfWork.ReadSnapshotAsync(async token =>
-            {
-                var ids = await cache.GetOrAddAsync("groups", userId, async () => await groups.ListGroupIdsOfUserAsync(userId, token));
-                return (ids, await acls.GetSliceAsync(before, userId, ids, token));
-            }, ct);
-            var after = await storage.GetAncestorIdsAsync(nodeId, ct);
-            if (before.SequenceEqual(after))
-                return (groupIds.ToHashSet(), slice);
-        }
-
-        throw new AuthorizationBusyException($"The path of Node {nodeId} kept changing during {attempts} reads.");
+        var pwa = await facts.ReadPwaFactsAsync(shape with { Input = input }, location, nodeId, useCache: true, ct);
+        // The assignment and the groups are read only for a user of the PWA; the evaluator ignores them for any other principal.
+        return await MapAsync(AccessEvaluator.Evaluate(pwa.Input), location, nodeId, action, principal, pwa.AssignedToOwner ? location.OwnerUserId : null, ct);
     }
 
     private async Task<AuthorizationDecision> MapAsync(EvaluationResult result, NodeLocation location, Guid nodeId, string action,

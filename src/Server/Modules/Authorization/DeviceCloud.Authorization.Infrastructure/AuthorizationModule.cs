@@ -1,4 +1,6 @@
 using DeviceCloud.Authorization.Application;
+using DeviceCloud.Authorization.Application.Assignments;
+using DeviceCloud.Authorization.Infrastructure.Events;
 using DeviceCloud.Authorization.Application.Ports;
 using DeviceCloud.Authorization.Infrastructure.Settings;
 using Microsoft.Extensions.Options;
@@ -29,6 +31,9 @@ public static class AuthorizationModule
     {
         services.AddScoped<IAuthorizationRequestCache, AuthorizationRequestCache>();
         services.AddScoped<IAuthorizationService, AuthorizationService>();
+        services.AddScoped<IAdministrationScope, AdministrationScope>();
+        services.AddScoped<AdminAssignmentService>();
+        services.AddSingleton<IAuthorizationEventPublisher, InProcessAuthorizationEventPublisher>();
         return services;
     }
 }

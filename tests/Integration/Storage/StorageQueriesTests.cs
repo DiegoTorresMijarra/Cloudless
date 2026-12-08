@@ -115,4 +115,43 @@ public sealed class StorageQueriesTests(StorageDatabaseFixture fixture) : IClass
         Assert.Empty(none);
         Assert.NotEqual(first.Space.Id, second.Space.Id);
     }
+
+    // Issue 0079: read-only query Authorization uses for the dynamic scope (Q53).
+    [Fact]
+    public async Task The_Spaces_owned_by_some_users_are_listed_and_a_Deleting_Space_is_left_out()
+    {
+        await using var db = await fixture.CreateAsync();
+        var first = await new TreeDriver(db).CreateSpaceAsync("Uno");
+        var second = await new TreeDriver(db).CreateSpaceAsync("Dos");
+        var gone = await new TreeDriver(db).CreateSpaceAsync("Borrado");
+        Assert.Equal(1, await db.ScalarAsync<long>(
+            $"WITH u AS (UPDATE storage.spaces SET \"State\" = 'Deleting' WHERE \"Id\" = '{gone.Space.Id.Value}' RETURNING 1) SELECT count(*) FROM u"));
+
+        var owned = await WithQueries(db, q => q.ListSpaceIdsOwnedByAsync([first.Owner.Value, gone.Owner.Value], default));
+        var none = await WithQueries(db, q => q.ListSpaceIdsOwnedByAsync([], default));
+        var stranger = await WithQueries(db, q => q.ListSpaceIdsOwnedByAsync([Guid.NewGuid()], default));
+
+        Assert.Equal([first.Space.Id.Value], owned);
+        Assert.Empty(none);
+        Assert.Empty(stranger);
+        Assert.NotEqual(first.Space.Id, second.Space.Id);
+    }
+
+    [Fact]
+    public async Task The_Space_summary_names_owner_root_and_state_and_follows_the_owner()
+    {
+        await using var db = await fixture.CreateAsync();
+        var tree = await new TreeDriver(db).CreateSpaceAsync("Viajes");
+        var newOwner = Guid.NewGuid();
+        Assert.Equal(1, await db.ScalarAsync<long>(
+            $"WITH u AS (UPDATE storage.spaces SET \"OwnerUserId\" = '{newOwner}' WHERE \"Id\" = '{tree.Space.Id.Value}' RETURNING 1) SELECT count(*) FROM u"));
+
+        var summary = await WithQueries(db, q => q.GetSpaceSummaryAsync(tree.Space.Id.Value, default));
+        var unknown = await WithQueries(db, q => q.GetSpaceSummaryAsync(Guid.NewGuid(), default));
+        var byNewOwner = await WithQueries(db, q => q.ListSpaceIdsOwnedByAsync([newOwner], default));
+
+        Assert.Equal(new StorageSpaceSummary(tree.Space.Id.Value, newOwner, "Viajes", tree.Root.Id.Value, StorageSpaceState.Active), summary);
+        Assert.Null(unknown);
+        Assert.Equal([tree.Space.Id.Value], byNewOwner);
+    }
 }

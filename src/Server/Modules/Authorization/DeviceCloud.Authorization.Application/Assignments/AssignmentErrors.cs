@@ -30,6 +30,9 @@ public static class AssignmentOrigins
     public const string Manual = "manual";
     public const string CreatedByAdmin = "created_by_admin";
     public const string OwnerAssigned = "owner_assigned";
+    public const string SpaceDeleted = "space_deleted";
+    public const string RoleChanged = "role_changed";
+    public const string Reconciled = "reconciled";
 }
 
 /// <param name="AssignedAt">Null for <c>owner_assigned</c> (nothing is stored). ViaUserId only for <c>owner_assigned</c>.</param>

@@ -44,6 +44,10 @@ public static class AuthorizationModule
         services.AddScoped<DeviceCloud.Authorization.Application.Directory.DirectoryService>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, UserCreatedHandler>();
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageEventHandler<DeviceCloud.Storage.Contracts.SpaceCreated>, SpaceCreatedHandler>();
+        services.AddScoped<DeviceCloud.Storage.Contracts.IStorageEventHandler<DeviceCloud.Storage.Contracts.NodePurged>, NodePurgedHandler>();
+        services.AddScoped<DeviceCloud.Storage.Contracts.IStorageEventHandler<DeviceCloud.Storage.Contracts.SpaceDeleted>, SpaceDeletedHandler>();
+        services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserRoleChanged>, UserRoleChangedHandler>();
+        services.AddScoped<ReconcileAcl>();
         services.AddSingleton<IAuthorizationEventPublisher, InProcessAuthorizationEventPublisher>();
         services.TryAddSingleton<IAclMutationHook, NoAclMutationHook>();
         return services;

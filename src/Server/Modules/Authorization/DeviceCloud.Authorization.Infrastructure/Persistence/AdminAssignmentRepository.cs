@@ -36,6 +36,11 @@ internal sealed class AdminAssignmentRepository(AuthorizationDbContext db, TimeP
             r => new StoredAssignment(Enum.Parse<AdminTargetType>(r.GetString(0)), r.GetGuid(1), r.GetFieldValue<DateTimeOffset>(2), Enum.Parse<AdminAssignmentOrigin>(r.GetString(3))),
             ct, ("admin", admin));
 
+    public async Task<IReadOnlyList<AssignmentRow>> ListPageAsync(int skip, int take, CancellationToken ct) =>
+        await Sql.QueryAsync(db,
+            $"SELECT \"AdminUserId\", \"TargetType\", \"TargetId\" FROM {Schema}.admin_assignments ORDER BY \"AdminUserId\", \"TargetType\", \"TargetId\" OFFSET @skip LIMIT @take",
+            r => new AssignmentRow(r.GetGuid(0), Enum.Parse<AdminTargetType>(r.GetString(1)), r.GetGuid(2)), ct, ("skip", skip), ("take", take));
+
     public async Task<IReadOnlyList<TargetAdminRow>> ListByTargetAsync(AssignmentTarget target, CancellationToken ct) =>
         await Sql.QueryAsync(db,
             $"SELECT \"AdminUserId\", \"Origin\" FROM {Schema}.admin_assignments WHERE \"TargetType\" = @type AND \"TargetId\" = @target ORDER BY \"AdminUserId\"",

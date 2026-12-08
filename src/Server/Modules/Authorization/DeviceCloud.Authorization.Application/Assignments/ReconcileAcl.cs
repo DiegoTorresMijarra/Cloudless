@@ -1,0 +1,113 @@
+using System.Globalization;
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Application.Ports;
+using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Authorization.Domain;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Contracts;
+
+namespace DeviceCloud.Authorization.Application.Assignments;
+
+/// <param name="AclsDeleted">NodeAcl rows of Nodes that no longer exist.</param>
+/// <param name="AssignmentsRemoved">Inert assignments.</param>
+public sealed record ReconcileAclResult(int AclsDeleted, int AssignmentsRemoved);
+
+/// <summary>
+/// The periodic reconciliation that repairs lost cleanup events (authorization.md 7.9, issue 0091): orphan NodeAcl rows and inert AdminAssignments.
+/// Idempotent and run in batches. It never creates anything.
+/// </summary>
+public sealed class ReconcileAcl(
+    INodeAclRepository acls,
+    IAdminAssignmentRepository assignments,
+    IIdentityQueries identity,
+    IStorageQueries storage,
+    IAuthorizationUnitOfWork unitOfWork,
+    IAuthorizationRequestCache cache,
+    IAuditLog audit,
+    IAuthorizationEventPublisher events,
+    TimeProvider time)
+{
+    public int BatchSize { get; init; } = 500;
+
+    public async Task<ReconcileAclResult> RunAsync(CancellationToken ct)
+    {
+        var aclsDeleted = await ReconcileAclsAsync(ct);
+        var removed = await ReconcileAssignmentsAsync(ct);
+        return new ReconcileAclResult(aclsDeleted, removed);
+    }
+
+    private async Task<int> ReconcileAclsAsync(CancellationToken ct)
+    {
+        var deleted = 0;
+        Guid? after = null;
+        while (true)
+        {
+            var page = await acls.ListNodeIdsPageAsync(after, BatchSize, ct);
+            if (page.Count == 0)
+                break;
+            after = page[^1];
+            var existing = await storage.GetNodeNamesAsync(page, ct);
+            var orphans = page.Where(id => !existing.ContainsKey(id)).ToList();
+            if (orphans.Count > 0)
+                deleted += await unitOfWork.ExecuteAsync(async token => await acls.DeleteByNodesAsync(orphans, token), ct);
+            if (page.Count < BatchSize)
+                break;
+        }
+
+        if (deleted > 0)
+        {
+            cache.Clear();
+            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, AuthorizationAuditActions.AclReconciled,
+                AuditOutcome.Succeeded, null, null,
+                new Dictionary<string, string> { ["count"] = deleted.ToString(CultureInfo.InvariantCulture) }, null), ct);
+        }
+        return deleted;
+    }
+
+    private async Task<int> ReconcileAssignmentsAsync(CancellationToken ct)
+    {
+        var removedTotal = 0;
+        var skip = 0;
+        var users = new Dictionary<Guid, IdentityUserSummary?>();
+        while (true)
+        {
+            var page = await assignments.ListPageAsync(skip, BatchSize, ct);
+            if (page.Count == 0)
+                break;
+            var removed = new List<AssignmentRow>();
+            foreach (var row in page)
+            {
+                if (await IsInertAsync(row, users, ct) && await unitOfWork.ExecuteAsync(async token =>
+                        await assignments.RemoveAsync(row.AdminUserId, new AssignmentTarget(row.TargetType, row.TargetId), token), ct))
+                    removed.Add(row);
+            }
+            skip += page.Count - removed.Count;
+            removedTotal += removed.Count;
+            if (removed.Count > 0)
+            {
+                await AssignmentRemovals.NotifyAsync(audit, events, time, removed, AssignmentOrigins.Reconciled, ct);
+            }
+            if (page.Count < BatchSize)
+                break;
+        }
+        if (removedTotal > 0)
+            cache.Clear();
+        return removedTotal;
+    }
+
+    private async Task<bool> IsInertAsync(AssignmentRow row, Dictionary<Guid, IdentityUserSummary?> users, CancellationToken ct)
+    {
+        if (await UserAsync(row.AdminUserId, users, ct) is not { Role: GlobalRole.Admin })
+            return true;
+        if (row.TargetType == AdminTargetType.User)
+            return await UserAsync(row.TargetId, users, ct) is not { Role: GlobalRole.User };
+        return await storage.GetSpaceSummaryAsync(row.TargetId, ct) is not { State: StorageSpaceState.Active };
+    }
+
+    private async Task<IdentityUserSummary?> UserAsync(Guid id, Dictionary<Guid, IdentityUserSummary?> known, CancellationToken ct)
+    {
+        if (!known.TryGetValue(id, out var user))
+            known[id] = user = await identity.GetUserSummaryAsync(id, ct);
+        return user;
+    }
+}

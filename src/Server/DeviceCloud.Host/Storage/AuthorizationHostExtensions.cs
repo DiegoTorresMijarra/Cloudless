@@ -1,18 +1,43 @@
 using DeviceCloud.Authorization.Infrastructure;
+using DeviceCloud.Authorization.Infrastructure.Settings;
 
 namespace DeviceCloud.Host.Storage;
 
 public static class AuthorizationHostExtensions
 {
+    public const string ApplyMigrationsKey = "Authorization:ApplyMigrationsOnStartup";
+
     /// <summary>
-    /// Registers <c>IAuthorizationService</c> (provisional policy of E2, issue 0049). Like Storage and Identity, only with
-    /// <c>ConnectionStrings:DeviceCloud</c>: the policy reads the tree and the users.
+    /// Registers the <c>Authorization</c> settings (section <c>Authorization</c>, environment variables <c>Authorization__...</c>), validated when the Host
+    /// starts (issue 0076). With <c>ConnectionStrings:DeviceCloud</c> it also registers <c>IAuthorizationService</c> (provisional policy of E2, issue 0049),
+    /// the persistence of groups, ACLs and assignments, and applies its migrations at startup unless <c>Authorization:ApplyMigrationsOnStartup</c> is false.
+    /// Without a connection string, images and tests that run the Host without a database keep working.
     /// </summary>
     public static WebApplicationBuilder AddAuthorizationModule(this WebApplicationBuilder builder)
     {
-        if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString(StorageHostExtensions.ConnectionStringName)))
+        builder.Services.AddAuthorizationSettings();
+        builder.Services.Configure<AuthorizationOptions>(builder.Configuration.GetSection(AuthorizationOptions.SectionName));
+
+        var connectionString = builder.Configuration.GetConnectionString(StorageHostExtensions.ConnectionStringName);
+        if (string.IsNullOrWhiteSpace(connectionString))
             return builder;
         builder.Services.AddAuthorizationModule();
+        var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
+        builder.Services.AddAuthorizationPersistence(o =>
+        {
+            o.ConnectionString = connectionString;
+            o.ApplyMigrationsOnStartup = applyMigrations;
+        });
+        if (applyMigrations)
+            builder.Services.AddHostedService<AuthorizationMigrationHostedService>();
         return builder;
     }
+}
+
+/// <summary>Applies the Authorization migrations before the Host starts serving; a failure aborts the startup.</summary>
+internal sealed class AuthorizationMigrationHostedService(AuthorizationMigrator migrator) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken) => migrator.MigrateAsync(cancellationToken);
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

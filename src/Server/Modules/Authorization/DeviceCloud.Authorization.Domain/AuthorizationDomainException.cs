@@ -16,6 +16,7 @@ public static class AuthorizationErrorCodes
     public const string InvalidGroupName = "invalid_group_name";
     public const string NotAnAdmin = "not_an_admin";
     public const string TargetNotAssignable = "target_not_assignable";
+    public const string GroupNameTaken = "group_name_taken";
 }
 
 /// <summary>A violated domain rule, identified by one of <see cref="AuthorizationErrorCodes"/>.</summary>

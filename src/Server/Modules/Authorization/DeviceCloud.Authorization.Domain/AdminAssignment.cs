@@ -10,8 +10,11 @@ public enum AdminAssignmentOrigin { Manual = 0, CreatedByAdmin = 1 }
 /// <summary>What an <c>admin</c> manages: a Space or a user (and, dynamically, that user's Spaces; Q53).</summary>
 public sealed record AdminAssignment
 {
-    private AdminAssignment(Guid adminUserId, AdminTargetType targetType, Guid targetId, AdminAssignmentOrigin origin)
+    private AdminAssignment(Guid adminUserId, AdminTargetType targetType, Guid targetId, AdminAssignmentOrigin origin,
+        DateTimeOffset? assignedAt, Guid? assignedByUserId)
     {
+        AssignedAt = assignedAt;
+        AssignedByUserId = assignedByUserId;
         AdminUserId = adminUserId;
         TargetType = targetType;
         TargetId = targetId;
@@ -23,12 +26,18 @@ public sealed record AdminAssignment
     public Guid TargetId { get; }
     public AdminAssignmentOrigin Origin { get; }
 
+    /// <summary>When it was made; null means «now» for the repository, which stamps it with its clock.</summary>
+    public DateTimeOffset? AssignedAt { get; }
+
+    /// <summary>Null in the automatic assignments (<see cref="AdminAssignmentOrigin.CreatedByAdmin"/>).</summary>
+    public Guid? AssignedByUserId { get; }
+
     /// <summary>Validates with <see cref="AdminAssignmentPolicy"/>. <paramref name="targetUserRole"/> is required when the target is a user.</summary>
     public static AdminAssignment Create(Guid adminUserId, AccessRole adminRole, AdminTargetType targetType, Guid targetId,
-        AccessRole? targetUserRole, AdminAssignmentOrigin origin)
+        AccessRole? targetUserRole, AdminAssignmentOrigin origin, DateTimeOffset? assignedAt = null, Guid? assignedByUserId = null)
     {
         AdminAssignmentPolicy.EnsureAssignable(adminRole, targetType, targetUserRole);
-        return new AdminAssignment(adminUserId, targetType, targetId, origin);
+        return new AdminAssignment(adminUserId, targetType, targetId, origin, assignedAt, assignedByUserId);
     }
 }
 

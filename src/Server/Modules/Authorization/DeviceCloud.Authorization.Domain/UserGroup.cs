@@ -7,8 +7,11 @@ public sealed class UserGroup
 {
     public const int MaxNameLength = 64;
 
-    private UserGroup(Guid id, string name, Guid? managedByAdminUserId)
+    private UserGroup(Guid id, string name, Guid? managedByAdminUserId, DateTimeOffset? createdAt = null, Guid? createdByUserId = null, uint rowVersion = 0)
     {
+        CreatedAt = createdAt;
+        CreatedByUserId = createdByUserId;
+        RowVersion = rowVersion;
         Id = id;
         Name = name;
         NormalizedName = name.ToUpperInvariant();
@@ -23,6 +26,21 @@ public sealed class UserGroup
 
     /// <summary>Null: only the superadmin manages the group.</summary>
     public Guid? ManagedByAdminUserId { get; }
+
+    public DateTimeOffset? CreatedAt { get; }
+
+    public Guid? CreatedByUserId { get; }
+
+    /// <summary>The optimistic concurrency token read from storage (PostgreSQL <c>xmin</c>); 0 for a group that was not stored yet.</summary>
+    public uint RowVersion { get; }
+
+    /// <summary>A new group with its creation audit (the repository stores it).</summary>
+    public static UserGroup Create(Guid id, string name, Guid? managedByAdminUserId, Guid createdByUserId, DateTimeOffset createdAt) =>
+        new(id, NormalizeName(name), managedByAdminUserId, createdAt, createdByUserId);
+
+    /// <summary>Rebuilds a stored group (used by the repository); the name is validated again.</summary>
+    public static UserGroup Rehydrate(Guid id, string name, Guid? managedByAdminUserId, DateTimeOffset createdAt, Guid createdByUserId, uint rowVersion) =>
+        new(id, NormalizeName(name), managedByAdminUserId, createdAt, createdByUserId, rowVersion);
 
     /// <summary>Raises <c>invalid_group_name</c> for an empty name, one over 64 characters after NFC or one with a control character.</summary>
     public static UserGroup Create(Guid id, string name, Guid? managedByAdminUserId) => new(id, NormalizeName(name), managedByAdminUserId);

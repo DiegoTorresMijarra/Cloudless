@@ -24,10 +24,23 @@ public sealed class NodeAcl
     public IReadOnlyCollection<Ace> Aces => _aces.Values;
     public bool IsEmpty => _aces.Count == 0 && !InheritanceCut;
 
-    /// <summary>Rebuilds a stored ACL (used by the repository).</summary>
-    public static NodeAcl Rehydrate(Guid nodeId, Guid spaceId, bool inheritanceCut, long version, IEnumerable<Ace> aces)
+    /// <summary>Audit of the last change (who and when); the repository stores it in <c>NodeAcl</c> and in the <c>Ace</c> rows it creates or changes.</summary>
+    public DateTimeOffset? UpdatedAt { get; private set; }
+
+    public Guid? UpdatedByUserId { get; private set; }
+
+    /// <summary>Records who made the change and when. A non-empty ACL must be stamped before it is saved.</summary>
+    public void Stamp(Guid byUserId, DateTimeOffset at)
     {
-        var acl = new NodeAcl(nodeId, spaceId) { InheritanceCut = inheritanceCut, Version = version };
+        UpdatedByUserId = byUserId;
+        UpdatedAt = at;
+    }
+
+    /// <summary>Rebuilds a stored ACL (used by the repository).</summary>
+    public static NodeAcl Rehydrate(Guid nodeId, Guid spaceId, bool inheritanceCut, long version, IEnumerable<Ace> aces,
+        DateTimeOffset? updatedAt = null, Guid? updatedByUserId = null)
+    {
+        var acl = new NodeAcl(nodeId, spaceId) { InheritanceCut = inheritanceCut, Version = version, UpdatedAt = updatedAt, UpdatedByUserId = updatedByUserId };
         foreach (var ace in aces) acl._aces[ace.Principal] = ace;
         return acl;
     }

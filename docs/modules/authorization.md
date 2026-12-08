@@ -191,6 +191,8 @@ public interface IAuthorizationEventPublisher { Task PublishAsync(IAuthorization
 
 Además: `TimeProvider` y el `IAuditLog` de `Audit.Contracts`.
 
+**Implementado (0076).** Los puertos de persistencia usan `Guid` en lugar de `NodeId`/`UserId`/`GroupId`/`SpaceId`: `Authorization.Domain` no puede referenciar los tipos de Storage ni de Identity. Los modelos que este apartado nombra (`AclSlice`, `GroupSummary`, `GroupQuery`, `SharedEntry`) viven en `Ports/Models.cs`. Las agregaciones guardan además `UpdatedAt`/`UpdatedByUserId` (ACL), `CreatedAt`/`CreatedByUserId` y un token optimista `xmin` (grupo, `AuthorizationConcurrencyException`) y `AssignedAt`/`AssignedByUserId` (asignación). `SaveAsync` persiste `max(Version, almacenada + 1)`. Un nombre de grupo repetido en `Add`/`Update` lanza `group_name_taken` (índice único sobre el nombre normalizado). El esquema `authorization` es palabra reservada de PostgreSQL: el SQL manual lo entrecomilla. Las migraciones se aplican al arrancar salvo `Authorization:ApplyMigrationsOnStartup=false` (mismo criterio que Storage).
+
 ### 3.2 `IAuthorizationService` (puerto definitivo, `DeviceCloud.Authorization.Contracts`)
 
 El contrato nace en E2 (issue 0049, [storage.md §3.4](storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage)). E3 **no cambia** la interfaz `IAuthorizationService` (mismo método, misma firma) ni el significado de `Allowed(bool AuditAsSuperadmin) | Denied(reason)`. Solo añade, de forma compatible:

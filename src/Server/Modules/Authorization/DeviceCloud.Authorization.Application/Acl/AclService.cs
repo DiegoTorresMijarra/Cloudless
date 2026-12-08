@@ -31,6 +31,7 @@ public sealed class AclService(
     private const string OpGet = "get_acl";
     private const string OpSet = "set_ace";
     private const string OpRemove = "remove_ace";
+    private const string OpInheritance = "set_inheritance";
 
     private sealed record Failure(string Code, IReadOnlyList<string>? Excess = null);
 
@@ -189,6 +190,113 @@ public sealed class AclService(
         }
 
         return await MutateAsync(actor, nodeId, principal, null, OpRemove, ct);
+    }
+
+    /// <summary>
+    /// Cuts (<paramref name="inherit"/> false) or restores the inheritance of a folder (authorization.md 7.3). Idempotent: when the Node is already in the
+    /// requested state nothing is written, audited or published. Returns the version of the ACL. Restoring needs limited share (Q63).
+    /// </summary>
+    public async Task<AclResult<long>> SetInheritanceAsync(CurrentPrincipal actor, Guid nodeId, bool inherit, CancellationToken ct)
+    {
+        var first = await CheckInheritanceAsync(actor, nodeId, inherit, await acls.GetAsync(nodeId, ct), ct);
+        if (first.Facts is not null && first.Facts.Can(NodeActions.Share))
+            await AuditAdminAccessAsync(actor, first.Facts, nodeId, ct);
+        if (first.Failure is not null)
+            return await DeniedAsync<long>(actor, OpInheritance, nodeId, null, first.Facts?.Location.SpaceId, first.Failure, ct);
+
+        var facts = first.Facts!;
+        (long Version, bool Changed, Facts Facts) change;
+        try
+        {
+            change = await unitOfWork.ExecuteAsync(async token =>
+            {
+                var acl = await acls.LockForUpdateAsync(nodeId, facts.Location.SpaceId, token);
+                var (inner, fresh, kind, isRoot) = await CheckInheritanceAsync(actor, nodeId, inherit, acl, token);
+                if (inner is not null)
+                    throw new FailureException(inner);
+                if (acl.InheritanceCut == !inherit)
+                    return (acl.Version, false, fresh!);
+
+                if (inherit)
+                    acl.ClearInheritanceCut();
+                else
+                    acl.SetInheritanceCut(kind, isRoot);
+                acl.Stamp(actor.UserId, time.GetUtcNow());
+                await acls.SaveAsync(acl, token);
+                return (acl.Version, true, fresh!);
+            }, ct);
+        }
+        catch (FailureException e)
+        {
+            return await DeniedAsync<long>(actor, OpInheritance, nodeId, null, facts.Location.SpaceId, e.Failure, ct);
+        }
+        catch (AuthorizationDomainException e)
+        {
+            return AclResult<long>.Fail(e.Code);
+        }
+
+        if (!change.Changed)
+            return AclResult<long>.Ok(change.Version);
+
+        cache.Clear();
+        await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), PrincipalOf(actor),
+            inherit ? AuthorizationAuditActions.InheritanceRestored : AuthorizationAuditActions.InheritanceCut, AuditOutcome.Succeeded, nodeId, null,
+            new Dictionary<string, string> { ["spaceId"] = change.Facts.Location.SpaceId.ToString() }, null), ct);
+        await AuditSuperadminAsync(actor, change.Facts, OpInheritance, nodeId, null, ct);
+        await events.PublishAsync(new InheritanceChanged(nodeId, change.Facts.Location.SpaceId, !inherit), ct);
+        return AclResult<long>.Ok(change.Version);
+    }
+
+    /// <summary>The ordered checks of a change of the mark: permission, then trash and Space, then kind and root, then (restoring) limited share (Q63).</summary>
+    private async Task<(Failure? Failure, Facts? Facts, AclNodeKind Kind, bool IsRoot)> CheckInheritanceAsync(
+        CurrentPrincipal actor, Guid nodeId, bool inherit, NodeAcl? own, CancellationToken ct)
+    {
+        var location = await storage.GetNodeLocationAsync(nodeId, ct);
+        if (location is null)
+            return (new Failure(AclErrors.NodeNotFound), null, default, false);
+
+        var facts = await ReadFactsAsync(actor, location, nodeId, ct);
+        if (!facts.Can(NodeActions.Share))
+            return (new Failure(AclErrors.NodeActionDenied), facts, default, false);
+
+        if (location.State == StorageNodeState.Trashed)
+            return (new Failure(AclErrors.NodeInTrash), facts, default, false);
+        var space = await storage.GetSpaceSummaryAsync(location.SpaceId, ct);
+        if (space is { State: StorageSpaceState.Deleting })
+            return (new Failure(AclErrors.SpaceDeleting), facts, default, false);
+
+        var kind = location.Kind switch
+        {
+            StorageNodeKind.File => AclNodeKind.File,
+            StorageNodeKind.DeviceRoot => AclNodeKind.DeviceRoot,
+            _ => AclNodeKind.Folder,
+        };
+        var isRoot = space?.RootNodeId == nodeId;
+        if (kind == AclNodeKind.File)
+            return (new Failure(AclErrors.NotAFolder), facts, kind, isRoot);
+        if (isRoot)
+            return (new Failure(AclErrors.InheritanceNotApplicable), facts, kind, isRoot);
+
+        if (inherit && own is { InheritanceCut: true })
+        {
+            // Q63: what the restore exposes (every ACE of the ancestors up to the next cut, allow or deny) must be within what the actor can do here.
+            var exposed = NodeActions.None;
+            for (var i = 1; i < facts.Ancestors.Count; i++)
+            {
+                var ancestor = await acls.GetAsync(facts.Ancestors[i], ct);
+                if (ancestor is null)
+                    continue;
+                exposed = ancestor.Aces.Aggregate(exposed, (m, a) => m | a.Allow | a.Deny);
+                if (ancestor.InheritanceCut)
+                    break;
+            }
+
+            var excess = exposed & ~facts.Effective;
+            if (excess != NodeActions.None)
+                return (new Failure(AclErrors.ShareExceedsOwnPermissions, NodeActionCatalog.NamesOf(excess)), facts, kind, isRoot);
+        }
+
+        return (null, facts, kind, isRoot);
     }
 
     private async Task<AclResult<AceChangeView>> MutateAsync(CurrentPrincipal actor, Guid nodeId, AcePrincipal principal, Ace? newAce, string operation, CancellationToken ct)

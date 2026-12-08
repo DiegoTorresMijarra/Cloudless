@@ -9,6 +9,8 @@ namespace DeviceCloud.Api.Authorization;
 
 public sealed record AceRequest(IReadOnlyList<string>? Allow, IReadOnlyList<string>? Deny);
 
+public sealed record InheritanceRequest(bool? Inherit);
+
 public sealed record AceVersionResponse(long Version);
 
 public sealed record AclTemplateResponse(string Name, IReadOnlyList<string> Actions);
@@ -58,8 +60,22 @@ public static class AclEndpoints
                 }))
             .RequireInteractiveSession("acl.remove_ace");
 
+        routes.MapPut("/api/nodes/{id:guid}/acl/inheritance",
+            async (Guid id, InheritanceRequest? body, HttpContext http, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
+                body?.Inherit is not { } inherit
+                    ? Problem(InvalidRequest, null)
+                    : Respond(await service.SetInheritanceAsync(accessor.Current!, id, inherit, ct), v =>
+                    {
+                        if (v > 0)
+                            SetETag(http, v);
+                        return Results.NoContent();
+                    }))
+            .RequireInteractiveSession("acl.set_inheritance");
+
         return routes;
     }
+
+    private const string InvalidRequest = "invalid_request";
 
     private static AclEntryResponse ToResponse(AclEntryView e) =>
         new(new AclPrincipalResponse(e.PrincipalType, e.PrincipalId, e.PrincipalName), e.Allow, e.Deny);
@@ -82,6 +98,7 @@ public static class AclEndpoints
         AclErrors.NodeActionDenied or AclErrors.ShareExceedsOwnPermissions or AclErrors.AceAffectsSelf => StatusCodes.Status403Forbidden,
         AclErrors.NodeNotFound or AclErrors.PrincipalNotFound or AclErrors.AceNotFound => StatusCodes.Status404NotFound,
         AclErrors.PrincipalNotActive or AclErrors.NodeInTrash or AclErrors.SpaceDeleting or AclErrors.AclTooLarge => StatusCodes.Status409Conflict,
+        AclErrors.NotAFolder or AclErrors.InheritanceNotApplicable or InvalidRequest => StatusCodes.Status400BadRequest,
         _ => StatusCodes.Status400BadRequest, // invalid_action, invalid_principal_type, empty_ace, conflicting_flags
     };
 }

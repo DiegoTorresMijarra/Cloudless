@@ -23,3 +23,6 @@ public sealed record GroupDeleted(Guid GroupId) : IAuthorizationEvent;
 
 /// <summary>An ACE was set (<c>Removed</c> false) or removed on a Node. <c>PrincipalType</c> is <c>user</c> or <c>group</c>.</summary>
 public sealed record AceChanged(Guid NodeId, Guid SpaceId, string PrincipalType, Guid PrincipalId, bool Removed) : IAuthorizationEvent;
+
+/// <summary>The «no inheritance» mark of a folder was set (<see cref="InheritanceCut"/> true) or removed (issue 0085).</summary>
+public sealed record InheritanceChanged(Guid NodeId, Guid SpaceId, bool InheritanceCut) : IAuthorizationEvent;

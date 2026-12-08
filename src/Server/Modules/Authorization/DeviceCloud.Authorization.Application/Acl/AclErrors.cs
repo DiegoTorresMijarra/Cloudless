@@ -19,6 +19,8 @@ public static class AclErrors
     public const string ConflictingFlags = AuthorizationErrorCodes.ConflictingFlags;
     public const string AceNotFound = AuthorizationErrorCodes.AceNotFound;
     public const string AclTooLarge = AuthorizationErrorCodes.AclTooLarge;
+    public const string NotAFolder = AuthorizationErrorCodes.NotAFolder;
+    public const string InheritanceNotApplicable = AuthorizationErrorCodes.InheritanceNotApplicable;
 }
 
 /// <summary>Outcome of an ACL use case: a value or an error code (with the <see cref="ExcessActions"/> of <c>share_exceeds_own_permissions</c>).</summary>

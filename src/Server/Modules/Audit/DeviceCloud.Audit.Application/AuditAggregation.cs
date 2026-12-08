@@ -1,0 +1,51 @@
+using System.Security.Cryptography;
+using System.Text;
+using DeviceCloud.Audit.Contracts;
+
+namespace DeviceCloud.Audit.Application;
+
+/// <summary>Aggregation key (hex SHA-256) and start of the window an entry falls in.</summary>
+public sealed record AggregationSlot(string Key, DateTimeOffset WindowStart);
+
+/// <summary>
+/// Closed list of aggregated actions and the key/window computation (authorization.md 8.3). Denials and privileged accesses repeat a lot
+/// and say little each time; everything else (failed logins, mutations, Versions: Q43) is always one entry per event.
+/// </summary>
+public static class AuditAggregation
+{
+    private const string AdminAccess = "authorization.admin.access";
+    private const char Separator = '\u001f';
+
+    private static readonly HashSet<string> Denials = new(StringComparer.Ordinal)
+    {
+        "identity.access.denied", "storage.access.denied", "authorization.access.denied",
+    };
+
+    private static readonly HashSet<string> PrivilegedAccesses = new(StringComparer.Ordinal)
+    {
+        "storage.superadmin.access", "authorization.superadmin.access", AdminAccess,
+    };
+
+    /// <summary>The slot of the record, or null if its action is not in the closed list.</summary>
+    public static AggregationSlot? TryCompute(AuditRecord record, AuditAggregationSettings settings)
+    {
+        var window = Denials.Contains(record.Action) ? settings.DenialWindow
+            : PrivilegedAccesses.Contains(record.Action) ? settings.PrivilegedAccessWindow
+            : (TimeSpan?)null;
+        if (window is not { } size || size <= TimeSpan.Zero) return null;
+
+        // (Action, PrincipalType, PrincipalId, NodeId, TargetId, SourceAddress, Via); viaUserId stays out of the key (Q53).
+        var via = record.Action == AdminAccess && record.Details.TryGetValue("via", out var v) ? v : "";
+        var parts = new[]
+        {
+            record.Action, record.Principal.Type.ToString(), record.Principal.Id?.ToString("N") ?? "", record.NodeId?.ToString("N") ?? "",
+            record.TargetId?.ToString("N") ?? "", record.SourceAddress ?? "", via,
+        };
+        var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(Separator, parts))));
+
+        var sinceEpoch = record.At.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks;
+        var floored = Math.DivRem(sinceEpoch, size.Ticks, out var rest) * size.Ticks;
+        if (rest < 0) floored -= size.Ticks;
+        return new AggregationSlot(key, new DateTimeOffset(DateTimeOffset.UnixEpoch.UtcTicks + floored, TimeSpan.Zero));
+    }
+}

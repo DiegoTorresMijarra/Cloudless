@@ -98,6 +98,13 @@ public sealed class VersioningPolicyEndpointsTests(IdentityDatabaseFixture fixtu
         return entries.Select(e => (e.Action, JsonDocument.Parse(e.DetailsJson).RootElement.GetProperty("outcome").GetString()!)).ToList();
     }
 
+    private static async Task<int> DeniedAttemptsAsync(OidcTestHost host)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking()
+            .Where(e => e.Action == "storage.access.denied" && e.Outcome == "Denied").SumAsync(e => e.RepeatCount);
+    }
+
     private static async Task<string> TokenAsync(OidcTestHost host, Guid user, Guid scopeNode, params string[] actions)
     {
         await using var scope = host.Factory.Services.CreateAsyncScope();
@@ -352,7 +359,7 @@ public sealed class VersioningPolicyEndpointsTests(IdentityDatabaseFixture fixtu
         Assert.All([node, space, delete], r => Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode));
         Assert.Equal("node_action_denied", await CodeAsync(node));
         Assert.Equal(HttpStatusCode.OK, read.StatusCode); // 'read' is enough to look
-        Assert.Equal(3, (await AuditAsync(host)).Count(a => a is { Action: "storage.access.denied", Outcome: "Denied" }));
+        Assert.Equal(3, await DeniedAttemptsAsync(host)); // aggregated by principal and Node (issue 0089): the sum of the repeats is the number of denials
         Assert.Equal(JsonValueKind.Null, (await GetOverrideAsync(w, fotos)).GetProperty("override").ValueKind);
         Assert.True((await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/spaces/{w.Space}", null, w.Bearer))).GetProperty("versioning").GetProperty("enabled").GetBoolean());
     }

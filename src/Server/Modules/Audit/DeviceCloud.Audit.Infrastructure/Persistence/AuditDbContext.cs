@@ -28,8 +28,21 @@ public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : D
             b.Property(e => e.Action).HasMaxLength(128);
             b.Property(e => e.NodeId);
             b.Property(e => e.DetailsJson).HasColumnName("Details").HasColumnType("jsonb");
+            b.Property(e => e.Outcome).HasMaxLength(16);
+            b.Property(e => e.TargetId);
+            b.Property(e => e.SourceAddress).HasMaxLength(64);
+            b.Property(e => e.SpaceId);
+            b.Property(e => e.PrincipalUserId);
+            b.Property(e => e.AggregationKey).HasMaxLength(64);
+            b.Property(e => e.WindowStart);
+            b.Property(e => e.RepeatCount).HasDefaultValue(1);
+            b.Property(e => e.LastAt);
             b.HasIndex(e => e.At);
             b.HasIndex(e => e.Action);
+            b.HasIndex(e => new { e.SpaceId, e.At });
+            b.HasIndex(e => new { e.PrincipalUserId, e.At });
+            b.HasIndex(e => new { e.TargetId, e.At });
+            b.HasIndex(e => new { e.AggregationKey, e.WindowStart }).IsUnique().HasFilter("\"AggregationKey\" IS NOT NULL");
         });
     }
 }

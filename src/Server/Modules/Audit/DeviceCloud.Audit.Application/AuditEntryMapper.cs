@@ -13,7 +13,10 @@ namespace DeviceCloud.Audit.Application;
 /// </summary>
 public static class AuditEntryMapper
 {
-    public static AuditEntry ToEntry(AuditRecord record, Guid id)
+    /// <summary>Length of the <c>SourceAddress</c> column (an IPv6 address is at most 45 characters).</summary>
+    public const int MaxSourceAddressLength = 64;
+
+    public static AuditEntry ToEntry(AuditRecord record, Guid id, Guid? spaceId = null, AggregationSlot? slot = null)
     {
         using var stream = new MemoryStream();
         using (var json = new Utf8JsonWriter(stream))
@@ -30,7 +33,18 @@ public static class AuditEntryMapper
             json.WriteEndObject();
         }
 
-        return new AuditEntry(id, record.At.ToUniversalTime(), record.Principal.Type.ToString(), record.Principal.Id,
-            record.Action, record.NodeId, Encoding.UTF8.GetString(stream.ToArray()));
+        var at = record.At.ToUniversalTime();
+        return new AuditEntry(id, at, record.Principal.Type.ToString(), record.Principal.Id,
+            record.Action, record.NodeId, Encoding.UTF8.GetString(stream.ToArray()),
+            record.Outcome.ToString(), record.TargetId, record.SourceAddress is { Length: > 0 } address ? address[..Math.Min(address.Length, MaxSourceAddressLength)] : null,
+            spaceId ?? record.SpaceId, PrincipalUserOf(record.Principal), slot?.Key, slot?.WindowStart, 1, at);
     }
+
+    /// <summary>The user that owns the principal: the user itself, or the user a Token or Device acts for.</summary>
+    public static Guid? PrincipalUserOf(AuditPrincipal principal) => principal.Type switch
+    {
+        AuditPrincipalType.User => principal.Id,
+        AuditPrincipalType.Device or AuditPrincipalType.Token => principal.OnBehalfOfUserId,
+        _ => null,
+    };
 }

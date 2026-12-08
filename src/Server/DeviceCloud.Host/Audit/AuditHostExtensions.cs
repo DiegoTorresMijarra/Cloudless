@@ -14,6 +14,10 @@ public static class AuditHostExtensions
     /// </summary>
     public static WebApplicationBuilder AddAuditModule(this WebApplicationBuilder builder)
     {
+        // Settings first: an invalid window stops the Host even without a database (issue 0089).
+        builder.Services.AddAuditSettings();
+        builder.Services.Configure<AuditAggregationOptions>(builder.Configuration.GetSection(AuditAggregationOptions.SectionName));
+
         var connectionString = builder.Configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
             return builder;

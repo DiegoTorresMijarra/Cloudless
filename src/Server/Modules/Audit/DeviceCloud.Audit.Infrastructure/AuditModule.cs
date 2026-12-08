@@ -5,6 +5,7 @@ using DeviceCloud.Audit.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace DeviceCloud.Audit.Infrastructure;
@@ -33,8 +34,13 @@ public static class AuditModule
         services.AddDbContextFactory<AuditDbContext>(o => o.UseNpgsql(options.ConnectionString,
             npgsql => npgsql.MigrationsHistoryTable(AuditDbContext.MigrationsHistoryTable, AuditDbContext.Schema)));
         services.AddSingleton<IAuditEntryStore, EfAuditEntryStore>();
+        services.AddAuditSettings();
+        services.AddSingleton<IAuditSpaceResolver, ScopedSpaceResolver>();
         services.AddSingleton<IAuditLog>(sp => new ResilientAuditLog(
-            new AuditLog(sp.GetRequiredService<IAuditEntryStore>()), sp.GetRequiredService<ILogger<ResilientAuditLog>>()));
+            new AuditLog(sp.GetRequiredService<IAuditEntryStore>(),
+                sp.GetRequiredService<IOptions<AuditAggregationOptions>>().Value.ToSettings(),
+                sp.GetRequiredService<IAuditSpaceResolver>()),
+            sp.GetRequiredService<ILogger<ResilientAuditLog>>()));
         services.AddSingleton<AuditMigrator>();
         return services;
     }

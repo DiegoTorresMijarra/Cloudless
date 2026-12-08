@@ -33,6 +33,10 @@ namespace DeviceCloud.Audit.Infrastructure.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<string>("AggregationKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTimeOffset>("At")
                         .HasColumnType("timestamp with time zone");
 
@@ -41,8 +45,16 @@ namespace DeviceCloud.Audit.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("Details");
 
+                    b.Property<DateTimeOffset>("LastAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid?>("NodeId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<Guid?>("PrincipalId")
                         .HasColumnType("uuid");
@@ -52,11 +64,42 @@ namespace DeviceCloud.Audit.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<Guid?>("PrincipalUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("RepeatCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("SourceAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("SpaceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TargetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("WindowStart")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Action");
 
                     b.HasIndex("At");
+
+                    b.HasIndex("AggregationKey", "WindowStart")
+                        .IsUnique()
+                        .HasFilter("\"AggregationKey\" IS NOT NULL");
+
+                    b.HasIndex("PrincipalUserId", "At");
+
+                    b.HasIndex("SpaceId", "At");
+
+                    b.HasIndex("TargetId", "At");
 
                     b.ToTable("audit_entries", "audit");
                 });

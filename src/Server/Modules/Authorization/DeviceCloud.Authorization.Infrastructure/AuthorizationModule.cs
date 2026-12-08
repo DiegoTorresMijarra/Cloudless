@@ -33,6 +33,7 @@ public static class AuthorizationModule
         services.AddScoped<IAuthorizationService, AuthorizationService>();
         services.AddScoped<IAdministrationScope, AdministrationScope>();
         services.AddScoped<AdminAssignmentService>();
+        services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, UserCreatedHandler>();
         services.AddSingleton<IAuthorizationEventPublisher, InProcessAuthorizationEventPublisher>();
         return services;
     }

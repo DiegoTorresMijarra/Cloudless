@@ -100,6 +100,7 @@ public sealed class UserInvitationTests
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeUsers _users = new();
+    private readonly FakeAdministrationScope _scope = new();
     private readonly FakeInvitations _invitations;
     private readonly FakeAuditLog _audit = new();
     private readonly User _superadmin;
@@ -125,11 +126,27 @@ public sealed class UserInvitationTests
     private InvitationIssuer Issuer() => new(_invitations, new FakeSettings(), _clock);
     private readonly FakeEvents _events = new();
     private CreateUser Create() => new(_users, Issuer(), _audit, _clock, _events);
-    private ReissueActivationInvitation Reissue() => new(_users, Issuer(), _audit, _clock);
+    private ReissueActivationInvitation Reissue() => new(_users, Issuer(), _audit, _clock, _scope);
     private InspectInvitation Inspect() => new(_invitations, _users);
     private AcceptInvitation Accept() => new(_invitations, _users, new FakeLockoutStore(id => _users.Users.GetValueOrDefault(id.Value)), new PasswordPolicyValidator(new NoCommon()), new FakeHasher(), new NoProvider(), _audit, _clock);
 
     private static string TokenOf(InvitationLink link) => link.Url[(link.Url.IndexOf('#') + 1)..];
+
+    // Issue 0080: reemitir la invitación solo a asignados
+    [Fact]
+    public async Task An_admin_reissuing_the_invitation_of_a_non_assigned_user_is_403_user_not_manageable_and_audited()
+    {
+        var created = await CreateAs(_superadmin);
+        var target = created.User!.Id;
+        _scope.Restrict();
+
+        var result = await Reissue().ExecuteAsync(_admin.Id.Value, target, "192.0.2.1", CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.UserNotManageable, result.ErrorCode);
+        Assert.Single(_invitations.Stored);
+        var denied = Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.AccessDenied);
+        Assert.Equal(target, denied.TargetId);
+    }
 
     private Task<CreateUserResult> CreateAs(User actor, string name = "lucia", string role = "user") =>
         Create().ExecuteAsync(new CreateUserCommand(actor.Id.Value, name, "Lucía", role, "192.0.2.1"), CancellationToken.None);

@@ -118,6 +118,7 @@ public sealed class PasswordManagementTests
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeUsers _users = new();
+    private readonly FakeAdministrationScope _scope = new();
     private readonly FakeInvitations _invitations;
     private readonly FakeProvider _provider = new();
     private readonly FakeHasher _hasher = new();
@@ -152,13 +153,39 @@ public sealed class PasswordManagementTests
 
     private ChangeOwnPassword Change() => new(_users, _lockout, new PasswordPolicyValidator(new NoCommon()), _hasher, _provider, new FakeSettings(), _audit, _clock);
     private InvitationIssuer Issuer() => new(_invitations, new FakeSettings(), _clock);
-    private IssuePasswordReset Reset() => new(_users, Issuer(), _audit, _clock);
-    private UnlockUser Unlock() => new(_users, new AccountUnlock(_lockout), _audit, _clock);
+    private IssuePasswordReset Reset() => new(_users, Issuer(), _audit, _clock, _scope);
+    private UnlockUser Unlock() => new(_users, new AccountUnlock(_lockout), _audit, _clock, _scope);
     private AcceptInvitation Accept() => new(_invitations, _users, _lockout, new PasswordPolicyValidator(new NoCommon()), _hasher, _provider, _audit, _clock);
 
     private static string TokenOf(InvitationLink link) => link.Url[(link.Url.IndexOf('#') + 1)..];
     private string StoredPassword(User user) => _users.Credentials.Single(c => c.UserId == user.Id).Secret;
     private AuditRecord Audited(string action) => Assert.Single(_audit.Records, r => r.Action == action);
+
+    // Issue 0080: reset y desbloqueo solo sobre asignados
+    [Fact]
+    public async Task An_admin_resetting_or_unlocking_a_non_assigned_user_is_403_user_not_manageable_and_audited_twice()
+    {
+        _scope.Restrict();
+        Lock(_lucia);
+
+        var reset = await Reset().ExecuteAsync(_admin.Id.Value, _lucia.Id.Value, "192.0.2.1", CancellationToken.None);
+        var unlock = await Unlock().ExecuteAsync(_admin.Id.Value, _lucia.Id.Value, "192.0.2.1", CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.UserNotManageable, reset.ErrorCode);
+        Assert.Equal(IdentityErrorCodes.UserNotManageable, unlock.ErrorCode);
+        Assert.Empty(_invitations.Stored);
+        Assert.Empty(_lockout.Calls);
+        Assert.All(_audit.Records.Where(r => r.Action == IdentityAuditActions.AccessDenied), r => Assert.Equal(_lucia.Id.Value, r.TargetId));
+        Assert.Equal(2, _audit.Records.Count(r => r.Action == IdentityAuditActions.AccessDenied));
+    }
+
+    [Fact]
+    public async Task An_admin_resetting_an_assigned_user_succeeds()
+    {
+        _scope.Restrict(_lucia.Id.Value);
+
+        Assert.True((await Reset().ExecuteAsync(_admin.Id.Value, _lucia.Id.Value, null, CancellationToken.None)).Succeeded);
+    }
 
     private Task<ChangePasswordResult> ChangeAs(User user, string current, string next, Guid? session = null) =>
         Change().ExecuteAsync(user.Id.Value, session, current, next, "192.0.2.1", CancellationToken.None);

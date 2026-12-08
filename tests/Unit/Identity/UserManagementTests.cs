@@ -94,6 +94,7 @@ public sealed class UserManagementTests
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeUsers _users = new();
+    private readonly FakeAdministrationScope _scope = new();
     private readonly FakeProvider _provider = new();
     private readonly FakeEvents _events = new();
     private readonly FakeAuditLog _audit = new();
@@ -119,14 +120,55 @@ public sealed class UserManagementTests
     }
 
     private ChangeUserRole ChangeRole() => new(_users, _provider, _events, _audit, _clock);
-    private UpdateUserProfile Update() => new(_users, _audit, _clock);
-    private ListUsers List() => new(_users, _audit, _clock);
-    private GetUser Get() => new(_users, new FakeDevices(), new FakeTokens(), _audit, _clock);
+    private UpdateUserProfile Update() => new(_users, _audit, _clock, _scope);
+    private ListUsers List() => new(_users, _audit, _clock, _scope);
+    private GetUser Get() => new(_users, new FakeDevices(), new FakeTokens(), _audit, _clock, _scope);
 
     private Task<UserCommandResult> Promote(User actor, User target, string role) =>
         ChangeRole().ExecuteAsync(actor.Id.Value, target.Id.Value, role, "192.0.2.1", CancellationToken.None);
 
     private AuditRecord Denied() => Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.AccessDenied);
+
+    // Issue 0080: el admin solo gestiona a sus asignados (IAdministrationScope)
+    [Fact]
+    public async Task An_admin_lists_only_the_users_assigned_to_it_and_the_superadmin_lists_them_all()
+    {
+        var other = Add("nuria", GlobalRole.User);
+        _scope.Restrict(_lucia.Id.Value);
+
+        var asAdmin = await List().ExecuteAsync(_admin.Id.Value, new ListUsersFilter(), null, CancellationToken.None);
+        var asRoot = await List().ExecuteAsync(_root.Id.Value, new ListUsersFilter(), null, CancellationToken.None);
+
+        Assert.Equal(["lucia"], asAdmin.Users!.Select(u => u.UserName));
+        Assert.DoesNotContain(asAdmin.Users!, u => u.Id == other.Id.Value);
+        Assert.Equal(5, asRoot.Users!.Count);
+    }
+
+    [Fact]
+    public async Task An_admin_reading_or_editing_a_non_assigned_user_is_403_user_not_manageable_and_audited()
+    {
+        _scope.Restrict();
+
+        var get = await Get().ExecuteAsync(_admin.Id.Value, _lucia.Id.Value, "192.0.2.1", CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.UserNotManageable, get.ErrorCode);
+        Assert.Null(get.User);
+        Assert.Equal(_lucia.Id.Value, Denied().TargetId);
+        Assert.Equal(AuditOutcome.Denied, Denied().Outcome);
+        var update = await Update().ExecuteAsync(_admin.Id.Value, _lucia.Id.Value, "Otro nombre", "192.0.2.1", CancellationToken.None);
+        Assert.Equal(IdentityErrorCodes.UserNotManageable, update.ErrorCode);
+        Assert.Equal("Persona lucia", _lucia.DisplayName);
+    }
+
+    [Fact]
+    public async Task An_admin_reading_an_assigned_user_succeeds_and_the_superadmin_never_asks_the_scope()
+    {
+        _scope.Restrict(_lucia.Id.Value);
+
+        Assert.True((await Get().ExecuteAsync(_admin.Id.Value, _lucia.Id.Value, null, CancellationToken.None)).Succeeded);
+        Assert.True((await Get().ExecuteAsync(_root.Id.Value, _lucia.Id.Value, null, CancellationToken.None)).Succeeded);
+        Assert.Equal([_lucia.Id.Value], _scope.Asked);
+    }
 
     // Escenario: el superadmin promueve a admin
     [Fact]
@@ -324,9 +366,9 @@ public sealed class UserManagementTests
     }
 
     [Fact]
-    public async Task An_admin_lists_every_user_with_role_and_status_and_the_filters_reach_the_repository()
+    public async Task The_superadmin_lists_every_user_with_role_and_status_and_the_filters_reach_the_repository()
     {
-        var all = await List().ExecuteAsync(_admin.Id.Value, new ListUsersFilter(), null, CancellationToken.None);
+        var all = await List().ExecuteAsync(_root.Id.Value, new ListUsersFilter(), null, CancellationToken.None);
         Assert.True(all.Succeeded);
         Assert.Equal(4, all.Users!.Count);
         Assert.Contains(all.Users, u => u.UserName == "root" && u.Role == "superadmin" && u.Status == "active");
@@ -348,7 +390,7 @@ public sealed class UserManagementTests
     {
         for (var i = 0; i < User.LockoutThreshold; i++) _lucia.RegisterFailedLogin(_clock.GetUtcNow(), TimeSpan.FromMinutes(15));
 
-        var result = await List().ExecuteAsync(_admin.Id.Value, new ListUsersFilter(), null, CancellationToken.None);
+        var result = await List().ExecuteAsync(_root.Id.Value, new ListUsersFilter(), null, CancellationToken.None);
 
         Assert.True(result.Users!.Single(u => u.UserName == "lucia").Locked);
         Assert.False(result.Users!.Single(u => u.UserName == "ana").Locked);
@@ -360,6 +402,7 @@ public sealed class UserManagementTests
         for (var i = 0; i < User.LockoutThreshold; i++) _lucia.RegisterFailedLogin(_clock.GetUtcNow(), TimeSpan.FromMinutes(15));
         _clock.Advance(TimeSpan.FromMinutes(15));
 
+        _scope.Restrict(_lucia.Id.Value);
         var result = await List().ExecuteAsync(_admin.Id.Value, new ListUsersFilter(), null, CancellationToken.None);
 
         Assert.False(result.Users!.Single(u => u.UserName == "lucia").Locked);
@@ -368,6 +411,7 @@ public sealed class UserManagementTests
     [Fact]
     public async Task The_listing_does_not_mark_a_user_without_lockout()
     {
+        _scope.Restrict(_lucia.Id.Value);
         var result = await List().ExecuteAsync(_admin.Id.Value, new ListUsersFilter(), null, CancellationToken.None);
 
         Assert.All(result.Users!, u => Assert.False(u.Locked));

@@ -11,7 +11,7 @@ export async function personalRootNodeId(userName: string, password = userPasswo
   const response = await fetch(`${pwaUrl}/api/spaces`, { headers: { authorization: `Bearer ${bearer}` } });
   if (!response.ok) throw new Error(`GET /api/spaces answered ${response.status}: ${await response.text()}`);
   const spaces = (await response.json()) as { kind: string; rootNodeId: string }[];
-  const personal = spaces.find((s) => s.kind === 'Personal');
+  const personal = spaces.find((s) => s.kind === 'personal');
   if (!personal) throw new Error(`${userName} has no personal Space`);
   return personal.rootNodeId;
 }

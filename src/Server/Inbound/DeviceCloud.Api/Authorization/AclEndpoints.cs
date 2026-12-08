@@ -24,6 +24,14 @@ public sealed record InheritedAclResponse(Guid? NodeId, string? Name, IReadOnlyL
 public sealed record NodeAclResponse(
     Guid NodeId, long Version, bool InheritanceCut, IReadOnlyList<AclEntryResponse> Entries, IReadOnlyList<InheritedAclResponse> Inherited, Guid? InheritanceStopsAt);
 
+public sealed record ExplainedActionResponse(string Action, bool Allowed, string Reason);
+
+public sealed record PermissionExplanationResponse(
+    Guid NodeId, AclPrincipalResponse Principal, string Basis, bool InheritanceCut, Guid? InheritanceCutAt, Guid? DecidingNodeId, string? DecidedBy,
+    IReadOnlyList<AclEntryResponse> DecidingEntries, IReadOnlyList<ExplainedActionResponse> Actions);
+
+public sealed record MyPermissionsResponse(IReadOnlyList<string> Actions);
+
 /// <summary>Endpoints of the ACL of a Node (authorization.md 10.1, issue 0084). They only call <see cref="AclService"/>.</summary>
 public static class AclEndpoints
 {
@@ -71,6 +79,19 @@ public static class AclEndpoints
                         return Results.NoContent();
                     }))
             .RequireInteractiveSession("acl.set_inheritance");
+
+        routes.MapGet("/api/nodes/{id:guid}/permissions",
+            async (Guid id, string? principalType, Guid? principalId, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
+                Respond(await service.ExplainPermissionsAsync(accessor.Current!, id, principalType, principalId, ct), v =>
+                    Results.Ok(new PermissionExplanationResponse(v.NodeId, new AclPrincipalResponse(v.Principal.Type, v.Principal.Id, v.Principal.Name), v.Basis,
+                        v.InheritanceCut, v.InheritanceCutAt, v.DecidingNodeId, v.DecidedBy, v.DecidingEntries.Select(ToResponse).ToList(),
+                        v.Actions.Select(a => new ExplainedActionResponse(a.Action, a.Allowed, a.Reason)).ToList()))))
+            .RequireInteractiveSession("acl.explain");
+
+        // Any principal may ask what it can do itself: a Token and a Device get their own filtered answer.
+        routes.MapGet("/api/nodes/{id:guid}/permissions/mine",
+            async (Guid id, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
+                Respond(await service.GetMyPermissionsAsync(accessor.Current!, id, ct), v => Results.Ok(new MyPermissionsResponse(v))));
 
         return routes;
     }

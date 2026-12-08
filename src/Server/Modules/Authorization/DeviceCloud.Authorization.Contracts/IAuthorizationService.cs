@@ -67,3 +67,16 @@ public interface IAuthorizationService
 {
     Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct);
 }
+
+/// <summary>
+/// Read-only queries of Authorization that are not a yes/no decision (authorization.md 3.2). Implemented by the same class as
+/// <see cref="IAuthorizationService"/>, which does not change.
+/// </summary>
+public interface IAuthorizationQueries
+{
+    /// <summary>
+    /// The actions of the catalogue the principal can perform on the Node, with the filters of a Token and of a Device. Empty when the Node does not
+    /// exist or the principal has no access; it is the same decision as <c>AuthorizeAsync</c> action by action.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetEffectiveActionsAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct);
+}

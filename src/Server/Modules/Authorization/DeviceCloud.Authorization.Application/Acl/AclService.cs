@@ -24,7 +24,8 @@ public sealed class AclService(
     IAuthorizationRequestCache cache,
     IAuditLog audit,
     IAuthorizationEventPublisher events,
-    TimeProvider time)
+    TimeProvider time,
+    IAuthorizationQueries queries)
 {
     private readonly AccessFactsReader reader = new(storage, identity, acls, groups, assignments, unitOfWork, settings, cache);
 
@@ -32,6 +33,7 @@ public sealed class AclService(
     private const string OpSet = "set_ace";
     private const string OpRemove = "remove_ace";
     private const string OpInheritance = "set_inheritance";
+    private const string OpExplain = "explain_permissions";
 
     private sealed record Failure(string Code, IReadOnlyList<string>? Excess = null);
 
@@ -138,10 +140,13 @@ public sealed class AclService(
     private async Task<string?> NameOfAsync(Guid nodeId, CancellationToken ct) =>
         (await storage.GetNodeNamesAsync([nodeId], ct)).GetValueOrDefault(nodeId);
 
-    private async Task<IReadOnlyList<AclEntryView>> EntriesAsync(NodeAcl acl, Dictionary<AcePrincipal, string?> names, CancellationToken ct)
+    private Task<IReadOnlyList<AclEntryView>> EntriesAsync(NodeAcl acl, Dictionary<AcePrincipal, string?> names, CancellationToken ct) =>
+        EntriesOfAsync(acl.Aces, names, ct);
+
+    private async Task<IReadOnlyList<AclEntryView>> EntriesOfAsync(IEnumerable<Ace> aces, Dictionary<AcePrincipal, string?> names, CancellationToken ct)
     {
         var result = new List<AclEntryView>();
-        foreach (var ace in acl.Aces.OrderBy(a => a.Principal.Type).ThenBy(a => a.Principal.Id))
+        foreach (var ace in aces.OrderBy(a => a.Principal.Type).ThenBy(a => a.Principal.Id))
         {
             if (!names.TryGetValue(ace.Principal, out var name))
             {
@@ -155,6 +160,125 @@ public sealed class AclService(
         }
 
         return result;
+    }
+
+    // ---- explain (0086) ----
+
+    /// <summary>
+    /// authorization.md 7.7: why a principal can or cannot do each action on a Node. The permission (<c>share</c> or <c>admin</c>) is checked after the
+    /// Node and before the principal, so a refused actor learns nothing about who exists. The facts are the evaluator's own (no third copy).
+    /// </summary>
+    public async Task<AclResult<PermissionExplanationView>> ExplainPermissionsAsync(
+        CurrentPrincipal actor, Guid nodeId, string? principalType, Guid? principalId, CancellationToken ct)
+    {
+        var self = principalType is null && principalId is null;
+        if (!self && (principalType is not ("user" or "group") || principalId is null))
+            return AclResult<PermissionExplanationView>.Fail(AclErrors.InvalidPrincipalType);
+
+        var location = await storage.GetNodeLocationAsync(nodeId, ct);
+        if (location is null)
+            return AclResult<PermissionExplanationView>.Fail(AclErrors.NodeNotFound);
+
+        var actorFacts = await ReadFactsAsync(actor, location, nodeId, ct);
+        if (!actorFacts.Can(NodeActions.Share) && !actorFacts.Can(NodeActions.Admin))
+            return await DeniedAsync<PermissionExplanationView>(actor, OpExplain, nodeId, null, location.SpaceId, new Failure(AclErrors.NodeActionDenied), ct);
+
+        ExplainedPrincipalView target;
+        IReadOnlyDictionary<NodeActions, EvaluationResult> results;
+        if (self)
+        {
+            target = new ExplainedPrincipalView("user", actor.UserId, (await identity.GetUserSummaryAsync(actor.UserId, ct))?.UserName);
+            results = actorFacts.Results;
+        }
+        else if (principalType == "user")
+        {
+            var user = await identity.GetUserSummaryAsync(principalId!.Value, ct);
+            if (user is null)
+                return AclResult<PermissionExplanationView>.Fail(AclErrors.PrincipalNotFound);
+            var asUser = new CurrentPrincipal(PrincipalType.User, user.Id, user.Id, user.Role, null, null, SessionKind.Pwa);
+            var shape = AccessFactsReader.ShapeOf(asUser, location);
+            var pwa = await reader.ReadPwaFactsAsync(shape, location, nodeId, useCache: false, ct);
+            target = new ExplainedPrincipalView("user", user.Id, user.UserName);
+            results = AccessEvaluator.EvaluateAll(pwa.Input);
+        }
+        else
+        {
+            var group = await groups.GetAsync(principalId!.Value, ct);
+            if (group is null)
+                return AclResult<PermissionExplanationView>.Fail(AclErrors.PrincipalNotFound);
+
+            // A group is explained as a member with no individual ACE and no other group: only the ACEs of the group take part.
+            var stand = Guid.NewGuid();
+            var asMember = new CurrentPrincipal(PrincipalType.User, stand, stand, GlobalRole.User, null, null, SessionKind.Pwa);
+            var shape = AccessFactsReader.ShapeOf(asMember, location);
+            var pwa = await reader.ReadPwaFactsAsync(shape, location, nodeId, useCache: false, ct, onlyGroups: new HashSet<Guid> { group.Id });
+            target = new ExplainedPrincipalView("group", group.Id, group.Name);
+            results = AccessEvaluator.EvaluateAll(pwa.Input);
+        }
+
+        await AuditAdminAccessAsync(actor, actorFacts, nodeId, ct);
+        var view = await BuildExplanationAsync(actorFacts, nodeId, target, results, ct);
+        await AuditSuperadminAsync(actor, actorFacts, OpExplain, nodeId, principalId, ct);
+        return AclResult<PermissionExplanationView>.Ok(view);
+    }
+
+    private async Task<PermissionExplanationView> BuildExplanationAsync(
+        Facts actorFacts, Guid nodeId, ExplainedPrincipalView target, IReadOnlyDictionary<NodeActions, EvaluationResult> results, CancellationToken ct)
+    {
+        // One search decides every action, so the trace is the same whichever action it is read from.
+        var reference = results[NodeActions.Read];
+        var trace = reference.Trace;
+
+        var basis = reference is EvaluationResult.Allowed { Basis: not AccessBasis.Acl } allowedBasis
+            ? allowedBasis.Basis switch { AccessBasis.Owner => "owner", AccessBasis.Superadmin => "superadmin", _ => "admin_assignment" }
+            : trace.DecidingNodeId is null ? "none" : "acl";
+
+        // 7.7: whoever gets in through an ACL does not tell the superadmin from an assigned admin.
+        var restricted = ActorBasisIsAcl(actorFacts);
+        var privileged = restricted && basis is "superadmin" or "admin_assignment";
+        if (privileged)
+            basis = "privileged";
+
+        Guid? Readable(Guid? id)
+        {
+            if (id is not { } value)
+                return null;
+            var index = actorFacts.Ancestors.ToList().IndexOf(value);
+            return index >= 0 && (!restricted || CanRead(actorFacts, index)) ? value : null;
+        }
+
+        var entries = await EntriesOfAsync(trace.DecidingAces, new Dictionary<AcePrincipal, string?>(), ct);
+        var actions = NodeActionCatalog.Singles.Select(a =>
+        {
+            var (allowed, reason) = results[a] switch
+            {
+                EvaluationResult.Allowed { Basis: AccessBasis.Owner } => (true, "owner"),
+                EvaluationResult.Allowed { Basis: AccessBasis.Superadmin } => (true, privileged ? "privileged" : "superadmin"),
+                EvaluationResult.Allowed { Basis: AccessBasis.AdminAssignment } => (true, privileged ? "privileged" : "admin_assignment"),
+                EvaluationResult.Allowed => (true, "allowed_by_ace"),
+                EvaluationResult.Denied { Reason: AccessDenialReason.DeniedByAce } => (false, "denied_by_ace"),
+                EvaluationResult.Denied { Reason: AccessDenialReason.NotGrantedByAce } => (false, "not_granted_by_ace"),
+                _ => (false, "no_ace"),
+            };
+            return new ExplainedActionView(NodeActionCatalog.NamesOf(a)[0], allowed, reason);
+        }).ToList();
+
+        var decidedBy = trace.DecidedBy switch { DecidedBy.Individual => "individual", DecidedBy.Groups => "groups", _ => null };
+        return new PermissionExplanationView(nodeId, target, basis, trace.CutNodeId is not null, Readable(trace.CutNodeId), Readable(trace.DecidingNodeId), decidedBy, entries, actions);
+    }
+
+    /// <summary>True when the actor gets <c>share</c> or <c>admin</c> through an ACE, not as owner, superadmin or assigned admin.</summary>
+    private static bool ActorBasisIsAcl(Facts actor) =>
+        (actor.Can(NodeActions.Share) ? actor.Results[NodeActions.Share] : actor.Results[NodeActions.Admin]) is EvaluationResult.Allowed { Basis: AccessBasis.Acl };
+
+    /// <summary>The effective actions of the actor on a Node (any principal; a Token and a Device keep their filters). It needs no permission.</summary>
+    public async Task<AclResult<IReadOnlyList<string>>> GetMyPermissionsAsync(CurrentPrincipal actor, Guid nodeId, CancellationToken ct)
+    {
+        if (await storage.GetNodeLocationAsync(nodeId, ct) is null)
+            return AclResult<IReadOnlyList<string>>.Fail(AclErrors.NodeNotFound);
+
+        var set = await queries.GetEffectiveActionsAsync(actor, nodeId, ct);
+        return AclResult<IReadOnlyList<string>>.Ok(DeviceCloud.Authorization.Contracts.NodeActions.All.Where(set.Contains).ToList());
     }
 
     // ---- write ----

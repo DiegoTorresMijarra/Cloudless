@@ -212,6 +212,7 @@ public interface IAuthorizationService
 // La implementa el mismo servicio de Authorization.Application; la inyecta solo quien la necesita (E5, E8).
 public interface IAuthorizationQueries
 {
+    // Pendiente del issue 0094: AuthorizeManyAsync aún no existe en la interfaz. 0086 añadió solo GetEffectiveActionsAsync.
     Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsync(
         CurrentPrincipal principal, string action, IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
     Task<IReadOnlySet<string>> GetEffectiveActionsAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct);
@@ -532,6 +533,7 @@ Lo hace Storage (`ChangeSpaceOwner`, issue 0050, `PUT /api/spaces/{id}/owner`); 
 {
   "nodeId": "…", "principal": {"type": "user", "id": "…", "name": "pablo"},
   "basis": "acl",                               // owner | superadmin | admin_assignment | privileged | acl | none
+  "inheritanceCut": false,                      // true si la búsqueda se detuvo en una marca «sin herencia»
   "inheritanceCutAt": "…",                      // Nodo con la marca que detuvo la búsqueda, o null
   "decidingNodeId": "…", "decidedBy": "individual",   // individual | groups | null
   "decidingEntries": [{"principal": {"type": "user", "id": "…"}, "allow": ["read"], "deny": []}],
@@ -545,6 +547,12 @@ Razones: `owner`, `superadmin`, `admin_assignment`, `privileged` (solo para acto
 Para un **grupo** se evalúan solo sus ACEs (como si fuera un usuario sin ACE individual ni otros grupos). Tokens, Dispositivos y Sesiones `OAuthClient` no son principales de ACE: `400 invalid_principal_type` **(decisión local)**; E8 puede añadir la explicación de un Token.
 
 `GET /api/nodes/{id}/permissions/mine` devuelve solo `{actions: [...]}` del principal actual (incluidos Token y Dispositivo, con sus filtros) para que la PWA muestre u oculte acciones. No exige permiso: un Nodo sin acceso devuelve la lista vacía **(decisión local)**.
+
+**Implementado en el issue 0086** (`AclService.ExplainPermissionsAsync` y `GetMyPermissionsAsync`; `IAuthorizationQueries.GetEffectiveActionsAsync` la implementa `AuthorizationService`, con una sola pasada de `EvaluateAll` y la lectura de hechos de `AccessFactsReader`):
+- Orden de comprobaciones de la explicación: parámetros (`400 invalid_principal_type`: un único parámetro informado, o un tipo distinto de `user`/`group`), Nodo (`404`), permiso `share` o `admin` (`403 node_action_denied` + `authorization.access.denied` con `Details.operation = explain_permissions`) y, por último, el principal (`404 principal_not_found`). Quien no puede explicar no averigua qué principales existen.
+- `basis` y las razones salen de la traza de `EvaluateAll` (`decidingNodeId`, `decidedBy`, `decidingEntries` son los de la búsqueda, iguales para todas las acciones). Sin ACE decisora, `basis: "none"` y todas las razones `no_ace`.
+- Auditoría: el admin por asignación deja `authorization.admin.access`; el superadmin en un Espacio ajeno, `authorization.superadmin.access` con `Details.operation = explain_permissions`. `GetMyPermissions` audita `authorization.admin.access` (acción `read`) como cualquier otra evaluación y no deja otra entrada.
+- `GetMyPermissions` en un Nodo inexistente: `404 node_not_found`; el cambio a `404` sin acceso (Q90) y la exclusión de la Sesión `Device` son de los issues 0139 y 0217.
 
 ### 7.8 Emisión de Tokens (Q24)
 

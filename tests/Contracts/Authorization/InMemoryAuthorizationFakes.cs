@@ -34,7 +34,7 @@ internal sealed class MemoryRig
         Scope = new AdministrationScope(Storage, identity, Assignments, new InMemoryUnitOfWork(), Cache);
         AssignmentUseCases = new AdminAssignmentService(identity, Storage, Assignments, new InMemoryUnitOfWork(), Cache, Audit, Events, TimeProvider.System);
         AclUseCases = new DeviceCloud.Authorization.Application.Acl.AclService(
-            Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache, Audit, Events, TimeProvider.System);
+            Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache, Audit, Events, TimeProvider.System, Service);
         Directory = new DeviceCloud.Authorization.Application.Directory.DirectoryService(
             Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache);
     }

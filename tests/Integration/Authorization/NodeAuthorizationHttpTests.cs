@@ -383,4 +383,102 @@ public sealed class NodeAuthorizationHttpTests(IdentityDatabaseFixture fixture) 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal("node_action_denied", await CodeAsync(response));
     }
+
+    // ---- issue 0078: limits of Tokens, Devices and OAuth clients ----
+
+    // Escenario: un Token no excede a su propietario
+    [Fact]
+    public async Task A_Token_does_not_exceed_its_owner_and_acts_inside_its_scope()
+    {
+        await using var host = await StartAsync();
+        var lucia = Guid.NewGuid();
+        await host.MintAsync("pwa", lucia);
+        var tree = await SeedTreeAsync(host, lucia, Guid.NewGuid());
+        var pablo = Guid.NewGuid();
+        await host.MintAsync("pwa", pablo);
+        await GrantAsync(host, tree, tree.Folder, Ace.Create(AcePrincipal.User(pablo), Actions.Read, Actions.None));
+        var secret = await SeedTokenAsync(host, pablo, [tree.Folder], ["read", "write"]);
+
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, secret, "read", tree.File)).StatusCode);
+        var write = await CallAsync(host, secret, "write", tree.Folder);
+
+        Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(write));
+        var denied = Assert.Single(await AuditAsync(host, "storage.access.denied"));
+        Assert.Equal(tree.Folder, denied.NodeId);
+    }
+
+    // Escenario: un cliente OAuth y un Dispositivo con acciones sensibles
+    [Fact]
+    public async Task A_Device_and_an_OAuth_client_session_keep_their_limits_with_a_real_ACL()
+    {
+        await using var host = await StartAsync();
+        var owner = Guid.NewGuid();
+        var device = Guid.NewGuid();
+        var tree = await SeedTreeAsync(host, owner, device);
+        var deviceBearer = await host.MintAsync("device", owner, device);
+        var oauthBearer = await host.MintAsync("oauth_client", owner);
+
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, deviceBearer, "write", tree.DeviceRoot)).StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(await CallAsync(host, deviceBearer, "share", tree.DeviceRoot)));
+        Assert.Equal("node_action_denied", await CodeAsync(await CallAsync(host, deviceBearer, "read", tree.Folder)));
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, oauthBearer, "read", tree.File)).StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(await CallAsync(host, oauthBearer, "share", tree.Folder)));
+    }
+
+    // Escenario: la asignación de un admin solo vale en sesión Pwa (Q70)
+    [Fact]
+    public async Task The_assignment_of_an_admin_only_counts_in_a_Pwa_session()
+    {
+        await using var host = await StartAsync();
+        var lucia = Guid.NewGuid();
+        await host.MintAsync("pwa", lucia);
+        var luciaTree = await SeedTreeAsync(host, lucia, Guid.NewGuid());
+        var viajesOwner = Guid.NewGuid();
+        await host.MintAsync("pwa", viajesOwner);
+        var viajes = await SeedTreeAsync(host, viajesOwner, Guid.NewGuid());
+        var marta = Guid.NewGuid();
+        var pwa = await host.MintAsync("pwa", marta, role: "admin");
+        var oauth = await host.MintAsync("oauth_client", marta);
+        var device = await host.MintAsync("device", marta, Guid.NewGuid());
+        var token = await SeedTokenAsync(host, marta, [luciaTree.Folder, viajes.Folder], ["read"]);
+        await AssignAsync(host, marta, AdminTargetType.User, lucia);
+        await AssignAsync(host, marta, AdminTargetType.Space, viajes.Space);
+
+        foreach (var bearer in new[] { token, oauth, device })
+            foreach (var node in new[] { luciaTree.File, viajes.File })
+                Assert.Equal(HttpStatusCode.Forbidden, (await CallAsync(host, bearer, "read", node)).StatusCode);
+        Assert.Empty(await AuditAsync(host, "authorization.admin.access"));
+        Assert.Empty(await AuditAsync(host, "storage.superadmin.access"));
+
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, pwa, "read", luciaTree.File)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, pwa, "read", viajes.File)).StatusCode);
+        Assert.Equal(2, (await AuditAsync(host, "authorization.admin.access")).Count);
+    }
+
+    // Escenario: el superadmin es un usuario corriente en Token, cliente OAuth y Dispositivo (Q70)
+    [Fact]
+    public async Task A_superadmin_is_ordinary_in_a_Token_an_OAuth_client_and_a_Device_and_privileged_only_in_a_Pwa_session()
+    {
+        await using var host = await StartAsync();
+        var lucia = Guid.NewGuid();
+        await host.MintAsync("pwa", lucia);
+        var tree = await SeedTreeAsync(host, lucia, Guid.NewGuid());
+        var root = Guid.NewGuid();
+        var pwa = await host.MintAsync("pwa", root, role: "superadmin");
+        var oauth = await host.MintAsync("oauth_client", root);
+        var device = await host.MintAsync("device", root, Guid.NewGuid());
+        var token = await SeedTokenAsync(host, root, [tree.Folder], ["read"]);
+
+        foreach (var bearer in new[] { token, oauth, device })
+            Assert.Equal(HttpStatusCode.Forbidden, (await CallAsync(host, bearer, "read", tree.File)).StatusCode);
+        Assert.Empty(await AuditAsync(host, "storage.superadmin.access"));
+
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, pwa, "read", tree.File)).StatusCode);
+        Assert.Single(await AuditAsync(host, "storage.superadmin.access"));
+
+        await GrantAsync(host, tree, tree.Folder, Ace.Create(AcePrincipal.User(root), Actions.Read, Actions.None));
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, token, "read", tree.File)).StatusCode);
+        Assert.Single(await AuditAsync(host, "storage.superadmin.access"));
+    }
 }

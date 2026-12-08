@@ -131,7 +131,7 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
                 services.AddScoped<IAuthorizationService>(sp => new DeviceCloud.Authorization.Application.AuthorizationService(
                     sp.GetRequiredService<IStorageQueries>(), sp.GetRequiredService<IIdentityQueries>(), null!, null!, null!, null!,
                     new FixedAuthorizationSettings(), new DeviceCloud.Authorization.Application.AuthorizationRequestCache(),
-                    sp.GetRequiredService<IAuditLog>(), TimeProvider.System));
+                    sp.GetRequiredService<IAuditLog>(), TimeProvider.System, []));
             }
             else
                 services.AddSingleton<IAuthorizationService>(new Authorization(denied));

@@ -19,7 +19,7 @@ public sealed class AuthorizationServiceContractTestsOverMemory : AuthorizationS
 /// <summary>The service under test with its fakes, counters and the audit capture.</summary>
 internal sealed class MemoryRig
 {
-    public MemoryRig(AuthorizationWorld world, AuthorizationSettingsSnapshot? settings = null)
+    public MemoryRig(AuthorizationWorld world, AuthorizationSettingsSnapshot? settings = null, params IDeviceReachContributor[] contributors)
     {
         Storage = new InMemoryStorageQueries(world);
         Acls = new InMemoryAclRepository(world);
@@ -28,7 +28,7 @@ internal sealed class MemoryRig
         Cache = new AuthorizationRequestCache();
         Service = new AuthorizationService(
             Storage, new InMemoryIdentityQueries(world), Acls, Groups, Assignments,
-            new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache, Audit, TimeProvider.System);
+            new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache, Audit, TimeProvider.System, contributors);
     }
 
     public InMemoryStorageQueries Storage { get; }

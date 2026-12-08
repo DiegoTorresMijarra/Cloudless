@@ -35,9 +35,12 @@ internal sealed class MemoryRig
         AssignmentUseCases = new AdminAssignmentService(identity, Storage, Assignments, new InMemoryUnitOfWork(), Cache, Audit, Events, TimeProvider.System);
         AclUseCases = new DeviceCloud.Authorization.Application.Acl.AclService(
             Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache, Audit, Events, TimeProvider.System);
+        Directory = new DeviceCloud.Authorization.Application.Directory.DirectoryService(
+            Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache);
     }
 
     public DeviceCloud.Authorization.Application.Acl.AclService AclUseCases { get; }
+    public DeviceCloud.Authorization.Application.Directory.DirectoryService Directory { get; }
 
     public AdministrationScope Scope { get; }
     public AdminAssignmentService AssignmentUseCases { get; }
@@ -124,7 +127,17 @@ internal sealed class InMemoryAclRepository(AuthorizationWorld world) : INodeAcl
     public Task<int> DeleteByNodesAsync(IReadOnlyCollection<Guid> nodes, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct) => throw new NotSupportedException();
     public IAsyncEnumerable<Guid> ListNodeIdsAsync(CancellationToken ct) => throw new NotSupportedException();
-    public Task<Page<SharedEntry>> ListSharedWithAsync(Guid user, IReadOnlyCollection<Guid> groups, PageRequest page, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Page<SharedEntry>> ListSharedWithAsync(Guid user, IReadOnlyCollection<Guid> groups, PageRequest page, CancellationToken ct)
+    {
+        var after = page.Cursor is null ? Guid.Empty : Guid.Parse(page.Cursor);
+        var rows = world.Acls
+            .Where(a => a.Value.Aces.Any(e => (e.Allow & DeviceCloud.Authorization.Domain.NodeActions.Read) != 0
+                && (e.Principal.Type == AcePrincipalType.User ? e.Principal.Id == user : groups.Contains(e.Principal.Id))))
+            .Select(a => a.Key).Where(id => id.CompareTo(after) > 0).OrderBy(id => id).Take(page.Limit + 1).ToList();
+        var more = rows.Count > page.Limit;
+        var items = rows.Take(page.Limit).Select(id => new SharedEntry(id, world.Get(id).SpaceId)).ToList();
+        return Task.FromResult(new Page<SharedEntry>(items, more ? items[^1].NodeId.ToString() : null));
+    }
 }
 
 internal sealed class InMemoryGroupRepository(AuthorizationWorld world) : IGroupRepository
@@ -144,7 +157,14 @@ internal sealed class InMemoryGroupRepository(AuthorizationWorld world) : IGroup
 
     public Task<bool> LockForKeyShareAsync(Guid id, CancellationToken ct) => Task.FromResult(world.Groups.ContainsKey(id));
     public Task<bool> NameExistsAsync(string normalizedName, CancellationToken ct) => throw new NotSupportedException();
-    public Task<Page<GroupSummary>> ListAsync(GroupQuery query, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Page<GroupSummary>> ListAsync(GroupQuery query, CancellationToken ct)
+    {
+        var rows = world.Groups
+            .Select(g => new GroupSummary(g.Key, world.GroupNames.GetValueOrDefault(g.Key, "g-" + g.Key), null, g.Value.Count, DateTimeOffset.UnixEpoch))
+            .Where(g => query.NameContains is null || g.Name.Contains(query.NameContains, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(g => g.Id).Take(query.Page.Limit).ToList();
+        return Task.FromResult(new Page<GroupSummary>(rows, null));
+    }
     public Task<IReadOnlyList<Guid>> ListMembersAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
     public Task<UserGroup?> LockForUpdateAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
     public Task AddAsync(UserGroup group, CancellationToken ct) => throw new NotSupportedException();
@@ -266,7 +286,11 @@ internal sealed class InMemoryIdentityQueries(AuthorizationWorld world) : IIdent
 
     public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<IdentityUserSummary>>(world.Roles
+            .Select(r => new IdentityUserSummary(r.Key, world.NameOf(r.Key), "User " + world.NameOf(r.Key), r.Value,
+                world.InactiveUsers.Contains(r.Key) ? IdentityUserStatus.Deactivated : IdentityUserStatus.Active, null))
+            .Where(u => filter.Status is null || u.Status == filter.Status).OrderBy(u => u.UserName).Skip(filter.Skip).Take(filter.Take).ToList());
 
     public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
 }

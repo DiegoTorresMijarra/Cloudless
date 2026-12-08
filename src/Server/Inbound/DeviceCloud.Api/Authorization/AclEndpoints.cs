@@ -66,7 +66,7 @@ public static class AclEndpoints
 
     private static void SetETag(HttpContext http, long version) => http.Response.Headers.ETag = $"\"{version}\"";
 
-    private static IResult Respond<T>(AclResult<T> result, Func<T, IResult> ok) =>
+    internal static IResult Respond<T>(AclResult<T> result, Func<T, IResult> ok) =>
         result.Succeeded ? ok(result.Value!) : Problem(result.Error!, result.ExcessActions);
 
     private static IResult Problem(string code, IReadOnlyList<string>? excess)

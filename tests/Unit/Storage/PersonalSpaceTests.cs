@@ -35,7 +35,7 @@ public class PersonalSpaceTests
         var time = new FakeTimeProvider(Now);
         var authorization = new FakeAuthorization(_spaces);
         _sut = new PersonalSpaces(_spaces, new FakeUnitOfWork(), _usage, _quotas, _identity, new FixedStorageSettings(settings), _audit, _events, time);
-        _admin = new SpaceUseCases(_spaces, new FakeUnitOfWork(), _usage, _identity, new FixedStorageSettings(settings), authorization,
+        _admin = new SpaceUseCases(_spaces, new FakeUnitOfWork(), _usage, _identity, new StorageAdministrationGate(new FakeAdministrationScope()), new FixedStorageSettings(settings), authorization,
             new NodeAccessGuard(authorization, _audit, time), _audit, _events, time);
     }
 

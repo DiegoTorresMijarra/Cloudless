@@ -64,6 +64,7 @@ public sealed class RetentionRaceTests(StorageDatabaseFixture fixture) : IClassF
         {
             services.AddSingleton<TimeProvider>(new FixedClock(Now));
             services.AddSingleton<IAuthorizationService>(new AllowAll());
+            services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IIdentityQueries>(new NoIdentity());
             services.AddSingleton<IAuditLog>(sink);
             services.AddSingleton<IStorageEventPublisher>(sink);

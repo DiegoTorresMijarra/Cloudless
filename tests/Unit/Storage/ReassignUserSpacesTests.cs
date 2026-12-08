@@ -1,5 +1,6 @@
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Storage.Application.Spaces;
@@ -23,6 +24,7 @@ public class ReassignUserSpacesTests
     private readonly FakeAuditLog _audit = new();
     private readonly CapturingStorageEvents _events = new();
     private readonly FakeTimeProvider _time = new(Now);
+    private readonly FakeAdministrationScope Scope = new();
     private readonly ReassignUserSpaces _sut;
     private readonly PersonalSpaces _personal;
     private readonly IdentityUserSummary _root;
@@ -33,7 +35,7 @@ public class ReassignUserSpacesTests
     {
         var settings = new FixedStorageSettings(new StorageSettingsSnapshot());
         _personal = new PersonalSpaces(_spaces, new FakeUnitOfWork(), _usage, _quotas, _identity, settings, _audit, _events, _time);
-        _sut = new ReassignUserSpaces(_spaces, new FakeUnitOfWork(), _identity, _personal, _audit, _events, _time);
+        _sut = new ReassignUserSpaces(_spaces, new FakeUnitOfWork(), _identity, new StorageAdministrationGate(Scope), Scope, _personal, _audit, _events, _time);
         _root = _identity.Add("root", GlobalRole.Superadmin);
         _lucia = _identity.Add("lucia", status: IdentityUserStatus.Deactivated);
         _pablo = _identity.Add("pablo");
@@ -186,14 +188,16 @@ public class ReassignUserSpacesTests
 
     // E2 fija que el admin puede ser destino de sí mismo; E3 (0081) lo sustituye por 403 cannot_take_ownership.
     [Fact]
-    public async Task In_E2_an_admin_may_be_the_target_of_the_reassignment_to_himself()
+    public async Task An_admin_cannot_take_the_ownership_of_the_Spaces_of_an_assigned_user()
     {
         var ana = _identity.Add("ana", GlobalRole.Admin);
         var space = AddSpace("Viajes", _lucia.Id);
+        Scope.Restrict(_lucia.Id);
 
-        await Reassign(ana, _lucia.Id, ana.Id);
+        // E3 (issue 0081): replaces the E2 expectation that the admin could be the destination of the reassignment.
+        Assert.Equal("cannot_take_ownership", (await Fails(() => Reassign(ana, _lucia.Id, ana.Id))).Code);
 
-        Assert.Equal(ana.Id, _spaces.Spaces[space.Id].OwnerUserId.Value);
+        Assert.Equal(_lucia.Id, _spaces.Spaces[space.Id].OwnerUserId.Value);
     }
 
     // TOCTOU: el origen se reactiva entre la comprobación de estado y la transacción
@@ -258,6 +262,7 @@ public class ReassignUserSpacesTests
         var ana = _identity.Add("ana", GlobalRole.Admin);
         var otto = _identity.Add("otto", GlobalRole.Admin, IdentityUserStatus.Deactivated);
         var space = AddSpace("Otros", otto.Id);
+        Scope.Restrict();
 
         var e = await Fails(() => Reassign(ana, otto.Id, _pablo.Id));
 
@@ -272,17 +277,23 @@ public class ReassignUserSpacesTests
     }
 
     [Fact]
-    public async Task An_admin_cannot_hand_the_Spaces_to_an_admin_and_may_reassign_those_of_a_user()
+    public async Task An_admin_cannot_hand_the_Spaces_to_an_unassigned_user_nor_to_an_assigned_one()
     {
         var ana = _identity.Add("ana", GlobalRole.Admin);
         var otto = _identity.Add("otto", GlobalRole.Admin);
         var space = AddSpace("Viajes", _lucia.Id);
+        Scope.Restrict(_lucia.Id, _pablo.Id);
 
         Assert.Equal("user_not_manageable", (await Fails(() => Reassign(ana, _lucia.Id, otto.Id))).Code);
         Assert.Contains(_audit.Records, r => r.Action == StorageAuditActions.AccessDenied && r.TargetId == otto.Id);
         Assert.Equal(_lucia.Id, _spaces.Spaces[space.Id].OwnerUserId.Value);
 
-        await Reassign(ana, _lucia.Id, _pablo.Id);
+        // E3 (issue 0081, Q52): changing the owner is a superadmin decision even towards an assigned user.
+        Assert.Equal("owner_change_requires_superadmin", (await Fails(() => Reassign(ana, _lucia.Id, _pablo.Id))).Code);
+        Assert.Equal(_lucia.Id, _spaces.Spaces[space.Id].OwnerUserId.Value);
+        Assert.Equal(0, _spaces.Updates);
+
+        await Reassign(_root, _lucia.Id, _pablo.Id);
 
         Assert.Equal(_pablo.Id, _spaces.Spaces[space.Id].OwnerUserId.Value);
     }

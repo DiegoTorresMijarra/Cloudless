@@ -71,6 +71,7 @@ public sealed class TrashPurgePersistenceTests(StorageDatabaseFixture fixture) :
         var db = await fixture.CreateAsync(services =>
         {
             services.AddSingleton<IAuthorizationService>(new AllowAll());
+            services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(new NullAudit());
             services.AddSingleton<IStorageEventPublisher>(events);
             services.AddSingleton<IBlobStore>(new FileSystemBlobStore(root));

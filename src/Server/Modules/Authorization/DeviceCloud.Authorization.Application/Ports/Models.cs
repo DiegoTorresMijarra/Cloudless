@@ -34,8 +34,5 @@ public sealed record AdminScope(IReadOnlyList<Guid> SpaceIds, IReadOnlyList<Guid
     public static AdminScope Empty { get; } = new([], []);
 }
 
-/// <summary>The unit of work gave up after the configured attempts (API: <c>503 authorization_busy</c> with <c>Retry-After</c>).</summary>
-public sealed class AuthorizationBusyException(string message, Exception? inner = null) : Exception(message, inner);
-
 /// <summary>Another transaction changed the row since it was read (optimistic concurrency of <c>UserGroup.RowVersion</c>).</summary>
 public sealed class AuthorizationConcurrencyException(string message, Exception? inner = null) : Exception(message, inner);

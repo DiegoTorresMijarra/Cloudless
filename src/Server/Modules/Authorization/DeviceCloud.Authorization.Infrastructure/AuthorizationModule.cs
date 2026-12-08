@@ -22,12 +22,13 @@ public static class AuthorizationModule
     }
 
     /// <summary>
-    /// Registers the provisional policy of E2 behind <see cref="IAuthorizationService"/> (issue 0049). It needs <c>IStorageQueries</c> and
-    /// <c>IIdentityQueries</c> from the Host. E3 (issue 0077) swaps the implementation without touching the callers.
+    /// Registers the definitive <see cref="IAuthorizationService"/> (issue 0077) and its per-request cache. It needs <c>IStorageQueries</c>, <c>IIdentityQueries</c>,
+    /// <c>IAuditLog</c> and <c>TimeProvider</c> from the Host, and the repositories of <c>AddAuthorizationPersistence</c>.
     /// </summary>
     public static IServiceCollection AddAuthorizationModule(this IServiceCollection services)
     {
-        services.AddScoped<IAuthorizationService, ProvisionalAuthorizationService>();
+        services.AddScoped<IAuthorizationRequestCache, AuthorizationRequestCache>();
+        services.AddScoped<IAuthorizationService, AuthorizationService>();
         return services;
     }
 }

@@ -217,7 +217,7 @@ public abstract record AuthorizationDecision
 {
     // AuditAsSuperadmin: true solo con Basis = Superadmin (Sesión Pwa, ADR-0025), es decir, superadmin en un Espacio
     // que no es suyo: el llamante audita storage.superadmin.access. E3 añade Basis (propiedad init, valor por defecto Acl).
-    public sealed record Allowed(bool AuditAsSuperadmin) : AuthorizationDecision { public DecisionBasis Basis { get; init; } }
+    public sealed record Allowed(bool AuditAsSuperadmin) : AuthorizationDecision { public DecisionBasis Basis { get; init; } = DecisionBasis.Acl; }
     public sealed record Denied(DenialReason Reason) : AuthorizationDecision;
 }
 
@@ -225,11 +225,18 @@ public enum DecisionBasis { Owner, Superadmin, AdminAssignment, Acl }
 public enum DenialReason
 {
     NodeNotFound, SensitiveActionNotAllowed, OutOfTokenScope, OutOfDeviceReach,
+    NotPermitted,   // política provisional de E2; el servicio real ya no la devuelve (se conserva para que compile E2)
     NoAce, DeniedByAce, NotGrantedByAce
 }
 
 // E3: excepción nueva y reintentable (§5.4, §3.1). No es una denegación.
-public sealed class AuthorizationBusyException : Exception { public TimeSpan RetryAfter { get; } }
+// Vive en Authorization.Contracts. Code = "authorization_busy"; RetryAfter vale 1 s por defecto.
+public sealed class AuthorizationBusyException(string message, Exception? inner = null, TimeSpan? retryAfter = null) : Exception(message, inner)
+{ public const string Code = "authorization_busy"; public TimeSpan RetryAfter { get; } }
+
+// Contracts también publica las acciones de auditoría que emite el servicio (no se duplica storage.access.denied):
+public static class AuthorizationAuditActions { public const string AdminAccess = "authorization.admin.access"; }
+// Se emite con DecisionBasis.AdminAssignment: SpaceId, acción, Nodo y Details.via = "space" | "owner" (con viaUserId si es "owner").
 ```
 
 Si la implementación de 0049 ya usaba otro tipo para `reason`, E3 conserva ese tipo y le añade estos valores **(decisión local)**. Los llamantes de E2 traducen cualquier `Denied` a `403 node_action_denied`, como hasta ahora.

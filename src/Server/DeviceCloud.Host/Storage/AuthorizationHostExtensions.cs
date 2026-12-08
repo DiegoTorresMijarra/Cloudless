@@ -9,7 +9,7 @@ public static class AuthorizationHostExtensions
 
     /// <summary>
     /// Registers the <c>Authorization</c> settings (section <c>Authorization</c>, environment variables <c>Authorization__...</c>), validated when the Host
-    /// starts (issue 0076). With <c>ConnectionStrings:DeviceCloud</c> it also registers <c>IAuthorizationService</c> (provisional policy of E2, issue 0049),
+    /// starts (issue 0076). With <c>ConnectionStrings:DeviceCloud</c> it also registers <c>IAuthorizationService</c> (ACL with inheritance, issue 0077),
     /// the persistence of groups, ACLs and assignments, and applies its migrations at startup unless <c>Authorization:ApplyMigrationsOnStartup</c> is false.
     /// Without a connection string, images and tests that run the Host without a database keep working.
     /// </summary>

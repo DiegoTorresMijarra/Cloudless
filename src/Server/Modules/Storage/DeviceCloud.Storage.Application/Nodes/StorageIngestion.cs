@@ -124,8 +124,15 @@ public sealed class StorageIngestion(
         if (parent is null) return new CommitVersionResult.Invalid(NodeErrorCodes.NodeNotFound);
         if (parent.Kind == NodeKind.File) return new CommitVersionResult.Invalid(StorageErrorCodes.ParentNotFolder);
         // Write on the parent, before the transaction (a denial must not hold locks). A parent in the trash is decided under the lock.
-        if (!(await guard.RequireAsync(principal, NodeActions.Write, parentId.Value, null, ct)).IsAllowed)
-            return new CommitVersionResult.Denied();
+        try
+        {
+            if (!(await guard.RequireAsync(principal, NodeActions.Write, parentId.Value, null, ct)).IsAllowed)
+                return new CommitVersionResult.Denied();
+        }
+        catch (AuthorizationBusyException)
+        {
+            return new CommitVersionResult.Busy();
+        }
 
         var by = NodeAccessGuard.ToPrincipalRef(principal);
         DeviceId? device = request.DeviceId is { } d ? new DeviceId(d) : null;
@@ -140,7 +147,7 @@ public sealed class StorageIngestion(
                 await writer.ReportRejectionAsync(principal, rejection, ct);
             return aborted.Result;
         }
-        catch (StorageBusyException)
+        catch (Exception e) when (e is StorageBusyException or AuthorizationBusyException)
         {
             return new CommitVersionResult.Busy();
         }
@@ -288,7 +295,7 @@ public sealed class StorageIngestion(
             var trashed = await trash.TrashAsync(principal, nodeId, null, ct);
             return new TrashResult.Trashed(trashed.TrashRootId, trashed.NodeCount);
         }
-        catch (StorageBusyException)
+        catch (Exception e) when (e is StorageBusyException or AuthorizationBusyException)
         {
             return new TrashResult.Busy();
         }
@@ -345,7 +352,7 @@ public sealed class StorageIngestion(
         {
             return new FolderResult.Denied();
         }
-        catch (StorageBusyException)
+        catch (Exception e) when (e is StorageBusyException or AuthorizationBusyException)
         {
             return new FolderResult.Busy();
         }

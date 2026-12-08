@@ -1,4 +1,5 @@
 using DeviceCloud.Authorization.Application.Ports;
+using AuthorizationBusyException = DeviceCloud.Authorization.Contracts.AuthorizationBusyException;
 using DeviceCloud.Authorization.Domain;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;

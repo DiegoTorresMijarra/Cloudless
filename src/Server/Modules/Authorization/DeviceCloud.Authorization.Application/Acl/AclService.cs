@@ -26,7 +26,8 @@ public sealed class AclService(
     IAuthorizationEventPublisher events,
     TimeProvider time,
     IAuthorizationQueries queries,
-    IAclMutationHook? mutationHook = null)
+    IAclMutationHook? mutationHook = null,
+    AclMutationLimiter? limiter = null)
 {
     private readonly IAclMutationHook hook = mutationHook ?? new NoAclMutationHook();
 
@@ -349,6 +350,7 @@ public sealed class AclService(
         (long Version, bool Changed, Facts Facts)? change = null;
         try
         {
+            using var slot = await Slot(ct);
             var attempts = Math.Max(1, settings.Current.AncestorRecheckAttempts);
             for (var attempt = 0; attempt < attempts && change is null; attempt++)
             {
@@ -474,6 +476,7 @@ public sealed class AclService(
         Change? result = null;
         try
         {
+            using var slot = await Slot(ct);
             var attempts = Math.Max(1, settings.Current.AncestorRecheckAttempts);
             for (var attempt = 0; attempt < attempts && result is null; attempt++)
             {
@@ -541,6 +544,18 @@ public sealed class AclService(
         await AuditSuperadminAsync(actor, change.Facts, operation, nodeId, principal.Id, ct);
         await events.PublishAsync(new AceChanged(nodeId, change.Facts.Location.SpaceId, TypeName(principal.Type), principal.Id, removed), ct);
         return AclResult<AceChangeView>.Ok(new AceChangeView(change.Version, change.Created && !removed));
+    }
+
+    /// <summary>A slot of the in-process limiter (authorization.md 7.10), taken before the transaction opens and released when the mutation ends.</summary>
+    private async Task<IDisposable> Slot(CancellationToken ct) => limiter is null ? NoSlot.Instance : await limiter.AcquireAsync(ct);
+
+    private sealed class NoSlot : IDisposable
+    {
+        public static readonly NoSlot Instance = new();
+
+        public void Dispose()
+        {
+        }
     }
 
     private async Task<(IReadOnlyList<Guid> Ancestors, Guid? Owner)> ReadPathAsync(Guid nodeId, CancellationToken ct)

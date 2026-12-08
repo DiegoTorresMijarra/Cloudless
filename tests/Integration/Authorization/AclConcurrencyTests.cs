@@ -191,6 +191,56 @@ public sealed class AclConcurrencyTests(IdentityDatabaseFixture fixture) : IClas
     private static Task<HttpResponseMessage> DeleteGroupAsync(HttpClient client, Guid group) =>
         client.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"/api/admin/groups/{group}") { Content = JsonContent.Create(new { confirm = true }) });
 
+    // Escenario: límite de mutaciones concurrentes de ACL (authorization.md 7.10)
+    [Fact]
+    public async Task A_mutation_waiting_for_a_slot_longer_than_the_timeout_is_a_503_with_Retry_After()
+    {
+        await using var rig = await StartAsync(new() { ["Authorization:MaxConcurrentAclMutations"] = "1", ["Authorization:AclMutationQueueTimeout"] = "00:00:01" });
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (pablo, _) = await rig.UserAsync("pablo");
+        var (marta, _) = await rig.UserAsync("marta");
+        var root = await rig.SpaceAsync(lucia);
+        var client = rig.Client(luciaBearer);
+
+        rig.Hook.Arm(AclMutationPoint.InsideTransaction);
+        var first = PutAsync(client, root, "user", pablo, ["read"]);
+        await rig.Hook.Reached;
+        var second = await PutAsync(client, root, "user", marta, ["read"]);
+        rig.Hook.Release();
+
+        await AssertCodeAsync(second, HttpStatusCode.ServiceUnavailable, "authorization_busy");
+        Assert.True(second.Headers.Contains("Retry-After"));
+        Assert.Equal(HttpStatusCode.Created, (await first).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_mutation_waiting_for_a_slot_proceeds_when_the_first_one_releases_it()
+    {
+        await using var rig = await StartAsync(new() { ["Authorization:MaxConcurrentAclMutations"] = "1", ["Authorization:AclMutationQueueTimeout"] = "00:00:30" });
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (pablo, _) = await rig.UserAsync("pablo");
+        var (marta, _) = await rig.UserAsync("marta");
+        var root = await rig.SpaceAsync(lucia);
+        var client = rig.Client(luciaBearer);
+        var limiter = rig.Host.Factory.Services.GetRequiredService<DeviceCloud.Authorization.Application.Acl.AclMutationLimiter>();
+
+        rig.Hook.Arm(AclMutationPoint.InsideTransaction);
+        var first = PutAsync(client, root, "user", pablo, ["read"]);
+        await rig.Hook.Reached;
+        var second = PutAsync(client, root, "user", marta, ["read"]);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (limiter.Waiting == 0)
+        {
+            Assert.False(second.IsCompleted, "the second mutation did not wait for a slot");
+            Assert.True(DateTime.UtcNow < deadline, "the second mutation never queued");
+            await Task.Yield();
+        }
+        rig.Hook.Release();
+
+        Assert.Equal(HttpStatusCode.Created, (await first).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await second).StatusCode);
+    }
+
     // Escenario: edición concurrente con el mismo ETag
     [Fact]
     public async Task Two_edits_with_the_same_ETag_the_first_wins_and_the_second_is_a_412()

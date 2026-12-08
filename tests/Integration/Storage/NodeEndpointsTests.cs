@@ -246,7 +246,12 @@ public sealed class NodeEndpointsTests(IdentityDatabaseFixture fixture) : IClass
         Assert.Equal("node_action_denied", await CodeAsync(create));
         Assert.Equal(HttpStatusCode.Forbidden, list.StatusCode);
         Assert.Equal("node_action_denied", await CodeAsync(list));
-        Assert.Equal(2, (await AuditAsync(host)).Count(a => a is { Action: "storage.access.denied", Outcome: "Denied" }));
+        // Both denials are of the same principal on the same Node: one entry that counts the repeat (issue 0089).
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var denials = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking()
+            .Where(e => e.Action == "storage.access.denied" && e.Outcome == "Denied").ToListAsync();
+        Assert.Equal(2, denials.Sum(e => e.RepeatCount));
+        Assert.Single(denials);
     }
 
     // Escenario: Token de solo lectura

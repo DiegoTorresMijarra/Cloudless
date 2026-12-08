@@ -207,7 +207,7 @@ public sealed class AuditPersistenceTests(AuditDatabaseFixture fixture) : IClass
     {
         await using var module = await fixture.CreateModuleAsync();
 
-        Assert.Single(await module.QueryAsync("SELECT \"MigrationId\" FROM audit.__ef_migrations_history"));
+        Assert.Equal(2, (await module.QueryAsync("SELECT \"MigrationId\" FROM audit.__ef_migrations_history")).Count); // Initial + ExtendAuditEntries (0089)
         Assert.Single(await module.QueryAsync(
             "SELECT 1 FROM information_schema.columns WHERE table_schema = 'audit' AND table_name = 'audit_entries' AND column_name = 'Details' AND data_type = 'jsonb'"));
     }

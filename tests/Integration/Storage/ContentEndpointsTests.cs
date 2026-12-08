@@ -440,7 +440,10 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
 
         Assert.Equal([HttpStatusCode.Forbidden, HttpStatusCode.Forbidden], [list.StatusCode, download.StatusCode]);
         Assert.Equal("node_action_denied", await CodeAsync(list));
-        Assert.Equal(2, (await AuditAsync(host)).Count(a => a is { Action: "storage.access.denied" }));
+        // Repeated denials of the same principal, node and source are aggregated into one entry (0089).
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var denials = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking().Where(e => e.Action == "storage.access.denied").ToListAsync();
+        Assert.Equal(2, denials.Sum(e => e.RepeatCount));
     }
 
     // Escenario: carpeta

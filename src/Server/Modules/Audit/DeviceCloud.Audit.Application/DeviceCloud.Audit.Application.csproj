@@ -6,5 +6,6 @@
   <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Audit.Domain/DeviceCloud.Audit.Domain.csproj" />
     <ProjectReference Include="../DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
+    <ProjectReference Include="../../Storage/DeviceCloud.Storage.Contracts/DeviceCloud.Storage.Contracts.csproj" />
   </ItemGroup>
 </Project>

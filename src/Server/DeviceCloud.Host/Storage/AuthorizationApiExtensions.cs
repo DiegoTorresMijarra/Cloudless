@@ -1,3 +1,4 @@
+using DeviceCloud.Api.Audit;
 using DeviceCloud.Api.Authorization;
 
 namespace DeviceCloud.Host.Storage;
@@ -13,6 +14,7 @@ public static class AuthorizationApiExtensions
         app.MapGroupEndpoints();
         app.MapAclEndpoints();
         app.MapDirectoryEndpoints();
+        app.MapAuditEndpoints();
         return app;
     }
 }

@@ -126,7 +126,8 @@ public sealed class AuditQueryHttpTests(IdentityDatabaseFixture fixture) : IClas
 
     private static string AssignUser(Guid admin, Guid user) => $"/api/admin/admins/{admin}/assignments/users/{user}";
 
-    private static readonly DateTimeOffset Base = DateTimeOffset.UtcNow.AddHours(-5);
+    // PostgreSQL keeps microseconds: a base with sub-microsecond ticks would not round-trip.
+    private static readonly DateTimeOffset Base = new(DateTimeOffset.UtcNow.AddHours(-5).UtcTicks / 10 * 10, TimeSpan.Zero);
 
     // Escenario: el superadmin consulta storage.* y recibe todo Storage, lo más nuevo primero, con repeatCount y lastAt
     [Fact]
@@ -171,12 +172,16 @@ public sealed class AuditQueryHttpTests(IdentityDatabaseFixture fixture) : IClas
         var nodeInViajes = Guid.NewGuid();
         var targetInViajes = Guid.NewGuid();
         var mine = await rig.EntryAsync("storage.node.created", Base.AddMinutes(1), spaceId: lucia, nodeId: nodeInLucia, principalId: Guid.NewGuid());
-        await rig.EntryAsync("storage.node.created", Base.AddMinutes(2), spaceId: viajes, nodeId: nodeInViajes, targetId: targetInViajes, principalId: outsider, principalUserId: outsider);
-        await rig.EntryAsync("identity.login.succeeded", Base.AddMinutes(3), principalId: outsider, principalUserId: outsider);
+        var hiddenInViajes = await rig.EntryAsync("storage.node.created", Base.AddMinutes(2), spaceId: viajes, nodeId: nodeInViajes, targetId: targetInViajes, principalId: outsider, principalUserId: outsider);
+        var hiddenLogin = await rig.EntryAsync("identity.login.succeeded", Base.AddMinutes(3), principalId: outsider, principalUserId: outsider);
         var client = rig.Client(martaBearer);
 
         Assert.Equal([mine], Ids(await QueryAsync(client, "?action=storage.node.created")));
-        Assert.Equal([mine], Ids(await QueryAsync(client)));
+        // Unfiltered, the admin also sees the audit of its own assignment (it names Lucía's Space), and still nothing of the rest.
+        var unfiltered = Ids(await QueryAsync(client));
+        Assert.Contains(mine, unfiltered);
+        Assert.DoesNotContain(hiddenInViajes, unfiltered);
+        Assert.DoesNotContain(hiddenLogin, unfiltered);
         // Filtering by something out of scope reveals nothing: the answer is empty, as if it did not exist.
         Assert.Empty(Ids(await QueryAsync(client, $"?spaceId={viajes}")));
         Assert.Empty(Ids(await QueryAsync(client, $"?nodeId={nodeInViajes}")));
@@ -186,7 +191,10 @@ public sealed class AuditQueryHttpTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Empty(Ids(await QueryAsync(client, $"?targetCreatedBy={outsider}")));
         Assert.Equal([mine], Ids(await QueryAsync(client, $"?spaceId={lucia}")));
         // The superadmin does see all of it.
-        Assert.Equal(3, Ids(await QueryAsync(rig.Client(rootBearer))).Count);
+        var all = Ids(await QueryAsync(rig.Client(rootBearer)));
+        Assert.Contains(mine, all);
+        Assert.Contains(hiddenInViajes, all);
+        Assert.Contains(hiddenLogin, all);
     }
 
     // Escenario: el login fallido de un usuario asignado aparece al filtrar por su principalId
@@ -230,7 +238,8 @@ public sealed class AuditQueryHttpTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Equal(HttpStatusCode.NoContent, (await root.DeleteAsync(AssignUser(marta, pablo))).StatusCode);
 
         Assert.Empty(Ids(await QueryAsync(client, $"?spaceId={personal}")));
-        Assert.Empty(Ids(await QueryAsync(client)));
+        Assert.DoesNotContain(entry, Ids(await QueryAsync(client)));
+        Assert.Empty(Ids(await QueryAsync(client, "?action=storage.*")));
     }
 
     // Escenario (Q62): targetCreatedBy limita a los destinos creados por el admin
@@ -250,8 +259,13 @@ public sealed class AuditQueryHttpTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Equal(HttpStatusCode.Created, pabloResponse.StatusCode);
         var pablo = Guid.Parse(pabloResponse.Headers.Location!.ToString().Split('/')[^1]);
         Assert.Equal(HttpStatusCode.NoContent, (await root.PutAsync(AssignUser(marta, pablo), null)).StatusCode);
-        Assert.True((await martaClient.PostAsync($"/api/admin/users/{titere}/password-reset", null)).IsSuccessStatusCode);
-        Assert.True((await martaClient.PostAsync($"/api/admin/users/{pablo}/password-reset", null)).IsSuccessStatusCode);
+        // A reset needs an active user; the invitation flow itself is covered elsewhere.
+        await rig.ExecAsync($"UPDATE identity.users SET \"Status\" = 'Active' WHERE \"Id\" IN ('{titere}', '{pablo}')");
+        foreach (var target in new[] { titere, pablo })
+        {
+            var reset = await martaClient.PostAsync($"/api/admin/users/{target}/password-reset", null);
+            Assert.True(reset.IsSuccessStatusCode, await reset.Content.ReadAsStringAsync());
+        }
 
         var body = await QueryAsync(root, $"?principalId={marta}&targetCreatedBy={marta}&action=identity.password.reset_issued");
 

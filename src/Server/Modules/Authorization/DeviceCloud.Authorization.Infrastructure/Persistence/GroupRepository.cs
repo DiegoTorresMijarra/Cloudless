@@ -123,6 +123,21 @@ internal sealed class GroupRepository(AuthorizationDbContext db) : IGroupReposit
     public async Task<bool> RemoveMemberAsync(Guid id, Guid user, CancellationToken ct) =>
         await Sql.ExecuteAsync(db, $"DELETE FROM {Schema}.group_members WHERE \"GroupId\" = @id AND \"UserId\" = @user", ct, ("id", id), ("user", user)) > 0;
 
+    public async Task<int> BumpAclVersionsAsync(Guid id, CancellationToken ct)
+    {
+        Sql.RequireTransaction(db, nameof(BumpAclVersionsAsync));
+        // The locks are taken one by one in NodeId order (the order of 7.10) before the cascade removes the ACEs.
+        var nodes = await GuidsAsync(
+            $"""
+            SELECT a."NodeId" FROM {Schema}.node_acls a
+            WHERE a."NodeId" IN (SELECT "NodeId" FROM {Schema}.aces WHERE "GroupId" = @id)
+            ORDER BY a."NodeId" FOR UPDATE
+            """, ct, ("id", id));
+        if (nodes.Count > 0)
+            await Sql.ExecuteAsync(db, $"UPDATE {Schema}.node_acls SET \"Version\" = \"Version\" + 1 WHERE \"NodeId\" = ANY(@nodes)", ct, ("nodes", nodes.ToArray()));
+        return nodes.Count;
+    }
+
     public async Task<int> CountAcesAsync(Guid id, CancellationToken ct) =>
         await Sql.ScalarAsync<int>(db, $"SELECT count(*)::int FROM {Schema}.aces WHERE \"GroupId\" = @id", ct, ("id", id));
 

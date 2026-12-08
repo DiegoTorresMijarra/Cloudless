@@ -7,6 +7,7 @@ using DeviceCloud.Authorization.Infrastructure.Settings;
 using Microsoft.Extensions.Options;
 using DeviceCloud.Authorization.Contracts;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace DeviceCloud.Authorization.Infrastructure;
 
@@ -42,6 +43,7 @@ public static class AuthorizationModule
         services.AddScoped<DeviceCloud.Authorization.Application.Directory.DirectoryService>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, UserCreatedHandler>();
         services.AddSingleton<IAuthorizationEventPublisher, InProcessAuthorizationEventPublisher>();
+        services.TryAddSingleton<IAclMutationHook, NoAclMutationHook>();
         return services;
     }
 }

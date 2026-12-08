@@ -52,7 +52,7 @@ public static class AclEndpoints
 
         routes.MapPut("/api/nodes/{id:guid}/acl/entries/{principalType}/{principalId:guid}",
             async (Guid id, string principalType, Guid principalId, AceRequest? body, HttpContext http, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
-                Respond(await service.SetAceAsync(accessor.Current!, id, principalType, principalId, body?.Allow ?? [], body?.Deny ?? [], ct), v =>
+                Respond(await service.SetAceAsync(accessor.Current!, id, principalType, principalId, body?.Allow ?? [], body?.Deny ?? [], IfMatch(http), ct), v =>
                 {
                     SetETag(http, v.Version);
                     return Results.Json(new AceVersionResponse(v.Version), statusCode: v.Created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
@@ -61,7 +61,7 @@ public static class AclEndpoints
 
         routes.MapDelete("/api/nodes/{id:guid}/acl/entries/{principalType}/{principalId:guid}",
             async (Guid id, string principalType, Guid principalId, HttpContext http, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
-                Respond(await service.RemoveAceAsync(accessor.Current!, id, principalType, principalId, ct), v =>
+                Respond(await service.RemoveAceAsync(accessor.Current!, id, principalType, principalId, IfMatch(http), ct), v =>
                 {
                     SetETag(http, v.Version);
                     return Results.Ok(new AceVersionResponse(v.Version));
@@ -72,7 +72,7 @@ public static class AclEndpoints
             async (Guid id, InheritanceRequest? body, HttpContext http, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
                 body?.Inherit is not { } inherit
                     ? Problem(InvalidRequest, null)
-                    : Respond(await service.SetInheritanceAsync(accessor.Current!, id, inherit, ct), v =>
+                    : Respond(await service.SetInheritanceAsync(accessor.Current!, id, inherit, IfMatch(http), ct), v =>
                     {
                         if (v > 0)
                             SetETag(http, v);
@@ -101,6 +101,19 @@ public static class AclEndpoints
     private static AclEntryResponse ToResponse(AclEntryView e) =>
         new(new AclPrincipalResponse(e.PrincipalType, e.PrincipalId, e.PrincipalName), e.Allow, e.Deny);
 
+    /// <summary>The expected version of the ACL from <c>If-Match</c>: null when absent or <c>*</c>; -1 (never equal to a version) when it cannot be read.</summary>
+    private static long? IfMatch(HttpContext http)
+    {
+        if (!http.Request.Headers.TryGetValue("If-Match", out var values) || values.Count == 0)
+            return null;
+        var raw = values.ToString().Trim();
+        if (raw == "*")
+            return null;
+        if (raw.StartsWith("W/", StringComparison.Ordinal))
+            raw = raw[2..];
+        return long.TryParse(raw.Trim('"'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var version) ? version : -1;
+    }
+
     private static void SetETag(HttpContext http, long version) => http.Response.Headers.ETag = $"\"{version}\"";
 
     internal static IResult Respond<T>(AclResult<T> result, Func<T, IResult> ok) =>
@@ -117,6 +130,7 @@ public static class AclEndpoints
     internal static int StatusOf(string code) => code switch
     {
         AclErrors.NodeActionDenied or AclErrors.ShareExceedsOwnPermissions or AclErrors.AceAffectsSelf => StatusCodes.Status403Forbidden,
+        AclErrors.AclVersionMismatch => StatusCodes.Status412PreconditionFailed,
         AclErrors.NodeNotFound or AclErrors.PrincipalNotFound or AclErrors.AceNotFound => StatusCodes.Status404NotFound,
         AclErrors.PrincipalNotActive or AclErrors.NodeInTrash or AclErrors.SpaceDeleting or AclErrors.AclTooLarge => StatusCodes.Status409Conflict,
         AclErrors.NotAFolder or AclErrors.InheritanceNotApplicable or InvalidRequest => StatusCodes.Status400BadRequest,

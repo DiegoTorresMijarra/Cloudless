@@ -10,6 +10,7 @@ public static class AclErrors
     public const string AceAffectsSelf = "ace_affects_self";
     public const string InvalidPrincipalType = "invalid_principal_type";
     public const string PrincipalNotFound = "principal_not_found";
+    public const string AclVersionMismatch = "acl_version_mismatch";
     public const string PrincipalNotActive = "principal_not_active";
     public const string NodeNotFound = "node_not_found";
     public const string NodeInTrash = "node_in_trash";

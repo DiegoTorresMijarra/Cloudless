@@ -650,6 +650,7 @@ Decisión del usuario: todas las denegaciones se auditan, pero las repetidas del
 - Filtro `targetCreatedBy` ([Q62](../research/05-preguntas-resueltas.md#q62), resuelta): limita el resultado a entradas cuyo `TargetId` es un usuario creado por ese admin (`User.CreatedByUserId`, leído con `IIdentityQueries`), para revisar las acciones de un admin sobre los usuarios que él creó (p. ej. `principalId=<admin>&targetCreatedBy=<admin>`) **(nombre del parámetro: decisión local)**.
 - Para filtrar así, Audit guarda `SpaceId` y `PrincipalUserId` (usuario propietario del principal) al escribir. Si el registro trae `NodeId` sin `SpaceId`, Audit lo resuelve con `IStorageQueries.GetNodeLocationAsync` en la escritura (las escrituras son mutaciones y denegaciones, no lecturas) **(decisión local)**. Implementado en 0089: `IAuditLog` es singleton e `IStorageQueries` es de ámbito, así que el adaptador resuelve la consulta en un ámbito por llamada (`ScopedSpaceResolver`); si Storage no está registrado o el Nodo no existe, la entrada se escribe con `SpaceId` nulo (nunca falla por ello). `PrincipalUserId` es el propio usuario, o `OnBehalfOfUserId` en Dispositivos y Tokens.
 - Consultar la auditoría no se audita **(decisión local)**.
+- **Implementado en el issue 0090**: `QueryAudit` (`Audit.Application/Queries`) y su puerto `IAuditQueries` (adaptador `EfAuditQueries`, una sentencia SQL parametrizada por consulta). Orden de comprobaciones: rol (`insufficient_role`, con `authorization.access.denied` y `data.operation = audit.query`), validación de parámetros (`invalid_audit_query`: fechas ISO, `from` ≤ `to`, rango ≤ `Audit:QueryMaxRangeDays`, GUID, `outcome` y `principalType` conocidos, `action` exacta o prefijo terminado en `.*`, `limit` entero ≥ 1), cursor (`invalid_cursor`) y visibilidad. El filtro y la visibilidad son condiciones del mismo `WHERE`: un filtro solo estrecha, de modo que filtrar por algo fuera del ámbito devuelve una página vacía y no revela que exista. Visibilidad del admin: `SpaceId` en su ámbito, o `PrincipalUserId` o `TargetId` en los usuarios de su ámbito (más él mismo). `principalId` casa con `PrincipalId`, `PrincipalUserId` o, en las entradas `Anonymous` (p. ej. `identity.login.failed`), con el `TargetId` **(decisión local)**. `targetCreatedBy` se resuelve con `IIdentityQueries.ListUsersAsync` (`CreatedByUserId`) y se aplica como `TargetId = ANY(...)`; un creador sin usuarios da una página vacía. Orden `(At, Id)` descendente con cursor de teclado sobre esa pareja; una entrada agregada conserva su `At` (solo cambian `LastAt` y `RepeatCount`), así que la paginación es estable. `limit` por defecto 100, acotado por `Audit:PageMaxSize` (500; rango 50–5000); un `from` ausente no acota el rango y un `to` ausente vale «ahora» **(decisión local)**. Ajustes `Audit:PageMaxSize` y `Audit:QueryMaxRangeDays` (1–3650) validados al arrancar. La consulta de 1 M de entradas no hace Seq Scan con los índices existentes (test de planes), sin índice nuevo.
 
 ### 8.5 Retención
 
@@ -727,6 +728,8 @@ Todas salvo la última exigen `superadmin`; las exige con sesión interactiva (u
 |---|---|---|---|
 | `GET /api/admin/audit` | `?from=&to=&action=&principalType=&principalId=&nodeId=&spaceId=&targetId=&targetCreatedBy=&outcome=&cursor=&limit=` | `200 {items: [{id, at, lastAt, repeatCount, principal: {type, id, userId}, action, outcome, nodeId, spaceId, targetId, sourceAddress, details}], nextCursor}` | `400 invalid_audit_query`, `403` |
 
+**Implementado en el issue 0090**: `AuditEndpoints` (`DeviceCloud.Api/Audit`), con `RequireInteractiveSession("audit.query")` (un Token recibe `403 interactive_session_required`). `StatusOf`: `invalid_audit_query` e `invalid_cursor` son `400`; `insufficient_role`, `403`. `details` es el documento JSON guardado (los detalles de Authorization cuelgan de `data`; los de Storage no). `nextCursor` es nulo en la última página.
+
 ### 10.5 Cambios en rutas existentes (sin cambiar sus contratos)
 
 | Ruta (módulo) | Cambio en E3 |
@@ -777,6 +780,8 @@ MCP: E3 no expone tools. `set_acl` (ADR-0009) se especifica en E8 y, por [Q26](.
 
 ### 12.3 Audit (issues 0089, 0090 y 0098)
 Columnas, agregación, retención y consulta de §8.3–§8.5. `IAuditLog` mantiene su firma; `AuditRecord.SpaceId` es aditivo. 0089 (hecho): columnas, migración, agregación y las ventanas `Audit:DenialAggregationWindow` y `Audit:PrivilegedAccessAggregationWindow` (`AuditAggregationOptions`, validadas al arrancar aunque no haya base de datos). `Audit.Application` referencia `Storage.Contracts` (solo `IStorageQueries`). Una consecuencia asumida: las denegaciones repetidas sobre el mismo Nodo se cuentan sumando `RepeatCount`, no contando filas.
+
+- **Implementado en el issue 0090**: consulta con alcance por rol (§8.4 y §10.4): `QueryAudit`, `IAuditQueries`/`EfAuditQueries`, `AuditEndpoints` y los ajustes `Audit:PageMaxSize` y `Audit:QueryMaxRangeDays` en `AuditAggregationOptions`. Sin migración ni índice nuevos.
 
 ## 13. Dependencias abiertas
 

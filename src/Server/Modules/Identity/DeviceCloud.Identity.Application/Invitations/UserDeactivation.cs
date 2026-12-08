@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
@@ -14,7 +15,7 @@ namespace DeviceCloud.Identity.Application.Invitations;
 /// A failure of the provider does not undo the deactivation: the stamp and the status check already refuse those Sessions.
 /// </summary>
 public sealed class DeactivateUser(IUserRepository users, IUserDeactivationStore store, IIdentityProvider provider, IIdentityEventPublisher events,
-    IAuditLog audit, TimeProvider clock)
+    IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "user.deactivate";
 
@@ -47,7 +48,8 @@ public sealed class DeactivateUser(IUserRepository users, IUserDeactivationStore
 
         var decision = UserManagementPolicy.Evaluate(new UserManagementActor(actor.Id, actor.Role),
             new UserManagementTarget(target.Id, target.Role, target.Status), UserOperation.Deactivate,
-            await users.CountActiveByRoleAsync(GlobalRole.Superadmin, ct));
+            await users.CountActiveByRoleAsync(GlobalRole.Superadmin, ct),
+            targetAssigned: await UserManagementSupport.IsAssignedAsync(scope, actor, target.Id, ct));
         if (!decision.IsAllowed)
         {
             await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, decision.DeniedCode!, Operation, userId, sourceAddress, ct);
@@ -107,7 +109,7 @@ public sealed class DeactivateUser(IUserRepository users, IUserDeactivationStore
 /// Use case <c>ReactivateUser</c> (identity.md 6.9, issue 0033): the user goes back to Active if they have a password, or to
 /// PendingActivation if they never activated their account. Revoked Devices and Tokens stay revoked; nothing is reissued.
 /// </summary>
-public sealed class ReactivateUser(IUserRepository users, IIdentityEventPublisher events, IAuditLog audit, TimeProvider clock)
+public sealed class ReactivateUser(IUserRepository users, IIdentityEventPublisher events, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "user.reactivate";
 
@@ -125,7 +127,8 @@ public sealed class ReactivateUser(IUserRepository users, IIdentityEventPublishe
             return new UserCommandResult(IdentityErrorCodes.UserNotFound);
 
         var decision = UserManagementPolicy.Evaluate(new UserManagementActor(actor.Id, actor.Role),
-            new UserManagementTarget(target.Id, target.Role, target.Status), UserOperation.Reactivate, activeSuperadminCount: 0);
+            new UserManagementTarget(target.Id, target.Role, target.Status), UserOperation.Reactivate, activeSuperadminCount: 0,
+            targetAssigned: await UserManagementSupport.IsAssignedAsync(scope, actor, target.Id, ct));
         if (!decision.IsAllowed)
         {
             await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, decision.DeniedCode!, Operation, userId, sourceAddress, ct);

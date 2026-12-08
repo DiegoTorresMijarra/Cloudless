@@ -312,8 +312,9 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
     {
         await using var host = await StartAsync();
         await SeedUserAsync(host, "root", GlobalRole.Superadmin);
-        await SeedUserAsync(host, "ana", GlobalRole.Admin);
+        var anaId = await SeedUserAsync(host, "ana", GlobalRole.Admin);
         var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        await IdentityHttp.AssignAsync(host, anaId, lucia); // issue 0080: an admin manages only the users assigned to it
         var credentials = await CredentialsAsync(host, "lucia");
         Assert.Equal(HttpStatusCode.NoContent, (await DeactivateAsync(host, await LoginAsync(host, "root"), lucia)).StatusCode);
         var ana = await LoginAsync(host, "ana");

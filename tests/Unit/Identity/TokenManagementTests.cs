@@ -50,6 +50,7 @@ public sealed class TokenManagementTests
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeUsers _users = new();
+    private readonly FakeAdministrationScope _scope = new();
     private readonly FakeTokens _tokens = new();
     private readonly FakeEvents _events = new();
     private readonly FakeAuditLog _audit = new();
@@ -74,14 +75,33 @@ public sealed class TokenManagementTests
         return token;
     }
 
-    private ListTokens Lister() => new(_users, _tokens, _audit, _clock);
-    private RevokeToken Revoker() => new(_users, _tokens, _events, _audit, _clock);
+    private ListTokens Lister() => new(_users, _tokens, _audit, _clock, _scope);
+    private RevokeToken Revoker() => new(_users, _tokens, _events, _audit, _clock, _scope);
 
     private Task<ListTokensResult> List(User actor, Guid? owner = null, bool includeRevoked = false) =>
         Lister().ExecuteAsync(actor.Id.Value, owner, includeRevoked, "192.0.2.7", CancellationToken.None);
 
     private Task<RevokeTokenResult> Revoke(User actor, Token token) =>
         Revoker().ExecuteAsync(actor.Id.Value, token.Id.Value, "192.0.2.7", CancellationToken.None);
+
+    // Issue 0080: Tokens de un usuario no asignado
+    [Fact]
+    public async Task An_admin_listing_or_revoking_the_Tokens_of_a_non_assigned_user_is_403_user_not_manageable_and_audited()
+    {
+        var admin = Add("ana", GlobalRole.Admin);
+        var diego = Add("diego", GlobalRole.User);
+        var token = AddToken(diego);
+        _scope.Restrict();
+
+        var list = await List(admin, diego.Id.Value);
+        var revoke = await Revoke(admin, token);
+
+        Assert.Equal(IdentityErrorCodes.UserNotManageable, list.ErrorCode);
+        Assert.Equal(IdentityErrorCodes.UserNotManageable, revoke.ErrorCode);
+        Assert.False(token.IsRevoked);
+        Assert.Empty(_events.Published);
+        Assert.Equal(2, _audit.Records.Count(r => r.Action == IdentityAuditActions.AccessDenied));
+    }
 
     // Escenario: listar los propios Tokens
     [Fact]

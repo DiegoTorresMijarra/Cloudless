@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Application.Passwords;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
@@ -157,7 +158,7 @@ public sealed record ReissueInvitationResult(InvitationLink? Invitation, string?
 }
 
 /// <summary>Use case <c>ReissueActivationInvitation</c>: a new link for a user still pending activation; the previous one stops working.</summary>
-public sealed class ReissueActivationInvitation(IUserRepository users, InvitationIssuer issuer, IAuditLog audit, TimeProvider clock)
+public sealed class ReissueActivationInvitation(IUserRepository users, InvitationIssuer issuer, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "invitation.reissue";
 
@@ -175,7 +176,8 @@ public sealed class ReissueActivationInvitation(IUserRepository users, Invitatio
             return new ReissueInvitationResult(null, IdentityErrorCodes.UserNotFound);
 
         var decision = UserManagementPolicy.Evaluate(new UserManagementActor(actor.Id, actor.Role),
-            new UserManagementTarget(target.Id, target.Role, target.Status), UserOperation.ReissueActivationInvitation, activeSuperadminCount: 0);
+            new UserManagementTarget(target.Id, target.Role, target.Status), UserOperation.ReissueActivationInvitation, activeSuperadminCount: 0,
+            targetAssigned: await UserManagementSupport.IsAssignedAsync(scope, actor, target.Id, ct));
         if (!decision.IsAllowed)
         {
             await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, decision.DeniedCode!, Operation, userId, sourceAddress, ct);

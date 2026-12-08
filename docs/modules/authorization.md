@@ -552,6 +552,7 @@ Para un **grupo** se evalúan solo sus ACEs (como si fuera un usuario sin ACE in
 - El emisor (siempre una Sesión interactiva, E1) debe tener `token.issue` sobre cada uno → si no, `403 node_action_denied` con el id, auditado como `identity.access.denied`.
 - Las `scopeActions` no se recortan a los permisos del emisor: en cada uso se aplica la intersección (§5.1, filtro 3.2 + evaluación como usuario). Un Token nunca supera a su dueño.
 - Cierra [Q24](../research/05-preguntas-resueltas.md#q24).
+- **Implementado en el issue 0088**: `ITokenScopeValidator.ValidateAsync(CurrentPrincipal issuer, IReadOnlyCollection<Guid> scopeNodeIds, ct)` en `Authorization.Contracts` devuelve `TokenScopeValidation` (`Valid`, `InvalidScope(NodeId)`, `Denied(NodeId)`); `TokenScopeValidator` (Application) recorre los Nodos en orden y se detiene en el primero que falla: `GetNodeLocationAsync` no activo o inexistente da `InvalidScope`; `AuthorizeAsync(issuer, token.issue, nodeId)` denegado da `Denied`. `IssueToken` construye el emisor (usuario de la Sesión interactiva) y traduce `InvalidScope` a `400 invalid_scope` y `Denied` a `403 node_action_denied`, ambos con la extensión `nodeId` en el problema; `Denied` se audita como `identity.access.denied` con `TargetId` = Nodo y `Details.data.operation = token.issue`. No se crea el Token en ningún caso.
 
 ### 7.9 Limpieza y reconciliación
 

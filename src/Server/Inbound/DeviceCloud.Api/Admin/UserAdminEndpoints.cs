@@ -35,11 +35,11 @@ public sealed record CreateUserResponse(UserSummaryResponse User, string Invitat
 /// <summary>Maps an error code of the use cases to its HTTP status; shared by the endpoints of Identity.</summary>
 internal static class ProblemResults
 {
-    public static IResult From(string? code, string? title = null, IReadOnlyList<string>? reasons = null)
+    public static IResult From(string? code, string? title = null, IReadOnlyList<string>? reasons = null, Guid? nodeId = null)
     {
         var status = code switch
         {
-            IdentityErrorCodes.InsufficientRole or IdentityErrorCodes.RoleNotAssignable or IdentityErrorCodes.UserNotManageable => StatusCodes.Status403Forbidden,
+            IdentityErrorCodes.InsufficientRole or IdentityErrorCodes.NodeActionDenied or IdentityErrorCodes.RoleNotAssignable or IdentityErrorCodes.UserNotManageable => StatusCodes.Status403Forbidden,
             IdentityErrorCodes.UsernameTaken or IdentityErrorCodes.UserNotPending or IdentityErrorCodes.UserNotActive or IdentityErrorCodes.LastSuperadmin
                 or IdentityErrorCodes.CannotChangeOwnRole or IdentityErrorCodes.CannotDeactivateSelf or IdentityErrorCodes.UserNotDeactivated
                 or IdentityErrorCodes.ConcurrentUpdate or IdentityErrorCodes.TokenAlreadyRevoked
@@ -50,6 +50,7 @@ internal static class ProblemResults
         };
         var extensions = new Dictionary<string, object?> { ["code"] = code };
         if (reasons is { Count: > 0 }) extensions["reasons"] = reasons;
+        if (nodeId is not null) extensions["nodeId"] = nodeId;
         return Results.Problem(statusCode: status, title: title ?? code, extensions: extensions);
     }
 }

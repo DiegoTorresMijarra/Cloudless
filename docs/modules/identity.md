@@ -482,7 +482,7 @@ Permisos según ADR-0007: en E1 solo intervienen el **rol global** y el **tipo d
 | `RenameDevice` | `deviceId`, `name` | - | `device_not_found`, `invalid_device_name`, `concurrent_update` | Propietario (sesión interactiva) |
 | `RevokeDevice` | `deviceId` | - (revoca su Sesión) | `device_not_found`, `device_already_revoked` | Propietario; `superadmin`; `admin` sobre `user` |
 | `ForceDeviceRelink` ([Q69](../research/05-preguntas-resueltas.md#q69), issue 0135) | `deviceId` | - (`CredentialId` a null, revoca su Sesión; queda en `RelinkRequired`) | `device_not_found` (no existe o no es suyo, también para `admin` y `superadmin`), `device_not_active` (ya en `RelinkRequired` o revocado) | Solo el **propietario**, con sesión interactiva |
-| `IssueToken` | `name`, `kind`, `scopeNodeIds[]`, `scopeActions[]`, `expiresAt` | Token + **secreto (una sola vez)** | `forbidden_scope_action`, `invalid_scope`, `invalid_token_kind`, `invalid_token_name`, `expiration_required`, `expiration_too_long` | Sesión interactiva (el propietario es siempre el usuario de la sesión). E3 añade `token.issue` por Nodo ([Q24](../research/05-preguntas-resueltas.md#q24)) |
+| `IssueToken` | `name`, `kind`, `scopeNodeIds[]`, `scopeActions[]`, `expiresAt` | Token + **secreto (una sola vez)** | `forbidden_scope_action`, `invalid_scope`, `node_action_denied`, `invalid_token_kind`, `invalid_token_name`, `expiration_required`, `expiration_too_long` | Sesión interactiva (el propietario es siempre el usuario de la sesión). E3 añade `token.issue` por Nodo ([Q24](../research/05-preguntas-resueltas.md#q24)) |
 | `ValidateToken` | secreto | `CurrentPrincipal` de tipo `Token` | `invalid_token` (desconocido, caducado, revocado o propietario no `Active`) | - |
 | `ListTokens` | `ownerId?` | Tokens sin secreto | - | Propios: sesión interactiva. De otro: `superadmin`; `admin` sobre `user` |
 | `RevokeToken` | `tokenId` | - | `token_not_found`, `token_already_revoked` | Propietario; `superadmin`; `admin` sobre `user` |
@@ -790,7 +790,7 @@ La ruta `POST /devices/register` de la [arquitectura §6](../research/03-arquite
 
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
-| `POST /api/tokens` | `{name, kind, scopeNodeIds[], scopeActions[], expiresAt}` | `201 {id, prefix, token, expiresAt, …}` (`token` solo aquí) | `400 forbidden_scope_action`, `400 invalid_scope`, `400 invalid_token_kind`, `400 invalid_token_name`, `400 expiration_required`, `400 expiration_too_long`, `403 interactive_session_required` |
+| `POST /api/tokens` | `{name, kind, scopeNodeIds[], scopeActions[], expiresAt}` | `201 {id, prefix, token, expiresAt, …}` (`token` solo aquí) | `400 forbidden_scope_action`, `400 invalid_scope` (con `nodeId` si el Nodo no existe o está inactivo), `403 node_action_denied` (con `nodeId`, sin `token.issue`; issue 0088), `400 invalid_token_kind`, `400 invalid_token_name`, `400 expiration_required`, `400 expiration_too_long`, `403 interactive_session_required` |
 | `GET /api/tokens` | `?ownerId=&includeRevoked=` | `200 [{id, name, kind, prefix, scopeNodeIds, scopeActions, createdAt, expiresAt, lastUsedAt, revokedAt}]` | `403 user_not_manageable` |
 | `POST /api/tokens/{id}/revoke` | - | `204` | `404 token_not_found`, `409 token_already_revoked`, `403` |
 

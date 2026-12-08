@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Application.Tokens;
@@ -49,6 +50,19 @@ public sealed class TokenUseCaseTests
         public IdentitySettingsSnapshot Current { get; } = new();
     }
 
+    private sealed class FakeScopes : ITokenScopeValidator
+    {
+        public TokenScopeValidation Answer { get; set; } = new TokenScopeValidation.Valid();
+        public List<(CurrentPrincipal Issuer, Guid[] Nodes)> Calls { get; } = [];
+
+        public Task<TokenScopeValidation> ValidateAsync(CurrentPrincipal issuer, IReadOnlyCollection<Guid> scopeNodeIds, CancellationToken ct)
+        {
+            Calls.Add((issuer, [.. scopeNodeIds]));
+            return Task.FromResult(Answer);
+        }
+    }
+
+    private readonly FakeScopes _scopes = new();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeUsers _users = new();
     private readonly FakeTokens _tokens = new();
@@ -70,7 +84,7 @@ public sealed class TokenUseCaseTests
         return user;
     }
 
-    private IssueToken Issuer() => new(_users, _tokens, _secrets, new FakeSettings(), _audit, _clock);
+    private IssueToken Issuer() => new(_users, _tokens, _secrets, new FakeSettings(), _audit, _clock, _scopes);
     private ValidateToken Validator() => new(_tokens, _users, _secrets, _clock);
 
     private Task<IssueTokenResult> Issue(string kind = "ai", string[]? actions = null, string[]? nodes = null, TimeSpan? lifetime = null,
@@ -79,6 +93,72 @@ public sealed class TokenUseCaseTests
             noExpiry ? null : _clock.GetUtcNow() + (lifetime ?? TimeSpan.FromDays(30)), "192.0.2.7"), CancellationToken.None);
 
     private async Task<string> IssuedSecret(string kind = "api_key") => (await Issue(kind)).Token!.Secret;
+
+    // Escenario: Nodo inexistente o en la papelera (issue 0088)
+    [Fact]
+    public async Task A_Node_the_validator_calls_invalid_is_invalid_scope_with_its_id_and_nothing_is_stored_or_audited()
+    {
+        _scopes.Answer = new TokenScopeValidation.InvalidScope(Node);
+
+        var result = await Issue();
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(IdentityErrorCodes.InvalidScope, result.ErrorCode);
+        Assert.Equal(Node, result.NodeId);
+        Assert.Empty(_tokens.Stored);
+        Assert.Empty(_audit.Records);
+    }
+
+    // Escenario: permiso denegado sin token.issue (issue 0088)
+    [Fact]
+    public async Task A_Node_without_token_issue_is_node_action_denied_with_its_id_audited_as_access_denied_and_no_Token_is_created()
+    {
+        _scopes.Answer = new TokenScopeValidation.Denied(Node);
+
+        var result = await Issue();
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(IdentityErrorCodes.NodeActionDenied, result.ErrorCode);
+        Assert.Equal(Node, result.NodeId);
+        Assert.Empty(_tokens.Stored);
+        var record = Assert.Single(_audit.Records);
+        Assert.Equal(IdentityAuditActions.AccessDenied, record.Action);
+        Assert.Equal(AuditOutcome.Denied, record.Outcome);
+        Assert.Equal(AuditPrincipal.User(_diego.Id.Value), record.Principal);
+        Assert.Equal(Node, record.TargetId);
+        Assert.Equal("node_action_denied", record.Details["reason"]);
+        Assert.Equal("token.issue", record.Details["operation"]);
+    }
+
+    // Escenario: el Token no supera al emisor aunque pida más acciones (issue 0088): las acciones no se comparan en la emisión
+    [Fact]
+    public async Task The_validator_gets_the_issuer_and_the_Nodes_only_and_the_requested_actions_are_not_trimmed()
+    {
+        var other = Guid.NewGuid();
+
+        var result = await Issue(actions: ["read", "write"], nodes: [Node.ToString(), other.ToString()]);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(["read", "write"], result.Token!.ScopeActions);
+        var call = Assert.Single(_scopes.Calls);
+        Assert.Equal([Node, other], call.Nodes);
+        Assert.Equal(PrincipalType.User, call.Issuer.Type);
+        Assert.Equal(_diego.Id.Value, call.Issuer.UserId);
+        Assert.Equal(SessionKind.Pwa, call.Issuer.SessionKind);
+        Assert.Null(call.Issuer.Scope);
+    }
+
+    [Fact]
+    public async Task A_malformed_Node_or_an_inactive_issuer_never_reaches_the_validator()
+    {
+        var malformed = await Issue(nodes: ["nope"]);
+        var inactive = await Issue(actor: Add("lent", GlobalRole.User, active: false).Id.Value);
+
+        Assert.Equal(IdentityErrorCodes.InvalidScope, malformed.ErrorCode);
+        Assert.Null(malformed.NodeId);
+        Assert.Equal(IdentityErrorCodes.InsufficientRole, inactive.ErrorCode);
+        Assert.Empty(_scopes.Calls);
+    }
 
     // Escenario: emitir un token de IA
     [Fact]

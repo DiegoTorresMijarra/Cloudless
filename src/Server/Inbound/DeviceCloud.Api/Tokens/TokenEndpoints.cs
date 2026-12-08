@@ -27,7 +27,7 @@ public static class TokenEndpoints
             var result = await useCase.ExecuteAsync(new IssueTokenCommand(accessor.Current!.UserId, request.Name, request.Kind, request.ScopeNodeIds,
                 request.ScopeActions, request.ExpiresAt, http.Connection.RemoteIpAddress?.ToString()), ct);
             if (!result.Succeeded)
-                return ProblemResults.From(result.ErrorCode);
+                return ProblemResults.From(result.ErrorCode, nodeId: result.NodeId);
 
             var t = result.Token!;
             http.Response.Headers.CacheControl = "no-store"; // the only response that carries the secret

@@ -709,7 +709,7 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 | `GET /api/admin/assignments` | `?spaceId=` o `?userId=` | `200 [{adminUserId, userName, origin}]` | `403` |
 | `GET /api/me/assignments` | - | `200` igual que el primero, del admin actual | `403` (no admin) |
 
-Todas salvo la última exigen `superadmin`; las exige con sesión interactiva (un Token recibe `403 interactive_session_required`). Códigos añadidos al implementar: `403 insufficient_role` (rol sin permiso, con auditoría `authorization.access.denied`) y `400 invalid_filter` (`GET /api/admin/assignments` sin exactamente uno de `spaceId`/`userId`). Auditoría: `authorization.admin_assignment.created` / `.removed` con `Details.origin = manual`, solo cuando la fila cambia (PUT y DELETE son idempotentes en el efecto y en la auditoría). `AdministrationScopeSnapshot(IReadOnlyList<Guid> SpaceIds, IReadOnlyList<Guid> UserIds)` es el resultado de `GetScopeAsync`.
+Todas salvo la última exigen `superadmin`; las exige con sesión interactiva (un Token recibe `403 interactive_session_required`). Códigos: `403 superadmin_required` (admin o user en una ruta de superadmin, código común del proyecto; con auditoría `authorization.access.denied`), `403 insufficient_role` (solo `GET /api/me/assignments` por un no admin, mismo significado que en Identity) y `400 invalid_query` (`GET /api/admin/assignments` sin exactamente uno de `spaceId`/`userId`). Auditoría: `authorization.admin_assignment.created` / `.removed` con `Details.origin = manual`, solo cuando la fila cambia (PUT y DELETE son idempotentes en el efecto y en la auditoría). `AdministrationScopeSnapshot(IReadOnlyList<Guid> SpaceIds, IReadOnlyList<Guid> UserIds)` es el resultado de `GetScopeAsync`.
 
 ### 10.4 Auditoría
 

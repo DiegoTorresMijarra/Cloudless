@@ -73,7 +73,7 @@ public sealed class AdminAssignmentUseCaseTests
 
         var result = await rig.AssignmentUseCases.AssignToAdminAsync(Pwa(actor), Id("admin"), AssignmentTarget.Space(space), Ct);
 
-        AssertFailed(result, "insufficient_role");
+        AssertFailed(result, "superadmin_required");
         Assert.DoesNotContain((Id("admin"), AdminTargetType.Space, space), _world.Assignments);
         var record = Assert.Single(rig.Audit.Records);
         Assert.Equal("authorization.access.denied", record.Action);
@@ -232,7 +232,7 @@ public sealed class AdminAssignmentUseCaseTests
         var denied = await rig.AssignmentUseCases.ListAdminsOfAsync(Pwa("admin"), AssignmentTarget.User(Id("lucia")), Ct);
 
         Assert.Equal(new AdminOfView(Id("admin"), "admin", "manual"), Assert.Single(admins));
-        AssertFailed(denied, "insufficient_role");
+        AssertFailed(denied, "superadmin_required");
     }
 
     [Fact]

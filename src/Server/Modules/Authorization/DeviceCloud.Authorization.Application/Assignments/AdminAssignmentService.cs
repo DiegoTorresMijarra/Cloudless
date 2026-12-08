@@ -186,6 +186,7 @@ public sealed class AdminAssignmentService(
     {
         if (actor.Role == required)
             return null;
+        var code = required == GlobalRole.Superadmin ? AssignmentErrors.SuperadminRequired : AssignmentErrors.InsufficientRole;
         var principal = actor.Type switch
         {
             PrincipalType.Device => AuditPrincipal.Device(actor.PrincipalId, actor.UserId),
@@ -193,8 +194,8 @@ public sealed class AdminAssignmentService(
             _ => AuditPrincipal.User(actor.UserId),
         };
         await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), principal, AuthorizationAuditActions.AccessDenied, AuditOutcome.Denied, null, targetId,
-            new Dictionary<string, string> { ["operation"] = operation, ["reason"] = AssignmentErrors.InsufficientRole }, null), ct);
-        return AssignmentErrors.InsufficientRole;
+            new Dictionary<string, string> { ["operation"] = operation, ["reason"] = code }, null), ct);
+        return code;
     }
 
     private static string OriginName(AdminAssignmentOrigin origin) =>

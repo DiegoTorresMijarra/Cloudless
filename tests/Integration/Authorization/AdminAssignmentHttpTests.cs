@@ -150,7 +150,7 @@ public sealed class AdminAssignmentHttpTests(IdentityDatabaseFixture fixture) : 
 
     // Escenario: un admin no se asigna nada a sí mismo
     [Fact]
-    public async Task An_admin_cannot_assign_to_themselves_403_insufficient_role_and_the_denial_is_audited()
+    public async Task An_admin_cannot_assign_to_themselves_403_superadmin_required_and_the_denial_is_audited()
     {
         await using var rig = await StartAsync();
         var (admin, adminBearer) = await rig.UserAsync("admin");
@@ -159,7 +159,7 @@ public sealed class AdminAssignmentHttpTests(IdentityDatabaseFixture fixture) : 
         var response = await rig.Client(adminBearer).PutAsync(AdminPath(admin, $"/users/{lucia}"), null);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal("insufficient_role", await CodeAsync(response));
+        Assert.Equal("superadmin_required", await CodeAsync(response));
         Assert.Equal(0, await RowsAsync(rig, admin));
         var denied = Assert.Single(await rig.AuditAsync("authorization.access.denied"));
         Assert.Equal(admin, denied.PrincipalId);
@@ -350,9 +350,9 @@ public sealed class AdminAssignmentHttpTests(IdentityDatabaseFixture fixture) : 
         Assert.Equal("manual", row.GetProperty("origin").GetString());
         Assert.Equal(HttpStatusCode.OK, bySpace.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, neither.StatusCode);
-        Assert.Equal("invalid_filter", await CodeAsync(neither));
+        Assert.Equal("invalid_query", await CodeAsync(neither));
         Assert.Equal(HttpStatusCode.BadRequest, both.StatusCode);
-        Assert.Equal("invalid_filter", await CodeAsync(both));
+        Assert.Equal("invalid_query", await CodeAsync(both));
         Assert.Equal(HttpStatusCode.OK, noSpace.StatusCode);
         Assert.Empty((await BodyAsync(noSpace)).EnumerateArray());
     }

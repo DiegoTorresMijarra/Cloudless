@@ -6,6 +6,7 @@ namespace DeviceCloud.Authorization.Application.Assignments;
 public static class AssignmentErrors
 {
     public const string InsufficientRole = "insufficient_role";
+    public const string SuperadminRequired = "superadmin_required";
     public const string UserNotFound = "user_not_found";
     public const string SpaceNotFound = "space_not_found";
     public const string NotAnAdmin = "not_an_admin";
@@ -13,7 +14,7 @@ public static class AssignmentErrors
     public const string SpaceDeleting = "space_deleting";
     public const string AssignmentNotFound = "assignment_not_found";
     public const string SpaceReachableViaUser = "space_reachable_via_user";
-    public const string InvalidFilter = "invalid_filter";
+    public const string InvalidQuery = "invalid_query";
 }
 
 /// <summary>Outcome of a use case: a value or an error code (with <see cref="ViaUserId"/> for <c>space_reachable_via_user</c>).</summary>

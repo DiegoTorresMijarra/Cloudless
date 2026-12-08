@@ -51,7 +51,7 @@ public static class AdminAssignmentEndpoints
         routes.MapGet("/api/admin/assignments", async (Guid? spaceId, Guid? userId, ICurrentPrincipalAccessor accessor, AdminAssignmentService service, CancellationToken ct) =>
         {
             if (spaceId.HasValue == userId.HasValue)
-                return Problem(AssignmentErrors.InvalidFilter, null);
+                return Problem(AssignmentErrors.InvalidQuery, null);
             var target = spaceId.HasValue ? AssignmentTarget.Space(spaceId.Value) : AssignmentTarget.User(userId!.Value);
             return Respond(await service.ListAdminsOfAsync(accessor.Current!, target, ct),
                 v => Results.Ok(v.Select(a => new AdminOfResponse(a.AdminUserId, a.UserName, a.Origin))));
@@ -77,10 +77,10 @@ public static class AdminAssignmentEndpoints
 
     internal static int StatusOf(string code) => code switch
     {
-        AssignmentErrors.InsufficientRole => StatusCodes.Status403Forbidden,
+        AssignmentErrors.InsufficientRole or AssignmentErrors.SuperadminRequired => StatusCodes.Status403Forbidden,
         AssignmentErrors.UserNotFound or AssignmentErrors.SpaceNotFound or AssignmentErrors.AssignmentNotFound => StatusCodes.Status404NotFound,
         AssignmentErrors.NotAnAdmin or AssignmentErrors.TargetNotAssignable or AssignmentErrors.SpaceDeleting
             or AssignmentErrors.SpaceReachableViaUser => StatusCodes.Status409Conflict,
-        _ => StatusCodes.Status400BadRequest, // invalid_filter
+        _ => StatusCodes.Status400BadRequest, // invalid_query
     };
 }

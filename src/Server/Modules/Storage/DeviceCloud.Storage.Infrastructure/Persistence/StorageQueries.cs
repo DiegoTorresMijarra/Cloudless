@@ -52,6 +52,20 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
             rows.Select(r => new SpaceStorageSummary(r.Id, r.Name, r.Kind.ToString().ToLowerInvariant(), r.Used ?? 0, r.QuotaBytes)).ToList());
     }
 
+    public async Task<IReadOnlyList<Guid>> ListSpaceIdsOwnedByAsync(IReadOnlyCollection<Guid> ownerUserIds, CancellationToken ct)
+    {
+        if (ownerUserIds.Count == 0)
+            return [];
+        var owners = ownerUserIds.ToArray();
+        return await db.Spaces.AsNoTracking().Where(s => s.State == SpaceState.Active && owners.Contains(s.OwnerUserId)).OrderBy(s => s.Id).Select(s => s.Id).ToListAsync(ct);
+    }
+
+    public async Task<StorageSpaceSummary?> GetSpaceSummaryAsync(Guid spaceId, CancellationToken ct)
+    {
+        var row = await db.Spaces.AsNoTracking().Where(s => s.Id == spaceId).Select(s => new { s.Id, s.OwnerUserId, s.Name, s.RootNodeId, s.State }).FirstOrDefaultAsync(ct);
+        return row is null ? null : new StorageSpaceSummary(row.Id, row.OwnerUserId, row.Name, row.RootNodeId, row.State == SpaceState.Deleting ? StorageSpaceState.Deleting : StorageSpaceState.Active);
+    }
+
     private static StorageNodeKind ToContract(NodeKind kind) => kind switch
     {
         NodeKind.Folder => StorageNodeKind.Folder,

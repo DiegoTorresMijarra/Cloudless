@@ -30,6 +30,17 @@ internal sealed class AdminAssignmentRepository(AuthorizationDbContext db, TimeP
             $"SELECT \"AdminUserId\" FROM {Schema}.admin_assignments WHERE \"TargetType\" = @type AND \"TargetId\" = @target ORDER BY \"AdminUserId\"",
             r => r.GetGuid(0), ct, ("type", target.Type.ToString()), ("target", target.Id));
 
+    public async Task<IReadOnlyList<StoredAssignment>> ListAsync(Guid admin, CancellationToken ct) =>
+        await Sql.QueryAsync(db,
+            $"SELECT \"TargetType\", \"TargetId\", \"AssignedAt\", \"Origin\" FROM {Schema}.admin_assignments WHERE \"AdminUserId\" = @admin ORDER BY \"TargetType\", \"TargetId\"",
+            r => new StoredAssignment(Enum.Parse<AdminTargetType>(r.GetString(0)), r.GetGuid(1), r.GetFieldValue<DateTimeOffset>(2), Enum.Parse<AdminAssignmentOrigin>(r.GetString(3))),
+            ct, ("admin", admin));
+
+    public async Task<IReadOnlyList<TargetAdminRow>> ListByTargetAsync(AssignmentTarget target, CancellationToken ct) =>
+        await Sql.QueryAsync(db,
+            $"SELECT \"AdminUserId\", \"Origin\" FROM {Schema}.admin_assignments WHERE \"TargetType\" = @type AND \"TargetId\" = @target ORDER BY \"AdminUserId\"",
+            r => new TargetAdminRow(r.GetGuid(0), Enum.Parse<AdminAssignmentOrigin>(r.GetString(1))), ct, ("type", target.Type.ToString()), ("target", target.Id));
+
     public async Task<bool> AddAsync(AdminAssignment assignment, CancellationToken ct) =>
         await Sql.ExecuteAsync(db,
             $"""

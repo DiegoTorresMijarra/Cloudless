@@ -56,12 +56,24 @@ public interface IAdminAssignmentRepository
     Task<AdminScope> GetScopeAsync(Guid admin, CancellationToken ct);
     Task<IReadOnlyList<Guid>> ListAdminsOfAsync(AssignmentTarget target, CancellationToken ct);
 
+    /// <summary>Every assignment of the admin with its origin and date, ordered by type and target.</summary>
+    Task<IReadOnlyList<StoredAssignment>> ListAsync(Guid admin, CancellationToken ct);
+
+    /// <summary>The admins assigned to the target with the origin of each assignment, ordered by admin.</summary>
+    Task<IReadOnlyList<TargetAdminRow>> ListByTargetAsync(AssignmentTarget target, CancellationToken ct);
+
     /// <summary>True if it was created, false if it already existed.</summary>
     Task<bool> AddAsync(AdminAssignment assignment, CancellationToken ct);
 
     Task<bool> RemoveAsync(Guid admin, AssignmentTarget target, CancellationToken ct);
     Task<int> RemoveAllOfAdminAsync(Guid admin, CancellationToken ct);
     Task<int> RemoveAllForTargetAsync(AssignmentTarget target, CancellationToken ct);
+}
+
+/// <summary>Publishes the events of Authorization to the in-process handlers after the use case committed.</summary>
+public interface IAuthorizationEventPublisher
+{
+    Task PublishAsync(DeviceCloud.Authorization.Contracts.IAuthorizationEvent @event, CancellationToken ct);
 }
 
 public interface IAuthorizationUnitOfWork

@@ -26,6 +26,18 @@ public sealed class AuthorizationWorld
     /// <summary><c>AdminAssignment(admin, Space, id)</c> and <c>AdminAssignment(admin, User, id)</c>.</summary>
     public HashSet<(Guid Admin, AdminTargetType Type, Guid Target)> Assignments { get; } = [];
 
+    /// <summary>Space id to its name and root Node (kept apart from <see cref="SpaceOwners"/>).</summary>
+    public Dictionary<Guid, (string Name, Guid Root)> SpaceInfo { get; } = [];
+
+    /// <summary>Spaces in <c>Deleting</c>.</summary>
+    public HashSet<Guid> DeletingSpaces { get; } = [];
+
+    /// <summary>Changes the current owner of a Space (a transfer).</summary>
+    public void Transfer(Guid space, Guid newOwner) => _spaceOwners[space] = newOwner;
+
+    /// <summary>Changes the current role of a user.</summary>
+    public void SetRole(Guid user, GlobalRole role) => _roles[user] = role;
+
     public void Grant(string path, AcePrincipal principal, NodeActions allow, NodeActions deny = NodeActions.None)
     {
         var node = this[path];
@@ -60,12 +72,15 @@ public sealed class AuthorizationWorld
 
     public Guid Named(string user) => _names[user];
 
+    public string NameOf(Guid user) => _names.FirstOrDefault(n => n.Value == user).Key ?? "u" + user.ToString("N")[..6];
+
     /// <summary>Creates a Space owned by <paramref name="owner"/>; its root Node is registered under the Space name.</summary>
     public Guid Space(string name, Guid owner)
     {
         var space = Guid.NewGuid();
         _spaceOwners[space] = owner;
-        Add(name, null, space, StorageNodeKind.Folder, null);
+        var root = Add(name, null, space, StorageNodeKind.Folder, null);
+        SpaceInfo[space] = (name, root);
         return space;
     }
 

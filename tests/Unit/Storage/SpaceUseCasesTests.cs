@@ -438,7 +438,8 @@ public class SpaceUseCasesTests
 
         var error = await Fails(() => _sut.ChangeOwnerAsync(Principal(admin), created.Id, other.Id, null, default));
 
-        Assert.Equal("space_not_manageable", error.Code);
+        // 0082: the Space is in scope; the destination is a manageable user, and only the superadmin hands a Space to an assigned one.
+        Assert.Equal("owner_change_requires_superadmin", error.Code);
     }
 
     [Fact]

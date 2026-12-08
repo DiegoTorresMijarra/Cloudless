@@ -31,7 +31,9 @@ public static class AuthorizationModule
     public static IServiceCollection AddAuthorizationModule(this IServiceCollection services)
     {
         services.AddScoped<IAuthorizationRequestCache, AuthorizationRequestCache>();
-        services.AddScoped<IAuthorizationService, AuthorizationService>();
+        services.AddScoped<AuthorizationService>();
+        services.AddScoped<IAuthorizationService>(sp => sp.GetRequiredService<AuthorizationService>());
+        services.AddScoped<IAuthorizationQueries>(sp => sp.GetRequiredService<AuthorizationService>());
         services.AddScoped<IAdministrationScope, AdministrationScope>();
         services.AddScoped<ITokenScopeValidator, TokenScopeValidator>();
         services.AddScoped<AdminAssignmentService>();

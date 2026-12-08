@@ -51,8 +51,12 @@ internal sealed class AccessFactsReader(
         return new PrincipalShape(input, isToken, isDevice, session, role);
     }
 
-    /// <summary>Reads the admin assignments, the groups and the ACEs of the path for a user of the PWA.</summary>
-    public async Task<PwaFacts> ReadPwaFactsAsync(PrincipalShape shape, NodeLocation location, Guid nodeId, bool useCache, CancellationToken ct)
+    /// <summary>
+    /// Reads the admin assignments, the groups and the ACEs of the path for a user of the PWA. <paramref name="onlyGroups"/> replaces the groups of the
+    /// user: it is how a group is explained as a principal (issue 0086), looking at its ACEs and no others.
+    /// </summary>
+    public async Task<PwaFacts> ReadPwaFactsAsync(PrincipalShape shape, NodeLocation location, Guid nodeId, bool useCache, CancellationToken ct,
+        IReadOnlySet<Guid>? onlyGroups = null)
     {
         var userId = shape.Input.UserId;
         var assignedToSpace = false;
@@ -65,7 +69,7 @@ internal sealed class AccessFactsReader(
                 assignedToOwner = await IsAssignedToOwnerAsync(userId, location.OwnerUserId, useCache, ct);
         }
 
-        var (groupIds, slice, ancestors) = await ReadConsistentAsync(userId, nodeId, useCache, ct);
+        var (groupIds, slice, ancestors) = await ReadConsistentAsync(userId, nodeId, useCache, onlyGroups, ct);
         var input = shape.Input with { AssignedToSpace = assignedToSpace, AssignedToOwner = assignedToOwner, GroupIds = groupIds, Path = slice.Nodes };
         return new PwaFacts(input, slice, ancestors, assignedToOwner);
     }
@@ -82,7 +86,7 @@ internal sealed class AccessFactsReader(
 
     /// <summary>authorization.md 5.4: the path is read before and after the snapshot; if a move changed it, the read is repeated.</summary>
     private async Task<(IReadOnlySet<Guid> Groups, AclSlice Slice, IReadOnlyList<Guid> Ancestors)> ReadConsistentAsync(
-        Guid userId, Guid nodeId, bool useCache, CancellationToken ct)
+        Guid userId, Guid nodeId, bool useCache, IReadOnlySet<Guid>? onlyGroups, CancellationToken ct)
     {
         var attempts = Math.Max(1, settings.Current.AncestorRecheckAttempts);
         for (var attempt = 0; attempt < attempts; attempt++)
@@ -90,7 +94,7 @@ internal sealed class AccessFactsReader(
             var before = await storage.GetAncestorIdsAsync(nodeId, ct);
             var (groupIds, slice) = await unitOfWork.ReadSnapshotAsync(async token =>
             {
-                var ids = await Cached(useCache, "groups", userId, async () => await groups.ListGroupIdsOfUserAsync(userId, token));
+                IReadOnlyCollection<Guid> ids = onlyGroups ?? (IReadOnlyCollection<Guid>)await Cached(useCache, "groups", userId, async () => await groups.ListGroupIdsOfUserAsync(userId, token));
                 return (ids, await acls.GetSliceAsync(before, userId, ids, token));
             }, ct);
             var after = await storage.GetAncestorIdsAsync(nodeId, ct);

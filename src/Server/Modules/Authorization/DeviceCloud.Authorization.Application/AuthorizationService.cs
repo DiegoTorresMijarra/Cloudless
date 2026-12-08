@@ -24,7 +24,7 @@ public sealed class AuthorizationService(
     IAuthorizationRequestCache cache,
     IAuditLog audit,
     TimeProvider time,
-    IEnumerable<IDeviceReachContributor> reachContributors) : IAuthorizationService
+    IEnumerable<IDeviceReachContributor> reachContributors) : IAuthorizationService, IAuthorizationQueries
 {
     private readonly AccessFactsReader facts = new(storage, identity, acls, groups, assignments, unitOfWork, settings, cache);
 
@@ -39,6 +39,51 @@ public sealed class AuthorizationService(
         return cache.GetOrAddAsync("decision", new DecisionKey(principal.Type, principal.PrincipalId, principal.SessionId, action, nodeId),
             () => DecideAsync(principal, action, flag, nodeId, ct));
     }
+
+    /// <summary>
+    /// Every action the principal can take on the Node, in one pass of <see cref="AccessEvaluator.EvaluateAll"/> over the same facts and filters as
+    /// <see cref="AuthorizeAsync"/> (issue 0086). An unknown Node gives an empty set. An admin acting through an assignment leaves one
+    /// <c>authorization.admin.access</c> entry, with action <c>read</c>.
+    /// </summary>
+    public async Task<IReadOnlySet<string>> GetEffectiveActionsAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        var location = await storage.GetNodeLocationAsync(nodeId, ct);
+        if (location is null)
+            return new HashSet<string>();
+
+        var shape = AccessFactsReader.ShapeOf(principal, location);
+        var input = shape.Input;
+        var reachable = true;
+        if (shape.IsToken)
+        {
+            var scope = principal.Scope;
+            var scopeActions = scope is { ScopeNodeIds.Count: > 0 } ? ParseKnown(scope.ScopeActions) : NodeActions.None;
+            reachable = scopeActions != NodeActions.None && await storage.IsInSubtreeAsync(nodeId, scope!.ScopeNodeIds.ToArray(), ct);
+            input = input with { TokenScopeActions = scopeActions, InTokenScope = reachable };
+        }
+        else if (shape.IsDevice)
+        {
+            var roots = (await storage.ListDeviceRootIdsAsync(principal.PrincipalId, ct)).ToHashSet();
+            foreach (var contributor in reachContributors)
+                roots.UnionWith(await contributor.GetReachRootsAsync(principal.PrincipalId, ct));
+            reachable = roots.Count > 0 && await storage.IsInSubtreeAsync(nodeId, roots.ToArray(), ct);
+            input = input with { InDeviceReach = reachable };
+        }
+
+        // Outside the Token scope or the Device reach the filters already answer every action: no ACL fact is worth reading.
+        if (!reachable)
+            return Allowed(AccessEvaluator.EvaluateAll(input));
+
+        var pwa = await facts.ReadPwaFactsAsync(shape with { Input = input }, location, nodeId, useCache: true, ct);
+        var results = AccessEvaluator.EvaluateAll(pwa.Input);
+        if (results.Values.Any(r => r is EvaluationResult.Allowed { Basis: AccessBasis.AdminAssignment }))
+            await AuditAdminAccessAsync(principal, DeviceCloud.Authorization.Contracts.NodeActions.Read, nodeId, location.SpaceId, pwa.AssignedToOwner ? location.OwnerUserId : null, ct);
+        return Allowed(results);
+    }
+
+    private static IReadOnlySet<string> Allowed(IReadOnlyDictionary<NodeActions, EvaluationResult> results) =>
+        NodeActionCatalog.NamesOf(NodeActionCatalog.Singles.Where(a => results[a] is EvaluationResult.Allowed).Aggregate(NodeActions.None, (m, a) => m | a)).ToHashSet();
 
     private async Task<AuthorizationDecision> DecideAsync(CurrentPrincipal principal, string action, NodeActions flag, Guid nodeId, CancellationToken ct)
     {

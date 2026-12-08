@@ -696,4 +696,160 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
         var entry = Assert.Single(await rig.AuditAsync("authorization.superadmin.access"));
         Assert.Equal("set_inheritance", Details(entry).GetProperty("data").GetProperty("operation").GetString());
     }
+
+    // ---- issue 0086: explain the effective permissions and «my permissions» ----
+
+    private static Task<HttpResponseMessage> ExplainAsync(HttpClient client, Guid node, string? type = null, Guid? principal = null) =>
+        client.GetAsync($"/api/nodes/{node}/permissions" + (type is null ? "" : $"?principalType={type}&principalId={principal}"));
+
+    private static string ReasonOf(JsonElement body, string action) =>
+        body.GetProperty("actions").EnumerateArray().Single(a => a.GetProperty("action").GetString() == action).GetProperty("reason").GetString()!;
+
+    // Escenario: un miembro de grupo explicado; Escenario: el propietario con Deny read
+    [Fact]
+    public async Task The_owner_explains_a_group_member_and_herself_and_the_body_has_the_documented_shape()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (pablo, _) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var familia = await rig.GroupAsync("Familia", pablo);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.Group(familia), Actions.Read | Actions.History);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(lucia), Actions.None, Actions.Read);
+        var owner = rig.Client(luciaBearer);
+
+        var response = await ExplainAsync(owner, tree.File, "user", pablo);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await BodyAsync(response);
+        Assert.Equal("acl", body.GetProperty("basis").GetString());
+        Assert.Equal(tree.Fotos, body.GetProperty("decidingNodeId").GetGuid());
+        Assert.Equal("groups", body.GetProperty("decidedBy").GetString());
+        Assert.False(body.GetProperty("inheritanceCut").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("inheritanceCutAt").ValueKind);
+        Assert.Equal("allowed_by_ace", ReasonOf(body, "read"));
+        Assert.Equal("allowed_by_ace", ReasonOf(body, "history"));
+        Assert.Equal("not_granted_by_ace", ReasonOf(body, "write"));
+        var entry = Assert.Single(body.GetProperty("decidingEntries").EnumerateArray());
+        Assert.Equal("Familia", entry.GetProperty("principal").GetProperty("name").GetString());
+        Assert.Equal(pablo, body.GetProperty("principal").GetProperty("id").GetGuid());
+        Assert.Equal("user", body.GetProperty("principal").GetProperty("type").GetString());
+
+        var self = await BodyAsync(await ExplainAsync(owner, tree.File));
+        Assert.Equal("owner", self.GetProperty("basis").GetString());
+        Assert.All(self.GetProperty("actions").EnumerateArray(), a => Assert.True(a.GetProperty("allowed").GetBoolean()));
+        Assert.Equal("owner", ReasonOf(self, "read"));
+
+        var group = await BodyAsync(await ExplainAsync(owner, tree.File, "group", familia));
+        Assert.Equal("group", group.GetProperty("principal").GetProperty("type").GetString());
+        Assert.Equal("allowed_by_ace", ReasonOf(group, "read"));
+    }
+
+    // Escenario: corte de herencia
+    [Fact]
+    public async Task An_inheritance_cut_is_explained_with_its_Node()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (pablo, _) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Root, AcePrincipal.User(pablo), Actions.Read);
+        var owner = rig.Client(luciaBearer);
+        Assert.Equal(HttpStatusCode.NoContent, (await InheritAsync(owner, tree.Fotos, false)).StatusCode);
+
+        var body = await BodyAsync(await ExplainAsync(owner, tree.File, "user", pablo));
+
+        Assert.Equal("none", body.GetProperty("basis").GetString());
+        Assert.True(body.GetProperty("inheritanceCut").GetBoolean());
+        Assert.Equal(tree.Fotos, body.GetProperty("inheritanceCutAt").GetGuid());
+        Assert.All(body.GetProperty("actions").EnumerateArray(), a => Assert.Equal("no_ace", a.GetProperty("reason").GetString()));
+    }
+
+    // Escenario: quien no es privilegiado no distingue al admin asignado
+    [Fact]
+    public async Task An_actor_with_share_sees_the_superadmin_and_the_assigned_admin_as_privileged()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var (root, _) = await rig.UserAsync("root", "superadmin");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(pablo), Actions.Share | Actions.Read);
+
+        var body = await BodyAsync(await ExplainAsync(rig.Client(pabloBearer), tree.File, "user", root));
+
+        Assert.Equal("privileged", body.GetProperty("basis").GetString());
+        Assert.Equal("privileged", ReasonOf(body, "read"));
+    }
+
+    // Escenario: sin share ni admin
+    [Fact]
+    public async Task Without_share_or_admin_the_explanation_is_denied_and_audited()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(pablo), Actions.Read);
+
+        await AssertCodeAsync(await ExplainAsync(rig.Client(pabloBearer), tree.Fotos), HttpStatusCode.Forbidden, "node_action_denied");
+
+        var entry = Assert.Single(await rig.AuditAsync("authorization.access.denied"));
+        Assert.Equal("explain_permissions", Details(entry).GetProperty("data").GetProperty("operation").GetString());
+    }
+
+    // Escenarios: Token como principal, usuario inexistente, Nodo inexistente, sesión no interactiva
+    [Fact]
+    public async Task The_errors_of_the_explanation_have_their_exact_code()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var (_, secret) = await rig.TokenAsync(lucia, tree.Fotos);
+        var owner = rig.Client(luciaBearer);
+
+        await AssertCodeAsync(await ExplainAsync(owner, tree.Fotos, "token", Guid.NewGuid()), HttpStatusCode.BadRequest, "invalid_principal_type");
+        await AssertCodeAsync(await ExplainAsync(owner, tree.Fotos, "user", Guid.NewGuid()), HttpStatusCode.NotFound, "principal_not_found");
+        await AssertCodeAsync(await ExplainAsync(owner, tree.Fotos, "group", Guid.NewGuid()), HttpStatusCode.NotFound, "principal_not_found");
+        await AssertCodeAsync(await ExplainAsync(owner, Guid.NewGuid()), HttpStatusCode.NotFound, "node_not_found");
+        await AssertCodeAsync(await ExplainAsync(rig.Client(secret), tree.Fotos), HttpStatusCode.Forbidden, "interactive_session_required");
+        Assert.Empty(await rig.AuditAsync("authorization.access.denied"));
+    }
+
+    // Escenario: el superadmin en un Espacio ajeno deja traza
+    [Fact]
+    public async Task The_superadmin_explaining_in_a_foreign_Space_is_audited()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var (_, rootBearer) = await rig.UserAsync("root", "superadmin");
+        var tree = await rig.SeedTreeAsync(lucia);
+
+        Assert.Equal(HttpStatusCode.OK, (await ExplainAsync(rig.Client(rootBearer), tree.Fotos)).StatusCode);
+
+        var entry = Assert.Single(await rig.AuditAsync("authorization.superadmin.access"));
+        Assert.Equal("explain_permissions", Details(entry).GetProperty("data").GetProperty("operation").GetString());
+    }
+
+    // Escenario: mis permisos con un Token
+    [Fact]
+    public async Task My_permissions_of_a_Token_are_its_scope_actions_and_empty_outside_it()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (_, pabloBearer) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var (_, secret) = await rig.TokenAsync(lucia, tree.Fotos);
+
+        var inScope = await BodyAsync(await rig.Client(secret).GetAsync($"/api/nodes/{tree.File}/permissions/mine"));
+        var outside = await BodyAsync(await rig.Client(secret).GetAsync($"/api/nodes/{tree.Root}/permissions/mine"));
+        var owner = await BodyAsync(await rig.Client(luciaBearer).GetAsync($"/api/nodes/{tree.Fotos}/permissions/mine"));
+        var stranger = await BodyAsync(await rig.Client(pabloBearer).GetAsync($"/api/nodes/{tree.Fotos}/permissions/mine"));
+
+        Assert.Equal(["read"], inScope.GetProperty("actions").EnumerateArray().Select(a => a.GetString()));
+        Assert.Empty(outside.GetProperty("actions").EnumerateArray());
+        Assert.Contains("share", owner.GetProperty("actions").EnumerateArray().Select(a => a.GetString()));
+        Assert.Empty(stranger.GetProperty("actions").EnumerateArray());
+        await AssertCodeAsync(await rig.Client(luciaBearer).GetAsync($"/api/nodes/{Guid.NewGuid()}/permissions/mine"), HttpStatusCode.NotFound, "node_not_found");
+        Assert.Empty(await rig.AuditAsync("authorization.access.denied"));
+    }
 }

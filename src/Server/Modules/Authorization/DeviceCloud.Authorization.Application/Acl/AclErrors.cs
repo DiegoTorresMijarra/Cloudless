@@ -43,3 +43,17 @@ public sealed record NodeAclView(
 
 /// <summary><c>Created</c> is true when the ACE did not exist (HTTP 201).</summary>
 public sealed record AceChangeView(long Version, bool Created);
+
+/// <summary>The principal an explanation is about (authorization.md 7.7).</summary>
+public sealed record ExplainedPrincipalView(string Type, Guid Id, string? Name);
+
+/// <summary>One action of the catalogue: allowed or not and why (<c>reason</c> of authorization.md 7.7).</summary>
+public sealed record ExplainedActionView(string Action, bool Allowed, string Reason);
+
+/// <summary>
+/// The explanation of the effective permissions of a principal on a Node. <c>InheritanceCut</c> tells that the search stopped at a mark even when
+/// the actor cannot read that Node (<c>InheritanceCutAt</c> is then null, like <c>DecidingNodeId</c> for an unreadable deciding Node).
+/// </summary>
+public sealed record PermissionExplanationView(
+    Guid NodeId, ExplainedPrincipalView Principal, string Basis, bool InheritanceCut, Guid? InheritanceCutAt, Guid? DecidingNodeId, string? DecidedBy,
+    IReadOnlyList<AclEntryView> DecidingEntries, IReadOnlyList<ExplainedActionView> Actions);

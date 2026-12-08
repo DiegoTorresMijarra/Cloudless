@@ -116,8 +116,9 @@ public sealed class TokenManagementFlowTests(IdentityDatabaseFixture fixture) : 
     public async Task An_admin_lists_the_tokens_of_lucia_and_revokes_one()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "ana", GlobalRole.Admin);
+        var anaId = await SeedUserAsync(host, "ana", GlobalRole.Admin);
         var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        await IdentityHttp.AssignAsync(host, anaId, lucia);
         var luciaToken = await IssueAsync(host, await LoginAsync(host, "lucia"));
         var admin = await LoginAsync(host, "ana");
 

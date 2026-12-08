@@ -115,9 +115,10 @@ public sealed class UserManagementFlowTests(IdentityDatabaseFixture fixture) : I
     public async Task An_admin_editing_another_admin_is_403_user_not_manageable_but_edits_a_user()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "ana", GlobalRole.Admin);
+        var anaId = await SeedUserAsync(host, "ana", GlobalRole.Admin);
         var berta = await SeedUserAsync(host, "berta", GlobalRole.Admin);
         var pepe = await SeedUserAsync(host, "pepe", GlobalRole.User);
+        await IdentityHttp.AssignAsync(host, anaId, pepe);
         var bearer = await LoginAsync(host, "ana");
 
         var denied = await PatchAsync(host, berta.Value, "Berta Nueva", bearer);
@@ -246,8 +247,9 @@ public sealed class UserManagementFlowTests(IdentityDatabaseFixture fixture) : I
     {
         await using var host = await StartAsync();
         await SeedUserAsync(host, "root", GlobalRole.Superadmin);
-        await SeedUserAsync(host, "ana", GlobalRole.Admin);
-        await SeedUserAsync(host, "pepe", GlobalRole.User);
+        var anaId = await SeedUserAsync(host, "ana", GlobalRole.Admin);
+        var pepeId = await SeedUserAsync(host, "pepe", GlobalRole.User);
+        await IdentityHttp.AssignAsync(host, anaId, pepeId);
         var bearer = await LoginAsync(host, "ana");
         Assert.Equal(HttpStatusCode.Created, (await SendAsync(host, HttpMethod.Post, "/api/admin/users",
             new { userName = "lucia", displayName = "Lucía", role = "user" }, bearer)).StatusCode);
@@ -261,13 +263,13 @@ public sealed class UserManagementFlowTests(IdentityDatabaseFixture fixture) : I
         Assert.Equal(HttpStatusCode.OK, all.StatusCode);
         var raw = await all.Content.ReadAsStringAsync();
         var users = JsonDocument.Parse(raw).RootElement.EnumerateArray().ToList();
-        Assert.Equal(["ana", "lucia", "pepe", "root"], Names(users).Order().ToArray());
-        Assert.Equal("superadmin", users.Single(u => u.GetProperty("userName").GetString() == "root").GetProperty("role").GetString());
+        Assert.Equal(["lucia", "pepe"], Names(users).Order().ToArray());
+        Assert.Equal("user", users.Single(u => u.GetProperty("userName").GetString() == "pepe").GetProperty("role").GetString());
         Assert.Equal("pendingactivation", users.Single(u => u.GetProperty("userName").GetString() == "lucia").GetProperty("status").GetString());
-        Assert.DoesNotContain("hash", raw, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("argon", raw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("hash", raw, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("stamp", raw, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(["ana"], Names(await JsonAsync(admins)));
+        Assert.Empty(Names(await JsonAsync(admins)));
         Assert.Equal(["lucia"], Names(await JsonAsync(pending)));
         Assert.Equal(["pepe"], Names(await JsonAsync(search)));
         Assert.Equal((HttpStatusCode.BadRequest, "invalid_role"), (badRole.StatusCode, await CodeAsync(badRole)));
@@ -278,8 +280,9 @@ public sealed class UserManagementFlowTests(IdentityDatabaseFixture fixture) : I
     public async Task The_detail_shows_the_lock_state_and_the_count_of_active_devices_and_tokens()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "ana", GlobalRole.Admin);
+        var anaId = await SeedUserAsync(host, "ana", GlobalRole.Admin);
         var pepe = await SeedUserAsync(host, "pepe", GlobalRole.User);
+        await IdentityHttp.AssignAsync(host, anaId, pepe);
         var now = DateTimeOffset.UtcNow;
         await using (var scope = host.Factory.Services.CreateAsyncScope())
         {
@@ -319,8 +322,9 @@ public sealed class UserManagementFlowTests(IdentityDatabaseFixture fixture) : I
     public async Task The_listing_marks_a_user_locked_after_failed_logins_and_the_rest_unlocked()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "ana", GlobalRole.Admin);
-        await SeedUserAsync(host, "pepe", GlobalRole.User);
+        var anaId = await SeedUserAsync(host, "ana", GlobalRole.Admin);
+        var pepeId = await SeedUserAsync(host, "pepe", GlobalRole.User);
+        await IdentityHttp.AssignAsync(host, anaId, pepeId);
         var bearer = await LoginAsync(host, "ana");
 
         var before = (await JsonAsync(await GetAsync(host, "/api/admin/users", bearer))).EnumerateArray().ToList();
@@ -331,7 +335,6 @@ public sealed class UserManagementFlowTests(IdentityDatabaseFixture fixture) : I
         var after = (await JsonAsync(await GetAsync(host, "/api/admin/users", bearer))).EnumerateArray().ToList();
 
         Assert.True(after.Single(u => u.GetProperty("userName").GetString() == "pepe").GetProperty("locked").GetBoolean());
-        Assert.False(after.Single(u => u.GetProperty("userName").GetString() == "ana").GetProperty("locked").GetBoolean());
     }
 
     [Fact]

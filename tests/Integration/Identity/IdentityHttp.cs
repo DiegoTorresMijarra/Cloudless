@@ -64,6 +64,16 @@ internal static class IdentityHttp
         return user.Id;
     }
 
+    /// <summary>Issue 0080: an admin manages only the users assigned to it; this assigns <paramref name="user"/> to <paramref name="admin"/> directly in the database.</summary>
+    public static async Task AssignAsync(OidcTestHost host, UserId admin, UserId user)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var assignment = DeviceCloud.Authorization.Domain.AdminAssignment.Create(admin.Value, DeviceCloud.Authorization.Domain.AccessRole.Admin,
+            DeviceCloud.Authorization.Domain.AdminTargetType.User, user.Value, DeviceCloud.Authorization.Domain.AccessRole.User,
+            DeviceCloud.Authorization.Domain.AdminAssignmentOrigin.Manual);
+        Assert.True(await scope.ServiceProvider.GetRequiredService<DeviceCloud.Authorization.Application.Ports.IAdminAssignmentRepository>().AddAsync(assignment, CancellationToken.None));
+    }
+
     public static async Task<HttpResponseMessage> SendAsync(OidcTestHost host, HttpMethod method, string path, object? body, string? bearer)
     {
         var request = new HttpRequestMessage(method, path);

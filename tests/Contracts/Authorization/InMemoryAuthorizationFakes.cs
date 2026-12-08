@@ -33,7 +33,11 @@ internal sealed class MemoryRig
         var identity = new InMemoryIdentityQueries(world);
         Scope = new AdministrationScope(Storage, identity, Assignments, new InMemoryUnitOfWork(), Cache);
         AssignmentUseCases = new AdminAssignmentService(identity, Storage, Assignments, new InMemoryUnitOfWork(), Cache, Audit, Events, TimeProvider.System);
+        AclUseCases = new DeviceCloud.Authorization.Application.Acl.AclService(
+            Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache, Audit, Events, TimeProvider.System);
     }
+
+    public DeviceCloud.Authorization.Application.Acl.AclService AclUseCases { get; }
 
     public AdministrationScope Scope { get; }
     public AdminAssignmentService AssignmentUseCases { get; }
@@ -99,9 +103,24 @@ internal sealed class InMemoryAclRepository(AuthorizationWorld world) : INodeAcl
         return Task.FromResult(new AclSlice(nodes));
     }
 
-    public Task<NodeAcl?> GetAsync(Guid node, CancellationToken ct) => throw new NotSupportedException();
-    public Task<NodeAcl> LockForUpdateAsync(Guid node, Guid space, CancellationToken ct) => throw new NotSupportedException();
-    public Task SaveAsync(NodeAcl acl, CancellationToken ct) => throw new NotSupportedException();
+    public Task<NodeAcl?> GetAsync(Guid node, CancellationToken ct) =>
+        Task.FromResult<NodeAcl?>(world.Acls.TryGetValue(node, out var acl)
+            ? NodeAcl.Rehydrate(node, world.Get(node).SpaceId, acl.Cut, world.AclVersions.GetValueOrDefault(node), acl.Aces)
+            : null);
+
+    public Task<NodeAcl> LockForUpdateAsync(Guid node, Guid space, CancellationToken ct) =>
+        Task.FromResult(GetAsync(node, ct).Result ?? NodeAcl.Rehydrate(node, space, false, world.AclVersions.GetValueOrDefault(node), []));
+
+    public Task SaveAsync(NodeAcl acl, CancellationToken ct)
+    {
+        Saves++;
+        world.AclVersions[acl.NodeId] = acl.Version;
+        if (acl.IsEmpty && !acl.InheritanceCut) world.Acls.Remove(acl.NodeId);
+        else world.Acls[acl.NodeId] = (acl.InheritanceCut, acl.Aces.ToList());
+        return Task.CompletedTask;
+    }
+
+    public int Saves { get; private set; }
     public Task<int> DeleteByNodesAsync(IReadOnlyCollection<Guid> nodes, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct) => throw new NotSupportedException();
     public IAsyncEnumerable<Guid> ListNodeIdsAsync(CancellationToken ct) => throw new NotSupportedException();
@@ -118,7 +137,12 @@ internal sealed class InMemoryGroupRepository(AuthorizationWorld world) : IGroup
         return Task.FromResult<IReadOnlyList<Guid>>(world.Groups.Where(g => g.Value.Contains(user)).Select(g => g.Key).ToList());
     }
 
-    public Task<UserGroup?> GetAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+    public Task<UserGroup?> GetAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult<UserGroup?>(world.Groups.ContainsKey(id)
+            ? UserGroup.Create(id, world.GroupNames.GetValueOrDefault(id) ?? "g-" + id.ToString("N")[..6], null, Guid.Empty, DateTimeOffset.UnixEpoch)
+            : null);
+
+    public Task<bool> LockForKeyShareAsync(Guid id, CancellationToken ct) => Task.FromResult(world.Groups.ContainsKey(id));
     public Task<bool> NameExistsAsync(string normalizedName, CancellationToken ct) => throw new NotSupportedException();
     public Task<Page<GroupSummary>> ListAsync(GroupQuery query, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<Guid>> ListMembersAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
@@ -185,7 +209,7 @@ internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorag
 
     public Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct) =>
         Task.FromResult(world.Nodes.FirstOrDefault(n => n.Id == nodeId) is { } n
-            ? new NodeLocation(n.SpaceId, world.SpaceOwners[n.SpaceId], n.Kind, n.DeviceId, StorageNodeState.Active)
+            ? new NodeLocation(n.SpaceId, world.SpaceOwners[n.SpaceId], n.Kind, n.DeviceId, world.TrashedNodes.Contains(n.Id) ? StorageNodeState.Trashed : StorageNodeState.Active)
             : null);
 
     public Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct)
@@ -220,6 +244,9 @@ internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorag
 
     public int ScopeQueries { get; private set; }
 
+    public Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, string>>(world.Nodes.Where(n => nodeIds.Contains(n.Id)).ToDictionary(n => n.Id, n => n.Name));
+
     public Task<StorageSpaceSummary?> GetSpaceSummaryAsync(Guid spaceId, CancellationToken ct) =>
         Task.FromResult(world.SpaceInfo.TryGetValue(spaceId, out var info)
             ? new StorageSpaceSummary(spaceId, world.SpaceOwners[spaceId], info.Name, info.Root, world.DeletingSpaces.Contains(spaceId) ? StorageSpaceState.Deleting : StorageSpaceState.Active)
@@ -230,7 +257,7 @@ internal sealed class InMemoryIdentityQueries(AuthorizationWorld world) : IIdent
 {
     public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) =>
         Task.FromResult(world.Roles.TryGetValue(userId, out var role)
-            ? new IdentityUserSummary(userId, world.NameOf(userId), "User", role, IdentityUserStatus.Active, null)
+            ? new IdentityUserSummary(userId, world.NameOf(userId), "User", role, world.InactiveUsers.Contains(userId) ? IdentityUserStatus.Deactivated : IdentityUserStatus.Active, null)
             : null);
 
     public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => Task.FromResult(world.Roles.ContainsKey(userId));

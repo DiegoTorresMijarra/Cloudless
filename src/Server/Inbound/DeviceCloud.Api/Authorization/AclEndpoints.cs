@@ -1,0 +1,87 @@
+using DeviceCloud.Api.Security;
+using DeviceCloud.Authorization.Application.Acl;
+using DeviceCloud.Identity.Application.Login;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace DeviceCloud.Api.Authorization;
+
+public sealed record AceRequest(IReadOnlyList<string>? Allow, IReadOnlyList<string>? Deny);
+
+public sealed record AceVersionResponse(long Version);
+
+public sealed record AclTemplateResponse(string Name, IReadOnlyList<string> Actions);
+
+public sealed record AclPrincipalResponse(string Type, Guid Id, string? Name);
+
+public sealed record AclEntryResponse(AclPrincipalResponse Principal, IReadOnlyList<string> Allow, IReadOnlyList<string> Deny);
+
+public sealed record InheritedAclResponse(Guid? NodeId, string? Name, IReadOnlyList<AclEntryResponse> Entries);
+
+public sealed record NodeAclResponse(
+    Guid NodeId, long Version, bool InheritanceCut, IReadOnlyList<AclEntryResponse> Entries, IReadOnlyList<InheritedAclResponse> Inherited, Guid? InheritanceStopsAt);
+
+/// <summary>Endpoints of the ACL of a Node (authorization.md 10.1, issue 0084). They only call <see cref="AclService"/>.</summary>
+public static class AclEndpoints
+{
+    public static IEndpointRouteBuilder MapAclEndpoints(this IEndpointRouteBuilder routes)
+    {
+        routes.MapGet("/api/acl/templates", (ICurrentPrincipalAccessor accessor, AclService service) =>
+            Results.Ok(service.ListAclTemplates(accessor.Current!).Select(t => new AclTemplateResponse(t.Name, t.Actions)).ToList()))
+            .RequireInteractiveSession("acl.templates");
+
+        routes.MapGet("/api/nodes/{id:guid}/acl", async (Guid id, HttpContext http, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
+            Respond(await service.GetNodeAclAsync(accessor.Current!, id, ct), v =>
+            {
+                SetETag(http, v.Version);
+                return Results.Ok(new NodeAclResponse(v.NodeId, v.Version, v.InheritanceCut, v.Entries.Select(ToResponse).ToList(),
+                    v.Inherited.Select(i => new InheritedAclResponse(i.NodeId, i.Name, i.Entries.Select(ToResponse).ToList())).ToList(), v.InheritanceStopsAt));
+            }))
+            .RequireInteractiveSession("acl.get");
+
+        routes.MapPut("/api/nodes/{id:guid}/acl/entries/{principalType}/{principalId:guid}",
+            async (Guid id, string principalType, Guid principalId, AceRequest? body, HttpContext http, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
+                Respond(await service.SetAceAsync(accessor.Current!, id, principalType, principalId, body?.Allow ?? [], body?.Deny ?? [], ct), v =>
+                {
+                    SetETag(http, v.Version);
+                    return Results.Json(new AceVersionResponse(v.Version), statusCode: v.Created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+                }))
+            .RequireInteractiveSession("acl.set_ace");
+
+        routes.MapDelete("/api/nodes/{id:guid}/acl/entries/{principalType}/{principalId:guid}",
+            async (Guid id, string principalType, Guid principalId, HttpContext http, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
+                Respond(await service.RemoveAceAsync(accessor.Current!, id, principalType, principalId, ct), v =>
+                {
+                    SetETag(http, v.Version);
+                    return Results.Ok(new AceVersionResponse(v.Version));
+                }))
+            .RequireInteractiveSession("acl.remove_ace");
+
+        return routes;
+    }
+
+    private static AclEntryResponse ToResponse(AclEntryView e) =>
+        new(new AclPrincipalResponse(e.PrincipalType, e.PrincipalId, e.PrincipalName), e.Allow, e.Deny);
+
+    private static void SetETag(HttpContext http, long version) => http.Response.Headers.ETag = $"\"{version}\"";
+
+    private static IResult Respond<T>(AclResult<T> result, Func<T, IResult> ok) =>
+        result.Succeeded ? ok(result.Value!) : Problem(result.Error!, result.ExcessActions);
+
+    private static IResult Problem(string code, IReadOnlyList<string>? excess)
+    {
+        var extensions = new Dictionary<string, object?> { ["code"] = code };
+        if (excess is not null)
+            extensions["excessActions"] = excess;
+        return Results.Problem(statusCode: StatusOf(code), title: code, extensions: extensions);
+    }
+
+    internal static int StatusOf(string code) => code switch
+    {
+        AclErrors.NodeActionDenied or AclErrors.ShareExceedsOwnPermissions or AclErrors.AceAffectsSelf => StatusCodes.Status403Forbidden,
+        AclErrors.NodeNotFound or AclErrors.PrincipalNotFound or AclErrors.AceNotFound => StatusCodes.Status404NotFound,
+        AclErrors.PrincipalNotActive or AclErrors.NodeInTrash or AclErrors.SpaceDeleting or AclErrors.AclTooLarge => StatusCodes.Status409Conflict,
+        _ => StatusCodes.Status400BadRequest, // invalid_action, invalid_principal_type, empty_ace, conflicting_flags
+    };
+}

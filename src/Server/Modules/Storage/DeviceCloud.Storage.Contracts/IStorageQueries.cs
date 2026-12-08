@@ -47,4 +47,7 @@ public interface IStorageQueries
 
     /// <summary>Null if the Space does not exist (a Space in <c>Deleting</c> is returned with that state).</summary>
     Task<StorageSpaceSummary?> GetSpaceSummaryAsync(Guid spaceId, CancellationToken ct);
+
+    /// <summary>Names of the Nodes that exist (missing ids are absent from the result). Added by E3 (issue 0084) for the ACL view.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
 }

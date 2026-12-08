@@ -20,6 +20,13 @@ internal sealed class GroupRepository(AuthorizationDbContext db) : IGroupReposit
         return await ReadAsync(id, forUpdate: true, ct);
     }
 
+    public async Task<bool> LockForKeyShareAsync(Guid id, CancellationToken ct)
+    {
+        Sql.RequireTransaction(db, nameof(LockForKeyShareAsync));
+        return (await Sql.QueryAsync(db, $"SELECT 1 FROM {Schema}.user_groups WHERE \"Id\" = @id FOR KEY SHARE",
+            r => r.GetInt32(0), ct, ("id", id))).Count > 0;
+    }
+
     public async Task<bool> NameExistsAsync(string normalizedName, CancellationToken ct) =>
         (await Sql.QueryAsync(db, $"SELECT 1 FROM {Schema}.user_groups WHERE \"NormalizedName\" = @name",
             r => r.GetInt32(0), ct, ("name", normalizedName))).Count > 0;

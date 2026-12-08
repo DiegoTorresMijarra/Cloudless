@@ -36,6 +36,9 @@ public interface IGroupRepository
     /// <summary>Locks the group row (<c>FOR UPDATE</c>). Needs an open transaction.</summary>
     Task<UserGroup?> LockForUpdateAsync(Guid id, CancellationToken ct);
 
+    /// <summary>Locks the group row <c>FOR KEY SHARE</c> (a concurrent delete waits or fails) and tells whether it exists. Needs an open transaction.</summary>
+    Task<bool> LockForKeyShareAsync(Guid id, CancellationToken ct);
+
     /// <summary>A name taken by another group raises <c>group_name_taken</c> (<see cref="AuthorizationDomainException"/>).</summary>
     Task AddAsync(UserGroup group, CancellationToken ct);
 

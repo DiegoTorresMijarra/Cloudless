@@ -29,6 +29,18 @@ public sealed class AuthorizationWorld
     /// <summary>Space id to its name and root Node (kept apart from <see cref="SpaceOwners"/>).</summary>
     public Dictionary<Guid, (string Name, Guid Root)> SpaceInfo { get; } = [];
 
+    /// <summary>Nodes in the trash.</summary>
+    public HashSet<Guid> TrashedNodes { get; } = [];
+
+    /// <summary>Users whose status is not <c>Active</c>.</summary>
+    public HashSet<Guid> InactiveUsers { get; } = [];
+
+    /// <summary>Stored version of the ACL of each Node (absent: no row yet).</summary>
+    public Dictionary<Guid, long> AclVersions { get; } = [];
+
+    /// <summary>Group names (a group without an entry is called <c>g-&lt;id&gt;</c>).</summary>
+    public Dictionary<Guid, string> GroupNames { get; } = [];
+
     /// <summary>Spaces in <c>Deleting</c>.</summary>
     public HashSet<Guid> DeletingSpaces { get; } = [];
 

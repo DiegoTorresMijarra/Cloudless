@@ -132,7 +132,9 @@ public interface INodeAclRepository          // "IAclRepository" de la arquitect
     Task SaveAsync(NodeAcl acl, CancellationToken ct);           // incrementa Version; borra la fila si queda vacía y sin marca
     Task<int> DeleteByNodesAsync(IReadOnlyCollection<NodeId> nodes, CancellationToken ct);
     Task<int> DeleteBySpaceAsync(SpaceId space, CancellationToken ct);
-    IAsyncEnumerable<NodeId> ListNodeIdsAsync(CancellationToken ct);                  // reconciliación (§7.9)
+    IAsyncEnumerable<NodeId> ListNodeIdsAsync(CancellationToken ct);
+    // Reconciliación (§7.9), paginación por clave: hasta `take` NodeId (distintos, ordenados) mayores que `after` (0091).
+    Task<IReadOnlyList<NodeId>> ListNodeIdsPageAsync(NodeId? after, int take, CancellationToken ct);
     Task<Page<SharedEntry>> ListSharedWithAsync(UserId user, IReadOnlyCollection<GroupId> groups, PageRequest page, CancellationToken ct);
 }
 
@@ -165,6 +167,8 @@ public interface IAdminAssignmentRepository
     Task<bool> RemoveAsync(UserId admin, AssignmentTarget target, CancellationToken ct);
     Task<int> RemoveAllOfAdminAsync(UserId admin, CancellationToken ct);
     Task<int> RemoveAllForTargetAsync(AssignmentTarget target, CancellationToken ct);
+    // Reconciliación (§7.9, 0091): página por posición, ordenada por (admin, tipo, objetivo). AssignmentRow(AdminUserId, TargetType, TargetId).
+    Task<IReadOnlyList<AssignmentRow>> ListPageAsync(int skip, int take, CancellationToken ct);
 }
 
 public interface IAuthorizationUnitOfWork
@@ -574,6 +578,8 @@ Para un **grupo** se evalúan solo sus ACEs (como si fuera un usuario sin ACE in
 | `ReconcileAcl` (semanal) | (1) Recorre `NodeAcl` por lotes y borra las de Nodos que `IStorageQueries.GetNodeLocationAsync` ya no encuentra (higiene: una ACE huérfana es inofensiva, los `NodeId` no se reutilizan). (2) Recorre `AdminAssignment` y borra las inertes: admin que ya no tiene rol `admin`, usuario objetivo que ya no tiene rol `user` o no existe, Espacio inexistente o en `Deleting` (`authorization.admin_assignment.removed`, `Details.origin = reconciled`). Repara los `UserRoleChanged`/`SpaceDeleted` perdidos y las carreras con `AssignToAdmin` (Q36). No crea asignaciones automáticas perdidas (§7.5) | 0091 |
 
 Los manejadores son idempotentes (Q36). Una ACE puesta sobre un Nodo que se purga a la vez queda huérfana hasta la reconciliación.
+
+- **Implementado en el issue 0091**: `NodePurgedHandler`, `SpaceDeletedHandler` y `UserRoleChangedHandler` (`Authorization.Application/Assignments`, registrados como manejadores de Storage e Identity) y `ReconcileAcl` (`RunAsync` devuelve `ReconcileAclResult(AclsDeleted, AssignmentsRemoved)`), ejecutado por `ReconcileAclJobService` (`DeviceCloud.Jobs`, servicio alojado: espera 1 minuto tras el arranque, pasa y repite cada `Authorization:Maintenance:ReconcileInterval`; un fallo se registra y no detiene el bucle). Los manejadores borran en una transacción y, tras confirmar, llaman a `Clear()` de la caché, auditan y publican. Cada asignación borrada audita `authorization.admin_assignment.removed` con principal `System`, `TargetId` = el admin y `Details.data` = `targetType` (`space`/`user`), `targetId` y `origin` (`space_deleted`, `role_changed` o `reconciled`; son cadenas de auditoría y de `AdminAssignmentChanged`, no valores del enum persistido) y publica `AdminAssignmentChanged(…, Assigned = false, origin)`. `ReconcileAcl` pagina las ACL por `NodeId` (lotes de 500, `ListNodeIdsPageAsync`), comprueba su existencia con el lote `IStorageQueries.GetNodeNamesAsync` (los Nodos en la papelera cuentan como existentes) y audita `authorization.acl.reconciled` con `Details.data.count` solo si borró algo; las asignaciones se recorren con `ListPageAsync` y se consideran inertes según la tabla de arriba (los resúmenes de usuario se memorizan por pasada). Todo es idempotente.
 
 ### 7.10 Concurrencia y orden de bloqueos
 

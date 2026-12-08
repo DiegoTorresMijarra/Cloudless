@@ -523,4 +523,177 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
 
         await AssertCodeAsync(use, HttpStatusCode.Forbidden, "node_action_denied");
     }
+
+    // ---- issue 0085: cortar y restaurar la herencia ----
+
+    private static Task<HttpResponseMessage> InheritAsync(HttpClient client, Guid node, bool inherit) =>
+        client.PutAsJsonAsync($"/api/nodes/{node}/acl/inheritance", new { inherit });
+
+    private static async Task<Guid> CreateFolderAsync(HttpClient client, Guid parent, string name)
+    {
+        var response = await client.PostAsJsonAsync($"/api/nodes/{parent}/folders", new { name });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await BodyAsync(response)).GetProperty("id").GetGuid();
+    }
+
+    private static async Task<HttpStatusCode> ReadFileAsync(HttpClient client, Guid file) => (await client.GetAsync($"/api/nodes/{file}/versions")).StatusCode;
+
+    // Escenario: cortar la herencia deja fuera las ACE de los ancestros; la propietaria no se ve afectada
+    [Fact]
+    public async Task Cutting_the_inheritance_leaves_out_the_ACEs_of_the_ancestors_audits_it_and_the_view_shows_the_mark()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Root, AcePrincipal.User(pablo), Actions.Read | Actions.History);
+        var owner = rig.Client(luciaBearer);
+        var pabloClient = rig.Client(pabloBearer);
+        Assert.Equal(HttpStatusCode.OK, await ReadFileAsync(pabloClient, tree.File));
+
+        var cut = await InheritAsync(owner, tree.Fotos, false);
+
+        Assert.Equal(HttpStatusCode.NoContent, cut.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, await ReadFileAsync(pabloClient, tree.File));
+        Assert.Equal(HttpStatusCode.OK, await ReadFileAsync(owner, tree.File));
+        var entry = Assert.Single(await rig.AuditAsync("authorization.inheritance.cut"));
+        Assert.Equal(tree.Fotos, entry.NodeId);
+        Assert.Equal(lucia, entry.PrincipalId);
+        var view = await BodyAsync(await owner.GetAsync($"/api/nodes/{tree.Fotos}/acl"));
+        Assert.True(view.GetProperty("inheritanceCut").GetBoolean());
+        Assert.Equal(tree.Fotos, view.GetProperty("inheritanceStopsAt").GetGuid());
+        Assert.Equal(0, view.GetProperty("inherited").GetArrayLength());
+        Assert.Equal(1, view.GetProperty("version").GetInt64());
+    }
+
+    // Escenario: las ACE propias de la carpeta marcada siguen aplicando
+    [Fact]
+    public async Task The_own_ACEs_of_the_marked_folder_still_apply()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(pablo), Actions.Read | Actions.History);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await InheritAsync(rig.Client(luciaBearer), tree.Fotos, false)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, await ReadFileAsync(rig.Client(pabloBearer), tree.File));
+    }
+
+    // Escenario: restaurar la herencia es idempotente y devuelve el acceso heredado
+    [Fact]
+    public async Task Restoring_the_inheritance_gives_the_inherited_access_back_and_both_directions_are_idempotent()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Root, AcePrincipal.User(pablo), Actions.Read | Actions.History);
+        var owner = rig.Client(luciaBearer);
+        var pabloClient = rig.Client(pabloBearer);
+        await InheritAsync(owner, tree.Fotos, false);
+        Assert.Equal(HttpStatusCode.NoContent, (await InheritAsync(owner, tree.Fotos, false)).StatusCode);
+        Assert.Single(await rig.AuditAsync("authorization.inheritance.cut"));
+
+        var restored = await InheritAsync(owner, tree.Fotos, true);
+
+        Assert.Equal(HttpStatusCode.NoContent, restored.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await InheritAsync(owner, tree.Fotos, true)).StatusCode);
+        Assert.Single(await rig.AuditAsync("authorization.inheritance.restored"));
+        Assert.Equal(HttpStatusCode.OK, await ReadFileAsync(pabloClient, tree.File));
+        var view = await BodyAsync(await owner.GetAsync($"/api/nodes/{tree.Fotos}/acl"));
+        Assert.False(view.GetProperty("inheritanceCut").GetBoolean());
+        Assert.Equal(1, view.GetProperty("inherited").GetArrayLength());
+    }
+
+    // Escenario: la marca viaja con el Nodo al moverlo y un Nodo movido dentro de una carpeta marcada pierde lo heredado
+    [Fact]
+    public async Task The_mark_travels_with_the_folder_on_move_and_a_Node_moved_into_a_marked_folder_loses_the_inherited_access()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Root, AcePrincipal.User(pablo), Actions.Read | Actions.History);
+        var owner = rig.Client(luciaBearer);
+        var pabloClient = rig.Client(pabloBearer);
+        var privado = await CreateFolderAsync(owner, tree.Root, "Privado");
+        var archivo = await CreateFolderAsync(owner, tree.Root, "Archivo");
+        await InheritAsync(owner, privado, false);
+        Assert.Equal(HttpStatusCode.OK, await ReadFileAsync(pabloClient, tree.File));
+
+        var intoMarked = await owner.PatchAsJsonAsync($"/api/nodes/{tree.File}", new { parentId = privado });
+        Assert.Equal(HttpStatusCode.NoContent, intoMarked.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, await ReadFileAsync(pabloClient, tree.File));
+
+        var moved = await owner.PatchAsJsonAsync($"/api/nodes/{privado}", new { parentId = archivo });
+        Assert.Equal(HttpStatusCode.NoContent, moved.StatusCode);
+        var view = await BodyAsync(await owner.GetAsync($"/api/nodes/{privado}/acl"));
+        Assert.True(view.GetProperty("inheritanceCut").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, await ReadFileAsync(pabloClient, tree.File));
+        Assert.Equal(HttpStatusCode.OK, await ReadFileAsync(owner, tree.File));
+    }
+
+    // Escenario: restaurar sin exceder los permisos propios (Q63)
+    [Fact]
+    public async Task Q63_restoring_cannot_expose_more_than_the_actor_has_and_the_mark_is_kept()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var familia = await rig.GroupAsync("Familia", pablo);
+        await rig.GrantAsync(tree, tree.Root, AcePrincipal.Group(familia), Actions.Write);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(pablo), Actions.Read | Actions.Share);
+        var client = rig.Client(pabloBearer);
+        Assert.Equal(HttpStatusCode.NoContent, (await InheritAsync(client, tree.Fotos, false)).StatusCode);
+
+        var response = await InheritAsync(client, tree.Fotos, true);
+
+        await AssertCodeAsync(response, HttpStatusCode.Forbidden, "share_exceeds_own_permissions");
+        Assert.Contains("write", (await BodyAsync(response)).GetProperty("excessActions").EnumerateArray().Select(e => e.GetString()));
+        var view = await BodyAsync(await client.GetAsync($"/api/nodes/{tree.Fotos}/acl"));
+        Assert.True(view.GetProperty("inheritanceCut").GetBoolean());
+        Assert.Empty(await rig.AuditAsync("authorization.inheritance.restored"));
+        Assert.Single(await rig.AuditAsync("authorization.access.denied"));
+    }
+
+    // Escenario: sin share, y los errores exactos
+    [Fact]
+    public async Task Without_share_it_is_denied_and_audited_and_the_other_errors_have_their_exact_code()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (_, pabloBearer) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var owner = rig.Client(luciaBearer);
+
+        await AssertCodeAsync(await InheritAsync(rig.Client(pabloBearer), tree.Fotos, false), HttpStatusCode.Forbidden, "node_action_denied");
+        await AssertCodeAsync(await InheritAsync(rig.Client(pabloBearer), tree.Viejo, false), HttpStatusCode.Forbidden, "node_action_denied");
+        Assert.Equal(2, (await rig.AuditAsync("authorization.access.denied")).Sum(e => e.RepeatCount));
+        await AssertCodeAsync(await InheritAsync(owner, tree.File, false), HttpStatusCode.BadRequest, "not_a_folder");
+        await AssertCodeAsync(await InheritAsync(owner, tree.Root, false), HttpStatusCode.BadRequest, "inheritance_not_applicable");
+        await AssertCodeAsync(await InheritAsync(owner, tree.Viejo, false), HttpStatusCode.Conflict, "node_in_trash");
+        await AssertCodeAsync(await InheritAsync(owner, Guid.NewGuid(), false), HttpStatusCode.NotFound, "node_not_found");
+        await AssertCodeAsync(await owner.PutAsJsonAsync($"/api/nodes/{tree.Fotos}/acl/inheritance", new { }), HttpStatusCode.BadRequest, "invalid_request");
+        Assert.Empty(await rig.AuditAsync("authorization.inheritance.cut"));
+    }
+
+    // Escenario: un Token no gestiona la herencia; el superadmin en un Espacio ajeno deja traza
+    [Fact]
+    public async Task A_Token_is_refused_and_the_superadmin_in_a_foreign_Space_is_audited()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var (_, rootBearer) = await rig.UserAsync("root", "superadmin");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var (_, secret) = await rig.TokenAsync(lucia, tree.Fotos);
+
+        await AssertCodeAsync(await InheritAsync(rig.Client(secret), tree.Fotos, false), HttpStatusCode.Forbidden, "interactive_session_required");
+        Assert.Equal(HttpStatusCode.NoContent, (await InheritAsync(rig.Client(rootBearer), tree.Fotos, false)).StatusCode);
+
+        var entry = Assert.Single(await rig.AuditAsync("authorization.superadmin.access"));
+        Assert.Equal("set_inheritance", Details(entry).GetProperty("data").GetProperty("operation").GetString());
+    }
 }

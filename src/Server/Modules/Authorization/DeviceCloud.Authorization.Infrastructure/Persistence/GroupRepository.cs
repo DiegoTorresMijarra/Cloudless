@@ -40,11 +40,12 @@ internal sealed class GroupRepository(AuthorizationDbContext db) : IGroupReposit
                    (SELECT count(*) FROM {Schema}.group_members m WHERE m."GroupId" = g."Id")::int, g."CreatedAt"
             FROM {Schema}.user_groups g
             WHERE g."Id" > @after AND (@managed::uuid IS NULL OR g."ManagedByAdminUserId" = @managed::uuid)
+              AND (@q::text IS NULL OR strpos(g."NormalizedName", @q::text) > 0)
             ORDER BY g."Id"
             LIMIT @take
             """,
             r => new GroupSummary(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetInt32(3), r.GetFieldValue<DateTimeOffset>(4)),
-            ct, ("after", after), ("managed", query.ManagedByAdminUserId), ("take", limit + 1));
+            ct, ("after", after), ("managed", query.ManagedByAdminUserId), ("q", query.NameContains?.ToUpperInvariant()), ("take", limit + 1));
         var items = rows.Take(limit).ToList();
         return new Page<GroupSummary>(items, rows.Count > limit ? items[^1].Id.ToString() : null);
     }

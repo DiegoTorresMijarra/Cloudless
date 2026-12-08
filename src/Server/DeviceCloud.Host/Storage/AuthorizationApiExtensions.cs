@@ -10,6 +10,7 @@ public static class AuthorizationApiExtensions
         if (string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString(StorageHostExtensions.ConnectionStringName)))
             return app;
         app.MapAdminAssignmentEndpoints();
+        app.MapGroupEndpoints();
         return app;
     }
 }

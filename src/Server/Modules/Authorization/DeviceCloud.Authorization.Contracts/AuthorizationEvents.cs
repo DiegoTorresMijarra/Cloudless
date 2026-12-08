@@ -14,3 +14,9 @@ public interface IAuthorizationEventHandler<in TEvent> where TEvent : IAuthoriza
 
 /// <summary>An admin assignment was created or removed. <c>TargetType</c> is <c>space</c> or <c>user</c>; <c>Origin</c> is <c>manual</c>, <c>created_by_admin</c>, <c>role_changed</c> or <c>space_deleted</c>.</summary>
 public sealed record AdminAssignmentChanged(Guid AdminUserId, string TargetType, Guid TargetId, bool Assigned, string Origin) : IAuthorizationEvent;
+
+/// <summary>A user joined (<c>Added</c>) or left a group. Consumers must treat it as «the user's access may have changed».</summary>
+public sealed record GroupMembershipChanged(Guid GroupId, Guid UserId, bool Added) : IAuthorizationEvent;
+
+/// <summary>A group was deleted together with its members and its ACEs.</summary>
+public sealed record GroupDeleted(Guid GroupId) : IAuthorizationEvent;

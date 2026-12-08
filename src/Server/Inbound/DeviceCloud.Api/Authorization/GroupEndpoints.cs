@@ -83,6 +83,6 @@ public static class GroupEndpoints
         GroupErrors.GroupNotFound or AssignmentErrors.UserNotFound => StatusCodes.Status404NotFound,
         GroupErrors.GroupNameTaken or AssignmentErrors.NotAnAdmin or GroupErrors.UserNotActive
             or GroupErrors.ConfirmationRequired => StatusCodes.Status409Conflict,
-        _ => StatusCodes.Status400BadRequest, // invalid_group_name
+        _ => StatusCodes.Status400BadRequest, // invalid_group_name, invalid_cursor
     };
 }

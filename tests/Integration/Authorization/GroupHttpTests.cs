@@ -362,12 +362,15 @@ public sealed class GroupHttpTests(IdentityDatabaseFixture fixture) : IClassFixt
         var filtered = await BodyAsync(await client.GetAsync("/api/admin/groups?q=FAMIL"));
         var first = await BodyAsync(await client.GetAsync("/api/admin/groups?limit=2"));
         var second = await BodyAsync(await client.GetAsync($"/api/admin/groups?limit=2&cursor={Uri.EscapeDataString(first.GetProperty("nextCursor").GetString()!)}"));
+        var badCursor = await client.GetAsync("/api/admin/groups?cursor=not-a-guid");
         var missing = await client.GetAsync($"/api/admin/groups/{Guid.NewGuid()}");
         var missingRename = await client.PatchAsJsonAsync($"/api/admin/groups/{Guid.NewGuid()}", new { name = "X" });
         var clash = await client.PatchAsJsonAsync($"/api/admin/groups/{familia}", new { name = "amigos" });
 
         Assert.Equal(HttpStatusCode.NoContent, renamed.StatusCode);
         Assert.Equal(["Familia cercana"], filtered.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("name").GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, badCursor.StatusCode);
+        Assert.Equal("invalid_cursor", await CodeAsync(badCursor));
         Assert.Equal(2, first.GetProperty("items").GetArrayLength());
         Assert.Equal(1, second.GetProperty("items").GetArrayLength());
         Assert.Equal(JsonValueKind.Null, second.GetProperty("nextCursor").ValueKind);

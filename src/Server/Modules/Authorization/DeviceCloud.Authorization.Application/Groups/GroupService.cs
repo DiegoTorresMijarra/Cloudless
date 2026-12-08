@@ -146,8 +146,9 @@ public sealed class GroupService(
         if (await DenyIfNotAdministratorAsync(actor, "group.list", actor.UserId, ct) is { } denied)
             return GroupResult<Page<GroupSummary>>.Fail(denied);
 
-        // A malformed cursor restarts from the first page.
-        var validCursor = Guid.TryParse(cursor, out var parsed) ? parsed.ToString() : null;
+        if (cursor is not null && !Guid.TryParse(cursor, out _))
+            return GroupResult<Page<GroupSummary>>.Fail(GroupErrors.InvalidCursor);
+        var validCursor = cursor;
         var query = new GroupQuery(
             actor.Role == GlobalRole.Admin ? actor.UserId : null,
             new PageRequest(validCursor, Math.Clamp(limit, 1, MaxPageSize)),

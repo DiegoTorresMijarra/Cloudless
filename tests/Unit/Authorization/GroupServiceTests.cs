@@ -364,6 +364,8 @@ public class GroupServiceTests
         Assert.Null(_groups.LastQuery.ManagedByAdminUserId);
         Assert.Equal(["Familia"], all.Value!.Items.Select(g => g.Name));
 
+        Assert.Equal("invalid_cursor", (await _service.ListGroupsAsync(Actor(Root), null, "garbage", 10, CancellationToken.None)).Error);
+
         var mine = await _service.ListGroupsAsync(Actor(Ana), null, null, 10, CancellationToken.None);
         Assert.Equal(Ana.Id, _groups.LastQuery.ManagedByAdminUserId);
         var item = Assert.Single(mine.Value!.Items);

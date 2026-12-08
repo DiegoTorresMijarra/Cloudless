@@ -7,6 +7,7 @@ namespace DeviceCloud.Authorization.Application.Groups;
 public static class GroupErrors
 {
     public const string GroupNameTaken = AuthorizationErrorCodes.GroupNameTaken;
+    public const string InvalidCursor = "invalid_cursor";
     public const string GroupNotFound = "group_not_found";
     public const string GroupNotManageable = "group_not_manageable";
     public const string UserNotManageable = "user_not_manageable";

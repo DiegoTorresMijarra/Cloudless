@@ -16,7 +16,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using DeviceCloud.Authorization.Application.Ports;
+using DeviceCloud.Authorization.Domain;
 using Xunit;
+using Actions = DeviceCloud.Authorization.Domain.NodeActions;
 using StorageUserId = DeviceCloud.Storage.Domain.UserId;
 using StorageDeviceId = DeviceCloud.Storage.Domain.DeviceId;
 
@@ -61,7 +64,7 @@ public sealed class NodeAuthorizationHttpTests(IdentityDatabaseFixture fixture) 
     }
 
     /// <summary>A Space of <paramref name="owner"/> with a folder and a DeviceRoot of <paramref name="device"/> below its root.</summary>
-    private sealed record Tree(Guid Root, Guid Folder, Guid File, Guid DeviceRoot);
+    private sealed record Tree(Guid Root, Guid Folder, Guid File, Guid DeviceRoot, Guid Space);
 
     private static async Task<Tree> SeedTreeAsync(OidcTestHost host, Guid owner, Guid device)
     {
@@ -86,7 +89,7 @@ public sealed class NodeAuthorizationHttpTests(IdentityDatabaseFixture fixture) 
         var folder = await AddAsync(root, "Docs", NodeKind.Folder);
         var file = await AddAsync(folder, "a.txt", NodeKind.File);
         var phone = await AddAsync(root, "Móvil", NodeKind.DeviceRoot, new StorageDeviceId(device));
-        return new Tree(root.Id.Value, folder.Id.Value, file.Id.Value, phone.Id.Value);
+        return new Tree(root.Id.Value, folder.Id.Value, file.Id.Value, phone.Id.Value, space.Id.Value);
     }
 
     private static async Task<string> SeedTokenAsync(OidcTestHost host, Guid owner, Guid[] nodeIds, string[] actions)
@@ -227,9 +230,30 @@ public sealed class NodeAuthorizationHttpTests(IdentityDatabaseFixture fixture) 
         Assert.Equal(superadmin, entry.PrincipalId);
     }
 
-    // Escenario: un admin alcanza el Espacio de un usuario pero no el de otro admin (regla 6)
+    private static async Task InUowAsync(OidcTestHost host, Func<IServiceProvider, CancellationToken, Task> work)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IAuthorizationUnitOfWork>().ExecuteAsync(async ct => { await work(scope.ServiceProvider, ct); return 0; }, CancellationToken.None);
+    }
+
+    private static Task AssignAsync(OidcTestHost host, Guid admin, AdminTargetType type, Guid target) =>
+        InUowAsync(host, (sp, ct) => sp.GetRequiredService<IAdminAssignmentRepository>().AddAsync(
+            AdminAssignment.Create(admin, AccessRole.Admin, type, target, type == AdminTargetType.User ? AccessRole.User : null,
+                AdminAssignmentOrigin.Manual, DateTimeOffset.UtcNow, Guid.NewGuid()), ct));
+
+    private static Task GrantAsync(OidcTestHost host, Tree tree, Guid node, Ace ace) =>
+        InUowAsync(host, async (sp, ct) =>
+        {
+            var repo = sp.GetRequiredService<INodeAclRepository>();
+            var acl = await repo.LockForUpdateAsync(node, tree.Space, ct);
+            acl.PutAce(ace, 100);
+            acl.Stamp(Guid.NewGuid(), DateTimeOffset.UtcNow);
+            await repo.SaveAsync(acl, ct);
+        });
+
+    // Escenario: un admin sin asignación no alcanza el Espacio de un usuario (Q53, sustituye a la regla 6)
     [Fact]
-    public async Task An_admin_reaches_the_Space_of_a_user_but_not_the_Space_of_another_admin()
+    public async Task An_admin_without_assignment_is_denied_and_with_an_assignment_over_the_owner_is_audited_as_admin_access()
     {
         await using var host = await StartAsync();
         var plainUser = Guid.NewGuid();
@@ -238,12 +262,94 @@ public sealed class NodeAuthorizationHttpTests(IdentityDatabaseFixture fixture) 
         await host.MintAsync("pwa", otherAdmin, role: "admin");
         var userTree = await SeedTreeAsync(host, plainUser, Guid.NewGuid());
         var adminTree = await SeedTreeAsync(host, otherAdmin, Guid.NewGuid());
-        var bearer = await host.MintAsync("pwa", Guid.NewGuid(), role: "admin");
+        var admin = Guid.NewGuid();
+        var bearer = await host.MintAsync("pwa", admin, role: "admin");
+
+        var unassigned = await CallAsync(host, bearer, "read", userTree.File);
+        Assert.Equal(HttpStatusCode.Forbidden, unassigned.StatusCode);
+        Assert.Empty(await AuditAsync(host, "authorization.admin.access"));
+
+        await AssignAsync(host, admin, AdminTargetType.User, plainUser);
 
         Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, bearer, "read", userTree.File)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await CallAsync(host, bearer, "read", adminTree.File)).StatusCode);
+        var entry = Assert.Single(await AuditAsync(host, "authorization.admin.access"));
+        Assert.Equal(userTree.File, entry.NodeId);
+        Assert.Equal(admin, entry.PrincipalId);
+        Assert.Contains("owner", entry.DetailsJson);
         Assert.Empty(await AuditAsync(host, "storage.superadmin.access"));
-        Assert.Single(await AuditAsync(host, "storage.access.denied"));
+    }
+
+    // Escenario: la asignación al propietario deja de valer si este pasa a ser admin
+    [Fact]
+    public async Task An_assignment_over_the_owner_stops_covering_their_Spaces_when_the_owner_becomes_admin()
+    {
+        await using var host = await StartAsync();
+        var owner = Guid.NewGuid();
+        await host.MintAsync("pwa", owner, role: "user");
+        var tree = await SeedTreeAsync(host, owner, Guid.NewGuid());
+        var admin = Guid.NewGuid();
+        var bearer = await host.MintAsync("pwa", admin, role: "admin");
+        await AssignAsync(host, admin, AdminTargetType.User, owner);
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, bearer, "read", tree.File)).StatusCode);
+
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+            var user = (await users.GetAsync(new DeviceCloud.Identity.Domain.UserId(owner), CancellationToken.None))!;
+            user.ChangeRole(DeviceCloud.Identity.Domain.GlobalRole.Admin);
+            await users.UpdateAsync(user, CancellationToken.None);
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await CallAsync(host, bearer, "read", tree.File)).StatusCode);
+    }
+
+    // Escenario: una ACE de grupo concede lectura, un Nodo sin ACE se deniega y la revocación vale en la siguiente petición
+    [Fact]
+    public async Task A_group_ACE_grants_read_a_Node_without_ACE_is_denied_and_revoking_the_ACE_takes_effect_on_the_next_request()
+    {
+        await using var host = await StartAsync();
+        var owner = Guid.NewGuid();
+        var tree = await SeedTreeAsync(host, owner, Guid.NewGuid());
+        var member = Guid.NewGuid();
+        var bearer = await host.MintAsync("pwa", member);
+        var group = Guid.NewGuid();
+        await InUowAsync(host, async (sp, ct) =>
+        {
+            var groups = sp.GetRequiredService<IGroupRepository>();
+            await groups.AddAsync(UserGroup.Create(group, "Familia", null, owner, DateTimeOffset.UtcNow), ct);
+            await groups.AddMemberAsync(group, member, owner, DateTimeOffset.UtcNow, ct);
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, (await CallAsync(host, bearer, "read", tree.File)).StatusCode);
+
+        await GrantAsync(host, tree, tree.Folder, Ace.Create(AcePrincipal.Group(group), Actions.Read, Actions.None));
+
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, bearer, "read", tree.File)).StatusCode);
+        var write = await CallAsync(host, bearer, "write", tree.File);
+        Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
+        Assert.Equal("node_action_denied", await CodeAsync(write));
+
+        await InUowAsync(host, async (sp, ct) =>
+        {
+            var repo = sp.GetRequiredService<INodeAclRepository>();
+            var acl = await repo.LockForUpdateAsync(tree.Folder, tree.Space, ct);
+            acl.RemoveAce(AcePrincipal.Group(group));
+            await repo.SaveAsync(acl, ct);
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, (await CallAsync(host, bearer, "read", tree.File)).StatusCode);
+    }
+
+    // Escenario: el propietario es inmune a un deny
+    [Fact]
+    public async Task The_owner_is_immune_to_a_deny_ACE_on_their_own_Space()
+    {
+        await using var host = await StartAsync();
+        var owner = Guid.NewGuid();
+        var bearer = await host.MintAsync("pwa", owner);
+        var tree = await SeedTreeAsync(host, owner, Guid.NewGuid());
+        await GrantAsync(host, tree, tree.Folder, Ace.Create(AcePrincipal.User(owner), Actions.None, Actions.Read | Actions.Write));
+
+        Assert.Equal(HttpStatusCode.OK, (await CallAsync(host, bearer, "write", tree.File)).StatusCode);
     }
 
     // Escenario: un Token solo actúa dentro de su alcance

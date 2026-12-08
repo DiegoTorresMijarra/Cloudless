@@ -31,14 +31,30 @@ public enum DenialReason
     OutOfTokenScope,
     OutOfDeviceReach,
 
-    /// <summary>Provisional policy of E2 (storage.md 5.1, rule 7): nobody granted the action. E3 replaces it with the ACL reasons.</summary>
+    /// <summary>Provisional policy of E2 (storage.md 5.1, rule 7). The ACL service of E3 no longer returns it (it answers the three reasons below); kept so that E2 callers still compile.</summary>
     NotPermitted,
+
+    /// <summary>No ACE of the user or of their groups on the path (authorization.md 5.1, step 7).</summary>
+    NoAce,
+
+    /// <summary>The deciding ACE denies the action.</summary>
+    DeniedByAce,
+
+    /// <summary>The deciding ACE exists but does not grant the action.</summary>
+    NotGrantedByAce,
 }
+
+/// <summary>What justified an <see cref="AuthorizationDecision.Allowed"/> (authorization.md 3.2).</summary>
+public enum DecisionBasis { Owner, Superadmin, AdminAssignment, Acl }
 
 public abstract record AuthorizationDecision
 {
     /// <param name="AuditAsSuperadmin">True for a superadmin in a Space that is not theirs: the caller audits <c>storage.superadmin.access</c>.</param>
-    public sealed record Allowed(bool AuditAsSuperadmin) : AuthorizationDecision;
+    public sealed record Allowed(bool AuditAsSuperadmin) : AuthorizationDecision
+    {
+        /// <summary>Why it is allowed. <see cref="AuditAsSuperadmin"/> is true only with <see cref="DecisionBasis.Superadmin"/>.</summary>
+        public DecisionBasis Basis { get; init; } = DecisionBasis.Acl;
+    }
 
     public sealed record Denied(DenialReason Reason) : AuthorizationDecision;
 }

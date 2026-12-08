@@ -1,5 +1,6 @@
 using System.Data.Common;
 using DeviceCloud.Authorization.Application.Ports;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Authorization.Application.Settings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;

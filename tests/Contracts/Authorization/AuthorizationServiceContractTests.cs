@@ -22,7 +22,7 @@ public abstract class AuthorizationServiceContractTests
     }
 
     private static void AssertAllowed(AuthorizationDecision decision, bool audit = false) =>
-        Assert.Equal(new AuthorizationDecision.Allowed(audit), decision);
+        Assert.Equal(audit, Assert.IsType<AuthorizationDecision.Allowed>(decision).AuditAsSuperadmin);
 
     private static void AssertDenied(AuthorizationDecision decision, DenialReason? reason = null)
     {
@@ -140,7 +140,7 @@ public abstract class AuthorizationServiceContractTests
         // pablo's Token scoped on lucia's folder: the scope allows it, pablo does not.
         var token = Token("pablo", ["Lucía/Fotos"], [NodeActions.Read]);
 
-        AssertDenied(await Decide(token, NodeActions.Read, "Lucía/Fotos/2026/a.jpg"), DenialReason.NotPermitted);
+        AssertDenied(await Decide(token, NodeActions.Read, "Lucía/Fotos/2026/a.jpg"), DenialReason.NoAce);
     }
 
     [Fact]
@@ -191,7 +191,8 @@ public abstract class AuthorizationServiceContractTests
     {
         var token = Token("root", ["Lucía/Fotos"], [NodeActions.Read]);
 
-        AssertAllowed(await Decide(token, NodeActions.Read, "Lucía/Fotos/2026"), audit: true);
+        // Q70 (deliberate change of 0077): the superadmin privilege only exists in a Pwa session; a Token is resolved by ACL like any user.
+        AssertDenied(await Decide(token, NodeActions.Read, "Lucía/Fotos/2026"), DenialReason.NoAce);
         AssertDenied(await Decide(token, NodeActions.Read, "Lucía/Docs"), DenialReason.OutOfTokenScope);
         AssertDenied(await Decide(token, NodeActions.Write, "Lucía/Fotos"), DenialReason.OutOfTokenScope);
     }
@@ -262,6 +263,14 @@ public abstract class AuthorizationServiceContractTests
         AssertDenied(await Decide(OAuth("pablo"), action, "Lucía/Fotos"));
     }
 
+    [Theory]
+    [MemberData(nameof(OrdinaryActions))]
+    public async Task The_superadmin_privilege_does_not_exist_outside_a_Pwa_session(string action)
+    {
+        AssertDenied(await Decide(OAuth("root"), action, "Lucía/Fotos"), DenialReason.NoAce);
+        AssertAllowed(await Decide(OAuth("root"), action, "Root/Carpeta"));
+    }
+
     // ---- superadmin and admin ----
 
     [Theory]
@@ -275,11 +284,12 @@ public abstract class AuthorizationServiceContractTests
 
     [Theory]
     [MemberData(nameof(AllActions))]
-    public async Task An_admin_manages_their_own_Space_and_the_Spaces_of_users_without_audit(string action)
+    public async Task An_admin_manages_their_own_Space_and_the_Spaces_of_the_users_assigned_to_them(string action)
     {
+        // Deliberate change of 0077 (provisional rule 6 removed, Q53): only the Spaces of assigned users; pablo is not assigned to admin.
         AssertAllowed(await Decide(Pwa("admin"), action, "Admin/Docs"));
         AssertAllowed(await Decide(Pwa("admin"), action, "Lucía/Fotos"));
-        AssertAllowed(await Decide(Pwa("admin"), action, "Pablo/Fotos"));
+        AssertDenied(await Decide(Pwa("admin"), action, "Pablo/Fotos"), DenialReason.NoAce);
     }
 
     [Theory]
@@ -298,7 +308,8 @@ public abstract class AuthorizationServiceContractTests
             new TokenScope([World["Lucía/Fotos"]], [NodeActions.Read]), null, null);
         var service = await CreateAsync(World);
 
-        AssertAllowed(await service.AuthorizeAsync(token, NodeActions.Read, World["Lucía/Fotos"], Ct));
+        // Q70 (deliberate change of 0077): the assignment only counts in a Pwa session, so the admin Token has no ACE on lucia's Space.
+        AssertDenied(await service.AuthorizeAsync(token, NodeActions.Read, World["Lucía/Fotos"], Ct), DenialReason.NoAce);
         AssertDenied(await service.AuthorizeAsync(token, NodeActions.Read, World["Lucía/Docs"], Ct), DenialReason.OutOfTokenScope);
         AssertDenied(await Decide(OAuth("admin"), NodeActions.Admin, "Lucía/Fotos"), DenialReason.SensitiveActionNotAllowed);
     }

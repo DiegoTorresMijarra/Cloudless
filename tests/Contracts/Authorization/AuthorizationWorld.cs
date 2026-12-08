@@ -1,3 +1,4 @@
+using DeviceCloud.Authorization.Domain;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Contracts;
 
@@ -15,6 +16,31 @@ public sealed class AuthorizationWorld
     private readonly Dictionary<Guid, Guid> _spaceOwners = [];
     private readonly Dictionary<string, WorldNode> _nodes = [];
     private readonly Dictionary<Guid, WorldNode> _byId = [];
+
+    /// <summary>Per Node: the «no inheritance» mark and the ACEs (any principal).</summary>
+    public Dictionary<Guid, (bool Cut, List<Ace> Aces)> Acls { get; } = [];
+
+    /// <summary>Group id to its members.</summary>
+    public Dictionary<Guid, HashSet<Guid>> Groups { get; } = [];
+
+    /// <summary><c>AdminAssignment(admin, Space, id)</c> and <c>AdminAssignment(admin, User, id)</c>.</summary>
+    public HashSet<(Guid Admin, AdminTargetType Type, Guid Target)> Assignments { get; } = [];
+
+    public void Grant(string path, AcePrincipal principal, NodeActions allow, NodeActions deny = NodeActions.None)
+    {
+        var node = this[path];
+        if (!Acls.TryGetValue(node, out var acl)) Acls[node] = acl = (false, []);
+        acl.Aces.Add(Ace.Create(principal, allow, deny));
+    }
+
+    public void Cut(string path) => Acls[this[path]] = (true, Acls.TryGetValue(this[path], out var acl) ? acl.Aces : []);
+
+    public Guid Group(params string[] members)
+    {
+        var id = Guid.NewGuid();
+        Groups[id] = members.Select(Named).ToHashSet();
+        return id;
+    }
 
     public IReadOnlyDictionary<Guid, GlobalRole> Roles => _roles;
     public IReadOnlyDictionary<Guid, Guid> SpaceOwners => _spaceOwners;
@@ -53,6 +79,14 @@ public sealed class AuthorizationWorld
 
     public WorldNode Get(Guid id) => _byId[id];
 
+    /// <summary>Moves a Node below another one of the same Space (used to change the ancestors between two reads).</summary>
+    public void Reparent(string path, string newParent)
+    {
+        var node = _nodes[path] with { ParentId = _nodes[newParent].Id };
+        _nodes[path] = node;
+        _byId[node.Id] = node;
+    }
+
     private Guid Add(string path, StorageNodeKind kind, Guid? deviceId)
     {
         var cut = path.LastIndexOf('/');
@@ -81,6 +115,9 @@ public sealed class AuthorizationWorld
         var admin = w.User("admin", GlobalRole.Admin);
         var admin2 = w.User("admin2", GlobalRole.Admin);
         var root = w.User("root", GlobalRole.Superadmin);
+
+        // Q53: admin manages the Spaces of lucia (a user) through an assignment over the user; nothing over pablo.
+        w.Assignments.Add((admin, AdminTargetType.User, lucia));
 
         w.Space("Lucía", lucia);
         w.Folder("Lucía/Fotos");

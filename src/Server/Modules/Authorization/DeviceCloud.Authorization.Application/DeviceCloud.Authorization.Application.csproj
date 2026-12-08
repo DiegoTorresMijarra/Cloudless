@@ -9,5 +9,6 @@
     <!-- The provisional policy of E2 reads only the public facades of other modules (issue 0049, storage.md 5.1). -->
     <ProjectReference Include="../../Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
     <ProjectReference Include="../../Storage/DeviceCloud.Storage.Contracts/DeviceCloud.Storage.Contracts.csproj" />
+    <ProjectReference Include="../../Audit/DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
   </ItemGroup>
 </Project>

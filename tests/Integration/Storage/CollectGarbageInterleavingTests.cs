@@ -69,6 +69,7 @@ public sealed class CollectGarbageInterleavingTests(StorageDatabaseFixture fixtu
         {
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton<IAuthorizationService>(new CollectGarbageIntegrationTests.AllowAll());
+            services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(sink);
             services.AddSingleton<IStorageEventPublisher>(sink);
             services.AddSingleton<IBlobStore>(store);

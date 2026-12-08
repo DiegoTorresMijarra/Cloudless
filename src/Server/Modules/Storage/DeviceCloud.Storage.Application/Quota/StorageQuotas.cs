@@ -42,6 +42,7 @@ public sealed class StorageQuotas(
     ISpaceRepository spaces,
     IStorageUnitOfWork unitOfWork,
     IIdentityQueries identity,
+    StorageAdministrationGate gate,
     IAuditLog audit,
     TimeProvider time)
 {
@@ -152,17 +153,19 @@ public sealed class StorageQuotas(
 
     // ---- helpers -------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Role and session first (a caller that may not manage users learns nothing about the target), then the target must exist, then the policy over it.</summary>
+    /// <summary>
+    /// Role and session first, then the scope over the user (issue 0081): an admin gets <c>user_not_manageable</c> for a user that does not exist
+    /// as for one not assigned to them, so the endpoint cannot be used to enumerate users. The superadmin then gets <c>user_not_found</c>.
+    /// </summary>
     private async Task RequireManageableAsync(CurrentPrincipal principal, Guid userId, string operation, string? sourceAddress, CancellationToken ct)
     {
-        await EvaluateAsync(principal, principal.UserId, IdentityRole.User, userId, operation, sourceAddress, ct);
-        var target = await identity.GetUserSummaryAsync(userId, ct) ?? throw new StorageDomainException(UserNotFound, "The user does not exist.");
-        await EvaluateAsync(principal, target.Id, target.Role, userId, operation, sourceAddress, ct);
+        await DenyUnlessAsync(gate.ForRole(principal), principal, userId, operation, sourceAddress, ct);
+        await DenyUnlessAsync(await gate.ForUserAsync(principal, userId, ct), principal, userId, operation, sourceAddress, ct);
+        _ = await identity.GetUserSummaryAsync(userId, ct) ?? throw new StorageDomainException(UserNotFound, "The user does not exist.");
     }
 
-    private async Task EvaluateAsync(CurrentPrincipal principal, Guid ownerId, IdentityRole ownerRole, Guid targetId, string operation, string? sourceAddress, CancellationToken ct)
+    private async Task DenyUnlessAsync(ManagementDecision decision, CurrentPrincipal principal, Guid targetId, string operation, string? sourceAddress, CancellationToken ct)
     {
-        var decision = StorageAdministrationPolicy.Evaluate(principal, ownerId, ownerRole);
         if (decision == ManagementDecision.Allowed)
             return;
         var code = StorageAdministrationPolicy.ErrorCode(decision, forSpace: false);

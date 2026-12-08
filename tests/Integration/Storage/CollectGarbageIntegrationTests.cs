@@ -117,6 +117,7 @@ public sealed class CollectGarbageIntegrationTests(StorageDatabaseFixture fixtur
         {
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton<IAuthorizationService>(new AllowAll());
+            services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(sink);
             services.AddSingleton<IStorageEventPublisher>(sink);
             services.AddSingleton<IBlobStore>(store);

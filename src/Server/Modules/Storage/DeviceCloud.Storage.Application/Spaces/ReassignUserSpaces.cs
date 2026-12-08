@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Ports;
@@ -13,7 +14,7 @@ namespace DeviceCloud.Storage.Application.Spaces;
 /// quota of a user counts what that user uploaded. Audit and <see cref="SpaceOwnerChanged"/> come after the commit.
 /// </summary>
 /// <remarks>
-/// Permissions (decision local, 0069; E3 replaces the policy with 0081): <see cref="StorageAdministrationPolicy"/> over the origin and over the
+/// Permissions (decision local, 0069; replaced by issue 0081): <see cref="StorageAdministrationGate"/> over the origin and over the
 /// target, so an admin cannot take or hand Spaces to another admin or a superadmin. Session and role are checked first, so a caller that may not
 /// manage users learns nothing about them; every denial is audited as <c>storage.access.denied</c>.
 /// </remarks>
@@ -21,6 +22,8 @@ public sealed class ReassignUserSpaces(
     ISpaceRepository spaces,
     IStorageUnitOfWork unitOfWork,
     IIdentityQueries identity,
+    StorageAdministrationGate gate,
+    IAdministrationScope scope,
     PersonalSpaces personalSpaces,
     IAuditLog audit,
     IStorageEventPublisher events,
@@ -31,22 +34,26 @@ public sealed class ReassignUserSpaces(
     public const string TargetNotActive = "target_not_active";
     public const string SameUser = "same_user";
     public const string InvalidTarget = "invalid_target";
+    public const string CannotTakeOwnership = "cannot_take_ownership";
+    public const string OwnerChangeRequiresSuperadmin = "owner_change_requires_superadmin";
 
     /// <returns>The ids of the Spaces that changed owner, in the order of their names.</returns>
     public async Task<IReadOnlyList<Guid>> ReassignAsync(CurrentPrincipal principal, Guid fromUserId, Guid toUserId, string? sourceAddress, CancellationToken ct)
     {
-        // Session and role first (against the principal itself as a plain user): nothing about the users leaks to who cannot manage any.
-        await RequireManageableAsync(principal, principal.UserId, GlobalRole.User, fromUserId, sourceAddress, ct);
+        // Session and role first: nothing about the users leaks to who cannot manage any.
+        await DenyUnlessAsync(gate.ForRole(principal), principal, fromUserId, sourceAddress, ct);
         if (toUserId == Guid.Empty)
             throw new SpaceException(InvalidTarget, "The target user is required.");
+        // Scope over the origin (issue 0081): for an admin an unknown user is as unmanageable as an unassigned one, so nothing can be enumerated.
+        await DenyUnlessAsync(await gate.ForUserAsync(principal, fromUserId, ct), principal, fromUserId, sourceAddress, ct);
         var from = await identity.GetUserSummaryAsync(fromUserId, ct) ?? throw new SpaceException(UserNotFound, "The user does not exist.");
-        await RequireManageableAsync(principal, from.Id, from.Role, from.Id, sourceAddress, ct);
+        if (principal.Role != GlobalRole.Superadmin)
+            await DenyDestinationAsync(principal, toUserId, sourceAddress, ct);
         if (from.Status != IdentityUserStatus.Deactivated)
             throw new SpaceException(UserNotDeactivated, "The user is not deactivated.");
         if (toUserId == fromUserId)
             throw new SpaceException(SameUser, "The target is the same user.");
         var to = await identity.GetUserSummaryAsync(toUserId, ct) ?? throw new SpaceException(UserNotFound, "The target does not exist.");
-        await RequireManageableAsync(principal, to.Id, to.Role, to.Id, sourceAddress, ct);
         if (to.Status != IdentityUserStatus.Active)
             throw new SpaceException(TargetNotActive, "The target is not Active.");
 
@@ -126,12 +133,27 @@ public sealed class ReassignUserSpaces(
         }
     }
 
-    private async Task RequireManageableAsync(CurrentPrincipal principal, Guid userId, GlobalRole role, Guid targetId, string? sourceAddress, CancellationToken ct)
+    /// <summary>
+    /// Destination of an admin (Q58, issue 0081): changing the owner of Spaces is the superadmin's, so an admin never gets to move any. Their own id
+    /// is <c>cannot_take_ownership</c>, an assigned user <c>owner_change_requires_superadmin</c> and anyone else (or nobody) <c>user_not_manageable</c>,
+    /// the same answer whether or not that user exists. The scope over the Spaces themselves (and the personal Space, Q67) is never reached.
+    /// </summary>
+    private async Task DenyDestinationAsync(CurrentPrincipal principal, Guid toUserId, string? sourceAddress, CancellationToken ct)
     {
-        var decision = StorageAdministrationPolicy.Evaluate(principal, userId, role);
-        if (decision == ManagementDecision.Allowed)
-            return;
-        var code = StorageAdministrationPolicy.ErrorCode(decision, forSpace: false);
+        var code = toUserId == principal.UserId ? CannotTakeOwnership
+            : await scope.CanManageUserAsync(principal, toUserId, ct) ? OwnerChangeRequiresSuperadmin
+            : StorageAuthorizationErrorCodes.UserNotManageable;
+        await DenyAsync(code, principal, toUserId, sourceAddress, ct);
+    }
+
+    private async Task DenyUnlessAsync(ManagementDecision decision, CurrentPrincipal principal, Guid targetId, string? sourceAddress, CancellationToken ct)
+    {
+        if (decision != ManagementDecision.Allowed)
+            await DenyAsync(StorageAdministrationPolicy.ErrorCode(decision, forSpace: false), principal, targetId, sourceAddress, ct);
+    }
+
+    private async Task DenyAsync(string code, CurrentPrincipal principal, Guid targetId, string? sourceAddress, CancellationToken ct)
+    {
         await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.AccessDenied,
             AuditOutcome.Denied, null, targetId,
             new Dictionary<string, string> { ["operation"] = "reassign", ["error"] = code }, sourceAddress), ct);

@@ -54,6 +54,7 @@ public sealed class NodeMovesPersistenceTests(StorageDatabaseFixture fixture) : 
         fixture.CreateAsync(services =>
         {
             services.AddSingleton<IAuthorizationService>(new AllowAll());
+            services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(_capture);
             services.AddSingleton<IStorageEventPublisher>(_capture);
         }, new TransactionRetrySettings(1, TimeSpan.FromMilliseconds(10)));
@@ -489,6 +490,7 @@ public sealed class NodeMovesPersistenceTests(StorageDatabaseFixture fixture) : 
         await using var db = await fixture.CreateAsync(services =>
         {
             services.AddSingleton<IAuthorizationService>(new AllowAll());
+            services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(_capture);
             services.AddSingleton<IStorageEventPublisher>(_capture);
             services.AddSingleton<IStorageSettings>(new FixedSettings(new StorageSettingsSnapshot

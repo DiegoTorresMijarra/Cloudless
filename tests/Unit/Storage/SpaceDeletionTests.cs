@@ -68,7 +68,7 @@ public class SpaceDeletionTests
     }
 
     private SpaceDeletion Sut(int batchSize = 500) =>
-        new(_spaces, _nodes, _purger, _versions, _versions, _blobs, _counters, _userQuotas, new FakeUnitOfWork(), _identity, _audit, _events, _time) { BatchSize = batchSize };
+        new(_spaces, _nodes, _purger, _versions, _versions, _blobs, _counters, _userQuotas, new FakeUnitOfWork(), _identity, new StorageAdministrationGate(new FakeAdministrationScope()), _audit, _events, _time) { BatchSize = batchSize };
 
     private static CurrentPrincipal Principal(IdentityUserSummary user, SessionKind kind = SessionKind.Pwa) =>
         new(PrincipalType.User, user.Id, user.Id, user.Role, null, Guid.NewGuid(), kind);
@@ -131,7 +131,7 @@ public class SpaceDeletionTests
         Assert.Equal("60", record.Details["usedBytes"]);
 
         var authorization = new FakeAuthorization(_spaces);
-        var useCases = new SpaceUseCases(_spaces, new FakeUnitOfWork(), _counters, _identity, new FixedStorageSettings(), authorization,
+        var useCases = new SpaceUseCases(_spaces, new FakeUnitOfWork(), _counters, _identity, new StorageAdministrationGate(new FakeAdministrationScope()), new FixedStorageSettings(), authorization,
             new NodeAccessGuard(authorization, _audit, _time), _audit, _events, _time);
         Assert.Empty(await useCases.ListAsync(Principal(_root), null, null, null, default));
         // A query by Id still works: the Space is visible as Deleting.
@@ -244,7 +244,7 @@ public class SpaceDeletionTests
     }
 
     [Fact]
-    public async Task A_change_of_owner_between_the_check_and_the_lock_is_a_concurrent_update()
+    public async Task A_change_of_owner_between_the_check_and_the_lock_is_space_owner_changed()
     {
         var other = _identity.Add("otto");
         // The fake locks by reading again: the owner changes after the use case read the Space and before it locks it.
@@ -259,7 +259,7 @@ public class SpaceDeletionTests
 
         var error = await Fails(() => Sut().DeleteAsync(Principal(_root), _space.Id.Value, "Viajes", null, default));
 
-        Assert.Equal("concurrent_update", error.Code);
+        Assert.Equal("space_owner_changed", error.Code);
         Assert.Equal(SpaceState.Active, _spaces.Spaces[_space.Id].State);
     }
 

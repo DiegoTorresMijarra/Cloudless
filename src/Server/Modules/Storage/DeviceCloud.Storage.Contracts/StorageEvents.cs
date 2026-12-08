@@ -21,8 +21,8 @@ public interface IStorageEventPublisher
     Task PublishAsync(IStorageEvent @event, CancellationToken ct);
 }
 
-/// <summary>A Space was created (storage.md 7.1). <c>Kind</c> is <c>personal</c> or <c>shared</c> (Contracts do not see the Domain enum).</summary>
-public sealed record SpaceCreated(Guid SpaceId, Guid RootNodeId, Guid OwnerUserId, string Kind) : IStorageEvent;
+/// <summary>A Space was created (storage.md 7.1). <c>Kind</c> is <c>personal</c> or <c>shared</c> (Contracts do not see the Domain enum). <c>CreatedByUserId</c> is who created a shared Space; null for a personal one (created by the system, issue 0081).</summary>
+public sealed record SpaceCreated(Guid SpaceId, Guid RootNodeId, Guid OwnerUserId, string Kind, Guid? CreatedByUserId = null) : IStorageEvent;
 
 /// <summary>A Node was created in a Space (storage.md 7.1). In 0052 only folders are created, so <c>Kind</c> is <c>folder</c>; 0054 adds <c>deviceroot</c> and 0055 publishes <c>file</c> when a commit creates the File (Contracts do not see the Domain enum).</summary>
 public sealed record NodeCreated(Guid NodeId, Guid SpaceId, Guid ParentId, string Kind) : IStorageEvent;

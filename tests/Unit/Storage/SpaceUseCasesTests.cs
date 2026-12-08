@@ -21,13 +21,14 @@ public class SpaceUseCasesTests
     private readonly FakeIdentityQueries _identity = new();
     private readonly FakeAuditLog _audit = new();
     private readonly CapturingStorageEvents _events = new();
+    private readonly FakeAdministrationScope Scope = new();
     private readonly SpaceUseCases _sut;
 
     public SpaceUseCasesTests()
     {
         var authorization = new FakeAuthorization(_spaces);
         var time = new FakeTimeProvider(Now);
-        _sut = new SpaceUseCases(_spaces, new FakeUnitOfWork(), _usage, _identity, new FixedStorageSettings(), authorization,
+        _sut = new SpaceUseCases(_spaces, new FakeUnitOfWork(), _usage, _identity, new StorageAdministrationGate(Scope), new FixedStorageSettings(), authorization,
             new NodeAccessGuard(authorization, _audit, time), _audit, _events, time);
     }
 
@@ -86,6 +87,7 @@ public class SpaceUseCasesTests
     {
         var admin = _identity.Add("ana", GlobalRole.Admin);
         var other = _identity.Add("otto", GlobalRole.Admin);
+        Scope.Restrict();
 
         var error = await Fails(() => Familia(admin, other));
 
@@ -282,6 +284,7 @@ public class SpaceUseCasesTests
     {
         var admin = _identity.Add("ana", GlobalRole.Admin);
         var other = _identity.Add("otto", GlobalRole.Admin);
+        Scope.Restrict();
 
         await Fails(() => Familia(admin, other));
 

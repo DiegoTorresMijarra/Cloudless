@@ -34,5 +34,11 @@ public sealed record AdminScope(IReadOnlyList<Guid> SpaceIds, IReadOnlyList<Guid
     public static AdminScope Empty { get; } = new([], []);
 }
 
+/// <summary>A stored assignment of one admin, as the listing shows it.</summary>
+public sealed record StoredAssignment(AdminTargetType TargetType, Guid TargetId, DateTimeOffset AssignedAt, AdminAssignmentOrigin Origin);
+
+/// <summary>An admin assigned to one target, with the origin of the assignment.</summary>
+public sealed record TargetAdminRow(Guid AdminUserId, AdminAssignmentOrigin Origin);
+
 /// <summary>Another transaction changed the row since it was read (optimistic concurrency of <c>UserGroup.RowVersion</c>).</summary>
 public sealed class AuthorizationConcurrencyException(string message, Exception? inner = null) : Exception(message, inner);

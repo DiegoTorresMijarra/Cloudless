@@ -157,6 +157,10 @@ public interface IAdminAssignmentRepository
     Task<bool> ExistsAsync(UserId admin, AssignmentTarget target, CancellationToken ct);
     Task<AdminScope> GetScopeAsync(UserId admin, CancellationToken ct);              // SpaceIds y UserIds
     Task<IReadOnlyList<UserId>> ListAdminsOfAsync(AssignmentTarget target, CancellationToken ct);
+    // Filas con origen y fecha (listados de §10.3). StoredAssignment(TargetType, TargetId, AssignedAt, Origin).
+    Task<IReadOnlyList<StoredAssignment>> ListAsync(UserId admin, CancellationToken ct);
+    // TargetAdminRow(AdminUserId, Origin).
+    Task<IReadOnlyList<TargetAdminRow>> ListByTargetAsync(AssignmentTarget target, CancellationToken ct);
     Task<bool> AddAsync(AdminAssignment assignment, CancellationToken ct);           // idempotente
     Task<bool> RemoveAsync(UserId admin, AssignmentTarget target, CancellationToken ct);
     Task<int> RemoveAllOfAdminAsync(UserId admin, CancellationToken ct);
@@ -598,6 +602,8 @@ Publicados por Authorization (`DeviceCloud.Authorization.Contracts`), tras el co
 | `GroupDeleted` | GroupId | E5 |
 | `AdminAssignmentChanged` | AdminUserId, TargetType, TargetId, Assigned, Origin | E5, E9 |
 
+Los eventos implementan `IAuthorizationEvent` y sus consumidores `IAuthorizationEventHandler<in TEvent>` (Authorization.Contracts). La Application publica por el puerto `IAuthorizationEventPublisher.PublishAsync(IAuthorizationEvent, ct)`; el adaptador en proceso registra y no propaga los fallos de los manejadores. Las asignaciones dinámicas de Q53 no emiten evento.
+
 Consumidos: de Identity, `UserCreated` y `UserRoleChanged`; de Storage, `SpaceCreated` (con `CreatedByUserId`, que añade 0081), `SpaceOwnerChanged` (0082), `NodeMoved` (0076, para `NodeAcl.SpaceId`), `SpaceDeleted` y `NodePurged`. Ningún consumidor necesita invalidar cachés: no hay caché global.
 
 ### 8.2 Catálogo de auditoría de Authorization
@@ -703,7 +709,7 @@ Prefijo `/api`. Errores en Problem Details (RFC 9457) con la extensión `code`. 
 | `GET /api/admin/assignments` | `?spaceId=` o `?userId=` | `200 [{adminUserId, userName, origin}]` | `403` |
 | `GET /api/me/assignments` | - | `200` igual que el primero, del admin actual | `403` (no admin) |
 
-Todas salvo la última exigen `superadmin`.
+Todas salvo la última exigen `superadmin`; las exige con sesión interactiva (un Token recibe `403 interactive_session_required`). Códigos añadidos al implementar: `403 insufficient_role` (rol sin permiso, con auditoría `authorization.access.denied`) y `400 invalid_filter` (`GET /api/admin/assignments` sin exactamente uno de `spaceId`/`userId`). Auditoría: `authorization.admin_assignment.created` / `.removed` con `Details.origin = manual`, solo cuando la fila cambia (PUT y DELETE son idempotentes en el efecto y en la auditoría). `AdministrationScopeSnapshot(IReadOnlyList<Guid> SpaceIds, IReadOnlyList<Guid> UserIds)` es el resultado de `GetScopeAsync`.
 
 ### 10.4 Auditoría
 

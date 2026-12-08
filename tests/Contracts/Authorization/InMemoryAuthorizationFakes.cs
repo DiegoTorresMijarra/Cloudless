@@ -1,5 +1,6 @@
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Application;
+using DeviceCloud.Authorization.Application.Assignments;
 using DeviceCloud.Authorization.Application.Ports;
 using DeviceCloud.Authorization.Application.Settings;
 using DeviceCloud.Authorization.Contracts;
@@ -29,7 +30,14 @@ internal sealed class MemoryRig
         Service = new AuthorizationService(
             Storage, new InMemoryIdentityQueries(world), Acls, Groups, Assignments,
             new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache, Audit, TimeProvider.System, contributors);
+        var identity = new InMemoryIdentityQueries(world);
+        Scope = new AdministrationScope(Storage, identity, Assignments, new InMemoryUnitOfWork(), Cache);
+        AssignmentUseCases = new AdminAssignmentService(identity, Storage, Assignments, new InMemoryUnitOfWork(), Cache, Audit, Events, TimeProvider.System);
     }
+
+    public AdministrationScope Scope { get; }
+    public AdminAssignmentService AssignmentUseCases { get; }
+    public CapturingEventPublisher Events { get; } = new();
 
     public InMemoryStorageQueries Storage { get; }
     public InMemoryAclRepository Acls { get; }
@@ -38,6 +46,17 @@ internal sealed class MemoryRig
     public AuthorizationRequestCache Cache { get; }
     public CapturingAuditLog Audit { get; } = new();
     public AuthorizationService Service { get; }
+}
+
+internal sealed class CapturingEventPublisher : IAuthorizationEventPublisher
+{
+    public List<IAuthorizationEvent> Published { get; } = [];
+
+    public Task PublishAsync(IAuthorizationEvent @event, CancellationToken ct)
+    {
+        Published.Add(@event);
+        return Task.CompletedTask;
+    }
 }
 
 internal sealed class FixedSettings(AuthorizationSettingsSnapshot snapshot) : IAuthorizationSettings
@@ -122,10 +141,37 @@ internal sealed class InMemoryAssignmentRepository(AuthorizationWorld world) : I
         return Task.FromResult(world.Assignments.Contains((admin, target.Type, target.Id)));
     }
 
-    public Task<AdminScope> GetScopeAsync(Guid admin, CancellationToken ct) => throw new NotSupportedException();
-    public Task<IReadOnlyList<Guid>> ListAdminsOfAsync(AssignmentTarget target, CancellationToken ct) => throw new NotSupportedException();
-    public Task<bool> AddAsync(AdminAssignment assignment, CancellationToken ct) => throw new NotSupportedException();
-    public Task<bool> RemoveAsync(Guid admin, AssignmentTarget target, CancellationToken ct) => throw new NotSupportedException();
+    public Task<AdminScope> GetScopeAsync(Guid admin, CancellationToken ct) =>
+        Task.FromResult(new AdminScope(
+            world.Assignments.Where(a => a.Admin == admin && a.Type == AdminTargetType.Space).Select(a => a.Target).ToList(),
+            world.Assignments.Where(a => a.Admin == admin && a.Type == AdminTargetType.User).Select(a => a.Target).ToList()));
+
+    public Task<IReadOnlyList<Guid>> ListAdminsOfAsync(AssignmentTarget target, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Guid>>(world.Assignments.Where(a => a.Type == target.Type && a.Target == target.Id).Select(a => a.Admin).ToList());
+
+    public Dictionary<(Guid Admin, AdminTargetType Type, Guid Target), AdminAssignmentOrigin> Origins { get; } = [];
+
+    public static readonly DateTimeOffset StoredAt = new(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+
+    public Task<IReadOnlyList<StoredAssignment>> ListAsync(Guid admin, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<StoredAssignment>>(world.Assignments.Where(a => a.Admin == admin).OrderBy(a => a.Type).ThenBy(a => a.Target)
+            .Select(a => new StoredAssignment(a.Type, a.Target, StoredAt, Origins.GetValueOrDefault(a, AdminAssignmentOrigin.Manual))).ToList());
+
+    public Task<IReadOnlyList<TargetAdminRow>> ListByTargetAsync(AssignmentTarget target, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<TargetAdminRow>>(world.Assignments.Where(a => a.Type == target.Type && a.Target == target.Id).OrderBy(a => a.Admin)
+            .Select(a => new TargetAdminRow(a.Admin, Origins.GetValueOrDefault(a, AdminAssignmentOrigin.Manual))).ToList());
+
+    public Task<bool> AddAsync(AdminAssignment assignment, CancellationToken ct)
+    {
+        var key = (assignment.AdminUserId, assignment.TargetType, assignment.TargetId);
+        var created = world.Assignments.Add(key);
+        if (created) Origins[key] = assignment.Origin;
+        return Task.FromResult(created);
+    }
+
+    public Task<bool> RemoveAsync(Guid admin, AssignmentTarget target, CancellationToken ct) =>
+        Task.FromResult(world.Assignments.Remove((admin, target.Type, target.Id)));
+
     public Task<int> RemoveAllOfAdminAsync(Guid admin, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> RemoveAllForTargetAsync(AssignmentTarget target, CancellationToken ct) => throw new NotSupportedException();
 }
@@ -165,13 +211,26 @@ internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorag
         Task.FromResult<IReadOnlyList<Guid>>(world.Nodes.Where(n => n.DeviceId == deviceId).Select(n => n.Id).ToList());
 
     public Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<Guid>> ListSpaceIdsOwnedByAsync(IReadOnlyCollection<Guid> ownerUserIds, CancellationToken ct)
+    {
+        ScopeQueries++;
+        return Task.FromResult<IReadOnlyList<Guid>>(world.SpaceOwners.Where(s => ownerUserIds.Contains(s.Value) && !world.DeletingSpaces.Contains(s.Key)).Select(s => s.Key).Order().ToList());
+    }
+
+    public int ScopeQueries { get; private set; }
+
+    public Task<StorageSpaceSummary?> GetSpaceSummaryAsync(Guid spaceId, CancellationToken ct) =>
+        Task.FromResult(world.SpaceInfo.TryGetValue(spaceId, out var info)
+            ? new StorageSpaceSummary(spaceId, world.SpaceOwners[spaceId], info.Name, info.Root, world.DeletingSpaces.Contains(spaceId) ? StorageSpaceState.Deleting : StorageSpaceState.Active)
+            : null);
 }
 
 internal sealed class InMemoryIdentityQueries(AuthorizationWorld world) : IIdentityQueries
 {
     public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) =>
         Task.FromResult(world.Roles.TryGetValue(userId, out var role)
-            ? new IdentityUserSummary(userId, "u" + userId.ToString("N")[..6], "User", role, IdentityUserStatus.Active, null)
+            ? new IdentityUserSummary(userId, world.NameOf(userId), "User", role, IdentityUserStatus.Active, null)
             : null);
 
     public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => Task.FromResult(world.Roles.ContainsKey(userId));

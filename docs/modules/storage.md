@@ -457,6 +457,7 @@ public interface IStorageQueries
     // Ampliaciones de E3 (aditivas, decisión local de los issues 0094 y 0079; sin autorización, las usa Authorization):
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);  // 0094: como GetAncestorIdsAsync, para muchos Nodos en una sola consulta; un Nodo inexistente no aparece en el resultado
     Task<IReadOnlyList<Guid>> ListSpaceIdsOwnedByAsync(IReadOnlyCollection<Guid> ownerUserIds, CancellationToken ct);                       // 0079: Espacios `Active` cuyo propietario actual está en la lista (incluidos los personales); para los «Espacios asignados» dinámicos de un admin (Q53)
+    Task<StorageSpaceSummary?> GetSpaceSummaryAsync(Guid spaceId, CancellationToken ct);                                                      // 0079: (SpaceId, OwnerUserId, Name, RootNodeId, State `Active`/`Deleting`); null si no existe; Authorization valida con él «space_not_found»/«space_deleting» y resuelve el propietario
 }
 
 // Para Backup (E4): DeviceRoot bajo el destino indicado al crear un Job.

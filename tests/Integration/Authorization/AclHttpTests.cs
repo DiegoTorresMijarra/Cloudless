@@ -361,4 +361,77 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
         Assert.Equal(JsonValueKind.Null, hidden.GetProperty("nodeId").ValueKind);
         Assert.Equal(JsonValueKind.Null, hidden.GetProperty("name").ValueKind);
     }
+
+    // Issue 0087. Escenario: el directorio lista usuarios activos y grupos, y un Token no lo consulta
+    [Fact]
+    public async Task The_directory_finds_active_users_and_groups_and_refuses_a_Token()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (pablo, _) = await rig.UserAsync("pablo");
+        await rig.UserAsync("pedro", deactivated: true);
+        var group = await rig.GroupAsync("Familia", pablo);
+        var tree = await rig.SeedTreeAsync(lucia);
+        var client = rig.Client(luciaBearer);
+
+        var users = await BodyAsync(await client.GetAsync("/api/directory/principals?q=PAB&type=user"));
+        var groups = await BodyAsync(await client.GetAsync("/api/directory/principals?q=fam&type=group"));
+
+        Assert.Equal(["pablo"], users.EnumerateArray().Select(h => h.GetProperty("name").GetString()));
+        Assert.Equal("Display pablo", users[0].GetProperty("displayName").GetString());
+        Assert.Equal(group, groups[0].GetProperty("id").GetGuid());
+        Assert.Equal("group", groups[0].GetProperty("type").GetString());
+        await AssertCodeAsync(await client.GetAsync("/api/directory/principals?type=device"), HttpStatusCode.BadRequest, "invalid_principal_type");
+        var (_, secret) = await rig.TokenAsync(lucia, tree.Fotos);
+        await AssertCodeAsync(await rig.Client(secret).GetAsync("/api/directory/principals"), HttpStatusCode.Forbidden, "interactive_session_required");
+    }
+
+    // Issue 0087. Escenario: lo compartido conmigo, directo o por grupo, paginado y sin lo que esta en la papelera
+    [Fact]
+    public async Task Shared_with_me_lists_individual_and_group_shares_with_pages_and_hides_trash()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var group = await rig.GroupAsync("Familia", pablo);
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(pablo), Actions.Read | Actions.History);
+        await rig.GrantAsync(tree, tree.File, AcePrincipal.Group(group), Actions.Read);
+        await rig.GrantAsync(tree, tree.Viejo, AcePrincipal.User(pablo), Actions.Read);
+        var client = rig.Client(pabloBearer);
+
+        var first = await BodyAsync(await client.GetAsync("/api/me/shared?limit=1"));
+        var cursor = first.GetProperty("nextCursor").GetString();
+        var all = await BodyAsync(await client.GetAsync("/api/me/shared"));
+
+        Assert.NotNull(cursor);
+        var items = all.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(JsonValueKind.Null, all.GetProperty("nextCursor").ValueKind);
+        Assert.Equal(new[] { tree.Fotos, tree.File }.Order(), items.Select(i => i.GetProperty("nodeId").GetGuid()).Order());
+        var fotos = items.Single(i => i.GetProperty("nodeId").GetGuid() == tree.Fotos);
+        Assert.Equal(tree.Space, fotos.GetProperty("spaceId").GetGuid());
+        Assert.Equal("Fotos", fotos.GetProperty("name").GetString());
+        Assert.Equal("folder", fotos.GetProperty("kind").GetString());
+        Assert.Equal("user", fotos.GetProperty("via").GetProperty("type").GetString());
+        Assert.Equal(["history", "read"], fotos.GetProperty("actions").EnumerateArray().Select(a => a.GetString()!).Order());
+        var file = items.Single(i => i.GetProperty("nodeId").GetGuid() == tree.File);
+        Assert.Equal("group", file.GetProperty("via").GetProperty("type").GetString());
+        Assert.Equal("Familia", file.GetProperty("via").GetProperty("name").GetString());
+        var second = await BodyAsync(await client.GetAsync($"/api/me/shared?limit=1&cursor={cursor}"));
+        Assert.NotEqual(
+            first.GetProperty("items")[0].GetProperty("nodeId").GetGuid(), second.GetProperty("items")[0].GetProperty("nodeId").GetGuid());
+        await AssertCodeAsync(await client.GetAsync("/api/me/shared?cursor=zzz"), HttpStatusCode.BadRequest, "invalid_cursor");
+    }
+
+    // Issue 0087. Escenario: un Token no lista lo compartido
+    [Fact]
+    public async Task A_Token_cannot_list_what_is_shared_with_the_user()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var (_, secret) = await rig.TokenAsync(lucia, tree.Fotos);
+
+        await AssertCodeAsync(await rig.Client(secret).GetAsync("/api/me/shared"), HttpStatusCode.Forbidden, "interactive_session_required");
+    }
 }

@@ -12,6 +12,7 @@ public static class AuthorizationApiExtensions
         app.MapAdminAssignmentEndpoints();
         app.MapGroupEndpoints();
         app.MapAclEndpoints();
+        app.MapDirectoryEndpoints();
         return app;
     }
 }

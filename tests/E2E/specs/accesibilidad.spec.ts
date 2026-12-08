@@ -3,6 +3,7 @@ import { expectNoSeriousA11yViolations } from '../support/axe';
 import { breakDevice, linkDevice } from '../support/devices';
 import { accessTokenFor, createActiveUser, createUser, invitationToken, superadmin, uniqueUserName, userPassword } from '../support/identity';
 import { login, submitLogin } from '../support/pages';
+import { personalRootNodeId } from '../support/storage';
 
 // Issue 0035: screens of the authentication shell without serious or critical axe violations (WCAG 2.1 A and AA), in
 // the light and the dark theme (pwa.md: WCAG 2.2 AA, axe in the E2E).
@@ -119,6 +120,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     test('Tokens: formulario con errores y diálogo del secreto', async ({ page }) => {
       const user = await createActiveUser('user', 'e2e-a11y-tokens');
+      const node = await personalRootNodeId(user.userName);
       await login(page, user.userName, userPassword);
       await page.goto('/tokens');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tokens');
@@ -130,7 +132,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await page.getByLabel('Nombre', { exact: true }).fill('Accesible');
       await page.getByLabel('Leer (read)').check();
-      await page.getByLabel('Identificadores de Nodo').fill('0f8fad5b-d9cb-469f-a165-70867728950e');
+      await page.getByLabel('Identificadores de Nodo').fill(node);
       await page.getByRole('button', { name: 'Emitir el Token' }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await expectNoSeriousA11yViolations(page, 'diálogo del Token');

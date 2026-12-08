@@ -99,14 +99,17 @@ test.describe('Administración de usuarios', () => {
     await expect(page.getByRole('button', { name: 'Desactivar' })).toHaveCount(0);
   });
 
-  test('un admin en el detalle de otro admin no ve botones de desactivar, restablecer ni cambiar rol', async ({ page }) => {
+  // Issue 0080: an admin only sees and manages the users assigned to them, and an admin can never be assigned (409
+  // target_not_assignable), so another admin's detail answers 403 user_not_manageable and the page shows the refusal.
+  test('un admin que abre el detalle de otro admin recibe el rechazo y no ve datos ni botones de gestión', async ({ page }) => {
     const actor = await createActiveUser('admin', 'e2e-admin-actor');
     const other = await createActiveUser('admin', 'e2e-admin-otro');
     await login(page, actor.userName, userPassword);
 
     await page.goto(`/admin/users/${other.id}`);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(other.displayName);
-    await expect(page.getByTestId('user-role')).toHaveText('Administrador');
+    await expect(page.getByRole('alert')).toContainText('No puedes gestionar esta cuenta');
+    await expect(page.getByTestId('user-role')).toHaveCount(0);
+    await expect(page.getByText(other.displayName)).toHaveCount(0);
     for (const name of ['Desactivar', 'Generar enlace de restablecimiento', 'Cambiar el rol', 'Guardar el nombre']) {
       await expect(page.getByRole('button', { name })).toHaveCount(0);
     }

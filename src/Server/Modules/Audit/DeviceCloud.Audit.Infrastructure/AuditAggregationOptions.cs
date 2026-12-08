@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Application;
+using DeviceCloud.Audit.Application.Queries;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -12,14 +13,18 @@ public sealed class AuditAggregationOptions
     public TimeSpan DenialAggregationWindow { get; set; } = AuditAggregationSettings.DefaultDenialWindow;
     public TimeSpan PrivilegedAccessAggregationWindow { get; set; } = AuditAggregationSettings.DefaultPrivilegedAccessWindow;
 
+    public int PageMaxSize { get; set; } = AuditQuerySettings.DefaultPageMaxSize;
+    public int QueryMaxRangeDays { get; set; } = AuditQuerySettings.DefaultQueryMaxRangeDays;
+
     public AuditAggregationSettings ToSettings() => new(DenialAggregationWindow, PrivilegedAccessAggregationWindow);
+    public AuditQuerySettings ToQuerySettings() => new(PageMaxSize, QueryMaxRangeDays);
 }
 
 public sealed class AuditAggregationOptionsValidator : IValidateOptions<AuditAggregationOptions>
 {
     public ValidateOptionsResult Validate(string? name, AuditAggregationOptions options)
     {
-        var errors = options.ToSettings().Validate();
+        var errors = options.ToSettings().Validate().Concat(options.ToQuerySettings().Validate()).ToList();
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }

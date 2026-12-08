@@ -23,7 +23,8 @@ public sealed class AuthorizationService(
     IAuthorizationSettings settings,
     IAuthorizationRequestCache cache,
     IAuditLog audit,
-    TimeProvider time) : IAuthorizationService
+    TimeProvider time,
+    IEnumerable<IDeviceReachContributor> reachContributors) : IAuthorizationService
 {
     private sealed record DecisionKey(PrincipalType Type, Guid PrincipalId, Guid? SessionId, string Action, Guid NodeId);
 
@@ -77,8 +78,11 @@ public sealed class AuthorizationService(
         }
         else if (isDevice)
         {
-            var roots = await storage.ListDeviceRootIdsAsync(principal.PrincipalId, ct);
-            input = input with { InDeviceReach = roots.Count > 0 && await storage.IsInSubtreeAsync(nodeId, roots, ct) };
+            // Reach = DeviceRoots of the Device united with the roots of every contributor (authorization.md 3.3, 5.1 step 3).
+            var roots = (await storage.ListDeviceRootIdsAsync(principal.PrincipalId, ct)).ToHashSet();
+            foreach (var contributor in reachContributors)
+                roots.UnionWith(await contributor.GetReachRootsAsync(principal.PrincipalId, ct));
+            input = input with { InDeviceReach = roots.Count > 0 && await storage.IsInSubtreeAsync(nodeId, roots.ToArray(), ct) };
         }
 
         // Without ACL facts the evaluator already answers the filters, the superadmin and the owner; only an ACL denial needs more.

@@ -1,3 +1,4 @@
+using DeviceCloud.Authorization.Application.Groups;
 using DeviceCloud.Authorization.Application;
 using DeviceCloud.Authorization.Application.Assignments;
 using DeviceCloud.Authorization.Infrastructure.Events;
@@ -33,6 +34,7 @@ public static class AuthorizationModule
         services.AddScoped<IAuthorizationService, AuthorizationService>();
         services.AddScoped<IAdministrationScope, AdministrationScope>();
         services.AddScoped<AdminAssignmentService>();
+        services.AddScoped<GroupService>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, UserCreatedHandler>();
         services.AddSingleton<IAuthorizationEventPublisher, InProcessAuthorizationEventPublisher>();
         return services;

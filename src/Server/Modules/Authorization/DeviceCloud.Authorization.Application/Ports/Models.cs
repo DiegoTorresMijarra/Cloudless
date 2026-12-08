@@ -20,7 +20,7 @@ public sealed record SharedEntry(Guid NodeId, Guid SpaceId);
 public sealed record GroupSummary(Guid Id, string Name, Guid? ManagedByAdminUserId, int MemberCount, DateTimeOffset CreatedAt);
 
 /// <summary>All the groups (<see cref="ManagedByAdminUserId"/> null) or those managed by one admin, paged by group id.</summary>
-public sealed record GroupQuery(Guid? ManagedByAdminUserId, PageRequest Page);
+public sealed record GroupQuery(Guid? ManagedByAdminUserId, PageRequest Page, string? NameContains = null);
 
 public readonly record struct AssignmentTarget(AdminTargetType Type, Guid Id)
 {

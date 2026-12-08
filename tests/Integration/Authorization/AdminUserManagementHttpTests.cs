@@ -183,9 +183,11 @@ public sealed class AdminUserManagementHttpTests(IdentityDatabaseFixture fixture
         await using var rig = await StartAsync();
         var (admin, adminBearer) = await rig.UserAsync("admin");
         var (ana, anaBearer) = await rig.UserAsync("user");
+        var anaNode = Guid.NewGuid(); // issue 0088: a Token needs an existing Node on which the issuer holds token.issue
+        await IdentityHttp.SeedOwnedNodeAsync(rig.Host, new DeviceCloud.Identity.Domain.UserId(ana), "ana", anaNode);
         var issued = await rig.Client(anaBearer).PostAsJsonAsync("/api/tokens", new
         {
-            name = "asistente", kind = "api_key", scopeNodeIds = new[] { Guid.NewGuid() }, scopeActions = new[] { "read" },
+            name = "asistente", kind = "api_key", scopeNodeIds = new[] { anaNode }, scopeActions = new[] { "read" },
             expiresAt = DateTimeOffset.UtcNow.AddDays(30),
         });
         Assert.Equal(HttpStatusCode.Created, issued.StatusCode);

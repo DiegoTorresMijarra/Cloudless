@@ -78,7 +78,7 @@ public sealed class TokenFlowTests(IdentityDatabaseFixture fixture) : IClassFixt
     {
         var logs = new CapturingLoggerProvider();
         await using var host = await StartAsync(logs);
-        var diego = await SeedUserAsync(host, "diego", GlobalRole.User);
+        var diego = await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var bearer = await LoginAsync(host, "diego");
 
         var response = await IssueAsync(host, bearer);
@@ -113,7 +113,7 @@ public sealed class TokenFlowTests(IdentityDatabaseFixture fixture) : IClassFixt
     public async Task A_valid_token_calls_me_as_a_Token_principal_of_its_owner_with_its_scope(string kind, string marker)
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "diego", GlobalRole.User);
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var issued = await JsonAsync(await IssueAsync(host, await LoginAsync(host, "diego"), kind));
         var secret = issued.GetProperty("token").GetString()!;
         Assert.StartsWith(marker, secret);
@@ -133,7 +133,7 @@ public sealed class TokenFlowTests(IdentityDatabaseFixture fixture) : IClassFixt
     public async Task LastUsedAt_is_recorded_when_the_token_is_used()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "diego", GlobalRole.User);
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var secret = (await JsonAsync(await IssueAsync(host, await LoginAsync(host, "diego"), "api_key"))).GetProperty("token").GetString()!;
         Assert.Null(Assert.Single(await StoredAsync(host)).LastUsedAt);
 
@@ -150,7 +150,7 @@ public sealed class TokenFlowTests(IdentityDatabaseFixture fixture) : IClassFixt
     public async Task A_sensitive_action_is_400_forbidden_scope_action_and_nothing_is_created(string action)
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "diego", GlobalRole.User);
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
 
         var response = await IssueAsync(host, await LoginAsync(host, "diego"), actions: ["read", action]);
 
@@ -164,7 +164,7 @@ public sealed class TokenFlowTests(IdentityDatabaseFixture fixture) : IClassFixt
     public async Task Without_expiry_it_is_400_expiration_required_and_beyond_the_maximum_400_expiration_too_long()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "diego", GlobalRole.User);
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var bearer = await LoginAsync(host, "diego");
 
         var missing = await IssueAsync(host, bearer, omitExpiry: true);
@@ -179,7 +179,7 @@ public sealed class TokenFlowTests(IdentityDatabaseFixture fixture) : IClassFixt
     public async Task A_body_with_a_malformed_node_id_or_an_unknown_kind_is_400_with_a_code()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "diego", GlobalRole.User);
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var bearer = await LoginAsync(host, "diego");
 
         var badNode = await SendAsync(host, HttpMethod.Post, "/api/tokens", new
@@ -205,7 +205,7 @@ public sealed class TokenFlowTests(IdentityDatabaseFixture fixture) : IClassFixt
     public async Task An_expired_tampered_or_deactivated_owner_token_is_401_invalid_token()
     {
         await using var host = await StartAsync();
-        var diego = await SeedUserAsync(host, "diego", GlobalRole.User);
+        var diego = await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
         var live = (await JsonAsync(await IssueAsync(host, await LoginAsync(host, "diego"), "api_key"))).GetProperty("token").GetString()!;
         var expired = await SeedTokenAsync(host, diego, TokenKind.ApiKey, DateTimeOffset.UtcNow.AddDays(-10), TimeSpan.FromDays(1));
@@ -233,7 +233,7 @@ public sealed class TokenFlowTests(IdentityDatabaseFixture fixture) : IClassFixt
     public async Task A_jwt_still_goes_to_OpenIddict_and_a_garbage_bearer_is_still_401()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "diego", GlobalRole.User);
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var bearer = await LoginAsync(host, "diego");
 
         Assert.Equal(HttpStatusCode.OK, (await MeAsync(host, bearer)).StatusCode);

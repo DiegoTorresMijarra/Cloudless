@@ -28,6 +28,7 @@ public static class IdentityErrorCodes
     public const string DeviceNotRelinkRequired = "device_not_relink_required";
     public const string ForbiddenScopeAction = "forbidden_scope_action";
     public const string InvalidScope = "invalid_scope";
+    public const string NodeActionDenied = "node_action_denied";
     public const string ExpirationRequired = "expiration_required";
     public const string ExpirationTooLong = "expiration_too_long";
     public const string InvalidTokenName = "invalid_token_name";

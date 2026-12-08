@@ -33,6 +33,7 @@ public static class AuthorizationModule
         services.AddScoped<IAuthorizationRequestCache, AuthorizationRequestCache>();
         services.AddScoped<IAuthorizationService, AuthorizationService>();
         services.AddScoped<IAdministrationScope, AdministrationScope>();
+        services.AddScoped<ITokenScopeValidator, TokenScopeValidator>();
         services.AddScoped<AdminAssignmentService>();
         services.AddScoped<GroupService>();
         services.AddScoped<DeviceCloud.Authorization.Application.Acl.AclService>();

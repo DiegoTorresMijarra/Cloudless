@@ -434,4 +434,93 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
 
         await AssertCodeAsync(await rig.Client(secret).GetAsync("/api/me/shared"), HttpStatusCode.Forbidden, "interactive_session_required");
     }
+
+    // ---- Issue 0088: scopes validated when a Token is issued ----
+
+    private static Task<HttpResponseMessage> IssueTokenAsync(HttpClient client, string node, params string[] actions) =>
+        client.PostAsJsonAsync("/api/tokens", new
+        {
+            name = "asistente", kind = "ai", scopeNodeIds = new[] { node }, scopeActions = actions, expiresAt = DateTimeOffset.UtcNow.AddDays(30),
+        });
+
+    private static async Task<long> CountTokensAsync(Rig rig)
+    {
+        await using var scope = rig.Host.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<DeviceCloud.Identity.Infrastructure.Persistence.IdentityDbContext>().Set<Token>().LongCountAsync();
+    }
+
+    // Escenario: la propietaria emite un Token sobre su carpeta
+    [Fact]
+    public async Task The_owner_issues_a_Token_over_her_folder()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var tree = await rig.SeedTreeAsync(lucia);
+
+        var response = await IssueTokenAsync(rig.Client(luciaBearer), tree.Fotos.ToString(), "read");
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(1, await CountTokensAsync(rig));
+    }
+
+    // Escenario: permiso denegado sin token.issue
+    [Fact]
+    public async Task Without_token_issue_the_issuance_is_node_action_denied_with_the_Node_id_audited_and_no_Token_is_created()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(pablo), Actions.Read);
+
+        var response = await IssueTokenAsync(rig.Client(pabloBearer), tree.Fotos.ToString(), "read");
+
+        await AssertCodeAsync(response, HttpStatusCode.Forbidden, "node_action_denied");
+        Assert.Equal(tree.Fotos, (await BodyAsync(response)).GetProperty("nodeId").GetGuid());
+        Assert.Equal(0, await CountTokensAsync(rig));
+        var denied = Assert.Single(await rig.AuditAsync("identity.access.denied"));
+        Assert.Equal(pablo, denied.PrincipalId);
+        Assert.Equal("token.issue", Details(denied).GetProperty("data").GetProperty("operation").GetString());
+        Assert.Equal("node_action_denied", Details(denied).GetProperty("data").GetProperty("reason").GetString());
+        Assert.Equal(tree.Fotos, Details(denied).GetProperty("targetId").GetGuid());
+        Assert.Empty(await rig.AuditAsync("identity.token.issued"));
+    }
+
+    // Escenario: Nodo inexistente o en la papelera
+    [Fact]
+    public async Task A_non_existent_or_trashed_Node_is_invalid_scope_with_its_id_and_no_Token_is_created()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var client = rig.Client(luciaBearer);
+        var unknown = Guid.NewGuid();
+
+        var missing = await IssueTokenAsync(client, unknown.ToString(), "read");
+        var trashed = await IssueTokenAsync(client, tree.Viejo.ToString(), "read");
+
+        await AssertCodeAsync(missing, HttpStatusCode.BadRequest, "invalid_scope");
+        Assert.Equal(unknown, (await BodyAsync(missing)).GetProperty("nodeId").GetGuid());
+        await AssertCodeAsync(trashed, HttpStatusCode.BadRequest, "invalid_scope");
+        Assert.Equal(tree.Viejo, (await BodyAsync(trashed)).GetProperty("nodeId").GetGuid());
+        Assert.Equal(0, await CountTokensAsync(rig));
+    }
+
+    // Escenario: el Token no supera al emisor aunque pida más acciones
+    [Fact]
+    public async Task A_Token_asking_for_more_actions_than_the_issuer_holds_is_issued_but_the_intersection_denies_the_extra_use()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(pablo), Actions.Read | Actions.TokenIssue);
+
+        var issued = await IssueTokenAsync(rig.Client(pabloBearer), tree.Fotos.ToString(), "read", "write");
+        Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
+        var secret = (await BodyAsync(issued)).GetProperty("token").GetString()!;
+        var use = await rig.Client(secret).PostAsJsonAsync($"/api/nodes/{tree.Fotos}/folders", new { name = "Nueva" });
+
+        await AssertCodeAsync(use, HttpStatusCode.Forbidden, "node_action_denied");
+    }
 }

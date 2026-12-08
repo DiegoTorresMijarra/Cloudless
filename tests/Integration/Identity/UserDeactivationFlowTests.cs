@@ -34,6 +34,9 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
 
     private sealed record Credentials(string PwaAccess, string PwaRefresh, Guid DeviceId, string DeviceAccess, string DeviceRefresh, Guid TokenId, string Token);
 
+    /// <summary>Issue 0088: the Node of the Space of lucia over which her Token is issued (a Token needs an existing Node with token.issue).</summary>
+    private static readonly Guid LuciaNode = Guid.NewGuid();
+
     private async Task<OidcTestHost> StartAsync(bool failingRevocation = false)
     {
         var database = $"deactivation_{Guid.NewGuid():N}";
@@ -74,7 +77,7 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
 
         var issued = await SendAsync(host, HttpMethod.Post, "/api/tokens", new
         {
-            name = "asistente", kind = "ai", scopeNodeIds = new[] { Guid.NewGuid() }, scopeActions = new[] { "read" },
+            name = "asistente", kind = "ai", scopeNodeIds = new[] { LuciaNode }, scopeActions = new[] { "read" },
             expiresAt = DateTimeOffset.UtcNow.AddDays(30),
         }, pwa.AccessToken);
         Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
@@ -147,7 +150,7 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
     {
         await using var host = await StartAsync();
         var root = await SeedUserAsync(host, "root", GlobalRole.Superadmin);
-        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User, LuciaNode);
         var credentials = await CredentialsAsync(host, "lucia");
 
         var response = await DeactivateAsync(host, await LoginAsync(host, "root"), lucia);
@@ -182,7 +185,7 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
     {
         await using var host = await StartAsync();
         await SeedUserAsync(host, "root", GlobalRole.Superadmin);
-        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User, LuciaNode);
         var credentials = await CredentialsAsync(host, "lucia");
         var bearer = await LoginAsync(host, "root");
         Assert.Equal(HttpStatusCode.NoContent, (await DeactivateAsync(host, bearer, lucia)).StatusCode);
@@ -211,7 +214,7 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
     {
         await using var host = await StartAsync();
         await SeedUserAsync(host, "root", GlobalRole.Superadmin);
-        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User, LuciaNode);
         var luciaBearer = await LoginAsync(host, "lucia");
         Assert.Equal(HttpStatusCode.Created, (await SendAsync(host, HttpMethod.Post, "/api/devices/link-codes", null, luciaBearer)).StatusCode);
         var bearer = await LoginAsync(host, "root");
@@ -240,7 +243,7 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
     {
         await using var host = await StartAsync(failingRevocation: true);
         await SeedUserAsync(host, "root", GlobalRole.Superadmin);
-        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User, LuciaNode);
         var credentials = await CredentialsAsync(host, "lucia");
 
         var response = await DeactivateAsync(host, await LoginAsync(host, "root"), lucia);
@@ -298,7 +301,7 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
     {
         await using var host = await StartAsync();
         await SeedUserAsync(host, "diego", GlobalRole.User);
-        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User, LuciaNode);
         var bearer = await LoginAsync(host, "diego");
 
         Assert.Equal(HttpStatusCode.Forbidden, (await DeactivateAsync(host, bearer, lucia)).StatusCode);
@@ -313,7 +316,7 @@ public sealed class UserDeactivationFlowTests(IdentityDatabaseFixture fixture) :
         await using var host = await StartAsync();
         await SeedUserAsync(host, "root", GlobalRole.Superadmin);
         var anaId = await SeedUserAsync(host, "ana", GlobalRole.Admin);
-        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User, LuciaNode);
         await IdentityHttp.AssignAsync(host, anaId, lucia); // issue 0080: an admin manages only the users assigned to it
         var credentials = await CredentialsAsync(host, "lucia");
         Assert.Equal(HttpStatusCode.NoContent, (await DeactivateAsync(host, await LoginAsync(host, "root"), lucia)).StatusCode);

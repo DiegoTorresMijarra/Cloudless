@@ -51,6 +51,12 @@ public interface IGroupRepository
     Task<bool> AddMemberAsync(Guid id, Guid user, Guid by, DateTimeOffset at, CancellationToken ct);
     Task<bool> RemoveMemberAsync(Guid id, Guid user, CancellationToken ct);
     Task<int> CountAcesAsync(Guid id, CancellationToken ct);
+
+    /// <summary>
+    /// Locks (<c>FOR UPDATE</c>, in <c>NodeId</c> order) the ACLs that have an ACE of the group and raises their <c>Version</c>, so an <c>If-Match</c> taken
+    /// before the deletion no longer matches (authorization.md 7.4). Needs an open transaction and the group already locked. Returns the number of ACLs.
+    /// </summary>
+    Task<int> BumpAclVersionsAsync(Guid id, CancellationToken ct);
 }
 
 public interface IAdminAssignmentRepository
@@ -89,6 +95,30 @@ public interface IAuthorizationUnitOfWork
 
     /// <summary>Read-only snapshot (REPEATABLE READ, READ ONLY) for the evaluator (authorization.md 5.4).</summary>
     Task<T> ReadSnapshotAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken ct);
+}
+
+/// <summary>Where a mutation of an ACL is when it reports to <see cref="IAclMutationHook"/>.</summary>
+public enum AclMutationPoint
+{
+    /// <summary>Transaction just opened, before any lock.</summary>
+    InsideTransaction,
+
+    /// <summary>Everything written, locks held, just before the double read of authorization.md 5.4 and the commit.</summary>
+    BeforeCommit,
+}
+
+/// <summary>
+/// Test seam (as <c>IStorageLockHook</c>): lets a test stop an ACL mutation at a known point to force an interleaving without sleeps. The default does
+/// nothing and costs nothing.
+/// </summary>
+public interface IAclMutationHook
+{
+    Task ReachedAsync(AclMutationPoint point, Guid nodeId, CancellationToken ct);
+}
+
+public sealed class NoAclMutationHook : IAclMutationHook
+{
+    public Task ReachedAsync(AclMutationPoint point, Guid nodeId, CancellationToken ct) => Task.CompletedTask;
 }
 
 public interface IAuthorizationSettings

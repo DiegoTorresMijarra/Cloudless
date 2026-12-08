@@ -25,8 +25,12 @@ public sealed class AclService(
     IAuditLog audit,
     IAuthorizationEventPublisher events,
     TimeProvider time,
-    IAuthorizationQueries queries)
+    IAuthorizationQueries queries,
+    IAclMutationHook? mutationHook = null,
+    AclMutationLimiter? limiter = null)
 {
+    private readonly IAclMutationHook hook = mutationHook ?? new NoAclMutationHook();
+
     private readonly AccessFactsReader reader = new(storage, identity, acls, groups, assignments, unitOfWork, settings, cache);
 
     private const string OpGet = "get_acl";
@@ -36,6 +40,9 @@ public sealed class AclService(
     private const string OpExplain = "explain_permissions";
 
     private sealed record Failure(string Code, IReadOnlyList<string>? Excess = null);
+
+    /// <summary>The path or the owner of the Node changed between the check and the commit (5.4): the transaction is rolled back and the change repeated.</summary>
+    private sealed class PathChangedException : Exception;
 
     private sealed class FailureException(Failure failure) : Exception(failure.Code)
     {
@@ -283,8 +290,13 @@ public sealed class AclService(
 
     // ---- write ----
 
+    public Task<AclResult<AceChangeView>> SetAceAsync(CurrentPrincipal actor, Guid nodeId, string principalType, Guid principalId,
+        IReadOnlyList<string> allow, IReadOnlyList<string> deny, CancellationToken ct) =>
+        SetAceAsync(actor, nodeId, principalType, principalId, allow, deny, null, ct);
+
+    /// <param name="ifMatch">The version of the ACL the caller saw (the <c>If-Match</c>); null means unconditional.</param>
     public async Task<AclResult<AceChangeView>> SetAceAsync(CurrentPrincipal actor, Guid nodeId, string principalType, Guid principalId,
-        IReadOnlyList<string> allow, IReadOnlyList<string> deny, CancellationToken ct)
+        IReadOnlyList<string> allow, IReadOnlyList<string> deny, long? ifMatch, CancellationToken ct)
     {
         AcePrincipal principal;
         Ace ace;
@@ -298,10 +310,13 @@ public sealed class AclService(
             return AclResult<AceChangeView>.Fail(e.Code);
         }
 
-        return await MutateAsync(actor, nodeId, principal, ace, OpSet, ct);
+        return await MutateAsync(actor, nodeId, principal, ace, OpSet, ifMatch, ct);
     }
 
-    public async Task<AclResult<AceChangeView>> RemoveAceAsync(CurrentPrincipal actor, Guid nodeId, string principalType, Guid principalId, CancellationToken ct)
+    public Task<AclResult<AceChangeView>> RemoveAceAsync(CurrentPrincipal actor, Guid nodeId, string principalType, Guid principalId, CancellationToken ct) =>
+        RemoveAceAsync(actor, nodeId, principalType, principalId, null, ct);
+
+    public async Task<AclResult<AceChangeView>> RemoveAceAsync(CurrentPrincipal actor, Guid nodeId, string principalType, Guid principalId, long? ifMatch, CancellationToken ct)
     {
         AcePrincipal principal;
         try
@@ -313,14 +328,17 @@ public sealed class AclService(
             return AclResult<AceChangeView>.Fail(e.Code);
         }
 
-        return await MutateAsync(actor, nodeId, principal, null, OpRemove, ct);
+        return await MutateAsync(actor, nodeId, principal, null, OpRemove, ifMatch, ct);
     }
 
     /// <summary>
     /// Cuts (<paramref name="inherit"/> false) or restores the inheritance of a folder (authorization.md 7.3). Idempotent: when the Node is already in the
     /// requested state nothing is written, audited or published. Returns the version of the ACL. Restoring needs limited share (Q63).
     /// </summary>
-    public async Task<AclResult<long>> SetInheritanceAsync(CurrentPrincipal actor, Guid nodeId, bool inherit, CancellationToken ct)
+    public Task<AclResult<long>> SetInheritanceAsync(CurrentPrincipal actor, Guid nodeId, bool inherit, CancellationToken ct) =>
+        SetInheritanceAsync(actor, nodeId, inherit, null, ct);
+
+    public async Task<AclResult<long>> SetInheritanceAsync(CurrentPrincipal actor, Guid nodeId, bool inherit, long? ifMatch, CancellationToken ct)
     {
         var first = await CheckInheritanceAsync(actor, nodeId, inherit, await acls.GetAsync(nodeId, ct), ct);
         if (first.Facts is not null && first.Facts.Can(NodeActions.Share))
@@ -329,26 +347,46 @@ public sealed class AclService(
             return await DeniedAsync<long>(actor, OpInheritance, nodeId, null, first.Facts?.Location.SpaceId, first.Failure, ct);
 
         var facts = first.Facts!;
-        (long Version, bool Changed, Facts Facts) change;
+        (long Version, bool Changed, Facts Facts)? change = null;
         try
         {
-            change = await unitOfWork.ExecuteAsync(async token =>
+            using var slot = await Slot(ct);
+            var attempts = Math.Max(1, settings.Current.AncestorRecheckAttempts);
+            for (var attempt = 0; attempt < attempts && change is null; attempt++)
             {
-                var acl = await acls.LockForUpdateAsync(nodeId, facts.Location.SpaceId, token);
-                var (inner, fresh, kind, isRoot) = await CheckInheritanceAsync(actor, nodeId, inherit, acl, token);
-                if (inner is not null)
-                    throw new FailureException(inner);
-                if (acl.InheritanceCut == !inherit)
-                    return (acl.Version, false, fresh!);
+                try
+                {
+                    change = await unitOfWork.ExecuteAsync<(long Version, bool Changed, Facts Facts)?>(async token =>
+                    {
+                        await hook.ReachedAsync(AclMutationPoint.InsideTransaction, nodeId, token);
+                        var acl = await acls.LockForUpdateAsync(nodeId, facts.Location.SpaceId, token);
+                        var pathBefore = await ReadPathAsync(nodeId, token);
+                        var (inner, fresh, kind, isRoot) = await CheckInheritanceAsync(actor, nodeId, inherit, acl, token);
+                        if (inner is not null)
+                            throw new FailureException(inner);
+                        if (ifMatch is { } expected && expected != acl.Version)
+                            throw new FailureException(new Failure(AclErrors.AclVersionMismatch));
+                        if (acl.InheritanceCut == !inherit)
+                            return (acl.Version, false, fresh!);
 
-                if (inherit)
-                    acl.ClearInheritanceCut();
-                else
-                    acl.SetInheritanceCut(kind, isRoot);
-                acl.Stamp(actor.UserId, time.GetUtcNow());
-                await acls.SaveAsync(acl, token);
-                return (acl.Version, true, fresh!);
-            }, ct);
+                        if (inherit)
+                            acl.ClearInheritanceCut();
+                        else
+                            acl.SetInheritanceCut(kind, isRoot);
+                        acl.Stamp(actor.UserId, time.GetUtcNow());
+                        await acls.SaveAsync(acl, token);
+                        await hook.ReachedAsync(AclMutationPoint.BeforeCommit, nodeId, token);
+                        await EnsurePathUnchangedAsync(nodeId, pathBefore, token);
+                        return (acl.Version, true, fresh!);
+                    }, ct);
+                }
+                catch (PathChangedException)
+                {
+                }
+            }
+
+            if (change is null)
+                throw new AuthorizationBusyException($"The path of Node {nodeId} kept changing during {attempts} attempts.");
         }
         catch (FailureException e)
         {
@@ -359,16 +397,16 @@ public sealed class AclService(
             return AclResult<long>.Fail(e.Code);
         }
 
-        if (!change.Changed)
-            return AclResult<long>.Ok(change.Version);
+        if (!change.Value.Changed)
+            return AclResult<long>.Ok(change.Value.Version);
 
         cache.Clear();
         await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), PrincipalOf(actor),
             inherit ? AuthorizationAuditActions.InheritanceRestored : AuthorizationAuditActions.InheritanceCut, AuditOutcome.Succeeded, nodeId, null,
-            new Dictionary<string, string> { ["spaceId"] = change.Facts.Location.SpaceId.ToString() }, null), ct);
-        await AuditSuperadminAsync(actor, change.Facts, OpInheritance, nodeId, null, ct);
-        await events.PublishAsync(new InheritanceChanged(nodeId, change.Facts.Location.SpaceId, !inherit), ct);
-        return AclResult<long>.Ok(change.Version);
+            new Dictionary<string, string> { ["spaceId"] = change.Value.Facts.Location.SpaceId.ToString() }, null), ct);
+        await AuditSuperadminAsync(actor, change.Value.Facts, OpInheritance, nodeId, null, ct);
+        await events.PublishAsync(new InheritanceChanged(nodeId, change.Value.Facts.Location.SpaceId, !inherit), ct);
+        return AclResult<long>.Ok(change.Value.Version);
     }
 
     /// <summary>The ordered checks of a change of the mark: permission, then trash and Space, then kind and root, then (restoring) limited share (Q63).</summary>
@@ -423,7 +461,7 @@ public sealed class AclService(
         return (null, facts, kind, isRoot);
     }
 
-    private async Task<AclResult<AceChangeView>> MutateAsync(CurrentPrincipal actor, Guid nodeId, AcePrincipal principal, Ace? newAce, string operation, CancellationToken ct)
+    private async Task<AclResult<AceChangeView>> MutateAsync(CurrentPrincipal actor, Guid nodeId, AcePrincipal principal, Ace? newAce, string operation, long? ifMatch, CancellationToken ct)
     {
         // First pass without locks: whoever may not change the ACL never takes one.
         var existing = (await acls.GetAsync(nodeId, ct))?.Aces.FirstOrDefault(a => a.Principal == principal);
@@ -435,29 +473,51 @@ public sealed class AclService(
         if (failure is not null)
             return await FailedAsync(actor, operation, nodeId, principal.Id, facts?.Location.SpaceId, failure, ct);
 
-        Change change;
+        Change? result = null;
         try
         {
-            change = await unitOfWork.ExecuteAsync(async token =>
+            using var slot = await Slot(ct);
+            var attempts = Math.Max(1, settings.Current.AncestorRecheckAttempts);
+            for (var attempt = 0; attempt < attempts && result is null; attempt++)
             {
-                // The group is locked FOR KEY SHARE before the ACL so a concurrent delete of the group cannot leave an ACE without principal.
-                if (principal.Type == AcePrincipalType.Group && !await groups.LockForKeyShareAsync(principal.Id, token))
-                    throw new FailureException(new Failure(AclErrors.PrincipalNotFound));
+                try
+                {
+                    result = await unitOfWork.ExecuteAsync<Change?>(async token =>
+                    {
+                        await hook.ReachedAsync(AclMutationPoint.InsideTransaction, nodeId, token);
 
-                var acl = await acls.LockForUpdateAsync(nodeId, facts!.Location.SpaceId, token);
-                var current = acl.Aces.FirstOrDefault(a => a.Principal == principal);
-                var (inner, fresh) = await CheckAsync(actor, nodeId, principal, newAce, current, token);
-                if (inner is not null)
-                    throw new FailureException(inner);
+                        // The group is locked FOR KEY SHARE before the ACL so a concurrent delete of the group cannot leave an ACE without principal.
+                        if (principal.Type == AcePrincipalType.Group && !await groups.LockForKeyShareAsync(principal.Id, token))
+                            throw new FailureException(new Failure(AclErrors.PrincipalNotFound));
 
-                if (newAce is null)
-                    acl.RemoveAce(principal);
-                else
-                    acl.PutAce(newAce, settings.Current.MaxAcesPerNode);
-                acl.Stamp(actor.UserId, time.GetUtcNow());
-                await acls.SaveAsync(acl, token);
-                return new Change(acl.Version, current is null, current, newAce, fresh!);
-            }, ct);
+                        var acl = await acls.LockForUpdateAsync(nodeId, facts!.Location.SpaceId, token);
+                        var pathBefore = await ReadPathAsync(nodeId, token);
+                        var current = acl.Aces.FirstOrDefault(a => a.Principal == principal);
+                        var (inner, fresh) = await CheckAsync(actor, nodeId, principal, newAce, current, token);
+                        if (inner is not null)
+                            throw new FailureException(inner);
+                        // After the permission: whoever may not edit gets a 403 whatever the version says.
+                        if (ifMatch is { } expected && expected != acl.Version)
+                            throw new FailureException(new Failure(AclErrors.AclVersionMismatch));
+
+                        if (newAce is null)
+                            acl.RemoveAce(principal);
+                        else
+                            acl.PutAce(newAce, settings.Current.MaxAcesPerNode);
+                        acl.Stamp(actor.UserId, time.GetUtcNow());
+                        await acls.SaveAsync(acl, token);
+                        await hook.ReachedAsync(AclMutationPoint.BeforeCommit, nodeId, token);
+                        await EnsurePathUnchangedAsync(nodeId, pathBefore, token);
+                        return new Change(acl.Version, current is null, current, newAce, fresh!);
+                    }, ct);
+                }
+                catch (PathChangedException)
+                {
+                }
+            }
+
+            if (result is null)
+                throw new AuthorizationBusyException($"The path of Node {nodeId} kept changing during {attempts} attempts.");
         }
         catch (FailureException e)
         {
@@ -468,6 +528,7 @@ public sealed class AclService(
             return AclResult<AceChangeView>.Fail(e.Code);
         }
 
+        var change = result;
         cache.Clear();
         var removed = newAce is null;
         await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), PrincipalOf(actor), removed ? AuthorizationAuditActions.AceRemoved : AuthorizationAuditActions.AceSet,
@@ -483,6 +544,33 @@ public sealed class AclService(
         await AuditSuperadminAsync(actor, change.Facts, operation, nodeId, principal.Id, ct);
         await events.PublishAsync(new AceChanged(nodeId, change.Facts.Location.SpaceId, TypeName(principal.Type), principal.Id, removed), ct);
         return AclResult<AceChangeView>.Ok(new AceChangeView(change.Version, change.Created && !removed));
+    }
+
+    /// <summary>A slot of the in-process limiter (authorization.md 7.10), taken before the transaction opens and released when the mutation ends.</summary>
+    private async Task<IDisposable> Slot(CancellationToken ct) => limiter is null ? NoSlot.Instance : await limiter.AcquireAsync(ct);
+
+    private sealed class NoSlot : IDisposable
+    {
+        public static readonly NoSlot Instance = new();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private async Task<(IReadOnlyList<Guid> Ancestors, Guid? Owner)> ReadPathAsync(Guid nodeId, CancellationToken ct)
+    {
+        var ancestors = await storage.GetAncestorIdsAsync(nodeId, ct);
+        var owner = (await storage.GetNodeLocationAsync(nodeId, ct))?.OwnerUserId;
+        return (ancestors, owner);
+    }
+
+    /// <summary>Double read just before the commit (5.4): if a move changed the path or the owner since the check, the transaction is abandoned.</summary>
+    private async Task EnsurePathUnchangedAsync(Guid nodeId, (IReadOnlyList<Guid> Ancestors, Guid? Owner) before, CancellationToken ct)
+    {
+        var after = await ReadPathAsync(nodeId, ct);
+        if (after.Owner != before.Owner || !after.Ancestors.SequenceEqual(before.Ancestors))
+            throw new PathChangedException();
     }
 
     /// <summary>The ordered checks of a change; reads every fact again, so it serves both the pass before the locks and the one inside the transaction.</summary>

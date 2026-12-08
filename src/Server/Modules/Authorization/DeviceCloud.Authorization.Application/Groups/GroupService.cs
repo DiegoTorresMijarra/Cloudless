@@ -125,6 +125,8 @@ public sealed class GroupService(
             var aces = await groups.CountAcesAsync(groupId, token);
             if (aces > 0 && !confirm)
                 return (Found: true, Aces: aces, Deleted: false);
+            // The ACLs that lose an ACE change their version before the cascade: a PUT with the previous If-Match is a 412 (7.4).
+            await groups.BumpAclVersionsAsync(groupId, token);
             return (Found: true, Aces: await groups.DeleteAsync(groupId, token), Deleted: true);
         }, ct);
 

@@ -173,6 +173,7 @@ internal sealed class InMemoryGroupRepository(AuthorizationWorld world) : IGroup
     public Task<bool> AddMemberAsync(Guid id, Guid user, Guid by, DateTimeOffset at, CancellationToken ct) => throw new NotSupportedException();
     public Task<bool> RemoveMemberAsync(Guid id, Guid user, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> CountAcesAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> BumpAclVersionsAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
 }
 
 internal sealed class InMemoryAssignmentRepository(AuthorizationWorld world) : IAdminAssignmentRepository

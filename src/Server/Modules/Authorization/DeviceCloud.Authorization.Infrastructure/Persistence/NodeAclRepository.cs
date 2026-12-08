@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using System.Runtime.CompilerServices;
 using DeviceCloud.Authorization.Application.Ports;
+using DeviceCloud.Authorization.Application.Acl;
 using DeviceCloud.Authorization.Domain;
+using Npgsql;
 
 namespace DeviceCloud.Authorization.Infrastructure.Persistence;
 
@@ -111,15 +113,23 @@ internal sealed class NodeAclRepository(AuthorizationDbContext db, TimeProvider 
                 ("allow", (int)ace.Allow), ("deny", (int)ace.Deny), ("at", at), ("by", by),
             };
             // A changed ACE keeps its creation audit; an unchanged one is not touched.
-            await Sql.ExecuteAsync(db,
-                $"""
-                INSERT INTO {Schema}.aces ("Id", "NodeId", "PrincipalType", "{column}", "Allow", "Deny", "CreatedAt", "CreatedByUserId", "UpdatedAt", "UpdatedByUserId")
-                VALUES (@id, @node, @type, @principal, @allow, @deny, @at, @by, @at, @by)
-                ON CONFLICT ("NodeId", "{column}") WHERE "{column}" IS NOT NULL DO UPDATE SET
-                    "Allow" = EXCLUDED."Allow", "Deny" = EXCLUDED."Deny", "UpdatedAt" = EXCLUDED."UpdatedAt", "UpdatedByUserId" = EXCLUDED."UpdatedByUserId"
-                WHERE {Schema}.aces."Allow" <> EXCLUDED."Allow" OR {Schema}.aces."Deny" <> EXCLUDED."Deny"
-                """,
-                ct, args);
+            try
+            {
+                await Sql.ExecuteAsync(db,
+                    $"""
+                    INSERT INTO {Schema}.aces ("Id", "NodeId", "PrincipalType", "{column}", "Allow", "Deny", "CreatedAt", "CreatedByUserId", "UpdatedAt", "UpdatedByUserId")
+                    VALUES (@id, @node, @type, @principal, @allow, @deny, @at, @by, @at, @by)
+                    ON CONFLICT ("NodeId", "{column}") WHERE "{column}" IS NOT NULL DO UPDATE SET
+                        "Allow" = EXCLUDED."Allow", "Deny" = EXCLUDED."Deny", "UpdatedAt" = EXCLUDED."UpdatedAt", "UpdatedByUserId" = EXCLUDED."UpdatedByUserId"
+                    WHERE {Schema}.aces."Allow" <> EXCLUDED."Allow" OR {Schema}.aces."Deny" <> EXCLUDED."Deny"
+                    """,
+                    ct, args);
+            }
+            catch (Exception e) when (PersistenceErrors.Postgres(e) is { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+            {
+                // The group was deleted between the check and the insert (7.4): the FK is the last guard.
+                throw new AuthorizationDomainException(AclErrors.PrincipalNotFound);
+            }
         }
     }
 

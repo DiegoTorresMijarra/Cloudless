@@ -95,6 +95,7 @@ public class GroupServiceTests
         public Task<bool> AddMemberAsync(Guid id, Guid user, Guid by, DateTimeOffset at, CancellationToken ct) => Task.FromResult(Members.Add((id, user)));
         public Task<bool> RemoveMemberAsync(Guid id, Guid user, CancellationToken ct) => Task.FromResult(Members.Remove((id, user)));
         public Task<int> CountAcesAsync(Guid id, CancellationToken ct) => Task.FromResult(Aces.GetValueOrDefault(id));
+        public Task<int> BumpAclVersionsAsync(Guid id, CancellationToken ct) => Task.FromResult(0);
     }
 
     private sealed class PassThroughUnitOfWork : IAuthorizationUnitOfWork

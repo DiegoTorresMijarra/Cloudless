@@ -452,6 +452,7 @@ public interface IStorageQueries
     Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct);  // SpaceId, OwnerUserId, Kind, DeviceId, State
     Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct);   // del propio Nodo a la raíz
     Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct);
+    Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);   // 0084: nombre de cada Nodo que existe
     Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct);   // solo DeviceRoot activos
     Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct);  // Espacios propios, uso y cuota
     // Ampliaciones de E3 (aditivas, decisión local de los issues 0094 y 0079; sin autorización, las usa Authorization):

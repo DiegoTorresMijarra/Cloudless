@@ -35,6 +35,7 @@ public static class AuthorizationModule
         services.AddScoped<IAdministrationScope, AdministrationScope>();
         services.AddScoped<AdminAssignmentService>();
         services.AddScoped<GroupService>();
+        services.AddScoped<DeviceCloud.Authorization.Application.Acl.AclService>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, UserCreatedHandler>();
         services.AddSingleton<IAuthorizationEventPublisher, InProcessAuthorizationEventPublisher>();
         return services;

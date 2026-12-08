@@ -1,0 +1,381 @@
+using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Application.Ports;
+using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Authorization.Domain;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Contracts;
+using NodeActionCatalog = DeviceCloud.Authorization.Domain.NodeActionCatalog;
+using NodeActions = DeviceCloud.Authorization.Domain.NodeActions;
+
+namespace DeviceCloud.Authorization.Application.Acl;
+
+/// <summary>
+/// Use cases of the ACL of a Node with limited share (issue 0084, authorization.md 7.1 and 7.7). The permission is checked first, then the state of the
+/// Node and of its Space, then the principal and the limited share; the checks are repeated inside the SERIALIZABLE transaction after the locks.
+/// </summary>
+public sealed class AclService(
+    IStorageQueries storage,
+    IIdentityQueries identity,
+    INodeAclRepository acls,
+    IGroupRepository groups,
+    IAdminAssignmentRepository assignments,
+    IAuthorizationUnitOfWork unitOfWork,
+    IAuthorizationSettings settings,
+    IAuthorizationRequestCache cache,
+    IAuditLog audit,
+    IAuthorizationEventPublisher events,
+    TimeProvider time)
+{
+    private readonly AccessFactsReader reader = new(storage, identity, acls, groups, assignments, unitOfWork, settings, cache);
+
+    private const string OpGet = "get_acl";
+    private const string OpSet = "set_ace";
+    private const string OpRemove = "remove_ace";
+
+    private sealed record Failure(string Code, IReadOnlyList<string>? Excess = null);
+
+    private sealed class FailureException(Failure failure) : Exception(failure.Code)
+    {
+        public Failure Failure { get; } = failure;
+    }
+
+    /// <summary>The facts of one evaluation: where the Node is, who asks and what they can do on it.</summary>
+    private sealed record Facts(
+        NodeLocation Location, EvaluationInput Input, IReadOnlyDictionary<NodeActions, EvaluationResult> Results, IReadOnlyList<Guid> Ancestors, AclSlice Slice,
+        bool AssignedToOwner)
+    {
+        public bool Can(NodeActions action) => Results[action] is EvaluationResult.Allowed;
+
+        public NodeActions Effective => NodeActionCatalog.Singles.Where(Can).Aggregate(NodeActions.None, (m, a) => m | a);
+
+        /// <summary>The permission that opens the ACL (<c>share</c>, or <c>admin</c> for a read) when it comes from an admin assignment.</summary>
+        public string? AdminAssignmentAction =>
+            Results[NodeActions.Share] is EvaluationResult.Allowed { Basis: AccessBasis.AdminAssignment } ? DeviceCloud.Authorization.Contracts.NodeActions.Share
+            : !Can(NodeActions.Share) && Results[NodeActions.Admin] is EvaluationResult.Allowed { Basis: AccessBasis.AdminAssignment } ? DeviceCloud.Authorization.Contracts.NodeActions.Admin
+            : null;
+
+        public bool BySuperadmin => Results[NodeActions.Share] is EvaluationResult.Allowed { Basis: AccessBasis.Superadmin }
+            || Results[NodeActions.Admin] is EvaluationResult.Allowed { Basis: AccessBasis.Superadmin };
+    }
+
+    private sealed record Change(long Version, bool Created, Ace? Before, Ace? After, Facts Facts);
+
+    // ---- templates ----
+
+    public IReadOnlyList<AclTemplateView> ListAclTemplates(CurrentPrincipal actor) =>
+    [
+        new("reader", NodeActionCatalog.NamesOf(AclTemplates.Reader)),
+        new("editor", NodeActionCatalog.NamesOf(AclTemplates.Editor)),
+        new("manager", NodeActionCatalog.NamesOf(AclTemplates.Manager)),
+    ];
+
+    // ---- read ----
+
+    public async Task<AclResult<NodeAclView>> GetNodeAclAsync(CurrentPrincipal actor, Guid nodeId, CancellationToken ct)
+    {
+        var location = await storage.GetNodeLocationAsync(nodeId, ct);
+        if (location is null)
+            return AclResult<NodeAclView>.Fail(AclErrors.NodeNotFound);
+
+        var facts = await ReadFactsAsync(actor, location, nodeId, ct);
+        if (!facts.Can(NodeActions.Share) && !facts.Can(NodeActions.Admin))
+            return await DeniedAsync<NodeAclView>(actor, OpGet, nodeId, null, location.SpaceId, new Failure(AclErrors.NodeActionDenied), ct);
+
+        await AuditAdminAccessAsync(actor, facts, nodeId, ct);
+        var view = await BuildViewAsync(facts, nodeId, ct);
+        await AuditSuperadminAsync(actor, facts, OpGet, nodeId, null, ct);
+        return AclResult<NodeAclView>.Ok(view);
+    }
+
+    private async Task<NodeAclView> BuildViewAsync(Facts facts, Guid nodeId, CancellationToken ct)
+    {
+        var names = new Dictionary<AcePrincipal, string?>();
+        var own = await acls.GetAsync(nodeId, ct);
+        var inherited = new List<InheritedAclView>();
+        Guid? stopsAt = null;
+        var ownCut = own?.InheritanceCut ?? false;
+
+        if (ownCut)
+        {
+            stopsAt = nodeId;
+        }
+        else
+        {
+            var ancestors = facts.Ancestors;
+            for (var i = 1; i < ancestors.Count; i++)
+            {
+                var ancestor = await acls.GetAsync(ancestors[i], ct);
+                if (ancestor is null)
+                    continue;
+                if (ancestor.Aces.Count > 0)
+                {
+                    var readable = CanRead(facts, i);
+                    var entries = await EntriesAsync(ancestor, names, ct);
+                    inherited.Add(new InheritedAclView(readable ? ancestor.NodeId : null, readable ? await NameOfAsync(ancestor.NodeId, ct) : null, entries));
+                }
+
+                if (ancestor.InheritanceCut)
+                {
+                    stopsAt = CanRead(facts, i) ? ancestor.NodeId : null;
+                    break;
+                }
+            }
+        }
+
+        var entriesOfNode = own is null ? [] : await EntriesAsync(own, names, ct);
+        return new NodeAclView(nodeId, own?.Version ?? 0, ownCut, entriesOfNode, inherited, stopsAt);
+    }
+
+    /// <summary>authorization.md 7.7: an ancestor is readable when the actor could <c>read</c> it, which is decided over the path from it upwards.</summary>
+    private static bool CanRead(Facts facts, int ancestorIndex)
+    {
+        var ids = facts.Ancestors.Skip(ancestorIndex).ToHashSet();
+        var path = facts.Slice.Nodes.Where(n => ids.Contains(n.NodeId)).ToArray();
+        return AccessEvaluator.Evaluate(facts.Input with { Action = NodeActions.Read, Path = path }) is EvaluationResult.Allowed;
+    }
+
+    private async Task<string?> NameOfAsync(Guid nodeId, CancellationToken ct) =>
+        (await storage.GetNodeNamesAsync([nodeId], ct)).GetValueOrDefault(nodeId);
+
+    private async Task<IReadOnlyList<AclEntryView>> EntriesAsync(NodeAcl acl, Dictionary<AcePrincipal, string?> names, CancellationToken ct)
+    {
+        var result = new List<AclEntryView>();
+        foreach (var ace in acl.Aces.OrderBy(a => a.Principal.Type).ThenBy(a => a.Principal.Id))
+        {
+            if (!names.TryGetValue(ace.Principal, out var name))
+            {
+                name = ace.Principal.Type == AcePrincipalType.User
+                    ? (await identity.GetUserSummaryAsync(ace.Principal.Id, ct))?.UserName
+                    : (await groups.GetAsync(ace.Principal.Id, ct))?.Name;
+                names[ace.Principal] = name;
+            }
+
+            result.Add(new AclEntryView(TypeName(ace.Principal.Type), ace.Principal.Id, name, NodeActionCatalog.NamesOf(ace.Allow), NodeActionCatalog.NamesOf(ace.Deny)));
+        }
+
+        return result;
+    }
+
+    // ---- write ----
+
+    public async Task<AclResult<AceChangeView>> SetAceAsync(CurrentPrincipal actor, Guid nodeId, string principalType, Guid principalId,
+        IReadOnlyList<string> allow, IReadOnlyList<string> deny, CancellationToken ct)
+    {
+        AcePrincipal principal;
+        Ace ace;
+        try
+        {
+            principal = ParsePrincipal(principalType, principalId);
+            ace = Ace.Create(principal, NodeActionCatalog.ParseMany(allow), NodeActionCatalog.ParseMany(deny));
+        }
+        catch (AuthorizationDomainException e)
+        {
+            return AclResult<AceChangeView>.Fail(e.Code);
+        }
+
+        return await MutateAsync(actor, nodeId, principal, ace, OpSet, ct);
+    }
+
+    public async Task<AclResult<AceChangeView>> RemoveAceAsync(CurrentPrincipal actor, Guid nodeId, string principalType, Guid principalId, CancellationToken ct)
+    {
+        AcePrincipal principal;
+        try
+        {
+            principal = ParsePrincipal(principalType, principalId);
+        }
+        catch (AuthorizationDomainException e)
+        {
+            return AclResult<AceChangeView>.Fail(e.Code);
+        }
+
+        return await MutateAsync(actor, nodeId, principal, null, OpRemove, ct);
+    }
+
+    private async Task<AclResult<AceChangeView>> MutateAsync(CurrentPrincipal actor, Guid nodeId, AcePrincipal principal, Ace? newAce, string operation, CancellationToken ct)
+    {
+        // First pass without locks: whoever may not change the ACL never takes one.
+        var existing = (await acls.GetAsync(nodeId, ct))?.Aces.FirstOrDefault(a => a.Principal == principal);
+        var (failure, facts) = await CheckAsync(actor, nodeId, principal, newAce, existing, ct);
+
+        // The access is granted by the assignment as soon as the permission is there, whatever the later checks say (as AuthorizationService does).
+        if (facts is not null && facts.Can(NodeActions.Share))
+            await AuditAdminAccessAsync(actor, facts, nodeId, ct);
+        if (failure is not null)
+            return await FailedAsync(actor, operation, nodeId, principal.Id, facts?.Location.SpaceId, failure, ct);
+
+        Change change;
+        try
+        {
+            change = await unitOfWork.ExecuteAsync(async token =>
+            {
+                // The group is locked FOR KEY SHARE before the ACL so a concurrent delete of the group cannot leave an ACE without principal.
+                if (principal.Type == AcePrincipalType.Group && !await groups.LockForKeyShareAsync(principal.Id, token))
+                    throw new FailureException(new Failure(AclErrors.PrincipalNotFound));
+
+                var acl = await acls.LockForUpdateAsync(nodeId, facts!.Location.SpaceId, token);
+                var current = acl.Aces.FirstOrDefault(a => a.Principal == principal);
+                var (inner, fresh) = await CheckAsync(actor, nodeId, principal, newAce, current, token);
+                if (inner is not null)
+                    throw new FailureException(inner);
+
+                if (newAce is null)
+                    acl.RemoveAce(principal);
+                else
+                    acl.PutAce(newAce, settings.Current.MaxAcesPerNode);
+                acl.Stamp(actor.UserId, time.GetUtcNow());
+                await acls.SaveAsync(acl, token);
+                return new Change(acl.Version, current is null, current, newAce, fresh!);
+            }, ct);
+        }
+        catch (FailureException e)
+        {
+            return await FailedAsync(actor, operation, nodeId, principal.Id, facts!.Location.SpaceId, e.Failure, ct);
+        }
+        catch (AuthorizationDomainException e)
+        {
+            return AclResult<AceChangeView>.Fail(e.Code);
+        }
+
+        cache.Clear();
+        var removed = newAce is null;
+        await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), PrincipalOf(actor), removed ? AuthorizationAuditActions.AceRemoved : AuthorizationAuditActions.AceSet,
+            AuditOutcome.Succeeded, nodeId, principal.Id, new Dictionary<string, string>
+            {
+                ["spaceId"] = change.Facts.Location.SpaceId.ToString(),
+                ["principalType"] = TypeName(principal.Type),
+                ["allowBefore"] = Join(change.Before?.Allow),
+                ["denyBefore"] = Join(change.Before?.Deny),
+                ["allowAfter"] = Join(change.After?.Allow),
+                ["denyAfter"] = Join(change.After?.Deny),
+            }, null), ct);
+        await AuditSuperadminAsync(actor, change.Facts, operation, nodeId, principal.Id, ct);
+        await events.PublishAsync(new AceChanged(nodeId, change.Facts.Location.SpaceId, TypeName(principal.Type), principal.Id, removed), ct);
+        return AclResult<AceChangeView>.Ok(new AceChangeView(change.Version, change.Created && !removed));
+    }
+
+    /// <summary>The ordered checks of a change; reads every fact again, so it serves both the pass before the locks and the one inside the transaction.</summary>
+    private async Task<(Failure? Failure, Facts? Facts)> CheckAsync(CurrentPrincipal actor, Guid nodeId, AcePrincipal principal, Ace? newAce, Ace? existing, CancellationToken ct)
+    {
+        var location = await storage.GetNodeLocationAsync(nodeId, ct);
+        if (location is null)
+            return (new Failure(AclErrors.NodeNotFound), null);
+
+        var facts = await ReadFactsAsync(actor, location, nodeId, ct);
+        if (!facts.Can(NodeActions.Share))
+            return (new Failure(AclErrors.NodeActionDenied), facts);
+
+        if (location.State == StorageNodeState.Trashed)
+            return (new Failure(AclErrors.NodeInTrash), facts);
+        if (await storage.GetSpaceSummaryAsync(location.SpaceId, ct) is { State: StorageSpaceState.Deleting })
+            return (new Failure(AclErrors.SpaceDeleting), facts);
+
+        if (principal.Type == AcePrincipalType.User)
+        {
+            var user = await identity.GetUserSummaryAsync(principal.Id, ct);
+            if (user is null)
+                return (new Failure(AclErrors.PrincipalNotFound), facts);
+            if (user.Status != IdentityUserStatus.Active)
+                return (new Failure(AclErrors.PrincipalNotActive), facts);
+        }
+        else if (await groups.GetAsync(principal.Id, ct) is null)
+        {
+            return (new Failure(AclErrors.PrincipalNotFound), facts);
+        }
+
+        // Q60: the owner of a Space may handle the ACEs of the groups they belong to, in their own Space; nobody else may touch their own access.
+        var affectsSelf = principal.Type == AcePrincipalType.User
+            ? principal.Id == actor.UserId
+            : facts.Input.GroupIds.Contains(principal.Id) && actor.UserId != location.OwnerUserId;
+        if (affectsSelf)
+            return (new Failure(AclErrors.AceAffectsSelf), facts);
+
+        var requested = (newAce?.Allow ?? NodeActions.None) | (newAce?.Deny ?? NodeActions.None)
+            | (existing?.Allow ?? NodeActions.None) | (existing?.Deny ?? NodeActions.None);
+        var excess = requested & ~facts.Effective;
+        if (excess != NodeActions.None)
+            return (new Failure(AclErrors.ShareExceedsOwnPermissions, NodeActionCatalog.NamesOf(excess)), facts);
+
+        return (null, facts);
+    }
+
+    // ---- facts ----
+
+    private async Task<Facts> ReadFactsAsync(CurrentPrincipal actor, NodeLocation location, Guid nodeId, CancellationToken ct)
+    {
+        var shape = AccessFactsReader.ShapeOf(actor, location);
+
+        // A Token, an OAuth client or a Device never holds the sensitive actions (share, admin): the evaluator denies them without more facts.
+        if (!shape.PwaUser)
+            return new Facts(location, shape.Input, AccessEvaluator.EvaluateAll(shape.Input), [nodeId], new AclSlice([]), false);
+
+        // Never cached: the checks are repeated inside the transaction and must see the current groups and assignments.
+        var pwa = await reader.ReadPwaFactsAsync(shape, location, nodeId, useCache: false, ct);
+        return new Facts(location, pwa.Input, AccessEvaluator.EvaluateAll(pwa.Input), pwa.Ancestors, pwa.Slice, pwa.AssignedToOwner);
+    }
+
+    // ---- audit and results ----
+
+    private async Task<AclResult<AceChangeView>> FailedAsync(CurrentPrincipal actor, string operation, Guid nodeId, Guid? targetId, Guid? spaceId, Failure failure, CancellationToken ct) =>
+        await DeniedAsync<AceChangeView>(actor, operation, nodeId, targetId, spaceId, failure, ct);
+
+    /// <summary>The 403 codes are audited as <c>authorization.access.denied</c>; the other errors are plain validation results.</summary>
+    private async Task<AclResult<T>> DeniedAsync<T>(CurrentPrincipal actor, string operation, Guid nodeId, Guid? targetId, Guid? spaceId, Failure failure, CancellationToken ct)
+    {
+        if (failure.Code is AclErrors.NodeActionDenied or AclErrors.ShareExceedsOwnPermissions or AclErrors.AceAffectsSelf)
+        {
+            var details = new Dictionary<string, string> { ["operation"] = operation, ["reason"] = failure.Code };
+            if (spaceId is { } space)
+                details["spaceId"] = space.ToString();
+            if (failure.Excess is { Count: > 0 } excess)
+                details["actions"] = string.Join(',', excess);
+            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), PrincipalOf(actor), AuthorizationAuditActions.AccessDenied, AuditOutcome.Denied,
+                nodeId, targetId, details, null), ct);
+        }
+
+        return AclResult<T>.Fail(failure.Code, failure.Excess);
+    }
+
+    /// <summary>Q37, authorization.md 8.2: an admin acting through an assignment leaves the same <c>authorization.admin.access</c> entry as <see cref="AuthorizationService"/>.</summary>
+    private Task AuditAdminAccessAsync(CurrentPrincipal actor, Facts facts, Guid nodeId, CancellationToken ct)
+    {
+        if (facts.AdminAssignmentAction is not { } action)
+            return Task.CompletedTask;
+        var details = new Dictionary<string, string>
+        {
+            ["spaceId"] = facts.Location.SpaceId.ToString(),
+            ["action"] = action,
+            ["via"] = facts.AssignedToOwner ? "owner" : "space",
+        };
+        if (facts.AssignedToOwner)
+            details["viaUserId"] = facts.Location.OwnerUserId.ToString();
+        return audit.RecordAsync(new AuditRecord(time.GetUtcNow(), PrincipalOf(actor), AuthorizationAuditActions.AdminAccess, AuditOutcome.Succeeded,
+            nodeId, facts.Location.SpaceId, details, null), ct);
+    }
+
+    /// <summary>The superadmin acting in a Space that is not theirs leaves a trace (authorization.md 8.2).</summary>
+    private Task AuditSuperadminAsync(CurrentPrincipal actor, Facts facts, string operation, Guid nodeId, Guid? targetId, CancellationToken ct) =>
+        facts.BySuperadmin && facts.Location.OwnerUserId != actor.UserId
+            ? audit.RecordAsync(new AuditRecord(time.GetUtcNow(), PrincipalOf(actor), AuthorizationAuditActions.SuperadminAccess, AuditOutcome.Succeeded, nodeId, targetId,
+                new Dictionary<string, string> { ["operation"] = operation, ["spaceId"] = facts.Location.SpaceId.ToString() }, null), ct)
+            : Task.CompletedTask;
+
+    // ---- helpers ----
+
+    private static AcePrincipal ParsePrincipal(string type, Guid id) => type switch
+    {
+        "user" => AcePrincipal.User(id),
+        "group" => AcePrincipal.Group(id),
+        _ => throw new AuthorizationDomainException(AclErrors.InvalidPrincipalType),
+    };
+
+    private static string TypeName(AcePrincipalType type) => type == AcePrincipalType.User ? "user" : "group";
+
+    private static string Join(NodeActions? mask) => string.Join(',', NodeActionCatalog.NamesOf(mask ?? NodeActions.None));
+
+    private static AuditPrincipal PrincipalOf(CurrentPrincipal actor) => actor.Type switch
+    {
+        PrincipalType.Device => AuditPrincipal.Device(actor.PrincipalId, actor.UserId),
+        PrincipalType.Token => AuditPrincipal.Token(actor.PrincipalId, actor.UserId),
+        _ => AuditPrincipal.User(actor.UserId),
+    };
+}

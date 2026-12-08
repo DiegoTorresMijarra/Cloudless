@@ -39,7 +39,8 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
         "POST /api/trash/{nodeId}/restore", "DELETE /api/trash/{nodeId}",
     ];
 
-    private static readonly Regex StorageRoute = new(@"^/api/(spaces|nodes|trash|admin/storage|admin/users/\{id\}/(quota|spaces))(/|$)", RegexOptions.Compiled);
+    // The ACL routes of a Node (/api/nodes/{id}/acl/...) belong to Authorization (issue 0084) and are covered by AclHttpTests.
+    private static readonly Regex StorageRoute = new(@"^/api/(spaces|nodes|trash|admin/storage|admin/users/\{id\}/(quota|spaces))(/|$)(?!.*/acl(/|$))", RegexOptions.Compiled);
 
     private sealed record Person(Guid Id, string Bearer);
 

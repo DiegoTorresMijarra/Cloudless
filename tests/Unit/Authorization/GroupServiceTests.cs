@@ -59,6 +59,8 @@ public class GroupServiceTests
         public Task<IReadOnlyList<Guid>> ListMembersAsync(Guid id, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<Guid>>(Members.Where(m => m.Group == id).Select(m => m.User).OrderBy(u => u).ToList());
 
+        public async Task<bool> LockForKeyShareAsync(Guid id, CancellationToken ct) => await GetAsync(id, ct) is not null;
+
         public Task<UserGroup?> LockForUpdateAsync(Guid id, CancellationToken ct)
         {
             Locks++;

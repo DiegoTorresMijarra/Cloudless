@@ -1,0 +1,364 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DeviceCloud.Audit.Domain;
+using DeviceCloud.Audit.Infrastructure.Persistence;
+using DeviceCloud.Authorization.Application.Ports;
+using DeviceCloud.Authorization.Domain;
+using DeviceCloud.Identity.Application.Ports;
+using DeviceCloud.Identity.Domain;
+using DeviceCloud.Integration.Tests.Identity;
+using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Domain;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Xunit;
+using Actions = DeviceCloud.Authorization.Domain.NodeActions;
+using StorageDeviceId = DeviceCloud.Storage.Domain.DeviceId;
+using StorageUserId = DeviceCloud.Storage.Domain.UserId;
+
+namespace DeviceCloud.Integration.Tests.Authorization;
+
+/// <summary>
+/// Issue 0084: the ACL of a Node over HTTP, real PostgreSQL and the real Host (ADR-0017, integration layer). Users are real Identity rows,
+/// the Space and its Nodes are real Storage rows and the ACEs are real rows put through the repository; each test has its own database.
+/// </summary>
+public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+{
+    private sealed record Tree(Guid Space, Guid Root, Guid Fotos, Guid File, Guid Viejo);
+
+    private sealed class Rig(OidcTestHost host, string connectionString) : IAsyncDisposable
+    {
+        public OidcTestHost Host { get; } = host;
+
+        public HttpClient Client(string bearer)
+        {
+            var client = Host.SecureClient();
+            client.DefaultRequestHeaders.Authorization = new("Bearer", bearer);
+            return client;
+        }
+
+        /// <summary>A real Identity user (Active, or Deactivated) and a PWA bearer for it.</summary>
+        public async Task<(Guid Id, string Bearer)> UserAsync(string name, string role = "user", bool deactivated = false)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var user = User.Create(DeviceCloud.Identity.Domain.UserId.New(), UserName.Create(name), $"Display {name}", role == "user" ? GlobalRole.User : GlobalRole.Superadmin, null, now);
+            user.Activate(now);
+            await using (var scope = Host.Factory.Services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<IUserRepository>().AddAsync(user, CancellationToken.None);
+            if (deactivated)
+            {
+                await using var scope = Host.Factory.Services.CreateAsyncScope();
+                var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+                var loaded = (await users.GetAsync(user.Id, CancellationToken.None))!;
+                loaded.Deactivate(loaded.Id, now);
+                await users.UpdateAsync(loaded, CancellationToken.None);
+            }
+            return (user.Id.Value, await Host.MintAsync("pwa", user.Id.Value, role: role));
+        }
+
+        public async Task<(Guid Id, string Bearer)> TokenAsync(Guid owner, Guid node)
+        {
+            await using var scope = Host.Factory.Services.CreateAsyncScope();
+            var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
+            var now = DateTimeOffset.UtcNow;
+            await scope.ServiceProvider.GetRequiredService<ITokenStore>().AddAsync(
+                Token.Issue(TokenId.New(), new DeviceCloud.Identity.Domain.UserId(owner), TokenKind.Ai, "fixture", generated.Prefix, generated.Hash,
+                    TokenScope.Create([node], ["read"]), now, now.AddDays(30), TimeSpan.FromDays(365)), CancellationToken.None);
+            return (owner, generated.Secret);
+        }
+
+        public async Task<Tree> SeedTreeAsync(Guid owner, string spaceName = "Lucía")
+        {
+            await using var scope = Host.Factory.Services.CreateAsyncScope();
+            var sp = scope.ServiceProvider;
+            var now = DateTimeOffset.UtcNow;
+            var (space, root) = Space.Create(SpaceId.New(), NodeId.New(), NodeName.Create(spaceName), SpaceKind.Shared, new StorageUserId(owner), null, null, 30, now);
+            await sp.GetRequiredService<ISpaceRepository>().AddAsync(space, root, CancellationToken.None);
+            var nodes = sp.GetRequiredService<INodeRepository>();
+            var unit = sp.GetRequiredService<IStorageUnitOfWork>();
+
+            async Task<Node> AddAsync(Node parent, string name, NodeKind kind) =>
+                await unit.ExecuteAsync(async ct =>
+                {
+                    var locked = await nodes.LockParentForInsertAsync(parent.Id, ct) ?? throw new InvalidOperationException("no parent");
+                    var ancestors = (await nodes.GetAncestorsAsync(locked.Id, ct)).Skip(1).Select(a => a.Node).ToList();
+                    var child = Node.CreateChild(NodeId.New(), kind, NodeName.Create(name), locked, ancestors, 128, null, now);
+                    await nodes.AddAsync(child, ct);
+                    return child;
+                }, CancellationToken.None);
+
+            var fotos = await AddAsync(root, "Fotos", NodeKind.Folder);
+            var file = await AddAsync(fotos, "a.jpg", NodeKind.File);
+            var viejo = await AddAsync(root, "Viejo", NodeKind.Folder);
+            await ExecuteAsync($"UPDATE storage.nodes SET \"State\" = 'Trashed' WHERE \"Id\" = '{viejo.Id.Value}'");
+            return new Tree(space.Id.Value, root.Id.Value, fotos.Id.Value, file.Id.Value, viejo.Id.Value);
+        }
+
+        public async Task ExecuteAsync(string sql)
+        {
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(sql, connection);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        public async Task GrantAsync(Tree tree, Guid node, AcePrincipal principal, Actions allow, Actions deny = Actions.None)
+        {
+            await using var scope = Host.Factory.Services.CreateAsyncScope();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IAuthorizationUnitOfWork>();
+            var acls = scope.ServiceProvider.GetRequiredService<INodeAclRepository>();
+            await unitOfWork.ExecuteAsync(async ct =>
+            {
+                var acl = await acls.LockForUpdateAsync(node, tree.Space, ct);
+                acl.PutAce(Ace.Create(principal, allow, deny), 256);
+                acl.Stamp(Guid.NewGuid(), DateTimeOffset.UtcNow);
+                await acls.SaveAsync(acl, ct);
+                return 0;
+            }, CancellationToken.None);
+        }
+
+        public async Task<Guid> GroupAsync(string name, params Guid[] members)
+        {
+            await using var scope = Host.Factory.Services.CreateAsyncScope();
+            var groups = scope.ServiceProvider.GetRequiredService<IGroupRepository>();
+            var group = UserGroup.Create(Guid.NewGuid(), name, null, Guid.NewGuid(), DateTimeOffset.UtcNow);
+            await groups.AddAsync(group, CancellationToken.None);
+            foreach (var member in members)
+                await groups.AddMemberAsync(group.Id, member, member, DateTimeOffset.UtcNow, CancellationToken.None);
+            return group.Id;
+        }
+
+        public async Task<List<AuditEntry>> AuditAsync(string action)
+        {
+            await using var scope = Host.Factory.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking().Where(e => e.Action == action).ToListAsync();
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+            return Host.DisposeAsync();
+        }
+    }
+
+    private async Task<Rig> StartAsync()
+    {
+        var database = $"acl_{Guid.NewGuid():N}";
+        await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
+        {
+            await admin.OpenAsync();
+            await using var create = new NpgsqlCommand($"CREATE DATABASE {database}", admin);
+            await create.ExecuteNonQueryAsync();
+        }
+        var connectionString = fixture.ConnectionStringFor(database);
+        var host = await OidcTestHost.StartAsync(connectionString, harness: true, settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
+        return new Rig(host, connectionString);
+    }
+
+    private static async Task<JsonElement> BodyAsync(HttpResponseMessage response) => JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+
+    private static async Task<string?> CodeAsync(HttpResponseMessage response) => (await BodyAsync(response)).GetProperty("code").GetString();
+
+    private static JsonElement Details(AuditEntry entry) => JsonDocument.Parse(entry.DetailsJson).RootElement;
+
+    private static Task<HttpResponseMessage> PutAsync(HttpClient client, Guid node, string type, Guid principal, string[] allow, string[]? deny = null) =>
+        client.PutAsJsonAsync($"/api/nodes/{node}/acl/entries/{type}/{principal}", new { allow, deny = deny ?? [] });
+
+    private static async Task AssertCodeAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal(code, await CodeAsync(response));
+    }
+
+    // Escenario: la propietaria comparte con un grupo; el efecto es inmediato y se audita
+    [Fact]
+    public async Task The_owner_shares_with_a_group_which_takes_effect_at_once_and_is_audited_and_the_removal_revokes_it()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var group = await rig.GroupAsync("Familia", pablo);
+        var owner = rig.Client(luciaBearer);
+        var pabloClient = rig.Client(pabloBearer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await pabloClient.GetAsync($"/api/nodes/{tree.File}/versions")).StatusCode);
+
+        var put = await PutAsync(owner, tree.Fotos, "group", group, ["read", "history"]);
+
+        Assert.Equal(HttpStatusCode.Created, put.StatusCode);
+        Assert.Equal(1, (await BodyAsync(put)).GetProperty("version").GetInt64());
+        Assert.NotNull(put.Headers.ETag);
+        var set = Assert.Single(await rig.AuditAsync("authorization.ace.set"));
+        Assert.Equal(tree.Fotos, set.NodeId);
+        Assert.Equal(lucia, set.PrincipalId);
+        Assert.Equal(HttpStatusCode.OK, (await pabloClient.GetAsync($"/api/nodes/{tree.File}/versions")).StatusCode);
+
+        var again = await PutAsync(owner, tree.Fotos, "group", group, ["read"]);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal(2, (await BodyAsync(again)).GetProperty("version").GetInt64());
+
+        var removed = await owner.DeleteAsync($"/api/nodes/{tree.Fotos}/acl/entries/group/{group}");
+        Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        Assert.Equal(3, (await BodyAsync(removed)).GetProperty("version").GetInt64());
+        Assert.Single(await rig.AuditAsync("authorization.ace.removed"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await pabloClient.GetAsync($"/api/nodes/{tree.File}/versions")).StatusCode);
+    }
+
+    // Escenario: Q60, la propietaria comparte con un grupo del que es miembro
+    [Fact]
+    public async Task The_owner_may_share_with_a_group_they_belong_to_in_their_own_Space()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var group = await rig.GroupAsync("Familia", lucia);
+
+        var put = await PutAsync(rig.Client(luciaBearer), tree.Fotos, "group", group, ["read"]);
+
+        Assert.Equal(HttpStatusCode.Created, put.StatusCode);
+    }
+
+    // Escenario: compartición limitada
+    [Fact]
+    public async Task A_limited_share_cannot_grant_more_than_the_actor_has_and_leaves_the_ACL_unchanged()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var (ana, _) = await rig.UserAsync("ana");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(pablo), Actions.Read | Actions.Share);
+        var client = rig.Client(pabloBearer);
+
+        var response = await PutAsync(client, tree.Fotos, "user", ana, ["read", "write"]);
+
+        await AssertCodeAsync(response, HttpStatusCode.Forbidden, "share_exceeds_own_permissions");
+        Assert.Contains("write", (await BodyAsync(response)).GetProperty("excessActions").EnumerateArray().Select(e => e.GetString()));
+        var denied = Assert.Single(await rig.AuditAsync("authorization.access.denied"));
+        Assert.Equal("share_exceeds_own_permissions", Details(denied).GetProperty("data").GetProperty("reason").GetString());
+        var acl = await BodyAsync(await client.GetAsync($"/api/nodes/{tree.Fotos}/acl"));
+        Assert.Equal(1, acl.GetProperty("entries").GetArrayLength());
+    }
+
+    // Escenario: nadie modifica su propio acceso
+    [Fact]
+    public async Task Nobody_changes_their_own_access_directly_or_through_a_group()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var (root, rootBearer) = await rig.UserAsync("root", "superadmin");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var group = await rig.GroupAsync("Familia", pablo);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(pablo), Actions.Read | Actions.Share);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.Group(group), Actions.Read);
+
+        await AssertCodeAsync(await PutAsync(rig.Client(pabloBearer), tree.Fotos, "group", group, ["read"]), HttpStatusCode.Forbidden, "ace_affects_self");
+        await AssertCodeAsync(await PutAsync(rig.Client(pabloBearer), tree.Fotos, "user", pablo, ["read"]), HttpStatusCode.Forbidden, "ace_affects_self");
+        await AssertCodeAsync(await PutAsync(rig.Client(rootBearer), tree.Fotos, "user", root, ["read"]), HttpStatusCode.Forbidden, "ace_affects_self");
+        Assert.Equal(2, await CountAcesAsync(rig, tree.Fotos));
+    }
+
+    private static async Task<int> CountAcesAsync(Rig rig, Guid node)
+    {
+        await using var scope = rig.Host.Factory.Services.CreateAsyncScope();
+        var acl = await scope.ServiceProvider.GetRequiredService<INodeAclRepository>().GetAsync(node, CancellationToken.None);
+        return acl?.Aces.Count ?? 0;
+    }
+
+    // Escenario: sin share, también en un Nodo en la papelera (el permiso va antes que el estado)
+    [Fact]
+    public async Task Without_share_the_answer_is_node_action_denied_even_for_a_trashed_Node()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var (ana, _) = await rig.UserAsync("ana");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(pablo), Actions.Read);
+        var client = rig.Client(pabloBearer);
+
+        await AssertCodeAsync(await PutAsync(client, tree.Fotos, "user", ana, ["read"]), HttpStatusCode.Forbidden, "node_action_denied");
+        await AssertCodeAsync(await PutAsync(client, tree.Viejo, "user", ana, ["read"]), HttpStatusCode.Forbidden, "node_action_denied");
+        await AssertCodeAsync(await client.GetAsync($"/api/nodes/{tree.Fotos}/acl"), HttpStatusCode.Forbidden, "node_action_denied");
+        Assert.Equal(3, (await rig.AuditAsync("authorization.access.denied")).Count);
+    }
+
+    // Escenario: un Token no gestiona ACL
+    [Fact]
+    public async Task A_Token_is_refused_with_interactive_session_required()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, _) = await rig.UserAsync("lucia");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var (_, secret) = await rig.TokenAsync(lucia, tree.Fotos);
+        var client = rig.Client(secret);
+
+        await AssertCodeAsync(await client.GetAsync($"/api/nodes/{tree.Fotos}/acl"), HttpStatusCode.Forbidden, "interactive_session_required");
+        await AssertCodeAsync(await PutAsync(client, tree.Fotos, "user", Guid.NewGuid(), ["read"]), HttpStatusCode.Forbidden, "interactive_session_required");
+        await AssertCodeAsync(await client.GetAsync("/api/acl/templates"), HttpStatusCode.Forbidden, "interactive_session_required");
+    }
+
+    // Escenario: validaciones
+    [Fact]
+    public async Task Invalid_requests_are_answered_with_their_exact_code()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (inactive, _) = await rig.UserAsync("baja", deactivated: true);
+        var (ana, _) = await rig.UserAsync("ana");
+        var tree = await rig.SeedTreeAsync(lucia);
+        var client = rig.Client(luciaBearer);
+
+        await AssertCodeAsync(await PutAsync(client, tree.Fotos, "user", ana, ["read"], ["read"]), HttpStatusCode.BadRequest, "conflicting_flags");
+        await AssertCodeAsync(await PutAsync(client, tree.Fotos, "user", ana, []), HttpStatusCode.BadRequest, "empty_ace");
+        await AssertCodeAsync(await PutAsync(client, tree.Fotos, "user", ana, ["fly"]), HttpStatusCode.BadRequest, "invalid_action");
+        await AssertCodeAsync(await PutAsync(client, tree.Fotos, "robot", ana, ["read"]), HttpStatusCode.BadRequest, "invalid_principal_type");
+        await AssertCodeAsync(await PutAsync(client, tree.Fotos, "user", inactive, ["read"]), HttpStatusCode.Conflict, "principal_not_active");
+        await AssertCodeAsync(await PutAsync(client, tree.Fotos, "user", Guid.NewGuid(), ["read"]), HttpStatusCode.NotFound, "principal_not_found");
+        await AssertCodeAsync(await PutAsync(client, tree.Fotos, "group", Guid.NewGuid(), ["read"]), HttpStatusCode.NotFound, "principal_not_found");
+        await AssertCodeAsync(await PutAsync(client, tree.Viejo, "user", ana, ["read"]), HttpStatusCode.Conflict, "node_in_trash");
+        await AssertCodeAsync(await PutAsync(client, Guid.NewGuid(), "user", ana, ["read"]), HttpStatusCode.NotFound, "node_not_found");
+        await AssertCodeAsync(await client.DeleteAsync($"/api/nodes/{tree.Fotos}/acl/entries/user/{ana}"), HttpStatusCode.NotFound, "ace_not_found");
+        Assert.Equal(0, await CountAcesAsync(rig, tree.Fotos));
+    }
+
+    [Fact]
+    public async Task The_templates_are_listed_with_their_actions()
+    {
+        await using var rig = await StartAsync();
+        var (_, bearer) = await rig.UserAsync("lucia");
+
+        var body = await BodyAsync(await rig.Client(bearer).GetAsync("/api/acl/templates"));
+
+        Assert.Equal(["reader", "editor", "manager"], body.EnumerateArray().Select(t => t.GetProperty("name").GetString()));
+        Assert.Contains("history", body[0].GetProperty("actions").EnumerateArray().Select(a => a.GetString()));
+    }
+
+    // Escenario: la lista de heredadas respeta la visibilidad (7.7)
+    [Fact]
+    public async Task The_inherited_list_hides_the_name_and_id_of_ancestors_the_actor_cannot_read()
+    {
+        await using var rig = await StartAsync();
+        var (lucia, luciaBearer) = await rig.UserAsync("lucia");
+        var (pablo, pabloBearer) = await rig.UserAsync("pablo");
+        var (ana, _) = await rig.UserAsync("ana");
+        var tree = await rig.SeedTreeAsync(lucia);
+        await rig.GrantAsync(tree, tree.Root, AcePrincipal.User(ana), Actions.Read);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(pablo), Actions.Read | Actions.Share);
+        await rig.GrantAsync(tree, tree.Fotos, AcePrincipal.User(ana), Actions.Read);
+
+        var owner = await BodyAsync(await rig.Client(luciaBearer).GetAsync($"/api/nodes/{tree.Fotos}/acl"));
+        var restricted = await BodyAsync(await rig.Client(pabloBearer).GetAsync($"/api/nodes/{tree.Fotos}/acl"));
+
+        Assert.Equal(2, owner.GetProperty("entries").GetArrayLength());
+        var visible = Assert.Single(owner.GetProperty("inherited").EnumerateArray());
+        Assert.Equal(tree.Root, visible.GetProperty("nodeId").GetGuid());
+        Assert.Equal("Lucía", visible.GetProperty("name").GetString());
+        var hidden = Assert.Single(restricted.GetProperty("inherited").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, hidden.GetProperty("nodeId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, hidden.GetProperty("name").ValueKind);
+    }
+}

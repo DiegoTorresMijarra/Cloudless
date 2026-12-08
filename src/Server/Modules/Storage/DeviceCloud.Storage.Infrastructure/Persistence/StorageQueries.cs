@@ -23,6 +23,13 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
     public async Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct) =>
         await db.NodeClosure.AsNoTracking().Where(c => c.DescendantId == nodeId).OrderBy(c => c.Depth).Select(c => c.AncestorId).ToListAsync(ct);
 
+    public async Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
+    {
+        if (nodeIds.Count == 0) return new Dictionary<Guid, string>();
+        var ids = nodeIds.ToArray();
+        return await db.Nodes.AsNoTracking().Where(n => ids.Contains(n.Id)).ToDictionaryAsync(n => n.Id, n => n.Name, ct);
+    }
+
     public Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct)
     {
         if (roots.Count == 0)

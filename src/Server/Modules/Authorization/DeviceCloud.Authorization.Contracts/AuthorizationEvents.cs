@@ -20,3 +20,6 @@ public sealed record GroupMembershipChanged(Guid GroupId, Guid UserId, bool Adde
 
 /// <summary>A group was deleted together with its members and its ACEs.</summary>
 public sealed record GroupDeleted(Guid GroupId) : IAuthorizationEvent;
+
+/// <summary>An ACE was set (<c>Removed</c> false) or removed on a Node. <c>PrincipalType</c> is <c>user</c> or <c>group</c>.</summary>
+public sealed record AceChanged(Guid NodeId, Guid SpaceId, string PrincipalType, Guid PrincipalId, bool Removed) : IAuthorizationEvent;

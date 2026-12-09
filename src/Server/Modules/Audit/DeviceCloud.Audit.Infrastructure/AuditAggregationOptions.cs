@@ -16,15 +16,29 @@ public sealed class AuditAggregationOptions
     public int PageMaxSize { get; set; } = AuditQuerySettings.DefaultPageMaxSize;
     public int QueryMaxRangeDays { get; set; } = AuditQuerySettings.DefaultQueryMaxRangeDays;
 
+    /// <summary>Key <c>Audit:RetentionDays</c> (authorization.md 8.5).</summary>
+    public int RetentionDays { get; set; } = AuditRetentionSettings.DefaultRetentionDays;
+
+    /// <summary>Key <c>Audit:Maintenance:RetentionInterval</c>.</summary>
+    public AuditMaintenanceOptions Maintenance { get; set; } = new();
+
+    public AuditRetentionSettings ToRetentionSettings() => new(RetentionDays, Maintenance.RetentionInterval);
+
     public AuditAggregationSettings ToSettings() => new(DenialAggregationWindow, PrivilegedAccessAggregationWindow);
     public AuditQuerySettings ToQuerySettings() => new(PageMaxSize, QueryMaxRangeDays);
 }
 
-public sealed class AuditAggregationOptionsValidator : IValidateOptions<AuditAggregationOptions>
+/// <summary>The <c>Audit:Maintenance</c> section.</summary>
+public sealed class AuditMaintenanceOptions
+{
+    public TimeSpan RetentionInterval { get; set; } = AuditRetentionSettings.DefaultRetentionInterval;
+}
+
+public sealed class AuditAggregationOptionsValidator: IValidateOptions<AuditAggregationOptions>
 {
     public ValidateOptionsResult Validate(string? name, AuditAggregationOptions options)
     {
-        var errors = options.ToSettings().Validate().Concat(options.ToQuerySettings().Validate()).ToList();
+        var errors = options.ToSettings().Validate().Concat(options.ToQuerySettings().Validate()).Concat(options.ToRetentionSettings().Validate()).ToList();
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }

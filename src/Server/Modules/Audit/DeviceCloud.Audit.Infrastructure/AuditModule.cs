@@ -50,6 +50,14 @@ public static class AuditModule
             sp.GetRequiredService<IAuditLog>(),
             sp.GetRequiredService<IOptions<AuditAggregationOptions>>().Value.ToQuerySettings(),
             sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        services.AddSingleton<IAuditMaintenance, EfAuditMaintenance>();
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<AuditAggregationOptions>>().Value.ToRetentionSettings());
+        services.AddSingleton<PurgeExpiredAuditSchedule>();
+        services.AddScoped(sp => new PurgeExpiredAudit(
+            sp.GetRequiredService<IAuditMaintenance>(),
+            sp.GetRequiredService<IAuditLog>(),
+            sp.GetRequiredService<AuditRetentionSettings>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddSingleton<AuditMigrator>();
         return services;
     }

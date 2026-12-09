@@ -385,8 +385,15 @@ public sealed class AuthorizationPersistenceTests(AuthorizationDatabaseFixture f
             await sp.GetRequiredService<INodeAclRepository>().LockForUpdateAsync(node, Space, ct);
             return 0;
         });
-        for (var i = 0; i < 200 && await db.ScalarAsync<int>("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'") == 0; i++)
-            await Task.Delay(50);
+        var blocked = false;
+        for (var i = 0; i < 200 && !blocked; i++)
+        {
+            blocked = await db.ScalarAsync<int>("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()") > 0;
+            if (!blocked)
+                await Task.Delay(50);
+        }
+        if (!blocked)
+            Assert.Fail("The second ACL lock never waited for the first one.");
 
         Assert.False(second.IsCompleted);
         release.SetResult();

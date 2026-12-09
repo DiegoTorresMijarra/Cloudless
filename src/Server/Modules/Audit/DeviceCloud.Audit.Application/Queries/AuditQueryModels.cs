@@ -43,6 +43,7 @@ public static class AuditQueryErrors
     public const string InvalidAuditQuery = "invalid_audit_query";
     public const string InvalidCursor = "invalid_cursor";
     public const string InsufficientRole = "insufficient_role";
+    public const string InteractiveSessionRequired = "interactive_session_required";
 }
 
 /// <summary>Limits of the query. Keys <c>Audit:PageMaxSize</c> and <c>Audit:QueryMaxRangeDays</c>.</summary>

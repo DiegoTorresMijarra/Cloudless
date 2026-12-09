@@ -188,6 +188,26 @@ public class QueryAuditTests
         Assert.Equal("insufficient_role", denial.Details["reason"]);
     }
 
+    // Revision E3 (defensa en profundidad, authorization.md 6): ni el superadmin con un Token o una Sesion OAuthClient consulta la auditoria
+    [Theory]
+    [InlineData(PrincipalType.Token, null)]
+    [InlineData(PrincipalType.User, SessionKind.OAuthClient)]
+    [InlineData(PrincipalType.Device, SessionKind.Device)]
+    public async Task A_non_interactive_superadmin_is_interactive_session_required_and_nothing_is_queried(PrincipalType type, SessionKind? kind)
+    {
+        var id = Guid.NewGuid();
+        var rig = NewRig();
+
+        var result = await rig.Use.ExecuteAsync(new CurrentPrincipal(type, id, id, GlobalRole.Superadmin, null, null, kind), Request(), default);
+
+        Assert.Equal("interactive_session_required", result.Error);
+        Assert.Empty(rig.Queries.Calls);
+        var denial = Assert.Single(rig.Log.Records);
+        Assert.Equal(("authorization.access.denied", AuditOutcome.Denied), (denial.Action, denial.Outcome));
+        Assert.Equal("audit.query", denial.Details!["operation"]);
+        Assert.Equal("interactive_session_required", denial.Details["reason"]);
+    }
+
     [Fact]
     public async Task A_succeeded_query_is_not_audited()
     {

@@ -82,8 +82,8 @@ public interface IAdminAssignmentRepository
     Task<int> RemoveAllOfAdminAsync(Guid admin, CancellationToken ct);
     Task<int> RemoveAllForTargetAsync(AssignmentTarget target, CancellationToken ct);
 
-    /// <summary>Up to <paramref name="take"/> assignments after skipping <paramref name="skip"/>, ordered by admin, type and target (batches of the reconciliation, issue 0091).</summary>
-    Task<IReadOnlyList<AssignmentRow>> ListPageAsync(int skip, int take, CancellationToken ct);
+    /// <summary>Up to <paramref name="take"/> assignments strictly after <paramref name="after"/> (keyset, so concurrent removals never shift the pages), ordered by admin, type and target (batches of the reconciliation, issue 0091).</summary>
+    Task<IReadOnlyList<AssignmentRow>> ListPageAsync(AssignmentRow? after, int take, CancellationToken ct);
 }
 
 /// <summary>Publishes the events of Authorization to the in-process handlers after the use case committed.</summary>

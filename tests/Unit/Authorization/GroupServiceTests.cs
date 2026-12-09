@@ -263,6 +263,40 @@ public class GroupServiceTests
         Assert.Equal(("Familia", 1), (_groups.Groups[group].Name, _groups.Members.Count));
     }
 
+    // Revision E3 (defensa en profundidad, authorization.md 6): un principal que no es un usuario en Sesion Pwa recibe interactive_session_required
+    public static TheoryData<PrincipalType, SessionKind?> NonInteractivePrincipals => new()
+    {
+        { PrincipalType.Token, null },
+        { PrincipalType.User, SessionKind.OAuthClient },
+        { PrincipalType.Device, SessionKind.Device },
+    };
+
+    [Theory]
+    [MemberData(nameof(NonInteractivePrincipals))]
+    public async Task A_non_interactive_superadmin_is_interactive_session_required_and_audited_as_denied_on_every_operation(PrincipalType type, SessionKind? kind)
+    {
+        var group = Seed("Familia", null, Marta);
+        var actor = new CurrentPrincipal(type, Root.Id, Root.Id, GlobalRole.Superadmin, null, null, kind);
+        var ct = CancellationToken.None;
+
+        var results = new[]
+        {
+            (await _service.CreateGroupAsync(actor, "X", null, ct)).Error,
+            (await _service.RenameGroupAsync(actor, group, "Y", ct)).Error,
+            (await _service.DeleteGroupAsync(actor, group, true, ct)).Error,
+            (await _service.ListGroupsAsync(actor, null, null, 10, ct)).Error,
+            (await _service.GetGroupAsync(actor, group, ct)).Error,
+            (await _service.AddGroupMemberAsync(actor, group, Luis.Id, ct)).Error,
+            (await _service.RemoveGroupMemberAsync(actor, group, Marta.Id, ct)).Error,
+        };
+
+        Assert.All(results, e => Assert.Equal("interactive_session_required", e));
+        var denials = _audit.Records.Where(r => r is { Action: AuthorizationAuditActions.AccessDenied, Outcome: AuditOutcome.Denied }).ToList();
+        Assert.Equal(7, denials.Count);
+        Assert.All(denials, d => Assert.Equal("interactive_session_required", d.Details!["reason"]));
+        Assert.Equal(("Familia", 1), (_groups.Groups[group].Name, _groups.Members.Count));
+    }
+
     // ---- Rename ----
 
     [Fact]

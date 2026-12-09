@@ -6,6 +6,8 @@ namespace DeviceCloud.Authorization.Application.Assignments;
 public static class AssignmentErrors
 {
     public const string InsufficientRole = "insufficient_role";
+    /// <summary>Defence in depth (authorization.md 6): only a user in an interactive (Pwa) Session may run this use case.</summary>
+    public const string InteractiveSessionRequired = "interactive_session_required";
     public const string SuperadminRequired = "superadmin_required";
     public const string UserNotFound = "user_not_found";
     public const string SpaceNotFound = "space_not_found";

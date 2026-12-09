@@ -78,7 +78,7 @@ public static class GroupEndpoints
 
     internal static int StatusOf(string code) => code switch
     {
-        AssignmentErrors.InsufficientRole or GroupErrors.GroupNotManageable or GroupErrors.UserNotManageable
+        AssignmentErrors.InsufficientRole or AssignmentErrors.InteractiveSessionRequired or GroupErrors.GroupNotManageable or GroupErrors.UserNotManageable
             or GroupErrors.CannotAddSelf or GroupErrors.CannotRemoveSelf => StatusCodes.Status403Forbidden,
         GroupErrors.GroupNotFound or AssignmentErrors.UserNotFound => StatusCodes.Status404NotFound,
         GroupErrors.GroupNameTaken or AssignmentErrors.NotAnAdmin or GroupErrors.UserNotActive

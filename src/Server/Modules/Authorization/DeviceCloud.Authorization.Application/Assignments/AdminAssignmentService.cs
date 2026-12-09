@@ -9,7 +9,7 @@ namespace DeviceCloud.Authorization.Application.Assignments;
 
 /// <summary>
 /// Use cases of the admin assignments (issue 0079): <c>AssignToAdmin</c>, <c>UnassignFromAdmin</c>, <c>ListAdminAssignments</c>, <c>ListAdminsOf</c>.
-/// Only the superadmin changes or lists them; the interactive-session rule (no Token) is the adapter's. Every mutation clears the request cache
+/// Only the superadmin changes or lists them; the interactive-session rule (a user in a Pwa Session) is checked by the adapter's filter and again here as defence in depth. Every mutation clears the request cache
 /// after the commit so the same request authorizes with the new assignments.
 /// </summary>
 public sealed class AdminAssignmentService(
@@ -184,9 +184,11 @@ public sealed class AdminAssignmentService(
     /// <summary>Null if <paramref name="actor"/> has the role; otherwise audits <c>authorization.access.denied</c> and returns the error code.</summary>
     private async Task<string?> DenyUnlessAsync(CurrentPrincipal actor, GlobalRole required, string operation, Guid targetId, CancellationToken ct)
     {
-        if (actor.Role == required)
+        var interactive = actor.Type == PrincipalType.User && actor.SessionKind == SessionKind.Pwa;
+        if (interactive && actor.Role == required)
             return null;
-        var code = required == GlobalRole.Superadmin ? AssignmentErrors.SuperadminRequired : AssignmentErrors.InsufficientRole;
+        var code = !interactive ? AssignmentErrors.InteractiveSessionRequired
+            : required == GlobalRole.Superadmin ? AssignmentErrors.SuperadminRequired : AssignmentErrors.InsufficientRole;
         var principal = actor.Type switch
         {
             PrincipalType.Device => AuditPrincipal.Device(actor.PrincipalId, actor.UserId),

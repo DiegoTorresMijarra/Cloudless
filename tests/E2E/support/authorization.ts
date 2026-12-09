@@ -34,20 +34,20 @@ export function createGroup(bearer: string, name: string): Promise<{ id: string;
 }
 
 export function addGroupMember(bearer: string, groupId: string, userId: string): Promise<void> {
-  return call(bearer, 'PUT', `/api/admin/groups/${groupId}/members/${userId}`, undefined, [200, 201, 204]);
+  return call(bearer, 'PUT', `/api/admin/groups/${groupId}/members/${userId}`, undefined, [204]);
 }
 
 export function assignUserToAdmin(bearer: string, adminId: string, userId: string): Promise<void> {
-  return call(bearer, 'PUT', `/api/admin/admins/${adminId}/assignments/users/${userId}`, undefined, [200, 201, 204]);
+  return call(bearer, 'PUT', `/api/admin/admins/${adminId}/assignments/users/${userId}`, undefined, [204]);
 }
 
 export function assignSpaceToAdmin(bearer: string, adminId: string, spaceId: string): Promise<void> {
-  return call(bearer, 'PUT', `/api/admin/admins/${adminId}/assignments/spaces/${spaceId}`, undefined, [200, 201, 204]);
+  return call(bearer, 'PUT', `/api/admin/admins/${adminId}/assignments/spaces/${spaceId}`, undefined, [204]);
 }
 
-/** Grants `read` on a Nodo to a group, so the group has one ACE (the delete confirmation shows the count). */
+/** Grants `read` on a Nodo to a group, so the group has one ACE (the delete confirmation shows the count). A first grant answers 201 (200 is an update). */
 export function grantGroupRead(bearer: string, nodeId: string, groupId: string): Promise<void> {
-  return call(bearer, 'PUT', `/api/nodes/${nodeId}/acl/entries/group/${groupId}`, { allow: ['read'] }, [200, 201]);
+  return call(bearer, 'PUT', `/api/nodes/${nodeId}/acl/entries/group/${groupId}`, { allow: ['read'] }, [201]);
 }
 
 /** Status of a GET, to assert what the API answers to a principal that must not use it. */

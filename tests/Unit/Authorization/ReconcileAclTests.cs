@@ -26,8 +26,10 @@ public class ReconcileAclTests
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero));
     private readonly Guid _space = Guid.NewGuid();
 
-    private ReconcileAcl Job(int batchSize = 500, params IdentityUserSummary[] extraUsers) =>
-        new(_acls, _assignments, new CleanupIdentity([_marta, _lucia, .. extraUsers]), _storage, new CleanupUnitOfWork(), _cache, _audit, _events, _time) { BatchSize = batchSize };
+    private ReconcileAcl Job(int batchSize = 500, params IdentityUserSummary[] extraUsers) => Job(new CleanupIdentity([_marta, _lucia, .. extraUsers]), batchSize);
+
+    private ReconcileAcl Job(CleanupIdentity identity, int batchSize = 500) =>
+        new(_acls, _assignments, identity, _storage, new CleanupUnitOfWork(), _cache, _audit, _events, _time) { BatchSize = batchSize };
 
     // Escenario: una fila NodeAcl huérfana (evento perdido) se borra y se audita authorization.acl.reconciled
     [Fact]
@@ -111,5 +113,42 @@ public class ReconcileAclTests
 
         Assert.Equal(new ReconcileAclResult(0, 0), second);
         Assert.Single(_audit.Records);
+    }
+
+    // Revision E3: una asignacion valida no se borra por una lectura obsoleta del rol (admin -> user -> admin entre la lectura y el borrado)
+    [Fact]
+    public async Task An_assignment_that_turned_valid_again_after_the_first_read_is_kept()
+    {
+        _storage.Spaces[_space] = StorageSpaceState.Active;
+        _assignments.Add(_marta.Id, AdminTargetType.Space, _space);
+        var identity = new CleanupIdentity(_marta, _lucia);
+        identity.Script[_marta.Id] = new Queue<IdentityUserSummary?>([_marta with { Role = GlobalRole.User }]);
+
+        var result = await Job(identity).RunAsync(CancellationToken.None);
+
+        Assert.Equal(new ReconcileAclResult(0, 0), result);
+        Assert.Single(_assignments.Rows);
+        Assert.Empty(_audit.Records);
+    }
+
+    // Revision E3: paginar por clave, no por desplazamiento; una baja concurrente no salta filas
+    [Fact]
+    public async Task A_concurrent_removal_between_pages_does_not_make_the_pass_skip_inert_rows()
+    {
+        var spaces = Enumerable.Range(1, 4).Select(n => new Guid(n, 0, 0, new byte[8])).ToArray();
+        _storage.Spaces[spaces[0]] = StorageSpaceState.Active;
+        _storage.Spaces[spaces[1]] = StorageSpaceState.Active;
+        foreach (var space in spaces) _assignments.Add(_marta.Id, AdminTargetType.Space, space);
+        var listed = 0;
+        _assignments.AfterListPage = () =>
+        {
+            if (++listed == 1)
+                _assignments.Rows.RemoveAll(r => r.TargetId == spaces[0]); // UnassignFromAdmin between page 1 and page 2
+        };
+
+        var result = await Job(batchSize: 2).RunAsync(CancellationToken.None);
+
+        Assert.Equal(new ReconcileAclResult(0, 2), result);
+        Assert.Equal([spaces[1]], _assignments.Rows.Select(r => r.TargetId));
     }
 }

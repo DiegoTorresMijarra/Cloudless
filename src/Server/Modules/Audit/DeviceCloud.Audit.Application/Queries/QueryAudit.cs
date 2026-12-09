@@ -41,9 +41,14 @@ public sealed class QueryAudit
 
     public async Task<AuditQueryResult> ExecuteAsync(CurrentPrincipal caller, AuditQueryRequest request, CancellationToken ct)
     {
+        if (!(caller.Type == PrincipalType.User && caller.SessionKind == SessionKind.Pwa))
+        {
+            await DenyAsync(caller, AuditQueryErrors.InteractiveSessionRequired, ct);
+            return AuditQueryResult.Fail(AuditQueryErrors.InteractiveSessionRequired);
+        }
         if (caller.Role is not (GlobalRole.Admin or GlobalRole.Superadmin))
         {
-            await DenyAsync(caller, ct);
+            await DenyAsync(caller, AuditQueryErrors.InsufficientRole, ct);
             return AuditQueryResult.Fail(AuditQueryErrors.InsufficientRole);
         }
 
@@ -76,7 +81,7 @@ public sealed class QueryAudit
         return AuditQueryResult.Ok(new AuditPage(page.Select(ToView).ToList(), next));
     }
 
-    private async Task DenyAsync(CurrentPrincipal caller, CancellationToken ct)
+    private async Task DenyAsync(CurrentPrincipal caller, string reason, CancellationToken ct)
     {
         var principal = caller.Type switch
         {
@@ -85,7 +90,7 @@ public sealed class QueryAudit
             _ => AuditPrincipal.User(caller.UserId),
         };
         await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), principal, AuthorizationAuditActions.AccessDenied, AuditOutcome.Denied, null, null,
-            new Dictionary<string, string> { ["operation"] = Operation, ["reason"] = AuditQueryErrors.InsufficientRole }, null), ct);
+            new Dictionary<string, string> { ["operation"] = Operation, ["reason"] = reason }, null), ct);
     }
 
     private async Task<IReadOnlyList<Guid>> ResolveCreatedUsersAsync(Guid creator, CancellationToken ct)

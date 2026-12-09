@@ -77,7 +77,7 @@ public static class AdminAssignmentEndpoints
 
     internal static int StatusOf(string code) => code switch
     {
-        AssignmentErrors.InsufficientRole or AssignmentErrors.SuperadminRequired => StatusCodes.Status403Forbidden,
+        AssignmentErrors.InsufficientRole or AssignmentErrors.SuperadminRequired or AssignmentErrors.InteractiveSessionRequired => StatusCodes.Status403Forbidden,
         AssignmentErrors.UserNotFound or AssignmentErrors.SpaceNotFound or AssignmentErrors.AssignmentNotFound => StatusCodes.Status404NotFound,
         AssignmentErrors.NotAnAdmin or AssignmentErrors.TargetNotAssignable or AssignmentErrors.SpaceDeleting
             or AssignmentErrors.SpaceReachableViaUser => StatusCodes.Status409Conflict,

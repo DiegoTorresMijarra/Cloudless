@@ -28,18 +28,19 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
         var result = new Dictionary<Guid, IReadOnlyList<Guid>>();
         if (nodeIds.Count == 0) return result;
         // One command: the closure rows of every Node folded into one array per Node (itself first), instead of one row per ancestor.
-        // SET LOCAL jit = off (same implicit transaction): the planner overestimates this query and JIT compilation alone cost ~70 ms of ~90 (issue 0094).
+        // set_config('jit','off',true) is SET LOCAL as a function: unlike the SET LOCAL command it does not warn outside a transaction block, and it
+        // lasts until the end of this batch's transaction (the implicit one, so it cannot leak to the pooled connection): the planner overestimates this query and JIT compilation alone cost ~70 ms of ~90 (issue 0094).
         var ids = nodeIds.Distinct().ToArray();
         await using var command = db.Database.GetDbConnection().CreateCommand();
         command.CommandText =
-            "SET LOCAL jit = off; SELECT i.id, (SELECT array_agg(c.\"AncestorId\" ORDER BY c.\"Depth\") FROM storage.node_closure c WHERE c.\"DescendantId\" = i.id) FROM unnest(@ids) AS i(id)";
+            "SELECT set_config('jit', 'off', true); SELECT i.id, (SELECT array_agg(c.\"AncestorId\" ORDER BY c.\"Depth\") FROM storage.node_closure c WHERE c.\"DescendantId\" = i.id) FROM unnest(@ids) AS i(id)";
         command.Parameters.Add(new Npgsql.NpgsqlParameter<Guid[]>("ids", ids));
         var opened = command.Connection!.State != System.Data.ConnectionState.Open;
         if (opened) await command.Connection.OpenAsync(ct);
         try
         {
             await using var reader = await command.ExecuteReaderAsync(ct);
-            if (reader.FieldCount == 0) await reader.NextResultAsync(ct); // the SET LOCAL result, if the driver did not skip it
+            await reader.NextResultAsync(ct); // the first result is the set_config row
             while (await reader.ReadAsync(ct))
                 if (!reader.IsDBNull(1)) result[reader.GetGuid(0)] = reader.GetFieldValue<Guid[]>(1);
         }

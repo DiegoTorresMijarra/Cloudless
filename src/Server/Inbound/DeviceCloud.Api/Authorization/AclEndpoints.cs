@@ -91,7 +91,8 @@ public static class AclEndpoints
         // Any principal may ask what it can do itself: a Token and a Device get their own filtered answer.
         routes.MapGet("/api/nodes/{id:guid}/permissions/mine",
             async (Guid id, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
-                Respond(await service.GetMyPermissionsAsync(accessor.Current!, id, ct), v => Results.Ok(new MyPermissionsResponse(v))));
+                Respond(await service.GetMyPermissionsAsync(accessor.Current!, id, ct), v => Results.Ok(new MyPermissionsResponse(v))))
+            .RequireCurrentPrincipal();
 
         return routes;
     }

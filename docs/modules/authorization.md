@@ -603,6 +603,7 @@ Intercalados revisados (los prueban los issues 0093 y 0097):
 | Dos actores modifican la ACL del mismo Nodo | Bloqueo de `NodeAcl` y, con `If-Match`, `412 acl_version_mismatch` al segundo |
 | Mover el Nodo mientras se concede o se revoca una ACE (`SetAce`, `RemoveAce`, `SetInheritance`) | Doble lectura de ancestros y propietario justo antes del commit (§7.1, paso 4): si cambiaron, se deshace y se repite con el camino nuevo (issue 0097) |
 | Mover el Nodo o el destino entre `AuthorizeAsync` y la transacción del llamante (p. ej. `MoveNode`) | Ventana aceptada de §5.5: la operación equivale a haberse ordenado antes del movimiento |
+| Un Nodo entra en la papelera o su Espacio pasa a `Deleting` entre la comprobación de estado (fuera de la transacción, §7.1 paso 2) y el commit de `SetAce`, `RemoveAce` o `SetInheritance` **(decisión local)** | Equivale al orden «conceder y luego mandar a la papelera». Si la purga confirma antes de la doble lectura, `404 node_not_found`; si después, queda una ACE huérfana que la reconciliación de §7.9 borra |
 
 ## 8. Eventos de dominio y auditoría
 

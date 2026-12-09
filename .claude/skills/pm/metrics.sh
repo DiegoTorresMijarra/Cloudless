@@ -42,3 +42,23 @@ fi
 awk -v ti="$total_in" -v to="$total_out" -v wi="$workers_in" -v wt="$workers_turns" -v pi="$pm_in" 'BEGIN {
   printf "\nTotal input %.1f M, output %.2f M. Workers %.1f M (%.0f%%, avg context %.0f k). PM %.1f M (%.0f%%).\n",
     ti/1e6, to/1e6, wi/1e6, (ti?100*wi/ti:0), (wt?wi/wt/1000:0), pi/1e6, (ti?100*pi/ti:0) }'
+
+# Optional epic metrics: ISSUES_DIR=issues/03-autorizacion EPIC_BRANCH=origin/epica-03-impl bash .claude/skills/pm/metrics.sh
+# Size points (S=1, M=2, L=3) from the issues' front matter, and the share of issues whose first commit was a test commit
+# (red first: subject starting with "test" or containing "(red)").
+if [ -n "${ISSUES_DIR:-}" ]; then
+  points=$(grep -h '^tamaño:' "$ISSUES_DIR"/*.md | awk '{p += ($2=="S")?1:($2=="M")?2:($2=="L")?3:0} END {print p+0}')
+  issues=$(ls "$ISSUES_DIR"/*.md | wc -l)
+  echo "Issues $issues, size points $points, input per point $(awk -v t="$total_in" -v p="$points" 'BEGIN {printf "%.1f", (p?t/p/1e6:0)}') M."
+  if [ -n "${EPIC_BRANCH:-}" ]; then
+    red=0; seen=0
+    for f in "$ISSUES_DIR"/*.md; do
+      id=$(basename "$f" | cut -c1-4)
+      first=$(git log --reverse --no-merges --format='%s' --grep="^Issue: *$id\b" "origin/master..$EPIC_BRANCH" 2>/dev/null | head -1)
+      [ -z "$first" ] && first=$(git log --reverse --no-merges --format='%s' --grep="^Issue: *$id\b" "$EPIC_BRANCH" 2>/dev/null | head -1)
+      [ -z "$first" ] && continue
+      seen=$((seen+1)); case "$first" in test*|*"(red)"*) red=$((red+1));; esac
+    done
+    echo "Red first: $red of $seen issues with commits ($(awk -v r="$red" -v s="$seen" 'BEGIN {printf "%.0f", (s?100*r/s:0)}')%)."
+  fi
+fi

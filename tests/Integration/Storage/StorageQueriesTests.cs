@@ -1,5 +1,6 @@
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -99,6 +100,34 @@ public sealed class StorageQueriesTests(StorageDatabaseFixture fixture) : IClass
             Assert.Equal(await WithQueries(db, q => q.GetAncestorIdsAsync(id, default)), many[id]);
         Assert.False(many.ContainsKey(unknown));
         Assert.Empty(empty);
+    }
+
+    // Review E3: SET LOCAL outside a transaction block warns on every call; the batch must neither warn nor leave jit off on the pooled connection
+    [Fact]
+    public async Task The_batched_ancestor_query_neither_warns_nor_leaves_jit_off_on_the_connection()
+    {
+        await using var db = await fixture.CreateAsync();
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var a = await tree.AddAsync(tree.Root, "Fotos");
+        await using var scope = db.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<DeviceCloud.Storage.Infrastructure.Persistence.StorageDbContext>();
+        var connection = (Npgsql.NpgsqlConnection)context.Database.GetDbConnection();
+        await connection.OpenAsync();
+        var notices = new List<string>();
+        connection.Notice += (_, e) => notices.Add(e.Notice.MessageText);
+        var before = await ScalarAsync(connection, "SHOW jit");
+
+        var many = await scope.ServiceProvider.GetRequiredService<IStorageQueries>().GetAncestorIdsManyAsync([a.Id.Value], default);
+
+        Assert.Equal([a.Id.Value, tree.Root.Id.Value], many[a.Id.Value]);
+        Assert.Empty(notices);
+        Assert.Equal(before, await ScalarAsync(connection, "SHOW jit"));
+    }
+
+    private static async Task<string?> ScalarAsync(Npgsql.NpgsqlConnection connection, string sql)
+    {
+        await using var command = new Npgsql.NpgsqlCommand(sql, connection);
+        return (string?)await command.ExecuteScalarAsync();
     }
 
     [Fact]

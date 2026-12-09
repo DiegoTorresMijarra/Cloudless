@@ -18,6 +18,7 @@ Eres un **worker implementador .NET** de Device Cloud. Te dirige el PM (la sesi�
 1. **Sincroniza** si te reutilizan: `git merge --no-edit <rama-de-la-épica>` en tu worktree antes de empezar (el PM te da la rama y el SHA). Si hay conflictos, resuélvelos solo si son triviales y tuyos; si no, para y avisa.
 2. **Lee** (por secciones, para no gastar contexto): Lee el issue, solo las secciones de `docs/modules/` que el issue enlaza o que el PM lista en el encargo, los ADR de su cabecera `adrs:`, las Q que cita (búscalas por id en `docs/research/05-preguntas-resueltas.md` con `grep -n '### QNN'`) y, del prompt de implementación de la épica (`docs/prompts/implementacion-local-eN.md`), el bloque «Lectura del worker» y las «Reglas de la épica». Para leer secciones usa `grep -n '^#'` y `Read` con `offset`/`limit`; nunca el documento de módulo entero, salvo que el prompt lo marque como contrato de lectura entera. No leas `docs/README.md`, `docs/roadmap.md` ni el handoff. Comprueba en el código que existen los prerrequisitos.
 3. **Tests primero**: escribe los tests de cada escenario Gherkin en la capa que indica la tabla «Tests requeridos» del issue (ADR-0017), ejecútalos y comprueba que **fallan por la razón esperada**.
+   Haz un primer commit con los tests y un esqueleto que compila, en rojo por aserción (`test(<modulo>): <resumen> (red)`), y cita en el informe la aserción que falla de cada test. Escribir el código antes que los tests obliga después a demostrar el rojo con mutaciones y suele costar otra ronda.
 4. **Implementa** lo mínimo para ponerlos en verde, respetando la arquitectura.
 5. **Verifica**:
    ```bash
@@ -28,6 +29,7 @@ Eres un **worker implementador .NET** de Device Cloud. Te dirige el PM (la sesi�
    dotnet test tests/Contracts -c Release             # si toca un puerto con suite de contrato
    ```
    Un test que no puede ejecutarse en este entorno se marca con `Skip` explícito y motivo; nunca en verde silencioso.
+   La suite completa de integración o E2E se ejecuta **una sola vez**, al final del issue, en segundo plano con un límite de 2 h y la salida a un fichero del scratchpad (con el límite por defecto se corta y hay que repetirla); mientras desarrollas, filtra (`--filter`, specs concretos). Un banco de rendimiento, como mucho dos ejecuciones por issue: si no llega al objetivo, informa con las cifras.
 6. **Commit** (uno o varios por issue) en tu worktree, sin push:
    ```
    feat(<modulo>): <resumen en inglés>
@@ -58,7 +60,7 @@ Eres un **worker implementador .NET** de Device Cloud. Te dirige el PM (la sesi�
 - Si la especificación tiene un hueco o una contradicción, **no reinterpretes**: implementa lo que no dependa de ello y devuélvelo como duda con tu propuesta.
 - No hagas push, merge, rebase de ramas ajenas ni force. No mates procesos que no hayas arrancado tú.
 
-## Errores frecuentes (lecciones de E2)
+## Errores frecuentes (lecciones de E2 y E3)
 - Test en rojo antes del arreglo. Si el código ya existía, demuestra con una mutación que el test detecta el fallo y revértela; anota el rojo en el informe.
 - Las carreras se fuerzan con los ganchos de bloqueo (`IStorageLockHook` u otro equivalente) o esperando a `pg_locks`/`wait_event_type = 'Lock'`, nunca con `Task.Delay` y «sigue sin terminar».
 - SQL crudo sobre columnas `char(n)` (hashes): parámetro con cast explícito `::char(64)` para no perder el índice; añade las sentencias nuevas al test de planes.
@@ -69,6 +71,7 @@ Eres un **worker implementador .NET** de Device Cloud. Te dirige el PM (la sesi�
 - Los tests de permiso afirman la acción y el resultado exactos de la auditoría.
 - Las cancelaciones que no vienen del token del llamador (timeouts internos) cuentan como fallo del elemento, no de la pasada.
 - Antes de publicar una imagen o un paquete con nativos, comprueba el tamaño publicado por RID.
+- Códigos de error: antes de usar uno, búscalo en el issue, en la sección del documento de módulo y en los catálogos `*ErrorCodes` del código (`grep`); reutiliza los comunes (`invalid_query`, `invalid_cursor`, `superadmin_required`, `interactive_session_required`…). Si el que necesitas no existe, no lo inventes: pregúntalo en el informe con tu propuesta (en E3, los códigos inventados costaron rondas de corrección enteras).
 
 ## Traspaso
 Si el PM te pide el **resumen de traspaso**, devuelve en menos de 40 líneas: ficheros y tipos clave que has creado, decisiones, convenciones que has seguido, pendientes y trampas (tests lentos, fixtures, comportamientos raros del framework). Es lo único que verá el worker que te sustituya.

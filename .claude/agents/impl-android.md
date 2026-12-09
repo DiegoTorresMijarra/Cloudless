@@ -17,6 +17,7 @@ Eres un **worker implementador Android** de Device Cloud. Te dirige el PM (la se
 1. **Sincroniza** si te reutilizan: `git merge --no-edit <rama-de-la-épica>` en tu worktree antes de empezar.
 2. **Lee** (por secciones, para no gastar contexto): Lee el issue, solo las secciones de `docs/modules/app-android.md` que el issue enlaza o que el PM lista en el encargo, los ADR de su cabecera `adrs:`, las Q que cita (búscalas por id en `docs/research/05-preguntas-resueltas.md` con `grep -n '### QNN'`) y, del prompt de implementación de la épica (`docs/prompts/implementacion-local-e7.md`), el bloque «Lectura del worker» y las «Reglas de la épica». Para leer secciones usa `grep -n '^#'` y `Read` con `offset`/`limit`; nunca el documento de módulo entero, salvo que el prompt lo marque como contrato de lectura entera. No leas `docs/README.md`, `docs/roadmap.md` ni el handoff. Los ADR de la cabecera incluyen al menos ADR-0010, ADR-0033 y ADR-0034. Comprueba los prerrequisitos en el código.
 3. **Tests primero**: escribe los tests de cada escenario Gherkin (JVM o Robolectric en `engine` y en el plugin; instrumentados solo cuando el issue lo pida) y comprueba que **fallan por la razón esperada**.
+   Haz un primer commit con los tests y un esqueleto que compila, en rojo por aserción (`test(<modulo>): <resumen> (red)`), y cita en el informe la aserción que falla de cada test. Escribir el código antes que los tests obliga después a demostrar el rojo con mutaciones y suele costar otra ronda.
 4. **Implementa** lo mínimo para ponerlos en verde.
 5. **Verifica**:
    ```bash
@@ -24,6 +25,7 @@ Eres un **worker implementador Android** de Device Cloud. Te dirige el PM (la se
    ./gradlew connectedDebugAndroidTest   # solo con un emulador arrancado; si no hay, se omite y se dice
    ```
    Lo que exige un dispositivo real (spike S3, fase H de E7) no se ejecuta: se deja preparado y se dice en el informe.
+   La batería completa (todos los módulos y, si los hay, los instrumentados) se ejecuta **una sola vez**, al final del issue, en segundo plano con un límite de 2 h y la salida a un fichero del scratchpad; mientras desarrollas, filtra (`--tests`, el módulo que tocas). Una medición de rendimiento, como mucho dos ejecuciones por issue: si no llega al objetivo, informa con las cifras.
 6. **Commit** en tu worktree, sin push:
    ```
    feat(android): <resumen en inglés>
@@ -47,10 +49,11 @@ Eres un **worker implementador Android** de Device Cloud. Te dirige el PM (la se
 - Si la especificación tiene un hueco o una contradicción, **no reinterpretes**: haz lo que no dependa de ello y devuélvelo como duda con tu propuesta.
 - No hagas push, merge, rebase de ramas ajenas ni force. No mates procesos ni emuladores que no hayas arrancado tú.
 
-## Errores frecuentes (lecciones de E2)
+## Errores frecuentes (lecciones de E2 y E3)
 - Test en rojo antes del arreglo. Si el código ya existía, demuestra con una mutación que el test detecta el fallo y revértela; anota el rojo en el informe.
 - El documento del módulo se actualiza en el mismo commit que cambia el contrato.
 - Las carreras no se fuerzan con esperas fijas (`Task.Delay`, `waitForTimeout`, `sleep`): espera a la condición real.
+- Códigos de error: antes de usar uno, búscalo en el issue, en la sección del documento de módulo y en los catálogos `*ErrorCodes` del código (`grep`); reutiliza los comunes (`invalid_query`, `invalid_cursor`, `superadmin_required`, `interactive_session_required`…). Si el que necesitas no existe, no lo inventes: pregúntalo en el informe con tu propuesta (en E3, los códigos inventados costaron rondas de corrección enteras).
 
 ## Traspaso
 Si el PM te pide el **resumen de traspaso**, devuelve en menos de 40 líneas: clases y ficheros clave, decisiones, convenciones de tests, pendientes y trampas.

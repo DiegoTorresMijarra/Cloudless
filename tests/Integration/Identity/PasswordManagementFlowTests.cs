@@ -223,8 +223,9 @@ public sealed class PasswordManagementFlowTests(IdentityDatabaseFixture fixture)
     public async Task An_admin_resets_lucia_who_accepts_the_link_and_her_old_password_and_sessions_stop_working()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "ana", GlobalRole.Admin);
+        var anaId = await SeedUserAsync(host, "ana", GlobalRole.Admin);
         var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        await IdentityHttp.AssignAsync(host, anaId, lucia);
         var adminBearer = await LoginAsync(host, "ana");
         var luciaSession = await LoginSessionAsync(host, "lucia");
         for (var i = 0; i < 5; i++) await LoginStatusAsync(host, "lucia", "no es esa contraseña"); // locked
@@ -326,8 +327,9 @@ public sealed class PasswordManagementFlowTests(IdentityDatabaseFixture fixture)
     public async Task An_admin_unlocks_lucia_who_can_log_in_at_once_with_the_counter_back_to_zero()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "ana", GlobalRole.Admin);
+        var anaId = await SeedUserAsync(host, "ana", GlobalRole.Admin);
         var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        await IdentityHttp.AssignAsync(host, anaId, lucia);
         var adminBearer = await LoginAsync(host, "ana");
         for (var i = 0; i < 5; i++) await LoginStatusAsync(host, "lucia", "no es esa contraseña");
         Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(host, "lucia", Password)); // locked: even the right password fails

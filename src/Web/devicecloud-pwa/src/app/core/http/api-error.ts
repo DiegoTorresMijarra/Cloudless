@@ -10,6 +10,10 @@ export interface ApiError {
   readonly reasons: readonly string[];
   /** Seconds from the `Retry-After` header of a 429, or null. */
   readonly retryAfterSeconds: number | null;
+  /** `aceCount` of `confirmation_required`: the ACEs a group delete would remove. Present only when sent. */
+  readonly aceCount?: number;
+  /** `viaUserId` of `space_reachable_via_user`: the owner whose assignment keeps the Espacio reachable. */
+  readonly viaUserId?: string;
 }
 
 export function toApiError(error: unknown): ApiError {
@@ -20,7 +24,16 @@ export function toApiError(error: unknown): ApiError {
   const code = typeof body?.['code'] === 'string' ? body['code'] : null;
   const rawReasons = body?.['reasons'];
   const reasons = Array.isArray(rawReasons) ? rawReasons.filter((r): r is string => typeof r === 'string') : [];
-  return { status: error.status, code, reasons, retryAfterSeconds: retryAfter(error.headers.get('Retry-After')) };
+  const aceCount = body?.['aceCount'];
+  const viaUserId = body?.['viaUserId'];
+  return {
+    status: error.status,
+    code,
+    reasons,
+    retryAfterSeconds: retryAfter(error.headers.get('Retry-After')),
+    ...(typeof aceCount === 'number' ? { aceCount } : {}),
+    ...(typeof viaUserId === 'string' ? { viaUserId } : {}),
+  };
 }
 
 function parseBody(body: unknown): Record<string, unknown> | null {

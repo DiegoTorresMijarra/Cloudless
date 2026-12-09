@@ -154,6 +154,7 @@ public sealed class ThumbnailIntegrationTests(StorageDatabaseFixture fixture) : 
         {
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton<IAuthorizationService>(gate);
+            services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(sink);
             services.AddSingleton<IStorageEventPublisher>(sink);
             services.AddSingleton<IBlobStore>(store);

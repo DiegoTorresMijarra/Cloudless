@@ -224,9 +224,10 @@ public sealed class DeviceManagementFlowTests(IdentityDatabaseFixture fixture) :
     {
         var (host, _) = await StartAsync();
         await using var _h = host;
-        await SeedUserAsync(host, "diego", GlobalRole.User);
-        await SeedUserAsync(host, "admina", GlobalRole.Admin);
+        var diegoId = await SeedUserAsync(host, "diego", GlobalRole.User);
+        var adminaId = await SeedUserAsync(host, "admina", GlobalRole.Admin);
         await SeedUserAsync(host, "adminb", GlobalRole.Admin);
+        await IdentityHttp.AssignAsync(host, adminaId, diegoId); // issue 0080: an admin manages only the users assigned to it
         var ofUser = (await LinkNewDeviceAsync(host, "diego")).GetProperty("device_id").GetGuid();
         var ofAdmin = (await LinkNewDeviceAsync(host, "adminb")).GetProperty("device_id").GetGuid();
         var bearer = await LoginAsync(host, "admina");

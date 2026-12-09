@@ -65,7 +65,7 @@ public sealed class TokenManagementFlowTests(IdentityDatabaseFixture fixture) : 
     public async Task Diego_lists_his_usable_token_without_secret_or_hash_and_with_includeRevoked_both()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "diego", GlobalRole.User);
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var bearer = await LoginAsync(host, "diego");
         var live = await IssueAsync(host, bearer);
         var dead = await IssueAsync(host, bearer, "ai");
@@ -96,7 +96,7 @@ public sealed class TokenManagementFlowTests(IdentityDatabaseFixture fixture) : 
     public async Task Diego_revokes_his_token_and_the_next_request_with_it_is_401_and_the_revocation_is_audited_without_secret()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "diego", GlobalRole.User);
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var bearer = await LoginAsync(host, "diego");
         var token = await IssueAsync(host, bearer);
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(host, HttpMethod.Get, "/api/me", null, token.Secret)).StatusCode);
@@ -116,8 +116,9 @@ public sealed class TokenManagementFlowTests(IdentityDatabaseFixture fixture) : 
     public async Task An_admin_lists_the_tokens_of_lucia_and_revokes_one()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "ana", GlobalRole.Admin);
-        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User);
+        var anaId = await SeedUserAsync(host, "ana", GlobalRole.Admin);
+        var lucia = await SeedUserAsync(host, "lucia", GlobalRole.User, Node);
+        await IdentityHttp.AssignAsync(host, anaId, lucia);
         var luciaToken = await IssueAsync(host, await LoginAsync(host, "lucia"));
         var admin = await LoginAsync(host, "ana");
 
@@ -134,7 +135,7 @@ public sealed class TokenManagementFlowTests(IdentityDatabaseFixture fixture) : 
     public async Task Lucia_listing_the_tokens_of_diego_is_403_user_not_manageable_and_audited()
     {
         await using var host = await StartAsync();
-        var diego = await SeedUserAsync(host, "diego", GlobalRole.User);
+        var diego = await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         await SeedUserAsync(host, "lucia", GlobalRole.User);
         await IssueAsync(host, await LoginAsync(host, "diego"));
 
@@ -150,7 +151,7 @@ public sealed class TokenManagementFlowTests(IdentityDatabaseFixture fixture) : 
     public async Task Lucia_revoking_the_token_of_diego_is_404_token_not_found_and_the_token_keeps_working()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "diego", GlobalRole.User);
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         await SeedUserAsync(host, "lucia", GlobalRole.User);
         var token = await IssueAsync(host, await LoginAsync(host, "diego"));
 
@@ -167,7 +168,7 @@ public sealed class TokenManagementFlowTests(IdentityDatabaseFixture fixture) : 
     public async Task Revoking_twice_is_409_token_already_revoked()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "diego", GlobalRole.User);
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var bearer = await LoginAsync(host, "diego");
         var token = await IssueAsync(host, bearer);
         Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(host, bearer, token.Id)).StatusCode);
@@ -182,7 +183,7 @@ public sealed class TokenManagementFlowTests(IdentityDatabaseFixture fixture) : 
     public async Task A_Token_cannot_list_or_revoke_Tokens_because_it_is_not_an_interactive_session()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "diego", GlobalRole.User);
+        await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var token = await IssueAsync(host, await LoginAsync(host, "diego"));
 
         var list = await ListAsync(host, token.Secret);
@@ -207,7 +208,7 @@ public sealed class TokenManagementFlowTests(IdentityDatabaseFixture fixture) : 
     public async Task RevokeAllByOwner_cuts_every_usable_token_of_the_owner_at_once()
     {
         await using var host = await StartAsync();
-        var diego = await SeedUserAsync(host, "diego", GlobalRole.User);
+        var diego = await SeedUserAsync(host, "diego", GlobalRole.User, Node);
         var admin = await SeedUserAsync(host, "ana", GlobalRole.Admin);
         var bearer = await LoginAsync(host, "diego");
         var first = await IssueAsync(host, bearer);

@@ -323,7 +323,11 @@ public sealed class UserInvitationFlowTests(IdentityDatabaseFixture fixture) : I
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal("insufficient_role", (await JsonAsync(response)).GetProperty("code").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, reissue.StatusCode);
-        Assert.Equal(2, (await AuditAsync(host)).Count(a => a.Action == "identity.access.denied"));
+        // The two denials of the same principal are one aggregated entry (issue 0089).
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var denials = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking()
+            .Where(e => e.Action == "identity.access.denied").ToListAsync();
+        Assert.Equal(2, denials.Sum(e => e.RepeatCount));
     }
 
     [Fact]

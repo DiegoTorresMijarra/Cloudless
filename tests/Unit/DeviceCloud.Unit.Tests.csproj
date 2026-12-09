@@ -16,6 +16,8 @@
     <ProjectReference Include="../../src/Server/Modules/Audit/DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Audit/DeviceCloud.Audit.Domain/DeviceCloud.Audit.Domain.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Audit/DeviceCloud.Audit.Application/DeviceCloud.Audit.Application.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Authorization/DeviceCloud.Authorization.Domain/DeviceCloud.Authorization.Domain.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Authorization/DeviceCloud.Authorization.Contracts/DeviceCloud.Authorization.Contracts.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Identity/DeviceCloud.Identity.Domain/DeviceCloud.Identity.Domain.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Identity/DeviceCloud.Identity.Application/DeviceCloud.Identity.Application.csproj" />
@@ -23,5 +25,6 @@
     <ProjectReference Include="../../src/Server/Modules/Storage/DeviceCloud.Storage.Domain/DeviceCloud.Storage.Domain.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Storage/DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Storage/DeviceCloud.Storage.Infrastructure/DeviceCloud.Storage.Infrastructure.csproj" />
+    <ProjectReference Include="../Contracts/DeviceCloud.Contract.Tests.csproj" />
   </ItemGroup>
 </Project>

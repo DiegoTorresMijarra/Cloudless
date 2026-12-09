@@ -108,6 +108,7 @@ public sealed class UserDeactivationTests
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
     private readonly Steps _steps = new();
     private readonly FakeUsers _users = new();
+    private readonly FakeAdministrationScope _scope = new();
     private readonly FakeStore _store;
     private readonly FakeProvider _provider;
     private readonly FakeEvents _events;
@@ -141,10 +142,10 @@ public sealed class UserDeactivationTests
     }
 
     private Task<UserCommandResult> Deactivate(User actor, Guid target) =>
-        new DeactivateUser(_users, _store, _provider, _events, _audit, _clock).ExecuteAsync(actor.Id.Value, target, Source, CancellationToken.None);
+        new DeactivateUser(_users, _store, _provider, _events, _audit, _clock, _scope).ExecuteAsync(actor.Id.Value, target, Source, CancellationToken.None);
 
     private Task<UserCommandResult> Reactivate(User actor, Guid target) =>
-        new ReactivateUser(_users, _events, _audit, _clock).ExecuteAsync(actor.Id.Value, target, Source, CancellationToken.None);
+        new ReactivateUser(_users, _events, _audit, _clock, _scope).ExecuteAsync(actor.Id.Value, target, Source, CancellationToken.None);
 
     private AuditRecord Denied() => Assert.Single(_audit.Records, r => r.Action == IdentityAuditActions.AccessDenied);
 
@@ -154,6 +155,30 @@ public sealed class UserDeactivationTests
         Assert.Empty(_provider.Revocations);
         Assert.Empty(_events.Published);
         Assert.DoesNotContain(_audit.Records, r => r.Action == IdentityAuditActions.UserDeactivated);
+    }
+
+    // Issue 0080: desactivar/reactivar solo asignados
+    [Fact]
+    public async Task An_admin_deactivating_or_reactivating_a_non_assigned_user_is_403_user_not_manageable_and_audited()
+    {
+        _scope.Restrict();
+
+        var deactivate = await Deactivate(_admin, _lucia.Id.Value);
+        var reactivate = await Reactivate(_admin, _lucia.Id.Value);
+
+        Assert.Equal(IdentityErrorCodes.UserNotManageable, deactivate.ErrorCode);
+        Assert.Equal(IdentityErrorCodes.UserNotManageable, reactivate.ErrorCode);
+        AssertNothingChanged();
+        Assert.Equal(2, _audit.Records.Count(r => r.Action == IdentityAuditActions.AccessDenied));
+        Assert.Equal(UserStatus.Active, _lucia.Status);
+    }
+
+    [Fact]
+    public async Task An_admin_deactivating_an_assigned_user_succeeds()
+    {
+        _scope.Restrict(_lucia.Id.Value);
+
+        Assert.True((await Deactivate(_admin, _lucia.Id.Value)).Succeeded);
     }
 
     // Escenario: desactivar un usuario

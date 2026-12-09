@@ -1,4 +1,5 @@
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application;
 using DeviceCloud.Storage.Application.Quota;
 using DeviceCloud.Storage.Application.Ports;
@@ -23,6 +24,12 @@ internal sealed class FakeStorageQueries : IStorageQueries
     public Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct) => throw new NotSupportedException();
     public Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<Guid>> ListSpaceIdsOwnedByAsync(IReadOnlyCollection<Guid> ownerUserIds, CancellationToken ct) => throw new NotSupportedException();
+    public Task<StorageSpaceSummary?> GetSpaceSummaryAsync(Guid spaceId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyDictionary<Guid, NodeLocation>> GetNodeLocationsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => throw new NotSupportedException();
+
 }
 
 /// <summary>Issue 0056, application layer (ADR-0017): <c>GetMyStorage</c>, <c>GetUserStorage</c>, <c>SetUserQuota</c> and <c>RecomputeUsage</c> with fakes.</summary>
@@ -37,8 +44,9 @@ public class StorageQuotasTests
     private readonly FakeIdentityQueries _identity = new();
     private readonly FakeAuditLog _audit = new();
     private readonly FakeTimeProvider _time = new(Now);
+    private readonly FakeAdministrationScope Scope = new();
 
-    private StorageQuotas Sut(IStorageUnitOfWork? uow = null) => new(_queries, _quotas, _counters, _spaces, uow ?? new FakeUnitOfWork(), _identity, _audit, _time);
+    private StorageQuotas Sut(IStorageUnitOfWork? uow = null) => new(_queries, _quotas, _counters, _spaces, uow ?? new FakeUnitOfWork(), _identity, new StorageAdministrationGate(Scope), _audit, _time);
 
     private static CurrentPrincipal Pwa(IdentityUserSummary user) =>
         new(PrincipalType.User, user.Id, user.Id, user.Role, null, Guid.NewGuid(), SessionKind.Pwa);
@@ -118,6 +126,7 @@ public class StorageQuotasTests
     {
         var ana = _identity.Add("ana", GlobalRole.Admin);
         var otto = _identity.Add("otto", GlobalRole.Admin);
+        Scope.Restrict(); // ana has no assigned users
 
         var e = await Assert.ThrowsAsync<SpaceException>(() => Sut().SetUserQuotaAsync(Pwa(ana), otto.Id, 5, "10.0.0.1", default));
         var g = await Assert.ThrowsAsync<SpaceException>(() => Sut().GetUserStorageAsync(Pwa(ana), otto.Id, null, default));
@@ -130,12 +139,14 @@ public class StorageQuotasTests
     }
 
     [Fact]
-    public async Task An_admin_manages_users_with_role_user_and_themselves_and_a_plain_user_manages_nobody()
+    public async Task An_admin_manages_the_assigned_users_only_and_a_plain_user_manages_nobody()
     {
         var ana = _identity.Add("ana", GlobalRole.Admin);
         var lucia = _identity.Add("lucia");
+        Scope.Restrict(lucia.Id);
         await Sut().SetUserQuotaAsync(Pwa(ana), lucia.Id, 5, null, default);
-        await Sut().SetUserQuotaAsync(Pwa(ana), ana.Id, 5, null, default);
+        // E3 (issue 0081): the admin is no longer a manageable user of their own; only the assigned ones are.
+        Assert.Equal("user_not_manageable", (await Assert.ThrowsAsync<SpaceException>(() => Sut().SetUserQuotaAsync(Pwa(ana), ana.Id, 5, null, default))).Code);
 
         var e = await Assert.ThrowsAsync<SpaceException>(() => Sut().SetUserQuotaAsync(Pwa(lucia), lucia.Id, 99, null, default));
 

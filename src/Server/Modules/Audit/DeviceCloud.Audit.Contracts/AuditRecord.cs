@@ -27,7 +27,14 @@ public sealed record AuditRecord(
     Guid? NodeId,
     Guid? TargetId,
     IReadOnlyDictionary<string, string> Details,
-    string? SourceAddress);
+    string? SourceAddress)
+{
+    /// <summary>
+    /// Space the entry belongs to (additive, issue 0089). Optional: when it is missing and <see cref="NodeId"/> is set, Audit resolves it
+    /// with <c>IStorageQueries.GetNodeLocationAsync</c> at write time.
+    /// </summary>
+    public Guid? SpaceId { get; init; }
+}
 
 /// <summary>A programming error: the caller built an <see cref="AuditRecord"/> that must never reach storage.</summary>
 public sealed class InvalidAuditRecordException(string message) : InvalidOperationException(message);

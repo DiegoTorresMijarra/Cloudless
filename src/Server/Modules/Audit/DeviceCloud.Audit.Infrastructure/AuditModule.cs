@@ -1,10 +1,12 @@
 using DeviceCloud.Audit.Application;
 using DeviceCloud.Audit.Application.Ports;
+using DeviceCloud.Audit.Application.Queries;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Audit.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace DeviceCloud.Audit.Infrastructure;
@@ -33,8 +35,29 @@ public static class AuditModule
         services.AddDbContextFactory<AuditDbContext>(o => o.UseNpgsql(options.ConnectionString,
             npgsql => npgsql.MigrationsHistoryTable(AuditDbContext.MigrationsHistoryTable, AuditDbContext.Schema)));
         services.AddSingleton<IAuditEntryStore, EfAuditEntryStore>();
+        services.AddAuditSettings();
+        services.AddSingleton<IAuditSpaceResolver, ScopedSpaceResolver>();
         services.AddSingleton<IAuditLog>(sp => new ResilientAuditLog(
-            new AuditLog(sp.GetRequiredService<IAuditEntryStore>()), sp.GetRequiredService<ILogger<ResilientAuditLog>>()));
+            new AuditLog(sp.GetRequiredService<IAuditEntryStore>(),
+                sp.GetRequiredService<IOptions<AuditAggregationOptions>>().Value.ToSettings(),
+                sp.GetRequiredService<IAuditSpaceResolver>()),
+            sp.GetRequiredService<ILogger<ResilientAuditLog>>()));
+        services.AddSingleton<IAuditQueries, EfAuditQueries>();
+        services.AddScoped(sp => new QueryAudit(
+            sp.GetRequiredService<IAuditQueries>(),
+            sp.GetRequiredService<DeviceCloud.Authorization.Contracts.IAdministrationScope>(),
+            sp.GetRequiredService<DeviceCloud.Identity.Contracts.IIdentityQueries>(),
+            sp.GetRequiredService<IAuditLog>(),
+            sp.GetRequiredService<IOptions<AuditAggregationOptions>>().Value.ToQuerySettings(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        services.AddSingleton<IAuditMaintenance, EfAuditMaintenance>();
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<AuditAggregationOptions>>().Value.ToRetentionSettings());
+        services.AddSingleton<PurgeExpiredAuditSchedule>();
+        services.AddScoped(sp => new PurgeExpiredAudit(
+            sp.GetRequiredService<IAuditMaintenance>(),
+            sp.GetRequiredService<IAuditLog>(),
+            sp.GetRequiredService<AuditRetentionSettings>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddSingleton<AuditMigrator>();
         return services;
     }

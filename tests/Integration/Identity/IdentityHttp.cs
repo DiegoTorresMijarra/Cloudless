@@ -52,7 +52,7 @@ internal static class IdentityHttp
         (await LoginSessionAsync(host, userName, password)).AccessToken;
 
     /// <summary>Creates an Active user with <see cref="Password"/> directly through the repositories.</summary>
-    public static async Task<UserId> SeedUserAsync(OidcTestHost host, string userName, GlobalRole role)
+    public static async Task<UserId> SeedUserAsync(OidcTestHost host, string userName, GlobalRole role, Guid? ownedNode = null)
     {
         await using var scope = host.Factory.Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
@@ -61,7 +61,31 @@ internal static class IdentityHttp
         var user = User.Create(UserId.New(), UserName.Create(userName), "Persona " + userName, role, null, now);
         user.Activate(now);
         await users.AddAsync(user, UserCredential.CreatePassword(UserCredentialId.New(), user.Id, hasher.Hash(Password), now), CancellationToken.None);
+        if (ownedNode is { } node) await SeedOwnedNodeAsync(host, user.Id, userName, node);
         return user.Id;
+    }
+
+    /// <summary>
+    /// Issue 0088: a Token is issued only over a Node that exists, is active and on which the issuer holds <c>token.issue</c>. This puts a
+    /// real Shared Space owned by <paramref name="owner"/> whose root is <paramref name="nodeId"/> (the owner holds every action).
+    /// </summary>
+    public static async Task SeedOwnedNodeAsync(OidcTestHost host, UserId owner, string spaceName, Guid nodeId)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var (space, root) = DeviceCloud.Storage.Domain.Space.Create(DeviceCloud.Storage.Domain.SpaceId.New(), new DeviceCloud.Storage.Domain.NodeId(nodeId),
+            DeviceCloud.Storage.Domain.NodeName.Create("Espacio " + spaceName), DeviceCloud.Storage.Domain.SpaceKind.Shared,
+            new DeviceCloud.Storage.Domain.UserId(owner.Value), null, null, 30, DateTimeOffset.UtcNow);
+        await scope.ServiceProvider.GetRequiredService<DeviceCloud.Storage.Application.Ports.ISpaceRepository>().AddAsync(space, root, CancellationToken.None);
+    }
+
+    /// <summary>Issue 0080: an admin manages only the users assigned to it; this assigns <paramref name="user"/> to <paramref name="admin"/> directly in the database.</summary>
+    public static async Task AssignAsync(OidcTestHost host, UserId admin, UserId user)
+    {
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var assignment = DeviceCloud.Authorization.Domain.AdminAssignment.Create(admin.Value, DeviceCloud.Authorization.Domain.AccessRole.Admin,
+            DeviceCloud.Authorization.Domain.AdminTargetType.User, user.Value, DeviceCloud.Authorization.Domain.AccessRole.User,
+            DeviceCloud.Authorization.Domain.AdminAssignmentOrigin.Manual);
+        Assert.True(await scope.ServiceProvider.GetRequiredService<DeviceCloud.Authorization.Application.Ports.IAdminAssignmentRepository>().AddAsync(assignment, CancellationToken.None));
     }
 
     public static async Task<HttpResponseMessage> SendAsync(OidcTestHost host, HttpMethod method, string path, object? body, string? bearer)

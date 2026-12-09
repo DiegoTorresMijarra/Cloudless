@@ -99,7 +99,7 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
     private static readonly DateTimeOffset T10 = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset T09 = T10.AddHours(-1);
 
-    /// <summary>Answers nothing about users: the provisional policy only asks for the owner of a Space and for an Admin's reach.</summary>
+    /// <summary>Answers nothing about users: the policy only asks for the owner of a Space and for an Admin's reach.</summary>
     private sealed class NoIdentity : IIdentityQueries
     {
         public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) => Task.FromResult<IdentityUserSummary?>(null);
@@ -108,6 +108,11 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
         public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private sealed class FixedAuthorizationSettings : DeviceCloud.Authorization.Application.Ports.IAuthorizationSettings
+    {
+        public DeviceCloud.Authorization.Application.Settings.AuthorizationSettingsSnapshot Current { get; } = new();
     }
 
     private async Task<Rig> NewRigAsync(bool realAuthorization = false)
@@ -122,7 +127,11 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
             if (realAuthorization)
             {
                 services.AddSingleton<IIdentityQueries>(new NoIdentity());
-                services.AddScoped<IAuthorizationService, ProvisionalAuthorizationService>();
+                // The scenario only needs the filters (Device reach) and the owner, which the service decides before reading any ACL fact.
+                services.AddScoped<IAuthorizationService>(sp => new DeviceCloud.Authorization.Application.AuthorizationService(
+                    sp.GetRequiredService<IStorageQueries>(), sp.GetRequiredService<IIdentityQueries>(), null!, null!, null!, null!,
+                    new FixedAuthorizationSettings(), new DeviceCloud.Authorization.Application.AuthorizationRequestCache(),
+                    sp.GetRequiredService<IAuditLog>(), TimeProvider.System, []));
             }
             else
                 services.AddSingleton<IAuthorizationService>(new Authorization(denied));
@@ -473,7 +482,7 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
         Assert.Equal(0, await BlobCountAsync(rig, Sha(bytes), "Present"));
     }
 
-    // Escenario: permiso denegado (con el autorizador provisional real y un DeviceRoot)
+    // Escenario: permiso denegado (con el autorizador real y un DeviceRoot)
     [Fact]
     public async Task A_linked_Device_is_Denied_outside_its_DeviceRoot_with_access_denied_audited_and_allowed_inside()
     {

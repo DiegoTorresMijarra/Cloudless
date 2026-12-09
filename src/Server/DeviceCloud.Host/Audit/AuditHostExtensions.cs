@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Infrastructure;
+using DeviceCloud.Jobs.Maintenance;
 
 namespace DeviceCloud.Host.Audit;
 
@@ -14,6 +15,10 @@ public static class AuditHostExtensions
     /// </summary>
     public static WebApplicationBuilder AddAuditModule(this WebApplicationBuilder builder)
     {
+        // Settings first: an invalid window stops the Host even without a database (issue 0089).
+        builder.Services.AddAuditSettings();
+        builder.Services.Configure<AuditAggregationOptions>(builder.Configuration.GetSection(AuditAggregationOptions.SectionName));
+
         var connectionString = builder.Configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
             return builder;
@@ -24,6 +29,7 @@ public static class AuditHostExtensions
             o.ConnectionString = connectionString;
             o.ApplyMigrationsOnStartup = applyMigrations;
         });
+        builder.Services.AddHostedService<PurgeExpiredAuditJobService>();
         if (applyMigrations)
             builder.Services.AddHostedService<AuditMigrationHostedService>();
         return builder;

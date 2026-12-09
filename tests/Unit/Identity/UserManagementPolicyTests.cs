@@ -17,6 +17,44 @@ public class UserManagementPolicyTests
             new UserManagementTarget(self ? ActorId : OtherId, target, status),
             op, superadmins, newRole);
 
+    // Issue 0080: tabla de verdad actor x objetivo x operación x asignado
+    public static TheoryData<GlobalRole, GlobalRole, UserOperation, bool, bool> AssignmentTruthTable()
+    {
+        var data = new TheoryData<GlobalRole, GlobalRole, UserOperation, bool, bool>();
+        foreach (var op in Enum.GetValues<UserOperation>().Where(o => o != UserOperation.ChangeRole))
+            foreach (var assigned in new[] { true, false })
+            {
+                // Admin over a user: only if assigned. Over an admin or a superadmin: never (assignment is inert).
+                data.Add(GlobalRole.Admin, GlobalRole.User, op, assigned, assigned);
+                data.Add(GlobalRole.Admin, GlobalRole.Admin, op, assigned, false);
+                data.Add(GlobalRole.Admin, GlobalRole.Superadmin, op, assigned, false);
+                // Superadmin never depends on the assignment.
+                data.Add(GlobalRole.Superadmin, GlobalRole.User, op, assigned, true);
+            }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(AssignmentTruthTable))]
+    public void An_admin_manages_a_user_only_if_assigned_and_a_superadmin_always(
+        GlobalRole actor, GlobalRole target, UserOperation op, bool assigned, bool allowed)
+    {
+        var decision = UserManagementPolicy.Evaluate(
+            new UserManagementActor(ActorId, actor), new UserManagementTarget(OtherId, target, UserStatus.Active), op, 3, null, assigned);
+
+        Assert.Equal(allowed, decision.DeniedCode is null);
+        if (!allowed) Assert.Equal(NotManageable, decision.DeniedCode);
+    }
+
+    [Fact]
+    public void Viewing_oneself_is_allowed_even_if_the_admin_has_no_assignment_over_the_self()
+    {
+        var decision = UserManagementPolicy.Evaluate(
+            new UserManagementActor(ActorId, GlobalRole.Admin), new UserManagementTarget(ActorId, GlobalRole.Admin, UserStatus.Active), UserOperation.View, 3, null, false);
+
+        Assert.Null(decision.DeniedCode);
+    }
+
     // Escenario: permiso denegado en la política de gestión
     [Fact]
     public void Admin_cannot_deactivate_another_admin()

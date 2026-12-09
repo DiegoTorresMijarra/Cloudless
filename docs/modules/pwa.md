@@ -229,6 +229,13 @@ Decisión del usuario: imagen (miniaturas de E2 y galería), vídeo y audio con 
   - Los enlaces de invitación y de restablecimiento van de la respuesta a un diálogo del CDK (`shared/ui/app-dialogs.ts`, compartido con los Tokens) y no se guardan en el estado.
     - El diálogo tiene un campo de solo lectura, el botón «Copiar el enlace» con aviso en `role="status"`, el aviso «No se volverá a mostrar» y la caducidad.
     - No se cierra pulsando fuera ni con `Escape`, para no perder el enlace por accidente **(decisión local)**.
+- **Grupos y asignaciones de admin** (0095, implementado; `src/app/features/admin/groups`, `src/app/features/admin/assignments`, clientes `shared/api/group-api.ts` y `shared/api/assignment-api.ts`). Implementado en el issue 0095:
+  - `/admin/groups`: lista y alta de grupos; `/admin/groups/:id`: renombrar, miembros (selector con los usuarios que el actor puede añadir) y eliminar.
+    - Eliminar pide confirmación y, si el servidor responde `409 confirmation_required`, una segunda con el número de permisos (`aceCount`); solo borra si se confirma.
+    - La PWA nunca ofrece añadirse ni quitarse a uno mismo.
+  - `/admin/users/:id` (superadmin sobre un admin): sección «Asignaciones» con el panel `app-admin-assignments-panel` (Espacios y usuarios, con su origen). Quitar un Espacio alcanzable por su propietario muestra el mensaje de `space_reachable_via_user` con el nombre del propietario y mantiene la asignación.
+  - `/admin/assignments` (solo admin): «Mis asignaciones» en solo lectura (`GET /api/me/assignments`). Un `user` no ve ninguna de estas entradas en `/admin`.
+  - Los candidatos del superadmin salen de `GET /api/admin/users` (rol `user`, activos) **(decisión local)**.
 - **Dispositivos y Tokens** (0037, implementado; `src/app/features/devices`, `src/app/features/tokens`, clientes `shared/api/device-api.ts` y `shared/api/token-api.ts`, contratos de [identity.md §10.5 y §10.6](identity.md)):
   - `/devices`: lista propia con los revocados (`includeRevoked=true`), estado, plataforma, vinculación y última conexión; botón «Actualizar la lista».
     - «Vincular dispositivo» pide `POST /api/devices/link-codes` y muestra el código en un panel en la página (no en un diálogo) con la dirección del servidor (`location.origin`, porque el Host sirve la PWA y la API, Q30) y una cuenta atrás. La cuenta atrás se mide contra la cabecera `Date` de la respuesta, para que un reloj local desfasado no la acorte **(decisión local)**. Al caducar, el código desaparece y se ofrece «Generar otro código».

@@ -32,6 +32,7 @@ public sealed class SpaceDeletion(
     IUserQuotaRepository userQuotas,
     IStorageUnitOfWork unitOfWork,
     IIdentityQueries identity,
+    StorageAdministrationGate gate,
     IAuditLog audit,
     IStorageEventPublisher events,
     TimeProvider time)
@@ -61,11 +62,13 @@ public sealed class SpaceDeletion(
     private async Task DeleteCoreAsync(CurrentPrincipal principal, SpaceId id, string? confirmName, string? sourceAddress, CancellationToken ct)
     {
         var space = await spaces.GetAsync(id, ct) ?? throw new StorageDomainException(SpaceErrorCodes.SpaceNotFound, "The Space does not exist.");
-        var owner = await identity.GetUserSummaryAsync(space.OwnerUserId.Value, ct)
-                    ?? throw new StorageDomainException(SpaceErrorCodes.OwnerNotFound, "The owner does not exist.");
-
-        // The policy first, so that whoever may not manage the Space learns nothing else about it; every denial is audited.
-        var decision = StorageAdministrationPolicy.Evaluate(principal, owner.Id, owner.Role);
+        // The policy first, so that whoever may not manage the Space learns nothing else about it; every denial is audited. A personal Space is
+        // the business of the superadmin alone (Q67), even when its owner is assigned to the admin.
+        var decision = gate.ForRole(principal);
+        if (decision == ManagementDecision.Allowed)
+            decision = await gate.ForSpaceAsync(principal, space.Id.Value, ct);
+        if (decision == ManagementDecision.Allowed && space.Kind == SpaceKind.Personal && principal.Role != GlobalRole.Superadmin)
+            decision = ManagementDecision.NotManageable;
         if (decision != ManagementDecision.Allowed)
         {
             var code = StorageAdministrationPolicy.ErrorCode(decision, forSpace: true);
@@ -73,6 +76,8 @@ public sealed class SpaceDeletion(
                 AuditOutcome.Denied, space.RootNodeId.Value, space.Id.Value, new Dictionary<string, string> { ["operation"] = "delete", ["error"] = code }, sourceAddress), ct);
             throw new StorageDomainException(code, "The principal cannot manage this Space.");
         }
+        var owner = await identity.GetUserSummaryAsync(space.OwnerUserId.Value, ct)
+                    ?? throw new StorageDomainException(SpaceErrorCodes.OwnerNotFound, "The owner does not exist.");
         if (space.State == SpaceState.Deleting)
             throw new StorageDomainException(SpaceErrorCodes.SpaceDeleting, "The Space is being deleted.");
         if (space.Kind == SpaceKind.Personal && owner.Status == IdentityUserStatus.Active)
@@ -88,7 +93,8 @@ public sealed class SpaceDeletion(
             await nodes.LockTreeAsync(id, token);
             var locked = await spaces.GetForUpdateAsync(id, token) ?? throw new StorageDomainException(SpaceErrorCodes.SpaceNotFound, "The Space does not exist.");
             if (locked.OwnerUserId != space.OwnerUserId || locked.Kind != space.Kind)
-                throw new StorageDomainException(SpaceErrorCodes.ConcurrentUpdate, "The Space changed owner while it was being deleted: try again.");
+                // Conditional write (issue 0081, authorization.md 7.6): the owner the caller was authorized against is no longer the owner, nothing is applied.
+                throw new StorageDomainException(SpaceErrorCodes.SpaceOwnerChanged, "The Space changed owner while it was being deleted.");
             // The owner is read again under the lock (the check above may be old): a personal Space whose user was reactivated in between stays as it is.
             if (locked.Kind == SpaceKind.Personal
                 && await identity.GetUserSummaryAsync(locked.OwnerUserId.Value, token) is not { Status: IdentityUserStatus.Deactivated })

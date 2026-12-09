@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
@@ -40,7 +41,7 @@ internal static class DeviceManagementSupport
     /// over the owner (provisional rule Q19), and refused with <c>user_not_manageable</c>, audited.
     /// </summary>
     public static async Task<(Device? Device, User? Actor, string? Error)> ResolveAsync(IUserRepository users, IDeviceRepository devices,
-        IAuditLog audit, TimeProvider clock, Guid actorUserId, Guid deviceId, string operation, string? sourceAddress, CancellationToken ct)
+        IAuditLog audit, TimeProvider clock, IAdministrationScope scope, Guid actorUserId, Guid deviceId, string operation, string? sourceAddress, CancellationToken ct)
     {
         var actor = await UserManagementSupport.ActiveActorAsync(users, actorUserId, ct);
         if (actor is null)
@@ -62,7 +63,7 @@ internal static class DeviceManagementSupport
         }
 
         var owner = await users.GetAsync(device.UserId, ct);
-        var denied = owner is null ? IdentityErrorCodes.DeviceNotFound : Evaluate(actor, owner);
+        var denied = owner is null ? IdentityErrorCodes.DeviceNotFound : await EvaluateAsync(scope, actor, owner, ct);
         if (denied is not null)
         {
             await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, denied, operation, deviceId, sourceAddress, ct);
@@ -72,16 +73,17 @@ internal static class DeviceManagementSupport
         return (device, actor, null);
     }
 
-    public static string? Evaluate(User actor, User owner) =>
+    public static async Task<string?> EvaluateAsync(IAdministrationScope scope, User actor, User owner, CancellationToken ct) =>
         UserManagementPolicy.Evaluate(new UserManagementActor(actor.Id, actor.Role), new UserManagementTarget(owner.Id, owner.Role, owner.Status),
-            UserOperation.ManageDevices, activeSuperadminCount: 0).DeniedCode;
+            UserOperation.ManageDevices, activeSuperadminCount: 0,
+            targetAssigned: await UserManagementSupport.IsAssignedAsync(scope, actor, owner.Id, ct)).DeniedCode;
 }
 
 /// <summary>
 /// Use case <c>ListDevices</c>: the Devices of the actor, or of another user when the policy allows it (superadmin: anyone; admin: users;
 /// a plain user: only themselves, <c>user_not_manageable</c> otherwise and audited).
 /// </summary>
-public sealed class ListDevices(IUserRepository users, IDeviceRepository devices, IAuditLog audit, TimeProvider clock)
+public sealed class ListDevices(IUserRepository users, IDeviceRepository devices, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "device.list";
 
@@ -101,7 +103,7 @@ public sealed class ListDevices(IUserRepository users, IDeviceRepository devices
             if (target is null && actor.Role != GlobalRole.User)
                 return new ListDevicesResult(null, IdentityErrorCodes.UserNotFound);
 
-            var denied = target is null ? IdentityErrorCodes.UserNotManageable : DeviceManagementSupport.Evaluate(actor, target);
+            var denied = target is null ? IdentityErrorCodes.UserNotManageable : await DeviceManagementSupport.EvaluateAsync(scope, actor, target, ct);
             if (denied is not null)
             {
                 await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, denied, Operation, owner, sourceAddress, ct);
@@ -115,13 +117,13 @@ public sealed class ListDevices(IUserRepository users, IDeviceRepository devices
 }
 
 /// <summary>Use case <c>RenameDevice</c>: the owner, or whoever may manage the owner. An invalid name is <c>invalid_device_name</c>.</summary>
-public sealed class RenameDevice(IUserRepository users, IDeviceRepository devices, IAuditLog audit, TimeProvider clock)
+public sealed class RenameDevice(IUserRepository users, IDeviceRepository devices, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "device.rename";
 
     public async Task<DeviceCommandResult> ExecuteAsync(Guid actorUserId, Guid deviceId, string? name, string? sourceAddress, CancellationToken ct)
     {
-        var (device, _, error) = await DeviceManagementSupport.ResolveAsync(users, devices, audit, clock, actorUserId, deviceId, Operation, sourceAddress, ct);
+        var (device, _, error) = await DeviceManagementSupport.ResolveAsync(users, devices, audit, clock, scope, actorUserId, deviceId, Operation, sourceAddress, ct);
         if (device is null)
             return new DeviceCommandResult(error);
 
@@ -148,13 +150,13 @@ public sealed class RenameDevice(IUserRepository users, IDeviceRepository device
 /// <c>device_already_revoked</c>.
 /// </summary>
 public sealed class RevokeDevice(IUserRepository users, IDeviceRepository devices, IDeviceLinkCodeRepository codes, IIdentityProvider provider,
-    IIdentityEventPublisher events, IAuditLog audit, TimeProvider clock)
+    IIdentityEventPublisher events, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "device.revoke";
 
     public async Task<DeviceCommandResult> ExecuteAsync(Guid actorUserId, Guid deviceId, string? sourceAddress, CancellationToken ct)
     {
-        var (device, actor, error) = await DeviceManagementSupport.ResolveAsync(users, devices, audit, clock, actorUserId, deviceId, Operation, sourceAddress, ct);
+        var (device, actor, error) = await DeviceManagementSupport.ResolveAsync(users, devices, audit, clock, scope, actorUserId, deviceId, Operation, sourceAddress, ct);
         if (device is null || actor is null)
             return new DeviceCommandResult(error);
 

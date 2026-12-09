@@ -94,6 +94,29 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     expect(root().querySelector('a[href="/admin/users/u1/tokens"]')?.textContent?.trim()).toBe('Ver sus Tokens');
   });
 
+  it('shows the superadmin the assignments panel on an admin (issue 0095)', async () => {
+    harness = await RouterTestingHarness.create('/admin/users/a2');
+    backend.expectOne('/api/admin/users/a2').flush(detail({ id: 'a2', userName: 'marta', role: 'admin' }));
+    await settle(harness.fixture);
+    backend.expectOne('/api/admin/admins/a2/assignments').flush({ spaces: [], users: [] });
+    backend.expectOne('/api/spaces').flush([]);
+    backend.expectOne((r) => r.url === '/api/admin/users').flush([]);
+    await settle(harness.fixture);
+    expect(root().querySelector('app-admin-assignments-panel')).not.toBeNull();
+    expect(root().querySelector('#assign-space-select')).not.toBeNull();
+  });
+
+  it('shows no assignments panel on a user', async () => {
+    await open(detail());
+    expect(root().querySelector('app-admin-assignments-panel')).toBeNull();
+  });
+
+  it('shows no assignments panel to an admin, even on another admin', async () => {
+    user.set(admin);
+    await open(detail({ id: 'a2', role: 'admin' }));
+    expect(root().querySelector('app-admin-assignments-panel')).toBeNull();
+  });
+
   it('shows an admin no action on another admin (Q19)', async () => {
     user.set(admin);
     await open(detail({ id: 'a2', role: 'admin', locked: true }));
@@ -209,6 +232,11 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     put.flush(null, { status: 204, statusText: 'No Content' });
     await settle(harness.fixture);
     backend.expectOne('/api/admin/users/u1').flush(detail({ role: 'admin' }));
+    await settle(harness.fixture);
+    // The account is now an admin, so the assignments panel appears and loads.
+    backend.expectOne('/api/admin/admins/u1/assignments').flush({ spaces: [], users: [] });
+    backend.expectOne('/api/spaces').flush([]);
+    backend.expectOne((r) => r.url === '/api/admin/users').flush([]);
     await settle(harness.fixture);
     expect(field('role')).toBe('Administrador');
   });

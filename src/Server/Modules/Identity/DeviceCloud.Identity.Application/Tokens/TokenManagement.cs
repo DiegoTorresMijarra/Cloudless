@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
@@ -28,7 +29,7 @@ public sealed record RevokeTokenResult(string? ErrorCode)
 /// <c>user</c>s (<see cref="UserManagementPolicy"/>, provisional rule Q19). A plain <c>user</c> asking for someone else, existing or not, gets
 /// <c>user_not_manageable</c> so that ids are not probed. The result never carries the secret nor the hash.
 /// </summary>
-public sealed class ListTokens(IUserRepository users, ITokenStore tokens, IAuditLog audit, TimeProvider clock)
+public sealed class ListTokens(IUserRepository users, ITokenStore tokens, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "token.list";
 
@@ -50,7 +51,7 @@ public sealed class ListTokens(IUserRepository users, ITokenStore tokens, IAudit
 
             var denied = target is null
                 ? IdentityErrorCodes.UserNotManageable
-                : TokenManagementSupport.Evaluate(actor, target).DeniedCode;
+                : await TokenManagementSupport.EvaluateAsync(scope, actor, target, ct);
             if (denied is not null)
             {
                 await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, denied, Operation, owner, sourceAddress, ct);
@@ -70,7 +71,7 @@ public sealed class ListTokens(IUserRepository users, ITokenStore tokens, IAudit
 /// <c>token_not_found</c> (decision of the issue: the Token's existence is not revealed); an <c>admin</c> on a non manageable owner gets
 /// <c>user_not_manageable</c>, audited. Publishes <see cref="TokenRevoked"/> after the commit.
 /// </summary>
-public sealed class RevokeToken(IUserRepository users, ITokenStore tokens, IIdentityEventPublisher events, IAuditLog audit, TimeProvider clock)
+public sealed class RevokeToken(IUserRepository users, ITokenStore tokens, IIdentityEventPublisher events, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "token.revoke";
 
@@ -90,7 +91,7 @@ public sealed class RevokeToken(IUserRepository users, ITokenStore tokens, IIden
         {
             var owner = await users.GetAsync(token.OwnerUserId, ct);
             if (owner is null) return new RevokeTokenResult(IdentityErrorCodes.TokenNotFound);
-            var denied = TokenManagementSupport.Evaluate(actor, owner).DeniedCode;
+            var denied = await TokenManagementSupport.EvaluateAsync(scope, actor, owner, ct);
             if (denied is not null)
             {
                 if (actor.Role == GlobalRole.User) return new RevokeTokenResult(IdentityErrorCodes.TokenNotFound);
@@ -123,8 +124,9 @@ public sealed class RevokeToken(IUserRepository users, ITokenStore tokens, IIden
 
 internal static class TokenManagementSupport
 {
-    /// <summary>Whether <paramref name="actor"/> may see or revoke the Tokens of <paramref name="owner"/> (a different user).</summary>
-    public static PolicyDecision Evaluate(User actor, User owner) =>
+    /// <summary>The denial code, or null, of <paramref name="actor"/> seeing or revoking the Tokens of <paramref name="owner"/> (a different user).</summary>
+    public static async Task<string?> EvaluateAsync(IAdministrationScope scope, User actor, User owner, CancellationToken ct) =>
         UserManagementPolicy.Evaluate(new UserManagementActor(actor.Id, actor.Role), new UserManagementTarget(owner.Id, owner.Role, owner.Status),
-            UserOperation.ManageTokens, activeSuperadminCount: 0);
+            UserOperation.ManageTokens, activeSuperadminCount: 0,
+            targetAssigned: await UserManagementSupport.IsAssignedAsync(scope, actor, owner.Id, ct)).DeniedCode;
 }

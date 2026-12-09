@@ -41,6 +41,7 @@ app.UseStorageBusyMapping();
 app.UseDeviceCloudPwa();
 app.MapIdentityApi();
 app.MapStorageApi();
+app.MapAuthorizationApi();
 
 try
 {

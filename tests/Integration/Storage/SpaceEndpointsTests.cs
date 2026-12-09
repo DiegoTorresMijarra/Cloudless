@@ -103,9 +103,10 @@ public sealed class SpaceEndpointsTests(IdentityDatabaseFixture fixture) : IClas
     public async Task An_admin_creates_for_a_user_but_not_for_another_admin()
     {
         await using var host = await StartAsync();
-        await SeedUserAsync(host, "ana", IdentityRole.Admin);
+        var ana = await SeedUserAsync(host, "ana", IdentityRole.Admin);
         var otto = await SeedUserAsync(host, "otto", IdentityRole.Admin);
         var lucia = await SeedUserAsync(host, "lucia", IdentityRole.User);
+        await AssignAsync(host, ana, lucia); // issue 0081: an admin creates Spaces only for its assigned users
         var bearer = await LoginAsync(host, "ana");
 
         Assert.Equal(HttpStatusCode.Created, (await CreateSpace(host, bearer, "Familia", lucia.Value)).StatusCode);

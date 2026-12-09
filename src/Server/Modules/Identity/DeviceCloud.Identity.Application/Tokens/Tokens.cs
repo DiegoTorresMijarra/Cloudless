@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
@@ -17,17 +18,20 @@ public sealed record IssueTokenCommand(Guid ActorUserId, string? Name, string? K
 public sealed record IssuedToken(Guid Id, string Name, string Kind, string Prefix, string Secret, IReadOnlyList<Guid> ScopeNodeIds,
     IReadOnlyList<string> ScopeActions, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
 
-public sealed record IssueTokenResult(IssuedToken? Token, string? ErrorCode)
+/// <param name="NodeId">The Node that made the issuance fail with <c>invalid_scope</c> (not found or trashed) or <c>node_action_denied</c> (no <c>token.issue</c>); otherwise null.</param>
+public sealed record IssueTokenResult(IssuedToken? Token, string? ErrorCode, Guid? NodeId = null)
 {
     public bool Succeeded => ErrorCode is null;
 }
 
 /// <summary>
 /// Use case <c>IssueToken</c> (identity.md 6.7). Only an Active user issues, and the owner is always that user. The Nodes are checked only
-/// for being well formed and not empty (existence is E2 and <c>token.issue</c> per Node is E3). The complete secret is returned once and
+/// for being well formed and not empty, and then by <see cref="ITokenScopeValidator"/> (each Node exists and is active, and the issuer holds
+/// <c>token.issue</c> on it). The requested actions are not compared with the issuer's: the intersection is applied on each use. The complete secret is returned once and
 /// reaches neither the store nor the audit.
 /// </summary>
-public sealed class IssueToken(IUserRepository users, ITokenStore tokens, ISecretGenerator secrets, IIdentitySettings settings, IAuditLog audit, TimeProvider clock)
+public sealed class IssueToken(IUserRepository users, ITokenStore tokens, ISecretGenerator secrets, IIdentitySettings settings, IAuditLog audit, TimeProvider clock,
+    ITokenScopeValidator scopes)
 {
     private const string Operation = "token.issue";
 
@@ -44,6 +48,16 @@ public sealed class IssueToken(IUserRepository users, ITokenStore tokens, ISecre
             return new IssueTokenResult(null, IdentityErrorCodes.InvalidTokenKind);
         if (!TryParseNodes(command.ScopeNodeIds, out var nodes))
             return new IssueTokenResult(null, IdentityErrorCodes.InvalidScope);
+
+        var issuer = new CurrentPrincipal(PrincipalType.User, actor.Id.Value, actor.Id.Value, UserManagementSupport.ToContracts(actor.Role), null, null, SessionKind.Pwa);
+        switch (await scopes.ValidateAsync(issuer, nodes, ct))
+        {
+            case TokenScopeValidation.InvalidScope invalid:
+                return new IssueTokenResult(null, IdentityErrorCodes.InvalidScope, invalid.NodeId);
+            case TokenScopeValidation.Denied denied:
+                await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, IdentityErrorCodes.NodeActionDenied, Operation, denied.NodeId, command.SourceAddress, ct);
+                return new IssueTokenResult(null, IdentityErrorCodes.NodeActionDenied, denied.NodeId);
+        }
 
         var now = clock.GetUtcNow();
         var generated = secrets.NewToken(kind);

@@ -2,9 +2,9 @@ import { test, expect } from '../support/fixtures';
 import { breakDevice, issueLinkCode, linkDevice, listDevices, redeemLinkCode, refresh, revokeDevice } from '../support/devices';
 import { accessTokenFor, createActiveUser, superadmin, userPassword } from '../support/identity';
 import { login } from '../support/pages';
+import { personalRootNodeId } from '../support/storage';
 
 // Issue 0037: screens of Devices (/devices) and Tokens (/tokens), and the admin view of a user's Devices.
-const NODE = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const RELINK_WARNING = 'Si sospechas un robo, revoca el Dispositivo en lugar de revincularlo';
 const FORCE_RELINK = 'Este equipo no llegó a conectarse';
 
@@ -179,6 +179,7 @@ test.describe('Tokens', () => {
   test('emitir un Token con read a 30 días: el secreto se ve una vez y luego solo el prefijo', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const user = await createActiveUser('user', 'e2e-token');
+    const node = await personalRootNodeId(user.userName);
     await login(page, user.userName, userPassword);
     await page.getByRole('navigation', { name: 'Principal' }).getByRole('link', { name: 'Tokens' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tokens');
@@ -188,7 +189,7 @@ test.describe('Tokens', () => {
 
     await page.getByLabel('Nombre', { exact: true }).fill('Copias del NAS');
     await page.getByLabel('Leer (read)').check();
-    await page.getByLabel('Identificadores de Nodo').fill(NODE);
+    await page.getByLabel('Identificadores de Nodo').fill(node);
     await page.getByRole('button', { name: 'Emitir el Token' }).click();
 
     const dialog = page.getByRole('dialog', { name: 'Token «Copias del NAS»' });
@@ -211,11 +212,12 @@ test.describe('Tokens', () => {
 
   test('revocar un Token tras confirmar', async ({ page }) => {
     const user = await createActiveUser('user', 'e2e-revocar-token');
+    const node = await personalRootNodeId(user.userName);
     await login(page, user.userName, userPassword);
     await page.goto('/tokens');
     await page.getByLabel('Nombre', { exact: true }).fill('Temporal');
     await page.getByLabel('Leer (read)').check();
-    await page.getByLabel('Identificadores de Nodo').fill(NODE);
+    await page.getByLabel('Identificadores de Nodo').fill(node);
     await page.getByRole('button', { name: 'Emitir el Token' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click();
 

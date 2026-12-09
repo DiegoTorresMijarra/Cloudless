@@ -46,6 +46,10 @@ public class AuthorizationRulesTests
             n => Assert.Equal("DeviceCloud.Authorization.Contracts", n));
 
     [Fact]
+    public void Authorization_Domain_references_no_other_DeviceCloud_assembly() =>
+        Assert.Empty(ModuleReferences("DeviceCloud.Authorization.Domain"));
+
+    [Fact]
     public void Authorization_Contracts_references_no_internals_and_no_frameworks()
     {
         var references = Assembly.Load("DeviceCloud.Authorization.Contracts").GetReferencedAssemblies().Select(a => a.Name!).ToArray();

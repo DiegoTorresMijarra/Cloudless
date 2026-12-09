@@ -628,6 +628,19 @@ public class CommitVersionTests
         Assert.Empty(_log);
     }
 
+    // Issue 0077: the path of the Node kept changing while it was authorized.
+    [Fact]
+    public async Task When_authorization_runs_out_of_rechecks_the_result_is_busy_and_nothing_is_created()
+    {
+        Present(H('a'), 10);
+        _decide = (_, _) => throw new DeviceCloud.Authorization.Contracts.AuthorizationBusyException("path kept changing");
+
+        var result = await Sut().CommitVersionAsync(Principal(), Request(_docs, "a.jpg", H('a'), 10, T10), default);
+
+        Assert.IsType<CommitVersionResult.Busy>(result);
+        Assert.Empty(_versions.All);
+    }
+
     [Fact]
     public async Task Asks_for_write_on_the_parent()
     {

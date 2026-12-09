@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Application.Settings;
@@ -81,7 +82,7 @@ public sealed class ChangeOwnPassword(IUserRepository users, IUserLockoutStore l
 /// Use case <c>IssuePasswordReset</c>: a link (Invitation with <c>PasswordReset</c> purpose) for an Active user, shown once. An <c>admin</c>
 /// only manages users with role <c>user</c> (<see cref="UserManagementPolicy"/>); accepting the link is <see cref="AcceptInvitation"/>.
 /// </summary>
-public sealed class IssuePasswordReset(IUserRepository users, InvitationIssuer issuer, IAuditLog audit, TimeProvider clock)
+public sealed class IssuePasswordReset(IUserRepository users, InvitationIssuer issuer, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "password.reset";
 
@@ -99,7 +100,8 @@ public sealed class IssuePasswordReset(IUserRepository users, InvitationIssuer i
             return new ReissueInvitationResult(null, IdentityErrorCodes.UserNotFound);
 
         var decision = UserManagementPolicy.Evaluate(new UserManagementActor(actor.Id, actor.Role),
-            new UserManagementTarget(target.Id, target.Role, target.Status), UserOperation.IssuePasswordReset, activeSuperadminCount: 0);
+            new UserManagementTarget(target.Id, target.Role, target.Status), UserOperation.IssuePasswordReset, activeSuperadminCount: 0,
+            targetAssigned: await UserManagementSupport.IsAssignedAsync(scope, actor, target.Id, ct));
         if (!decision.IsAllowed)
         {
             await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, decision.DeniedCode!, Operation, userId, sourceAddress, ct);
@@ -117,7 +119,7 @@ public sealed class IssuePasswordReset(IUserRepository users, InvitationIssuer i
 }
 
 /// <summary>Use case <c>UnlockUser</c>: ends the lockout and zeroes the failure counter of an account (account scope; the Internet pairs of 0073 are out of scope).</summary>
-public sealed class UnlockUser(IUserRepository users, AccountUnlock unlock, IAuditLog audit, TimeProvider clock)
+public sealed class UnlockUser(IUserRepository users, AccountUnlock unlock, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "user.unlock";
 
@@ -135,7 +137,8 @@ public sealed class UnlockUser(IUserRepository users, AccountUnlock unlock, IAud
             return new UserCommandResult(IdentityErrorCodes.UserNotFound);
 
         var decision = UserManagementPolicy.Evaluate(new UserManagementActor(actor.Id, actor.Role),
-            new UserManagementTarget(target.Id, target.Role, target.Status), UserOperation.Unlock, activeSuperadminCount: 0);
+            new UserManagementTarget(target.Id, target.Role, target.Status), UserOperation.Unlock, activeSuperadminCount: 0,
+            targetAssigned: await UserManagementSupport.IsAssignedAsync(scope, actor, target.Id, ct));
         if (!decision.IsAllowed)
         {
             await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, decision.DeniedCode!, Operation, userId, sourceAddress, ct);

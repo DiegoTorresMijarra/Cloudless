@@ -15,6 +15,8 @@ public enum UserOperation
     ManageTokens,
     /// <summary>List, rename or revoke the Devices a user owns (issue 0029).</summary>
     ManageDevices,
+    /// <summary>Read the detail of a user (<c>GetUser</c>, issue 0080).</summary>
+    View,
 }
 
 public readonly record struct UserManagementActor(UserId Id, GlobalRole Role);
@@ -46,13 +48,17 @@ public static class UserManagementPolicy
 
     /// <param name="activeSuperadminCount">How many superadmins are currently <see cref="UserStatus.Active"/>.</param>
     /// <param name="newRole">The role being assigned; required for <see cref="UserOperation.ChangeRole"/>.</param>
+    /// <param name="targetAssigned">
+    /// Whether the target is assigned to the actor (issue 0080; the Application layer asks <c>IAdministrationScope</c>). Only the <c>admin</c>
+    /// actor is judged by it: without assignment it is <c>user_not_manageable</c>. Defaults to true so callers that do not apply it keep their rule.
+    /// </param>
     /// <remarks>
     /// Order of the checks: the self-protection rules first (a sole superadmin hitting themselves gets
     /// <c>cannot_change_own_role</c> or <c>cannot_deactivate_self</c>), then last superadmin (defense for the other
     /// paths), then manageability by role.
     /// </remarks>
     public static PolicyDecision Evaluate(UserManagementActor actor, UserManagementTarget target,
-        UserOperation operation, int activeSuperadminCount, GlobalRole? newRole = null)
+        UserOperation operation, int activeSuperadminCount, GlobalRole? newRole = null, bool targetAssigned = true)
     {
         if (operation == UserOperation.ChangeRole && newRole is null)
             throw new ArgumentException("ChangeRole needs the new role.", nameof(newRole));
@@ -74,13 +80,13 @@ public static class UserManagementPolicy
             return PolicyDecision.Deny(DomainErrorCodes.LastSuperadmin);
 
         // Anyone may edit their own profile.
-        if (isSelf && operation == UserOperation.UpdateProfile)
+        if (isSelf && operation is UserOperation.UpdateProfile or UserOperation.View)
             return PolicyDecision.Allowed;
 
         return actor.Role switch
         {
             GlobalRole.Superadmin => PolicyDecision.Allowed,
-            GlobalRole.Admin when operation != UserOperation.ChangeRole && target.Role == GlobalRole.User =>
+            GlobalRole.Admin when operation != UserOperation.ChangeRole && target.Role == GlobalRole.User && targetAssigned =>
                 PolicyDecision.Allowed,
             _ => PolicyDecision.Deny(DomainErrorCodes.UserNotManageable),
         };

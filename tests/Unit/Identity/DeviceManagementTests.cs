@@ -144,6 +144,7 @@ public sealed class DeviceManagementTests
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeUsers _users = new();
+    private readonly FakeAdministrationScope _scope = new();
     private readonly FakeDevices _devices = new();
     private readonly FakeCodes _codes = new();
     private readonly FakeProvider _provider = new();
@@ -181,9 +182,9 @@ public sealed class DeviceManagementTests
         return device;
     }
 
-    private ListDevices List() => new(_users, _devices, _audit, _clock);
-    private RenameDevice Rename() => new(_users, _devices, _audit, _clock);
-    private RevokeDevice Revoke() => new(_users, _devices, _codes, _provider, _events, _audit, _clock);
+    private ListDevices List() => new(_users, _devices, _audit, _clock, _scope);
+    private RenameDevice Rename() => new(_users, _devices, _audit, _clock, _scope);
+    private RevokeDevice Revoke() => new(_users, _devices, _codes, _provider, _events, _audit, _clock, _scope);
     private ForceDeviceRelink ForceRelink() => new(_users, _devices, _provider, _audit, _clock);
     private IssueDeviceLinkCode Issuer() => new(_users, _codes, _devices, new FakeSettings(), _audit, _clock);
     private RedeemDeviceLinkCode Redeemer() => new(_users, _codes, _devices, _clock);
@@ -246,6 +247,23 @@ public sealed class DeviceManagementTests
 
         Assert.Equal(IdentityErrorCodes.UserNotManageable, result.ErrorCode);
         Assert.Equal(IdentityAuditActions.AccessDenied, Assert.Single(_audit.Records).Action);
+    }
+
+    // Issue 0080: Dispositivos de un usuario no asignado
+    [Fact]
+    public async Task An_admin_listing_or_revoking_the_Devices_of_a_non_assigned_user_is_403_user_not_manageable_and_audited()
+    {
+        var device = AddDevice(_diego);
+        _scope.Restrict();
+
+        var list = await List().ExecuteAsync(_admin.Id.Value, _diego.Id.Value, false, "192.0.2.1", CancellationToken.None);
+        var revoke = await Revoke().ExecuteAsync(_admin.Id.Value, device.Id.Value, "192.0.2.1", CancellationToken.None);
+
+        Assert.Equal(IdentityErrorCodes.UserNotManageable, list.ErrorCode);
+        Assert.Equal(IdentityErrorCodes.UserNotManageable, revoke.ErrorCode);
+        Assert.Null(list.Devices);
+        Assert.Null(device.RevokedAt);
+        Assert.Equal(2, _audit.Records.Count(r => r.Action == IdentityAuditActions.AccessDenied));
     }
 
     [Theory]

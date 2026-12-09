@@ -39,7 +39,8 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
         "POST /api/trash/{nodeId}/restore", "DELETE /api/trash/{nodeId}",
     ];
 
-    private static readonly Regex StorageRoute = new(@"^/api/(spaces|nodes|trash|admin/storage|admin/users/\{id\}/(quota|spaces))(/|$)", RegexOptions.Compiled);
+    // The ACL routes of a Node (/api/nodes/{id}/acl/...) belong to Authorization (issue 0084) and are covered by AclHttpTests.
+    private static readonly Regex StorageRoute = new(@"^/api/(spaces|nodes|trash|admin/storage|admin/users/\{id\}/(quota|spaces))(/|$)(?!.*/acl(/|$))", RegexOptions.Compiled);
 
     private sealed record Person(Guid Id, string Bearer);
 
@@ -82,7 +83,7 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
     private static CurrentPrincipal AsUser(Guid user) =>
         new(DeviceCloud.Identity.Contracts.PrincipalType.User, user, user, DeviceCloud.Identity.Contracts.GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
 
-    private sealed record Entry(Guid Id, string PrincipalType, Guid? PrincipalId, string Action, Guid? NodeId, string Outcome, JsonElement Data, string Raw);
+    private sealed record Entry(Guid Id, string PrincipalType, Guid? PrincipalId, string Action, Guid? NodeId, string Outcome, JsonElement Data, string Raw, int RepeatCount = 1);
 
     private static async Task<List<Entry>> EntriesAsync(OidcTestHost host)
     {
@@ -92,7 +93,7 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
         {
             var json = JsonDocument.Parse(e.DetailsJson).RootElement.Clone();
             return new Entry(e.Id, e.PrincipalType, e.PrincipalId, e.Action, e.NodeId, json.GetProperty("outcome").GetString()!,
-                json.TryGetProperty("data", out var data) ? data : default, e.DetailsJson);
+                json.TryGetProperty("data", out var data) ? data : default, e.DetailsJson, e.RepeatCount);
         }).ToList();
     }
 
@@ -397,15 +398,28 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
         Assert.Equal(MutatingRoutes.Order().ToList(), attempts.Select(a => a.Route).Order().ToList());
         Assert.NotEqual(current, old);
 
+        // Issue 0089: repeated denials of the same principal on the same Node inside the window are one entry with RepeatCount (authorization.md 8.3),
+        // so an attempt either adds an entry or raises the counter of an existing one; the action it attempted is kept only by the first of a run.
         var report = new List<string>();
+        var aggregated = new List<string>();
         foreach (var (route, method, path, body) in attempts)
         {
-            var before = (await EntriesAsync(w.Host)).Select(e => e.Id).ToHashSet();
+            var beforeEntries = await EntriesAsync(w.Host);
+            var before = beforeEntries.Select(e => e.Id).ToHashSet();
+            var beforeRepeats = beforeEntries.Where(e => e.Action == StorageAuditActions.AccessDenied).Sum(e => e.RepeatCount);
 
             var response = await SendAsync(w.Host, method, path, body, w.Mallory.Bearer);
 
             Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{route} answered {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
-            var added = (await EntriesAsync(w.Host)).Where(e => !before.Contains(e.Id)).ToList();
+            var afterEntries = await EntriesAsync(w.Host);
+            Assert.Equal(beforeRepeats + 1, afterEntries.Where(e => e.Action == StorageAuditActions.AccessDenied).Sum(e => e.RepeatCount));
+            var added = afterEntries.Where(e => !before.Contains(e.Id)).ToList();
+            if (added.All(e => e.Action != StorageAuditActions.AccessDenied))
+            {
+                aggregated.Add(route);
+                Assert.DoesNotContain(added, e => e.Outcome == "Succeeded");
+                continue;
+            }
             var denied = Assert.Single(added, e => e.Action == StorageAuditActions.AccessDenied);
             Assert.Equal(("User", (Guid?)w.Mallory.Id, "Denied"), (denied.PrincipalType, denied.PrincipalId, denied.Outcome));
             var attempted = denied.Data.TryGetProperty("action", out var a) ? a.GetString() : denied.Data.TryGetProperty("operation", out var o) ? o.GetString() : null;
@@ -414,9 +428,10 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
             report.Add($"{route} => {attempted}");
         }
 
-        Assert.Equal(attempts.Length, (await EntriesAsync(w.Host)).Count(e => e.Action == StorageAuditActions.AccessDenied));
+        Assert.Equal(attempts.Length, (await EntriesAsync(w.Host)).Where(e => e.Action == StorageAuditActions.AccessDenied).Sum(e => e.RepeatCount));
         AssertNoSensitiveData((await EntriesAsync(w.Host)).Where(e => e.Action == StorageAuditActions.AccessDenied), w.Bearers);
-        Assert.Equal(ExpectedAttemptedActions, report);
+        Assert.Equal(ExpectedAttemptedActions.Where(e => !aggregated.Contains(e[..e.IndexOf(" => ", StringComparison.Ordinal)])).ToList(), report);
+        Assert.True(aggregated.Count > 0, "the attempts on the same Node should have been aggregated");
     }
 
     /// <summary>The action each denial records as attempted: the permission of the Node, or the operation of the Space and administration use cases.</summary>

@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Domain;
@@ -45,6 +46,18 @@ internal static class UserManagementSupport
     public static async Task<User?> ActiveActorAsync(IUserRepository users, Guid actorUserId, CancellationToken ct) =>
         await users.GetAsync(new UserId(actorUserId), ct) is { Status: UserStatus.Active } actor ? actor : null;
 
+    /// <summary>
+    /// The «assigned» condition of the policy (issue 0080): only for an <c>admin</c> acting on someone else it asks <see cref="IAdministrationScope"/>
+    /// (the interactive session is the one the use case runs in); any other actor, or the actor themselves, is not judged by it.
+    /// </summary>
+    public static async Task<bool> IsAssignedAsync(IAdministrationScope scope, User actor, UserId target, CancellationToken ct)
+    {
+        if (actor.Role != GlobalRole.Admin || actor.Id == target)
+            return true;
+        var principal = new CurrentPrincipal(PrincipalType.User, actor.Id.Value, actor.Id.Value, ToContracts(actor.Role), null, null, SessionKind.Pwa);
+        return await scope.CanManageUserAsync(principal, target.Value, ct);
+    }
+
     public static bool IsAdminOrAbove(User actor) => actor.Role is GlobalRole.Admin or GlobalRole.Superadmin;
 
     public static ContractsRole ToContracts(GlobalRole role) => role switch
@@ -62,7 +75,7 @@ internal static class UserManagementSupport
 }
 
 /// <summary>Use case <c>ListUsers</c>: every user with role and status (no credential data) for an Active <c>admin</c> or <c>superadmin</c>.</summary>
-public sealed class ListUsers(IUserRepository users, IAuditLog audit, TimeProvider clock)
+public sealed class ListUsers(IUserRepository users, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "user.list";
 
@@ -93,13 +106,20 @@ public sealed class ListUsers(IUserRepository users, IAuditLog audit, TimeProvid
 
         var search = string.IsNullOrWhiteSpace(filter.Search) ? null : filter.Search.Trim();
         var found = await users.ListAsync(new UserQuery(role, status, 0, UserManagementSupport.MaxListed, search), ct);
+        if (actor.Role == GlobalRole.Admin)
+        {
+            // An admin sees only the users assigned to them (issue 0080); the superadmin sees all.
+            var assigned = (await scope.GetScopeAsync(actor.Id.Value, ct)).UserIds.ToHashSet();
+            found = [.. found.Where(u => assigned.Contains(u.Id.Value))];
+        }
+
         var now = clock.GetUtcNow();
         return new ListUsersResult([.. found.Select(u => UserSummary.From(u, now))], null);
     }
 }
 
 /// <summary>Use case <c>GetUser</c>: the detail of one user, with the lock state and the number of active Devices and usable Tokens.</summary>
-public sealed class GetUser(IUserRepository users, IDeviceRepository devices, ITokenStore tokens, IAuditLog audit, TimeProvider clock)
+public sealed class GetUser(IUserRepository users, IDeviceRepository devices, ITokenStore tokens, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "user.get";
 
@@ -116,6 +136,15 @@ public sealed class GetUser(IUserRepository users, IDeviceRepository devices, IT
         if (user is null)
             return new GetUserResult(null, IdentityErrorCodes.UserNotFound);
 
+        var decision = UserManagementPolicy.Evaluate(new UserManagementActor(actor.Id, actor.Role),
+            new UserManagementTarget(user.Id, user.Role, user.Status), UserOperation.View, activeSuperadminCount: 0,
+            targetAssigned: await UserManagementSupport.IsAssignedAsync(scope, actor, user.Id, ct));
+        if (!decision.IsAllowed)
+        {
+            await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, decision.DeniedCode!, Operation, userId, sourceAddress, ct);
+            return new GetUserResult(null, decision.DeniedCode);
+        }
+
         var now = clock.GetUtcNow();
         var activeDevices = (await devices.ListByUserAsync(user.Id, includeRevoked: false, ct)).Count(d => d.Status == DeviceStatus.Active);
         var usableTokens = (await tokens.ListAsync(new TokenQuery(user.Id, false, 0, UserManagementSupport.MaxListed), ct)).Count(t => t.IsUsable(now));
@@ -130,7 +159,7 @@ public sealed class GetUser(IUserRepository users, IDeviceRepository devices, IT
 /// Use case <c>UpdateUserProfile</c>: anyone edits their own profile; a <c>superadmin</c> edits anyone; an <c>admin</c> only users
 /// with role <c>user</c> (<see cref="UserManagementPolicy"/>, provisional rule Q19).
 /// </summary>
-public sealed class UpdateUserProfile(IUserRepository users, IAuditLog audit, TimeProvider clock)
+public sealed class UpdateUserProfile(IUserRepository users, IAuditLog audit, TimeProvider clock, IAdministrationScope scope)
 {
     private const string Operation = "user.update_profile";
 
@@ -151,7 +180,8 @@ public sealed class UpdateUserProfile(IUserRepository users, IAuditLog audit, Ti
         }
 
         var decision = UserManagementPolicy.Evaluate(new UserManagementActor(actor.Id, actor.Role),
-            new UserManagementTarget(target.Id, target.Role, target.Status), UserOperation.UpdateProfile, activeSuperadminCount: 0);
+            new UserManagementTarget(target.Id, target.Role, target.Status), UserOperation.UpdateProfile, activeSuperadminCount: 0,
+            targetAssigned: await UserManagementSupport.IsAssignedAsync(scope, actor, target.Id, ct));
         if (!decision.IsAllowed)
         {
             await AccessDenied.RecordAsync(audit, clock, actor.Id.Value, decision.DeniedCode!, Operation, userId, sourceAddress, ct);

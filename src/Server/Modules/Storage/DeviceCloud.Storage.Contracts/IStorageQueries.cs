@@ -15,6 +15,12 @@ public sealed record SpaceStorageSummary(Guid Id, string Name, string Kind, long
 /// <summary>What a user uploaded (<see cref="UsedBytes"/>, in every Space), their quota (null: no limit) and the Spaces they own.</summary>
 public sealed record UserStorageSummary(Guid UserId, long UsedBytes, long? QuotaBytes, IReadOnlyList<SpaceStorageSummary> Spaces);
 
+/// <summary>State of a Space as other modules see it.</summary>
+public enum StorageSpaceState { Active = 0, Deleting = 1 }
+
+/// <summary>A Space seen from other modules: its current owner, name, root Node and state.</summary>
+public sealed record StorageSpaceSummary(Guid SpaceId, Guid OwnerUserId, string Name, Guid RootNodeId, StorageSpaceState State);
+
 /// <summary>
 /// Read-only facade of the tree that other modules inject (storage.md 3.3, issue 0049). It is not reachable over HTTP, so it checks no
 /// permission: the caller is a module, not a principal. The E3 additions arrive with their issues.
@@ -35,4 +41,22 @@ public interface IStorageQueries
 
     /// <summary>Usage and quota of the user and of the Spaces they own (the trash counts, storage.md 2.6). A user without activity reads as zero.</summary>
     Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct);
+
+    /// <summary>Ids of the <c>Active</c> Spaces whose current owner is in <paramref name="ownerUserIds"/> (personal ones included). Empty list in, empty list out.</summary>
+    Task<IReadOnlyList<Guid>> ListSpaceIdsOwnedByAsync(IReadOnlyCollection<Guid> ownerUserIds, CancellationToken ct);
+
+    /// <summary>Null if the Space does not exist (a Space in <c>Deleting</c> is returned with that state).</summary>
+    Task<StorageSpaceSummary?> GetSpaceSummaryAsync(Guid spaceId, CancellationToken ct);
+
+    /// <summary>Names of the Nodes that exist (missing ids are absent from the result). Added by E3 (issue 0084) for the ACL view.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
+
+    /// <summary>
+    /// <see cref="GetAncestorIdsAsync"/> for many Nodes in one query (Node itself first, then up to the root). A Node that does not exist is
+    /// absent from the result. Added by E3 (issue 0094).
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
+
+    /// <summary><see cref="GetNodeLocationAsync"/> for many Nodes in one query; missing Nodes are absent. Added by E3 (issue 0094).</summary>
+    Task<IReadOnlyDictionary<Guid, NodeLocation>> GetNodeLocationsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
 }

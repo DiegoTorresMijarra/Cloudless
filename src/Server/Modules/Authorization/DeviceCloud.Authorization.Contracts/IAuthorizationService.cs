@@ -31,14 +31,30 @@ public enum DenialReason
     OutOfTokenScope,
     OutOfDeviceReach,
 
-    /// <summary>Provisional policy of E2 (storage.md 5.1, rule 7): nobody granted the action. E3 replaces it with the ACL reasons.</summary>
+    /// <summary>Provisional policy of E2 (storage.md 5.1, rule 7). The ACL service of E3 no longer returns it (it answers the three reasons below); kept so that E2 callers still compile.</summary>
     NotPermitted,
+
+    /// <summary>No ACE of the user or of their groups on the path (authorization.md 5.1, step 7).</summary>
+    NoAce,
+
+    /// <summary>The deciding ACE denies the action.</summary>
+    DeniedByAce,
+
+    /// <summary>The deciding ACE exists but does not grant the action.</summary>
+    NotGrantedByAce,
 }
+
+/// <summary>What justified an <see cref="AuthorizationDecision.Allowed"/> (authorization.md 3.2).</summary>
+public enum DecisionBasis { Owner, Superadmin, AdminAssignment, Acl }
 
 public abstract record AuthorizationDecision
 {
     /// <param name="AuditAsSuperadmin">True for a superadmin in a Space that is not theirs: the caller audits <c>storage.superadmin.access</c>.</param>
-    public sealed record Allowed(bool AuditAsSuperadmin) : AuthorizationDecision;
+    public sealed record Allowed(bool AuditAsSuperadmin) : AuthorizationDecision
+    {
+        /// <summary>Why it is allowed. <see cref="AuditAsSuperadmin"/> is true only with <see cref="DecisionBasis.Superadmin"/>.</summary>
+        public DecisionBasis Basis { get; init; } = DecisionBasis.Acl;
+    }
 
     public sealed record Denied(DenialReason Reason) : AuthorizationDecision;
 }
@@ -50,4 +66,25 @@ public abstract record AuthorizationDecision
 public interface IAuthorizationService
 {
     Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct);
+}
+
+/// <summary>
+/// Read-only queries of Authorization that are not a yes/no decision (authorization.md 3.2). Implemented by the same class as
+/// <see cref="IAuthorizationService"/>, which does not change.
+/// </summary>
+public interface IAuthorizationQueries
+{
+    /// <summary>
+    /// The actions of the catalogue the principal can perform on the Node, with the filters of a Token and of a Device. Empty when the Node does not
+    /// exist or the principal has no access; it is the same decision as <c>AuthorizeAsync</c> action by action.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetEffectiveActionsAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct);
+
+    /// <summary>
+    /// The decision of <c>AuthorizeAsync</c> for every Node of <paramref name="nodeIds"/> (duplicates collapse), with a constant number of SQL
+    /// queries instead of one evaluation per Node (authorization.md 3.2, Q56). A Node that does not exist is <c>Denied(NodeNotFound)</c>.
+    /// An unknown action throws <see cref="ArgumentException"/> like <c>AuthorizeAsync</c>.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsync(
+        CurrentPrincipal principal, string action, IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
 }

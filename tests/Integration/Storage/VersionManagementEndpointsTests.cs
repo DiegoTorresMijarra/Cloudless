@@ -311,8 +311,13 @@ public sealed class VersionManagementEndpointsTests(IdentityDatabaseFixture fixt
         Assert.Equal((HttpStatusCode.Forbidden, "node_action_denied"), (restore.StatusCode, await CodeAsync(restore)));
         Assert.Equal((HttpStatusCode.Forbidden, "node_action_denied"), (delete.StatusCode, await CodeAsync(delete)));
         Assert.Equal(2, (await VersionsAsync(host, lucia, node)).Count);
-        var denials = (await AuditAsync(host, "storage.access.denied")).Select(a => a.Data.GetProperty("data").GetProperty("action").GetString()).ToList();
-        Assert.Equal(["delete", "restore"], denials.Order().ToList());
+        // Both denials hit the same Node with the same principal: one aggregated entry that keeps the first attempted action (issue 0089).
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var denials = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking()
+            .Where(e => e.Action == "storage.access.denied").ToListAsync();
+        Assert.Equal(2, denials.Sum(e => e.RepeatCount));
+        var first = Assert.Single(denials);
+        Assert.Equal("restore", JsonDocument.Parse(first.DetailsJson).RootElement.GetProperty("data").GetProperty("action").GetString());
     }
 
     [Fact]

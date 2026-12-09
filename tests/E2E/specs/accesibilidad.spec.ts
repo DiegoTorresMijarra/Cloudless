@@ -1,5 +1,6 @@
 import { test, expect } from '../support/fixtures';
 import { expectNoSeriousA11yViolations } from '../support/axe';
+import { addGroupMember, assignUserToAdmin, createGroup, uniqueName } from '../support/authorization';
 import { breakDevice, linkDevice } from '../support/devices';
 import { accessTokenFor, createActiveUser, createUser, invitationToken, superadmin, uniqueUserName, userPassword } from '../support/identity';
 import { login, submitLogin } from '../support/pages';
@@ -151,6 +152,39 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.goto(`/admin/users/${target.id}/tokens`);
       await expect(page.getByTestId('tokens-empty')).toBeVisible();
       await expectNoSeriousA11yViolations(page, '/admin/users/:id/tokens');
+    });
+
+    test('grupos y asignaciones de admin, vista del superadmin', async ({ page }) => {
+      const marta = await createActiveUser('admin', 'e2e-a11y-marta');
+      const pablo = await createActiveUser('user', 'e2e-a11y-pablo');
+      const root = await accessTokenFor(superadmin.userName, superadmin.password);
+      await assignUserToAdmin(root, marta.id, pablo.id);
+      const group = await createGroup(root, uniqueName('A11y'));
+      await addGroupMember(root, group.id, pablo.id);
+      await login(page, superadmin.userName, superadmin.password);
+      await page.goto('/admin/groups');
+      await expect(page.getByTestId('group-row')).not.toHaveCount(0);
+      await expectNoSeriousA11yViolations(page, '/admin/groups');
+      await page.goto(`/admin/groups/${group.id}`);
+      await expect(page.getByTestId('group-member')).toHaveCount(1);
+      await expectNoSeriousA11yViolations(page, '/admin/groups/:id');
+      await page.getByRole('button', { name: 'Eliminar grupo' }).click();
+      await expect(page.getByRole('alertdialog')).toBeVisible();
+      await expectNoSeriousA11yViolations(page, '/admin/groups/:id con confirmación');
+      await page.getByRole('button', { name: 'Cancelar' }).click();
+      await page.goto(`/admin/users/${marta.id}`);
+      await expect(page.getByTestId('assigned-user')).toHaveCount(1);
+      await expectNoSeriousA11yViolations(page, '/admin/users/:id con asignaciones');
+    });
+
+    test('Mis asignaciones, vista del admin', async ({ page }) => {
+      const marta = await createActiveUser('admin', 'e2e-a11y-marta');
+      const pablo = await createActiveUser('user', 'e2e-a11y-pablo');
+      await assignUserToAdmin(await accessTokenFor(superadmin.userName, superadmin.password), marta.id, pablo.id);
+      await login(page, marta.userName, userPassword);
+      await page.goto('/admin/assignments');
+      await expect(page.getByTestId('assigned-user')).toHaveCount(1);
+      await expectNoSeriousA11yViolations(page, '/admin/assignments');
     });
   });
 }

@@ -37,9 +37,10 @@ test.describe('Grupos', () => {
     await expect(page.getByTestId('group-row').filter({ hasText: familia.name })).toHaveCount(0);
 
     await page.getByRole('link', { name: primos.name }).click();
-    const options = await page.locator('#group-member-select option').allTextContents();
-    expect(options.map((o) => o.trim())).toEqual(['Elige un usuario', pablo.userName]);
-    expect(options.join(' ')).not.toContain(lucia.userName);
+    // toHaveText retries until the candidates have loaded (allTextContents reads once and raced the request).
+    const options = page.locator('#group-member-select option');
+    await expect(options).toHaveText(['Elige un usuario', pablo.userName], { useInnerText: true });
+    expect((await options.allTextContents()).join(' ')).not.toContain(lucia.userName);
   });
 
   test('un user no ve la pantalla de grupos y la API responde 403', async ({ page }) => {
@@ -81,7 +82,12 @@ test.describe('Grupos', () => {
     const group = await createGroup(await accessTokenFor(superadmin.userName, superadmin.password), uniqueName('Sin yo'));
     await login(page, superadmin.userName, superadmin.password);
     await page.goto(`/admin/groups/${group.id}`);
-    const options = await page.locator('#group-member-select option').allTextContents();
+    // Wait for the candidates to load (placeholder plus at least one user), or the negative check would pass on an empty list.
+    const candidate = await createActiveUser('user', 'e2e-candidato');
+    await page.reload();
+    const select = page.locator('#group-member-select option');
+    await expect(select.filter({ hasText: candidate.userName })).toHaveCount(1);
+    const options = await select.allTextContents();
     expect(options.map((o) => o.trim())).not.toContain(superadmin.userName);
     await expect(page.getByTestId('group-member')).toHaveCount(0);
   });

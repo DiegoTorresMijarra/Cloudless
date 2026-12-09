@@ -1,4 +1,5 @@
 using DeviceCloud.Authorization.Infrastructure;
+using DeviceCloud.Jobs.Maintenance;
 using DeviceCloud.Authorization.Infrastructure.Settings;
 
 namespace DeviceCloud.Host.Storage;
@@ -30,6 +31,7 @@ public static class AuthorizationHostExtensions
         });
         if (applyMigrations)
             builder.Services.AddHostedService<AuthorizationMigrationHostedService>();
+        builder.Services.AddHostedService<ReconcileAclJobService>();
         return builder;
     }
 }

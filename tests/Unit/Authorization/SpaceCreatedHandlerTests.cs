@@ -44,6 +44,7 @@ public class SpaceCreatedHandlerTests
         public Task<bool> RemoveAsync(Guid admin, AssignmentTarget target, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> RemoveAllOfAdminAsync(Guid admin, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> RemoveAllForTargetAsync(AssignmentTarget target, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<AssignmentRow>> ListPageAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class PassThroughUnitOfWork : IAuthorizationUnitOfWork

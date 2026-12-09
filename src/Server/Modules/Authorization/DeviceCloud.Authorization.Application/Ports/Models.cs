@@ -37,6 +37,9 @@ public sealed record AdminScope(IReadOnlyList<Guid> SpaceIds, IReadOnlyList<Guid
 /// <summary>A stored assignment of one admin, as the listing shows it.</summary>
 public sealed record StoredAssignment(AdminTargetType TargetType, Guid TargetId, DateTimeOffset AssignedAt, AdminAssignmentOrigin Origin);
 
+/// <summary>One stored assignment as the reconciliation reads it (issue 0091).</summary>
+public sealed record AssignmentRow(Guid AdminUserId, AdminTargetType TargetType, Guid TargetId);
+
 /// <summary>An admin assigned to one target, with the origin of the assignment.</summary>
 public sealed record TargetAdminRow(Guid AdminUserId, AdminAssignmentOrigin Origin);
 

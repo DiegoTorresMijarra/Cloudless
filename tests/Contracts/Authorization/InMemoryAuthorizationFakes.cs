@@ -127,6 +127,7 @@ internal sealed class InMemoryAclRepository(AuthorizationWorld world) : INodeAcl
     public Task<int> DeleteByNodesAsync(IReadOnlyCollection<Guid> nodes, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct) => throw new NotSupportedException();
     public IAsyncEnumerable<Guid> ListNodeIdsAsync(CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<Guid>> ListNodeIdsPageAsync(Guid? after, int take, CancellationToken ct) => throw new NotSupportedException();
     public Task<Page<SharedEntry>> ListSharedWithAsync(Guid user, IReadOnlyCollection<Guid> groups, PageRequest page, CancellationToken ct)
     {
         var after = page.Cursor is null ? Guid.Empty : Guid.Parse(page.Cursor);
@@ -219,6 +220,7 @@ internal sealed class InMemoryAssignmentRepository(AuthorizationWorld world) : I
 
     public Task<int> RemoveAllOfAdminAsync(Guid admin, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> RemoveAllForTargetAsync(AssignmentTarget target, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<AssignmentRow>> ListPageAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
 }
 
 internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorageQueries

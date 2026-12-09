@@ -22,6 +22,10 @@ public interface INodeAclRepository
     Task<int> DeleteByNodesAsync(IReadOnlyCollection<Guid> nodes, CancellationToken ct);
     Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct);
     IAsyncEnumerable<Guid> ListNodeIdsAsync(CancellationToken ct);
+
+    /// <summary>Up to <paramref name="take"/> NodeIds above <paramref name="after"/> in database order (keyset batches of the reconciliation, issue 0091).</summary>
+    Task<IReadOnlyList<Guid>> ListNodeIdsPageAsync(Guid? after, int take, CancellationToken ct);
+
     Task<Page<SharedEntry>> ListSharedWithAsync(Guid user, IReadOnlyCollection<Guid> groups, PageRequest page, CancellationToken ct);
 }
 
@@ -77,6 +81,9 @@ public interface IAdminAssignmentRepository
     Task<bool> RemoveAsync(Guid admin, AssignmentTarget target, CancellationToken ct);
     Task<int> RemoveAllOfAdminAsync(Guid admin, CancellationToken ct);
     Task<int> RemoveAllForTargetAsync(AssignmentTarget target, CancellationToken ct);
+
+    /// <summary>Up to <paramref name="take"/> assignments after skipping <paramref name="skip"/>, ordered by admin, type and target (batches of the reconciliation, issue 0091).</summary>
+    Task<IReadOnlyList<AssignmentRow>> ListPageAsync(int skip, int take, CancellationToken ct);
 }
 
 /// <summary>Publishes the events of Authorization to the in-process handlers after the use case committed.</summary>

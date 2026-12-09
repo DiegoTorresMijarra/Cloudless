@@ -242,9 +242,12 @@ internal sealed class FakeAuthorization(FakeSpaceRepository spaces) : IAuthoriza
     {
         var space = spaces.Spaces.Values.FirstOrDefault(s => s.RootNodeId.Value == nodeId);
         if (space is null) return Task.FromResult<AuthorizationDecision>(new AuthorizationDecision.Denied(DenialReason.NodeNotFound));
-        if (principal.Role == GlobalRole.Superadmin) return Task.FromResult<AuthorizationDecision>(new AuthorizationDecision.Allowed(space.OwnerUserId.Value != principal.UserId));
+        if (principal.Role == GlobalRole.Superadmin) return Task.FromResult<AuthorizationDecision>(new AuthorizationDecision.Allowed(space.OwnerUserId.Value != principal.UserId)
+        {
+            Basis = space.OwnerUserId.Value != principal.UserId ? DecisionBasis.Superadmin : DecisionBasis.Owner,
+        });
         return Task.FromResult<AuthorizationDecision>(space.OwnerUserId.Value == principal.UserId
-            ? new AuthorizationDecision.Allowed(false)
+            ? new AuthorizationDecision.Allowed(false) { Basis = DecisionBasis.Owner }
             : new AuthorizationDecision.Denied(DenialReason.NotPermitted));
     }
 }

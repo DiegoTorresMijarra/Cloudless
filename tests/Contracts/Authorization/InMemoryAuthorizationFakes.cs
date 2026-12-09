@@ -251,6 +251,24 @@ internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorag
         return path;
     }
 
+    public Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
+    {
+        var result = nodeIds.Distinct().Select(id => (id, path: ReadAncestors(id))).Where(p => p.path.Count > 0)
+            .ToDictionary(p => p.id, p => p.path);
+        AncestorCalls++;
+        AfterAncestorRead?.Invoke(AncestorCalls);
+        return Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>>(result);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, NodeLocation>> GetNodeLocationsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, NodeLocation>();
+        foreach (var id in nodeIds.Distinct())
+            if (await GetNodeLocationAsync(id, ct) is { } location)
+                result[id] = location;
+        return result;
+    }
+
     public Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct) =>
         Task.FromResult(ReadAncestors(nodeId).Any(roots.Contains));
 

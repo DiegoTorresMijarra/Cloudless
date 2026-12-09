@@ -23,6 +23,44 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
     public async Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct) =>
         await db.NodeClosure.AsNoTracking().Where(c => c.DescendantId == nodeId).OrderBy(c => c.Depth).Select(c => c.AncestorId).ToListAsync(ct);
 
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, IReadOnlyList<Guid>>();
+        if (nodeIds.Count == 0) return result;
+        // One command: the closure rows of every Node folded into one array per Node (itself first), instead of one row per ancestor.
+        // SET LOCAL jit = off (same implicit transaction): the planner overestimates this query and JIT compilation alone cost ~70 ms of ~90 (issue 0094).
+        var ids = nodeIds.Distinct().ToArray();
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText =
+            "SET LOCAL jit = off; SELECT i.id, (SELECT array_agg(c.\"AncestorId\" ORDER BY c.\"Depth\") FROM storage.node_closure c WHERE c.\"DescendantId\" = i.id) FROM unnest(@ids) AS i(id)";
+        command.Parameters.Add(new Npgsql.NpgsqlParameter<Guid[]>("ids", ids));
+        var opened = command.Connection!.State != System.Data.ConnectionState.Open;
+        if (opened) await command.Connection.OpenAsync(ct);
+        try
+        {
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            if (reader.FieldCount == 0) await reader.NextResultAsync(ct); // the SET LOCAL result, if the driver did not skip it
+            while (await reader.ReadAsync(ct))
+                if (!reader.IsDBNull(1)) result[reader.GetGuid(0)] = reader.GetFieldValue<Guid[]>(1);
+        }
+        finally
+        {
+            if (opened) await command.Connection.CloseAsync();
+        }
+        return result;
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, NodeLocation>> GetNodeLocationsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
+    {
+        if (nodeIds.Count == 0) return new Dictionary<Guid, NodeLocation>();
+        var ids = nodeIds.Distinct().ToArray();
+        var rows = await db.Nodes.AsNoTracking().Where(n => ids.Contains(n.Id))
+            .Join(db.Spaces.AsNoTracking(), n => n.SpaceId, s => s.Id, (n, s) => new { n.Id, n.SpaceId, s.OwnerUserId, n.Kind, n.DeviceId, n.State })
+            .ToListAsync(ct);
+        return rows.ToDictionary(r => r.Id,
+            r => new NodeLocation(r.SpaceId, r.OwnerUserId, ToContract(r.Kind), r.DeviceId, r.State == NodeState.Trashed ? StorageNodeState.Trashed : StorageNodeState.Active));
+    }
+
     public async Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
     {
         if (nodeIds.Count == 0) return new Dictionary<Guid, string>();

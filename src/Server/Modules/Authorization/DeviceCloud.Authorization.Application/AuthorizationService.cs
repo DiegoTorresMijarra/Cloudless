@@ -82,6 +82,94 @@ public sealed class AuthorizationService(
         return Allowed(results);
     }
 
+    /// <summary>
+    /// <see cref="AuthorizeAsync"/> for many Nodes (issue 0094, Q56): the same filters and the same evaluator, but the locations, the paths and the
+    /// ACL slice are read once for the whole batch instead of once per Node. The decisions are left in the per-request cache.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsync(
+        CurrentPrincipal principal, string action, IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        ArgumentNullException.ThrowIfNull(nodeIds);
+        if (!NodeActionCatalog.TryParse(action, out var flag))
+            throw new ArgumentException($"'{action}' is not an action of the catalogue (ADR-0007).", nameof(action));
+
+        var result = new Dictionary<Guid, AuthorizationDecision>();
+        var ids = nodeIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return result;
+
+        var locations = await storage.GetNodeLocationsManyAsync(ids, ct);
+        var known = new List<Guid>();
+        foreach (var id in ids)
+            if (locations.ContainsKey(id)) known.Add(id);
+            else result[id] = new AuthorizationDecision.Denied(DenialReason.NodeNotFound);
+
+        var sensitiveOutsidePwa = NodeActionCatalog.IsSensitive(flag);
+        var first = known.Count > 0 ? AccessFactsReader.ShapeOf(principal, locations[known[0]], flag) : null;
+        IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> paths = new Dictionary<Guid, IReadOnlyList<Guid>>();
+        HashSet<Guid> tokenRoots = [], deviceRoots = [];
+        var scopeActions = NodeActions.None;
+        if (first is { IsToken: true } && !sensitiveOutsidePwa)
+        {
+            var scope = principal.Scope;
+            scopeActions = scope is { ScopeNodeIds.Count: > 0 } ? ParseKnown(scope.ScopeActions) : NodeActions.None;
+            if ((scopeActions & flag) != 0)
+            {
+                tokenRoots = scope!.ScopeNodeIds.ToHashSet();
+                paths = await storage.GetAncestorIdsManyAsync(known, ct);
+            }
+        }
+        else if (first is { IsDevice: true } && !sensitiveOutsidePwa)
+        {
+            deviceRoots = (await storage.ListDeviceRootIdsAsync(principal.PrincipalId, ct)).ToHashSet();
+            foreach (var contributor in reachContributors)
+                deviceRoots.UnionWith(await contributor.GetReachRootsAsync(principal.PrincipalId, ct));
+            if (deviceRoots.Count > 0)
+                paths = await storage.GetAncestorIdsManyAsync(known, ct);
+        }
+
+        var needFacts = new List<(Guid NodeId, AccessFactsReader.PrincipalShape Shape, NodeLocation Location)>();
+        foreach (var id in known)
+        {
+            var location = locations[id];
+            var shape = AccessFactsReader.ShapeOf(principal, location, flag);
+            var input = shape.Input;
+            if ((shape.IsToken || shape.Session != AccessSessionKind.Pwa) && sensitiveOutsidePwa)
+            {
+                result[id] = await MapAsync(AccessEvaluator.Evaluate(input), location, id, action, principal, null, ct);
+                continue;
+            }
+
+            if (shape.IsToken)
+                input = input with
+                {
+                    TokenScopeActions = scopeActions,
+                    InTokenScope = (scopeActions & flag) != 0 && paths.TryGetValue(id, out var p) && p.Any(tokenRoots.Contains),
+                };
+            else if (shape.IsDevice)
+                input = input with { InDeviceReach = deviceRoots.Count > 0 && paths.TryGetValue(id, out var p) && p.Any(deviceRoots.Contains) };
+
+            var early = AccessEvaluator.Evaluate(input);
+            if (early is EvaluationResult.Allowed
+                || early is EvaluationResult.Denied { Reason: AccessDenialReason.SensitiveActionNotAllowed or AccessDenialReason.OutOfTokenScope or AccessDenialReason.OutOfDeviceReach })
+                result[id] = await MapAsync(early, location, id, action, principal, null, ct);
+            else
+                needFacts.Add((id, shape with { Input = input }, location));
+        }
+
+        var read = await facts.ReadPwaFactsManyAsync(needFacts, ct);
+        foreach (var (id, _, location) in needFacts)
+        {
+            var pwa = read[id];
+            result[id] = await MapAsync(AccessEvaluator.Evaluate(pwa.Input), location, id, action, principal, pwa.AssignedToOwner ? location.OwnerUserId : null, ct);
+        }
+
+        foreach (var (id, decision) in result)
+            await cache.GetOrAddAsync("decision", new DecisionKey(principal.Type, principal.PrincipalId, principal.SessionId, action, id), () => Task.FromResult(decision));
+        return result;
+    }
+
     private static IReadOnlySet<string> Allowed(IReadOnlyDictionary<NodeActions, EvaluationResult> results) =>
         NodeActionCatalog.NamesOf(NodeActionCatalog.Singles.Where(a => results[a] is EvaluationResult.Allowed).Aggregate(NodeActions.None, (m, a) => m | a)).ToHashSet();
 

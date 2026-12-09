@@ -52,8 +52,11 @@ public sealed class AclService(
     /// <summary>The facts of one evaluation: where the Node is, who asks and what they can do on it.</summary>
     private sealed record Facts(
         NodeLocation Location, EvaluationInput Input, IReadOnlyDictionary<NodeActions, EvaluationResult> Results, IReadOnlyList<Guid> Ancestors, AclSlice Slice,
-        bool AssignedToOwner)
+        bool AssignedToOwner, bool OwnerIsUser = false)
     {
+        /// <summary>What was read before the transaction, handed back so the transaction does not call Storage or Identity (authorization.md 7.10).</summary>
+        public AccessFactsReader.PathHint Hint => new(Ancestors, OwnerIsUser);
+
         public bool Can(NodeActions action) => Results[action] is EvaluationResult.Allowed;
 
         public NodeActions Effective => NodeActionCatalog.Singles.Where(Can).Aggregate(NodeActions.None, (m, a) => m | a);
@@ -352,16 +355,25 @@ public sealed class AclService(
         {
             using var slot = await Slot(ct);
             var attempts = Math.Max(1, settings.Current.AncestorRecheckAttempts);
+            var prior = first;
             for (var attempt = 0; attempt < attempts && change is null; attempt++)
             {
+                if (attempt > 0)
+                {
+                    // 7.1 step 4: a changed path repeats from step 2, outside the transaction.
+                    prior = await CheckInheritanceAsync(actor, nodeId, inherit, await acls.GetAsync(nodeId, ct), ct);
+                    if (prior.Failure is not null)
+                        throw new FailureException(prior.Failure);
+                }
+
                 try
                 {
                     change = await unitOfWork.ExecuteAsync<(long Version, bool Changed, Facts Facts)?>(async token =>
                     {
                         await hook.ReachedAsync(AclMutationPoint.InsideTransaction, nodeId, token);
-                        var acl = await acls.LockForUpdateAsync(nodeId, facts.Location.SpaceId, token);
-                        var pathBefore = await ReadPathAsync(nodeId, token);
-                        var (inner, fresh, kind, isRoot) = await CheckInheritanceAsync(actor, nodeId, inherit, acl, token);
+                        var acl = await acls.LockForUpdateAsync(nodeId, prior.Facts!.Location.SpaceId, token);
+                        var pathBefore = (prior.Facts.Ancestors, Owner: (Guid?)prior.Facts.Location.OwnerUserId);
+                        var (inner, fresh, kind, isRoot) = await CheckInheritanceAsync(actor, nodeId, inherit, acl, token, prior);
                         if (inner is not null)
                             throw new FailureException(inner);
                         if (ifMatch is { } expected && expected != acl.Version)
@@ -411,29 +423,41 @@ public sealed class AclService(
 
     /// <summary>The ordered checks of a change of the mark: permission, then trash and Space, then kind and root, then (restoring) limited share (Q63).</summary>
     private async Task<(Failure? Failure, Facts? Facts, AclNodeKind Kind, bool IsRoot)> CheckInheritanceAsync(
-        CurrentPrincipal actor, Guid nodeId, bool inherit, NodeAcl? own, CancellationToken ct)
+        CurrentPrincipal actor, Guid nodeId, bool inherit, NodeAcl? own, CancellationToken ct,
+        (Failure? Failure, Facts? Facts, AclNodeKind Kind, bool IsRoot)? prior = null)
     {
-        var location = await storage.GetNodeLocationAsync(nodeId, ct);
+        // With prior (inside the transaction) what came from Storage and Identity was read before it: no call to either module.
+        var location = prior?.Facts!.Location ?? await storage.GetNodeLocationAsync(nodeId, ct);
         if (location is null)
             return (new Failure(AclErrors.NodeNotFound), null, default, false);
 
-        var facts = await ReadFactsAsync(actor, location, nodeId, ct);
+        var facts = await ReadFactsAsync(actor, location, nodeId, ct, prior?.Facts!.Hint);
         if (!facts.Can(NodeActions.Share))
             return (new Failure(AclErrors.NodeActionDenied), facts, default, false);
 
-        if (location.State == StorageNodeState.Trashed)
-            return (new Failure(AclErrors.NodeInTrash), facts, default, false);
-        var space = await storage.GetSpaceSummaryAsync(location.SpaceId, ct);
-        if (space is { State: StorageSpaceState.Deleting })
-            return (new Failure(AclErrors.SpaceDeleting), facts, default, false);
-
-        var kind = location.Kind switch
+        AclNodeKind kind;
+        bool isRoot;
+        if (prior is { } known)
         {
-            StorageNodeKind.File => AclNodeKind.File,
-            StorageNodeKind.DeviceRoot => AclNodeKind.DeviceRoot,
-            _ => AclNodeKind.Folder,
-        };
-        var isRoot = space?.RootNodeId == nodeId;
+            (kind, isRoot) = (known.Kind, known.IsRoot);
+        }
+        else
+        {
+            if (location.State == StorageNodeState.Trashed)
+                return (new Failure(AclErrors.NodeInTrash), facts, default, false);
+            var space = await storage.GetSpaceSummaryAsync(location.SpaceId, ct);
+            if (space is { State: StorageSpaceState.Deleting })
+                return (new Failure(AclErrors.SpaceDeleting), facts, default, false);
+
+            kind = location.Kind switch
+            {
+                StorageNodeKind.File => AclNodeKind.File,
+                StorageNodeKind.DeviceRoot => AclNodeKind.DeviceRoot,
+                _ => AclNodeKind.Folder,
+            };
+            isRoot = space?.RootNodeId == nodeId;
+        }
+
         if (kind == AclNodeKind.File)
             return (new Failure(AclErrors.NotAFolder), facts, kind, isRoot);
         if (isRoot)
@@ -478,8 +502,19 @@ public sealed class AclService(
         {
             using var slot = await Slot(ct);
             var attempts = Math.Max(1, settings.Current.AncestorRecheckAttempts);
+            var prior = facts!;
             for (var attempt = 0; attempt < attempts && result is null; attempt++)
             {
+                if (attempt > 0)
+                {
+                    // 7.1 step 4: a changed path repeats from step 2, outside the transaction.
+                    var again = (await acls.GetAsync(nodeId, ct))?.Aces.FirstOrDefault(a => a.Principal == principal);
+                    var (retryFailure, retryFacts) = await CheckAsync(actor, nodeId, principal, newAce, again, ct);
+                    if (retryFailure is not null)
+                        throw new FailureException(retryFailure);
+                    prior = retryFacts!;
+                }
+
                 try
                 {
                     result = await unitOfWork.ExecuteAsync<Change?>(async token =>
@@ -490,10 +525,10 @@ public sealed class AclService(
                         if (principal.Type == AcePrincipalType.Group && !await groups.LockForKeyShareAsync(principal.Id, token))
                             throw new FailureException(new Failure(AclErrors.PrincipalNotFound));
 
-                        var acl = await acls.LockForUpdateAsync(nodeId, facts!.Location.SpaceId, token);
-                        var pathBefore = await ReadPathAsync(nodeId, token);
+                        var acl = await acls.LockForUpdateAsync(nodeId, prior.Location.SpaceId, token);
+                        var pathBefore = (prior.Ancestors, Owner: (Guid?)prior.Location.OwnerUserId);
                         var current = acl.Aces.FirstOrDefault(a => a.Principal == principal);
-                        var (inner, fresh) = await CheckAsync(actor, nodeId, principal, newAce, current, token);
+                        var (inner, fresh) = await CheckAsync(actor, nodeId, principal, newAce, current, token, prior);
                         if (inner is not null)
                             throw new FailureException(inner);
                         // After the permission: whoever may not edit gets a 403 whatever the version says.
@@ -574,28 +609,35 @@ public sealed class AclService(
     }
 
     /// <summary>The ordered checks of a change; reads every fact again, so it serves both the pass before the locks and the one inside the transaction.</summary>
-    private async Task<(Failure? Failure, Facts? Facts)> CheckAsync(CurrentPrincipal actor, Guid nodeId, AcePrincipal principal, Ace? newAce, Ace? existing, CancellationToken ct)
+    private async Task<(Failure? Failure, Facts? Facts)> CheckAsync(CurrentPrincipal actor, Guid nodeId, AcePrincipal principal, Ace? newAce, Ace? existing, CancellationToken ct, Facts? prior = null)
     {
-        var location = await storage.GetNodeLocationAsync(nodeId, ct);
+        // With prior (inside the transaction) the facts of Storage and Identity are the ones read before it: no call to either module.
+        var location = prior?.Location ?? await storage.GetNodeLocationAsync(nodeId, ct);
         if (location is null)
             return (new Failure(AclErrors.NodeNotFound), null);
 
-        var facts = await ReadFactsAsync(actor, location, nodeId, ct);
+        var facts = await ReadFactsAsync(actor, location, nodeId, ct, prior?.Hint);
         if (!facts.Can(NodeActions.Share))
             return (new Failure(AclErrors.NodeActionDenied), facts);
 
-        if (location.State == StorageNodeState.Trashed)
-            return (new Failure(AclErrors.NodeInTrash), facts);
-        if (await storage.GetSpaceSummaryAsync(location.SpaceId, ct) is { State: StorageSpaceState.Deleting })
-            return (new Failure(AclErrors.SpaceDeleting), facts);
+        if (prior is null)
+        {
+            if (location.State == StorageNodeState.Trashed)
+                return (new Failure(AclErrors.NodeInTrash), facts);
+            if (await storage.GetSpaceSummaryAsync(location.SpaceId, ct) is { State: StorageSpaceState.Deleting })
+                return (new Failure(AclErrors.SpaceDeleting), facts);
+        }
 
         if (principal.Type == AcePrincipalType.User)
         {
-            var user = await identity.GetUserSummaryAsync(principal.Id, ct);
-            if (user is null)
-                return (new Failure(AclErrors.PrincipalNotFound), facts);
-            if (user.Status != IdentityUserStatus.Active)
-                return (new Failure(AclErrors.PrincipalNotActive), facts);
+            if (prior is null)
+            {
+                var user = await identity.GetUserSummaryAsync(principal.Id, ct);
+                if (user is null)
+                    return (new Failure(AclErrors.PrincipalNotFound), facts);
+                if (user.Status != IdentityUserStatus.Active)
+                    return (new Failure(AclErrors.PrincipalNotActive), facts);
+            }
         }
         else if (await groups.GetAsync(principal.Id, ct) is null)
         {
@@ -620,7 +662,7 @@ public sealed class AclService(
 
     // ---- facts ----
 
-    private async Task<Facts> ReadFactsAsync(CurrentPrincipal actor, NodeLocation location, Guid nodeId, CancellationToken ct)
+    private async Task<Facts> ReadFactsAsync(CurrentPrincipal actor, NodeLocation location, Guid nodeId, CancellationToken ct, AccessFactsReader.PathHint? fixedPath = null)
     {
         var shape = AccessFactsReader.ShapeOf(actor, location);
 
@@ -629,8 +671,11 @@ public sealed class AclService(
             return new Facts(location, shape.Input, AccessEvaluator.EvaluateAll(shape.Input), [nodeId], new AclSlice([]), false);
 
         // Never cached: the checks are repeated inside the transaction and must see the current groups and assignments.
-        var pwa = await reader.ReadPwaFactsAsync(shape, location, nodeId, useCache: false, ct);
-        return new Facts(location, pwa.Input, AccessEvaluator.EvaluateAll(pwa.Input), pwa.Ancestors, pwa.Slice, pwa.AssignedToOwner);
+        // The role of the owner is read here, before the transaction, so the transaction can repeat the check without calling Identity.
+        var ownerIsUser = fixedPath?.OwnerIsUser
+            ?? (shape.Role == AccessRole.Admin && await identity.GetUserSummaryAsync(location.OwnerUserId, ct) is { Role: DeviceCloud.Identity.Contracts.GlobalRole.User });
+        var pwa = await reader.ReadPwaFactsAsync(shape, location, nodeId, useCache: false, ct, known: new AccessFactsReader.PathHint(fixedPath?.Ancestors, ownerIsUser));
+        return new Facts(location, pwa.Input, AccessEvaluator.EvaluateAll(pwa.Input), pwa.Ancestors, pwa.Slice, pwa.AssignedToOwner, ownerIsUser);
     }
 
     // ---- audit and results ----

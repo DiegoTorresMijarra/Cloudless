@@ -279,10 +279,14 @@ public sealed class GroupService(
         return CanManage(actor, group) ? null : await DenyAsync(actor, operation, groupId, GroupErrors.GroupNotManageable, ct);
     }
 
-    private async Task<string?> DenyIfNotAdministratorAsync(CurrentPrincipal actor, string operation, Guid targetId, CancellationToken ct) =>
-        actor.Role is GlobalRole.Superadmin or GlobalRole.Admin
+    private async Task<string?> DenyIfNotAdministratorAsync(CurrentPrincipal actor, string operation, Guid targetId, CancellationToken ct)
+    {
+        if (!(actor.Type == PrincipalType.User && actor.SessionKind == SessionKind.Pwa))
+            return await DenyAsync(actor, operation, targetId, AssignmentErrors.InteractiveSessionRequired, ct);
+        return actor.Role is GlobalRole.Superadmin or GlobalRole.Admin
             ? null
             : await DenyAsync(actor, operation, targetId, AssignmentErrors.InsufficientRole, ct);
+    }
 
     /// <summary>Audits <c>authorization.access.denied</c> and returns <paramref name="reason"/> (the error code).</summary>
     private async Task<string> DenyAsync(CurrentPrincipal actor, string operation, Guid targetId, string reason, CancellationToken ct)

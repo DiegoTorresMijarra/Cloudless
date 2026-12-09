@@ -47,7 +47,7 @@ public static class AuditEndpoints
 
     internal static int StatusOf(string code) => code switch
     {
-        AuditQueryErrors.InsufficientRole => StatusCodes.Status403Forbidden,
+        AuditQueryErrors.InsufficientRole or AuditQueryErrors.InteractiveSessionRequired => StatusCodes.Status403Forbidden,
         AuditQueryErrors.InvalidAuditQuery or AuditQueryErrors.InvalidCursor => StatusCodes.Status400BadRequest,
         _ => StatusCodes.Status500InternalServerError,
     };

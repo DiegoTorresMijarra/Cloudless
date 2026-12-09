@@ -25,5 +25,6 @@
     <ProjectReference Include="../../src/Server/Modules/Storage/DeviceCloud.Storage.Domain/DeviceCloud.Storage.Domain.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Storage/DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Storage/DeviceCloud.Storage.Infrastructure/DeviceCloud.Storage.Infrastructure.csproj" />
+    <ProjectReference Include="../Contracts/DeviceCloud.Contract.Tests.csproj" />
   </ItemGroup>
 </Project>

@@ -66,9 +66,9 @@ public sealed class NonCompliantIdentityProviderTests(IdentityProviderPostgresFi
 /// </summary>
 internal sealed class OpenIddictHarness : IIdentityProviderTestHarness
 {
-    private const string PublicUrl = "https://nube.example.org";
+    internal const string PublicUrl = "https://nube.example.org";
     private const string ProbePath = "/contract/probe";
-    private static readonly Lazy<string> Certificate = new(CreateCertificate);
+    internal static readonly Lazy<string> Certificate = new(CreateCertificate);
 
     private readonly WebApplicationFactory<Program> _factory;
 

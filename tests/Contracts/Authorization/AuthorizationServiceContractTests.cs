@@ -1,5 +1,8 @@
 using DeviceCloud.Authorization.Contracts;
+using AcePrincipal = DeviceCloud.Authorization.Domain.AcePrincipal;
+using AdminTargetType = DeviceCloud.Authorization.Domain.AdminTargetType;
 using DeviceCloud.Identity.Contracts;
+using DomainActions = DeviceCloud.Authorization.Domain.NodeActions;
 
 namespace DeviceCloud.Contract.Tests.Authorization;
 
@@ -312,5 +315,256 @@ public abstract class AuthorizationServiceContractTests
         AssertDenied(await service.AuthorizeAsync(token, NodeActions.Read, World["Lucía/Fotos"], Ct), DenialReason.NoAce);
         AssertDenied(await service.AuthorizeAsync(token, NodeActions.Read, World["Lucía/Docs"], Ct), DenialReason.OutOfTokenScope);
         AssertDenied(await Decide(OAuth("admin"), NodeActions.Admin, "Lucía/Fotos"), DenialReason.SensitiveActionNotAllowed);
+    }
+
+    // ---- tables C and D of authorization.md 5.2 (ACL at the deciding Node, inheritance), issue 0092 ----
+
+    private static AuthorizationDecision.Allowed AllowedWith(AuthorizationDecision decision, DecisionBasis basis)
+    {
+        var allowed = Assert.IsType<AuthorizationDecision.Allowed>(decision);
+        Assert.Equal(basis, allowed.Basis);
+        return allowed;
+    }
+
+    private AcePrincipal PabloAce => AcePrincipal.User(World.Named("pablo"));
+
+    [Fact]
+    public async Task Table_C_without_any_ACE_in_the_path_is_NoAce()
+    {
+        AssertDenied(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos/2026/a.jpg"), DenialReason.NoAce);
+    }
+
+    [Fact]
+    public async Task Table_C_an_ACE_with_a_in_Deny_is_DeniedByAce()
+    {
+        World.Grant("Lucía/Fotos", PabloAce, DomainActions.None, DomainActions.Read);
+
+        AssertDenied(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos"), DenialReason.DeniedByAce);
+    }
+
+    [Fact]
+    public async Task Table_C_an_individual_allow_overrides_a_group_deny()
+    {
+        World.Grant("Lucía/Fotos", PabloAce, DomainActions.Read);
+        World.Grant("Lucía/Fotos", AcePrincipal.Group(World.Group("pablo")), DomainActions.None, DomainActions.Read);
+
+        AllowedWith(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos"), DecisionBasis.Acl);
+    }
+
+    [Fact]
+    public async Task Table_C_an_individual_ACE_that_does_not_mention_a_decides_over_the_group_grant()
+    {
+        World.Grant("Lucía/Fotos", PabloAce, DomainActions.Write);
+        World.Grant("Lucía/Fotos", AcePrincipal.Group(World.Group("pablo")), DomainActions.Read);
+
+        AssertDenied(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos"), DenialReason.NotGrantedByAce);
+    }
+
+    [Fact]
+    public async Task Table_C_among_groups_deny_wins()
+    {
+        World.Grant("Lucía/Fotos", AcePrincipal.Group(World.Group("pablo")), DomainActions.Read);
+        World.Grant("Lucía/Fotos", AcePrincipal.Group(World.Group("pablo")), DomainActions.None, DomainActions.Read);
+
+        AssertDenied(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos"), DenialReason.DeniedByAce);
+    }
+
+    [Fact]
+    public async Task Table_C_a_group_grant_without_group_deny_allows()
+    {
+        World.Grant("Lucía/Fotos", AcePrincipal.Group(World.Group("pablo")), DomainActions.Read);
+        World.Grant("Lucía/Fotos", AcePrincipal.Group(World.Group("pablo")), DomainActions.Write);
+
+        AllowedWith(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos"), DecisionBasis.Acl);
+    }
+
+    [Fact]
+    public async Task Table_C_group_ACEs_that_do_not_mention_a_are_NotGrantedByAce()
+    {
+        World.Grant("Lucía/Fotos", AcePrincipal.Group(World.Group("pablo")), DomainActions.Write);
+
+        AssertDenied(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos"), DenialReason.NotGrantedByAce);
+    }
+
+    [Fact]
+    public async Task Table_C_an_ACE_of_a_group_the_user_does_not_belong_to_does_not_count()
+    {
+        World.Grant("Lucía/Fotos", AcePrincipal.Group(World.Group("admin")), DomainActions.Read);
+
+        AssertDenied(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos"), DenialReason.NoAce);
+    }
+
+    [Fact]
+    public async Task Table_D_an_ancestor_ACE_is_inherited_when_nothing_closer_exists()
+    {
+        World.Grant("Lucía/Fotos", PabloAce, DomainActions.Read);
+
+        AllowedWith(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos/2026/a.jpg"), DecisionBasis.Acl);
+    }
+
+    [Fact]
+    public async Task Table_D_the_closest_Node_wins_even_if_the_ancestor_one_is_individual()
+    {
+        World.Grant("Lucía", PabloAce, DomainActions.Read);
+        World.Grant("Lucía/Fotos/2026", AcePrincipal.Group(World.Group("pablo")), DomainActions.None, DomainActions.Read);
+
+        AssertDenied(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos/2026/a.jpg"), DenialReason.DeniedByAce);
+    }
+
+    [Fact]
+    public async Task Table_D_a_child_ACE_that_does_not_mention_a_is_a_total_override()
+    {
+        World.Grant("Lucía", PabloAce, DomainActions.Read);
+        World.Grant("Lucía/Fotos", PabloAce, DomainActions.Write);
+
+        AssertDenied(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos/2026"), DenialReason.NotGrantedByAce);
+    }
+
+    [Fact]
+    public async Task Table_D_a_no_inheritance_mark_hides_an_ancestor_ACE()
+    {
+        World.Grant("Lucía", PabloAce, DomainActions.Read);
+        World.Cut("Lucía/Fotos");
+
+        AssertDenied(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos/2026"), DenialReason.NoAce);
+    }
+
+    [Fact]
+    public async Task Table_D_a_no_inheritance_mark_with_an_own_ACE_decides_with_it()
+    {
+        World.Grant("Lucía", PabloAce, DomainActions.None, DomainActions.Read);
+        World.Cut("Lucía/Fotos");
+        World.Grant("Lucía/Fotos", PabloAce, DomainActions.Read);
+
+        AllowedWith(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos/2026"), DecisionBasis.Acl);
+    }
+
+    [Fact]
+    public async Task Table_D_the_mark_only_affects_the_ACL_not_the_owner_the_superadmin_or_the_assigned_admin()
+    {
+        World.Cut("Lucía/Fotos");
+
+        AllowedWith(await Decide(Pwa("lucia"), NodeActions.Read, "Lucía/Fotos/2026"), DecisionBasis.Owner);
+        AllowedWith(await Decide(Pwa("root"), NodeActions.Read, "Lucía/Fotos/2026"), DecisionBasis.Superadmin);
+        AllowedWith(await Decide(Pwa("admin"), NodeActions.Read, "Lucía/Fotos/2026"), DecisionBasis.AdminAssignment);
+    }
+
+    // ---- Basis (additive contract) ----
+
+    [Fact]
+    public async Task The_basis_of_every_kind_of_decision_is_the_one_of_table_B()
+    {
+        AllowedWith(await Decide(Pwa("lucia"), NodeActions.Admin, "Lucía/Fotos"), DecisionBasis.Owner);
+        AllowedWith(await Decide(Pwa("root"), NodeActions.Admin, "Root/Carpeta"), DecisionBasis.Owner);
+        AllowedWith(await Decide(Pwa("root"), NodeActions.Admin, "Lucía/Fotos"), DecisionBasis.Superadmin);
+        AllowedWith(await Decide(Pwa("admin"), NodeActions.Admin, "Lucía/Fotos"), DecisionBasis.AdminAssignment);
+        AllowedWith(await Decide(Pwa("admin"), NodeActions.Admin, "Admin/Docs"), DecisionBasis.Owner);
+    }
+
+    [Theory]
+    [MemberData(nameof(OrdinaryActions))]
+    public async Task Table_B_a_Token_an_OAuth_session_or_a_Device_of_a_superadmin_never_get_the_Superadmin_basis(string action)
+    {
+        var token = Token("root", ["Lucía/Fotos", "Root/Carpeta"], Ordinary);
+        var device = DevicePrincipal("root", AuthorizationWorld.LuciaDevice);
+        var service = await CreateAsync(World);
+
+        foreach (var principal in new[] { token, OAuth("root"), device })
+        foreach (var path in new[] { "Lucía/Fotos", "Root/Carpeta", "Lucía/Móvil/DCIM" })
+        {
+            var decision = await service.AuthorizeAsync(principal, action, World[path], Ct);
+            if (decision is AuthorizationDecision.Allowed allowed)
+            {
+                Assert.NotEqual(DecisionBasis.Superadmin, allowed.Basis);
+                Assert.False(allowed.AuditAsSuperadmin);
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(OrdinaryActions))]
+    public async Task Table_B_a_Token_an_OAuth_session_or_a_Device_of_an_assigned_admin_never_get_the_AdminAssignment_basis(string action)
+    {
+        var token = Token("admin", ["Lucía/Fotos"], Ordinary);
+        var device = DevicePrincipal("admin", AuthorizationWorld.LuciaDevice);
+        var service = await CreateAsync(World);
+
+        foreach (var principal in new[] { token, OAuth("admin"), device })
+        foreach (var path in new[] { "Lucía/Fotos", "Admin/Docs", "Lucía/Móvil/DCIM" })
+        {
+            var decision = await service.AuthorizeAsync(principal, action, World[path], Ct);
+            if (decision is AuthorizationDecision.Allowed allowed)
+                Assert.NotEqual(DecisionBasis.AdminAssignment, allowed.Basis);
+        }
+    }
+
+    [Fact]
+    public async Task An_assignment_over_the_Space_gives_the_AdminAssignment_basis()
+    {
+        World.Assignments.Add((World.Named("admin2"), AdminTargetType.Space, World.Get(World["Pablo"]).SpaceId));
+
+        AllowedWith(await Decide(Pwa("admin2"), NodeActions.Read, "Pablo/Fotos"), DecisionBasis.AdminAssignment);
+    }
+
+    // ---- default deny ----
+
+    [Theory]
+    [MemberData(nameof(AllActions))]
+    public async Task Default_deny_a_user_with_no_relation_to_a_Space_gets_nothing_in_any_Node(string action)
+    {
+        var service = await CreateAsync(World);
+
+        foreach (var node in World.Nodes.Where(n => World.SpaceOwners[n.SpaceId] != World.Named("pablo")))
+            AssertDenied(await service.AuthorizeAsync(Pwa("pablo"), action, node.Id, Ct), DenialReason.NoAce);
+    }
+
+    [Fact]
+    public async Task Default_deny_ACEs_for_others_do_not_leak_to_a_third_user()
+    {
+        World.Grant("Lucía/Fotos", AcePrincipal.User(World.Named("admin2")), DomainActions.Read | DomainActions.Write);
+
+        AssertDenied(await Decide(Pwa("pablo"), NodeActions.Read, "Lucía/Fotos"), DenialReason.NoAce);
+    }
+
+    // ---- GetEffectiveActionsAsync is coherent with AuthorizeAsync (additive contract) ----
+
+    [Fact]
+    public async Task GetEffectiveActions_is_the_set_of_actions_AuthorizeAsync_allows()
+    {
+        World.Grant("Lucía/Fotos", PabloAce, DomainActions.Read | DomainActions.Write);
+        World.Grant("Lucía/Fotos/2026", PabloAce, DomainActions.Read, DomainActions.Write);
+        World.Cut("Lucía/Docs");
+        var service = await CreateAsync(World);
+        var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(service);
+
+        var principals = new[]
+        {
+            Pwa("lucia"), Pwa("pablo"), Pwa("admin"), Pwa("admin2"), Pwa("root"), OAuth("pablo"), OAuth("root"),
+            DevicePrincipal("lucia", AuthorizationWorld.LuciaDevice),
+            Token("pablo", ["Lucía/Fotos"], [NodeActions.Read, NodeActions.Write]),
+            Token("root", ["Lucía/Fotos"], [NodeActions.Read]),
+        };
+        foreach (var principal in principals)
+        foreach (var node in World.Nodes)
+        {
+            var expected = new HashSet<string>();
+            foreach (var action in NodeActions.All)
+                if (await service.AuthorizeAsync(principal, action, node.Id, Ct) is AuthorizationDecision.Allowed)
+                    expected.Add(action);
+
+            var effective = await queries.GetEffectiveActionsAsync(principal, node.Id, Ct);
+
+            Assert.True(expected.SetEquals(effective),
+                $"{principal.Type}/{principal.SessionKind} on {node.Name}: expected [{string.Join(',', expected.Order())}], got [{string.Join(',', effective.Order())}]");
+        }
+    }
+
+    [Fact]
+    public async Task GetEffectiveActions_of_an_unknown_Node_is_empty()
+    {
+        var service = await CreateAsync(World);
+        var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(service);
+
+        Assert.Empty(await queries.GetEffectiveActionsAsync(Pwa("root"), World.UnknownNode, Ct));
     }
 }

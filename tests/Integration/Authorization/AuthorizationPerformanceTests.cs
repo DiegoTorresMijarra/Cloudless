@@ -126,6 +126,19 @@ public sealed class AuthorizationPerformanceTests(IdentityDatabaseFixture fixtur
             }
 
             Measuring.Value = false;
+            // The fast batch is only worth something if it decides like the single evaluation (and is not vacuously empty or all-denied).
+            await using (var scope = host.Factory.Services.CreateAsyncScope())
+            {
+                var batch = await scope.ServiceProvider.GetRequiredService<IAuthorizationQueries>().AuthorizeManyAsync(principal, read, children, CancellationToken.None);
+                foreach (var id in children.Take(25))
+                {
+                    await using var single = host.Factory.Services.CreateAsyncScope();
+                    var expected = await single.ServiceProvider.GetRequiredService<IAuthorizationService>().AuthorizeAsync(principal, read, id, CancellationToken.None);
+                    Assert.Equal(expected, batch[id]);
+                }
+                Assert.Contains(batch.Values, d => d is AuthorizationDecision.Allowed);
+            }
+
             // Diagnostics: the cost of the Storage reads alone for the same 500 Nodes.
             var storageMs = new List<double>();
             for (var i = 0; i < 20; i++)

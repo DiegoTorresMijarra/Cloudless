@@ -39,7 +39,7 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
         try
         {
             await using var reader = await command.ExecuteReaderAsync(ct);
-            await reader.NextResultAsync(ct);
+            if (reader.FieldCount == 0) await reader.NextResultAsync(ct); // the SET LOCAL result, if the driver did not skip it
             while (await reader.ReadAsync(ct))
                 if (!reader.IsDBNull(1)) result[reader.GetGuid(0)] = reader.GetFieldValue<Guid[]>(1);
         }

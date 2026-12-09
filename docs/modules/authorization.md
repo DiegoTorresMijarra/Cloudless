@@ -791,6 +791,8 @@ Columnas, agregación, retención y consulta de §8.3–§8.5. `IAuditLog` manti
 
 - **Implementado en el issue 0090**: consulta con alcance por rol (§8.4 y §10.4): `QueryAudit`, `IAuditQueries`/`EfAuditQueries`, `AuditEndpoints` y los ajustes `Audit:PageMaxSize` y `Audit:QueryMaxRangeDays` en `AuditAggregationOptions`. Sin migración ni índice nuevos.
 
+- **Implementado en el issue 0096**: cobertura de auditoría de Authorization (`tests/Integration/Authorization/AuthorizationAuditCoverageTests.cs` y `tests/Architecture.Tests/AuthorizationAuditCoverageTests.cs`). Las rutas se descubren del Host y se comparan con la lista de §10.1 a §10.4 (canario); cada mutación escribe su acción del catálogo (§8.2); cada 403 propio escribe `authorization.access.denied` (3 llamadas en la ventana, con reloj parado, agregan `RepeatCount` 3); el riesgo aceptado de E2 (Q37) queda cerrado (un admin sin asignación recibe `403 node_action_denied` en los endpoints de Nodo de Storage; con asignación, `authorization.admin.access` agregado por Nodo); las lecturas normales no se auditan y ninguna entrada lleva secretos. Sin cambios de código de producción.
+
 ## 13. Dependencias abiertas
 
 | Pregunta | Efecto en E3 |

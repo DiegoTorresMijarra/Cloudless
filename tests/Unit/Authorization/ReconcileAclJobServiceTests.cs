@@ -18,8 +18,8 @@ public class ReconcileAclJobServiceTests
         public AuthorizationSettingsSnapshot Current { get; } = new() { MaintenanceReconcileInterval = interval };
     }
 
-    private sealed class Sut(IServiceScopeFactory scopes, IAuthorizationSettings settings, FakeTimeProvider time, CancellationTokenSource stop, int passes)
-        : ReconcileAclJobService(scopes, settings, time, NullLogger<ReconcileAclJobService>.Instance)
+    private sealed class Sut(IServiceScopeFactory scopes, TimeSpan interval, FakeTimeProvider time, CancellationTokenSource stop, int passes)
+        : ReconcileAclJobService(scopes, new ReconcileAclSchedule(new Settings(interval)), time, NullLogger<ReconcileAclJobService>.Instance)
     {
         public List<TimeSpan> Waits { get; } = [];
 
@@ -52,7 +52,7 @@ public class ReconcileAclJobServiceTests
         _acls.Rows[Guid.NewGuid()] = Guid.NewGuid();
         using var provider = Provider(new CleanupStorage());
         using var stop = new CancellationTokenSource();
-        var sut = new Sut(provider.GetRequiredService<IServiceScopeFactory>(), new Settings(TimeSpan.FromDays(3)), _time, stop, passes: 2);
+        var sut = new Sut(provider.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromDays(3), _time, stop, passes: 2);
 
         await sut.RunAsync(stop.Token);
 
@@ -67,7 +67,7 @@ public class ReconcileAclJobServiceTests
         services.AddScoped<ReconcileAcl>(_ => throw new InvalidOperationException("boom"));
         using var provider = services.BuildServiceProvider();
         using var stop = new CancellationTokenSource();
-        var sut = new Sut(provider.GetRequiredService<IServiceScopeFactory>(), new Settings(TimeSpan.FromDays(1)), _time, stop, passes: 1);
+        var sut = new Sut(provider.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromDays(1), _time, stop, passes: 1);
 
         Assert.Null(await sut.RunOnceAsync(CancellationToken.None));
     }

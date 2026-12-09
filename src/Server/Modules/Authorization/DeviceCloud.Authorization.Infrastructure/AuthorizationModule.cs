@@ -48,6 +48,7 @@ public static class AuthorizationModule
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageEventHandler<DeviceCloud.Storage.Contracts.SpaceDeleted>, SpaceDeletedHandler>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserRoleChanged>, UserRoleChangedHandler>();
         services.AddScoped<ReconcileAcl>();
+        services.AddSingleton<ReconcileAclSchedule>();
         services.AddSingleton<IAuthorizationEventPublisher, InProcessAuthorizationEventPublisher>();
         services.TryAddSingleton<IAclMutationHook, NoAclMutationHook>();
         return services;

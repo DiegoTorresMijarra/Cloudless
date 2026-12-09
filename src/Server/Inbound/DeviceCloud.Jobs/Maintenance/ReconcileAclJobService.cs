@@ -1,5 +1,4 @@
 using DeviceCloud.Authorization.Application.Assignments;
-using DeviceCloud.Authorization.Application.Ports;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -10,7 +9,7 @@ namespace DeviceCloud.Jobs.Maintenance;
 /// Runs <see cref="ReconcileAcl"/> shortly after the Host starts and then every <c>Authorization:Maintenance:ReconcileInterval</c> (authorization.md 7.9,
 /// issue 0091). The reconciliation is idempotent, so a pass after each restart is harmless. A failed pass is logged and never stops the loop.
 /// </summary>
-public class ReconcileAclJobService(IServiceScopeFactory scopes, IAuthorizationSettings settings, TimeProvider time, ILogger<ReconcileAclJobService> logger) : BackgroundService
+public class ReconcileAclJobService(IServiceScopeFactory scopes, ReconcileAclSchedule schedule, TimeProvider time, ILogger<ReconcileAclJobService> logger) : BackgroundService
 {
     /// <summary>The wait before the first pass, so the start of the Host is not slowed down.</summary>
     public static readonly TimeSpan StartupDelay = TimeSpan.FromMinutes(1);
@@ -26,7 +25,7 @@ public class ReconcileAclJobService(IServiceScopeFactory scopes, IAuthorizationS
             while (!stoppingToken.IsCancellationRequested)
             {
                 await RunOnceAsync(stoppingToken);
-                await WaitAsync(settings.Current.MaintenanceReconcileInterval, stoppingToken);
+                await WaitAsync(schedule.Interval, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

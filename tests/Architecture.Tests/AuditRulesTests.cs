@@ -45,6 +45,49 @@ public class AuditRulesTests
         Assert.Empty(referenced);
     }
 
+    // Issue 0098: nobody can delete audit entries except the retention pass.
+    [Fact]
+    public void IAuditMaintenance_lives_in_Audit_Application_and_not_in_Audit_Contracts()
+    {
+        Assert.NotNull(Assembly.Load("DeviceCloud.Audit.Application").GetType("DeviceCloud.Audit.Application.Ports.IAuditMaintenance"));
+        Assert.DoesNotContain(Assembly.Load("DeviceCloud.Audit.Contracts").GetTypes(), t => t.Name.Contains("Maintenance", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void IAuditLog_has_only_the_append_operation()
+    {
+        var methods = Assembly.Load("DeviceCloud.Audit.Contracts").GetType("DeviceCloud.Audit.Contracts.IAuditLog", throwOnError: true)!
+            .GetMethods().Select(m => m.Name).ToArray();
+
+        Assert.Equal(["RecordAsync"], methods);
+    }
+
+    [Fact]
+    public void Only_Audit_and_Jobs_use_IAuditMaintenance()
+    {
+        var port = Assembly.Load("DeviceCloud.Audit.Application").GetType("DeviceCloud.Audit.Application.Ports.IAuditMaintenance", throwOnError: true)!;
+        const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+        var users = ArchitectureModel.AllExpectedAssemblies().Select(Assembly.Load)
+            .Where(a => !a.GetName().Name!.StartsWith("DeviceCloud.Audit.", StringComparison.Ordinal) && a.GetName().Name != "DeviceCloud.Jobs")
+            .SelectMany(a => a.GetTypes().Where(t => UsesPort(t, port, All)).Select(t => t.FullName!))
+            .ToArray();
+
+        Assert.Empty(users);
+    }
+
+    [Fact]
+    public void The_retention_job_lives_in_Jobs()
+    {
+        Assert.NotNull(Assembly.Load("DeviceCloud.Jobs").GetType("DeviceCloud.Jobs.Maintenance.PurgeExpiredAuditJobService"));
+    }
+
+    private static bool UsesPort(Type type, Type port, BindingFlags flags) =>
+        type.GetFields(flags).Any(f => f.FieldType == port)
+        || type.GetProperties(flags).Any(p => p.PropertyType == port)
+        || type.GetMethods(flags).Any(m => m.ReturnType == port || m.GetParameters().Any(p => p.ParameterType == port))
+        || type.GetConstructors(flags).Any(c => c.GetParameters().Any(p => p.ParameterType == port));
+
     [Fact]
     public void Audit_Infrastructure_does_use_EF_Core()
     {

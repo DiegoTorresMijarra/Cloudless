@@ -1,4 +1,5 @@
 using DeviceCloud.Audit.Infrastructure;
+using DeviceCloud.Jobs.Maintenance;
 
 namespace DeviceCloud.Host.Audit;
 
@@ -28,6 +29,7 @@ public static class AuditHostExtensions
             o.ConnectionString = connectionString;
             o.ApplyMigrationsOnStartup = applyMigrations;
         });
+        builder.Services.AddHostedService<PurgeExpiredAuditJobService>();
         if (applyMigrations)
             builder.Services.AddHostedService<AuditMigrationHostedService>();
         return builder;

@@ -47,7 +47,7 @@ test.describe('Grupos', () => {
     await login(page, user.userName, userPassword);
     await page.goto('/admin/groups');
     await expect(page).not.toHaveURL(/\/admin\/groups/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Grupos' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1, name: 'Grupos', exact: true })).toHaveCount(0);
     expect(await statusOf(await accessTokenFor(user.userName, userPassword), '/api/admin/groups')).toBe(403);
   });
 

@@ -47,6 +47,19 @@ const MESSAGES: Readonly<Record<string, string>> = {
   expiration_too_long: 'La caducidad supera el máximo que permite el servidor',
   token_not_found: 'El Token no existe',
   token_already_revoked: 'El Token ya está revocado',
+  group_not_manageable: 'No puedes gestionar este grupo',
+  group_name_taken: 'Ya existe un grupo con ese nombre',
+  confirmation_required: 'Hay que confirmar la operación',
+  not_an_admin: 'Esa cuenta no es un admin',
+  target_not_assignable: 'Ese destino no se puede asignar a un admin',
+  cannot_add_self: 'No puedes añadirte a ti mismo a un grupo',
+  cannot_remove_self: 'No puedes quitarte a ti mismo de un grupo',
+  group_not_found: 'El grupo no existe',
+  invalid_group_name: 'El nombre del grupo no es válido',
+  space_not_found: 'El Espacio no existe',
+  space_deleting: 'El Espacio se está eliminando',
+  assignment_not_found: 'La asignación ya no existe',
+  superadmin_required: 'Solo un superadmin puede hacer esto',
   concurrent_update: 'Otra persona ha cambiado estos datos. Vuelve a cargarlos e inténtalo de nuevo',
 };
 
@@ -59,7 +72,12 @@ const PASSWORD_REASONS: Readonly<Record<string, string>> = {
   contains_username: 'No puede contener tu nombre de usuario.',
 };
 
-export function describeError(error: ApiError): UserMessage {
+/** Names the messages need besides the code (for example the owner of `space_reachable_via_user`). */
+export interface ErrorContext {
+  readonly viaUserName?: string;
+}
+
+export function describeError(error: ApiError, context: ErrorContext = {}): UserMessage {
   if (error.status === 0) return { text: 'No se puede conectar con el servidor', details: [] };
   if (error.status === 429 || error.code === 'rate_limited') {
     const text =
@@ -67,6 +85,13 @@ export function describeError(error: ApiError): UserMessage {
         ? `Demasiados intentos. Vuelve a intentarlo dentro de ${error.retryAfterSeconds} segundos.`
         : 'Demasiados intentos. Espera un momento y vuelve a intentarlo.';
     return { text, details: [] };
+  }
+  if (error.code === 'space_reachable_via_user') {
+    const owner = context.viaUserName ?? error.viaUserId ?? 'su propietario';
+    return {
+      text: `Este admin sigue llegando a este Espacio porque tiene asignado a su propietario, ${owner}. Quita primero esa asignación`,
+      details: [],
+    };
   }
   const known = error.code !== null ? MESSAGES[error.code] : undefined;
   if (known === undefined) return { text: `Algo ha fallado (${error.code ?? error.status})`, details: [] };

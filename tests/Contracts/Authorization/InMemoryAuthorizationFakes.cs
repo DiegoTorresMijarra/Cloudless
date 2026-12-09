@@ -220,7 +220,7 @@ internal sealed class InMemoryAssignmentRepository(AuthorizationWorld world) : I
 
     public Task<int> RemoveAllOfAdminAsync(Guid admin, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> RemoveAllForTargetAsync(AssignmentTarget target, CancellationToken ct) => throw new NotSupportedException();
-    public Task<IReadOnlyList<AssignmentRow>> ListPageAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<AssignmentRow>> ListPageAsync(AssignmentRow? after, int take, CancellationToken ct) => throw new NotSupportedException();
 }
 
 internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorageQueries

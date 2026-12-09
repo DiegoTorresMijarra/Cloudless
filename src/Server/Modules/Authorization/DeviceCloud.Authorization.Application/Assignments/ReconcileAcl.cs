@@ -67,21 +67,24 @@ public sealed class ReconcileAcl(
     private async Task<int> ReconcileAssignmentsAsync(CancellationToken ct)
     {
         var removedTotal = 0;
-        var skip = 0;
+        AssignmentRow? after = null;
         var users = new Dictionary<Guid, IdentityUserSummary?>();
         while (true)
         {
-            var page = await assignments.ListPageAsync(skip, BatchSize, ct);
+            var page = await assignments.ListPageAsync(after, BatchSize, ct);
             if (page.Count == 0)
                 break;
             var removed = new List<AssignmentRow>();
             foreach (var row in page)
             {
+                // The cached read only selects candidates; the decision is retaken with fresh reads inside the unit of work, right before
+                // the delete, so a role that flipped back (admin -> user -> admin, reassigned) never loses a valid assignment.
                 if (await IsInertAsync(row, users, ct) && await unitOfWork.ExecuteAsync(async token =>
-                        await assignments.RemoveAsync(row.AdminUserId, new AssignmentTarget(row.TargetType, row.TargetId), token), ct))
+                        await IsInertAsync(row, new Dictionary<Guid, IdentityUserSummary?>(), token)
+                        && await assignments.RemoveAsync(row.AdminUserId, new AssignmentTarget(row.TargetType, row.TargetId), token), ct))
                     removed.Add(row);
             }
-            skip += page.Count - removed.Count;
+            after = page[^1];
             removedTotal += removed.Count;
             if (removed.Count > 0)
             {

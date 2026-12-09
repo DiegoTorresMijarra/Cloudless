@@ -40,8 +40,18 @@ internal sealed class CleanupAssignments : IAdminAssignmentRepository
 
     public void Add(Guid admin, AdminTargetType type, Guid target) => Rows.Add(new AssignmentRow(admin, type, target));
 
-    public Task<IReadOnlyList<AssignmentRow>> ListPageAsync(int skip, int take, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<AssignmentRow>>(Rows.OrderBy(r => r.AdminUserId).ThenBy(r => r.TargetType).ThenBy(r => r.TargetId).Skip(skip).Take(take).ToList());
+    /// <summary>Runs after each page is read: lets a test change the table between two pages, as a concurrent request would.</summary>
+    public Action? AfterListPage { get; set; }
+
+    public Task<IReadOnlyList<AssignmentRow>> ListPageAsync(AssignmentRow? after, int take, CancellationToken ct)
+    {
+        IReadOnlyList<AssignmentRow> page = Rows.OrderBy(Key, StringComparer.Ordinal)
+            .Where(r => after is null || StringComparer.Ordinal.Compare(Key(r), Key(after)) > 0).Take(take).ToList();
+        AfterListPage?.Invoke();
+        return Task.FromResult(page);
+    }
+
+    private static string Key(AssignmentRow r) => $"{r.AdminUserId:N}|{r.TargetType}|{r.TargetId:N}";
 
     public Task<IReadOnlyList<StoredAssignment>> ListAsync(Guid admin, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<StoredAssignment>>(Rows.Where(r => r.AdminUserId == admin)
@@ -67,7 +77,11 @@ internal sealed class CleanupAssignments : IAdminAssignmentRepository
 
 internal sealed class CleanupIdentity(params IdentityUserSummary[] users) : IIdentityQueries
 {
-    public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) => Task.FromResult(users.FirstOrDefault(u => u.Id == userId));
+    /// <summary>Answers queued for a user, consumed one per read before falling back to the fixed users: simulates a role that changes between reads.</summary>
+    public Dictionary<Guid, Queue<IdentityUserSummary?>> Script { get; } = [];
+
+    public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) =>
+        Task.FromResult(Script.TryGetValue(userId, out var queue) && queue.Count > 0 ? queue.Dequeue() : users.FirstOrDefault(u => u.Id == userId));
     public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
     public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
     public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();

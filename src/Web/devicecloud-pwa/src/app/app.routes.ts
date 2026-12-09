@@ -82,6 +82,21 @@ export const routes: Routes = [
             title: 'Tokens de un usuario · Device Cloud',
             loadComponent: () => import('./features/admin/users/user-tokens-page').then((m) => m.UserTokensPage),
           },
+          {
+            path: 'groups',
+            title: 'Grupos · Device Cloud',
+            loadComponent: () => import('./features/admin/groups/groups-page').then((m) => m.GroupsPage),
+          },
+          {
+            path: 'groups/:id',
+            title: 'Grupo · Device Cloud',
+            loadComponent: () => import('./features/admin/groups/group-detail-page').then((m) => m.GroupDetailPage),
+          },
+          {
+            path: 'assignments',
+            title: 'Mis asignaciones · Device Cloud',
+            loadComponent: () => import('./features/admin/assignments/my-assignments-page').then((m) => m.MyAssignmentsPage),
+          },
           { path: '**', redirectTo: '' },
         ],
       },

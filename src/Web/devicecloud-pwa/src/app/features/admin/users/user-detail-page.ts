@@ -9,6 +9,7 @@ import { Role } from '../../../shared/api/identity-api';
 import { UserAdminApi, UserDetail } from '../../../shared/api/user-admin-api';
 import { FormError } from '../../../shared/ui/form-error';
 import { AppDialogs } from '../../../shared/ui/app-dialogs';
+import { AdminAssignmentsPanel } from '../assignments/admin-assignments-panel';
 import { ROLE_LABELS, STATUS_LABELS, allowedActions, assignableRoles } from './user-admin-rules';
 
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
@@ -20,7 +21,7 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
 @Component({
   selector: 'app-user-detail-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink, FormError],
+  imports: [ReactiveFormsModule, RouterLink, FormError, AdminAssignmentsPanel],
   template: `
     <p><a routerLink="/admin/users">Volver a Usuarios</a></p>
 
@@ -55,6 +56,13 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
           <dd>{{ user.activatedAt ? format(user.activatedAt) : 'Todavía no' }}</dd>
         </dl>
       </section>
+
+      @if (showAssignments()) {
+        <section class="dc-card mt-6" aria-labelledby="user-assignments-title">
+          <h2 id="user-assignments-title">Asignaciones</h2>
+          <app-admin-assignments-panel [adminId]="user.id" />
+        </section>
+      }
 
       @if (actions(); as actions) {
         @if (actions.editProfile) {
@@ -141,6 +149,8 @@ export class UserDetailPage {
     const a = this.actions();
     return !!a && (a.reissueInvitation || a.resetPassword || a.unlock || a.deactivate || a.reactivate);
   });
+  /** Only the superadmin manages assignments, and only of an `admin` (the server answers not_an_admin otherwise). */
+  protected readonly showAssignments = computed(() => this.auth.user()?.role === 'superadmin' && this.user()?.role === 'admin');
   protected readonly roleOptions = computed(() => assignableRoles(this.auth.user()?.role ?? 'user'));
   protected readonly lockText = computed(() => {
     const user = this.user();

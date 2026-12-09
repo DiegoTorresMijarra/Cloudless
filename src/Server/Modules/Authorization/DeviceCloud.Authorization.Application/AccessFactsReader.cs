@@ -80,6 +80,70 @@ internal sealed class AccessFactsReader(
         return new PwaFacts(input, slice, ancestors, assignedToOwner);
     }
 
+    /// <summary>
+    /// <see cref="ReadPwaFactsAsync"/> for many Nodes of one principal with a constant number of reads (issue 0094): the paths of every Node in one
+    /// call, one snapshot over the union of the paths and the paths again. A Node whose path changed in between is read again, as in 5.4.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, PwaFacts>> ReadPwaFactsManyAsync(
+        IReadOnlyList<(Guid NodeId, PrincipalShape Shape, NodeLocation Location)> items, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, PwaFacts>(items.Count);
+        if (items.Count == 0) return result;
+        var userId = items[0].Shape.Input.UserId;
+
+        var assigned = new Dictionary<Guid, (bool Space, bool Owner)>();
+        foreach (var (nodeId, shape, location) in items)
+        {
+            var (toSpace, toOwner) = (false, false);
+            if (shape.PwaUser && shape.Role == AccessRole.Admin)
+            {
+                toSpace = await Cached(true, "assignment", (userId, AdminTargetType.Space, location.SpaceId),
+                    () => assignments.ExistsAsync(userId, AssignmentTarget.Space(location.SpaceId), ct));
+                if (!toSpace)
+                    toOwner = await IsAssignedToOwnerAsync(userId, location.OwnerUserId, null, true, ct);
+            }
+            assigned[nodeId] = (toSpace, toOwner);
+        }
+
+        var attempts = Math.Max(1, settings.Current.AncestorRecheckAttempts);
+        var pending = items.ToList();
+        var before = await storage.GetAncestorIdsManyAsync(pending.Select(i => i.NodeId).ToList(), ct);
+        for (var attempt = 0; attempt < attempts && pending.Count > 0; attempt++)
+        {
+            IReadOnlyList<Guid> PathOf(IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> paths, Guid id) =>
+                paths.TryGetValue(id, out var path) ? path : [];
+
+            var union = pending.SelectMany(i => PathOf(before, i.NodeId)).Distinct().ToList();
+            var (groupIds, slice) = await ReadSnapshotAsync(userId, union, true, null, ct);
+            var after = await storage.GetAncestorIdsManyAsync(pending.Select(i => i.NodeId).ToList(), ct);
+            var byNode = slice.Nodes.ToDictionary(n => n.NodeId);
+            var groupSet = groupIds.ToHashSet();
+
+            var changed = new List<(Guid NodeId, PrincipalShape Shape, NodeLocation Location)>();
+            foreach (var item in pending)
+            {
+                var path = PathOf(before, item.NodeId);
+                if (!path.SequenceEqual(PathOf(after, item.NodeId)))
+                {
+                    changed.Add(item);
+                    continue;
+                }
+
+                var own = new AclSlice(path.Where(byNode.ContainsKey).Select(id => byNode[id]).ToList());
+                var (toSpace, toOwner) = assigned[item.NodeId];
+                var input = item.Shape.Input with { AssignedToSpace = toSpace, AssignedToOwner = toOwner, GroupIds = groupSet, Path = own.Nodes };
+                result[item.NodeId] = new PwaFacts(input, own, path, toOwner);
+            }
+
+            pending = changed;
+            before = after;
+        }
+
+        if (pending.Count > 0)
+            throw new AuthorizationBusyException($"The path of Node {pending[0].NodeId} kept changing during {attempts} reads.");
+        return result;
+    }
+
     /// <summary>Q53: an assignment over a user covers their Spaces only while that user has role <c>user</c>.</summary>
     private async Task<bool> IsAssignedToOwnerAsync(Guid admin, Guid ownerUserId, bool? knownOwnerIsUser, bool useCache, CancellationToken ct)
     {

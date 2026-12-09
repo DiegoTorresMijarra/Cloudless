@@ -127,6 +127,10 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
         public Task<StorageSpaceSummary?> GetSpaceSummaryAsync(Guid spaceId, CancellationToken ct) => Run(nameof(GetSpaceSummaryAsync), () => inner.GetSpaceSummaryAsync(spaceId, ct));
 
         public Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => Run(nameof(GetNodeNamesAsync), () => inner.GetNodeNamesAsync(nodeIds, ct));
+
+        public Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => Run(nameof(GetAncestorIdsManyAsync), () => inner.GetAncestorIdsManyAsync(nodeIds, ct));
+
+        public Task<IReadOnlyDictionary<Guid, NodeLocation>> GetNodeLocationsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => Run(nameof(GetNodeLocationsManyAsync), () => inner.GetNodeLocationsManyAsync(nodeIds, ct));
     }
 
     private sealed class ProbedIdentity(IIdentityQueries inner, Probe probe) : IIdentityQueries

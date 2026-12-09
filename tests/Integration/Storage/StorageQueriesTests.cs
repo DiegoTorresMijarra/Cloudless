@@ -80,6 +80,47 @@ public sealed class StorageQueriesTests(StorageDatabaseFixture fixture) : IClass
     }
 
     [Fact]
+    public async Task The_ancestors_of_many_Nodes_equal_the_individual_ones_and_unknown_Nodes_are_absent()
+    {
+        await using var db = await fixture.CreateAsync();
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var a = await tree.AddAsync(tree.Root, "Fotos");
+        var b = await tree.AddAsync(a, "2026");
+        var c = await tree.AddAsync(b, "a.jpg", NodeKind.File);
+        var other = await tree.AddAsync(tree.Root, "Docs");
+        var unknown = Guid.NewGuid();
+        var ids = new[] { c.Id.Value, other.Id.Value, tree.Root.Id.Value, unknown, c.Id.Value };
+
+        var many = await WithQueries(db, q => q.GetAncestorIdsManyAsync(ids, default));
+        var empty = await WithQueries(db, q => q.GetAncestorIdsManyAsync([], default));
+
+        Assert.Equal(3, many.Count);
+        foreach (var id in ids.Where(i => i != unknown))
+            Assert.Equal(await WithQueries(db, q => q.GetAncestorIdsAsync(id, default)), many[id]);
+        Assert.False(many.ContainsKey(unknown));
+        Assert.Empty(empty);
+    }
+
+    [Fact]
+    public async Task The_locations_of_many_Nodes_equal_the_individual_ones_and_unknown_Nodes_are_absent()
+    {
+        await using var db = await fixture.CreateAsync();
+        var tree = await new TreeDriver(db).CreateSpaceAsync();
+        var a = await tree.AddAsync(tree.Root, "Fotos");
+        var phone = await tree.AddAsync(tree.Root, "Móvil", NodeKind.DeviceRoot);
+        await tree.TrashAsync(a);
+        var unknown = Guid.NewGuid();
+        var ids = new[] { a.Id.Value, phone.Id.Value, unknown };
+
+        var many = await WithQueries(db, q => q.GetNodeLocationsManyAsync(ids, default));
+
+        Assert.Equal(2, many.Count);
+        Assert.Equal(await WithQueries(db, q => q.GetNodeLocationAsync(a.Id.Value, default)), many[a.Id.Value]);
+        Assert.Equal(await WithQueries(db, q => q.GetNodeLocationAsync(phone.Id.Value, default)), many[phone.Id.Value]);
+        Assert.False(many.ContainsKey(unknown));
+    }
+
+    [Fact]
     public async Task The_subtree_check_includes_the_root_itself_and_excludes_siblings_and_unknown_roots()
     {
         await using var db = await fixture.CreateAsync();

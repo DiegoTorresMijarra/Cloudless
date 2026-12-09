@@ -79,4 +79,12 @@ public interface IAuthorizationQueries
     /// exist or the principal has no access; it is the same decision as <c>AuthorizeAsync</c> action by action.
     /// </summary>
     Task<IReadOnlySet<string>> GetEffectiveActionsAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct);
+
+    /// <summary>
+    /// The decision of <c>AuthorizeAsync</c> for every Node of <paramref name="nodeIds"/> (duplicates collapse), with a constant number of SQL
+    /// queries instead of one evaluation per Node (authorization.md 3.2, Q56). A Node that does not exist is <c>Denied(NodeNotFound)</c>.
+    /// An unknown action throws <see cref="ArgumentException"/> like <c>AuthorizeAsync</c>.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsync(
+        CurrentPrincipal principal, string action, IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
 }

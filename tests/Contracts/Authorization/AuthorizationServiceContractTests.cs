@@ -567,4 +567,61 @@ public abstract class AuthorizationServiceContractTests
 
         Assert.Empty(await queries.GetEffectiveActionsAsync(Pwa("root"), World.UnknownNode, Ct));
     }
+
+    // ---- AuthorizeManyAsync is AuthorizeAsync node by node (additive contract, issue 0094) ----
+
+    [Fact]
+    public async Task AuthorizeMany_matches_the_individual_decisions_node_by_node()
+    {
+        World.Grant("Lucía/Fotos", PabloAce, DomainActions.Read | DomainActions.Write);
+        World.Grant("Lucía/Fotos/2026", PabloAce, DomainActions.Read, DomainActions.Write);
+        World.Cut("Lucía/Docs");
+        var service = await CreateAsync(World);
+        var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(service);
+        var ids = World.Nodes.Select(n => n.Id).Append(World.UnknownNode).ToList();
+
+        var principals = new[]
+        {
+            Pwa("lucia"), Pwa("pablo"), Pwa("admin"), Pwa("admin2"), Pwa("root"), OAuth("pablo"), OAuth("root"),
+            DevicePrincipal("lucia", AuthorizationWorld.LuciaDevice),
+            Token("pablo", ["Lucía/Fotos"], [NodeActions.Read, NodeActions.Write]),
+            Token("root", ["Lucía/Fotos"], [NodeActions.Read]),
+        };
+        foreach (var principal in principals)
+        foreach (var action in NodeActions.All)
+        {
+            var batch = await queries.AuthorizeManyAsync(principal, action, ids, Ct);
+
+            Assert.Equal(ids.Count, batch.Count);
+            foreach (var id in ids)
+            {
+                var expected = await service.AuthorizeAsync(principal, action, id, Ct);
+                Assert.True(batch.TryGetValue(id, out var actual), $"{principal.Type}/{principal.SessionKind} {action}: node {id} is missing");
+                Assert.Equal(expected, actual);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AuthorizeMany_of_an_unknown_Node_is_NodeNotFound_and_duplicates_collapse()
+    {
+        var service = await CreateAsync(World);
+        var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(service);
+        var known = World.Nodes.First().Id;
+
+        var batch = await queries.AuthorizeManyAsync(Pwa("root"), NodeActions.Read, [World.UnknownNode, known, known], Ct);
+
+        Assert.Equal(2, batch.Count);
+        Assert.Equal(new AuthorizationDecision.Denied(DenialReason.NodeNotFound), batch[World.UnknownNode]);
+        Assert.Empty(await queries.AuthorizeManyAsync(Pwa("root"), NodeActions.Read, [], Ct));
+    }
+
+    [Fact]
+    public async Task AuthorizeMany_with_an_unknown_action_throws()
+    {
+        var service = await CreateAsync(World);
+        var queries = Assert.IsAssignableFrom<IAuthorizationQueries>(service);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => queries.AuthorizeManyAsync(Pwa("root"), "fly", [World.Nodes.First().Id], Ct));
+    }
 }

@@ -50,4 +50,13 @@ public interface IStorageQueries
 
     /// <summary>Names of the Nodes that exist (missing ids are absent from the result). Added by E3 (issue 0084) for the ACL view.</summary>
     Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
+
+    /// <summary>
+    /// <see cref="GetAncestorIdsAsync"/> for many Nodes in one query (Node itself first, then up to the root). A Node that does not exist is
+    /// absent from the result. Added by E3 (issue 0094).
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
+
+    /// <summary><see cref="GetNodeLocationAsync"/> for many Nodes in one query; missing Nodes are absent. Added by E3 (issue 0094).</summary>
+    Task<IReadOnlyDictionary<Guid, NodeLocation>> GetNodeLocationsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
 }

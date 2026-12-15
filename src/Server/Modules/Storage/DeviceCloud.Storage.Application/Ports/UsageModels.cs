@@ -10,7 +10,7 @@ public readonly record struct UsageScope(QuotaScope Type, Guid Id)
 }
 
 /// <summary>A counter as stored. <see cref="WarnedThreshold"/> is the last warning published (80 or 100) or null.</summary>
-public sealed record UsageSnapshot(UsageScope Scope, long UsedBytes, int? WarnedThreshold);
+public sealed record UsageSnapshot(UsageScope Scope, long UsedBytes, int? WarnedThreshold, long ReservedBytes = 0);
 
 /// <summary>
 /// Result of <see cref="IUsageCounterStore.TryAddAsync"/> and <see cref="IUsageCounterStore.SubtractAsync"/>: the value before and after.

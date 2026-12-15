@@ -27,7 +27,7 @@ public sealed record UsageEvaluation(bool Fits, long NewUsedBytes, int? NewWarne
 }
 
 /// <summary>A usage counter of a Space or a user with its quota and the last threshold warned (storage.md section 2.6).</summary>
-public sealed record UsageCounter(long UsedBytes, long? QuotaBytes, int? WarnedThreshold)
+public sealed record UsageCounter(long UsedBytes, long? QuotaBytes, int? WarnedThreshold, long ReservedBytes = 0)
 {
     public const int WarningPercent = 80;
     public const int FullPercent = 100;

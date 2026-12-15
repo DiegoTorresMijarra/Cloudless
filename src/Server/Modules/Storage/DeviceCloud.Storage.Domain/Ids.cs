@@ -42,3 +42,9 @@ public readonly record struct PrincipalRef(PrincipalType Type, Guid Id, UserId O
 {
     public static PrincipalRef ForUser(UserId user) => new(PrincipalType.User, user.Value, user);
 }
+
+public readonly record struct QuotaReservationId(Guid Value)
+{
+    public static QuotaReservationId New() => new(Guid.CreateVersion7());
+    public override string ToString() => Value.ToString();
+}

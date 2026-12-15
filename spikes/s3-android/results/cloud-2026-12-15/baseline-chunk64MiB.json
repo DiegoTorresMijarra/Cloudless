@@ -1,0 +1,29 @@
+{
+  "metrics": {
+    "Files": 521,
+    "FilesCompleted": 521,
+    "FilesRejected": 0,
+    "Cuts": 0,
+    "Resumptions": 0,
+    "FileBytes": 5350930432,
+    "BytesOnWire": 5350930432,
+    "BytesRetransmitted": 0,
+    "seconds": 28.2893348,
+    "throughputMiBPerSecond": 180.3875898091107
+  },
+  "verify": {
+    "expected": 521,
+    "ok": 521,
+    "different": 0,
+    "missing": 0,
+    "extra": 0,
+    "differentPaths": []
+  },
+  "serverStats": {
+    "patchRequests": 588,
+    "bytesReceived": 5350930432,
+    "completed": 521,
+    "rejected": 0,
+    "hashMilliseconds": 5653
+  }
+}

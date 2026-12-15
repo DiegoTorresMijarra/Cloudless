@@ -6,7 +6,7 @@
 | Dispositivo / versión de Android / nivel de API | |
 | Conjunto de datos | 5 GB: 1 fichero grande + 20 medianos + 500 pequeños (`make-testdata.sh`) |
 | Red | Wi-Fi 2,4/5 GHz, router: |
-| Servidor tus (versión de tusdotnet, almacenamiento de staging) | |
+| Servidor tus (versión de tusdotnet, almacenamiento de staging) | tusdotnet 2.13.0 (`server/`), staging en disco del contenedor; ver el README |
 | Restricciones de WorkManager | Solo Wi-Fi: si / no; Cargando: si / no |
 
 ## Subida de 5 GB con cortes de red

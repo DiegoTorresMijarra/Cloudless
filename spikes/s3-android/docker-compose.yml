@@ -1,0 +1,19 @@
+# Spike S3 (issue 0005): tus test server for the phone. Publish first (see server/Dockerfile), then:
+#   docker compose -f spikes/s3-android/docker-compose.yml up -d --build
+# The phone uses http://<laptop-LAN-IP>:8080/files (see README). cut-network.sh takes the container and network names below.
+services:
+  tus:
+    build: ./server
+    image: s3-tus-server
+    container_name: s3-tus
+    ports:
+      - "8080:8080"
+    volumes:
+      - s3-tus-data:/data
+    networks:
+      - s3net
+networks:
+  s3net:
+    name: s3net
+volumes:
+  s3-tus-data:

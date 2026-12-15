@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Spike S3 (issue 0005): tus test server. Not part of DeviceCloud.slnx, of the CI nor of the production architecture. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>S3.TusServer</RootNamespace>
+    <AssemblyName>S3.TusServer</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="tusdotnet" />
+  </ItemGroup>
+</Project>

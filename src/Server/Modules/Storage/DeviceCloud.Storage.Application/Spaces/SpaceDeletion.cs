@@ -40,7 +40,6 @@ public sealed class SpaceDeletion(
     QuotaReservationReleaser releaser,
     TimeProvider time)
 {
-    private readonly object[] _skeleton = [reservations, releaser];
 
     private readonly VersionWriter _writer = new(nodes, spaces, versions, overrides, blobs, counters, userQuotas, unitOfWork, audit, events, time);
 
@@ -183,6 +182,12 @@ public sealed class SpaceDeletion(
 
     private async Task PurgeSpaceAsync(Space space, Progress progress, CancellationToken ct)
     {
+        // The Space counter goes with the Space: its reservations are released first (and the users discounted), each in its own unit of work.
+        var held = new List<QuotaReservation>();
+        await foreach (var r in reservations.ListActiveBySpaceAsync(space.Id, ct))
+            held.Add(r);
+        foreach (var reservation in held)
+            await releaser.ReleaseAsync(reservation, ReservationReleaseReason.SpaceDeleted, ct);
         var emptyInARow = 0;
         while (true)
         {

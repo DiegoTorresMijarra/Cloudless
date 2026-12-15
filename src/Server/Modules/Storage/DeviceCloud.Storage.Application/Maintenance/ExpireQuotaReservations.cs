@@ -3,6 +3,7 @@ using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Application.Quota;
 using DeviceCloud.Storage.Contracts;
+using DeviceCloud.Storage.Domain;
 
 namespace DeviceCloud.Storage.Application.Maintenance;
 
@@ -15,7 +16,39 @@ public sealed record ExpireQuotaReservationsResult(int Released, long BytesFreed
 /// </summary>
 public sealed class ExpireQuotaReservations(IQuotaReservationRepository reservations, QuotaReservationReleaser releaser, IAuditLog audit, TimeProvider time)
 {
-    private readonly object[] _skeleton = [reservations, releaser, audit, time];
-
-    public Task<ExpireQuotaReservationsResult> ExecuteAsync(CancellationToken ct) => Task.FromResult(new ExpireQuotaReservationsResult(0, 0, _skeleton.Length - 4));
+    public async Task<ExpireQuotaReservationsResult> ExecuteAsync(CancellationToken ct)
+    {
+        var due = new List<QuotaReservation>();
+        await foreach (var r in reservations.ListExpiredAsync(time.GetUtcNow(), ct))
+            due.Add(r);
+        var released = 0;
+        var failed = 0;
+        long bytes = 0;
+        foreach (var reservation in due)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                // Re-checked under the lock: an extension or a commit between the listing and now wins.
+                var freed = await releaser.ReleaseIfExpiredAsync(reservation, ct);
+                if (freed > 0)
+                {
+                    released++;
+                    bytes += freed;
+                }
+            }
+            catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
+            {
+                failed++;
+            }
+        }
+        if (released > 0)
+            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, StorageAuditActions.QuotaReservationsExpired, AuditOutcome.Succeeded,
+                null, null, new Dictionary<string, string>
+                {
+                    ["count"] = released.ToString(CultureInfo.InvariantCulture),
+                    ["bytes"] = bytes.ToString(CultureInfo.InvariantCulture),
+                }, null), ct);
+        return new ExpireQuotaReservationsResult(released, bytes, failed);
+    }
 }

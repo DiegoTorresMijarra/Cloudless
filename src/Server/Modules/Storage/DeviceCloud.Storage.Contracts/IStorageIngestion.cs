@@ -39,7 +39,33 @@ public enum BlobStoreResult
 }
 
 /// <summary>A Version to commit under <see cref="ParentNodeId"/> with <see cref="Name"/>. The Blob must have been stored with <see cref="IStorageIngestion.StoreBlobAsync"/>.</summary>
-public sealed record CommitVersionRequest(Guid ParentNodeId, string Name, string Sha256, long Size, DateTimeOffset SourceMTime, Guid? DeviceId);
+public sealed record CommitVersionRequest(Guid ParentNodeId, string Name, string Sha256, long Size, DateTimeOffset SourceMTime, Guid? DeviceId,
+    Guid? QuotaReservationId = null, long ReservedShareBytes = 0);
+
+/// <summary>Reserves <see cref="Bytes"/> of the quota of a Space and of a user for a holder (storage.md 2.7). The holder is unique: asking twice returns the same reservation.</summary>
+public sealed record QuotaReservationRequest(string HolderKind, Guid HolderId, Guid SpaceId, Guid UserId, long Bytes, DateTimeOffset ExpiresAt);
+
+/// <summary>What one scope (<c>space</c> or <c>user</c>) lacks: <c>AvailableBytes = quota - used - reserved</c>, never negative.</summary>
+public sealed record QuotaShortfall(string Scope, long RequiredBytes, long AvailableBytes, long MissingBytes);
+
+/// <summary>Outcome of <see cref="IStorageIngestion.ReserveQuotaAsync"/>.</summary>
+public abstract record QuotaReservationResult
+{
+    public sealed record Reserved(Guid ReservationId) : QuotaReservationResult;
+
+    public sealed record Insufficient(IReadOnlyList<QuotaShortfall> Shortfalls) : QuotaReservationResult;
+
+    /// <summary>The holder already had a reservation and it was released: no other is created for it.</summary>
+    public sealed record Released : QuotaReservationResult;
+
+    public sealed record SpaceDeleting : QuotaReservationResult;
+
+    public sealed record Busy : QuotaReservationResult;
+}
+
+/// <summary>An active reservation, for the reconciliation of the holder (backup.md).</summary>
+public sealed record QuotaReservationInfo(Guid ReservationId, string HolderKind, Guid HolderId, Guid SpaceId, Guid UserId, long RemainingBytes,
+    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
 
 /// <summary>Outcome of <see cref="IStorageIngestion.CommitVersionAsync"/> (storage.md 6.5).
 /// <c>QuotaExceeded</c> (0056) means the whole commit was undone.</summary>
@@ -124,4 +150,18 @@ public interface IStorageIngestion
     /// fails with <c>NodeInTrash</c>.
     /// </summary>
     Task<TrashResult> TrashAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct);
+
+    // ---- Quota reservations (0101, storage.md 2.7 and 3.3) ----
+
+    /// <summary>Reserves quota in the Space and the user in one transaction. Idempotent by holder.</summary>
+    Task<QuotaReservationResult> ReserveQuotaAsync(QuotaReservationRequest request, CancellationToken ct);
+
+    /// <summary>Moves the expiry forward (never back). No effect if the reservation is not active.</summary>
+    Task ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct);
+
+    /// <summary>Releases the reservation of the holder; returns the bytes released (0 if it was not active). Idempotent.</summary>
+    Task<long> ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct);
+
+    /// <summary>The active reservations of a kind of holder created before an instant.</summary>
+    IAsyncEnumerable<QuotaReservationInfo> ListActiveQuotaReservationsAsync(string holderKind, DateTimeOffset createdBefore, CancellationToken ct);
 }

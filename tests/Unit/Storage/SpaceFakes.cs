@@ -21,6 +21,9 @@ internal sealed class FakeSpaceRepository : ISpaceRepository
 
     public Task<Space?> GetForUpdateAsync(SpaceId id, CancellationToken ct) => GetAsync(id, ct);
 
+    public Task<SpaceState?> LockStateSharedAsync(SpaceId id, CancellationToken ct) =>
+        Task.FromResult<SpaceState?>(Spaces.TryGetValue(id, out var space) ? space.State : null);
+
     public Task<Space?> GetAsync(SpaceId id, CancellationToken ct)
     {
         OnGet?.Invoke(id);
@@ -95,6 +98,7 @@ internal sealed class FakeUnitOfWork : IStorageUnitOfWork
     {
         var used = Counters is null ? null : new Dictionary<UsageScope, long>(Counters.Used);
         var warned = Counters is null ? null : new Dictionary<UsageScope, int?>(Counters.Warned);
+        var reserved = Counters is null ? null : new Dictionary<UsageScope, long>(Counters.Reserved);
         try
         {
             return await work(ct);
@@ -107,6 +111,8 @@ internal sealed class FakeUnitOfWork : IStorageUnitOfWork
                 foreach (var (k, v) in used!) Counters.Used[k] = v;
                 Counters.Warned.Clear();
                 foreach (var (k, v) in warned!) Counters.Warned[k] = v;
+                Counters.Reserved.Clear();
+                foreach (var (k, v) in reserved!) Counters.Reserved[k] = v;
             }
             SavepointRollbacks++;
             throw;
@@ -119,6 +125,9 @@ internal sealed class FakeUsageCounters : IUsageCounterStore
     public Dictionary<UsageScope, long> Used { get; } = [];
     public Dictionary<UsageScope, int?> Warned { get; } = [];
 
+    /// <summary>The <c>ReservedBytes</c> of each counter (0101).</summary>
+    public Dictionary<UsageScope, long> Reserved { get; } = [];
+
     /// <summary>What <see cref="RecomputeAsync"/> finds as the real sum (the scope keeps its stored value if absent).</summary>
     public Dictionary<UsageScope, long> Real { get; } = [];
 
@@ -129,19 +138,46 @@ internal sealed class FakeUsageCounters : IUsageCounterStore
     public Exception? SetWarnedFault { get; set; }
 
     public Task<UsageSnapshot> GetAsync(UsageScope scope, CancellationToken ct) =>
-        Task.FromResult(new UsageSnapshot(scope, Used.GetValueOrDefault(scope), Warned.GetValueOrDefault(scope)));
+        Task.FromResult(new UsageSnapshot(scope, Used.GetValueOrDefault(scope), Warned.GetValueOrDefault(scope), Reserved.GetValueOrDefault(scope)));
 
     public Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, CancellationToken ct)
     {
         Log.Add($"counter:{scope.Type}:{scope.Id:D}:{delta}");
         var before = Used.GetValueOrDefault(scope);
-        if (delta > 0 && quota is { } q && before + delta > q)
+        if (delta > 0 && quota is { } q && before + Reserved.GetValueOrDefault(scope) + delta > q)
             return Task.FromResult(new UsageChange(scope, true, before, before));
         Used[scope] = Math.Max(0, before + delta);
         return Task.FromResult(new UsageChange(scope, false, before, Used[scope]));
     }
 
     public List<string> Log { get; set; } = [];
+
+    public Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, long consumedReserved, CancellationToken ct)
+    {
+        if (consumedReserved <= 0) return TryAddAsync(scope, delta, quota, ct);
+        Log.Add($"counter:{scope.Type}:{scope.Id:D}:{delta}:consumed={consumedReserved}");
+        var before = Used.GetValueOrDefault(scope);
+        var reserved = Math.Max(0, Reserved.GetValueOrDefault(scope) - consumedReserved);
+        var excess = delta - consumedReserved;
+        if (quota is { } q && excess > 0 && before + Reserved.GetValueOrDefault(scope) + excess > q)
+            return Task.FromResult(new UsageChange(scope, true, before, before));
+        Used[scope] = Math.Max(0, before + delta);
+        Reserved[scope] = reserved;
+        return Task.FromResult(new UsageChange(scope, false, before, Used[scope]));
+    }
+
+    public Task LockAsync(IReadOnlyList<UsageScope> scopes, bool createMissing, CancellationToken ct)
+    {
+        foreach (var scope in scopes)
+            Log.Add($"lock:{scope.Type}:{scope.Id:D}");
+        return Task.CompletedTask;
+    }
+
+    public Task AdjustReservedAsync(UsageScope scope, long delta, CancellationToken ct)
+    {
+        Reserved[scope] = Math.Max(0, Reserved.GetValueOrDefault(scope) + delta);
+        return Task.CompletedTask;
+    }
 
     public Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct)
     {

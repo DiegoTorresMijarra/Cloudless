@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Storage.Application.Quota;
 using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
@@ -27,6 +28,7 @@ public sealed class StorageIngestion(
     IBlobStore blobStore,
     IUsageCounterStore counters,
     IUserQuotaRepository userQuotas,
+    IQuotaReservationRepository reservations,
     IStorageUnitOfWork unitOfWork,
     IStorageSettings settings,
     IAuditLog audit,
@@ -34,6 +36,8 @@ public sealed class StorageIngestion(
     TimeProvider time) : IStorageIngestion
 {
     private readonly VersionWriter writer = new(nodes, spaces, versions, overrides, blobs, counters, userQuotas, unitOfWork, audit, events, time);
+
+    private readonly QuotaReservationUseCases reservationUseCases = new(spaces, counters, userQuotas, reservations, unitOfWork, time);
 
     private const int MaxLookups = 3;
     private const string InvalidHash = "invalid_hash";
@@ -96,6 +100,18 @@ public sealed class StorageIngestion(
         if (child is not { Kind: NodeKind.File }) return null;
         return (await versions.GetCurrentAsync(child.Id, ct))?.BlobHash.Value;
     }
+
+    // ---- quota reservations (0101) -------------------------------------------------------------------------------------------
+
+    public Task<QuotaReservationResult> ReserveQuotaAsync(QuotaReservationRequest request, CancellationToken ct) => reservationUseCases.ReserveAsync(request, ct);
+
+    public Task ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct) => reservationUseCases.ExtendAsync(reservationId, expiresAt, ct);
+
+    public Task<long> ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct) =>
+        reservationUseCases.ReleaseAsync(holderKind, holderId, reason, ct);
+
+    public IAsyncEnumerable<QuotaReservationInfo> ListActiveQuotaReservationsAsync(string holderKind, DateTimeOffset createdBefore, CancellationToken ct) =>
+        reservationUseCases.ListActiveAsync(holderKind, createdBefore, ct);
 
     // ---- versions ------------------------------------------------------------------------------------------------------------
 

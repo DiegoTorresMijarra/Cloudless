@@ -549,6 +549,51 @@ internal sealed class UsageCounterStore(StorageDbContext db, IStorageLockHook ho
         return new UsageChange(scope, true, current, current);
     }
 
+    public async Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, long consumedReserved, CancellationToken ct)
+    {
+        if (consumedReserved <= 0) return await TryAddAsync(scope, delta, quota, ct);
+        await EnsureRowAsync(scope, ct);
+        var type = scope.Type.ToString();
+        var id = scope.Id;
+        // One UPDATE: the reservation is consumed and only the excess over it must fit (Q80: a quota lowered after reserving does not reject what was reserved).
+        var after = await RawSql.QueryAsync(db, """
+            UPDATE storage.usage_counters SET "UsedBytes" = GREATEST(0, "UsedBytes" + @delta), "ReservedBytes" = GREATEST(0, "ReservedBytes" - @consumed)
+            WHERE "ScopeType" = @type AND "ScopeId" = @id AND (@quota::bigint IS NULL OR @delta - @consumed <= 0
+                OR "UsedBytes" + "ReservedBytes" + (@delta - @consumed) <= @quota::bigint)
+            RETURNING "UsedBytes"
+            """, r => r.GetInt64(0), ct, ("delta", delta), ("consumed", consumedReserved), ("type", type), ("id", id), ("quota", quota));
+        await hook.AfterLockAsync(StorageLockPoints.Counter, $"{type}:{id:D}", ct);
+        if (after.Count == 1)
+            return new UsageChange(scope, false, Math.Max(0, after[0] - delta), after[0]);
+        var current = (await GetAsync(scope, ct)).UsedBytes;
+        return new UsageChange(scope, true, current, current);
+    }
+
+    public async Task LockAsync(IReadOnlyList<UsageScope> scopes, bool createMissing, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(LockAsync));
+        foreach (var scope in scopes)
+        {
+            if (createMissing)
+                await EnsureRowAsync(scope, ct);
+            var type = scope.Type.ToString();
+            var id = scope.Id;
+            await db.Database.SqlQuery<long>($"""
+                SELECT "UsedBytes" AS "Value" FROM storage.usage_counters WHERE "ScopeType" = {type} AND "ScopeId" = {id} FOR UPDATE
+                """).ToListAsync(ct);
+            await hook.AfterLockAsync(StorageLockPoints.Counter, $"{type}:{id:D}", ct);
+        }
+    }
+
+    public async Task AdjustReservedAsync(UsageScope scope, long delta, CancellationToken ct)
+    {
+        var type = scope.Type.ToString();
+        var id = scope.Id;
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE storage.usage_counters SET "ReservedBytes" = GREATEST(0, "ReservedBytes" + {delta}) WHERE "ScopeType" = {type} AND "ScopeId" = {id}
+            """, ct);
+    }
+
     public Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct) =>
         Transactions.AtomicAsync(db, async () =>
         {

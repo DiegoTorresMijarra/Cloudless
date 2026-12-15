@@ -189,6 +189,23 @@ public interface IUsageCounterStore
     /// </summary>
     Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, CancellationToken ct);
 
+    /// <summary>
+    /// <see cref="TryAddAsync(UsageScope, long, long?, CancellationToken)"/> of a Version that consumes <paramref name="consumedReserved"/> bytes of a reservation (0101): in the same
+    /// UPDATE the reserved bytes drop by that amount and only the excess <c>max(delta - consumed, 0)</c> is checked against the quota
+    /// (<c>Used + Reserved + excess &lt;= quota</c>, with the reserved bytes still counted: they are taken off only by the consumption itself).
+    /// </summary>
+    Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, long consumedReserved, CancellationToken ct);
+
+    /// <summary>
+    /// Locks the counters in the order given (level 5 of storage.md 6.4; the caller sorts them: Space first, then users by Id).
+    /// With <paramref name="createMissing"/> a counter that does not exist is created first; without it, a missing one is skipped (B4: the Space was deleted).
+    /// Needs an open transaction.
+    /// </summary>
+    Task LockAsync(IReadOnlyList<UsageScope> scopes, bool createMissing, CancellationToken ct);
+
+    /// <summary>Adds <paramref name="delta"/> (negative releases, never below zero) to <c>ReservedBytes</c> of a counter that exists. Call after <see cref="LockAsync"/>.</summary>
+    Task AdjustReservedAsync(UsageScope scope, long delta, CancellationToken ct);
+
     /// <summary>Releases bytes (never below zero).</summary>
     Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct);
 

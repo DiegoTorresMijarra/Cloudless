@@ -11,13 +11,13 @@ using IdentityRole = DeviceCloud.Identity.Contracts.GlobalRole;
 namespace DeviceCloud.Storage.Application.Quota;
 
 /// <summary>A Space owned by the user with its usage (storage.md 9.3). <c>Kind</c> is <c>personal</c> or <c>shared</c>.</summary>
-public sealed record SpaceStorageView(Guid Id, string Name, string Kind, long UsedBytes, long? QuotaBytes);
+public sealed record SpaceStorageView(Guid Id, string Name, string Kind, long UsedBytes, long? QuotaBytes, long ReservedBytes = 0);
 
 /// <summary>Usage of a user against their quota (storage.md 9.3). <c>Percent</c> is capped at 100 (usage can exceed a lowered quota) and is null without a quota.</summary>
-public sealed record UserStorageView(Guid UserId, long UsedBytes, long? QuotaBytes, double? Percent, IReadOnlyList<SpaceStorageView> Spaces)
+public sealed record UserStorageView(Guid UserId, long UsedBytes, long? QuotaBytes, double? Percent, IReadOnlyList<SpaceStorageView> Spaces, long ReservedBytes = 0)
 {
     public static UserStorageView From(UserStorageSummary s) => new(s.UserId, s.UsedBytes, s.QuotaBytes, PercentOf(s.UsedBytes, s.QuotaBytes),
-        s.Spaces.Select(x => new SpaceStorageView(x.Id, x.Name, x.Kind, x.UsedBytes, x.QuotaBytes)).ToList());
+        s.Spaces.Select(x => new SpaceStorageView(x.Id, x.Name, x.Kind, x.UsedBytes, x.QuotaBytes, x.ReservedBytes)).ToList(), s.ReservedBytes);
 
     private static double? PercentOf(long used, long? quota) => quota switch
     {

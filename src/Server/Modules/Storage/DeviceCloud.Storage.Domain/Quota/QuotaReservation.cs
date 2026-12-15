@@ -76,12 +76,33 @@ public sealed class QuotaReservation
     public ReservationOutcome TryConsume(long requested, out long consumed)
     {
         consumed = 0;
+        if (!IsActive)
+            return ReservationOutcome.NotActive;
+        consumed = Math.Clamp(requested, 0, RemainingBytes);
+        RemainingBytes -= consumed;
         return ReservationOutcome.Applied;
     }
 
     /// <summary>Releases what remains. Idempotent: returns the bytes released, 0 if it was not <see cref="ReservationState.Active"/>.</summary>
-    public long Release(ReservationReleaseReason reason, DateTimeOffset at) => 0;
+    public long Release(ReservationReleaseReason reason, DateTimeOffset at)
+    {
+        if (!IsActive)
+            return 0;
+        var released = RemainingBytes;
+        RemainingBytes = 0;
+        State = ReservationState.Released;
+        ReleasedAt = at;
+        ReleaseReason = reason;
+        return released;
+    }
 
     /// <summary>Moves <see cref="ExpiresAt"/> forward, never backwards.</summary>
-    public ReservationOutcome Extend(DateTimeOffset expiresAt) => ReservationOutcome.Applied;
+    public ReservationOutcome Extend(DateTimeOffset expiresAt)
+    {
+        if (!IsActive)
+            return ReservationOutcome.NotActive;
+        if (expiresAt > ExpiresAt)
+            ExpiresAt = expiresAt;
+        return ReservationOutcome.Applied;
+    }
 }

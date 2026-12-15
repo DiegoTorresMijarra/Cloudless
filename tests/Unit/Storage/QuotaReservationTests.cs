@@ -141,7 +141,7 @@ public class QuotaReservationTests
         Assert.True(change.Fits);
         Assert.Null(change.ThresholdReached);
         Assert.Null(change.NewWarnedThreshold);
-        Assert.Equal(80, new UsageCounter(70, 100, null, 25).Evaluate(10).ThresholdReached);
+        Assert.Equal(80, new UsageCounter(70, 100, null, 10).Evaluate(10).ThresholdReached);
     }
 
     // Propiedad: tras una admisión, UsedBytes + ReservedBytes nunca supera la cuota.

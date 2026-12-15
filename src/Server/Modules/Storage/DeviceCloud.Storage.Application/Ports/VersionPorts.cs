@@ -215,3 +215,30 @@ public interface IUserQuotaRepository
     Task SetAsync(UserQuota quota, CancellationToken ct);
     Task RemoveAsync(UserId user, CancellationToken ct);
 }
+
+/// <summary>
+/// Persistence of the quota reservations (storage.md 2.7). Always used after the counters are locked (level 5 bis of section 6.4).
+/// </summary>
+public interface IQuotaReservationRepository
+{
+    Task<QuotaReservation?> FindByHolderAsync(ReservationHolder holder, CancellationToken ct);
+
+    /// <summary><c>FOR UPDATE</c>; requires a transaction.</summary>
+    Task<QuotaReservation?> LockAsync(QuotaReservationId id, CancellationToken ct);
+
+    /// <summary>A second reservation of the same holder is rejected by the database (<see cref="StorageUniqueViolationException"/>).</summary>
+    Task AddAsync(QuotaReservation reservation, CancellationToken ct);
+
+    /// <summary>Persists what changes after creation: remaining bytes, state, expiry and release data.</summary>
+    Task UpdateAsync(QuotaReservation reservation, CancellationToken ct);
+
+    IAsyncEnumerable<QuotaReservation> ListExpiredAsync(DateTimeOffset now, CancellationToken ct);
+    IAsyncEnumerable<QuotaReservation> ListActiveAsync(ReservationHolderKind kind, DateTimeOffset createdBefore, CancellationToken ct);
+    IAsyncEnumerable<QuotaReservation> ListActiveBySpaceAsync(SpaceId space, CancellationToken ct);
+
+    /// <summary>Unlocked read (N15).</summary>
+    Task<QuotaReservation?> GetAsync(QuotaReservationId id, CancellationToken ct);
+
+    /// <summary>Sum of <c>RemainingBytes</c> of the Active reservations of the scope.</summary>
+    Task<long> SumActiveAsync(UsageScope scope, CancellationToken ct);
+}

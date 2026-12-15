@@ -4,6 +4,7 @@ using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application;
+using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
 using Microsoft.Extensions.DependencyInjection;
@@ -181,5 +182,52 @@ public sealed class QuotaReservationPersistenceTests(StorageDatabaseFixture fixt
             $"VALUES (gen_random_uuid(), 'BackupRun', gen_random_uuid(), '{tree.Space.Id.Value}', '{Lucia}', 10, 11, 'Active', now(), now())"));
 
         Assert.Equal("ck_quota_reservations_bytes", error.ConstraintName);
+    }
+
+    // Escenario: el repositorio guarda, busca, lista y suma las reservas
+    [Fact]
+    public async Task The_repository_stores_finds_lists_and_sums_the_reservations()
+    {
+        await using var rig = await NewRigAsync();
+        var tree = await new TreeDriver(rig.Db).CreateSpaceAsync();
+        var holder = new ReservationHolder(ReservationHolderKind.BackupRun, Guid.NewGuid());
+        var created = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+        var reservation = QuotaReservation.Create(holder, tree.Space.Id, new UserId(Lucia), 40, created, created.AddHours(1));
+        await using var scope = rig.Db.Scope();
+        var repository = scope.ServiceProvider.GetRequiredService<DeviceCloud.Storage.Application.Ports.IQuotaReservationRepository>();
+
+        await repository.AddAsync(reservation, CancellationToken.None);
+        var duplicate = await Record.ExceptionAsync(() => repository.AddAsync(
+            QuotaReservation.Create(holder, tree.Space.Id, new UserId(Lucia), 5, created, created.AddHours(1)), CancellationToken.None));
+
+        var found = await repository.FindByHolderAsync(holder, CancellationToken.None);
+        var expired = await ToListAsync(repository.ListExpiredAsync(created.AddHours(2), CancellationToken.None));
+        var notExpired = await ToListAsync(repository.ListExpiredAsync(created.AddMinutes(30), CancellationToken.None));
+        var bySpace = await ToListAsync(repository.ListActiveBySpaceAsync(tree.Space.Id, CancellationToken.None));
+        var old = await ToListAsync(repository.ListActiveAsync(ReservationHolderKind.BackupRun, created.AddMinutes(1), CancellationToken.None));
+        var sumSpace = await repository.SumActiveAsync(UsageScope.ForSpace(tree.Space.Id), CancellationToken.None);
+        reservation.TryConsume(15, out _);
+        await repository.UpdateAsync(reservation, CancellationToken.None);
+        var sumUser = await repository.SumActiveAsync(UsageScope.ForUser(new UserId(Lucia)), CancellationToken.None);
+        reservation.Release(ReservationReleaseReason.Completed, created.AddMinutes(10));
+        await repository.UpdateAsync(reservation, CancellationToken.None);
+        var after = await repository.GetAsync(reservation.Id, CancellationToken.None);
+        var sumAfter = await repository.SumActiveAsync(UsageScope.ForSpace(tree.Space.Id), CancellationToken.None);
+
+        Assert.IsType<StorageUniqueViolationException>(duplicate);
+        Assert.Equal((reservation.Id, 40L, ReservationState.Active), (found!.Id, found.RemainingBytes, found.State));
+        Assert.Equal(new[] { reservation.Id }, expired.Select(r => r.Id));
+        Assert.Empty(notExpired);
+        Assert.Equal(new[] { reservation.Id }, bySpace.Select(r => r.Id));
+        Assert.Equal(new[] { reservation.Id }, old.Select(r => r.Id));
+        Assert.Equal((40L, 25L, 0L), (sumSpace, sumUser, sumAfter));
+        Assert.Equal((ReservationState.Released, ReservationReleaseReason.Completed, 0L), (after!.State, after.ReleaseReason, after.RemainingBytes));
+    }
+
+    private static async Task<List<T>> ToListAsync<T>(IAsyncEnumerable<T> source)
+    {
+        var list = new List<T>();
+        await foreach (var item in source) list.Add(item);
+        return list;
     }
 }

@@ -32,14 +32,14 @@ public sealed record UsageCounter(long UsedBytes, long? QuotaBytes, int? WarnedT
     public const int WarningPercent = 80;
     public const int FullPercent = 100;
 
-    /// <summary>Evaluates adding <paramref name="deltaBytes"/> (negative to release). Pure: the caller persists the result.</summary>
+    /// <summary>Evaluates adding <paramref name="deltaBytes"/> (negative to release). Growth must fit beside <see cref="ReservedBytes"/>; the thresholds count only <see cref="UsedBytes"/>. Pure: the caller persists the result.</summary>
     public UsageEvaluation Evaluate(long deltaBytes)
     {
         if (QuotaBytes is not { } quota)
             return new UsageEvaluation(true, Math.Max(0, UsedBytes + deltaBytes), WarnedThreshold, null);
 
         // Only growth can be rejected: a release or an equal-size replacement never fails, even above a lowered quota.
-        if (deltaBytes > 0 && UsedBytes + deltaBytes > quota)
+        if (deltaBytes > 0 && UsedBytes + ReservedBytes + deltaBytes > quota)
         {
             var warn = WarnedThreshold != FullPercent;
             return new UsageEvaluation(false, UsedBytes, FullPercent, warn ? FullPercent : null);

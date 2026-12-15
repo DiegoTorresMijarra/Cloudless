@@ -10,10 +10,10 @@ public enum StorageNodeState { Active = 0, Trashed = 1 }
 public sealed record NodeLocation(Guid SpaceId, Guid OwnerUserId, StorageNodeKind Kind, Guid? DeviceId, StorageNodeState State);
 
 /// <summary>A Space owned by a user with its usage (storage.md 9.3). <c>Kind</c> is <c>personal</c> or <c>shared</c>.</summary>
-public sealed record SpaceStorageSummary(Guid Id, string Name, string Kind, long UsedBytes, long? QuotaBytes);
+public sealed record SpaceStorageSummary(Guid Id, string Name, string Kind, long UsedBytes, long? QuotaBytes, long ReservedBytes = 0);
 
 /// <summary>What a user uploaded (<see cref="UsedBytes"/>, in every Space), their quota (null: no limit) and the Spaces they own.</summary>
-public sealed record UserStorageSummary(Guid UserId, long UsedBytes, long? QuotaBytes, IReadOnlyList<SpaceStorageSummary> Spaces);
+public sealed record UserStorageSummary(Guid UserId, long UsedBytes, long? QuotaBytes, IReadOnlyList<SpaceStorageSummary> Spaces, long ReservedBytes = 0);
 
 /// <summary>State of a Space as other modules see it.</summary>
 public enum StorageSpaceState { Active = 0, Deleting = 1 }

@@ -518,7 +518,7 @@ internal sealed class UsageCounterStore(StorageDbContext db, IStorageLockHook ho
         var type = scope.Type;
         var id = scope.Id;
         var r = await db.UsageCounters.AsNoTracking().FirstOrDefaultAsync(c => c.ScopeType == type && c.ScopeId == id, ct);
-        return new UsageSnapshot(scope, r?.UsedBytes ?? 0, r?.WarnedThreshold);
+        return new UsageSnapshot(scope, r?.UsedBytes ?? 0, r?.WarnedThreshold, r?.ReservedBytes ?? 0);
     }
 
     private Task EnsureRowAsync(UsageScope scope, CancellationToken ct)
@@ -539,7 +539,7 @@ internal sealed class UsageCounterStore(StorageDbContext db, IStorageLockHook ho
         // One atomic conditional UPDATE: a concurrent writer makes this one wait for the row and re-evaluate the condition.
         var after = await RawSql.QueryAsync(db, """
             UPDATE storage.usage_counters SET "UsedBytes" = "UsedBytes" + @delta
-            WHERE "ScopeType" = @type AND "ScopeId" = @id AND (@quota::bigint IS NULL OR "UsedBytes" + @delta <= @quota::bigint)
+            WHERE "ScopeType" = @type AND "ScopeId" = @id AND (@quota::bigint IS NULL OR "UsedBytes" + "ReservedBytes" + @delta <= @quota::bigint)
             RETURNING "UsedBytes"
             """, r => r.GetInt64(0), ct, ("delta", delta), ("type", type), ("id", id), ("quota", quota));
         await hook.AfterLockAsync(StorageLockPoints.Counter, $"{type}:{id:D}", ct);

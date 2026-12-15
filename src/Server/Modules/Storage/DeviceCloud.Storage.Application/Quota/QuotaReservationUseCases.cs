@@ -95,20 +95,7 @@ internal sealed class QuotaReservationUseCases(
 
     /// <summary>Releases one reservation in its own transaction: counters first, then the row (idempotent: what was already released frees nothing).</summary>
     public Task<long> ReleaseLockedAsync(QuotaReservation known, ReservationReleaseReason reason, CancellationToken ct) =>
-        unitOfWork.ExecuteAsync(async token =>
-        {
-            await counters.LockAsync([UsageScope.ForSpace(known.SpaceId), UsageScope.ForUser(known.UserId)], false, token);
-            if (await reservations.LockAsync(known.Id, token) is not { IsActive: true } locked)
-                return 0L;
-            var freed = locked.Release(reason, time.GetUtcNow());
-            await reservations.UpdateAsync(locked, token);
-            if (freed > 0)
-            {
-                await counters.AdjustReservedAsync(UsageScope.ForSpace(locked.SpaceId), -freed, token);
-                await counters.AdjustReservedAsync(UsageScope.ForUser(locked.UserId), -freed, token);
-            }
-            return freed;
-        }, ct);
+        new QuotaReservationReleaser(counters, reservations, unitOfWork, time).ReleaseAsync(known, reason, ct);
 
     public async IAsyncEnumerable<QuotaReservationInfo> ListActiveAsync(string holderKind, DateTimeOffset createdBefore,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)

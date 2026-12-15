@@ -9,6 +9,7 @@ public enum MaintenanceKind
     UsageRecompute,
     Reconcile,
     SpaceDeletion,
+    QuotaReservations,
 }
 
 public enum MaintenanceStatus

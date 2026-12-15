@@ -67,6 +67,9 @@ public static class StoragePersistenceModule
         services.AddSingleton<IMaintenanceLock, MaintenanceLock>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.RunRetention>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.PurgeTrash>();
+        services.AddScoped<DeviceCloud.Storage.Application.Quota.QuotaReservationReleaser>();
+        services.AddScoped<DeviceCloud.Storage.Application.Maintenance.ExpireQuotaReservations>();
+        services.AddScoped<DeviceCloud.Storage.Application.Maintenance.IMaintenanceJob, DeviceCloud.Storage.Application.Maintenance.QuotaReservationsMaintenanceJob>();
         services.AddScoped<DeviceCloud.Storage.Application.Spaces.SpaceDeletion>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.IMaintenanceJob, DeviceCloud.Storage.Application.Maintenance.SpaceDeletionMaintenanceJob>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.CollectGarbage>();

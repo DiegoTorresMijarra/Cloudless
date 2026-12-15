@@ -628,6 +628,29 @@ internal sealed class UsageCounterStore(StorageDbContext db, IStorageLockHook ho
         return rows.Select(r => new UsageScope(r.ScopeType, r.ScopeId)).ToList();
     }
 
+    public async Task<long> RecomputeReservedAsync(UsageScope scope, CancellationToken ct)
+    {
+        var type = scope.Type.ToString();
+        var id = scope.Id;
+        var previous = await db.Database.SqlQuery<long>($"""
+            SELECT "ReservedBytes" AS "Value" FROM storage.usage_counters WHERE "ScopeType" = {type} AND "ScopeId" = {id}
+            """).ToListAsync(ct);
+        if (previous.Count == 0)
+            return 0;
+        var actual = scope.Type == QuotaScope.Space
+            ? await db.Database.SqlQuery<long>($"""
+                SELECT COALESCE(SUM("RemainingBytes"), 0)::bigint AS "Value" FROM storage.quota_reservations WHERE "State" = 'Active' AND "SpaceId" = {id}
+                """).SingleAsync(ct)
+            : await db.Database.SqlQuery<long>($"""
+                SELECT COALESCE(SUM("RemainingBytes"), 0)::bigint AS "Value" FROM storage.quota_reservations WHERE "State" = 'Active' AND "UserId" = {id}
+                """).SingleAsync(ct);
+        if (actual != previous[0])
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE storage.usage_counters SET "ReservedBytes" = {actual} WHERE "ScopeType" = {type} AND "ScopeId" = {id}
+                """, ct);
+        return actual - previous[0];
+    }
+
     public Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct) =>
         Transactions.AtomicAsync(db, async () =>
         {

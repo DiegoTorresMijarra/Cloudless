@@ -11,8 +11,8 @@ namespace DeviceCloud.Architecture.Tests;
 /// </summary>
 public class StorageAuditCoverageTests
 {
-    /// <summary>Documented in 7.2 but owned by a later epic: it is declared when its issue lands (0102, E4) and must then leave this list.</summary>
-    private static readonly string[] DeferredToLaterEpics = ["storage.quota.reservations_expired"];
+    /// <summary>Documented in 7.2 but owned by a later epic: it is declared when its issue lands and must then leave this list (empty since 0102 declared its last one).</summary>
+    private static readonly string[] DeferredToLaterEpics = [];
 
     private static readonly Regex DocumentedAction = new(@"`(storage\.[a-z_]+\.[a-z_]+)`", RegexOptions.Compiled);
 

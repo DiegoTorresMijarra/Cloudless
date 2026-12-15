@@ -206,6 +206,8 @@ internal sealed class FakeUsageCounters : IUsageCounterStore
         return Task.FromResult(actual - stored);
     }
 
+    public Task<long> RecomputeReservedAsync(UsageScope scope, CancellationToken ct) => Task.FromResult(0L);
+
     public Task<IReadOnlyList<UsageScope>> ListScopesAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<UsageScope>>(Used.Keys.Concat(Real.Keys).Distinct().OrderBy(s => s.Type).ThenBy(s => s.Id).ToList());
 }

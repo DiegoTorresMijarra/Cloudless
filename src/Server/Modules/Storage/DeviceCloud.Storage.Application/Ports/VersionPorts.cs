@@ -215,6 +215,12 @@ public interface IUsageCounterStore
     /// <summary>Recalculates the counter from the sum of <c>FileVersion.Size</c> and returns the drift it corrected (real minus stored).</summary>
     Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct);
 
+    /// <summary>
+    /// Sets <c>ReservedBytes</c> to the sum of <c>RemainingBytes</c> of the Active reservations of the scope and returns the drift it corrected (real minus stored; 0 if the
+    /// counter does not exist). Call under the counter lock taken by <see cref="RecomputeAsync"/> (issue 0102, storage.md 6.15).
+    /// </summary>
+    Task<long> RecomputeReservedAsync(UsageScope scope, CancellationToken ct);
+
     /// <summary>Every counter that exists (a scope that was never charged has no row), ordered by type and id; for the recalculation of section 2.6.</summary>
     Task<IReadOnlyList<UsageScope>> ListScopesAsync(CancellationToken ct);
 }

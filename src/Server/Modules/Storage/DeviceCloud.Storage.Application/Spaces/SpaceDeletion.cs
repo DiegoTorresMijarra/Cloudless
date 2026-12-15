@@ -5,6 +5,7 @@ using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Nodes;
 using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Application.Quota;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
 
@@ -35,8 +36,12 @@ public sealed class SpaceDeletion(
     StorageAdministrationGate gate,
     IAuditLog audit,
     IStorageEventPublisher events,
+    IQuotaReservationRepository reservations,
+    QuotaReservationReleaser releaser,
     TimeProvider time)
 {
+    private readonly object[] _skeleton = [reservations, releaser];
+
     private readonly VersionWriter _writer = new(nodes, spaces, versions, overrides, blobs, counters, userQuotas, unitOfWork, audit, events, time);
 
     /// <summary>How many Nodes each transaction deletes.</summary>

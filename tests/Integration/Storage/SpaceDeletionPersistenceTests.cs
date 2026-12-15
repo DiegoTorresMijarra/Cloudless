@@ -145,7 +145,7 @@ public sealed class SpaceDeletionPersistenceTests(StorageDatabaseFixture fixture
             sp.GetRequiredService<IFileVersionRepository>(), sp.GetRequiredService<INodeVersioningOverrideRepository>(), sp.GetRequiredService<IBlobIndex>(),
             sp.GetRequiredService<IUsageCounterStore>(), sp.GetRequiredService<IUserQuotaRepository>(), sp.GetRequiredService<IStorageUnitOfWork>(),
             sp.GetRequiredService<IIdentityQueries>(), sp.GetRequiredService<StorageAdministrationGate>(), sp.GetRequiredService<IAuditLog>(), sp.GetRequiredService<IStorageEventPublisher>(),
-            sp.GetRequiredService<TimeProvider>()) { BatchSize = batchSize };
+            sp.GetRequiredService<IQuotaReservationRepository>(), sp.GetRequiredService<DeviceCloud.Storage.Application.Quota.QuotaReservationReleaser>(), sp.GetRequiredService<TimeProvider>()) { BatchSize = batchSize };
         _ = s;
         return sut.ProcessAsync(CancellationToken.None);
     });

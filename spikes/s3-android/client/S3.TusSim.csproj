@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Spike S3 (issue 0005): simulated tus client (plain HTTP, no tus library). Not part of DeviceCloud.slnx nor of the CI. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>S3.TusSim</RootNamespace>
+    <AssemblyName>S3.TusSim</AssemblyName>
+  </PropertyGroup>
+</Project>

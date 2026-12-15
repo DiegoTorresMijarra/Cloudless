@@ -10,6 +10,8 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
     <PackageVersion Include="TngTech.ArchUnitNET.xUnit" Version="0.13.5" />
     <PackageVersion Include="Testcontainers" Version="4.16.0" />
+    <!-- tus server library of ADR-0012. Pinned by spike S3 (issue 0005); production (issue 0115) uses the same version. -->
+    <PackageVersion Include="tusdotnet" Version="2.13.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
     <PackageVersion Include="AWSSDK.S3" Version="4.1.2.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.0" />

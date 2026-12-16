@@ -53,6 +53,19 @@ public static class RunEndpoints
             })
             .RequireCurrentPrincipal();
 
+        routes.MapPost("/api/backup/runs/{id:guid}/replans", async (Guid id, HttpContext http, ReplanEntry useCase, CancellationToken ct) =>
+            {
+                ReplanRequest? body;
+                try { body = await http.Request.ReadFromJsonAsync<ReplanRequest>(ProtocolJson.Options, ct); }
+                catch (System.Text.Json.JsonException) { body = null; }
+                if (body is null) return JobEndpoints.Problem(JobErrorCodes.InvalidRequest);
+                var result = await useCase.ExecuteAsync(Principal(http), id, new ReplanCommand(body.EntryId, body.Size, body.Mtime, body.Sha256), Address(http), ct);
+                if (!result.IsOk) return JobEndpoints.Problem(result.Code!);
+                var r = result.Value!;
+                return Results.Json(new ReplanResponse(r.Result, r.UploadId, r.Code), ProtocolJson.Options);
+            })
+            .RequireDeviceSession("runs.replans");
+
         routes.MapPost("/api/backup/runs/{id:guid}/manifest", async (Guid id, HttpContext http, SubmitManifestBatch useCase, IBackupSettings settings, CancellationToken ct) =>
             {
                 if (http.Request.ContentLength > settings.Current.ManifestBatchMaxBytes) return JobEndpoints.Problem(JobErrorCodes.BatchTooLarge);

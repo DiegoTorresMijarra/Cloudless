@@ -28,6 +28,8 @@ public static class JobErrorCodes
     public const string PlanIncomplete = "plan_incomplete";
     public const string QuotaExceeded = "quota_exceeded";
     public const string SpaceDeleting = "space_deleting";
+    public const string EntryNotReplannable = "entry_not_replannable";
+    public const string EntryNotFound = "entry_not_found";
 
     /// <summary>A malformed body (an out-of-range enumeration value such as an unknown <c>deleteMode</c>).</summary>
     public const string InvalidRequest = "invalid_request";

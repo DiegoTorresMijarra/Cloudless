@@ -137,6 +137,32 @@ public sealed class BackupRun
         Stats = o.ToJsonString();
     }
 
+    /// <summary>A live counter of <see cref="Stats"/> (backup.md section 2.7); 0 when it was never touched.</summary>
+    public long Stat(string name) =>
+        System.Text.Json.Nodes.JsonNode.Parse(Stats) is System.Text.Json.Nodes.JsonObject o && o[name] is System.Text.Json.Nodes.JsonValue v ? v.GetValue<long>() : 0;
+
+    /// <summary>One counter of a map of <see cref="Stats"/> such as <c>errorsByCode</c>; 0 when absent.</summary>
+    public long Stat(string map, string key) =>
+        System.Text.Json.Nodes.JsonNode.Parse(Stats) is System.Text.Json.Nodes.JsonObject o && o[map] is System.Text.Json.Nodes.JsonObject m && m[key] is System.Text.Json.Nodes.JsonValue v
+            ? v.GetValue<long>() : 0;
+
+    /// <summary>Adds to a live counter. It also works on a terminal Run: a late commit is still counted (backup.md section 6.13).</summary>
+    public void AddStat(string name, long by = 1)
+    {
+        var o = System.Text.Json.Nodes.JsonNode.Parse(Stats) as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+        o[name] = Stat(name) + by;
+        Stats = o.ToJsonString();
+    }
+
+    public void AddStat(string map, string key, long by = 1)
+    {
+        var o = System.Text.Json.Nodes.JsonNode.Parse(Stats) as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+        var m = o[map] as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+        m[key] = Stat(map, key) + by;
+        o[map] = m;
+        Stats = o.ToJsonString();
+    }
+
     public void ActivateUploads(DateTimeOffset now)
     {
         RequirePhase(PlanPhase.Linking);

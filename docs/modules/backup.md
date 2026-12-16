@@ -461,6 +461,7 @@ Decisión del usuario: tras reservar, el servidor crea las Versiones de `link` p
 
 ### 6.7 Subidas
 Las subidas son de Ingest ([ingest.md §6](ingest.md#6-flujos)): el agente crea la subida tus con el `uploadId` de la entrada, envía los bytes y, al completarla, Ingest recalcula el SHA-256, guarda el Blob, crea la Versión con la reserva de la Ejecución y publica `UploadCommitted` o `UploadFailed`. Backup actualiza la entrada y los contadores al recibir el evento y, si el evento se pierde, al completar la Ejecución (§6.9).
+- Implementado (0118) en `UploadResultHandlers`, idempotente: `UploadCommitted` deja la entrada en `Uploaded` (con `VersionId` y `NodeId`) y suma `uploaded` y `uploadedBytes` (con `Result = unchanged` suma `unchanged`); con la Ejecución ya terminada solo suma `lateCommits`. `UploadFailed` con `hash_mismatch` deja la entrada en `HashMismatch` sin contar error ni incidencia; con otro código, `Failed(code)`, `errorsByCode` y una incidencia de error. Ambos refrescan `LastActivityAt`. Los manejadores no tocan `Attempts`.
 
 ### 6.8 Reintento tras `hash_mismatch`
 Decisión del usuario: si el hash recalculado no coincide, se descarta el staging, la entrada queda `hash_mismatch` (tus 460), el agente vuelve a calcular el hash y la manda en un manifiesto nuevo; tras 3 fallos de la misma entrada en la Ejecución, se omite como «fichero que cambia» y se reintenta en la siguiente Ejecución.
@@ -469,6 +470,7 @@ Decisión del usuario: si el hash recalculado no coincide, se descarta el stagin
 - Incrementa `Attempts` (que cuenta los `hash_mismatch` de la entrada en la Ejecución) y **después** compara el valor ya incrementado: con `Attempts >= HashMismatchMaxAttempts` (3), es decir, al tercer fallo, la entrada pasa a `Skipped` (`file_changing`, aviso en el informe) y la respuesta lo dice.
 - Si no, se reclasifica igual que en §6.4 (puede salir `unchanged`, `link` —que se crea en la misma petición— o `upload` con un `uploadId` nuevo, `Ready`). La parte reservada no cambia; si el tamaño nuevo es mayor, el exceso se comprueba con la regla normal al confirmar (§2.5).
 - Idempotente: repetir el mismo `replan` (mismo `entryId`, tamaño, `mtime` y hash) devuelve la misma respuesta sin sumar intentos.
+- Implementado (0118) en `ReplanEntry`: cuerpo mal formado `invalid_request`; Ejecución terminada `run_not_active`; entrada inexistente `entry_not_found` (404). La repetición se reconoce comparando el cuerpo con lo guardado en la entrada. Si el enlace no puede crearse (Blob no enlazable, carpeta o confirmación sin éxito), la entrada se reclasifica como `upload`. `skipped` suma `skippedChanging` y `warningsByCode[file_changing]` y añade un aviso al informe. El estado `HashMismatch` se añade a `EntryState`.
 
 ### 6.9 Completar la Ejecución
 1. `POST /api/backup/runs/{id}/complete {clientIssues[]?}` en `Uploading` (`409 plan_not_finished` en `Planning`). Idempotente si ya terminó con `Completed` o `CompletedWithErrors`.

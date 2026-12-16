@@ -52,8 +52,10 @@ internal sealed class MemoryPlan : IRunPlanRepository
             && e.ErrorCode is null && e.State is EntryState.Planned or EntryState.Uploading).OrderBy(e => e.Seq).Take(limit).ToList());
     public Task<int> CountPendingUploadsAsync(BackupRunId run, CancellationToken ct) =>
         Task.FromResult(Entries.Count(e => e.RunId == run && e.Classification == EntryClassification.Upload && e.UploadId is not null && e.ErrorCode is null && e.State is EntryState.Planned or EntryState.Uploading));
-    public Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct) => throw new NotImplementedException();
-    public Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct) => throw new NotImplementedException();
+    public Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct) =>
+        Task.FromResult(Entries.FirstOrDefault(e => e.RunId == run && e.EntryId == entry));
+    public Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct) =>
+        Task.FromResult(Entries.FirstOrDefault(e => e.UploadId == upload));
     public Task UpdateEntriesAsync(IReadOnlyList<BackupRunEntry> entries, CancellationToken ct)
     {
         foreach (var e in entries)

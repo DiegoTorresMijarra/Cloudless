@@ -124,6 +124,41 @@ public abstract record TrashResult
     public sealed record Busy : TrashResult;
 }
 
+/// <summary>Outcome of one path of <see cref="IStorageIngestion.GetCurrentFilesAsync"/> (storage.md 3.3, 0103).</summary>
+public abstract record PathLookup
+{
+    /// <summary>No active Node has that path (also: an empty or invalid path, or a base that does not exist or is in the trash).</summary>
+    public sealed record Missing : PathLookup;
+
+    /// <summary>An active File: its Node and the current Version.</summary>
+    public sealed record File(Guid NodeId, string Sha256, long Size, DateTimeOffset SourceMTime) : PathLookup;
+
+    /// <summary>An active Node that is not a File; <see cref="Kind"/> is its kind (<c>Folder</c>, <c>DeviceRoot</c>).</summary>
+    public sealed record NotAFile(string Kind) : PathLookup;
+}
+
+/// <summary>Outcome of <see cref="IStorageIngestion.TrashFileUnderAsync"/> (storage.md 6.7, 0103). The ancestor is checked under the locks.</summary>
+public abstract record TrashFileResult
+{
+    public sealed record Trashed(Guid TrashRootId, int NodeCount) : TrashFileResult;
+    public sealed record NotFound : TrashFileResult;
+    public sealed record NotAFile : TrashFileResult;
+
+    /// <summary>The File is not (any more) strictly below the ancestor, for instance because it was moved while the call waited for the locks.</summary>
+    public sealed record OutsideAncestor : TrashFileResult;
+
+    public sealed record AlreadyInTrash : TrashFileResult;
+    public sealed record Denied : TrashFileResult;
+    public sealed record Busy : TrashFileResult;
+}
+
+/// <summary>Outcome of <see cref="IStorageIngestion.ValidateName"/> (storage.md 2.3). <see cref="Invalid.Reason"/> is a stable error code.</summary>
+public abstract record NameValidationResult
+{
+    public sealed record Ok(string NormalizedName) : NameValidationResult;
+    public sealed record Invalid(string Reason) : NameValidationResult;
+}
+
 /// <summary>Facade of Storage for Ingest and Backup (storage.md 3.3). Each issue adds its members.</summary>
 public interface IStorageIngestion
 {
@@ -172,4 +207,27 @@ public interface IStorageIngestion
 
     /// <summary>The active reservations of a kind of holder created before an instant.</summary>
     IAsyncEnumerable<QuotaReservationInfo> ListActiveQuotaReservationsAsync(string holderKind, DateTimeOffset createdBefore, CancellationToken ct);
+
+    // ---- Path lookup, linking and scoped trash (0103, storage.md 3.3) ----
+
+    /// <summary>
+    /// The current Version of the active Files at paths relative to a base Node, in the order of <paramref name="relativePaths"/> (at most 1000, else
+    /// <see cref="ArgumentOutOfRangeException"/>). Names are compared normalized (storage.md 2.3). One query, no locks.
+    /// </summary>
+    Task<IReadOnlyList<PathLookup>> GetCurrentFilesAsync(Guid baseNodeId, IReadOnlyList<string> relativePaths, CancellationToken ct);
+
+    /// <summary>Whether a <c>link</c> may use the Blob: it is <c>Present</c> and the user uploaded a Version with that hash (current, previous or in the trash).</summary>
+    Task<bool> IsBlobLinkableAsync(string sha256, Guid userId, CancellationToken ct);
+
+    /// <summary>
+    /// Sends one File to the trash only if it is strictly below the ancestor, checked under the locks of storage.md 6.4 (a File moved out meanwhile is
+    /// <see cref="TrashFileResult.OutsideAncestor"/>). Needs <c>delete</c> on the File.
+    /// </summary>
+    Task<TrashFileResult> TrashFileUnderAsync(CurrentPrincipal principal, Guid fileNodeId, Guid ancestorNodeId, CancellationToken ct);
+
+    /// <summary>The active Files below a Node (any depth), read without locks; 0 if the Node does not exist.</summary>
+    Task<long> CountActiveFilesUnderAsync(Guid nodeId, CancellationToken ct);
+
+    /// <summary>Validates a name with the rules of storage.md 2.3 and gives its normalized form.</summary>
+    NameValidationResult ValidateName(string name);
 }

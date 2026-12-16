@@ -40,6 +40,7 @@ public static class StoragePersistenceModule
         services.AddScoped<IFileVersionRepository, FileVersionRepository>();
         services.AddScoped<INodeVersioningOverrideRepository, NodeVersioningOverrideRepository>();
         services.AddScoped<IBlobIndex, BlobIndex>();
+        services.AddScoped<IIngestionReads, IngestionReads>();
         services.AddScoped<IUsageCounterStore, UsageCounterStore>();
         services.AddScoped<IUserQuotaRepository, UserQuotaRepository>();
         services.AddScoped<IQuotaReservationRepository, QuotaReservationRepository>();

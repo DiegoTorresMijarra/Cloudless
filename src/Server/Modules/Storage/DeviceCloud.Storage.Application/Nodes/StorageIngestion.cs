@@ -33,6 +33,7 @@ public sealed class StorageIngestion(
     IStorageSettings settings,
     IAuditLog audit,
     IStorageEventPublisher events,
+    IIngestionReads reads,
     TimeProvider time) : IStorageIngestion
 {
     private readonly VersionWriter writer = new(nodes, spaces, versions, overrides, blobs, counters, userQuotas, unitOfWork, audit, events, time);
@@ -359,6 +360,24 @@ public sealed class StorageIngestion(
             return new TrashResult.RootNodeImmutable();
         }
     }
+
+    // ---- path lookup, linking and scoped trash (0103) -------------------------------------------------------------------------
+
+    public Task<IReadOnlyList<PathLookup>> GetCurrentFilesAsync(Guid baseNodeId, IReadOnlyList<string> relativePaths, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PathLookup>>(relativePaths.Select(_ => (PathLookup)new PathLookup.Missing()).ToList());
+
+    public Task<bool> IsBlobLinkableAsync(string sha256, Guid userId, CancellationToken ct) => Task.FromResult(false);
+
+    public Task<TrashFileResult> TrashFileUnderAsync(CurrentPrincipal principal, Guid fileNodeId, Guid ancestorNodeId, CancellationToken ct) =>
+        Task.FromResult<TrashFileResult>(new TrashFileResult.NotFound());
+
+    public Task<long> CountActiveFilesUnderAsync(Guid nodeId, CancellationToken ct)
+    {
+        _ = reads;
+        return Task.FromResult(0L);
+    }
+
+    public NameValidationResult ValidateName(string name) => new NameValidationResult.Ok(name);
 
     // ---- folders -------------------------------------------------------------------------------------------------------------
 

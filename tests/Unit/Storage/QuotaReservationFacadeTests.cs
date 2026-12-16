@@ -66,7 +66,7 @@ public class QuotaReservationFacadeTests
         var settings = new FixedStorageSettings();
         var useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, uow ?? _uow, settings, guard, _audit, _events, _time);
         var trash = new NodeTrash(_nodes, _spaces, uow ?? _uow, settings, guard, new DecidingAuthorization((_, _) => new AuthorizationDecision.Allowed(false)), _audit, _events, _time);
-        return new StorageIngestion(_nodes, useCases, trash, guard, _spaces, _versions, _versions, _blobs, _store, _counters, _userQuotas, _reservations, uow ?? _uow, settings, _audit, _events, _time);
+        return new StorageIngestion(_nodes, useCases, trash, guard, _spaces, _versions, _versions, _blobs, _store, _counters, _userQuotas, _reservations, uow ?? _uow, settings, _audit, _events, new FakeIngestionReads(_nodes, _versions), _time);
     }
 
     private static QuotaReservationRequest Reserve(Guid holder, Guid space, Guid user, long bytes, DateTimeOffset? expires = null) =>

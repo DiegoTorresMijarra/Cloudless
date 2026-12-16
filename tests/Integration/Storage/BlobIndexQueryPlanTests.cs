@@ -35,6 +35,8 @@ public sealed class BlobIndexQueryPlanTests(StorageDatabaseFixture fixture) : IC
         ["complete the task (CompleteAsync)", "UPDATE storage.thumbnail_tasks SET \"Status\" = 'Ready', \"LeasedUntil\" = NULL WHERE \"BlobHash\" = @h::char(64) AND \"Status\" = 'Processing' AND \"LeasedUntil\" = now()", false],
         ["release the task (ReleaseAsync)", "UPDATE storage.thumbnail_tasks SET \"Status\" = 'Pending', \"Attempts\" = \"Attempts\" - 1 WHERE \"BlobHash\" = @h::char(64) AND \"Status\" = 'Processing' AND \"LeasedUntil\" = now()", false],
         ["discard the task (DiscardAsync)", "DELETE FROM storage.thumbnail_tasks WHERE \"BlobHash\" = @h::char(64) AND \"Status\" = 'Processing' AND \"LeasedUntil\" = now()", false],
+        // Issue 0103: the possession proof of a link (IngestionReads.HasVersionUploadedByAsync) goes through IX_file_versions_BlobHash_UploadedByUserId.
+        ["possession of a hash by a user (HasVersionUploadedByAsync)", "SELECT 1 FROM storage.file_versions WHERE \"BlobHash\" = @h::char(64) AND \"UploadedByUserId\" = '00000000-0000-0000-0000-000000000001'::uuid LIMIT 1", true],
         ["read one thumbnail (GetAsync)", "SELECT * FROM storage.thumbnails WHERE \"BlobHash\" = @h::char(64) AND \"Size\" = 'M'", true],
     ];
 

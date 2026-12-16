@@ -1,3 +1,6 @@
+using DeviceCloud.Api.Backup;
+using DeviceCloud.Identity.Application.Settings;
+using DeviceCloud.Backup.Application.Protocol;
 using DeviceCloud.Backup.Infrastructure;
 using DeviceCloud.Backup.Infrastructure.Settings;
 
@@ -21,6 +24,7 @@ public static class BackupHostExtensions
         var connectionString = builder.Configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
             return builder;
+        builder.Services.AddScoped<CheckDeviceSession>(); // needs IAuditLog, only present with the database
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
         builder.Services.AddBackupPersistence(o =>
         {
@@ -30,6 +34,15 @@ public static class BackupHostExtensions
         if (applyMigrations)
             builder.Services.AddHostedService<BackupMigrationHostedService>();
         return builder;
+    }
+
+    /// <summary>Maps the Backup protocol endpoints (issue 0108: <c>GET /api/backup/protocol</c>). Like the other APIs, it does nothing without Identity and its persistence.</summary>
+    public static WebApplication MapBackupApi(this WebApplication app)
+    {
+        if (app.Services.GetService<IIdentitySettings>() is null || string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString(ConnectionStringName)))
+            return app;
+        app.MapBackupProtocolEndpoints();
+        return app;
     }
 }
 

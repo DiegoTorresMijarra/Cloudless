@@ -134,6 +134,8 @@ public interface IBackupMaintenanceRuns
     Task EndAsync(Guid id, MaintenanceStatus status, string stats, DateTimeOffset now, CancellationToken ct);
     /// <summary>Marks as Failed (<c>interrupted</c>) the Running records of the kind: with the lock held they belong to a process that died.</summary>
     Task<int> CloseOrphansAsync(BackupMaintenanceKind kind, DateTimeOffset now, CancellationToken ct);
+    /// <summary>The latest records (newest first), of one kind or of all, at most <paramref name="perKind"/> of each kind.</summary>
+    Task<IReadOnlyList<BackupMaintenanceRun>> ListLatestAsync(BackupMaintenanceKind? kind, int perKind, CancellationToken ct);
 }
 
 public interface IBackupMaintenanceLock

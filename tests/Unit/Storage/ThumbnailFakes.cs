@@ -92,7 +92,7 @@ internal sealed class FakeIngestion(GcFakeBlobIndex index, GcFakeBlobStore store
     public Task<string?> GetCurrentHashAsync(Guid parentNodeId, string name, CancellationToken ct) => throw new NotSupportedException();
     public Task<TrashResult> TrashAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) => throw new NotSupportedException();
     public Task<QuotaReservationResult> ReserveQuotaAsync(QuotaReservationRequest request, CancellationToken ct) => throw new NotSupportedException();
-    public Task ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct) => throw new NotSupportedException();
+    public Task<QuotaReservationExtendResult> ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct) => throw new NotSupportedException();
     public Task<long> ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct) => throw new NotSupportedException();
     public IAsyncEnumerable<QuotaReservationInfo> ListActiveQuotaReservationsAsync(string holderKind, DateTimeOffset createdBefore, CancellationToken ct) => throw new NotSupportedException();
 }

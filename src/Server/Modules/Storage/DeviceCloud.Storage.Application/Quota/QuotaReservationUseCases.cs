@@ -65,12 +65,14 @@ internal sealed class QuotaReservationUseCases(
             shortfalls.Add(new QuotaShortfall(name, bytes, available, bytes - available));
     }
 
-    public async Task ExtendAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct)
+    public async Task<QuotaReservationExtendResult> ExtendAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct)
     {
         var id = new QuotaReservationId(reservationId);
         var known = await reservations.GetAsync(id, ct);
-        if (known is not { IsActive: true })
-            return;
+        if (known is null)
+            return QuotaReservationExtendResult.NotFound;
+        if (!known.IsActive)
+            return QuotaReservationExtendResult.Released;
         await unitOfWork.ExecuteAsync(async token =>
         {
             await counters.LockAsync([UsageScope.ForSpace(known.SpaceId), UsageScope.ForUser(known.UserId)], false, token);
@@ -78,6 +80,7 @@ internal sealed class QuotaReservationUseCases(
                 await reservations.UpdateAsync(locked, token);
             return 0;
         }, ct);
+        return QuotaReservationExtendResult.Extended;
     }
 
     public async Task<long> ReleaseAsync(string holderKind, Guid holderId, string reason, CancellationToken ct)

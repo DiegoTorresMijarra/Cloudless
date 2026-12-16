@@ -49,6 +49,14 @@ public sealed record QuotaReservationRequest(string HolderKind, Guid HolderId, G
 public sealed record QuotaShortfall(string Scope, long RequiredBytes, long AvailableBytes, long MissingBytes);
 
 /// <summary>Outcome of <see cref="IStorageIngestion.ReserveQuotaAsync"/>.</summary>
+/// <summary>Outcome of <c>ExtendQuotaReservationAsync</c>: <c>Extended</c> (the reservation is active; the expiry never moves back), <c>Released</c> (it is not active; nothing changes) or <c>NotFound</c>.</summary>
+public enum QuotaReservationExtendResult
+{
+    Extended,
+    Released,
+    NotFound,
+}
+
 public abstract record QuotaReservationResult
 {
     public sealed record Reserved(Guid ReservationId) : QuotaReservationResult;
@@ -156,8 +164,8 @@ public interface IStorageIngestion
     /// <summary>Reserves quota in the Space and the user in one transaction. Idempotent by holder.</summary>
     Task<QuotaReservationResult> ReserveQuotaAsync(QuotaReservationRequest request, CancellationToken ct);
 
-    /// <summary>Moves the expiry forward (never back). No effect if the reservation is not active.</summary>
-    Task ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct);
+    /// <summary>Moves the expiry forward (never back). A reservation that is not active is left as it is and the result is <c>Released</c>; an unknown id is <c>NotFound</c>.</summary>
+    Task<QuotaReservationExtendResult> ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct);
 
     /// <summary>Releases the reservation of the holder; returns the bytes released (0 if it was not active). Idempotent.</summary>
     Task<long> ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct);

@@ -58,9 +58,11 @@ public class QuotaReservationFacadeTests
     private UsageScope SpaceScope => UsageScope.ForSpace(_space.Id);
     private static UsageScope UserScope(Guid user) => UsageScope.ForUser(new UserId(user));
 
+    private Func<string, Guid, AuthorizationDecision> _decide = (_, _) => new AuthorizationDecision.Allowed(false);
+
     private StorageIngestion Sut(IStorageUnitOfWork? uow = null)
     {
-        var guard = new NodeAccessGuard(new DecidingAuthorization((_, _) => new AuthorizationDecision.Allowed(false)), _audit, _time);
+        var guard = new NodeAccessGuard(new DecidingAuthorization((a, n) => _decide(a, n)), _audit, _time);
         var settings = new FixedStorageSettings();
         var useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, uow ?? _uow, settings, guard, _audit, _events, _time);
         var trash = new NodeTrash(_nodes, _spaces, uow ?? _uow, settings, guard, new DecidingAuthorization((_, _) => new AuthorizationDecision.Allowed(false)), _audit, _events, _time);
@@ -250,6 +252,24 @@ public class QuotaReservationFacadeTests
         Assert.Equal((20 * MB, 0L), (_counters.Used[SpaceScope], _counters.Reserved[SpaceScope]));
     }
 
+    // Escenario: permiso denegado al consumir fuera del alcance
+    [Fact]
+    public async Task Consuming_outside_the_DeviceRoot_is_Denied_audited_and_leaves_the_reservation_unchanged()
+    {
+        var holder = Guid.NewGuid();
+        var sut = Sut();
+        var id = Reserved(await sut.ReserveQuotaAsync(ReserveFor(holder, 10 * MB), default));
+        _decide = (_, _) => new AuthorizationDecision.Denied(DenialReason.NotPermitted);
+
+        var result = await CommitAsync(sut, "a.bin", 'a', 4 * MB, id, 4 * MB);
+
+        Assert.IsType<CommitVersionResult.Denied>(result);
+        Assert.Equal(10 * MB, _reservations.Items[new QuotaReservationId(id)].RemainingBytes);
+        Assert.Equal((0L, 10 * MB), (_counters.Used.GetValueOrDefault(SpaceScope), _counters.Reserved[SpaceScope]));
+        Assert.Equal(10 * MB, _counters.Reserved[UserScope(_lucia)]);
+        Assert.Equal(StorageAuditActions.AccessDenied, Assert.Single(_audit.Records).Action);
+    }
+
     // Escenario: ampliar el plazo
     [Fact]
     public async Task Extending_moves_the_expiry_forward_only_and_does_nothing_on_a_released_reservation()
@@ -258,13 +278,14 @@ public class QuotaReservationFacadeTests
         var sut = Sut();
         var id = Reserved(await sut.ReserveQuotaAsync(ReserveFor(holder, 10 * MB), default));
 
-        await sut.ExtendQuotaReservationAsync(id, Expiry.AddHours(1), default);
+        Assert.Equal(QuotaReservationExtendResult.Extended, await sut.ExtendQuotaReservationAsync(id, Expiry.AddHours(1), default));
         var extended = _reservations.Items[new QuotaReservationId(id)].ExpiresAt;
         await sut.ExtendQuotaReservationAsync(id, Expiry, default);
         var notBack = _reservations.Items[new QuotaReservationId(id)].ExpiresAt;
         await sut.ReleaseQuotaReservationAsync("BackupRun", holder, "Completed", default);
-        await sut.ExtendQuotaReservationAsync(id, Expiry.AddDays(1), default);
+        var afterRelease = await sut.ExtendQuotaReservationAsync(id, Expiry.AddDays(1), default);
 
+        Assert.Equal(QuotaReservationExtendResult.Released, afterRelease);
         Assert.Equal((Expiry.AddHours(1), Expiry.AddHours(1)), (extended, notBack));
         Assert.Equal(Expiry.AddHours(1), _reservations.Items[new QuotaReservationId(id)].ExpiresAt);
     }
@@ -272,8 +293,9 @@ public class QuotaReservationFacadeTests
     [Fact]
     public async Task Extending_an_unknown_reservation_does_nothing()
     {
-        await Sut().ExtendQuotaReservationAsync(Guid.NewGuid(), Expiry, default);
+        var result = await Sut().ExtendQuotaReservationAsync(Guid.NewGuid(), Expiry, default);
 
+        Assert.Equal(QuotaReservationExtendResult.NotFound, result);
         Assert.Empty(_reservations.Items);
     }
 

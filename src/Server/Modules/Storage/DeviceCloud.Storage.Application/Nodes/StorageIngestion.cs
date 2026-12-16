@@ -105,7 +105,7 @@ public sealed class StorageIngestion(
 
     public Task<QuotaReservationResult> ReserveQuotaAsync(QuotaReservationRequest request, CancellationToken ct) => reservationUseCases.ReserveAsync(request, ct);
 
-    public Task ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct) => reservationUseCases.ExtendAsync(reservationId, expiresAt, ct);
+    public Task<QuotaReservationExtendResult> ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct) => reservationUseCases.ExtendAsync(reservationId, expiresAt, ct);
 
     public Task<long> ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct) =>
         reservationUseCases.ReleaseAsync(holderKind, holderId, reason, ct);

@@ -80,6 +80,7 @@ public static class BackupPersistenceModule
         services.AddScoped<IDeviceBackupStateStore, DeviceBackupStateStore>();
         services.AddScoped<IBackupUnitOfWork, BackupUnitOfWork>();
         services.AddScoped<IBackupDeviceLock, BackupDeviceLock>();
+        services.AddScoped<IBackupMaintenanceRuns, BackupMaintenanceRuns>();
         services.AddSingleton<IBackupMaintenanceLock, BackupMaintenanceLock>();
         services.AddSingleton<BackupMigrator>();
         return services;

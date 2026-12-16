@@ -46,6 +46,13 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<DeviceCloud.Ingest.Contracts.IIngestEventHandler<DeviceCloud.Ingest.Contracts.UploadCommitted>>(p => p.GetRequiredService<UploadResultHandlers>());
         builder.Services.AddScoped<DeviceCloud.Ingest.Contracts.IIngestEventHandler<DeviceCloud.Ingest.Contracts.UploadFailed>>(p => p.GetRequiredService<UploadResultHandlers>());
         builder.Services.AddScoped<ClosePlan>();
+        builder.Services.AddScoped<DeviceCutHandlers>();
+        builder.Services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.DeviceRevoked>>(p => p.GetRequiredService<DeviceCutHandlers>());
+        builder.Services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserDeactivated>>(p => p.GetRequiredService<DeviceCutHandlers>());
+        builder.Services.AddScoped<ReconcileDevices>();
+        builder.Services.AddScoped<BackupMaintenance>();
+        builder.Services.AddScoped<ReconcileDevicesPass>();
+        builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.ReconcileDevicesJobService>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.ExpirePendingDeletions>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.ConfirmPendingDeletion>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.RejectPendingDeletion>();

@@ -285,8 +285,15 @@ internal sealed class MemoryRuns : IBackupRunRepository
     public Task UpdateAsync(BackupRun run, CancellationToken ct) => Task.CompletedTask;
     public Task<Page<BackupRun>> ListByJobAsync(BackupJobId job, RunQuery query, CancellationToken ct) => throw new NotImplementedException();
     public IAsyncEnumerable<BackupRun> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct) => throw new NotImplementedException();
-    public IAsyncEnumerable<BackupRun> ListActiveByDeviceAsync(DeviceId device, CancellationToken ct) => throw new NotImplementedException();
-    public IAsyncEnumerable<BackupRun> ListActiveDevicesRunsAsync(CancellationToken ct) => throw new NotImplementedException();
+    public IAsyncEnumerable<BackupRun> ListActiveByDeviceAsync(DeviceId device, CancellationToken ct) => Snapshot(Stored.Where(r => r.DeviceId == device && r.IsActive));
+    public IAsyncEnumerable<BackupRun> ListActiveByUserAsync(DomainUserId user, CancellationToken ct) => Snapshot(Stored.Where(r => r.UserId == user && r.IsActive));
+    public IAsyncEnumerable<BackupRun> ListActiveDevicesRunsAsync(CancellationToken ct) => Snapshot(Stored.Where(r => r.IsActive));
+
+    private static async IAsyncEnumerable<BackupRun> Snapshot(IEnumerable<BackupRun> runs)
+    {
+        foreach (var run in runs.ToList()) yield return run;
+        await Task.CompletedTask;
+    }
     public IAsyncEnumerable<BackupRun> ListTerminalWithPendingCleanupAsync(CancellationToken ct) => throw new NotImplementedException();
 }
 

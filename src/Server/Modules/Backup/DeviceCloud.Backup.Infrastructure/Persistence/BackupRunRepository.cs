@@ -86,6 +86,9 @@ internal sealed class BackupRunRepository(BackupDbContext db, IBackupLockHook ho
     public IAsyncEnumerable<BackupRun> ListActiveByDeviceAsync(DeviceId device, CancellationToken ct) =>
         db.Runs.Where(r => r.DeviceId == device && (r.State == RunState.Planning || r.State == RunState.Uploading)).OrderBy(r => r.StartedAt).AsAsyncEnumerable();
 
+    public IAsyncEnumerable<BackupRun> ListActiveByUserAsync(UserId user, CancellationToken ct) =>
+        db.Runs.Where(r => r.UserId == user && (r.State == RunState.Planning || r.State == RunState.Uploading)).OrderBy(r => r.StartedAt).AsAsyncEnumerable();
+
     public IAsyncEnumerable<BackupRun> ListActiveDevicesRunsAsync(CancellationToken ct) =>
         db.Runs.Where(r => r.State == RunState.Planning || r.State == RunState.Uploading).OrderBy(r => r.StartedAt).AsAsyncEnumerable();
 

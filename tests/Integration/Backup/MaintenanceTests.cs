@@ -5,6 +5,8 @@ using DeviceCloud.Backup.Application.Runs;
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Identity.Application.Ports;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Infrastructure.Persistence;
+using Microsoft.Extensions.Options;
 using DeviceCloud.Integration.Tests.Identity;
 using DeviceCloud.Tests.Tus;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +24,23 @@ public sealed class MaintenanceTests(IdentityDatabaseFixture fixture) : IClassFi
     private sealed class NoPublisher : IIdentityEventPublisher
     {
         public Task PublishAsync(IIdentityEvent @event, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    /// <summary>Pauses the first Storage lock taken at <see cref="Point"/> once armed, until <see cref="Gate"/> is released.</summary>
+    private sealed class PauseHook : IStorageLockHook
+    {
+        private int armed;
+        public string Point { get; set; } = "";
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Gate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Arm(string point) { Point = point; Volatile.Write(ref armed, 1); }
+
+        public async Task AfterLockAsync(string point, string key, CancellationToken ct)
+        {
+            if (point != Point || Interlocked.CompareExchange(ref armed, 0, 1) != 1) return;
+            Reached.TrySetResult();
+            await Gate.Task.WaitAsync(ct);
+        }
     }
 
     private sealed class World : IAsyncDisposable
@@ -43,7 +62,7 @@ public sealed class MaintenanceTests(IdentityDatabaseFixture fixture) : IClassFi
         }
     }
 
-    private async Task<World> StartAsync(bool publishEvents = true)
+    private async Task<World> StartAsync(bool publishEvents = true, Action<IServiceCollection>? extra = null)
     {
         var database = $"maint_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -56,6 +75,7 @@ public sealed class MaintenanceTests(IdentityDatabaseFixture fixture) : IClassFi
         var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
             settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000", ["Ingest:Staging:RootPath"] = staging }, configureServices: s =>
             {
+                extra?.Invoke(s);
                 if (publishEvents) return;
                 s.RemoveAll<IIdentityEventPublisher>();
                 s.AddScoped<IIdentityEventPublisher, NoPublisher>();
@@ -361,5 +381,70 @@ public sealed class MaintenanceTests(IdentityDatabaseFixture fixture) : IClassFi
         });
 
         Assert.Equal((HttpStatusCode.Conflict, "maintenance_already_running"), lockTaken);
+    }
+
+    private static Task<bool> ExtendAsync(World w, Guid reservation) => InScopeAsync(w.Host, async sp =>
+        await sp.GetRequiredService<ReservationExtender>().ExtendAsync(w.Run, reservation,
+            JobSupport.ActorOf(new CurrentPrincipal(PrincipalType.Device, w.Device, w.Lucia, DeviceCloud.Identity.Contracts.GlobalRole.User, null, null, SessionKind.Device)), "10.0.0.1", default));
+
+    // Issue 0123: the reservation follows the activity of the Run (backup.md 6.12), against real Storage.
+    [Fact]
+    public async Task A_reservation_about_to_expire_is_extended_by_the_Run_activity_and_the_Host_gives_Ingest_the_same_interval()
+    {
+        await using var w = await StartAsync();
+        await PlanAsync(w, "AAAA");
+        var reservation = Guid.Parse((await TextAsync(w, "SELECT \"Id\"::text FROM storage.quota_reservations"))!);
+        await ExecAsync(w, "UPDATE storage.quota_reservations SET \"ExpiresAt\" = now() + interval '10 minutes'");
+
+        Assert.True(await ExtendAsync(w, reservation));
+
+        var left = await CountAsync(w, "SELECT extract(epoch FROM (\"ExpiresAt\" - now()))::bigint FROM storage.quota_reservations");
+        Assert.InRange(left, 7 * 3600 - 120, 7 * 3600 + 5);
+        Assert.False(await InScopeAsync(w.Host, sp => Task.FromResult(sp.GetRequiredService<IOptions<DeviceCloud.Ingest.Infrastructure.Settings.IngestOptions>>().Value.ReservationExtendInterval
+            != sp.GetRequiredService<DeviceCloud.Backup.Application.Settings.IBackupSettings>().Current.ReservationExtendInterval)));
+    }
+
+    [Fact]
+    public async Task A_reservation_already_released_ends_the_Run_with_reservation_released()
+    {
+        await using var w = await StartAsync();
+        await PlanAsync(w, "AAAA");
+        var reservation = Guid.Parse((await TextAsync(w, "SELECT \"Id\"::text FROM storage.quota_reservations"))!);
+        await ExecAsync(w, "UPDATE storage.quota_reservations SET \"State\" = 'Released', \"ReleaseReason\" = 'Expired'");
+
+        Assert.False(await ExtendAsync(w, reservation));
+
+        Assert.Equal(("Abandoned", "reservation_released"), (await StateAsync(w, w.Run), await ReasonAsync(w, w.Run)));
+    }
+
+    // Escenario C6: subida que termina despues del Abandoned
+    [Fact]
+    public async Task A_finalization_paused_before_the_commit_while_the_Run_is_Abandoned_creates_the_Version_within_the_quota_and_counts_lateCommits()
+    {
+        var hook = new PauseHook();
+        await using var w = await StartAsync(extra: s =>
+        {
+            s.RemoveAll<IStorageLockHook>();
+            s.AddSingleton<IStorageLockHook>(hook);
+        });
+        await ExecAsync(w, $"INSERT INTO storage.user_quotas (\"UserId\", \"QuotaBytes\") VALUES ('{w.Lucia}', 4) ON CONFLICT (\"UserId\") DO UPDATE SET \"QuotaBytes\" = 4");
+        await PlanAsync(w, "AAAA");
+        var uploadId = (await TextAsync(w, $"SELECT \"UploadId\"::text FROM backup.backup_run_entries WHERE \"RunId\" = '{w.Run}' ORDER BY \"Seq\" LIMIT 1"))!;
+        hook.Arm(StorageLockPoints.OrderedNode);
+
+        var upload = UploadAsync(w, uploadId, "f0.jpg", "AAAA");
+        await hook.Reached.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        await BackdateRunAsync(w, "7 hours");
+        await ExecAsync(w, "UPDATE ingest.uploads SET \"LastActivityAt\" = now() - interval '7 hours'");
+        var abandoned = await AbandonAsync(w);
+        hook.Gate.SetResult();
+        await upload.WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(1, abandoned.Inactive);
+        Assert.Equal(("Abandoned", "inactive"), (await StateAsync(w, w.Run), await ReasonAsync(w, w.Run)));
+        Assert.Equal(1, await CountAsync(w, "SELECT count(*) FROM storage.file_versions"));
+        Assert.InRange(await CountAsync(w, "SELECT coalesce(max(\"UsedBytes\"), 0) FROM storage.usage_counters"), 0, 4);
+        Assert.Equal("Released", await ReservationAsync(w));
+        Assert.Equal(1, await CountAsync(w, $"SELECT coalesce((\"Stats\"->>'lateCommits')::int, 0) FROM backup.backup_runs WHERE \"Id\" = '{w.Run}'"));
     }
 }

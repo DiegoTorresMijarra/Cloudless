@@ -85,6 +85,21 @@ internal sealed class RunPlanRepository(BackupDbContext db) : IRunPlanRepository
         return row is null ? new PlanTotals(0, 0, 0, 0) : new PlanTotals(row.Entries, row.Files, row.Deletions, row.Bytes);
     }
 
+    public async Task<PlanClosingTotals> GetClosingTotalsAsync(BackupRunId run, CancellationToken ct)
+    {
+        var batches = await db.Batches.AsNoTracking().Where(b => b.RunId == run)
+            .GroupBy(_ => 1).Select(g => new { Batches = g.Count(), Entries = g.Sum(b => b.EntryCount), Deletions = g.Sum(b => b.DeletionCount) }).FirstOrDefaultAsync(ct);
+        var link = await db.Entries.AsNoTracking().Where(x => x.RunId == run && x.Kind == EntryKind.File && x.Classification != null && x.Classification != EntryClassification.Unchanged
+                && x.ErrorCode == null)
+            .GroupBy(_ => 1).Select(g => new
+            {
+                Bytes = g.Sum(x => x.ReservedShareBytes),
+                Links = g.Count(x => x.Classification == EntryClassification.Link),
+                Linked = g.Count(x => x.Classification == EntryClassification.Link && x.State != EntryState.Planned),
+            }).FirstOrDefaultAsync(ct);
+        return new PlanClosingTotals(batches?.Batches ?? 0, batches?.Entries ?? 0, batches?.Deletions ?? 0, link?.Bytes ?? 0, link?.Links ?? 0, link?.Linked ?? 0);
+    }
+
     public async Task<IReadOnlyList<BackupRunEntry>> ListByStateAsync(BackupRunId run, EntryState state, int batch, CancellationToken ct) =>
         await db.Entries.AsNoTracking().Where(x => x.RunId == run && x.State == state).OrderBy(x => x.Seq).Take(batch).ToListAsync(ct);
 

@@ -33,6 +33,16 @@ internal sealed class MemoryPlan : IRunPlanRepository
         return Task.FromResult(new PlanTotals(mine.Count, mine.Count(e => e.Kind == EntryKind.File), mine.Count(e => e.Kind == EntryKind.Deletion), mine.Where(e => e.Kind == EntryKind.File).Sum(e => e.Size ?? 0)));
     }
 
+    public Task<PlanClosingTotals> GetClosingTotalsAsync(BackupRunId run, CancellationToken ct)
+    {
+        var mine = Entries.Where(e => e.RunId == run).ToList();
+        var accepted = mine.Where(e => e.Kind == EntryKind.File && e.Classification is EntryClassification.Link or EntryClassification.Upload && e.ErrorCode is null).ToList();
+        var links = accepted.Where(e => e.Classification == EntryClassification.Link).ToList();
+        var batches = Batches.Where(b => b.RunId == run).ToList();
+        return Task.FromResult(new PlanClosingTotals(batches.Count, batches.Sum(b => b.EntryCount), batches.Sum(b => b.DeletionCount),
+            accepted.Sum(e => e.ReservedShareBytes), links.Count, links.Count(e => e.State != EntryState.Planned)));
+    }
+
     public Task<IReadOnlyList<BackupRunEntry>> ListByStateAsync(BackupRunId run, EntryState state, int batch, CancellationToken ct) => throw new NotImplementedException();
     public Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct) => throw new NotImplementedException();
     public Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct) => throw new NotImplementedException();

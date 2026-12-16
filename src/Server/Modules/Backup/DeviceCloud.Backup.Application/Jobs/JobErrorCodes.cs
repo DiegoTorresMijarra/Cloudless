@@ -25,6 +25,9 @@ public static class JobErrorCodes
     public const string BatchTooLarge = "batch_too_large";
     public const string PlanTooLarge = "plan_too_large";
     public const string InvalidBatch = "invalid_batch";
+    public const string PlanIncomplete = "plan_incomplete";
+    public const string QuotaExceeded = "quota_exceeded";
+    public const string SpaceDeleting = "space_deleting";
 
     /// <summary>A malformed body (an out-of-range enumeration value such as an unknown <c>deleteMode</c>).</summary>
     public const string InvalidRequest = "invalid_request";

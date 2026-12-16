@@ -124,6 +124,25 @@ internal sealed class RunPlanRepository(BackupDbContext db) : IRunPlanRepository
     public Task<int> CountPendingDeletionsAsync(BackupRunId run, CancellationToken ct) =>
         db.Entries.AsNoTracking().CountAsync(x => x.RunId == run && x.Kind == EntryKind.Deletion && x.State == EntryState.Planned && x.ErrorCode == null, ct);
 
+    public async Task<IReadOnlyList<string>> ListDeletionSourcesAsync(BackupRunId run, CancellationToken ct) =>
+        await db.Entries.AsNoTracking().Where(x => x.RunId == run && x.Kind == EntryKind.Deletion && x.State == EntryState.Planned && x.ErrorCode == null)
+            .Select(x => x.SourceName).Distinct().ToListAsync(ct);
+
+    public async Task<IReadOnlySet<NodeId>> FindSeenByLaterRunsAsync(BackupJobId job, DateTimeOffset after, BackupRunId origin, IReadOnlyCollection<NodeId> nodes, CancellationToken ct)
+    {
+        if (nodes.Count == 0) return new HashSet<NodeId>();
+        var values = nodes.ToArray();
+        var seen = await (from d in db.Entries.AsNoTracking()
+                          where d.RunId == origin && d.Kind == EntryKind.Deletion && d.NodeId != null && values.Contains(d.NodeId.Value)
+                          where (from e in db.Entries.AsNoTracking()
+                                 join r in db.Runs.AsNoTracking() on e.RunId equals r.Id
+                                 where r.JobId == job && r.StartedAt > after && e.Kind == EntryKind.File && e.NormalizedKey == d.NormalizedKey
+                                       && (e.State == EntryState.Unchanged || e.State == EntryState.Linked || e.State == EntryState.Uploaded)
+                                 select e.RunId).Any()
+                          select d.NodeId!.Value).ToListAsync(ct);
+        return seen.ToHashSet();
+    }
+
     public Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct) =>
         db.Entries.AsNoTracking().FirstOrDefaultAsync(x => x.RunId == run && x.EntryId == entry, ct);
 

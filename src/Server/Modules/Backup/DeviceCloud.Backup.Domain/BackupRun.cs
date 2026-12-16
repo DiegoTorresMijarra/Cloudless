@@ -105,6 +105,22 @@ public sealed class BackupRun
         ReservedBytes = reservedBytes;
     }
 
+    /// <summary>Records the active Files of each source with deletions, counted before the link phase (Q75). Only while closing.</summary>
+    public void SetSourceActiveFilesAtClose(string? json)
+    {
+        RequirePhase(PlanPhase.Closing);
+        SourceActiveFilesAtClose = json;
+    }
+
+    /// <summary>The once-per-Run decision on the deletions (N13). A decision already taken is never replaced.</summary>
+    public bool SetMassDeletionDecision(MassDeletionDecision decision, PendingDeletionId? pending)
+    {
+        if (MassDeletionDecision is not (null or DeviceCloud.Backup.Domain.MassDeletionDecision.None)) return false;
+        MassDeletionDecision = decision;
+        PendingDeletionId = pending;
+        return true;
+    }
+
     public void BeginLinking(DateTimeOffset now)
     {
         RequirePhase(PlanPhase.Closing);

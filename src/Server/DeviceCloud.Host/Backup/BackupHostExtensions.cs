@@ -46,6 +46,10 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<DeviceCloud.Ingest.Contracts.IIngestEventHandler<DeviceCloud.Ingest.Contracts.UploadCommitted>>(p => p.GetRequiredService<UploadResultHandlers>());
         builder.Services.AddScoped<DeviceCloud.Ingest.Contracts.IIngestEventHandler<DeviceCloud.Ingest.Contracts.UploadFailed>>(p => p.GetRequiredService<UploadResultHandlers>());
         builder.Services.AddScoped<ClosePlan>();
+        builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.ExpirePendingDeletions>();
+        builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.ConfirmPendingDeletion>();
+        builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.RejectPendingDeletion>();
+        builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.QueryPendingDeletions>();
         builder.Services.AddScoped<ListPendingUploads>();
         builder.Services.AddSingleton<DeviceCloud.Backup.Application.Ports.IBackupLimits, BackupLimits>();
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
@@ -68,6 +72,7 @@ public static class BackupHostExtensions
         app.MapBackupJobEndpoints();
         app.MapBackupDeviceJobEndpoints();
         app.MapBackupRunEndpoints();
+        app.MapBackupPendingDeletionEndpoints();
         return app;
     }
 }

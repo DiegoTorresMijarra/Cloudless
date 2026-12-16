@@ -41,6 +41,19 @@ internal sealed class PendingDeletionRepository(BackupDbContext db, IBackupLockH
     public async Task<IReadOnlyList<PendingDeletionItem>> ListItemsAsync(PendingDeletionId id, int offset, int limit, CancellationToken ct) =>
         await db.PendingDeletionItems.AsNoTracking().Where(i => i.PendingDeletionId == id).OrderBy(i => i.Seq).Skip(offset).Take(limit).ToListAsync(ct);
 
+    public async Task<IReadOnlyList<PendingDeletion>> ListByJobAsync(BackupJobId job, CancellationToken ct) =>
+        await db.PendingDeletions.AsNoTracking().Where(p => p.JobId == job).OrderByDescending(p => p.CreatedAt).ToListAsync(ct);
+
+    public Task<int> CountItemsAsync(PendingDeletionId id, CancellationToken ct) =>
+        db.PendingDeletionItems.AsNoTracking().CountAsync(i => i.PendingDeletionId == id, ct);
+
+    public async Task UpdateItemsAsync(IReadOnlyList<PendingDeletionItem> items, CancellationToken ct)
+    {
+        db.PendingDeletionItems.UpdateRange(items);
+        await db.SaveTranslatedAsync(ct);
+        foreach (var item in items) db.Entry(item).State = EntityState.Detached;
+    }
+
     public IAsyncEnumerable<PendingDeletion> ListExpiredAsync(DateTimeOffset now, CancellationToken ct) =>
         db.PendingDeletions.Where(p => p.State == PendingDeletionState.Pending && p.ExpiresAt <= now).OrderBy(p => p.ExpiresAt).AsAsyncEnumerable();
 }

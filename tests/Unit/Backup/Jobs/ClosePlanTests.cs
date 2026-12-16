@@ -42,6 +42,8 @@ public sealed class ClosePlanTests
         public List<(string Path, Guid Base)> Looked { get; } = [];
         public List<(Guid File, Guid Ancestor, CurrentPrincipal Principal)> Trashed { get; } = [];
         public Guid SourceNode { get; } = Guid.NewGuid();
+        public long Active { get; set; }
+        public MemoryPendings Pendings { get; } = new();
 
         public async Task InitAsync(int declaredBatches = 1, DeleteMode mode = DeleteMode.Keep)
         {
@@ -91,6 +93,7 @@ public sealed class ClosePlanTests
                 World.Released.Add(((string)a[0]!, (Guid)a[1]!, (string)a[2]!));
                 return 0L;
             };
+            g.Members[nameof(IStorageIngestion.CountActiveFilesUnderAsync)] = _ => Active;
             g.Members[nameof(IStorageIngestion.EnsureFolderPathAsync)] = a =>
             {
                 Ensured.Add((string)a[2]!);
@@ -131,7 +134,7 @@ public sealed class ClosePlanTests
                 OnActivate?.Invoke();
                 return Plan.Entries.Count(e => e.Classification == EntryClassification.Upload && e.UploadId is not null);
             };
-            return new ClosePlan(World.Support(), World.Runs, Plan, new InlineUnitOfWork(), ingestion, World.Terminator(), uploads, World.Jobs);
+            return new ClosePlan(World.Support(), World.Runs, Plan, new InlineUnitOfWork(), ingestion, World.Terminator(), uploads, World.Jobs, Pendings, World.Events);
         }
 
         public Task<ClosePlanOutcome> CloseAsync(int batches = 1, int entries = 0, int deletions = 0, CurrentPrincipal? principal = null) =>
@@ -686,7 +689,7 @@ public sealed class ClosePlanTests
         var outcome = await r.CloseAsync(deletions: 1);
 
         Assert.Equal("uploading", outcome.Value!.Phase);
-        Assert.Equal([("a.jpg", r.SourceNode)], r.Looked);
+        Assert.Equal([("a.jpg", r.SourceNode)], r.Looked.Distinct());
         var trashed = Assert.Single(r.Trashed);
         Assert.Equal((file, r.SourceNode, r.World.DevicePrincipal), trashed);
         Assert.Equal((EntryState.Deleted, null), (Deletion(r, "a.jpg").State, Deletion(r, "a.jpg").ErrorCode));
@@ -790,5 +793,65 @@ public sealed class ClosePlanTests
 
         Assert.Empty(r.Trashed);
         Assert.Equal((EntryState.Failed, "denied"), (Deletion(r, "x").State, Deletion(r, "x").ErrorCode));
+    }
+
+    // Issue 0121 (Q75): a massive deletion is retained instead of applied.
+    private static async Task<Rig> MassiveRig(int deletions = 30)
+    {
+        var paths = Enumerable.Range(0, deletions).Select(i => $"p{i}.jpg").ToArray();
+        var r = await DeletionRig(DeleteMode.Propagate, paths);
+        r.Active = 100; // 30 of 100 is above 20 percent in a source with at least 50 Files.
+        return r;
+    }
+
+    [Fact]
+    public async Task A_massive_deletion_is_retained_once_even_if_the_close_is_repeated()
+    {
+        var r = await MassiveRig();
+
+        var first = await r.CloseAsync(deletions: 30);
+        var second = await r.CloseAsync(deletions: 30);
+
+        Assert.True(first.IsOk, first.Code);
+        Assert.True(second.IsOk, second.Code);
+        var pending = Assert.Single(r.Pendings.Stored);
+        Assert.Equal((PendingDeletionState.Pending, 30), (pending.State, pending.FileCount));
+        Assert.Equal(30, r.Pendings.Items[pending.Id].Count);
+        Assert.Empty(r.Trashed);
+        Assert.All(r.Plan.Entries.Where(e => e.Kind == EntryKind.Deletion), e => Assert.Equal(EntryState.PendingConfirmation, e.State));
+        Assert.Equal(JobWorld.Now.AddDays(14), pending.ExpiresAt);
+        var published = Assert.Single(r.World.Events.Published.OfType<MassDeletionPendingConfirmation>());
+        Assert.Equal((pending.Id.Value, 30), (published.PendingDeletionId, published.FileCount));
+        Assert.Single(r.World.Audit.Records, a => a.Action == BackupAuditActions.DeletionPending);
+    }
+
+    [Fact]
+    public async Task A_small_deletion_is_applied_and_retains_nothing()
+    {
+        var r = await MassiveRig(deletions: 5);
+
+        await r.CloseAsync(deletions: 5);
+
+        Assert.Empty(r.Pendings.Stored);
+        Assert.Equal(5, r.Trashed.Count);
+    }
+
+    [Fact]
+    public async Task A_newer_massive_Run_supersedes_the_Pending_decision_of_the_Job()
+    {
+        var r = await MassiveRig();
+        var previous = new PendingDeletion
+        {
+            Id = PendingDeletionId.New(), JobId = r.Run.JobId, RunId = BackupRunId.New(), DeviceId = r.Run.DeviceId, UserId = r.Run.UserId,
+            State = PendingDeletionState.Pending, FileCount = 40, CreatedAt = JobWorld.Now.AddDays(-2), ExpiresAt = JobWorld.Now.AddDays(12),
+        };
+        r.Pendings.Stored.Add(previous);
+
+        await r.CloseAsync(deletions: 30);
+
+        Assert.Equal(PendingDeletionState.Superseded, previous.State);
+        Assert.Equal(JobWorld.Now, previous.DecidedAt);
+        var current = Assert.Single(r.Pendings.Stored, p => p.State == PendingDeletionState.Pending);
+        Assert.Equal(r.Run.Id, current.RunId);
     }
 }

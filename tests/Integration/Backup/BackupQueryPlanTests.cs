@@ -28,6 +28,10 @@ public sealed class BackupQueryPlanTests(BackupDatabaseFixture fixture) : IClass
         ["pending deletion of a job", $"SELECT p.* FROM backup.pending_deletions p WHERE p.\"JobId\" = '{Guid1}'::uuid AND p.\"State\" = 'Pending'"],
         ["jobs of a device", $"SELECT j.* FROM backup.backup_jobs j WHERE j.\"DeviceId\" = '{Guid1}'::uuid AND j.\"DeletedAt\" IS NULL"],
         ["source name taken in a device root", $"SELECT 1 FROM backup.job_sources s WHERE s.\"DeviceRootNodeId\" = '{Guid1}'::uuid AND s.\"NormalizedName\" = @n AND s.\"Active\""],
+        ["sources of the planned deletions (ListDeletionSourcesAsync)", $"SELECT DISTINCT e.\"SourceName\" FROM backup.backup_run_entries e WHERE e.\"RunId\" = '{Guid1}'::uuid AND e.\"Kind\" = 'Deletion' AND e.\"State\" = 'Planned' AND e.\"ErrorCode\" IS NULL"],
+        ["deletions of a run seen by later runs (FindSeenByLaterRunsAsync)", $"SELECT d.\"NodeId\" FROM backup.backup_run_entries d WHERE d.\"RunId\" = '{Guid1}'::uuid AND d.\"Kind\" = 'Deletion' AND d.\"NodeId\" = ANY(ARRAY['{Guid1}'::uuid]) AND EXISTS (SELECT 1 FROM backup.backup_run_entries e JOIN backup.backup_runs r ON r.\"Id\" = e.\"RunId\" WHERE r.\"JobId\" = '{Guid1}'::uuid AND r.\"StartedAt\" > now() AND e.\"Kind\" = 'File' AND e.\"NormalizedKey\" = d.\"NormalizedKey\" AND e.\"State\" IN ('Unchanged','Linked','Uploaded'))"],
+        ["items of a pending deletion by page (ListItemsAsync)", $"SELECT i.* FROM backup.pending_deletion_items i WHERE i.\"PendingDeletionId\" = '{Guid1}'::uuid ORDER BY i.\"Seq\" OFFSET 10 LIMIT 5"],
+        ["expired pending deletions (ListExpiredAsync)", "SELECT p.* FROM backup.pending_deletions p WHERE p.\"State\" = 'Pending' AND p.\"ExpiresAt\" <= now()"],
     ];
 
     [Theory]

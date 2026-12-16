@@ -1,5 +1,7 @@
+using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Backup.Application.Ports;
 using DeviceCloud.Backup.Application.Settings;
+using DeviceCloud.Backup.Domain;
 using DeviceCloud.Ingest.Contracts;
 
 namespace DeviceCloud.Backup.Application.Runs;
@@ -7,8 +9,53 @@ namespace DeviceCloud.Backup.Application.Runs;
 /// <summary>What an <see cref="AbandonInactiveRuns"/> pass did.</summary>
 public sealed record AbandonRunsResult(int Examined, int Inactive, int MaxDuration, int Errors);
 
-/// <summary>Issue 0123 (backup.md 6.12): ends the active Runs without progress (<c>inactive</c>) or older than the maximum duration (<c>max_duration</c>).</summary>
+/// <summary>
+/// Issue 0123 (backup.md 6.12): ends the active Runs that stopped progressing (<c>inactive</c>) or that exceeded <c>MaxRunDuration</c> (<c>max_duration</c>,
+/// which wins when both apply). Progress is the latest of the Run's own activity (batches, results, replans: never reads, Q82) and the last activity of its
+/// uploads in Ingest, so a long upload keeps the Run alive. Each Run ends through <see cref="RunTerminator"/> (idempotent); one that fails is counted and
+/// the pass goes on.
+/// </summary>
 public sealed class AbandonInactiveRuns(IBackupRunRepository runs, IIngestQueries ingest, IBackupSettings settings, RunTerminator terminator, TimeProvider clock)
 {
-    public Task<AbandonRunsResult> ExecuteAsync(CancellationToken ct) { _ = (runs, ingest, settings, terminator, clock); return  Task.FromResult(new AbandonRunsResult(0, 0, 0, 0)); }
+    public async Task<AbandonRunsResult> ExecuteAsync(CancellationToken ct)
+    {
+        var current = settings.Current;
+        var now = clock.GetUtcNow();
+        var active = new List<(Guid Id, DateTimeOffset StartedAt, DateTimeOffset LastActivity)>();
+        await foreach (var run in runs.ListActiveDevicesRunsAsync(ct).WithCancellation(ct))
+            active.Add((run.Id.Value, run.StartedAt, run.LastActivityAt));
+
+        int inactive = 0, maxDuration = 0, errors = 0;
+        foreach (var (id, startedAt, lastActivity) in active)
+        {
+            try
+            {
+                string? reason = null;
+                if (now - startedAt >= current.MaxRunDuration)
+                    reason = EndReasons.MaxDuration;
+                else
+                {
+                    var progress = lastActivity;
+                    if (now - progress >= current.RunInactivityTimeout)
+                    {
+                        // Only a Run that looks idle needs the question to Ingest.
+                        if (await ingest.GetLastActivityAsync(id, ct) is { } uploads && uploads > progress) progress = uploads;
+                        if (now - progress >= current.RunInactivityTimeout) reason = EndReasons.Inactive;
+                    }
+                }
+                if (reason is null) continue;
+                if (!await terminator.TerminateAsync(id, reason, AuditPrincipal.System, null, ct)) continue;
+                if (reason == EndReasons.MaxDuration) maxDuration++; else inactive++;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                errors++;
+            }
+        }
+        return new AbandonRunsResult(active.Count, inactive, maxDuration, errors);
+    }
 }

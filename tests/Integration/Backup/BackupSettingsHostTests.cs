@@ -37,7 +37,7 @@ public sealed class BackupSettingsHostTests
     [Fact]
     public async Task Values_from_configuration_override_the_defaults()
     {
-        await using var factory = Host(new Dictionary<string, string?> { ["Backup:ManifestBatchMaxEntries"] = "250", ["Backup:Maintenance:PurgeRunEntries"] = "00:30:00" });
+        await using var factory = Host(new Dictionary<string, string?> { ["Backup:ManifestBatchMaxEntries"] = "250", ["Backup:Maintenance:PurgeRunEntriesInterval"] = "00:30:00" });
         using var client = factory.CreateClient();
 
         var s = factory.Services.GetRequiredService<IBackupSettings>().Current;

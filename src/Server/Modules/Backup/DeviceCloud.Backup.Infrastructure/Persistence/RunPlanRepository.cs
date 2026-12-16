@@ -1,0 +1,139 @@
+using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Domain;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace DeviceCloud.Backup.Infrastructure;
+
+internal sealed class RunPlanRepository(BackupDbContext db) : IRunPlanRepository
+{
+    public Task<BackupRunBatch?> GetBatchAsync(BackupRunId run, BatchId batch, CancellationToken ct) =>
+        db.Batches.AsNoTracking().FirstOrDefaultAsync(b => b.RunId == run && b.BatchId == batch, ct);
+
+    public Task AddBatchAsync(BackupRunBatch batch, IReadOnlyList<BackupRunEntry> entries, CancellationToken ct) =>
+        PersistenceErrors.TranslatingAsync(db, () => Transactions.AtomicAsync(db, async () =>
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO backup.backup_run_batches ("RunId", "BatchId", "RequestHash", "EntryCount", "DeletionCount", "ReceivedAt", "Response")
+                VALUES ({batch.RunId.Value}, {batch.BatchId.Value}, {batch.RequestHash}, {batch.EntryCount}, {batch.DeletionCount}, {batch.ReceivedAt.ToUniversalTime()}, {batch.Response}::jsonb)
+                """, ct);
+            if (entries.Count > 0) await InsertEntriesAsync(entries, ct);
+            return 0;
+        }, ct));
+
+    // One command for the whole batch: arrays unnested server side (a plan of thousands of entries must not cost thousands of round trips).
+    private async Task InsertEntriesAsync(IReadOnlyList<BackupRunEntry> e, CancellationToken ct)
+    {
+        const string sql = """
+            INSERT INTO backup.backup_run_entries
+              ("RunId","EntryId","Seq","BatchId","Kind","SourceName","RelativePath","NormalizedKey","Size","SourceMTime","Sha256",
+               "Classification","State","ErrorCode","UploadId","ReservedShareBytes","Attempts","NodeId","VersionId","UpdatedAt")
+            SELECT t."RunId", t."EntryId", t."Seq", t."BatchId", t."Kind", t."SourceName", t."RelativePath", t."NormalizedKey", t."Size", t."SourceMTime", t."Sha256",
+               t."Classification", t."State", t."ErrorCode", t."UploadId", t."ReservedShareBytes", t."Attempts", t."NodeId", t."VersionId", t."UpdatedAt"
+            FROM unnest(@runId, @entryId, @seq, @batchId, @kind, @sourceName, @relativePath, @normalizedKey, @size, @sourceMTime, @sha256,
+               @classification, @state, @errorCode, @uploadId, @reserved, @attempts, @nodeId, @versionId, @updatedAt)
+              AS t("RunId","EntryId","Seq","BatchId","Kind","SourceName","RelativePath","NormalizedKey","Size","SourceMTime","Sha256",
+               "Classification","State","ErrorCode","UploadId","ReservedShareBytes","Attempts","NodeId","VersionId","UpdatedAt")
+            """;
+        static NpgsqlParameter P<T>(string name, NpgsqlDbType type, T[] values) =>
+            new(name, NpgsqlDbType.Array | type) { Value = values };
+        var parameters = new object[]
+        {
+            P("runId", NpgsqlDbType.Uuid, e.Select(x => x.RunId.Value).ToArray()),
+            P("entryId", NpgsqlDbType.Uuid, e.Select(x => x.EntryId.Value).ToArray()),
+            P("seq", NpgsqlDbType.Bigint, e.Select(x => x.Seq).ToArray()),
+            P("batchId", NpgsqlDbType.Uuid, e.Select(x => x.BatchId.Value).ToArray()),
+            P("kind", NpgsqlDbType.Varchar, e.Select(x => x.Kind.ToString()).ToArray()),
+            P("sourceName", NpgsqlDbType.Varchar, e.Select(x => x.SourceName).ToArray()),
+            P("relativePath", NpgsqlDbType.Text, e.Select(x => x.RelativePath).ToArray()),
+            P("normalizedKey", NpgsqlDbType.Text, e.Select(x => x.NormalizedKey.Value).ToArray()),
+            P("size", NpgsqlDbType.Bigint, e.Select(x => x.Size).ToArray()),
+            P("sourceMTime", NpgsqlDbType.TimestampTz, e.Select(x => x.SourceMTime?.ToUniversalTime()).ToArray()),
+            P("sha256", NpgsqlDbType.Text, e.Select(x => x.Sha256).ToArray()),
+            P("classification", NpgsqlDbType.Varchar, e.Select(x => x.Classification?.ToString()).ToArray()),
+            P("state", NpgsqlDbType.Varchar, e.Select(x => x.State.ToString()).ToArray()),
+            P("errorCode", NpgsqlDbType.Varchar, e.Select(x => x.ErrorCode).ToArray()),
+            P("uploadId", NpgsqlDbType.Text, e.Select(x => x.UploadId?.Value).ToArray()),
+            P("reserved", NpgsqlDbType.Bigint, e.Select(x => x.ReservedShareBytes).ToArray()),
+            P("attempts", NpgsqlDbType.Integer, e.Select(x => x.Attempts).ToArray()),
+            P("nodeId", NpgsqlDbType.Uuid, e.Select(x => x.NodeId?.Value).ToArray()),
+            P("versionId", NpgsqlDbType.Uuid, e.Select(x => x.VersionId).ToArray()),
+            P("updatedAt", NpgsqlDbType.TimestampTz, e.Select(x => x.UpdatedAt.ToUniversalTime()).ToArray()),
+        };
+        await db.Database.ExecuteSqlRawAsync(sql, parameters, ct);
+    }
+
+    public async Task<IReadOnlyDictionary<NormalizedKey, BackupRunEntry>> FindByKeysAsync(BackupRunId run, IReadOnlyCollection<NormalizedKey> keys, CancellationToken ct)
+    {
+        var values = keys.ToArray();
+        var found = await db.Entries.AsNoTracking().Where(x => x.RunId == run && values.Contains(x.NormalizedKey)).ToListAsync(ct);
+        return found.ToDictionary(x => x.NormalizedKey);
+    }
+
+    public async Task<PlanTotals> GetTotalsAsync(BackupRunId run, CancellationToken ct)
+    {
+        var row = await db.Entries.AsNoTracking().Where(x => x.RunId == run)
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Entries = g.Count(),
+                Files = g.Count(x => x.Kind == EntryKind.File),
+                Deletions = g.Count(x => x.Kind == EntryKind.Deletion),
+                Bytes = g.Where(x => x.Kind == EntryKind.File).Sum(x => x.Size ?? 0L),
+            }).FirstOrDefaultAsync(ct);
+        return row is null ? new PlanTotals(0, 0, 0, 0) : new PlanTotals(row.Entries, row.Files, row.Deletions, row.Bytes);
+    }
+
+    public async Task<IReadOnlyList<BackupRunEntry>> ListByStateAsync(BackupRunId run, EntryState state, int batch, CancellationToken ct) =>
+        await db.Entries.AsNoTracking().Where(x => x.RunId == run && x.State == state).OrderBy(x => x.Seq).Take(batch).ToListAsync(ct);
+
+    public Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct) =>
+        db.Entries.AsNoTracking().FirstOrDefaultAsync(x => x.RunId == run && x.EntryId == entry, ct);
+
+    public Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct) =>
+        db.Entries.AsNoTracking().FirstOrDefaultAsync(x => x.UploadId == upload, ct);
+
+    public async Task UpdateEntriesAsync(IReadOnlyList<BackupRunEntry> entries, CancellationToken ct)
+    {
+        db.Entries.UpdateRange(entries);
+        try { await db.SaveTranslatedAsync(ct); }
+        finally { foreach (var e in entries) db.Entry(e).State = EntityState.Detached; }
+    }
+
+    public async Task<int> AddIssuesAsync(BackupRunId run, IReadOnlyList<RunIssue> issues, int max, CancellationToken ct)
+    {
+        var existing = await db.Issues.AsNoTracking().Where(i => i.RunId == run).Select(i => (int?)i.Seq).MaxAsync(ct);
+        var count = await db.Issues.CountAsync(i => i.RunId == run, ct);
+        var room = Math.Max(0, max - count);
+        var toAdd = issues.Take(room).ToList();
+        if (toAdd.Count == 0) return 0;
+        var seq = existing ?? 0;
+        foreach (var issue in toAdd) issue.Seq = ++seq;
+        db.Issues.AddRange(toAdd);
+        try { await db.SaveTranslatedAsync(ct); }
+        finally { foreach (var i in toAdd) db.Entry(i).State = EntityState.Detached; }
+        return toAdd.Count;
+    }
+
+    public Task<int> PurgeEntriesAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct) =>
+        Transactions.AtomicAsync(db, async () =>
+        {
+            var before = finishedBefore.ToUniversalTime();
+            var removed = await db.Database.ExecuteSqlAsync($"""
+                DELETE FROM backup.backup_run_entries e
+                USING (SELECT x."RunId", x."EntryId" FROM backup.backup_run_entries x
+                       JOIN backup.backup_runs r ON r."Id" = x."RunId"
+                       WHERE r."State" NOT IN ('Planning','Uploading') AND r."FinishedAt" < {before}
+                       LIMIT {batch}) d
+                WHERE e."RunId" = d."RunId" AND e."EntryId" = d."EntryId"
+                """, ct);
+            await db.Database.ExecuteSqlAsync($"""
+                DELETE FROM backup.backup_run_batches b
+                USING backup.backup_runs r
+                WHERE r."Id" = b."RunId" AND r."State" NOT IN ('Planning','Uploading') AND r."FinishedAt" < {before}
+                  AND NOT EXISTS (SELECT 1 FROM backup.backup_run_entries e WHERE e."RunId" = b."RunId")
+                """, ct);
+            return removed;
+        }, ct);
+}

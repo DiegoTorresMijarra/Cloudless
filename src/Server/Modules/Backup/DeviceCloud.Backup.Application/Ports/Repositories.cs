@@ -14,6 +14,9 @@ public sealed record RunInsertResult(bool Inserted, BackupRun? Existing)
     public static RunInsertResult AlreadyActive(BackupRun existing) => new(false, existing);
 }
 
+/// <summary>One group of the entries of a Run by kind, state and error code, with the bytes of their <c>Size</c> (issue 0119, the report).</summary>
+public sealed record EntryTally(EntryKind Kind, EntryState State, string? ErrorCode, int Count, long Bytes);
+
 public sealed record PlanTotals(int Entries, int Files, int Deletions, long FileBytes);
 
 /// <summary>What the close of the plan compares and reserves (issue 0113): the batches received with the counts they declared, and the bytes of the accepted link and upload entries.</summary>
@@ -70,6 +73,12 @@ public interface IRunPlanRepository
     Task UpdateEntriesAsync(IReadOnlyList<BackupRunEntry> entries, CancellationToken ct);
     /// <summary>Adds issues while the Run has fewer than <paramref name="max"/>; returns how many were stored.</summary>
     Task<int> AddIssuesAsync(BackupRunId run, IReadOnlyList<RunIssue> issues, int max, CancellationToken ct);
+    /// <summary>The entries of the Run grouped by kind, state and error code.</summary>
+    Task<IReadOnlyList<EntryTally>> TallyAsync(BackupRunId run, CancellationToken ct);
+    /// <summary>The entries with an error code (Failed, HashMismatch, Skipped) after <paramref name="afterSeq"/>, by <c>Seq</c>.</summary>
+    Task<IReadOnlyList<BackupRunEntry>> ListFailedAsync(BackupRunId run, long afterSeq, int limit, CancellationToken ct);
+    /// <summary>The stored issues of the Run, by <c>Seq</c>.</summary>
+    Task<IReadOnlyList<RunIssue>> ListIssuesAsync(BackupRunId run, CancellationToken ct);
     /// <summary>Deletes batches and entries of the terminal Runs finished before the date; returns the entries removed.</summary>
     Task<int> PurgeEntriesAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct);
 }

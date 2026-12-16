@@ -53,6 +53,22 @@ public static class RunEndpoints
             })
             .RequireCurrentPrincipal();
 
+        routes.MapPost("/api/backup/runs/{id:guid}/complete", async (Guid id, HttpContext http, CompleteRun useCase, CancellationToken ct) =>
+            {
+                CompleteRunRequest? body;
+                try
+                {
+                    body = http.Request.HasJsonContentType()
+                        ? await http.Request.ReadFromJsonAsync<CompleteRunRequest>(ProtocolJson.Options, ct)
+                        : null;
+                }
+                catch (System.Text.Json.JsonException) { return JobEndpoints.Problem("invalid_request"); }
+                var result = await useCase.CompleteAsync(Principal(http), id,
+                    body?.ClientIssues?.Select(i => new ClientIssueInput(i?.Source!, i?.Path!, i?.Code!)).ToList(), Address(http), ct);
+                return result.IsOk ? Results.Json(ToReport(result.Value!), ProtocolJson.Options) : JobEndpoints.Problem(result.Code!);
+            })
+            .RequireCurrentPrincipal();
+
         routes.MapPost("/api/backup/runs/{id:guid}/replans", async (Guid id, HttpContext http, ReplanEntry useCase, CancellationToken ct) =>
             {
                 ReplanRequest? body;
@@ -145,6 +161,11 @@ public static class RunEndpoints
     private static CurrentPrincipal Principal(HttpContext http) => http.RequestServices.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
 
     private static string? Address(HttpContext http) => http.Connection.RemoteIpAddress?.ToString();
+
+    internal static RunReport ToReport(RunReportView v) => new(v.RunId, Parse<DeviceCloud.Contracts.Backup.V1.RunState>(v.State),
+        new RunStats(v.Stats.Seen, v.Stats.Unchanged, v.Stats.Linked, v.Stats.Uploaded, v.Stats.UploadedBytes, v.Stats.LinkedBytes, v.Stats.Deleted, v.Stats.DeletionPending,
+            v.Stats.DeletionNotFound, v.Stats.ErrorsByCode, v.Stats.WarningsByCode, v.Stats.SkippedChanging, v.Stats.NotUploaded, v.Stats.LateCommits),
+        v.Issues.Select(i => new RunIssueDto(i.Path, i.Code, Parse<IssueSeverity>(i.Severity))).ToList());
 
     private static T Parse<T>(string snake) where T : struct, Enum => Enum.Parse<T>(snake.Replace("_", "", StringComparison.Ordinal), ignoreCase: true);
 

@@ -145,6 +145,20 @@ internal sealed class RunPlanRepository(BackupDbContext db) : IRunPlanRepository
         return toAdd.Count;
     }
 
+    public async Task<IReadOnlyList<EntryTally>> TallyAsync(BackupRunId run, CancellationToken ct) =>
+        (await db.Entries.AsNoTracking().Where(e => e.RunId == run)
+            .GroupBy(e => new { e.Kind, e.State, e.ErrorCode })
+            .Select(g => new { g.Key.Kind, g.Key.State, g.Key.ErrorCode, Count = g.Count(), Bytes = g.Sum(x => x.Size ?? 0) })
+            .ToListAsync(ct)).Select(g => new EntryTally(g.Kind, g.State, g.ErrorCode, g.Count, g.Bytes)).ToList();
+
+    public async Task<IReadOnlyList<BackupRunEntry>> ListFailedAsync(BackupRunId run, long afterSeq, int limit, CancellationToken ct) =>
+        await db.Entries.AsNoTracking().Where(e => e.RunId == run && e.Seq > afterSeq && e.ErrorCode != null
+                && (e.State == EntryState.Failed || e.State == EntryState.HashMismatch || e.State == EntryState.Skipped))
+            .OrderBy(e => e.Seq).Take(limit).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<RunIssue>> ListIssuesAsync(BackupRunId run, CancellationToken ct) =>
+        await db.Issues.AsNoTracking().Where(i => i.RunId == run).OrderBy(i => i.Seq).ToListAsync(ct);
+
     public Task<int> PurgeEntriesAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct) =>
         Transactions.AtomicAsync(db, async () =>
         {

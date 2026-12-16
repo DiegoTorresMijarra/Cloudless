@@ -154,6 +154,24 @@ public sealed class BackupRun
         Stats = o.ToJsonString();
     }
 
+    /// <summary>Sets a counter of <see cref="Stats"/> (the computation of the report at the end of the Run, issue 0119).</summary>
+    public void SetStat(string name, long value)
+    {
+        var o = System.Text.Json.Nodes.JsonNode.Parse(Stats) as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+        o[name] = value;
+        Stats = o.ToJsonString();
+    }
+
+    /// <summary>Replaces a map of <see cref="Stats"/> such as <c>errorsByCode</c>.</summary>
+    public void SetStat(string map, IReadOnlyDictionary<string, long> values)
+    {
+        var o = System.Text.Json.Nodes.JsonNode.Parse(Stats) as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+        var m = new System.Text.Json.Nodes.JsonObject();
+        foreach (var (key, value) in values.OrderBy(v => v.Key, StringComparer.Ordinal)) m[key] = value;
+        o[map] = m;
+        Stats = o.ToJsonString();
+    }
+
     public void AddStat(string map, string key, long by = 1)
     {
         var o = System.Text.Json.Nodes.JsonNode.Parse(Stats) as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();

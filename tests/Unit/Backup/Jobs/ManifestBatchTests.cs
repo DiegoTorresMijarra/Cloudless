@@ -69,9 +69,18 @@ internal sealed class MemoryPlan : IRunPlanRepository
     public List<RunIssue> Issues { get; } = [];
     public Task<int> AddIssuesAsync(BackupRunId run, IReadOnlyList<RunIssue> issues, int max, CancellationToken ct)
     {
-        Issues.AddRange(issues);
-        return Task.FromResult(issues.Count);
+        var take = issues.Take(Math.Max(0, max - Issues.Count(i => i.RunId == run))).ToList();
+        Issues.AddRange(take);
+        return Task.FromResult(take.Count);
     }
+    public Task<IReadOnlyList<EntryTally>> TallyAsync(BackupRunId run, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<EntryTally>>([.. Entries.Where(e => e.RunId == run).GroupBy(e => (e.Kind, e.State, e.ErrorCode))
+            .Select(g => new EntryTally(g.Key.Kind, g.Key.State, g.Key.ErrorCode, g.Count(), g.Sum(e => e.Size ?? 0)))]);
+    public Task<IReadOnlyList<BackupRunEntry>> ListFailedAsync(BackupRunId run, long afterSeq, int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<BackupRunEntry>>(Entries.Where(e => e.RunId == run && e.Seq > afterSeq && e.ErrorCode != null
+            && e.State is EntryState.Failed or EntryState.HashMismatch or EntryState.Skipped).OrderBy(e => e.Seq).Take(limit).ToList());
+    public Task<IReadOnlyList<RunIssue>> ListIssuesAsync(BackupRunId run, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<RunIssue>>(Issues.Where(i => i.RunId == run).ToList());
     public Task<int> PurgeEntriesAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct) => throw new NotImplementedException();
 }
 

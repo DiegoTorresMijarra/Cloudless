@@ -417,7 +417,7 @@ Reglas transversales:
 - Un lote con más de `ManifestBatchMaxEntries` elementos (entradas más borrados) responde `413 batch_too_large`; uno vacío o con `batchId` vacío, `400 invalid_batch`.
 - Solo se guardan las entradas válidas, sin colisión y, en el caso de los borrados, `accepted`; los errores por entrada, los duplicados y los borrados ignorados (`ignored_keep_mode`, `ignored_conflicts_with_file`) viven solo en la respuesta del lote. `Seq` continúa tras las entradas ya guardadas.
 - La clasificación resuelve `<origen>/<ruta>` desde el `DeviceRoot` de la Ejecución (nunca concatena rutas como cadena); un Nodo que no es fichero en esa ruta es `name_conflict`.
-- El `EntryId` es un GUID derivado de SHA-256 de `runId`, `batchId`, `RequestHash`, tipo y posición (no un UUID v5 estricto); es la `GrantKey`.
+- El `EntryId` es un UUID v5 (RFC 4122, SHA-1) en el namespace fijo `6f1d3c52-8a47-4b9e-9c0e-5d2a7b1e4f30` sobre `runId|batchId|RequestHash|tipo|posición` (`ManifestEntryIds`); es la `GrantKey`.
 - Un fichero que llega después de un borrado guardado de la misma clave recibe `name_conflict` y no reescribe el borrado. Una `mtime` a más de `FutureMTimeTolerance` en el futuro admite la entrada con el aviso `future_mtime`.
 - El lote no genera auditoría ni eventos (§8).
 

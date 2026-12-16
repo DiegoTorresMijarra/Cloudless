@@ -195,14 +195,8 @@ public sealed partial class SubmitManifestBatch(JobSupport support, IBackupRunRe
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(command, Json)));
 
     /// <summary>Stable for the same body of the same Run: every attempt names the entry, and so the grant of Ingest, the same way.</summary>
-    private static Guid EntryIdOf(Guid runId, Guid batchId, string requestHash, int kind, int index)
-    {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{runId:N}|{batchId:N}|{requestHash}|{kind}|{index}")));
-        var id = bytes.AsSpan(0, 16).ToArray();
-        id[7] = (byte)((id[7] & 0x0F) | 0x80);
-        id[8] = (byte)((id[8] & 0x3F) | 0x80);
-        return new Guid(id);
-    }
+    private static Guid EntryIdOf(Guid runId, Guid batchId, string requestHash, int kind, int index) =>
+        ManifestEntryIds.Of(runId, batchId, requestHash, kind, index);
 
     /// <summary>Validation of every item by the rules of protocolo-backup.md 4.5; the first violated rule is the code.</summary>
     private async Task<List<Item>> ValidateAsync(BackupRun run, string requestHash, IReadOnlyList<JobSource> sources, IReadOnlyList<ManifestFile> files,

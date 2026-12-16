@@ -289,3 +289,32 @@ internal sealed class MemoryRuns : IBackupRunRepository
     public IAsyncEnumerable<BackupRun> ListActiveDevicesRunsAsync(CancellationToken ct) => throw new NotImplementedException();
     public IAsyncEnumerable<BackupRun> ListTerminalWithPendingCleanupAsync(CancellationToken ct) => throw new NotImplementedException();
 }
+
+/// <summary>An in-memory <see cref="IPendingDeletionRepository"/> for the unit tests of issue 0121.</summary>
+internal sealed class MemoryPendings : IPendingDeletionRepository
+{
+    public List<PendingDeletion> Stored { get; } = [];
+    public Dictionary<PendingDeletionId, List<PendingDeletionItem>> Items { get; } = [];
+
+    public Task<PendingDeletion?> GetAsync(PendingDeletionId id, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(p => p.Id == id));
+    public Task<PendingDeletion?> LockAsync(PendingDeletionId id, CancellationToken ct) => GetAsync(id, ct);
+    public Task<PendingDeletion?> FindPendingByJobAsync(BackupJobId job, CancellationToken ct) =>
+        Task.FromResult(Stored.FirstOrDefault(p => p.JobId == job && p.State == PendingDeletionState.Pending));
+    public Task AddAsync(PendingDeletion value, IReadOnlyList<PendingDeletionItem> items, CancellationToken ct)
+    {
+        Stored.Add(value);
+        Items[value.Id] = [.. items];
+        return Task.CompletedTask;
+    }
+    public Task UpdateAsync(PendingDeletion value, CancellationToken ct) => Task.CompletedTask;
+    public Task<IReadOnlyList<PendingDeletionItem>> ListItemsAsync(PendingDeletionId id, int offset, int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PendingDeletionItem>>([.. Items.GetValueOrDefault(id, []).OrderBy(i => i.Seq).Skip(offset).Take(limit)]);
+    public Task<IReadOnlyList<PendingDeletion>> ListByJobAsync(BackupJobId job, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PendingDeletion>>([.. Stored.Where(p => p.JobId == job)]);
+    public Task<int> CountItemsAsync(PendingDeletionId id, CancellationToken ct) => Task.FromResult(Items.GetValueOrDefault(id, []).Count);
+    public Task UpdateItemsAsync(IReadOnlyList<PendingDeletionItem> items, CancellationToken ct) => Task.CompletedTask;
+    public async IAsyncEnumerable<PendingDeletion> ListExpiredAsync(DateTimeOffset now, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        foreach (var p in Stored.Where(p => p.State == PendingDeletionState.Pending && p.ExpiresAt <= now).ToList()) { await Task.Yield(); yield return p; }
+    }
+}

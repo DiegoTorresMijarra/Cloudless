@@ -39,8 +39,24 @@ public static class IngestSettingsValidator
 {
     public static IReadOnlyList<string> Validate(IngestSettingsSnapshot s)
     {
-        _ = s; // red-commit skeleton
         var errors = new List<string>();
+        const long MiB = IngestSettingsSnapshot.MiB, GiB = IngestSettingsSnapshot.GiB, TiB = IngestSettingsSnapshot.TiB;
+        Range(errors, "MaxFileBytes", s.MaxFileBytes, MiB, TiB);
+        Range(errors, "MaxPatchBytes", s.MaxPatchBytes, 1, 512 * MiB);
+        Range(errors, "UploadInactivityExpiry", s.UploadInactivityExpiry, TimeSpan.FromHours(1), TimeSpan.FromDays(7));
+        Range(errors, "MaxConcurrentPatchesPerDevice", s.MaxConcurrentPatchesPerDevice, 1, 32);
+        Range(errors, "StagingMinFreeBytes", s.StagingMinFreeBytes, 1, 100 * GiB);
+        if (string.IsNullOrWhiteSpace(s.StagingRootPath)) errors.Add("Ingest:Staging:RootPath must not be empty.");
+        Range(errors, "MaxOpenUploadsPerDevice", s.MaxOpenUploadsPerDevice, 1, 64);
+        Range(errors, "MaxStagedBytesPerDevice", s.MaxStagedBytesPerDevice, GiB, TiB);
+        Range(errors, "FinalizeLease", s.FinalizeLease, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(60));
+        Range(errors, "StoreRetryAttempts", s.StoreRetryAttempts, 0, 10);
+        Range(errors, "ReservationExtendInterval", s.ReservationExtendInterval, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(120));
+        Range(errors, "StagingOrphanAge", s.StagingOrphanAge, TimeSpan.FromMinutes(5), TimeSpan.FromDays(7));
+        Range(errors, "UploadGrantMaxAge", s.UploadGrantMaxAge, TimeSpan.FromDays(1), TimeSpan.FromDays(30));
+        Range(errors, "Maintenance:ExpireInactiveUploadsInterval", s.Maintenance.ExpireInactiveUploads, TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
+        Range(errors, "Maintenance:CleanStagingInterval", s.Maintenance.CleanStaging, TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
+        Range(errors, "TransactionRetry:MaxAttempts", s.TransactionRetry.MaxAttempts, 1, 10);
         return errors;
     }
 

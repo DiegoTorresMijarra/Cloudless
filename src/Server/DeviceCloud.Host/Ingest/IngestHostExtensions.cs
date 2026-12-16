@@ -1,0 +1,43 @@
+using DeviceCloud.Ingest.Infrastructure;
+using DeviceCloud.Ingest.Infrastructure.Settings;
+
+namespace DeviceCloud.Host.Ingest;
+
+public static class IngestHostExtensions
+{
+    public const string ConnectionStringName = "DeviceCloud";
+    public const string ApplyMigrationsKey = "Ingest:ApplyMigrationsOnStartup";
+
+    /// <summary>
+    /// Registers the Ingest settings (section <c>Ingest</c>, environment variables <c>Ingest__...</c>), validated at startup.
+    /// With <c>ConnectionStrings:DeviceCloud</c> it also registers the persistence and the facades and applies the migrations at
+    /// startup unless <c>Ingest:ApplyMigrationsOnStartup</c> is false; without it the Host still runs (same decision as Backup).
+    /// </summary>
+    public static WebApplicationBuilder AddIngestModule(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddIngestModule();
+        builder.Services.Configure<IngestOptions>(builder.Configuration.GetSection(IngestOptions.SectionName));
+
+        var connectionString = builder.Configuration.GetConnectionString(ConnectionStringName);
+        if (string.IsNullOrWhiteSpace(connectionString))
+            return builder;
+        var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
+        builder.Services.AddIngestPersistence(o =>
+        {
+            o.ConnectionString = connectionString;
+            o.ApplyMigrationsOnStartup = applyMigrations;
+        });
+        builder.Services.AddIngestFacades();
+        if (applyMigrations)
+            builder.Services.AddHostedService<IngestMigrationHostedService>();
+        return builder;
+    }
+}
+
+/// <summary>Applies the Ingest migrations before the Host starts serving; a failure aborts the startup.</summary>
+internal sealed class IngestMigrationHostedService(IngestMigrator migrator) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken) => migrator.MigrateAsync(cancellationToken);
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}

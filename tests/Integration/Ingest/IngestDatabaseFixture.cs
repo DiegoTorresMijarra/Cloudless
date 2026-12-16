@@ -72,7 +72,8 @@ public sealed class IngestTestDatabase(ServiceProvider provider, ScriptedIngestL
         await using var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
-        return (T)(await command.ExecuteScalarAsync())!;
+        var value = await command.ExecuteScalarAsync();
+        return value is null or DBNull ? default! : (T)value;
     }
 
     public Task ExecuteAsync(string sql) => ScalarAsyncOrNull(sql);

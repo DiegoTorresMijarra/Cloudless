@@ -147,6 +147,14 @@ public interface IIngestUploads
     Task<int> CancelUploadsAsync(IReadOnlyCollection<string> uploadIds, string reason, CancellationToken ct);
 }
 
+// Un UploadId por concesión, en el orden de la llamada.
+public sealed record RegisteredUpload(string GrantKey, string UploadId);
+
+// Estado de una subida para Backup. State es el nombre del estado de Ingest (Contracts no referencia Domain).
+public sealed record UploadStatus(
+    string UploadId, Guid CorrelationId, string GrantKey, string State, long Offset, long Size,
+    string? Result, Guid? VersionId, Guid? NodeId, string? FailureCode, string? CancelReason, bool CancelRequested);
+
 public sealed record UploadGrant(
     string GrantKey,                 // EntryId de Backup (+ intento, en un replan)
     Guid CorrelationId,              // RunId de Backup, opaco para Ingest
@@ -171,6 +179,8 @@ public interface IIngestEventHandler<in TEvent> where TEvent : IIngestEvent
     Task HandleAsync(TEvent @event, CancellationToken ct);
 }
 ```
+
+Implementación (0107): cada llamada es una transacción corta del `IIngestUnitOfWork` (reintento en 40P01/40001; agotado, `IngestBusyException`, sin código público: la traducen los puntos de entrada). El registro inserta bajo un punto de guardado; si otra transacción registró antes la misma `(CorrelationId, GrantKey)`, gana la fila existente. `ActivateAsync` bloquea las filas de la correlación en orden de `UploadId` y no deja ninguna `Ready` si falla a mitad (B1). `CancelAsync`/`CancelUploadsAsync` bloquean en orden de `UploadId`, devuelven las canceladas más las marcadas `CancelRequested` (`Finalizing`) y borran el staging **después** de la transacción. Los `IngestConcurrencyException` (`RowVersion` = `xmin`) e `IngestUniqueViolationException` tampoco llevan código. El gancho `IIngestLockHook` (puntos `upload`, `insert`, `activate-row`) existe solo para forzar carreras en los tests.
 
 Más las constantes `IngestAuditActions` (§7.4) y los eventos de §7.3. `Ingest.Application` referencia solo `Identity.Contracts`, `Storage.Contracts` y `Audit.Contracts`; **nunca** `Backup.Contracts` (test de arquitectura en 0107).
 

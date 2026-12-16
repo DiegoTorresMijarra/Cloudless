@@ -155,7 +155,7 @@ public sealed class DeviceCutTests(IdentityDatabaseFixture fixture) : IClassFixt
     private static Task<string?> ReasonAsync(World w, Guid run) => TextAsync(w, $"SELECT \"EndReason\" FROM backup.backup_runs WHERE \"Id\" = '{run}'");
     private static Task<string?> ReservationAsync(World w) => TextAsync(w, "SELECT \"State\" FROM storage.quota_reservations ORDER BY \"CreatedAt\" DESC LIMIT 1");
     private static Task<string?> UploadStatesAsync(World w) => TextAsync(w, "SELECT string_agg(\"State\", ',' ORDER BY \"State\") FROM ingest.uploads");
-    private static Task<long> RunEventsAsync(World w) => CountAsync(w, "SELECT count(*) FROM audit.entries WHERE \"Action\" = 'backup.run.finished'");
+    private static Task<long> RunEventsAsync(World w) => CountAsync(w, "SELECT count(*) FROM audit.audit_entries WHERE \"Action\" = 'backup.run.finished'");
     private static async Task<long> CountAsync(World w, string sql) => Convert.ToInt64(await RawAsync(w, sql));
 
     private static async Task ExecAsync(World w, string sql)
@@ -306,5 +306,22 @@ public sealed class DeviceCutTests(IdentityDatabaseFixture fixture) : IClassFixt
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("device_not_found", body.GetProperty("code").GetString());
         Assert.Equal("Planning", await StateAsync(w, w.Run));
+    }
+
+    // Planificador: el pase queda registrado y es idempotente
+    [Fact]
+    public async Task A_scheduled_pass_is_recorded_with_its_stats_and_a_second_pass_cuts_nothing()
+    {
+        await using var w = await StartAsync();
+        await ExecAsync(w, $"UPDATE identity.devices SET \"RevokedAt\" = now(), \"RevokedByUserId\" = \"UserId\" WHERE \"Id\" = '{w.Device}'");
+
+        var first = await InScopeAsync(w.Host, sp => sp.GetRequiredService<DeviceCloud.Backup.Application.Jobs.ReconcileDevicesPass>().RunAsync(default));
+        var second = await InScopeAsync(w.Host, sp => sp.GetRequiredService<DeviceCloud.Backup.Application.Jobs.ReconcileDevicesPass>().RunAsync(default));
+
+        Assert.Equal(DeviceCloud.Backup.Application.Jobs.MaintenanceOutcome.Succeeded, first);
+        Assert.Equal(DeviceCloud.Backup.Application.Jobs.MaintenanceOutcome.Succeeded, second);
+        Assert.Equal("device_revoked", await ReasonAsync(w, w.Run));
+        Assert.Equal("1,0", await TextAsync(w, "SELECT string_agg(\"Stats\"::jsonb ->> 'cut', ',' ORDER BY \"StartedAt\") FROM backup.backup_maintenance_runs WHERE \"Status\" = 'Succeeded'"));
+        Assert.Equal(1, await RunEventsAsync(w));
     }
 }

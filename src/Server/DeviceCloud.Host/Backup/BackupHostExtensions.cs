@@ -46,6 +46,7 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<DeviceCloud.Ingest.Contracts.IIngestEventHandler<DeviceCloud.Ingest.Contracts.UploadCommitted>>(p => p.GetRequiredService<UploadResultHandlers>());
         builder.Services.AddScoped<DeviceCloud.Ingest.Contracts.IIngestEventHandler<DeviceCloud.Ingest.Contracts.UploadFailed>>(p => p.GetRequiredService<UploadResultHandlers>());
         builder.Services.AddScoped<ClosePlan>();
+        builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.ExpirePendingDeletions>();
         builder.Services.AddScoped<ListPendingUploads>();
         builder.Services.AddSingleton<DeviceCloud.Backup.Application.Ports.IBackupLimits, BackupLimits>();
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);

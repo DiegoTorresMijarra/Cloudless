@@ -448,6 +448,16 @@ public interface IStorageIngestion
     NameValidationResult ValidateName(string name);                                       // reglas de §2.3: Ok(NormalizedName) | Invalid(reason)
 }
 
+// Implementado en 0103. Notas de semántica:
+// - GetCurrentFilesAsync: más de 1000 rutas lanza ArgumentOutOfRangeException; Nodo base ausente o inactivo, ruta vacía o con segmento inválido => Missing;
+//   una sola consulta (puerto interno IIngestionReads.ResolveActivePathsAsync, CTE recursiva) sin bloqueos; NotAFile.Kind es el nombre del NodeKind.
+// - IsBlobLinkableAsync: Blob Present y FileVersion con ese hash subida por ese usuario (actual, anterior o en la papelera);
+//   usa el índice (BlobHash, UploadedByUserId) de FileVersion (migración AddFileVersionPossessionIndex).
+// - TrashFileUnderAsync: reutiliza el protocolo de TrashNode (§6.4: Tree -> Subtree, relectura bajo bloqueo; auditoría storage.node.trashed y evento NodeTrashed).
+//   Autoriza "delete" antes de revelar Kind/estado (Denied audita storage.access.denied). Ancestro igual al File, inexistente o que no lo contiene => OutsideAncestor.
+//   StorageBusyException/AuthorizationBusyException => Busy.
+// - ValidateName: Invalid(reason) usa el código invalid_name.
+
 // Para Authorization (E2 provisional y E3), E5, E8, E10.
 public interface IStorageQueries
 {

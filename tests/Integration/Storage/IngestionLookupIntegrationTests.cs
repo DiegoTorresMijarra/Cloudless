@@ -113,14 +113,14 @@ public sealed class IngestionLookupIntegrationTests(StorageDatabaseFixture fixtu
     private static CurrentPrincipal DeviceOf(Guid user, Guid device) =>
         new(DeviceCloud.Identity.Contracts.PrincipalType.Device, device, user, DeviceCloud.Identity.Contracts.GlobalRole.User, null, Guid.NewGuid(), SessionKind.Device);
 
-    private static async Task<CommitVersionResult> CommitAsync(Rig rig, Guid parent, string name, string content, Guid? user = null, Guid? device = null)
+    private static async Task<CommitVersionResult> CommitAsync(Rig rig, Guid parent, string name, string content, Guid? user = null, Guid? device = null, CurrentPrincipal? principal = null)
     {
         var bytes = Bytes(content);
         await using var scope = rig.Db.Scope();
         var ingestion = scope.ServiceProvider.GetRequiredService<IStorageIngestion>();
         await ingestion.StoreBlobAsync(Sha(bytes), new MemoryStream(bytes), bytes.Length, CancellationToken.None);
         var d = device ?? Phone;
-        return await ingestion.CommitVersionAsync(DeviceOf(user ?? Lucia, d), new CommitVersionRequest(parent, name, Sha(bytes), bytes.Length, T10, d), CancellationToken.None);
+        return await ingestion.CommitVersionAsync(principal ?? DeviceOf(user ?? Lucia, d), new CommitVersionRequest(parent, name, Sha(bytes), bytes.Length, T10, d), CancellationToken.None);
     }
 
     private static async Task<T> WithIngestionAsync<T>(Rig rig, Func<IStorageIngestion, Task<T>> action)
@@ -304,7 +304,7 @@ public sealed class IngestionLookupIntegrationTests(StorageDatabaseFixture fixtu
         var device = await rig.Db.ScalarAsync<Guid>($"SELECT \"DeviceId\" FROM storage.nodes WHERE \"Id\" = '{deviceRoot.Id.Value}'");
         var principal = DeviceOf(rig.Tree.Owner.Value, device);
         var inside = FileId(await CommitAsync(rig, deviceRoot.Id.Value, "in.jpg", "inside", rig.Tree.Owner.Value, device));
-        var other = FileId(await CommitAsync(rig, outside.Id.Value, "out.jpg", "outside", rig.Tree.Owner.Value, device));
+        var other = FileId(await CommitAsync(rig, outside.Id.Value, "out.jpg", "outside", rig.Tree.Owner.Value, device, rig.Tree.OwnerPrincipal));
 
         var denied = await TrashUnderAsync(rig, other, outside.Id.Value, principal);
         var allowed = await TrashUnderAsync(rig, inside, deviceRoot.Id.Value, principal);

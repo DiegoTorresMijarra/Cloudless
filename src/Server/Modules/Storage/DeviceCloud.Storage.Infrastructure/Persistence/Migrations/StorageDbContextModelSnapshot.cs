@@ -130,6 +130,8 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UploadedByUserId");
 
+                    b.HasIndex("BlobHash", "UploadedByUserId");
+
                     b.ToTable("file_versions", "storage");
                 });
 

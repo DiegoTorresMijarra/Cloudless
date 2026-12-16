@@ -39,6 +39,8 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<OpenRun>();
         builder.Services.AddScoped<GetRun>();
         builder.Services.AddScoped<CancelRun>();
+        builder.Services.AddScoped<SubmitManifestBatch>();
+        builder.Services.AddSingleton<DeviceCloud.Backup.Application.Ports.IBackupLimits, BackupLimits>();
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
         builder.Services.AddBackupPersistence(o =>
         {
@@ -69,4 +71,13 @@ internal sealed class BackupMigrationHostedService(BackupMigrator migrator) : IH
     public Task StartAsync(CancellationToken cancellationToken) => migrator.MigrateAsync(cancellationToken);
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+
+/// <summary>The limits of Ingest and Storage that the validation of a manifest uses, read on each call (the settings can change).</summary>
+internal sealed class BackupLimits(DeviceCloud.Ingest.Application.Ports.IIngestSettings ingest, DeviceCloud.Storage.Application.Settings.IStorageSettings storage)
+    : DeviceCloud.Backup.Application.Ports.IBackupLimits
+{
+    public long MaxFileBytes => ingest.Current.MaxFileBytes;
+    public int MaxNodeDepth => storage.Current.MaxNodeDepth;
 }

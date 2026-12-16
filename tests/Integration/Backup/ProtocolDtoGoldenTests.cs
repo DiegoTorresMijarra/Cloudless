@@ -53,7 +53,7 @@ public sealed class ProtocolDtoGoldenTests
     public void The_manifest_response_omits_absent_optional_members()
     {
         var entry = Guid.Parse("44444444-4444-4444-4444-444444444444");
-        var upload = Guid.Parse("55555555-5555-5555-5555-555555555555");
+        var upload = "q3XbPz0Yb9gQk7mJ2vWc1A";
         AssertGolden($$"""
         {"batchId":"{{Job}}","entries":[{"index":0,"entryId":"{{entry}}","result":"upload","uploadId":"{{upload}}"},
           {"index":1,"entryId":null,"result":"error","code":"invalid_hash"}],

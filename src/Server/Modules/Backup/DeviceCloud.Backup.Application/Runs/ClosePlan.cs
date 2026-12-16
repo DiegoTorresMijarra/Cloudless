@@ -35,7 +35,6 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
     IStorageIngestion ingestion, RunTerminator terminator, IIngestUploads uploads, IBackupJobRepository jobs)
 {
     private const string HolderKind = "BackupRun";
-    private IBackupJobRepository Jobs => jobs;
 
     public async Task<ClosePlanOutcome> ExecuteAsync(CurrentPrincipal principal, Guid runId, ClosePlanCommand command, string? sourceAddress, CancellationToken ct)
     {
@@ -129,7 +128,8 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
         if (run.State == RunState.Uploading || run.PlanPhase == PlanPhase.Done)
             return new ClosePlanView("uploading", null, null, await plan.CountPendingUploadsAsync(run.Id, ct), run.ConvertedToUpload);
         var totals = await plan.GetClosingTotalsAsync(run.Id, ct);
-        return new ClosePlanView(run.PlanPhase.ToString().ToLowerInvariant(), totals.LinkedEntries, totals.LinkEntries - totals.LinkedEntries);
+        return new ClosePlanView(run.PlanPhase.ToString().ToLowerInvariant(), totals.LinkedEntries,
+            totals.LinkEntries - totals.LinkedEntries + await plan.CountPendingDeletionsAsync(run.Id, ct));
     }
 
     // ---- Issue 0114: link phase (backup.md 6.6). Storage and Ingest are called outside any Backup transaction; every step is idempotent. ----
@@ -218,8 +218,15 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
                 if (!saved) { finished = true; return ClosePlanOutcome.Fail(JobErrorCodes.RunNotActive); }
             }
 
+            // Issue 0120: with every link resolved (or the budget spent) the accepted deletions go to the trash, as the Device.
+            if (support.Now < deadline && !await TrashDeletionsAsync(principal, current, folders, deadline, ct))
+            {
+                finished = true;
+                return ClosePlanOutcome.Fail(JobErrorCodes.RunNotActive);
+            }
+
             var totals = await plan.GetClosingTotalsAsync(id, ct);
-            if (totals.LinkEntries - totals.LinkedEntries > 0)
+            if (totals.LinkEntries - totals.LinkedEntries > 0 || await plan.CountPendingDeletionsAsync(id, ct) > 0)
             {
                 // Out of time (or a Busy Storage): the lease is released so the repeat continues at once.
                 var view = await unitOfWork.ExecuteAsync(async innerCt =>
@@ -318,6 +325,127 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
             case CommitVersionResult.Invalid invalid: Fail(entry, invalid.Code, changed, issues); break;
             // Busy: it stays Planned for the next pass.
         }
+    }
+
+    // ---- Issue 0120: propagate the accepted deletions to the trash (backup.md 6.6). ----
+
+    private const string CodeNotAFile = "not_a_file";
+    private const string CodeOutsideSource = "outside_source";
+    private const string CodeIgnoredKeepMode = "ignored_keep_mode";
+
+    /// <summary>Returns false when the Run ended meanwhile. Busy entries stay Planned for the next pass.</summary>
+    private async Task<bool> TrashDeletionsAsync(CurrentPrincipal principal, BackupRun run, Dictionary<string, FolderResult> folders, DateTimeOffset deadline, CancellationToken ct)
+    {
+        var id = run.Id;
+        var settings = support.Settings;
+        long after = 0;
+        bool? propagate = null;
+        while (support.Now < deadline)
+        {
+            var batch = await plan.ListDeletionsAsync(id, after, settings.LinkBatchSize, ct);
+            if (batch.Count == 0) return true;
+            after = batch[^1].Seq;
+            // Only read the Job when there is something to delete: the Job may have moved to keep after the Run opened.
+            propagate ??= run.DeleteModeSnapshot == DeleteMode.Propagate && await jobs.GetAsync(run.JobId, ct) is { DeleteMode: DeleteMode.Propagate };
+            var changed = new List<BackupRunEntry>();
+            var issues = new List<RunIssue>();
+
+            if (propagate == false)
+            {
+                foreach (var entry in batch)
+                {
+                    entry.State = EntryState.Unchanged;
+                    entry.ErrorCode = CodeIgnoredKeepMode;
+                    entry.UpdatedAt = support.Now;
+                    changed.Add(entry);
+                }
+            }
+            else
+            {
+                foreach (var group in batch.GroupBy(e => e.SourceName, StringComparer.Ordinal))
+                {
+                    if (support.Now >= deadline) break;
+                    await TrashSourceAsync(principal, run, group.Key, [.. group], folders, changed, issues, ct);
+                }
+            }
+            if (changed.Count == 0) continue;
+
+            var saved = await unitOfWork.ExecuteAsync(async innerCt =>
+            {
+                var locked = await runs.LockAsync(id, innerCt);
+                if (locked is null || locked.IsTerminal) return false;
+                locked.TouchActivity(support.Now);
+                await runs.UpdateAsync(locked, innerCt);
+                await plan.UpdateEntriesAsync(changed, innerCt);
+                if (issues.Count > 0) await plan.AddIssuesAsync(id, issues, settings.RunIssueListMax, innerCt);
+                return true;
+            }, ct);
+            if (!saved) return false;
+        }
+        return true;
+    }
+
+    private async Task TrashSourceAsync(CurrentPrincipal principal, BackupRun run, string source, List<BackupRunEntry> entries, Dictionary<string, FolderResult> folders,
+        List<BackupRunEntry> changed, List<RunIssue> issues, CancellationToken ct)
+    {
+        if (!folders.TryGetValue(source, out var folder))
+            folders[source] = folder = await ingestion.EnsureFolderPathAsync(principal, run.DeviceRootNodeId.Value, source, ct);
+        string? code = folder switch
+        {
+            FolderResult.Ok => null,
+            FolderResult.NameConflict => CodeNameConflict,
+            FolderResult.NodeInTrash => CodeNodeInTrash,
+            FolderResult.Denied => CodeDenied,
+            FolderResult.Invalid invalid => invalid.Code,
+            _ => string.Empty, // Busy: they stay Planned.
+        };
+        if (code is not null)
+        {
+            if (code.Length > 0) foreach (var entry in entries) Fail(entry, code, changed, issues);
+            return;
+        }
+
+        var sourceNode = ((FolderResult.Ok)folder).FolderNodeId;
+        var found = await ingestion.GetCurrentFilesAsync(sourceNode, [.. entries.Select(e => e.RelativePath)], ct);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            switch (found[i])
+            {
+                case PathLookup.Missing: Finish(entry, EntryState.DeletionNotFound, changed); break;
+                case PathLookup.NotAFile: Skip(entry, CodeNotAFile, changed, issues); break;
+                case PathLookup.File file:
+                    switch (await ingestion.TrashFileUnderAsync(principal, file.NodeId, sourceNode, ct))
+                    {
+                        case TrashFileResult.Trashed:
+                            entry.NodeId = new NodeId(file.NodeId);
+                            Finish(entry, EntryState.Deleted, changed);
+                            break;
+                        case TrashFileResult.NotFound or TrashFileResult.AlreadyInTrash: Finish(entry, EntryState.DeletionNotFound, changed); break;
+                        case TrashFileResult.NotAFile: Skip(entry, CodeNotAFile, changed, issues); break;
+                        case TrashFileResult.OutsideAncestor: Skip(entry, CodeOutsideSource, changed, issues); break;
+                        case TrashFileResult.Denied: Fail(entry, CodeDenied, changed, issues); break;
+                        // Busy: it stays Planned for the next pass.
+                    }
+                    break;
+            }
+        }
+    }
+
+    private void Finish(BackupRunEntry entry, EntryState state, List<BackupRunEntry> changed)
+    {
+        entry.State = state;
+        entry.UpdatedAt = support.Now;
+        changed.Add(entry);
+    }
+
+    private void Skip(BackupRunEntry entry, string code, List<BackupRunEntry> changed, List<RunIssue> issues)
+    {
+        entry.State = EntryState.Skipped;
+        entry.ErrorCode = code;
+        entry.UpdatedAt = support.Now;
+        changed.Add(entry);
+        issues.Add(new RunIssue { RunId = entry.RunId, SourceName = entry.SourceName, RelativePath = entry.RelativePath, Code = code, Severity = IssueSeverity.Warning, At = support.Now });
     }
 
     private void Fail(BackupRunEntry entry, string code, List<BackupRunEntry> changed, List<RunIssue> issues)

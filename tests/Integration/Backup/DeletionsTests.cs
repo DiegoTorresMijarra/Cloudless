@@ -293,9 +293,11 @@ public sealed class DeletionsTests(IdentityDatabaseFixture fixture) : IClassFixt
         await using var w = await StartAsync();
         var file = await SeedFileAsync(w, "DCIM", "a.jpg", "A");
         // The user moves the File right after Storage answered the lookup and before the Device trashes it.
+        // It lands directly under the Device root: still deletable by the Device, but outside the source folder.
+        var deviceRoot = (Guid)(await RawAsync(w, $"SELECT \"DeviceRootNodeId\" FROM backup.backup_runs WHERE \"Id\" = '{w.Run}'"))!;
         w.SpyHooks.AfterLookup = async () =>
         {
-            var moved = await SendAsync(w.Host, HttpMethod.Patch, $"/api/nodes/{file}", new { parentId = w.Target }, w.LuciaPwa);
+            var moved = await SendAsync(w.Host, HttpMethod.Patch, $"/api/nodes/{file}", new { parentId = deviceRoot }, w.LuciaPwa);
             Assert.True(moved.IsSuccessStatusCode, await moved.Content.ReadAsStringAsync());
         };
 

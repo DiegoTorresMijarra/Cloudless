@@ -250,6 +250,8 @@ public interface IRunPlanRepository
     Task AddIssuesAsync(RunId run, IReadOnlyList<RunIssue> issues, int max, CancellationToken ct);   // respeta el tope
     Task<IReadOnlyList<EntryTally>> TallyAsync(RunId run, CancellationToken ct);                      // 0119: (Kind, State, ErrorCode) -> Count, Bytes
     Task<IReadOnlyList<BackupRunEntry>> ListFailedAsync(RunId run, long afterSeq, int limit, CancellationToken ct); // 0119: entradas con error, por Seq
+    Task<IReadOnlyList<BackupRunEntry>> ListDeletionsAsync(RunId run, long afterSeq, int batch, CancellationToken ct); // 0120: borrados `Planned` sin error, por Seq
+    Task<int> CountPendingDeletionsAsync(RunId run, CancellationToken ct);                                          // 0120
     Task<IReadOnlyList<RunIssue>> ListIssuesAsync(RunId run, CancellationToken ct);                   // 0119: las incidencias guardadas
     Task<int> PurgeEntriesAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct);
 }
@@ -461,6 +463,14 @@ Decisión del usuario: tras reservar, el servidor crea las Versiones de `link` p
 - `BlobUnavailable`: la entrada pasa a `upload` y se registra su `UploadGrant` en `Ready` (`GrantKey = <entryId>:link`, `CorrelationId = runId`, reserva de la Ejecución, `ReservedShareBytes` de la entrada). `SubmitManifestBatch` guarda ahora `item.Size` como `ReservedShareBytes` de cada entrada.
 - Al terminar: `ActivateAsync(runId, quotaReservationId?)` (siempre; sin reserva, plan solo de ficheros vacíos, las subidas pasan a `Ready` sin reserva; la concesión convertida se registra `Ready` igual) y, en una transacción de Backup, `ActivateUploads` (`Uploading`, `PlanPhase = Done`). Un reintento tras una caída entre ambas repite la activación, idempotente.
 - `GET /api/backup/runs/{id}/uploads?cursor=&limit=`: cursor = `Seq` de la última entrada devuelta; `limit` 1–1000 (por defecto 1000); cursor inválido → `400 invalid_cursor`. Respuesta `{items, nextCursor}`.
+
+**Implementado en 0120 (`ClosePlan`, borrados del plan)** (decisiones locales):
+- Tras los enlaces y antes de activar las subidas, con el mismo presupuesto (`LinkTimeBudget`) y *lease*, se procesan las entradas `Deletion` `Planned` por lotes, agrupadas por origen, con el principal del Dispositivo. La pasada con borrados pendientes libera el *lease* y responde `202`; `remaining` incluye los borrados pendientes.
+- Solo se borra si `DeleteModeSnapshot` de la Ejecución **y** el `DeleteMode` actual del Job son `propagate` (el Job se lee solo si hay borrados). Si no, la entrada pasa a `Unchanged` con `ErrorCode = ignored_keep_mode`, sin incidencia y sin contar como error.
+- Origen: `EnsureFolderPathAsync` bajo la raíz del Dispositivo (en caché con los enlaces); `GetCurrentFilesAsync` resuelve las rutas y `TrashFileUnderAsync(principal, fichero, origen)` mueve a la papelera.
+- Resultados: `Trashed` → `Deleted`; `Missing`, `NotFound` y `AlreadyInTrash` → `DeletionNotFound` (no es error); carpeta (`NotAFile`) → `Skipped` `not_a_file` (aviso); `OutsideAncestor` (el usuario lo movió fuera del origen entre la consulta y el borrado, C8) → `Skipped` `outside_source` (aviso; el fichero sigue activo); `Denied` → `Failed` `denied` (error); `Busy` → sigue `Planned` para la siguiente pasada.
+- `CompleteRun` cuenta `skippedChanging` y el `hasErrors` por `Skipped` solo de entradas `File`: los avisos de borrado van a `warningsByCode` sin convertir la Ejecución en `completed_with_errors`.
+- Fuera de alcance: umbral de borrado masivo y confirmación (0121).
 
 ### 6.7 Subidas
 Las subidas son de Ingest ([ingest.md §6](ingest.md#6-flujos)): el agente crea la subida tus con el `uploadId` de la entrada, envía los bytes y, al completarla, Ingest recalcula el SHA-256, guarda el Blob, crea la Versión con la reserva de la Ejecución y publica `UploadCommitted` o `UploadFailed`. Backup actualiza la entrada y los contadores al recibir el evento y, si el evento se pierde, al completar la Ejecución (§6.9).

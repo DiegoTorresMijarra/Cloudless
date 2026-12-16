@@ -133,7 +133,10 @@ public sealed class ManifestBatchTests(IdentityDatabaseFixture fixture) : IClass
 
     private static string Hash(string content) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
 
-    private static string Mtime(int hoursAgo = 3) => DateTime.UtcNow.AddHours(-hoursAgo).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+    private static readonly DateTime Started = DateTime.UtcNow;
+
+    // Fixed per process: two files "with the same content" must also have the same mtime to be identical.
+    private static string Mtime(int hoursAgo = 3) => Started.AddHours(-hoursAgo).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
 
     private static object File(string path, string content, string source = "DCIM", string? mtime = null, long? size = null, string? hash = null) =>
         new { source, path, size = size ?? Encoding.UTF8.GetByteCount(content), mtime = mtime ?? Mtime(), sha256 = hash ?? Hash(content) };
@@ -292,7 +295,7 @@ public sealed class ManifestBatchTests(IdentityDatabaseFixture fixture) : IClass
             File("../etc/passwd", "x"),
             File("ok.jpg", "ok"),
             File("a/./b.jpg", "x"),
-            File("dir/bad<name>.jpg", "x"),
+            File("dir/bad\u0001name.jpg", "x"),
             File("x.jpg", "x", source: "Nope"),
             File("neg.jpg", "x", size: -1),
             File("mt.jpg", "x", mtime: "yesterday"),
@@ -315,7 +318,7 @@ public sealed class ManifestBatchTests(IdentityDatabaseFixture fixture) : IClass
         await AssertErrorAsync(await ManifestAsync(w, Batch(Guid.NewGuid(), [])), HttpStatusCode.BadRequest, "invalid_batch");
         await AssertErrorAsync(await ManifestAsync(w, Batch(Guid.Empty, [File("a.jpg", "a")])), HttpStatusCode.BadRequest, "invalid_batch");
         await AssertErrorAsync(await ManifestAsync(w, new { batchId = "not-a-guid", entries = new[] { 1 } }), HttpStatusCode.BadRequest, "invalid_batch");
-        await AssertErrorAsync(await ManifestAsync(w, Batch(Guid.NewGuid(), [.. Enumerable.Range(0, 1001).Select(i => File($"f{i}.jpg", "x"))])), HttpStatusCode.BadRequest, "invalid_batch");
+        await AssertErrorAsync(await ManifestAsync(w, Batch(Guid.NewGuid(), [.. Enumerable.Range(0, 1001).Select(i => File($"f{i}.jpg", "x"))])), HttpStatusCode.RequestEntityTooLarge, "batch_too_large");
         Assert.Equal(0, await ScalarAsync(w, "SELECT count(*) FROM backup.backup_run_batches"));
     }
 
@@ -404,7 +407,7 @@ public sealed class ManifestBatchTests(IdentityDatabaseFixture fixture) : IClass
         await AssertErrorAsync(await ManifestAsync(w, Batch(Guid.NewGuid(), [File("a.jpg", "A1")]), bearer: otherToken), HttpStatusCode.NotFound, "run_not_found");
         await AssertErrorAsync(await ManifestAsync(w, Batch(Guid.NewGuid(), [File("a.jpg", "A1")]), run: Guid.NewGuid()), HttpStatusCode.NotFound, "run_not_found");
 
-        Assert.Single(await AuditAsync(w.Host), a => a.Action == "backup.access.denied" && a.Outcome == "denied");
+        Assert.Single(await AuditAsync(w.Host), a => a.Action == "backup.access.denied" && a.Outcome == "Denied");
         Assert.Equal(0, await ScalarAsync(w, "SELECT count(*) FROM backup.backup_run_batches"));
     }
 

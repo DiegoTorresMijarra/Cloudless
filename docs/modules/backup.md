@@ -410,6 +410,17 @@ Reglas transversales:
    - **Regla de cancelación** (revisión del PR #9, B2 y N6): siempre que esta petición no guarde su lote (`plan_closed`, `batch_id_reused`, colisiones revalidadas), cancela en Ingest **solo** los `uploadId` que registró en el paso 6 y que **no figuran en ninguna entrada guardada** de la Ejecución; una subida que ya pertenece a un lote aceptado nunca se cancela.
 8. Respuesta `200` con el resultado de cada entrada en el orden del lote.
 
+**Implementado (0112).** `SubmitManifestBatch` (`Backup.Application/Runs`), con estas concreciones **(decisiones locales)**:
+- `uploadId` es una **cadena** opaca de Ingest (no un GUID) en el contrato de cable y en `Dtos.cs`.
+- Backup.Application no referencia los contratos de cable: el tope de tamaño de fichero y la profundidad máxima los da el puerto `IBackupLimits` (`MaxFileBytes`, `MaxNodeDepth`), que implementa el Host con los ajustes de Ingest y Storage.
+- La respuesta guardada (`BackupRunBatch.Response`) es el JSON del resultado del lote tal como lo devolvió la primera petición; el `RequestHash` es el SHA-256 en minúsculas del JSON reserializado con las entradas en el orden recibido.
+- Un lote con más de `ManifestBatchMaxEntries` elementos (entradas más borrados) responde `413 batch_too_large`; uno vacío o con `batchId` vacío, `400 invalid_batch`.
+- Solo se guardan las entradas válidas, sin colisión y, en el caso de los borrados, `accepted`; los errores por entrada, los duplicados y los borrados ignorados (`ignored_keep_mode`, `ignored_conflicts_with_file`) viven solo en la respuesta del lote. `Seq` continúa tras las entradas ya guardadas.
+- La clasificación resuelve `<origen>/<ruta>` desde el `DeviceRoot` de la Ejecución (nunca concatena rutas como cadena); un Nodo que no es fichero en esa ruta es `name_conflict`.
+- El `EntryId` es un GUID derivado de SHA-256 de `runId`, `batchId`, `RequestHash`, tipo y posición (no un UUID v5 estricto); es la `GrantKey`.
+- Un fichero que llega después de un borrado guardado de la misma clave recibe `name_conflict` y no reescribe el borrado. Una `mtime` a más de `FutureMTimeTolerance` en el futuro admite la entrada con el aviso `future_mtime`.
+- El lote no genera auditoría ni eventos (§8).
+
 ### 6.5 Cierre del plan y reserva de cuota
 1. `POST /api/backup/runs/{id}/plan/close {batchCount, entryCount, deletionCount}`.
 2. Transacción: bloquea la Ejecución. Si ya está en `Closing`, `Linking` o `Uploading`, salta al paso que corresponde (idempotente). Si está en `Open`, compara lo declarado con lo recibido (`409 plan_incomplete` con `expected` y `received`) y pasa a `Closing` (desde aquí ningún lote nuevo entra; las entradas ya no cambian salvo por el propio cierre).

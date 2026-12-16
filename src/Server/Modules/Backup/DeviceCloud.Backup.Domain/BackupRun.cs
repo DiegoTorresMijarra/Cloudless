@@ -1,0 +1,155 @@
+namespace DeviceCloud.Backup.Domain;
+
+/// <summary>The closed catalogue of <c>EndReason</c> (backup.md section 2.3).</summary>
+public static class EndReasons
+{
+    public const string QuotaExceeded = "quota_exceeded";
+    public const string SpaceDeleting = "space_deleting";
+    public const string DeviceRelinkRequired = "device_relink_required";
+    public const string AgentReportedFailure = "agent_reported_failure";
+    public const string UserStopped = "user_stopped";
+    public const string CancelledBySuperadmin = "cancelled_by_superadmin";
+    public const string JobDeleted = "job_deleted";
+    public const string DeviceRevoked = "device_revoked";
+    public const string UserDeactivated = "user_deactivated";
+    public const string Inactive = "inactive";
+    public const string MaxDuration = "max_duration";
+    public const string ReservationReleased = "reservation_released";
+    public const string ServerRestored = "server_restored";
+
+    /// <summary>The terminal state a reason leads to.</summary>
+    public static RunState StateOf(string reason) => reason switch
+    {
+        QuotaExceeded or SpaceDeleting or DeviceRelinkRequired or AgentReportedFailure => RunState.Failed,
+        UserStopped or CancelledBySuperadmin or JobDeleted or DeviceRevoked or UserDeactivated => RunState.Cancelled,
+        Inactive or MaxDuration or ReservationReleased or ServerRestored => RunState.Abandoned,
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "unknown end reason"),
+    };
+}
+
+/// <summary>
+/// One attempt to copy a Job (backup.md section 2.3). It starts in Planning(Open); the plan closes (Closing), links (Linking) and uploads
+/// are activated (Uploading); it ends in one of five terminal states, which are never left. A rejected transition leaves the Run unchanged.
+/// </summary>
+public sealed class BackupRun
+{
+    private BackupRun() { } // EF
+
+    public BackupRunId Id { get; private set; }
+    public BackupJobId JobId { get; private set; }
+    public DeviceId DeviceId { get; private set; }
+    public UserId UserId { get; private set; }
+    public SpaceId SpaceId { get; private set; }
+    public NodeId DeviceRootNodeId { get; private set; }
+    public int JobRevision { get; private set; }
+    public DeleteMode DeleteModeSnapshot { get; private set; }
+    public RunState State { get; private set; }
+    public PlanPhase PlanPhase { get; private set; }
+    public RunTrigger Trigger { get; private set; }
+    public int ProtocolVersion { get; private set; }
+    public int? DeclaredBatchCount { get; private set; }
+    public int? DeclaredEntryCount { get; private set; }
+    public int? DeclaredDeletionCount { get; private set; }
+    public Guid? QuotaReservationId { get; private set; }
+    public long ReservedBytes { get; private set; }
+    public DateTimeOffset? LinkLeaseUntil { get; private set; }
+    public DateTimeOffset? UploadsActivatedAt { get; private set; }
+    public MassDeletionDecision? MassDeletionDecision { get; private set; }
+    public PendingDeletionId? PendingDeletionId { get; private set; }
+    public string? SourceActiveFilesAtClose { get; private set; }
+    public DateTimeOffset StartedAt { get; private set; }
+    public DateTimeOffset LastActivityAt { get; private set; }
+    public DateTimeOffset? FinishedAt { get; private set; }
+    public string? EndReason { get; private set; }
+    public DateTimeOffset? CleanupCompletedAt { get; private set; }
+    public string Stats { get; private set; } = "{}";
+
+    public bool IsTerminal => State is RunState.Completed or RunState.CompletedWithErrors or RunState.Failed or RunState.Cancelled or RunState.Abandoned;
+    public bool IsActive => !IsTerminal;
+
+    public static BackupRun Open(BackupRunId id, BackupJob job, RunTrigger trigger, int protocolVersion, DateTimeOffset now) => new()
+    {
+        Id = id, JobId = job.Id, DeviceId = job.DeviceId, UserId = job.OwnerUserId, SpaceId = job.SpaceId, DeviceRootNodeId = job.DeviceRootNodeId,
+        JobRevision = job.Revision, DeleteModeSnapshot = job.DeleteMode, State = RunState.Planning, PlanPhase = PlanPhase.Open, Trigger = trigger,
+        ProtocolVersion = protocolVersion, StartedAt = now, LastActivityAt = now,
+    };
+
+    /// <summary>Real progress only (batches, close, replan, complete; Q82): the activity never goes backwards.</summary>
+    public void TouchActivity(DateTimeOffset now)
+    {
+        RequireActive();
+        if (now > LastActivityAt) LastActivityAt = now;
+    }
+
+    public void BeginClosing(DateTimeOffset now)
+    {
+        RequirePhase(PlanPhase.Open);
+        PlanPhase = PlanPhase.Closing;
+        TouchActivity(now);
+    }
+
+    public void BeginLinking(DateTimeOffset now)
+    {
+        RequirePhase(PlanPhase.Closing);
+        PlanPhase = PlanPhase.Linking;
+        TouchActivity(now);
+    }
+
+    public void ActivateUploads(DateTimeOffset now)
+    {
+        RequirePhase(PlanPhase.Linking);
+        State = RunState.Uploading;
+        PlanPhase = PlanPhase.Done;
+        UploadsActivatedAt = now;
+        TouchActivity(now);
+    }
+
+    public void Complete(bool hasErrors, DateTimeOffset now)
+    {
+        RequireActive();
+        if (State != RunState.Uploading) throw new BackupDomainException(BackupErrorCodes.PlanNotFinished, "the plan of the Run is not finished");
+        Finish(hasErrors ? RunState.CompletedWithErrors : RunState.Completed, null, now);
+    }
+
+    public void Fail(string endReason, DateTimeOffset now) => End(RunState.Failed, endReason, now);
+
+    public void Cancel(string endReason, DateTimeOffset now) => End(RunState.Cancelled, endReason, now);
+
+    public void Abandon(string endReason, DateTimeOffset now) => End(RunState.Abandoned, endReason, now);
+
+    private void End(RunState target, string reason, DateTimeOffset now)
+    {
+        RequireActive();
+        if (!IsKnown(reason) || EndReasons.StateOf(reason) != target)
+            throw new BackupDomainException(BackupErrorCodes.InvalidRunTransition, $"'{reason}' does not end a Run in {target}");
+        // The plan is only closed against the quota or the Space while it is closing (backup.md section 2.3).
+        if (reason is EndReasons.QuotaExceeded or EndReasons.SpaceDeleting && !(State == RunState.Planning && PlanPhase == PlanPhase.Closing))
+            throw new BackupDomainException(BackupErrorCodes.InvalidRunTransition, $"'{reason}' only applies while the plan is closing");
+        Finish(target, reason, now);
+    }
+
+    private static bool IsKnown(string reason)
+    {
+        try { _ = EndReasons.StateOf(reason); return true; }
+        catch (ArgumentOutOfRangeException) { return false; }
+    }
+
+    private void Finish(RunState target, string? reason, DateTimeOffset now)
+    {
+        State = target;
+        EndReason = reason;
+        FinishedAt = now;
+    }
+
+    private void RequirePhase(PlanPhase expected)
+    {
+        RequireActive();
+        if (State != RunState.Planning || PlanPhase != expected)
+            throw new BackupDomainException(BackupErrorCodes.InvalidRunTransition, $"the Run is in {State}/{PlanPhase}, expected Planning/{expected}");
+    }
+
+    private void RequireActive()
+    {
+        if (IsTerminal) throw new BackupDomainException(BackupErrorCodes.RunNotActive, "the Run already ended");
+    }
+}

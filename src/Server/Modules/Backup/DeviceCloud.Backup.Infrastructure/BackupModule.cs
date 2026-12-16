@@ -1,0 +1,24 @@
+using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Application.Settings;
+using DeviceCloud.Backup.Infrastructure.Events;
+using DeviceCloud.Backup.Infrastructure.Settings;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace DeviceCloud.Backup.Infrastructure;
+
+public static class BackupModule
+{
+    /// <summary>
+    /// Registers the Backup settings. The Host binds the <c>Backup</c> section into <see cref="BackupOptions"/>
+    /// (<c>Configure&lt;BackupOptions&gt;</c>); the module validates it when the Host starts.
+    /// </summary>
+    public static IServiceCollection AddBackupModule(this IServiceCollection services)
+    {
+        services.AddSingleton<IValidateOptions<BackupOptions>, BackupOptionsValidator>();
+        services.AddOptions<BackupOptions>().ValidateOnStart();
+        services.AddSingleton<IBackupSettings, BackupSettings>();
+        services.AddScoped<IBackupEventPublisher, InProcessBackupEventPublisher>();
+        return services;
+    }
+}

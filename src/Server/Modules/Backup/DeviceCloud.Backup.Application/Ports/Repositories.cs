@@ -1,0 +1,98 @@
+using DeviceCloud.Backup.Domain;
+
+namespace DeviceCloud.Backup.Application.Ports;
+
+public sealed record Page<T>(IReadOnlyList<T> Items, string? NextCursor);
+
+/// <summary>Filter and keyset paging of the Runs of a Job (newest first).</summary>
+public sealed record RunQuery(string? Cursor = null, int Limit = 50, RunState? State = null);
+
+/// <summary>The result of <see cref="IBackupRunRepository.TryAddAsync"/>: the Run was inserted, or the Job already had an active one.</summary>
+public sealed record RunInsertResult(bool Inserted, BackupRun? Existing)
+{
+    public static RunInsertResult Added { get; } = new(true, null);
+    public static RunInsertResult AlreadyActive(BackupRun existing) => new(false, existing);
+}
+
+public sealed record PlanTotals(int Entries, int Files, int Deletions, long FileBytes);
+
+public interface IBackupJobRepository
+{
+    /// <summary>The Job with its sources, deleted ones included.</summary>
+    Task<BackupJob?> GetAsync(BackupJobId id, CancellationToken ct);
+    Task<IReadOnlyList<BackupJob>> ListByDeviceAsync(DeviceId device, bool includeDeleted, CancellationToken ct);
+    Task<IReadOnlyList<BackupJob>> ListByOwnerAsync(UserId owner, CancellationToken ct);
+    /// <summary>Whether another non-deleted Job of the Device root already has a source with this normalized name.</summary>
+    Task<bool> SourceNameTakenAsync(DeviceId device, NodeId deviceRoot, string normalizedName, BackupJobId? except, CancellationToken ct);
+    Task<int> CountActiveByDeviceAsync(DeviceId device, CancellationToken ct);
+    Task AddAsync(BackupJob job, CancellationToken ct);
+    /// <summary>Saves the Job and its sources, checking the <c>RowVersion</c> read (optimistic concurrency).</summary>
+    Task UpdateAsync(BackupJob job, CancellationToken ct);
+    IAsyncEnumerable<BackupJob> ListOverdueCandidatesAsync(DateTimeOffset now, CancellationToken ct);
+}
+
+public interface IBackupRunRepository
+{
+    Task<BackupRun?> GetAsync(BackupRunId id, CancellationToken ct);
+    /// <summary><c>SELECT ... FOR UPDATE</c>; needs a transaction.</summary>
+    Task<BackupRun?> LockAsync(BackupRunId id, CancellationToken ct);
+    Task<BackupRun?> FindActiveByJobAsync(BackupJobId job, CancellationToken ct);
+    Task<RunInsertResult> TryAddAsync(BackupRun run, CancellationToken ct);
+    Task<int> CountStartedSinceAsync(DeviceId device, DateTimeOffset since, CancellationToken ct);
+    Task UpdateAsync(BackupRun run, CancellationToken ct);
+    Task<Page<BackupRun>> ListByJobAsync(BackupJobId job, RunQuery query, CancellationToken ct);
+    IAsyncEnumerable<BackupRun> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct);
+    IAsyncEnumerable<BackupRun> ListActiveByDeviceAsync(DeviceId device, CancellationToken ct);
+    IAsyncEnumerable<BackupRun> ListActiveDevicesRunsAsync(CancellationToken ct);
+    IAsyncEnumerable<BackupRun> ListTerminalWithPendingCleanupAsync(CancellationToken ct);
+}
+
+public interface IRunPlanRepository
+{
+    Task<BackupRunBatch?> GetBatchAsync(BackupRunId run, BatchId batch, CancellationToken ct);
+    /// <summary>Inserts the batch and its entries in one round trip.</summary>
+    Task AddBatchAsync(BackupRunBatch batch, IReadOnlyList<BackupRunEntry> entries, CancellationToken ct);
+    Task<IReadOnlyDictionary<NormalizedKey, BackupRunEntry>> FindByKeysAsync(BackupRunId run, IReadOnlyCollection<NormalizedKey> keys, CancellationToken ct);
+    Task<PlanTotals> GetTotalsAsync(BackupRunId run, CancellationToken ct);
+    Task<IReadOnlyList<BackupRunEntry>> ListByStateAsync(BackupRunId run, EntryState state, int batch, CancellationToken ct);
+    Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct);
+    Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct);
+    Task UpdateEntriesAsync(IReadOnlyList<BackupRunEntry> entries, CancellationToken ct);
+    /// <summary>Adds issues while the Run has fewer than <paramref name="max"/>; returns how many were stored.</summary>
+    Task<int> AddIssuesAsync(BackupRunId run, IReadOnlyList<RunIssue> issues, int max, CancellationToken ct);
+    /// <summary>Deletes batches and entries of the terminal Runs finished before the date; returns the entries removed.</summary>
+    Task<int> PurgeEntriesAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct);
+}
+
+public interface IPendingDeletionRepository
+{
+    Task<PendingDeletion?> GetAsync(PendingDeletionId id, CancellationToken ct);
+    Task<PendingDeletion?> LockAsync(PendingDeletionId id, CancellationToken ct);
+    Task<PendingDeletion?> FindPendingByJobAsync(BackupJobId job, CancellationToken ct);
+    Task AddAsync(PendingDeletion value, IReadOnlyList<PendingDeletionItem> items, CancellationToken ct);
+    Task UpdateAsync(PendingDeletion value, CancellationToken ct);
+    Task<IReadOnlyList<PendingDeletionItem>> ListItemsAsync(PendingDeletionId id, int offset, int limit, CancellationToken ct);
+    IAsyncEnumerable<PendingDeletion> ListExpiredAsync(DateTimeOffset now, CancellationToken ct);
+}
+
+public interface IDeviceBackupStateStore
+{
+    /// <summary>Writes the last contact of the Device at most once per <paramref name="throttle"/>; returns whether it wrote.</summary>
+    Task<bool> TouchAsync(DeviceId device, UserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct);
+    Task<DeviceBackupState?> GetAsync(DeviceId device, CancellationToken ct);
+}
+
+public interface IBackupUnitOfWork
+{
+    /// <summary>
+    /// One PostgreSQL transaction. On <c>40P01</c> or <c>40001</c> it rolls back and runs <paramref name="work"/> again, up to
+    /// <c>TransactionRetry.MaxAttempts</c> times; then it throws <see cref="BackupBusyException"/>. Called inside a running unit of work it
+    /// just runs the work. The work must not call another module (backup.md 6.14).
+    /// </summary>
+    Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);
+}
+
+public interface IBackupMaintenanceLock
+{
+    Task<IAsyncDisposable?> TryAcquireAsync(BackupMaintenanceKind kind, CancellationToken ct);
+}

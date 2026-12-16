@@ -6,6 +6,7 @@ using DeviceCloud.Host.Identity;
 using DeviceCloud.Host.Network;
 using DeviceCloud.Host.Observability;
 using DeviceCloud.Host.Pwa;
+using DeviceCloud.Host.Backup;
 using DeviceCloud.Host.Storage;
 
 // Command-line mode (issue 0040): `dotnet DeviceCloud.Host.dll identity recover --user <nombre>` runs one command and exits;
@@ -29,6 +30,7 @@ catch (DataProtectionCertificateException e)
 
 builder.AddAuditModule();
 builder.AddStorageModule();
+builder.AddBackupModule();
 builder.AddBlobStore();
 builder.AddAuthorizationModule();
 

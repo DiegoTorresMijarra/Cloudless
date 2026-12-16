@@ -59,6 +59,13 @@ public static class TypeDependencyRules
                 $@"^{prefix}(?!{module}\.)({modules})\.(Domain|Application|Infrastructure)(\.|$)");
         }
 
+        // Backup (backup.md §6): Ingest never knows Backup; Backup.Application only sees five other modules' Contracts.
+        Add("Ingest does not depend on Backup",
+            $@"^{prefix}Ingest\.", $@"^{prefix}Backup\.(Domain|Application|Infrastructure|Contracts)(\.|$)");
+        Add("Backup.Application references only Contracts of Identity, Authorization, Storage, Ingest and Audit",
+            $@"^{prefix}Backup\.(Domain|Application)(\.|$)",
+            $@"^{prefix}(Replication|Migration|Approvals|Notifications|Settings)\.(Domain|Application|Infrastructure|Contracts)(\.|$)");
+
         // Inbound adapters only call use cases.
         Add("Inbound adapters do not depend on Domain or Infrastructure of any module",
             inbound, internalsOfAnyModule.Replace("Domain|Application|Infrastructure", "Domain|Infrastructure"));

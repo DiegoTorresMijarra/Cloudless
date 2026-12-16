@@ -32,9 +32,10 @@ public sealed record ClosePlanOutcome(ClosePlanView? Value, string? Code, PlanCo
 /// committed in Backup, then Storage reserves (idempotent by holder), then Linking is committed. A repeat resumes from wherever the previous one stopped.
 /// </summary>
 public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRunPlanRepository plan, IBackupUnitOfWork unitOfWork,
-    IStorageIngestion ingestion, RunTerminator terminator, IIngestUploads uploads)
+    IStorageIngestion ingestion, RunTerminator terminator, IIngestUploads uploads, IBackupJobRepository jobs)
 {
     private const string HolderKind = "BackupRun";
+    private IBackupJobRepository Jobs => jobs;
 
     public async Task<ClosePlanOutcome> ExecuteAsync(CurrentPrincipal principal, Guid runId, ClosePlanCommand command, string? sourceAddress, CancellationToken ct)
     {

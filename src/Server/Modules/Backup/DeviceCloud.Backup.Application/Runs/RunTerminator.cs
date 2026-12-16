@@ -1,6 +1,6 @@
-#pragma warning disable CS9113 // skeleton (red phase)
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Contracts;
 using DeviceCloud.Backup.Domain;
 using DeviceCloud.Ingest.Contracts;
 using DeviceCloud.Storage.Contracts;
@@ -12,15 +12,94 @@ public sealed record RunEnding(BackupRun Run, bool Transitioned);
 
 /// <summary>
 /// The only way a Run ends without completing (backup.md 6.3 and 6.14): the transition under the lock of the Run, then, after the commit,
-/// the idempotent cleanup (uploads, quota reservation), the event, the audit and the mark of the cleanup.
+/// the idempotent cleanup (uploads, quota reservation), the event, the audit and the mark of the cleanup. Every post-commit step runs on its own:
+/// a failure leaves <c>CleanupCompletedAt</c> empty for the sweeper (0123) and a repeat runs only the idempotent cleanup. The event and the audit
+/// are at most once: only the call that made the transition sends them.
 /// </summary>
 public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork unitOfWork, IIngestUploads uploads, IStorageIngestion ingestion,
     IBackupEventPublisher events, IAuditLog audit, TimeProvider clock)
 {
-    public Task<RunEnding?> EndInTransactionAsync(BackupRunId id, string reason, CancellationToken ct) => Task.FromResult<RunEnding?>(null);
+    private const string HolderKind = "BackupRun";
 
-    public Task FinishAsync(RunEnding ending, AuditPrincipal actor, string? sourceAddress, CancellationToken ct) => Task.CompletedTask;
+    /// <summary>Applies the transition under the lock of the Run; needs the transaction of the caller. Null if the Run does not exist.</summary>
+    public async Task<RunEnding?> EndInTransactionAsync(BackupRunId id, string reason, CancellationToken ct)
+    {
+        var run = await runs.LockAsync(id, ct);
+        if (run is null) return null;
+        if (run.IsTerminal) return new RunEnding(run, false);
+        var now = clock.GetUtcNow();
+        switch (EndReasons.StateOf(reason))
+        {
+            case RunState.Failed: run.Fail(reason, now); break;
+            case RunState.Cancelled: run.Cancel(reason, now); break;
+            default: run.Abandon(reason, now); break;
+        }
+        await runs.UpdateAsync(run, ct);
+        return new RunEnding(run, true);
+    }
+
+    /// <summary>The steps after the commit; never throws (except for the cancellation of the caller).</summary>
+    public async Task FinishAsync(RunEnding ending, AuditPrincipal actor, string? sourceAddress, CancellationToken ct)
+    {
+        var run = ending.Run;
+        if (run.CleanupCompletedAt is not null || !run.IsTerminal) return;
+        var reason = run.EndReason ?? "";
+        var clean = true;
+
+        clean &= await StepAsync(async () => await uploads.CancelAsync(run.Id.Value, reason, ct), ct);
+        clean &= await StepAsync(async () => await ingestion.ReleaseQuotaReservationAsync(HolderKind, run.Id.Value, ReleaseReasonOf(reason), ct), ct);
+        if (ending.Transitioned)
+        {
+            await StepAsync(async () => await events.PublishAsync(new BackupRunFailed(run.Id.Value, run.JobId.Value, run.DeviceId.Value, run.UserId.Value,
+                run.State switch { RunState.Cancelled => BackupRunFailureState.Cancelled, RunState.Abandoned => BackupRunFailureState.Abandoned, _ => BackupRunFailureState.Failed },
+                reason, SeverityOf(reason)), ct), ct);
+            await StepAsync(async () => await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), actor, BackupAuditActions.RunFinished, AuditOutcome.Succeeded,
+                run.DeviceRootNodeId.Value, run.Id.Value,
+                new Dictionary<string, string> { ["state"] = run.State.ToString().ToLowerInvariant(), ["endReason"] = reason, ["jobId"] = run.JobId.Value.ToString() },
+                sourceAddress), ct), ct);
+        }
+        if (!clean) return;
+
+        await StepAsync(async () => await unitOfWork.ExecuteAsync(async t =>
+        {
+            var locked = await runs.LockAsync(run.Id, t);
+            if (locked is null) return false;
+            locked.MarkCleanupCompleted(clock.GetUtcNow());
+            await runs.UpdateAsync(locked, t);
+            return true;
+        }, ct), ct);
+        run.MarkCleanupCompleted(clock.GetUtcNow());
+    }
 
     /// <summary>Ends the Run in its own transaction and finishes it; true when this call performed the transition, false when it was already terminal or missing.</summary>
-    public Task<bool> TerminateAsync(Guid runId, string reason, AuditPrincipal actor, string? sourceAddress, CancellationToken ct) => Task.FromResult(false);
+    public async Task<bool> TerminateAsync(Guid runId, string reason, AuditPrincipal actor, string? sourceAddress, CancellationToken ct)
+    {
+        var ending = await unitOfWork.ExecuteAsync(t => EndInTransactionAsync(new BackupRunId(runId), reason, t), ct);
+        if (ending is null) return false;
+        await FinishAsync(ending, actor, sourceAddress, ct);
+        return ending.Transitioned;
+    }
+
+    /// <summary>The Storage release reason: the reservation of a Run ended with its Space is released as SpaceDeleted, any other end as Completed (the Run no longer needs it).</summary>
+    public static string ReleaseReasonOf(string endReason) => endReason == EndReasons.SpaceDeleting ? "SpaceDeleted" : "Completed";
+
+    public static BackupEventSeverity SeverityOf(string reason) =>
+        reason is EndReasons.MaxDuration or EndReasons.UserStopped or EndReasons.CancelledBySuperadmin ? BackupEventSeverity.Warning : BackupEventSeverity.Error;
+
+    private static async Task<bool> StepAsync(Func<Task> step, CancellationToken ct)
+    {
+        try
+        {
+            await step();
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 }

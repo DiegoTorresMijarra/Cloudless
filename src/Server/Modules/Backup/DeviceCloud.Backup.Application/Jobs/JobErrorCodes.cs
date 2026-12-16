@@ -18,6 +18,7 @@ public static class JobErrorCodes
     public const string RunLimitExceeded = "run_limit_exceeded";
     public const string JobTargetUnavailable = "job_target_unavailable";
     public const string JobNotAuthorized = "job_not_authorized";
+    public const string InteractiveSessionRequired = "interactive_session_required";
     public const string BackupBusy = "backup_busy";
 
     /// <summary>A malformed body (an out-of-range enumeration value such as an unknown <c>deleteMode</c>).</summary>

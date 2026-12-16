@@ -202,7 +202,7 @@ public sealed class RunLifecycleTests(IdentityDatabaseFixture fixture) : IClassF
         var started = Assert.Single(await AuditAsync(w.Host), a => a.Action == "backup.run.started");
         Assert.Equal("Succeeded", started.Outcome, ignoreCase: true);
         Assert.Contains(run.GetProperty("id").GetString()!, started.Details);
-        Assert.Equal(1, await ScalarAsync(w, "SELECT count(*) FROM backup.runs"));
+        Assert.Equal(1, await ScalarAsync(w, "SELECT count(*) FROM backup.backup_runs"));
     }
 
     // Escenario: reanudar la Ejecución activa
@@ -220,7 +220,7 @@ public sealed class RunLifecycleTests(IdentityDatabaseFixture fixture) : IClassF
         Assert.Equal(id, run.GetProperty("id").GetGuid());
         Assert.True(run.GetProperty("resumed").GetBoolean());
         Assert.Single(await AuditAsync(w.Host), a => a.Action == "backup.run.started");
-        Assert.Equal(1, await ScalarAsync(w, "SELECT count(*) FROM backup.runs"));
+        Assert.Equal(1, await ScalarAsync(w, "SELECT count(*) FROM backup.backup_runs"));
     }
 
     // Escenario: dos aperturas a la vez (C5)
@@ -234,7 +234,7 @@ public sealed class RunLifecycleTests(IdentityDatabaseFixture fixture) : IClassF
 
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Created], new[] { a.StatusCode, b.StatusCode }.OrderBy(s => (int)s).ToArray());
         Assert.Equal((await JsonAsync(a)).GetProperty("id").GetGuid(), (await JsonAsync(b)).GetProperty("id").GetGuid());
-        Assert.Equal(1, await ScalarAsync(w, "SELECT count(*) FROM backup.runs"));
+        Assert.Equal(1, await ScalarAsync(w, "SELECT count(*) FROM backup.backup_runs"));
         Assert.Single(await AuditAsync(w.Host), x => x.Action == "backup.run.started");
     }
 
@@ -254,7 +254,7 @@ public sealed class RunLifecycleTests(IdentityDatabaseFixture fixture) : IClassF
 
         await AssertErrorAsync(response, HttpStatusCode.TooManyRequests, "run_limit_exceeded");
         Assert.True(response.Headers.RetryAfter?.Delta > TimeSpan.Zero, "Retry-After is missing");
-        Assert.Equal(2, await ScalarAsync(w, "SELECT count(*) FROM backup.runs"));
+        Assert.Equal(2, await ScalarAsync(w, "SELECT count(*) FROM backup.backup_runs"));
     }
 
     // Escenario: el destino está en la papelera
@@ -268,7 +268,7 @@ public sealed class RunLifecycleTests(IdentityDatabaseFixture fixture) : IClassF
 
         await AssertErrorAsync(await OpenAsync(w, created.GetProperty("id").GetGuid()), HttpStatusCode.Conflict, "job_target_unavailable");
 
-        Assert.Equal(0, await ScalarAsync(w, "SELECT count(*) FROM backup.runs"));
+        Assert.Equal(0, await ScalarAsync(w, "SELECT count(*) FROM backup.backup_runs"));
     }
 
     // Escenario: Job desactivado
@@ -299,14 +299,14 @@ public sealed class RunLifecycleTests(IdentityDatabaseFixture fixture) : IClassF
         Assert.Equal("user_stopped", await EndReasonAsync(w, id));
         Assert.Single(await AuditAsync(w.Host), a => a.Action == "backup.run.finished");
         await AssertErrorAsync(await SendAsync(w.Host, HttpMethod.Post, $"/api/backup/runs/{id}/cancel", null, w.LuciaPwa), HttpStatusCode.Conflict, "run_not_active");
-        Assert.NotEqual(0, await ScalarAsync(w, $"SELECT count(*) FROM backup.runs WHERE \"Id\" = '{id}' AND \"CleanupCompletedAt\" IS NOT NULL"));
+        Assert.NotEqual(0, await ScalarAsync(w, $"SELECT count(*) FROM backup.backup_runs WHERE \"Id\" = '{id}' AND \"CleanupCompletedAt\" IS NOT NULL"));
     }
 
     private static async Task<string?> EndReasonAsync(World w, Guid run)
     {
         await using var connection = new NpgsqlConnection(w.Host.Factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["ConnectionStrings:DeviceCloud"]);
         await connection.OpenAsync();
-        return (string?)await new NpgsqlCommand($"SELECT \"EndReason\" FROM backup.runs WHERE \"Id\" = '{run}'", connection).ExecuteScalarAsync();
+        return (string?)await new NpgsqlCommand($"SELECT \"EndReason\" FROM backup.backup_runs WHERE \"Id\" = '{run}'", connection).ExecuteScalarAsync();
     }
 
     // Escenario: el agente cancela o falla la Ejecución
@@ -366,7 +366,7 @@ public sealed class RunLifecycleTests(IdentityDatabaseFixture fixture) : IClassF
 
         var denied = Assert.Single(await AuditAsync(w.Host), a => a.Action == "backup.access.denied");
         Assert.Equal("Denied", denied.Outcome, ignoreCase: true);
-        Assert.Equal(0, await ScalarAsync(w, "SELECT count(*) FROM backup.runs"));
+        Assert.Equal(0, await ScalarAsync(w, "SELECT count(*) FROM backup.backup_runs"));
     }
 
     // Escenario: la Ejecución de otro Device
@@ -408,6 +408,6 @@ public sealed class RunLifecycleTests(IdentityDatabaseFixture fixture) : IClassF
         Assert.Equal([HttpStatusCode.Created, HttpStatusCode.TooManyRequests], new[] { a.StatusCode, b.StatusCode }.OrderBy(s => (int)s).ToArray());
         var rejected = a.StatusCode == HttpStatusCode.TooManyRequests ? a : b;
         Assert.Equal("run_limit_exceeded", (await JsonAsync(rejected)).GetProperty("code").GetString());
-        Assert.Equal(10, await ScalarAsync(w, "SELECT count(*) FROM backup.runs"));
+        Assert.Equal(10, await ScalarAsync(w, "SELECT count(*) FROM backup.backup_runs"));
     }
 }

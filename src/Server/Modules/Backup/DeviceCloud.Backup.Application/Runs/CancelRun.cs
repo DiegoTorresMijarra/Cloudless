@@ -1,13 +1,22 @@
-#pragma warning disable CS9113 // skeleton (red phase)
-using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Domain;
+using DeviceCloud.Identity.Contracts;
 
 namespace DeviceCloud.Backup.Application.Runs;
 
 /// <summary>Issue 0111: cancels or fails a Run, by the Device (idempotent) or by its owner from the PWA (protocolo-backup.md 4.11).</summary>
 public sealed class CancelRun(JobSupport support, IBackupRunRepository runs, RunTerminator terminator)
 {
-    public Task<JobOutcome<bool>> CancelAsync(CurrentPrincipal principal, Guid runId, bool failed, string? sourceAddress, CancellationToken ct) =>
-        Task.FromResult(JobOutcome.Fail<bool>(JobErrorCodes.InvalidRequest));
+    public async Task<JobOutcome<bool>> CancelAsync(CurrentPrincipal principal, Guid runId, bool failed, string? sourceAddress, CancellationToken ct)
+    {
+        var (run, code) = await RunAccess.FindAsync(support, runs, principal, runId, "runs.cancel", sourceAddress, ct);
+        if (run is null) return JobOutcome.Fail<bool>(code!);
+
+        var byDevice = principal.Type == PrincipalType.Device;
+        var reason = byDevice && failed ? EndReasons.AgentReportedFailure : EndReasons.UserStopped;
+        // A terminal Run is a no-op for the agent (its own cleanup is retried) and run_not_active for the PWA.
+        var done = await terminator.TerminateAsync(runId, reason, JobSupport.ActorOf(principal), sourceAddress, ct);
+        return done || byDevice ? JobOutcome.Ok(true) : JobOutcome.Fail<bool>(JobErrorCodes.RunNotActive);
+    }
 }

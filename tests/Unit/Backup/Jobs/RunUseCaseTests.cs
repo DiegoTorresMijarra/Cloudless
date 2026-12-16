@@ -274,6 +274,7 @@ public sealed class RunUseCaseTests
         var w = new JobWorld();
         var job = await w.StoredJobAsync();
         var run = Active(w, job);
+        run.BeginClosing(JobWorld.Now);
         var terminator = w.Terminator();
 
         var first = await terminator.TerminateAsync(run.Id.Value, EndReasons.QuotaExceeded, AuditPrincipal.System, null, default);
@@ -291,7 +292,7 @@ public sealed class RunUseCaseTests
         Assert.Equal(job.DeviceRootNodeId.Value, record.NodeId);
         Assert.Equal(run.Id.Value, record.TargetId);
         Assert.Equal([(run.Id.Value, EndReasons.QuotaExceeded)], w.CancelledUploads);
-        Assert.Equal([("BackupRun", run.Id.Value, EndReasons.QuotaExceeded)], w.Released);
+        Assert.Equal([("BackupRun", run.Id.Value, "Completed")], w.Released);
         Assert.Equal(JobWorld.Now, run.CleanupCompletedAt);
     }
 

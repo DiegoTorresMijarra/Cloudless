@@ -14,8 +14,12 @@ public static class RunEndpoints
     /// <summary>Issue 0111: open or resume (agent), read and cancel (agent or owner in the PWA) a Run (protocolo-backup.md 4.3, 4.4 and 4.11).</summary>
     public static IEndpointRouteBuilder MapBackupRunEndpoints(this IEndpointRouteBuilder routes)
     {
-        routes.MapPost("/api/backup/runs", async (OpenRunRequest body, HttpContext http, OpenRun useCase, CancellationToken ct) =>
+        routes.MapPost("/api/backup/runs", async (HttpContext http, OpenRun useCase, CancellationToken ct) =>
             {
+                OpenRunRequest? body;
+                try { body = await http.Request.ReadFromJsonAsync<OpenRunRequest>(ProtocolJson.Options, ct); }
+                catch (System.Text.Json.JsonException) { body = null; }
+                if (body is null) return JobEndpoints.Problem("invalid_request");
                 var trigger = body.Trigger == RunTrigger.Manual ? "manual" : "scheduled";
                 var result = await useCase.OpenAsync(Principal(http), new OpenRunCommand(body.JobId, trigger), Address(http), ct);
                 if (!result.IsOk) return JobEndpoints.Problem(result.Code!);
@@ -34,9 +38,14 @@ public static class RunEndpoints
         routes.MapPost("/api/backup/runs/{id:guid}/cancel", async (Guid id, HttpContext http, CancelRun useCase, CancellationToken ct) =>
             {
                 // The PWA sends no body; the agent sends { failed, reason }.
-                var body = http.Request.ContentLength is > 0
-                    ? await http.Request.ReadFromJsonAsync<CancelRunRequest>(ProtocolJson.Options, ct) ?? new CancelRunRequest(false, null)
-                    : new CancelRunRequest(false, null);
+                CancelRunRequest body;
+                try
+                {
+                    body = http.Request.HasJsonContentType()
+                        ? await http.Request.ReadFromJsonAsync<CancelRunRequest>(ProtocolJson.Options, ct) ?? new CancelRunRequest(false, null)
+                        : new CancelRunRequest(false, null);
+                }
+                catch (System.Text.Json.JsonException) { return JobEndpoints.Problem("invalid_request"); }
                 var result = await useCase.CancelAsync(Principal(http), id, body.Failed, Address(http), ct);
                 return result.IsOk ? Results.NoContent() : JobEndpoints.Problem(result.Code!);
             })

@@ -63,10 +63,10 @@ public class UploadStatusTests
         public TusCaller Owner => new(Upload.DeviceId.Value, Upload.UserId.Value, "10.0.0.5");
         public TusCaller Stranger { get; } = new(Guid.NewGuid(), Guid.NewGuid(), "10.0.0.9");
 
-        public World(long size = 10)
+        public World(long size = 10, bool waiting = false)
         {
             Upload = Upload.Register(new NewUpload(UploadId.New(), new DeviceId(Guid.NewGuid()), new UserId(Guid.NewGuid()), new CorrelationId(Guid.NewGuid()),
-                "g1", new NodeId(Guid.NewGuid()), "DCIM", "c.jpg", "DCIM/c.jpg", new string('a', 64), size, T0, new QuotaReservationId(Guid.NewGuid()), size, true, T0));
+                "g1", new NodeId(Guid.NewGuid()), "DCIM", "c.jpg", "DCIM/c.jpg", new string('a', 64), size, T0, waiting ? null : new QuotaReservationId(Guid.NewGuid()), size, !waiting, T0));
             Repository.Current = Upload;
         }
 
@@ -118,8 +118,7 @@ public class UploadStatusTests
     [InlineData("finalizing")]
     public async Task Non_terminal_states_use_their_snake_case_name_without_error(string state)
     {
-        var w = new World();
-        if (state == "ready") w.Upload.Activate(new QuotaReservationId(Guid.NewGuid()), T0);
+        var w = new World(waiting: state == "waiting");
         if (state == "received") w.Received();
         if (state == "finalizing") { w.Received(); w.Claim(); }
         var view = Ok(await w.GetAsync());

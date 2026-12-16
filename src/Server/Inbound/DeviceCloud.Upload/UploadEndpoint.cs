@@ -58,22 +58,10 @@ public static class UploadEndpointExtensions
         {
             if (!HttpMethods.IsOptions(http.Request.Method))
             {
-                var user = http.User;
-                if (user.Identity is not { IsAuthenticated: true } || !Guid.TryParse(user.FindFirstValue(IdentityClaims.Subject), out var userId))
-                {
-                    http.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                    return;
-                }
-                var address = http.Connection.RemoteIpAddress?.ToString();
-                var kind = user.FindFirstValue(IdentityClaims.Kind);
-                if (kind != IdentityClaims.KindDevice || !Guid.TryParse(user.FindFirstValue(IdentityClaims.Device), out var deviceId))
-                {
-                    var principalId = kind == IdentityClaims.KindToken && Guid.TryParse(user.FindFirstValue(IdentityClaims.Token), out var token) ? token : userId;
-                    await uploads.RecordDeviceSessionDeniedAsync(kind == IdentityClaims.KindToken ? "token" : "user", principalId, userId, $"{http.Request.Method} uploads", address, http.RequestAborted);
-                    await WriteAsync(http, new TusFailure(TusErrorCodes.DeviceSessionRequired, StatusCodes.Status403Forbidden));
-                    return;
-                }
-                http.Items[TusRequestContext.ItemsKey] = new TusRequestContext(new TusCaller(deviceId, userId, address));
+                var caller = await AuthenticateDeviceAsync(http);
+                if (caller is null) return;
+                var deviceId = caller.DeviceId;
+                http.Items[TusRequestContext.ItemsKey] = new TusRequestContext(caller);
 
                 if (HttpMethods.IsPatch(http.Request.Method))
                 {
@@ -126,6 +114,33 @@ public static class UploadEndpointExtensions
         }
         http.Response.Headers["DeviceCloud-Upload-Result"] = outcome.Value!.Result;
     }
+
+    /// <summary>
+    /// Authenticates the Device Session of the request. Anonymous gets 401; any other principal gets 403 device_session_required (and an audit record).
+    /// Returns null when the response has been written. Shared with the REST endpoints of <see cref="UploadStatusEndpointExtensions"/>.
+    /// </summary>
+    internal static async Task<TusCaller?> AuthenticateDeviceAsync(HttpContext http)
+    {
+        var user = http.User;
+        if (user.Identity is not { IsAuthenticated: true } || !Guid.TryParse(user.FindFirstValue(IdentityClaims.Subject), out var userId))
+        {
+            http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return null;
+        }
+        var address = http.Connection.RemoteIpAddress?.ToString();
+        var kind = user.FindFirstValue(IdentityClaims.Kind);
+        if (kind != IdentityClaims.KindDevice || !Guid.TryParse(user.FindFirstValue(IdentityClaims.Device), out var deviceId))
+        {
+            var principalId = kind == IdentityClaims.KindToken && Guid.TryParse(user.FindFirstValue(IdentityClaims.Token), out var token) ? token : userId;
+            await http.RequestServices.GetRequiredService<ITusUploads>().RecordDeviceSessionDeniedAsync(
+                kind == IdentityClaims.KindToken ? "token" : "user", principalId, userId, $"{http.Request.Method} uploads", address, http.RequestAborted);
+            await WriteAsync(http, new TusFailure(TusErrorCodes.DeviceSessionRequired, StatusCodes.Status403Forbidden));
+            return null;
+        }
+        return new TusCaller(deviceId, userId, address);
+    }
+
+    internal static Task WriteFailureAsync(HttpContext http, TusFailure failure) => WriteAsync(http, failure);
 
     private static async Task WriteAsync(HttpContext http, TusFailure failure)
     {

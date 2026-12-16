@@ -1,0 +1,17 @@
+namespace DeviceCloud.Backup.Application.Jobs;
+
+/// <summary>Codes of the Job use cases that are not domain codes (backup.md 5.2 and 7.1). The common ones keep their catalog value.</summary>
+public static class JobErrorCodes
+{
+    public const string DeviceNotFound = "device_not_found";
+    public const string DeviceNotActive = "device_not_active";
+    public const string JobNotFound = "job_not_found";
+    public const string JobDisabled = "job_disabled";
+    public const string JobNameTaken = "job_name_taken";
+    public const string JobLimitReached = "job_limit_reached";
+    public const string NodeNotFound = "node_not_found";
+    public const string NodeActionDenied = "node_action_denied";
+    public const string RevisionRequired = "revision_required";
+    public const string RevisionMismatch = "revision_mismatch";
+    public const string BackupBusy = "backup_busy";
+}

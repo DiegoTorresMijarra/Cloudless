@@ -242,6 +242,7 @@ public interface IRunPlanRepository
     Task AddBatchAsync(BackupRunBatch batch, IReadOnlyList<BackupRunEntry> entries, CancellationToken ct);
     Task<IReadOnlyDictionary<NormalizedKey, BackupRunEntry>> FindByKeysAsync(RunId run, IReadOnlyCollection<NormalizedKey> keys, CancellationToken ct);
     Task<PlanTotals> GetTotalsAsync(RunId run, CancellationToken ct);         // lotes, entradas, borrados, bytes link/upload
+    Task<PlanClosingTotals> GetClosingTotalsAsync(RunId run, CancellationToken ct); // 0113: lotes, entradas, borrados, bytes de link+upload sin error, y `link` totales/enlazados
     Task<IReadOnlyList<BackupRunEntry>> ListByStateAsync(RunId run, EntryState state, int batch, CancellationToken ct);
     Task<BackupRunEntry?> GetEntryAsync(RunId run, EntryId entry, CancellationToken ct);
     Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct);
@@ -429,6 +430,13 @@ Reglas transversales:
 5. Si no cabe (`Insufficient`): transacción → `Failed` (`EndReason = quota_exceeded`), y respuesta `507 quota_exceeded` con `scope` (`space`, `user` o ambos), `requiredBytes`, `availableBytes` y `missingBytes` por ámbito. No se ha transferido nada. Se cancelan los registros de Ingest y se publica `BackupRunFailed`.
 6. Si cabe (`Reserved`) y el plan tiene borrados: **antes de la fase de `link`** y fuera de la transacción de Backup (§6.14), cuenta los `File` activos de cada origen con borrados (`CountActiveFilesUnderAsync`). Es lo que había en el servidor antes de esta Ejecución y es la base del porcentaje de borrado masivo (decisión del usuario en [Q75](../research/05-preguntas-resueltas.md#q75): las Versiones de `link` de esta misma Ejecución no lo diluyen).
 7. Si cabe, transacción → `Linking`, `QuotaReservationId`, `ReservedBytes` y, si se contaron, `SourceActiveFilesAtClose`. Un reintento en `Closing` vuelve a contar (aún no hay ningún `link`); en `Linking` reutiliza lo guardado. Continúa en §6.6 dentro de la misma petición.
+
+**Implementado en 0113 (`ClosePlan`)** (decisiones locales):
+- Orden sin transacción entre módulos (§6.14): transacción de Backup (`Closing`, con lo declarado guardado en `Declared*`) → `ReserveQuotaAsync` → transacción de Backup (`Linking`, `QuotaReservationId`, `ReservedBytes`). Si el proceso cae entre medias, el reintento en `Closing` recalcula la misma suma y recibe la misma reserva.
+- `plan_incomplete` compara en ambos sentidos los lotes, las entradas (ficheros) y los borrados declarados con la suma de los lotes guardados.
+- Si la suma de bytes de `link` y `upload` es 0, no se llama a Storage (rechaza 0 bytes) y la Ejecución pasa a `Linking` sin reserva (`QuotaReservationId` nulo).
+- `Busy` de Storage responde `503 backup_busy` con `Retry-After` y deja la Ejecución en `Closing`. Si la Ejecución termina mientras Storage reservaba, se libera la reserva recién creada.
+- Una repetición en `Linking` responde `202 {phase: "linking", linked, remaining}` sin reservar; en `Uploading`, `phase: "uploading"`. El cierre responde siempre `202` en esta entrega: la fase de enlaces (§6.6) y el paso 6 (conteo de borrados) son de 0114/0120.
 
 ### 6.6 Fase de enlaces y borrados
 Decisión del usuario: tras reservar, el servidor crea las Versiones de `link` por lotes internos y **solo entonces** empiezan las subidas. Lo hace la propia petición de cierre, con el principal del Dispositivo, y el agente la repite hasta terminar **(decisión local: así no hace falta un principal sintético en segundo plano, y un Dispositivo revocado se corta en su siguiente petición)**.

@@ -77,7 +77,32 @@ public static class RunEndpoints
                     r.Deletions.Select(d => new DeletionEntryResult(d.Index, d.EntryId, d.Result, d.Code)).ToList()), ProtocolJson.Options);
             })
             .RequireDeviceSession("runs.manifest");
+
+        routes.MapPost("/api/backup/runs/{id:guid}/plan/close", async (Guid id, HttpContext http, ClosePlan useCase, CancellationToken ct) =>
+            {
+                ClosePlanRequest? body;
+                try { body = http.Request.HasJsonContentType() ? await http.Request.ReadFromJsonAsync<ClosePlanRequest>(ProtocolJson.Options, ct) : null; }
+                catch (System.Text.Json.JsonException) { body = null; }
+                if (body is null) return JobEndpoints.Problem("invalid_request");
+                var result = await useCase.ExecuteAsync(Principal(http), id, new ClosePlanCommand(body.BatchCount, body.EntryCount, body.DeletionCount), Address(http), ct);
+                if (!result.IsOk) return CloseProblem(result);
+                var v = result.Value!;
+                return Results.Json(new ClosePlanResponse(v.Phase, v.Linked, v.Remaining), ProtocolJson.Options, statusCode: StatusCodes.Status202Accepted);
+            })
+            .RequireDeviceSession("runs.plan_close");
         return routes;
+    }
+
+    private static IResult CloseProblem(ClosePlanOutcome result)
+    {
+        var code = result.Code!;
+        var extensions = new Dictionary<string, object?> { ["code"] = code };
+        if (result.Expected is { } expected) extensions["expected"] = new ClosePlanRequest(expected.BatchCount, expected.EntryCount, expected.DeletionCount);
+        if (result.Received is { } received) extensions["received"] = new ClosePlanRequest(received.BatchCount, received.EntryCount, received.DeletionCount);
+        if (result.Shortfalls is { } shortfalls)
+            extensions["scopes"] = shortfalls.Select(s => new DeviceCloud.Contracts.Backup.V1.QuotaShortfall(s.Scope, s.RequiredBytes, s.AvailableBytes, s.MissingBytes)).ToList();
+        if (extensions.Count == 1) return JobEndpoints.Problem(code);
+        return Results.Problem(statusCode: JobEndpoints.StatusOf(code), title: code, extensions: extensions);
     }
 
     private sealed class BodyTooLargeException : Exception;

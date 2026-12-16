@@ -16,6 +16,9 @@ public sealed record RunInsertResult(bool Inserted, BackupRun? Existing)
 
 public sealed record PlanTotals(int Entries, int Files, int Deletions, long FileBytes);
 
+/// <summary>What the close of the plan compares and reserves (issue 0113): the batches received with the counts they declared, and the bytes of the accepted link and upload entries.</summary>
+public sealed record PlanClosingTotals(int Batches, int Entries, int Deletions, long ReservedBytes, int LinkEntries, int LinkedEntries);
+
 public interface IBackupJobRepository
 {
     /// <summary>The Job with its sources, deleted ones included.</summary>
@@ -54,6 +57,8 @@ public interface IRunPlanRepository
     Task AddBatchAsync(BackupRunBatch batch, IReadOnlyList<BackupRunEntry> entries, CancellationToken ct);
     Task<IReadOnlyDictionary<NormalizedKey, BackupRunEntry>> FindByKeysAsync(BackupRunId run, IReadOnlyCollection<NormalizedKey> keys, CancellationToken ct);
     Task<PlanTotals> GetTotalsAsync(BackupRunId run, CancellationToken ct);
+    /// <summary>Batches and the sum of their <c>EntryCount</c>/<c>DeletionCount</c>; the sum of <c>ReservedShareBytes</c> of the link and upload entries; the link entries and how many are already linked.</summary>
+    Task<PlanClosingTotals> GetClosingTotalsAsync(BackupRunId run, CancellationToken ct);
     Task<IReadOnlyList<BackupRunEntry>> ListByStateAsync(BackupRunId run, EntryState state, int batch, CancellationToken ct);
     Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct);
     Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct);

@@ -88,6 +88,23 @@ public sealed class BackupRun
         TouchActivity(now);
     }
 
+    /// <summary>Open to Closing, keeping the counts the Agent declared (issue 0113): a repeated close compares nothing again.</summary>
+    public void BeginClosing(int batchCount, int entryCount, int deletionCount, DateTimeOffset now)
+    {
+        BeginClosing(now);
+        DeclaredBatchCount = batchCount;
+        DeclaredEntryCount = entryCount;
+        DeclaredDeletionCount = deletionCount;
+    }
+
+    /// <summary>Closing to Linking with the reservation of the whole plan (null and 0 bytes when no file needs space).</summary>
+    public void BeginLinking(Guid? reservationId, long reservedBytes, DateTimeOffset now)
+    {
+        BeginLinking(now);
+        QuotaReservationId = reservationId;
+        ReservedBytes = reservedBytes;
+    }
+
     public void BeginLinking(DateTimeOffset now)
     {
         RequirePhase(PlanPhase.Closing);

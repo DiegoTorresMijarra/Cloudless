@@ -139,9 +139,10 @@ public static class JobEndpoints
         "node_action_denied" or "session_kind_not_allowed" or "interactive_session_required" or "job_not_authorized" => StatusCodes.Status403Forbidden,
         "device_not_found" or "node_not_found" or "job_not_found" or "run_not_found" => StatusCodes.Status404NotFound,
         "device_not_active" or "job_name_taken" or "source_name_taken" or "job_limit_reached" or "device_root_in_trash" or "node_in_trash"
-            or "device_root_nesting" or "job_disabled" or "job_target_unavailable" or "run_not_active" or "plan_closed" or "batch_id_reused" => StatusCodes.Status409Conflict,
+            or "device_root_nesting" or "job_disabled" or "job_target_unavailable" or "run_not_active" or "plan_closed" or "batch_id_reused" or "plan_incomplete" or "space_deleting" => StatusCodes.Status409Conflict,
         "batch_too_large" or "plan_too_large" => StatusCodes.Status413PayloadTooLarge,
         "run_limit_exceeded" => StatusCodes.Status429TooManyRequests,
+        "quota_exceeded" => StatusCodes.Status507InsufficientStorage,
         "revision_mismatch" => StatusCodes.Status412PreconditionFailed,
         "revision_required" => StatusCodes.Status428PreconditionRequired,
         "backup_busy" => StatusCodes.Status503ServiceUnavailable,

@@ -540,6 +540,13 @@ DTOs en `DeviceCloud.Api` (Q9). Los usa E5.
 - `GET /api/backup/jobs?deviceId=` filtra por propietario: un Device ajeno o inexistente da una lista vacía. `userId` (vista del admin gestor) y un resumen más rico de la última Ejecución quedan para el issue 0127.
 - `JobView` es plano (sin tipos de dominio) para que el adaptador de entrada no dependa de `Domain`.
 
+**Implementado en el issue 0110**
+
+- `GET /api/backup/device/jobs` (`RequireDeviceSession`, bajo el filtro de versión): caso de uso `GetDeviceJobs`. La Sesión Device resuelve su Dispositivo (`PrincipalId`); desconocido → `device_not_found`, revocado → `device_not_active` (409). En HTTP un Dispositivo revocado pierde antes su Sesión (401), así que `device_not_active` solo se alcanza en pruebas de aplicación.
+- ETag: SHA-256 truncado (16 hex) del conjunto ordenado por `JobId` de `(JobId, Revision, Enabled, DeletedAt, RunRequestedAt)` de **todos** los Jobs del Dispositivo, borrados incluidos; se emite entrecomillado. `If-None-Match` (débil/fuerte, con o sin comillas, lista o `*`) coincidente → 304 sin cuerpo y con `ETag`.
+- El cuerpo (`DeviceJobsResponse`) lista los Jobs no borrados con `runRequested = RunRequestedAt is not null`; `filters` es `null` si el Job no tiene filtros.
+- Cada llamada (también 304) anota el contacto con `IDeviceBackupStateStore.TouchAsync` (versión leída de la cabecera, límite `LastContactWriteThrottle`); una llamada rechazada no lo anota.
+
 ### 7.2 Protocolo del agente (Sesión `Device`)
 
 Contrato completo, versionado y con ejemplos en [protocolo-backup.md](protocolo-backup.md). Resumen:

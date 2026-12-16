@@ -219,7 +219,7 @@ public sealed class DeviceJobsTests(IdentityDatabaseFixture fixture) : IClassFix
     }
 
     [Fact]
-    public async Task A_revoked_Device_is_409_device_not_active()
+    public async Task A_revoked_Device_loses_its_Session_before_reaching_the_use_case_401()
     {
         await using var w = await StartAsync();
         await using (var connection = new NpgsqlConnection(w.Host.Factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["ConnectionStrings:DeviceCloud"]))
@@ -232,7 +232,7 @@ public sealed class DeviceJobsTests(IdentityDatabaseFixture fixture) : IClassFix
 
         var response = await JobsAsync(w, w.Phone);
 
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal("device_not_active", (await JsonAsync(response)).GetProperty("code").GetString());
+        // Identity rejects the Session of a revoked Device first; device_not_active is the use case's second line (covered in unit tests).
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 }

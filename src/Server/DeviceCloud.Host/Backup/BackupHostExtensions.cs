@@ -33,6 +33,7 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<UpdateJob>();
         builder.Services.AddScoped<ManageJob>();
         builder.Services.AddScoped<QueryJobs>();
+        builder.Services.AddScoped<GetDeviceJobs>();
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
         builder.Services.AddBackupPersistence(o =>
         {
@@ -51,6 +52,7 @@ public static class BackupHostExtensions
             return app;
         app.MapBackupProtocolEndpoints();
         app.MapBackupJobEndpoints();
+        app.MapBackupDeviceJobEndpoints();
         return app;
     }
 }

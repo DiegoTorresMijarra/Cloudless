@@ -1,0 +1,125 @@
+using System.Security.Claims;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Ingest.Application;
+using DeviceCloud.Ingest.Application.Ports;
+using DeviceCloud.Ingest.Application.Tus;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using tusdotnet;
+using tusdotnet.Models;
+using tusdotnet.Models.Expiration;
+
+namespace DeviceCloud.Upload;
+
+public static class UploadEndpointExtensions
+{
+    public const string BasePath = "/uploads";
+
+    /// <summary>
+    /// The tus endpoint (ingest.md 6). It must be added after authentication and after the protocol version filter. A wrapper middleware
+    /// goes in front of tusdotnet: it authenticates the Device Session, applies the PATCH gate and size limit, and turns refusals into Problem JSON with the wire code.
+    /// </summary>
+    public static IApplicationBuilder UseTusUploads(this IApplicationBuilder app) => app.UseWhen(
+        // Only the verbs of the tus protocol: anything else (a GET) falls through to the reserved prefix 404.
+        http => http.Request.Path.StartsWithSegments(BasePath, StringComparison.OrdinalIgnoreCase) && IsTusVerb(http.Request.Method),
+        branch =>
+        {
+            branch.Use(Wrap);
+            branch.UseTus(http => Task.FromResult(Configure(http)));
+        });
+
+    private static bool IsTusVerb(string method) =>
+        HttpMethods.IsOptions(method) || HttpMethods.IsPost(method) || HttpMethods.IsHead(method) || HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
+
+    private static tusdotnet.Models.DefaultTusConfiguration Configure(HttpContext http)
+    {
+        var settings = http.RequestServices.GetRequiredService<IIngestSettings>().Current;
+        var context = http.Items.TryGetValue(TusRequestContext.ItemsKey, out var c) ? (TusRequestContext)c! : new TusRequestContext(new TusCaller(Guid.Empty, Guid.Empty, null));
+        return new tusdotnet.Models.DefaultTusConfiguration
+        {
+            UrlPath = BasePath,
+            Store = new DeviceCloudTusStore(http.RequestServices.GetRequiredService<ITusUploads>(), context, http),
+            // OPTIONS advertises Tus-Max-Size; on creation the use case refuses an oversized file with file_too_large (after the metadata checks, ingest.md 6.2), not tusdotnet with a plain-text 413.
+            MaxAllowedUploadSizeInBytesLong = HttpMethods.IsPost(http.Request.Method) ? null : settings.MaxFileBytes,
+            Expiration = new SlidingExpiration(settings.UploadInactivityExpiry),
+            // With pipelines tusdotnet 2.13 loses the first 4 KiB of the body of a creation-with-upload before it reaches the store.
+            UsePipelinesIfAvailable = false,
+        };
+    }
+
+    private static async Task Wrap(HttpContext http, RequestDelegate next)
+    {
+        var uploads = http.RequestServices.GetRequiredService<ITusUploads>();
+        var settings = http.RequestServices.GetRequiredService<IIngestSettings>().Current;
+        IDisposable? lease = null;
+        try
+        {
+            if (!HttpMethods.IsOptions(http.Request.Method))
+            {
+                var user = http.User;
+                if (user.Identity is not { IsAuthenticated: true } || !Guid.TryParse(user.FindFirstValue(IdentityClaims.Subject), out var userId))
+                {
+                    http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return;
+                }
+                var address = http.Connection.RemoteIpAddress?.ToString();
+                var kind = user.FindFirstValue(IdentityClaims.Kind);
+                if (kind != IdentityClaims.KindDevice || !Guid.TryParse(user.FindFirstValue(IdentityClaims.Device), out var deviceId))
+                {
+                    var principalId = kind == IdentityClaims.KindToken && Guid.TryParse(user.FindFirstValue(IdentityClaims.Token), out var token) ? token : userId;
+                    await uploads.RecordDeviceSessionDeniedAsync(kind == IdentityClaims.KindToken ? "token" : "user", principalId, userId, $"{http.Request.Method} uploads", address, http.RequestAborted);
+                    await WriteAsync(http, new TusFailure(TusErrorCodes.DeviceSessionRequired, StatusCodes.Status403Forbidden));
+                    return;
+                }
+                http.Items[TusRequestContext.ItemsKey] = new TusRequestContext(new TusCaller(deviceId, userId, address));
+
+                if (HttpMethods.IsPatch(http.Request.Method))
+                {
+                    if (http.Request.ContentLength > settings.MaxPatchBytes)
+                    {
+                        await WriteAsync(http, new TusFailure(TusErrorCodes.PatchTooLarge, StatusCodes.Status413PayloadTooLarge));
+                        return;
+                    }
+                    lease = http.RequestServices.GetRequiredService<IUploadConcurrencyGate>().TryEnter(deviceId, settings.MaxConcurrentPatchesPerDevice);
+                    if (lease is null)
+                    {
+                        await WriteAsync(http, new TusFailure(TusErrorCodes.TooManyUploads, StatusCodes.Status429TooManyRequests, RetryAfterSeconds: 1));
+                        return;
+                    }
+                }
+            }
+            await next(http);
+            // Issue 0116 hooks here: http.Items[TusRequestContext.ItemsKey] tells whether the upload completed (CompletedUploadId)
+            // and the status can still be rewritten (460) because tusdotnet has not started the response when the store returns.
+        }
+        catch (TusRequestException e)
+        {
+            await WriteAsync(http, e.Failure);
+        }
+        catch (IngestBusyException)
+        {
+            await WriteAsync(http, new TusFailure(TusErrorCodes.StorageBusy, StatusCodes.Status503ServiceUnavailable, RetryAfterSeconds: 1));
+        }
+        finally
+        {
+            lease?.Dispose();
+        }
+    }
+
+    private static async Task WriteAsync(HttpContext http, TusFailure failure)
+    {
+        if (http.Response.HasStarted) return;
+        http.Response.Clear();
+        http.Response.StatusCode = failure.Status;
+        // Every response of the tus protocol carries its version (the client reads it on errors too).
+        http.Response.Headers["Tus-Resumable"] = "1.0.0";
+        if (failure.RetryAfterSeconds is { } retry) http.Response.Headers.RetryAfter = retry.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (failure.Code is null) return; // the plain tus 409 of an offset mismatch has no body
+        http.Response.Headers["Upload-Error"] = failure.Code;
+        if (failure.ResourceId is { } id) http.Response.Headers.Location = $"{BasePath}/{id}";
+        var extensions = new Dictionary<string, object?> { ["code"] = failure.Code };
+        if (failure.Field is not null) extensions["field"] = failure.Field;
+        await Results.Problem(statusCode: failure.Status, title: failure.Code, extensions: extensions).ExecuteAsync(http);
+    }
+}

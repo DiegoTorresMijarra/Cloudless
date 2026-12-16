@@ -28,6 +28,8 @@ public static class IngestModule
     {
         services.AddScoped<IIngestUploads, IngestUploadsService>();
         services.AddScoped<IIngestQueries, IngestQueriesService>();
+        services.AddScoped<DeviceCloud.Ingest.Application.Tus.ITusUploads, DeviceCloud.Ingest.Application.Tus.TusUploadsService>();
+        services.AddSingleton<DeviceCloud.Ingest.Application.Tus.IUploadConcurrencyGate, DeviceCloud.Ingest.Application.Tus.UploadConcurrencyGate>();
         services.AddSingleton<IUploadStagingStore>(sp =>
             new Staging.LocalDiskUploadStagingStore(sp.GetRequiredService<IIngestSettings>().Current.StagingRootPath));
         return services;

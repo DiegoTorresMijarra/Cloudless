@@ -10,6 +10,7 @@ using DeviceCloud.Host.Pwa;
 using DeviceCloud.Host.Backup;
 using DeviceCloud.Host.Ingest;
 using DeviceCloud.Host.Storage;
+using DeviceCloud.Upload;
 
 // Command-line mode (issue 0040): `dotnet DeviceCloud.Host.dll identity recover --user <nombre>` runs one command and exits;
 // the server below never starts.
@@ -46,6 +47,7 @@ app.UseStorageBusyMapping();
 app.UseDeviceCloudPwa();
 app.MapIdentityApi();
 app.UseBackupProtocolVersion(); // after authentication (installed by MapIdentityApi): it looks at the Session kind
+app.UseTusUploads(); // after the version filter: the Device Session is checked and /uploads is served by tusdotnet
 app.MapStorageApi();
 app.MapBackupApi();
 app.MapAuthorizationApi();

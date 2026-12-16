@@ -105,6 +105,16 @@ internal sealed class UploadRepository(IngestDbContext db, IIngestLockHook hook)
         return moved;
     }
 
+    public const string AdmissionKey = "ingest:staging-admission";
+
+    public async Task LockStagingAdmissionAsync(CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(LockStagingAdmissionAsync));
+        var key = AdmissionKey;
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+        await hook.AfterLockAsync(IngestLockPoints.Admission, key, ct);
+    }
+
     public async Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct)
     {
         var open = new[] { "Receiving", "Received", "PendingRetry", "Finalizing" };

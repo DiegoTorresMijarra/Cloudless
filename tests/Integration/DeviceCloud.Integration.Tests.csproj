@@ -13,6 +13,10 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Contracts/Support/TusTestClient.cs" Link="Ingest/Tus/TusTestClient.cs" />
+    <Compile Include="../Contracts/Tus/TusServerContract.cs" Link="Ingest/Tus/TusServerContract.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj" />
   </ItemGroup>
 </Project>

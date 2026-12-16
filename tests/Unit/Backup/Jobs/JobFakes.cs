@@ -207,6 +207,22 @@ internal sealed class JobWorld
 
     public OpenRun Open() => new(Support(), Jobs, Runs, new InlineUnitOfWork(), Lock, Terminator());
     public GetRun Get() => new(Support(), Runs);
+    public HashSet<string> CommittedIds { get; } = [];
+    public List<IReadOnlyCollection<string>> IngestReads { get; } = [];
+    public Func<IReadOnlyCollection<string>, IReadOnlyList<UploadStatus>> IngestStatuses { get; set; } = _ => [];
+
+    public CompleteRun Complete(MemoryPlan plan)
+    {
+        var (queries, q) = Fake<IIngestQueries>.Create();
+        q.Members[nameof(IIngestQueries.GetManyAsync)] = a =>
+        {
+            var ids = (IReadOnlyCollection<string>)a[0]!;
+            IngestReads.Add(ids);
+            return IngestStatuses(ids);
+        };
+        return new CompleteRun(Support(), Runs, Jobs, plan, queries, new InlineUnitOfWork(), Terminator());
+    }
+
     public CancelRun Cancel() => new(Support(), Runs, Terminator());
     public ManageJob Manage() => new(Support(), Jobs, new InlineUnitOfWork(), Runs, Terminator());
     public CurrentPrincipal DevicePrincipal => new(PrincipalType.Device, DeviceId, Owner, GlobalRole.User, null, null, SessionKind.Device);

@@ -26,6 +26,7 @@ public static class JobErrorCodes
     public const string PlanTooLarge = "plan_too_large";
     public const string InvalidBatch = "invalid_batch";
     public const string PlanIncomplete = "plan_incomplete";
+    public const string PlanNotFinished = "plan_not_finished";
     public const string QuotaExceeded = "quota_exceeded";
     public const string SpaceDeleting = "space_deleting";
     public const string EntryNotReplannable = "entry_not_replannable";

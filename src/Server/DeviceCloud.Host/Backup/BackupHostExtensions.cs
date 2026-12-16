@@ -41,6 +41,7 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<CancelRun>();
         builder.Services.AddScoped<SubmitManifestBatch>();
         builder.Services.AddScoped<ReplanEntry>();
+        builder.Services.AddScoped<CompleteRun>();
         builder.Services.AddScoped<UploadResultHandlers>();
         builder.Services.AddScoped<DeviceCloud.Ingest.Contracts.IIngestEventHandler<DeviceCloud.Ingest.Contracts.UploadCommitted>>(p => p.GetRequiredService<UploadResultHandlers>());
         builder.Services.AddScoped<DeviceCloud.Ingest.Contracts.IIngestEventHandler<DeviceCloud.Ingest.Contracts.UploadFailed>>(p => p.GetRequiredService<UploadResultHandlers>());

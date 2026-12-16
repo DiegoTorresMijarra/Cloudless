@@ -15,7 +15,7 @@ public sealed class TusEndpointTests(IdentityDatabaseFixture fixture) : IClassFi
     private static Uri Absolute(TusTestClient client, HttpResponseMessage response) => new(client.Http.BaseAddress!, response.Headers.Location!);
 
     [Fact]
-    public async Task A_100_MiB_upload_resumes_after_the_connection_is_cut_and_ends_Received()
+    public async Task A_100_MiB_upload_resumes_after_the_connection_is_cut_and_ends_Committed()
     {
         await using var w = await TusWorld.StartAsync(fixture);
         var client = w.Client(w.MovilToken);
@@ -38,9 +38,9 @@ public sealed class TusEndpointTests(IdentityDatabaseFixture fixture) : IClassFi
         var final = await client.UploadAsync(location, size, 64 * MiB, upload.Data.OpenAt);
 
         Assert.Equal(size, final);
-        Assert.Equal("Received", await w.StateAsync(upload.UploadId));
+        Assert.Equal("Committed", await w.StateAsync(upload.UploadId));
         Assert.Equal(size, await w.OffsetOfAsync(upload.UploadId));
-        Assert.Equal(size, Directory.GetFiles(w.StagingRoot, "*", SearchOption.AllDirectories).Select(f => new FileInfo(f).Length).Single());
+        Assert.Empty(Directory.GetFiles(w.StagingRoot, "*", SearchOption.AllDirectories));
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class TusEndpointTests(IdentityDatabaseFixture fixture) : IClassFi
     }
 
     [Fact]
-    public async Task A_zero_byte_file_and_a_creation_with_upload_that_completes_the_file_end_Received()
+    public async Task A_zero_byte_file_and_a_creation_with_upload_that_completes_the_file_end_Committed()
     {
         await using var w = await TusWorld.StartAsync(fixture);
         var client = w.Client(w.MovilToken);
@@ -317,9 +317,9 @@ public sealed class TusEndpointTests(IdentityDatabaseFixture fixture) : IClassFi
         using var complete = await client.CreateAsync("/uploads", 5000, TusWorld.Metadata(small), small.Data.OpenAt(0), 5000);
 
         Assert.Equal(HttpStatusCode.Created, zero.StatusCode);
-        Assert.Equal("Received", await w.StateAsync(empty.UploadId));
+        Assert.Equal("Committed", await w.StateAsync(empty.UploadId));
         Assert.Equal(HttpStatusCode.Created, complete.StatusCode);
-        Assert.Equal("Received", await w.StateAsync(small.UploadId));
+        Assert.Equal("Committed", await w.StateAsync(small.UploadId));
         Assert.Equal(5000, await w.OffsetOfAsync(small.UploadId));
     }
 

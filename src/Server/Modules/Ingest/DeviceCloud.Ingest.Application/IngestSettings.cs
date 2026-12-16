@@ -27,6 +27,10 @@ public sealed record IngestSettingsSnapshot
     public long MaxStagedBytesPerDevice { get; init; } = 20 * GiB;
     public TimeSpan FinalizeLease { get; init; } = TimeSpan.FromMinutes(5);
     public int StoreRetryAttempts { get; init; } = 3;
+    /// <summary>First wait between the retries of <c>StoreBlobAsync</c>; it grows by 4 each time (1, 4 and 16 s).</summary>
+    public TimeSpan StoreRetryBaseDelay { get; init; } = TimeSpan.FromSeconds(1);
+    /// <summary>How long a quota reservation lasts after Ingest extends it: Backup's <c>RunInactivityTimeout + ReservationExpiryMargin</c> (6 h + 1 h). The Host composes it from the Backup settings; it is not an Ingest setting of its own.</summary>
+    public TimeSpan ReservationHorizon { get; init; } = TimeSpan.FromHours(7);
     public TimeSpan ReservationExtendInterval { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan StagingOrphanAge { get; init; } = TimeSpan.FromHours(1);
     public TimeSpan UploadGrantMaxAge { get; init; } = TimeSpan.FromDays(7);
@@ -51,6 +55,8 @@ public static class IngestSettingsValidator
         Range(errors, "MaxStagedBytesPerDevice", s.MaxStagedBytesPerDevice, GiB, TiB);
         Range(errors, "FinalizeLease", s.FinalizeLease, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(60));
         Range(errors, "StoreRetryAttempts", s.StoreRetryAttempts, 0, 10);
+        Range(errors, "StoreRetryBaseDelay", s.StoreRetryBaseDelay, TimeSpan.FromMilliseconds(1), TimeSpan.FromMinutes(1));
+        Range(errors, "ReservationHorizon", s.ReservationHorizon, TimeSpan.FromHours(1), TimeSpan.FromHours(48));
         Range(errors, "ReservationExtendInterval", s.ReservationExtendInterval, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(120));
         Range(errors, "StagingOrphanAge", s.StagingOrphanAge, TimeSpan.FromMinutes(5), TimeSpan.FromDays(7));
         Range(errors, "UploadGrantMaxAge", s.UploadGrantMaxAge, TimeSpan.FromDays(1), TimeSpan.FromDays(30));

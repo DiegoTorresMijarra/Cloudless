@@ -266,6 +266,8 @@ Decisión del usuario: el servidor recalcula el SHA-256; si no coincide, descart
 
 La finalización se ejecuta con un `CancellationToken` del servidor, no con el de la petición: si el agente se desconecta durante el hash o el `PUT`, el trabajo termina igual y el resultado queda consultable **(decisión local)**.
 
+**Notas de implementación (0116).** `UploadFinalizer` (Application) se invoca desde el *middleware* `Wrap` tras `next()` cuando el almacén tus marcó la subida como completa; el token es `ApplicationStopping` y se ejecuta en un ámbito de DI propio (así ve una revocación reciente del Dispositivo). La renovación del *lease* corre en un `PeriodicTimer` de `FinalizeLease/5` y prorroga la reserva con la regla única de backup.md §6.12 (`ahora + RunInactivityTimeout + ReservationExpiryMargin`, solo si queda menos de la mitad y una vez por `ReservationExtendInterval` y Ejecución; Ingest recuerda en memoria el vencimiento que fijó y una reserva aún no prorrogada cuenta como pendiente). El Host compone ese horizonte desde los ajustes de Backup; `Released`/`NotFound` al prorrogar se ignoran (el alta aplica entonces la regla normal de cuota). Los reintentos del Blob esperan `StoreRetryBaseDelay × 4^k` (1, 4, 16 s). `PendingRetry` responde `503` con `Retry-After: 30`. Si ya hay un *lease* vigente responde `202 upload_finalizing`; si la subida no está en un estado finalizable, `409 upload_not_received`. `size_mismatch` se expone como `400 upload_length_mismatch`; `quota_exceeded` 507; `name_conflict` y `node_in_trash` 409; `denied` 403 `node_action_denied`; cualquier otro código 422. `ingest.upload.failed` lleva `Details.failure` (la clave `code` la rechaza el saneador de Audit). `storage.access.denied` lo audita Storage, no Ingest.
+
 ### 6.5 Intercalados de concurrencia
 
 | # | Intercalado | Qué pasa |
@@ -321,7 +323,7 @@ Constantes en `Ingest.Contracts` (`IngestAuditActions`). Nunca contenido ni ruta
 |---|---|---|
 | `ingest.upload.hash_mismatch` | Hash recalculado distinto (agregado con E3 0089: ventana corta y contador) | Dispositivo |
 | `ingest.upload.metadata_mismatch` | Metadatos tus que no coinciden con la concesión (agregado) | Dispositivo |
-| `ingest.upload.failed` | Fallo no transitorio al confirmar (`Details.code`) | Dispositivo |
+| `ingest.upload.failed` | Fallo no transitorio al confirmar (`Details.failure`) | Dispositivo |
 | `ingest.access.denied` | `uploadId` o recurso tus de otro Dispositivo, o principal que no es una Sesión `Device` (agregado) | Cualquiera |
 
 La Versión creada se audita en Storage (`storage.version.created`, una por Versión, Q43).

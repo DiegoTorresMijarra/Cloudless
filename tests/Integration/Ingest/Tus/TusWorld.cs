@@ -8,6 +8,8 @@ using DeviceCloud.Ingest.Application.Tus;
 using DeviceCloud.Ingest.Contracts;
 using DeviceCloud.Ingest.Infrastructure;
 using DeviceCloud.Ingest.Infrastructure.Staging;
+using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Integration.Tests.Identity;
 using DeviceCloud.Tests.Tus;
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +37,35 @@ internal sealed class TusWorld : IAsyncDisposable
     public required ScriptedIngestLockHook Hook { get; init; }
     public required ObservedGate Gate { get; init; }
     public required FreeBox Free { get; init; }
+    public required Guid MovilRoot { get; init; }
+    public required Guid PcRoot { get; init; }
+    public required Guid PersonalSpace { get; init; }
+    public required Guid PersonalRoot { get; init; }
+
+    /// <summary>The real Storage with the pause hooks of the finalization (issue 0116).</summary>
+    public required StorageHooks Storage { get; init; }
+    public required EventLog Events { get; init; }
+
+    private const string LinkGrant = "urn:devicecloud:params:oauth:grant-type:device_link_code";
+
+    private static async Task<(Guid Id, string Token, Guid Root)> LinkAsync(OidcTestHost host, string name)
+    {
+        var codeResponse = await SendAsync(host, HttpMethod.Post, "/api/devices/link-codes", null, await LoginAsync(host, "lucia"));
+        Assert.Equal(HttpStatusCode.Created, codeResponse.StatusCode);
+        var code = (await JsonAsync(codeResponse)).GetProperty("code").GetString()!;
+        var response = await host.SecureClient().PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = LinkGrant, ["client_id"] = "devicecloud-agent", ["scope"] = "offline_access dc.api",
+            ["link_code"] = code, ["device_name"] = name, ["platform"] = "linux",
+        }));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await JsonAsync(response);
+        var id = body.GetProperty("device_id").GetGuid();
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var roots = await scope.ServiceProvider.GetRequiredService<DeviceCloud.Storage.Application.Ports.INodeRepository>()
+            .ListDeviceRootIdsAsync(new DeviceCloud.Storage.Domain.DeviceId(id), default);
+        return (id, body.GetProperty("access_token").GetString()!, roots.Single().Value);
+    }
 
     public static async Task<TusWorld> StartAsync(Identity.IdentityDatabaseFixture fixture, Dictionary<string, string>? extra = null, long? freeBytes = null)
     {
@@ -51,25 +82,45 @@ internal sealed class TusWorld : IAsyncDisposable
         var settings = new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000", ["Ingest:Staging:RootPath"] = root };
         foreach (var (k, v) in extra ?? []) settings[k] = v;
         var box = new FreeBox { Bytes = freeBytes };
+        var storageHooks = new StorageHooks();
+        var events = new EventLog();
         var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, settings: settings, configureServices: s =>
         {
             s.RemoveAll<IIngestLockHook>();
             s.AddSingleton<IIngestLockHook>(hook);
+            var original = s.Last(d => d.ServiceType == typeof(IStorageIngestion));
+            s.Replace(ServiceDescriptor.Describe(typeof(IStorageIngestion), sp =>
+            {
+                var proxy = System.Reflection.DispatchProxy.Create<IStorageIngestion, StorageSpy>();
+                var spy = (StorageSpy)(object)proxy;
+                spy.Inner = (IStorageIngestion)(original.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, original.ImplementationType!));
+                spy.State = storageHooks;
+                return proxy;
+            }, original.Lifetime));
+            s.AddSingleton<IIngestEventHandler<UploadCommitted>>(events);
+            s.AddSingleton<IIngestEventHandler<UploadFailed>>(events);
             s.RemoveAll<IUploadConcurrencyGate>();
             s.AddSingleton<IUploadConcurrencyGate>(gate);
             s.RemoveAll<IUploadStagingStore>();
             s.AddSingleton<IUploadStagingStore>(_ => new FreeSpaceStaging(new LocalDiskUploadStagingStore(root), () => box.Bytes));
         });
         var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;
-        var movil = Guid.NewGuid();
-        var pc = Guid.NewGuid();
-        return new TusWorld
+        Guid personalSpace;
+        Guid personalRoot;
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
         {
-            Database = database, StagingRoot = root, Hook = hook, Gate = gate, Host = host, Lucia = lucia, Movil = movil, Pc = pc,
-            MovilToken = await host.MintAsync("device", userId: lucia, deviceId: movil),
-            PcToken = await host.MintAsync("device", userId: lucia, deviceId: pc),
+            var space = await scope.ServiceProvider.GetRequiredService<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>().EnsureAsync(lucia, default);
+            personalSpace = space!.Id.Value;
+            personalRoot = space.RootNodeId.Value;
+        }
+        var movil = await LinkAsync(host, "Movil");
+        var pc = await LinkAsync(host, "PC");
+                return new TusWorld
+        {
+            Database = database, StagingRoot = root, Hook = hook, Gate = gate, Host = host, Lucia = lucia, Movil = movil.Id, Pc = pc.Id,
+            MovilToken = movil.Token, PcToken = pc.Token, MovilRoot = movil.Root, PcRoot = pc.Root, PersonalSpace = personalSpace, PersonalRoot = personalRoot,
             LuciaPwa = await host.MintAsync("pwa", userId: lucia),
-            Free = box,
+            Free = box, Storage = storageHooks, Events = events,
         };
     }
 
@@ -83,13 +134,28 @@ internal sealed class TusWorld : IAsyncDisposable
 
     public sealed record Registered(string UploadId, UploadGrant Grant, TusGeneratedData Data);
 
-    /// <summary>Registers an upload of <paramref name="size"/> bytes for <paramref name="device"/> (Ready, or Waiting with <c>ready: false</c>).</summary>
-    public async Task<Registered> RegisterAsync(Guid device, long size, bool ready = true, string? name = null)
+    /// <summary>
+    /// Registers an upload of <paramref name="size"/> bytes for <paramref name="device"/> (Ready, or Waiting with <c>ready: false</c>) under the
+    /// Device's own root with a real quota reservation (unless <paramref name="reserve"/> is false).
+    /// </summary>
+    public async Task<Registered> RegisterAsync(Guid device, long size, bool ready = true, string? name = null, Guid? baseNode = null,
+        string directory = "DCIM", string? sha256 = null, bool reserve = true, string? fileName = null)
     {
         var data = new TusGeneratedData(size);
         var key = name ?? Guid.NewGuid().ToString("N")[..8];
-        var grant = new UploadGrant(key, Guid.NewGuid(), device, Lucia, Guid.NewGuid(), "DCIM", $"{key}.jpg", $"/DCIM/{key}.JPG",
-            size == 0 ? new string('e', 64) : data.Sha256Hex(), size, new DateTimeOffset(2026, 11, 30, 12, 0, 0, 123, TimeSpan.Zero), ready ? Guid.NewGuid() : null, 0);
+        var file = fileName ?? $"{key}.jpg";
+        var correlation = Guid.NewGuid();
+        var hash = sha256 ?? (size == 0 ? "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" : data.Sha256Hex());
+        Guid? reservation = null;
+        if (ready && reserve && size > 0)
+        {
+            await using var reserveScope = Host.Factory.Services.CreateAsyncScope();
+            var reserved = await reserveScope.ServiceProvider.GetRequiredService<IStorageIngestion>().ReserveQuotaAsync(
+                new QuotaReservationRequest("BackupRun", correlation, PersonalSpace, Lucia, size, DateTimeOffset.UtcNow.AddHours(7)), default);
+            reservation = Assert.IsType<QuotaReservationResult.Reserved>(reserved).ReservationId;
+        }
+        var grant = new UploadGrant(key, correlation, device, Lucia, baseNode ?? (device == Pc ? PcRoot : MovilRoot), directory, file, $"/{directory}/{file}",
+            hash, size, new DateTimeOffset(2026, 11, 30, 12, 0, 0, 123, TimeSpan.Zero), reservation, reservation is null ? 0 : size);
         await using var scope = Host.Factory.Services.CreateAsyncScope();
         var registered = await scope.ServiceProvider.GetRequiredService<IIngestUploads>().RegisterAsync([grant], ready, default);
         return new Registered(registered.Single().UploadId, grant, data);
@@ -118,6 +184,9 @@ internal sealed class TusWorld : IAsyncDisposable
 
     public async Task<long> OffsetOfAsync(string uploadId) =>
         Convert.ToInt64(await ScalarAsync($"SELECT \"Offset\" FROM ingest.uploads WHERE \"Id\" = '{uploadId}'"));
+
+    public async Task<long> RemainingOfAsync(Guid? reservation) =>
+        Convert.ToInt64(await ScalarAsync($"SELECT \"RemainingBytes\" FROM storage.quota_reservations WHERE \"Id\" = '{reservation}'"));
 
     public async Task<object?> ScalarAsync(string sql)
     {
@@ -156,6 +225,52 @@ internal sealed class TusWorld : IAsyncDisposable
         NpgsqlConnection.ClearAllPools();
         if (Directory.Exists(StagingRoot)) Directory.Delete(StagingRoot, true);
     }
+}
+
+/// <summary>Lets a test pause or replace <c>StoreBlobAsync</c> and <c>CommitVersionAsync</c> (the finalization of issue 0116) without touching the rest of the port.</summary>
+internal sealed class StorageHooks
+{
+    public Func<string, Func<Task<BlobStoreResult>>, Task<BlobStoreResult>>? Store { get; set; }
+    public Func<CommitVersionRequest, Func<Task<CommitVersionResult>>, Task<CommitVersionResult>>? Commit { get; set; }
+    public int Stores;
+    public int Commits;
+}
+
+internal class StorageSpy : System.Reflection.DispatchProxy
+{
+    public IStorageIngestion Inner { get; set; } = null!;
+    public StorageHooks State { get; set; } = null!;
+
+    protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+    {
+        if (method!.Name == nameof(IStorageIngestion.StoreBlobAsync)) return StoreAsync((string)args![0]!, (Stream)args[1]!, (long)args[2]!, (CancellationToken)args[3]!);
+        if (method.Name == nameof(IStorageIngestion.CommitVersionAsync)) return CommitAsync((CurrentPrincipal)args![0]!, (CommitVersionRequest)args[1]!, (CancellationToken)args[2]!);
+        try { return method.Invoke(Inner, args); }
+        catch (System.Reflection.TargetInvocationException e) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException!).Throw(); throw; }
+    }
+
+    private Task<BlobStoreResult> StoreAsync(string sha, Stream content, long size, CancellationToken ct)
+    {
+        Interlocked.Increment(ref State.Stores);
+        Task<BlobStoreResult> Real() => Inner.StoreBlobAsync(sha, content, size, ct);
+        return State.Store is { } hook ? hook(sha, Real) : Real();
+    }
+
+    private Task<CommitVersionResult> CommitAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct)
+    {
+        Interlocked.Increment(ref State.Commits);
+        Task<CommitVersionResult> Real() => Inner.CommitVersionAsync(principal, request, ct);
+        return State.Commit is { } hook ? hook(request, Real) : Real();
+    }
+}
+
+/// <summary>The Ingest events published in process.</summary>
+internal sealed class EventLog : IIngestEventHandler<UploadCommitted>, IIngestEventHandler<UploadFailed>
+{
+    private readonly List<IIngestEvent> published = [];
+    public IReadOnlyList<IIngestEvent> Published { get { lock (published) return [.. published]; } }
+    public Task HandleAsync(UploadCommitted @event, CancellationToken ct) { lock (published) published.Add(@event); return Task.CompletedTask; }
+    public Task HandleAsync(UploadFailed @event, CancellationToken ct) { lock (published) published.Add(@event); return Task.CompletedTask; }
 }
 
 internal sealed class FreeBox { public long? Bytes { get; set; } }

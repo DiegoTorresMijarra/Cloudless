@@ -71,6 +71,14 @@ public interface IRunPlanRepository
     /// <summary>The accepted deletions still <c>Planned</c> without error after <paramref name="afterSeq"/>, by <c>Seq</c> (issue 0120).</summary>
     Task<IReadOnlyList<BackupRunEntry>> ListDeletionsAsync(BackupRunId run, long afterSeq, int batch, CancellationToken ct);
     Task<int> CountPendingDeletionsAsync(BackupRunId run, CancellationToken ct);
+    /// <summary>The distinct sources of the accepted deletions still <c>Planned</c> (issue 0121).</summary>
+    Task<IReadOnlyList<string>> ListDeletionSourcesAsync(BackupRunId run, CancellationToken ct);
+    /// <summary>
+    /// The Nodes, among <paramref name="nodes"/>, whose deletion entry in <paramref name="origin"/> has its key as a present File
+    /// (Unchanged, Linked or Uploaded) in a Run of the same Job started after <paramref name="after"/>: a Device that still has the file
+    /// after the retained deletion (issue 0121).
+    /// </summary>
+    Task<IReadOnlySet<NodeId>> FindSeenByLaterRunsAsync(BackupJobId job, DateTimeOffset after, BackupRunId origin, IReadOnlyCollection<NodeId> nodes, CancellationToken ct);
     Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct);
     Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct);
     Task UpdateEntriesAsync(IReadOnlyList<BackupRunEntry> entries, CancellationToken ct);
@@ -94,6 +102,10 @@ public interface IPendingDeletionRepository
     Task AddAsync(PendingDeletion value, IReadOnlyList<PendingDeletionItem> items, CancellationToken ct);
     Task UpdateAsync(PendingDeletion value, CancellationToken ct);
     Task<IReadOnlyList<PendingDeletionItem>> ListItemsAsync(PendingDeletionId id, int offset, int limit, CancellationToken ct);
+    Task<IReadOnlyList<PendingDeletion>> ListByJobAsync(BackupJobId job, CancellationToken ct);
+    Task<int> CountItemsAsync(PendingDeletionId id, CancellationToken ct);
+    /// <summary>Saves the <c>Outcome</c> of the items.</summary>
+    Task UpdateItemsAsync(IReadOnlyList<PendingDeletionItem> items, CancellationToken ct);
     IAsyncEnumerable<PendingDeletion> ListExpiredAsync(DateTimeOffset now, CancellationToken ct);
 }
 

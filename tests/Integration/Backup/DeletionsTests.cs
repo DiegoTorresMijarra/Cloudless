@@ -23,7 +23,7 @@ namespace DeviceCloud.Integration.Tests.Backup;
 public sealed class DeletionsTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     /// <summary>Lets a test run an action right after Storage answered the lookup of the current Files (the interleaving of case C8, forced without delays).</summary>
-    public sealed class Hooks { public Func<Task>? AfterLookup { get; set; } }
+    public sealed class Hooks { public Func<Task>? AfterLookup { get; set; } /* Lookups to let pass first: the massive-deletion decision (0121) looks the Files up once before the apply pass. */ public int SkipLookups { get; set; } }
 
     public class StorageSpy : DispatchProxy
     {
@@ -44,6 +44,7 @@ public sealed class DeletionsTests(IdentityDatabaseFixture fixture) : IClassFixt
         private async Task<IReadOnlyList<PathLookup>> AfterAsync(Task<IReadOnlyList<PathLookup>> real)
         {
             var found = await real;
+            if (State.SkipLookups > 0) { State.SkipLookups--; return found; }
             if (State.AfterLookup is { } hook) { State.AfterLookup = null; await hook(); }
             return found;
         }
@@ -295,6 +296,7 @@ public sealed class DeletionsTests(IdentityDatabaseFixture fixture) : IClassFixt
         // The user moves the File right after Storage answered the lookup and before the Device trashes it.
         // It lands directly under the Device root: still deletable by the Device, but outside the source folder.
         var deviceRoot = (Guid)(await RawAsync(w, $"SELECT \"DeviceRootNodeId\" FROM backup.backup_runs WHERE \"Id\" = '{w.Run}'"))!;
+        w.SpyHooks.SkipLookups = 1;
         w.SpyHooks.AfterLookup = async () =>
         {
             var moved = await SendAsync(w.Host, HttpMethod.Patch, $"/api/nodes/{file}", new { parentId = deviceRoot }, w.LuciaPwa);

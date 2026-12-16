@@ -91,6 +91,7 @@ public sealed class ClosePlanTests
                 World.Released.Add(((string)a[0]!, (Guid)a[1]!, (string)a[2]!));
                 return 0L;
             };
+            g.Members[nameof(IStorageIngestion.CountActiveFilesUnderAsync)] = _ => 0L;
             g.Members[nameof(IStorageIngestion.EnsureFolderPathAsync)] = a =>
             {
                 Ensured.Add((string)a[2]!);
@@ -131,7 +132,7 @@ public sealed class ClosePlanTests
                 OnActivate?.Invoke();
                 return Plan.Entries.Count(e => e.Classification == EntryClassification.Upload && e.UploadId is not null);
             };
-            return new ClosePlan(World.Support(), World.Runs, Plan, new InlineUnitOfWork(), ingestion, World.Terminator(), uploads, World.Jobs);
+            return new ClosePlan(World.Support(), World.Runs, Plan, new InlineUnitOfWork(), ingestion, World.Terminator(), uploads, World.Jobs, Fake<IPendingDeletionRepository>.Create().Item1, World.Events);
         }
 
         public Task<ClosePlanOutcome> CloseAsync(int batches = 1, int entries = 0, int deletions = 0, CurrentPrincipal? principal = null) =>
@@ -686,7 +687,7 @@ public sealed class ClosePlanTests
         var outcome = await r.CloseAsync(deletions: 1);
 
         Assert.Equal("uploading", outcome.Value!.Phase);
-        Assert.Equal([("a.jpg", r.SourceNode)], r.Looked);
+        Assert.Equal([("a.jpg", r.SourceNode)], r.Looked.Distinct());
         var trashed = Assert.Single(r.Trashed);
         Assert.Equal((file, r.SourceNode, r.World.DevicePrincipal), trashed);
         Assert.Equal((EntryState.Deleted, null), (Deletion(r, "a.jpg").State, Deletion(r, "a.jpg").ErrorCode));

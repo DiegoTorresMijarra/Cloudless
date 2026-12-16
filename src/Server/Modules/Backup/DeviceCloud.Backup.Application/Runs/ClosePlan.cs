@@ -1,5 +1,7 @@
 using DeviceCloud.Backup.Application.Jobs;
+using System.Text.Json;
 using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Contracts;
 using DeviceCloud.Backup.Domain;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Ingest.Contracts;
@@ -32,7 +34,8 @@ public sealed record ClosePlanOutcome(ClosePlanView? Value, string? Code, PlanCo
 /// committed in Backup, then Storage reserves (idempotent by holder), then Linking is committed. A repeat resumes from wherever the previous one stopped.
 /// </summary>
 public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRunPlanRepository plan, IBackupUnitOfWork unitOfWork,
-    IStorageIngestion ingestion, RunTerminator terminator, IIngestUploads uploads, IBackupJobRepository jobs)
+    IStorageIngestion ingestion, RunTerminator terminator, IIngestUploads uploads, IBackupJobRepository jobs,
+    IPendingDeletionRepository pendingDeletions, IBackupEventPublisher events)
 {
     private const string HolderKind = "BackupRun";
 
@@ -78,8 +81,11 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
             }
         }
 
+        // Issue 0121: the active Files of each source with deletions, counted before the links add to them (Q75). Recounted if this step repeats.
+        var activeJson = await CountActiveFilesAsync(principal, run, totals.Deletions, ct);
+
         // Step 3 (Backup transaction): Closing to Linking, recording the reservation.
-        var linked = await unitOfWork.ExecuteAsync(innerCt => LinkAsync(new BackupRunId(runId), reservation, totals.ReservedBytes, innerCt), ct);
+        var linked = await unitOfWork.ExecuteAsync(innerCt => LinkAsync(new BackupRunId(runId), reservation, totals.ReservedBytes, activeJson, innerCt), ct);
         if (linked.Outcome is { } stopped)
         {
             // The Run ended while Storage was reserving: nothing will consume the reservation.
@@ -110,17 +116,30 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
         return new Step(run, null);
     }
 
-    private async Task<Step> LinkAsync(BackupRunId id, Guid? reservation, long bytes, CancellationToken ct)
+    private async Task<Step> LinkAsync(BackupRunId id, Guid? reservation, long bytes, string? activeJson, CancellationToken ct)
     {
         var run = await runs.LockAsync(id, ct);
         if (run is null) return new Step(null, ClosePlanOutcome.Fail(JobErrorCodes.RunNotFound));
         if (run.IsTerminal) return new Step(null, ClosePlanOutcome.Fail(JobErrorCodes.RunNotActive));
         if (run.PlanPhase == PlanPhase.Closing)
         {
+            run.SetSourceActiveFilesAtClose(activeJson);
             run.BeginLinking(reservation, bytes, support.Now);
             await runs.UpdateAsync(run, ct);
         }
         return new Step(run, null);
+    }
+
+    private async Task<string?> CountActiveFilesAsync(CurrentPrincipal principal, BackupRun run, int deletions, CancellationToken ct)
+    {
+        if (deletions == 0 || run.DeleteModeSnapshot != DeleteMode.Propagate) return null;
+        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var source in await plan.ListDeletionSourcesAsync(run.Id, ct))
+        {
+            var folder = await ingestion.EnsureFolderPathAsync(principal, run.DeviceRootNodeId.Value, source, ct);
+            if (folder is FolderResult.Ok ok) counts[source] = await ingestion.CountActiveFilesUnderAsync(ok.FolderNodeId, ct);
+        }
+        return JsonSerializer.Serialize(counts);
     }
 
     private async Task<ClosePlanView> ViewAsync(BackupRun run, CancellationToken ct)
@@ -219,7 +238,7 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
             }
 
             // Issue 0120: with every link resolved (or the budget spent) the accepted deletions go to the trash, as the Device.
-            if (support.Now < deadline && !await TrashDeletionsAsync(principal, current, folders, deadline, ct))
+            if (support.Now < deadline && !await TrashDeletionsAsync(principal, current, folders, deadline, sourceAddress, ct))
             {
                 finished = true;
                 return ClosePlanOutcome.Fail(JobErrorCodes.RunNotActive);
@@ -334,12 +353,22 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
     private const string CodeIgnoredKeepMode = "ignored_keep_mode";
 
     /// <summary>Returns false when the Run ended meanwhile. Busy entries stay Planned for the next pass.</summary>
-    private async Task<bool> TrashDeletionsAsync(CurrentPrincipal principal, BackupRun run, Dictionary<string, FolderResult> folders, DateTimeOffset deadline, CancellationToken ct)
+    private async Task<bool> TrashDeletionsAsync(CurrentPrincipal principal, BackupRun run, Dictionary<string, FolderResult> folders, DateTimeOffset deadline,
+        string? sourceAddress, CancellationToken ct)
     {
         var id = run.Id;
         var settings = support.Settings;
         long after = 0;
         bool? propagate = null;
+        if (run.MassDeletionDecision is null or MassDeletionDecision.None
+            && run.DeleteModeSnapshot == DeleteMode.Propagate && await plan.CountPendingDeletionsAsync(id, ct) > 0
+            && await jobs.GetAsync(run.JobId, ct) is { DeleteMode: DeleteMode.Propagate })
+        {
+            // Issue 0121 (Q75): decide once, before any file goes to the trash. A massive Run retains every deletion until the user confirms.
+            var decided = await DecideAsync(principal, run, folders, sourceAddress, ct);
+            if (decided == Decision.Undecided) return true; // Busy: the deletions stay Planned for the next pass.
+            if (decided == Decision.Retained) return true;
+        }
         while (support.Now < deadline)
         {
             var batch = await plan.ListDeletionsAsync(id, after, settings.LinkBatchSize, ct);
@@ -383,6 +412,112 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
             if (!saved) return false;
         }
         return true;
+    }
+
+    private enum Decision { Applied, Retained, Undecided }
+
+    private async Task<Decision> DecideAsync(CurrentPrincipal principal, BackupRun run, Dictionary<string, FolderResult> folders, string? sourceAddress, CancellationToken ct)
+    {
+        var settings = support.Settings;
+        var active = new Dictionary<string, long>(StringComparer.Ordinal);
+        if (run.SourceActiveFilesAtClose is { Length: > 0 } stored)
+            foreach (var property in JsonDocument.Parse(stored).RootElement.EnumerateObject()) active[property.Name] = property.Value.GetInt64();
+
+        // Resolve every accepted deletion: the Files that exist today are what the user would confirm.
+        var resolved = new List<(BackupRunEntry Entry, PathLookup Lookup)>();
+        var bySource = new Dictionary<string, int>(StringComparer.Ordinal);
+        long after = 0;
+        var sources = new Dictionary<string, Guid?>(StringComparer.Ordinal);
+        while (true)
+        {
+            var batch = await plan.ListDeletionsAsync(run.Id, after, settings.LinkBatchSize, ct);
+            if (batch.Count == 0) break;
+            after = batch[^1].Seq;
+            foreach (var group in batch.GroupBy(e => e.SourceName, StringComparer.Ordinal))
+            {
+                if (!sources.TryGetValue(group.Key, out var node))
+                {
+                    if (!folders.TryGetValue(group.Key, out var folder))
+                        folders[group.Key] = folder = await ingestion.EnsureFolderPathAsync(principal, run.DeviceRootNodeId.Value, group.Key, ct);
+                    if (folder is FolderResult.Ok ok) node = ok.FolderNodeId;
+                    else if (folder is FolderResult.NameConflict or FolderResult.NodeInTrash or FolderResult.Denied or FolderResult.Invalid) node = null;
+                    else return Decision.Undecided; // Busy
+                    sources[group.Key] = node;
+                }
+                if (node is null) continue; // The normal path fails these entries; they are not files to delete.
+                var entries = group.ToList();
+                var found = await ingestion.GetCurrentFilesAsync(node.Value, [.. entries.Select(e => e.RelativePath)], ct);
+                for (var i = 0; i < entries.Count; i++) resolved.Add((entries[i], found[i]));
+                bySource[group.Key] = bySource.GetValueOrDefault(group.Key) + entries.Count;
+            }
+        }
+
+        var policy = new MassDeletionPolicy(settings.MassDeletionMaxFiles, settings.MassDeletionMaxPercent, settings.MassDeletionMinSourceFiles);
+        var massive = policy.IsMassive(active, bySource);
+        var created = await unitOfWork.ExecuteAsync<(PendingDeletion? Created, bool Taken)>(async innerCt =>
+        {
+            var locked = await runs.LockAsync(run.Id, innerCt);
+            if (locked is null || locked.IsTerminal) return (null, false);
+            if (locked.MassDeletionDecision is not (null or MassDeletionDecision.None)) return (null, false);
+            if (!massive)
+            {
+                locked.SetMassDeletionDecision(MassDeletionDecision.Applied, null);
+                await runs.UpdateAsync(locked, innerCt);
+                return (null, true);
+            }
+
+            var now = support.Now;
+            // A newer Run replaces the pending decision of the Job (one Pending per Job); flushed first because of the unique partial index.
+            if (await pendingDeletions.FindPendingByJobAsync(locked.JobId, innerCt) is { } previous)
+            {
+                previous.State = PendingDeletionState.Superseded;
+                previous.DecidedAt = now;
+                await pendingDeletions.UpdateAsync(previous, innerCt);
+            }
+            var pending = new PendingDeletion
+            {
+                Id = new PendingDeletionId(Guid.NewGuid()), JobId = locked.JobId, RunId = locked.Id, DeviceId = locked.DeviceId, UserId = locked.UserId,
+                State = PendingDeletionState.Pending, CreatedAt = now, ExpiresAt = now.AddDays(settings.PendingDeletionExpiryDays),
+            };
+            var items = new List<PendingDeletionItem>();
+            var changed = new List<BackupRunEntry>();
+            var issues = new List<RunIssue>();
+            foreach (var (entry, lookup) in resolved)
+            {
+                switch (lookup)
+                {
+                    case PathLookup.File file:
+                        items.Add(new PendingDeletionItem { PendingDeletionId = pending.Id, Seq = items.Count, NodeId = new NodeId(file.NodeId), SourceName = entry.SourceName, RelativePath = entry.RelativePath });
+                        entry.NodeId = new NodeId(file.NodeId);
+                        Finish(entry, EntryState.PendingConfirmation, changed);
+                        break;
+                    case PathLookup.Missing: Finish(entry, EntryState.DeletionNotFound, changed); break;
+                    default: Skip(entry, CodeNotAFile, changed, issues); break;
+                }
+            }
+            pending.FileCount = items.Count;
+            await pendingDeletions.AddAsync(pending, items, innerCt);
+            locked.SetMassDeletionDecision(MassDeletionDecision.Pending, pending.Id);
+            locked.TouchActivity(now);
+            await runs.UpdateAsync(locked, innerCt);
+            if (changed.Count > 0) await plan.UpdateEntriesAsync(changed, innerCt);
+            if (issues.Count > 0) await plan.AddIssuesAsync(run.Id, issues, settings.RunIssueListMax, innerCt);
+            return (pending, true);
+        }, ct);
+
+        if (created.Created is { } made)
+        {
+            try
+            {
+                await events.PublishAsync(new MassDeletionPendingConfirmation(made.Id.Value, made.JobId.Value, made.DeviceId.Value, made.UserId.Value, made.FileCount, made.ExpiresAt), ct);
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { }
+            await support.RunAuditAsync(JobSupport.ActorOf(principal), BackupAuditActions.DeletionPending, run.DeviceRootNodeId.Value, made.Id.Value,
+                new Dictionary<string, string> { ["runId"] = run.Id.Value.ToString(), ["jobId"] = made.JobId.Value.ToString(), ["fileCount"] = made.FileCount.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                sourceAddress, ct);
+            return Decision.Retained;
+        }
+        return created.Taken ? Decision.Applied : (massive ? Decision.Retained : Decision.Applied);
     }
 
     private async Task TrashSourceAsync(CurrentPrincipal principal, BackupRun run, string source, List<BackupRunEntry> entries, Dictionary<string, FolderResult> folders,

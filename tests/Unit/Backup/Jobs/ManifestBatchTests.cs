@@ -57,6 +57,10 @@ internal sealed class MemoryPlan : IRunPlanRepository
             .OrderBy(e => e.Seq).Take(batch).ToList());
     public Task<int> CountPendingDeletionsAsync(BackupRunId run, CancellationToken ct) =>
         Task.FromResult(Entries.Count(e => e.RunId == run && e.Kind == EntryKind.Deletion && e.State == EntryState.Planned && e.ErrorCode is null));
+    public Task<IReadOnlyList<string>> ListDeletionSourcesAsync(BackupRunId run, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<string>>(Entries.Where(e => e.RunId == run && e.Kind == EntryKind.Deletion && e.State == EntryState.Planned && e.ErrorCode is null).Select(e => e.SourceName).Distinct().ToList());
+    public Task<IReadOnlySet<NodeId>> FindSeenByLaterRunsAsync(BackupJobId job, DateTimeOffset after, BackupRunId origin, IReadOnlyCollection<NodeId> nodes, CancellationToken ct) =>
+        Task.FromResult<IReadOnlySet<NodeId>>(new HashSet<NodeId>());
     public Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct) =>
         Task.FromResult(Entries.FirstOrDefault(e => e.RunId == run && e.EntryId == entry));
     public Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct) =>

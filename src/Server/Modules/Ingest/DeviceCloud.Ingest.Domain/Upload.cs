@@ -47,7 +47,7 @@ public sealed class Upload
     public static Upload Register(NewUpload n)
     {
         if (n.Size < 0) throw new ArgumentOutOfRangeException(nameof(n), "Size must not be negative.");
-        if (n.Ready && n.QuotaReservationId is null) throw new ArgumentException("A ready upload needs its reservation.", nameof(n));
+        if (n.Ready && n.QuotaReservationId is null && n.Size > 0) throw new ArgumentException("A ready upload with bytes needs its reservation.", nameof(n));
         return new Upload
         {
             Id = n.Id, DeviceId = n.DeviceId, UserId = n.UserId, CorrelationId = n.CorrelationId, GrantKey = n.GrantKey,
@@ -72,9 +72,10 @@ public sealed class Upload
         return new(null);
     }
 
-    public Transition Activate(QuotaReservationId reservation, DateTimeOffset now)
+    public Transition Activate(QuotaReservationId? reservation, DateTimeOffset now)
     {
         if (State != UploadState.Waiting) return Transition.Rejected;
+        if (reservation is null && Size > 0) throw new ArgumentException("An upload with bytes needs a reservation to be activated.", nameof(reservation));
         QuotaReservationId = reservation;
         State = UploadState.Ready;
         LastActivityAt = now;

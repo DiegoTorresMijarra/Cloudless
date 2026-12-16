@@ -13,7 +13,7 @@ public interface IUploadRepository
     Task<Upload?> LockByTusResourceAsync(TusResourceId id, CancellationToken ct);
     Task<IReadOnlyList<Upload>> AddManyAsync(IReadOnlyList<Upload> uploads, CancellationToken ct);
     Task UpdateAsync(Upload upload, CancellationToken ct);
-    Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId reservation, DateTimeOffset now, CancellationToken ct);
+    Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId? reservation, DateTimeOffset now, CancellationToken ct);
     Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct);
     Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct);
     Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct);

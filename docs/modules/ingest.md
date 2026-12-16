@@ -142,7 +142,8 @@ public interface IIngestUploads
     // Idempotente por (CorrelationId, GrantKey): un reintento devuelve el mismo UploadId.
     Task<IReadOnlyList<RegisteredUpload>> RegisterAsync(IReadOnlyList<UploadGrant> grants, bool ready, CancellationToken ct);
     // Waiting -> Ready y fija la reserva de cuota en todas, en una transacción; idempotente (revisión del PR #9, B1).
-    Task<int> ActivateAsync(Guid correlationId, Guid quotaReservationId, CancellationToken ct);
+    // La reserva es opcional (decisión del PM, 0114): un plan solo con ficheros vacíos no reserva nada; sin reserva las subidas pasan a Ready sin reserva fijada.
+    Task<int> ActivateAsync(Guid correlationId, Guid? quotaReservationId, CancellationToken ct);
     Task<int> CancelAsync(Guid correlationId, string reason, CancellationToken ct);              // todas las no terminales
     Task<int> CancelUploadsAsync(IReadOnlyCollection<string> uploadIds, string reason, CancellationToken ct);
 }
@@ -179,6 +180,8 @@ public interface IIngestEventHandler<in TEvent> where TEvent : IIngestEvent
     Task HandleAsync(TEvent @event, CancellationToken ct);
 }
 ```
+
+Nota (0114): `RegisterAsync(..., ready: true)` ya no exige reserva en cada concesión; una subida de 0 bytes (sin reserva) se registra `Ready` sin `QuotaReservationId`, y su alta posterior (0116) no consume reserva. Regla: una subida `Ready` sin reserva solo es válida si `Size == 0`; registrar `ready` sin reserva con `Size > 0`, o activar sin reserva una subida de más de 0 bytes, es un error de programación (`ArgumentException`, no deja nada `Ready`). Con subidas que sí tienen tamaño, Backup pasa siempre la reserva de la Ejecución.
 
 Implementación (0107): cada llamada es una transacción corta del `IIngestUnitOfWork` (reintento en 40P01/40001; agotado, `IngestBusyException`, sin código público: la traducen los puntos de entrada). El registro inserta bajo un punto de guardado; si otra transacción registró antes la misma `(CorrelationId, GrantKey)`, gana la fila existente. `ActivateAsync` bloquea las filas de la correlación en orden de `UploadId` y no deja ninguna `Ready` si falla a mitad (B1). `CancelAsync`/`CancelUploadsAsync` bloquean en orden de `UploadId`, devuelven las canceladas más las marcadas `CancelRequested` (`Finalizing`) y borran el staging **después** de la transacción. Los `IngestConcurrencyException` (`RowVersion` = `xmin`) e `IngestUniqueViolationException` tampoco llevan código. El gancho `IIngestLockHook` (puntos `upload`, `insert`, `activate-row`) existe solo para forzar carreras en los tests.
 

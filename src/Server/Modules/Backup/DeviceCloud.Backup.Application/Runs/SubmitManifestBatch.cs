@@ -359,7 +359,7 @@ public sealed partial class SubmitManifestBatch(JobSupport support, IBackupRunRe
         {
             var directory = string.Join('/', item.Segments.Take(item.Segments.Count - 1).Prepend(item.Source!.Name));
             grants.Add(new UploadGrant(item.EntryId.ToString(), run.Id.Value, run.DeviceId.Value, run.UserId.Value, run.DeviceRootNodeId.Value, directory,
-                item.Segments[^1], $"{item.Source.Name}/{item.Path}", item.Hex, item.Size, item.MTime, null, 0));
+                item.Segments[^1], $"{item.Source.Name}/{item.Path}", item.Hex, item.Size, item.MTime, null, item.Size));
         }
 
         var registered = new List<string>();

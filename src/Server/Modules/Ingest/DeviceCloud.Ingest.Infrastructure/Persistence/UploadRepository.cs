@@ -83,7 +83,7 @@ internal sealed class UploadRepository(IngestDbContext db, IIngestLockHook hook)
         await db.SaveTranslatedAsync(ct);
     }
 
-    public async Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId reservation, DateTimeOffset now, CancellationToken ct)
+    public async Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId? reservation, DateTimeOffset now, CancellationToken ct)
     {
         Transactions.RequireTransaction(db, nameof(ActivateAsync));
         var correlationValue = correlation.Value;

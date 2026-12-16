@@ -132,6 +132,38 @@ public class UploadTests
     }
 
     [Fact]
+    public void Activate_without_a_reservation_moves_waiting_to_ready_with_none()
+    {
+        var u = NewUpload(ready: false, size: 0);
+        Assert.Equal(Transition.Applied, u.Activate(null, T0.AddMinutes(1)));
+        Assert.Equal(UploadState.Ready, u.State);
+        Assert.Null(u.QuotaReservationId);
+    }
+
+    [Fact]
+    public void A_ready_upload_may_be_registered_without_a_reservation()
+    {
+        var u = Upload.Register(new NewUpload(UploadId.New(), new DeviceId(Guid.NewGuid()), new UserId(Guid.NewGuid()), new CorrelationId(Guid.NewGuid()), "g",
+            new NodeId(Guid.NewGuid()), "DCIM", "a.jpg", "/DCIM/a.jpg", new string('a', 64), 0, T0, null, 0, true, T0));
+        Assert.Equal(UploadState.Ready, u.State);
+    }
+
+    [Fact]
+    public void A_ready_upload_with_bytes_cannot_be_registered_without_a_reservation()
+    {
+        Assert.Throws<ArgumentException>(() => Upload.Register(new NewUpload(UploadId.New(), new DeviceId(Guid.NewGuid()), new UserId(Guid.NewGuid()), new CorrelationId(Guid.NewGuid()), "g",
+            new NodeId(Guid.NewGuid()), "DCIM", "a.jpg", "/DCIM/a.jpg", new string('a', 64), 1, T0, null, 1, true, T0)));
+    }
+
+    [Fact]
+    public void An_upload_with_bytes_cannot_be_activated_without_a_reservation()
+    {
+        var u = NewUpload(ready: false);
+        Assert.Throws<ArgumentException>(() => u.Activate(null, T0));
+        Assert.Equal(UploadState.Waiting, u.State);
+    }
+
+    [Fact]
     public void Creating_the_resource_moves_ready_to_receiving()
     {
         var u = NewUpload(); var r = TusResourceId.New(); var s = StagingKey.New();

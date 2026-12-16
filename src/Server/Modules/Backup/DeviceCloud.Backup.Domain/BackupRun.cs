@@ -112,12 +112,38 @@ public sealed class BackupRun
         TouchActivity(now);
     }
 
+    /// <summary>
+    /// Takes the lease of the link phase (issue 0114) for <paramref name="leaseFor"/>: false when another request holds a valid one, so only one close creates Versions.
+    /// </summary>
+    public bool TryTakeLinkLease(DateTimeOffset now, TimeSpan leaseFor)
+    {
+        RequirePhase(PlanPhase.Linking);
+        if (LinkLeaseUntil is { } until && until > now) return false;
+        LinkLeaseUntil = now + leaseFor;
+        return true;
+    }
+
+    public void ReleaseLinkLease() => LinkLeaseUntil = null;
+
+    /// <summary>Entries the link phase turned into uploads because their Blob was no longer available; kept in <see cref="Stats"/> so a repeated close answers the same count.</summary>
+    public int ConvertedToUpload =>
+        System.Text.Json.Nodes.JsonNode.Parse(Stats) is System.Text.Json.Nodes.JsonObject o && o["convertedToUpload"] is { } n ? n.GetValue<int>() : 0;
+
+    public void AddConvertedToUpload(int count)
+    {
+        if (count <= 0) return;
+        var o = System.Text.Json.Nodes.JsonNode.Parse(Stats) as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+        o["convertedToUpload"] = ConvertedToUpload + count;
+        Stats = o.ToJsonString();
+    }
+
     public void ActivateUploads(DateTimeOffset now)
     {
         RequirePhase(PlanPhase.Linking);
         State = RunState.Uploading;
         PlanPhase = PlanPhase.Done;
         UploadsActivatedAt = now;
+        LinkLeaseUntil = null;
         TouchActivity(now);
     }
 

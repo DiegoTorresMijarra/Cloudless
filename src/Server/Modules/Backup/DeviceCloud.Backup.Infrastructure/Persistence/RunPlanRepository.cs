@@ -103,6 +103,20 @@ internal sealed class RunPlanRepository(BackupDbContext db) : IRunPlanRepository
     public async Task<IReadOnlyList<BackupRunEntry>> ListByStateAsync(BackupRunId run, EntryState state, int batch, CancellationToken ct) =>
         await db.Entries.AsNoTracking().Where(x => x.RunId == run && x.State == state).OrderBy(x => x.Seq).Take(batch).ToListAsync(ct);
 
+    public async Task<IReadOnlyList<BackupRunEntry>> ListLinksAsync(BackupRunId run, long afterSeq, int batch, CancellationToken ct) =>
+        await db.Entries.AsNoTracking().Where(x => x.RunId == run && x.Seq > afterSeq && x.Kind == EntryKind.File && x.Classification == EntryClassification.Link
+                && x.State == EntryState.Planned && x.ErrorCode == null)
+            .OrderBy(x => x.Seq).Take(batch).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<BackupRunEntry>> ListPendingUploadsAsync(BackupRunId run, long afterSeq, int limit, CancellationToken ct) =>
+        await db.Entries.AsNoTracking().Where(x => x.RunId == run && x.Seq > afterSeq && x.Classification == EntryClassification.Upload && x.UploadId != null
+                && x.ErrorCode == null && (x.State == EntryState.Planned || x.State == EntryState.Uploading))
+            .OrderBy(x => x.Seq).Take(limit).ToListAsync(ct);
+
+    public Task<int> CountPendingUploadsAsync(BackupRunId run, CancellationToken ct) =>
+        db.Entries.AsNoTracking().CountAsync(x => x.RunId == run && x.Classification == EntryClassification.Upload && x.UploadId != null
+            && x.ErrorCode == null && (x.State == EntryState.Planned || x.State == EntryState.Uploading), ct);
+
     public Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct) =>
         db.Entries.AsNoTracking().FirstOrDefaultAsync(x => x.RunId == run && x.EntryId == entry, ct);
 

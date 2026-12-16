@@ -44,7 +44,9 @@ internal class Fake<T> : DispatchProxy where T : class
 
 internal sealed class FakeClock(DateTimeOffset now) : TimeProvider
 {
-    public override DateTimeOffset GetUtcNow() => now;
+    private DateTimeOffset current = now;
+    public override DateTimeOffset GetUtcNow() => current;
+    public void Advance(TimeSpan by) => current += by;
 }
 
 internal sealed class MemoryJobs : IBackupJobRepository
@@ -101,7 +103,8 @@ internal sealed class RecordingDeviceLock : IBackupDeviceLock
 
 internal static class Snapshot
 {
-    public static IBackupSettings Settings(int maxJobs = 20, int maxRuns = 10) => new FixedSettings(new BackupSettingsSnapshot { MaxJobsPerDevice = maxJobs, MaxRunsPerDevicePerDay = maxRuns });
+    public static IBackupSettings Settings(int maxJobs = 20, int maxRuns = 10, int linkBatchSize = 200, TimeSpan? linkTimeBudget = null) =>
+        new FixedSettings(new BackupSettingsSnapshot { MaxJobsPerDevice = maxJobs, MaxRunsPerDevicePerDay = maxRuns, LinkBatchSize = linkBatchSize, LinkTimeBudget = linkTimeBudget ?? TimeSpan.FromSeconds(20) });
 
     private sealed class FixedSettings(BackupSettingsSnapshot value) : IBackupSettings
     {

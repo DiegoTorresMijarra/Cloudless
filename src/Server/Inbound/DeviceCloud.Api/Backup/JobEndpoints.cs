@@ -135,7 +135,7 @@ public static class JobEndpoints
 
     internal static int StatusOf(string code) => code switch
     {
-        "invalid_name" or "invalid_schedule" or "invalid_filter" or "invalid_request" or "too_many_sources" or "parent_not_folder" or "invalid_path" or "invalid_batch" => StatusCodes.Status400BadRequest,
+        "invalid_name" or "invalid_schedule" or "invalid_filter" or "invalid_request" or "too_many_sources" or "parent_not_folder" or "invalid_path" or "invalid_batch" or "invalid_cursor" => StatusCodes.Status400BadRequest,
         "node_action_denied" or "session_kind_not_allowed" or "interactive_session_required" or "job_not_authorized" => StatusCodes.Status403Forbidden,
         "device_not_found" or "node_not_found" or "job_not_found" or "run_not_found" => StatusCodes.Status404NotFound,
         "device_not_active" or "job_name_taken" or "source_name_taken" or "job_limit_reached" or "device_root_in_trash" or "node_in_trash"

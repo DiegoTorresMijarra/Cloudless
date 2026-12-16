@@ -11,8 +11,6 @@ public sealed class IngestUploadsService(IUploadRepository uploads, IIngestUnitO
     {
         ArgumentNullException.ThrowIfNull(grants);
         if (grants.Count == 0) return [];
-        if (ready && grants.Any(g => g.QuotaReservationId is null))
-            throw new ArgumentException("Every grant of a ready registration needs its reservation.", nameof(grants));
         if (grants.GroupBy(g => (g.CorrelationId, g.GrantKey)).Any(x => x.Count() > 1))
             throw new ArgumentException("A (CorrelationId, GrantKey) pair appears twice in the same call.", nameof(grants));
 
@@ -28,11 +26,11 @@ public sealed class IngestUploadsService(IUploadRepository uploads, IIngestUnitO
         }, ct);
     }
 
-    public Task<int> ActivateAsync(Guid correlationId, Guid quotaReservationId, CancellationToken ct)
+    public Task<int> ActivateAsync(Guid correlationId, Guid? quotaReservationId, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         return unitOfWork.ExecuteAsync(
-            token => uploads.ActivateAsync(new CorrelationId(correlationId), new QuotaReservationId(quotaReservationId), now, token), ct);
+            token => uploads.ActivateAsync(new CorrelationId(correlationId), quotaReservationId is { } q ? new QuotaReservationId(q) : null, now, token), ct);
     }
 
     public async Task<int> CancelAsync(Guid correlationId, string reason, CancellationToken ct)

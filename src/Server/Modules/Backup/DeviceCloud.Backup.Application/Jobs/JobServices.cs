@@ -1,4 +1,5 @@
 using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Application.Runs;
 using DeviceCloud.Backup.Contracts;
 using DeviceCloud.Backup.Domain;
 using DeviceCloud.Identity.Contracts;
@@ -121,10 +122,21 @@ public sealed class UpdateJob(JobSupport support, IBackupJobRepository jobs, IBa
 }
 
 /// <summary>Issue 0109: delete, enable, disable and run-now of a Job.</summary>
-public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBackupUnitOfWork unitOfWork)
+public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBackupUnitOfWork unitOfWork, IBackupRunRepository runs, RunTerminator terminator)
 {
-    public Task<JobOutcome<bool>> DeleteAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct) =>
-        ChangeAsync(principal, jobId, "jobs.delete", BackupAuditActions.JobDeleted, false, (job, actor, now) => job.Delete(actor, now), sourceAddress, ct);
+    /// <summary>Deletes the Job and, in the same transaction, ends its active Run as <c>job_deleted</c>; the cleanup of the Run follows the commit.</summary>
+    public async Task<JobOutcome<bool>> DeleteAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct)
+    {
+        RunEnding? ending = null;
+        var outcome = await ChangeAsync(principal, jobId, "jobs.delete", BackupAuditActions.JobDeleted, false, (job, actor, now) => job.Delete(actor, now), sourceAddress, ct,
+            async (job, t) =>
+            {
+                var active = await runs.FindActiveByJobAsync(job.Id, t);
+                ending = active is null ? null : await terminator.EndInTransactionAsync(active.Id, EndReasons.JobDeleted, t);
+            });
+        if (outcome.IsOk && ending is not null) await terminator.FinishAsync(ending, JobSupport.ActorOf(principal), sourceAddress, ct);
+        return outcome;
+    }
 
     public Task<JobOutcome<bool>> SetEnabledAsync(CurrentPrincipal principal, Guid jobId, bool enabled, string? sourceAddress, CancellationToken ct) =>
         ChangeAsync(principal, jobId, enabled ? "jobs.enable" : "jobs.disable", enabled ? BackupAuditActions.JobEnabled : BackupAuditActions.JobDisabled, false,
@@ -142,7 +154,8 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
     }
 
     private async Task<JobOutcome<bool>> ChangeAsync(CurrentPrincipal principal, Guid jobId, string operation, string auditAction, bool needsActiveJob,
-        Action<BackupJob, DomainUserId, DateTimeOffset> change, string? sourceAddress, CancellationToken ct)
+        Action<BackupJob, DomainUserId, DateTimeOffset> change, string? sourceAddress, CancellationToken ct,
+        Func<BackupJob, CancellationToken, Task>? inTransaction = null)
     {
         var (found, code) = await support.FindOwnJobAsync(principal, jobs, jobId, operation, sourceAddress, ct);
         if (found is null) return JobOutcome.Fail<bool>(code!);
@@ -163,6 +176,7 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
                 if (needsActiveJob && !job.Enabled) return job;
                 change(job, new DomainUserId(principal.UserId), support.Now);
                 await jobs.UpdateAsync(job, t);
+                if (inTransaction is not null) await inTransaction(job, t);
                 return job;
             }, ct);
         }

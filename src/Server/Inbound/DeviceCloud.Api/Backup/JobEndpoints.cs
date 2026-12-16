@@ -136,10 +136,11 @@ public static class JobEndpoints
     internal static int StatusOf(string code) => code switch
     {
         "invalid_name" or "invalid_schedule" or "invalid_filter" or "invalid_request" or "too_many_sources" or "parent_not_folder" or "invalid_path" => StatusCodes.Status400BadRequest,
-        "node_action_denied" or "session_kind_not_allowed" or "interactive_session_required" => StatusCodes.Status403Forbidden,
-        "device_not_found" or "node_not_found" or "job_not_found" => StatusCodes.Status404NotFound,
+        "node_action_denied" or "session_kind_not_allowed" or "interactive_session_required" or "job_not_authorized" => StatusCodes.Status403Forbidden,
+        "device_not_found" or "node_not_found" or "job_not_found" or "run_not_found" => StatusCodes.Status404NotFound,
         "device_not_active" or "job_name_taken" or "source_name_taken" or "job_limit_reached" or "device_root_in_trash" or "node_in_trash"
-            or "device_root_nesting" or "job_disabled" => StatusCodes.Status409Conflict,
+            or "device_root_nesting" or "job_disabled" or "job_target_unavailable" or "run_not_active" => StatusCodes.Status409Conflict,
+        "run_limit_exceeded" => StatusCodes.Status429TooManyRequests,
         "revision_mismatch" => StatusCodes.Status412PreconditionFailed,
         "revision_required" => StatusCodes.Status428PreconditionRequired,
         "backup_busy" => StatusCodes.Status503ServiceUnavailable,
@@ -158,10 +159,18 @@ public static class JobEndpoints
         }
     }
 
-    private static IResult Problem(string code)
+    /// <summary>Seconds a client is asked to wait after <c>429 run_limit_exceeded</c>: the window slides, so the next slot is within the hour.</summary>
+    internal const int RunLimitRetryAfterSeconds = 3600;
+
+    internal static IResult Problem(string code)
     {
         var status = StatusOf(code);
         var problem = Results.Problem(statusCode: status, title: code, extensions: new Dictionary<string, object?> { ["code"] = code });
-        return code == "backup_busy" ? new RetryAfterResult(problem, BusyRetryAfterSeconds) : problem;
+        return code switch
+        {
+            "backup_busy" => new RetryAfterResult(problem, BusyRetryAfterSeconds),
+            "run_limit_exceeded" => new RetryAfterResult(problem, RunLimitRetryAfterSeconds),
+            _ => problem,
+        };
     }
 }

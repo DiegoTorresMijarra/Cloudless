@@ -155,9 +155,29 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
         return JobErrorCodes.NodeActionDenied;
     }
 
+    /// <summary>The actor of an audit record: the Device or the Token of the call, or the user.</summary>
+    public static AuditPrincipal ActorOf(CurrentPrincipal principal) => principal.Type switch
+    {
+        PrincipalType.Device => AuditPrincipal.Device(principal.PrincipalId, principal.UserId),
+        PrincipalType.Token => AuditPrincipal.Token(principal.PrincipalId, principal.UserId),
+        _ => AuditPrincipal.User(principal.UserId),
+    };
+
     public Task DeniedAsync(CurrentPrincipal principal, string operation, string reason, Guid? nodeId, Guid? targetId, string? sourceAddress, CancellationToken ct) =>
-        audit.RecordAsync(new AuditRecord(Now, AuditPrincipal.User(principal.UserId), BackupAuditActions.AccessDenied, AuditOutcome.Denied, nodeId, targetId,
+        audit.RecordAsync(new AuditRecord(Now, ActorOf(principal), BackupAuditActions.AccessDenied, AuditOutcome.Denied, nodeId, targetId,
             new Dictionary<string, string> { ["reason"] = reason, ["operation"] = operation }, sourceAddress), ct);
+
+    /// <summary>The state of a Node in Storage, or <c>null</c> if it does not exist.</summary>
+    public async Task<StorageNodeState?> NodeStateAsync(Guid nodeId, CancellationToken ct) => (await storage.GetNodeLocationAsync(nodeId, ct))?.State;
+
+    /// <summary>Asks Authorization about the action on the Node for the given principal.</summary>
+    public Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct) =>
+        authorization.AuthorizeAsync(principal, action, nodeId, ct);
+
+    /// <summary>Audits a Run action after its commit (backup.md 8.2): node is the DeviceRoot, target the Run; never the free text of the agent.</summary>
+    public Task RunAuditAsync(AuditPrincipal actor, string action, Guid deviceRootNodeId, Guid runId, IReadOnlyDictionary<string, string> details, string? sourceAddress,
+        CancellationToken ct) =>
+        audit.RecordAsync(new AuditRecord(Now, actor, action, AuditOutcome.Succeeded, deviceRootNodeId, runId, details, sourceAddress), ct);
 
     /// <summary>Audits a Job change after its commit: the revision and the changed facts, never the client paths.</summary>
     public Task JobAuditAsync(CurrentPrincipal principal, string action, BackupJob job, string? sourceAddress, CancellationToken ct,

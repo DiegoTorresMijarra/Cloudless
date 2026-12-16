@@ -2,6 +2,7 @@ using DeviceCloud.Api.Backup;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Protocol;
+using DeviceCloud.Backup.Application.Runs;
 using DeviceCloud.Backup.Infrastructure;
 using DeviceCloud.Backup.Infrastructure.Settings;
 
@@ -34,6 +35,10 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<ManageJob>();
         builder.Services.AddScoped<QueryJobs>();
         builder.Services.AddScoped<GetDeviceJobs>();
+        builder.Services.AddScoped<RunTerminator>();
+        builder.Services.AddScoped<OpenRun>();
+        builder.Services.AddScoped<GetRun>();
+        builder.Services.AddScoped<CancelRun>();
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
         builder.Services.AddBackupPersistence(o =>
         {
@@ -53,6 +58,7 @@ public static class BackupHostExtensions
         app.MapBackupProtocolEndpoints();
         app.MapBackupJobEndpoints();
         app.MapBackupDeviceJobEndpoints();
+        app.MapBackupRunEndpoints();
         return app;
     }
 }

@@ -43,7 +43,7 @@ public sealed class IdentityQueries(IUserRepository users, IDeviceRepository dev
             (IdentityUserStatus)(int)user.Status, user.CreatedByUserId?.Value);
 
     private static IdentityDeviceSummary ToSummary(Device device) =>
-        new(device.Id.Value, device.UserId.Value, device.Name, (IdentityDevicePlatform)(int)device.Platform, (IdentityDeviceStatus)(int)device.Status);
+        new(device.Id.Value, device.UserId.Value, device.Name, (IdentityDevicePlatform)(int)device.Platform, (IdentityDeviceStatus)(int)device.Status, device.RelinkedAt);
 
     private static DomainRole ToDomain(ContractsRole role) => role switch
     {

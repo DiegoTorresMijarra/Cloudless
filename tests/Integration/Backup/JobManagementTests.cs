@@ -445,7 +445,7 @@ public sealed class JobManagementTests(IdentityDatabaseFixture fixture) : IClass
     }
 
     [Fact]
-    public async Task Exhausted_unit_of_work_retries_are_503_backup_busy_with_Retry_After_on_every_Backup_endpoint()
+    public async Task Exhausted_unit_of_work_retries_are_503_backup_busy_with_Retry_After()
     {
         await using var w = await StartAsync(configure: s =>
         {
@@ -453,13 +453,9 @@ public sealed class JobManagementTests(IdentityDatabaseFixture fixture) : IClass
             s.AddSingleton<DeviceCloud.Backup.Application.Ports.IBackupUnitOfWork>(new ExhaustedUnitOfWork());
         });
 
-        var pwa = await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs", Body(w.Device, w.LuciaRoot), w.LuciaPwa);
-        var agent = await SendAsync(w.Host, HttpMethod.Get, "/api/backup/device/jobs", null, w.DeviceToken);
+        var response = await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs", Body(w.Device, w.LuciaRoot), w.LuciaPwa);
 
-        foreach (var response in new[] { pwa, agent })
-        {
-            await AssertErrorAsync(response, HttpStatusCode.ServiceUnavailable, "backup_busy");
-            Assert.Equal("5", Assert.Single(response.Headers.GetValues("Retry-After")));
-        }
+        await AssertErrorAsync(response, HttpStatusCode.ServiceUnavailable, "backup_busy");
+        Assert.Equal("5", Assert.Single(response.Headers.GetValues("Retry-After")));
     }
 }

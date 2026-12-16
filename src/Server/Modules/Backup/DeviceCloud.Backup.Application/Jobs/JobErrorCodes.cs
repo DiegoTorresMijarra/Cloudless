@@ -20,6 +20,11 @@ public static class JobErrorCodes
     public const string JobNotAuthorized = "job_not_authorized";
     public const string InteractiveSessionRequired = "interactive_session_required";
     public const string BackupBusy = "backup_busy";
+    public const string PlanClosed = "plan_closed";
+    public const string BatchIdReused = "batch_id_reused";
+    public const string BatchTooLarge = "batch_too_large";
+    public const string PlanTooLarge = "plan_too_large";
+    public const string InvalidBatch = "invalid_batch";
 
     /// <summary>A malformed body (an out-of-range enumeration value such as an unknown <c>deleteMode</c>).</summary>
     public const string InvalidRequest = "invalid_request";

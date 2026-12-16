@@ -1,5 +1,7 @@
 using DeviceCloud.Api.Security;
+using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Runs;
+using DeviceCloud.Backup.Application.Settings;
 using DeviceCloud.Contracts.Backup.V1;
 using DeviceCloud.Identity.Contracts;
 using Microsoft.AspNetCore.Builder;
@@ -50,7 +52,45 @@ public static class RunEndpoints
                 return result.IsOk ? Results.NoContent() : JobEndpoints.Problem(result.Code!);
             })
             .RequireCurrentPrincipal();
+
+        routes.MapPost("/api/backup/runs/{id:guid}/manifest", async (Guid id, HttpContext http, SubmitManifestBatch useCase, IBackupSettings settings, CancellationToken ct) =>
+            {
+                if (http.Request.ContentLength > settings.Current.ManifestBatchMaxBytes) return JobEndpoints.Problem(JobErrorCodes.BatchTooLarge);
+                ManifestBatchRequest? body;
+                try
+                {
+                    using var buffer = new MemoryStream();
+                    await CopyLimitedAsync(http.Request.Body, buffer, settings.Current.ManifestBatchMaxBytes, ct);
+                    body = System.Text.Json.JsonSerializer.Deserialize<ManifestBatchRequest>(buffer.ToArray(), ProtocolJson.Options);
+                }
+                catch (BodyTooLargeException) { return JobEndpoints.Problem(JobErrorCodes.BatchTooLarge); }
+                catch (System.Text.Json.JsonException) { body = null; }
+                if (body?.Entries is null || body.Deletions is null) return JobEndpoints.Problem(JobErrorCodes.InvalidBatch);
+                var command = new ManifestCommand(body.BatchId,
+                    body.Entries.Select(e => new ManifestFile(e.Source, e.Path, e.Size, e.Mtime, e.Sha256)).ToList(),
+                    body.Deletions.Select(d => new ManifestDeletion(d.Source, d.Path)).ToList());
+                var result = await useCase.ExecuteAsync(Principal(http), id, command, Address(http), ct);
+                if (!result.IsOk) return JobEndpoints.Problem(result.Code!);
+                var r = result.Value!;
+                return Results.Json(new ManifestBatchResponse(r.BatchId,
+                    r.Entries.Select(e => new FileEntryResult(e.Index, e.EntryId, e.Result, e.UploadId, e.Code, e.Warnings)).ToList(),
+                    r.Deletions.Select(d => new DeletionEntryResult(d.Index, d.EntryId, d.Result, d.Code)).ToList()), ProtocolJson.Options);
+            })
+            .RequireDeviceSession("runs.manifest");
         return routes;
+    }
+
+    private sealed class BodyTooLargeException : Exception;
+
+    private static async Task CopyLimitedAsync(Stream source, Stream target, int max, CancellationToken ct)
+    {
+        var chunk = new byte[16 * 1024];
+        int read;
+        while ((read = await source.ReadAsync(chunk, ct)) > 0)
+        {
+            if (target.Length + read > max) throw new BodyTooLargeException();
+            await target.WriteAsync(chunk.AsMemory(0, read), ct);
+        }
     }
 
     private static CurrentPrincipal Principal(HttpContext http) => http.RequestServices.GetRequiredService<ICurrentPrincipalAccessor>().Current!;

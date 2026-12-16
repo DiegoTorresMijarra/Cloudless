@@ -94,7 +94,7 @@ public sealed record FileEntryResult(
     int Index,
     Guid? EntryId,
     string Result,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? UploadId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UploadId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Code = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Warnings = null);
 
@@ -123,10 +123,10 @@ public sealed record ClosePlanResponse(
 
 public sealed record QuotaShortfall(string Scope, long RequiredBytes, long AvailableBytes, long MissingBytes);
 
-public sealed record PendingUploadDto(Guid EntryId, string Source, string Path, long Size, string Sha256, Guid UploadId);
+public sealed record PendingUploadDto(Guid EntryId, string Source, string Path, long Size, string Sha256, string UploadId);
 
 public sealed record UploadStatusDto(
-    Guid UploadId,
+    string UploadId,
     string State,
     long Offset,
     long Size,
@@ -141,7 +141,7 @@ public sealed record ReplanRequest(Guid EntryId, long Size, string Mtime, string
 
 public sealed record ReplanResponse(
     string Result,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? UploadId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UploadId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Code = null);
 
 public sealed record ClientIssue(string Source, string Path, string Code);

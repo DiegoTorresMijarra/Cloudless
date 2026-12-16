@@ -117,6 +117,23 @@ public sealed class UsageRecomputeMaintenanceJob(StorageQuotas quotas) : IMainte
     }
 }
 
+/// <summary><see cref="ExpireQuotaReservations"/> as a maintenance job.</summary>
+public sealed class QuotaReservationsMaintenanceJob(ExpireQuotaReservations expire) : IMaintenanceJob
+{
+    public MaintenanceKind Kind => MaintenanceKind.QuotaReservations;
+
+    public async Task<MaintenanceJobResult> RunAsync(CancellationToken ct)
+    {
+        var r = await expire.ExecuteAsync(ct);
+        return new MaintenanceJobResult(new Dictionary<string, long>
+        {
+            ["released"] = r.Released,
+            ["bytesFreed"] = r.BytesFreed,
+            ["failed"] = r.Failed,
+        }, r.Failed > 0 ? "partial_failure" : null);
+    }
+}
+
 /// <summary><see cref="ReconcileWithIdentity"/> as a maintenance job.</summary>
 public sealed class ReconcileMaintenanceJob(ReconcileWithIdentity reconcile) : IMaintenanceJob
 {

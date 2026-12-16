@@ -85,7 +85,7 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
     {
         var user = QuotaScope.User;
         var space = QuotaScope.Space;
-        var used = await db.UsageCounters.AsNoTracking().Where(c => c.ScopeType == user && c.ScopeId == userId).Select(c => c.UsedBytes).FirstOrDefaultAsync(ct);
+        var own = await db.UsageCounters.AsNoTracking().Where(c => c.ScopeType == user && c.ScopeId == userId).Select(c => new { c.UsedBytes, c.ReservedBytes }).FirstOrDefaultAsync(ct);
         var quota = await db.UserQuotas.AsNoTracking().Where(q => q.UserId == userId).Select(q => q.QuotaBytes).FirstOrDefaultAsync(ct);
         var rows = await (
             from s in db.Spaces.AsNoTracking()
@@ -93,9 +93,9 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
             join c in db.UsageCounters.AsNoTracking().Where(c => c.ScopeType == space) on s.Id equals c.ScopeId into counters
             from c in counters.DefaultIfEmpty()
             orderby s.NormalizedName
-            select new { s.Id, s.Name, s.Kind, s.QuotaBytes, Used = (long?)c.UsedBytes }).ToListAsync(ct);
-        return new UserStorageSummary(userId, used, quota,
-            rows.Select(r => new SpaceStorageSummary(r.Id, r.Name, r.Kind.ToString().ToLowerInvariant(), r.Used ?? 0, r.QuotaBytes)).ToList());
+            select new { s.Id, s.Name, s.Kind, s.QuotaBytes, Used = (long?)c.UsedBytes, Reserved = (long?)c.ReservedBytes }).ToListAsync(ct);
+        return new UserStorageSummary(userId, own?.UsedBytes ?? 0, quota,
+            rows.Select(r => new SpaceStorageSummary(r.Id, r.Name, r.Kind.ToString().ToLowerInvariant(), r.Used ?? 0, r.QuotaBytes, r.Reserved ?? 0)).ToList(), own?.ReservedBytes ?? 0);
     }
 
     public async Task<IReadOnlyList<Guid>> ListSpaceIdsOwnedByAsync(IReadOnlyCollection<Guid> ownerUserIds, CancellationToken ct)

@@ -315,6 +315,67 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                     b.ToTable("node_versioning_overrides", "storage");
                 });
 
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.QuotaReservationRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("HolderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("HolderKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ReleaseReason")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("RemainingBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ReservedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("SpaceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SpaceId");
+
+                    b.HasIndex("HolderKind", "HolderId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_quota_reservations_holder");
+
+                    b.HasIndex("State", "ExpiresAt");
+
+                    b.ToTable("quota_reservations", "storage", t =>
+                        {
+                            t.HasCheckConstraint("ck_quota_reservations_bytes", "\"RemainingBytes\" >= 0 AND \"RemainingBytes\" <= \"ReservedBytes\"");
+
+                            t.HasCheckConstraint("ck_quota_reservations_reserved", "\"ReservedBytes\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.SpaceRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -494,6 +555,11 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ScopeId")
                         .HasColumnType("uuid");
 
+                    b.Property<long>("ReservedBytes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
                     b.Property<long>("UsedBytes")
                         .HasColumnType("bigint");
 
@@ -504,6 +570,8 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
 
                     b.ToTable("usage_counters", "storage", t =>
                         {
+                            t.HasCheckConstraint("ck_usage_counters_reserved", "\"ReservedBytes\" >= 0");
+
                             t.HasCheckConstraint("ck_usage_counters_used", "\"UsedBytes\" >= 0");
 
                             t.HasCheckConstraint("ck_usage_counters_warned", "\"WarnedThreshold\" IS NULL OR \"WarnedThreshold\" IN (80, 100)");

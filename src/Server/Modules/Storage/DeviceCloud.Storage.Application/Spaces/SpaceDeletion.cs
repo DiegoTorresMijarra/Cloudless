@@ -5,6 +5,7 @@ using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Nodes;
 using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Application.Quota;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
 
@@ -35,8 +36,11 @@ public sealed class SpaceDeletion(
     StorageAdministrationGate gate,
     IAuditLog audit,
     IStorageEventPublisher events,
+    IQuotaReservationRepository reservations,
+    QuotaReservationReleaser releaser,
     TimeProvider time)
 {
+
     private readonly VersionWriter _writer = new(nodes, spaces, versions, overrides, blobs, counters, userQuotas, unitOfWork, audit, events, time);
 
     /// <summary>How many Nodes each transaction deletes.</summary>
@@ -178,6 +182,12 @@ public sealed class SpaceDeletion(
 
     private async Task PurgeSpaceAsync(Space space, Progress progress, CancellationToken ct)
     {
+        // The Space counter goes with the Space: its reservations are released first (and the users discounted), each in its own unit of work.
+        var held = new List<QuotaReservation>();
+        await foreach (var r in reservations.ListActiveBySpaceAsync(space.Id, ct))
+            held.Add(r);
+        foreach (var reservation in held)
+            await releaser.ReleaseAsync(reservation, ReservationReleaseReason.SpaceDeleted, ct);
         var emptyInARow = 0;
         while (true)
         {

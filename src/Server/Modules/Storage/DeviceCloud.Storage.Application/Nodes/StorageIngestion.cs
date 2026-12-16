@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Storage.Application.Quota;
 using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
@@ -27,6 +28,7 @@ public sealed class StorageIngestion(
     IBlobStore blobStore,
     IUsageCounterStore counters,
     IUserQuotaRepository userQuotas,
+    IQuotaReservationRepository reservations,
     IStorageUnitOfWork unitOfWork,
     IStorageSettings settings,
     IAuditLog audit,
@@ -34,6 +36,8 @@ public sealed class StorageIngestion(
     TimeProvider time) : IStorageIngestion
 {
     private readonly VersionWriter writer = new(nodes, spaces, versions, overrides, blobs, counters, userQuotas, unitOfWork, audit, events, time);
+
+    private readonly QuotaReservationUseCases reservationUseCases = new(spaces, counters, userQuotas, reservations, unitOfWork, time);
 
     private const int MaxLookups = 3;
     private const string InvalidHash = "invalid_hash";
@@ -97,6 +101,18 @@ public sealed class StorageIngestion(
         return (await versions.GetCurrentAsync(child.Id, ct))?.BlobHash.Value;
     }
 
+    // ---- quota reservations (0101) -------------------------------------------------------------------------------------------
+
+    public Task<QuotaReservationResult> ReserveQuotaAsync(QuotaReservationRequest request, CancellationToken ct) => reservationUseCases.ReserveAsync(request, ct);
+
+    public Task<QuotaReservationExtendResult> ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct) => reservationUseCases.ExtendAsync(reservationId, expiresAt, ct);
+
+    public Task<long> ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct) =>
+        reservationUseCases.ReleaseAsync(holderKind, holderId, reason, ct);
+
+    public IAsyncEnumerable<QuotaReservationInfo> ListActiveQuotaReservationsAsync(string holderKind, DateTimeOffset createdBefore, CancellationToken ct) =>
+        reservationUseCases.ListActiveAsync(holderKind, createdBefore, ct);
+
     // ---- versions ------------------------------------------------------------------------------------------------------------
 
     /// <summary>A non-<c>Created</c> outcome that must undo the whole transaction (the File that was about to be created included).</summary>
@@ -139,7 +155,7 @@ public sealed class StorageIngestion(
         Committed committed;
         try
         {
-            committed = await unitOfWork.ExecuteAsync(token => CommitCoreAsync(parentId, name, hash, request.Size, request.SourceMTime, by, device, token), ct);
+            committed = await unitOfWork.ExecuteAsync(token => CommitCoreAsync(parentId, name, hash, request.Size, request.SourceMTime, by, device, request.QuotaReservationId, request.ReservedShareBytes, token), ct);
         }
         catch (CommitAborted aborted)
         {
@@ -166,13 +182,13 @@ public sealed class StorageIngestion(
 
     /// <summary>Inside the transaction. The lookup of the File is repeated, at most <see cref="MaxLookups"/> times, from a savepoint taken before the locks.</summary>
     private async Task<Committed> CommitCoreAsync(NodeId parentId, NodeName name, BlobHash hash, long size, DateTimeOffset sourceMTime,
-        PrincipalRef by, DeviceId? device, CancellationToken ct)
+        PrincipalRef by, DeviceId? device, Guid? reservationId, long share, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return await unitOfWork.WithSavepointAsync(token => TryCommitAsync(parentId, name, hash, size, sourceMTime, by, device, token), ct);
+                return await unitOfWork.WithSavepointAsync(token => TryCommitAsync(parentId, name, hash, size, sourceMTime, by, device, reservationId, share, token), ct);
             }
             catch (LookupChanged) when (attempt < MaxLookups)
             {
@@ -186,7 +202,7 @@ public sealed class StorageIngestion(
     }
 
     private async Task<Committed> TryCommitAsync(NodeId parentId, NodeName name, BlobHash hash, long size, DateTimeOffset sourceMTime,
-        PrincipalRef by, DeviceId? device, CancellationToken ct)
+        PrincipalRef by, DeviceId? device, Guid? reservationId, long share, CancellationToken ct)
     {
         var now = time.GetUtcNow();
 
@@ -253,13 +269,40 @@ public sealed class StorageIngestion(
         WrittenVersion written;
         try
         {
-            written = await writer.WriteAsync(file, admission, ct);
+            var reservation = await LockReservationAsync(reservationId, share, file.SpaceId, admission, ct);
+            written = await writer.WriteAsync(file, admission, reservation is null ? null : new ReservationConsumption(reservation.Value.Reservation.UserId, reservation.Value.Bytes), ct);
+            if (reservation is { } held)
+            {
+                held.Reservation.TryConsume(held.Bytes, out _);
+                await reservations.UpdateAsync(held.Reservation, ct);
+            }
         }
         catch (QuotaRejectedException rejected)
         {
             throw new CommitAborted(new CommitVersionResult.QuotaExceeded(rejected.ScopeName), rejected.Rejection);
         }
         return new Committed(file, fileCreated, stored, admission.Replaced, written);
+    }
+
+    /// <summary>
+    /// The reservation a commit consumes (storage.md 6.5 step 6, Q80). It is read without a lock to know whom it belongs to; a missing one, one of another Space or user
+    /// or one not active is ignored (normal admission). Otherwise the counters go first and then the reservation (6.4: level 5, then 5 bis), and it is checked again.
+    /// </summary>
+    private async Task<(QuotaReservation Reservation, long Bytes)?> LockReservationAsync(Guid? reservationId, long share, SpaceId spaceId, VersionAdmission admission, CancellationToken ct)
+    {
+        if (reservationId is not { } id || share <= 0)
+            return null;
+        var stored = admission.Stored!;
+        bool Matches(QuotaReservation? r) => r is { IsActive: true } && r.SpaceId == spaceId && r.UserId == stored.UploadedByUserId;
+
+        if (!Matches(await reservations.GetAsync(new QuotaReservationId(id), ct)))
+            return null;
+        await writer.LockCountersAsync(spaceId, UsagePlan.ForAdmission(stored, admission.Replaced), stored.UploadedByUserId, ct);
+        var locked = await reservations.LockAsync(new QuotaReservationId(id), ct);
+        if (!Matches(locked))
+            return null;
+        var bytes = Math.Min(share, locked!.RemainingBytes);
+        return bytes > 0 ? (locked, bytes) : null;
     }
 
     private async Task PublishAsync(CurrentPrincipal principal, Committed committed, CancellationToken ct)

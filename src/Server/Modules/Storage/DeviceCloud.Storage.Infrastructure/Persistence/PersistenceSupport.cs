@@ -71,6 +71,7 @@ public static class StorageLockPoints
     public const string Blob = "blob";
     public const string Blobs = "blobs";
     public const string Counter = "counter";
+    public const string Reservation = "reservation";
 }
 
 public sealed class NoStorageLockHook : IStorageLockHook

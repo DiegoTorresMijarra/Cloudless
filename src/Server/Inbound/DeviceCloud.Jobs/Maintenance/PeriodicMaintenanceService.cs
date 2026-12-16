@@ -194,6 +194,17 @@ public sealed class ReconcileJobService(IServiceScopeFactory scopes, IStorageSet
     protected override TimeSpan IntervalOf(MaintenanceSettings maintenance) => maintenance.ReconcileWithIdentityInterval;
 }
 
+/// <c>ExpireQuotaReservations</c> every <see cref="Interval"/> (issue 0102, local proposal): releases the reservations whose expiry has passed. Not configurable.
+public sealed class QuotaReservationsJobService(IServiceScopeFactory scopes, IStorageSettings settings, TimeProvider time, ILogger<QuotaReservationsJobService> logger)
+    : PeriodicMaintenanceService(scopes, settings, time, logger)
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
+
+    protected override MaintenanceKind Kind => MaintenanceKind.QuotaReservations;
+
+    protected override TimeSpan IntervalOf(MaintenanceSettings maintenance) => Interval;
+}
+
 /// <c>SpaceDeletion.ProcessAsync</c> every <see cref="Interval"/> (issue 0068): it finds the Spaces in <c>Deleting</c> and purges them. Not configurable: it is cheap when
 /// there is nothing to do, and a deletion should not wait for the day.
 public sealed class SpaceDeletionJobService(IServiceScopeFactory scopes, IStorageSettings settings, TimeProvider time, ILogger<SpaceDeletionJobService> logger)

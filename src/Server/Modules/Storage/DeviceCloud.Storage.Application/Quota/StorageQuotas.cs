@@ -11,13 +11,13 @@ using IdentityRole = DeviceCloud.Identity.Contracts.GlobalRole;
 namespace DeviceCloud.Storage.Application.Quota;
 
 /// <summary>A Space owned by the user with its usage (storage.md 9.3). <c>Kind</c> is <c>personal</c> or <c>shared</c>.</summary>
-public sealed record SpaceStorageView(Guid Id, string Name, string Kind, long UsedBytes, long? QuotaBytes);
+public sealed record SpaceStorageView(Guid Id, string Name, string Kind, long UsedBytes, long? QuotaBytes, long ReservedBytes = 0);
 
 /// <summary>Usage of a user against their quota (storage.md 9.3). <c>Percent</c> is capped at 100 (usage can exceed a lowered quota) and is null without a quota.</summary>
-public sealed record UserStorageView(Guid UserId, long UsedBytes, long? QuotaBytes, double? Percent, IReadOnlyList<SpaceStorageView> Spaces)
+public sealed record UserStorageView(Guid UserId, long UsedBytes, long? QuotaBytes, double? Percent, IReadOnlyList<SpaceStorageView> Spaces, long ReservedBytes = 0)
 {
     public static UserStorageView From(UserStorageSummary s) => new(s.UserId, s.UsedBytes, s.QuotaBytes, PercentOf(s.UsedBytes, s.QuotaBytes),
-        s.Spaces.Select(x => new SpaceStorageView(x.Id, x.Name, x.Kind, x.UsedBytes, x.QuotaBytes)).ToList());
+        s.Spaces.Select(x => new SpaceStorageView(x.Id, x.Name, x.Kind, x.UsedBytes, x.QuotaBytes, x.ReservedBytes)).ToList(), s.ReservedBytes);
 
     private static double? PercentOf(long used, long? quota) => quota switch
     {
@@ -99,17 +99,19 @@ public sealed class StorageQuotas(
             try
             {
                 // One unit of work per counter (it retries 40P01 and 40001): a failing counter must not undo or stop the others.
-                var drift = await unitOfWork.ExecuteAsync(async token =>
+                var (drift, reservedDrift) = await unitOfWork.ExecuteAsync(async token =>
                 {
                     var drift = await usage.RecomputeAsync(scope, token);
+                    var reservedDrift = await usage.RecomputeReservedAsync(scope, token);
                     await AlignWarnedThresholdAsync(scope, token);
-                    return drift;
+                    return (drift, reservedDrift);
                 }, ct);
-                if (drift == 0)
+                if (drift == 0 && reservedDrift == 0)
                     continue;
                 corrected++;
                 await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, StorageAuditActions.UsageDriftCorrected, AuditOutcome.Succeeded,
-                    null, scope.Id, ScopeDetails(scope, ("driftBytes", drift.ToString(CultureInfo.InvariantCulture))), null), ct);
+                    null, scope.Id, ScopeDetails(scope, ("driftBytes", drift.ToString(CultureInfo.InvariantCulture)),
+                        ("reservedDriftBytes", reservedDrift.ToString(CultureInfo.InvariantCulture))), null), ct);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -145,11 +147,15 @@ public sealed class StorageQuotas(
         }
     }
 
-    private static Dictionary<string, string> ScopeDetails(UsageScope scope, (string Key, string Value) extra) => new()
+    private static Dictionary<string, string> ScopeDetails(UsageScope scope, params (string Key, string Value)[] extras) => Details(scope, extras);
+
+    private static Dictionary<string, string> Details(UsageScope scope, (string Key, string Value)[] extras)
     {
-        ["scopeType"] = scope.Type.ToString().ToLowerInvariant(),
-        [extra.Key] = extra.Value,
-    };
+        var d = new Dictionary<string, string> { ["scopeType"] = scope.Type.ToString().ToLowerInvariant() };
+        foreach (var (k, v) in extras)
+            d[k] = v;
+        return d;
+    }
 
     // ---- helpers -------------------------------------------------------------------------------------------------------------
 

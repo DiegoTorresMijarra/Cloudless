@@ -34,6 +34,14 @@ internal sealed class SpaceRepository(StorageDbContext db) : ISpaceRepository
         return Remember(rows.SingleOrDefault())?.ToDomain();
     }
 
+    public async Task<SpaceState?> LockStateSharedAsync(SpaceId id, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(LockStateSharedAsync));
+        var value = id.Value;
+        var states = await db.Database.SqlQuery<string>($"SELECT s.\"State\" AS \"Value\" FROM storage.spaces s WHERE s.\"Id\" = {value} FOR SHARE").ToListAsync(ct);
+        return states.Count == 0 ? null : Enum.Parse<SpaceState>(states[0]);
+    }
+
     public async Task<Space?> FindPersonalAsync(UserId owner, CancellationToken ct) =>
         Remember(await db.Spaces.FirstOrDefaultAsync(s => s.OwnerUserId == owner.Value && s.Kind == SpaceKind.Personal, ct))?.ToDomain();
 

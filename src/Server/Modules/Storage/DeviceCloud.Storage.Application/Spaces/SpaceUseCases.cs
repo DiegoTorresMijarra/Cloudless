@@ -43,11 +43,11 @@ public sealed record VersioningView(bool Enabled, int? MaxVersions, int? MaxAgeD
 /// <summary>A Space as the adapters see it (no Domain types). <c>Kind</c> is <c>personal</c> or <c>shared</c>; <c>State</c> is <c>active</c> or <c>deleting</c>.</summary>
 public sealed record SpaceView(
     Guid Id, string Name, string Kind, Guid OwnerUserId, Guid RootNodeId, long? QuotaBytes, int TrashDays, VersioningView Versioning,
-    string State, long UsedBytes, double? UsedPercent, DateTimeOffset CreatedAt, DateTimeOffset? OwnerInactiveSince = null)
+    string State, long UsedBytes, double? UsedPercent, DateTimeOffset CreatedAt, DateTimeOffset? OwnerInactiveSince = null, long ReservedBytes = 0)
 {
-    public static SpaceView From(Space s, long used) => new(s.Id.Value, s.Name.Value, s.Kind.ToString().ToLowerInvariant(), s.OwnerUserId.Value,
+    public static SpaceView From(Space s, long used, long reserved = 0) => new(s.Id.Value, s.Name.Value, s.Kind.ToString().ToLowerInvariant(), s.OwnerUserId.Value,
         s.RootNodeId.Value, s.QuotaBytes, s.TrashDays, new VersioningView(s.Versioning.Enabled, s.Versioning.MaxVersions, s.Versioning.MaxAgeDays),
-        s.State.ToString().ToLowerInvariant(), used, Percent(used, s.QuotaBytes), s.CreatedAt, s.OwnerInactiveSince);
+        s.State.ToString().ToLowerInvariant(), used, Percent(used, s.QuotaBytes), s.CreatedAt, s.OwnerInactiveSince, reserved);
 
     /// <summary>Share of the quota used, capped at 100 (usage can exceed a quota lowered afterwards); null without a limit.</summary>
     private static double? Percent(long used, long? quota) => quota switch
@@ -126,7 +126,8 @@ public sealed class SpaceUseCases(
                 continue;
             if (allowed.AuditAsSuperadmin)
                 foreign++;
-            visible.Add(SpaceView.From(space, (await usage.GetAsync(UsageScope.ForSpace(space.Id), ct)).UsedBytes));
+            var counter = await usage.GetAsync(UsageScope.ForSpace(space.Id), ct);
+            visible.Add(SpaceView.From(space, counter.UsedBytes, counter.ReservedBytes));
         }
         if (foreign > 0)
         {
@@ -286,8 +287,11 @@ public sealed class SpaceUseCases(
             throw new StorageDomainException(SpaceErrorCodes.SpaceDeleting, "The Space is being deleted.");
     }
 
-    private async Task<SpaceView> ViewAsync(Space space, CancellationToken ct) =>
-        SpaceView.From(space, (await usage.GetAsync(UsageScope.ForSpace(space.Id), ct)).UsedBytes);
+    private async Task<SpaceView> ViewAsync(Space space, CancellationToken ct)
+    {
+        var counter = await usage.GetAsync(UsageScope.ForSpace(space.Id), ct);
+        return SpaceView.From(space, counter.UsedBytes, counter.ReservedBytes);
+    }
 
     /// <summary>The owner must exist (404) and be Active (409). Ownership of a Deactivated user's Space is not blocked: only the new owner is checked.</summary>
     private async Task<IdentityUserSummary> RequireOwnerAsync(Guid userId, CancellationToken ct)

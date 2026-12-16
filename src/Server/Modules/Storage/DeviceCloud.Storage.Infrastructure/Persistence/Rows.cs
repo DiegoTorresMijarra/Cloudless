@@ -184,6 +184,24 @@ internal sealed class UsageCounterRow
     public Guid ScopeId { get; set; }
     public long UsedBytes { get; set; }
     public int? WarnedThreshold { get; set; }
+    public long ReservedBytes { get; set; }
+}
+
+/// <summary>Row of <c>quota_reservations</c> (storage.md 2.1): bytes held for a backup run until it consumes or releases them.</summary>
+internal sealed class QuotaReservationRow
+{
+    public Guid Id { get; set; }
+    public ReservationHolderKind HolderKind { get; set; }
+    public Guid HolderId { get; set; }
+    public Guid SpaceId { get; set; }
+    public Guid UserId { get; set; }
+    public long ReservedBytes { get; set; }
+    public long RemainingBytes { get; set; }
+    public ReservationState State { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? ReleasedAt { get; set; }
+    public ReservationReleaseReason? ReleaseReason { get; set; }
 }
 
 /// <summary>Row of <c>stray_objects</c>: an object of the engine without a row in <c>blobs</c>, noted the first time the garbage collector saw it (storage.md 6.9).</summary>

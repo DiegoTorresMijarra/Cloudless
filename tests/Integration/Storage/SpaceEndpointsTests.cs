@@ -305,6 +305,7 @@ public sealed class SpaceEndpointsTests(IdentityDatabaseFixture fixture) : IClas
     {
         public Task<Space?> GetAsync(SpaceId id, CancellationToken ct) => inner.GetAsync(id, ct);
         public Task<Space?> GetForUpdateAsync(SpaceId id, CancellationToken ct) => inner.GetForUpdateAsync(id, ct);
+        public Task<SpaceState?> LockStateSharedAsync(SpaceId id, CancellationToken ct) => inner.LockStateSharedAsync(id, ct);
         public Task<Space?> FindPersonalAsync(UserId owner, CancellationToken ct) => inner.FindPersonalAsync(owner, ct);
         public Task<bool> NameExistsAsync(string normalizedName, CancellationToken ct) => inner.NameExistsAsync(normalizedName, ct);
         public Task<IReadOnlyList<Space>> ListAsync(SpaceQuery query, CancellationToken ct) => inner.ListAsync(query, ct);

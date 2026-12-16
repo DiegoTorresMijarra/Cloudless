@@ -32,15 +32,15 @@ public sealed record ReassignUserSpacesRequest(Guid? ToUserId);
 public sealed record ReassignUserSpacesResponse(IReadOnlyList<Guid> ReassignedSpaceIds);
 
 /// <summary>Usage of a Space against its quota (storage.md 9.1). <c>Percent</c> is capped at 100 and null without a quota.</summary>
-public sealed record SpaceUsageDto(long UsedBytes, long? QuotaBytes, double? Percent);
+public sealed record SpaceUsageDto(long UsedBytes, long? QuotaBytes, double? Percent, long ReservedBytes);
 
 /// <summary>A Space (storage.md 9.1). <c>QuotaBytes</c> and <c>UsedBytes</c> stay at the root for the list; <c>Usage</c> groups them for the detail.</summary>
 public sealed record SpaceResponse(Guid Id, string Name, string Kind, Guid OwnerUserId, Guid RootNodeId, long? QuotaBytes, long UsedBytes,
-    DateTimeOffset? OwnerInactiveSince, SpaceUsageDto Usage, int TrashDays, VersioningDto Versioning, string State, DateTimeOffset CreatedAt)
+    DateTimeOffset? OwnerInactiveSince, SpaceUsageDto Usage, int TrashDays, VersioningDto Versioning, string State, DateTimeOffset CreatedAt, long ReservedBytes)
 {
     public static SpaceResponse From(SpaceView v) => new(v.Id, v.Name, v.Kind, v.OwnerUserId, v.RootNodeId, v.QuotaBytes, v.UsedBytes,
-        v.OwnerInactiveSince, new SpaceUsageDto(v.UsedBytes, v.QuotaBytes, v.UsedPercent), v.TrashDays,
-        new VersioningDto(v.Versioning.Enabled, v.Versioning.MaxVersions, v.Versioning.MaxAgeDays), v.State, v.CreatedAt);
+        v.OwnerInactiveSince, new SpaceUsageDto(v.UsedBytes, v.QuotaBytes, v.UsedPercent, v.ReservedBytes), v.TrashDays,
+        new VersioningDto(v.Versioning.Enabled, v.Versioning.MaxVersions, v.Versioning.MaxAgeDays), v.State, v.CreatedAt, v.ReservedBytes);
 }
 
 internal static class StorageProblemResults

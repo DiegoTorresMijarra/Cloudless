@@ -10,13 +10,13 @@ namespace DeviceCloud.Api.Storage;
 public sealed record SetUserQuotaRequest(long? QuotaBytes);
 
 /// <summary>A Space of the user with its usage (storage.md 9.3).</summary>
-public sealed record SpaceStorageDto(Guid Id, string Name, string Kind, long UsedBytes, long? QuotaBytes);
+public sealed record SpaceStorageDto(Guid Id, string Name, string Kind, long UsedBytes, long? QuotaBytes, long ReservedBytes);
 
 /// <summary>Usage of a user against their quota (storage.md 9.3). <c>Percent</c> is capped at 100 and null without a quota.</summary>
-public sealed record UserStorageResponse(Guid UserId, long UsedBytes, long? QuotaBytes, double? Percent, IReadOnlyList<SpaceStorageDto> Spaces)
+public sealed record UserStorageResponse(Guid UserId, long UsedBytes, long? QuotaBytes, double? Percent, IReadOnlyList<SpaceStorageDto> Spaces, long ReservedBytes)
 {
     public static UserStorageResponse From(UserStorageView v) =>
-        new(v.UserId, v.UsedBytes, v.QuotaBytes, v.Percent, v.Spaces.Select(s => new SpaceStorageDto(s.Id, s.Name, s.Kind, s.UsedBytes, s.QuotaBytes)).ToList());
+        new(v.UserId, v.UsedBytes, v.QuotaBytes, v.Percent, v.Spaces.Select(s => new SpaceStorageDto(s.Id, s.Name, s.Kind, s.UsedBytes, s.QuotaBytes, s.ReservedBytes)).ToList(), v.ReservedBytes);
 }
 
 /// <summary>User usage and quota endpoints (issue 0056, storage.md 9.3). They only call <see cref="StorageQuotas"/>.</summary>

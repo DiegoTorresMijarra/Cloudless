@@ -102,7 +102,7 @@ public sealed class VersionManagement(
             throw new BlobMissingException(stored.BlobHash.Value, sourceId.Value);
 
         // 4 and 5. Counters and the Version, shared with CommitVersion.
-        var written = await writer.WriteAsync(file, admission, ct);
+        var written = await writer.WriteAsync(file, admission, null, ct);
         return new Restored(file, stored, admission.Replaced, written, sourceId.Value);
     }
 

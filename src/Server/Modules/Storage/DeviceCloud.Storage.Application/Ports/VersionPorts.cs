@@ -189,6 +189,23 @@ public interface IUsageCounterStore
     /// </summary>
     Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, CancellationToken ct);
 
+    /// <summary>
+    /// <see cref="TryAddAsync(UsageScope, long, long?, CancellationToken)"/> of a Version that consumes <paramref name="consumedReserved"/> bytes of a reservation (0101): in the same
+    /// UPDATE the reserved bytes drop by that amount and only the excess <c>max(delta - consumed, 0)</c> is checked against the quota
+    /// (<c>Used + Reserved + excess &lt;= quota</c>, with the reserved bytes still counted: they are taken off only by the consumption itself).
+    /// </summary>
+    Task<UsageChange> TryAddAsync(UsageScope scope, long delta, long? quota, long consumedReserved, CancellationToken ct);
+
+    /// <summary>
+    /// Locks the counters in the order given (level 5 of storage.md 6.4; the caller sorts them: Space first, then users by Id).
+    /// With <paramref name="createMissing"/> a counter that does not exist is created first; without it, a missing one is skipped (B4: the Space was deleted).
+    /// Needs an open transaction.
+    /// </summary>
+    Task LockAsync(IReadOnlyList<UsageScope> scopes, bool createMissing, CancellationToken ct);
+
+    /// <summary>Adds <paramref name="delta"/> (negative releases, never below zero) to <c>ReservedBytes</c> of a counter that exists. Call after <see cref="LockAsync"/>.</summary>
+    Task AdjustReservedAsync(UsageScope scope, long delta, CancellationToken ct);
+
     /// <summary>Releases bytes (never below zero).</summary>
     Task<UsageChange> SubtractAsync(UsageScope scope, long delta, CancellationToken ct);
 
@@ -197,6 +214,12 @@ public interface IUsageCounterStore
 
     /// <summary>Recalculates the counter from the sum of <c>FileVersion.Size</c> and returns the drift it corrected (real minus stored).</summary>
     Task<long> RecomputeAsync(UsageScope scope, CancellationToken ct);
+
+    /// <summary>
+    /// Sets <c>ReservedBytes</c> to the sum of <c>RemainingBytes</c> of the Active reservations of the scope and returns the drift it corrected (real minus stored; 0 if the
+    /// counter does not exist). Call under the counter lock taken by <see cref="RecomputeAsync"/> (issue 0102, storage.md 6.15).
+    /// </summary>
+    Task<long> RecomputeReservedAsync(UsageScope scope, CancellationToken ct);
 
     /// <summary>Every counter that exists (a scope that was never charged has no row), ordered by type and id; for the recalculation of section 2.6.</summary>
     Task<IReadOnlyList<UsageScope>> ListScopesAsync(CancellationToken ct);
@@ -214,4 +237,31 @@ public interface IUserQuotaRepository
 
     Task SetAsync(UserQuota quota, CancellationToken ct);
     Task RemoveAsync(UserId user, CancellationToken ct);
+}
+
+/// <summary>
+/// Persistence of the quota reservations (storage.md 2.7). Always used after the counters are locked (level 5 bis of section 6.4).
+/// </summary>
+public interface IQuotaReservationRepository
+{
+    Task<QuotaReservation?> FindByHolderAsync(ReservationHolder holder, CancellationToken ct);
+
+    /// <summary><c>FOR UPDATE</c>; requires a transaction.</summary>
+    Task<QuotaReservation?> LockAsync(QuotaReservationId id, CancellationToken ct);
+
+    /// <summary>A second reservation of the same holder is rejected by the database (<see cref="StorageUniqueViolationException"/>).</summary>
+    Task AddAsync(QuotaReservation reservation, CancellationToken ct);
+
+    /// <summary>Persists what changes after creation: remaining bytes, state, expiry and release data.</summary>
+    Task UpdateAsync(QuotaReservation reservation, CancellationToken ct);
+
+    IAsyncEnumerable<QuotaReservation> ListExpiredAsync(DateTimeOffset now, CancellationToken ct);
+    IAsyncEnumerable<QuotaReservation> ListActiveAsync(ReservationHolderKind kind, DateTimeOffset createdBefore, CancellationToken ct);
+    IAsyncEnumerable<QuotaReservation> ListActiveBySpaceAsync(SpaceId space, CancellationToken ct);
+
+    /// <summary>Unlocked read (N15).</summary>
+    Task<QuotaReservation?> GetAsync(QuotaReservationId id, CancellationToken ct);
+
+    /// <summary>Sum of <c>RemainingBytes</c> of the Active reservations of the scope.</summary>
+    Task<long> SumActiveAsync(UsageScope scope, CancellationToken ct);
 }

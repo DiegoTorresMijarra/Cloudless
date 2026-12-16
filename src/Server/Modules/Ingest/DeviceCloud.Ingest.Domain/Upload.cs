@@ -44,35 +44,162 @@ public sealed class Upload
 
     public bool IsTerminal => State is UploadState.Committed or UploadState.HashMismatch or UploadState.Failed or UploadState.Cancelled;
 
-    public static Upload Register(NewUpload n) => new();
+    public static Upload Register(NewUpload n)
+    {
+        if (n.Size < 0) throw new ArgumentOutOfRangeException(nameof(n), "Size must not be negative.");
+        if (n.Ready && n.QuotaReservationId is null) throw new ArgumentException("A ready upload needs its reservation.", nameof(n));
+        return new Upload
+        {
+            Id = n.Id, DeviceId = n.DeviceId, UserId = n.UserId, CorrelationId = n.CorrelationId, GrantKey = n.GrantKey,
+            BaseNodeId = n.BaseNodeId, RelativeDirectory = n.RelativeDirectory, FileName = n.FileName, NodePath = n.NodePath,
+            Sha256 = n.Sha256, Size = n.Size, SourceMTime = n.SourceMTime, QuotaReservationId = n.QuotaReservationId,
+            ReservedShareBytes = n.ReservedShareBytes, State = n.Ready ? UploadState.Ready : UploadState.Waiting,
+            LastActivityAt = n.Now, CreatedAt = n.Now,
+        };
+    }
 
-    public OwnerCheck CheckOwner(DeviceId device) => default;
+    public OwnerCheck CheckOwner(DeviceId device) => device == DeviceId ? OwnerCheck.Owned : OwnerCheck.NotFound;
 
-    public MetadataCheck CheckMetadata(TusMetadata metadata) => default;
+    /// <summary>Compares in the order of ingest.md 6.2. <c>NodePath</c> is compared ordinally and exactly; <c>mtime</c> at millisecond precision.</summary>
+    public MetadataCheck CheckMetadata(TusMetadata m)
+    {
+        if (m.RunId != CorrelationId.Value) return new(MetadataFields.RunId);
+        if (!string.Equals(m.NodePath, NodePath, StringComparison.Ordinal)) return new(MetadataFields.NodePath);
+        if (!string.Equals(m.Sha256, Sha256, StringComparison.Ordinal)) return new(MetadataFields.Sha256);
+        if (m.Size != Size) return new(MetadataFields.Size);
+        if (m.MTime.ToUnixTimeMilliseconds() != SourceMTime.ToUnixTimeMilliseconds()) return new(MetadataFields.MTime);
+        if (m.UploadLength != Size) return new(MetadataFields.UploadLength);
+        return new(null);
+    }
 
-    public Transition Activate(QuotaReservationId reservation, DateTimeOffset now) => default;
+    public Transition Activate(QuotaReservationId reservation, DateTimeOffset now)
+    {
+        if (State != UploadState.Waiting) return Transition.Rejected;
+        QuotaReservationId = reservation;
+        State = UploadState.Ready;
+        LastActivityAt = now;
+        return Transition.Applied;
+    }
 
-    public CreateResourceOutcome BeginReceiving(TusResourceId resource, StagingKey staging, DateTimeOffset now) => default;
+    public CreateResourceOutcome BeginReceiving(TusResourceId resource, StagingKey staging, DateTimeOffset now)
+    {
+        switch (State)
+        {
+            case UploadState.Waiting: return CreateResourceOutcome.NotReady;
+            case UploadState.Ready: break;
+            case UploadState.Receiving or UploadState.Received or UploadState.Finalizing or UploadState.PendingRetry:
+                return CreateResourceOutcome.InProgress;
+            default: return CreateResourceOutcome.Gone;
+        }
+        TusResourceId = resource; StagingKey = staging; ResourceCreatedAt = now; LastActivityAt = now; Offset = 0;
+        State = UploadState.Receiving;
+        return CreateResourceOutcome.Created;
+    }
 
-    public Transition ReturnToReady(DateTimeOffset now) => default;
+    /// <summary>Termination or inactivity expiry: the resource and staging are dropped (the caller deletes the file) and the upload can start over.</summary>
+    public Transition ReturnToReady(DateTimeOffset now)
+    {
+        if (State != UploadState.Receiving) return Transition.Rejected;
+        TusResourceId = null; StagingKey = null; ResourceCreatedAt = null; Offset = 0; LastActivityAt = now;
+        State = UploadState.Ready;
+        return Transition.Applied;
+    }
 
-    public Transition RecordProgress(long offset, DateTimeOffset now) => default;
+    public Transition RecordProgress(long offset, DateTimeOffset now)
+    {
+        if (State != UploadState.Receiving || offset < 0 || offset > Size) return Transition.Rejected;
+        Offset = offset; LastActivityAt = now;
+        if (offset == Size) State = UploadState.Received;
+        return Transition.Applied;
+    }
 
-    public Transition ClaimFinalization(FinalizeToken token, DateTimeOffset now, TimeSpan lease) => default;
+    public Transition ClaimFinalization(FinalizeToken token, DateTimeOffset now, TimeSpan lease)
+    {
+        if (State is not (UploadState.Received or UploadState.PendingRetry)) return Transition.Rejected;
+        FinalizeToken = token; FinalizeLeaseUntil = now + lease; LastActivityAt = now;
+        State = UploadState.Finalizing;
+        return Transition.Applied;
+    }
 
-    public Transition RenewLease(FinalizeToken token, DateTimeOffset now, TimeSpan lease) => default;
+    public Transition RenewLease(FinalizeToken token, DateTimeOffset now, TimeSpan lease)
+    {
+        if (!Holds(token)) return Transition.Rejected;
+        FinalizeLeaseUntil = now + lease;
+        return Transition.Applied;
+    }
 
-    public Transition RecoverExpiredLease(DateTimeOffset now, bool stagingExists) => default;
+    /// <summary>The lease expired: a worker died. Without staging the upload can no longer finish and fails with <c>finalize_timeout</c>.</summary>
+    public Transition RecoverExpiredLease(DateTimeOffset now, bool stagingExists)
+    {
+        if (State != UploadState.Finalizing || FinalizeLeaseUntil is null || FinalizeLeaseUntil > now) return Transition.Rejected;
+        FinalizeToken = null; FinalizeLeaseUntil = null;
+        if (stagingExists)
+        {
+            State = UploadState.Received; LastActivityAt = now;
+            return Transition.Applied;
+        }
+        Finish(UploadState.Failed, UploadFailureCodes.FinalizeTimeout, now);
+        return Transition.Applied;
+    }
 
-    public PreCommitCheck CheckBeforeCommit(FinalizeToken token, DateTimeOffset now) => default;
+    /// <summary>Step 4 of ingest.md 6.4: with the token, a requested cancellation wins and the upload becomes Cancelled.</summary>
+    public PreCommitCheck CheckBeforeCommit(FinalizeToken token, DateTimeOffset now)
+    {
+        if (!Holds(token)) return PreCommitCheck.LeaseLost;
+        if (!CancelRequested) return PreCommitCheck.Proceed;
+        Finish(UploadState.Cancelled, null, now);
+        return PreCommitCheck.Cancelled;
+    }
 
-    public Transition Commit(FinalizeToken token, UploadResult result, Guid? versionId, NodeId node, DateTimeOffset now, bool preCommitCheckPassed) => default;
+    /// <summary>I3: a cancellation requested after the check of step 4 does not undo the Version already being created.</summary>
+    public Transition Commit(FinalizeToken token, UploadResult result, Guid? versionId, NodeId node, DateTimeOffset now, bool preCommitCheckPassed)
+    {
+        if (!Holds(token) || (CancelRequested && !preCommitCheckPassed)) return Transition.Rejected;
+        Result = result; VersionId = versionId; NodeId = node;
+        Finish(UploadState.Committed, null, now);
+        return Transition.Applied;
+    }
 
-    public Transition MarkHashMismatch(FinalizeToken token, DateTimeOffset now) => default;
+    public Transition MarkHashMismatch(FinalizeToken token, DateTimeOffset now)
+    {
+        if (!Holds(token)) return Transition.Rejected;
+        Finish(UploadState.HashMismatch, UploadFailureCodes.HashMismatch, now);
+        return Transition.Applied;
+    }
 
-    public Transition Fail(FinalizeToken token, string code, DateTimeOffset now) => default;
+    public Transition Fail(FinalizeToken token, string code, DateTimeOffset now)
+    {
+        if (!Holds(token)) return Transition.Rejected;
+        Finish(UploadState.Failed, code, now);
+        return Transition.Applied;
+    }
 
-    public Transition MarkPendingRetry(FinalizeToken token, string code, DateTimeOffset now) => default;
+    public Transition MarkPendingRetry(FinalizeToken token, string code, DateTimeOffset now)
+    {
+        if (!Holds(token)) return Transition.Rejected;
+        FailureCode = code; FinalizeToken = null; FinalizeLeaseUntil = null; LastActivityAt = now;
+        State = UploadState.PendingRetry;
+        return Transition.Applied;
+    }
 
-    public CancelOutcome Cancel(string reason, DateTimeOffset now) => default;
+    public CancelOutcome Cancel(string reason, DateTimeOffset now)
+    {
+        if (IsTerminal) return CancelOutcome.NoChange;
+        CancelReason = reason;
+        if (State == UploadState.Finalizing)
+        {
+            CancelRequested = true;
+            return CancelOutcome.CancelRequested;
+        }
+        Finish(UploadState.Cancelled, null, now);
+        return CancelOutcome.Cancelled;
+    }
+
+    private bool Holds(FinalizeToken token) => State == UploadState.Finalizing && FinalizeToken is { } t && t == token;
+
+    private void Finish(UploadState state, string? failureCode, DateTimeOffset now)
+    {
+        State = state; FailureCode = failureCode; FinishedAt = now; LastActivityAt = now;
+        FinalizeToken = null; FinalizeLeaseUntil = null;
+    }
 }

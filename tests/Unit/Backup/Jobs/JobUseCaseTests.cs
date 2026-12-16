@@ -149,6 +149,36 @@ public sealed class JobUseCaseTests
     }
 
     [Fact]
+    public async Task Update_for_a_revoked_Device_is_device_not_active_while_disabling_the_Job_still_works()
+    {
+        var w = new JobWorld { DeviceStatus = IdentityDeviceStatus.Revoked };
+        var job = await w.StoredJobAsync();
+        var update = new UpdateJob(w.Support(), w.Jobs, new InlineUnitOfWork(), w.Lock);
+
+        var outcome = await update.ExecuteAsync(w.Pwa, job.Id.Value, 1, w.Command("Nuevo").Definition, null, default);
+        var disabled = await new ManageJob(w.Support(), w.Jobs, new InlineUnitOfWork()).SetEnabledAsync(w.Pwa, job.Id.Value, false, null, default);
+
+        Assert.Equal("device_not_active", outcome.Code);
+        Assert.Equal("Fotos", job.Name);
+        Assert.Equal(1, job.Revision);
+        Assert.True(disabled.IsOk, disabled.Code);
+    }
+
+    [Fact]
+    public async Task An_unknown_deleteMode_is_invalid_request_on_create_and_on_update()
+    {
+        var w = new JobWorld();
+        var job = await w.StoredJobAsync();
+        var definition = w.Command().Definition with { DeleteMode = "purge" };
+
+        var created = await w.Create().ExecuteAsync(w.Pwa, w.Command() with { Definition = definition }, null, default);
+        var updated = await new UpdateJob(w.Support(), w.Jobs, new InlineUnitOfWork(), w.Lock).ExecuteAsync(w.Pwa, job.Id.Value, 1, definition, null, default);
+
+        Assert.Equal("invalid_request", created.Code);
+        Assert.Equal("invalid_request", updated.Code);
+    }
+
+    [Fact]
     public async Task Update_renames_bumps_the_revision_and_audits_job_updated()
     {
         var w = new JobWorld();

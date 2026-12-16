@@ -37,7 +37,7 @@ public sealed class JobManagementTests(IdentityDatabaseFixture fixture) : IClass
         }
     }
 
-    private async Task<World> StartAsync(Dictionary<string, string>? extra = null)
+    private async Task<World> StartAsync(Dictionary<string, string>? extra = null, Action<IServiceCollection>? configure = null)
     {
         var database = $"jobs_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -53,6 +53,7 @@ public sealed class JobManagementTests(IdentityDatabaseFixture fixture) : IClass
         {
             s.RemoveAll<IBackupLockHook>();
             s.AddSingleton<IBackupLockHook>(hook);
+            configure?.Invoke(s);
         });
         var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;
         var root = await InScopeAsync(host, async sp => (await sp.GetRequiredService<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>().EnsureAsync(lucia, default))!.RootNodeId.Value);
@@ -385,5 +386,55 @@ public sealed class JobManagementTests(IdentityDatabaseFixture fixture) : IClass
         }
 
         await AssertErrorAsync(await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs", Body(w.Device, w.LuciaRoot), w.LuciaPwa), HttpStatusCode.Conflict, "device_not_active");
+    }
+
+    private sealed class BusyRoots : IDeviceRootProvisioning
+    {
+        public Task<DeviceRootResult> EnsureDeviceRootAsync(CurrentPrincipal principal, Guid deviceId, Guid parentNodeId, CancellationToken ct) =>
+            Task.FromResult<DeviceRootResult>(new DeviceRootResult.Busy());
+    }
+
+    [Fact]
+    public async Task A_busy_Storage_is_503_backup_busy_with_Retry_After()
+    {
+        await using var w = await StartAsync(configure: s => { s.RemoveAll<IDeviceRootProvisioning>(); s.AddSingleton<IDeviceRootProvisioning>(new BusyRoots()); });
+
+        var response = await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs", Body(w.Device, w.LuciaRoot), w.LuciaPwa);
+
+        await AssertErrorAsync(response, HttpStatusCode.ServiceUnavailable, "backup_busy");
+        Assert.Equal("5", Assert.Single(response.Headers.GetValues("Retry-After")));
+    }
+
+    [Fact]
+    public async Task Updating_a_Job_of_a_revoked_Device_is_409_device_not_active_but_disabling_it_works()
+    {
+        await using var w = await StartAsync();
+        var job = await CreateOkAsync(w, Body(w.Device, w.LuciaRoot));
+        var id = job.GetProperty("id").GetGuid();
+        await using (var connection = new NpgsqlConnection(w.Host.Factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["ConnectionStrings:DeviceCloud"]))
+        {
+            await connection.OpenAsync();
+            await using var revoke = new NpgsqlCommand("UPDATE identity.devices SET \"RevokedAt\" = now(), \"RevokedByUserId\" = \"UserId\" WHERE \"Id\" = @d", connection);
+            revoke.Parameters.AddWithValue("d", w.Device);
+            Assert.Equal(1, await revoke.ExecuteNonQueryAsync());
+        }
+
+        await AssertErrorAsync(await PutAsync(w, id, Body(w.Device, w.LuciaRoot, "Nuevo"), "\"1\""), HttpStatusCode.Conflict, "device_not_active");
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(w.Host, HttpMethod.Post, $"/api/backup/jobs/{id}/disable", null, w.LuciaPwa)).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_unknown_deleteMode_is_400_invalid_request()
+    {
+        await using var w = await StartAsync();
+        var body = new
+        {
+            deviceId = w.Device, name = "Fotos", targetFolderId = w.LuciaRoot,
+            sources = new[] { new { name = "DCIM", clientPath = "/storage/emulated/0/DCIM" } },
+            schedule = new { kind = "interval", intervalMinutes = 60, timeZone = "Europe/Madrid", wifiOnly = false, chargingOnly = false },
+            deleteMode = "purge",
+        };
+
+        await AssertErrorAsync(await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs", body, w.LuciaPwa), HttpStatusCode.BadRequest, "invalid_request");
     }
 }

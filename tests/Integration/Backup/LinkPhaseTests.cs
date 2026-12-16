@@ -312,6 +312,7 @@ public sealed class LinkPhaseTests(IdentityDatabaseFixture fixture) : IClassFixt
             return await real();
         };
 
+        Volatile.Write(ref w.Spy.Commits, 0);
         var firstClose = CloseAsync(w, 1, 2);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var second = await CloseAsync(w, 1, 2);
@@ -351,13 +352,14 @@ public sealed class LinkPhaseTests(IdentityDatabaseFixture fixture) : IClassFixt
 
     // Escenario: carpeta de origen en la papelera
     [Fact]
-    public async Task A_trashed_origin_folder_gives_node_in_trash_per_entry_and_the_Run_continues()
+    public async Task A_trashed_Device_root_gives_node_in_trash_per_entry_and_the_Run_continues()
     {
         await using var w = await StartAsync();
         await SeedLinksAsync(w, 2);
         await SubmitAsync(w, File("c1.jpg", "L1"), File("c2.jpg", "L2"));
-        var dcim = await TextAsync(w, "SELECT \"Id\"::text FROM storage.nodes WHERE \"Name\" = 'DCIM'");
-        var trash = await SendAsync(w.Host, HttpMethod.Delete, $"/api/nodes/{dcim}", null, w.LuciaPwa);
+        // Storage ignores a trashed folder of the same name when it ensures a path, so the origin that is in the trash is the Device root itself.
+        var root = await TextAsync(w, "SELECT \"Id\"::text FROM storage.nodes WHERE \"Name\" = 'Minted'");
+        var trash = await SendAsync(w.Host, HttpMethod.Delete, $"/api/nodes/{root}", null, w.LuciaPwa);
         Assert.True(trash.IsSuccessStatusCode, await trash.Content.ReadAsStringAsync());
 
         var response = await CloseAsync(w, 1, 2);
@@ -365,7 +367,7 @@ public sealed class LinkPhaseTests(IdentityDatabaseFixture fixture) : IClassFixt
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("uploading", (await JsonAsync(response)).GetProperty("phase").GetString());
         Assert.Equal(2, await EntriesAsync(w, "\"State\" = 'Failed' AND \"ErrorCode\" = 'node_in_trash'"));
-        Assert.Equal(2, await ScalarAsync(w, $"SELECT count(*) FROM backup.backup_run_issues WHERE \"RunId\" = '{w.Run}' AND \"Code\" = 'node_in_trash'"));
+        Assert.Equal(2, await ScalarAsync(w, $"SELECT count(*) FROM backup.run_issues WHERE \"RunId\" = '{w.Run}' AND \"Code\" = 'node_in_trash'"));
         Assert.Equal("Uploading", await RunColumnAsync(w, "State"));
     }
 

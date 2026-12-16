@@ -108,7 +108,7 @@ Respuesta `200` (en el mismo orden):
 - Idempotente: repetirla después de `200` devuelve `200` con los mismos datos.
 
 ### 4.7 `GET /api/backup/runs/{id}/uploads`
-`?cursor=&limit=` (máximo 1000). Entradas `upload` pendientes: `[{entryId, source, path, size, sha256, uploadId}]`. Útil tras `convertedToUpload > 0` o al reanudar.
+`?cursor=&limit=` (máximo 1000). Entradas `upload` pendientes: `{ "items": [{entryId, source, path, size, sha256, uploadId}], "nextCursor": "…" | null }`; cursor inválido: `400 invalid_cursor`. Útil tras `convertedToUpload > 0` o al reanudar.
 
 ### 4.8 Subida con tus (`/uploads`)
 Detalle en [ingest.md §7.1](ingest.md#71-tus-uploads).

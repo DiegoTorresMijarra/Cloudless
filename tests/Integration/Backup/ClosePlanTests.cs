@@ -205,7 +205,7 @@ public sealed class ClosePlanTests(IdentityDatabaseFixture fixture) : IClassFixt
 
     // Escenario: cerrar el plan reserva los bytes de link y upload, no los de unchanged (Q70)
     [Fact]
-    public async Task Closing_reserves_only_link_and_upload_bytes_and_enters_Linking()
+    public async Task Closing_reserves_only_link_and_upload_bytes_and_ends_the_plan()
     {
         await using var w = await StartAsync();
         await SetQuotasAsync(w, user: 1000);
@@ -218,12 +218,13 @@ public sealed class ClosePlanTests(IdentityDatabaseFixture fixture) : IClassFixt
 
         var response = await CloseAsync(w, 1, 3);
 
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        Assert.Equal("linking", (await JsonAsync(response)).GetProperty("phase").GetString());
-        Assert.Equal("Linking", await RunColumnAsync(w, "PlanPhase"));
-        Assert.Equal(7, await ScalarAsync(w, "SELECT \"RemainingBytes\" FROM storage.quota_reservations WHERE \"State\" = 'Active'"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("uploading", (await JsonAsync(response)).GetProperty("phase").GetString());
+        Assert.Equal("Done", await RunColumnAsync(w, "PlanPhase"));
+        // copy.jpg (3 bytes) was linked in the same request, so only new.jpg (4 bytes) remains reserved.
+        Assert.Equal(4, await ScalarAsync(w, "SELECT \"RemainingBytes\" FROM storage.quota_reservations WHERE \"State\" = 'Active'"));
         Assert.Equal(7, await ScalarAsync(w, $"SELECT \"ReservedBytes\" FROM backup.backup_runs WHERE \"Id\" = '{w.Run}'"));
-        Assert.Equal(7, await ScalarAsync(w, $"SELECT coalesce(max(\"ReservedBytes\"), 0) FROM storage.usage_counters WHERE \"ScopeType\" = 'User' AND \"ScopeId\" = '{w.Lucia}'"));
+        Assert.Equal(4, await ScalarAsync(w, $"SELECT coalesce(max(\"ReservedBytes\"), 0) FROM storage.usage_counters WHERE \"ScopeType\" = 'User' AND \"ScopeId\" = '{w.Lucia}'"));
     }
 
     // Escenario: el plan no cabe en la cuota (Q70): 507, la Ejecución falla y nada se transfiere
@@ -317,8 +318,8 @@ public sealed class ClosePlanTests(IdentityDatabaseFixture fixture) : IClassFixt
         Assert.Equal("Closing", await RunColumnAsync(w, "PlanPhase"));
 
         w.Spy.Before = null;
-        Assert.Equal(HttpStatusCode.Accepted, (await CloseAsync(w, 1, 1)).StatusCode);
-        Assert.Equal("Linking", await RunColumnAsync(w, "PlanPhase"));
+        Assert.Equal(HttpStatusCode.OK, (await CloseAsync(w, 1, 1)).StatusCode);
+        Assert.Equal("Done", await RunColumnAsync(w, "PlanPhase"));
     }
 
     // Escenario C3 (6.13): el proceso cae tras reservar y antes de pasar a Linking; el reintento recupera la misma reserva
@@ -335,8 +336,8 @@ public sealed class ClosePlanTests(IdentityDatabaseFixture fixture) : IClassFixt
         Assert.NotNull(reservation);
 
         w.Spy.After = null;
-        Assert.Equal(HttpStatusCode.Accepted, (await CloseAsync(w, 1, 1)).StatusCode);
-        Assert.Equal("Linking", await RunColumnAsync(w, "PlanPhase"));
+        Assert.Equal(HttpStatusCode.OK, (await CloseAsync(w, 1, 1)).StatusCode);
+        Assert.Equal("Done", await RunColumnAsync(w, "PlanPhase"));
         Assert.Equal(reservation, await RunColumnAsync(w, "QuotaReservationId"));
         Assert.Equal(1, await ScalarAsync(w, "SELECT count(*) FROM storage.quota_reservations"));
     }
@@ -374,16 +375,16 @@ public sealed class ClosePlanTests(IdentityDatabaseFixture fixture) : IClassFixt
 
     // Escenario: repetir el cierre en Linking responde el estado actual sin reservar de nuevo
     [Fact]
-    public async Task Repeating_the_close_in_Linking_answers_the_current_state_without_a_second_reservation()
+    public async Task Repeating_the_close_after_the_plan_answers_the_current_state_without_a_second_reservation()
     {
         await using var w = await StartAsync();
         await SubmitAsync(w, Guid.NewGuid(), File("a.jpg", "A1"));
-        Assert.Equal(HttpStatusCode.Accepted, (await CloseAsync(w, 1, 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await CloseAsync(w, 1, 1)).StatusCode);
 
         var again = await CloseAsync(w, 1, 1);
 
-        Assert.Equal(HttpStatusCode.Accepted, again.StatusCode);
-        Assert.Equal("linking", (await JsonAsync(again)).GetProperty("phase").GetString());
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal("uploading", (await JsonAsync(again)).GetProperty("phase").GetString());
         Assert.Equal(1, w.Spy.Calls);
         Assert.Equal(1, await ScalarAsync(w, "SELECT count(*) FROM storage.quota_reservations"));
     }

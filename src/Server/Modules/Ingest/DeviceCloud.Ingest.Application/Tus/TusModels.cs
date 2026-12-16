@@ -19,6 +19,13 @@ public static class TusErrorCodes
     public const string DeviceStagingLimit = "device_staging_limit";
     public const string StagingFull = "staging_full";
     public const string StorageBusy = "storage_busy";
+    public const string UploadNotReceived = "upload_not_received";
+    public const string HashMismatch = "hash_mismatch";
+    public const string BlobUnavailable = "blob_unavailable";
+    public const string NodeActionDenied = "node_action_denied";
+    public const string QuotaExceeded = "quota_exceeded";
+    public const string NameConflict = "name_conflict";
+    public const string NodeInTrash = "node_in_trash";
 }
 
 /// <summary>A refused tus request. <see cref="Code"/> is null for the plain tus conflict (offset mismatch) that has no documented code.</summary>

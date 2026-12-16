@@ -25,6 +25,8 @@ public class IngestSettingsTests
         Assert.Equal(TimeSpan.FromMinutes(5), s.FinalizeLease);
         Assert.Equal(3, s.StoreRetryAttempts);
         Assert.Equal(TimeSpan.FromMinutes(15), s.ReservationExtendInterval);
+        Assert.Equal(TimeSpan.FromSeconds(1), s.StoreRetryBaseDelay);
+        Assert.Equal(TimeSpan.FromHours(7), s.ReservationHorizon);
         Assert.Equal(TimeSpan.FromHours(1), s.StagingOrphanAge);
         Assert.Equal(TimeSpan.FromDays(7), s.UploadGrantMaxAge);
         Assert.Equal(TimeSpan.FromMinutes(15), s.Maintenance.ExpireInactiveUploads);
@@ -48,6 +50,8 @@ public class IngestSettingsTests
         { "StoreRetryAttempts", new() { StoreRetryAttempts = -1 } },
         { "StoreRetryAttempts", new() { StoreRetryAttempts = 11 } },
         { "ReservationExtendInterval", new() { ReservationExtendInterval = TimeSpan.FromMinutes(121) } },
+        { "StoreRetryBaseDelay", new() { StoreRetryBaseDelay = TimeSpan.Zero } },
+        { "ReservationHorizon", new() { ReservationHorizon = TimeSpan.FromHours(49) } },
         { "StagingOrphanAge", new() { StagingOrphanAge = TimeSpan.FromMinutes(4) } },
         { "UploadGrantMaxAge", new() { UploadGrantMaxAge = TimeSpan.FromDays(31) } },
         { "Maintenance:ExpireInactiveUploadsInterval", new() { Maintenance = new() { ExpireInactiveUploads = TimeSpan.FromSeconds(30) } } },

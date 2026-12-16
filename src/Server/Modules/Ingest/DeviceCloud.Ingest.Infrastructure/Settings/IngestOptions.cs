@@ -38,6 +38,8 @@ public sealed class IngestOptions
     public long MaxStagedBytesPerDevice { get; set; } = D.MaxStagedBytesPerDevice;
     public TimeSpan FinalizeLease { get; set; } = D.FinalizeLease;
     public int StoreRetryAttempts { get; set; } = D.StoreRetryAttempts;
+    public TimeSpan StoreRetryBaseDelay { get; set; } = D.StoreRetryBaseDelay;
+    public TimeSpan ReservationHorizon { get; set; } = D.ReservationHorizon;
     public TimeSpan ReservationExtendInterval { get; set; } = D.ReservationExtendInterval;
     public TimeSpan StagingOrphanAge { get; set; } = D.StagingOrphanAge;
     public TimeSpan UploadGrantMaxAge { get; set; } = D.UploadGrantMaxAge;
@@ -56,6 +58,8 @@ public sealed class IngestOptions
         MaxStagedBytesPerDevice = MaxStagedBytesPerDevice,
         FinalizeLease = FinalizeLease,
         StoreRetryAttempts = StoreRetryAttempts,
+        StoreRetryBaseDelay = StoreRetryBaseDelay,
+        ReservationHorizon = ReservationHorizon,
         ReservationExtendInterval = ReservationExtendInterval,
         StagingOrphanAge = StagingOrphanAge,
         UploadGrantMaxAge = UploadGrantMaxAge,

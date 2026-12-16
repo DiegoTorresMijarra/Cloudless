@@ -20,7 +20,7 @@ public sealed record ReplanResult(string Result, string? UploadId = null, string
 /// entry is reclassified as unchanged, link or upload, or skipped as <c>file_changing</c> when the attempts run out. Idempotent with the same body.
 /// </summary>
 public sealed partial class ReplanEntry(JobSupport support, IBackupRunRepository runs, IRunPlanRepository plan, IBackupUnitOfWork unitOfWork, IStorageIngestion ingestion,
-    IIngestUploads uploads, IIngestQueries ingestQueries, IBackupLimits limits, ReservationExtender? extender = null)
+    IIngestUploads uploads, IIngestQueries ingestQueries, IBackupLimits limits, ReservationExtender extender)
 {
     private const string FileChanging = "file_changing";
 
@@ -136,7 +136,8 @@ public sealed partial class ReplanEntry(JobSupport support, IBackupRunRepository
             await runs.UpdateAsync(current, innerCt);
             return JobOutcome.Ok(result);
         }, ct);
-        if (outcome.IsOk && extender is not null) await extender.ExtendAsync(run.Id.Value, run.QuotaReservationId, ct);
+        if (outcome.IsOk && !await extender.ExtendAsync(run.Id.Value, run.QuotaReservationId, JobSupport.ActorOf(principal), sourceAddress, ct))
+            return JobOutcome.Fail<ReplanResult>(JobErrorCodes.RunNotActive);
         return outcome;
     }
 

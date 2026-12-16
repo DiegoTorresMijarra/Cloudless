@@ -22,7 +22,10 @@ public static class IngestHostExtensions
         builder.Services.Configure<IngestOptions>(builder.Configuration.GetSection(IngestOptions.SectionName));
         // One value, one place: the reservation horizon of Ingest is Backup's (RunInactivityTimeout + ReservationExpiryMargin, backup.md 6.12).
         builder.Services.AddOptions<IngestOptions>().Configure<IOptions<BackupOptions>>((ingest, backup) =>
-            ingest.ReservationHorizon = backup.Value.RunInactivityTimeout + backup.Value.ReservationExpiryMargin);
+        {
+            ingest.ReservationHorizon = backup.Value.RunInactivityTimeout + backup.Value.ReservationExpiryMargin;
+            ingest.ReservationExtendInterval = backup.Value.ReservationExtendInterval;
+        });
 
         var connectionString = builder.Configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))

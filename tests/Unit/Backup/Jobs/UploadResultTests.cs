@@ -26,6 +26,7 @@ public sealed class UploadResultTests
         public Guid Reservation { get; } = Guid.NewGuid();
         public Func<string, PathLookup> Lookup { get; set; } = _ => new PathLookup.Missing();
         public bool Linkable { get; set; }
+        public QuotaReservationExtendResult ExtendAnswer { get; set; } = QuotaReservationExtendResult.Extended;
         public Func<CommitVersionRequest, CommitVersionResult> Commit { get; set; } = _ => new CommitVersionResult.Busy();
         public UploadStatus? Status { get; set; }
         public int StatusCalls { get; private set; }
@@ -67,6 +68,7 @@ public sealed class UploadResultTests
             var (ingestion, g) = Fake<IStorageIngestion>.Create();
             g.Members[nameof(IStorageIngestion.GetCurrentFilesAsync)] = a => (IReadOnlyList<PathLookup>)[.. ((IReadOnlyList<string>)a[1]!).Select(Lookup)];
             g.Members[nameof(IStorageIngestion.IsBlobLinkableAsync)] = _ => Linkable;
+            g.Members[nameof(IStorageIngestion.ExtendQuotaReservationAsync)] = _ => ExtendAnswer;
             g.Members[nameof(IStorageIngestion.EnsureFolderPathAsync)] = _ => new FolderResult.Ok(Guid.NewGuid());
             g.Members[nameof(IStorageIngestion.CommitVersionAsync)] = a =>
             {
@@ -87,7 +89,8 @@ public sealed class UploadResultTests
                 StatusCalls++;
                 return Status;
             };
-            return new ReplanEntry(World.Support(), World.Runs, Plan, new InlineUnitOfWork(), ingestion, uploads, queries, new FixedLimits());
+            return new ReplanEntry(World.Support(), World.Runs, Plan, new InlineUnitOfWork(), ingestion, uploads, queries, new FixedLimits(),
+                new ReservationExtender(ingestion, World.Settings, new BackupReservationTracker(), World.Terminator(), World.Clock));
         }
 
         public Task<JobOutcome<ReplanResult>> ReplanAsync(string? sha = null, long size = 20, string? mtime = NewMtime, Guid? entry = null, CurrentPrincipal? principal = null) =>
@@ -210,6 +213,22 @@ public sealed class UploadResultTests
     }
 
     // ---- ReplanEntry ----
+
+    [Theory]
+    [InlineData(QuotaReservationExtendResult.Released)]
+    [InlineData(QuotaReservationExtendResult.NotFound)]
+    public async Task Replan_with_the_reservation_gone_answers_run_not_active_and_abandons_the_run(QuotaReservationExtendResult answer)
+    {
+        var r = new Rig { ExtendAnswer = answer };
+        await r.InitAsync();
+        r.Mismatch(1);
+
+        var outcome = await r.ReplanAsync();
+
+        Assert.Equal(JobErrorCodes.RunNotActive, outcome.Code);
+        Assert.Equal(RunState.Abandoned, r.Run.State);
+        Assert.Equal(EndReasons.ReservationReleased, r.Run.EndReason);
+    }
 
     [Fact]
     public async Task Replan_with_one_previous_failure_registers_a_new_ready_upload_and_counts_the_attempt()

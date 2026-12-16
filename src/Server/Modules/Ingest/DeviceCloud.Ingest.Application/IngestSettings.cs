@@ -29,7 +29,7 @@ public sealed record IngestSettingsSnapshot
     public int StoreRetryAttempts { get; init; } = 3;
     /// <summary>First wait between the retries of <c>StoreBlobAsync</c>; it grows by 4 each time (1, 4 and 16 s).</summary>
     public TimeSpan StoreRetryBaseDelay { get; init; } = TimeSpan.FromSeconds(1);
-    /// <summary>How long a quota reservation lasts after Ingest extends it: Backup's <c>RunInactivityTimeout + ReservationExpiryMargin</c> (6 h + 1 h), which Ingest cannot read.</summary>
+    /// <summary>How long a quota reservation lasts after Ingest extends it: Backup's <c>RunInactivityTimeout + ReservationExpiryMargin</c> (6 h + 1 h). The Host composes it from the Backup settings; it is not an Ingest setting of its own.</summary>
     public TimeSpan ReservationHorizon { get; init; } = TimeSpan.FromHours(7);
     public TimeSpan ReservationExtendInterval { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan StagingOrphanAge { get; init; } = TimeSpan.FromHours(1);

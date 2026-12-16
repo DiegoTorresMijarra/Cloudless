@@ -511,6 +511,39 @@ public class UploadFinalizerTests
         Assert.Equal((reservation, clock.GetUtcNow() + c.Snapshot.ReservationHorizon), Assert.Single(c.Extensions));
     }
 
+    [Fact]
+    public void The_rule_does_not_extend_while_more_than_half_of_the_horizon_is_left()
+    {
+        var tracker = new ReservationExtensionTracker();
+        var id = Guid.NewGuid();
+        var horizon = TimeSpan.FromHours(7);
+        Assert.True(tracker.TryClaim(id, T0, horizon, TimeSpan.FromMinutes(15)));
+        Assert.False(tracker.TryClaim(id, T0 + TimeSpan.FromHours(3), horizon, TimeSpan.FromMinutes(15))); // 4 h left of 7 h
+    }
+
+    [Fact]
+    public void The_rule_extends_to_now_plus_the_horizon_when_less_than_half_is_left()
+    {
+        var tracker = new ReservationExtensionTracker();
+        var id = Guid.NewGuid();
+        var horizon = TimeSpan.FromHours(7);
+        Assert.True(tracker.TryClaim(id, T0, horizon, TimeSpan.FromMinutes(15)));
+        var later = T0 + TimeSpan.FromHours(4); // 3 h left, under 3.5 h
+        Assert.True(tracker.TryClaim(id, later, horizon, TimeSpan.FromMinutes(15)));
+        Assert.False(tracker.TryClaim(id, later + TimeSpan.FromHours(3), horizon, TimeSpan.FromMinutes(15))); // the new expiry (later + 7 h) leaves 4 h
+    }
+
+    [Fact]
+    public void Two_passes_within_the_interval_extend_once_even_if_the_expiry_is_near()
+    {
+        var tracker = new ReservationExtensionTracker();
+        var id = Guid.NewGuid();
+        var horizon = TimeSpan.FromMinutes(20); // the reservation is under half of the horizon right after the first pass
+        Assert.True(tracker.TryClaim(id, T0, horizon, TimeSpan.FromMinutes(15)));
+        Assert.False(tracker.TryClaim(id, T0 + TimeSpan.FromMinutes(11), horizon, TimeSpan.FromMinutes(15))); // 9 min left, but 11 min < interval
+        Assert.True(tracker.TryClaim(id, T0 + TimeSpan.FromMinutes(16), horizon, TimeSpan.FromMinutes(15)));
+    }
+
     private static Task Run(World w, ReservationExtensionTracker tracker) =>
         new UploadFinalizer(w.Repository, new PassThrough(), w.Staging, new Settings(w.Snapshot), w.Storage, w.Identity, w.Published, w.Audit, tracker, w.Clock)
             .FinalizeAsync(w.Upload.Id.Value, w.Caller, CancellationToken.None);

@@ -39,6 +39,7 @@ public sealed class IngestOptions
     public TimeSpan FinalizeLease { get; set; } = D.FinalizeLease;
     public int StoreRetryAttempts { get; set; } = D.StoreRetryAttempts;
     public TimeSpan StoreRetryBaseDelay { get; set; } = D.StoreRetryBaseDelay;
+    /// <summary>Composed by the Host (<c>Backup:RunInactivityTimeout + Backup:ReservationExpiryMargin</c>); any configured value is overwritten.</summary>
     public TimeSpan ReservationHorizon { get; set; } = D.ReservationHorizon;
     public TimeSpan ReservationExtendInterval { get; set; } = D.ReservationExtendInterval;
     public TimeSpan StagingOrphanAge { get; set; } = D.StagingOrphanAge;

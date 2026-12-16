@@ -19,26 +19,31 @@ public interface IUploadFinalizer
     Task<TusOutcome<FinalizedUpload>> FinalizeAsync(string uploadId, TusCaller caller, CancellationToken ct);
 }
 
-/// <summary>Remembers when Ingest last extended the quota reservation of each Ejecución, to apply the single rule of backup.md 6.12.</summary>
+/// <summary>
+/// Applies the single rule of backup.md 6.12 for the reservation of each Ejecución: extend to <c>now + horizon</c> when less than half of the horizon is left
+/// and at most once per <c>ReservationExtendInterval</c>. Ingest cannot read the expiry Storage holds, so it remembers the one it set itself (in memory);
+/// a reservation Ingest has not extended yet counts as due, which is safe because Storage never moves an expiry back.
+/// </summary>
 public sealed class ReservationExtensionTracker
 {
-    private readonly ConcurrentDictionary<Guid, DateTimeOffset> last = new();
+    private readonly ConcurrentDictionary<Guid, (DateTimeOffset At, DateTimeOffset ExpiresAt)> last = new();
 
-    /// <summary>True (and remembers <paramref name="now"/>) when the reservation of the Ejecución was never extended or the last extension is at least <paramref name="minGap"/> old.</summary>
-    public bool TryClaim(Guid correlation, DateTimeOffset now, TimeSpan minGap)
+    /// <summary>True (and remembers the new expiry) when the reservation is due for an extension.</summary>
+    public bool TryClaim(Guid correlation, DateTimeOffset now, TimeSpan horizon, TimeSpan interval)
     {
         if (last.Count > 4096)
-            foreach (var (key, at) in last)
-                if (now - at > TimeSpan.FromDays(2)) last.TryRemove(key, out _);
+            foreach (var (key, entry) in last)
+                if (now - entry.At > TimeSpan.FromDays(2)) last.TryRemove(key, out _);
         while (true)
         {
             if (!last.TryGetValue(correlation, out var previous))
             {
-                if (last.TryAdd(correlation, now)) return true;
+                if (last.TryAdd(correlation, (now, now + horizon))) return true;
                 continue;
             }
-            if (now - previous < minGap) return false;
-            if (last.TryUpdate(correlation, now, previous)) return true;
+            if (now - previous.At < interval) return false;
+            if (previous.ExpiresAt - now >= horizon / 2) return false;
+            if (last.TryUpdate(correlation, (now, now + horizon), previous)) return true;
         }
     }
 }
@@ -272,13 +277,12 @@ public sealed class UploadFinalizer(
         catch (OperationCanceledException) { }
     }
 
-    /// <summary>Backup.md 6.12: extend to now + horizon when the reservation was never extended by Ingest or the last extension is older than half the horizon.</summary>
+    /// <summary>Backup.md 6.12 (single rule): see <see cref="ReservationExtensionTracker"/>.</summary>
     private async Task ExtendReservationAsync(Upload snapshot, IngestSettingsSnapshot s, CancellationToken ct)
     {
         if (snapshot.QuotaReservationId is not { } reservation) return;
         var now = time.GetUtcNow();
-        var gap = s.ReservationHorizon / 2 > s.ReservationExtendInterval ? s.ReservationHorizon / 2 : s.ReservationExtendInterval;
-        if (!extensions.TryClaim(snapshot.CorrelationId.Value, now, gap)) return;
+        if (!extensions.TryClaim(snapshot.CorrelationId.Value, now, s.ReservationHorizon, s.ReservationExtendInterval)) return;
         await storage.ExtendQuotaReservationAsync(reservation.Value, now + s.ReservationHorizon, ct);
     }
 

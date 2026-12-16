@@ -10,5 +10,6 @@
     <ProjectReference Include="../../Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
     <ProjectReference Include="../../Authorization/DeviceCloud.Authorization.Contracts/DeviceCloud.Authorization.Contracts.csproj" />
     <ProjectReference Include="../../Storage/DeviceCloud.Storage.Contracts/DeviceCloud.Storage.Contracts.csproj" />
+    <ProjectReference Include="../../Ingest/DeviceCloud.Ingest.Contracts/DeviceCloud.Ingest.Contracts.csproj" />
   </ItemGroup>
 </Project>

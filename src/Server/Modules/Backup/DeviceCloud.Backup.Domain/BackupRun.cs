@@ -111,6 +111,13 @@ public sealed class BackupRun
         Finish(hasErrors ? RunState.CompletedWithErrors : RunState.Completed, null, now);
     }
 
+    /// <summary>Marks the post-commit cleanup of a terminal Run as done; idempotent (the first mark stays).</summary>
+    public void MarkCleanupCompleted(DateTimeOffset now)
+    {
+        if (!IsTerminal) throw new BackupDomainException(BackupErrorCodes.InvalidRunTransition, "only a terminal Run has a cleanup to complete");
+        CleanupCompletedAt ??= now;
+    }
+
     public void Fail(string endReason, DateTimeOffset now) => End(RunState.Failed, endReason, now);
 
     public void Cancel(string endReason, DateTimeOffset now) => End(RunState.Cancelled, endReason, now);

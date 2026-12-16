@@ -1,4 +1,5 @@
 using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Application.Runs;
 using DeviceCloud.Backup.Contracts;
 using DeviceCloud.Backup.Domain;
 using DeviceCloud.Identity.Contracts;
@@ -121,7 +122,8 @@ public sealed class UpdateJob(JobSupport support, IBackupJobRepository jobs, IBa
 }
 
 /// <summary>Issue 0109: delete, enable, disable and run-now of a Job.</summary>
-public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBackupUnitOfWork unitOfWork)
+#pragma warning disable CS9113 // skeleton (red phase)
+public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBackupUnitOfWork unitOfWork, IBackupRunRepository runs, RunTerminator terminator)
 {
     public Task<JobOutcome<bool>> DeleteAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct) =>
         ChangeAsync(principal, jobId, "jobs.delete", BackupAuditActions.JobDeleted, false, (job, actor, now) => job.Delete(actor, now), sourceAddress, ct);

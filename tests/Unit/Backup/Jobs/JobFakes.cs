@@ -2,6 +2,9 @@ using System.Reflection;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Backup.Application.Jobs;
+using DeviceCloud.Backup.Application.Runs;
+using DeviceCloud.Backup.Contracts;
+using DeviceCloud.Ingest.Contracts;
 using DeviceCloud.Backup.Application.Ports;
 using DeviceCloud.Backup.Application.Settings;
 using DeviceCloud.Backup.Domain;
@@ -98,7 +101,7 @@ internal sealed class RecordingDeviceLock : IBackupDeviceLock
 
 internal static class Snapshot
 {
-    public static IBackupSettings Settings(int maxJobs = 20) => new FixedSettings(new BackupSettingsSnapshot { MaxJobsPerDevice = maxJobs });
+    public static IBackupSettings Settings(int maxJobs = 20, int maxRuns = 10) => new FixedSettings(new BackupSettingsSnapshot { MaxJobsPerDevice = maxJobs, MaxRunsPerDevicePerDay = maxRuns });
 
     private sealed class FixedSettings(BackupSettingsSnapshot value) : IBackupSettings
     {
@@ -119,6 +122,14 @@ internal sealed class JobWorld
     public Guid CreatedRoot { get; } = Guid.NewGuid();
 
     public IdentityDeviceStatus DeviceStatus { get; set; } = IdentityDeviceStatus.Active;
+    public DateTimeOffset? RelinkedAt { get; set; }
+    /// <summary>The state of the DeviceRoot of the stored Job; null means the node does not exist.</summary>
+    public StorageNodeState? RootState { get; set; } = StorageNodeState.Active;
+    public MemoryRuns Runs { get; } = new();
+    public RecordingEvents Events { get; } = new();
+    public List<(Guid Correlation, string Reason)> CancelledUploads { get; } = [];
+    public List<(string Kind, Guid Holder, string Reason)> Released { get; } = [];
+    public Exception? UploadsFailure { get; set; }
     public Guid? DeviceOwner { get; set; }
     public Func<CurrentPrincipal, string, Guid, AuthorizationDecision> Rule { get; set; } = (_, _, _) => new AuthorizationDecision.Allowed(false);
     public DeviceRootResult? EnsureResult { get; set; }
@@ -136,12 +147,14 @@ internal sealed class JobWorld
     {
         var (identity, i) = Fake<IIdentityQueries>.Create();
         i.Members[nameof(IIdentityQueries.GetDeviceSummaryAsync)] = a =>
-            (Guid)a[0]! == DeviceId ? new IdentityDeviceSummary(DeviceId, DeviceOwner ?? Owner, "Móvil", IdentityDevicePlatform.Android, DeviceStatus) : null;
+            (Guid)a[0]! == DeviceId ? new IdentityDeviceSummary(DeviceId, DeviceOwner ?? Owner, "Móvil", IdentityDevicePlatform.Android, DeviceStatus, RelinkedAt) : null;
 
         var (storage, s) = Fake<IStorageQueries>.Create();
         s.Members[nameof(IStorageQueries.GetNodeLocationAsync)] = a =>
-            (Guid)a[0]! == Target || (Guid)a[0]! == CreatedRoot || (Guid)a[0]! == ExistingRoot
-                ? new NodeLocation(Space, Owner, (Guid)a[0]! == Target ? StorageNodeKind.Folder : StorageNodeKind.DeviceRoot, null, StorageNodeState.Active) : null;
+            (Guid)a[0]! == CreatedRoot
+                ? (RootState is { } state ? new NodeLocation(Space, Owner, StorageNodeKind.DeviceRoot, DeviceId, state) : null)
+                : (Guid)a[0]! == Target || (Guid)a[0]! == ExistingRoot
+                    ? new NodeLocation(Space, Owner, (Guid)a[0]! == Target ? StorageNodeKind.Folder : StorageNodeKind.DeviceRoot, null, StorageNodeState.Active) : null;
         s.Members[nameof(IStorageQueries.ListDeviceRootIdsAsync)] = _ => (IReadOnlyList<Guid>)(ExistingRoot == Guid.Empty ? [] : [ExistingRoot]);
         s.Members[nameof(IStorageQueries.GetNodeLocationsManyAsync)] = a =>
             (IReadOnlyDictionary<Guid, NodeLocation>)((IReadOnlyCollection<Guid>)a[0]!).Where(id => id == ExistingRoot)
@@ -171,6 +184,30 @@ internal sealed class JobWorld
         return new JobSupport(identity, authorization, storage, ingestion, roots, Settings, Audit, Clock);
     }
 
+    public RunTerminator Terminator()
+    {
+        var (uploads, u) = Fake<IIngestUploads>.Create();
+        u.Members[nameof(IIngestUploads.CancelAsync)] = a =>
+        {
+            CancelledUploads.Add(((Guid)a[0]!, (string)a[1]!));
+            if (UploadsFailure is not null) throw UploadsFailure;
+            return 0;
+        };
+        var (ingestion, g) = Fake<IStorageIngestion>.Create();
+        g.Members[nameof(IStorageIngestion.ReleaseQuotaReservationAsync)] = a =>
+        {
+            Released.Add(((string)a[0]!, (Guid)a[1]!, (string)a[2]!));
+            return 0L;
+        };
+        return new RunTerminator(Runs, new InlineUnitOfWork(), uploads, ingestion, Events, Audit, Clock);
+    }
+
+    public OpenRun Open() => new(Support(), Jobs, Runs, new InlineUnitOfWork(), Lock, Terminator());
+    public GetRun Get() => new(Support(), Runs);
+    public CancelRun Cancel() => new(Support(), Runs, Terminator());
+    public ManageJob Manage() => new(Support(), Jobs, new InlineUnitOfWork(), Runs, Terminator());
+    public CurrentPrincipal DevicePrincipal => new(PrincipalType.Device, DeviceId, Owner, GlobalRole.User, null, null, SessionKind.Device);
+
     public CreateJob Create() => new(Support(), Jobs, new InlineUnitOfWork(), Lock);
 
     public CreateJobCommand Command(string name = "Fotos", params string[] sources) => new(DeviceId,
@@ -185,4 +222,51 @@ internal sealed class JobWorld
         Jobs.Stored.Add(job);
         return Task.FromResult(job);
     }
+}
+
+internal sealed class RecordingEvents : IBackupEventPublisher
+{
+    public List<IBackupEvent> Published { get; } = [];
+
+    public Task PublishAsync(IBackupEvent @event, CancellationToken ct)
+    {
+        Published.Add(@event);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class MemoryRuns : IBackupRunRepository
+{
+    public List<BackupRun> Stored { get; } = [];
+    /// <summary>Starts counted for the Device in the window, beyond the stored Runs.</summary>
+    public int ExtraStarted { get; set; }
+    public DateTimeOffset? LastSince { get; private set; }
+    /// <summary>Runs inside TryAddAsync before the check, to simulate a concurrent insert.</summary>
+    public Action? OnTryAdd { get; set; }
+
+    public Task<BackupRun?> GetAsync(BackupRunId id, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(r => r.Id == id));
+    public Task<BackupRun?> LockAsync(BackupRunId id, CancellationToken ct) => GetAsync(id, ct);
+    public Task<BackupRun?> FindActiveByJobAsync(BackupJobId job, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(r => r.JobId == job && r.IsActive));
+
+    public Task<RunInsertResult> TryAddAsync(BackupRun run, CancellationToken ct)
+    {
+        OnTryAdd?.Invoke();
+        var active = Stored.FirstOrDefault(r => r.JobId == run.JobId && r.IsActive);
+        if (active is not null) return Task.FromResult(RunInsertResult.AlreadyActive(active));
+        Stored.Add(run);
+        return Task.FromResult(RunInsertResult.Added);
+    }
+
+    public Task<int> CountStartedSinceAsync(DeviceId device, DateTimeOffset since, CancellationToken ct)
+    {
+        LastSince = since;
+        return Task.FromResult(ExtraStarted + Stored.Count(r => r.DeviceId == device && r.StartedAt >= since));
+    }
+
+    public Task UpdateAsync(BackupRun run, CancellationToken ct) => Task.CompletedTask;
+    public Task<Page<BackupRun>> ListByJobAsync(BackupJobId job, RunQuery query, CancellationToken ct) => throw new NotImplementedException();
+    public IAsyncEnumerable<BackupRun> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct) => throw new NotImplementedException();
+    public IAsyncEnumerable<BackupRun> ListActiveByDeviceAsync(DeviceId device, CancellationToken ct) => throw new NotImplementedException();
+    public IAsyncEnumerable<BackupRun> ListActiveDevicesRunsAsync(CancellationToken ct) => throw new NotImplementedException();
+    public IAsyncEnumerable<BackupRun> ListTerminalWithPendingCleanupAsync(CancellationToken ct) => throw new NotImplementedException();
 }

@@ -160,7 +160,7 @@ public sealed class JobUseCaseTests
         Assert.Equal("Fotos", job.Name);
         Assert.Equal(1, job.Revision);
 
-        var disabled = await new ManageJob(w.Support(), w.Jobs, new InlineUnitOfWork()).SetEnabledAsync(w.Pwa, job.Id.Value, false, null, default);
+        var disabled = await w.Manage().SetEnabledAsync(w.Pwa, job.Id.Value, false, null, default);
         Assert.True(disabled.IsOk, disabled.Code);
     }
 
@@ -201,7 +201,7 @@ public sealed class JobUseCaseTests
         var w = new JobWorld();
         var job = await w.StoredJobAsync();
         var stranger = new CurrentPrincipal(PrincipalType.User, Guid.NewGuid(), Guid.NewGuid(), GlobalRole.Superadmin, null, Guid.NewGuid(), SessionKind.Pwa);
-        var manage = new ManageJob(w.Support(), w.Jobs, new InlineUnitOfWork());
+        var manage = w.Manage();
 
         var foreign = await manage.DeleteAsync(stranger, job.Id.Value, null, default);
         var absent = await manage.DeleteAsync(stranger, Guid.NewGuid(), null, default);
@@ -219,7 +219,7 @@ public sealed class JobUseCaseTests
     {
         var w = new JobWorld();
         var job = await w.StoredJobAsync();
-        var manage = new ManageJob(w.Support(), w.Jobs, new InlineUnitOfWork());
+        var manage = w.Manage();
 
         var run = await manage.RequestRunAsync(w.Pwa, job.Id.Value, null, default);
         Assert.True(run.IsOk, run.Code);
@@ -237,7 +237,7 @@ public sealed class JobUseCaseTests
         var w = new JobWorld();
         var job = await w.StoredJobAsync();
 
-        var outcome = await new ManageJob(w.Support(), w.Jobs, new InlineUnitOfWork()).DeleteAsync(w.Pwa, job.Id.Value, null, default);
+        var outcome = await w.Manage().DeleteAsync(w.Pwa, job.Id.Value, null, default);
 
         Assert.True(outcome.IsOk, outcome.Code);
         Assert.True(job.IsDeleted);

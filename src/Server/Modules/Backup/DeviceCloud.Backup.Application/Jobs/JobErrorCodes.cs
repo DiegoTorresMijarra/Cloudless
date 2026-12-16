@@ -13,6 +13,11 @@ public static class JobErrorCodes
     public const string NodeActionDenied = "node_action_denied";
     public const string RevisionRequired = "revision_required";
     public const string RevisionMismatch = "revision_mismatch";
+    public const string RunNotFound = "run_not_found";
+    public const string RunNotActive = "run_not_active";
+    public const string RunLimitExceeded = "run_limit_exceeded";
+    public const string JobTargetUnavailable = "job_target_unavailable";
+    public const string JobNotAuthorized = "job_not_authorized";
     public const string BackupBusy = "backup_busy";
 
     /// <summary>A malformed body (an out-of-range enumeration value such as an unknown <c>deleteMode</c>).</summary>

@@ -33,6 +33,7 @@ public sealed class StorageIngestion(
     IStorageSettings settings,
     IAuditLog audit,
     IStorageEventPublisher events,
+    IIngestionReads reads,
     TimeProvider time) : IStorageIngestion
 {
     private readonly VersionWriter writer = new(nodes, spaces, versions, overrides, blobs, counters, userQuotas, unitOfWork, audit, events, time);
@@ -359,6 +360,89 @@ public sealed class StorageIngestion(
             return new TrashResult.RootNodeImmutable();
         }
     }
+
+    // ---- path lookup, linking and scoped trash (0103) -------------------------------------------------------------------------
+
+    /// <summary>Most paths one call resolves (issue 0103).</summary>
+    public const int MaxLookupPaths = 1000;
+
+    public async Task<IReadOnlyList<PathLookup>> GetCurrentFilesAsync(Guid baseNodeId, IReadOnlyList<string> relativePaths, CancellationToken ct)
+    {
+        if (relativePaths.Count > MaxLookupPaths)
+            throw new ArgumentOutOfRangeException(nameof(relativePaths), $"At most {MaxLookupPaths} paths per call.");
+        var result = new PathLookup[relativePaths.Count];
+        Array.Fill(result, new PathLookup.Missing());
+        var baseNode = await nodes.GetAsync(new NodeId(baseNodeId), ct);
+        if (baseNode is null || baseNode.State != NodeState.Active)
+            return result;
+
+        // A path that is empty or has a name that cannot exist is Missing without asking; the others go in one query, without locks.
+        var asked = new List<int>();
+        var normalized = new List<IReadOnlyList<string>>();
+        for (var i = 0; i < relativePaths.Count; i++)
+        {
+            var segments = new List<string>();
+            var valid = true;
+            foreach (var segment in (relativePaths[i] ?? string.Empty).Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!NodeName.TryCreate(segment, out var name))
+                {
+                    valid = false;
+                    break;
+                }
+                segments.Add(name.NormalizedName);
+            }
+            if (!valid || segments.Count == 0)
+                continue;
+            asked.Add(i);
+            normalized.Add(segments);
+        }
+        if (asked.Count == 0)
+            return result;
+
+        var matches = await reads.ResolveActivePathsAsync(baseNode.Id, normalized, ct);
+        for (var k = 0; k < asked.Count; k++)
+        {
+            if (matches[k] is not { } match)
+                continue;
+            result[asked[k]] = match is { Kind: NodeKind.File, Current: { } version }
+                ? new PathLookup.File(match.NodeId.Value, version.BlobHash.Value, version.Size, version.SourceMTime)
+                : new PathLookup.NotAFile(match.Kind.ToString());
+        }
+        return result;
+    }
+
+    /// <summary>Possession proof of a link: the Blob is <c>Present</c> and the user uploaded a Version with that hash (current, previous or in the trash).</summary>
+    public async Task<bool> IsBlobLinkableAsync(string sha256, Guid userId, CancellationToken ct)
+    {
+        if (!BlobHash.TryParse(sha256, out var hash))
+            return false;
+        var blob = await blobs.GetAsync(hash, ct);
+        return blob is { State: BlobState.Present } && await reads.HasVersionUploadedByAsync(hash, new UserId(userId), ct);
+    }
+
+    public async Task<TrashFileResult> TrashFileUnderAsync(CurrentPrincipal principal, Guid fileNodeId, Guid ancestorNodeId, CancellationToken ct)
+    {
+        try
+        {
+            return await trash.TrashFileUnderAsync(principal, fileNodeId, ancestorNodeId, ct);
+        }
+        catch (Exception e) when (e is StorageBusyException or AuthorizationBusyException)
+        {
+            return new TrashFileResult.Busy();
+        }
+        catch (NodeException e) when (e.Code == NodeErrorCodes.NodeNotFound)
+        {
+            return new TrashFileResult.NotFound();
+        }
+    }
+
+    public Task<long> CountActiveFilesUnderAsync(Guid nodeId, CancellationToken ct) => reads.CountActiveFilesUnderAsync(new NodeId(nodeId), ct);
+
+    public NameValidationResult ValidateName(string name) =>
+        NodeName.TryCreate(name ?? string.Empty, out var parsed)
+            ? new NameValidationResult.Ok(parsed.NormalizedName)
+            : new NameValidationResult.Invalid(StorageErrorCodes.InvalidName);
 
     // ---- folders -------------------------------------------------------------------------------------------------------------
 

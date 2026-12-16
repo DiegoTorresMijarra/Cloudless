@@ -69,6 +69,57 @@ public sealed class NodeTrash(
         return new TrashedNode(id.Value, count, now.AddDays(space.TrashDays));
     }
 
+    /// <summary>
+    /// Trash of a File that must still hang below <paramref name="ancestorId"/> (issue 0103, storage.md 3.3): the ancestor is checked before the locks
+    /// (cheap answer) and again under them, because a concurrent move may have taken the File out while this request waited. The same protocol as
+    /// <see cref="TrashAsync"/> (6.4): Space lock, then subtree, then the state change. A result, never an exception, for what the caller can handle.
+    /// </summary>
+    public Task<TrashFileResult> TrashFileUnderAsync(CurrentPrincipal principal, Guid fileId, Guid ancestorId, CancellationToken ct) =>
+        NodeUseCases.TranslateAsync(() => TrashFileUnderCoreAsync(principal, new NodeId(fileId), new NodeId(ancestorId), ct));
+
+    private async Task<TrashFileResult> TrashFileUnderCoreAsync(CurrentPrincipal principal, NodeId id, NodeId ancestorId, CancellationToken ct)
+    {
+        var node = await nodes.GetAsync(id, ct);
+        if (node is null)
+            return new TrashFileResult.NotFound();
+        // Authorization first: nothing about the Node (kind, state, place) is told to a caller that cannot delete it.
+        var access = await guard.RequireAsync(principal, NodeActions.Delete, id.Value, null, ct);
+        if (!access.IsAllowed)
+            return access.ErrorCode == StorageAuthorizationErrorCodes.NodeActionDenied ? new TrashFileResult.Denied() : new TrashFileResult.NotFound();
+        if (node.Kind != NodeKind.File)
+            return new TrashFileResult.NotAFile();
+        if (node.State != NodeState.Active)
+            return new TrashFileResult.AlreadyInTrash();
+        // The File itself is not "below" itself, and an ancestor that does not exist cannot contain anything.
+        if (ancestorId == id || await nodes.GetAsync(ancestorId, ct) is null || !await nodes.IsInSubtreeAsync(id, [ancestorId], ct))
+            return new TrashFileResult.OutsideAncestor();
+        var by = NodeAccessGuard.ToPrincipalRef(principal);
+        var now = time.GetUtcNow();
+
+        var outcome = await unitOfWork.ExecuteAsync<(TrashFileResult? Early, int Count)>(async token =>
+        {
+            await nodes.LockTreeAsync(node.SpaceId, token);
+            await nodes.LockSubtreeForUpdateAsync(id, token);
+            var current = await nodes.GetAsync(id, token);
+            if (current is null)
+                return (new TrashFileResult.NotFound(), 0);
+            if (current.Kind != NodeKind.File)
+                return (new TrashFileResult.NotAFile(), 0);
+            if (current.State != NodeState.Active)
+                return (new TrashFileResult.AlreadyInTrash(), 0);
+            if (!await nodes.IsInSubtreeAsync(id, [ancestorId], token))
+                return (new TrashFileResult.OutsideAncestor(), 0);
+            return (null, await nodes.TrashSubtreeAsync(id, by, now, token));
+        }, ct);
+        if (outcome.Early is { } early)
+            return early;
+
+        await audit.RecordAsync(new AuditRecord(now, NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.NodeTrashed, AuditOutcome.Succeeded, id.Value, null,
+            new Dictionary<string, string> { ["name"] = node.Name.Value, ["nodeCount"] = outcome.Count.ToString(CultureInfo.InvariantCulture) }, null), ct);
+        await events.PublishAsync(new NodeTrashed(id.Value, node.SpaceId.Value, outcome.Count), ct);
+        return new TrashFileResult.Trashed(id.Value, outcome.Count);
+    }
+
     /// <param name="limit">Null: <c>ListPageMaxSize</c>. Above it, it is capped.</param>
     public Task<TrashPage> ListAsync(CurrentPrincipal principal, Guid spaceId, int? limit, string? cursor, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(() => ListCoreAsync(principal, new SpaceId(spaceId), limit, cursor, ct));

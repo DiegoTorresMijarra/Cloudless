@@ -121,6 +121,8 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             b.HasIndex(v => v.NodeId);
             b.HasIndex(v => v.BlobHash);
             b.HasIndex(v => v.UploadedByUserId);
+            // Possession proof of a link (issue 0103): "did this user upload a Version with this hash".
+            b.HasIndex(v => new { v.BlobHash, v.UploadedByUserId });
         });
 
         modelBuilder.Entity<NodeVersioningOverrideRow>(b =>

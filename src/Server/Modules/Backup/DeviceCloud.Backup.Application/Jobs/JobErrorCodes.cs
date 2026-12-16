@@ -14,4 +14,7 @@ public static class JobErrorCodes
     public const string RevisionRequired = "revision_required";
     public const string RevisionMismatch = "revision_mismatch";
     public const string BackupBusy = "backup_busy";
+
+    /// <summary>A malformed body (an out-of-range enumeration value such as an unknown <c>deleteMode</c>).</summary>
+    public const string InvalidRequest = "invalid_request";
 }

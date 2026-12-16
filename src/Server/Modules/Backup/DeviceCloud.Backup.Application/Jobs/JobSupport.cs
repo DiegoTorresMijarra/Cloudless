@@ -68,7 +68,7 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
             {
                 "keep" => DeleteMode.Keep,
                 "propagate" => DeleteMode.Propagate,
-                _ => throw new BackupDomainException(BackupErrorCodes.InvalidFilter, "unknown delete mode"),
+                _ => throw new BackupDomainException(JobErrorCodes.InvalidRequest, "unknown delete mode"),
             };
             return (new BuiltDefinition(d.Name!.Trim(), ok.NormalizedName, schedule, d.Filters is null ? JobFilters.None : Filters(d.Filters), mode, sources, d.Enabled), null);
         }

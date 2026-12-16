@@ -156,11 +156,11 @@ public sealed class JobUseCaseTests
         var update = new UpdateJob(w.Support(), w.Jobs, new InlineUnitOfWork(), w.Lock);
 
         var outcome = await update.ExecuteAsync(w.Pwa, job.Id.Value, 1, w.Command("Nuevo").Definition, null, default);
-        var disabled = await new ManageJob(w.Support(), w.Jobs, new InlineUnitOfWork()).SetEnabledAsync(w.Pwa, job.Id.Value, false, null, default);
-
         Assert.Equal("device_not_active", outcome.Code);
         Assert.Equal("Fotos", job.Name);
         Assert.Equal(1, job.Revision);
+
+        var disabled = await new ManageJob(w.Support(), w.Jobs, new InlineUnitOfWork()).SetEnabledAsync(w.Pwa, job.Id.Value, false, null, default);
         Assert.True(disabled.IsOk, disabled.Code);
     }
 

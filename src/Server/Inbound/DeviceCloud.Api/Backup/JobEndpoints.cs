@@ -135,7 +135,7 @@ public static class JobEndpoints
 
     internal static int StatusOf(string code) => code switch
     {
-        "invalid_name" or "invalid_schedule" or "invalid_filter" or "too_many_sources" or "parent_not_folder" or "invalid_path" => StatusCodes.Status400BadRequest,
+        "invalid_name" or "invalid_schedule" or "invalid_filter" or "invalid_request" or "too_many_sources" or "parent_not_folder" or "invalid_path" => StatusCodes.Status400BadRequest,
         "node_action_denied" or "session_kind_not_allowed" or "interactive_session_required" => StatusCodes.Status403Forbidden,
         "device_not_found" or "node_not_found" or "job_not_found" => StatusCodes.Status404NotFound,
         "device_not_active" or "job_name_taken" or "source_name_taken" or "job_limit_reached" or "device_root_in_trash" or "node_in_trash"
@@ -146,9 +146,22 @@ public static class JobEndpoints
         _ => StatusCodes.Status400BadRequest,
     };
 
+    /// <summary>Seconds a client is asked to wait after <c>503 backup_busy</c> (protocolo-backup.md section 5).</summary>
+    internal const int BusyRetryAfterSeconds = 5;
+
+    private sealed class RetryAfterResult(IResult inner, int seconds) : IResult
+    {
+        public Task ExecuteAsync(HttpContext httpContext)
+        {
+            httpContext.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return inner.ExecuteAsync(httpContext);
+        }
+    }
+
     private static IResult Problem(string code)
     {
         var status = StatusOf(code);
-        return Results.Problem(statusCode: status, title: code, extensions: new Dictionary<string, object?> { ["code"] = code });
+        var problem = Results.Problem(statusCode: status, title: code, extensions: new Dictionary<string, object?> { ["code"] = code });
+        return code == "backup_busy" ? new RetryAfterResult(problem, BusyRetryAfterSeconds) : problem;
     }
 }

@@ -62,6 +62,8 @@ public sealed class UpdateJob(JobSupport support, IBackupJobRepository jobs, IBa
     {
         var (current, code) = await support.FindOwnJobAsync(principal, jobs, jobId, Operation, sourceAddress, ct);
         if (current is null) return JobOutcome.Fail<JobView>(code!);
+        var (device, deviceCode) = await support.LoadOwnDeviceAsync(principal, current.DeviceId.Value, true, Operation, sourceAddress, ct);
+        if (device is null) return JobOutcome.Fail<JobView>(deviceCode!);
         if (expectedRevision is null) return JobOutcome.Fail<JobView>(JobErrorCodes.RevisionRequired);
         if (expectedRevision != current.Revision) return JobOutcome.Fail<JobView>(JobErrorCodes.RevisionMismatch);
 

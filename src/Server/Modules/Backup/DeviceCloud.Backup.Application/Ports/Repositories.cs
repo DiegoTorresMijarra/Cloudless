@@ -49,6 +49,7 @@ public interface IBackupRunRepository
     Task<Page<BackupRun>> ListByJobAsync(BackupJobId job, RunQuery query, CancellationToken ct);
     IAsyncEnumerable<BackupRun> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct);
     IAsyncEnumerable<BackupRun> ListActiveByDeviceAsync(DeviceId device, CancellationToken ct);
+    IAsyncEnumerable<BackupRun> ListActiveByUserAsync(UserId user, CancellationToken ct);
     IAsyncEnumerable<BackupRun> ListActiveDevicesRunsAsync(CancellationToken ct);
     IAsyncEnumerable<BackupRun> ListTerminalWithPendingCleanupAsync(CancellationToken ct);
 }
@@ -124,6 +125,15 @@ public interface IBackupUnitOfWork
     /// just runs the work. The work must not call another module (backup.md 6.14).
     /// </summary>
     Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);
+}
+
+/// <summary>The record of each pass of a maintenance job (<c>BackupMaintenanceRun</c>, backup.md 2.1).</summary>
+public interface IBackupMaintenanceRuns
+{
+    Task<BackupMaintenanceRun> BeginAsync(BackupMaintenanceKind kind, DateTimeOffset now, CancellationToken ct);
+    Task EndAsync(Guid id, MaintenanceStatus status, string stats, DateTimeOffset now, CancellationToken ct);
+    /// <summary>Marks as Failed (<c>interrupted</c>) the Running records of the kind: with the lock held they belong to a process that died.</summary>
+    Task<int> CloseOrphansAsync(BackupMaintenanceKind kind, DateTimeOffset now, CancellationToken ct);
 }
 
 public interface IBackupMaintenanceLock

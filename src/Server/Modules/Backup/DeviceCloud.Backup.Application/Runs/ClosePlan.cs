@@ -2,6 +2,7 @@ using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Ports;
 using DeviceCloud.Backup.Domain;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Ingest.Contracts;
 using DeviceCloud.Storage.Contracts;
 
 namespace DeviceCloud.Backup.Application.Runs;
@@ -14,7 +15,7 @@ public sealed record PlanCounts(int BatchCount, int EntryCount, int DeletionCoun
 public sealed record ShortfallView(string Scope, long RequiredBytes, long AvailableBytes, long MissingBytes);
 
 /// <summary>The phase after the close: <c>linking</c> (or <c>uploading</c> when a repeat arrives later) with the progress of the links.</summary>
-public sealed record ClosePlanView(string Phase, int? Linked, int? Remaining);
+public sealed record ClosePlanView(string Phase, int? Linked, int? Remaining, int? PendingUploads = null, int? ConvertedToUpload = null);
 
 /// <summary>
 /// The result of the close: the view, or a code with its details (<c>plan_incomplete</c> carries both counts, <c>quota_exceeded</c> its shortfalls).
@@ -31,8 +32,9 @@ public sealed record ClosePlanOutcome(ClosePlanView? Value, string? Code, PlanCo
 /// committed in Backup, then Storage reserves (idempotent by holder), then Linking is committed. A repeat resumes from wherever the previous one stopped.
 /// </summary>
 public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRunPlanRepository plan, IBackupUnitOfWork unitOfWork,
-    IStorageIngestion ingestion, RunTerminator terminator)
+    IStorageIngestion ingestion, RunTerminator terminator, IIngestUploads uploads)
 {
+    private IIngestUploads Uploads => uploads;
     private const string HolderKind = "BackupRun";
 
     public async Task<ClosePlanOutcome> ExecuteAsync(CurrentPrincipal principal, Guid runId, ClosePlanCommand command, string? sourceAddress, CancellationToken ct)

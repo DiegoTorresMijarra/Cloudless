@@ -41,6 +41,7 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<CancelRun>();
         builder.Services.AddScoped<SubmitManifestBatch>();
         builder.Services.AddScoped<ClosePlan>();
+        builder.Services.AddScoped<ListPendingUploads>();
         builder.Services.AddSingleton<DeviceCloud.Backup.Application.Ports.IBackupLimits, BackupLimits>();
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
         builder.Services.AddBackupPersistence(o =>

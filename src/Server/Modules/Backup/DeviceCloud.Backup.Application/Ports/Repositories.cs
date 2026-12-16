@@ -60,6 +60,11 @@ public interface IRunPlanRepository
     /// <summary>Batches and the sum of their <c>EntryCount</c>/<c>DeletionCount</c>; the sum of <c>ReservedShareBytes</c> of the link and upload entries; the link entries and how many are already linked.</summary>
     Task<PlanClosingTotals> GetClosingTotalsAsync(BackupRunId run, CancellationToken ct);
     Task<IReadOnlyList<BackupRunEntry>> ListByStateAsync(BackupRunId run, EntryState state, int batch, CancellationToken ct);
+    /// <summary>The <c>Planned</c> link entries without error after <paramref name="afterSeq"/>, by <c>Seq</c> (issue 0114).</summary>
+    Task<IReadOnlyList<BackupRunEntry>> ListLinksAsync(BackupRunId run, long afterSeq, int batch, CancellationToken ct);
+    /// <summary>The upload entries with an <c>UploadId</c> that are not finished (Planned or Uploading) after <paramref name="afterSeq"/>, by <c>Seq</c>.</summary>
+    Task<IReadOnlyList<BackupRunEntry>> ListPendingUploadsAsync(BackupRunId run, long afterSeq, int limit, CancellationToken ct);
+    Task<int> CountPendingUploadsAsync(BackupRunId run, CancellationToken ct);
     Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct);
     Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct);
     Task UpdateEntriesAsync(IReadOnlyList<BackupRunEntry> entries, CancellationToken ct);

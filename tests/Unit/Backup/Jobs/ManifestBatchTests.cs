@@ -44,10 +44,32 @@ internal sealed class MemoryPlan : IRunPlanRepository
     }
 
     public Task<IReadOnlyList<BackupRunEntry>> ListByStateAsync(BackupRunId run, EntryState state, int batch, CancellationToken ct) => throw new NotImplementedException();
+    public Task<IReadOnlyList<BackupRunEntry>> ListLinksAsync(BackupRunId run, long afterSeq, int batch, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<BackupRunEntry>>(Entries.Where(e => e.RunId == run && e.Seq > afterSeq && e.Kind == EntryKind.File && e.Classification == EntryClassification.Link
+            && e.State == EntryState.Planned && e.ErrorCode is null).OrderBy(e => e.Seq).Take(batch).ToList());
+    public Task<IReadOnlyList<BackupRunEntry>> ListPendingUploadsAsync(BackupRunId run, long afterSeq, int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<BackupRunEntry>>(Entries.Where(e => e.RunId == run && e.Seq > afterSeq && e.Classification == EntryClassification.Upload && e.UploadId is not null
+            && e.ErrorCode is null && e.State is EntryState.Planned or EntryState.Uploading).OrderBy(e => e.Seq).Take(limit).ToList());
+    public Task<int> CountPendingUploadsAsync(BackupRunId run, CancellationToken ct) =>
+        Task.FromResult(Entries.Count(e => e.RunId == run && e.Classification == EntryClassification.Upload && e.UploadId is not null && e.ErrorCode is null && e.State is EntryState.Planned or EntryState.Uploading));
     public Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct) => throw new NotImplementedException();
     public Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct) => throw new NotImplementedException();
-    public Task UpdateEntriesAsync(IReadOnlyList<BackupRunEntry> entries, CancellationToken ct) => throw new NotImplementedException();
-    public Task<int> AddIssuesAsync(BackupRunId run, IReadOnlyList<RunIssue> issues, int max, CancellationToken ct) => throw new NotImplementedException();
+    public Task UpdateEntriesAsync(IReadOnlyList<BackupRunEntry> entries, CancellationToken ct)
+    {
+        foreach (var e in entries)
+        {
+            var i = Entries.FindIndex(x => x.RunId == e.RunId && x.EntryId == e.EntryId);
+            if (i >= 0) Entries[i] = e;
+        }
+        return Task.CompletedTask;
+    }
+
+    public List<RunIssue> Issues { get; } = [];
+    public Task<int> AddIssuesAsync(BackupRunId run, IReadOnlyList<RunIssue> issues, int max, CancellationToken ct)
+    {
+        Issues.AddRange(issues);
+        return Task.FromResult(issues.Count);
+    }
     public Task<int> PurgeEntriesAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct) => throw new NotImplementedException();
 }
 

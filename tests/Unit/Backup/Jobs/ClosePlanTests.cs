@@ -5,6 +5,7 @@ using DeviceCloud.Backup.Application.Runs;
 using DeviceCloud.Backup.Contracts;
 using DeviceCloud.Backup.Domain;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Ingest.Contracts;
 using DeviceCloud.Storage.Contracts;
 using Xunit;
 using StorageShortfall = DeviceCloud.Storage.Contracts.QuotaShortfall;
@@ -24,6 +25,16 @@ public sealed class ClosePlanTests
         public List<QuotaReservationRequest> Reserved { get; } = [];
         public Action<int>? OnReserve { get; set; }
         public int ReserveCalls { get; private set; }
+        public Func<string, FolderResult> Folder { get; set; } = _ => new FolderResult.Ok(Guid.NewGuid());
+        /// <summary>By default the Storage is busy, so the entries stay Planned and the phase stays linking (the behavior the 0113 tests assume).</summary>
+        public Func<CommitVersionRequest, CommitVersionResult> Commit { get; set; } = _ => new CommitVersionResult.Busy();
+        public QuotaReservationExtendResult Extend { get; set; } = QuotaReservationExtendResult.Extended;
+        public Action? OnActivate { get; set; }
+        public List<string> Ensured { get; } = [];
+        public List<CommitVersionRequest> Commits { get; } = [];
+        public List<(Guid Reservation, DateTimeOffset ExpiresAt)> Extended { get; } = [];
+        public List<(UploadGrant Grant, bool Ready)> Registered { get; } = [];
+        public List<(Guid Correlation, Guid Reservation)> Activated { get; } = [];
 
         public async Task InitAsync(int declaredBatches = 1)
         {
@@ -42,7 +53,8 @@ public sealed class ClosePlanTests
                 Plan.Entries.Add(new BackupRunEntry
                 {
                     RunId = Run.Id, EntryId = new EntryId(Guid.NewGuid()), Seq = Plan.Entries.Count + 1, BatchId = Plan.Batches[0].BatchId, Kind = EntryKind.File,
-                    SourceName = "DCIM", RelativePath = $"{c}-{i}", NormalizedKey = new NormalizedKey($"{c}-{i}"), Size = size, Classification = c,
+                    SourceName = "DCIM", RelativePath = $"{c}-{i}", NormalizedKey = new NormalizedKey($"{c}-{i}"), Size = size, Classification = c, Sha256 = new string('a', 64), SourceMTime = JobWorld.Now.AddDays(-1),
+                    UploadId = c == EntryClassification.Upload ? new UploadId($"up-{i}") : null,
                     State = c == EntryClassification.Unchanged ? EntryState.Unchanged : EntryState.Planned, ReservedShareBytes = c == EntryClassification.Unchanged ? 0 : size,
                 });
         }
@@ -62,7 +74,36 @@ public sealed class ClosePlanTests
                 World.Released.Add(((string)a[0]!, (Guid)a[1]!, (string)a[2]!));
                 return 0L;
             };
-            return new ClosePlan(World.Support(), World.Runs, Plan, new InlineUnitOfWork(), ingestion, World.Terminator());
+            g.Members[nameof(IStorageIngestion.EnsureFolderPathAsync)] = a =>
+            {
+                Ensured.Add((string)a[2]!);
+                return Folder((string)a[2]!);
+            };
+            g.Members[nameof(IStorageIngestion.CommitVersionAsync)] = a =>
+            {
+                var request = (CommitVersionRequest)a[1]!;
+                Commits.Add(request);
+                return Commit(request);
+            };
+            g.Members[nameof(IStorageIngestion.ExtendQuotaReservationAsync)] = a =>
+            {
+                Extended.Add(((Guid)a[0]!, (DateTimeOffset)a[1]!));
+                return Extend;
+            };
+            var (uploads, u) = Fake<IIngestUploads>.Create();
+            u.Members[nameof(IIngestUploads.RegisterAsync)] = a =>
+            {
+                var grants = (IReadOnlyList<UploadGrant>)a[0]!;
+                Registered.AddRange(grants.Select(x => (x, (bool)a[1]!)));
+                return (IReadOnlyList<RegisteredUpload>)[.. grants.Select(x => new RegisteredUpload(x.GrantKey, "up-" + x.GrantKey))];
+            };
+            u.Members[nameof(IIngestUploads.ActivateAsync)] = a =>
+            {
+                Activated.Add(((Guid)a[0]!, (Guid)a[1]!));
+                OnActivate?.Invoke();
+                return Plan.Entries.Count(e => e.Classification == EntryClassification.Upload && e.UploadId is not null);
+            };
+            return new ClosePlan(World.Support(), World.Runs, Plan, new InlineUnitOfWork(), ingestion, World.Terminator(), uploads);
         }
 
         public Task<ClosePlanOutcome> CloseAsync(int batches = 1, int entries = 0, int deletions = 0, CurrentPrincipal? principal = null) =>
@@ -114,9 +155,9 @@ public sealed class ClosePlanTests
         var outcome = await r.CloseAsync(entries: 3);
 
         Assert.True(outcome.IsOk, outcome.Code);
-        Assert.Equal("linking", outcome.Value!.Phase);
+        Assert.Equal("uploading", outcome.Value!.Phase);
         Assert.Equal(0, r.ReserveCalls);
-        Assert.Equal(PlanPhase.Linking, r.Run.PlanPhase);
+        Assert.Equal(PlanPhase.Done, r.Run.PlanPhase);
         Assert.Null(r.Run.QuotaReservationId);
     }
 
@@ -273,5 +314,321 @@ public sealed class ClosePlanTests
         Assert.Equal(BackupAuditActions.AccessDenied, record.Action);
         Assert.Equal(AuditOutcome.Denied, record.Outcome);
         Assert.Equal(PlanPhase.Open, r.Run.PlanPhase);
+    }
+
+    // ---- Issue 0114: link phase and activation of the uploads ----
+
+    private static async Task<Rig> LinkRig(int link, int upload = 0, Func<CommitVersionRequest, CommitVersionResult>? commit = null)
+    {
+        var r = await PlanOf(link, upload, unchanged: 0);
+        r.Commit = commit ?? (_ => new CommitVersionResult.Created(Guid.NewGuid(), Guid.NewGuid(), true));
+        return r;
+    }
+
+    private static IEnumerable<BackupRunEntry> Links(Rig r) => r.Plan.Entries.Where(e => e.Classification == EntryClassification.Link);
+
+    [Fact]
+    public async Task Links_become_Versions_with_the_reservation_and_the_Run_moves_to_uploading()
+    {
+        var r = await LinkRig(link: 3, upload: 2);
+        var reservation = Guid.NewGuid();
+        r.Result = new QuotaReservationResult.Reserved(reservation);
+
+        var outcome = await r.CloseAsync(entries: 5);
+
+        Assert.True(outcome.IsOk, outcome.Code);
+        Assert.Equal(new ClosePlanView("uploading", null, null, 2, 0), outcome.Value);
+        Assert.Equal(3, r.Commits.Count);
+        Assert.All(r.Commits, c =>
+        {
+            Assert.Equal(reservation, c.QuotaReservationId);
+            Assert.Equal(MB, c.ReservedShareBytes);
+            Assert.Equal(r.Run.DeviceId.Value, c.DeviceId);
+        });
+        Assert.Equal(["DCIM"], r.Ensured.Distinct());
+        Assert.All(Links(r), e =>
+        {
+            Assert.Equal(EntryState.Linked, e.State);
+            Assert.NotNull(e.NodeId);
+            Assert.NotNull(e.VersionId);
+        });
+        Assert.Equal((r.Run.Id.Value, reservation), Assert.Single(r.Activated));
+        Assert.Equal(PlanPhase.Done, r.Run.PlanPhase);
+        Assert.Equal(RunState.Uploading, r.Run.State);
+        Assert.Equal(JobWorld.Now, r.Run.UploadsActivatedAt);
+    }
+
+    [Theory]
+    [InlineData("NameConflict", "name_conflict")]
+    [InlineData("NodeInTrash", "node_in_trash")]
+    [InlineData("Denied", "denied")]
+    [InlineData("QuotaExceeded", "quota_exceeded")]
+    [InlineData("Invalid", "invalid_name")]
+    public async Task A_commit_that_cannot_succeed_is_an_error_of_that_entry_and_the_Run_continues(string kind, string code)
+    {
+        var r = await LinkRig(link: 1, commit: _ => kind switch
+        {
+            "NameConflict" => new CommitVersionResult.NameConflict(),
+            "NodeInTrash" => new CommitVersionResult.NodeInTrash(),
+            "Denied" => new CommitVersionResult.Denied(),
+            "QuotaExceeded" => new CommitVersionResult.QuotaExceeded("user"),
+            _ => new CommitVersionResult.Invalid("invalid_name"),
+        });
+
+        var outcome = await r.CloseAsync(entries: 1);
+
+        Assert.True(outcome.IsOk, outcome.Code);
+        Assert.Equal("uploading", outcome.Value!.Phase);
+        var entry = Assert.Single(Links(r));
+        Assert.Equal((EntryState.Failed, code), (entry.State, entry.ErrorCode));
+        var issue = Assert.Single(r.Plan.Issues);
+        Assert.Equal((code, IssueSeverity.Error), (issue.Code, issue.Severity));
+        Assert.Equal(RunState.Uploading, r.Run.State);
+    }
+
+    [Theory]
+    [InlineData("Unchanged")]
+    [InlineData("Superseded")]
+    public async Task Unchanged_and_superseded_count_as_linked(string kind)
+    {
+        var r = await LinkRig(link: 1, commit: _ => kind == "Unchanged" ? new CommitVersionResult.Unchanged() : new CommitVersionResult.Superseded());
+
+        var outcome = await r.CloseAsync(entries: 1);
+
+        Assert.Equal("uploading", outcome.Value!.Phase);
+        Assert.Equal(EntryState.Linked, Assert.Single(Links(r)).State);
+        Assert.Empty(r.Plan.Issues);
+    }
+
+    [Fact]
+    public async Task An_unavailable_Blob_converts_the_entry_into_a_ready_upload_with_an_idempotent_grant_key()
+    {
+        var r = await LinkRig(link: 1, upload: 1, commit: _ => new CommitVersionResult.BlobUnavailable());
+        var reservation = Guid.NewGuid();
+        r.Result = new QuotaReservationResult.Reserved(reservation);
+
+        var outcome = await r.CloseAsync(entries: 2);
+
+        Assert.Equal(new ClosePlanView("uploading", null, null, 2, 1), outcome.Value);
+        var entry = r.Plan.Entries.Single(e => e.RelativePath == "Link-0");
+        Assert.Equal(EntryClassification.Upload, entry.Classification);
+        Assert.Equal(EntryState.Planned, entry.State);
+        Assert.Equal(new UploadId($"up-{entry.EntryId.Value}:link"), entry.UploadId);
+        var (grant, ready) = Assert.Single(r.Registered);
+        Assert.True(ready);
+        Assert.Equal(entry.EntryId.Value + ":link", entry.EntryId.Value.ToString() + ":link");
+        Assert.Equal($"{entry.EntryId.Value}:link", grant.GrantKey);
+        Assert.Equal((r.Run.Id.Value, reservation, MB), (grant.CorrelationId, grant.QuotaReservationId, grant.ReservedShareBytes));
+        Assert.Equal(("DCIM", "Link-0", "DCIM/Link-0"), (grant.RelativeDirectory, grant.FileName, grant.NodePath));
+    }
+
+    [Fact]
+    public async Task A_busy_Storage_leaves_the_entry_planned_and_the_repeat_finishes_the_phase()
+    {
+        var r = await LinkRig(link: 2, commit: _ => new CommitVersionResult.Busy());
+
+        var first = await r.CloseAsync(entries: 2);
+
+        Assert.Equal(new ClosePlanView("linking", 0, 2), first.Value);
+        Assert.Empty(r.Activated);
+        Assert.Equal(PlanPhase.Linking, r.Run.PlanPhase);
+        Assert.Null(r.Run.LinkLeaseUntil);
+
+        r.Commit = _ => new CommitVersionResult.Created(Guid.NewGuid(), Guid.NewGuid(), true);
+        var second = await r.CloseAsync(entries: 2);
+
+        Assert.Equal("uploading", second.Value!.Phase);
+        Assert.Single(r.Activated);
+    }
+
+    [Fact]
+    public async Task A_busy_entry_does_not_loop_inside_one_pass()
+    {
+        var r = await LinkRig(link: 3, commit: _ => new CommitVersionResult.Busy());
+
+        await r.CloseAsync(entries: 3);
+
+        Assert.Equal(3, r.Commits.Count);
+    }
+
+    [Theory]
+    [InlineData("NodeInTrash", "node_in_trash")]
+    [InlineData("Denied", "denied")]
+    public async Task A_folder_that_cannot_be_created_fails_its_entries_without_committing(string kind, string code)
+    {
+        var r = await LinkRig(link: 2);
+        r.Folder = _ => kind == "Denied" ? new FolderResult.Denied() : new FolderResult.NodeInTrash();
+
+        var outcome = await r.CloseAsync(entries: 2);
+
+        Assert.Equal("uploading", outcome.Value!.Phase);
+        Assert.Empty(r.Commits);
+        Assert.Single(r.Ensured);
+        Assert.All(Links(r), e => Assert.Equal((EntryState.Failed, code), (e.State, e.ErrorCode)));
+    }
+
+    [Fact]
+    public async Task A_busy_folder_leaves_the_entries_planned()
+    {
+        var r = await LinkRig(link: 2);
+        r.Folder = _ => new FolderResult.Busy();
+
+        var outcome = await r.CloseAsync(entries: 2);
+
+        Assert.Equal(new ClosePlanView("linking", 0, 2), outcome.Value);
+        Assert.Empty(r.Commits);
+    }
+
+    [Fact]
+    public async Task Another_close_that_finds_a_valid_lease_answers_linking_without_working()
+    {
+        var r = await LinkRig(link: 2);
+        ClosePlanOutcome? second = null;
+        var commits = r.Commit;
+        r.Commit = request =>
+        {
+            second ??= r.CloseAsync(entries: 2).GetAwaiter().GetResult();
+            return commits(request);
+        };
+
+        var first = await r.CloseAsync(entries: 2);
+
+        Assert.Equal("linking", second!.Value!.Phase);
+        Assert.Equal(2, r.Commits.Count);
+        Assert.Equal("uploading", first.Value!.Phase);
+        Assert.Single(r.Activated);
+    }
+
+    [Fact]
+    public async Task The_phase_stops_when_the_time_budget_is_spent_and_the_next_close_continues()
+    {
+        var r = await LinkRig(link: 5);
+        r.World.Settings = Snapshot.Settings(linkBatchSize: 2, linkTimeBudget: TimeSpan.FromSeconds(10));
+        r.Commit = _ =>
+        {
+            r.World.Clock.Advance(TimeSpan.FromSeconds(6));
+            return new CommitVersionResult.Created(Guid.NewGuid(), Guid.NewGuid(), true);
+        };
+
+        var first = await r.CloseAsync(entries: 5);
+        Assert.Equal(new ClosePlanView("linking", 2, 3), first.Value);
+        Assert.Equal(2, r.Commits.Count);
+
+        var second = await r.CloseAsync(entries: 5);
+        Assert.Equal(new ClosePlanView("linking", 4, 1), second.Value);
+
+        var third = await r.CloseAsync(entries: 5);
+        Assert.Equal("uploading", third.Value!.Phase);
+        Assert.Equal(5, r.Commits.Count);
+    }
+
+    [Fact]
+    public async Task The_reservation_is_extended_once_per_pass_by_the_activity()
+    {
+        var r = await LinkRig(link: 2);
+        var reservation = Guid.NewGuid();
+        r.Result = new QuotaReservationResult.Reserved(reservation);
+
+        await r.CloseAsync(entries: 2);
+
+        var (id, expiresAt) = Assert.Single(r.Extended);
+        Assert.Equal(reservation, id);
+        Assert.Equal(JobWorld.Now + TimeSpan.FromHours(7), expiresAt);
+    }
+
+    [Fact]
+    public async Task A_released_reservation_ends_the_Run_with_reservation_released_and_nothing_is_linked()
+    {
+        var r = await LinkRig(link: 2);
+        r.Extend = QuotaReservationExtendResult.Released;
+
+        var outcome = await r.CloseAsync(entries: 2);
+
+        Assert.Equal("run_not_active", outcome.Code);
+        Assert.Empty(r.Commits);
+        Assert.True(r.Run.IsTerminal);
+    }
+
+    [Fact]
+    public async Task A_crash_between_activating_and_saving_uploading_is_repaired_by_the_repeat()
+    {
+        var r = await LinkRig(link: 1, upload: 1);
+        r.OnActivate = () => throw new InvalidOperationException("crash");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => r.CloseAsync(entries: 2));
+        Assert.Equal(PlanPhase.Linking, r.Run.PlanPhase);
+
+        r.OnActivate = null;
+        var outcome = await r.CloseAsync(entries: 2);
+
+        Assert.Equal(new ClosePlanView("uploading", null, null, 1, 0), outcome.Value);
+        Assert.Equal(2, r.Activated.Count);
+        Assert.Equal(1, r.Commits.Count(c => true));
+        Assert.Equal(RunState.Uploading, r.Run.State);
+    }
+
+    [Fact]
+    public async Task A_repeated_close_after_uploading_answers_the_same_counts_without_touching_Storage_or_Ingest()
+    {
+        var r = await LinkRig(link: 1, upload: 1, commit: _ => new CommitVersionResult.BlobUnavailable());
+        var first = await r.CloseAsync(entries: 2);
+        var calls = (r.Commits.Count, r.Activated.Count, r.Extended.Count, r.Registered.Count);
+
+        var again = await r.CloseAsync(entries: 2);
+
+        Assert.Equal(first.Value, again.Value);
+        Assert.Equal(new ClosePlanView("uploading", null, null, 2, 1), again.Value);
+        Assert.Equal(calls, (r.Commits.Count, r.Activated.Count, r.Extended.Count, r.Registered.Count));
+    }
+
+    // ---- ListPendingUploads ----
+
+    private static async Task<(Rig Rig, ListPendingUploads Use)> ListRig(int uploads)
+    {
+        var r = await PlanOf(link: 1, upload: uploads, unchanged: 1);
+        return (r, new ListPendingUploads(r.World.Support(), r.World.Runs, r.Plan));
+    }
+
+    [Fact]
+    public async Task Only_the_pending_upload_entries_are_listed_with_their_upload_id()
+    {
+        var (r, use) = await ListRig(uploads: 3);
+        r.Plan.Entries.Single(e => e.RelativePath == "Upload-0").State = EntryState.Uploaded;
+
+        var outcome = await use.ExecuteAsync(r.World.DevicePrincipal, r.Run.Id.Value, null, null, "10.0.0.1", default);
+
+        Assert.True(outcome.IsOk, outcome.Code);
+        var items = outcome.Value!.Items;
+        Assert.Equal(["Upload-1", "Upload-2"], items.Select(i => i.Path));
+        Assert.Equal(["up-1", "up-2"], items.Select(i => i.UploadId));
+        Assert.All(items, i => Assert.Equal(("DCIM", MB, new string('a', 64)), (i.Source, i.Size, i.Sha256)));
+        Assert.Null(outcome.Value.NextCursor);
+    }
+
+    [Fact]
+    public async Task The_list_is_paged_by_cursor()
+    {
+        var (r, use) = await ListRig(uploads: 5);
+
+        var first = await use.ExecuteAsync(r.World.DevicePrincipal, r.Run.Id.Value, null, 2, "10.0.0.1", default);
+        var second = await use.ExecuteAsync(r.World.DevicePrincipal, r.Run.Id.Value, first.Value!.NextCursor, 2, "10.0.0.1", default);
+        var third = await use.ExecuteAsync(r.World.DevicePrincipal, r.Run.Id.Value, second.Value!.NextCursor, 2, "10.0.0.1", default);
+
+        Assert.Equal(["Upload-0", "Upload-1"], first.Value!.Items.Select(i => i.Path));
+        Assert.Equal(["Upload-2", "Upload-3"], second.Value!.Items.Select(i => i.Path));
+        Assert.Equal(["Upload-4"], third.Value!.Items.Select(i => i.Path));
+        Assert.Null(third.Value.NextCursor);
+    }
+
+    [Fact]
+    public async Task A_malformed_cursor_is_invalid_cursor_and_an_unknown_Run_is_run_not_found()
+    {
+        var (r, use) = await ListRig(uploads: 1);
+
+        var bad = await use.ExecuteAsync(r.World.DevicePrincipal, r.Run.Id.Value, "not-a-cursor", null, "10.0.0.1", default);
+        var unknown = await use.ExecuteAsync(r.World.DevicePrincipal, Guid.NewGuid(), null, null, "10.0.0.1", default);
+
+        Assert.Equal("invalid_cursor", bad.Code);
+        Assert.Equal("run_not_found", unknown.Code);
     }
 }

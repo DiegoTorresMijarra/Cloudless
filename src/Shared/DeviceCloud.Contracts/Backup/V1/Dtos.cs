@@ -125,6 +125,9 @@ public sealed record QuotaShortfall(string Scope, long RequiredBytes, long Avail
 
 public sealed record PendingUploadDto(Guid EntryId, string Source, string Path, long Size, string Sha256, string UploadId);
 
+/// <summary>A page of <see cref="PendingUploadDto"/>; <c>NextCursor</c> is null on the last page.</summary>
+public sealed record PendingUploadsResponse(IReadOnlyList<PendingUploadDto> Items, string? NextCursor);
+
 public sealed record UploadStatusDto(
     string UploadId,
     string State,

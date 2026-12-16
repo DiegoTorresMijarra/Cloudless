@@ -87,9 +87,20 @@ public static class RunEndpoints
                 var result = await useCase.ExecuteAsync(Principal(http), id, new ClosePlanCommand(body.BatchCount, body.EntryCount, body.DeletionCount), Address(http), ct);
                 if (!result.IsOk) return CloseProblem(result);
                 var v = result.Value!;
-                return Results.Json(new ClosePlanResponse(v.Phase, v.Linked, v.Remaining), ProtocolJson.Options, statusCode: StatusCodes.Status202Accepted);
+                var status = v.Phase == "uploading" ? StatusCodes.Status200OK : StatusCodes.Status202Accepted;
+                return Results.Json(new ClosePlanResponse(v.Phase, v.Linked, v.Remaining, v.PendingUploads, v.ConvertedToUpload), ProtocolJson.Options, statusCode: status);
             })
             .RequireDeviceSession("runs.plan_close");
+
+        routes.MapGet("/api/backup/runs/{id:guid}/uploads", async (Guid id, string? cursor, int? limit, HttpContext http, ListPendingUploads useCase, CancellationToken ct) =>
+            {
+                var result = await useCase.ExecuteAsync(Principal(http), id, cursor, limit, Address(http), ct);
+                if (!result.IsOk) return JobEndpoints.Problem(result.Code!);
+                var page = result.Value!;
+                return Results.Json(new PendingUploadsResponse(
+                    [.. page.Items.Select(i => new PendingUploadDto(i.EntryId, i.Source, i.Path, i.Size, i.Sha256, i.UploadId))], page.NextCursor), ProtocolJson.Options);
+            })
+            .RequireDeviceSession("runs.uploads");
         return routes;
     }
 

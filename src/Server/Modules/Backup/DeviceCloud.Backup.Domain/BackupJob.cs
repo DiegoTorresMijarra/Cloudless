@@ -5,6 +5,10 @@ public sealed record NewBackupJob(BackupJobId Id, DeviceId DeviceId, UserId Owne
     NodeId TargetFolderNodeId, NodeId DeviceRootNodeId, Schedule Schedule, DeleteMode DeleteMode, JobFilters Filters,
     IReadOnlyList<JobSource> Sources, bool Enabled, UserId Actor, DateTimeOffset Now);
 
+/// <summary>The whole editable part of a Job, applied at once by <see cref="BackupJob.Edit"/> (one revision for the whole edit).</summary>
+public sealed record JobEdit(string Name, string NormalizedName, Schedule Schedule, JobFilters Filters, DeleteMode DeleteMode,
+    IReadOnlyList<JobSource> Sources, bool? Enabled, (SpaceId Space, NodeId TargetFolder, NodeId DeviceRoot)? Target);
+
 /// <summary>
 /// The scheduled copy of a Device (backup.md sections 2.1 and 2.2). Only the owner of the Device changes it; every owner change bumps
 /// <see cref="Revision"/> (the agent compares it to know its copy is stale), the system calls do not. A failed change leaves the Job untouched.
@@ -94,6 +98,33 @@ public sealed class BackupJob
         Guard(actor);
         (SpaceId, TargetFolderNodeId, DeviceRootNodeId) = (space, targetFolder, deviceRoot);
         Touch(actor, now);
+    }
+
+    /// <summary>
+    /// Applies an edit of the owner (backup.md 7.1, <c>PUT</c>): validates everything first, so a failed edit leaves the Job untouched, and bumps
+    /// <see cref="Revision"/> once if anything changed. Returns whether something changed.
+    /// </summary>
+    public bool Edit(UserId actor, JobEdit edit, DateTimeOffset now, JobLimits? limits = null)
+    {
+        Guard(actor);
+        if (string.IsNullOrWhiteSpace(edit.Name) || string.IsNullOrWhiteSpace(edit.NormalizedName))
+            throw new BackupDomainException(BackupErrorCodes.InvalidName, "the name of the Job is empty");
+        JobSource.EnsureValidSet(edit.Sources, limits ?? new JobLimits());
+
+        var changed = false;
+        if (Name != edit.Name || NormalizedName != edit.NormalizedName) { (Name, NormalizedName) = (edit.Name, edit.NormalizedName); changed = true; }
+        if (Schedule != edit.Schedule) { Schedule = edit.Schedule; changed = true; }
+        if (Filters != edit.Filters) { Filters = edit.Filters; changed = true; }
+        if (DeleteMode != edit.DeleteMode) { DeleteMode = edit.DeleteMode; changed = true; }
+        if (!_sources.SequenceEqual(edit.Sources)) { _sources = [.. edit.Sources]; changed = true; }
+        if (edit.Enabled is { } enabled && enabled != Enabled) { Enabled = enabled; changed = true; }
+        if (edit.Target is { } t && (SpaceId, TargetFolderNodeId, DeviceRootNodeId) != (t.Space, t.TargetFolder, t.DeviceRoot))
+        {
+            (SpaceId, TargetFolderNodeId, DeviceRootNodeId) = (t.Space, t.TargetFolder, t.DeviceRoot);
+            changed = true;
+        }
+        if (changed) Touch(actor, now);
+        return changed;
     }
 
     public void Enable(UserId actor, DateTimeOffset now) => SetEnabled(actor, true, now);

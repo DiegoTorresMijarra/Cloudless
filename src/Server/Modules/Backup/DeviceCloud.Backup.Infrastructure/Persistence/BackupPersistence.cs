@@ -79,6 +79,7 @@ public static class BackupPersistenceModule
         services.AddScoped<IPendingDeletionRepository, PendingDeletionRepository>();
         services.AddScoped<IDeviceBackupStateStore, DeviceBackupStateStore>();
         services.AddScoped<IBackupUnitOfWork, BackupUnitOfWork>();
+        services.AddScoped<IBackupDeviceLock, BackupDeviceLock>();
         services.AddSingleton<IBackupMaintenanceLock, BackupMaintenanceLock>();
         services.AddSingleton<BackupMigrator>();
         return services;

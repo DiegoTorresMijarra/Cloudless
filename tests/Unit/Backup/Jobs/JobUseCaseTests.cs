@@ -23,8 +23,8 @@ public sealed class JobUseCaseTests
 
         Assert.True(outcome.IsOk, outcome.Code);
         Assert.True(outcome.Value!.DeviceRootReused);
-        Assert.Equal(1, outcome.Value.Job.Revision);
-        Assert.Equal(w.ExistingRoot, outcome.Value.Job.DeviceRootNodeId.Value);
+        Assert.Equal(1, outcome.Value.Revision);
+        Assert.Equal(w.ExistingRoot, outcome.Value.DeviceRootNodeId);
         Assert.Equal("Familia/Móvil", outcome.Value.DeviceRootPath);
         Assert.Contains(w.Authorized, a => a.Action == NodeActions.BackupManage && a.Node == w.Target && a.Principal.SessionKind == SessionKind.Pwa);
         Assert.Contains(w.Authorized, a => a.Action == NodeActions.Write && a.Node == w.Target && a.Principal.SessionKind == SessionKind.Pwa);
@@ -158,7 +158,7 @@ public sealed class JobUseCaseTests
         var outcome = await update.ExecuteAsync(w.Pwa, job.Id.Value, 1, w.Command("Nuevo", "DCIM").Definition, null, default);
 
         Assert.True(outcome.IsOk, outcome.Code);
-        Assert.Equal(2, outcome.Value!.Job.Revision);
+        Assert.Equal(2, outcome.Value!.Revision);
         Assert.Equal("Nuevo", job.Name);
         var record = Assert.Single(w.Audit.Records);
         Assert.Equal(BackupAuditActions.JobUpdated, record.Action);

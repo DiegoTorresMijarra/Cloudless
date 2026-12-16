@@ -16,10 +16,27 @@ public sealed record JobDefinition(string Name, Guid TargetFolderId, IReadOnlyLi
 
 public sealed record CreateJobCommand(Guid DeviceId, JobDefinition Definition);
 
-public sealed record LastRunSummary(Guid RunId, RunState State, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt);
+/// <summary><c>State</c> is the snake_case name of the Run state.</summary>
+public sealed record LastRunSummary(Guid RunId, string State, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt);
 
-/// <summary>A Job with what the PWA shows next to it: the path of its DeviceRoot, whether creating it reused that DeviceRoot, and its last Run.</summary>
-public sealed record JobView(BackupJob Job, string DeviceRootPath, bool DeviceRootReused, LastRunSummary? LastRun);
+/// <summary>A Job as the adapters see it (no domain types): with the path of its DeviceRoot, whether creating it reused that DeviceRoot, and its last Run.</summary>
+public sealed record JobView(Guid Id, Guid DeviceId, string Name, Guid TargetFolderId, Guid DeviceRootNodeId, string DeviceRootPath, bool DeviceRootReused,
+    IReadOnlyList<SourceInput> Sources, ScheduleInput Schedule, FiltersInput Filters, string DeleteMode, bool Enabled, DateTimeOffset? RunRequestedAt, int Revision,
+    LastRunSummary? LastRun)
+{
+    public static JobView Of(BackupJob j, string deviceRootPath, bool reused, LastRunSummary? lastRun)
+    {
+        static FiltersInput? Map(JobFilters? f) => f is null ? null : new FiltersInput(f.Include, f.Exclude, f.MaxFileSizeBytes, f.ExcludeHidden);
+        var s = j.Schedule;
+        return new JobView(j.Id.Value, j.DeviceId.Value, j.Name, j.TargetFolderNodeId.Value, j.DeviceRootNodeId.Value, deviceRootPath, reused,
+            j.Sources.Select(x => new SourceInput(x.Name, x.ClientPath, Map(x.Filters))).ToList(),
+            new ScheduleInput(Snake(s.Kind), s.IntervalMinutes, s.CronExpression, s.TimeZoneId, s.WifiOnly, s.ChargingOnly),
+            Map(j.Filters)!, Snake(j.DeleteMode), j.Enabled, j.RunRequestedAt, (int)j.Revision, lastRun);
+    }
+
+    public static string Snake<T>(T value) where T : struct, Enum =>
+        System.Text.RegularExpressions.Regex.Replace(value.ToString(), "(?<=[a-z])(?=[A-Z])", "_").ToLowerInvariant();
+}
 
 /// <summary>Result of a use case: a value or a stable error code (backup.md 5.2, 7.1).</summary>
 public sealed record JobOutcome<T>(T? Value, string? Code)

@@ -10,11 +10,23 @@ namespace DeviceCloud.Backup.Application.Protocol;
 /// </summary>
 public sealed class CheckManageSession(IAuditLog audit, TimeProvider clock)
 {
-    private readonly object[] _dependencies = [audit, clock];
-
     public const string SessionKindNotAllowedCode = "session_kind_not_allowed";
     public const string InteractiveSessionRequiredCode = "interactive_session_required";
 
-    public Task<string?> ExecuteAsync(CurrentPrincipal principal, string operation, string? sourceAddress, CancellationToken ct) =>
-        Task.FromResult<string?>(null);
+    public async Task<string?> ExecuteAsync(CurrentPrincipal principal, string operation, string? sourceAddress, CancellationToken ct)
+    {
+        if (principal.Type == PrincipalType.User && principal.SessionKind == SessionKind.Pwa)
+            return null;
+
+        var code = principal.Type == PrincipalType.Device ? SessionKindNotAllowedCode : InteractiveSessionRequiredCode;
+        var auditPrincipal = principal.Type switch
+        {
+            PrincipalType.Device => AuditPrincipal.Device(principal.PrincipalId, principal.UserId),
+            PrincipalType.Token => AuditPrincipal.Token(principal.PrincipalId, principal.UserId),
+            _ => AuditPrincipal.User(principal.UserId),
+        };
+        await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), auditPrincipal, BackupAuditActions.AccessDenied, AuditOutcome.Denied,
+            null, null, new Dictionary<string, string> { ["reason"] = code, ["operation"] = operation }, sourceAddress), ct);
+        return code;
+    }
 }

@@ -50,6 +50,7 @@ app.UseBackupProtocolVersion(); // after authentication (installed by MapIdentit
 app.UseTusUploads(); // after the version filter: the Device Session is checked and /uploads is served by tusdotnet
 app.MapStorageApi();
 app.MapBackupApi();
+app.MapUploadsApi();
 app.MapAuthorizationApi();
 
 try

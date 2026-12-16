@@ -34,7 +34,7 @@ public sealed class ProtocolNegotiationTests(IdentityDatabaseFixture fixture) : 
             {
                 e.MapGet("/api/backup/device/test", () => Results.Ok(new { ok = true })).RequireCurrentPrincipal();
                 e.MapGet("/api/backup/runs/test", () => Results.Ok(new { ok = true })).RequireCurrentPrincipal();
-                e.MapGet("/api/uploads/{id}", (string id) => Results.Ok(new { id })).RequireCurrentPrincipal();
+                e.MapGet("/api/uploads/{id}/probe", (string id) => Results.Ok(new { id })).RequireCurrentPrincipal();
             });
         };
     }
@@ -106,7 +106,7 @@ public sealed class ProtocolNegotiationTests(IdentityDatabaseFixture fixture) : 
     [Theory]
     [InlineData("/api/backup/device/test")]
     [InlineData("/api/backup/runs/test")]
-    [InlineData("/api/uploads/abc")]
+    [InlineData("/api/uploads/abc/probe")]
     public async Task An_unsupported_version_on_a_Device_path_is_426_with_the_range(string path)
     {
         await using var host = await StartAsync();
@@ -170,7 +170,7 @@ public sealed class ProtocolNegotiationTests(IdentityDatabaseFixture fixture) : 
 
     // Escenario: una Sesión Pwa no necesita la cabecera de versión
     [Theory]
-    [InlineData("GET", "/api/uploads/abc")]
+    [InlineData("GET", "/api/uploads/abc/probe")]
     [InlineData("GET", "/api/backup/device/test")]
     public async Task A_Pwa_Session_is_never_filtered(string method, string path)
     {

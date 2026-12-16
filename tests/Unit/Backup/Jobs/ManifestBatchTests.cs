@@ -158,7 +158,8 @@ public sealed class ManifestBatchTests
                 return 0;
             };
 
-            return new SubmitManifestBatch(World.Support(), World.Runs, World.Jobs, Plan, new InlineUnitOfWork(), ingestion, queries, uploads, Limits);
+            return new SubmitManifestBatch(World.Support(), World.Runs, World.Jobs, Plan, new InlineUnitOfWork(), ingestion, queries, uploads, Limits,
+                new ReservationExtender(ingestion, World.Settings, new BackupReservationTracker(), World.Terminator(), World.Clock));
         }
 
         public Task<JobOutcome<ManifestResult>> SendAsync(ManifestCommand command, CurrentPrincipal? principal = null) =>

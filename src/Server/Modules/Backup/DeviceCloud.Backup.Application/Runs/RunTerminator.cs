@@ -19,7 +19,7 @@ public sealed record RunEnding(BackupRun Run, bool Transitioned);
 public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork unitOfWork, IIngestUploads uploads, IStorageIngestion ingestion,
     IBackupEventPublisher events, IAuditLog audit, TimeProvider clock)
 {
-    private const string HolderKind = "BackupRun";
+    public const string HolderKind = "BackupRun";
     /// <summary>The reason sent to Ingest and Storage when the Run completes (it has no <c>EndReason</c>).</summary>
     internal const string CompletedReason = "completed";
 

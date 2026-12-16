@@ -50,6 +50,7 @@ public sealed class BackupOptions
     public int PendingDeletionExpiryDays { get; set; } = D.PendingDeletionExpiryDays;
     public int RunEntryRetentionDays { get; set; } = D.RunEntryRetentionDays;
     public TimeSpan ReservationExpiryMargin { get; set; } = D.ReservationExpiryMargin;
+    public TimeSpan ReservationExtendInterval { get; set; } = D.ReservationExtendInterval;
     public TimeSpan ActivityWriteThrottle { get; set; } = D.ActivityWriteThrottle;
     public TimeSpan LastContactWriteThrottle { get; set; } = D.LastContactWriteThrottle;
     public BackupMaintenanceOptions Maintenance { get; set; } = new();
@@ -81,6 +82,7 @@ public sealed class BackupOptions
         PendingDeletionExpiryDays = PendingDeletionExpiryDays,
         RunEntryRetentionDays = RunEntryRetentionDays,
         ReservationExpiryMargin = ReservationExpiryMargin,
+        ReservationExtendInterval = ReservationExtendInterval,
         ActivityWriteThrottle = ActivityWriteThrottle,
         LastContactWriteThrottle = LastContactWriteThrottle,
         Maintenance = new()

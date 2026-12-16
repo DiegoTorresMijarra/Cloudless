@@ -42,6 +42,7 @@ public static class BackupSettingsValidator
         Int(nameof(s.PendingDeletionExpiryDays), s.PendingDeletionExpiryDays, 1, 90);
         Int(nameof(s.RunEntryRetentionDays), s.RunEntryRetentionDays, 1, 365);
         Time(nameof(s.ReservationExpiryMargin), s.ReservationExpiryMargin, TimeSpan.FromMinutes(5), TimeSpan.FromHours(24));
+        Time(nameof(s.ReservationExtendInterval), s.ReservationExtendInterval, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(120));
         Time(nameof(s.ActivityWriteThrottle), s.ActivityWriteThrottle, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(600));
         Time(nameof(s.LastContactWriteThrottle), s.LastContactWriteThrottle, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(600));
 

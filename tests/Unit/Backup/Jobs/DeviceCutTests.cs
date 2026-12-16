@@ -229,6 +229,8 @@ public sealed class DeviceCutTests
 
     private sealed class MemoryMaintenanceRuns : IBackupMaintenanceRuns
     {
+        public Task<IReadOnlyList<BackupMaintenanceRun>> ListLatestAsync(BackupMaintenanceKind? kind, int perKind, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<BackupMaintenanceRun>>([.. Stored.Where(r => kind is null || r.Kind == kind).OrderByDescending(r => r.StartedAt)]);
         public List<BackupMaintenanceRun> Stored { get; } = [];
         public int Orphans { get; set; }
 

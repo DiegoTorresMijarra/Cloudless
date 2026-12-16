@@ -43,6 +43,8 @@ public sealed record BackupSettingsSnapshot
     public int PendingDeletionExpiryDays { get; init; } = 14;
     public int RunEntryRetentionDays { get; init; } = 30;
     public TimeSpan ReservationExpiryMargin { get; init; } = TimeSpan.FromHours(1);
+    /// <summary>At most one extension of the reservation per Run in this interval (backup.md 6.12); Ingest takes the same value from the Host.</summary>
+    public TimeSpan ReservationExtendInterval { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan ActivityWriteThrottle { get; init; } = TimeSpan.FromSeconds(60);
     public TimeSpan LastContactWriteThrottle { get; init; } = TimeSpan.FromSeconds(60);
     public BackupMaintenanceIntervals Maintenance { get; init; } = new();

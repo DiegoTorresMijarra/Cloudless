@@ -15,7 +15,8 @@ public sealed class BackupMaintenance(IBackupMaintenanceLock gate, IBackupMainte
 {
     public const string FailedCode = "maintenance_failed";
 
-    public async Task<MaintenanceOutcome> RunAsync(BackupMaintenanceKind kind, Func<CancellationToken, Task<IReadOnlyDictionary<string, int>>> work, CancellationToken ct)
+    public async Task<MaintenanceOutcome> RunAsync(BackupMaintenanceKind kind, Func<CancellationToken, Task<IReadOnlyDictionary<string, int>>> work, CancellationToken ct,
+        Action<Guid>? begun = null)
     {
         var held = await gate.TryAcquireAsync(kind, ct);
         if (held is null) return MaintenanceOutcome.Skipped;
@@ -23,6 +24,7 @@ public sealed class BackupMaintenance(IBackupMaintenanceLock gate, IBackupMainte
         {
             await records.CloseOrphansAsync(kind, clock.GetUtcNow(), ct);
             var record = await records.BeginAsync(kind, clock.GetUtcNow(), ct);
+            begun?.Invoke(record.Id);
             try
             {
                 var stats = await work(ct);

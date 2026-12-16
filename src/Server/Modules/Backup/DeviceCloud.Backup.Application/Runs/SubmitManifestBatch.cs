@@ -19,7 +19,7 @@ namespace DeviceCloud.Backup.Application.Runs;
 /// idempotent, so a resend after a failure reuses what the first attempt registered (backup.md 6.14).
 /// </summary>
 public sealed partial class SubmitManifestBatch(JobSupport support, IBackupRunRepository runs, IBackupJobRepository jobs, IRunPlanRepository plan, IBackupUnitOfWork unitOfWork,
-    IStorageIngestion ingestion, IStorageQueries queries, IIngestUploads uploads, IBackupLimits limits)
+    IStorageIngestion ingestion, IStorageQueries queries, IIngestUploads uploads, IBackupLimits limits, ReservationExtender extender)
 {
     private const string NotStoredReason = "manifest_batch_not_stored";
     private const int LookupChunk = 1000;
@@ -109,6 +109,8 @@ public sealed partial class SubmitManifestBatch(JobSupport support, IBackupRunRe
             var kept = saved.Stored ? saved.Outcome.Value!.Entries.Select(e => e.UploadId).OfType<string>().ToHashSet(StringComparer.Ordinal) : [];
             await CancelAsync([.. classification.Registered.Where(u => !kept.Contains(u))], ct);
         }
+        if (saved.Outcome.IsOk && !await extender.ExtendAsync(run.Id.Value, run.QuotaReservationId, JobSupport.ActorOf(principal), sourceAddress, ct))
+            return JobOutcome.Fail<ManifestResult>(JobErrorCodes.RunNotActive);
         return saved.Outcome;
     }
 

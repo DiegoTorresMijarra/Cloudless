@@ -38,6 +38,7 @@ public class BackupSettingsTests
         Assert.Equal(14, s.PendingDeletionExpiryDays);
         Assert.Equal(30, s.RunEntryRetentionDays);
         Assert.Equal(TimeSpan.FromHours(1), s.ReservationExpiryMargin);
+        Assert.Equal(TimeSpan.FromMinutes(15), s.ReservationExtendInterval);
         Assert.Equal(TimeSpan.FromSeconds(60), s.ActivityWriteThrottle);
         Assert.Equal(TimeSpan.FromSeconds(60), s.LastContactWriteThrottle);
         Assert.Equal(3, s.TransactionRetry.MaxAttempts);
@@ -116,6 +117,7 @@ public class BackupSettingsTests
         { nameof(BackupSettingsSnapshot.FutureMTimeTolerance), TimeSpan.Zero, TimeSpan.FromHours(24) },
         { nameof(BackupSettingsSnapshot.LinkTimeBudget), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60) },
         { nameof(BackupSettingsSnapshot.ReservationExpiryMargin), TimeSpan.FromMinutes(5), TimeSpan.FromHours(24) },
+        { nameof(BackupSettingsSnapshot.ReservationExtendInterval), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(120) },
         { nameof(BackupSettingsSnapshot.ActivityWriteThrottle), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(600) },
         { nameof(BackupSettingsSnapshot.LastContactWriteThrottle), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(600) },
     };
@@ -127,6 +129,7 @@ public class BackupSettingsTests
         nameof(BackupSettingsSnapshot.FutureMTimeTolerance) => V with { FutureMTimeTolerance = value },
         nameof(BackupSettingsSnapshot.LinkTimeBudget) => V with { LinkTimeBudget = value },
         nameof(BackupSettingsSnapshot.ReservationExpiryMargin) => V with { ReservationExpiryMargin = value },
+        nameof(BackupSettingsSnapshot.ReservationExtendInterval) => V with { ReservationExtendInterval = value },
         nameof(BackupSettingsSnapshot.ActivityWriteThrottle) => V with { ActivityWriteThrottle = value },
         nameof(BackupSettingsSnapshot.LastContactWriteThrottle) => V with { LastContactWriteThrottle = value },
         _ => throw new ArgumentOutOfRangeException(nameof(name)),

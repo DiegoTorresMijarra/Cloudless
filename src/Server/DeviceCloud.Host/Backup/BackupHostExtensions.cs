@@ -53,6 +53,26 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<BackupMaintenance>();
         builder.Services.AddScoped<ReconcileDevicesPass>();
         builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.ReconcileDevicesJobService>();
+        builder.Services.AddSingleton<BackupReservationTracker>();
+        builder.Services.AddScoped<ReservationExtender>();
+        builder.Services.AddScoped<AbandonInactiveRuns>();
+        builder.Services.AddScoped<ReconcileReservations>();
+        builder.Services.AddScoped<PurgeRunEntries>();
+        builder.Services.AddScoped<AbandonRunsPass>();
+        builder.Services.AddScoped<ReconcileReservationsPass>();
+        builder.Services.AddScoped<PurgeRunEntriesPass>();
+        builder.Services.AddScoped<ExpirePendingDeletionsPass>();
+        builder.Services.AddScoped<IMaintenancePass>(p => p.GetRequiredService<ReconcileDevicesPass>());
+        builder.Services.AddScoped<IMaintenancePass>(p => p.GetRequiredService<AbandonRunsPass>());
+        builder.Services.AddScoped<IMaintenancePass>(p => p.GetRequiredService<ReconcileReservationsPass>());
+        builder.Services.AddScoped<IMaintenancePass>(p => p.GetRequiredService<PurgeRunEntriesPass>());
+        builder.Services.AddScoped<IMaintenancePass>(p => p.GetRequiredService<ExpirePendingDeletionsPass>());
+        builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.AbandonRunsJobService>();
+        builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.ReconcileReservationsJobService>();
+        builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.PurgeRunEntriesJobService>();
+        builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.ExpirePendingDeletionsJobService>();
+        builder.Services.AddSingleton<IMaintenanceLauncher, DeviceCloud.Jobs.Maintenance.BackgroundMaintenanceLauncher>();
+        builder.Services.AddScoped<MaintenanceAdministration>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.ExpirePendingDeletions>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.ConfirmPendingDeletion>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.RejectPendingDeletion>();
@@ -80,6 +100,7 @@ public static class BackupHostExtensions
         app.MapBackupDeviceJobEndpoints();
         app.MapBackupRunEndpoints();
         app.MapBackupPendingDeletionEndpoints();
+        app.MapBackupMaintenanceEndpoints();
         return app;
     }
 }

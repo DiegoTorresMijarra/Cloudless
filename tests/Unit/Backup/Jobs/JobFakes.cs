@@ -294,7 +294,7 @@ internal sealed class MemoryRuns : IBackupRunRepository
         foreach (var run in runs.ToList()) yield return run;
         await Task.CompletedTask;
     }
-    public IAsyncEnumerable<BackupRun> ListTerminalWithPendingCleanupAsync(CancellationToken ct) => throw new NotImplementedException();
+    public IAsyncEnumerable<BackupRun> ListTerminalWithPendingCleanupAsync(CancellationToken ct) => Snapshot(Stored.Where(r => r.IsTerminal && r.CleanupCompletedAt is null));
 }
 
 /// <summary>An in-memory <see cref="IPendingDeletionRepository"/> for the unit tests of issue 0121.</summary>

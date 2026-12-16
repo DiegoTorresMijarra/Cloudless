@@ -25,6 +25,8 @@ public static class IngestLockPoints
     public const string Insert = "insert";
     /// <summary>After each row of the activation update, with the 1-based index of the row as key (fault injection of the atomicity test).</summary>
     public const string ActivateRow = "activate-row";
+    /// <summary>Right after the staging admission advisory lock is taken (key: ingest:staging-admission).</summary>
+    public const string Admission = "admission";
 }
 
 public sealed class NoIngestLockHook : IIngestLockHook

@@ -14,6 +14,8 @@ public interface IUploadRepository
     Task<IReadOnlyList<Upload>> AddManyAsync(IReadOnlyList<Upload> uploads, CancellationToken ct);
     Task UpdateAsync(Upload upload, CancellationToken ct);
     Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId? reservation, DateTimeOffset now, CancellationToken ct);
+    /// <summary>Takes the transaction-scoped advisory lock of the staging admission (ingest.md 6.2 step 4, R6). Needs an open transaction.</summary>
+    Task LockStagingAdmissionAsync(CancellationToken ct);
     Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct);
     Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct);
     Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct);

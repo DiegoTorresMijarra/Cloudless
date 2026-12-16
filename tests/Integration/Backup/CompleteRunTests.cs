@@ -293,7 +293,7 @@ public sealed class CompleteRunTests(IdentityDatabaseFixture fixture) : IClassFi
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("run_not_found", (await JsonAsync(response)).GetProperty("code").GetString());
-        Assert.Contains(("backup.access.denied", "denied"), await AuditAsync(w.Host));
+        Assert.Contains(("backup.access.denied", "Denied"), await AuditAsync(w.Host));
         Assert.Equal("Uploading", await RunColumnAsync(w, "State"));
     }
 

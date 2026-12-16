@@ -248,6 +248,9 @@ public interface IRunPlanRepository
     Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct);
     Task UpdateEntriesAsync(IReadOnlyList<BackupRunEntry> entries, CancellationToken ct);
     Task AddIssuesAsync(RunId run, IReadOnlyList<RunIssue> issues, int max, CancellationToken ct);   // respeta el tope
+    Task<IReadOnlyList<EntryTally>> TallyAsync(RunId run, CancellationToken ct);                      // 0119: (Kind, State, ErrorCode) -> Count, Bytes
+    Task<IReadOnlyList<BackupRunEntry>> ListFailedAsync(RunId run, long afterSeq, int limit, CancellationToken ct); // 0119: entradas con error, por Seq
+    Task<IReadOnlyList<RunIssue>> ListIssuesAsync(RunId run, CancellationToken ct);                   // 0119: las incidencias guardadas
     Task<int> PurgeEntriesAsync(DateTimeOffset finishedBefore, int batch, CancellationToken ct);
 }
 
@@ -478,6 +481,7 @@ Decisión del usuario: si el hash recalculado no coincide, se descarta el stagin
 3. Transacción: calcula `Stats`, añade las incidencias (hasta 1000), estado `Completed` si no hay errores, omitidas ni `NotUploaded`, y `CompletedWithErrors` si los hay. Cuenta como correcta para el atraso una `Completed`, o una `CompletedWithErrors` en la que se confirmó **al menos un `link` o una subida**, **o** que no tenía entradas nuevas (todas `unchanged`) y en la que **ninguna** entrada terminó en `denied`; en otro caso el Job sigue atrasado (decisión del usuario en [Q78](../research/05-preguntas-resueltas.md#q78), resuelta; revisión del PR #9, R9). Si es correcta, `Job.LastSuccessfulRunAt` y `OverdueSince = null`.
 4. Fuera de la transacción: `IIngestUploads.CancelAsync(runId)` (cancela las subidas sin completar y borra su staging), `ReleaseQuotaReservationAsync(BackupRun, runId)`, evento `BackupRunCompleted`, auditoría `backup.run.finished` y `CleanupCompletedAt` (§2.3).
 5. Respuesta: el informe (§2.7). El agente actualiza su índice local con las entradas confirmadas.
+6. Implementación (0119): `CompleteRun` devuelve `RunReportView` (`State`, `Stats`, `Issues`, `Truncated`); la capa HTTP lo traslada a `RunReport`, que no lleva `truncated`. Las `Stats` se recalculan con `TallyAsync` y `errorsByCode`/`warningsByCode` cuentan **todas** las incidencias aunque solo se guarden 1000 (las de entradas y las `client_*` comparten el tope). Una subida que queda sin completar acaba `NotUploaded` con la incidencia `not_uploaded` (error). Los `client_*` se aceptan solo con ese prefijo y hasta 1000 (`invalid_request` en otro caso); el servidor fija la severidad: `client_symlink_skipped` y `client_cloud_placeholder_skipped` son avisos y el resto errores. El motivo de cancelación enviado a Ingest y Storage es `completed`. `RunTerminator` publica `BackupRunCompleted` (con el resumen) o `BackupRunFailed` según el estado final.
 - `POST /api/backup/runs/{id}/cancel` hace lo mismo con `Cancelled` y publica `BackupRunFailed`; con `{failed: true, reason}` el agente informa de un fallo propio (`Failed`, `agent_reported_failure`).
 
 ### 6.10 Borrados masivos

@@ -29,7 +29,7 @@ public enum EntryKind { File, Deletion }
 public enum EntryClassification { Unchanged, Link, Upload }
 
 /// <summary>State of an entry of a plan. The names are not fixed in backup.md section 2.1: they come from the flows of sections 6.4 to 6.9 (local proposal).</summary>
-public enum EntryState { Planned, Unchanged, Linked, Uploading, Uploaded, Skipped, Failed, NotUploaded, PendingConfirmation, Deleted, DeletionNotFound }
+public enum EntryState { Planned, Unchanged, Linked, Uploading, Uploaded, HashMismatch, Skipped, Failed, NotUploaded, PendingConfirmation, Deleted, DeletionNotFound }
 
 public enum IssueSeverity { Error, Warning }
 

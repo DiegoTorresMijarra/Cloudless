@@ -1,3 +1,4 @@
+using DeviceCloud.Upload;
 using DeviceCloud.Ingest.Infrastructure;
 using DeviceCloud.Backup.Infrastructure.Settings;
 using DeviceCloud.Ingest.Infrastructure.Settings;
@@ -36,6 +37,15 @@ public static class IngestHostExtensions
         if (applyMigrations)
             builder.Services.AddHostedService<IngestMigrationHostedService>();
         return builder;
+    }
+
+    /// <summary>Maps <c>GET /api/uploads/{id}</c> and <c>POST /api/uploads/{id}/finalize</c>; like <c>MapBackupApi</c> it does nothing without the database.</summary>
+    public static WebApplication MapUploadsApi(this WebApplication app)
+    {
+        if (app.Services.GetService<DeviceCloud.Identity.Application.Settings.IIdentitySettings>() is null || string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString(ConnectionStringName)))
+            return app;
+        app.MapUploadStatusEndpoints();
+        return app;
     }
 }
 

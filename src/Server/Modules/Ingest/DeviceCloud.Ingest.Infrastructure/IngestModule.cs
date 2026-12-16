@@ -30,6 +30,8 @@ public static class IngestModule
         services.AddScoped<IIngestQueries, IngestQueriesService>();
         services.AddScoped<DeviceCloud.Ingest.Application.Tus.ITusUploads, DeviceCloud.Ingest.Application.Tus.TusUploadsService>();
         services.AddScoped<DeviceCloud.Ingest.Application.Finalization.IUploadFinalizer, DeviceCloud.Ingest.Application.Finalization.UploadFinalizer>();
+        services.AddScoped<DeviceCloud.Ingest.Application.Status.IGetUploadStatus, DeviceCloud.Ingest.Application.Status.GetUploadStatus>();
+        services.AddScoped<DeviceCloud.Ingest.Application.Status.IRetryFinalize, DeviceCloud.Ingest.Application.Status.RetryFinalize>();
         services.AddSingleton<DeviceCloud.Ingest.Application.Finalization.ReservationExtensionTracker>();
         services.AddSingleton<DeviceCloud.Ingest.Application.Tus.IUploadConcurrencyGate, DeviceCloud.Ingest.Application.Tus.UploadConcurrencyGate>();
         services.AddSingleton<IUploadStagingStore>(sp =>

@@ -140,6 +140,17 @@ public sealed class IngestPersistenceTests(IngestDatabaseFixture fixture) : ICla
         Assert.Equal(1, await db.ScalarAsync<long>("SELECT count(*) FROM ingest.uploads WHERE \"State\" = 'Ready' AND \"QuotaReservationId\" IS NULL"));
     }
 
+    // Una subida con bytes nunca queda Ready sin reserva
+    [Fact]
+    public async Task A_ready_registration_with_bytes_and_no_reservation_is_rejected()
+    {
+        await using var db = await fixture.CreateAsync();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => RegisterAsync(db, true, IngestData.Grant(Guid.NewGuid(), "a", size: 5)));
+
+        Assert.Equal(0, await db.ScalarAsync<long>("SELECT count(*) FROM ingest.uploads"));
+    }
+
     // Escenario B1: un fallo a mitad de la activación no deja ninguna subida Ready
     [Fact]
     public async Task A_fault_on_the_third_row_leaves_no_upload_Ready_and_the_repetition_activates_all()

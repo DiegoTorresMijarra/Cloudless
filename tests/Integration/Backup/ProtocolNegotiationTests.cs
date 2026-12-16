@@ -35,7 +35,6 @@ public sealed class ProtocolNegotiationTests(IdentityDatabaseFixture fixture) : 
                 e.MapGet("/api/backup/device/test", () => Results.Ok(new { ok = true })).RequireCurrentPrincipal();
                 e.MapGet("/api/backup/runs/test", () => Results.Ok(new { ok = true })).RequireCurrentPrincipal();
                 e.MapGet("/api/uploads/{id}", (string id) => Results.Ok(new { id })).RequireCurrentPrincipal();
-                e.MapPost("/uploads", () => Results.Ok(new { ok = true })).RequireCurrentPrincipal();
             });
         };
     }
@@ -171,7 +170,6 @@ public sealed class ProtocolNegotiationTests(IdentityDatabaseFixture fixture) : 
 
     // Escenario: una Sesión Pwa no necesita la cabecera de versión
     [Theory]
-    [InlineData("POST", "/uploads")]
     [InlineData("GET", "/api/uploads/abc")]
     [InlineData("GET", "/api/backup/device/test")]
     public async Task A_Pwa_Session_is_never_filtered(string method, string path)
@@ -181,6 +179,17 @@ public sealed class ProtocolNegotiationTests(IdentityDatabaseFixture fixture) : 
         var response = await GetAsync(host, path, await LoginAsync(host, "lucia"), method: new HttpMethod(method));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    // Escenario: una Sesión Pwa no necesita la cabecera de versión (el endpoint tus real, 0115, la rechaza por no ser de Dispositivo, no por la versión)
+    [Fact]
+    public async Task A_Pwa_Session_on_the_tus_endpoint_is_not_filtered_by_version_but_refused_as_not_a_Device()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "lucia", IdentityRole.User);
+        var response = await GetAsync(host, "/uploads", await LoginAsync(host, "lucia"), method: HttpMethod.Post);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     // Escenario: permiso denegado a una sesión que no es de Dispositivo

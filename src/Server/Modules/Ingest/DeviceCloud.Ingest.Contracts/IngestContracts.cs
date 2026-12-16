@@ -26,7 +26,7 @@ public interface IIngestUploads
     /// <summary>Idempotent by (CorrelationId, GrantKey). With <paramref name="ready"/> every grant must carry its reservation.</summary>
     Task<IReadOnlyList<RegisteredUpload>> RegisterAsync(IReadOnlyList<UploadGrant> grants, bool ready, CancellationToken ct);
     /// <summary>Waiting to Ready and sets the reservation on every upload of the correlation, in one transaction; idempotent. Returns how many it moved.</summary>
-    Task<int> ActivateAsync(Guid correlationId, Guid quotaReservationId, CancellationToken ct);
+    Task<int> ActivateAsync(Guid correlationId, Guid? quotaReservationId, CancellationToken ct);
     /// <summary>Cancels every non-terminal upload of the correlation. Returns how many it cancelled or marked for cancellation.</summary>
     Task<int> CancelAsync(Guid correlationId, string reason, CancellationToken ct);
     Task<int> CancelUploadsAsync(IReadOnlyCollection<string> uploadIds, string reason, CancellationToken ct);

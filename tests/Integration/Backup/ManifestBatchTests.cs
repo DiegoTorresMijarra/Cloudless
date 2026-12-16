@@ -60,7 +60,7 @@ public sealed class ManifestBatchTests(IdentityDatabaseFixture fixture) : IClass
             return result;
         }
 
-        public Task<int> ActivateAsync(Guid correlationId, Guid quotaReservationId, CancellationToken ct) => inner.ActivateAsync(correlationId, quotaReservationId, ct);
+        public Task<int> ActivateAsync(Guid correlationId, Guid? quotaReservationId, CancellationToken ct) => inner.ActivateAsync(correlationId, quotaReservationId, ct);
         public Task<int> CancelAsync(Guid correlationId, string reason, CancellationToken ct) => inner.CancelAsync(correlationId, reason, ct);
         public Task<int> CancelUploadsAsync(IReadOnlyCollection<string> uploadIds, string reason, CancellationToken ct) => inner.CancelUploadsAsync(uploadIds, reason, ct);
     }

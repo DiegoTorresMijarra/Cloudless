@@ -72,7 +72,7 @@ public sealed class Upload
         return new(null);
     }
 
-    public Transition Activate(QuotaReservationId reservation, DateTimeOffset now)
+    public Transition Activate(QuotaReservationId? reservation, DateTimeOffset now)
     {
         if (State != UploadState.Waiting) return Transition.Rejected;
         QuotaReservationId = reservation;

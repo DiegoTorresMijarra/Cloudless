@@ -371,6 +371,21 @@ public sealed class LinkPhaseTests(IdentityDatabaseFixture fixture) : IClassFixt
         Assert.Equal("Uploading", await RunColumnAsync(w, "State"));
     }
 
+    // Decisión del PM: un plan solo con ficheros vacíos no tiene reserva y aun así activa las subidas
+    [Fact]
+    public async Task A_plan_with_only_an_empty_file_answers_200_uploading_and_the_upload_is_Ready()
+    {
+        await using var w = await StartAsync();
+        await SubmitAsync(w, File("empty.txt", ""));
+
+        var response = await CloseAsync(w, 1, 1);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("uploading", (await JsonAsync(response)).GetProperty("phase").GetString());
+        Assert.Equal("Uploading", await RunColumnAsync(w, "State"));
+        Assert.Equal(1, await ScalarAsync(w, "SELECT count(*) FROM ingest.uploads WHERE \"State\" = 'Ready' AND \"QuotaReservationId\" IS NULL"));
+    }
+
     // Escenario C5: el proceso cae entre activar y guardar Uploading
     [Fact]
     public async Task A_crash_between_activating_and_saving_Uploading_is_recovered_by_the_repeat()

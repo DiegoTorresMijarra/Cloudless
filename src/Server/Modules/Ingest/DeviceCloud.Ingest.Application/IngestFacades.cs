@@ -28,11 +28,12 @@ public sealed class IngestUploadsService(IUploadRepository uploads, IIngestUnitO
         }, ct);
     }
 
-    public Task<int> ActivateAsync(Guid correlationId, Guid quotaReservationId, CancellationToken ct)
+    public Task<int> ActivateAsync(Guid correlationId, Guid? quotaReservationId, CancellationToken ct)
     {
+        if (quotaReservationId is null) return Task.FromResult(0);
         var now = time.GetUtcNow();
         return unitOfWork.ExecuteAsync(
-            token => uploads.ActivateAsync(new CorrelationId(correlationId), new QuotaReservationId(quotaReservationId), now, token), ct);
+            token => uploads.ActivateAsync(new CorrelationId(correlationId), new QuotaReservationId(quotaReservationId.Value), now, token), ct);
     }
 
     public async Task<int> CancelAsync(Guid correlationId, string reason, CancellationToken ct)

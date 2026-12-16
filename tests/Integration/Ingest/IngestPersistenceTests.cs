@@ -112,6 +112,34 @@ public sealed class IngestPersistenceTests(IngestDatabaseFixture fixture) : ICla
         Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<IIngestUploads>().ActivateAsync(r1, q1, CancellationToken.None));
     }
 
+    // Plan de ficheros vacíos (PM): sin reserva, las subidas pasan a Ready sin reserva fijada
+    [Fact]
+    public async Task Activating_without_a_reservation_moves_the_uploads_to_Ready_with_no_reservation()
+    {
+        await using var db = await fixture.CreateAsync();
+        var r1 = Guid.NewGuid();
+        await RegisterAsync(db, false, IngestData.Grant(r1, "a", size: 0), IngestData.Grant(r1, "b", size: 0));
+        await using var scope = db.Scope();
+
+        var moved = await scope.ServiceProvider.GetRequiredService<IIngestUploads>().ActivateAsync(r1, null, CancellationToken.None);
+
+        Assert.Equal(2, moved);
+        Assert.Equal(2, await db.ScalarAsync<long>("SELECT count(*) FROM ingest.uploads WHERE \"State\" = 'Ready' AND \"QuotaReservationId\" IS NULL"));
+        Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<IIngestUploads>().ActivateAsync(r1, null, CancellationToken.None));
+    }
+
+    // Una concesión convertida en una Ejecución sin reserva se registra Ready sin reserva
+    [Fact]
+    public async Task A_ready_registration_without_a_reservation_is_accepted()
+    {
+        await using var db = await fixture.CreateAsync();
+        var r1 = Guid.NewGuid();
+
+        await RegisterAsync(db, true, IngestData.Grant(r1, "a", size: 0));
+
+        Assert.Equal(1, await db.ScalarAsync<long>("SELECT count(*) FROM ingest.uploads WHERE \"State\" = 'Ready' AND \"QuotaReservationId\" IS NULL"));
+    }
+
     // Escenario B1: un fallo a mitad de la activación no deja ninguna subida Ready
     [Fact]
     public async Task A_fault_on_the_third_row_leaves_no_upload_Ready_and_the_repetition_activates_all()

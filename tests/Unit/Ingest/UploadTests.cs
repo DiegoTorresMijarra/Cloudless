@@ -132,6 +132,23 @@ public class UploadTests
     }
 
     [Fact]
+    public void Activate_without_a_reservation_moves_waiting_to_ready_with_none()
+    {
+        var u = NewUpload(ready: false);
+        Assert.Equal(Transition.Applied, u.Activate(null, T0.AddMinutes(1)));
+        Assert.Equal(UploadState.Ready, u.State);
+        Assert.Null(u.QuotaReservationId);
+    }
+
+    [Fact]
+    public void A_ready_upload_may_be_registered_without_a_reservation()
+    {
+        var u = Upload.Register(new NewUpload(UploadId.New(), new DeviceId(Guid.NewGuid()), new UserId(Guid.NewGuid()), new CorrelationId(Guid.NewGuid()), "g",
+            new NodeId(Guid.NewGuid()), "DCIM", "a.jpg", "/DCIM/a.jpg", new string('a', 64), 0, T0, null, 0, true, T0));
+        Assert.Equal(UploadState.Ready, u.State);
+    }
+
+    [Fact]
     public void Creating_the_resource_moves_ready_to_receiving()
     {
         var u = NewUpload(); var r = TusResourceId.New(); var s = StagingKey.New();

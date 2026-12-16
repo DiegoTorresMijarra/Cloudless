@@ -47,7 +47,6 @@ public sealed class Upload
     public static Upload Register(NewUpload n)
     {
         if (n.Size < 0) throw new ArgumentOutOfRangeException(nameof(n), "Size must not be negative.");
-        if (n.Ready && n.QuotaReservationId is null) throw new ArgumentException("A ready upload needs its reservation.", nameof(n));
         return new Upload
         {
             Id = n.Id, DeviceId = n.DeviceId, UserId = n.UserId, CorrelationId = n.CorrelationId, GrantKey = n.GrantKey,

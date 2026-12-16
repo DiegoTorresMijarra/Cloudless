@@ -79,12 +79,12 @@ public sealed class LinkPhaseTests(IdentityDatabaseFixture fixture) : IClassFixt
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            if (method!.Name == nameof(IIngestUploads.ActivateAsync)) return ActivateAsync((Guid)args![0]!, (Guid)args[1]!, (CancellationToken)args[2]!);
+            if (method!.Name == nameof(IIngestUploads.ActivateAsync)) return ActivateAsync((Guid)args![0]!, (Guid?)args[1], (CancellationToken)args[2]!);
             try { return method.Invoke(Inner, args); }
             catch (TargetInvocationException e) { ExceptionDispatchInfo.Capture(e.InnerException!).Throw(); throw; }
         }
 
-        private async Task<int> ActivateAsync(Guid correlation, Guid reservation, CancellationToken ct)
+        private async Task<int> ActivateAsync(Guid correlation, Guid? reservation, CancellationToken ct)
         {
             Interlocked.Increment(ref State.Activations);
             var moved = await Inner.ActivateAsync(correlation, reservation, ct);

@@ -190,7 +190,7 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
 
                 if (converted.Count > 0)
                 {
-                    var registered = (await uploads.RegisterAsync([.. converted.Select(c => c.Grant)], current.QuotaReservationId is not null, ct))
+                    var registered = (await uploads.RegisterAsync([.. converted.Select(c => c.Grant)], true, ct))
                         .ToDictionary(r => r.GrantKey, r => r.UploadId, StringComparer.Ordinal);
                     foreach (var (entry, grant) in converted)
                     {
@@ -234,7 +234,7 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
             }
 
             // Every link is resolved: activate the uploads in Ingest (idempotent), then record Uploading. A crash in between is repaired by the repeat.
-            if (current.QuotaReservationId is { } held) await uploads.ActivateAsync(runId, held, ct);
+            await uploads.ActivateAsync(runId, current.QuotaReservationId, ct);
             var done = await unitOfWork.ExecuteAsync(async innerCt =>
             {
                 var run = await runs.LockAsync(id, innerCt);

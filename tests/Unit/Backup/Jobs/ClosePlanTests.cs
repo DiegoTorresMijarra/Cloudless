@@ -34,7 +34,7 @@ public sealed class ClosePlanTests
         public List<CommitVersionRequest> Commits { get; } = [];
         public List<(Guid Reservation, DateTimeOffset ExpiresAt)> Extended { get; } = [];
         public List<(UploadGrant Grant, bool Ready)> Registered { get; } = [];
-        public List<(Guid Correlation, Guid Reservation)> Activated { get; } = [];
+        public List<(Guid Correlation, Guid? Reservation)> Activated { get; } = [];
 
         public async Task InitAsync(int declaredBatches = 1)
         {
@@ -99,7 +99,7 @@ public sealed class ClosePlanTests
             };
             u.Members[nameof(IIngestUploads.ActivateAsync)] = a =>
             {
-                Activated.Add(((Guid)a[0]!, (Guid)a[1]!));
+                Activated.Add(((Guid)a[0]!, (Guid?)a[1]));
                 OnActivate?.Invoke();
                 return Plan.Entries.Count(e => e.Classification == EntryClassification.Upload && e.UploadId is not null);
             };
@@ -159,6 +159,7 @@ public sealed class ClosePlanTests
         Assert.Equal(0, r.ReserveCalls);
         Assert.Equal(PlanPhase.Done, r.Run.PlanPhase);
         Assert.Null(r.Run.QuotaReservationId);
+        Assert.Equal((r.Run.Id.Value, (Guid?)null), Assert.Single(r.Activated));
     }
 
     [Fact]

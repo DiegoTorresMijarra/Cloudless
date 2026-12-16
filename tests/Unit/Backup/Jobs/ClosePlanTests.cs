@@ -36,9 +36,16 @@ public sealed class ClosePlanTests
         public List<(UploadGrant Grant, bool Ready)> Registered { get; } = [];
         public List<(Guid Correlation, Guid? Reservation)> Activated { get; } = [];
 
-        public async Task InitAsync(int declaredBatches = 1)
+        // Issue 0120: the deletions of the plan.
+        public Func<string, PathLookup> Lookup { get; set; } = _ => new PathLookup.File(Guid.NewGuid(), new string('b', 64), 1, JobWorld.Now);
+        public Func<Guid, TrashFileResult> Trash { get; set; } = _ => new TrashFileResult.Trashed(Guid.NewGuid(), 1);
+        public List<(string Path, Guid Base)> Looked { get; } = [];
+        public List<(Guid File, Guid Ancestor, CurrentPrincipal Principal)> Trashed { get; } = [];
+        public Guid SourceNode { get; } = Guid.NewGuid();
+
+        public async Task InitAsync(int declaredBatches = 1, DeleteMode mode = DeleteMode.Keep)
         {
-            var job = await World.StoredJobAsync();
+            var job = await World.StoredJobAsync(mode: mode);
             Run = BackupRun.Open(BackupRunId.New(), job, RunTrigger.Manual, 1, JobWorld.Now.AddMinutes(-5));
             World.Runs.Stored.Add(Run);
             for (var i = 0; i < declaredBatches; i++) AddBatch(0, 0);
@@ -46,6 +53,16 @@ public sealed class ClosePlanTests
 
         public void AddBatch(int entries, int deletions) =>
             Plan.Batches.Add(new BackupRunBatch { RunId = Run.Id, BatchId = new BatchId(Guid.NewGuid()), EntryCount = entries, DeletionCount = deletions, ReceivedAt = JobWorld.Now });
+
+        public void AddDeletions(params string[] paths)
+        {
+            foreach (var path in paths)
+                Plan.Entries.Add(new BackupRunEntry
+                {
+                    RunId = Run.Id, EntryId = new EntryId(Guid.NewGuid()), Seq = Plan.Entries.Count + 1, BatchId = Plan.Batches[0].BatchId, Kind = EntryKind.Deletion,
+                    SourceName = "DCIM", RelativePath = path, NormalizedKey = new NormalizedKey(path), State = EntryState.Planned,
+                });
+        }
 
         public void AddEntries(EntryClassification c, int count, long size)
         {
@@ -85,6 +102,17 @@ public sealed class ClosePlanTests
                 Commits.Add(request);
                 return Commit(request);
             };
+            g.Members[nameof(IStorageIngestion.GetCurrentFilesAsync)] = a =>
+            {
+                var paths = (IReadOnlyList<string>)a[1]!;
+                foreach (var path in paths) Looked.Add((path, (Guid)a[0]!));
+                return (IReadOnlyList<PathLookup>)[.. paths.Select(Lookup)];
+            };
+            g.Members[nameof(IStorageIngestion.TrashFileUnderAsync)] = a =>
+            {
+                Trashed.Add(((Guid)a[1]!, (Guid)a[2]!, (CurrentPrincipal)a[0]!));
+                return Trash((Guid)a[1]!);
+            };
             g.Members[nameof(IStorageIngestion.ExtendQuotaReservationAsync)] = a =>
             {
                 Extended.Add(((Guid)a[0]!, (DateTimeOffset)a[1]!));
@@ -103,7 +131,7 @@ public sealed class ClosePlanTests
                 OnActivate?.Invoke();
                 return Plan.Entries.Count(e => e.Classification == EntryClassification.Upload && e.UploadId is not null);
             };
-            return new ClosePlan(World.Support(), World.Runs, Plan, new InlineUnitOfWork(), ingestion, World.Terminator(), uploads);
+            return new ClosePlan(World.Support(), World.Runs, Plan, new InlineUnitOfWork(), ingestion, World.Terminator(), uploads, World.Jobs);
         }
 
         public Task<ClosePlanOutcome> CloseAsync(int batches = 1, int entries = 0, int deletions = 0, CurrentPrincipal? principal = null) =>
@@ -631,5 +659,136 @@ public sealed class ClosePlanTests
 
         Assert.Equal("invalid_cursor", bad.Code);
         Assert.Equal("run_not_found", unknown.Code);
+    }
+
+    // ---- Issue 0120: the deletions of the plan go to the trash in the link phase ----
+
+    private static async Task<Rig> DeletionRig(DeleteMode mode, params string[] paths)
+    {
+        var r = new Rig();
+        await r.InitAsync(mode: mode);
+        r.Folder = _ => new FolderResult.Ok(r.SourceNode);
+        r.AddDeletions(paths);
+        r.Plan.Batches.Clear();
+        r.AddBatch(0, paths.Length);
+        return r;
+    }
+
+    private static BackupRunEntry Deletion(Rig r, string path) => r.Plan.Entries.Single(e => e.Kind == EntryKind.Deletion && e.RelativePath == path);
+
+    [Fact]
+    public async Task A_deletion_goes_to_the_trash_as_the_Device_below_its_source_and_the_Run_moves_to_uploading()
+    {
+        var r = await DeletionRig(DeleteMode.Propagate, "a.jpg");
+        var file = Guid.NewGuid();
+        r.Lookup = _ => new PathLookup.File(file, new string('b', 64), 1, JobWorld.Now);
+
+        var outcome = await r.CloseAsync(deletions: 1);
+
+        Assert.Equal("uploading", outcome.Value!.Phase);
+        Assert.Equal([("a.jpg", r.SourceNode)], r.Looked);
+        var trashed = Assert.Single(r.Trashed);
+        Assert.Equal((file, r.SourceNode, r.World.DevicePrincipal), trashed);
+        Assert.Equal((EntryState.Deleted, null), (Deletion(r, "a.jpg").State, Deletion(r, "a.jpg").ErrorCode));
+        Assert.Empty(r.Plan.Issues);
+    }
+
+    [Fact]
+    public async Task A_missing_path_or_a_File_already_in_the_trash_is_not_found_and_not_an_issue()
+    {
+        var r = await DeletionRig(DeleteMode.Propagate, "gone.jpg", "raced.jpg", "trashed.jpg");
+        var raced = Guid.NewGuid();
+        r.Lookup = path => path == "gone.jpg" ? new PathLookup.Missing() : new PathLookup.File(path == "raced.jpg" ? raced : Guid.NewGuid(), new string('b', 64), 1, JobWorld.Now);
+        r.Trash = file => file == raced ? new TrashFileResult.NotFound() : new TrashFileResult.AlreadyInTrash();
+
+        await r.CloseAsync(deletions: 3);
+
+        Assert.All(["gone.jpg", "raced.jpg", "trashed.jpg"], p => Assert.Equal((EntryState.DeletionNotFound, null), (Deletion(r, p).State, Deletion(r, p).ErrorCode)));
+        Assert.Empty(r.Plan.Issues);
+        Assert.Single(r.Activated);
+    }
+
+    [Theory]
+    [InlineData("LookupFolder", "not_a_file")]
+    [InlineData("TrashNotAFile", "not_a_file")]
+    [InlineData("Outside", "outside_source")]
+    public async Task A_deletion_that_cannot_be_applied_is_a_warning_and_the_entry_is_skipped(string kind, string code)
+    {
+        var r = await DeletionRig(DeleteMode.Propagate, "x");
+        if (kind == "LookupFolder") r.Lookup = _ => new PathLookup.NotAFile("Folder");
+        r.Trash = _ => kind == "Outside" ? new TrashFileResult.OutsideAncestor() : new TrashFileResult.NotAFile();
+
+        var outcome = await r.CloseAsync(deletions: 1);
+
+        Assert.Equal("uploading", outcome.Value!.Phase);
+        Assert.Equal((EntryState.Skipped, code), (Deletion(r, "x").State, Deletion(r, "x").ErrorCode));
+        var issue = Assert.Single(r.Plan.Issues);
+        Assert.Equal((code, IssueSeverity.Warning, "DCIM", "x"), (issue.Code, issue.Severity, issue.SourceName, issue.RelativePath));
+        Assert.Equal(kind == "LookupFolder" ? 0 : 1, r.Trashed.Count);
+    }
+
+    [Fact]
+    public async Task A_denied_deletion_is_an_error_and_the_Run_still_moves_on()
+    {
+        var r = await DeletionRig(DeleteMode.Propagate, "x");
+        r.Trash = _ => new TrashFileResult.Denied();
+
+        var outcome = await r.CloseAsync(deletions: 1);
+
+        Assert.Equal("uploading", outcome.Value!.Phase);
+        Assert.Equal((EntryState.Failed, "denied"), (Deletion(r, "x").State, Deletion(r, "x").ErrorCode));
+        Assert.Equal(IssueSeverity.Error, Assert.Single(r.Plan.Issues).Severity);
+    }
+
+    [Fact]
+    public async Task A_busy_Storage_leaves_the_deletion_planned_and_the_close_answers_progress_until_the_repeat()
+    {
+        var r = await DeletionRig(DeleteMode.Propagate, "a", "b");
+        r.Trash = _ => new TrashFileResult.Busy();
+
+        var first = await r.CloseAsync(deletions: 2);
+
+        Assert.Equal(new ClosePlanView("linking", 0, 2), first.Value);
+        Assert.Empty(r.Activated);
+        Assert.Null(r.Run.LinkLeaseUntil);
+        Assert.All(r.Plan.Entries, e => Assert.Equal(EntryState.Planned, e.State));
+        Assert.Equal(2, r.Trashed.Count);
+
+        r.Trash = _ => new TrashFileResult.Trashed(Guid.NewGuid(), 1);
+        var second = await r.CloseAsync(deletions: 2);
+
+        Assert.Equal("uploading", second.Value!.Phase);
+        Assert.All(r.Plan.Entries, e => Assert.Equal(EntryState.Deleted, e.State));
+        Assert.Single(r.Activated);
+    }
+
+    [Theory]
+    [InlineData("job-keep")]
+    [InlineData("snapshot-keep")]
+    public async Task When_the_snapshot_or_the_current_Job_is_keep_nothing_is_deleted_and_the_entries_are_ignored(string which)
+    {
+        var r = await DeletionRig(which == "job-keep" ? DeleteMode.Propagate : DeleteMode.Keep, "a", "b");
+        if (which == "job-keep") r.World.Jobs.Stored.Single().ChangeDeleteMode(new DeviceCloud.Backup.Domain.UserId(r.World.Owner), DeleteMode.Keep, JobWorld.Now);
+        else r.World.Jobs.Stored.Single().ChangeDeleteMode(new DeviceCloud.Backup.Domain.UserId(r.World.Owner), DeleteMode.Propagate, JobWorld.Now);
+
+        var outcome = await r.CloseAsync(deletions: 2);
+
+        Assert.Equal("uploading", outcome.Value!.Phase);
+        Assert.Empty(r.Looked);
+        Assert.Empty(r.Trashed);
+        Assert.All(r.Plan.Entries, e => Assert.Equal(("ignored_keep_mode", EntryState.Unchanged), (e.ErrorCode, e.State)));
+        Assert.Empty(r.Plan.Issues);
+    }
+
+    [Fact]
+    public async Task A_denied_source_folder_fails_its_deletions_without_trashing()
+    {
+        var r = await DeletionRig(DeleteMode.Propagate, "x");
+        r.Folder = _ => new FolderResult.Denied();
+
+        await r.CloseAsync(deletions: 1);
+
+        Assert.Empty(r.Trashed);
+        Assert.Equal((EntryState.Failed, "denied"), (Deletion(r, "x").State, Deletion(r, "x").ErrorCode));
     }
 }

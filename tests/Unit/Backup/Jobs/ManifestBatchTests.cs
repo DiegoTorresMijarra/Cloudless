@@ -52,6 +52,11 @@ internal sealed class MemoryPlan : IRunPlanRepository
             && e.ErrorCode is null && e.State is EntryState.Planned or EntryState.Uploading).OrderBy(e => e.Seq).Take(limit).ToList());
     public Task<int> CountPendingUploadsAsync(BackupRunId run, CancellationToken ct) =>
         Task.FromResult(Entries.Count(e => e.RunId == run && e.Classification == EntryClassification.Upload && e.UploadId is not null && e.ErrorCode is null && e.State is EntryState.Planned or EntryState.Uploading));
+    public Task<IReadOnlyList<BackupRunEntry>> ListDeletionsAsync(BackupRunId run, long afterSeq, int batch, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<BackupRunEntry>>(Entries.Where(e => e.RunId == run && e.Seq > afterSeq && e.Kind == EntryKind.Deletion && e.State == EntryState.Planned && e.ErrorCode is null)
+            .OrderBy(e => e.Seq).Take(batch).ToList());
+    public Task<int> CountPendingDeletionsAsync(BackupRunId run, CancellationToken ct) =>
+        Task.FromResult(Entries.Count(e => e.RunId == run && e.Kind == EntryKind.Deletion && e.State == EntryState.Planned && e.ErrorCode is null));
     public Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct) =>
         Task.FromResult(Entries.FirstOrDefault(e => e.RunId == run && e.EntryId == entry));
     public Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct) =>

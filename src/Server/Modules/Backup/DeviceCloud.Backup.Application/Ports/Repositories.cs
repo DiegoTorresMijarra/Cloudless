@@ -68,6 +68,9 @@ public interface IRunPlanRepository
     /// <summary>The upload entries with an <c>UploadId</c> that are not finished (Planned or Uploading) after <paramref name="afterSeq"/>, by <c>Seq</c>.</summary>
     Task<IReadOnlyList<BackupRunEntry>> ListPendingUploadsAsync(BackupRunId run, long afterSeq, int limit, CancellationToken ct);
     Task<int> CountPendingUploadsAsync(BackupRunId run, CancellationToken ct);
+    /// <summary>The accepted deletions still <c>Planned</c> without error after <paramref name="afterSeq"/>, by <c>Seq</c> (issue 0120).</summary>
+    Task<IReadOnlyList<BackupRunEntry>> ListDeletionsAsync(BackupRunId run, long afterSeq, int batch, CancellationToken ct);
+    Task<int> CountPendingDeletionsAsync(BackupRunId run, CancellationToken ct);
     Task<BackupRunEntry?> GetEntryAsync(BackupRunId run, EntryId entry, CancellationToken ct);
     Task<BackupRunEntry?> FindByUploadIdAsync(UploadId upload, CancellationToken ct);
     Task UpdateEntriesAsync(IReadOnlyList<BackupRunEntry> entries, CancellationToken ct);

@@ -17,6 +17,8 @@ public sealed class BackupQueryPlanTests(BackupDatabaseFixture fixture) : IClass
     [
         ["find entries by normalized key (FindByKeysAsync)", $"SELECT e.* FROM backup.backup_run_entries e WHERE e.\"RunId\" = '{Guid1}'::uuid AND e.\"NormalizedKey\" = ANY(@keys)"],
         ["entries of a run by state", $"SELECT e.* FROM backup.backup_run_entries e WHERE e.\"RunId\" = '{Guid1}'::uuid AND e.\"State\" = 'Planned' ORDER BY e.\"Seq\" LIMIT 500"],
+        ["accepted deletions of a run after a seq (ListDeletionsAsync)", $"SELECT e.* FROM backup.backup_run_entries e WHERE e.\"RunId\" = '{Guid1}'::uuid AND e.\"Seq\" > 0 AND e.\"Kind\" = 'Deletion' AND e.\"State\" = 'Planned' AND e.\"ErrorCode\" IS NULL ORDER BY e.\"Seq\" LIMIT 100"],
+        ["pending deletions of a run (CountPendingDeletionsAsync)", $"SELECT count(*) FROM backup.backup_run_entries e WHERE e.\"RunId\" = '{Guid1}'::uuid AND e.\"Kind\" = 'Deletion' AND e.\"State\" = 'Planned' AND e.\"ErrorCode\" IS NULL"],
         ["entry by upload id", "SELECT e.* FROM backup.backup_run_entries e WHERE e.\"UploadId\" = @u"],
         ["entries by hash of the run (possession)", $"SELECT 1 FROM backup.backup_run_entries e WHERE e.\"RunId\" = '{Guid1}'::uuid AND e.\"Sha256\" = @h::char(64) LIMIT 1"],
         ["totals of a run", $"SELECT count(*), sum(e.\"Size\") FROM backup.backup_run_entries e WHERE e.\"RunId\" = '{Guid1}'::uuid"],

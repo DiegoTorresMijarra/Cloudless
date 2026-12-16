@@ -233,10 +233,10 @@ internal sealed class JobWorld
         new JobDefinition(name, Target, [.. (sources.Length == 0 ? ["DCIM"] : sources).Select(n => new SourceInput(n, "/storage/emulated/0/" + n))],
             new ScheduleInput("interval", 60, null, "Europe/Madrid"), null, "keep"));
 
-    public Task<BackupJob> StoredJobAsync(string name = "Fotos")
+    public Task<BackupJob> StoredJobAsync(string name = "Fotos", DeleteMode mode = DeleteMode.Keep)
     {
         var job = BackupJob.Create(new NewBackupJob(BackupJobId.New(), new DeviceId(DeviceId), new DomainUserId(Owner), name, name.ToUpperInvariant(),
-            new SpaceId(Space), new NodeId(Target), new NodeId(CreatedRoot), Schedule.Interval(60, "Europe/Madrid"), DeleteMode.Keep, JobFilters.None,
+            new SpaceId(Space), new NodeId(Target), new NodeId(CreatedRoot), Schedule.Interval(60, "Europe/Madrid"), mode, JobFilters.None,
             [JobSource.Create("DCIM", "DCIM", "/storage/emulated/0/DCIM")], true, new DomainUserId(Owner), Now));
         Jobs.Stored.Add(job);
         return Task.FromResult(job);

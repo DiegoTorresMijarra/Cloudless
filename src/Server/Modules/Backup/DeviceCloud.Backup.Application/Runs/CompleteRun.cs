@@ -171,7 +171,7 @@ public sealed class CompleteRun(JobSupport support, IBackupRunRepository runs, I
         var unchanged = Count(t => t.Kind == EntryKind.File && t.State == EntryState.Unchanged) + run.Stat("unchanged");
         var linked = Count(t => t.Kind == EntryKind.File && t.State == EntryState.Linked);
         var linkedBytes = files.Where(t => t.State == EntryState.Linked).Sum(t => t.Bytes);
-        var skipped = Count(t => t.State == EntryState.Skipped);
+        var skipped = Count(t => t.Kind == EntryKind.File && t.State == EntryState.Skipped);
         var notUploaded = Count(t => t.State == EntryState.NotUploaded);
         var errors = new Dictionary<string, long>(clientErrors, StringComparer.Ordinal);
         var warnings = new Dictionary<string, long>(clientWarnings, StringComparer.Ordinal);

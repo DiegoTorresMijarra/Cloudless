@@ -1,0 +1,222 @@
+using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Contracts;
+using DeviceCloud.Backup.Domain;
+using DeviceCloud.Identity.Contracts;
+using DomainDeviceId = DeviceCloud.Backup.Domain.DeviceId;
+using DomainUserId = DeviceCloud.Backup.Domain.UserId;
+
+namespace DeviceCloud.Backup.Application.Jobs;
+
+/// <summary>Issue 0109: creates a Job from an interactive Session (backup.md 6.1).</summary>
+public sealed class CreateJob(JobSupport support, IBackupJobRepository jobs, IBackupUnitOfWork unitOfWork, IBackupDeviceLock deviceLock)
+{
+    private const string Operation = "jobs.create";
+
+    public async Task<JobOutcome<JobView>> ExecuteAsync(CurrentPrincipal principal, CreateJobCommand command, string? sourceAddress, CancellationToken ct)
+    {
+        var (device, code) = await support.LoadOwnDeviceAsync(principal, command.DeviceId, true, Operation, sourceAddress, ct);
+        if (device is null) return JobOutcome.Fail<JobView>(code!);
+
+        var (built, invalid) = support.Build(command.Definition);
+        if (built is null) return JobOutcome.Fail<JobView>(invalid!);
+
+        var (placement, placementCode) = await support.PlaceAsync(principal, command.DeviceId, command.Definition.TargetFolderId, Operation, null, sourceAddress, ct);
+        if (placement is null) return JobOutcome.Fail<JobView>(placementCode!);
+
+        var owner = new DomainUserId(principal.UserId);
+        var deviceId = new DomainDeviceId(command.DeviceId);
+        var root = new NodeId(placement.DeviceRootId);
+        JobOutcome<BackupJob> stored;
+        try
+        {
+            stored = await unitOfWork.ExecuteAsync(async t =>
+            {
+                await deviceLock.AcquireAsync(deviceId, t);
+                var taken = await support.CheckUniquenessAsync(jobs, deviceId, root, built, null, true, t);
+                if (taken is not null) return JobOutcome.Fail<BackupJob>(taken);
+                var job = BackupJob.Create(new NewBackupJob(BackupJobId.New(), deviceId, owner, built.Name, built.NormalizedName, new SpaceId(placement.SpaceId),
+                    new NodeId(placement.TargetFolderId), root, built.Schedule, built.DeleteMode, built.Filters, built.Sources, built.Enabled ?? true, owner,
+                    support.Now), support.Limits);
+                await jobs.AddAsync(job, t);
+                return JobOutcome.Ok(job);
+            }, ct);
+        }
+        catch (BackupUniqueViolationException e) when (JobSupport.CodeOf(e) is { } translated)
+        {
+            return JobOutcome.Fail<JobView>(translated);
+        }
+
+        if (!stored.IsOk) return JobOutcome.Fail<JobView>(stored.Code!);
+        await support.JobAuditAsync(principal, BackupAuditActions.JobCreated, stored.Value!, sourceAddress, ct,
+            new Dictionary<string, string> { ["deviceId"] = command.DeviceId.ToString(), ["deviceRootReused"] = placement.Reused ? "true" : "false" });
+        return JobOutcome.Ok(JobView.Of(stored.Value!, placement.Path, placement.Reused, null));
+    }
+}
+
+/// <summary>Issue 0109: edits a Job; <c>expectedRevision</c> comes from <c>If-Match</c> (null: absent).</summary>
+public sealed class UpdateJob(JobSupport support, IBackupJobRepository jobs, IBackupUnitOfWork unitOfWork, IBackupDeviceLock deviceLock)
+{
+    private const string Operation = "jobs.update";
+
+    public async Task<JobOutcome<JobView>> ExecuteAsync(CurrentPrincipal principal, Guid jobId, long? expectedRevision, JobDefinition definition, string? sourceAddress, CancellationToken ct)
+    {
+        var (current, code) = await support.FindOwnJobAsync(principal, jobs, jobId, Operation, sourceAddress, ct);
+        if (current is null) return JobOutcome.Fail<JobView>(code!);
+        var (device, deviceCode) = await support.LoadOwnDeviceAsync(principal, current.DeviceId.Value, true, Operation, sourceAddress, ct);
+        if (device is null) return JobOutcome.Fail<JobView>(deviceCode!);
+        if (expectedRevision is null) return JobOutcome.Fail<JobView>(JobErrorCodes.RevisionRequired);
+        if (expectedRevision != current.Revision) return JobOutcome.Fail<JobView>(JobErrorCodes.RevisionMismatch);
+
+        var (built, invalid) = support.Build(definition);
+        if (built is null) return JobOutcome.Fail<JobView>(invalid!);
+
+        Placement? placement = null;
+        var targetChanged = current.TargetFolderNodeId.Value != definition.TargetFolderId;
+        if (targetChanged)
+        {
+            string? placementCode;
+            (placement, placementCode) = await support.PlaceAsync(principal, current.DeviceId.Value, definition.TargetFolderId, Operation, jobId, sourceAddress, ct);
+            if (placement is null) return JobOutcome.Fail<JobView>(placementCode!);
+        }
+
+        var actor = new DomainUserId(principal.UserId);
+        JobOutcome<BackupJob> stored;
+        try
+        {
+            stored = await unitOfWork.ExecuteAsync(async t =>
+            {
+                await deviceLock.AcquireAsync(current.DeviceId, t);
+                var job = await jobs.GetAsync(current.Id, t);
+                if (job is null || job.IsDeleted) return JobOutcome.Fail<BackupJob>(JobErrorCodes.JobNotFound);
+                if (job.Revision != expectedRevision) return JobOutcome.Fail<BackupJob>(JobErrorCodes.RevisionMismatch);
+                var root = placement is null ? job.DeviceRootNodeId : new NodeId(placement.DeviceRootId);
+                var taken = await support.CheckUniquenessAsync(jobs, job.DeviceId, root, built, job.Id, false, t);
+                if (taken is not null) return JobOutcome.Fail<BackupJob>(taken);
+                var edit = new JobEdit(built.Name, built.NormalizedName, built.Schedule, built.Filters, built.DeleteMode, built.Sources, built.Enabled,
+                    placement is null ? null : (new SpaceId(placement.SpaceId), new NodeId(placement.TargetFolderId), root));
+                if (job.Edit(actor, edit, support.Now, support.Limits)) await jobs.UpdateAsync(job, t);
+                return JobOutcome.Ok(job);
+            }, ct);
+        }
+        catch (BackupUniqueViolationException e) when (JobSupport.CodeOf(e) is { } translated)
+        {
+            return JobOutcome.Fail<JobView>(translated);
+        }
+        catch (BackupConcurrencyException)
+        {
+            return JobOutcome.Fail<JobView>(JobErrorCodes.RevisionMismatch);
+        }
+        catch (BackupDomainException e)
+        {
+            return JobOutcome.Fail<JobView>(e.Code == BackupErrorCodes.NotOwner ? JobErrorCodes.JobNotFound : e.Code);
+        }
+
+        if (!stored.IsOk) return JobOutcome.Fail<JobView>(stored.Code!);
+        var job = stored.Value!;
+        await support.JobAuditAsync(principal, BackupAuditActions.JobUpdated, job, sourceAddress, ct,
+            new Dictionary<string, string> { ["enabled"] = job.Enabled ? "true" : "false" });
+        var path = await support.PathOfAsync(job.DeviceRootNodeId.Value, ct);
+        return JobOutcome.Ok(JobView.Of(job, placement?.Path ?? path, placement?.Reused ?? true, null));
+    }
+}
+
+/// <summary>Issue 0109: delete, enable, disable and run-now of a Job.</summary>
+public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBackupUnitOfWork unitOfWork)
+{
+    public Task<JobOutcome<bool>> DeleteAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct) =>
+        ChangeAsync(principal, jobId, "jobs.delete", BackupAuditActions.JobDeleted, false, (job, actor, now) => job.Delete(actor, now), sourceAddress, ct);
+
+    public Task<JobOutcome<bool>> SetEnabledAsync(CurrentPrincipal principal, Guid jobId, bool enabled, string? sourceAddress, CancellationToken ct) =>
+        ChangeAsync(principal, jobId, enabled ? "jobs.enable" : "jobs.disable", enabled ? BackupAuditActions.JobEnabled : BackupAuditActions.JobDisabled, false,
+            (job, actor, now) => { if (enabled) job.Enable(actor, now); else job.Disable(actor, now); }, sourceAddress, ct);
+
+    public async Task<JobOutcome<DateTimeOffset>> RequestRunAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct)
+    {
+        var requestedAt = default(DateTimeOffset);
+        var outcome = await ChangeAsync(principal, jobId, "jobs.run_now", BackupAuditActions.JobRunRequested, true, (job, actor, now) =>
+        {
+            job.RequestRun(actor, now);
+            requestedAt = now;
+        }, sourceAddress, ct);
+        return outcome.IsOk ? JobOutcome.Ok(requestedAt) : JobOutcome.Fail<DateTimeOffset>(outcome.Code!);
+    }
+
+    private async Task<JobOutcome<bool>> ChangeAsync(CurrentPrincipal principal, Guid jobId, string operation, string auditAction, bool needsActiveJob,
+        Action<BackupJob, DomainUserId, DateTimeOffset> change, string? sourceAddress, CancellationToken ct)
+    {
+        var (found, code) = await support.FindOwnJobAsync(principal, jobs, jobId, operation, sourceAddress, ct);
+        if (found is null) return JobOutcome.Fail<bool>(code!);
+        if (needsActiveJob)
+        {
+            if (!found.Enabled) return JobOutcome.Fail<bool>(JobErrorCodes.JobDisabled);
+            var (device, deviceCode) = await support.LoadOwnDeviceAsync(principal, found.DeviceId.Value, true, operation, sourceAddress, ct);
+            if (device is null) return JobOutcome.Fail<bool>(deviceCode!);
+        }
+
+        BackupJob? changed;
+        try
+        {
+            changed = await unitOfWork.ExecuteAsync<BackupJob?>(async t =>
+            {
+                var job = await jobs.GetAsync(found.Id, t);
+                if (job is null || job.IsDeleted) return null;
+                if (needsActiveJob && !job.Enabled) return job;
+                change(job, new DomainUserId(principal.UserId), support.Now);
+                await jobs.UpdateAsync(job, t);
+                return job;
+            }, ct);
+        }
+        catch (BackupDomainException e) when (e.Code == BackupErrorCodes.NotOwner)
+        {
+            return JobOutcome.Fail<bool>(JobErrorCodes.JobNotFound);
+        }
+
+        if (changed is null) return JobOutcome.Fail<bool>(JobErrorCodes.JobNotFound);
+        if (needsActiveJob && !changed.Enabled) return JobOutcome.Fail<bool>(JobErrorCodes.JobDisabled);
+        await support.JobAuditAsync(principal, auditAction, changed, sourceAddress, ct);
+        return JobOutcome.Ok(true);
+    }
+}
+
+/// <summary>Issue 0109: reads the Jobs of the owner.</summary>
+public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBackupRunRepository runs)
+{
+    public async Task<JobOutcome<IReadOnlyList<JobView>>> ListAsync(CurrentPrincipal principal, Guid? deviceId, string? sourceAddress, CancellationToken ct)
+    {
+        IReadOnlyList<BackupJob> list;
+        if (deviceId is { } id)
+        {
+            // Another user's Device (or one that does not exist) lists as empty: the answer does not reveal it.
+            var owner = new DomainUserId(principal.UserId);
+            list = (await jobs.ListByDeviceAsync(new DomainDeviceId(id), false, ct)).Where(j => j.OwnerUserId == owner).ToList();
+        }
+        else
+        {
+            list = await jobs.ListByOwnerAsync(new DomainUserId(principal.UserId), ct);
+        }
+
+        var views = new List<JobView>(list.Count);
+        var paths = new Dictionary<Guid, string>();
+        foreach (var job in list)
+        {
+            var root = job.DeviceRootNodeId.Value;
+            if (!paths.TryGetValue(root, out var path)) paths[root] = path = await support.PathOfAsync(root, ct);
+            views.Add(JobView.Of(job, path, true, await LastRunAsync(job, ct)));
+        }
+        return JobOutcome.Ok<IReadOnlyList<JobView>>(views);
+    }
+
+    public async Task<JobOutcome<JobView>> GetAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct)
+    {
+        var (job, code) = await support.FindOwnJobAsync(principal, jobs, jobId, "jobs.get", sourceAddress, ct);
+        if (job is null) return JobOutcome.Fail<JobView>(code!);
+        return JobOutcome.Ok(JobView.Of(job, await support.PathOfAsync(job.DeviceRootNodeId.Value, ct), true, await LastRunAsync(job, ct)));
+    }
+
+    private async Task<LastRunSummary?> LastRunAsync(BackupJob job, CancellationToken ct)
+    {
+        var page = await runs.ListByJobAsync(job.Id, new RunQuery(Limit: 1), ct);
+        var run = page.Items.FirstOrDefault();
+        return run is null ? null : new LastRunSummary(run.Id.Value, JobView.Snake(run.State), run.StartedAt, run.FinishedAt);
+    }
+}

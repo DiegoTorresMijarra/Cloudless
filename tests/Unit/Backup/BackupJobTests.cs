@@ -21,6 +21,39 @@ public class BackupJobTests
 
     private static void Code(string code, Action act) => Assert.Equal(code, Assert.Throws<BackupDomainException>(act).Code);
 
+    private static JobEdit SameAs(BackupJob j, string? name = null, bool? enabled = null) =>
+        new(name ?? j.Name, name?.ToUpperInvariant() ?? j.NormalizedName, j.Schedule, j.Filters, j.DeleteMode, [.. j.Sources], enabled, null);
+
+    [Fact]
+    public void Edit_bumps_the_revision_once_however_many_fields_change()
+    {
+        var job = NewJob();
+        var changed = job.Edit(Owner, SameAs(job, "Otro", enabled: false) with { DeleteMode = DeleteMode.Keep, Sources = [Source("A"), Source("B")] }, T0.AddMinutes(1));
+        Assert.True(changed);
+        Assert.Equal(2, job.Revision);
+        Assert.Equal("Otro", job.Name);
+        Assert.False(job.Enabled);
+        Assert.Equal(2, job.Sources.Count);
+    }
+
+    [Fact]
+    public void Edit_without_changes_keeps_the_revision()
+    {
+        var job = NewJob();
+        Assert.False(job.Edit(Owner, SameAs(job), T0.AddMinutes(1)));
+        Assert.Equal(1, job.Revision);
+        Assert.Equal(T0, job.UpdatedAt);
+    }
+
+    [Fact]
+    public void Edit_by_someone_else_is_refused_and_leaves_the_Job_untouched()
+    {
+        var job = NewJob();
+        Assert.Throws<BackupDomainException>(() => job.Edit(Other, SameAs(job, "X"), T0.AddMinutes(1)));
+        Assert.Equal("Fotos", job.Name);
+        Assert.Equal(1, job.Revision);
+    }
+
     [Fact]
     public void Create_a_valid_job_starts_at_revision_one_with_audit_fields()
     {

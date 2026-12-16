@@ -1,3 +1,4 @@
+using DeviceCloud.Backup.Application.Ports;
 using DeviceCloud.Backup.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -11,8 +12,8 @@ public sealed class BackupDbContext(DbContextOptions<BackupDbContext> options) :
     public const string MigrationsHistoryTable = "__ef_migrations_history";
     public const string RowVersion = "RowVersion";
 
-    public const string JobNameIndex = "UX_backup_jobs_DeviceId_NormalizedName";
-    public const string SourceNameIndex = "UX_job_sources_DeviceRootNodeId_NormalizedName";
+    public const string JobNameIndex = BackupConstraints.JobName;
+    public const string SourceNameIndex = BackupConstraints.SourceName;
     public const string ActiveRunIndex = "UX_backup_runs_JobId_Active";
     public const string EntryKeyIndex = "UX_backup_run_entries_RunId_NormalizedKey";
     public const string PendingDeletionIndex = "UX_pending_deletions_JobId_Pending";

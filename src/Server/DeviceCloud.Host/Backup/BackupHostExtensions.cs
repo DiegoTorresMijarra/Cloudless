@@ -1,5 +1,6 @@
 using DeviceCloud.Api.Backup;
 using DeviceCloud.Identity.Application.Settings;
+using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Protocol;
 using DeviceCloud.Backup.Infrastructure;
 using DeviceCloud.Backup.Infrastructure.Settings;
@@ -24,7 +25,15 @@ public static class BackupHostExtensions
         var connectionString = builder.Configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
             return builder;
-        builder.Services.AddScoped<CheckDeviceSession>(); // needs IAuditLog, only present with the database
+        // These need IAuditLog, authorization or Storage, only present with the database.
+        builder.Services.AddScoped<CheckDeviceSession>();
+        builder.Services.AddScoped<CheckManageSession>();
+        builder.Services.AddScoped<JobSupport>();
+        builder.Services.AddScoped<CreateJob>();
+        builder.Services.AddScoped<UpdateJob>();
+        builder.Services.AddScoped<ManageJob>();
+        builder.Services.AddScoped<QueryJobs>();
+        builder.Services.AddScoped<GetDeviceJobs>();
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
         builder.Services.AddBackupPersistence(o =>
         {
@@ -42,6 +51,8 @@ public static class BackupHostExtensions
         if (app.Services.GetService<IIdentitySettings>() is null || string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString(ConnectionStringName)))
             return app;
         app.MapBackupProtocolEndpoints();
+        app.MapBackupJobEndpoints();
+        app.MapBackupDeviceJobEndpoints();
         return app;
     }
 }

@@ -531,6 +531,22 @@ DTOs en `DeviceCloud.Api` (Q9). Los usa E5.
 | `POST /api/backup/pending-deletions/{id}/reject` | - | `204` | `403`, `404`, `409 pending_deletion_not_pending` |
 | `GET /api/backup/devices/{deviceId}/status` | - | `200 {lastContactAt, protocolVersion, jobs: [{id, name, lastRun, overdueSince}]}` | `403`, `404 device_not_found` |
 
+**Implementado en el issue 0109** (`JobEndpoints` en `DeviceCloud.Api`; casos de uso `CreateJob`, `UpdateJob`, `ManageJob` y `QueryJobs` en `Backup.Application/Jobs`):
+- Todas las rutas exigen una Sesión `Pwa` del usuario (`RequireManageSession`): una Sesión `Device` recibe `403 session_kind_not_allowed`; un Token o una Sesión `OAuthClient`, `403 interactive_session_required`. Cada denegación se audita como `backup.access.denied` (`Denied`, con `reason` y `operation`). Un Device ajeno o inexistente es `404 device_not_found`; un Job ajeno, `404 job_not_found` (ni el superadmin ni el admin gestor lo alcanzan, Q74).
+- Los casos de uso toman el bloqueo consultivo por Dispositivo (`IBackupDeviceLock`, clase `BackupDevice` = `0x4244_0001`, clave = FNV-1a de 32 bits del `DeviceId`) dentro de la transacción de `IBackupUnitOfWork`, releen el Job dentro de ella y auditan después del `commit`. La auditoría lleva `revision` y los campos cambiados, nunca `ClientPath`. El gancho `BackupLockPoints.Device` permite forzar carreras en los tests.
+- `PUT` reemplaza los campos editables (nombre, destino, orígenes, calendario, filtros, `deleteMode`; `enabled` ausente conserva el valor). `BackupJob.Edit` sube `Revision` una sola vez por edición y no la toca si nada cambia. Una escritura concurrente (`BackupConcurrencyException`) es `412 revision_mismatch`.
+- Crear comprueba `backup.manage` y `write` con la Sesión del usuario sobre la carpeta de destino y, tras `EnsureDeviceRootAsync`, `write` y `backup.manage` con el principal con forma de Device (Q72) sobre el `DeviceRoot`. El propietario del Espacio es inmune a `deny`, por lo que esa segunda comprobación solo puede fallar en un Espacio compartido (cubierto con un doble en los tests unitarios).
+- Estado del Device: solo `Revoked` da `409 device_not_active` (`relink_required` se admite), y solo en crear, editar y «ejecutar ahora» (no en activar, desactivar ni borrar) **(decisión local)**. `Busy` de Storage y el agotamiento de reintentos son `503 backup_busy` con `Retry-After: 5` (`BackupBusyException` se traduce en un solo sitio, `StorageBusyMiddleware` del Host, para todos los endpoints). Un `deleteMode` desconocido es `400 invalid_request` (valor de enumeración fuera de rango = cuerpo mal formado; decisión del PM). Los códigos de Storage (`node_in_trash`, `device_root_nesting`, `invalid_path`) pasan tal cual con el estado propio de Storage.
+- `GET /api/backup/jobs?deviceId=` filtra por propietario: un Device ajeno o inexistente da una lista vacía. `userId` (vista del admin gestor) y un resumen más rico de la última Ejecución quedan para el issue 0127.
+- `JobView` es plano (sin tipos de dominio) para que el adaptador de entrada no dependa de `Domain`.
+
+**Implementado en el issue 0110**
+
+- `GET /api/backup/device/jobs` (`RequireDeviceSession`, bajo el filtro de versión): caso de uso `GetDeviceJobs`. La Sesión Device resuelve su Dispositivo (`PrincipalId`); desconocido → `device_not_found`, revocado → `device_not_active` (409). En HTTP un Dispositivo revocado pierde antes su Sesión (401), así que `device_not_active` solo se alcanza en pruebas de aplicación.
+- ETag: SHA-256 truncado (16 hex) del conjunto ordenado por `JobId` de `(JobId, Revision, Enabled, DeletedAt, RunRequestedAt)` de **todos** los Jobs del Dispositivo, borrados incluidos; se emite entrecomillado. `If-None-Match` (débil/fuerte, con o sin comillas, lista o `*`) coincidente → 304 sin cuerpo y con `ETag`.
+- El cuerpo (`DeviceJobsResponse`) lista los Jobs no borrados con `runRequested = RunRequestedAt is not null`; `filters` es `null` si el Job no tiene filtros.
+- Cada llamada (también 304) anota el contacto con `IDeviceBackupStateStore.TouchAsync` (versión leída de la cabecera, límite `LastContactWriteThrottle`); una llamada rechazada no lo anota.
+
 ### 7.2 Protocolo del agente (Sesión `Device`)
 
 Contrato completo, versionado y con ejemplos en [protocolo-backup.md](protocolo-backup.md). Resumen:

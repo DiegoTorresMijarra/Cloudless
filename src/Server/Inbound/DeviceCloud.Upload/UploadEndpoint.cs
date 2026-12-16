@@ -2,6 +2,7 @@ using System.Security.Claims;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Ingest.Application;
 using DeviceCloud.Ingest.Application.Ports;
+using DeviceCloud.Ingest.Application.Finalization;
 using DeviceCloud.Ingest.Application.Tus;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -90,8 +91,8 @@ public static class UploadEndpointExtensions
                 }
             }
             await next(http);
-            // Issue 0116 hooks here: http.Items[TusRequestContext.ItemsKey] tells whether the upload completed (CompletedUploadId)
-            // and the status can still be rewritten (460) because tusdotnet has not started the response when the store returns.
+            if (TusRequestContext.Of(http) is { CompletedUploadId: { } completed } context && !http.Response.HasStarted)
+                await FinalizeAsync(http, context, completed);
         }
         catch (TusRequestException e)
         {
@@ -105,6 +106,25 @@ public static class UploadEndpointExtensions
         {
             lease?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// The last byte arrived: finalizes the upload (ingest.md 6.4). The work uses the lifetime of the application, not the request, so it goes on if the Device disconnects.
+    /// Neither <c>OnFileComplete</c> nor the store can fail the request, so a refusal (460 included) rewrites the response here, before tusdotnet flushes it.
+    /// </summary>
+    private static async Task FinalizeAsync(HttpContext http, TusRequestContext context, string uploadId)
+    {
+        // A scope of its own: the request scope may hold stale tracked entities (a Device revoked meanwhile must be seen as such).
+        await using var scope = http.RequestServices.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+        var finalizer = scope.ServiceProvider.GetRequiredService<IUploadFinalizer>();
+        var stopping = http.RequestServices.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().ApplicationStopping;
+        var outcome = await finalizer.FinalizeAsync(uploadId, context.Caller, stopping);
+        if (outcome.Failure is { } failure)
+        {
+            await WriteAsync(http, failure);
+            return;
+        }
+        http.Response.Headers["DeviceCloud-Upload-Result"] = outcome.Value!.Result;
     }
 
     private static async Task WriteAsync(HttpContext http, TusFailure failure)

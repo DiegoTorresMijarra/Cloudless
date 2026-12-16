@@ -353,7 +353,7 @@ public class UploadFinalizerTests
         Assert.Equal(stored, Assert.IsType<UploadFailed>(Assert.Single(w.Published.Published)).Code);
         var record = Assert.Single(w.Audit.Records);
         Assert.Equal(IngestAuditActions.Failed, record.Action);
-        Assert.Equal(stored, record.Details["code"]);
+        Assert.Equal(stored, record.Details["failure"]);
     }
 
     [Fact]

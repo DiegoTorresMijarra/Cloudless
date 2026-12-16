@@ -93,7 +93,10 @@ public abstract class TusServerContract : IAsyncLifetime
         var final = await Client.UploadAsync(location, Size, 100_000, data.OpenAt);
 
         Assert.Equal(Size, final);
-        Assert.Equal(Size, await Client.OffsetAsync(location));
+        // Once the last chunk finalizes the file the resource is finished: it reports the full offset or is gone (410).
+        using var head = await Client.HeadAsync(location);
+        if (head.StatusCode == HttpStatusCode.OK) Assert.Equal(Size, Header(head, "Upload-Offset"));
+        else Assert.Equal(HttpStatusCode.Gone, head.StatusCode);
     }
 
     [Fact]

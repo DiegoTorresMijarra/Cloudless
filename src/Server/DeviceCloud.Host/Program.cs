@@ -1,3 +1,4 @@
+using DeviceCloud.Api.Backup;
 using DeviceCloud.Adapters.BlobStore.FileSystem;
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Host.Audit;
@@ -44,7 +45,9 @@ app.UseStorageBusyMapping();
 // After routing (a matched endpoint never falls back to the SPA) and before authentication (the PWA files are public).
 app.UseDeviceCloudPwa();
 app.MapIdentityApi();
+app.UseBackupProtocolVersion(); // after authentication (installed by MapIdentityApi): it looks at the Session kind
 app.MapStorageApi();
+app.MapBackupApi();
 app.MapAuthorizationApi();
 
 try

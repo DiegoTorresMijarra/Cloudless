@@ -19,7 +19,8 @@ public sealed record ScheduleDto(string? Kind, int? IntervalMinutes, string? Cro
 public sealed record JobRequest(Guid? DeviceId, string? Name, Guid? TargetFolderId, IReadOnlyList<SourceRequest>? Sources, ScheduleDto? Schedule,
     FiltersDto? Filters, string? DeleteMode, bool? Enabled);
 
-public sealed record SourceDto(string Name, string ClientPath, FiltersDto? Filters);
+/// <summary><c>ClientPath</c> is omitted when the viewer is a manager of the owner (issue 0127).</summary>
+public sealed record SourceDto(string Name, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ClientPath, FiltersDto? Filters);
 
 public sealed record LastRunDto(Guid RunId, string State, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt);
 
@@ -44,9 +45,9 @@ public static class JobEndpoints
             })
             .RequireManageSession("backup.jobs.create");
 
-        routes.MapGet("/api/backup/jobs", async (Guid? deviceId, HttpContext http, QueryJobs useCase, CancellationToken ct) =>
+        routes.MapGet("/api/backup/jobs", async (Guid? deviceId, Guid? userId, HttpContext http, QueryJobs useCase, CancellationToken ct) =>
             {
-                var result = await useCase.ListAsync(Principal(http), deviceId, Address(http), ct);
+                var result = await useCase.ListAsync(Principal(http), deviceId, userId, Address(http), ct);
                 return result.IsOk ? Results.Json(result.Value!.Select(ToDto).ToList(), ProtocolJson.Options) : Problem(result.Code!);
             })
             .RequireManageSession("backup.jobs.list");
@@ -116,7 +117,7 @@ public static class JobEndpoints
     private static FiltersDto? ToDto(FiltersInput? f) => f is null ? null : new FiltersDto(f.Include, f.Exclude, f.MaxFileSizeBytes, f.ExcludeHidden);
 
     internal static JobDto ToDto(JobView v) => new(v.Id, v.DeviceId, v.Name, v.TargetFolderId, v.DeviceRootNodeId, v.DeviceRootPath, v.DeviceRootReused,
-        v.Sources.Select(x => new SourceDto(x.Name, x.ClientPath, ToDto(x.Filters))).ToList(),
+        v.Sources.Select(x => new SourceDto(x.Name, v.ClientPathsHidden ? null : x.ClientPath, ToDto(x.Filters))).ToList(),
         new ScheduleDto(v.Schedule.Kind, v.Schedule.IntervalMinutes, v.Schedule.Cron, v.Schedule.TimeZone, v.Schedule.WifiOnly, v.Schedule.ChargingOnly),
         ToDto(v.Filters)!, v.DeleteMode, v.Enabled, v.RunRequestedAt, v.Revision,
         v.LastRun is null ? null : new LastRunDto(v.LastRun.RunId, v.LastRun.State, v.LastRun.StartedAt, v.LastRun.FinishedAt), v.OverdueSince);
@@ -136,7 +137,7 @@ public static class JobEndpoints
     internal static int StatusOf(string code) => code switch
     {
         "invalid_name" or "invalid_schedule" or "invalid_filter" or "invalid_request" or "too_many_sources" or "parent_not_folder" or "invalid_path" or "invalid_batch" or "invalid_cursor" => StatusCodes.Status400BadRequest,
-        "node_action_denied" or "superadmin_required" or "session_kind_not_allowed" or "interactive_session_required" or "job_not_authorized" => StatusCodes.Status403Forbidden,
+        "node_action_denied" or "superadmin_required" or "session_kind_not_allowed" or "interactive_session_required" or "job_not_authorized" or "run_not_manageable" or "user_not_manageable" => StatusCodes.Status403Forbidden,
         "device_not_found" or "node_not_found" or "job_not_found" or "run_not_found" or "entry_not_found" or "pending_deletion_not_found" or "maintenance_kind_not_found" => StatusCodes.Status404NotFound,
         "device_not_active" or "job_name_taken" or "source_name_taken" or "job_limit_reached" or "device_root_in_trash" or "node_in_trash"
             or "device_root_nesting" or "job_disabled" or "job_target_unavailable" or "run_not_active" or "plan_closed" or "batch_id_reused" or "plan_incomplete" or "plan_not_finished" or "space_deleting" or "entry_not_replannable" or "pending_deletion_not_pending" or "confirmation_required" or "maintenance_already_running" => StatusCodes.Status409Conflict,

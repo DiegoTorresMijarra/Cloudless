@@ -11,6 +11,24 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DeviceCloud.Api.Backup;
 
+/// <summary>PWA view of a Run: the protocol <c>RunDto</c> plus its stats (issue 0127).</summary>
+public sealed record RunDetailDto(Guid Id, Guid JobId, DeviceCloud.Contracts.Backup.V1.RunState State, DeviceCloud.Contracts.Backup.V1.PlanPhase? PlanPhase, int JobRevision,
+    DateTimeOffset StartedAt, int AcceptedBatches, int AcceptedEntries,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? EndReason,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? FinishedAt, RunStats Stats);
+
+public sealed record RunSummaryDto(Guid Id, string State, string? PlanPhase, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string? EndReason, RunStats Stats);
+
+public sealed record RunPageDto(IReadOnlyList<RunSummaryDto> Items, string? NextCursor);
+
+public sealed record RunIssueDetailDto(string Source, string Path, string Code, string Severity);
+
+public sealed record RunIssuesDto(IReadOnlyList<RunIssueDetailDto> Items, bool Truncated);
+
+public sealed record DeviceStatusJobDto(Guid Id, string Name, LastRunDto? LastRun, DateTimeOffset? OverdueSince);
+
+public sealed record DeviceStatusDto(DateTimeOffset? LastContactAt, int? ProtocolVersion, IReadOnlyList<DeviceStatusJobDto> Jobs);
+
 public static class RunEndpoints
 {
     /// <summary>Issue 0111: open or resume (agent), read and cancel (agent or owner in the PWA) a Run (protocolo-backup.md 4.3, 4.4 and 4.11).</summary>
@@ -32,10 +50,47 @@ public static class RunEndpoints
 
         routes.MapGet("/api/backup/runs/{id:guid}", async (Guid id, HttpContext http, GetRun useCase, CancellationToken ct) =>
             {
-                var result = await useCase.GetAsync(Principal(http), id, Address(http), ct);
+                var principal = Principal(http);
+                if (principal.SessionKind == SessionKind.Pwa)
+                {
+                    var detail = await useCase.GetDetailAsync(principal, id, Address(http), ct);
+                    return detail.IsOk ? Results.Json(ToDetailDto(detail.Value!), ProtocolJson.Options) : JobEndpoints.Problem(detail.Code!);
+                }
+                var result = await useCase.GetAsync(principal, id, Address(http), ct);
                 return result.IsOk ? Results.Json(ToDto(result.Value!, resumed: null), ProtocolJson.Options) : JobEndpoints.Problem(result.Code!);
             })
             .RequireCurrentPrincipal();
+
+        routes.MapGet("/api/backup/jobs/{id:guid}/runs", async (Guid id, string? cursor, int? limit, HttpContext http, QueryRuns useCase, CancellationToken ct) =>
+            {
+                var result = await useCase.ListRunsAsync(Principal(http), id, cursor, limit, Address(http), ct);
+                if (!result.IsOk) return JobEndpoints.Problem(result.Code!);
+                var page = result.Value!;
+                return Results.Json(new RunPageDto([.. page.Items.Select(i => new RunSummaryDto(i.Id, i.State, i.PlanPhase, i.StartedAt, i.FinishedAt, i.EndReason, ToStats(i.Stats)))], page.NextCursor),
+                    ProtocolJson.Options);
+            })
+            .RequireManageSession("backup.runs.list");
+
+        routes.MapGet("/api/backup/runs/{id:guid}/issues", async (Guid id, string? cursor, HttpContext http, QueryRuns useCase, CancellationToken ct) =>
+            {
+                var result = await useCase.GetIssuesAsync(Principal(http), id, Address(http), ct);
+                if (!result.IsOk) return JobEndpoints.Problem(result.Code!);
+                return Results.Json(new RunIssuesDto([.. result.Value!.Items.Select(i => new RunIssueDetailDto(i.Source, i.Path, i.Code, i.Severity))], result.Value.Truncated),
+                    ProtocolJson.Options);
+            })
+            .RequireManageSession("backup.runs.issues");
+
+        routes.MapGet("/api/backup/devices/{deviceId:guid}/status", async (Guid deviceId, HttpContext http, QueryRuns useCase, CancellationToken ct) =>
+            {
+                var result = await useCase.GetDeviceStatusAsync(Principal(http), deviceId, Address(http), ct);
+                if (!result.IsOk) return JobEndpoints.Problem(result.Code!);
+                var v = result.Value!;
+                return Results.Json(new DeviceStatusDto(v.LastContactAt, v.ProtocolVersion,
+                    [.. v.Jobs.Select(j => new DeviceStatusJobDto(j.Id, j.Name,
+                        j.LastRun is null ? null : new LastRunDto(j.LastRun.RunId, j.LastRun.State, j.LastRun.StartedAt, j.LastRun.FinishedAt), j.OverdueSince))]),
+                    ProtocolJson.Options);
+            })
+            .RequireManageSession("backup.devices.status");
 
         routes.MapPost("/api/backup/runs/{id:guid}/cancel", async (Guid id, HttpContext http, CancelRun useCase, CancellationToken ct) =>
             {
@@ -166,6 +221,15 @@ public static class RunEndpoints
         new RunStats(v.Stats.Seen, v.Stats.Unchanged, v.Stats.Linked, v.Stats.Uploaded, v.Stats.UploadedBytes, v.Stats.LinkedBytes, v.Stats.Deleted, v.Stats.DeletionPending,
             v.Stats.DeletionNotFound, v.Stats.ErrorsByCode, v.Stats.WarningsByCode, v.Stats.SkippedChanging, v.Stats.NotUploaded, v.Stats.LateCommits),
         v.Issues.Select(i => new RunIssueDto(i.Path, i.Code, Parse<IssueSeverity>(i.Severity))).ToList());
+
+    private static RunStats ToStats(RunStatsView v) => new(v.Seen, v.Unchanged, v.Linked, v.Uploaded, v.UploadedBytes, v.LinkedBytes, v.Deleted, v.DeletionPending,
+        v.DeletionNotFound, v.ErrorsByCode, v.WarningsByCode, v.SkippedChanging, v.NotUploaded, v.LateCommits);
+
+    private static RunDetailDto ToDetailDto(RunDetailView d)
+    {
+        var r = ToDto(d.Run, resumed: null);
+        return new(r.Id, r.JobId, r.State, r.PlanPhase, r.JobRevision, r.StartedAt, r.AcceptedBatches, r.AcceptedEntries, r.EndReason, r.FinishedAt, ToStats(d.Stats));
+    }
 
     private static T Parse<T>(string snake) where T : struct, Enum => Enum.Parse<T>(snake.Replace("_", "", StringComparison.Ordinal), ignoreCase: true);
 

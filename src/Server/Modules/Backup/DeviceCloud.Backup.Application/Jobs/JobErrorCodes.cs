@@ -14,6 +14,9 @@ public static class JobErrorCodes
     public const string RevisionRequired = "revision_required";
     public const string RevisionMismatch = "revision_mismatch";
     public const string RunNotFound = "run_not_found";
+    public const string InvalidCursor = "invalid_cursor";
+    public const string RunNotManageable = "run_not_manageable";
+    public const string UserNotManageable = "user_not_manageable";
     public const string RunNotActive = "run_not_active";
     public const string RunLimitExceeded = "run_limit_exceeded";
     public const string JobTargetUnavailable = "job_target_unavailable";

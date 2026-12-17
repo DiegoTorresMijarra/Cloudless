@@ -41,6 +41,17 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
         return (device, null);
     }
 
+    /// <summary>The Device if it is the principal's or belongs to a user they manage (read-only views); anyone else gets <c>device_not_found</c> and an audit.</summary>
+    public async Task<(IdentityDeviceSummary? Device, string? Code)> LoadViewableDeviceAsync(CurrentPrincipal principal, IAdministrationScope scope, Guid deviceId,
+        string operation, string? sourceAddress, CancellationToken ct)
+    {
+        var device = await identity.GetDeviceSummaryAsync(deviceId, ct);
+        if (device is null) return (null, JobErrorCodes.DeviceNotFound);
+        if (device.UserId == principal.UserId || await Runs.RunAccess.ManagesAsync(scope, principal, device.UserId, ct)) return (device, null);
+        await DeniedAsync(principal, operation, JobErrorCodes.DeviceNotFound, null, deviceId, sourceAddress, ct);
+        return (null, JobErrorCodes.DeviceNotFound);
+    }
+
     /// <summary>Validates and builds the domain objects of a definition; the first violated rule is returned as its code.</summary>
     public (BuiltDefinition? Built, string? Code) Build(JobDefinition d)
     {
@@ -178,6 +189,16 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
     public Task RunAuditAsync(AuditPrincipal actor, string action, Guid deviceRootNodeId, Guid runId, IReadOnlyDictionary<string, string> details, string? sourceAddress,
         CancellationToken ct) =>
         audit.RecordAsync(new AuditRecord(Now, actor, action, AuditOutcome.Succeeded, deviceRootNodeId, runId, details, sourceAddress), ct);
+
+    /// <summary>Audits the cancellation of a Run of another user by the superadmin (Q82): node is the DeviceRoot, target the owner, the Space of the Run.</summary>
+    public Task SuperadminCancelAuditAsync(CurrentPrincipal principal, BackupRun run, long reservedBytes, string? sourceAddress, CancellationToken ct) =>
+        audit.RecordAsync(new AuditRecord(Now, AuditPrincipal.User(principal.UserId), BackupAuditActions.RunCancelledBySuperadmin, AuditOutcome.Succeeded,
+            run.DeviceRootNodeId.Value, run.UserId.Value, new Dictionary<string, string>
+            {
+                ["runId"] = run.Id.Value.ToString(),
+                ["deviceId"] = run.DeviceId.Value.ToString(),
+                ["reservedBytes"] = reservedBytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            }, sourceAddress) { SpaceId = run.SpaceId.Value }, ct);
 
     /// <summary>Audits a Job change after its commit: the revision and the changed facts, never the client paths.</summary>
     public Task JobAuditAsync(CurrentPrincipal principal, string action, BackupJob job, string? sourceAddress, CancellationToken ct,

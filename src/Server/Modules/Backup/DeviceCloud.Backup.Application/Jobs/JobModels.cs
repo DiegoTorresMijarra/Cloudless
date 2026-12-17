@@ -22,7 +22,7 @@ public sealed record LastRunSummary(Guid RunId, string State, DateTimeOffset Sta
 /// <summary>A Job as the adapters see it (no domain types): with the path of its DeviceRoot, whether creating it reused that DeviceRoot, and its last Run.</summary>
 public sealed record JobView(Guid Id, Guid DeviceId, string Name, Guid TargetFolderId, Guid DeviceRootNodeId, string DeviceRootPath, bool DeviceRootReused,
     IReadOnlyList<SourceInput> Sources, ScheduleInput Schedule, FiltersInput Filters, string DeleteMode, bool Enabled, DateTimeOffset? RunRequestedAt, int Revision,
-    LastRunSummary? LastRun, DateTimeOffset? OverdueSince = null)
+    LastRunSummary? LastRun, DateTimeOffset? OverdueSince = null, bool ClientPathsHidden = false)
 {
     public static JobView Of(BackupJob j, string deviceRootPath, bool reused, LastRunSummary? lastRun)
     {

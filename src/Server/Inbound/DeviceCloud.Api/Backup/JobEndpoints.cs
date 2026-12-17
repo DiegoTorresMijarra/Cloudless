@@ -25,7 +25,7 @@ public sealed record LastRunDto(Guid RunId, string State, DateTimeOffset Started
 
 public sealed record JobDto(Guid Id, Guid DeviceId, string Name, Guid TargetFolderId, Guid DeviceRootNodeId, string DeviceRootPath, bool DeviceRootReused,
     IReadOnlyList<SourceDto> Sources, ScheduleDto Schedule, FiltersDto Filters, string DeleteMode, bool Enabled, DateTimeOffset? RunRequestedAt, int Revision,
-    LastRunDto? LastRun);
+    LastRunDto? LastRun, DateTimeOffset? OverdueSince = null);
 
 public sealed record RunRequestedDto(DateTimeOffset RunRequestedAt);
 
@@ -119,7 +119,7 @@ public static class JobEndpoints
         v.Sources.Select(x => new SourceDto(x.Name, x.ClientPath, ToDto(x.Filters))).ToList(),
         new ScheduleDto(v.Schedule.Kind, v.Schedule.IntervalMinutes, v.Schedule.Cron, v.Schedule.TimeZone, v.Schedule.WifiOnly, v.Schedule.ChargingOnly),
         ToDto(v.Filters)!, v.DeleteMode, v.Enabled, v.RunRequestedAt, v.Revision,
-        v.LastRun is null ? null : new LastRunDto(v.LastRun.RunId, v.LastRun.State, v.LastRun.StartedAt, v.LastRun.FinishedAt));
+        v.LastRun is null ? null : new LastRunDto(v.LastRun.RunId, v.LastRun.State, v.LastRun.StartedAt, v.LastRun.FinishedAt), v.OverdueSince);
 
     /// <summary>The expected revision from <c>If-Match</c>: null when absent or <c>*</c>; -1 (never equal to a revision) when it cannot be read.</summary>
     private static long? IfMatch(HttpContext http)

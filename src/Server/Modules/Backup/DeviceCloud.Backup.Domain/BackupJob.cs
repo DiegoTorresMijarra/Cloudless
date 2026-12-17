@@ -37,6 +37,8 @@ public sealed class BackupJob
     public DateTimeOffset? LastSuccessfulRunAt { get; private set; }
     public DateTimeOffset? OverdueSince { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    /// <summary>When the Job was last enabled after being disabled (issue 0125: a reactivated Job is not overdue because of its time disabled).</summary>
+    public DateTimeOffset? LastEnabledAt { get; private set; }
     public UserId CreatedByUserId { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public UserId UpdatedByUserId { get; private set; }
@@ -117,7 +119,7 @@ public sealed class BackupJob
         if (Filters != edit.Filters) { Filters = edit.Filters; changed = true; }
         if (DeleteMode != edit.DeleteMode) { DeleteMode = edit.DeleteMode; changed = true; }
         if (!_sources.SequenceEqual(edit.Sources)) { _sources = [.. edit.Sources]; changed = true; }
-        if (edit.Enabled is { } enabled && enabled != Enabled) { Enabled = enabled; changed = true; }
+        if (edit.Enabled is { } enabled && enabled != Enabled) { Enabled = enabled; if (enabled) LastEnabledAt = now; changed = true; }
         if (edit.Target is { } t && (SpaceId, TargetFolderNodeId, DeviceRootNodeId) != (t.Space, t.TargetFolder, t.DeviceRoot))
         {
             (SpaceId, TargetFolderNodeId, DeviceRootNodeId) = (t.Space, t.TargetFolder, t.DeviceRoot);
@@ -158,11 +160,18 @@ public sealed class BackupJob
 
     public void MarkOverdue(DateTimeOffset since) => OverdueSince ??= since;
 
+    /// <summary>Issue 0125: the instant the overdue time counts from, the latest of the last successful Run, the creation and the last activation.</summary>
+    public DateTimeOffset OverdueReference => new[] { LastSuccessfulRunAt ?? CreatedAt, CreatedAt, LastEnabledAt ?? CreatedAt }.Max();
+
+    /// <summary>Issue 0125 (Q78): whether more than <paramref name="factor"/> nominal intervals have gone by since <see cref="OverdueReference"/>.</summary>
+    public bool IsOverdue(DateTimeOffset now, int factor) => now - OverdueReference > factor * Schedule.NominalInterval(now);
+
     private void SetEnabled(UserId actor, bool enabled, DateTimeOffset now)
     {
         Guard(actor);
         if (Enabled == enabled) return;
         Enabled = enabled;
+        if (enabled) LastEnabledAt = now;
         Touch(actor, now);
     }
 

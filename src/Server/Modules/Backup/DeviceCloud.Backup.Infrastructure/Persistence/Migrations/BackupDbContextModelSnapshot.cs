@@ -56,6 +56,9 @@ namespace DeviceCloud.Backup.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<DateTimeOffset?>("LastEnabledAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset?>("LastSuccessfulRunAt")
                         .HasColumnType("timestamp with time zone");
 

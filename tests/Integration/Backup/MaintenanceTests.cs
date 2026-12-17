@@ -447,4 +447,110 @@ public sealed class MaintenanceTests(IdentityDatabaseFixture fixture) : IClassFi
         Assert.Equal("Released", await ReservationAsync(w));
         Assert.Equal(1, await CountAsync(w, $"SELECT coalesce((\"Stats\"->>'lateCommits')::int, 0) FROM backup.backup_runs WHERE \"Id\" = '{w.Run}'"));
     }
+
+    // Issue 0125 (backup.md 6.12): detect overdue Jobs, over PostgreSQL.
+    private sealed class OverdueRecorder : DeviceCloud.Backup.Contracts.IBackupEventHandler<DeviceCloud.Backup.Contracts.BackupJobOverdue>
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<DeviceCloud.Backup.Contracts.BackupJobOverdue> Seen { get; } = new();
+        public Task HandleAsync(DeviceCloud.Backup.Contracts.BackupJobOverdue @event, CancellationToken ct) { Seen.Enqueue(@event); return Task.CompletedTask; }
+    }
+
+    private static Task<MaintenanceOutcome> DetectAsync(World w) =>
+        InScopeAsync(w.Host, sp => sp.GetRequiredService<DetectOverdueJobsPass>().RunAsync(default));
+
+    private static Task BackdateJobAsync(World w, string interval) =>
+        ExecAsync(w, $"UPDATE backup.backup_jobs SET \"CreatedAt\" = now() - interval '{interval}', \"LastSuccessfulRunAt\" = now() - interval '{interval}' WHERE \"Id\" = '{w.Job}'");
+
+    [Fact]
+    public async Task An_overdue_Job_is_marked_publishes_one_event_and_a_second_pass_neither_moves_the_start_nor_republishes()
+    {
+        var recorder = new OverdueRecorder();
+        await using var w = await StartAsync(extra: s => s.AddSingleton<DeviceCloud.Backup.Contracts.IBackupEventHandler<DeviceCloud.Backup.Contracts.BackupJobOverdue>>(recorder));
+        await BackdateJobAsync(w, "4 hours");
+
+        var first = await DetectAsync(w);
+        var started = await TextAsync(w, $"SELECT \"OverdueSince\"::text FROM backup.backup_jobs WHERE \"Id\" = '{w.Job}'");
+        var second = await DetectAsync(w);
+
+        Assert.Equal(MaintenanceOutcome.Succeeded, first);
+        Assert.Equal(MaintenanceOutcome.Succeeded, second);
+        Assert.NotNull(started);
+        Assert.Equal(started, await TextAsync(w, $"SELECT \"OverdueSince\"::text FROM backup.backup_jobs WHERE \"Id\" = '{w.Job}'"));
+        var seen = Assert.Single(recorder.Seen);
+        Assert.Equal((w.Job, w.Device, w.Lucia), (seen.JobId, seen.DeviceId, seen.UserId));
+        Assert.Equal("1,0", await TextAsync(w, "SELECT string_agg(\"Stats\"::jsonb ->> 'marked', ',' ORDER BY \"StartedAt\") FROM backup.backup_maintenance_runs WHERE \"Status\" = 'Succeeded'"));
+        var view = await JsonAsync(await SendAsync(w.Host, HttpMethod.Get, $"/api/backup/jobs/{w.Job}", null, w.LuciaPwa));
+        Assert.NotEqual(System.Text.Json.JsonValueKind.Null, view.GetProperty("overdueSince").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_Job_within_its_margin_is_not_marked()
+    {
+        var recorder = new OverdueRecorder();
+        await using var w = await StartAsync(extra: s => s.AddSingleton<DeviceCloud.Backup.Contracts.IBackupEventHandler<DeviceCloud.Backup.Contracts.BackupJobOverdue>>(recorder));
+        await BackdateJobAsync(w, "2 hours");
+
+        await DetectAsync(w);
+
+        Assert.Equal(0, await CountAsync(w, "SELECT count(*) FROM backup.backup_jobs WHERE \"OverdueSince\" IS NOT NULL"));
+        Assert.Empty(recorder.Seen);
+    }
+
+    [Fact]
+    public async Task A_Job_of_a_revoked_Device_is_not_marked_and_publishes_nothing()
+    {
+        var recorder = new OverdueRecorder();
+        await using var w = await StartAsync(extra: s => s.AddSingleton<DeviceCloud.Backup.Contracts.IBackupEventHandler<DeviceCloud.Backup.Contracts.BackupJobOverdue>>(recorder));
+        await BackdateJobAsync(w, "4 hours");
+        await ExecAsync(w, $"UPDATE identity.devices SET \"RevokedAt\" = now(), \"RevokedByUserId\" = \"UserId\" WHERE \"Id\" = '{w.Device}'");
+
+        await DetectAsync(w);
+
+        Assert.Equal(0, await CountAsync(w, "SELECT count(*) FROM backup.backup_jobs WHERE \"OverdueSince\" IS NOT NULL"));
+        Assert.Empty(recorder.Seen);
+    }
+
+    [Fact]
+    public async Task A_correct_Run_ends_the_overdue_episode_and_a_later_one_publishes_again()
+    {
+        var recorder = new OverdueRecorder();
+        await using var w = await StartAsync(extra: s => s.AddSingleton<DeviceCloud.Backup.Contracts.IBackupEventHandler<DeviceCloud.Backup.Contracts.BackupJobOverdue>>(recorder));
+        await BackdateJobAsync(w, "4 hours");
+        await DetectAsync(w);
+        await ExecAsync(w, $"UPDATE backup.backup_jobs SET \"OverdueSince\" = NULL, \"LastSuccessfulRunAt\" = now() - interval '5 hours', \"CreatedAt\" = now() - interval '5 hours' WHERE \"Id\" = '{w.Job}'");
+
+        await DetectAsync(w);
+
+        Assert.Equal(2, recorder.Seen.Count);
+    }
+
+    [Fact]
+    public async Task A_superadmin_runs_detect_overdue_by_hand_and_gets_202_with_the_record()
+    {
+        await using var w = await StartAsync();
+        await BackdateJobAsync(w, "4 hours");
+
+        var response = await SendAsync(w.Host, HttpMethod.Post, "/api/admin/backup/maintenance/detect-overdue", null, w.RootPwa);
+        var body = await JsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var runId = body.GetProperty("runId").GetGuid();
+        for (var i = 0; i < 200 && await CountAsync(w, $"SELECT count(*) FROM backup.backup_maintenance_runs WHERE \"Id\" = '{runId}' AND \"Status\" = 'Succeeded'") == 0; i++)
+            await Task.Delay(50);
+        Assert.Equal(1, await CountAsync(w, "SELECT count(*) FROM backup.backup_jobs WHERE \"OverdueSince\" IS NOT NULL"));
+    }
+
+    [Fact]
+    public async Task A_non_superadmin_cannot_run_detect_overdue_403_superadmin_required_and_it_is_audited()
+    {
+        await using var w = await StartAsync();
+
+        var response = await SendAsync(w.Host, HttpMethod.Post, "/api/admin/backup/maintenance/detect-overdue", null, w.LuciaPwa);
+        var body = await JsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("superadmin_required", body.GetProperty("code").GetString());
+        Assert.Equal(1, await CountAsync(w, "SELECT count(*) FROM audit.audit_entries WHERE \"Action\" = 'backup.access.denied' AND \"Outcome\" = 'Denied'"));
+        Assert.Equal(0, await CountAsync(w, "SELECT count(*) FROM backup.backup_maintenance_runs"));
+    }
 }

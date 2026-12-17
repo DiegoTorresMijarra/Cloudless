@@ -42,5 +42,5 @@ internal sealed class BackupJobRepository(BackupDbContext db) : IBackupJobReposi
     }
 
     public IAsyncEnumerable<BackupJob> ListOverdueCandidatesAsync(DateTimeOffset now, CancellationToken ct) =>
-        db.Jobs.Where(j => j.Enabled && j.DeletedAt == null && j.CreatedAt <= now).OrderBy(j => j.CreatedAt).AsAsyncEnumerable();
+        db.Jobs.AsNoTracking().Where(j => j.Enabled && j.DeletedAt == null && j.CreatedAt <= now).OrderBy(j => j.CreatedAt).AsAsyncEnumerable();
 }

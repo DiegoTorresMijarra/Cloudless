@@ -76,20 +76,39 @@ public sealed class GetUploadStatus(IUploadRepository uploads, IIngestUnitOfWork
     };
 }
 
-public sealed class RetryFinalize(IUploadRepository uploads, IIngestUnitOfWork unitOfWork, IUploadFinalizer finalizer, IAuditLog audit, TimeProvider time) : IRetryFinalize
+public sealed class RetryFinalize(IUploadRepository uploads, IIngestUnitOfWork unitOfWork, IUploadFinalizer finalizer, IUploadStagingStore staging, IAuditLog audit, TimeProvider time) : IRetryFinalize
 {
     public async Task<TusOutcome<FinalizedUpload>> RetryAsync(TusCaller caller, string uploadId, CancellationToken ct)
     {
         // Ownership first, so a refusal is audited; the finalizer owns every state rule (Received/PendingRetry run, Committed answers its result, the rest refuse).
-        var (known, record) = await unitOfWork.ExecuteAsync<(bool, AuditRecord?)>(async token =>
+        var (known, record, receiving) = await unitOfWork.ExecuteAsync<(bool, AuditRecord?, (string Key, long Size)?)>(async token =>
         {
             var upload = await uploads.GetAsync(new UploadId(uploadId), token);
-            if (upload is null) return (false, null);
-            return upload.CheckOwner(new DeviceId(caller.DeviceId)) == OwnerCheck.NotFound ? (false, UploadAccess.Denied(time, caller, upload.Id.Value)) : (true, null);
+            if (upload is null) return (false, null, null);
+            if (upload.CheckOwner(new DeviceId(caller.DeviceId)) == OwnerCheck.NotFound) return (false, UploadAccess.Denied(time, caller, upload.Id.Value), null);
+            return (true, null, upload.State == UploadState.Receiving && upload.StagingKey is { } key ? (key.Value, upload.Size) : null);
         }, ct);
         if (record is not null) await audit.RecordAsync(record, ct);
         if (!known) return TusOutcome<FinalizedUpload>.Fail(new TusFailure(TusErrorCodes.UploadNotFound, 404));
+        if (receiving is { } stuck) await RegisterCompleteStagingAsync(new UploadId(uploadId), stuck.Key, stuck.Size, ct);
         return await finalizer.FinalizeAsync(uploadId, caller, ct);
+    }
+
+    /// <summary>A Receiving upload whose staging already holds the whole file lost its last registration (a database error or a crash after the write): register it so it can finalize.</summary>
+    private async Task RegisterCompleteStagingAsync(UploadId id, string key, long size, CancellationToken ct)
+    {
+        long length;
+        try { length = await staging.GetLengthAsync(key, ct); }
+        catch (StagingNotFoundException) { return; }
+        if (size == 0 || length != size) return;
+        await unitOfWork.ExecuteAsync(async token =>
+        {
+            var upload = await uploads.LockAsync(id, token);
+            if (upload is null || upload.State != UploadState.Receiving || length < upload.Offset) return false;
+            upload.RecordProgress(length, time.GetUtcNow());
+            await uploads.UpdateAsync(upload, token);
+            return true;
+        }, ct);
     }
 }
 

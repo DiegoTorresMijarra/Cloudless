@@ -239,7 +239,13 @@ public sealed class TusUploadsService(
         if (key is not null)
         {
             // The staging file is the truth for a Receiving upload: a cut connection leaves more bytes than the last recorded Offset.
-            try { info = info! with { Offset = Math.Max(info.Offset, await staging.GetLengthAsync(key, ct)) }; }
+            try
+            {
+                var length = await staging.GetLengthAsync(key, ct);
+                info = info! with { Offset = Math.Max(info.Offset, length) };
+                // A complete file whose registration was lost (database error, crash between the write and the record) must not stay Receiving until it expires.
+                if (length == info.Size && info.Size > 0) await RecordProgressAsync(new UploadId(info.UploadId), length, -1, ct);
+            }
             catch (StagingNotFoundException) { return Fail<ResourceInfo>(TusErrorCodes.UploadNotFound, 404); }
         }
         return TusOutcome<ResourceInfo>.Ok(info!);

@@ -20,6 +20,18 @@ public class UploadStatusTests
     private static readonly DateTimeOffset T0 = new(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
 
+    private sealed class MemoryStaging : IUploadStagingStore
+    {
+        public Dictionary<string, long> Lengths { get; } = [];
+        public Task<long> GetLengthAsync(string key, CancellationToken ct) => Lengths.TryGetValue(key, out var l) ? Task.FromResult(l) : throw new StagingNotFoundException(key);
+        public Task CreateAsync(string key, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Stream> OpenReadAsync(string key, CancellationToken ct) => throw new NotSupportedException();
+        public Task DeleteAsync(string key, CancellationToken ct) => throw new NotSupportedException();
+        public Task<long> AppendAsync(string key, long expectedOffset, Stream data, long maxBytes, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<StagingEntryInfo>> ListAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<long> GetAvailableBytesAsync(CancellationToken ct) => throw new NotSupportedException();
+    }
+
     private sealed class Repo : IUploadRepository
     {
         public Upload? Current { get; set; }
@@ -59,6 +71,7 @@ public class UploadStatusTests
     {
         public Upload Upload { get; }
         public Repo Repository { get; } = new();
+        public MemoryStaging Staging { get; } = new();
         public FakeAuditLog Audit { get; } = new();
         public FakeClock Clock { get; } = new(T0);
         public TusCaller Owner => new(Upload.DeviceId.Value, Upload.UserId.Value, "10.0.0.5");
@@ -75,7 +88,7 @@ public class UploadStatusTests
         public World Received() => Receiving(Upload.Size);
         public FinalizeToken Claim() { var t = FinalizeToken.New(); Upload.ClaimFinalization(t, T0, Lease); return t; }
         public GetUploadStatus Status() => new(Repository, new PassThrough(), Audit, Clock);
-        public RetryFinalize Retry(IUploadFinalizer finalizer) => new(Repository, new PassThrough(), finalizer, Audit, Clock);
+        public RetryFinalize Retry(IUploadFinalizer finalizer) => new(Repository, new PassThrough(), finalizer, Staging, Audit, Clock);
         public Task<TusOutcome<UploadStatusView>> GetAsync() => Status().GetAsync(Owner, Upload.Id.Value, CancellationToken.None);
     }
 
@@ -202,6 +215,32 @@ public class UploadStatusTests
         Assert.Equal(w.Upload.Id.Value, Assert.Single(finalizer.Calls));
         Assert.NotNull(outcome.Value);
         Assert.Equal(("created", version), (outcome.Value.Result, outcome.Value.VersionId));
+    }
+
+    [Fact]
+    public async Task Retrying_a_Receiving_upload_whose_staging_is_complete_registers_the_progress_before_finalizing()
+    {
+        var w = new World(10).Receiving(4);
+        w.Staging.Lengths[w.Upload.StagingKey!.Value.Value] = 10;
+        var finalizer = new ScriptedFinalizer(TusOutcome<FinalizedUpload>.Ok(new FinalizedUpload("created", Guid.NewGuid(), Guid.NewGuid())));
+
+        await w.Retry(finalizer).RetryAsync(w.Owner, w.Upload.Id.Value, CancellationToken.None);
+
+        Assert.Equal(UploadState.Received, w.Upload.State);
+        Assert.Equal(10, w.Upload.Offset);
+    }
+
+    [Fact]
+    public async Task Retrying_a_Receiving_upload_with_an_incomplete_staging_leaves_it_Receiving()
+    {
+        var w = new World(10).Receiving(4);
+        w.Staging.Lengths[w.Upload.StagingKey!.Value.Value] = 7;
+        var finalizer = new ScriptedFinalizer(TusOutcome<FinalizedUpload>.Fail(new TusFailure("upload_not_received", 409)));
+
+        await w.Retry(finalizer).RetryAsync(w.Owner, w.Upload.Id.Value, CancellationToken.None);
+
+        Assert.Equal(UploadState.Receiving, w.Upload.State);
+        Assert.Equal(4, w.Upload.Offset);
     }
 
     [Fact]

@@ -208,6 +208,39 @@ public sealed class CompleteRunTests
     }
 
     [Fact]
+    public async Task Issue_0125_a_Run_with_errors_but_a_confirmed_upload_clears_the_overdue_episode()
+    {
+        var r = new Rig();
+        await r.InitAsync();
+        r.Job.MarkOverdue(JobWorld.Now.AddHours(-1));
+        r.Add(EntryState.Uploaded, "ok.bin");
+        r.Run.AddStat("uploaded", 1);
+        r.Add(EntryState.Failed, "bad.bin", EntryClassification.Link, "name_conflict");
+
+        var outcome = await r.CompleteAsync();
+
+        Assert.Equal("completed_with_errors", outcome.Value!.State);
+        Assert.Null(r.Job.OverdueSince);
+        Assert.Equal(JobWorld.Now, r.Job.LastSuccessfulRunAt);
+    }
+
+    [Fact]
+    public async Task Issue_0125_a_Run_with_errors_and_nothing_confirmed_keeps_the_overdue_episode()
+    {
+        var r = new Rig();
+        await r.InitAsync();
+        var since = JobWorld.Now.AddHours(-1);
+        r.Job.MarkOverdue(since);
+        r.Add(EntryState.Failed, "a", EntryClassification.Link, "name_conflict");
+
+        var outcome = await r.CompleteAsync();
+
+        Assert.Equal("completed_with_errors", outcome.Value!.State);
+        Assert.Equal(since, r.Job.OverdueSince);
+        Assert.Null(r.Job.LastSuccessfulRunAt);
+    }
+
+    [Fact]
     public async Task All_unchanged_but_a_denied_deletion_completes_with_errors_and_does_not_mark_the_Job_successful()
     {
         var r = new Rig();

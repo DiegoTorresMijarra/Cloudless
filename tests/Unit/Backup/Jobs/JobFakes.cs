@@ -82,7 +82,8 @@ internal sealed class MemoryJobs : IBackupJobRepository
         return Task.CompletedTask;
     }
 
-    public IAsyncEnumerable<BackupJob> ListOverdueCandidatesAsync(DateTimeOffset now, CancellationToken ct) => throw new NotImplementedException();
+    public IAsyncEnumerable<BackupJob> ListOverdueCandidatesAsync(DateTimeOffset now, CancellationToken ct) =>
+        Stored.Where(j => j.Enabled && !j.IsDeleted && j.CreatedAt <= now).OrderBy(j => j.CreatedAt).ToList().ToAsyncEnumerable();
 }
 
 internal sealed class InlineUnitOfWork : IBackupUnitOfWork
@@ -94,9 +95,15 @@ internal sealed class RecordingDeviceLock : IBackupDeviceLock
 {
     public List<DeviceId> Taken { get; } = [];
 
+    /// <summary>Runs when the lock is taken (a test uses it to interleave another change or to fail).</summary>
+    public Action<DeviceId>? OnAcquire { get; set; }
+    public CancellationTokenSource? ThrowIfCancelled { get; set; }
+
     public Task AcquireAsync(DeviceId device, CancellationToken ct)
     {
         Taken.Add(device);
+        OnAcquire?.Invoke(device);
+        ThrowIfCancelled?.Token.ThrowIfCancellationRequested();
         return Task.CompletedTask;
     }
 }

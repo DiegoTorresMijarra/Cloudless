@@ -22,7 +22,7 @@ public sealed record LastRunSummary(Guid RunId, string State, DateTimeOffset Sta
 /// <summary>A Job as the adapters see it (no domain types): with the path of its DeviceRoot, whether creating it reused that DeviceRoot, and its last Run.</summary>
 public sealed record JobView(Guid Id, Guid DeviceId, string Name, Guid TargetFolderId, Guid DeviceRootNodeId, string DeviceRootPath, bool DeviceRootReused,
     IReadOnlyList<SourceInput> Sources, ScheduleInput Schedule, FiltersInput Filters, string DeleteMode, bool Enabled, DateTimeOffset? RunRequestedAt, int Revision,
-    LastRunSummary? LastRun)
+    LastRunSummary? LastRun, DateTimeOffset? OverdueSince = null)
 {
     public static JobView Of(BackupJob j, string deviceRootPath, bool reused, LastRunSummary? lastRun)
     {
@@ -31,7 +31,7 @@ public sealed record JobView(Guid Id, Guid DeviceId, string Name, Guid TargetFol
         return new JobView(j.Id.Value, j.DeviceId.Value, j.Name, j.TargetFolderNodeId.Value, j.DeviceRootNodeId.Value, deviceRootPath, reused,
             j.Sources.Select(x => new SourceInput(x.Name, x.ClientPath, Map(x.Filters))).ToList(),
             new ScheduleInput(Snake(s.Kind), s.IntervalMinutes, s.CronExpression, s.TimeZoneId, s.WifiOnly, s.ChargingOnly),
-            Map(j.Filters)!, Snake(j.DeleteMode), j.Enabled, j.RunRequestedAt, (int)j.Revision, lastRun);
+            Map(j.Filters)!, Snake(j.DeleteMode), j.Enabled, j.RunRequestedAt, (int)j.Revision, lastRun, null);
     }
 
     public static string Snake<T>(T value) where T : struct, Enum =>

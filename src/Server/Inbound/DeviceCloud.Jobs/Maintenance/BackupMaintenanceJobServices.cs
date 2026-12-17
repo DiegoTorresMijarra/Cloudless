@@ -73,6 +73,12 @@ public class ExpirePendingDeletionsJobService(IServiceScopeFactory scopes, IBack
     protected override TimeSpan IntervalOf(BackupMaintenanceIntervals m) => m.ExpirePendingDeletions;
 }
 
+public class DetectOverdueJobService(IServiceScopeFactory scopes, IBackupSettings settings, TimeProvider time, ILogger<DetectOverdueJobService> logger)
+    : BackupMaintenanceJobService<DetectOverdueJobsPass>(scopes, settings, time, logger)
+{
+    protected override TimeSpan IntervalOf(BackupMaintenanceIntervals m) => m.DetectOverdue;
+}
+
 /// <summary>
 /// Issue 0123: starts a job on demand. The pass runs in the background in its own scope; the call returns when the pass has taken its lock and stored its
 /// record (its id), or null if the pass ended without one because the lock was taken. A pass that fails before its record exists propagates as an exception.

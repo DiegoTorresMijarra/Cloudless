@@ -62,6 +62,9 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<ReconcileReservationsPass>();
         builder.Services.AddScoped<PurgeRunEntriesPass>();
         builder.Services.AddScoped<ExpirePendingDeletionsPass>();
+        builder.Services.AddScoped<DetectOverdueJobs>();
+        builder.Services.AddScoped<DetectOverdueJobsPass>();
+        builder.Services.AddScoped<IMaintenancePass>(p => p.GetRequiredService<DetectOverdueJobsPass>());
         builder.Services.AddScoped<IMaintenancePass>(p => p.GetRequiredService<ReconcileDevicesPass>());
         builder.Services.AddScoped<IMaintenancePass>(p => p.GetRequiredService<AbandonRunsPass>());
         builder.Services.AddScoped<IMaintenancePass>(p => p.GetRequiredService<ReconcileReservationsPass>());
@@ -71,6 +74,7 @@ public static class BackupHostExtensions
         builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.ReconcileReservationsJobService>();
         builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.PurgeRunEntriesJobService>();
         builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.ExpirePendingDeletionsJobService>();
+        builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.DetectOverdueJobService>();
         builder.Services.AddSingleton<IMaintenanceLauncher, DeviceCloud.Jobs.Maintenance.BackgroundMaintenanceLauncher>();
         builder.Services.AddScoped<MaintenanceAdministration>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.ExpirePendingDeletions>();

@@ -1,6 +1,7 @@
 using System.Reflection;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Unit.Tests.Identity;
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Runs;
 using DeviceCloud.Backup.Contracts;
@@ -10,7 +11,6 @@ using DeviceCloud.Backup.Application.Settings;
 using DeviceCloud.Backup.Domain;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Contracts;
-using DeviceCloud.Unit.Tests.Identity;
 using DomainUserId = DeviceCloud.Backup.Domain.UserId;
 
 namespace DeviceCloud.Unit.Tests.Backup.Jobs;
@@ -207,13 +207,19 @@ internal sealed class JobWorld
         g.Members[nameof(IStorageIngestion.ReleaseQuotaReservationAsync)] = a =>
         {
             Released.Add(((string)a[0]!, (Guid)a[1]!, (string)a[2]!));
-            return 0L;
+            return ReleasedBytes;
         };
         return new RunTerminator(Runs, new InlineUnitOfWork(), uploads, ingestion, Events, Audit, Clock);
     }
 
     public OpenRun Open() => new(Support(), Jobs, Runs, new InlineUnitOfWork(), Lock, Terminator());
-    public GetRun Get() => new(Support(), Runs);
+    public FakeAdministrationScope Scope { get; } = new();
+    public long ReleasedBytes { get; set; }
+    public GetRun Get() => new(Support(), Runs, Scope);
+    public QueryJobs QueryJobs() => new(Support(), Jobs, Runs, Scope);
+    public QueryRuns Query() => new(Support(), Jobs, Runs, Plan, States, Scope);
+    public MemoryPlan Plan { get; } = new();
+    public MemoryStates States { get; } = new();
     public HashSet<string> CommittedIds { get; } = [];
     public List<IReadOnlyCollection<string>> IngestReads { get; } = [];
     public Func<IReadOnlyCollection<string>, IReadOnlyList<UploadStatus>> IngestStatuses { get; set; } = _ => [];
@@ -230,7 +236,7 @@ internal sealed class JobWorld
         return new CompleteRun(Support(), Runs, Jobs, plan, queries, new InlineUnitOfWork(), Terminator());
     }
 
-    public CancelRun Cancel() => new(Support(), Runs, Terminator());
+    public CancelRun Cancel() => new(Support(), Runs, Terminator(), Scope);
     public ManageJob Manage() => new(Support(), Jobs, new InlineUnitOfWork(), Runs, Terminator());
     public CurrentPrincipal DevicePrincipal => new(PrincipalType.Device, DeviceId, Owner, GlobalRole.User, null, null, SessionKind.Device);
 
@@ -290,7 +296,20 @@ internal sealed class MemoryRuns : IBackupRunRepository
     }
 
     public Task UpdateAsync(BackupRun run, CancellationToken ct) => Task.CompletedTask;
-    public Task<Page<BackupRun>> ListByJobAsync(BackupJobId job, RunQuery query, CancellationToken ct) => throw new NotImplementedException();
+    public Task<Page<BackupRun>> ListByJobAsync(BackupJobId job, RunQuery query, CancellationToken ct)
+    {
+        var ordered = Stored.Where(r => r.JobId == job && (query.State is null || r.State == query.State)).OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id.Value).ToList();
+        var start = 0;
+        if (query.Cursor is not null)
+        {
+            var at = ordered.FindIndex(r => $"{r.StartedAt.UtcTicks}.{r.Id.Value:N}" == query.Cursor);
+            if (at < 0 && !(query.Cursor.Contains('.') && long.TryParse(query.Cursor.Split('.')[0], out _))) throw new FormatException("cursor");
+            start = at + 1;
+        }
+        var items = ordered.Skip(start).Take(query.Limit).ToList();
+        var next = start + items.Count < ordered.Count && items.Count > 0 ? $"{items[^1].StartedAt.UtcTicks}.{items[^1].Id.Value:N}" : null;
+        return Task.FromResult(new Page<BackupRun>(items, next));
+    }
     public IAsyncEnumerable<BackupRun> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct) => throw new NotImplementedException();
     public IAsyncEnumerable<BackupRun> ListActiveByDeviceAsync(DeviceId device, CancellationToken ct) => Snapshot(Stored.Where(r => r.DeviceId == device && r.IsActive));
     public IAsyncEnumerable<BackupRun> ListActiveByUserAsync(DomainUserId user, CancellationToken ct) => Snapshot(Stored.Where(r => r.UserId == user && r.IsActive));
@@ -331,4 +350,13 @@ internal sealed class MemoryPendings : IPendingDeletionRepository
     {
         foreach (var p in Stored.Where(p => p.State == PendingDeletionState.Pending && p.ExpiresAt <= now).ToList()) { await Task.Yield(); yield return p; }
     }
+}
+
+internal sealed class MemoryStates : IDeviceBackupStateStore
+{
+    public Dictionary<Guid, DeviceBackupState> Stored { get; } = [];
+
+    public Task<bool> TouchAsync(DeviceId device, DomainUserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct) => Task.FromResult(true);
+
+    public Task<DeviceBackupState?> GetAsync(DeviceId device, CancellationToken ct) => Task.FromResult(Stored.GetValueOrDefault(device.Value));
 }

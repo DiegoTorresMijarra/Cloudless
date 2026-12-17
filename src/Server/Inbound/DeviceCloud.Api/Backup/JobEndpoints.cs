@@ -46,7 +46,7 @@ public static class JobEndpoints
 
         routes.MapGet("/api/backup/jobs", async (Guid? deviceId, HttpContext http, QueryJobs useCase, CancellationToken ct) =>
             {
-                var result = await useCase.ListAsync(Principal(http), deviceId, Address(http), ct);
+                var result = await useCase.ListAsync(Principal(http), deviceId, null, Address(http), ct);
                 return result.IsOk ? Results.Json(result.Value!.Select(ToDto).ToList(), ProtocolJson.Options) : Problem(result.Code!);
             })
             .RequireManageSession("backup.jobs.list");

@@ -1,16 +1,17 @@
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Ports;
 using DeviceCloud.Backup.Domain;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 
 namespace DeviceCloud.Backup.Application.Runs;
 
 /// <summary>Issue 0111: cancels or fails a Run, by the Device (idempotent) or by its owner from the PWA (protocolo-backup.md 4.11).</summary>
-public sealed class CancelRun(JobSupport support, IBackupRunRepository runs, RunTerminator terminator)
+public sealed class CancelRun(JobSupport support, IBackupRunRepository runs, RunTerminator terminator, IAdministrationScope scope)
 {
     public async Task<JobOutcome<bool>> CancelAsync(CurrentPrincipal principal, Guid runId, bool failed, string? sourceAddress, CancellationToken ct)
     {
-        var (run, code) = await RunAccess.FindAsync(support, runs, principal, runId, "runs.cancel", sourceAddress, ct);
+        var (run, _, code) = await RunAccess.FindForViewAsync(support, runs, scope, principal, runId, "runs.cancel", sourceAddress, ct);
         if (run is null) return JobOutcome.Fail<bool>(code!);
 
         var byDevice = principal.Type == PrincipalType.Device;

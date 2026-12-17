@@ -193,9 +193,11 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
 }
 
 /// <summary>Issue 0109: reads the Jobs of the owner.</summary>
-public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBackupRunRepository runs)
+public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBackupRunRepository runs, DeviceCloud.Authorization.Contracts.IAdministrationScope scope)
 {
-    public async Task<JobOutcome<IReadOnlyList<JobView>>> ListAsync(CurrentPrincipal principal, Guid? deviceId, string? sourceAddress, CancellationToken ct)
+    private readonly DeviceCloud.Authorization.Contracts.IAdministrationScope _scope = scope;
+
+    public async Task<JobOutcome<IReadOnlyList<JobView>>> ListAsync(CurrentPrincipal principal, Guid? deviceId, Guid? userId, string? sourceAddress, CancellationToken ct)
     {
         IReadOnlyList<BackupJob> list;
         if (deviceId is { } id)

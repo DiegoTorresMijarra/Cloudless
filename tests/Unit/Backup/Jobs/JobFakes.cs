@@ -277,7 +277,16 @@ internal sealed class MemoryRuns : IBackupRunRepository
     public Action? OnTryAdd { get; set; }
 
     public Task<BackupRun?> GetAsync(BackupRunId id, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(r => r.Id == id));
-    public Task<BackupRun?> LockAsync(BackupRunId id, CancellationToken ct) => GetAsync(id, ct);
+    /// <summary>Runs inside LockAsync once the row is found, to simulate a write that wins the race for the lock.</summary>
+    public Action<BackupRun>? OnLock { get; set; }
+
+    public async Task<BackupRun?> LockAsync(BackupRunId id, CancellationToken ct)
+    {
+        var run = await GetAsync(id, ct);
+        if (run is not null) OnLock?.Invoke(run);
+        return run;
+    }
+
     public Task<BackupRun?> FindActiveByJobAsync(BackupJobId job, CancellationToken ct) => Task.FromResult(Stored.FirstOrDefault(r => r.JobId == job && r.IsActive));
 
     public Task<RunInsertResult> TryAddAsync(BackupRun run, CancellationToken ct)

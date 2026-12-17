@@ -289,6 +289,48 @@ public sealed class BackupAuditCoverageTests(IdentityDatabaseFixture fixture) : 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    // Q43: volume of the audit for a Run of 10 000 new files (recorded, the decision does not change).
+    [DeviceCloud.Integration.Tests.Authorization.PerformanceFact]
+    public async Task A_Run_of_10000_new_files_leaves_10000_versions_one_started_and_one_finished_and_the_size_is_recorded()
+    {
+        await using var w = await StartAsync();
+        await CreateJobAsync(w);
+        await OpenRunAsync(w);
+        await SeedFileAsync(w, "seed.jpg", "L1");
+        const int files = 10_000, batch = 1000;
+        for (var b = 0; b < files / batch; b++)
+        {
+            var entries = Enumerable.Range(b * batch, batch).Select(i => File($"f{i:D5}.jpg", "L1")).ToArray();
+            var response = await DeviceAsync(w, HttpMethod.Post, $"/api/backup/runs/{w.Run}/manifest", new { batchId = Guid.NewGuid(), entries, deletions = Array.Empty<object>() });
+            Assert.True(response.IsSuccessStatusCode, (await JsonAsync(response)).ToString());
+        }
+        // The close links in internal batches within a time budget (202 linking) and the agent repeats it until it answers 200.
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var rounds = 0;
+        HttpResponseMessage close;
+        do
+        {
+            close = await DeviceAsync(w, HttpMethod.Post, $"/api/backup/runs/{w.Run}/plan/close", new { batchCount = files / batch, entryCount = files, deletionCount = 0 });
+            Assert.True(close.IsSuccessStatusCode, (await JsonAsync(close)).ToString());
+            rounds++;
+        } while (close.StatusCode == HttpStatusCode.Accepted && rounds < 100);
+        Console.WriteLine($"Q43 close rounds={rounds} elapsed={started.Elapsed}");
+        var complete = await DeviceAsync(w, HttpMethod.Post, $"/api/backup/runs/{w.Run}/complete", new { clientIssues = Array.Empty<object>() });
+        Assert.True(complete.IsSuccessStatusCode, (await JsonAsync(complete)).ToString());
+
+        var entriesAudited = await EntriesAsync(w);
+        var versions = entriesAudited.Count(e => e.Action == StorageAuditActions.VersionCreated);
+        var connection = w.Host.Factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["ConnectionStrings:DeviceCloud"];
+        await using var c = new NpgsqlConnection(connection);
+        await c.OpenAsync();
+        var size = (long)(await new NpgsqlCommand("SELECT pg_total_relation_size('audit.audit_entries')", c).ExecuteScalarAsync())!;
+        var rows = (long)(await new NpgsqlCommand("SELECT count(*) FROM audit.audit_entries", c).ExecuteScalarAsync())!;
+        Console.WriteLine($"Q43 volume: rows={rows} versions={versions} started={entriesAudited.Count(e => e.Action == BackupAuditActions.RunStarted)} finished={entriesAudited.Count(e => e.Action == BackupAuditActions.RunFinished)} sizeBytes={size} bytesPerRow={size / Math.Max(rows, 1)}");
+        Assert.Equal(files + 1, versions); // +1 for the seed file
+        Assert.Equal(1, entriesAudited.Count(e => e.Action == BackupAuditActions.RunStarted));
+        Assert.Equal(1, entriesAudited.Count(e => e.Action == BackupAuditActions.RunFinished));
+    }
+
     // Escenario: catalogo completo
     [Fact]
     public void Every_Backup_audit_action_is_listed_with_the_class_that_provokes_it()

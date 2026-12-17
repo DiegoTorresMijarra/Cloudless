@@ -79,6 +79,9 @@ public static class UploadEndpointExtensions
                 }
             }
             await next(http);
+            // The lease limits the simultaneous transfers: the finalization that follows (hash, Storage) does not count as one.
+            lease?.Dispose();
+            lease = null;
             if (TusRequestContext.Of(http) is { CompletedUploadId: { } completed } context && !http.Response.HasStarted)
                 await FinalizeAsync(http, context, completed);
         }

@@ -44,6 +44,7 @@ internal sealed class TusWorld : IAsyncDisposable
 
     /// <summary>The real Storage with the pause hooks of the finalization (issue 0116).</summary>
     public required StorageHooks Storage { get; init; }
+    public required RepositoryHooks Repository { get; init; }
     public required EventLog Events { get; init; }
 
     private const string LinkGrant = "urn:devicecloud:params:oauth:grant-type:device_link_code";
@@ -83,6 +84,7 @@ internal sealed class TusWorld : IAsyncDisposable
         foreach (var (k, v) in extra ?? []) settings[k] = v;
         var box = new FreeBox { Bytes = freeBytes };
         var storageHooks = new StorageHooks();
+        var repositoryHooks = new RepositoryHooks();
         var events = new EventLog();
         var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, settings: settings, configureServices: s =>
         {
@@ -97,6 +99,15 @@ internal sealed class TusWorld : IAsyncDisposable
                 spy.State = storageHooks;
                 return proxy;
             }, original.Lifetime));
+            var repository = s.Last(d => d.ServiceType == typeof(IUploadRepository));
+            s.Replace(ServiceDescriptor.Describe(typeof(IUploadRepository), sp =>
+            {
+                var proxy = System.Reflection.DispatchProxy.Create<IUploadRepository, UploadRepositorySpy>();
+                var spy = (UploadRepositorySpy)(object)proxy;
+                spy.Inner = (IUploadRepository)(repository.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, repository.ImplementationType!));
+                spy.State = repositoryHooks;
+                return proxy;
+            }, repository.Lifetime));
             s.AddSingleton<IIngestEventHandler<UploadCommitted>>(events);
             s.AddSingleton<IIngestEventHandler<UploadFailed>>(events);
             s.RemoveAll<IUploadConcurrencyGate>();
@@ -120,7 +131,7 @@ internal sealed class TusWorld : IAsyncDisposable
             Database = database, StagingRoot = root, Hook = hook, Gate = gate, Host = host, Lucia = lucia, Movil = movil.Id, Pc = pc.Id,
             MovilToken = movil.Token, PcToken = pc.Token, MovilRoot = movil.Root, PcRoot = pc.Root, PersonalSpace = personalSpace, PersonalRoot = personalRoot,
             LuciaPwa = await host.MintAsync("pwa", userId: lucia),
-            Free = box, Storage = storageHooks, Events = events,
+            Free = box, Storage = storageHooks, Repository = repositoryHooks, Events = events,
         };
     }
 
@@ -222,6 +233,7 @@ internal sealed class TusWorld : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await Host.DisposeAsync();
+        await Host.DropDatabaseAsync();
         NpgsqlConnection.ClearAllPools();
         if (Directory.Exists(StagingRoot)) Directory.Delete(StagingRoot, true);
     }
@@ -315,4 +327,25 @@ internal sealed class FreeSpaceStaging(IUploadStagingStore inner, Func<long?> fr
     public Task DeleteAsync(string key, CancellationToken ct) => inner.DeleteAsync(key, ct);
     public Task<IReadOnlyList<StagingEntryInfo>> ListAsync(CancellationToken ct) => inner.ListAsync(ct);
     public Task<long> GetAvailableBytesAsync(CancellationToken ct) => free() is { } f ? Task.FromResult(f) : inner.GetAvailableBytesAsync(ct);
+}
+
+/// <summary>Makes the write that records a complete upload fail (a database error or a crash between the staging write and its registration).</summary>
+internal sealed class RepositoryHooks
+{
+    public volatile bool FailCompletingProgress;
+}
+
+internal class UploadRepositorySpy : System.Reflection.DispatchProxy
+{
+    public IUploadRepository Inner { get; set; } = null!;
+    public RepositoryHooks State { get; set; } = null!;
+
+    protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+    {
+        if (State.FailCompletingProgress && method!.Name == nameof(IUploadRepository.UpdateAsync)
+            && args![0] is DeviceCloud.Ingest.Domain.Upload upload && upload.State == DeviceCloud.Ingest.Domain.UploadState.Received)
+            throw new InvalidOperationException("Injected failure while recording the progress of a complete upload.");
+        try { return method!.Invoke(Inner, args); }
+        catch (System.Reflection.TargetInvocationException e) when (e.InnerException is not null) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw(); throw; }
+    }
 }

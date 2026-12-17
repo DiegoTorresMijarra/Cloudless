@@ -8,13 +8,16 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 namespace DeviceCloud.Api.Backup;
 
 public static class RequestLimitsExtensions
 {
-    private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
+    internal static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
+
+    /// <summary>Registers the two limiters as singletons of the container, so the container disposes them with the Host (they hold timers).</summary>
+    public static IServiceCollection AddBackupRequestLimits(this IServiceCollection services) =>
+        services.AddSingleton<BackupRequestLimiters>();
 
     /// <summary>
     /// Per-Device limits (issue 0126, backup.md 9; Q76): <c>ProtocolRequestsPerMinute</c> for <c>/api/backup/*</c> and
@@ -25,10 +28,9 @@ public static class RequestLimitsExtensions
     /// </summary>
     public static IApplicationBuilder UseBackupRequestLimits(this IApplicationBuilder app)
     {
-        var services = app.ApplicationServices;
-        var protocol = PartitionedRateLimiter.Create<HttpContext, Guid>(http => Partition(http, services, s => s.ProtocolRequestsPerMinute));
-        var tus = PartitionedRateLimiter.Create<HttpContext, Guid>(http => Partition(http, services, s => s.TusRequestsPerMinute));
-        services.GetService<IHostApplicationLifetime>()?.ApplicationStopped.Register(() => { protocol.Dispose(); tus.Dispose(); });
+        var limiters = app.ApplicationServices.GetRequiredService<BackupRequestLimiters>();
+        var protocol = limiters.Protocol;
+        var tus = limiters.Tus;
 
         return app.Use(async (http, next) =>
         {
@@ -57,7 +59,7 @@ public static class RequestLimitsExtensions
         });
     }
 
-    private const string DeviceKey = "DeviceCloud.Backup.RateLimitDevice";
+    internal const string DeviceKey = "DeviceCloud.Backup.RateLimitDevice";
 
     private enum Scope { None, Protocol, Tus }
 
@@ -70,14 +72,44 @@ public static class RequestLimitsExtensions
         if (path.StartsWithSegments("/uploads", StringComparison.OrdinalIgnoreCase) && !HttpMethods.IsPatch(http.Request.Method)) return Scope.Tus;
         return Scope.None;
     }
+}
 
-    private static RateLimitPartition<Guid> Partition(HttpContext http, IServiceProvider services, Func<BackupSettingsSnapshot, int> limit)
+/// <summary>
+/// The limiters of <see cref="RequestLimitsExtensions"/>. Their timers (idle cleanup, window replenishment) are created without the ambient
+/// <see cref="ExecutionContext"/>: a timer created inside a request or at start-up would capture it and keep the whole Host reachable after it is disposed.
+/// </summary>
+public sealed class BackupRequestLimiters : IDisposable
+{
+    public PartitionedRateLimiter<HttpContext> Protocol { get; }
+    public PartitionedRateLimiter<HttpContext> Tus { get; }
+
+    public BackupRequestLimiters(IServiceProvider services)
     {
-        var device = (Guid)http.Items[DeviceKey]!;
-        var permits = limit(services.GetRequiredService<IBackupSettings>().Current);
-        return RateLimitPartition.GetFixedWindowLimiter(device, _ => new FixedWindowRateLimiterOptions
+        using (ExecutionContext.SuppressFlow())
         {
-            PermitLimit = permits, Window = Window, QueueLimit = 0, AutoReplenishment = true,
-        });
+            Protocol = Create(services, s => s.ProtocolRequestsPerMinute);
+            Tus = Create(services, s => s.TusRequestsPerMinute);
+        }
     }
+
+    public void Dispose()
+    {
+        Protocol.Dispose();
+        Tus.Dispose();
+    }
+
+    private static PartitionedRateLimiter<HttpContext> Create(IServiceProvider services, Func<BackupSettingsSnapshot, int> limit) =>
+        PartitionedRateLimiter.Create<HttpContext, Guid>(http =>
+        {
+            var device = (Guid)http.Items[RequestLimitsExtensions.DeviceKey]!;
+            var permits = limit(services.GetRequiredService<IBackupSettings>().Current);
+            return RateLimitPartition.Get(device, _ =>
+            {
+                using (ExecutionContext.SuppressFlow())
+                    return new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = permits, Window = RequestLimitsExtensions.Window, QueueLimit = 0, AutoReplenishment = true,
+                    });
+            });
+        });
 }

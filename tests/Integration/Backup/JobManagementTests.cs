@@ -33,6 +33,7 @@ public sealed class JobManagementTests(IdentityDatabaseFixture fixture) : IClass
         public async ValueTask DisposeAsync()
         {
             await Host.DisposeAsync();
+            await Host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
         }
     }

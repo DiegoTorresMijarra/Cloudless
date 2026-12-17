@@ -50,12 +50,17 @@ public static class RateLimiting
                 {
                     // The limit is read on every new partition, so a change of RateLimitPerMinute applies to new windows.
                     var limit = context.RequestServices.GetRequiredService<IIdentitySettings>().Current.RateLimitPerMinute;
-                    return RateLimitPartition.GetFixedWindowLimiter(PartitionKey(context.Connection.RemoteIpAddress), _ => new FixedWindowRateLimiterOptions
+                    // The replenishment timer is created without the request's ExecutionContext, or it would keep the Host reachable after it is disposed.
+                    return RateLimitPartition.Get(PartitionKey(context.Connection.RemoteIpAddress), _ =>
                     {
-                        PermitLimit = limit,
-                        Window = TimeSpan.FromMinutes(1),
-                        QueueLimit = 0,
-                        AutoReplenishment = true,
+                        using (ExecutionContext.SuppressFlow())
+                            return new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
+                            {
+                                PermitLimit = limit,
+                                Window = TimeSpan.FromMinutes(1),
+                                QueueLimit = 0,
+                                AutoReplenishment = true,
+                            });
                     });
                 });
             options.OnRejected = async (context, ct) =>

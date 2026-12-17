@@ -34,6 +34,7 @@ public sealed class RunLifecycleTests(IdentityDatabaseFixture fixture) : IClassF
         public async ValueTask DisposeAsync()
         {
             await Host.DisposeAsync();
+            await Host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
         }
     }

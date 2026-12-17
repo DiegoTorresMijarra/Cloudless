@@ -45,6 +45,7 @@ public sealed class ReplanTests(IdentityDatabaseFixture fixture) : IClassFixture
         public async ValueTask DisposeAsync()
         {
             await Host.DisposeAsync();
+            await Host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
         }
     }

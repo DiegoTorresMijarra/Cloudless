@@ -45,6 +45,7 @@ public sealed class BackupAuditCoverageTests(IdentityDatabaseFixture fixture) : 
         public async ValueTask DisposeAsync()
         {
             await Host.DisposeAsync();
+            await Host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
         }
     }

@@ -31,6 +31,7 @@ public sealed class AbandonInactiveRuns(IBackupRunRepository runs, IIngestQuerie
             try
             {
                 string? reason = null;
+                DateTimeOffset? uploads = null;
                 if (now - startedAt >= current.MaxRunDuration)
                     reason = EndReasons.MaxDuration;
                 else
@@ -39,12 +40,18 @@ public sealed class AbandonInactiveRuns(IBackupRunRepository runs, IIngestQuerie
                     if (now - progress >= current.RunInactivityTimeout)
                     {
                         // Only a Run that looks idle needs the question to Ingest.
-                        if (await ingest.GetLastActivityAsync(id, ct) is { } uploads && uploads > progress) progress = uploads;
+                        if (await ingest.GetLastActivityAsync(id, ct) is { } last) { uploads = last; if (last > progress) progress = last; }
                         if (now - progress >= current.RunInactivityTimeout) reason = EndReasons.Inactive;
                     }
                 }
                 if (reason is null) continue;
-                if (!await terminator.TerminateAsync(id, reason, AuditPrincipal.System, null, ct)) continue;
+                // The decision was taken on a read without the lock: it is taken again on the locked Run, which may have made progress since.
+                var uploadsAt = uploads;
+                var endReason = reason;
+                bool StillApplies(BackupRun locked) => endReason == EndReasons.MaxDuration
+                    ? now - locked.StartedAt >= current.MaxRunDuration
+                    : now - (uploadsAt > locked.LastActivityAt ? uploadsAt.Value : locked.LastActivityAt) >= current.RunInactivityTimeout;
+                if (!await terminator.TerminateAsync(id, reason, AuditPrincipal.System, null, ct, stillApplies: StillApplies)) continue;
                 if (reason == EndReasons.MaxDuration) maxDuration++; else inactive++;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

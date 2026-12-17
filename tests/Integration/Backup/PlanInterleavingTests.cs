@@ -45,6 +45,7 @@ public sealed class PlanInterleavingTests(IdentityDatabaseFixture fixture) : ICl
         public async ValueTask DisposeAsync()
         {
             await Host.DisposeAsync();
+            await Host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
         }
     }

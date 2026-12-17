@@ -21,6 +21,7 @@ public static class BackupHostExtensions
     public static WebApplicationBuilder AddBackupModule(this WebApplicationBuilder builder)
     {
         builder.Services.AddBackupModule();
+        builder.Services.AddBackupRequestLimits();
         builder.Services.Configure<BackupOptions>(builder.Configuration.GetSection(BackupOptions.SectionName));
 
         var connectionString = builder.Configuration.GetConnectionString(ConnectionStringName);

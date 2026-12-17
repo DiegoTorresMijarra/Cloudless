@@ -49,6 +49,20 @@ public sealed class MaintenanceRunsTests
     }
 
     [Fact]
+    public async Task A_Run_that_makes_progress_while_the_pass_waits_for_its_lock_is_not_abandoned()
+    {
+        var w = new JobWorld();
+        var run = Active(w, "Fotos", JobWorld.Now.AddHours(-8), JobWorld.Now.AddHours(-7));
+        w.Runs.OnLock = locked => locked.TouchActivity(JobWorld.Now);
+
+        var result = await Abandon(w, _ => null, out _).ExecuteAsync(default);
+
+        Assert.Equal((RunState.Planning, 0, 0, 0), (run.State, result.Inactive, result.MaxDuration, result.Errors));
+        Assert.Empty(w.Events.Published);
+        Assert.Empty(w.CancelledUploads);
+    }
+
+    [Fact]
     public async Task A_long_upload_in_Ingest_keeps_the_Run_alive_and_a_healthy_Run_is_left_alone()
     {
         var w = new JobWorld();

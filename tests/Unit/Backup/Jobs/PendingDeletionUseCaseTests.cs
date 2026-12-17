@@ -113,6 +113,20 @@ public sealed class PendingDeletionUseCaseTests
     }
 
     [Fact]
+    public async Task A_session_that_is_not_the_PWA_cannot_confirm_or_reject_even_for_its_own_decision()
+    {
+        var r = await NewRig();
+        var oauth = r.World.Pwa with { SessionKind = SessionKind.OAuthClient };
+
+        var confirm = await r.Confirm().ExecuteAsync(oauth, r.Pending.Id.Value, true, null, default);
+        var reject = await r.Reject().ExecuteAsync(oauth, r.Pending.Id.Value, null, default);
+
+        Assert.Equal(("interactive_session_required", "interactive_session_required"), (confirm.Code, reject.Code));
+        Assert.Empty(r.Trashed);
+        Assert.Equal(PendingDeletionState.Pending, r.Pending.State);
+    }
+
+    [Fact]
     public async Task Reject_discards_the_decision_without_touching_the_Nodes()
     {
         var r = await NewRig();

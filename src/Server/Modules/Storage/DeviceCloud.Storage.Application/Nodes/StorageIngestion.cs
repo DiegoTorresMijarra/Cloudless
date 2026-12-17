@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
+using DeviceCloud.Storage.Application.Quota;
 using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
@@ -27,13 +28,17 @@ public sealed class StorageIngestion(
     IBlobStore blobStore,
     IUsageCounterStore counters,
     IUserQuotaRepository userQuotas,
+    IQuotaReservationRepository reservations,
     IStorageUnitOfWork unitOfWork,
     IStorageSettings settings,
     IAuditLog audit,
     IStorageEventPublisher events,
+    IIngestionReads reads,
     TimeProvider time) : IStorageIngestion
 {
     private readonly VersionWriter writer = new(nodes, spaces, versions, overrides, blobs, counters, userQuotas, unitOfWork, audit, events, time);
+
+    private readonly QuotaReservationUseCases reservationUseCases = new(spaces, counters, userQuotas, reservations, unitOfWork, time);
 
     private const int MaxLookups = 3;
     private const string InvalidHash = "invalid_hash";
@@ -97,6 +102,18 @@ public sealed class StorageIngestion(
         return (await versions.GetCurrentAsync(child.Id, ct))?.BlobHash.Value;
     }
 
+    // ---- quota reservations (0101) -------------------------------------------------------------------------------------------
+
+    public Task<QuotaReservationResult> ReserveQuotaAsync(QuotaReservationRequest request, CancellationToken ct) => reservationUseCases.ReserveAsync(request, ct);
+
+    public Task<QuotaReservationExtendResult> ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct) => reservationUseCases.ExtendAsync(reservationId, expiresAt, ct);
+
+    public Task<long> ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct) =>
+        reservationUseCases.ReleaseAsync(holderKind, holderId, reason, ct);
+
+    public IAsyncEnumerable<QuotaReservationInfo> ListActiveQuotaReservationsAsync(string holderKind, DateTimeOffset createdBefore, CancellationToken ct) =>
+        reservationUseCases.ListActiveAsync(holderKind, createdBefore, ct);
+
     // ---- versions ------------------------------------------------------------------------------------------------------------
 
     /// <summary>A non-<c>Created</c> outcome that must undo the whole transaction (the File that was about to be created included).</summary>
@@ -139,7 +156,7 @@ public sealed class StorageIngestion(
         Committed committed;
         try
         {
-            committed = await unitOfWork.ExecuteAsync(token => CommitCoreAsync(parentId, name, hash, request.Size, request.SourceMTime, by, device, token), ct);
+            committed = await unitOfWork.ExecuteAsync(token => CommitCoreAsync(parentId, name, hash, request.Size, request.SourceMTime, by, device, request.QuotaReservationId, request.ReservedShareBytes, token), ct);
         }
         catch (CommitAborted aborted)
         {
@@ -166,13 +183,13 @@ public sealed class StorageIngestion(
 
     /// <summary>Inside the transaction. The lookup of the File is repeated, at most <see cref="MaxLookups"/> times, from a savepoint taken before the locks.</summary>
     private async Task<Committed> CommitCoreAsync(NodeId parentId, NodeName name, BlobHash hash, long size, DateTimeOffset sourceMTime,
-        PrincipalRef by, DeviceId? device, CancellationToken ct)
+        PrincipalRef by, DeviceId? device, Guid? reservationId, long share, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return await unitOfWork.WithSavepointAsync(token => TryCommitAsync(parentId, name, hash, size, sourceMTime, by, device, token), ct);
+                return await unitOfWork.WithSavepointAsync(token => TryCommitAsync(parentId, name, hash, size, sourceMTime, by, device, reservationId, share, token), ct);
             }
             catch (LookupChanged) when (attempt < MaxLookups)
             {
@@ -186,7 +203,7 @@ public sealed class StorageIngestion(
     }
 
     private async Task<Committed> TryCommitAsync(NodeId parentId, NodeName name, BlobHash hash, long size, DateTimeOffset sourceMTime,
-        PrincipalRef by, DeviceId? device, CancellationToken ct)
+        PrincipalRef by, DeviceId? device, Guid? reservationId, long share, CancellationToken ct)
     {
         var now = time.GetUtcNow();
 
@@ -253,13 +270,40 @@ public sealed class StorageIngestion(
         WrittenVersion written;
         try
         {
-            written = await writer.WriteAsync(file, admission, ct);
+            var reservation = await LockReservationAsync(reservationId, share, file.SpaceId, admission, ct);
+            written = await writer.WriteAsync(file, admission, reservation is null ? null : new ReservationConsumption(reservation.Value.Reservation.UserId, reservation.Value.Bytes), ct);
+            if (reservation is { } held)
+            {
+                held.Reservation.TryConsume(held.Bytes, out _);
+                await reservations.UpdateAsync(held.Reservation, ct);
+            }
         }
         catch (QuotaRejectedException rejected)
         {
             throw new CommitAborted(new CommitVersionResult.QuotaExceeded(rejected.ScopeName), rejected.Rejection);
         }
         return new Committed(file, fileCreated, stored, admission.Replaced, written);
+    }
+
+    /// <summary>
+    /// The reservation a commit consumes (storage.md 6.5 step 6, Q80). It is read without a lock to know whom it belongs to; a missing one, one of another Space or user
+    /// or one not active is ignored (normal admission). Otherwise the counters go first and then the reservation (6.4: level 5, then 5 bis), and it is checked again.
+    /// </summary>
+    private async Task<(QuotaReservation Reservation, long Bytes)?> LockReservationAsync(Guid? reservationId, long share, SpaceId spaceId, VersionAdmission admission, CancellationToken ct)
+    {
+        if (reservationId is not { } id || share <= 0)
+            return null;
+        var stored = admission.Stored!;
+        bool Matches(QuotaReservation? r) => r is { IsActive: true } && r.SpaceId == spaceId && r.UserId == stored.UploadedByUserId;
+
+        if (!Matches(await reservations.GetAsync(new QuotaReservationId(id), ct)))
+            return null;
+        await writer.LockCountersAsync(spaceId, UsagePlan.ForAdmission(stored, admission.Replaced), stored.UploadedByUserId, ct);
+        var locked = await reservations.LockAsync(new QuotaReservationId(id), ct);
+        if (!Matches(locked))
+            return null;
+        var bytes = Math.Min(share, locked!.RemainingBytes);
+        return bytes > 0 ? (locked, bytes) : null;
     }
 
     private async Task PublishAsync(CurrentPrincipal principal, Committed committed, CancellationToken ct)
@@ -316,6 +360,89 @@ public sealed class StorageIngestion(
             return new TrashResult.RootNodeImmutable();
         }
     }
+
+    // ---- path lookup, linking and scoped trash (0103) -------------------------------------------------------------------------
+
+    /// <summary>Most paths one call resolves (issue 0103).</summary>
+    public const int MaxLookupPaths = 1000;
+
+    public async Task<IReadOnlyList<PathLookup>> GetCurrentFilesAsync(Guid baseNodeId, IReadOnlyList<string> relativePaths, CancellationToken ct)
+    {
+        if (relativePaths.Count > MaxLookupPaths)
+            throw new ArgumentOutOfRangeException(nameof(relativePaths), $"At most {MaxLookupPaths} paths per call.");
+        var result = new PathLookup[relativePaths.Count];
+        Array.Fill(result, new PathLookup.Missing());
+        var baseNode = await nodes.GetAsync(new NodeId(baseNodeId), ct);
+        if (baseNode is null || baseNode.State != NodeState.Active)
+            return result;
+
+        // A path that is empty or has a name that cannot exist is Missing without asking; the others go in one query, without locks.
+        var asked = new List<int>();
+        var normalized = new List<IReadOnlyList<string>>();
+        for (var i = 0; i < relativePaths.Count; i++)
+        {
+            var segments = new List<string>();
+            var valid = true;
+            foreach (var segment in (relativePaths[i] ?? string.Empty).Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!NodeName.TryCreate(segment, out var name))
+                {
+                    valid = false;
+                    break;
+                }
+                segments.Add(name.NormalizedName);
+            }
+            if (!valid || segments.Count == 0)
+                continue;
+            asked.Add(i);
+            normalized.Add(segments);
+        }
+        if (asked.Count == 0)
+            return result;
+
+        var matches = await reads.ResolveActivePathsAsync(baseNode.Id, normalized, ct);
+        for (var k = 0; k < asked.Count; k++)
+        {
+            if (matches[k] is not { } match)
+                continue;
+            result[asked[k]] = match is { Kind: NodeKind.File, Current: { } version }
+                ? new PathLookup.File(match.NodeId.Value, version.BlobHash.Value, version.Size, version.SourceMTime)
+                : new PathLookup.NotAFile(match.Kind.ToString());
+        }
+        return result;
+    }
+
+    /// <summary>Possession proof of a link: the Blob is <c>Present</c> and the user uploaded a Version with that hash (current, previous or in the trash).</summary>
+    public async Task<bool> IsBlobLinkableAsync(string sha256, Guid userId, CancellationToken ct)
+    {
+        if (!BlobHash.TryParse(sha256, out var hash))
+            return false;
+        var blob = await blobs.GetAsync(hash, ct);
+        return blob is { State: BlobState.Present } && await reads.HasVersionUploadedByAsync(hash, new UserId(userId), ct);
+    }
+
+    public async Task<TrashFileResult> TrashFileUnderAsync(CurrentPrincipal principal, Guid fileNodeId, Guid ancestorNodeId, CancellationToken ct)
+    {
+        try
+        {
+            return await trash.TrashFileUnderAsync(principal, fileNodeId, ancestorNodeId, ct);
+        }
+        catch (Exception e) when (e is StorageBusyException or AuthorizationBusyException)
+        {
+            return new TrashFileResult.Busy();
+        }
+        catch (NodeException e) when (e.Code == NodeErrorCodes.NodeNotFound)
+        {
+            return new TrashFileResult.NotFound();
+        }
+    }
+
+    public Task<long> CountActiveFilesUnderAsync(Guid nodeId, CancellationToken ct) => reads.CountActiveFilesUnderAsync(new NodeId(nodeId), ct);
+
+    public NameValidationResult ValidateName(string name) =>
+        NodeName.TryCreate(name ?? string.Empty, out var parsed)
+            ? new NameValidationResult.Ok(parsed.NormalizedName)
+            : new NameValidationResult.Invalid(StorageErrorCodes.InvalidName);
 
     // ---- folders -------------------------------------------------------------------------------------------------------------
 

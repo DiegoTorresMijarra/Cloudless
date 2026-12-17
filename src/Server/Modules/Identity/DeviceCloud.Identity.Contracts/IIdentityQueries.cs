@@ -13,7 +13,7 @@ public enum IdentityDevicePlatform { Android = 0, Windows = 1, Linux = 2 }
 public sealed record IdentityUserSummary(Guid Id, string UserName, string DisplayName, GlobalRole Role, IdentityUserStatus Status, Guid? CreatedByUserId);
 
 /// <summary>A Device as seen by other modules (identity.md 3.4).</summary>
-public sealed record IdentityDeviceSummary(Guid Id, Guid UserId, string Name, IdentityDevicePlatform Platform, IdentityDeviceStatus Status);
+public sealed record IdentityDeviceSummary(Guid Id, Guid UserId, string Name, IdentityDevicePlatform Platform, IdentityDeviceStatus Status, DateTimeOffset? RelinkedAt = null);
 
 /// <summary>Filters of <see cref="IIdentityQueries.ListUsersAsync"/>; they combine with AND. Results are ordered by user name; <c>Take</c> is capped at 500.</summary>
 public sealed record IdentityUserFilter(IdentityUserStatus? Status = null, GlobalRole? Role = null, Guid? CreatedByUserId = null, int Skip = 0, int Take = 100);

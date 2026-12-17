@@ -64,6 +64,10 @@ public class AuditAggregationTests
     [InlineData("identity.access.denied")]
     [InlineData("storage.access.denied")]
     [InlineData("authorization.access.denied")]
+    [InlineData("backup.access.denied")]
+    [InlineData("ingest.access.denied")]
+    [InlineData("ingest.upload.hash_mismatch")]
+    [InlineData("ingest.upload.metadata_mismatch")]
     [InlineData("storage.superadmin.access")]
     [InlineData("authorization.superadmin.access")]
     [InlineData("authorization.admin.access")]
@@ -83,6 +87,8 @@ public class AuditAggregationTests
     [InlineData("storage.node.created")]
     [InlineData("storage.version.created")]
     [InlineData("authorization.grant.created")]
+    [InlineData("ingest.upload.failed")]
+    [InlineData("backup.run.finished")]
     public void Actions_outside_the_closed_list_are_never_aggregated(string action) =>
         Assert.Null(AuditAggregation.TryCompute(Record(action), Settings));
 

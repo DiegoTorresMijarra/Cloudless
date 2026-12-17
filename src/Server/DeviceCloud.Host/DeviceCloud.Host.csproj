@@ -28,6 +28,9 @@
     <ProjectReference Include="../Modules/Backup/DeviceCloud.Backup.Application/DeviceCloud.Backup.Application.csproj" />
     <ProjectReference Include="../Modules/Backup/DeviceCloud.Backup.Contracts/DeviceCloud.Backup.Contracts.csproj" />
     <ProjectReference Include="../Modules/Backup/DeviceCloud.Backup.Infrastructure/DeviceCloud.Backup.Infrastructure.csproj" />
+    <ProjectReference Include="../Modules/Ingest/DeviceCloud.Ingest.Application/DeviceCloud.Ingest.Application.csproj" />
+    <ProjectReference Include="../Modules/Ingest/DeviceCloud.Ingest.Contracts/DeviceCloud.Ingest.Contracts.csproj" />
+    <ProjectReference Include="../Modules/Ingest/DeviceCloud.Ingest.Infrastructure/DeviceCloud.Ingest.Infrastructure.csproj" />
     <ProjectReference Include="../Modules/Replication/DeviceCloud.Replication.Application/DeviceCloud.Replication.Application.csproj" />
     <ProjectReference Include="../Modules/Replication/DeviceCloud.Replication.Contracts/DeviceCloud.Replication.Contracts.csproj" />
     <ProjectReference Include="../Modules/Replication/DeviceCloud.Replication.Infrastructure/DeviceCloud.Replication.Infrastructure.csproj" />

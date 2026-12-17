@@ -88,7 +88,7 @@ services:
       BlobStore__S3__Endpoint: http://blobstore:9000
       BlobStore__S3__AccessKey: ${BLOBSTORE_ACCESS_KEY:?set BLOBSTORE_ACCESS_KEY in deploy/.env}
       BlobStore__S3__SecretKey: ${BLOBSTORE_SECRET_KEY:?set BLOBSTORE_SECRET_KEY in deploy/.env}
-      Upload__StagingPath: ${UPLOAD_STAGING_PATH:-/var/lib/devicecloud/staging}
+      Ingest__Staging__RootPath: ${UPLOAD_STAGING_PATH:-/var/lib/devicecloud/staging}
       Storage__DataPath: /var/lib/devicecloud/data
       # Blob store (issue 0046): FileSystem inside the existing data volume (the container is read-only; the default /data/blobs is not writable).
       Storage__BlobStore__Provider: FileSystem

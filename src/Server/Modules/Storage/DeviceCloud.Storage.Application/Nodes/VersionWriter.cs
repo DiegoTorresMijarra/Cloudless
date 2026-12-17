@@ -20,6 +20,9 @@ internal sealed class QuotaRejectedException(QuotaRejection rejection) : Excepti
 }
 
 /// <summary>What <see cref="VersionWriter"/> leaves to publish after the commit.</summary>
+/// <summary>The reservation a commit consumes: the user it belongs to and the bytes that come off it (the Space is that of the commit).</summary>
+internal sealed record ReservationConsumption(UserId UserId, long Bytes);
+
 internal sealed record WrittenVersion(IReadOnlyList<Guid> AncestorIds, IReadOnlyList<QuotaThresholdReached> Warnings);
 
 /// <summary>
@@ -60,10 +63,10 @@ internal sealed class VersionWriter(
     /// Counters, then the Version (the old current one stops being current or goes before the new one is inserted: there is one current per File) and the
     /// references to the Blobs. Throws <see cref="QuotaRejectedException"/> when a counter does not fit.
     /// </summary>
-    public async Task<WrittenVersion> WriteAsync(Node file, VersionAdmission admission, CancellationToken ct)
+    public async Task<WrittenVersion> WriteAsync(Node file, VersionAdmission admission, ReservationConsumption? consumption, CancellationToken ct)
     {
         var stored = admission.Stored!;
-        var warnings = await ApplyUsageAsync(file.SpaceId, UsagePlan.ForAdmission(stored, admission.Replaced), stored.Size, ct);
+        var warnings = await ApplyUsageAsync(file.SpaceId, UsagePlan.ForAdmission(stored, admission.Replaced), stored.Size, consumption, ct);
 
         foreach (var demoted in admission.Demoted)
             await versions.UpdateAsync(demoted, ct);
@@ -87,25 +90,60 @@ internal sealed class VersionWriter(
     /// quota in one conditional UPDATE. The first counter that does not fit throws <see cref="QuotaRejectedException"/>. Returns the 80 % and 100 %
     /// warnings crossed, to publish after the commit. A negative plan releases bytes and never fails.
     /// </summary>
-    public async Task<IReadOnlyList<QuotaThresholdReached>> ApplyUsageAsync(SpaceId spaceId, UsagePlan plan, long size, CancellationToken ct)
+    public Task<IReadOnlyList<QuotaThresholdReached>> ApplyUsageAsync(SpaceId spaceId, UsagePlan plan, long size, CancellationToken ct) =>
+        ApplyUsageAsync(spaceId, plan, size, null, ct);
+
+    /// <summary>
+    /// As above, consuming a reservation (storage.md 6.5 step 6): in the Space counter and in the one of the reservation user, the consumed bytes come off
+    /// <c>ReservedBytes</c> and only the excess over them has to fit. The counters of the plan and the reservation user must be locked already.
+    /// </summary>
+    public async Task<IReadOnlyList<QuotaThresholdReached>> ApplyUsageAsync(SpaceId spaceId, UsagePlan plan, long size, ReservationConsumption? consumption, CancellationToken ct)
     {
         var warnings = new List<QuotaThresholdReached>();
+        var consumed = consumption?.Bytes ?? 0;
+        var spaceScope = UsageScope.ForSpace(spaceId);
         if (plan.SpaceDeltaBytes != 0)
         {
             var quota = (await spaces.GetAsync(spaceId, ct))?.QuotaBytes;
-            await ChargeAsync(UsageScope.ForSpace(spaceId), plan.SpaceDeltaBytes, quota, size, warnings, ct);
+            await ChargeAsync(spaceScope, plan.SpaceDeltaBytes, quota, size, consumed, warnings, ct);
         }
-        foreach (var delta in plan.UserDeltas.Where(u => u.DeltaBytes != 0).OrderBy(u => u.UserId.Value.ToString("D"), StringComparer.Ordinal))
+        else if (consumed > 0)
+            await counters.AdjustReservedAsync(spaceScope, -consumed, ct);
+
+        var userDeltas = plan.UserDeltas.Where(u => u.DeltaBytes != 0).ToDictionary(u => u.UserId);
+        var users = userDeltas.Keys.ToList();
+        if (consumption is not null && !userDeltas.ContainsKey(consumption.UserId))
+            users.Add(consumption.UserId);
+        foreach (var user in users.OrderBy(u => u.Value.ToString("D"), StringComparer.Ordinal))
         {
-            var quota = (await userQuotas.GetAsync(delta.UserId, ct))?.QuotaBytes;
-            await ChargeAsync(UsageScope.ForUser(delta.UserId), delta.DeltaBytes, quota, size, warnings, ct);
+            var userConsumed = consumption is not null && consumption.UserId == user ? consumed : 0;
+            if (!userDeltas.TryGetValue(user, out var delta))
+            {
+                if (userConsumed > 0)
+                    await counters.AdjustReservedAsync(UsageScope.ForUser(user), -userConsumed, ct);
+                continue;
+            }
+            var quota = (await userQuotas.GetAsync(user, ct))?.QuotaBytes;
+            await ChargeAsync(UsageScope.ForUser(user), delta.DeltaBytes, quota, size, userConsumed, warnings, ct);
         }
         return warnings;
     }
 
-    private async Task ChargeAsync(UsageScope scope, long delta, long? quota, long size, List<QuotaThresholdReached> warnings, CancellationToken ct)
+    /// <summary>
+    /// Locks the counters a commit will touch in the global order (Space, then users by Id) before the reservation row (storage.md 6.4, level 5 then 5 bis).
+    /// </summary>
+    public Task LockCountersAsync(SpaceId spaceId, UsagePlan plan, UserId reservationUser, CancellationToken ct)
     {
-        var change = await counters.TryAddAsync(scope, delta, quota, ct);
+        var users = plan.UserDeltas.Where(u => u.DeltaBytes != 0).Select(u => u.UserId).Append(reservationUser).Distinct()
+            .OrderBy(u => u.Value.ToString("D"), StringComparer.Ordinal);
+        var scopes = new List<UsageScope> { UsageScope.ForSpace(spaceId) };
+        scopes.AddRange(users.Select(UsageScope.ForUser));
+        return counters.LockAsync(scopes, true, ct);
+    }
+
+    private async Task ChargeAsync(UsageScope scope, long delta, long? quota, long size, long consumed, List<QuotaThresholdReached> warnings, CancellationToken ct)
+    {
+        var change = consumed > 0 ? await counters.TryAddAsync(scope, delta, quota, consumed, ct) : await counters.TryAddAsync(scope, delta, quota, ct);
         if (change.Exceeded)
             throw new QuotaRejectedException(new QuotaRejection(scope, change.BeforeBytes, quota ?? 0, size));
         if (quota is not { } limit)

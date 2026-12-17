@@ -225,6 +225,7 @@ public class CommitVersionTests
     private readonly FakeBlobStore _store = new();
     private readonly FakeUsageCounters _counters = new();
     private readonly FakeUserQuotas _userQuotas = new();
+    internal FakeQuotaReservations Reservations { get; } = new();
     private readonly FakeUnitOfWork _uow = new();
     private readonly FakeAuditLog _audit = new();
     private readonly CapturingStorageEvents _events = new();
@@ -276,7 +277,7 @@ public class CommitVersionTests
         var settings = new FixedStorageSettings();
         var useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, uow ?? _uow, settings, guard, _audit, _events, _time);
         var trash = new NodeTrash(_nodes, _spaces, uow ?? _uow, settings, guard, new DecidingAuthorization(_decide), _audit, _events, _time);
-        return new StorageIngestion(_nodes, useCases, trash, guard, _spaces, _versions, _versions, _blobs, _store, _counters, _userQuotas, uow ?? _uow, settings, _audit, _events, _time);
+        return new StorageIngestion(_nodes, useCases, trash, guard, _spaces, _versions, _versions, _blobs, _store, _counters, _userQuotas, Reservations, uow ?? _uow, settings, _audit, _events, new FakeIngestionReads(_nodes, _versions), _time);
     }
 
     private CurrentPrincipal Principal(Guid? user = null) =>

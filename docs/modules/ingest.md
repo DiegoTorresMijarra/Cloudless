@@ -142,10 +142,19 @@ public interface IIngestUploads
     // Idempotente por (CorrelationId, GrantKey): un reintento devuelve el mismo UploadId.
     Task<IReadOnlyList<RegisteredUpload>> RegisterAsync(IReadOnlyList<UploadGrant> grants, bool ready, CancellationToken ct);
     // Waiting -> Ready y fija la reserva de cuota en todas, en una transacción; idempotente (revisión del PR #9, B1).
-    Task<int> ActivateAsync(Guid correlationId, Guid quotaReservationId, CancellationToken ct);
+    // La reserva es opcional (decisión del PM, 0114): un plan solo con ficheros vacíos no reserva nada; sin reserva las subidas pasan a Ready sin reserva fijada.
+    Task<int> ActivateAsync(Guid correlationId, Guid? quotaReservationId, CancellationToken ct);
     Task<int> CancelAsync(Guid correlationId, string reason, CancellationToken ct);              // todas las no terminales
     Task<int> CancelUploadsAsync(IReadOnlyCollection<string> uploadIds, string reason, CancellationToken ct);
 }
+
+// Un UploadId por concesión, en el orden de la llamada.
+public sealed record RegisteredUpload(string GrantKey, string UploadId);
+
+// Estado de una subida para Backup. State es el nombre del estado de Ingest (Contracts no referencia Domain).
+public sealed record UploadStatus(
+    string UploadId, Guid CorrelationId, string GrantKey, string State, long Offset, long Size,
+    string? Result, Guid? VersionId, Guid? NodeId, string? FailureCode, string? CancelReason, bool CancelRequested);
 
 public sealed record UploadGrant(
     string GrantKey,                 // EntryId de Backup (+ intento, en un replan)
@@ -172,7 +181,13 @@ public interface IIngestEventHandler<in TEvent> where TEvent : IIngestEvent
 }
 ```
 
+Nota (0114): `RegisterAsync(..., ready: true)` ya no exige reserva en cada concesión; una subida de 0 bytes (sin reserva) se registra `Ready` sin `QuotaReservationId`, y su alta posterior (0116) no consume reserva. Regla: una subida `Ready` sin reserva solo es válida si `Size == 0`; registrar `ready` sin reserva con `Size > 0`, o activar sin reserva una subida de más de 0 bytes, es un error de programación (`ArgumentException`, no deja nada `Ready`). Con subidas que sí tienen tamaño, Backup pasa siempre la reserva de la Ejecución.
+
+Implementación (0107): cada llamada es una transacción corta del `IIngestUnitOfWork` (reintento en 40P01/40001; agotado, `IngestBusyException`, sin código público: la traducen los puntos de entrada). El registro inserta bajo un punto de guardado; si otra transacción registró antes la misma `(CorrelationId, GrantKey)`, gana la fila existente. `ActivateAsync` bloquea las filas de la correlación en orden de `UploadId` y no deja ninguna `Ready` si falla a mitad (B1). `CancelAsync`/`CancelUploadsAsync` bloquean en orden de `UploadId`, devuelven las canceladas más las marcadas `CancelRequested` (`Finalizing`) y borran el staging **después** de la transacción. Los `IngestConcurrencyException` (`RowVersion` = `xmin`) e `IngestUniqueViolationException` tampoco llevan código. El gancho `IIngestLockHook` (puntos `upload`, `insert`, `activate-row` y, desde 0115, `admission`) existe solo para forzar carreras en los tests.
+
 Más las constantes `IngestAuditActions` (§7.4) y los eventos de §7.3. `Ingest.Application` referencia solo `Identity.Contracts`, `Storage.Contracts` y `Audit.Contracts`; **nunca** `Backup.Contracts` (test de arquitectura en 0107).
+
+Implementación del endpoint tus (0115): `IUploadRepository.LockStagingAdmissionAsync` toma `pg_advisory_xact_lock(hashtextextended('ingest:staging-admission', 0))` (punto `admission`) y serializa la admisión global de §6.2. `DeviceCloud.Ingest.Application.Tus.ITusUploads` expone al adaptador `DeviceCloud.Upload` los casos `CreateResource`, `AppendChunk`, `GetResourceOffset` y `TerminateResource` más `RecordDeviceSessionDeniedAsync` (`ingest.access.denied` para quien no es una Sesión `Device`); devuelven `TusOutcome<T>` con un `TusFailure(Code?, Status, Field?, ResourceId?, RetryAfterSeconds?)` (`Code` nulo = el `409` simple de tus por un offset distinto). `IUploadConcurrencyGate` (en memoria, singleton) limita a `MaxConcurrentPatchesPerDevice` los PATCH simultáneos de un Device. `DeviceCloud.Upload` monta `tusdotnet` 2.13 (`UseTusUploads`, después del filtro de versión): un middleware previo autentica la Sesión `Device`, aplica el límite y la puerta de PATCH y escribe el Problem JSON (`code`, `field`) más la cabecera `Upload-Error`; `IngestBusyException` sale como `503 storage_busy` con `Retry-After`. El almacén solo implementa creación, terminación y expiración, de modo que tusdotnet no anuncia `concatenation` ni `checksum`; la caducidad por inactividad la barre 0124. Con `Retry-After: 30` en `staging_full`. Códigos añadidos: `403 device_session_required`, `404 upload_not_found`, `409 upload_finalizing`, `400 upload_metadata_missing`, `400 upload_metadata_mismatch` (con `field`), `400 upload_length_mismatch`, `503 storage_busy`. `UsePipelinesIfAvailable = false`: con tuberías tusdotnet 2.13 pierde los primeros 4 KiB del cuerpo en `creation-with-upload`. El hueco de finalización (0116) es `TusRequestContext.CompletedUploadId`, que el middleware puede leer tras `next()`.
 
 ### 3.3 Fachadas de otros módulos que usa Ingest
 
@@ -251,6 +266,8 @@ Decisión del usuario: el servidor recalcula el SHA-256; si no coincide, descart
 
 La finalización se ejecuta con un `CancellationToken` del servidor, no con el de la petición: si el agente se desconecta durante el hash o el `PUT`, el trabajo termina igual y el resultado queda consultable **(decisión local)**.
 
+**Notas de implementación (0116).** `UploadFinalizer` (Application) se invoca desde el *middleware* `Wrap` tras `next()` cuando el almacén tus marcó la subida como completa; el token es `ApplicationStopping` y se ejecuta en un ámbito de DI propio (así ve una revocación reciente del Dispositivo). La renovación del *lease* corre en un `PeriodicTimer` de `FinalizeLease/5` y prorroga la reserva con la regla única de backup.md §6.12 (`ahora + RunInactivityTimeout + ReservationExpiryMargin`, solo si queda menos de la mitad y una vez por `ReservationExtendInterval` y Ejecución; Ingest recuerda en memoria el vencimiento que fijó y una reserva aún no prorrogada cuenta como pendiente). El Host compone ese horizonte desde los ajustes de Backup; `Released`/`NotFound` al prorrogar se ignoran (el alta aplica entonces la regla normal de cuota). Los reintentos del Blob esperan `StoreRetryBaseDelay × 4^k` (1, 4, 16 s). `PendingRetry` responde `503` con `Retry-After: 30`. Si ya hay un *lease* vigente responde `202 upload_finalizing`; si la subida no está en un estado finalizable, `409 upload_not_received`. `size_mismatch` se expone como `400 upload_length_mismatch`; `quota_exceeded` 507; `name_conflict` y `node_in_trash` 409; `denied` 403 `node_action_denied`; cualquier otro código 422. `ingest.upload.failed` lleva `Details.failure` (la clave `code` la rechaza el saneador de Audit). `storage.access.denied` lo audita Storage, no Ingest.
+
 ### 6.5 Intercalados de concurrencia
 
 | # | Intercalado | Qué pasa |
@@ -274,6 +291,8 @@ La finalización se ejecuta con un `CancellationToken` del servidor, no con el d
 | `ExpireInactiveUploads` | cada 15 min | `Receiving` con `LastActivityAt` anterior a `UploadInactivityExpiry` (24 h, decisión del usuario) → `Ready`, staging borrado (el recurso tus responde `404` desde entonces); `Received` o `PendingRetry` sin actividad en 24 h → `Failed(finalize_timeout)` y `UploadFailed`; `Finalizing` con el *lease* vencido → `Received` (si el staging existe) o `Failed`; `Waiting` o `Ready` creadas hace más de `UploadGrantMaxAge` (7 días) → `Cancelled(grant_expired)` (N8) |
 | `CleanStaging` | cada 1 h | Ficheros de staging sin subida viva (`IsStagingKeyLiveAsync`) y con la última escritura anterior a `StagingOrphanAge` (1 h) → borrados. Cubre las caídas entre crear el fichero y registrar la fila |
 
+**Notas de implementación (0124).** `ExpireInactiveUploads` y `CleanStaging` (`DeviceCloud.Ingest.Application/Maintenance`) se ejecutan con `ExpireInactiveUploadsPass` y `CleanStagingPass` desde `ExpireInactiveUploadsJobService` y `CleanStagingJobService` (`DeviceCloud.Jobs`), con el intervalo de `Ingest:Maintenance` leído en cada ciclo. `IngestMaintenance` toma el `IIngestMaintenanceLock` del tipo (si está ocupado, `Skipped` sin registro), cierra los `Running` huérfanos con `maintenance_interrupted` y anota la pasada en `IngestMaintenanceRun` (`IIngestMaintenanceRuns`) con las estadísticas; un fallo se registra con `maintenance_failed`. Estadísticas de `ExpireInactiveUploads`: `returnedToReady`, `failed`, `leasesRecovered`, `grantsExpired`, `errors` (un fallo por subida cuenta como error y no detiene la pasada); de `CleanStaging`: `deleted`, `kept`. Cada subida se bloquea (`FOR UPDATE`) y se vuelve a comprobar antes de cambiarla (`Upload.ExpireInactivity` y `Upload.ExpireGrant`); el staging se borra y `UploadFailed(finalize_timeout)` se publica tras el commit. `IUploadRepository.ListUnstartedAsync` lista las `Waiting` o `Ready` anteriores al corte. El trabajo no audita (no hay Dispositivo que lo cause).
+
 ## 7. Contratos tus y REST
 
 ### 7.1 tus (`/uploads`)
@@ -287,6 +306,8 @@ La finalización se ejecuta con un `CancellationToken` del servidor, no con el d
 |---|---|---|
 | `GET /api/uploads/{uploadId}` | `200 {uploadId, state, offset, size, result?, versionId?, nodeId?, error?: {code, retryable}}` | `403 device_session_required`, `404 upload_not_found` |
 | `POST /api/uploads/{uploadId}/finalize` | `200 {result, versionId}` · `202 {state: "finalizing"}` | `404`, `409 upload_not_received`, `410 upload_gone`, `460 hash_mismatch`, `503 blob_unavailable` / `storage_busy` (`Retry-After`), `507 quota_exceeded`, `409 name_conflict`, `409 node_in_trash`, `403 node_action_denied` |
+
+**Notas de implementación (0117).** `GetUploadStatus` y `RetryFinalize` (`DeviceCloud.Ingest.Application/Status`) se montan en `DeviceCloud.Upload` (`UploadStatusEndpoints`), con la misma autenticación de Sesión de Dispositivo que tus. `state` es el nombre del estado en minúsculas y snake_case (`waiting`, `ready`, `receiving`, `received`, `finalizing`, `pending_retry`, `committed`, `hash_mismatch`, `failed`, `cancelled`). `offset` es el recibido hasta ahora en `receiving`, `size` desde `received` y `0` antes. `result`, `versionId` y `nodeId` solo aparecen en `committed`. `error` aparece en `pending_retry` (`retryable: true`, con el código del fallo), `failed` (código del fallo), `hash_mismatch` y `cancelled` (motivo de la cancelación), siempre con `retryable: false` salvo `pending_retry`. Un Dispositivo ajeno recibe `404 upload_not_found` y se audita `ingest.access.denied` (`reason=upload_not_owned`, `uploadId`). `finalize` delega en `UploadFinalizer` (mismas reglas y códigos que el último `PATCH`); su `upload_finalizing` se responde `202 {state: "finalizing"}` y se ejecuta en un ámbito propio con `ApplicationStopping`.
 
 ### 7.3 Eventos publicados (`DeviceCloud.Ingest.Contracts`)
 
@@ -306,7 +327,7 @@ Constantes en `Ingest.Contracts` (`IngestAuditActions`). Nunca contenido ni ruta
 |---|---|---|
 | `ingest.upload.hash_mismatch` | Hash recalculado distinto (agregado con E3 0089: ventana corta y contador) | Dispositivo |
 | `ingest.upload.metadata_mismatch` | Metadatos tus que no coinciden con la concesión (agregado) | Dispositivo |
-| `ingest.upload.failed` | Fallo no transitorio al confirmar (`Details.code`) | Dispositivo |
+| `ingest.upload.failed` | Fallo no transitorio al confirmar (`Details.failure`) | Dispositivo |
 | `ingest.access.denied` | `uploadId` o recurso tus de otro Dispositivo, o principal que no es una Sesión `Device` (agregado) | Cualquiera |
 
 La Versión creada se audita en Storage (`storage.version.created`, una por Versión, Q43).

@@ -32,6 +32,7 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     internal DbSet<NodeVersioningOverrideRow> VersioningOverrides => Set<NodeVersioningOverrideRow>();
     internal DbSet<UserQuotaRow> UserQuotas => Set<UserQuotaRow>();
     internal DbSet<UsageCounterRow> UsageCounters => Set<UsageCounterRow>();
+    internal DbSet<QuotaReservationRow> QuotaReservations => Set<QuotaReservationRow>();
     internal DbSet<MaintenanceRunRow> MaintenanceRuns => Set<MaintenanceRunRow>();
     internal DbSet<StrayObjectRow> StrayObjects => Set<StrayObjectRow>();
     internal DbSet<ThumbnailTaskRow> ThumbnailTasks => Set<ThumbnailTaskRow>();
@@ -120,6 +121,8 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             b.HasIndex(v => v.NodeId);
             b.HasIndex(v => v.BlobHash);
             b.HasIndex(v => v.UploadedByUserId);
+            // Possession proof of a link (issue 0103): "did this user upload a Version with this hash".
+            b.HasIndex(v => new { v.BlobHash, v.UploadedByUserId });
         });
 
         modelBuilder.Entity<NodeVersioningOverrideRow>(b =>
@@ -143,10 +146,30 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             b.ToTable("usage_counters", t =>
             {
                 t.HasCheckConstraint("ck_usage_counters_used", "\"UsedBytes\" >= 0");
+                t.HasCheckConstraint("ck_usage_counters_reserved", "\"ReservedBytes\" >= 0");
                 t.HasCheckConstraint("ck_usage_counters_warned", "\"WarnedThreshold\" IS NULL OR \"WarnedThreshold\" IN (80, 100)");
             });
             b.HasKey(c => new { c.ScopeType, c.ScopeId });
             b.Property(c => c.ScopeType).HasConversion<string>().HasMaxLength(16);
+            b.Property(c => c.ReservedBytes).HasDefaultValue(0L);
+        });
+
+        modelBuilder.Entity<QuotaReservationRow>(b =>
+        {
+            b.ToTable("quota_reservations", t =>
+            {
+                t.HasCheckConstraint("ck_quota_reservations_bytes", "\"RemainingBytes\" >= 0 AND \"RemainingBytes\" <= \"ReservedBytes\"");
+                t.HasCheckConstraint("ck_quota_reservations_reserved", "\"ReservedBytes\" > 0");
+            });
+            b.HasKey(r => r.Id);
+            b.Property(r => r.Id).ValueGeneratedNever();
+            b.Property(r => r.HolderKind).HasConversion<string>().HasMaxLength(32);
+            b.Property(r => r.State).HasConversion<string>().HasMaxLength(16);
+            b.Property(r => r.ReleaseReason).HasConversion<string>().HasMaxLength(16);
+            // One reservation per holder: a second reserve for the same backup run finds this one (R8).
+            b.HasIndex(r => new { r.HolderKind, r.HolderId }).IsUnique().HasDatabaseName("ux_quota_reservations_holder");
+            b.HasIndex(r => new { r.State, r.ExpiresAt });
+            b.HasIndex(r => r.SpaceId);
         });
 
         modelBuilder.Entity<StrayObjectRow>(b =>

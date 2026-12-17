@@ -15,6 +15,12 @@ public interface ISpaceRepository
     /// </summary>
     Task<Space?> GetForUpdateAsync(SpaceId id, CancellationToken ct);
 
+    /// <summary>
+    /// The state of the Space read with <c>FOR SHARE</c> (level 2 of storage.md 6.4): the transition to <c>Deleting</c> waits for whoever holds it. Null if the
+    /// Space does not exist. Needs an open transaction.
+    /// </summary>
+    Task<SpaceState?> LockStateSharedAsync(SpaceId id, CancellationToken ct);
+
     /// <summary>Whether a Space with this normalized name exists (<see cref="NodeName.NormalizedName"/>).</summary>
     Task<bool> NameExistsAsync(string normalizedName, CancellationToken ct);
 

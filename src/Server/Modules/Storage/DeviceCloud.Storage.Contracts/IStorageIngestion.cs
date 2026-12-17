@@ -39,7 +39,41 @@ public enum BlobStoreResult
 }
 
 /// <summary>A Version to commit under <see cref="ParentNodeId"/> with <see cref="Name"/>. The Blob must have been stored with <see cref="IStorageIngestion.StoreBlobAsync"/>.</summary>
-public sealed record CommitVersionRequest(Guid ParentNodeId, string Name, string Sha256, long Size, DateTimeOffset SourceMTime, Guid? DeviceId);
+public sealed record CommitVersionRequest(Guid ParentNodeId, string Name, string Sha256, long Size, DateTimeOffset SourceMTime, Guid? DeviceId,
+    Guid? QuotaReservationId = null, long ReservedShareBytes = 0);
+
+/// <summary>Reserves <see cref="Bytes"/> of the quota of a Space and of a user for a holder (storage.md 2.7). The holder is unique: asking twice returns the same reservation.</summary>
+public sealed record QuotaReservationRequest(string HolderKind, Guid HolderId, Guid SpaceId, Guid UserId, long Bytes, DateTimeOffset ExpiresAt);
+
+/// <summary>What one scope (<c>space</c> or <c>user</c>) lacks: <c>AvailableBytes = quota - used - reserved</c>, never negative.</summary>
+public sealed record QuotaShortfall(string Scope, long RequiredBytes, long AvailableBytes, long MissingBytes);
+
+/// <summary>Outcome of <see cref="IStorageIngestion.ReserveQuotaAsync"/>.</summary>
+/// <summary>Outcome of <c>ExtendQuotaReservationAsync</c>: <c>Extended</c> (the reservation is active; the expiry never moves back), <c>Released</c> (it is not active; nothing changes) or <c>NotFound</c>.</summary>
+public enum QuotaReservationExtendResult
+{
+    Extended,
+    Released,
+    NotFound,
+}
+
+public abstract record QuotaReservationResult
+{
+    public sealed record Reserved(Guid ReservationId) : QuotaReservationResult;
+
+    public sealed record Insufficient(IReadOnlyList<QuotaShortfall> Shortfalls) : QuotaReservationResult;
+
+    /// <summary>The holder already had a reservation and it was released: no other is created for it.</summary>
+    public sealed record Released : QuotaReservationResult;
+
+    public sealed record SpaceDeleting : QuotaReservationResult;
+
+    public sealed record Busy : QuotaReservationResult;
+}
+
+/// <summary>An active reservation, for the reconciliation of the holder (backup.md).</summary>
+public sealed record QuotaReservationInfo(Guid ReservationId, string HolderKind, Guid HolderId, Guid SpaceId, Guid UserId, long RemainingBytes,
+    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
 
 /// <summary>Outcome of <see cref="IStorageIngestion.CommitVersionAsync"/> (storage.md 6.5).
 /// <c>QuotaExceeded</c> (0056) means the whole commit was undone.</summary>
@@ -90,6 +124,41 @@ public abstract record TrashResult
     public sealed record Busy : TrashResult;
 }
 
+/// <summary>Outcome of one path of <see cref="IStorageIngestion.GetCurrentFilesAsync"/> (storage.md 3.3, 0103).</summary>
+public abstract record PathLookup
+{
+    /// <summary>No active Node has that path (also: an empty or invalid path, or a base that does not exist or is in the trash).</summary>
+    public sealed record Missing : PathLookup;
+
+    /// <summary>An active File: its Node and the current Version.</summary>
+    public sealed record File(Guid NodeId, string Sha256, long Size, DateTimeOffset SourceMTime) : PathLookup;
+
+    /// <summary>An active Node that is not a File; <see cref="Kind"/> is its kind (<c>Folder</c>, <c>DeviceRoot</c>).</summary>
+    public sealed record NotAFile(string Kind) : PathLookup;
+}
+
+/// <summary>Outcome of <see cref="IStorageIngestion.TrashFileUnderAsync"/> (storage.md 6.7, 0103). The ancestor is checked under the locks.</summary>
+public abstract record TrashFileResult
+{
+    public sealed record Trashed(Guid TrashRootId, int NodeCount) : TrashFileResult;
+    public sealed record NotFound : TrashFileResult;
+    public sealed record NotAFile : TrashFileResult;
+
+    /// <summary>The File is not (any more) strictly below the ancestor, for instance because it was moved while the call waited for the locks.</summary>
+    public sealed record OutsideAncestor : TrashFileResult;
+
+    public sealed record AlreadyInTrash : TrashFileResult;
+    public sealed record Denied : TrashFileResult;
+    public sealed record Busy : TrashFileResult;
+}
+
+/// <summary>Outcome of <see cref="IStorageIngestion.ValidateName"/> (storage.md 2.3). <see cref="Invalid.Reason"/> is a stable error code.</summary>
+public abstract record NameValidationResult
+{
+    public sealed record Ok(string NormalizedName) : NameValidationResult;
+    public sealed record Invalid(string Reason) : NameValidationResult;
+}
+
 /// <summary>Facade of Storage for Ingest and Backup (storage.md 3.3). Each issue adds its members.</summary>
 public interface IStorageIngestion
 {
@@ -124,4 +193,41 @@ public interface IStorageIngestion
     /// fails with <c>NodeInTrash</c>.
     /// </summary>
     Task<TrashResult> TrashAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct);
+
+    // ---- Quota reservations (0101, storage.md 2.7 and 3.3) ----
+
+    /// <summary>Reserves quota in the Space and the user in one transaction. Idempotent by holder.</summary>
+    Task<QuotaReservationResult> ReserveQuotaAsync(QuotaReservationRequest request, CancellationToken ct);
+
+    /// <summary>Moves the expiry forward (never back). A reservation that is not active is left as it is and the result is <c>Released</c>; an unknown id is <c>NotFound</c>.</summary>
+    Task<QuotaReservationExtendResult> ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct);
+
+    /// <summary>Releases the reservation of the holder; returns the bytes released (0 if it was not active). Idempotent.</summary>
+    Task<long> ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct);
+
+    /// <summary>The active reservations of a kind of holder created before an instant.</summary>
+    IAsyncEnumerable<QuotaReservationInfo> ListActiveQuotaReservationsAsync(string holderKind, DateTimeOffset createdBefore, CancellationToken ct);
+
+    // ---- Path lookup, linking and scoped trash (0103, storage.md 3.3) ----
+
+    /// <summary>
+    /// The current Version of the active Files at paths relative to a base Node, in the order of <paramref name="relativePaths"/> (at most 1000, else
+    /// <see cref="ArgumentOutOfRangeException"/>). Names are compared normalized (storage.md 2.3). One query, no locks.
+    /// </summary>
+    Task<IReadOnlyList<PathLookup>> GetCurrentFilesAsync(Guid baseNodeId, IReadOnlyList<string> relativePaths, CancellationToken ct);
+
+    /// <summary>Whether a <c>link</c> may use the Blob: it is <c>Present</c> and the user uploaded a Version with that hash (current, previous or in the trash).</summary>
+    Task<bool> IsBlobLinkableAsync(string sha256, Guid userId, CancellationToken ct);
+
+    /// <summary>
+    /// Sends one File to the trash only if it is strictly below the ancestor, checked under the locks of storage.md 6.4 (a File moved out meanwhile is
+    /// <see cref="TrashFileResult.OutsideAncestor"/>). Needs <c>delete</c> on the File.
+    /// </summary>
+    Task<TrashFileResult> TrashFileUnderAsync(CurrentPrincipal principal, Guid fileNodeId, Guid ancestorNodeId, CancellationToken ct);
+
+    /// <summary>The active Files below a Node (any depth), read without locks; 0 if the Node does not exist.</summary>
+    Task<long> CountActiveFilesUnderAsync(Guid nodeId, CancellationToken ct);
+
+    /// <summary>Validates a name with the rules of storage.md 2.3 and gives its normalized form.</summary>
+    NameValidationResult ValidateName(string name);
 }

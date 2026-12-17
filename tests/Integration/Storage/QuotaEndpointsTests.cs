@@ -21,6 +21,21 @@ namespace DeviceCloud.Integration.Tests.Storage;
 /// <summary>Issue 0056: the user usage and quota endpoints with the real Host, PostgreSQL and the principals of E1 (ADR-0017, integration layer).</summary>
 public sealed class QuotaEndpointsTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
+    private string _connectionString = "";
+
+    private async Task ReserveAsync(string scopeType, Guid scopeId, long bytes)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new Npgsql.NpgsqlCommand(
+            "INSERT INTO storage.usage_counters (\"ScopeType\", \"ScopeId\", \"UsedBytes\", \"ReservedBytes\") VALUES (@t, @i, 0, @b) " +
+            "ON CONFLICT (\"ScopeType\", \"ScopeId\") DO UPDATE SET \"ReservedBytes\" = @b", connection);
+        command.Parameters.AddWithValue("t", scopeType);
+        command.Parameters.AddWithValue("i", scopeId);
+        command.Parameters.AddWithValue("b", bytes);
+        await command.ExecuteNonQueryAsync();
+    }
+
     private async Task<OidcTestHost> StartAsync()
     {
         var database = $"quotas_{Guid.NewGuid():N}";
@@ -30,7 +45,8 @@ public sealed class QuotaEndpointsTests(IdentityDatabaseFixture fixture) : IClas
             await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {database}", admin);
             await create.ExecuteNonQueryAsync();
         }
-        return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
+        _connectionString = fixture.ConnectionStringFor(database);
+        return await OidcTestHost.StartAsync(_connectionString, harness: true,
             settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" }, configureServices: null);
     }
 
@@ -221,6 +237,41 @@ public sealed class QuotaEndpointsTests(IdentityDatabaseFixture fixture) : IClas
         var admin = await JsonAsync(asAdmin);
         Assert.Equal(800L, admin.GetProperty("usedBytes").GetInt64());
         Assert.Equal(lucia.Value, admin.GetProperty("userId").GetGuid());
+    }
+
+    // Escenario (0100): lo reservado se ve en mi almacenamiento, en el Espacio y en la vista del administrador
+    [Fact]
+    public async Task Reserved_bytes_are_reported_in_my_storage_the_Space_and_the_admin_view()
+    {
+        await using var host = await StartAsync();
+        var familia = await FamiliaAsync(host);
+        Assert.IsType<CommitVersionResult.Created>(await CommitAsync(host, familia, "a.bin", 40, 'a'));
+        await ReserveAsync("User", familia.Lucia, 10);
+        await ReserveAsync("Space", familia.Space, 7);
+
+        var mine = await JsonAsync(await SendAsync(host, HttpMethod.Get, "/api/me/storage", null, await LoginAsync(host, "lucia")));
+        var space = await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/spaces/{familia.Space}", null, await LoginAsync(host, "lucia")));
+        var admin = await JsonAsync(await SendAsync(host, HttpMethod.Get, $"/api/admin/users/{familia.Lucia}/storage", null, await LoginAsync(host, "root")));
+
+        Assert.Equal((40L, 10L), (mine.GetProperty("usedBytes").GetInt64(), mine.GetProperty("reservedBytes").GetInt64()));
+        Assert.Equal(7L, mine.GetProperty("spaces").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == familia.Space).GetProperty("reservedBytes").GetInt64());
+        Assert.Equal((40L, 7L), (space.GetProperty("usedBytes").GetInt64(), space.GetProperty("reservedBytes").GetInt64()));
+        Assert.Equal((40L, 10L), (admin.GetProperty("usedBytes").GetInt64(), admin.GetProperty("reservedBytes").GetInt64()));
+    }
+
+    // Escenario (0100): un administrador no ve lo reservado de otro administrador
+    [Fact]
+    public async Task An_admin_does_not_see_the_reservations_of_another_admin()
+    {
+        await using var host = await StartAsync();
+        await SeedUserAsync(host, "ana", IdentityRole.Admin);
+        var otto = await SeedUserAsync(host, "otto", IdentityRole.Admin);
+        await ReserveAsync("User", otto.Value, 10);
+
+        var get = await SendAsync(host, HttpMethod.Get, $"/api/admin/users/{otto.Value}/storage", null, await LoginAsync(host, "ana"));
+
+        Assert.Equal((HttpStatusCode.Forbidden, "user_not_manageable"), (get.StatusCode, await CodeAsync(get)));
+        Assert.Contains(await AuditAsync(host), r => r.Action == "storage.access.denied" && r.Outcome == "Denied");
     }
 
     [Fact]

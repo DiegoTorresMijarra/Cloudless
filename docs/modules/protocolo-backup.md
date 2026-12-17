@@ -108,7 +108,7 @@ Respuesta `200` (en el mismo orden):
 - Idempotente: repetirla después de `200` devuelve `200` con los mismos datos.
 
 ### 4.7 `GET /api/backup/runs/{id}/uploads`
-`?cursor=&limit=` (máximo 1000). Entradas `upload` pendientes: `[{entryId, source, path, size, sha256, uploadId}]`. Útil tras `convertedToUpload > 0` o al reanudar.
+`?cursor=&limit=` (máximo 1000). Entradas `upload` pendientes: `{ "items": [{entryId, source, path, size, sha256, uploadId}], "nextCursor": "…" | null }`; cursor inválido: `400 invalid_cursor`. Útil tras `convertedToUpload > 0` o al reanudar.
 
 ### 4.8 Subida con tus (`/uploads`)
 Detalle en [ingest.md §7.1](ingest.md#71-tus-uploads).
@@ -142,6 +142,7 @@ Tras un `460`, el agente vuelve a calcular el hash del fichero y envía `{ "entr
 | `job_disabled` · `job_target_unavailable` | 409 | No ejecutar el Job; reintentar en la siguiente consulta |
 | `job_not_authorized` | 403 | No ejecutar el Job (el usuario perdió `backup.manage` sobre el destino) |
 | `run_not_active` · `plan_closed` · `plan_not_finished` · `plan_incomplete` | 409 | Releer la Ejecución (`GET`) y continuar por su fase; con `plan_incomplete`, reenviar los lotes que falten |
+| `entry_not_replannable` | 409 | Error del agente: la entrada no está en `hash_mismatch` (§4.10); releer la Ejecución (`GET`) |
 | `batch_id_reused` | 409 | Error del agente (mismo `batchId` con otro contenido): generar otro `batchId` |
 | `batch_too_large` · `plan_too_large` | 413 | Partir los lotes; con `plan_too_large`, dividir el Job o el origen |
 | `quota_exceeded` | 507 | Cerrar la Ejecución (ya está `failed`) y avisar al usuario con `missingBytes` |

@@ -81,7 +81,9 @@ internal sealed class FakeNodeRepository : INodeRepository
         return parent is { State: NodeState.Trashed } ? throw new StorageDomainException(StorageErrorCodes.NodeInTrash) : parent;
     }
 
-    public Task<bool> IsInSubtreeAsync(NodeId node, IReadOnlyCollection<NodeId> roots, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Like the closure: the Node counts as being in its own subtree.</summary>
+    public Task<bool> IsInSubtreeAsync(NodeId node, IReadOnlyCollection<NodeId> roots, CancellationToken ct) =>
+        Task.FromResult(GetAncestorsAsync(node, ct).Result.Any(a => roots.Contains(a.Node.Id)));
 
     public Task<SubtreeStats> GetSubtreeStatsAsync(NodeId root, CancellationToken ct)
     {

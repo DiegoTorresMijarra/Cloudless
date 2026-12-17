@@ -11,6 +11,7 @@
     <PackageReference Include="Testcontainers" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="tusdotnet" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
@@ -20,5 +21,9 @@
     <ProjectReference Include="../../src/Server/Modules/Storage/DeviceCloud.Storage.Application/DeviceCloud.Storage.Application.csproj" />
     <ProjectReference Include="../../src/Server/Adapters/DeviceCloud.Adapters.BlobStore.FileSystem/DeviceCloud.Adapters.BlobStore.FileSystem.csproj" />
     <ProjectReference Include="../../src/Server/Adapters/DeviceCloud.Adapters.BlobStore.S3/DeviceCloud.Adapters.BlobStore.S3.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Domain/DeviceCloud.Ingest.Domain.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Application/DeviceCloud.Ingest.Application.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Contracts/DeviceCloud.Ingest.Contracts.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Infrastructure/DeviceCloud.Ingest.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

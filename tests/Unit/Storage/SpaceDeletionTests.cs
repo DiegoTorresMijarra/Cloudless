@@ -2,6 +2,7 @@ using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Application.Quota;
 using DeviceCloud.Storage.Application.Spaces;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
@@ -21,6 +22,7 @@ public class SpaceDeletionTests
     private readonly FakeVersions _versions = new();
     private readonly FakeBlobIndex _blobs = new();
     private readonly FakeUsageCounters _counters = new();
+    private readonly FakeQuotaReservations _reservations = new();
     private readonly FakeUserQuotas _userQuotas = new();
     private readonly FakeIdentityQueries _identity = new();
     private readonly FakeAuditLog _audit = new();
@@ -68,7 +70,7 @@ public class SpaceDeletionTests
     }
 
     private SpaceDeletion Sut(int batchSize = 500) =>
-        new(_spaces, _nodes, _purger, _versions, _versions, _blobs, _counters, _userQuotas, new FakeUnitOfWork(), _identity, new StorageAdministrationGate(new FakeAdministrationScope()), _audit, _events, _time) { BatchSize = batchSize };
+        new(_spaces, _nodes, _purger, _versions, _versions, _blobs, _counters, _userQuotas, new FakeUnitOfWork(), _identity, new StorageAdministrationGate(new FakeAdministrationScope()), _audit, _events, _reservations, new QuotaReservationReleaser(_counters, _reservations, new FakeUnitOfWork(), _time), _time) { BatchSize = batchSize };
 
     private static CurrentPrincipal Principal(IdentityUserSummary user, SessionKind kind = SessionKind.Pwa) =>
         new(PrincipalType.User, user.Id, user.Id, user.Role, null, Guid.NewGuid(), kind);
@@ -378,5 +380,23 @@ public class SpaceDeletionTests
         Assert.Equal(0, result.SpacesCompleted);
         Assert.Equal(SpaceState.Deleting, _spaces.Spaces[_space.Id].State);
         Assert.Equal(_versions.All.Sum(v => v.Size), SpaceUsed);
+    }
+
+    [Fact]
+    public async Task The_pass_releases_the_reservations_of_the_Space_with_reason_SpaceDeleted_and_discounts_the_user()
+    {
+        Viajes();
+        var userScope = UsageScope.ForUser(new UserId(_lucia.Id));
+        var reservation = QuotaReservation.Create(new ReservationHolder(ReservationHolderKind.BackupRun, Guid.NewGuid()), _space.Id, new UserId(_lucia.Id), 40, Now, Now.AddHours(6));
+        _reservations.Items[reservation.Id] = reservation;
+        _counters.Reserved[UsageScope.ForSpace(_space.Id)] = 40;
+        _counters.Reserved[userScope] = 90; // 50 belong to another Space of the user
+        await Sut().DeleteAsync(Principal(_root), _space.Id.Value, "Viajes", null, default);
+
+        await Sut(batchSize: 2).ProcessAsync(default);
+
+        Assert.False(reservation.IsActive);
+        Assert.Equal(ReservationReleaseReason.SpaceDeleted, reservation.ReleaseReason);
+        Assert.Equal(50, _counters.Reserved[userScope]);
     }
 }

@@ -56,7 +56,7 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     ASPNETCORE_ENVIRONMENT=Production \
     DOTNET_gcServer=0 \
     DOTNET_EnableDiagnostics=0 \
-    Upload__StagingPath=/var/lib/devicecloud/staging \
+    Ingest__Staging__RootPath=/var/lib/devicecloud/staging \
     Storage__DataPath=/var/lib/devicecloud/data \
     Pwa__RootPath=/app/pwa
 # Writable locations (named volumes in compose): staging for tus uploads and data. They inherit this ownership.

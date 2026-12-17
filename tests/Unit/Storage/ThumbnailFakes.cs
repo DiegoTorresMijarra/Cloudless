@@ -91,6 +91,15 @@ internal sealed class FakeIngestion(GcFakeBlobIndex index, GcFakeBlobStore store
     public Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct) => throw new NotSupportedException();
     public Task<string?> GetCurrentHashAsync(Guid parentNodeId, string name, CancellationToken ct) => throw new NotSupportedException();
     public Task<TrashResult> TrashAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<PathLookup>> GetCurrentFilesAsync(Guid baseNodeId, IReadOnlyList<string> relativePaths, CancellationToken ct) => throw new NotSupportedException();
+    public Task<bool> IsBlobLinkableAsync(string sha256, Guid userId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<TrashFileResult> TrashFileUnderAsync(CurrentPrincipal principal, Guid fileNodeId, Guid ancestorNodeId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<long> CountActiveFilesUnderAsync(Guid nodeId, CancellationToken ct) => throw new NotSupportedException();
+    public NameValidationResult ValidateName(string name) => throw new NotSupportedException();
+    public Task<QuotaReservationResult> ReserveQuotaAsync(QuotaReservationRequest request, CancellationToken ct) => throw new NotSupportedException();
+    public Task<QuotaReservationExtendResult> ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct) => throw new NotSupportedException();
+    public Task<long> ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct) => throw new NotSupportedException();
+    public IAsyncEnumerable<QuotaReservationInfo> ListActiveQuotaReservationsAsync(string holderKind, DateTimeOffset createdBefore, CancellationToken ct) => throw new NotSupportedException();
 }
 
 /// <summary>A generator that answers whatever the test says and gives every call two WebPs of its own.</summary>

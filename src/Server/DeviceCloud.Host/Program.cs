@@ -1,3 +1,4 @@
+using DeviceCloud.Api.Backup;
 using DeviceCloud.Adapters.BlobStore.FileSystem;
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Host.Audit;
@@ -6,7 +7,10 @@ using DeviceCloud.Host.Identity;
 using DeviceCloud.Host.Network;
 using DeviceCloud.Host.Observability;
 using DeviceCloud.Host.Pwa;
+using DeviceCloud.Host.Backup;
+using DeviceCloud.Host.Ingest;
 using DeviceCloud.Host.Storage;
+using DeviceCloud.Upload;
 
 // Command-line mode (issue 0040): `dotnet DeviceCloud.Host.dll identity recover --user <nombre>` runs one command and exits;
 // the server below never starts.
@@ -29,6 +33,8 @@ catch (DataProtectionCertificateException e)
 
 builder.AddAuditModule();
 builder.AddStorageModule();
+builder.AddBackupModule();
+builder.AddIngestModule();
 builder.AddBlobStore();
 builder.AddAuthorizationModule();
 
@@ -40,7 +46,12 @@ app.UseStorageBusyMapping();
 // After routing (a matched endpoint never falls back to the SPA) and before authentication (the PWA files are public).
 app.UseDeviceCloudPwa();
 app.MapIdentityApi();
+app.UseBackupProtocolVersion(); // after authentication (installed by MapIdentityApi): it looks at the Session kind
+app.UseBackupRequestLimits(); // after the version filter (a 426 consumes no quota) and before tus
+app.UseTusUploads(); // after the version filter: the Device Session is checked and /uploads is served by tusdotnet
 app.MapStorageApi();
+app.MapBackupApi();
+app.MapUploadsApi();
 app.MapAuthorizationApi();
 
 try

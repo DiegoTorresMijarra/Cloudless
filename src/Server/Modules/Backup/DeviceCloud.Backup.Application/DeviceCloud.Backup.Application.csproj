@@ -6,5 +6,10 @@
   <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Backup.Domain/DeviceCloud.Backup.Domain.csproj" />
     <ProjectReference Include="../DeviceCloud.Backup.Contracts/DeviceCloud.Backup.Contracts.csproj" />
+    <ProjectReference Include="../../Audit/DeviceCloud.Audit.Contracts/DeviceCloud.Audit.Contracts.csproj" />
+    <ProjectReference Include="../../Identity/DeviceCloud.Identity.Contracts/DeviceCloud.Identity.Contracts.csproj" />
+    <ProjectReference Include="../../Authorization/DeviceCloud.Authorization.Contracts/DeviceCloud.Authorization.Contracts.csproj" />
+    <ProjectReference Include="../../Storage/DeviceCloud.Storage.Contracts/DeviceCloud.Storage.Contracts.csproj" />
+    <ProjectReference Include="../../Ingest/DeviceCloud.Ingest.Contracts/DeviceCloud.Ingest.Contracts.csproj" />
   </ItemGroup>
 </Project>

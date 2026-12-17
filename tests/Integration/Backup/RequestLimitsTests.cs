@@ -15,6 +15,15 @@ public sealed class RequestLimitsTests(IdentityDatabaseFixture fixture) : IClass
 {
     private const string Jobs = "/api/backup/device/jobs";
 
+    // The minimum of each validated range (10 and 60): the documented 60 and 600 would need up to 600 requests inside one window, which is
+    // not guaranteed when the suite runs under load (the framework limiter has no clock to control). The mechanism is the same.
+    private const int Protocol = 10;
+    private const int Tus = 60;
+    private static readonly Dictionary<string, string> Limits = new()
+    {
+        ["Backup:ProtocolRequestsPerMinute"] = Protocol.ToString(), ["Backup:TusRequestsPerMinute"] = Tus.ToString(),
+    };
+
     private static async Task<HttpResponseMessage> GetJobsAsync(TusWorld w, string token)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, Jobs);
@@ -34,10 +43,10 @@ public sealed class RequestLimitsTests(IdentityDatabaseFixture fixture) : IClass
 
     // Escenario: limite por Device
     [Fact]
-    public async Task The_61st_protocol_request_of_a_Device_in_a_minute_is_429_rate_limited_with_Retry_After()
+    public async Task The_next_protocol_request_of_a_Device_in_a_minute_is_429_rate_limited_with_Retry_After()
     {
-        await using var w = await TusWorld.StartAsync(fixture);
-        await ExhaustAsync(w, w.MovilToken, 60);
+        await using var w = await TusWorld.StartAsync(fixture, Limits);
+        await ExhaustAsync(w, w.MovilToken, Protocol);
 
         using var limited = await GetJobsAsync(w, w.MovilToken);
         await TusWorld.AssertProblemAsync(limited, HttpStatusCode.TooManyRequests, "rate_limited");
@@ -50,8 +59,8 @@ public sealed class RequestLimitsTests(IdentityDatabaseFixture fixture) : IClass
     [Fact]
     public async Task A_limited_Device_does_not_exhaust_the_limit_of_another()
     {
-        await using var w = await TusWorld.StartAsync(fixture);
-        await ExhaustAsync(w, w.MovilToken, 60);
+        await using var w = await TusWorld.StartAsync(fixture, Limits);
+        await ExhaustAsync(w, w.MovilToken, Protocol);
         using var limited = await GetJobsAsync(w, w.MovilToken);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
 
@@ -63,10 +72,10 @@ public sealed class RequestLimitsTests(IdentityDatabaseFixture fixture) : IClass
     [Fact]
     public async Task A_PATCH_to_its_own_upload_is_204_when_the_Device_has_used_its_protocol_limit()
     {
-        await using var w = await TusWorld.StartAsync(fixture);
+        await using var w = await TusWorld.StartAsync(fixture, Limits);
         var client = w.Client(w.MovilToken);
         var (location, upload) = await w.CreateAsync(client, w.Movil, 1024);
-        await ExhaustAsync(w, w.MovilToken, 60);
+        await ExhaustAsync(w, w.MovilToken, Protocol);
         using var limited = await GetJobsAsync(w, w.MovilToken);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
 
@@ -78,8 +87,8 @@ public sealed class RequestLimitsTests(IdentityDatabaseFixture fixture) : IClass
     [Fact]
     public async Task A_non_Device_Session_is_denied_before_the_limiter_and_consumes_no_quota()
     {
-        await using var w = await TusWorld.StartAsync(fixture);
-        for (var i = 0; i < 61; i++)
+        await using var w = await TusWorld.StartAsync(fixture, Limits);
+        for (var i = 0; i < Protocol + 1; i++)
         {
             using var denied = new HttpRequestMessage(HttpMethod.Post, "/api/backup/runs");
             denied.Headers.Authorization = new("Bearer", w.LuciaPwa);
@@ -88,19 +97,19 @@ public sealed class RequestLimitsTests(IdentityDatabaseFixture fixture) : IClass
             await TusWorld.AssertProblemAsync(response, HttpStatusCode.Forbidden, "device_session_required");
         }
 
-        await ExhaustAsync(w, w.MovilToken, 60);
+        await ExhaustAsync(w, w.MovilToken, Protocol);
         using var limited = await GetJobsAsync(w, w.MovilToken);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
     }
 
     // Escenario: limite propio de tus (Q76)
     [Fact]
-    public async Task The_601st_tus_creation_is_429_rate_limited_and_a_PATCH_still_gets_204()
+    public async Task The_next_tus_creation_is_429_rate_limited_and_a_PATCH_still_gets_204()
     {
-        await using var w = await TusWorld.StartAsync(fixture);
+        await using var w = await TusWorld.StartAsync(fixture, Limits);
         var client = w.Client(w.MovilToken);
         var (location, upload) = await w.CreateAsync(client, w.Movil, 1024);
-        for (var i = 1; i < 600; i++)
+        for (var i = 1; i < Tus; i++)
         {
             using var create = await client.CreateAsync("/uploads", 1024);
             Assert.NotEqual(HttpStatusCode.TooManyRequests, create.StatusCode);

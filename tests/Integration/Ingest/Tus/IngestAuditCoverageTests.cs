@@ -113,8 +113,11 @@ public sealed class IngestAuditCoverageTests(IdentityDatabaseFixture fixture) : 
     public async Task Upload_expiry_is_not_audited_by_the_maintenance_jobs()
     {
         await using var w = await TusWorld.StartAsync(fixture);
-        await w.RegisterAsync(w.Movil, 1000);
-        await w.ScalarAsync("SELECT 1");
+        var upload = await w.RegisterAsync(w.Movil, 1000);
+        await w.ScalarAsync($"UPDATE ingest.uploads SET \"State\" = 'Received', \"LastActivityAt\" = now() - interval '30 days' WHERE \"Id\" = '{upload.UploadId}'");
+        await using (var scope = w.Host.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<DeviceCloud.Ingest.Application.Maintenance.ExpireInactiveUploadsPass>().RunAsync(default);
+        Assert.Equal("Failed", Convert.ToString(await w.ScalarAsync($"SELECT \"State\" FROM ingest.uploads WHERE \"Id\" = '{upload.UploadId}'")));
         Assert.DoesNotContain(await w.AuditAsync(), a => a.Action.StartsWith("ingest.", StringComparison.Ordinal));
     }
 

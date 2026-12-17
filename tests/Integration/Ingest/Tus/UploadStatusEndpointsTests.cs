@@ -265,7 +265,8 @@ public sealed class UploadStatusEndpointsTests(IdentityDatabaseFixture fixture) 
         await TusWorld.AssertProblemAsync(status, HttpStatusCode.NotFound, "upload_not_found");
         await TusWorld.AssertProblemAsync(retry, HttpStatusCode.NotFound, "upload_not_found");
         var denied = await DeniedAsync(w);
-        Assert.Equal(2, denied.Count);
+        // Both denials share the aggregation key (same device, upload and reason): one entry (RepeatCount 2, covered by IngestAuditCoverageTests).
+        Assert.Single(denied);
         Assert.All(denied, d =>
         {
             Assert.Contains("upload_not_owned", d.Details);

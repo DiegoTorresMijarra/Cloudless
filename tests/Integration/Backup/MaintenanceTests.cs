@@ -58,6 +58,7 @@ public sealed class MaintenanceTests(IdentityDatabaseFixture fixture) : IClassFi
         public async ValueTask DisposeAsync()
         {
             await Host.DisposeAsync();
+            await Host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
         }
     }

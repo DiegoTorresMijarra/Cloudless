@@ -31,6 +31,7 @@ public sealed class DeviceJobsTests(IdentityDatabaseFixture fixture) : IClassFix
         public async ValueTask DisposeAsync()
         {
             await Host.DisposeAsync();
+            await Host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
         }
     }

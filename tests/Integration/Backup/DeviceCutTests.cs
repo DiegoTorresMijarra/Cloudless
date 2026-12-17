@@ -38,6 +38,7 @@ public sealed class DeviceCutTests(IdentityDatabaseFixture fixture) : IClassFixt
         public async ValueTask DisposeAsync()
         {
             await Host.DisposeAsync();
+            await Host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
         }
     }

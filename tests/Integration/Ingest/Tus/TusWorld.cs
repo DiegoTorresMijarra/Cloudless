@@ -233,6 +233,7 @@ internal sealed class TusWorld : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await Host.DisposeAsync();
+        await Host.DropDatabaseAsync();
         NpgsqlConnection.ClearAllPools();
         if (Directory.Exists(StagingRoot)) Directory.Delete(StagingRoot, true);
     }

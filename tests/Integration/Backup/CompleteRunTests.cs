@@ -45,6 +45,7 @@ public sealed class CompleteRunTests(IdentityDatabaseFixture fixture) : IClassFi
         public async ValueTask DisposeAsync()
         {
             await Host.DisposeAsync();
+            await Host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
         }
     }

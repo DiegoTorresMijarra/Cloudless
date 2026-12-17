@@ -34,6 +34,7 @@ public sealed class PendingDeletionTests(IdentityDatabaseFixture fixture) : ICla
         public async ValueTask DisposeAsync()
         {
             await Host.DisposeAsync();
+            await Host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
         }
     }

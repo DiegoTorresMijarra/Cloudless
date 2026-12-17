@@ -28,6 +28,7 @@ public sealed class IncrementalBackupFlowTests(IdentityDatabaseFixture fixture) 
         public async ValueTask DisposeAsync()
         {
             await Host.DisposeAsync();
+            await Host.DropDatabaseAsync();
             NpgsqlConnection.ClearAllPools();
             try { Directory.Delete(Dir, true); } catch (IOException) { }
         }

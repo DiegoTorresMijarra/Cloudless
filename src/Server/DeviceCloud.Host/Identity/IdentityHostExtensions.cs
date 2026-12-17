@@ -1,3 +1,5 @@
+using System.Reflection;
+using Microsoft.AspNetCore.RateLimiting;
 using DeviceCloud.Adapters.Identity.OpenIddict;
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Api.Admin;
@@ -82,12 +84,33 @@ public static class IdentityHostExtensions
         return builder;
     }
 
+    /// <summary>
+    /// <c>UseRateLimiter</c>, plus the release of the limiters of the middleware when the application stops. The middleware creates them in its
+    /// constructor with a replenishment timer that nobody disposes, and the static timer queue then keeps the whole host alive (its service
+    /// provider, the Npgsql pools): a process that starts hosts one after another, such as a test suite, runs out of memory.
+    /// </summary>
+    private static void UseRateLimiterReleasingItsTimers(WebApplication app)
+    {
+        // The middleware is internal: built and invoked by reflection, exactly as UseRateLimiter does.
+        var type = typeof(RateLimiterOptions).Assembly.GetType("Microsoft.AspNetCore.RateLimiting.RateLimitingMiddleware", throwOnError: true)!;
+        ((IApplicationBuilder)app).Use(next =>
+        {
+            var middleware = ActivatorUtilities.CreateInstance(app.Services, type, next);
+            app.Lifetime.ApplicationStopped.Register(() =>
+            {
+                foreach (var name in new[] { "_globalLimiter", "_endpointLimiter" })
+                    (type.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(middleware) as IDisposable)?.Dispose();
+            });
+            return (RequestDelegate)Delegate.CreateDelegate(typeof(RequestDelegate), middleware, type.GetMethod("Invoke")!);
+        });
+    }
+
     /// <summary>Maps the REST endpoints of Identity (issue 0021: setup). A no-op when the module is not registered.</summary>
     public static WebApplication MapIdentityApi(this WebApplication app)
     {
         if (app.Services.GetService<IIdentitySettings>() is null)
             return app;
-        app.UseRateLimiter(); // registered together with the module (AddDeviceCloudRateLimiting)
+        UseRateLimiterReleasingItsTimers(app); // registered together with the module (AddDeviceCloudRateLimiting)
         // OpenIddict answers /.well-known/* and /connect/revoke from the authentication middleware.
         // Liveness and readiness are anonymous and must answer without PostgreSQL: the OpenIddict handler of the
         // authentication middleware loads the persisted server keys on its first request.

@@ -252,4 +252,20 @@ internal sealed class OidcTestHost : IAsyncDisposable
         using var connection = new Npgsql.NpgsqlConnection(_connectionString);
         Npgsql.NpgsqlConnection.ClearPool(connection);
     }
+
+    /// <summary>
+    /// Drops the database of this Host (for a test that created one only for itself). A database left behind keeps its backends and memory in the container
+    /// until it is torn down; call it after <see cref="DisposeAsync"/>.
+    /// </summary>
+    public async Task DropDatabaseAsync()
+    {
+        var builder = new Npgsql.NpgsqlConnectionStringBuilder(_connectionString);
+        var database = builder.Database;
+        builder.Database = "postgres";
+        builder.Pooling = false;
+        await using var admin = new Npgsql.NpgsqlConnection(builder.ConnectionString);
+        await admin.OpenAsync();
+        await using var drop = new Npgsql.NpgsqlCommand($"DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)", admin);
+        await drop.ExecuteNonQueryAsync();
+    }
 }

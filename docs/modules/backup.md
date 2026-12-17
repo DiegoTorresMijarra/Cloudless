@@ -690,6 +690,8 @@ Expuestos por `IBackupSettings` (sección `Backup`), validados al arrancar.
 | `ActivityWriteThrottle` / `LastContactWriteThrottle` | 60 s / 60 s | 1–600 s | Decisión local |
 | `Maintenance` (intervalos de §6.12) | §6.12 | 1 min–7 días | Propuesta local |
 
+Implementación (0126): `UseBackupRequestLimits` (`DeviceCloud.Api/Backup/RequestLimits.cs`) va tras la autenticación y el filtro de versión y antes de tus. Solo cuenta las Sesiones de Dispositivo (una Sesión de otro tipo recibe su 403 sin gastar cuota), con ventana fija de un minuto por `DeviceId` y un limitador por familia (protocolo y tus). La cifra se lee de los ajustes validados al crear la partición del Dispositivo. Rechaza con `429 rate_limited` y `Retry-After`.
+
 Los límites de Ingest (tamaño de fichero, `PATCH`, caducidad, subidas simultáneas, staging) están en [ingest.md §8](ingest.md#8-ajustes) y se revisan con el spike S3 (issue 0132).
 
 ## 10. Seguridad

@@ -47,6 +47,7 @@ app.UseStorageBusyMapping();
 app.UseDeviceCloudPwa();
 app.MapIdentityApi();
 app.UseBackupProtocolVersion(); // after authentication (installed by MapIdentityApi): it looks at the Session kind
+app.UseBackupRequestLimits(); // after the version filter (a 426 consumes no quota) and before tus
 app.UseTusUploads(); // after the version filter: the Device Session is checked and /uploads is served by tusdotnet
 app.MapStorageApi();
 app.MapBackupApi();

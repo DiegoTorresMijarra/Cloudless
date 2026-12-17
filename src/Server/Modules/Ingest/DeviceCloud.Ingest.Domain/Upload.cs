@@ -197,10 +197,27 @@ public sealed class Upload
     }
 
     /// <summary>Issue 0124: no activity for <paramref name="expiry"/>. Receiving goes back to Ready (the caller deletes the staging); Received and PendingRetry fail with finalize_timeout.</summary>
-    public InactivityOutcome ExpireInactivity(DateTimeOffset now, TimeSpan expiry) => InactivityOutcome.None;
+    public InactivityOutcome ExpireInactivity(DateTimeOffset now, TimeSpan expiry)
+    {
+        if (LastActivityAt >= now - expiry) return InactivityOutcome.None;
+        switch (State)
+        {
+            case UploadState.Receiving:
+                return ReturnToReady(now) == Transition.Applied ? InactivityOutcome.ReturnedToReady : InactivityOutcome.None;
+            case UploadState.Received or UploadState.PendingRetry:
+                Finish(UploadState.Failed, UploadFailureCodes.FinalizeTimeout, now);
+                return InactivityOutcome.Failed;
+            default:
+                return InactivityOutcome.None;
+        }
+    }
 
     /// <summary>Issue 0124 (N8): a Waiting or Ready upload registered more than <paramref name="maxAge"/> ago is Cancelled with grant_expired.</summary>
-    public Transition ExpireGrant(DateTimeOffset now, TimeSpan maxAge) => Transition.Rejected;
+    public Transition ExpireGrant(DateTimeOffset now, TimeSpan maxAge)
+    {
+        if (State is not (UploadState.Waiting or UploadState.Ready) || CreatedAt >= now - maxAge) return Transition.Rejected;
+        return Cancel(CancelReasons.GrantExpired, now) == CancelOutcome.Cancelled ? Transition.Applied : Transition.Rejected;
+    }
 
     private bool Holds(FinalizeToken token) => State == UploadState.Finalizing && FinalizeToken is { } t && t == token;
 

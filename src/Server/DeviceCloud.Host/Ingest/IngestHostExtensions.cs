@@ -37,6 +37,8 @@ public static class IngestHostExtensions
             o.ApplyMigrationsOnStartup = applyMigrations;
         });
         builder.Services.AddIngestFacades();
+        builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.ExpireInactiveUploadsJobService>();
+        builder.Services.AddHostedService<DeviceCloud.Jobs.Maintenance.CleanStagingJobService>();
         if (applyMigrations)
             builder.Services.AddHostedService<IngestMigrationHostedService>();
         return builder;

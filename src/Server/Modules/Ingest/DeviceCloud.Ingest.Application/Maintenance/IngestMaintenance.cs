@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DeviceCloud.Ingest.Application.Ports;
 
 namespace DeviceCloud.Ingest.Application.Maintenance;
@@ -25,10 +26,23 @@ public sealed class IngestMaintenance(IIngestMaintenanceLock gate, IIngestMainte
 {
     public const string FailedCode = "maintenance_failed";
 
-    public Task<MaintenanceOutcome> RunAsync(IngestMaintenanceKind kind, Func<CancellationToken, Task<IReadOnlyDictionary<string, int>>> work, CancellationToken ct)
+    public async Task<MaintenanceOutcome> RunAsync(IngestMaintenanceKind kind, Func<CancellationToken, Task<IReadOnlyDictionary<string, int>>> work, CancellationToken ct)
     {
-        _ = (gate, records, clock, kind, work);
-        return Task.FromResult(MaintenanceOutcome.Skipped);
+        await using var held = await gate.TryAcquireAsync(kind, ct);
+        if (held is null) return MaintenanceOutcome.Skipped;
+        await records.CloseOrphansAsync(kind, clock.GetUtcNow(), ct);
+        var id = await records.BeginAsync(kind, clock.GetUtcNow(), ct);
+        try
+        {
+            var stats = await work(ct);
+            await records.EndAsync(id, MaintenanceStatus.Succeeded, JsonSerializer.Serialize(stats), clock.GetUtcNow(), ct);
+            return MaintenanceOutcome.Succeeded;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            await records.EndAsync(id, MaintenanceStatus.Failed, $"{{\"errorCode\":\"{FailedCode}\"}}", clock.GetUtcNow(), CancellationToken.None);
+            return MaintenanceOutcome.Failed;
+        }
     }
 }
 
@@ -36,4 +50,11 @@ public sealed class IngestMaintenance(IIngestMaintenanceLock gate, IIngestMainte
 public interface IIngestMaintenancePass
 {
     Task<MaintenanceOutcome> RunAsync(CancellationToken ct);
+}
+
+/// <summary>The interval of each maintenance job, read from the settings each time so a change applies without a restart (the schedule of <c>DeviceCloud.Jobs</c> asks here, not the port).</summary>
+public sealed class IngestMaintenanceSchedule(Ports.IIngestSettings settings)
+{
+    public TimeSpan ExpireInactiveUploads => settings.Current.Maintenance.ExpireInactiveUploads;
+    public TimeSpan CleanStaging => settings.Current.Maintenance.CleanStaging;
 }

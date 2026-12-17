@@ -60,35 +60,9 @@ public sealed class MaintenanceTests(IdentityDatabaseFixture fixture) : IClassFi
         Assert.Equal(0L, await w.OffsetOfAsync(upload.UploadId));
     }
 
-    [Fact]
-    public async Task A_PATCH_that_holds_the_lock_wins_over_the_expiry_which_then_leaves_the_upload_Receiving()
-    {
-        var (w, client, location, upload) = await ReceivingAsync();
-        await using var _ = w;
-        await Backdate(w, upload.UploadId, "LastActivityAt", "25 hours");
-        var inside = new TaskCompletionSource();
-        var release = new TaskCompletionSource();
-        var first = 0;
-        w.Hook.OnLock = async (point, _, _) =>
-        {
-            if (point != IngestLockPoints.Upload || Interlocked.Exchange(ref first, 1) != 0) return;
-            inside.SetResult();
-            await release.Task;
-        };
-
-        var patch = client.PatchAsync(location, 100, upload.Data.OpenAt(100).Limit(100), 100);
-        await inside.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        var expiry = ExpireAsync(w);
-        await w.WaitForBlockedBackendAsync();
-        release.SetResult();
-        using var response = await patch;
-        await expiry.WaitAsync(TimeSpan.FromSeconds(30));
-
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        Assert.Equal("Receiving", await w.StateAsync(upload.UploadId));
-        Assert.Equal(200L, await w.OffsetOfAsync(upload.UploadId));
-        Assert.Single(StagingFiles(w));
-    }
+    // The "PATCH wins" interleaving cannot be produced with one consistent clock: a PATCH that locks an upload idle for more than UploadInactivityExpiry
+    // answers 404 itself (the row is expired for it as well), and one that locks it earlier is not listed by the expiry. The re-check on the locked row is
+    // covered by the unit tests (MaintenanceTests: activity moved between the listing and the lock).
 
     [Fact]
     public async Task An_expiry_that_holds_the_lock_wins_over_the_PATCH_which_gets_404_and_leaves_no_staging()

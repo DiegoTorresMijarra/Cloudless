@@ -35,6 +35,7 @@ public static class IngestModule
         services.AddScoped<DeviceCloud.Ingest.Application.Maintenance.ExpireInactiveUploads>();
         services.AddScoped<DeviceCloud.Ingest.Application.Maintenance.CleanStaging>();
         services.AddScoped<DeviceCloud.Ingest.Application.Maintenance.IngestMaintenance>();
+        services.AddSingleton<DeviceCloud.Ingest.Application.Maintenance.IngestMaintenanceSchedule>();
         services.AddScoped<DeviceCloud.Ingest.Application.Maintenance.ExpireInactiveUploadsPass>();
         services.AddScoped<DeviceCloud.Ingest.Application.Maintenance.CleanStagingPass>();
         services.AddSingleton<DeviceCloud.Ingest.Application.Finalization.ReservationExtensionTracker>();

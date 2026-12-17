@@ -44,6 +44,7 @@ public class UploadFinalizerTests
         public Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
         public IAsyncEnumerable<Upload> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct) => throw new NotSupportedException();
         public IAsyncEnumerable<Upload> ListStalledFinalizationsAsync(DateTimeOffset leaseBefore, CancellationToken ct) => throw new NotSupportedException();
+        public IAsyncEnumerable<Upload> ListUnstartedAsync(DateTimeOffset createdBefore, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> IsStagingKeyLiveAsync(StagingKey key, CancellationToken ct) => throw new NotSupportedException();
     }
 

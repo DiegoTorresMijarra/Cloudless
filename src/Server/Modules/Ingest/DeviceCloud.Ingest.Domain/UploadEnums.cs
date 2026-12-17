@@ -7,6 +7,9 @@ public enum UploadResult { Created, Unchanged, Superseded }
 /// <summary>Outcome of a state transition: a rejected one leaves the upload unchanged.</summary>
 public enum Transition { Applied, Rejected }
 
+/// <summary>What the inactivity expiry did to an upload (ingest.md 6.7).</summary>
+public enum InactivityOutcome { None, ReturnedToReady, Failed }
+
 /// <summary>Ownership check: another Device never learns that the upload exists, so there is no "not owned".</summary>
 public enum OwnerCheck { Owned, NotFound }
 

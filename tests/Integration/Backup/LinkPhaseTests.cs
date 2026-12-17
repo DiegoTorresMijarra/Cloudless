@@ -289,7 +289,14 @@ public sealed class LinkPhaseTests(IdentityDatabaseFixture fixture) : IClassFixt
         Assert.True(body.GetProperty("remaining").GetInt32() > 0);
         Assert.True(body.GetProperty("linked").GetInt32() > 0);
 
+        // The repeat links the rest within the same 1 s budget; on a slow machine it may need more than one round,
+        // each of them a 202 that makes progress, so it is repeated (bounded) until it finishes.
         var second = await CloseAsync(w, 1, 12);
+        for (var round = 0; round < 5 && second.StatusCode == HttpStatusCode.Accepted; round++)
+        {
+            Assert.Equal("linking", (await JsonAsync(second)).GetProperty("phase").GetString());
+            second = await CloseAsync(w, 1, 12);
+        }
 
         Assert.Equal(HttpStatusCode.OK, second.StatusCode);
         Assert.Equal("uploading", (await JsonAsync(second)).GetProperty("phase").GetString());

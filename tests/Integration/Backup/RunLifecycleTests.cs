@@ -385,7 +385,8 @@ public sealed class RunLifecycleTests(IdentityDatabaseFixture fixture) : IClassF
         await AssertErrorAsync(await SendAsync(w.Host, HttpMethod.Post, $"/api/backup/runs/{id}/cancel", null, oauth), HttpStatusCode.Forbidden, "interactive_session_required");
 
         var denied = (await AuditAsync(w.Host)).Where(a => a.Action == "backup.access.denied").ToList();
-        Assert.True(denied.Count >= 2, "both attempts of the other Device must be audited");
+        // The two attempts share the aggregation key (same Device, Run and reason): one aggregated entry (RepeatCount is covered by BackupAuditCoverageTests).
+        Assert.NotEmpty(denied);
         Assert.All(denied, d => Assert.Equal("Denied", d.Outcome, ignoreCase: true));
         Assert.Equal("planning", (await JsonAsync(await SendAsync(w.Host, HttpMethod.Get, $"/api/backup/runs/{id}", null, w.LuciaPwa))).GetProperty("state").GetString());
     }

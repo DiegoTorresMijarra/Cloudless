@@ -31,7 +31,7 @@ public sealed record JobView(Guid Id, Guid DeviceId, string Name, Guid TargetFol
         return new JobView(j.Id.Value, j.DeviceId.Value, j.Name, j.TargetFolderNodeId.Value, j.DeviceRootNodeId.Value, deviceRootPath, reused,
             j.Sources.Select(x => new SourceInput(x.Name, x.ClientPath, Map(x.Filters))).ToList(),
             new ScheduleInput(Snake(s.Kind), s.IntervalMinutes, s.CronExpression, s.TimeZoneId, s.WifiOnly, s.ChargingOnly),
-            Map(j.Filters)!, Snake(j.DeleteMode), j.Enabled, j.RunRequestedAt, (int)j.Revision, lastRun, null);
+            Map(j.Filters)!, Snake(j.DeleteMode), j.Enabled, j.RunRequestedAt, (int)j.Revision, lastRun, j.OverdueSince);
     }
 
     public static string Snake<T>(T value) where T : struct, Enum =>

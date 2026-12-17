@@ -65,13 +65,17 @@ internal sealed class BackupRunRepository(BackupDbContext db, IBackupLockHook ho
     public async Task<Page<BackupRun>> ListByJobAsync(BackupJobId job, RunQuery query, CancellationToken ct)
     {
         var limit = Math.Clamp(query.Limit, 1, 500);
-        var runs = db.Runs.AsNoTracking().Where(r => r.JobId == job);
-        if (query.State is { } state) runs = runs.Where(r => r.State == state);
+        IQueryable<BackupRun> runs;
         if (query.Cursor is not null)
         {
+            // Row-value keyset in PostgreSQL's own uuid order (the .NET Guid order differs and EF cannot translate CompareTo).
             var (at, id) = ParseCursor(query.Cursor);
-            runs = runs.Where(r => r.StartedAt < at || (r.StartedAt == at && r.Id.Value.CompareTo(id.Value) < 0));
+            var jobId = job.Value;
+            var idValue = id.Value;
+            runs = db.Runs.FromSql($"""SELECT *, xmin FROM backup.backup_runs WHERE "JobId" = {jobId} AND ("StartedAt", "Id") < ({at}, {idValue})""").AsNoTracking();
         }
+        else runs = db.Runs.AsNoTracking().Where(r => r.JobId == job);
+        if (query.State is { } state) runs = runs.Where(r => r.State == state);
         var items = await runs.OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id).Take(limit + 1).ToListAsync(ct);
         if (items.Count <= limit) return new Page<BackupRun>(items, null);
         items.RemoveAt(limit);

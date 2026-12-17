@@ -257,7 +257,7 @@ public sealed class RunUseCaseTests
         var job = await w.StoredJobAsync();
         var run = Active(w, job);
         var otherDevice = new CurrentPrincipal(PrincipalType.Device, Guid.NewGuid(), w.Owner, GlobalRole.User, null, null, SessionKind.Device);
-        var stranger = new CurrentPrincipal(PrincipalType.User, Guid.NewGuid(), Guid.NewGuid(), GlobalRole.Superadmin, null, Guid.NewGuid(), SessionKind.Pwa);
+        var stranger = new CurrentPrincipal(PrincipalType.User, Guid.NewGuid(), Guid.NewGuid(), GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
 
         Assert.Equal("run_not_found", (await w.Cancel().CancelAsync(otherDevice, run.Id.Value, false, null, default)).Code);
         Assert.Equal("run_not_found", (await w.Cancel().CancelAsync(stranger, run.Id.Value, false, null, default)).Code);

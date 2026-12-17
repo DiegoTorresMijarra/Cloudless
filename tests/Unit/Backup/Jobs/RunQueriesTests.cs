@@ -26,7 +26,13 @@ public sealed class RunQueriesTests
     private static BackupRun AddRun(JobWorld w, BackupJob job, DateTimeOffset at, bool finished = false)
     {
         var run = BackupRun.Open(BackupRunId.New(), job, RunTrigger.Scheduled, 1, at);
-        if (finished) run.Complete(false, at.AddMinutes(1));
+        if (finished)
+        {
+            run.BeginClosing(at.AddSeconds(10));
+            run.BeginLinking(Guid.NewGuid(), 100, at.AddSeconds(20));
+            run.ActivateUploads(at.AddSeconds(30));
+            run.Complete(false, at.AddMinutes(1));
+        }
         w.Runs.Stored.Add(run);
         return run;
     }
@@ -334,5 +340,24 @@ public sealed class RunQueriesTests
         Assert.Equal("run_not_found", (await w.Cancel().CancelAsync(Stranger(), run.Id.Value, false, null, default)).Code);
         Assert.True(run.IsActive);
         Assert.Equal([(BackupAuditActions.AccessDenied, AuditOutcome.Denied)], Actions(w));
+    }
+
+    // --- IBackupQueries ---
+
+    [Fact]
+    public async Task IBackupQueries_gives_the_Jobs_with_their_last_Run_and_the_active_Run_ids_of_a_Device()
+    {
+        var w = new JobWorld();
+        var job = await w.StoredJobAsync();
+        AddRun(w, job, JobWorld.Now.AddHours(-2), finished: true);
+        var active = AddRun(w, job, JobWorld.Now.AddHours(-1));
+        IBackupQueries queries = new BackupQueries(w.Jobs, w.Runs, w.States);
+
+        var summary = await queries.GetDeviceSummaryAsync(w.DeviceId, default);
+
+        Assert.Equal(job.Id.Value, Assert.Single(summary!.Jobs).JobId);
+        Assert.Equal(active.Id.Value, summary.Jobs[0].LastRun!.RunId);
+        Assert.Equal([active.Id.Value], await queries.ListActiveRunIdsAsync(w.DeviceId, default));
+        Assert.Null(await queries.GetDeviceSummaryAsync(Guid.NewGuid(), default));
     }
 }

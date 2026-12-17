@@ -24,6 +24,8 @@ public sealed class BackupQueryPlanTests(BackupDatabaseFixture fixture) : IClass
         ["totals of a run", $"SELECT count(*), sum(e.\"Size\") FROM backup.backup_run_entries e WHERE e.\"RunId\" = '{Guid1}'::uuid"],
         ["active run of a job", $"SELECT r.* FROM backup.backup_runs r WHERE r.\"JobId\" = '{Guid1}'::uuid AND r.\"State\" IN ('Planning','Uploading')"],
         ["runs started by a device since", $"SELECT count(*) FROM backup.backup_runs r WHERE r.\"DeviceId\" = '{Guid1}'::uuid AND r.\"StartedAt\" >= now()"],
+        ["runs of a job, newest first (ListByJobAsync)", $"SELECT r.* FROM backup.backup_runs r WHERE r.\"JobId\" = '{Guid1}'::uuid ORDER BY r.\"StartedAt\" DESC, r.\"Id\" DESC LIMIT 51"],
+        ["runs of a job after a cursor (ListByJobAsync)", $"SELECT r.* FROM backup.backup_runs r WHERE r.\"JobId\" = '{Guid1}'::uuid AND (r.\"StartedAt\", r.\"Id\") < (now(), '{Guid1}'::uuid) ORDER BY r.\"StartedAt\" DESC, r.\"Id\" DESC LIMIT 51"],
         ["inactive runs", "SELECT r.* FROM backup.backup_runs r WHERE r.\"State\" IN ('Planning','Uploading') AND r.\"LastActivityAt\" < now()"],
         ["pending deletion of a job", $"SELECT p.* FROM backup.pending_deletions p WHERE p.\"JobId\" = '{Guid1}'::uuid AND p.\"State\" = 'Pending'"],
         ["jobs of a device", $"SELECT j.* FROM backup.backup_jobs j WHERE j.\"DeviceId\" = '{Guid1}'::uuid AND j.\"DeletedAt\" IS NULL"],

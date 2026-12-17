@@ -38,6 +38,8 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<RunTerminator>();
         builder.Services.AddScoped<OpenRun>();
         builder.Services.AddScoped<GetRun>();
+        builder.Services.AddScoped<QueryRuns>();
+        builder.Services.AddScoped<DeviceCloud.Backup.Contracts.IBackupQueries, BackupQueries>();
         builder.Services.AddScoped<CancelRun>();
         builder.Services.AddScoped<SubmitManifestBatch>();
         builder.Services.AddScoped<ReplanEntry>();

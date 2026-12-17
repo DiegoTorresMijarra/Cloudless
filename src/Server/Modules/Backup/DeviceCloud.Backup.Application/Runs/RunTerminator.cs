@@ -57,7 +57,7 @@ public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork u
     }
 
     /// <summary>The steps after the commit; never throws (except for the cancellation of the caller).</summary>
-    public async Task FinishAsync(RunEnding ending, AuditPrincipal actor, string? sourceAddress, CancellationToken ct)
+    public async Task FinishAsync(RunEnding ending, AuditPrincipal actor, string? sourceAddress, CancellationToken ct, Func<long, Task>? afterRelease = null)
     {
         var run = ending.Run;
         if (run.CleanupCompletedAt is not null || !run.IsTerminal) return;
@@ -65,7 +65,8 @@ public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork u
         var clean = true;
 
         clean &= await StepAsync(async () => await uploads.CancelAsync(run.Id.Value, reason, ct), ct);
-        clean &= await StepAsync(async () => await ingestion.ReleaseQuotaReservationAsync(HolderKind, run.Id.Value, ReleaseReasonOf(reason), ct), ct);
+        long released = 0;
+        clean &= await StepAsync(async () => released = await ingestion.ReleaseQuotaReservationAsync(HolderKind, run.Id.Value, ReleaseReasonOf(reason), ct), ct);
         if (ending.Transitioned)
         {
             if (run.State is RunState.Completed or RunState.CompletedWithErrors)
@@ -79,6 +80,7 @@ public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork u
                 run.DeviceRootNodeId.Value, run.Id.Value,
                 AuditDetails(run, reason),
                 sourceAddress), ct), ct);
+            if (afterRelease is not null) await StepAsync(async () => await afterRelease(released), ct);
         }
         if (!clean) return;
 
@@ -94,11 +96,12 @@ public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork u
     }
 
     /// <summary>Ends the Run in its own transaction and finishes it; true when this call performed the transition, false when it was already terminal or missing.</summary>
-    public async Task<bool> TerminateAsync(Guid runId, string reason, AuditPrincipal actor, string? sourceAddress, CancellationToken ct)
+    public async Task<bool> TerminateAsync(Guid runId, string reason, AuditPrincipal actor, string? sourceAddress, CancellationToken ct,
+        Func<BackupRun, long, Task>? afterRelease = null)
     {
         var ending = await unitOfWork.ExecuteAsync(t => EndInTransactionAsync(new BackupRunId(runId), reason, t), ct);
         if (ending is null) return false;
-        await FinishAsync(ending, actor, sourceAddress, ct);
+        await FinishAsync(ending, actor, sourceAddress, ct, afterRelease is null ? null : bytes => afterRelease(ending.Run, bytes));
         return ending.Transitioned;
     }
 

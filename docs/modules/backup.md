@@ -599,6 +599,14 @@ DTOs en `DeviceCloud.Api` (Q9). Los usa E5.
 - `GET /api/backup/jobs?deviceId=` filtra por propietario: un Device ajeno o inexistente da una lista vacía. `userId` (vista del admin gestor) y un resumen más rico de la última Ejecución quedan para el issue 0127.
 - `JobView` es plano (sin tipos de dominio) para que el adaptador de entrada no dependa de `Domain`.
 
+**Implementado en el issue 0127** (`QueryRuns`, `BackupQueries` en `Backup.Application/Runs`; `RunEndpoints` y `JobEndpoints` en `DeviceCloud.Api`):
+- `GET /api/backup/jobs/{id}/runs?cursor=&limit=` (keyset por `StartedAt, Id`; cursor ilegible = `400 invalid_cursor`), `GET /api/backup/runs/{id}/issues` (devuelve las incidencias guardadas, hasta 1000, con `truncated`; `?cursor=` se acepta pero se ignora) y `GET /api/backup/devices/{deviceId}/status` exigen Sesión `Pwa` (`RequireManageSession`).
+- `GET /api/backup/runs/{id}` devuelve a la PWA el detalle con `stats`; un Device sigue recibiendo el `RunDto` del protocolo.
+- `GET /api/backup/jobs?userId=` (admin gestor) mantiene la respuesta como lista simple. Para un gestor, `clientPath` se omite del JSON (`ClientPathsHidden`). Un usuario no gestionado es `403 user_not_manageable`.
+- Un admin gestor que cancela una Ejecución ajena recibe `403 run_not_manageable` (con auditoría `Denied`); el superadmin puede cancelarla y se audita además `backup.run.cancelled_by_superadmin` (Q82).
+- Un Device ajeno en `status` es `404 device_not_found` con auditoría `Denied`.
+- Contrato `IBackupQueries` (`Backup.Contracts`): `GetDeviceSummaryAsync` y `ListActiveRunIdsAsync`, sin comprobación de permisos (el llamador es otro módulo). `GetHealthAsync` queda para E5.
+
 **Implementado en el issue 0110**
 
 - `GET /api/backup/device/jobs` (`RequireDeviceSession`, bajo el filtro de versión): caso de uso `GetDeviceJobs`. La Sesión Device resuelve su Dispositivo (`PrincipalId`); desconocido → `device_not_found`, revocado → `device_not_active` (409). En HTTP un Dispositivo revocado pierde antes su Sesión (401), así que `device_not_active` solo se alcanza en pruebas de aplicación.

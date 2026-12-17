@@ -31,13 +31,32 @@ internal static class RunAccess
         return (null, JobErrorCodes.RunNotFound);
     }
 
+    /// <summary>True when the principal is an admin with the owner assigned, or the superadmin, in a PWA session (never for the owner themselves).</summary>
+    internal static async Task<bool> ManagesAsync(IAdministrationScope scope, CurrentPrincipal principal, Guid ownerUserId, CancellationToken ct) =>
+        principal is { Type: PrincipalType.User, SessionKind: SessionKind.Pwa, Role: GlobalRole.Admin or GlobalRole.Superadmin }
+        && ownerUserId != principal.UserId
+        && await scope.CanManageUserAsync(principal, ownerUserId, ct);
+
     /// <summary>Like <see cref="FindAsync"/> but a manager (admin with the owner assigned, or the superadmin) also sees the Run; the relation says how.</summary>
     public static async Task<(BackupRun? Run, RunRelation Relation, string? Code)> FindForViewAsync(JobSupport support, IBackupRunRepository runs,
         IAdministrationScope scope, CurrentPrincipal principal, Guid runId, string operation, string? sourceAddress, CancellationToken ct)
     {
-        _ = scope;
-        var (run, code) = await FindAsync(support, runs, principal, runId, operation, sourceAddress, ct);
-        return (run, principal.Type == PrincipalType.Device ? RunRelation.Device : RunRelation.Owner, code);
+        var device = principal is { Type: PrincipalType.Device, SessionKind: SessionKind.Device };
+        var pwa = principal is { Type: PrincipalType.User, SessionKind: SessionKind.Pwa };
+        if (!device && !pwa) return (null, RunRelation.Owner, JobErrorCodes.InteractiveSessionRequired);
+
+        var run = await runs.GetAsync(new BackupRunId(runId), ct);
+        if (run is null) return (null, RunRelation.Owner, JobErrorCodes.RunNotFound);
+        if (device) 
+        {
+            if (run.DeviceId.Value == principal.PrincipalId) return (run, RunRelation.Device, null);
+        }
+        else if (run.UserId.Value == principal.UserId) return (run, RunRelation.Owner, null);
+        else if (await ManagesAsync(scope, principal, run.UserId.Value, ct))
+            return (run, principal.Role == GlobalRole.Superadmin ? RunRelation.Superadmin : RunRelation.Manager, null);
+
+        await support.DeniedAsync(principal, operation, JobErrorCodes.RunNotFound, run.DeviceRootNodeId.Value, runId, sourceAddress, ct);
+        return (null, RunRelation.Owner, JobErrorCodes.RunNotFound);
     }
 }
 
@@ -51,8 +70,11 @@ public sealed class GetRun(JobSupport support, IBackupRunRepository runs, IAdmin
     }
 
     /// <summary>The Run with its stats, for the PWA.</summary>
-    public Task<JobOutcome<RunDetailView>> GetDetailAsync(CurrentPrincipal principal, Guid runId, string? sourceAddress, CancellationToken ct) =>
-        Task.FromResult(JobOutcome.Fail<RunDetailView>(JobErrorCodes.RunNotFound));
+    public async Task<JobOutcome<RunDetailView>> GetDetailAsync(CurrentPrincipal principal, Guid runId, string? sourceAddress, CancellationToken ct)
+    {
+        var (run, _, code) = await RunAccess.FindForViewAsync(support, runs, scope, principal, runId, "runs.get", sourceAddress, ct);
+        return run is null ? JobOutcome.Fail<RunDetailView>(code!) : JobOutcome.Ok(new RunDetailView(RunViews.Of(run, false, false), RunReports.StatsOf(run)));
+    }
 }
 
 /// <summary>A Run with its statistics (issue 0127).</summary>

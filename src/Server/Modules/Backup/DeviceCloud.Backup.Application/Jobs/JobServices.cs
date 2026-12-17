@@ -195,20 +195,27 @@ public sealed class ManageJob(JobSupport support, IBackupJobRepository jobs, IBa
 /// <summary>Issue 0109: reads the Jobs of the owner.</summary>
 public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBackupRunRepository runs, DeviceCloud.Authorization.Contracts.IAdministrationScope scope)
 {
-    private readonly DeviceCloud.Authorization.Contracts.IAdministrationScope _scope = scope;
-
+    /// <summary>The Jobs of the principal or, with <paramref name="userId"/>, of a user they manage (client paths hidden); otherwise <c>user_not_manageable</c>.</summary>
     public async Task<JobOutcome<IReadOnlyList<JobView>>> ListAsync(CurrentPrincipal principal, Guid? deviceId, Guid? userId, string? sourceAddress, CancellationToken ct)
     {
+        var target = userId ?? principal.UserId;
+        var foreign = target != principal.UserId;
+        if (foreign && !await RunAccess.ManagesAsync(scope, principal, target, ct))
+        {
+            await support.DeniedAsync(principal, "backup.jobs.list", JobErrorCodes.UserNotManageable, null, target, sourceAddress, ct);
+            return JobOutcome.Fail<IReadOnlyList<JobView>>(JobErrorCodes.UserNotManageable);
+        }
+
         IReadOnlyList<BackupJob> list;
         if (deviceId is { } id)
         {
             // Another user's Device (or one that does not exist) lists as empty: the answer does not reveal it.
-            var owner = new DomainUserId(principal.UserId);
+            var owner = new DomainUserId(target);
             list = (await jobs.ListByDeviceAsync(new DomainDeviceId(id), false, ct)).Where(j => j.OwnerUserId == owner).ToList();
         }
         else
         {
-            list = await jobs.ListByOwnerAsync(new DomainUserId(principal.UserId), ct);
+            list = await jobs.ListByOwnerAsync(new DomainUserId(target), ct);
         }
 
         var views = new List<JobView>(list.Count);
@@ -217,17 +224,26 @@ public sealed class QueryJobs(JobSupport support, IBackupJobRepository jobs, IBa
         {
             var root = job.DeviceRootNodeId.Value;
             if (!paths.TryGetValue(root, out var path)) paths[root] = path = await support.PathOfAsync(root, ct);
-            views.Add(JobView.Of(job, path, true, await LastRunAsync(job, ct)));
+            var view = JobView.Of(job, path, true, await LastRunAsync(job, ct));
+            views.Add(foreign ? Hidden(view) : view);
         }
         return JobOutcome.Ok<IReadOnlyList<JobView>>(views);
     }
 
+    /// <summary>The Job to its owner; to an admin who manages the owner (or the superadmin) without the client paths; otherwise <c>job_not_found</c>.</summary>
     public async Task<JobOutcome<JobView>> GetAsync(CurrentPrincipal principal, Guid jobId, string? sourceAddress, CancellationToken ct)
     {
-        var (job, code) = await support.FindOwnJobAsync(principal, jobs, jobId, "jobs.get", sourceAddress, ct);
-        if (job is null) return JobOutcome.Fail<JobView>(code!);
-        return JobOutcome.Ok(JobView.Of(job, await support.PathOfAsync(job.DeviceRootNodeId.Value, ct), true, await LastRunAsync(job, ct)));
+        var job = await jobs.GetAsync(new BackupJobId(jobId), ct);
+        if (job is not null && !job.IsDeleted && job.OwnerUserId.Value != principal.UserId
+            && await RunAccess.ManagesAsync(scope, principal, job.OwnerUserId.Value, ct))
+            return JobOutcome.Ok(Hidden(JobView.Of(job, await support.PathOfAsync(job.DeviceRootNodeId.Value, ct), true, await LastRunAsync(job, ct))));
+
+        var (own, code) = await support.FindOwnJobAsync(principal, jobs, jobId, "jobs.get", sourceAddress, ct);
+        if (own is null) return JobOutcome.Fail<JobView>(code!);
+        return JobOutcome.Ok(JobView.Of(own, await support.PathOfAsync(own.DeviceRootNodeId.Value, ct), true, await LastRunAsync(own, ct)));
     }
+
+    private static JobView Hidden(JobView v) => v with { Sources = [.. v.Sources.Select(s => s with { ClientPath = "" })], ClientPathsHidden = true };
 
     private async Task<LastRunSummary?> LastRunAsync(BackupJob job, CancellationToken ct)
     {

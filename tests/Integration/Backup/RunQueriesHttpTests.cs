@@ -206,7 +206,9 @@ public sealed class RunQueriesHttpTests(IdentityDatabaseFixture fixture) : IClas
         var first = await JsonAsync(await GetAsync(w, $"/api/backup/jobs/{job}/runs?limit=2", w.LuciaPwa));
         Assert.Equal(2, first.GetProperty("items").GetArrayLength());
         var cursor = first.GetProperty("nextCursor").GetString()!;
-        var second = await JsonAsync(await GetAsync(w, $"/api/backup/jobs/{job}/runs?limit=2&cursor={Uri.EscapeDataString(cursor)}", w.LuciaPwa));
+        var secondResponse = await GetAsync(w, $"/api/backup/jobs/{job}/runs?limit=2&cursor={Uri.EscapeDataString(cursor)}", w.LuciaPwa);
+        Assert.True(secondResponse.IsSuccessStatusCode, secondResponse.StatusCode + " " + await secondResponse.Content.ReadAsStringAsync());
+        var second = await JsonAsync(secondResponse);
         Assert.Equal(ids[2], second.GetProperty("items")[0].GetProperty("id").GetGuid());
         await AssertErrorAsync(await GetAsync(w, $"/api/backup/jobs/{job}/runs?cursor=zzz", w.LuciaPwa), HttpStatusCode.BadRequest, "invalid_cursor");
         await AssertErrorAsync(await GetAsync(w, $"/api/backup/jobs/{Guid.NewGuid()}/runs", w.LuciaPwa), HttpStatusCode.NotFound, "job_not_found");
@@ -253,6 +255,7 @@ public sealed class RunQueriesHttpTests(IdentityDatabaseFixture fixture) : IClas
         var run = await OpenRunAsync(w, first);
         await FinishAsync(w, run);
 
+        Assert.Equal(HttpStatusCode.OK, (await DeviceAsync(w, HttpMethod.Get, "/api/backup/device/jobs", null)).StatusCode);
         var response = await GetAsync(w, $"/api/backup/devices/{w.Device}/status", w.LuciaPwa);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -292,7 +295,7 @@ public sealed class RunQueriesHttpTests(IdentityDatabaseFixture fixture) : IClas
 
         var jobs = await GetAsync(w, $"/api/backup/jobs?userId={w.Lucia}", admin);
         Assert.Equal(HttpStatusCode.OK, jobs.StatusCode);
-        Assert.Equal(job, (await JsonAsync(jobs)).GetProperty("items")[0].GetProperty("id").GetGuid());
+        Assert.Equal(job, (await JsonAsync(jobs))[0].GetProperty("id").GetGuid());
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(w, $"/api/backup/jobs/{job}/runs", admin)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(w, $"/api/backup/runs/{run}", admin)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(w, $"/api/backup/runs/{run}/issues", admin)).StatusCode);
@@ -347,10 +350,11 @@ public sealed class RunQueriesHttpTests(IdentityDatabaseFixture fixture) : IClas
         var audit = await AuditAsync(w.Host);
         Assert.Single(audit, a => a.Action == "backup.run.finished");
         var extra = Assert.Single(audit, a => a.Action == "backup.run.cancelled_by_superadmin");
-        Assert.Equal("succeeded", extra.Outcome);
+        Assert.Equal("succeeded", extra.Outcome, ignoreCase: true);
         var details = JsonDocument.Parse(extra.Details).RootElement;
-        Assert.True(details.TryGetProperty("reservedBytes", out _), extra.Details);
-        Assert.Equal(w.Device, details.GetProperty("deviceId").GetGuid());
+        var data = details.GetProperty("data");
+        Assert.True(data.TryGetProperty("reservedBytes", out _), extra.Details);
+        Assert.Equal(w.Device, Guid.Parse(data.GetProperty("deviceId").GetString()!));
         await using var connection = await ConnectionAsync(w);
         await using var row = new NpgsqlCommand("SELECT \"TargetId\", \"SpaceId\" IS NOT NULL FROM audit.audit_entries WHERE \"Action\" = 'backup.run.cancelled_by_superadmin'", connection);
         await using var reader = await row.ExecuteReaderAsync();

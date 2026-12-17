@@ -39,12 +39,15 @@ public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork u
         return details;
     }
 
-    /// <summary>Applies the transition under the lock of the Run; needs the transaction of the caller. Null if the Run does not exist.</summary>
-    public async Task<RunEnding?> EndInTransactionAsync(BackupRunId id, string reason, CancellationToken ct)
+    /// <summary>
+    /// Applies the transition under the lock of the Run; needs the transaction of the caller. Null if the Run does not exist. When <paramref name="stillApplies"/>
+    /// is given it is evaluated on the locked Run, and a Run for which it is false is left as it is (not transitioned).
+    /// </summary>
+    public async Task<RunEnding?> EndInTransactionAsync(BackupRunId id, string reason, CancellationToken ct, Func<BackupRun, bool>? stillApplies = null)
     {
         var run = await runs.LockAsync(id, ct);
         if (run is null) return null;
-        if (run.IsTerminal) return new RunEnding(run, false);
+        if (run.IsTerminal || stillApplies?.Invoke(run) == false) return new RunEnding(run, false);
         var now = clock.GetUtcNow();
         switch (EndReasons.StateOf(reason))
         {
@@ -97,9 +100,9 @@ public sealed class RunTerminator(IBackupRunRepository runs, IBackupUnitOfWork u
 
     /// <summary>Ends the Run in its own transaction and finishes it; true when this call performed the transition, false when it was already terminal or missing.</summary>
     public async Task<bool> TerminateAsync(Guid runId, string reason, AuditPrincipal actor, string? sourceAddress, CancellationToken ct,
-        Func<BackupRun, long, Task>? afterRelease = null)
+        Func<BackupRun, long, Task>? afterRelease = null, Func<BackupRun, bool>? stillApplies = null)
     {
-        var ending = await unitOfWork.ExecuteAsync(t => EndInTransactionAsync(new BackupRunId(runId), reason, t), ct);
+        var ending = await unitOfWork.ExecuteAsync(t => EndInTransactionAsync(new BackupRunId(runId), reason, t, stillApplies), ct);
         if (ending is null) return false;
         await FinishAsync(ending, actor, sourceAddress, ct, afterRelease is null ? null : bytes => afterRelease(ending.Run, bytes));
         return ending.Transitioned;

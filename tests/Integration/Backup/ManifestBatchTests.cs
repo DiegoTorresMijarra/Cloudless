@@ -365,6 +365,29 @@ public sealed class ManifestBatchTests(IdentityDatabaseFixture fixture) : IClass
         Assert.Equal(1, await ScalarAsync(w, "SELECT count(*) FROM backup.backup_run_batches"));
     }
 
+    // Issue 0126, escenario: error por limites del plan (0111, 0112, 0115 ya lo implementan: prueba conjunta con ajustes reducidos)
+    [Fact]
+    public async Task The_plan_and_path_limits_answer_413_plan_too_large_and_invalid_path_per_entry()
+    {
+        await using var w = await StartAsync(new() { ["Backup:PlanMaxEntries"] = "2000", ["Backup:PathMaxSegments"] = "64", ["Backup:PathMaxChars"] = "1024" });
+        for (var batch = 0; batch < 2; batch++)
+            OkAndCount(await OkAsync(await ManifestAsync(w, Batch(Guid.NewGuid(), [.. Enumerable.Range(0, 1000).Select(i => File($"d{i % 10}/b{batch}f{i}.jpg", $"c{batch}-{i}"))]))), 1000);
+        await AssertErrorAsync(await ManifestAsync(w, Batch(Guid.NewGuid(), [.. Enumerable.Range(0, 1000).Select(i => File($"d{i % 10}/b2f{i}.jpg", $"c2-{i}"))])), HttpStatusCode.RequestEntityTooLarge, "plan_too_large");
+        Assert.Equal(2000, await ScalarAsync(w, "SELECT count(*) FROM backup.backup_run_entries"));
+
+        var deep = string.Join('/', Enumerable.Repeat("d", 64)) + "/f.jpg";   // 65 segments
+        var long1025 = string.Join('/', Enumerable.Repeat(new string('a', 100), 10)) + "/fffffffffff.jpg"; // 1025 characters
+        var atLimit = string.Join('/', Enumerable.Repeat("d", 63)) + "/f.jpg";  // 64 segments: valid
+        Assert.Equal(1025, long1025.Length);
+        var fresh = await StartAsync(new() { ["Backup:PlanMaxEntries"] = "2000", ["Backup:PathMaxSegments"] = "64", ["Backup:PathMaxChars"] = "1024" });
+        await using var _ = fresh;
+        var entries = (await OkAsync(await ManifestAsync(fresh, Batch(Guid.NewGuid(), [File(deep, "x"), File(long1025, "y"), File(atLimit, "z")])))).GetProperty("entries").EnumerateArray().ToArray();
+        Same(["error", "error", "upload"], entries.Select(e => e.GetProperty("result").GetString()).ToArray());
+        Same(["invalid_path", "invalid_path", null], entries.Select(e => e.TryGetProperty("code", out var c) ? c.GetString() : null).ToArray());
+    }
+
+    private static void OkAndCount(JsonElement response, int expected) => Assert.Equal(expected, response.GetProperty("entries").GetArrayLength());
+
     // Escenario: carrera con el cierre del plan (C4)
     [Fact]
     public async Task A_batch_that_loses_the_race_with_the_closing_of_the_plan_is_409_plan_closed_and_cancels_its_uploads()

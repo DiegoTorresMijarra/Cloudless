@@ -78,6 +78,7 @@ public static class IngestPersistenceModule
         services.AddScoped<IUploadRepository, UploadRepository>();
         services.AddScoped<IIngestUnitOfWork, IngestUnitOfWork>();
         services.AddSingleton<IIngestMaintenanceLock, IngestMaintenanceLock>();
+        services.AddScoped<DeviceCloud.Ingest.Application.Maintenance.IIngestMaintenanceRuns, IngestMaintenanceRuns>();
         services.AddSingleton<IngestMigrator>();
         return services;
     }

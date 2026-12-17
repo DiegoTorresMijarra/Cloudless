@@ -158,6 +158,14 @@ internal sealed class UploadRepository(IngestDbContext db, IIngestLockHook hook)
         foreach (var upload in batch) yield return upload;
     }
 
+    public async IAsyncEnumerable<Upload> ListUnstartedAsync(DateTimeOffset createdBefore, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var batch = await db.Uploads.AsNoTracking()
+            .Where(u => (u.State == UploadState.Waiting || u.State == UploadState.Ready) && u.CreatedAt < createdBefore)
+            .OrderBy(u => u.CreatedAt).ToListAsync(ct);
+        foreach (var upload in batch) yield return upload;
+    }
+
     public Task<bool> IsStagingKeyLiveAsync(StagingKey key, CancellationToken ct) =>
         db.Uploads.AsNoTracking().AnyAsync(u => u.StagingKey == key && !TerminalStates.Contains(u.State), ct);
 }

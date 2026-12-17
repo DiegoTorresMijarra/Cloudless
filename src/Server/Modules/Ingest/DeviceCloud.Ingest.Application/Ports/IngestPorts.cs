@@ -22,6 +22,8 @@ public interface IUploadRepository
     Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct);
     IAsyncEnumerable<Upload> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct);
     IAsyncEnumerable<Upload> ListStalledFinalizationsAsync(DateTimeOffset leaseBefore, CancellationToken ct);
+    /// <summary>Waiting or Ready uploads registered before <paramref name="createdBefore"/> (the forgotten grants of N8).</summary>
+    IAsyncEnumerable<Upload> ListUnstartedAsync(DateTimeOffset createdBefore, CancellationToken ct);
     Task<bool> IsStagingKeyLiveAsync(StagingKey key, CancellationToken ct);
 }
 

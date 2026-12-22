@@ -83,7 +83,7 @@ public class RegisterInteractiveUploadsTests
         }
 
         public RegisterInteractiveCommand Command(params (string Key, string Path, long Size)[] items) => new(Principal, Parent,
-            [.. items.Select(i => new InteractiveItemRequest(i.Key, i.Path, i.Size, "2026-02-01T00:00:00Z", "AddVersion", null))]);
+            [.. items.Select(i => new RegisterInteractiveElement(i.Key, i.Path, i.Size, "2026-02-01T00:00:00Z", "AddVersion", null))]);
     }
 
     private static async Task<RegisterInteractiveResult.Rejected> Rejected(World world, RegisterInteractiveCommand command)

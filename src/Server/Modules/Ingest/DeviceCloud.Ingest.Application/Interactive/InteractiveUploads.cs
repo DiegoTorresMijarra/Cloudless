@@ -7,7 +7,11 @@ using DeviceCloud.Storage.Contracts;
 
 namespace DeviceCloud.Ingest.Application.Interactive;
 
-public sealed record RegisterInteractiveCommand(CurrentPrincipal Principal, Guid? ParentNodeId, IReadOnlyList<InteractiveItemRequest?>? Items);
+public sealed record RegisterInteractiveCommand(CurrentPrincipal Principal, Guid? ParentNodeId, IReadOnlyList<RegisterInteractiveElement?>? Items);
+
+/// <summary>One element as the inbound adapter received it, before validation.</summary>
+public sealed record RegisterInteractiveElement(
+    string? ClientKey, string? RelativePath, long? Size, string? MTime, string? NamePolicy, string? Sha256);
 
 public sealed record RegisteredInteractiveItem(string ClientKey, string? UploadId, string? ErrorCode);
 
@@ -38,9 +42,12 @@ public sealed class RegisterInteractiveUploads(
     {
         // One snapshot of the settings per request (ingest.md 6.1).
         var current = settings.Current;
-        if (command.ParentNodeId is not { } parent || !InteractiveBatch.IsWellFormed(command.Items))
+        var items = command.Items?.Select(i => i is null
+            ? null
+            : new InteractiveItemRequest(i.ClientKey, i.RelativePath, i.Size, i.MTime, i.NamePolicy, i.Sha256)).ToList();
+        if (command.ParentNodeId is not { } parent || !InteractiveBatch.IsWellFormed(items))
             return Rejected(InteractiveRequestCodes.InvalidBatch);
-        var requests = command.Items!;
+        var requests = items!;
         if (requests.Count > current.InteractiveBatchMaxItems) return Rejected(InteractiveRequestCodes.BatchTooLarge);
 
         var authorization = await storage.AuthorizeInteractiveUploadAsync(command.Principal, parent, ct);

@@ -5,7 +5,6 @@ using DeviceCloud.Api.Security;
 using DeviceCloud.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Ingest.Application.Interactive;
-using DeviceCloud.Ingest.Domain;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -41,7 +40,7 @@ public static class InteractiveUploadEndpoints
         if (body is null) return Problem(InteractiveRequestCodes.InvalidBatch);
         var items = body.Items?.Select(i => i is null
             ? null
-            : new InteractiveItemRequest(i.ClientKey, i.RelativePath, i.Size, i.Mtime, i.NamePolicy, i.Sha256)).ToList();
+            : new RegisterInteractiveElement(i.ClientKey, i.RelativePath, i.Size, i.Mtime, i.NamePolicy, i.Sha256)).ToList();
         var result = await useCase.ExecuteAsync(new RegisterInteractiveCommand(principals.Current!, body.ParentNodeId, items), http.RequestAborted);
 
         if (result is RegisterInteractiveResult.Rejected rejected) return Problem(rejected.Code, rejected);

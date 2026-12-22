@@ -430,7 +430,7 @@ Upload(…, Kind{Backup|Interactive},
 6. Inserta las subidas en `Ready` (`Kind = Interactive`) con un `batchId` aleatorio de 128 bits. Responde `201 {batchId, items: [{clientKey, uploadId?, error?}]}`.
 
 **Notas de implementación (0146).**
-- Códigos por elemento: `invalid_path`, `duplicate_entry`, `file_too_large`, `invalid_size`, `invalid_mtime`, `invalid_hash`; un `namePolicy` distinto de `AddVersion`, `CreateWithSuffix` o `Reject` responde `invalid_batch` en su elemento. La petición entera responde `400 invalid_batch` sin `parentNodeId`, sin elementos o con `clientKey` vacío, de más de 200 caracteres o repetido.
+- Códigos por elemento: `invalid_path`, `duplicate_entry`, `file_too_large`, `invalid_size`, `invalid_mtime`, `invalid_hash`; un `namePolicy` distinto de `AddVersion`, `CreateWithSuffix` o `FailIfExists` responde `invalid_batch` en su elemento. La petición entera responde `400 invalid_batch` sin `parentNodeId`, sin elementos o con `clientKey` vacío, de más de 200 caracteres o repetido.
 - Los nombres se guardan como llegan; el nombre normalizado de Storage solo decide qué es un duplicado.
 - El máximo de segmentos de `relativePath` es `MaxNodeDepth` de Storage (Ingest no referencia Backup).
 - Cancelar deja `CancelReason = user_cancelled`. El `507` del registro lleva `scopes`, como el de Backup.

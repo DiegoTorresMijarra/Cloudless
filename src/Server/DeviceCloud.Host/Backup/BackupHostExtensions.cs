@@ -86,6 +86,7 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.RejectPendingDeletion>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.QueryPendingDeletions>();
         builder.Services.AddScoped<ListPendingUploads>();
+        builder.Services.AddScoped<ListActiveReservations>();
         builder.Services.AddSingleton<DeviceCloud.Backup.Application.Ports.IBackupLimits, BackupLimits>();
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
         builder.Services.AddBackupPersistence(o =>
@@ -109,6 +110,7 @@ public static class BackupHostExtensions
         app.MapBackupRunEndpoints();
         app.MapBackupPendingDeletionEndpoints();
         app.MapBackupMaintenanceEndpoints();
+        app.MapBackupActiveReservationEndpoints();
         return app;
     }
 }

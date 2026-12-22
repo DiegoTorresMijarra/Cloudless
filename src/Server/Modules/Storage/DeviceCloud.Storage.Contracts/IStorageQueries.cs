@@ -22,6 +22,13 @@ public enum StorageSpaceState { Active = 0, Deleting = 1 }
 public sealed record StorageSpaceSummary(Guid SpaceId, Guid OwnerUserId, string Name, Guid RootNodeId, StorageSpaceState State);
 
 /// <summary>
+/// An <c>Active</c> quota reservation with the name of its Space (storage.md 12.8, issue 0149). <c>HolderKind</c> says who holds it
+/// (<c>BackupRun</c>) and <c>HolderId</c> which one.
+/// </summary>
+public sealed record ActiveQuotaReservationDetail(
+    Guid ReservationId, string HolderKind, Guid HolderId, Guid SpaceId, string SpaceName, Guid UserId, long ReservedBytes, long RemainingBytes, DateTimeOffset ExpiresAt);
+
+/// <summary>
 /// Read-only facade of the tree that other modules inject (storage.md 3.3, issue 0049). It is not reachable over HTTP, so it checks no
 /// permission: the caller is a module, not a principal. The E3 additions arrive with their issues.
 /// </summary>
@@ -65,4 +72,10 @@ public interface IStorageQueries
     /// Id of the previous page) of at most <paramref name="limit"/> (issue 0144). Empty when the Node does not exist.
     /// </summary>
     Task<IReadOnlyList<Guid>> ListSubtreeNodeIdsAsync(Guid rootId, Guid? cursor, int limit, CancellationToken ct);
+
+    /// <summary>
+    /// The <c>Active</c> quota reservations of the Space and of the user (each filter applies when it is not null; both null: all), with the name
+    /// of their Space, in no particular order. Added by E5 (issue 0149).
+    /// </summary>
+    Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct);
 }

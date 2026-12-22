@@ -23,6 +23,7 @@ public sealed class AuditAggregationTests(AuditDatabaseFixture fixture) : IClass
 
     private sealed class FakeQueries(Func<Guid, NodeLocation?> locate) : IStorageQueries
     {
+        public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct) => Task.FromResult(locate(nodeId));
         public Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();

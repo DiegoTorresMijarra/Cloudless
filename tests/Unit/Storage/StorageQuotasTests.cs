@@ -15,6 +15,8 @@ namespace DeviceCloud.Unit.Tests.Storage;
 
 internal sealed class FakeStorageQueries : IStorageQueries
 {
+        public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) => throw new NotSupportedException();
+
     public Dictionary<Guid, UserStorageSummary> Summaries { get; } = [];
 
     public Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct) =>

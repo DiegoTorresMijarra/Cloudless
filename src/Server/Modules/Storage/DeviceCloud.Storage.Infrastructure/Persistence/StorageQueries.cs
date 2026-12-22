@@ -10,6 +10,9 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence;
 /// </summary>
 internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
 {
+    public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ActiveQuotaReservationDetail>>([]);
+
     public async Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct)
     {
         var row = await db.Nodes.AsNoTracking().Where(n => n.Id == nodeId)

@@ -24,6 +24,7 @@ public static class NodeErrorCodes
     public const string NotAFile = "not_a_file";
     public const string VersionNotFound = "version_not_found";
     public const string RangeNotSatisfiable = "range_not_satisfiable";
+    public const string ContentTicketInvalid = "content_ticket_invalid";
     public const string BlobMissing = "blob_missing";
     public const string ThumbnailNotAvailable = "thumbnail_not_available";
 }

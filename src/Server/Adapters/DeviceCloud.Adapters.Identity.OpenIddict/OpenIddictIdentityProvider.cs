@@ -24,6 +24,8 @@ internal sealed class OpenIddictIdentityProvider(OidcDbContext db) : IIdentityPr
             var subject = user.Value.ToString();
             authorizations = authorizations.Where(a => a.Subject == subject);
         }
+        if (query.SessionId is { } only)
+            authorizations = authorizations.Where(a => a.Id == only.Value);
         if (query.ExceptSessionId is { } except)
             authorizations = authorizations.Where(a => a.Id != except.Value);
         if (query.Status is { } status)

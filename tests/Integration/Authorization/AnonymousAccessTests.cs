@@ -25,6 +25,8 @@ public sealed class AnonymousAccessTests(IdentityDatabaseFixture fixture) : ICla
         ["POST /api/invitations/accept"] = "the invitation token in the body is the credential; rate limited",
         ["GET /api/setup/status"] = "first-run wizard: tells whether the instance is configured, nothing else",
         ["POST /api/setup"] = "first-run wizard: creates the first superadmin with the installation code; 409 once done",
+        ["GET /api/content/{ticket}"] = "the ticket in the path is the credential: a video element sends no Authorization (storage.md 12.4)",
+        ["HEAD /api/content/{ticket}"] = "same as the GET",
     };
 
     private async Task<OidcTestHost> StartAsync()

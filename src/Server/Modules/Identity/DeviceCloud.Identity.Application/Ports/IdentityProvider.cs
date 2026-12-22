@@ -18,6 +18,9 @@ public sealed record SessionQuery
     public DeviceId? DeviceId { get; init; }
     public ClientId? ClientId { get; init; }
     public SessionId? ExceptSessionId { get; init; }
+
+    /// <summary>Only that Session (issue 0141: a content ticket asks on every use whether its Session is still active).</summary>
+    public SessionId? SessionId { get; init; }
     public SessionStatus? Status { get; init; }
 
     /// <summary>

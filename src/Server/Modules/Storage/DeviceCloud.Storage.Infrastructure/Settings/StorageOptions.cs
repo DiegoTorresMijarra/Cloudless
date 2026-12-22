@@ -72,6 +72,14 @@ public sealed class CursorOptions
     public TimeSpan Lifetime { get; set; } = new StorageSettingsSnapshot().CursorLifetime;
 }
 
+public sealed class ContentTicketOptions
+{
+    public TimeSpan IdleTimeout { get; set; } = new ContentTicketSettings().IdleTimeout;
+    public TimeSpan InlineMaxLifetime { get; set; } = new ContentTicketSettings().InlineMaxLifetime;
+    public TimeSpan AttachmentStartTimeout { get; set; } = new ContentTicketSettings().AttachmentStartTimeout;
+    public int MaxPerSession { get; set; } = new ContentTicketSettings().MaxPerSession;
+}
+
 /// <summary>
 /// The <c>Storage</c> section of the configuration (environment variables <c>Storage__...</c>, Q17). Defaults are those of
 /// storage.md section 8; the Host binds it and the module validates it at startup (issue 0043).
@@ -94,6 +102,7 @@ public sealed class StorageOptions
     public int SearchMinChars { get; set; } = new StorageSettingsSnapshot().SearchMinChars;
     public CursorOptions Cursor { get; set; } = new();
     public ZipOptions Zip { get; set; } = new();
+    public ContentTicketOptions ContentTicket { get; set; } = new();
     public ThumbnailOptions Thumbnails { get; set; } = new();
     public MaintenanceOptions Maintenance { get; set; } = new();
     public BlobStoreOptions BlobStore { get; set; } = new();
@@ -114,6 +123,13 @@ public sealed class StorageOptions
         SearchMaxScan = SearchMaxScan,
         SearchMinChars = SearchMinChars,
         CursorLifetime = Cursor.Lifetime,
+        ContentTicket = new()
+        {
+            IdleTimeout = ContentTicket.IdleTimeout,
+            InlineMaxLifetime = ContentTicket.InlineMaxLifetime,
+            AttachmentStartTimeout = ContentTicket.AttachmentStartTimeout,
+            MaxPerSession = ContentTicket.MaxPerSession,
+        },
         Thumbnails = new()
         {
             MaxSourceBytes = Thumbnails.MaxSourceBytes,

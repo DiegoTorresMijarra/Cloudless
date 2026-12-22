@@ -307,6 +307,7 @@ public sealed class ReassignUserSpacesEndpointsTests(IdentityDatabaseFixture fix
         }
 
         public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => inner.IsUserActiveAsync(userId, ct);
+        public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => inner.GetDeviceOwnerAsync(deviceId, ct);
         public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => inner.GetDeviceSummaryAsync(deviceId, ct);
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => inner.ListUsersAsync(filter, ct);

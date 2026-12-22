@@ -201,7 +201,7 @@ public class UploadStatusTests
         Assert.Equal(new TusFailure("upload_not_found", 404), outcome.Failure);
         var record = Assert.Single(w.Audit.Records);
         Assert.Equal((IngestAuditActions.AccessDenied, AuditOutcome.Denied), (record.Action, record.Outcome));
-        Assert.Equal(AuditPrincipal.Device(w.Stranger.DeviceId, w.Stranger.UserId), record.Principal);
+        Assert.Equal(AuditPrincipal.Device(w.Stranger.DeviceId!.Value, w.Stranger.UserId), record.Principal);
         Assert.Equal("upload_not_owned", record.Details!["reason"]);
         Assert.Equal(w.Upload.Id.Value, record.Details["uploadId"]);
     }

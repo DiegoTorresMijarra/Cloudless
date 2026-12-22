@@ -74,7 +74,7 @@ public static class UploadEndpointExtensions
                         await WriteAsync(http, new TusFailure(TusErrorCodes.PatchTooLarge, StatusCodes.Status413PayloadTooLarge));
                         return;
                     }
-                    lease = http.RequestServices.GetRequiredService<IUploadConcurrencyGate>().TryEnter(deviceId, settings.MaxConcurrentPatchesPerDevice);
+                    lease = http.RequestServices.GetRequiredService<IUploadConcurrencyGate>().TryEnter($"device:{deviceId}", settings.MaxConcurrentPatchesPerDevice);
                     if (lease is null)
                     {
                         await WriteAsync(http, new TusFailure(TusErrorCodes.TooManyUploads, StatusCodes.Status429TooManyRequests, RetryAfterSeconds: 1));

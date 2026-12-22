@@ -29,7 +29,7 @@ public sealed class TusUploadsService(
         if (!parsed) return Fail(TusErrorCodes.UploadMetadataMismatch, 400, badField);
         if (request.UploadLength > s.MaxFileBytes) return Fail(TusErrorCodes.FileTooLarge, 413);
 
-        var device = new DeviceId(request.Caller.DeviceId);
+        var device = new DeviceId(request.Caller.DeviceId ?? Guid.Empty);
         var now = time.GetUtcNow();
         var tusId = TusResourceId.New();
         var key = StagingKey.New();
@@ -123,7 +123,7 @@ public sealed class TusUploadsService(
     public async Task<TusOutcome<AppendedChunk>> AppendChunkAsync(AppendChunkRequest request, CancellationToken ct)
     {
         var s = settings.Current;
-        var device = new DeviceId(request.Caller.DeviceId);
+        var device = new DeviceId(request.Caller.DeviceId ?? Guid.Empty);
 
         // I6: LastActivityAt is touched before writing, so a concurrent expiry sees the fresh value. A PATCH that declares no bytes does not count (Q82).
         var touch = request.DeclaredLength is not 0;
@@ -217,7 +217,7 @@ public sealed class TusUploadsService(
     public async Task<TusOutcome<ResourceInfo>> GetResourceOffsetAsync(TusCaller caller, string tusId, CancellationToken ct)
     {
         var s = settings.Current;
-        var device = new DeviceId(caller.DeviceId);
+        var device = new DeviceId(caller.DeviceId ?? Guid.Empty);
         (TusFailure? failure, ResourceInfo? info, AuditRecord? record, string? key) = await unitOfWork.ExecuteAsync<(TusFailure?, ResourceInfo?, AuditRecord?, string?)>(async token =>
         {
             var upload = await uploads.LockByTusResourceAsync(new TusResourceId(tusId), token);
@@ -252,7 +252,7 @@ public sealed class TusUploadsService(
 
     public async Task<TusOutcome<bool>> TerminateResourceAsync(TusCaller caller, string tusId, CancellationToken ct)
     {
-        var device = new DeviceId(caller.DeviceId);
+        var device = new DeviceId(caller.DeviceId ?? Guid.Empty);
         (TusFailure? failure, AuditRecord? record, string? key) = await unitOfWork.ExecuteAsync<(TusFailure?, AuditRecord?, string?)>(async token =>
         {
             var upload = await uploads.LockByTusResourceAsync(new TusResourceId(tusId), token);
@@ -299,10 +299,10 @@ public sealed class TusUploadsService(
     private static TusOutcome<CreatedResource> Fail(string code, int status, string? field = null) => Fail<CreatedResource>(code, status, field);
 
     private AuditRecord Denied(TusCaller caller, string reason, string uploadId) =>
-        new(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId, caller.UserId), IngestAuditActions.AccessDenied, AuditOutcome.Denied, null, null,
+        new(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId ?? Guid.Empty, caller.UserId), IngestAuditActions.AccessDenied, AuditOutcome.Denied, null, null,
             new Dictionary<string, string> { ["reason"] = reason, ["uploadId"] = uploadId }, caller.SourceAddress);
 
     private AuditRecord MetadataMismatch(TusCaller caller, string uploadId, string field) =>
-        new(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId, caller.UserId), IngestAuditActions.MetadataMismatch, AuditOutcome.Failed, null, null,
+        new(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId ?? Guid.Empty, caller.UserId), IngestAuditActions.MetadataMismatch, AuditOutcome.Failed, null, null,
             new Dictionary<string, string> { ["uploadId"] = uploadId, ["field"] = field }, caller.SourceAddress);
 }

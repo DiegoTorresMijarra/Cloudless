@@ -12,7 +12,8 @@ namespace DeviceCloud.Ingest.Application.Status;
 public sealed record UploadErrorView(string Code, bool Retryable);
 
 /// <summary>What <c>GET /api/uploads/{uploadId}</c> answers (ingest.md 7.2). <see cref="State"/> is the lowercase snake_case name of the Upload state.</summary>
-public sealed record UploadStatusView(string UploadId, string State, long Offset, long Size, string? Result, Guid? VersionId, Guid? NodeId, UploadErrorView? Error);
+public sealed record UploadStatusView(string UploadId, string State, long Offset, long Size, string? Result, Guid? VersionId, Guid? NodeId, UploadErrorView? Error,
+    string? FinalName = null, bool? IsCurrent = null);
 
 /// <summary>Use case GetUploadStatus (ingest.md 3.2): the state of an upload of the calling Device, so it can recover after losing a response.</summary>
 public interface IGetUploadStatus
@@ -34,7 +35,7 @@ public sealed class GetUploadStatus(IUploadRepository uploads, IIngestUnitOfWork
         {
             var upload = await uploads.GetAsync(new UploadId(uploadId), token);
             if (upload is null) return (null, null);
-            if (upload.CheckOwner(new DeviceId(caller.DeviceId)) == OwnerCheck.NotFound) return (null, UploadAccess.Denied(time, caller, upload.Id.Value));
+            if (upload.CheckOwner(new DeviceId(caller.DeviceId ?? Guid.Empty)) == OwnerCheck.NotFound) return (null, UploadAccess.Denied(time, caller, upload.Id.Value));
             return (ViewOf(upload), null);
         }, ct);
         if (record is not null) await audit.RecordAsync(record, ct);
@@ -85,7 +86,7 @@ public sealed class RetryFinalize(IUploadRepository uploads, IIngestUnitOfWork u
         {
             var upload = await uploads.GetAsync(new UploadId(uploadId), token);
             if (upload is null) return (false, null, null);
-            if (upload.CheckOwner(new DeviceId(caller.DeviceId)) == OwnerCheck.NotFound) return (false, UploadAccess.Denied(time, caller, upload.Id.Value), null);
+            if (upload.CheckOwner(new DeviceId(caller.DeviceId ?? Guid.Empty)) == OwnerCheck.NotFound) return (false, UploadAccess.Denied(time, caller, upload.Id.Value), null);
             return (true, null, upload.State == UploadState.Receiving && upload.StagingKey is { } key ? (key.Value, upload.Size) : null);
         }, ct);
         if (record is not null) await audit.RecordAsync(record, ct);
@@ -115,7 +116,7 @@ public sealed class RetryFinalize(IUploadRepository uploads, IIngestUnitOfWork u
 internal static class UploadAccess
 {
     public static AuditRecord Denied(TimeProvider time, TusCaller caller, string uploadId) =>
-        new(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId, caller.UserId), IngestAuditActions.AccessDenied, AuditOutcome.Denied, null, null,
+        new(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId ?? Guid.Empty, caller.UserId), IngestAuditActions.AccessDenied, AuditOutcome.Denied, null, null,
             new Dictionary<string, string> { ["reason"] = "upload_not_owned", ["uploadId"] = uploadId }, caller.SourceAddress);
 }
 

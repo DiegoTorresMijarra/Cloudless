@@ -1,3 +1,4 @@
+using DeviceCloud.Identity.Contracts;
 namespace DeviceCloud.Ingest.Application.Tus;
 
 /// <summary>Stable wire codes of the tus endpoint (ingest.md 7.1). The Application layer works with strings so the inbound adapter never names the Domain.</summary>
@@ -39,7 +40,7 @@ public readonly record struct TusOutcome<T>(T? Value, TusFailure? Failure)
 }
 
 /// <summary>The authenticated Device that calls (already known to hold a Device Session).</summary>
-public sealed record TusCaller(Guid DeviceId, Guid UserId, string? SourceAddress);
+public sealed record TusCaller(Guid? DeviceId, Guid UserId, string? SourceAddress, GlobalRole Role = GlobalRole.User);
 
 public sealed record CreateResourceRequest(TusCaller Caller, IReadOnlyDictionary<string, string> Metadata, long UploadLength);
 
@@ -72,34 +73,34 @@ public interface ITusUploads
 public interface IUploadConcurrencyGate
 {
     /// <summary>Returns a lease to dispose when the PATCH ends, or null when the Device already has <paramref name="max"/> in flight.</summary>
-    IDisposable? TryEnter(Guid deviceId, int max);
+    IDisposable? TryEnter(string key, int max);
 }
 
 public sealed class UploadConcurrencyGate : IUploadConcurrencyGate
 {
-    private readonly Dictionary<Guid, int> active = [];
+    private readonly Dictionary<string, int> active = [];
 
-    public IDisposable? TryEnter(Guid deviceId, int max)
+    public IDisposable? TryEnter(string key, int max)
     {
         lock (active)
         {
-            active.TryGetValue(deviceId, out var n);
+            active.TryGetValue(key, out var n);
             if (n >= max) return null;
-            active[deviceId] = n + 1;
+            active[key] = n + 1;
         }
-        return new Lease(this, deviceId);
+        return new Lease(this, key);
     }
 
-    private void Leave(Guid deviceId)
+    private void Leave(string key)
     {
         lock (active)
         {
-            if (!active.TryGetValue(deviceId, out var n)) return;
-            if (n <= 1) active.Remove(deviceId); else active[deviceId] = n - 1;
+            if (!active.TryGetValue(key, out var n)) return;
+            if (n <= 1) active.Remove(key); else active[key] = n - 1;
         }
     }
 
-    private sealed class Lease(UploadConcurrencyGate gate, Guid device) : IDisposable
+    private sealed class Lease(UploadConcurrencyGate gate, string device) : IDisposable
     {
         private int disposed;
         public void Dispose()

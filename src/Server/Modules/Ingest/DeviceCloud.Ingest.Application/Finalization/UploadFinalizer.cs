@@ -65,7 +65,7 @@ public sealed class UploadFinalizer(
         var claim = await unitOfWork.ExecuteAsync(async c =>
         {
             var upload = await uploads.LockAsync(id, c);
-            if (upload is null || upload.CheckOwner(new DeviceId(caller.DeviceId)) == OwnerCheck.NotFound)
+            if (upload is null || upload.CheckOwner(new DeviceId(caller.DeviceId ?? Guid.Empty)) == OwnerCheck.NotFound)
                 return new Claim(null!, token, Fail(TusErrorCodes.UploadNotFound, 404));
             switch (upload.State)
             {
@@ -144,7 +144,7 @@ public sealed class UploadFinalizer(
             return await PendingRetryAsync(id, token, stored == BlobStoreResult.Busy ? UploadFailureCodes.StorageBusy : UploadFailureCodes.BlobUnavailable, ct);
 
         // 3. before the commit: a requested cancellation or a Device that is no longer active wins
-        var summary = await identity.GetDeviceSummaryAsync(caller.DeviceId, ct);
+        var summary = await identity.GetDeviceSummaryAsync(caller.DeviceId ?? Guid.Empty, ct);
         var deviceActive = summary is { Status: IdentityDeviceStatus.Active };
         var gate = await unitOfWork.ExecuteAsync(async c =>
         {
@@ -166,7 +166,7 @@ public sealed class UploadFinalizer(
         }
 
         // 4. folder path and Version, with the reservation and the share of the grant
-        var principal = new CurrentPrincipal(PrincipalType.Device, caller.DeviceId, caller.UserId, GlobalRole.User, null, null, SessionKind.Device);
+        var principal = new CurrentPrincipal(PrincipalType.Device, caller.DeviceId ?? Guid.Empty, caller.UserId, GlobalRole.User, null, null, SessionKind.Device);
         var parent = snapshot.BaseNodeId.Value;
         if (snapshot.RelativeDirectory.Length > 0)
         {
@@ -244,7 +244,7 @@ public sealed class UploadFinalizer(
     }
 
     private Task AuditAsync(string action, Upload snapshot, TusCaller caller, string code, CancellationToken ct) =>
-        audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId, caller.UserId), action, AuditOutcome.Failed, null, null,
+        audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId ?? Guid.Empty, caller.UserId), action, AuditOutcome.Failed, null, null,
             new Dictionary<string, string> { ["failure"] = code, ["uploadId"] = snapshot.Id.Value, ["size"] = snapshot.Size.ToString(System.Globalization.CultureInfo.InvariantCulture) },
             caller.SourceAddress), ct);
 

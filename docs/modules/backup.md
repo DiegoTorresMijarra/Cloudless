@@ -799,6 +799,7 @@ Decisión del usuario: los orígenes de un Job son rutas del Dispositivo **escri
   - `Android`: absoluta (`/storage/…`, `/sdcard/…`) o URI `content://` del Storage Access Framework (para el selector de E7).
 - El servidor no sabe si la ruta existe: el agente lo informa al cerrar la Ejecución con la incidencia reservada `client_source_not_found` (gravedad `Error`, con el nombre del origen y sin la ruta), dentro de los `client_*` de §2.7. La anota [protocolo-backup.md §6](protocolo-backup.md#6-reglas-para-el-agente) para E6 y E7.
 - `ClientPath` sigue sin auditarse ni aparecer en eventos ni informes (§10).
+- **Tabla de casos compartida**: [`tests/TestData/client-path-cases.json`](../../tests/TestData/client-path-cases.json) es una lista de `{platform, path, result, reason}` (`result`: `valid` o `invalid`). La lee entera el test de dominio de `ClientPathRule` (0148) y la debe leer el test de la PWA (0169); un caso nuevo se añade ahí. La longitud máxima que aplica el servidor es la menor entre `PathMaxChars` y 1024, que es lo que admite la columna `ClientPath`.
 
 ### 14.4 Eventos de Ingest
 `UploadCommitted` y `UploadFailed` ganan `Kind` (ingest.md §12.2); los manejadores de Backup ignoran los de `Kind = Interactive`.

@@ -18,8 +18,8 @@ public sealed class CreateJob(JobSupport support, IBackupJobRepository jobs, IBa
         var (device, code) = await support.LoadOwnDeviceAsync(principal, command.DeviceId, true, Operation, sourceAddress, ct);
         if (device is null) return JobOutcome.Fail<JobView>(code!);
 
-        var (built, invalid) = support.Build(command.Definition);
-        if (built is null) return JobOutcome.Fail<JobView>(invalid!);
+        var (built, invalid) = support.Build(command.Definition, device.Platform);
+        if (built is null) return invalid!;
 
         var (placement, placementCode) = await support.PlaceAsync(principal, command.DeviceId, command.Definition.TargetFolderId, Operation, null, sourceAddress, ct);
         if (placement is null) return JobOutcome.Fail<JobView>(placementCode!);
@@ -68,8 +68,8 @@ public sealed class UpdateJob(JobSupport support, IBackupJobRepository jobs, IBa
         if (expectedRevision is null) return JobOutcome.Fail<JobView>(JobErrorCodes.RevisionRequired);
         if (expectedRevision != current.Revision) return JobOutcome.Fail<JobView>(JobErrorCodes.RevisionMismatch);
 
-        var (built, invalid) = support.Build(definition);
-        if (built is null) return JobOutcome.Fail<JobView>(invalid!);
+        var (built, invalid) = support.Build(definition, device.Platform);
+        if (built is null) return invalid!;
 
         Placement? placement = null;
         var targetChanged = current.TargetFolderNodeId.Value != definition.TargetFolderId;

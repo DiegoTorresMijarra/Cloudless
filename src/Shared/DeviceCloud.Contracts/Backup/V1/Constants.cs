@@ -92,4 +92,6 @@ public static class ProtocolErrorCodes
     // Section 4.10 (replan), not in the section 5 table.
     public const string EntryNotReplannable = "entry_not_replannable";
     public const string FileChanging = "file_changing";
+    // Section 6 (issue 0148): reserved for the client that no longer finds the folder of a Source.
+    public const string ClientSourceNotFound = "client_source_not_found";
 }

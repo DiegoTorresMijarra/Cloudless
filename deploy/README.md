@@ -163,6 +163,8 @@ El servidor lee la sección `Identity` de la configuración (variables de entorn
 
 El compose solo expone `PUBLIC_URL` (obligatoria en la práctica; por defecto `http://localhost:8080`), que pasa a `Identity__PublicUrls__0`: es la URL canónica de los enlaces que genera el servidor. Para el resto, añade la variable `Identity__...` a `environment` del servicio `devicecloud-server`.
 
+Los ajustes de negocio (`Identity__LockoutDuration`, `Identity__AccountLockoutThresholdInternet` y los de Storage, Backup e Ingest que lista `.env.example`) solo **siembran el valor inicial** (ADR-0029): una vez editados en el servidor, manda el valor editado y la variable se ignora.
+
 | Variable | Por defecto | Rango |
 |---|---|---|
 | `Identity__PublicUrls__0` (y `__1`, ...) | obligatoria (la primera es la canónica) | URLs absolutas `http`/`https` |

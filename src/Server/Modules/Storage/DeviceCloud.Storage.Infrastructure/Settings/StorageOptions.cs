@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DeviceCloud.Settings.Contracts;
 using DeviceCloud.Storage.Application.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -138,14 +139,31 @@ public sealed class StorageOptionsValidator(IServiceProviderIsService? services 
 {
     public ValidateOptionsResult Validate(string? name, StorageOptions options)
     {
-        _ = services;
-        var errors = StorageSettingsValidator.Validate(options.ToSnapshot());
+        var errors = StorageSettingsValidator.Validate(options.ToSnapshot(), includeBusiness: services?.IsService(typeof(ISettingsReader)) != true);
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }
 
-/// <summary>Adapter of <see cref="IStorageSettings"/> over <see cref="IOptionsMonitor{TOptions}"/>.</summary>
+/// <summary>Adapter of <see cref="IStorageSettings"/>: business values from Settings, the rest from <see cref="IOptionsMonitor{TOptions}"/>.</summary>
 public sealed class StorageSettings(IOptionsMonitor<StorageOptions> options, ISettingsReader? business = null) : IStorageSettings
 {
-    public StorageSettingsSnapshot Current => business is null ? options.CurrentValue.ToSnapshot() : options.CurrentValue.ToSnapshot();
+    private readonly BusinessSettingsCache<StorageOptions, StorageSettingsSnapshot> _cache = new(business, o => o.ToSnapshot(), Overlay);
+
+    public StorageSettingsSnapshot Current => _cache.Get(options.CurrentValue);
+
+    private static StorageSettingsSnapshot Overlay(StorageSettingsSnapshot s, ISettingsSnapshot b) => s with
+    {
+        DefaultVersioning = Versioning(b.GetJson("Storage:DefaultVersioning")),
+        DefaultTrashDays = b.GetInt32("Storage:DefaultTrashDays"),
+        DefaultUserQuotaBytes = b.GetOptionalInt64("Storage:DefaultUserQuotaBytes"),
+        Zip = new(b.GetInt64("Storage:Zip:MaxBytes"), b.GetInt32("Storage:Zip:MaxFiles")),
+    };
+
+    private static DefaultVersioningSettings Versioning(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        int? Optional(string name) => root.GetProperty(name) is { ValueKind: JsonValueKind.Number } value ? value.GetInt32() : null;
+        return new(root.GetProperty("Enabled").GetBoolean(), Optional("MaxVersions"), Optional("MaxAgeDays"));
+    }
 }

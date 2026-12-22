@@ -86,14 +86,29 @@ public sealed class IngestOptionsValidator(IServiceProviderIsService? services =
 {
     public ValidateOptionsResult Validate(string? name, IngestOptions options)
     {
-        _ = services;
-        var errors = IngestSettingsValidator.Validate(options.ToSnapshot());
+        // With Settings registered the business values of the configuration only seed it, and it validates them.
+        var errors = IngestSettingsValidator.Validate(options.ToSnapshot(), includeBusiness: services?.IsService(typeof(ISettingsReader)) != true);
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }
 
-/// <summary>Adapter of <see cref="IIngestSettings"/> over <see cref="IOptionsMonitor{TOptions}"/>.</summary>
+/// <summary>Adapter of <see cref="IIngestSettings"/>: business values from Settings, the rest from <see cref="IOptionsMonitor{TOptions}"/>.</summary>
 public sealed class IngestSettings(IOptionsMonitor<IngestOptions> options, ISettingsReader? business = null) : IIngestSettings
 {
-    public IngestSettingsSnapshot Current => business is null ? options.CurrentValue.ToSnapshot() : options.CurrentValue.ToSnapshot();
+    private readonly BusinessSettingsCache<IngestOptions, IngestSettingsSnapshot> _cache = new(business, o => o.ToSnapshot(), Overlay);
+
+    public IngestSettingsSnapshot Current => _cache.Get(options.CurrentValue);
+
+    private static IngestSettingsSnapshot Overlay(IngestSettingsSnapshot s, ISettingsSnapshot b) => s with
+    {
+        MaxFileBytes = b.GetInt64("Ingest:MaxFileBytes"),
+        MaxPatchBytes = b.GetInt64("Ingest:MaxPatchBytes"),
+        UploadInactivityExpiry = b.GetDuration("Ingest:UploadInactivityExpiry"),
+        MaxConcurrentPatchesPerDevice = b.GetInt32("Ingest:MaxConcurrentPatchesPerDevice"),
+        MaxOpenUploadsPerDevice = b.GetInt32("Ingest:MaxOpenUploadsPerDevice"),
+        MaxStagedBytesPerDevice = b.GetInt64("Ingest:MaxStagedBytesPerDevice"),
+        MaxConcurrentPatchesPerUser = b.GetInt32("Ingest:MaxConcurrentPatchesPerUser"),
+        MaxOpenUploadsPerUser = b.GetInt32("Ingest:MaxOpenUploadsPerUser"),
+        MaxStagedBytesPerUser = b.GetInt64("Ingest:MaxStagedBytesPerUser"),
+    };
 }

@@ -194,11 +194,11 @@ public sealed class ModuleSettingsTests
 
         Assert.True(new StorageOptionsValidator(services).Validate(null, new() { DefaultTrashDays = 0 }).Succeeded);
         Assert.True(new BackupOptionsValidator(services).Validate(null, new() { MassDeletionMaxFiles = 0 }).Succeeded);
-        Assert.True(new IdentityOptionsValidator(services).Validate(null, new() { AccountLockoutThresholdInternet = 1 }).Succeeded);
+        Assert.True(new IdentityOptionsValidator(services).Validate(null, new() { AccountLockoutThresholdInternet = 1, PublicUrls = ["http://localhost:8080"] }).Succeeded);
         Assert.True(new IngestOptionsValidator(services).Validate(null, new() { MaxPatchBytes = 0 }).Succeeded);
         Assert.True(new StorageOptionsValidator(services).Validate(null, new() { MaxNodeDepth = 1 }).Failed);
         Assert.True(new BackupOptionsValidator(services).Validate(null, new() { MaxJobsPerDevice = 0 }).Failed);
-        Assert.True(new IdentityOptionsValidator(services).Validate(null, new() { RateLimitPerMinute = 0 }).Failed);
+        Assert.True(new IdentityOptionsValidator(services).Validate(null, new() { RateLimitPerMinute = 0, PublicUrls = ["http://localhost:8080"] }).Failed);
         Assert.True(new IngestOptionsValidator(services).Validate(null, new() { FinalizeLease = TimeSpan.Zero }).Failed);
     }
 

@@ -172,7 +172,7 @@ public sealed class TusUploadsService(
         catch (Exception e) when (e is OperationCanceledException or IOException)
         {
             // A cut connection keeps what was written: record it so HEAD and the DB agree, then let the failure travel.
-            await TryRecordFromStagingAsync(plan, CancellationToken.None);
+            await TryRecordFromStagingAsync(plan, s, CancellationToken.None);
             throw;
         }
 
@@ -180,14 +180,13 @@ public sealed class TusUploadsService(
         if (newOffset - request.ExpectedOffset == s.MaxPatchBytes && newOffset < plan.Size)
             tooLarge = await request.Body.ReadAsync(new byte[1], ct) > 0; // the body went on past MaxPatchBytes: cut it (chunked requests)
 
-        var progress = await RecordProgressAsync(plan.Id, newOffset, request.ExpectedOffset, ct);
+        var progress = await RecordProgressAsync(plan.Id, newOffset, request.ExpectedOffset, s, ct);
         if (tooLarge) return Fail<AppendedChunk>(TusErrorCodes.PatchTooLarge, 413);
         return TusOutcome<AppendedChunk>.Ok(progress);
     }
 
-    private async Task<AppendedChunk> RecordProgressAsync(UploadId id, long newOffset, long previousOffset, CancellationToken ct)
+    private async Task<AppendedChunk> RecordProgressAsync(UploadId id, long newOffset, long previousOffset, IngestSettingsSnapshot s, CancellationToken ct)
     {
-        var s = settings.Current;
         return await unitOfWork.ExecuteAsync(async token =>
         {
             var upload = await uploads.LockAsync(id, token) ?? throw new InvalidOperationException("The upload vanished while it was being written.");
@@ -200,12 +199,12 @@ public sealed class TusUploadsService(
         }, ct);
     }
 
-    private async Task TryRecordFromStagingAsync(AppendPlan plan, CancellationToken ct)
+    private async Task TryRecordFromStagingAsync(AppendPlan plan, IngestSettingsSnapshot s, CancellationToken ct)
     {
         try
         {
             var length = await staging.GetLengthAsync(plan.Key!, ct);
-            await RecordProgressAsync(plan.Id, length, -1, ct);
+            await RecordProgressAsync(plan.Id, length, -1, s, ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -244,7 +243,7 @@ public sealed class TusUploadsService(
                 var length = await staging.GetLengthAsync(key, ct);
                 info = info! with { Offset = Math.Max(info.Offset, length) };
                 // A complete file whose registration was lost (database error, crash between the write and the record) must not stay Receiving until it expires.
-                if (length == info.Size && info.Size > 0) await RecordProgressAsync(new UploadId(info.UploadId), length, -1, ct);
+                if (length == info.Size && info.Size > 0) await RecordProgressAsync(new UploadId(info.UploadId), length, -1, s, ct);
             }
             catch (StagingNotFoundException) { return Fail<ResourceInfo>(TusErrorCodes.UploadNotFound, 404); }
         }

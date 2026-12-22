@@ -64,8 +64,7 @@ public sealed class IdentityOptionsValidator(IServiceProviderIsService? services
 
     public ValidateOptionsResult Validate(string? name, IdentityOptions options)
     {
-        _ = services;
-        var errors = new List<string>(IdentitySettingsValidator.Validate(options.ToSnapshot()));
+        var errors = new List<string>(IdentitySettingsValidator.Validate(options.ToSnapshot(), includeBusiness: services?.IsService(typeof(ISettingsReader)) != true));
         Check(errors, "MemoryKiB", options.Argon2.MemoryKiB, MinMemoryKiB, MaxMemoryKiB);
         Check(errors, "Iterations", options.Argon2.Iterations, MinIterations, MaxIterations);
         Check(errors, "Parallelism", options.Argon2.Parallelism, MinParallelism, MaxParallelism);
@@ -79,8 +78,16 @@ public sealed class IdentityOptionsValidator(IServiceProviderIsService? services
     }
 }
 
-/// <summary>Adapter of <see cref="IIdentitySettings"/> over <see cref="IOptionsMonitor{TOptions}"/>.</summary>
+/// <summary>Adapter of <see cref="IIdentitySettings"/>: business values from Settings, the rest from <see cref="IOptionsMonitor{TOptions}"/>.</summary>
 public sealed class IdentitySettings(IOptionsMonitor<IdentityOptions> options, ISettingsReader? business = null) : IIdentitySettings
 {
-    public IdentitySettingsSnapshot Current => business is null ? options.CurrentValue.ToSnapshot() : options.CurrentValue.ToSnapshot();
+    private readonly BusinessSettingsCache<IdentityOptions, IdentitySettingsSnapshot> _cache = new(business, o => o.ToSnapshot(), Overlay);
+
+    public IdentitySettingsSnapshot Current => _cache.Get(options.CurrentValue);
+
+    private static IdentitySettingsSnapshot Overlay(IdentitySettingsSnapshot s, ISettingsSnapshot b) => s with
+    {
+        LockoutDuration = b.GetDuration("Identity:LockoutDuration"),
+        AccountLockoutThresholdInternet = b.GetInt32("Identity:AccountLockoutThresholdInternet"),
+    };
 }

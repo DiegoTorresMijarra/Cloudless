@@ -105,14 +105,22 @@ public sealed class BackupOptionsValidator(IServiceProviderIsService? services =
 {
     public ValidateOptionsResult Validate(string? name, BackupOptions options)
     {
-        _ = services;
-        var errors = BackupSettingsValidator.Validate(options.ToSnapshot());
+        var errors = BackupSettingsValidator.Validate(options.ToSnapshot(), includeBusiness: services?.IsService(typeof(ISettingsReader)) != true);
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }
 
-/// <summary>Adapter of <see cref="IBackupSettings"/> over <see cref="IOptionsMonitor{TOptions}"/>.</summary>
+/// <summary>Adapter of <see cref="IBackupSettings"/>: business values from Settings, the rest from <see cref="IOptionsMonitor{TOptions}"/>.</summary>
 public sealed class BackupSettings(IOptionsMonitor<BackupOptions> options, ISettingsReader? business = null) : IBackupSettings
 {
-    public BackupSettingsSnapshot Current => business is null ? options.CurrentValue.ToSnapshot() : options.CurrentValue.ToSnapshot();
+    private readonly BusinessSettingsCache<BackupOptions, BackupSettingsSnapshot> _cache = new(business, o => o.ToSnapshot(), Overlay);
+
+    public BackupSettingsSnapshot Current => _cache.Get(options.CurrentValue);
+
+    private static BackupSettingsSnapshot Overlay(BackupSettingsSnapshot s, ISettingsSnapshot b) => s with
+    {
+        MassDeletionMaxFiles = b.GetInt32("Backup:MassDeletionMaxFiles"),
+        MassDeletionMaxPercent = b.GetInt32("Backup:MassDeletionMaxPercent"),
+        MassDeletionMinSourceFiles = b.GetInt32("Backup:MassDeletionMinSourceFiles"),
+    };
 }

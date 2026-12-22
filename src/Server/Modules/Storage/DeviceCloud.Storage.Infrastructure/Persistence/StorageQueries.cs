@@ -62,6 +62,9 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
             r => new NodeLocation(r.SpaceId, r.OwnerUserId, ToContract(r.Kind), r.DeviceId, r.State == NodeState.Trashed ? StorageNodeState.Trashed : StorageNodeState.Active));
     }
 
+    public Task<IReadOnlyList<Guid>> ListSubtreeNodeIdsAsync(Guid rootId, Guid? cursor, int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Guid>>([]);
+
     public async Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
     {
         if (nodeIds.Count == 0) return new Dictionary<Guid, string>();

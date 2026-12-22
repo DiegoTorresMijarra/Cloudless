@@ -10,7 +10,11 @@ namespace DeviceCloud.Authorization.Application.Assignments;
 
 /// <param name="AclsDeleted">NodeAcl rows of Nodes that no longer exist.</param>
 /// <param name="AssignmentsRemoved">Inert assignments.</param>
-public sealed record ReconcileAclResult(int AclsDeleted, int AssignmentsRemoved);
+public sealed record ReconcileAclResult(int AclsDeleted, int AssignmentsRemoved)
+{
+    /// <summary>Rows whose <c>SpaceId</c> no longer matched the Node's Space and were corrected (issue 0144).</summary>
+    public int AclsMoved { get; init; }
+}
 
 /// <summary>
 /// The periodic reconciliation that repairs lost cleanup events (authorization.md 7.9, issue 0091): orphan NodeAcl rows and inert AdminAssignments.

@@ -141,6 +141,13 @@ internal sealed class NodeAclRepository(AuthorizationDbContext db, TimeProvider 
     public Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct) =>
         Sql.ExecuteAsync(db, $"DELETE FROM {Schema}.node_acls WHERE \"SpaceId\" = @space", ct, ("space", space));
 
+    public Task<IReadOnlyList<Guid>> ListNodeIdsBySpacePageAsync(Guid space, Guid? after, int take, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Guid>>([]);
+
+    public Task<int> SetSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct) => Task.FromResult(0);
+
+    public Task<int> DeleteByNodesInSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct) => Task.FromResult(0);
+
     public async Task<IReadOnlyList<Guid>> ListNodeIdsPageAsync(Guid? after, int take, CancellationToken ct) =>
         await Sql.QueryAsync(db,
             $"SELECT \"NodeId\" FROM {Schema}.node_acls WHERE (@after::uuid IS NULL OR \"NodeId\" > @after::uuid) ORDER BY \"NodeId\" LIMIT @take",

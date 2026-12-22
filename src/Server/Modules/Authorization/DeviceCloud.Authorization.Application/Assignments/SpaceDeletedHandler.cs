@@ -3,6 +3,7 @@ using DeviceCloud.Authorization.Application.Ports;
 using DeviceCloud.Authorization.Domain;
 using DeviceCloud.Storage.Contracts;
 
+#pragma warning disable CS9113 // skeleton
 namespace DeviceCloud.Authorization.Application.Assignments;
 
 /// <summary>A deleted Space loses its ACLs and the assignments that target it (authorization.md 7.9, issue 0091). Idempotent.</summary>
@@ -13,8 +14,11 @@ public sealed class SpaceDeletedHandler(
     IAuthorizationRequestCache cache,
     IAuditLog audit,
     IAuthorizationEventPublisher events,
-    TimeProvider time) : IStorageEventHandler<SpaceDeleted>
+    TimeProvider time,
+    IStorageQueries storage) : IStorageEventHandler<SpaceDeleted>
 {
+    public int BatchSize { get; init; } = 500;
+
     public async Task HandleAsync(SpaceDeleted @event, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(@event);

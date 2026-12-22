@@ -26,6 +26,8 @@ public class ReconcileAclTests
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero));
     private readonly Guid _space = Guid.NewGuid();
 
+    public ReconcileAclTests() => _storage.DefaultSpace = _space;
+
     private ReconcileAcl Job(int batchSize = 500, params IdentityUserSummary[] extraUsers) => Job(new CleanupIdentity([_marta, _lucia, .. extraUsers]), batchSize);
 
     private ReconcileAcl Job(CleanupIdentity identity, int batchSize = 500) =>

@@ -59,4 +59,10 @@ public interface IStorageQueries
 
     /// <summary><see cref="GetNodeLocationAsync"/> for many Nodes in one query; missing Nodes are absent. Added by E3 (issue 0094).</summary>
     Task<IReadOnlyDictionary<Guid, NodeLocation>> GetNodeLocationsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct);
+
+    /// <summary>
+    /// Ids of <paramref name="rootId"/> and every Node below it, trashed ones included, ordered by Id: the page after <paramref name="cursor"/> (the last
+    /// Id of the previous page) of at most <paramref name="limit"/> (issue 0144). Empty when the Node does not exist.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListSubtreeNodeIdsAsync(Guid rootId, Guid? cursor, int limit, CancellationToken ct);
 }

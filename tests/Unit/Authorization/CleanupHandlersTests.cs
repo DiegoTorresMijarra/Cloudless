@@ -19,12 +19,13 @@ public class CleanupHandlersTests
     private readonly CleanupCache _cache = new();
     private readonly CleanupAudit _audit = new();
     private readonly CleanupEvents _events = new();
+    private readonly CleanupStorage _storage = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero));
     private readonly Guid _space = Guid.NewGuid();
     private readonly Guid _marta = Guid.NewGuid();
 
     private NodePurgedHandler NodePurged() => new(_acls, new CleanupUnitOfWork(), _cache);
-    private SpaceDeletedHandler SpaceDeleted() => new(_acls, _assignments, new CleanupUnitOfWork(), _cache, _audit, _events, _time);
+    private SpaceDeletedHandler SpaceDeleted() => new(_acls, _assignments, new CleanupUnitOfWork(), _cache, _audit, _events, _time, _storage);
     private UserRoleChangedHandler RoleChanged() => new(_assignments, new CleanupUnitOfWork(), _cache, _audit, _events, _time);
 
     private static IReadOnlyDictionary<string, string> Details(AuditRecord record) => record.Details!;

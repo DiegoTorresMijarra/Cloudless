@@ -23,6 +23,7 @@ public sealed class NodeMoves(
     ISpaceRepository spaces,
     IFileVersionRepository versions,
     INodeVersioningOverrideRepository overrides,
+    IUsageCounterStore counters,
     IStorageUnitOfWork unitOfWork,
     IStorageSettings settings,
     NodeAccessGuard guard,
@@ -32,6 +33,8 @@ public sealed class NodeMoves(
 {
     /// <summary>How many times the request is decided again when, under the lock, the Node is not where it was read (another request moved it).</summary>
     private const int MaxAttempts = 3;
+
+    private readonly IUsageCounterStore usage = counters;
 
     private sealed record Outcome(NodeId Node, NodeId OldParent, NodeId NewParent, string OldName, string NewName)
     {

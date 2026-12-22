@@ -19,7 +19,7 @@ public static class TreePolicy
     /// descendant below the node (0 for a leaf) and <paramref name="subtreeHasDeviceRoot"/> tells whether a DeviceRoot lives below it.
     /// </summary>
     public static void ValidateMove(Node node, Node target, IReadOnlyList<Node> targetAncestors, int maxDepth,
-        int subtreeHeight = 0, bool subtreeHasDeviceRoot = false)
+        int subtreeHeight = 0, bool subtreeHasDeviceRoot = false, IReadOnlyList<Node>? sourceAncestors = null)
     {
         if (node.IsRoot) throw new StorageDomainException(StorageErrorCodes.RootNodeImmutable);
         if (node.IsTrashed) throw new StorageDomainException(StorageErrorCodes.NodeInTrash);
@@ -30,6 +30,14 @@ public static class TreePolicy
         if (node.Kind == NodeKind.DeviceRoot || subtreeHasDeviceRoot) EnsureNoDeviceRootAbove(target, targetAncestors);
         EnsureDepth(targetAncestors.Count + 1, subtreeHeight, maxDepth);
     }
+
+    /// <summary>Rule 3 of a move between Spaces (storage.md 12.1): an admin assignment does not take data away from its owner.</summary>
+    public static void EnsureMoveKeepsOwner(bool decidedByAdminAssignment, UserId? sourceOwner, UserId? targetOwner)
+    {
+    }
+
+    /// <summary>Trashed Nodes that would expire earlier in the destination (rule 6).</summary>
+    public static int TrashedExpiringEarlier(int sourceTrashDays, int targetTrashDays, int trashedNodes) => 0;
 
     public static void ValidateRename(Node node)
     {

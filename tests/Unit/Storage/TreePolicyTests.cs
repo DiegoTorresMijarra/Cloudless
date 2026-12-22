@@ -39,17 +39,6 @@ public class TreePolicyTests
         Assert.Equal(later, a.UpdatedAt);
     }
 
-    // Escenario: mover a otro Espacio
-    [Fact]
-    public void Moving_to_another_Space_fails_with_cross_space_move_not_supported()
-    {
-        var one = new TreeBuilder("One");
-        var two = new TreeBuilder("Two");
-        var folder = TreeBuilder.Child(one.Root, [], "F");
-
-        Assert.Equal("cross_space_move_not_supported", Code(() => folder.MoveTo(two.Root, [], TreeBuilder.MaxDepth, Now)));
-    }
-
     // Escenario: Nodo raíz inmutable
     [Fact]
     public void The_root_Node_cannot_be_moved_renamed_or_trashed()

@@ -77,6 +77,8 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
             return 0;
         });
 
+    public Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct) => throw new NotImplementedException();
+
     public Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct) =>
         PersistenceErrors.TranslatingAsync(async () =>
         {

@@ -95,6 +95,15 @@ internal sealed class FakeNodeRepository : INodeRepository
     /// <summary>Applied moves and renames, in order, and the locks taken (to assert the protocol).</summary>
     public List<string> Writes { get; } = [];
 
+    /// <summary>Bytes of all the Versions of a Node, for a move between Spaces.</summary>
+    public Dictionary<NodeId, long> Sizes { get; } = [];
+
+    public Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct)
+    {
+        var all = Nodes.Values.Where(n => GetAncestorsAsync(n.Id, ct).Result.Any(a => a.Node.Id == root)).ToList();
+        return Task.FromResult(new SubtreeTransfer(all.Count, all.Sum(n => Sizes.GetValueOrDefault(n.Id)), all.Count(n => n.IsTrashed), all.Any(n => n.PurgeStartedAt is not null)));
+    }
+
     public Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct)
     {
         var node = Nodes[id];
@@ -104,6 +113,10 @@ internal sealed class FakeNodeRepository : INodeRepository
         Nodes[id] = Node.Rehydrate(node.Id, node.SpaceId, target.Id, node.Kind, name, node.DeviceId, node.State, node.TrashedAt, node.TrashedBy, node.TrashRootId,
             node.PurgeStartedAt, node.CreatedAt, node.UpdatedAt);
         Writes.Add($"move {node.Name.Value}->{target.Name.Value}/{name.Value}");
+        // Like the real repository: the subtree takes the Space of its new parent.
+        foreach (var n in Nodes.Values.Where(n => n.SpaceId != target.SpaceId && GetAncestorsAsync(n.Id, ct).Result.Any(a => a.Node.Id == id)).ToList())
+            Nodes[n.Id] = Node.Rehydrate(n.Id, target.SpaceId, n.ParentId, n.Kind, n.Name, n.DeviceId, n.State, n.TrashedAt, n.TrashedBy, n.TrashRootId,
+                n.PurgeStartedAt, n.CreatedAt, n.UpdatedAt);
         return Task.CompletedTask;
     }
 

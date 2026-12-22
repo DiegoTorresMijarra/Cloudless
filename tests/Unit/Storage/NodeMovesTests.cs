@@ -18,12 +18,19 @@ internal sealed class ScriptedAuthorization : IAuthorizationService
     public HashSet<(string Action, Guid Node)> Denied { get; } = [];
     public List<(string Action, Guid Node)> Checked { get; } = [];
 
+    /// <summary>The basis of an allowed (action, Node); Owner when not listed.</summary>
+    public Dictionary<(string Action, Guid Node), DecisionBasis> Bases { get; } = [];
+
+    /// <summary>Runs after each check, before the answer.</summary>
+    public Action<string, Guid>? OnCheck { get; set; }
+
     public Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct)
     {
         Checked.Add((action, nodeId));
+        OnCheck?.Invoke(action, nodeId);
         return Task.FromResult<AuthorizationDecision>(Denied.Contains((action, nodeId))
             ? new AuthorizationDecision.Denied(DenialReason.NodeNotFound)
-            : new AuthorizationDecision.Allowed(false));
+            : new AuthorizationDecision.Allowed(false) { Basis = Bases.GetValueOrDefault((action, nodeId), DecisionBasis.Owner) });
     }
 }
 
@@ -47,7 +54,7 @@ public class NodeMovesTests
     {
         var time = new FakeTimeProvider(Now);
         (_space, _root) = AddSpace("Lucía");
-        _sut = new NodeMoves(_nodes, _spaces, _versions, _versions, new FakeUnitOfWork(), new FixedStorageSettings(),
+        _sut = new NodeMoves(_nodes, _spaces, _versions, _versions, new FakeUsageCounters(), new FakeUnitOfWork(), new FixedStorageSettings(),
             new NodeAccessGuard(_authorization, _audit, time), _audit, _events, time);
     }
 
@@ -169,20 +176,6 @@ public class NodeMovesTests
 
         Assert.Equal("invalid_move", (await Fails(() => Update(a, parent: b))).Code);
         Assert.Equal("invalid_move", (await Fails(() => Update(a, parent: a))).Code);
-        Assert.Empty(_nodes.Writes);
-    }
-
-    // Escenario: mover a otro Espacio
-    [Fact]
-    public async Task Moving_to_another_Space_is_cross_space_move_not_supported_even_without_write_there()
-    {
-        var carpeta = Add(_root, "Carpeta");
-        var (_, otherRoot) = AddSpace("Familia");
-        _authorization.Denied.Add(("write", otherRoot.Id.Value));
-
-        var failure = await Fails(() => Update(carpeta, parent: otherRoot));
-
-        Assert.Equal("cross_space_move_not_supported", failure.Code);
         Assert.Empty(_nodes.Writes);
     }
 

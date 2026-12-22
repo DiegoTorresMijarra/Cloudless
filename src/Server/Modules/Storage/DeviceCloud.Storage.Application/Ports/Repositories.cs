@@ -60,6 +60,9 @@ public interface INodeRepository
     /// <summary>Inserts the Node and its <c>NodeClosure</c> (the parent's ancestors plus <c>(n, n, 0)</c>). Fails with <c>name_conflict</c> or <c>device_root_conflict</c>.</summary>
     Task AddAsync(Node node, CancellationToken ct);
 
+    /// <summary>What a move of the subtree of <paramref name="root"/> (itself and the trashed Nodes included) to another Space takes with it, in one set query.</summary>
+    Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct);
+
     /// <summary>Changes <c>ParentId</c> and name, and rewrites the closure of the subtree. Fails with <c>invalid_move</c> if the target is inside the subtree, and with <c>name_conflict</c>.</summary>
     Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct);
 
@@ -133,3 +136,6 @@ public interface IStorageUnitOfWork
     /// </summary>
     Task<T> WithSavepointAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);
 }
+
+/// <summary>Nodes of a subtree, the bytes of all their Versions, how many are trashed and whether a trash entry is being purged.</summary>
+public sealed record SubtreeTransfer(int Nodes, long Bytes, int TrashedNodes, bool PurgeInProgress);

@@ -93,6 +93,9 @@ public sealed record StorageSettingsSnapshot
     /// <summary>Warning threshold of quotas, fixed (decision of the user, Q3): not a setting.</summary>
     public const int QuotaWarningPercent = 80;
 
+    /// <summary>How many Nodes a move between Spaces may take (storage.md 12.1, rule 8). Configuration, not in the catalog.</summary>
+    public int CrossSpaceMoveMaxNodes { get; init; } = 100_000;
+
     public DefaultVersioningSettings DefaultVersioning { get; init; } = new();
     public int DefaultTrashDays { get; init; } = 30;
     public TimeSpan BlobGcGracePeriod { get; init; } = TimeSpan.FromDays(7);

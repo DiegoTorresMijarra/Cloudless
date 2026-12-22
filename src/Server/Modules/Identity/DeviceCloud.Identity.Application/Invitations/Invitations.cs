@@ -276,11 +276,10 @@ public sealed class AcceptInvitation(
 
     private async Task<AcceptInvitationResult> ResetAsync(User user, string password, DateTimeOffset now, string? sourceAddress, CancellationToken ct)
     {
-        var credential = await users.GetPasswordCredentialAsync(user.Id, ct);
-        if (credential is null)
-            credential = UserCredential.CreatePassword(UserCredentialId.New(), user.Id, hasher.Hash(password), now);
-        else
-            credential.ReplacePassword(hasher.Hash(password));
+        var phc = hasher.Hash(password);
+        var credential = await users.GetPasswordCredentialAsync(user.Id, ct)
+            ?? UserCredential.CreatePassword(UserCredentialId.New(), user.Id, phc, now);
+        credential.ChangePassword(phc, now);
         await users.SavePasswordCredentialAsync(credential, ct);
         await lockout.UnlockAsync(user.Id, ct);
         try

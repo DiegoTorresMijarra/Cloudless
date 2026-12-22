@@ -19,5 +19,16 @@ public sealed class PasswordResetNotice
     private PasswordResetNotice() { }
 
     /// <summary>The notice for accepting <paramref name="invitation"/>, or null when there is nothing to warn about.</summary>
-    public static PasswordResetNotice? For(Invitation invitation, DateTimeOffset acceptedAt) => null;
+    public static PasswordResetNotice? For(Invitation invitation, DateTimeOffset acceptedAt) =>
+        invitation.Purpose != InvitationPurpose.PasswordReset || invitation.CreatedByUserId == invitation.UserId
+            ? null
+            : new PasswordResetNotice
+            {
+                Id = PasswordResetNoticeId.New(),
+                UserId = invitation.UserId,
+                InvitationId = invitation.Id,
+                IssuedByUserId = invitation.CreatedByUserId,
+                IssuedAt = invitation.CreatedAt,
+                AcceptedAt = acceptedAt,
+            };
 }

@@ -104,8 +104,29 @@ public sealed partial class PermissionFilteringHttpTests(IdentityDatabaseFixture
         {
             await using var connection = new NpgsqlConnection(connectionString);
             await connection.OpenAsync();
-            await using var command = new NpgsqlCommand(sql, connection);
+            await using var command = new NpgsqlCommand(sql, connection) { CommandTimeout = 300 };
             await command.ExecuteNonQueryAsync();
+        }
+
+        public async Task<object?> ScalarAsync(string sql)
+        {
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(sql, connection);
+            return await command.ExecuteScalarAsync();
+        }
+
+        public async Task<string> ExplainAsync(string sql, params NpgsqlParameter[] parameters)
+        {
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand("EXPLAIN " + sql, connection);
+            command.Parameters.AddRange(parameters.Where(p => sql.Contains('@' + p.ParameterName, StringComparison.Ordinal)).ToArray());
+            await using var reader = await command.ExecuteReaderAsync();
+            var plan = new System.Text.StringBuilder();
+            while (await reader.ReadAsync())
+                plan.AppendLine(reader.GetString(0));
+            return plan.ToString();
         }
 
         public async Task GrantAsync(Tree tree, Guid node, AcePrincipal principal, Actions allow, Actions deny = Actions.None)

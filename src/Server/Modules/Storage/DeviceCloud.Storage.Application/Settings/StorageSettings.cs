@@ -96,6 +96,12 @@ public sealed record StorageSettingsSnapshot
     /// <summary>Candidates a filtered listing examines at most in one request (issue 0139). Infrastructure setting, not in the catalog.</summary>
     public int ListFilterMaxScan { get; init; } = 5000;
 
+    /// <summary>Candidates a search examines at most in one request (issue 0140). Infrastructure setting, not in the catalog.</summary>
+    public int SearchMaxScan { get; init; } = 2000;
+
+    /// <summary>Minimum length of a search term, after normalizing it (issue 0140). Infrastructure setting, not in the catalog.</summary>
+    public int SearchMinChars { get; init; } = 3;
+
     /// <summary>How long a pagination cursor is valid (issue 0139). Infrastructure setting, not in the catalog.</summary>
     public TimeSpan CursorLifetime { get; init; } = TimeSpan.FromHours(1);
     public ThumbnailSettings Thumbnails { get; init; } = new();

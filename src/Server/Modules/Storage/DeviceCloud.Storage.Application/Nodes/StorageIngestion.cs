@@ -495,6 +495,57 @@ public sealed class StorageIngestion(
             ? new NameValidationResult.Ok(parsed.NormalizedName)
             : new NameValidationResult.Invalid(StorageErrorCodes.InvalidName);
 
+    public async Task<InteractiveAuthorizationResult> AuthorizeInteractiveUploadAsync(CurrentPrincipal principal, Guid parentNodeId, CancellationToken ct)
+    {
+        var parentId = new NodeId(parentNodeId);
+        if (await nodes.GetAsync(parentId, ct) is not { } parent)
+            return new InteractiveAuthorizationResult.Rejected(NodeErrorCodes.NodeNotFound);
+        try
+        {
+            // Permission first: a caller without read access learns nothing about the node (storage.md 12.2).
+            if (!(await guard.RequireAsync(principal, NodeActions.Write, parentNodeId, null, ct)).IsAllowed)
+            {
+                return new InteractiveAuthorizationResult.Rejected(await guard.CanReadAsync(principal, parentNodeId, ct)
+                    ? StorageAuthorizationErrorCodes.NodeActionDenied
+                    : NodeErrorCodes.NodeNotFound);
+            }
+        }
+        catch (AuthorizationBusyException)
+        {
+            return new InteractiveAuthorizationResult.Rejected(StorageBusyException.Code);
+        }
+
+        if (parent.Kind == NodeKind.File)
+            return new InteractiveAuthorizationResult.Rejected(NodeErrorCodes.NotAFolder);
+        if (parent.State != NodeState.Active)
+            return new InteractiveAuthorizationResult.Rejected(StorageErrorCodes.NodeInTrash);
+        if ((await spaces.GetAsync(parent.SpaceId, ct))?.State != SpaceState.Active)
+            return new InteractiveAuthorizationResult.Rejected(StorageErrorCodes.SpaceDeleting);
+
+        // PathMaxSegments belongs to Backup; the tree's own depth limit is the bound Storage can answer for.
+        return new InteractiveAuthorizationResult.Allowed(parent.SpaceId.Value, settings.Current.MaxNodeDepth);
+    }
+
+    public async Task<IReadOnlyList<QuotaShortfall>> CheckQuotaAsync(Guid spaceId, Guid userId, long bytes, CancellationToken ct)
+    {
+        var space = new SpaceId(spaceId);
+        var user = new UserId(userId);
+        var shortfalls = new List<QuotaShortfall>();
+        await CheckAsync(UsageScope.ForSpace(space), "space", (await spaces.GetAsync(space, ct))?.QuotaBytes);
+        await CheckAsync(UsageScope.ForUser(user), "user", (await userQuotas.GetAsync(user, ct))?.QuotaBytes);
+        return shortfalls;
+
+        async Task CheckAsync(UsageScope scope, string name, long? quota)
+        {
+            if (quota is not { } limit)
+                return;
+            var usage = await counters.GetAsync(scope, ct);
+            var available = Math.Max(0, limit - usage.UsedBytes - usage.ReservedBytes);
+            if (bytes > available)
+                shortfalls.Add(new QuotaShortfall(name, bytes, available, bytes - available));
+        }
+    }
+
     // ---- folders -------------------------------------------------------------------------------------------------------------
 
     public async Task<FolderResult> EnsureFolderPathAsync(CurrentPrincipal principal, Guid baseNodeId, string relativePath, CancellationToken ct)

@@ -52,7 +52,11 @@ public class MaintenanceTests
         public Task LockStagingAdmissionAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
+        public Task LockUserRegistrationAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Upload>> ListByCorrelationAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
         public Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DeviceUploadUsage> GetUserUsageAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
         public Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
     }
 
@@ -259,6 +263,21 @@ public class MaintenanceTests
         await w.Expire().RunAsync(CancellationToken.None);
 
         Assert.Equal(UploadState.Finalizing, upload.State);
+    }
+
+    [Theory]
+    [InlineData(25, UploadState.Cancelled)]
+    [InlineData(23, UploadState.Ready)]
+    public async Task An_unused_Ready_interactive_upload_expires_after_its_own_grant_age(int ageHours, UploadState expected)
+    {
+        var world = new World();
+        var interactive = world.Add(InteractiveUploadTests.Interactive(now: T0 - TimeSpan.FromHours(ageHours)));
+        var backup = world.Ready(TimeSpan.FromHours(ageHours));
+
+        await world.Expire().RunAsync(CancellationToken.None);
+
+        Assert.Equal(expected, interactive.State);
+        Assert.Equal(UploadState.Ready, backup.State);
     }
 
     [Theory]

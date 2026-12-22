@@ -183,7 +183,7 @@ public sealed class TusEndpointTests(IdentityDatabaseFixture fixture) : IClassFi
     }
 
     [Fact]
-    public async Task A_Pwa_Session_on_POST_uploads_is_403_device_session_required_and_audited()
+    public async Task A_Pwa_Session_on_POST_uploads_of_a_backup_is_404_upload_not_found_and_audited()
     {
         await using var w = await TusWorld.StartAsync(fixture);
         var pwa = w.Client(w.LuciaPwa, protocol: null);
@@ -191,9 +191,9 @@ public sealed class TusEndpointTests(IdentityDatabaseFixture fixture) : IClassFi
 
         using var response = await pwa.CreateAsync("/uploads", 1000, TusWorld.Metadata(upload));
 
-        await TusWorld.AssertProblemAsync(response, HttpStatusCode.Forbidden, "device_session_required");
+        await TusWorld.AssertProblemAsync(response, HttpStatusCode.NotFound, "upload_not_found");
         var entry = Assert.Single(await w.AuditAsync(), a => a.Action == "ingest.access.denied");
-        Assert.Contains("device_session_required", entry.Details);
+        Assert.Contains("upload_not_owned", entry.Details);
     }
 
     [Fact]

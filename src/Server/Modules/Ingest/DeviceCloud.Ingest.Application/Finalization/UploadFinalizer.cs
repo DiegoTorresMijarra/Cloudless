@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Ingest.Application.Ports;
+using DeviceCloud.Ingest.Application.Status;
 using DeviceCloud.Ingest.Application.Tus;
 using DeviceCloud.Ingest.Contracts;
 using DeviceCloud.Ingest.Domain;
@@ -65,7 +66,7 @@ public sealed class UploadFinalizer(
         var claim = await unitOfWork.ExecuteAsync(async c =>
         {
             var upload = await uploads.LockAsync(id, c);
-            if (upload is null || upload.CheckOwner(new DeviceId(caller.DeviceId)) == OwnerCheck.NotFound)
+            if (upload is null || UploadAccess.Check(upload, caller) == OwnerCheck.NotFound)
                 return new Claim(null!, token, Fail(TusErrorCodes.UploadNotFound, 404));
             switch (upload.State)
             {
@@ -121,7 +122,8 @@ public sealed class UploadFinalizer(
         {
             return await FailAsync(id, token, snapshot, caller, UploadFailureCodes.SizeMismatch, ct);
         }
-        if (!string.Equals(actual, snapshot.Sha256, StringComparison.OrdinalIgnoreCase)) return await HashMismatchAsync(id, token, snapshot, caller, ct);
+        var interactive = snapshot.Kind == UploadKind.Interactive;
+        if (snapshot.Sha256 is not null && !string.Equals(actual, snapshot.Sha256, StringComparison.OrdinalIgnoreCase)) return await HashMismatchAsync(id, token, snapshot, caller, ct);
 
         // 2. store the Blob, retrying while Storage is unavailable or busy
         var stored = BlobStoreResult.Unavailable;
@@ -144,8 +146,8 @@ public sealed class UploadFinalizer(
             return await PendingRetryAsync(id, token, stored == BlobStoreResult.Busy ? UploadFailureCodes.StorageBusy : UploadFailureCodes.BlobUnavailable, ct);
 
         // 3. before the commit: a requested cancellation or a Device that is no longer active wins
-        var summary = await identity.GetDeviceSummaryAsync(caller.DeviceId, ct);
-        var deviceActive = summary is { Status: IdentityDeviceStatus.Active };
+        // An interactive upload has no Device: the request that finalizes is already an active Pwa Session of its owner (ingest.md 12.5).
+        var deviceActive = interactive || await identity.GetDeviceSummaryAsync(caller.DeviceId ?? Guid.Empty, ct) is { Status: IdentityDeviceStatus.Active };
         var gate = await unitOfWork.ExecuteAsync(async c =>
         {
             var upload = await uploads.LockAsync(id, c);
@@ -153,7 +155,8 @@ public sealed class UploadFinalizer(
             var now = time.GetUtcNow();
             if (!deviceActive && !upload.CancelRequested && upload.FinalizeToken == token) upload.Cancel(CancelReasons.DeviceNotActive, now);
             var check = upload.CheckBeforeCommit(token, now);
-            if (check == PreCommitCheck.Cancelled) await uploads.UpdateAsync(upload, c);
+            var hashKept = check == PreCommitCheck.Proceed && interactive && upload.RecordComputedHash(token, actual) == Transition.Applied;
+            if (check == PreCommitCheck.Cancelled || hashKept) await uploads.UpdateAsync(upload, c);
             return (check, upload.CancelReason);
         }, ct);
         if (gate.Item1 == PreCommitCheck.LeaseLost) return Fail(TusErrorCodes.UploadFinalizing, 202);
@@ -161,12 +164,14 @@ public sealed class UploadFinalizer(
         {
             await DeleteStagingAsync(key, ct);
             if (gate.Item2 == CancelReasons.DeviceNotActive)
-                await events.PublishAsync(new UploadFailed(snapshot.Id.Value, snapshot.CorrelationId.Value, snapshot.GrantKey, CancelReasons.DeviceNotActive), ct);
+                await events.PublishAsync(new UploadFailed(snapshot.Id.Value, snapshot.CorrelationId.Value, snapshot.GrantKey, CancelReasons.DeviceNotActive, EventKind(snapshot)), ct);
             return Fail(TusErrorCodes.UploadGone, 410);
         }
 
         // 4. folder path and Version, with the reservation and the share of the grant
-        var principal = new CurrentPrincipal(PrincipalType.Device, caller.DeviceId, caller.UserId, GlobalRole.User, null, null, SessionKind.Device);
+        var principal = interactive
+            ? new CurrentPrincipal(PrincipalType.User, caller.UserId, caller.UserId, caller.Role, null, null, SessionKind.Pwa)
+            : new CurrentPrincipal(PrincipalType.Device, caller.DeviceId ?? Guid.Empty, caller.UserId, GlobalRole.User, null, null, SessionKind.Device);
         var parent = snapshot.BaseNodeId.Value;
         if (snapshot.RelativeDirectory.Length > 0)
         {
@@ -182,12 +187,19 @@ public sealed class UploadFinalizer(
         }
         var request = new CommitVersionRequest(parent, snapshot.FileName, actual, snapshot.Size, snapshot.SourceMTime, caller.DeviceId,
             snapshot.QuotaReservationId?.Value, snapshot.ReservedShareBytes);
+        if (interactive) request = request with { NamePolicy = PolicyOf(snapshot.NamePolicy), MakeCurrent = true };
         var committed = await storage.CommitVersionAsync(principal, request, ct);
         switch (committed)
         {
-            case CommitVersionResult.Created c: return await CommitAsync(id, token, snapshot, UploadResult.Created, c.VersionId, c.NodeId, ct);
-            case CommitVersionResult.Unchanged: return await CommitAsync(id, token, snapshot, UploadResult.Unchanged, null, parent, ct);
-            case CommitVersionResult.Superseded: return await CommitAsync(id, token, snapshot, UploadResult.Superseded, null, parent, ct);
+            case CommitVersionResult.Created c:
+                return await CommitAsync(id, token, snapshot, UploadResult.Created, c.VersionId, c.NodeId,
+                    interactive ? c.FinalName ?? snapshot.FileName : null, interactive ? c.IsCurrent : null, ct);
+            case CommitVersionResult.Unchanged:
+                return await CommitAsync(id, token, snapshot, UploadResult.Unchanged, null, parent,
+                    interactive ? snapshot.FileName : null, interactive ? true : null, ct);
+            case CommitVersionResult.Superseded:
+                return await CommitAsync(id, token, snapshot, UploadResult.Superseded, null, parent,
+                    interactive ? snapshot.FileName : null, interactive ? false : null, ct);
             case CommitVersionResult.BlobUnavailable: return await PendingRetryAsync(id, token, UploadFailureCodes.BlobUnavailable, ct);
             case CommitVersionResult.Busy: return await PendingRetryAsync(id, token, UploadFailureCodes.StorageBusy, ct);
             case CommitVersionResult.QuotaExceeded: return await FailAsync(id, token, snapshot, caller, UploadFailureCodes.QuotaExceeded, ct);
@@ -210,12 +222,13 @@ public sealed class UploadFinalizer(
             return true;
         }, ct);
 
-    private async Task<TusOutcome<FinalizedUpload>> CommitAsync(UploadId id, FinalizeToken token, Upload snapshot, UploadResult result, Guid? versionId, Guid node, CancellationToken ct)
+    private async Task<TusOutcome<FinalizedUpload>> CommitAsync(UploadId id, FinalizeToken token, Upload snapshot, UploadResult result, Guid? versionId, Guid node,
+        string? finalName, bool? isCurrent, CancellationToken ct)
     {
-        if (!await RegisterAsync(id, (u, now) => u.Commit(token, result, versionId, new NodeId(node), now, preCommitCheckPassed: true), ct))
+        if (!await RegisterAsync(id, (u, now) => u.Commit(token, result, versionId, new NodeId(node), now, preCommitCheckPassed: true, finalName, isCurrent), ct))
             return Fail(TusErrorCodes.UploadFinalizing, 202);
         await DeleteStagingAsync(snapshot.StagingKey!.Value.Value, ct);
-        await events.PublishAsync(new UploadCommitted(snapshot.Id.Value, snapshot.CorrelationId.Value, snapshot.GrantKey, Wire(result), versionId, node, snapshot.Size), ct);
+        await events.PublishAsync(new UploadCommitted(snapshot.Id.Value, snapshot.CorrelationId.Value, snapshot.GrantKey, Wire(result), versionId, node, snapshot.Size, EventKind(snapshot)), ct);
         return TusOutcome<FinalizedUpload>.Ok(new FinalizedUpload(Wire(result), versionId, node));
     }
 
@@ -223,7 +236,7 @@ public sealed class UploadFinalizer(
     {
         if (!await RegisterAsync(id, (u, now) => u.Fail(token, code, now), ct)) return Fail(TusErrorCodes.UploadFinalizing, 202);
         await DeleteStagingAsync(snapshot.StagingKey!.Value.Value, ct);
-        await events.PublishAsync(new UploadFailed(snapshot.Id.Value, snapshot.CorrelationId.Value, snapshot.GrantKey, code), ct);
+        await events.PublishAsync(new UploadFailed(snapshot.Id.Value, snapshot.CorrelationId.Value, snapshot.GrantKey, code, EventKind(snapshot)), ct);
         await AuditAsync(IngestAuditActions.Failed, snapshot, caller, code, ct);
         return FailureOf(code);
     }
@@ -232,7 +245,7 @@ public sealed class UploadFinalizer(
     {
         if (!await RegisterAsync(id, (u, now) => u.MarkHashMismatch(token, now), ct)) return Fail(TusErrorCodes.UploadFinalizing, 202);
         await DeleteStagingAsync(snapshot.StagingKey!.Value.Value, ct);
-        await events.PublishAsync(new UploadFailed(snapshot.Id.Value, snapshot.CorrelationId.Value, snapshot.GrantKey, UploadFailureCodes.HashMismatch), ct);
+        await events.PublishAsync(new UploadFailed(snapshot.Id.Value, snapshot.CorrelationId.Value, snapshot.GrantKey, UploadFailureCodes.HashMismatch, EventKind(snapshot)), ct);
         await AuditAsync(IngestAuditActions.HashMismatch, snapshot, caller, UploadFailureCodes.HashMismatch, ct);
         return Fail(TusErrorCodes.HashMismatch, 460);
     }
@@ -244,9 +257,18 @@ public sealed class UploadFinalizer(
     }
 
     private Task AuditAsync(string action, Upload snapshot, TusCaller caller, string code, CancellationToken ct) =>
-        audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId, caller.UserId), action, AuditOutcome.Failed, null, null,
+        audit.RecordAsync(new AuditRecord(time.GetUtcNow(), UploadAccess.Principal(caller), action, AuditOutcome.Failed, null, null,
             new Dictionary<string, string> { ["failure"] = code, ["uploadId"] = snapshot.Id.Value, ["size"] = snapshot.Size.ToString(System.Globalization.CultureInfo.InvariantCulture) },
             caller.SourceAddress), ct);
+
+    private static IngestUploadKind EventKind(Upload u) => u.Kind == UploadKind.Interactive ? IngestUploadKind.Interactive : IngestUploadKind.Backup;
+
+    private static NamePolicy PolicyOf(InteractiveNamePolicy? policy) => policy switch
+    {
+        InteractiveNamePolicy.FailIfExists => NamePolicy.FailIfExists,
+        InteractiveNamePolicy.CreateWithSuffix => NamePolicy.CreateWithSuffix,
+        _ => NamePolicy.AddVersion,
+    };
 
     private async Task DeleteStagingAsync(string key, CancellationToken ct)
     {

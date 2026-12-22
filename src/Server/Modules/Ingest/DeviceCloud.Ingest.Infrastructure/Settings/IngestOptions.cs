@@ -49,6 +49,10 @@ public sealed class IngestOptions
     public TimeSpan ReservationExtendInterval { get; set; } = D.ReservationExtendInterval;
     public TimeSpan StagingOrphanAge { get; set; } = D.StagingOrphanAge;
     public TimeSpan UploadGrantMaxAge { get; set; } = D.UploadGrantMaxAge;
+    public int InteractiveBatchMaxItems { get; set; } = D.InteractiveBatchMaxItems;
+    public int MaxRegisteredUploadsPerUser { get; set; } = D.MaxRegisteredUploadsPerUser;
+    public int InteractiveTusRequestsPerMinute { get; set; } = D.InteractiveTusRequestsPerMinute;
+    public TimeSpan InteractiveGrantMaxAge { get; set; } = D.InteractiveGrantMaxAge;
     public IngestMaintenanceOptions Maintenance { get; set; } = new();
     public IngestTransactionRetryOptions TransactionRetry { get; set; } = new();
 
@@ -72,6 +76,10 @@ public sealed class IngestOptions
         ReservationExtendInterval = ReservationExtendInterval,
         StagingOrphanAge = StagingOrphanAge,
         UploadGrantMaxAge = UploadGrantMaxAge,
+        InteractiveBatchMaxItems = InteractiveBatchMaxItems,
+        MaxRegisteredUploadsPerUser = MaxRegisteredUploadsPerUser,
+        InteractiveTusRequestsPerMinute = InteractiveTusRequestsPerMinute,
+        InteractiveGrantMaxAge = InteractiveGrantMaxAge,
         Maintenance = new()
         {
             ExpireInactiveUploads = Maintenance.ExpireInactiveUploadsInterval,

@@ -37,6 +37,11 @@ public sealed record IngestSettingsSnapshot
     public TimeSpan ReservationExtendInterval { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan StagingOrphanAge { get; init; } = TimeSpan.FromHours(1);
     public TimeSpan UploadGrantMaxAge { get; init; } = TimeSpan.FromDays(7);
+    public int InteractiveBatchMaxItems { get; init; } = 500;
+    public int MaxRegisteredUploadsPerUser { get; init; } = 2000;
+    /// <summary>tus and <c>/api/uploads/*</c> requests of a user per minute, PATCH excluded (ingest.md 12.4). Configuration only.</summary>
+    public int InteractiveTusRequestsPerMinute { get; init; } = 600;
+    public TimeSpan InteractiveGrantMaxAge { get; init; } = TimeSpan.FromHours(24);
     public IngestMaintenanceIntervals Maintenance { get; init; } = new();
     public IngestRetrySettings TransactionRetry { get; init; } = new(3, TimeSpan.FromMilliseconds(50));
 }
@@ -89,6 +94,10 @@ public static class IngestSettingsValidator
         Range(errors, "ReservationExtendInterval", s.ReservationExtendInterval, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(120));
         Range(errors, "StagingOrphanAge", s.StagingOrphanAge, TimeSpan.FromMinutes(5), TimeSpan.FromDays(7));
         Range(errors, "UploadGrantMaxAge", s.UploadGrantMaxAge, TimeSpan.FromDays(1), TimeSpan.FromDays(30));
+        Range(errors, "InteractiveBatchMaxItems", s.InteractiveBatchMaxItems, 10, 5000);
+        Range(errors, "InteractiveTusRequestsPerMinute", s.InteractiveTusRequestsPerMinute, 60, 60_000);
+        Range(errors, "MaxRegisteredUploadsPerUser", s.MaxRegisteredUploadsPerUser, 100, 100_000);
+        Range(errors, "InteractiveGrantMaxAge", s.InteractiveGrantMaxAge, TimeSpan.FromHours(1), TimeSpan.FromDays(7));
         Range(errors, "Maintenance:ExpireInactiveUploadsInterval", s.Maintenance.ExpireInactiveUploads, TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
         Range(errors, "Maintenance:CleanStagingInterval", s.Maintenance.CleanStaging, TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
         Range(errors, "TransactionRetry:MaxAttempts", s.TransactionRetry.MaxAttempts, 1, 10);

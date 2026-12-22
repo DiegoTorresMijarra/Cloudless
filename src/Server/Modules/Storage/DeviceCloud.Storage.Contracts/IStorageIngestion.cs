@@ -166,6 +166,17 @@ public abstract record TrashFileResult
     public sealed record Busy : TrashFileResult;
 }
 
+/// <summary>Outcome of <see cref="IStorageIngestion.AuthorizeInteractiveUploadAsync"/>.</summary>
+public abstract record InteractiveAuthorizationResult
+{
+    private InteractiveAuthorizationResult() { }
+
+    /// <param name="MaxPathSegments">The deepest relative path an element may have.</param>
+    public sealed record Allowed(Guid SpaceId, int MaxPathSegments) : InteractiveAuthorizationResult;
+
+    public sealed record Rejected(string Code) : InteractiveAuthorizationResult;
+}
+
 /// <summary>Outcome of <see cref="IStorageIngestion.ValidateName"/> (storage.md 2.3). <see cref="Invalid.Reason"/> is a stable error code.</summary>
 public abstract record NameValidationResult
 {
@@ -244,4 +255,13 @@ public interface IStorageIngestion
 
     /// <summary>Validates a name with the rules of storage.md 2.3 and gives its normalized form.</summary>
     NameValidationResult ValidateName(string name);
+
+    /// <summary>
+    /// Authorizes a batch of interactive uploads under a folder (ingest.md 12.3): an existing, active folder or Device root, in a Space that
+    /// is not being deleted, with <c>write</c>. Without <c>write</c> nor <c>read</c> the folder does not exist. Denials and Superadmin access are audited.
+    /// </summary>
+    Task<InteractiveAuthorizationResult> AuthorizeInteractiveUploadAsync(CurrentPrincipal principal, Guid parentNodeId, CancellationToken ct);
+
+    /// <summary>Non-locking quota pre-check of <paramref name="bytes"/> for the Space and the user. Empty when they fit; it reserves nothing.</summary>
+    Task<IReadOnlyList<QuotaShortfall>> CheckQuotaAsync(Guid spaceId, Guid userId, long bytes, CancellationToken ct);
 }

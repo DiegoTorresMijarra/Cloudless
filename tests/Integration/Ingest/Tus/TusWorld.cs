@@ -296,9 +296,9 @@ internal sealed class ObservedGate : IUploadConcurrencyGate
     /// <summary>One count per PATCH whose lease was released: the handler is over.</summary>
     public SemaphoreSlim Left { get; } = new(0);
 
-    public IDisposable? TryEnter(Guid deviceId, int max)
+    public IDisposable? TryEnter(string key, int max)
     {
-        var lease = _inner.TryEnter(deviceId, max);
+        var lease = _inner.TryEnter(key, max);
         if (lease is null) return null;
         Entered.Release();
         return new Observed(lease, Left);

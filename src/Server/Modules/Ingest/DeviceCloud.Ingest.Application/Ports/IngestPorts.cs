@@ -19,6 +19,15 @@ public interface IUploadRepository
     Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct);
     Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct);
     Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct);
+
+    /// <summary>The same figures for the interactive uploads of a user (ingest.md 12.4).</summary>
+    Task<DeviceUploadUsage> GetUserUsageAsync(UserId user, CancellationToken ct);
+    /// <summary>Serializes, until the end of the transaction, the registrations of one user (the registered limit is a count).</summary>
+    Task LockUserRegistrationAsync(UserId user, CancellationToken ct);
+    /// <summary>Non terminal interactive uploads of the user.</summary>
+    Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct);
+    /// <summary>Every upload of a run or interactive batch, terminal or not.</summary>
+    Task<IReadOnlyList<Upload>> ListByCorrelationAsync(CorrelationId correlation, CancellationToken ct);
     Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct);
     IAsyncEnumerable<Upload> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct);
     IAsyncEnumerable<Upload> ListStalledFinalizationsAsync(DateTimeOffset leaseBefore, CancellationToken ct);

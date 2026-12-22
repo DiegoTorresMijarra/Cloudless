@@ -17,7 +17,7 @@ namespace DeviceCloud.Unit.Tests.Ingest;
 using Upload = DeviceCloud.Ingest.Domain.Upload;
 
 /// <summary>Finalization of a received upload (ingest.md 6.4, issue 0116) against fakes of every outbound port.</summary>
-public class UploadFinalizerTests
+public partial class UploadFinalizerTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
 
@@ -40,7 +40,11 @@ public class UploadFinalizerTests
         public Task LockStagingAdmissionAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
+        public Task LockUserRegistrationAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Upload>> ListByCorrelationAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
         public Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DeviceUploadUsage> GetUserUsageAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
         public Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
         public IAsyncEnumerable<Upload> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct) => throw new NotSupportedException();
         public IAsyncEnumerable<Upload> ListStalledFinalizationsAsync(DateTimeOffset leaseBefore, CancellationToken ct) => throw new NotSupportedException();
@@ -107,7 +111,8 @@ public class UploadFinalizerTests
         public IdentityDeviceStatus? DeviceStatus { get; set; } = IdentityDeviceStatus.Active;
 
         public World(byte[]? payload = null, long? declaredSize = null, string? declaredHash = null, bool withReservation = true,
-            CorrelationId? correlation = null, Guid? reservationId = null, FakeClock? clock = null)
+            CorrelationId? correlation = null, Guid? reservationId = null, FakeClock? clock = null,
+            InteractiveNamePolicy? interactive = null, bool clientHash = true)
         {
             Clock = clock ?? new FakeClock(T0);
             ReservationId = reservationId ?? Guid.NewGuid();
@@ -116,7 +121,11 @@ public class UploadFinalizerTests
             Folder = () => new FolderResult.Ok(FolderId);
             var size = declaredSize ?? Payload.Length;
             var reservation = withReservation && size > 0 ? new QuotaReservationId(ReservationId) : (QuotaReservationId?)null;
-            Upload = Upload.Register(new NewUpload(UploadId.New(), new DeviceId(Guid.NewGuid()), new UserId(Guid.NewGuid()), correlation ?? new CorrelationId(Guid.NewGuid()),
+            Upload = interactive is { } policy
+                ? Upload.RegisterInteractive(new NewInteractiveUpload(UploadId.New(), new UserId(Guid.NewGuid()), new CorrelationId(Guid.NewGuid()), "g1",
+                    new NodeId(Guid.NewGuid()), new InteractiveItem("g1", "DCIM/2026", "c.jpg", "DCIM/2026/c.jpg", size, T0, policy,
+                        declaredHash ?? (clientHash ? Hash : null)), T0))
+                : Upload.Register(new NewUpload(UploadId.New(), new DeviceId(Guid.NewGuid()), new UserId(Guid.NewGuid()), correlation ?? new CorrelationId(Guid.NewGuid()),
                 "g1", new NodeId(Guid.NewGuid()), "DCIM/2026", "c.jpg", "DCIM/2026/c.jpg", declaredHash ?? Hash, size, T0, reservation,
                 reservation is null ? 0 : size, true, T0));
             Upload.BeginReceiving(TusResourceId.New(), StagingKey.New(), T0);
@@ -142,7 +151,7 @@ public class UploadFinalizerTests
         }
 
         public UploadFinalizer Finalizer() => new(Repository, new PassThrough(), Staging, new Settings(Snapshot), Storage, Identity, Published, Audit, Tracker, Clock);
-        public TusCaller Caller => new(Upload.DeviceId.Value, Upload.UserId.Value, "10.0.0.5");
+        public TusCaller Caller => new(Upload.DeviceId?.Value, Upload.UserId.Value, "10.0.0.5");
         public Task<TusOutcome<FinalizedUpload>> RunAsync() => Finalizer().FinalizeAsync(Upload.Id.Value, Caller, CancellationToken.None);
         public bool StagingExists => Staging.Files.ContainsKey(Upload.StagingKey!.Value.Value);
     }
@@ -167,9 +176,9 @@ public class UploadFinalizerTests
         Assert.False(w.StagingExists);
         var (principal, request) = Assert.Single(w.Commits);
         Assert.Equal(PrincipalType.Device, principal.Type);
-        Assert.Equal(w.Upload.DeviceId.Value, principal.PrincipalId);
+        Assert.Equal(w.Upload.DeviceId!.Value.Value, principal.PrincipalId);
         Assert.Equal(w.Upload.UserId.Value, principal.UserId);
-        Assert.Equal(new CommitVersionRequest(w.FolderId, "c.jpg", w.Hash, w.Payload.Length, T0, w.Upload.DeviceId.Value, w.ReservationId, w.Payload.Length), request);
+        Assert.Equal(new CommitVersionRequest(w.FolderId, "c.jpg", w.Hash, w.Payload.Length, T0, w.Upload.DeviceId!.Value.Value, w.ReservationId, w.Payload.Length), request);
         var folder = Assert.Single(w.Folders);
         Assert.Equal((w.Upload.BaseNodeId.Value, "DCIM/2026"), (folder.Base, folder.Path));
         var committed = Assert.IsType<UploadCommitted>(Assert.Single(w.Published.Published));

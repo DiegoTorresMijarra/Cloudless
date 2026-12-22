@@ -62,9 +62,8 @@ public static class UploadEndpointExtensions
         {
             if (!HttpMethods.IsOptions(http.Request.Method))
             {
-                var caller = await AuthenticateDeviceAsync(http);
+                var caller = await AuthenticateUploaderAsync(http);
                 if (caller is null) return;
-                var deviceId = caller.DeviceId;
                 http.Items[TusRequestContext.ItemsKey] = new TusRequestContext(caller);
 
                 if (HttpMethods.IsPatch(http.Request.Method))
@@ -74,7 +73,10 @@ public static class UploadEndpointExtensions
                         await WriteAsync(http, new TusFailure(TusErrorCodes.PatchTooLarge, StatusCodes.Status413PayloadTooLarge));
                         return;
                     }
-                    lease = http.RequestServices.GetRequiredService<IUploadConcurrencyGate>().TryEnter(deviceId, settings.MaxConcurrentPatchesPerDevice);
+                    var gate = http.RequestServices.GetRequiredService<IUploadConcurrencyGate>();
+                    lease = caller.DeviceId is { } deviceId
+                        ? gate.TryEnter($"device:{deviceId}", settings.MaxConcurrentPatchesPerDevice)
+                        : gate.TryEnter($"user:{caller.UserId}", settings.MaxConcurrentPatchesPerUser);
                     if (lease is null)
                     {
                         await WriteAsync(http, new TusFailure(TusErrorCodes.TooManyUploads, StatusCodes.Status429TooManyRequests, RetryAfterSeconds: 1));
@@ -123,10 +125,11 @@ public static class UploadEndpointExtensions
     }
 
     /// <summary>
-    /// Authenticates the Device Session of the request. Anonymous gets 401; any other principal gets 403 device_session_required (and an audit record).
+    /// Authenticates the uploader of the request: a Device Session (backup uploads) or a Pwa Session (interactive uploads, ingest.md 12.4). Anonymous gets 401;
+    /// any other principal gets 403 device_session_required (and an audit record).
     /// Returns null when the response has been written. Shared with the REST endpoints of <see cref="UploadStatusEndpointExtensions"/>.
     /// </summary>
-    internal static async Task<TusCaller?> AuthenticateDeviceAsync(HttpContext http)
+    internal static async Task<TusCaller?> AuthenticateUploaderAsync(HttpContext http)
     {
         var user = http.User;
         if (user.Identity is not { IsAuthenticated: true } || !Guid.TryParse(user.FindFirstValue(IdentityClaims.Subject), out var userId))
@@ -136,15 +139,20 @@ public static class UploadEndpointExtensions
         }
         var address = http.Connection.RemoteIpAddress?.ToString();
         var kind = user.FindFirstValue(IdentityClaims.Kind);
-        if (kind != IdentityClaims.KindDevice || !Guid.TryParse(user.FindFirstValue(IdentityClaims.Device), out var deviceId))
+        if (kind == IdentityClaims.KindDevice && Guid.TryParse(user.FindFirstValue(IdentityClaims.Device), out var deviceId))
+            return new TusCaller(deviceId, userId, address);
+        if (kind == IdentityClaims.KindPwa)
         {
-            var principalId = kind == IdentityClaims.KindToken && Guid.TryParse(user.FindFirstValue(IdentityClaims.Token), out var token) ? token : userId;
-            await http.RequestServices.GetRequiredService<ITusUploads>().RecordDeviceSessionDeniedAsync(
-                kind == IdentityClaims.KindToken ? "token" : "user", principalId, userId, $"{http.Request.Method} uploads", address, http.RequestAborted);
-            await WriteAsync(http, new TusFailure(TusErrorCodes.DeviceSessionRequired, StatusCodes.Status403Forbidden));
-            return null;
+            // Informative only: authorization reads the role from the database again (identity.md 3.4).
+            var role = user.FindFirstValue(IdentityClaims.Role) switch { "superadmin" => GlobalRole.Superadmin, "admin" => GlobalRole.Admin, _ => GlobalRole.User };
+            return new TusCaller(null, userId, address, role);
         }
-        return new TusCaller(deviceId, userId, address);
+
+        var principalId = kind == IdentityClaims.KindToken && Guid.TryParse(user.FindFirstValue(IdentityClaims.Token), out var token) ? token : userId;
+        await http.RequestServices.GetRequiredService<ITusUploads>().RecordDeviceSessionDeniedAsync(
+            kind == IdentityClaims.KindToken ? "token" : "user", principalId, userId, $"{http.Request.Method} uploads", address, http.RequestAborted);
+        await WriteAsync(http, new TusFailure(TusErrorCodes.DeviceSessionRequired, StatusCodes.Status403Forbidden));
+        return null;
     }
 
     internal static Task WriteFailureAsync(HttpContext http, TusFailure failure) => WriteAsync(http, failure);

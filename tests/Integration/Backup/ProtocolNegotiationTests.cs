@@ -181,15 +181,15 @@ public sealed class ProtocolNegotiationTests(IdentityDatabaseFixture fixture) : 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    // Escenario: una Sesión Pwa no necesita la cabecera de versión (el endpoint tus real, 0115, la rechaza por no ser de Dispositivo, no por la versión)
+    // Escenario: una Sesión Pwa no necesita la cabecera de versión (desde 0147 usa tus; este POST sin Tus-Resumable no es una petición tus)
     [Fact]
-    public async Task A_Pwa_Session_on_the_tus_endpoint_is_not_filtered_by_version_but_refused_as_not_a_Device()
+    public async Task A_Pwa_Session_on_the_tus_endpoint_is_not_filtered_by_version()
     {
         await using var host = await StartAsync();
         await SeedUserAsync(host, "lucia", IdentityRole.User);
         var response = await GetAsync(host, "/uploads", await LoginAsync(host, "lucia"), method: HttpMethod.Post);
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode); // not 426
     }
 
     // Escenario: permiso denegado a una sesión que no es de Dispositivo

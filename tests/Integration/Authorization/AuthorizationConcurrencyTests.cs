@@ -397,7 +397,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             var response = await ReadAsync(t.Reader, t.X);
             rig.Probe.Disarm();
 
-            await AssertCodeAsync(response, HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(response, HttpStatusCode.NotFound, "node_not_found");
             Assert.Equal(4, rig.Probe.Calls);
             await MoveAsync(t.Owner, t.X, t.A);
         }
@@ -448,7 +448,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             });
             var before = await ReadAsync(t.Reader, t.X);
             rig.Probe.Disarm();
-            await AssertCodeAsync(before, HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(before, HttpStatusCode.NotFound, "node_not_found");
             await GrantAsync(t.Owner, t.A, t.ReaderId, "read");
 
             rig.Probe.Arm(t.X, async call =>
@@ -459,7 +459,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             var after = await ReadAsync(t.Reader, t.X);
             rig.Probe.Disarm();
             Assert.Equal(HttpStatusCode.OK, after.StatusCode);
-            await AssertCodeAsync(await ReadAsync(t.Reader, t.X), HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(await ReadAsync(t.Reader, t.X), HttpStatusCode.NotFound, "node_not_found");
             await GrantAsync(t.Owner, t.A, t.ReaderId, "read");
         }
     }
@@ -484,7 +484,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             });
             var cut = await ReadAsync(t.Reader, t.X);
             rig.Probe.Disarm();
-            await AssertCodeAsync(cut, HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(cut, HttpStatusCode.NotFound, "node_not_found");
 
             // The Node keeps its mark under B; restoring it while it moves back under A gives the ACE of A: Allowed.
             rig.Probe.Arm(t.X, async call =>
@@ -532,14 +532,14 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             rig.Probe.Disarm();
 
             Assert.Equal(HttpStatusCode.OK, during.StatusCode);
-            await AssertCodeAsync(await ReadAsync(assigned, root), HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(await ReadAsync(assigned, root), HttpStatusCode.NotFound, "node_not_found");
             Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync($"/api/spaces/{space}/owner", new { ownerUserId = lucia })).StatusCode);
         }
     }
 
     // Escenario: se retira la asignación entre dos lecturas
     [Fact]
-    public async Task An_assignment_withdrawn_between_two_reads_gives_403_node_action_denied_on_the_second_one()
+    public async Task An_assignment_withdrawn_between_two_reads_gives_404_node_not_found_on_the_second_one()
     {
         await using var rig = await StartAsync();
         var (lucia, luciaBearer) = await rig.UserAsync("lucia");
@@ -557,7 +557,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
 
             Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/admin/admins/{ana}/assignments/users/{lucia}")).StatusCode);
 
-            await AssertCodeAsync(await ReadAsync(assigned, root), HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(await ReadAsync(assigned, root), HttpStatusCode.NotFound, "node_not_found");
         }
     }
 
@@ -588,7 +588,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             var response = await set;
 
             Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
-            await AssertCodeAsync(response, HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(response, HttpStatusCode.NotFound, "node_not_found");
             Assert.Equal(0, await rig.CountAsync("aces", $"\"UserId\" = '{ana}'"));
             Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/admin/groups/{group}/members/{marta}", null)).StatusCode);
         }

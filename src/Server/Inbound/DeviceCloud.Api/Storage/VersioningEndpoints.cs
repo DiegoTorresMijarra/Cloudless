@@ -33,14 +33,14 @@ public static class VersioningEndpoints
             {
                 var view = await useCases.GetOverrideAsync(accessor.Current!, id, Source(http), ct);
                 return Results.Ok(new VersioningOverrideResponse(view.Override is null ? null : Dto(view.Override), Dto(view.Effective), view.InheritedFromNodeId));
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapPut("/api/nodes/{id:guid}/versioning", (Guid id, SetVersioningRequest request, ICurrentPrincipalAccessor accessor, VersioningPolicies useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
                 await useCases.SetOverrideAsync(accessor.Current!, id, CommandOf(request), Source(http), ct);
                 return Results.NoContent();
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapDelete("/api/nodes/{id:guid}/versioning", (Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ConfirmRequest? request, bool? confirm,
                 ICurrentPrincipalAccessor accessor, VersioningPolicies useCases, HttpContext http, CancellationToken ct) =>
@@ -48,7 +48,7 @@ public static class VersioningEndpoints
             {
                 await useCases.RemoveOverrideAsync(accessor.Current!, id, request?.Confirm ?? confirm ?? false, Source(http), ct);
                 return Results.NoContent();
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         return routes;
     }

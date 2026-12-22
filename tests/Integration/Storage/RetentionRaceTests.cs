@@ -63,6 +63,7 @@ public sealed class RetentionRaceTests(StorageDatabaseFixture fixture) : IClassF
         await using var db = await fixture.CreateAsync(services =>
         {
             services.AddSingleton<TimeProvider>(new FixedClock(Now));
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new AllowAll());
             services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IIdentityQueries>(new NoIdentity());

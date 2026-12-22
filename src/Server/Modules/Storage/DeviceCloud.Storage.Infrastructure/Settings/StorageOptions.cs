@@ -67,6 +67,11 @@ public sealed class BlobStoreOptions
     public S3BlobStoreSettingsOptions S3 { get; set; } = new();
 }
 
+public sealed class CursorOptions
+{
+    public TimeSpan Lifetime { get; set; } = new StorageSettingsSnapshot().CursorLifetime;
+}
+
 /// <summary>
 /// The <c>Storage</c> section of the configuration (environment variables <c>Storage__...</c>, Q17). Defaults are those of
 /// storage.md section 8; the Host binds it and the module validates it at startup (issue 0043).
@@ -84,6 +89,8 @@ public sealed class StorageOptions
     public long? DefaultUserQuotaBytes { get; set; }
     public int MaxNodeDepth { get; set; } = new StorageSettingsSnapshot().MaxNodeDepth;
     public int ListPageMaxSize { get; set; } = new StorageSettingsSnapshot().ListPageMaxSize;
+    public int ListFilterMaxScan { get; set; } = new StorageSettingsSnapshot().ListFilterMaxScan;
+    public CursorOptions Cursor { get; set; } = new();
     public ZipOptions Zip { get; set; } = new();
     public ThumbnailOptions Thumbnails { get; set; } = new();
     public MaintenanceOptions Maintenance { get; set; } = new();
@@ -101,6 +108,8 @@ public sealed class StorageOptions
         Zip = new(Zip.MaxBytes, Zip.MaxFiles),
         MaxNodeDepth = MaxNodeDepth,
         ListPageMaxSize = ListPageMaxSize,
+        ListFilterMaxScan = ListFilterMaxScan,
+        CursorLifetime = Cursor.Lifetime,
         Thumbnails = new()
         {
             MaxSourceBytes = Thumbnails.MaxSourceBytes,

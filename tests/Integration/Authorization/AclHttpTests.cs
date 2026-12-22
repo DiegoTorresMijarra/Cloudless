@@ -183,7 +183,7 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
         var group = await rig.GroupAsync("Familia", pablo);
         var owner = rig.Client(luciaBearer);
         var pabloClient = rig.Client(pabloBearer);
-        Assert.Equal(HttpStatusCode.Forbidden, (await pabloClient.GetAsync($"/api/nodes/{tree.File}/versions")).StatusCode);
+        await AssertCodeAsync(await pabloClient.GetAsync($"/api/nodes/{tree.File}/versions"), HttpStatusCode.NotFound, "node_not_found");
 
         var put = await PutAsync(owner, tree.Fotos, "group", group, ["read", "history"]);
 
@@ -203,7 +203,7 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
         Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
         Assert.Equal(3, (await BodyAsync(removed)).GetProperty("version").GetInt64());
         Assert.Single(await rig.AuditAsync("authorization.ace.removed"));
-        Assert.Equal(HttpStatusCode.Forbidden, (await pabloClient.GetAsync($"/api/nodes/{tree.File}/versions")).StatusCode);
+        await AssertCodeAsync(await pabloClient.GetAsync($"/api/nodes/{tree.File}/versions"), HttpStatusCode.NotFound, "node_not_found");
     }
 
     // Escenario: Q60, la propietaria comparte con un grupo del que es miembro
@@ -281,7 +281,7 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
         var client = rig.Client(pabloBearer);
 
         await AssertCodeAsync(await PutAsync(client, tree.Fotos, "user", ana, ["read"]), HttpStatusCode.Forbidden, "node_action_denied");
-        await AssertCodeAsync(await PutAsync(client, tree.Viejo, "user", ana, ["read"]), HttpStatusCode.Forbidden, "node_action_denied");
+        await AssertCodeAsync(await PutAsync(client, tree.Viejo, "user", ana, ["read"]), HttpStatusCode.NotFound, "node_not_found"); // no read on Viejo
         await AssertCodeAsync(await client.GetAsync($"/api/nodes/{tree.Fotos}/acl"), HttpStatusCode.Forbidden, "node_action_denied");
         Assert.Equal(3, (await rig.AuditAsync("authorization.access.denied")).Count);
     }
@@ -554,7 +554,7 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
         var cut = await InheritAsync(owner, tree.Fotos, false);
 
         Assert.Equal(HttpStatusCode.NoContent, cut.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, await ReadFileAsync(pabloClient, tree.File));
+        Assert.Equal(HttpStatusCode.NotFound, await ReadFileAsync(pabloClient, tree.File));
         Assert.Equal(HttpStatusCode.OK, await ReadFileAsync(owner, tree.File));
         var entry = Assert.Single(await rig.AuditAsync("authorization.inheritance.cut"));
         Assert.Equal(tree.Fotos, entry.NodeId);
@@ -625,13 +625,13 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
 
         var intoMarked = await owner.PatchAsJsonAsync($"/api/nodes/{tree.File}", new { parentId = privado });
         Assert.Equal(HttpStatusCode.NoContent, intoMarked.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, await ReadFileAsync(pabloClient, tree.File));
+        Assert.Equal(HttpStatusCode.NotFound, await ReadFileAsync(pabloClient, tree.File));
 
         var moved = await owner.PatchAsJsonAsync($"/api/nodes/{privado}", new { parentId = archivo });
         Assert.Equal(HttpStatusCode.NoContent, moved.StatusCode);
         var view = await BodyAsync(await owner.GetAsync($"/api/nodes/{privado}/acl"));
         Assert.True(view.GetProperty("inheritanceCut").GetBoolean());
-        Assert.Equal(HttpStatusCode.Forbidden, await ReadFileAsync(pabloClient, tree.File));
+        Assert.Equal(HttpStatusCode.NotFound, await ReadFileAsync(pabloClient, tree.File));
         Assert.Equal(HttpStatusCode.OK, await ReadFileAsync(owner, tree.File));
     }
 
@@ -669,8 +669,8 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
         var tree = await rig.SeedTreeAsync(lucia);
         var owner = rig.Client(luciaBearer);
 
-        await AssertCodeAsync(await InheritAsync(rig.Client(pabloBearer), tree.Fotos, false), HttpStatusCode.Forbidden, "node_action_denied");
-        await AssertCodeAsync(await InheritAsync(rig.Client(pabloBearer), tree.Viejo, false), HttpStatusCode.Forbidden, "node_action_denied");
+        await AssertCodeAsync(await InheritAsync(rig.Client(pabloBearer), tree.Fotos, false), HttpStatusCode.NotFound, "node_not_found");
+        await AssertCodeAsync(await InheritAsync(rig.Client(pabloBearer), tree.Viejo, false), HttpStatusCode.NotFound, "node_not_found");
         Assert.Equal(2, (await rig.AuditAsync("authorization.access.denied")).Sum(e => e.RepeatCount));
         await AssertCodeAsync(await InheritAsync(owner, tree.File, false), HttpStatusCode.BadRequest, "not_a_folder");
         await AssertCodeAsync(await InheritAsync(owner, tree.Root, false), HttpStatusCode.BadRequest, "inheritance_not_applicable");
@@ -832,7 +832,7 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
 
     // Escenario: mis permisos con un Token
     [Fact]
-    public async Task My_permissions_of_a_Token_are_its_scope_actions_and_empty_outside_it()
+    public async Task My_permissions_of_a_Token_are_its_scope_actions_and_not_found_outside_it()
     {
         await using var rig = await StartAsync();
         var (lucia, luciaBearer) = await rig.UserAsync("lucia");
@@ -841,14 +841,14 @@ public sealed class AclHttpTests(IdentityDatabaseFixture fixture) : IClassFixtur
         var (_, secret) = await rig.TokenAsync(lucia, tree.Fotos);
 
         var inScope = await BodyAsync(await rig.Client(secret).GetAsync($"/api/nodes/{tree.File}/permissions/mine"));
-        var outside = await BodyAsync(await rig.Client(secret).GetAsync($"/api/nodes/{tree.Root}/permissions/mine"));
+        var outside = await rig.Client(secret).GetAsync($"/api/nodes/{tree.Root}/permissions/mine");
         var owner = await BodyAsync(await rig.Client(luciaBearer).GetAsync($"/api/nodes/{tree.Fotos}/permissions/mine"));
-        var stranger = await BodyAsync(await rig.Client(pabloBearer).GetAsync($"/api/nodes/{tree.Fotos}/permissions/mine"));
+        var stranger = await rig.Client(pabloBearer).GetAsync($"/api/nodes/{tree.Fotos}/permissions/mine");
 
         Assert.Equal(["read"], inScope.GetProperty("actions").EnumerateArray().Select(a => a.GetString()));
-        Assert.Empty(outside.GetProperty("actions").EnumerateArray());
+        await AssertCodeAsync(outside, HttpStatusCode.NotFound, "node_not_found");
         Assert.Contains("share", owner.GetProperty("actions").EnumerateArray().Select(a => a.GetString()));
-        Assert.Empty(stranger.GetProperty("actions").EnumerateArray());
+        await AssertCodeAsync(stranger, HttpStatusCode.NotFound, "node_not_found");
         await AssertCodeAsync(await rig.Client(luciaBearer).GetAsync($"/api/nodes/{Guid.NewGuid()}/permissions/mine"), HttpStatusCode.NotFound, "node_not_found");
         Assert.Empty(await rig.AuditAsync("authorization.access.denied"));
     }

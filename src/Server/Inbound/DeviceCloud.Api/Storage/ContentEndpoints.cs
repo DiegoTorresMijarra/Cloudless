@@ -190,7 +190,7 @@ public static class ContentEndpoints
                 {
                     return new HeaderResult(StorageProblemResults.From(e.Code, e.Extensions), "Content-Range", $"bytes */{size}");
                 }
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapGet("/api/nodes/{id:guid}/thumbnail", (Guid id, string? size, Guid? versionId, ICurrentPrincipalAccessor accessor, NodeThumbnails thumbnails, ILoggerFactory loggers, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
@@ -207,25 +207,25 @@ public static class ContentEndpoints
                     loggers.CreateLogger("DeviceCloud.Storage.Content").LogError(e.EngineError, "The thumbnail Blob {Hash} of Node {NodeId} is missing from the engine.", e.Hash, id);
                     throw;
                 }
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapGet("/api/nodes/{id:guid}/versions", (Guid id, ICurrentPrincipalAccessor accessor, NodeContent content, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
-                Results.Ok((await content.ListVersionsAsync(accessor.Current!, id, Source(http), ct)).Select(VersionResponse.From)))).RequireCurrentPrincipal();
+                Results.Ok((await content.ListVersionsAsync(accessor.Current!, id, Source(http), ct)).Select(VersionResponse.From)))).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapPost("/api/nodes/{id:guid}/versions/{versionId:guid}/restore", (Guid id, Guid versionId, ICurrentPrincipalAccessor accessor, VersionManagement management, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
                 var restored = await management.RestoreAsync(accessor.Current!, id, versionId, Source(http), ct);
                 return Results.Created($"/api/nodes/{restored.NodeId}/versions", new RestoredVersionResponse(restored.VersionId));
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapDelete("/api/nodes/{id:guid}/versions/{versionId:guid}", (Guid id, Guid versionId, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] DeleteVersionRequest? request, bool? confirm, ICurrentPrincipalAccessor accessor, VersionManagement management, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
                 await management.DeleteAsync(accessor.Current!, id, versionId, request?.Confirm ?? confirm ?? false, Source(http), ct);
                 return Results.NoContent();
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         return routes;
     }

@@ -83,7 +83,7 @@ public sealed class ChangeSpaceOwnerEndpointsTests(IdentityDatabaseFixture fixtu
         var (space, rootNode) = await CreateAsync(w.Host, w.Root, "Familia", w.LuciaId);
         var deny = await SendAsync(w.Host, HttpMethod.Put, $"/api/nodes/{rootNode}/acl/entries/user/{w.PabloId}", new { allow = Array.Empty<string>(), deny = new[] { "read" } }, w.Lucia);
         Assert.True(deny.IsSuccessStatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await Children(w.Host, w.Pablo, rootNode)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Children(w.Host, w.Pablo, rootNode)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Children(w.Host, w.Lucia, rootNode)).StatusCode);
 
         var change = await ChangeOwner(w.Host, w.Root, space, w.PabloId);
@@ -91,7 +91,7 @@ public sealed class ChangeSpaceOwnerEndpointsTests(IdentityDatabaseFixture fixtu
         Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Children(w.Host, w.Pablo, rootNode)).StatusCode);
         var previous = await Children(w.Host, w.Lucia, rootNode);
-        Assert.Equal((HttpStatusCode.Forbidden, "node_action_denied"), (previous.StatusCode, await CodeAsync(previous)));
+        Assert.Equal((HttpStatusCode.NotFound, "node_not_found"), (previous.StatusCode, await CodeAsync(previous)));
         var audit = Assert.Single(await AuditAsync(w.Host, "storage.space.owner_changed"));
         Assert.Equal(w.LuciaId.ToString(), audit.GetProperty("previousOwner").GetString());
         Assert.Equal(w.PabloId.ToString(), audit.GetProperty("owner").GetString());

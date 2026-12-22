@@ -106,7 +106,7 @@ public static class SpaceEndpoints
 
         routes.MapGet("/api/spaces/{id:guid}", (Guid id, ICurrentPrincipalAccessor accessor, SpaceUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
-                Results.Ok(SpaceResponse.From(await useCases.GetAsync(accessor.Current!, id, Source(http), ct))))).RequireCurrentPrincipal();
+                Results.Ok(SpaceResponse.From(await useCases.GetAsync(accessor.Current!, id, Source(http), ct))))).RequireCurrentPrincipal().HideUnreadable(notFoundCode: "space_not_found");
 
         routes.MapPatch("/api/spaces/{id:guid}", (Guid id, UpdateSpaceRequest request, ICurrentPrincipalAccessor accessor, SpaceUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>

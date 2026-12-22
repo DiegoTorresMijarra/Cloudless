@@ -63,6 +63,7 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
         var root = Path.Combine(Path.GetTempPath(), "node-trash-" + Guid.NewGuid().ToString("N"));
         var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new AllowAll());
             services.AddSingleton<IAuditLog>(new NullAudit());
             services.AddSingleton<IStorageEventPublisher>(new NullEvents());

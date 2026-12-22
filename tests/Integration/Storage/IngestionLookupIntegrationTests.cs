@@ -86,6 +86,7 @@ public sealed class IngestionLookupIntegrationTests(StorageDatabaseFixture fixtu
         var audit = new List<AuditRecord>();
         var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             if (realAuthorization)
             {
                 services.AddSingleton<IIdentityQueries>(new NoIdentity());

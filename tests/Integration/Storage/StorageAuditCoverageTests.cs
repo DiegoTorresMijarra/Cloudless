@@ -362,7 +362,7 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
 
     // Escenario: cada denegación se audita
     [Fact]
-    public async Task Every_protected_endpoint_answers_403_to_a_principal_without_permission_and_audits_storage_access_denied()
+    public async Task Every_protected_endpoint_denies_a_principal_without_permission_and_audits_storage_access_denied()
     {
         var w = await StartAsync();
         await using var _ = w.Host;
@@ -410,7 +410,10 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
 
             var response = await SendAsync(w.Host, method, path, body, w.Mallory.Bearer);
 
-            Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{route} answered {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            // Mallory cannot read any Node of the Space: the routes of a Node (and trash/empty) answer as for an unknown id (Q90).
+            var hidden = path.StartsWith("/api/nodes/", StringComparison.Ordinal) || path.StartsWith("/api/trash/", StringComparison.Ordinal)
+                || path.EndsWith("/trash/empty", StringComparison.Ordinal);
+            Assert.True(response.StatusCode == (hidden ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden), $"{route} answered {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
             var afterEntries = await EntriesAsync(w.Host);
             Assert.Equal(beforeRepeats + 1, afterEntries.Where(e => e.Action == StorageAuditActions.AccessDenied).Sum(e => e.RepeatCount));
             var added = afterEntries.Where(e => !before.Contains(e.Id)).ToList();

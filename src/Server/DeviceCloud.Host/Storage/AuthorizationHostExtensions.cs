@@ -1,3 +1,4 @@
+using DeviceCloud.Api.Storage;
 using DeviceCloud.Authorization.Infrastructure;
 using DeviceCloud.Jobs.Maintenance;
 using DeviceCloud.Authorization.Infrastructure.Settings;
@@ -23,6 +24,7 @@ public static class AuthorizationHostExtensions
         if (string.IsNullOrWhiteSpace(connectionString))
             return builder;
         builder.Services.AddAuthorizationModule();
+        builder.Services.AddDeniedNodeTracking();
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
         builder.Services.AddAuthorizationPersistence(o =>
         {

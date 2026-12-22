@@ -128,6 +128,7 @@ public sealed class QuotaReservationPropertyTests(StorageDatabaseFixture fixture
         var db = await fixture.CreateAsync(services =>
         {
             services.AddSingleton<TimeProvider>(clock);
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new CollectGarbageIntegrationTests.AllowAll());
             services.AddSingleton<IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(sink);

@@ -309,9 +309,9 @@ public sealed class AclConcurrencyTests(IdentityDatabaseFixture fixture) : IClas
         await AssertCodeAsync(await PutAsync(owner, fotos, "user", marta, ["read"], before), HttpStatusCode.PreconditionFailed, "acl_version_mismatch");
     }
 
-    // Escenario: permiso denegado con un If-Match válido (o no): 403, no 412
+    // Escenario: permiso denegado con un If-Match válido (o no): 404 sin `read`, no 412
     [Fact]
-    public async Task A_denied_actor_gets_a_403_before_the_If_Match_is_looked_at()
+    public async Task A_denied_actor_gets_a_404_before_the_If_Match_is_looked_at()
     {
         await using var rig = await StartAsync();
         var (lucia, luciaBearer) = await rig.UserAsync("lucia");
@@ -324,8 +324,8 @@ public sealed class AclConcurrencyTests(IdentityDatabaseFixture fixture) : IClas
         var matching = await PutAsync(rig.Client(pabloBearer), fotos, "user", marta, ["read"], etag);
         var stale = await PutAsync(rig.Client(pabloBearer), fotos, "user", marta, ["read"], "\"99\"");
 
-        await AssertCodeAsync(matching, HttpStatusCode.Forbidden, "node_action_denied");
-        await AssertCodeAsync(stale, HttpStatusCode.Forbidden, "node_action_denied");
+        await AssertCodeAsync(matching, HttpStatusCode.NotFound, "node_not_found");
+        await AssertCodeAsync(stale, HttpStatusCode.NotFound, "node_not_found");
     }
 
     // Escenario: se borra el grupo mientras SetAce está parado dentro de la transacción (20 veces)
@@ -359,7 +359,7 @@ public sealed class AclConcurrencyTests(IdentityDatabaseFixture fixture) : IClas
 
     // Escenario: el Nodo se mueve mientras SetAce está parado justo antes del commit (20 veces)
     [Fact]
-    public async Task Moving_the_Node_while_SetAce_is_stopped_before_the_commit_repeats_it_with_the_new_path_and_it_is_a_403()
+    public async Task Moving_the_Node_while_SetAce_is_stopped_before_the_commit_repeats_it_with_the_new_path_and_it_is_a_404()
     {
         await using var rig = await StartAsync();
         var (lucia, luciaBearer) = await rig.UserAsync("lucia");
@@ -383,7 +383,7 @@ public sealed class AclConcurrencyTests(IdentityDatabaseFixture fixture) : IClas
             var response = await put;
 
             Assert.Equal(HttpStatusCode.NoContent, moved.StatusCode);
-            await AssertCodeAsync(response, HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(response, HttpStatusCode.NotFound, "node_not_found");
             Assert.Equal(0, await rig.CountAsync("aces", $"\"NodeId\" = '{year}'"));
         }
     }

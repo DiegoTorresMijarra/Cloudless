@@ -68,6 +68,7 @@ public sealed class QuotaReservationPersistenceTests(StorageDatabaseFixture fixt
         var root = Path.Combine(Path.GetTempPath(), "reserve-" + Guid.NewGuid().ToString("N"));
         var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new AllowAll());
             services.AddSingleton<IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IIdentityQueries>(new NoIdentity());

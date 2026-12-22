@@ -210,7 +210,7 @@ internal sealed class FakeNodeRepository : INodeRepository
     {
         DescribeCalls.Add(roots.Count);
         IReadOnlyDictionary<NodeId, TrashEntryDetails> result = roots.ToDictionary(r => r, r => new TrashEntryDetails(
-            GetAncestorsAsync(r, ct).Result.Where(a => a.Depth > 0 && !a.Node.IsRoot).OrderByDescending(a => a.Depth).Select(a => a.Node.Name.Value).ToList(), 0));
+            GetAncestorsAsync(r, ct).Result.Where(a => a.Depth > 0 && !a.Node.IsRoot).OrderByDescending(a => a.Depth).Select(a => new TrashParent(a.Node.Id, a.Node.Name.Value)).ToList(), 0));
         return Task.FromResult(result);
     }
 
@@ -311,7 +311,7 @@ public class NodeUseCasesTests
         var time = new FakeTimeProvider(Now);
         _none = new NoVersions();
         var none = _none;
-        _sut = new NodeUseCases(_nodes, _spaces, none, none, new FakeUnitOfWork(), new FixedStorageSettings(), new NodeAccessGuard(authorization, _audit, time), _audit, _events, time);
+        _sut = new NodeUseCases(_nodes, _spaces, none, none, new FakeUnitOfWork(), new FixedStorageSettings(), new NodeAccessGuard(authorization, _audit, time), FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, time);
         _lucia = _identity.Add("lucia");
         var (space, root) = Space.Create(SpaceId.New(), NodeId.New(), NodeName.Create("Lucía"), SpaceKind.Shared, new UserId(_lucia.Id), null, null, 30, Now);
         _spaces.Spaces[space.Id] = space;

@@ -38,6 +38,7 @@ public sealed class VersioningPolicies(
     IStorageUnitOfWork unitOfWork,
     IStorageSettings settings,
     NodeAccessGuard guard,
+    IAuthorizationQueries authorizationQueries,
     IAuditLog audit,
     TimeProvider time)
 {
@@ -89,20 +90,25 @@ public sealed class VersioningPolicies(
     public Task<VersioningOverrideView> GetOverrideAsync(CurrentPrincipal principal, Guid nodeId, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
-            var node = await LoadFolderAsync(principal, NodeActions.Read, nodeId, sourceAddress, ct);
+            var (node, basis) = await LoadFolderAsync(principal, NodeActions.Read, nodeId, sourceAddress, ct);
             var own = await overrides.GetAsync(node.Id, ct);
             var nearest = own ?? await overrides.FindNearestOverrideAsync(node.Id, ct);
             var policy = nearest?.Policy
                 ?? (await spaces.GetAsync(node.SpaceId, ct))?.Versioning
                 ?? throw new NodeException(SpaceNotFound);
-            return new VersioningOverrideView(own is null ? null : ViewOf(own.Policy), ViewOf(policy), nearest?.NodeId.Value);
+            // The Node the policy comes from is an ancestor: it is only named if the principal can read it (storage.md 12.2).
+            var inheritedFrom = nearest?.NodeId.Value;
+            if (inheritedFrom is { } source && source != nodeId && !NodeAccessGuard.CoversAncestors(basis)
+                && (await authorizationQueries.AuthorizeManyAsync(principal, NodeActions.Read, [source], ct)).GetValueOrDefault(source) is not AuthorizationDecision.Allowed)
+                inheritedFrom = null;
+            return new VersioningOverrideView(own is null ? null : ViewOf(own.Policy), ViewOf(policy), inheritedFrom);
         });
 
     /// <summary><c>PUT /api/nodes/{id}/versioning</c>: needs <c>admin</c> on the Node. The override replaces the whole policy of the Space.</summary>
     public Task SetOverrideAsync(CurrentPrincipal principal, Guid nodeId, SetVersioningCommand command, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
-            var node = await LoadFolderAsync(principal, NodeActions.Admin, nodeId, sourceAddress, ct);
+            var (node, _) = await LoadFolderAsync(principal, NodeActions.Admin, nodeId, sourceAddress, ct);
             var policy = PolicyOf(command);
             var now = time.GetUtcNow();
             var by = new PrincipalRef(Enum.Parse<DomainPrincipalType>(principal.Type.ToString()), principal.PrincipalId, new UserId(principal.UserId));
@@ -136,7 +142,7 @@ public sealed class VersioningPolicies(
     public Task RemoveOverrideAsync(CurrentPrincipal principal, Guid nodeId, bool confirm, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
-            var node = await LoadFolderAsync(principal, NodeActions.Admin, nodeId, sourceAddress, ct);
+            var (node, _) = await LoadFolderAsync(principal, NodeActions.Admin, nodeId, sourceAddress, ct);
             var now = time.GetUtcNow();
 
             var spaceId = node.SpaceId;
@@ -168,13 +174,13 @@ public sealed class VersioningPolicies(
     // ---- helpers -------------------------------------------------------------------------------------------------------------
 
     /// <summary>Order: the Node exists, the principal may do <paramref name="action"/> on it, and only then is it a Folder or DeviceRoot (nothing is learned without the permission).</summary>
-    private async Task<Node> LoadFolderAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
+    private async Task<(Node Node, DecisionBasis? Basis)> LoadFolderAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
     {
         var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-        await RequireAsync(principal, action, nodeId, sourceAddress, ct);
+        var basis = await RequireAsync(principal, action, nodeId, sourceAddress, ct);
         if (node.Kind == NodeKind.File)
             throw new NodeException(NodeErrorCodes.NotAFolder, "Only a folder or a DeviceRoot has a versioning policy.");
-        return node;
+        return (node, basis);
     }
 
     /// <summary>
@@ -198,11 +204,12 @@ public sealed class VersioningPolicies(
     private static VersioningPolicy PolicyOf(SetVersioningCommand command) =>
         VersioningPolicy.Create(command.Enabled ?? throw new NodeException(StorageErrorCodes.InvalidPolicy, "enabled is required."), command.MaxVersions, command.MaxAgeDays);
 
-    private async Task RequireAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
+    private async Task<DecisionBasis?> RequireAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
     {
         var access = await guard.RequireAsync(principal, action, nodeId, sourceAddress, ct);
         if (!access.IsAllowed)
             throw new NodeException(access.ErrorCode!);
+        return access.Basis;
     }
 
     private static void RequireNotDeleting(Space space)

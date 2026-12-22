@@ -35,7 +35,7 @@ public class NodeTrashTests
         _spaces.Roots[space.Id] = root;
         _nodes.Nodes[root.Id] = root;
         _sut = new NodeTrash(_nodes, _spaces, new FakeUnitOfWork(), new FixedStorageSettings(), new NodeAccessGuard(_authorization, _audit, time),
-            _authorization, _audit, _events, time);
+            _authorization, FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, time);
     }
 
     private Node Add(Node parent, string name, NodeKind kind = NodeKind.Folder)

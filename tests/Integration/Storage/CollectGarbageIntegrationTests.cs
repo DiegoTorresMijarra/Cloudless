@@ -116,6 +116,7 @@ public sealed class CollectGarbageIntegrationTests(StorageDatabaseFixture fixtur
         var db = await fixture.CreateAsync(services =>
         {
             services.AddSingleton<TimeProvider>(clock);
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new AllowAll());
             services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(sink);

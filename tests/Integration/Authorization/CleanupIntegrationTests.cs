@@ -223,9 +223,9 @@ public sealed class CleanupIntegrationTests(IdentityDatabaseFixture fixture) : I
         Assert.Equal(0, await w.AssignmentRowsAsync(w.MartaId));
         var removed = Assert.Single(await w.AuditAsync("authorization.admin_assignment.removed"));
         Assert.Equal("reconciled", Data(removed).GetProperty("origin").GetString());
-        var forbidden = await SendAsync(w.Host, HttpMethod.Get, $"/api/nodes/{fotos}", null, await LoginAsync(w.Host, "marta"));
-        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
-        Assert.Equal("node_action_denied", (await JsonAsync(forbidden)).GetProperty("code").GetString());
+        var hidden = await SendAsync(w.Host, HttpMethod.Get, $"/api/nodes/{fotos}", null, await LoginAsync(w.Host, "marta"));
+        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        Assert.Equal("node_not_found", (await JsonAsync(hidden)).GetProperty("code").GetString());
     }
 
     // Escenario: la reconciliación borra una ACL huérfana (evento perdido) y lo audita

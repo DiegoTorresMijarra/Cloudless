@@ -159,8 +159,8 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         var inside = await Folder(host, accessToken, created.Id, "DCIM");
         var outside = await Folder(host, accessToken, root, "Fuera");
         Assert.Equal(HttpStatusCode.Created, inside.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, outside.StatusCode);
-        Assert.Equal("node_action_denied", (await JsonAsync(outside)).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+        Assert.Equal("node_not_found", (await JsonAsync(outside)).GetProperty("code").GetString());
     }
 
     // Escenario: nombre ocupado
@@ -343,8 +343,8 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Equal(backups, (await DeviceRootsAsync(host, space, device)).Single().ParentId);
         Assert.Equal(HttpStatusCode.Created, (await Folder(host, deviceToken, deviceRoot.Value, "DCIM")).StatusCode);
         var outside = await Folder(host, deviceToken, backups, "Fuera");
-        Assert.Equal(HttpStatusCode.Forbidden, outside.StatusCode);
-        Assert.Equal("node_action_denied", (await JsonAsync(outside)).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+        Assert.Equal("node_not_found", (await JsonAsync(outside)).GetProperty("code").GetString());
     }
 
     // Escenario: revincular no duplica el DeviceRoot (Q34). Se llega a relink_required por reutilización del refresh token (Gherkin) o por force-relink.

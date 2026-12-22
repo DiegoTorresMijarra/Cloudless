@@ -1195,6 +1195,12 @@ Decisión del usuario: la PWA detecta el conflicto antes de subir y ofrece «nue
 
 **`write` sobre el `File` existente** (**decisión del usuario D5, 2026-11-07, revisión del PR #12; cambia el contrato de E2**): todo `CommitVersionAsync` que añade una Versión a un `File` **existente** exige, además de `write` sobre el padre, `write` sobre ese `File`, autorizado **después de bloquearlo** (paso 3.1 de §6.5). Vale para todas las políticas y todos los llamantes: la PWA y el `link` y la subida de los backups de E4 (Backup e Ingest). La restauración de una Versión no pasa por aquí y sigue exigiendo `restore`. Si se deniega, `Denied` (`403 node_action_denied` en la API; en un backup, la entrada termina en `denied`). Así una ACE con `deny write` sobre un fichero lo protege aunque se pueda escribir en su carpeta. Lo implementa 0145.
 
+**Implementado (0145)**, con lo que concreta el texto anterior:
+
+- `NameConflict(existingKind)` lleva el nombre del `NodeKind` (`File`, `Folder`, `DeviceRoot`) solo con `FailIfExists`. Los nombres ocupados de `CreateWithSuffix` se leen en una consulta (`INodeRepository.FindActiveChildNamesAsync`) y solo los libres gastan un *savepoint*. Una extensión tan larga que no deja sitio para la base se recorta como parte de ella.
+- `write` sobre el `File` no se vuelve a evaluar al superadmin ni al administrador con asignación: su decisión sobre el padre cubre el Espacio entero.
+- `path-lookup` (`NodePathLookup`) responde `200 {results: [...]}` en el orden de la petición, omitiendo lo que no aplica; una entrada no válida es `{path, error: "invalid_path"}`. Más de 1000 rutas, `paths` ausente o un elemento nulo: `400 invalid_request`. Base que es un `File`: `not_a_folder`; en la papelera: `node_in_trash`. Los niveles se leen con `IIngestionReads.ResolveActivePathChainsAsync` y se evalúan en dos lotes (`read` y `write`) sin auditar.
+
 ### 12.7 Capacidad del almacén de Blobs (panel de salud)
 
 - Puerto nuevo en `Storage.Application`, aparte de `IBlobStore` (cuyo contrato no cambia, Q46): `IBlobStoreCapacityProbe { Task<StorageCapacity?> GetAsync(CancellationToken ct); }` con `StorageCapacity(TotalBytes, FreeBytes)`.

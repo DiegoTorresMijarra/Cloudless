@@ -33,6 +33,8 @@ internal sealed class DeviceRootNodes(FakeSpaceRepository spaces) : INodeReposit
 
     public Task<Node?> GetAsync(NodeId id, CancellationToken ct) => Task.FromResult(All.FirstOrDefault(n => n.Id == id));
 
+    public Task<IReadOnlySet<string>> FindActiveChildNamesAsync(NodeId parentId, IReadOnlyCollection<string> normalizedNames, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<Node?> FindActiveChildAsync(NodeId parentId, string normalizedName, CancellationToken ct) =>
         Task.FromResult(All.FirstOrDefault(n => n.ParentId == parentId && n.State == NodeState.Active && n.Name.NormalizedName == normalizedName));
 

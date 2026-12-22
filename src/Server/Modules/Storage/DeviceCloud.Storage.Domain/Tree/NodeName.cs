@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace DeviceCloud.Storage.Domain;
@@ -47,8 +48,24 @@ public readonly record struct NodeName
         return true;
     }
 
-    /// <summary>The name with <c> (number)</c> before its extension (storage.md section 12.6).</summary>
-    public NodeName WithSuffix(int number) => this;
+    /// <summary>
+    /// The name with <c> (number)</c> before its extension (storage.md section 12.6), in NFC and at most <see cref="MaxLength"/> characters: the
+    /// base is cut, never inside a surrogate pair. An extension that would leave no room for the base is treated as part of it.
+    /// </summary>
+    public NodeName WithSuffix(int number)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(number, 1);
+        var nfc = Value.Normalize(NormalizationForm.FormC);
+        var suffix = string.Create(CultureInfo.InvariantCulture, $" ({number})");
+        var dot = nfc.LastIndexOf('.');
+        var extension = dot > 0 && dot < nfc.Length - 1 ? nfc[dot..] : "";
+        if (extension.Length + suffix.Length >= MaxLength) extension = "";
+        var stem = nfc[..^extension.Length];
+        var room = MaxLength - suffix.Length - extension.Length;
+        if (stem.Length > room)
+            stem = stem[..(char.IsHighSurrogate(stem[room - 1]) ? room - 1 : room)];
+        return Create(stem + suffix + extension);
+    }
 
     private static bool IsWellFormed(string value)
     {

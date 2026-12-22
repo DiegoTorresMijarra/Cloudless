@@ -64,6 +64,22 @@ public sealed record RestoreRequest(string? NewName);
 /// <summary>Answer of <c>POST /api/spaces/{id}/trash/empty</c>.</summary>
 public sealed record EmptiedTrashResponse(int PurgedRoots);
 
+public sealed record PathLookupRequest(IReadOnlyList<string?>? Paths);
+
+/// <summary>One entry of <c>POST /api/nodes/{id}/path-lookup</c>; what does not apply is left out.</summary>
+public sealed record PathLookupResult(
+    string Path,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Error,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? NodeId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? Size,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SourceMTime)
+{
+    public static PathLookupResult From(PathLookupEntry e) => new(e.Path, e.Status, e.Error, e.NodeId, e.Size, e.SourceMTime);
+}
+
+public sealed record PathLookupResponse(IReadOnlyList<PathLookupResult> Results);
+
 public static class NodeEndpoints
 {
     public static IEndpointRouteBuilder MapNodeEndpoints(this IEndpointRouteBuilder routes)
@@ -101,6 +117,13 @@ public static class NodeEndpoints
             {
                 var view = await useCases.CreateFolderAsync(accessor.Current!, id, request.Name, Source(http), ct);
                 return Results.Created($"/api/nodes/{view.Id}", NodeResponse.From(view));
+            })).RequireCurrentPrincipal().HideUnreadable();
+
+        routes.MapPost("/api/nodes/{id:guid}/path-lookup", (Guid id, PathLookupRequest request, ICurrentPrincipalAccessor accessor, NodePathLookup useCases, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                var entries = await useCases.LookupAsync(accessor.Current!, id, request.Paths, Source(http), ct);
+                return Results.Ok(new PathLookupResponse(entries.Select(PathLookupResult.From).ToList()));
             })).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapPatch("/api/nodes/{id:guid}", (Guid id, UpdateNodeRequest request, ICurrentPrincipalAccessor accessor, NodeMoves useCases, HttpContext http, CancellationToken ct) =>

@@ -145,7 +145,7 @@ public sealed class PathLookupHttpTests(IdentityDatabaseFixture fixture) : IClas
         await using var w = await StartAsync("read", "write");
         var fotos = await FolderAsync(w, w.Docs, "fotos");
         await FileAsync(w, fotos, "a.jpg", "a");
-        await AclAsync(w, fotos, [], ["write"]);
+        await AclAsync(w, fotos, ["read"], ["write"]);
 
         var results = await ResultsAsync(w, w.Docs, "fotos/a.jpg", "fotos/b.jpg", "fotos");
 
@@ -178,7 +178,7 @@ public sealed class PathLookupHttpTests(IdentityDatabaseFixture fixture) : IClas
         var entries = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking()
             .Where(e => e.Action == "storage.access.denied").ToListAsync();
         var entry = Assert.Single(entries);
-        Assert.Equal(w.Docs, entry.TargetId);
+        Assert.Equal(w.Docs, entry.NodeId);
     }
 
     [Fact]

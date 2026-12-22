@@ -21,6 +21,15 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         (await db.Nodes.AsNoTracking().FirstOrDefaultAsync(
             n => n.ParentId == parentId.Value && n.NormalizedName == normalizedName && n.State == NodeState.Active, ct))?.ToDomain();
 
+    public async Task<IReadOnlySet<string>> FindActiveChildNamesAsync(NodeId parentId, IReadOnlyCollection<string> normalizedNames, CancellationToken ct)
+    {
+        var names = normalizedNames.ToArray();
+        var taken = await db.Nodes.AsNoTracking()
+            .Where(n => n.ParentId == parentId.Value && n.State == NodeState.Active && names.Contains(n.NormalizedName))
+            .Select(n => n.NormalizedName).ToListAsync(ct);
+        return taken.ToHashSet(StringComparer.Ordinal);
+    }
+
     public async Task<Page<NodeListItem>> ListChildrenAsync(NodeId parentId, ChildrenQuery query, CancellationToken ct)
     {
         var q = db.Nodes.AsNoTracking().Where(n => n.ParentId == parentId.Value && n.State == NodeState.Active);

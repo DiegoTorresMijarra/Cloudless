@@ -105,7 +105,7 @@ public abstract record CommitVersionResult
     /// <summary>The Blob is not <c>Present</c> (or is being deleted): store it again and retry.</summary>
     public sealed record BlobUnavailable : CommitVersionResult;
 
-    /// <summary>An active folder or DeviceRoot has that name in the parent.</summary>
+    /// <summary>An active folder or DeviceRoot has that name in the parent; with <c>FailIfExists</c>, any active Node, and <c>ExistingKind</c> says which.</summary>
     public sealed record NameConflict(string? ExistingKind = null) : CommitVersionResult;
 
     public sealed record NodeInTrash : CommitVersionResult;

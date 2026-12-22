@@ -164,7 +164,7 @@ public sealed partial class CommitVersionIntegrationTests
         Assert.IsType<CommitVersionResult.Denied>(result);
         Assert.Single(await HistoryAsync(rig, file.NodeId));
         Assert.Equal(usage, await SpaceUsageAsync(rig));
-        Assert.Contains(rig.Audit, r => r.Action == "storage.access.denied" && r.TargetId == file.NodeId);
+        Assert.Contains(rig.Audit, r => r.Action == "storage.access.denied" && r.NodeId == file.NodeId);
     }
 
     [Fact]

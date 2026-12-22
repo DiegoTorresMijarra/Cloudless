@@ -29,6 +29,10 @@ public static class VersionHistory
     /// <param name="incoming">The Version that arrives (its <c>IsCurrent</c> and <c>SupersededAt</c> are ignored).</param>
     /// <param name="versioningEnabled">The effective policy's <c>Enabled</c>.</param>
     /// <param name="now">Used as <c>SupersededAt</c> of the Version that stops being current.</param>
+    /// <param name="makeCurrent">
+    /// The incoming content must end up current (storage.md section 12.6): only the current Blob is idempotent, and a Version whose key is not the
+    /// greatest gets <c>SourceMTime = max(now, current + 1 microsecond)</c>.
+    /// </param>
     public static VersionAdmission Admit(IReadOnlyCollection<FileVersion> existing, FileVersion incoming, bool versioningEnabled,
         DateTimeOffset now, bool makeCurrent = false)
     {
@@ -36,8 +40,17 @@ public static class VersionHistory
 
         // Idempotence (section 2.4): same Blob as the current Version, or a retry of an existing (BlobHash, SourceMTime).
         if (current is not null && current.BlobHash == incoming.BlobHash
-            || existing.Any(v => v.BlobHash == incoming.BlobHash && v.SourceMTime == incoming.SourceMTime))
+            || !makeCurrent && existing.Any(v => v.BlobHash == incoming.BlobHash && v.SourceMTime == incoming.SourceMTime))
             return new VersionAdmission(VersionOutcome.Unchanged, null, [], null);
+
+        if (makeCurrent && current is not null)
+        {
+            // timestamptz keeps microseconds: the comparison has to be the one the saved row will give.
+            var sourceMTime = Microseconds(incoming.SourceMTime);
+            if (FileVersion.CompareByKey(incoming with { SourceMTime = sourceMTime }, current) <= 0)
+                sourceMTime = Later(Microseconds(now), current.SourceMTime.AddMicroseconds(1));
+            incoming = incoming with { SourceMTime = sourceMTime };
+        }
 
         if (current is null || FileVersion.CompareByKey(incoming, current) > 0)
         {
@@ -53,6 +66,10 @@ public static class VersionHistory
             ? new VersionAdmission(VersionOutcome.Created, incoming with { IsCurrent = false, SupersededAt = incoming.UploadedAt }, [], null)
             : new VersionAdmission(VersionOutcome.Superseded, null, [], null);
     }
+
+    private static DateTimeOffset Microseconds(DateTimeOffset value) => value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMicrosecond));
+
+    private static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
 
     /// <summary>
     /// Restores a previous Version: a new Version with the same Blob and <c>SourceMTime = now</c> (section 2.4).

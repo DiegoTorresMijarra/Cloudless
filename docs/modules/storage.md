@@ -1222,7 +1222,7 @@ Decisión del usuario: la PWA detecta el conflicto antes de subir y ofrece «nue
 | `POST /api/nodes/{id}/zip-tickets` | Nuevo | 0142 |
 | `CommitVersionRequest.NamePolicy`, `Created.FinalName`; `POST /api/nodes/{id}/path-lookup` | Aditivo / nuevo | 0145 |
 | `IStorageQueries.ListSubtreeNodeIdsAsync(rootId, cursor, limit)` (para Authorization, [authorization.md §14](authorization.md#14-ampliaciones-de-e5)) | Aditivo | 0144 |
-| `IStorageQueries.ListActiveQuotaReservationsByScopeAsync(spaceId?, userId?)` (para Backup, [backup.md §14](backup.md#14-ampliaciones-de-e5)) | Aditivo | 0149 |
+| `IStorageQueries.ListActiveQuotaReservationsByScopeAsync(spaceId?, userId?)` → `ActiveQuotaReservationDetail(ReservationId, HolderKind, HolderId, SpaceId, SpaceName, UserId, ReservedBytes, RemainingBytes, ExpiresAt)` (para Backup, [backup.md §14](backup.md#14-ampliaciones-de-e5)) | Aditivo | 0149 |
 | `IBlobStoreCapacityProbe`; `GET /api/admin/health/storage` | Nuevo | 0150 |
 | Cursores opacos con `IDataProtector` en hijos, búsqueda y papelera; `400 invalid_cursor` (B1) | Cambio de formato del cursor | 0139, 0140 |
 | `permissions/mine`, destino de `PATCH`, `/acl` y `/permissions` con la regla del `404` (N4) | Cambio de contrato | 0139 |

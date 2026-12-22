@@ -42,7 +42,13 @@ public sealed record JobView(Guid Id, Guid DeviceId, string Name, Guid TargetFol
 public sealed record JobOutcome<T>(T? Value, string? Code)
 {
     public bool IsOk => Code is null;
+
+    /// <summary>Which Source failed and why, only with <c>invalid_client_path</c>.</summary>
+    public ClientPathIssue? ClientPath { get; init; }
 }
+
+/// <summary>Detail of <c>invalid_client_path</c> (issue 0148): the name of the Source, the platform of the Device and the reason. Never the path.</summary>
+public sealed record ClientPathIssue(string Source, string Platform, string Reason);
 
 public static class JobOutcome
 {

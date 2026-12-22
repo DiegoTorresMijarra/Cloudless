@@ -1,4 +1,5 @@
 using DeviceCloud.Api.Security;
+using DeviceCloud.Api.Storage;
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Contracts.Backup.V1;
 using DeviceCloud.Identity.Contracts;
@@ -39,11 +40,12 @@ public static class JobEndpoints
             {
                 if (body.DeviceId is not { } device) return Problem(JobErrorCodes.DeviceNotFound);
                 var result = await useCase.ExecuteAsync(Principal(http), new CreateJobCommand(device, ToDefinition(body)), Address(http), ct);
-                if (!result.IsOk) return Problem(result.Code!);
+                if (!result.IsOk) return Problem(result.Code!, result.ClientPath);
                 SetETag(http, result.Value!.Revision);
                 return Results.Json(ToDto(result.Value), ProtocolJson.Options, statusCode: StatusCodes.Status201Created);
             })
-            .RequireManageSession("backup.jobs.create");
+            .RequireManageSession("backup.jobs.create")
+            .HideUnreadable();
 
         routes.MapGet("/api/backup/jobs", async (Guid? deviceId, Guid? userId, HttpContext http, QueryJobs useCase, CancellationToken ct) =>
             {
@@ -64,11 +66,12 @@ public static class JobEndpoints
         routes.MapPut("/api/backup/jobs/{id:guid}", async (Guid id, JobRequest body, HttpContext http, UpdateJob useCase, CancellationToken ct) =>
             {
                 var result = await useCase.ExecuteAsync(Principal(http), id, IfMatch(http), ToDefinition(body), Address(http), ct);
-                if (!result.IsOk) return Problem(result.Code!);
+                if (!result.IsOk) return Problem(result.Code!, result.ClientPath);
                 SetETag(http, result.Value!.Revision);
                 return Results.Json(ToDto(result.Value), ProtocolJson.Options);
             })
-            .RequireManageSession("backup.jobs.update");
+            .RequireManageSession("backup.jobs.update")
+            .HideUnreadable();
 
         routes.MapDelete("/api/backup/jobs/{id:guid}", async (Guid id, HttpContext http, ManageJob useCase, CancellationToken ct) =>
             {
@@ -136,7 +139,7 @@ public static class JobEndpoints
 
     internal static int StatusOf(string code) => code switch
     {
-        "invalid_name" or "invalid_schedule" or "invalid_filter" or "invalid_request" or "too_many_sources" or "parent_not_folder" or "invalid_path" or "invalid_batch" or "invalid_cursor" => StatusCodes.Status400BadRequest,
+        "invalid_client_path" or "invalid_name" or "invalid_schedule" or "invalid_filter" or "invalid_request" or "too_many_sources" or "parent_not_folder" or "invalid_path" or "invalid_batch" or "invalid_cursor" or "invalid_query" => StatusCodes.Status400BadRequest,
         "node_action_denied" or "superadmin_required" or "session_kind_not_allowed" or "interactive_session_required" or "job_not_authorized" or "run_not_manageable" or "user_not_manageable" => StatusCodes.Status403Forbidden,
         "device_not_found" or "node_not_found" or "job_not_found" or "run_not_found" or "entry_not_found" or "pending_deletion_not_found" or "maintenance_kind_not_found" => StatusCodes.Status404NotFound,
         "device_not_active" or "job_name_taken" or "source_name_taken" or "job_limit_reached" or "device_root_in_trash" or "node_in_trash"
@@ -165,10 +168,17 @@ public static class JobEndpoints
     /// <summary>Seconds a client is asked to wait after <c>429 run_limit_exceeded</c>: the window slides, so the next slot is within the hour.</summary>
     internal const int RunLimitRetryAfterSeconds = 3600;
 
-    internal static IResult Problem(string code)
+    internal static IResult Problem(string code, ClientPathIssue? clientPath = null)
     {
         var status = StatusOf(code);
-        var problem = Results.Problem(statusCode: status, title: code, extensions: new Dictionary<string, object?> { ["code"] = code });
+        var extensions = new Dictionary<string, object?> { ["code"] = code };
+        if (clientPath is not null)
+        {
+            extensions["source"] = clientPath.Source;
+            extensions["platform"] = clientPath.Platform;
+            extensions["reason"] = clientPath.Reason;
+        }
+        var problem = Results.Problem(statusCode: status, title: code, extensions: extensions);
         return code switch
         {
             "backup_busy" => new RetryAfterResult(problem, BusyRetryAfterSeconds),

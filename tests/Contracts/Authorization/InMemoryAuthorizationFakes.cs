@@ -227,6 +227,7 @@ internal sealed class InMemoryAssignmentRepository(AuthorizationWorld world) : I
 
 internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorageQueries
 {
+    public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) => throw new NotSupportedException();
     public int AncestorCalls { get; private set; }
 
     /// <summary>Runs after each read of the ancestors, with the number of reads so far (to change the tree between two reads).</summary>

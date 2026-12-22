@@ -10,6 +10,7 @@ public static class BackupErrorCodes
     public const string InvalidFilter = "invalid_filter";
     public const string InvalidName = "invalid_name";
     public const string InvalidPath = "invalid_path";
+    public const string InvalidClientPath = "invalid_client_path";
     public const string SourceNameTaken = "source_name_taken";
     public const string TooManySources = "too_many_sources";
     public const string PlanNotFinished = "plan_not_finished";

@@ -98,6 +98,7 @@ internal sealed class CleanupIdentity(params IdentityUserSummary[] users) : IIde
 
 internal sealed class CleanupStorage : IStorageQueries
 {
+    public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) => throw new NotSupportedException();
     public HashSet<Guid> ExistingNodes { get; } = [];
 
     /// <summary>Space of each Node that is not in <see cref="DefaultSpace"/>; a Node listed here exists.</summary>

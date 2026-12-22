@@ -53,18 +53,22 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
     }
 
     /// <summary>Validates and builds the domain objects of a definition; the first violated rule is returned as its code.</summary>
-    public (BuiltDefinition? Built, string? Code) Build(JobDefinition d)
+    public (BuiltDefinition? Built, JobOutcome<JobView>? Failure) Build(JobDefinition d, IdentityDevicePlatform platform)
     {
         try
         {
             var name = ingestion.ValidateName(d.Name ?? "");
-            if (name is not NameValidationResult.Ok ok) return (null, BackupErrorCodes.InvalidName);
+            if (name is not NameValidationResult.Ok ok) return Failed(BackupErrorCodes.InvalidName);
 
             var sources = new List<JobSource>();
             foreach (var s in d.Sources ?? [])
             {
                 var sourceName = ingestion.ValidateName(s.Name ?? "");
-                if (sourceName is not NameValidationResult.Ok sok) return (null, BackupErrorCodes.InvalidName);
+                if (sourceName is not NameValidationResult.Ok sok) return Failed(BackupErrorCodes.InvalidName);
+                // The column of the path holds the default maximum, so a higher setting cannot be honoured.
+                var reason = ClientPathRule.Check(s.ClientPath, PlatformOf(platform), Math.Min(Settings.PathMaxChars, new PathLimits().PathMaxChars));
+                if (reason is not null)
+                    return (null, JobOutcome.Fail<JobView>(JobErrorCodes.InvalidClientPath) with { ClientPath = new(s.Name!.Trim(), platform.ToString(), reason) });
                 sources.Add(JobSource.Create(s.Name!.Trim(), sok.NormalizedName, s.ClientPath, s.Filters is null ? null : Filters(s.Filters)));
             }
             JobSource.EnsureValidSet(sources, Limits);
@@ -85,9 +89,18 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
         }
         catch (BackupDomainException e)
         {
-            return (null, e.Code);
+            return Failed(e.Code);
         }
     }
+
+    private static (BuiltDefinition?, JobOutcome<JobView>?) Failed(string code) => (null, JobOutcome.Fail<JobView>(code));
+
+    private static ClientPathPlatform PlatformOf(IdentityDevicePlatform platform) => platform switch
+    {
+        IdentityDevicePlatform.Windows => ClientPathPlatform.Windows,
+        IdentityDevicePlatform.Linux => ClientPathPlatform.Linux,
+        _ => ClientPathPlatform.Android,
+    };
 
     private static JobFilters Filters(FiltersInput f) => JobFilters.Create(f.Include, f.Exclude, f.MaxFileSizeBytes, f.ExcludeHidden);
 

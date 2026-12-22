@@ -27,6 +27,7 @@ public class StorageSettingsTests
         Assert.Equal(TimeSpan.FromMilliseconds(50), s.TransactionRetry.BaseDelay);
         Assert.Null(s.DefaultUserQuotaBytes);
         Assert.Equal(128, s.MaxNodeDepth);
+        Assert.Equal(3, s.TreeLockRevalidationAttempts);
         Assert.Equal(500, s.ListPageMaxSize);
         Assert.Equal(256L * 1024 * 1024, s.Thumbnails.MaxSourceBytes);
         Assert.Equal(100_000_000, s.Thumbnails.MaxSourcePixels);
@@ -60,6 +61,8 @@ public class StorageSettingsTests
         { "Storage:TransactionRetry:BaseDelay", Valid with { TransactionRetry = new(3, TimeSpan.FromMilliseconds(9)) } },
         { "Storage:TransactionRetry:BaseDelay", Valid with { TransactionRetry = new(3, TimeSpan.FromMilliseconds(1001)) } },
         { "Storage:DefaultUserQuotaBytes", Valid with { DefaultUserQuotaBytes = -1 } },
+        { "Storage:TreeLockRevalidationAttempts", Valid with { TreeLockRevalidationAttempts = 0 } },
+        { "Storage:TreeLockRevalidationAttempts", Valid with { TreeLockRevalidationAttempts = 11 } },
         { "Storage:MaxNodeDepth", Valid with { MaxNodeDepth = 15 } },
         { "Storage:MaxNodeDepth", Valid with { MaxNodeDepth = 513 } },
         { "Storage:ListPageMaxSize", Valid with { ListPageMaxSize = 49 } },

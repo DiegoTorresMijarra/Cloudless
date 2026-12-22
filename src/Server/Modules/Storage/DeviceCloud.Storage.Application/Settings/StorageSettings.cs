@@ -71,6 +71,9 @@ public sealed record StorageSettingsSnapshot
     public TimeSpan BlobGcResumeAfter { get; init; } = TimeSpan.FromHours(1);
     public TransactionRetrySettings TransactionRetry { get; init; } = new();
 
+    /// <summary>Attempts of an operation that took the tree lock of a Space the Node has since left (storage.md 12.11.1).</summary>
+    public int TreeLockRevalidationAttempts { get; init; } = 3;
+
     /// <summary>Quota given to a new user; null means no limit.</summary>
     public long? DefaultUserQuotaBytes { get; init; }
 

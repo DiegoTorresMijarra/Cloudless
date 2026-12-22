@@ -1,9 +1,18 @@
 namespace DeviceCloud.Backup.Application.Settings;
 
+/// <summary>Ranges of the business settings of Backup (settings.md 2).</summary>
+public static class BackupBusinessRanges
+{
+    public static readonly (int Min, int Max) MassDeletionMaxFiles = (1, 100_000);
+    public static readonly (int Min, int Max) MassDeletionMaxPercent = (1, 100);
+    public static readonly (int Min, int Max) MassDeletionMinSourceFiles = (1, 100_000);
+}
+
 /// <summary>Range validation of backup.md section 9; every error names the setting as <c>Backup:Name</c>.</summary>
 public static class BackupSettingsValidator
 {
-    public static IReadOnlyList<string> Validate(BackupSettingsSnapshot s)
+    /// <param name="includeBusiness">False when Settings holds the business values: it validates them itself (settings.md 7.1).</param>
+    public static IReadOnlyList<string> Validate(BackupSettingsSnapshot s, bool includeBusiness = true)
     {
         var errors = new List<string>();
         void Int(string name, int value, int min, int max)
@@ -29,9 +38,12 @@ public static class BackupSettingsValidator
         Time(nameof(s.MaxRunDuration), s.MaxRunDuration, TimeSpan.FromDays(1), TimeSpan.FromDays(30));
         Int(nameof(s.HashMismatchMaxAttempts), s.HashMismatchMaxAttempts, 1, 10);
         Int(nameof(s.RunIssueListMax), s.RunIssueListMax, 1000, 1000);
-        Int(nameof(s.MassDeletionMaxFiles), s.MassDeletionMaxFiles, 1, 100_000);
-        Int(nameof(s.MassDeletionMaxPercent), s.MassDeletionMaxPercent, 1, 100);
-        Int(nameof(s.MassDeletionMinSourceFiles), s.MassDeletionMinSourceFiles, 1, 100_000);
+        if (includeBusiness)
+        {
+            Int(nameof(s.MassDeletionMaxFiles), s.MassDeletionMaxFiles, BackupBusinessRanges.MassDeletionMaxFiles.Min, BackupBusinessRanges.MassDeletionMaxFiles.Max);
+            Int(nameof(s.MassDeletionMaxPercent), s.MassDeletionMaxPercent, BackupBusinessRanges.MassDeletionMaxPercent.Min, BackupBusinessRanges.MassDeletionMaxPercent.Max);
+            Int(nameof(s.MassDeletionMinSourceFiles), s.MassDeletionMinSourceFiles, BackupBusinessRanges.MassDeletionMinSourceFiles.Min, BackupBusinessRanges.MassDeletionMinSourceFiles.Max);
+        }
         Time(nameof(s.FutureMTimeTolerance), s.FutureMTimeTolerance, TimeSpan.Zero, TimeSpan.FromHours(24));
         Int(nameof(s.OverdueFactor), s.OverdueFactor, 2, 20);
         Int(nameof(s.MinIntervalMinutes), s.MinIntervalMinutes, 1, 1440);

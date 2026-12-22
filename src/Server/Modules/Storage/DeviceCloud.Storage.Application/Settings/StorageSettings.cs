@@ -56,6 +56,17 @@ public sealed record BlobStoreSettings
     public string S3Profile { get; init; } = "";
 }
 
+/// <summary>Limits of a zip download (consumed by issue 0142).</summary>
+public sealed record ZipSettings(long MaxBytes = 20L * 1024 * 1024 * 1024, int MaxFiles = 10_000);
+
+/// <summary>Ranges of the business settings of Storage (settings.md 2) that the domain does not already state.</summary>
+public static class StorageBusinessRanges
+{
+    public const long MinUserQuotaBytes = 0;
+    public static readonly (long Min, long Max) ZipMaxBytes = (1L << 30, 1L << 40);
+    public static readonly (int Min, int Max) ZipMaxFiles = (100, 1_000_000);
+}
+
 /// <summary>
 /// Immutable view of the Storage settings (storage.md section 8). Defaults are the documented ones; use cases read
 /// <see cref="IStorageSettings.Current"/> every time.
@@ -77,6 +88,8 @@ public sealed record StorageSettingsSnapshot
     /// <summary>Quota given to a new user; null means no limit.</summary>
     public long? DefaultUserQuotaBytes { get; init; }
 
+    public ZipSettings Zip { get; init; } = new();
+
     public int MaxNodeDepth { get; init; } = 128;
     public int ListPageMaxSize { get; init; } = 500;
     public ThumbnailSettings Thumbnails { get; init; } = new();
@@ -95,10 +108,18 @@ public static class StorageSettingsValidator
 {
     public static readonly IReadOnlyList<string> BlobStoreProviders = [nameof(BlobStoreProvider.FileSystem), nameof(BlobStoreProvider.S3)];
 
-    public static IReadOnlyList<string> Validate(StorageSettingsSnapshot s)
+    /// <param name="includeBusiness">False when Settings holds the business values: it validates them itself (settings.md 7.1).</param>
+    public static IReadOnlyList<string> Validate(StorageSettingsSnapshot s, bool includeBusiness = true)
     {
         var errors = new List<string>();
+        if (includeBusiness)
+            ValidateBusiness(errors, s);
+        ValidateInfrastructure(errors, s);
+        return errors;
+    }
 
+    private static void ValidateBusiness(List<string> errors, StorageSettingsSnapshot s)
+    {
         var v = s.DefaultVersioning;
         if (v.MaxVersions is < VersioningPolicy.MinVersions or > VersioningPolicy.MaxVersionsLimit)
             errors.Add($"Storage:DefaultVersioning:MaxVersions must be between {VersioningPolicy.MinVersions} and {VersioningPolicy.MaxVersionsLimit} or empty for no limit (got {v.MaxVersions}).");
@@ -106,13 +127,21 @@ public static class StorageSettingsValidator
             errors.Add($"Storage:DefaultVersioning:MaxAgeDays must be between {VersioningPolicy.MinAgeDays} and {VersioningPolicy.MaxAgeDaysLimit} or empty for no limit (got {v.MaxAgeDays}).");
 
         Range(errors, "DefaultTrashDays", s.DefaultTrashDays, Space.MinTrashDays, Space.MaxTrashDays);
+        if (s.DefaultUserQuotaBytes < StorageBusinessRanges.MinUserQuotaBytes)
+            errors.Add($"Storage:DefaultUserQuotaBytes must be 0 or more, or empty for no limit (got {s.DefaultUserQuotaBytes}).");
+        var (minBytes, maxBytes) = StorageBusinessRanges.ZipMaxBytes;
+        if (s.Zip.MaxBytes < minBytes || s.Zip.MaxBytes > maxBytes)
+            errors.Add($"Storage:Zip:MaxBytes must be between {minBytes} and {maxBytes} (got {s.Zip.MaxBytes}).");
+        Range(errors, "Zip:MaxFiles", s.Zip.MaxFiles, StorageBusinessRanges.ZipMaxFiles.Min, StorageBusinessRanges.ZipMaxFiles.Max);
+    }
+
+    private static void ValidateInfrastructure(List<string> errors, StorageSettingsSnapshot s)
+    {
         Range(errors, "BlobGcGracePeriod", s.BlobGcGracePeriod, TimeSpan.FromDays(1), TimeSpan.FromDays(90));
         Range(errors, "BlobGcResumeAfter", s.BlobGcResumeAfter, TimeSpan.FromMinutes(5), TimeSpan.FromDays(7));
         Range(errors, "TransactionRetry:MaxAttempts", s.TransactionRetry.MaxAttempts, 1, 10);
         Range(errors, "TreeLockRevalidationAttempts", s.TreeLockRevalidationAttempts, 1, 10);
         Range(errors, "TransactionRetry:BaseDelay", s.TransactionRetry.BaseDelay, TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(1000));
-        if (s.DefaultUserQuotaBytes is < 0)
-            errors.Add($"Storage:DefaultUserQuotaBytes must be 0 or more, or empty for no limit (got {s.DefaultUserQuotaBytes}).");
         Range(errors, "MaxNodeDepth", s.MaxNodeDepth, 16, 512);
         Range(errors, "ListPageMaxSize", s.ListPageMaxSize, 50, 5000);
 
@@ -146,8 +175,6 @@ public static class StorageSettingsValidator
             if (string.IsNullOrWhiteSpace(b.S3Bucket))
                 errors.Add("Storage:BlobStore:S3:Bucket must not be empty when Provider is S3.");
         }
-
-        return errors;
     }
 
     private static void Range(List<string> errors, string name, TimeSpan value, TimeSpan min, TimeSpan max)

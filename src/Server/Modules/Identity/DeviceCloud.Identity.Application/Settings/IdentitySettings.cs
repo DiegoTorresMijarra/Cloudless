@@ -52,10 +52,18 @@ public interface IIdentitySettings
     IdentitySettingsSnapshot Current { get; }
 }
 
+/// <summary>Ranges of the business settings of Identity (settings.md 2).</summary>
+public static class IdentityBusinessRanges
+{
+    public static readonly (TimeSpan Min, TimeSpan Max) LockoutDuration = (TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
+    public static readonly (int Min, int Max) AccountLockoutThresholdInternet = (20, 500);
+}
+
 /// <summary>Range validation of the settings. Messages name the setting as <c>Identity:Name</c> and give the allowed range.</summary>
 public static class IdentitySettingsValidator
 {
-    public static IReadOnlyList<string> Validate(IdentitySettingsSnapshot s)
+    /// <param name="includeBusiness">False when Settings holds the business values: it validates them itself (settings.md 7.1).</param>
+    public static IReadOnlyList<string> Validate(IdentitySettingsSnapshot s, bool includeBusiness = true)
     {
         var errors = new List<string>();
         Range(errors, "AccessTokenLifetime", s.AccessTokenLifetime, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(60));
@@ -65,9 +73,13 @@ public static class IdentitySettingsValidator
         Range(errors, "DeviceRefreshReuseLeeway", s.DeviceRefreshReuseLeeway, TimeSpan.Zero, TimeSpan.FromSeconds(60));
         Range(errors, "DeviceLinkCodeLifetime", s.DeviceLinkCodeLifetime, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(30));
         Range(errors, "InvitationLifetime", s.InvitationLifetime, TimeSpan.FromHours(1), TimeSpan.FromDays(14));
-        Range(errors, "LockoutDuration", s.LockoutDuration, TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
         Range(errors, "ApiTokenMaxLifetime", s.ApiTokenMaxLifetime, TimeSpan.FromDays(1), TimeSpan.FromDays(730));
-        Range(errors, "AccountLockoutThresholdInternet", s.AccountLockoutThresholdInternet, 20, 500);
+        if (includeBusiness)
+        {
+            Range(errors, "LockoutDuration", s.LockoutDuration, IdentityBusinessRanges.LockoutDuration.Min, IdentityBusinessRanges.LockoutDuration.Max);
+            Range(errors, "AccountLockoutThresholdInternet", s.AccountLockoutThresholdInternet,
+                IdentityBusinessRanges.AccountLockoutThresholdInternet.Min, IdentityBusinessRanges.AccountLockoutThresholdInternet.Max);
+        }
         Range(errors, "RateLimitPerMinute", s.RateLimitPerMinute, 1, 1000);
 
         if (s.LockoutThreshold != IdentitySettingsSnapshot.FixedLockoutThreshold)

@@ -1,3 +1,5 @@
+using DeviceCloud.Settings.Contracts;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using DeviceCloud.Ingest.Application;
 using DeviceCloud.Ingest.Application.Ports;
 using DeviceCloud.Ingest.Contracts;
@@ -19,6 +21,8 @@ public static class IngestModule
         services.AddSingleton<IValidateOptions<IngestOptions>, IngestOptionsValidator>();
         services.AddOptions<IngestOptions>().ValidateOnStart();
         services.AddSingleton<IIngestSettings, IngestSettings>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingCatalogContribution, IngestSettingCatalog>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingRuleContribution, IngestSettingRules>());
         services.AddScoped<IIngestEventPublisher, InProcessIngestEventPublisher>();
         return services;
     }

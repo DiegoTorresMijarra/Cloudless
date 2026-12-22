@@ -227,7 +227,7 @@ public sealed class TusEndpointTests(IdentityDatabaseFixture fixture) : IClassFi
     [Fact]
     public async Task A_Size_longer_than_the_maximum_file_is_413_file_too_large_and_an_Upload_Length_that_differs_is_400()
     {
-        await using var w = await TusWorld.StartAsync(fixture, new() { ["Ingest:MaxFileBytes"] = MiB.ToString() });
+        await using var w = await TusWorld.StartAsync(fixture, new() { ["Ingest:MaxFileBytes"] = MiB.ToString(), ["Ingest:MaxPatchBytes"] = MiB.ToString() });
         var client = w.Client(w.MovilToken);
         var big = await w.RegisterAsync(w.Movil, 2 * MiB);
         var small = await w.RegisterAsync(w.Movil, 1000);

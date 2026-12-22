@@ -1,6 +1,7 @@
 using DeviceCloud.Backup.Application.Jobs;
 using System.Text.Json;
 using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Application.Settings;
 using DeviceCloud.Backup.Contracts;
 using DeviceCloud.Backup.Domain;
 using DeviceCloud.Identity.Contracts;
@@ -42,6 +43,7 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
     public async Task<ClosePlanOutcome> ExecuteAsync(CurrentPrincipal principal, Guid runId, ClosePlanCommand command, string? sourceAddress, CancellationToken ct)
     {
         if (principal.Type != PrincipalType.Device) return ClosePlanOutcome.Fail(JobErrorCodes.InteractiveSessionRequired);
+        var settings = support.Settings; // Read once per request (settings.md 7.2): the limits cannot change half-way.
         var (found, code) = await RunAccess.FindAsync(support, runs, principal, runId, "runs.plan_close", sourceAddress, ct);
         if (found is null) return ClosePlanOutcome.Fail(code!);
 
@@ -50,12 +52,11 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
         var step = await unitOfWork.ExecuteAsync(innerCt => CloseAsync(new BackupRunId(runId), declared, innerCt), ct);
         if (step.Outcome is { } early) return early;
         // A repeat of a close that already reserved resumes the link phase without touching the reservation (idempotent by holder anyway).
-        if (step.Run!.PlanPhase == PlanPhase.Linking) return await LinkPhaseAsync(principal, runId, sourceAddress, ct);
+        if (step.Run!.PlanPhase == PlanPhase.Linking) return await LinkPhaseAsync(principal, runId, sourceAddress, settings, ct);
 
         // Step 2 (Storage, outside any transaction): reserve the bytes of the links and uploads. Idempotent by holder.
         var run = step.Run!;
         var totals = await plan.GetClosingTotalsAsync(run.Id, ct);
-        var settings = support.Settings;
         Guid? reservation = null;
         if (totals.ReservedBytes > 0)
         {
@@ -93,7 +94,7 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
                 await ingestion.ReleaseQuotaReservationAsync(HolderKind, runId, "Completed", ct);
             return stopped;
         }
-        return await LinkPhaseAsync(principal, runId, sourceAddress, ct);
+        return await LinkPhaseAsync(principal, runId, sourceAddress, settings, ct);
     }
 
     private sealed record Step(BackupRun? Run, ClosePlanOutcome? Outcome);
@@ -157,10 +158,9 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
     private const string CodeNodeInTrash = "node_in_trash";
     private const string CodeDenied = "denied";
 
-    private async Task<ClosePlanOutcome> LinkPhaseAsync(CurrentPrincipal principal, Guid runId, string? sourceAddress, CancellationToken ct)
+    private async Task<ClosePlanOutcome> LinkPhaseAsync(CurrentPrincipal principal, Guid runId, string? sourceAddress, BackupSettingsSnapshot settings, CancellationToken ct)
     {
         var id = new BackupRunId(runId);
-        var settings = support.Settings;
 
         // Take the lease under the Run lock: only one request creates Versions at a time.
         var begin = await unitOfWork.ExecuteAsync(async innerCt =>
@@ -238,7 +238,7 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
             }
 
             // Issue 0120: with every link resolved (or the budget spent) the accepted deletions go to the trash, as the Device.
-            if (support.Now < deadline && !await TrashDeletionsAsync(principal, current, folders, deadline, sourceAddress, ct))
+            if (support.Now < deadline && !await TrashDeletionsAsync(principal, current, folders, deadline, sourceAddress, settings, ct))
             {
                 finished = true;
                 return ClosePlanOutcome.Fail(JobErrorCodes.RunNotActive);
@@ -354,10 +354,9 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
 
     /// <summary>Returns false when the Run ended meanwhile. Busy entries stay Planned for the next pass.</summary>
     private async Task<bool> TrashDeletionsAsync(CurrentPrincipal principal, BackupRun run, Dictionary<string, FolderResult> folders, DateTimeOffset deadline,
-        string? sourceAddress, CancellationToken ct)
+        string? sourceAddress, BackupSettingsSnapshot settings, CancellationToken ct)
     {
         var id = run.Id;
-        var settings = support.Settings;
         long after = 0;
         bool? propagate = null;
         if (run.MassDeletionDecision is null or MassDeletionDecision.None
@@ -365,7 +364,7 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
             && await jobs.GetAsync(run.JobId, ct) is { DeleteMode: DeleteMode.Propagate })
         {
             // Issue 0121 (Q75): decide once, before any file goes to the trash. A massive Run retains every deletion until the user confirms.
-            var decided = await DecideAsync(principal, run, folders, sourceAddress, ct);
+            var decided = await DecideAsync(principal, run, folders, sourceAddress, settings, ct);
             if (decided == Decision.Undecided) return true; // Busy: the deletions stay Planned for the next pass.
             if (decided == Decision.Retained) return true;
         }
@@ -416,9 +415,9 @@ public sealed class ClosePlan(JobSupport support, IBackupRunRepository runs, IRu
 
     private enum Decision { Applied, Retained, Undecided }
 
-    private async Task<Decision> DecideAsync(CurrentPrincipal principal, BackupRun run, Dictionary<string, FolderResult> folders, string? sourceAddress, CancellationToken ct)
+    private async Task<Decision> DecideAsync(CurrentPrincipal principal, BackupRun run, Dictionary<string, FolderResult> folders, string? sourceAddress,
+        BackupSettingsSnapshot settings, CancellationToken ct)
     {
-        var settings = support.Settings;
         var active = new Dictionary<string, long>(StringComparer.Ordinal);
         if (run.SourceActiveFilesAtClose is { Length: > 0 } stored)
             foreach (var property in JsonDocument.Parse(stored).RootElement.EnumerateObject()) active[property.Name] = property.Value.GetInt64();

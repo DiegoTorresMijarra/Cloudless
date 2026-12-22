@@ -1,3 +1,4 @@
+using DeviceCloud.Host.Settings;
 using DeviceCloud.Upload;
 using DeviceCloud.Ingest.Infrastructure;
 using DeviceCloud.Backup.Infrastructure.Settings;
@@ -19,7 +20,7 @@ public static class IngestHostExtensions
     public static WebApplicationBuilder AddIngestModule(this WebApplicationBuilder builder)
     {
         builder.Services.AddIngestModule();
-        builder.Services.Configure<IngestOptions>(builder.Configuration.GetSection(IngestOptions.SectionName));
+        builder.BindModuleOptions<IngestOptions>(IngestOptions.SectionName, new IngestSettingCatalog());
         // One value, one place: the reservation horizon of Ingest is Backup's (RunInactivityTimeout + ReservationExpiryMargin, backup.md 6.12).
         builder.Services.AddOptions<IngestOptions>().Configure<IOptions<BackupOptions>>((ingest, backup) =>
         {

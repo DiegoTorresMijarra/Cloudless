@@ -1,3 +1,4 @@
+using DeviceCloud.Host.Settings;
 using DeviceCloud.Api.Storage;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Jobs.Maintenance;
@@ -23,7 +24,7 @@ public static class StorageHostExtensions
     public static WebApplicationBuilder AddStorageModule(this WebApplicationBuilder builder)
     {
         builder.Services.AddStorageModule();
-        builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(StorageOptions.SectionName));
+        builder.BindModuleOptions<StorageOptions>(StorageOptions.SectionName, new StorageSettingCatalog());
 
         var connectionString = builder.Configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))

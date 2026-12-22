@@ -1,3 +1,4 @@
+using DeviceCloud.Host.Settings;
 using DeviceCloud.Api.Backup;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Backup.Application.Jobs;
@@ -22,7 +23,7 @@ public static class BackupHostExtensions
     {
         builder.Services.AddBackupModule();
         builder.Services.AddBackupRequestLimits();
-        builder.Services.Configure<BackupOptions>(builder.Configuration.GetSection(BackupOptions.SectionName));
+        builder.BindModuleOptions<BackupOptions>(BackupOptions.SectionName, new BackupSettingCatalog());
 
         var connectionString = builder.Configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))

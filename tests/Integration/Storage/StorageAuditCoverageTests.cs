@@ -34,7 +34,7 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
         "DELETE /api/spaces/{id}", "POST /api/spaces/{id}/trash/empty",
         "PUT /api/admin/users/{id}/quota", "POST /api/admin/users/{id}/spaces/reassign", "POST /api/admin/storage/maintenance/{kind}",
         "POST /api/nodes/{id}/folders", "PATCH /api/nodes/{id}", "DELETE /api/nodes/{id}",
-        "POST /api/nodes/{id}/content-tickets",
+        "POST /api/nodes/{id}/content-tickets", "POST /api/nodes/{id}/zip-tickets",
         "POST /api/nodes/{id}/versions/{versionId}/restore", "DELETE /api/nodes/{id}/versions/{versionId}",
         "PUT /api/nodes/{id}/versioning", "DELETE /api/nodes/{id}/versioning",
         "POST /api/trash/{nodeId}/restore", "DELETE /api/trash/{nodeId}",
@@ -305,6 +305,8 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
         // A content ticket has no entry of its own in the catalog (storage.md 7.2): issuing it mutates nothing that is stored.
         await Step("POST /api/nodes/{id}/content-tickets", () => Send(HttpMethod.Post, $"/api/nodes/{file}/content-tickets", new { disposition = "attachment" }, w.Lucia),
             HttpStatusCode.Created, w.Lucia.Id, null);
+        await Step("POST /api/nodes/{id}/zip-tickets", () => Send(HttpMethod.Post, $"/api/nodes/{docs}/zip-tickets", null, w.Lucia),
+            HttpStatusCode.Created, w.Lucia.Id, docs, StorageAuditActions.ZipPrepared);
         await Step("POST /api/nodes/{id}/versions/{versionId}/restore", () => Send(HttpMethod.Post, $"/api/nodes/{file}/versions/{old}/restore", null, w.Lucia),
             HttpStatusCode.Created, w.Lucia.Id, file, StorageAuditActions.VersionRestored);
         await Step("DELETE /api/nodes/{id}/versions/{versionId}", () => Send(HttpMethod.Delete, $"/api/nodes/{file}/versions/{current}", new { confirm = true }, w.Lucia),
@@ -391,6 +393,7 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
             ("POST /api/admin/storage/maintenance/{kind}", HttpMethod.Post, "/api/admin/storage/maintenance/retention", null),
             ("POST /api/nodes/{id}/folders", HttpMethod.Post, $"/api/nodes/{docs}/folders", new { name = "intruso" }),
             ("POST /api/nodes/{id}/content-tickets", HttpMethod.Post, $"/api/nodes/{file}/content-tickets", new { disposition = "inline" }),
+            ("POST /api/nodes/{id}/zip-tickets", HttpMethod.Post, $"/api/nodes/{docs}/zip-tickets", null),
             ("PATCH /api/nodes/{id}", HttpMethod.Patch, $"/api/nodes/{file}", new { name = "robado.txt" }),
             ("DELETE /api/nodes/{id}", HttpMethod.Delete, $"/api/nodes/{file}", null),
             ("POST /api/nodes/{id}/versions/{versionId}/restore", HttpMethod.Post, $"/api/nodes/{file}/versions/{old}/restore", null),
@@ -448,7 +451,7 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
         "POST /api/spaces => create", "PATCH /api/spaces/{id} => admin", "PUT /api/spaces/{id}/quota => quota", "PUT /api/spaces/{id}/owner => owner",
         "PUT /api/spaces/{id}/versioning => admin", "DELETE /api/spaces/{id} => delete", "POST /api/spaces/{id}/trash/empty => admin",
         "PUT /api/admin/users/{id}/quota => user_quota", "POST /api/admin/users/{id}/spaces/reassign => reassign",
-        "POST /api/admin/storage/maintenance/{kind} => maintenance.run", "POST /api/nodes/{id}/folders => write", "POST /api/nodes/{id}/content-tickets => read", "PATCH /api/nodes/{id} => move",
+        "POST /api/admin/storage/maintenance/{kind} => maintenance.run", "POST /api/nodes/{id}/folders => write", "POST /api/nodes/{id}/content-tickets => read", "POST /api/nodes/{id}/zip-tickets => read", "PATCH /api/nodes/{id} => move",
         "DELETE /api/nodes/{id} => delete", "POST /api/nodes/{id}/versions/{versionId}/restore => restore", "DELETE /api/nodes/{id}/versions/{versionId} => delete",
         "PUT /api/nodes/{id}/versioning => admin", "DELETE /api/nodes/{id}/versioning => admin", "POST /api/trash/{nodeId}/restore => restore",
         "DELETE /api/trash/{nodeId} => delete",

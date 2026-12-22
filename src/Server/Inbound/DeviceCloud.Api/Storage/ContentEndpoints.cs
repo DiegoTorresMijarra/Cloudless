@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace DeviceCloud.Api.Storage;
@@ -207,6 +208,55 @@ public sealed record CreateContentTicketRequest(Guid? VersionId, string? Disposi
 /// <summary>A content ticket: <see cref="Url"/> carries it and is used without <c>Authorization</c>. <see cref="ExpiresAt"/> is the latest it can live.</summary>
 public sealed record ContentTicketResponse(string Url, string Disposition, string ContentType, DateTimeOffset ExpiresAt);
 
+/// <summary>A ZIP ticket (storage.md 12.5): <see cref="Url"/> carries it and is used without <c>Authorization</c>.</summary>
+public sealed record ZipTicketResponse(string Url, long FileCount, long TotalBytes, DateTimeOffset ExpiresAt);
+
+/// <summary>
+/// Writes a folder as a ZIP straight to the response, without <c>Content-Length</c> or ranges. A failure in the middle aborts the connection, so
+/// that the client cannot take what it got for a complete archive.
+/// </summary>
+internal sealed class ZipStreamResult(ZipDownload zip, Func<CancellationToken, Task<bool>> stillAllowed, ILogger logger) : IResult
+{
+    public async Task ExecuteAsync(HttpContext http)
+    {
+        using (zip)
+        {
+            var response = http.Response;
+            response.StatusCode = StatusCodes.Status200OK;
+            response.ContentType = "application/zip";
+            ContentHttp.ApplySecurityHeaders(response, zip.Ticket.FileName, "application/zip", DownloadDisposition.Attachment);
+            if (HttpMethods.IsHead(http.Request.Method))
+                return;
+            try
+            {
+                await response.StartAsync(http.RequestAborted);
+                // The headers go out at once: the first Blob may take long to open.
+                await response.Body.FlushAsync(http.RequestAborted);
+                await zip.WriteAsync(response.Body, stillAllowed, http.RequestAborted);
+            }
+            catch (Exception) when (http.RequestAborted.IsCancellationRequested)
+            {
+                http.Abort(); // the client is gone: nothing to report
+            }
+            catch (BlobMissingException e)
+            {
+                logger.LogError(e.EngineError, "The Blob {Hash} of Version {VersionId} is missing from the engine.", e.Hash, e.VersionId);
+                http.Abort();
+            }
+            catch (ZipRevokedException)
+            {
+                logger.LogInformation("The ZIP of Node {NodeId} was cut: the access was revoked.", zip.Ticket.RootNodeId);
+                http.Abort();
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "The ZIP of Node {NodeId} could not be written.", zip.Ticket.RootNodeId);
+                http.Abort();
+            }
+        }
+    }
+}
+
 public static class ContentEndpoints
 {
     public static IEndpointRouteBuilder MapContentEndpoints(this IEndpointRouteBuilder routes)
@@ -289,6 +339,15 @@ public static class ContentEndpoints
                     statusCode: StatusCodes.Status201Created);
             })).RequireInteractiveSession("storage.content_ticket").HideUnreadable();
 
+        routes.MapPost("/api/nodes/{id:guid}/zip-tickets", (Guid id, ICurrentPrincipalAccessor accessor, ZipDownloads zips, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                var issued = await zips.IssueAsync(accessor.Current!, id, Source(http), ct);
+                http.Response.Headers.CacheControl = "private, no-store";
+                return Results.Json(new ZipTicketResponse($"/api/content/{issued.Ticket}", issued.FileCount, issued.TotalBytes, issued.ExpiresAt),
+                    statusCode: StatusCodes.Status201Created);
+            })).RequireInteractiveSession("storage.zip_ticket").HideUnreadable();
+
         // Anonymous on purpose: the ticket is the credential (a <video> sends no Authorization). No HideUnreadable: every failure is the same 404.
         routes.MapMethods("/api/content/{ticket}", [HttpMethods.Get, HttpMethods.Head], (string ticket, ContentTickets tickets, ILoggerFactory loggers, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
@@ -300,6 +359,18 @@ public static class ContentEndpoints
                 try
                 {
                     var content = await tickets.OpenAsync(ticket, headersOnly, range, Source(http), ct);
+                    if (content.Zip is { } zip)
+                    {
+                        http.Response.RegisterForDispose(zip);
+                        var source = Source(http);
+                        var scopes = http.RequestServices.GetRequiredService<IServiceScopeFactory>();
+                        return new ZipStreamResult(zip, async token =>
+                        {
+                            // A scope of its own: every revalidation reads the current state, not what this request already loaded.
+                            await using var scope = scopes.CreateAsyncScope();
+                            return await scope.ServiceProvider.GetRequiredService<ContentTickets>().CanContinueZipAsync(zip.Ticket, source, token);
+                        }, loggers.CreateLogger("DeviceCloud.Storage.Content"));
+                    }
                     return new ContentStreamResult(content.Download, content.ContentType, content.Disposition);
                 }
                 catch (NodeException e) when (e.Code == NodeErrorCodes.ContentTicketInvalid)

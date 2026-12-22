@@ -272,7 +272,8 @@ public class ContentTicketUseTests
 
         var guard = new NodeAccessGuard(new Authorization(this), _audit, _time);
         _store = new(_time, new FixedStorageSettings());
-        _sut = new ContentTickets(new NodeContent(_nodes, _versions, _blobs, guard, _audit, _time), _nodes, _versions, _blobs, guard, _store, _identity);
+        _sut = new ContentTickets(new NodeContent(_nodes, _versions, _blobs, guard, _audit, _time), _nodes, _versions, _blobs, guard, _store, _identity,
+            new ZipDownloadLimiter(), new FixedStorageSettings(), _audit, _time);
     }
 
     private FileVersion Version(char hash, bool isCurrent) => new(FileVersionId.New(), _file.Id, new BlobHash(new string(hash, 64)), PngBlobs.Bytes.Length, Now, Now,

@@ -57,7 +57,15 @@ public sealed record BlobStoreSettings
 }
 
 /// <summary>Limits of a zip download (consumed by issue 0142).</summary>
-public sealed record ZipSettings(long MaxBytes = 20L * 1024 * 1024 * 1024, int MaxFiles = 10_000);
+public sealed record ZipSettings(long MaxBytes = 20L * 1024 * 1024 * 1024, int MaxFiles = 10_000)
+{
+    // Infrastructure settings (storage.md 12.9), not in the editable catalog.
+    public int MaxConcurrentPerUser { get; init; } = 2;
+    public int MaxConcurrentGlobal { get; init; } = 4;
+    public int MaxScan { get; init; } = 50_000;
+    public int RecheckEveryFiles { get; init; } = 100;
+    public long RecheckEveryBytes { get; init; } = 256L * 1024 * 1024;
+}
 
 /// <summary>Lifetimes and limit of the content tickets (issue 0141, storage.md 12.9).</summary>
 public sealed record ContentTicketSettings
@@ -173,6 +181,12 @@ public static class StorageSettingsValidator
         Range(errors, "SearchMinChars", s.SearchMinChars, 3, 10);
         Range(errors, "Cursor:Lifetime", s.CursorLifetime, TimeSpan.FromMinutes(5), TimeSpan.FromHours(24));
 
+        Range(errors, "Zip:MaxConcurrentPerUser", s.Zip.MaxConcurrentPerUser, 1, 10);
+        Range(errors, "Zip:MaxConcurrentGlobal", s.Zip.MaxConcurrentGlobal, 1, 32);
+        Range(errors, "Zip:MaxScan", s.Zip.MaxScan, 1000, 1_000_000);
+        Range(errors, "Zip:RecheckEveryFiles", s.Zip.RecheckEveryFiles, 10, 10_000);
+        Range(errors, "Zip:RecheckEveryBytes", s.Zip.RecheckEveryBytes, 16L * 1024 * 1024, 4L * 1024 * 1024 * 1024);
+
         var c = s.ContentTicket;
         Range(errors, "ContentTicket:IdleTimeout", c.IdleTimeout, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30));
         Range(errors, "ContentTicket:InlineMaxLifetime", c.InlineMaxLifetime, TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(60));
@@ -218,6 +232,12 @@ public static class StorageSettingsValidator
     }
 
     private static void Range(List<string> errors, string name, int value, int min, int max)
+    {
+        if (value < min || value > max)
+            errors.Add($"Storage:{name} must be between {min} and {max} (got {value}).");
+    }
+
+    private static void Range(List<string> errors, string name, long value, long min, long max)
     {
         if (value < min || value > max)
             errors.Add($"Storage:{name} must be between {min} and {max} (got {value}).");

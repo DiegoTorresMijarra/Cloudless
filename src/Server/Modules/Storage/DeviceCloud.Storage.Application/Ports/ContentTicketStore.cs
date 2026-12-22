@@ -1,3 +1,4 @@
+using DeviceCloud.Storage.Domain;
 using DeviceCloud.Identity.Contracts;
 
 namespace DeviceCloud.Storage.Application.Ports;
@@ -13,6 +14,13 @@ public abstract record ContentTicket(CurrentPrincipal Principal, Guid SessionId,
 /// <summary>A ticket for one Version of a File. The type was detected from the bytes when it was issued: a Version is immutable.</summary>
 public sealed record VersionContentTicket(CurrentPrincipal Principal, Guid SessionId, DownloadDisposition Disposition, Guid NodeId, Guid VersionId, string ContentType)
     : ContentTicket(Principal, SessionId, Disposition);
+
+/// <summary>One entry of a prepared ZIP: a file with its Blob, or a readable empty folder (<see cref="Blob"/> null, path ending in <c>/</c>).</summary>
+public sealed record ZipEntryPlan(string Path, BlobHash? Blob, Guid NodeId, Guid? VersionId, long Size, DateTimeOffset ModifiedAt);
+
+/// <summary>The ticket of a folder download (storage.md 12.5): the list is fixed when the ticket is issued.</summary>
+public sealed record ZipContentTicket(CurrentPrincipal Principal, Guid SessionId, Guid RootNodeId, string FileName, IReadOnlyList<ZipEntryPlan> Entries)
+    : ContentTicket(Principal, SessionId, DownloadDisposition.Attachment);
 
 /// <summary>
 /// The issued tickets, keyed by the SHA-256 of the ticket (the ticket itself is never kept). Expired entries are not returned and are released

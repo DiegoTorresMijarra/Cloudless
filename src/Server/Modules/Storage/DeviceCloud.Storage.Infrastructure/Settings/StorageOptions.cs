@@ -44,6 +44,11 @@ public sealed class ZipOptions
 {
     public long MaxBytes { get; set; } = new ZipSettings().MaxBytes;
     public int MaxFiles { get; set; } = new ZipSettings().MaxFiles;
+    public int MaxConcurrentPerUser { get; set; } = new ZipSettings().MaxConcurrentPerUser;
+    public int MaxConcurrentGlobal { get; set; } = new ZipSettings().MaxConcurrentGlobal;
+    public int MaxScan { get; set; } = new ZipSettings().MaxScan;
+    public int RecheckEveryFiles { get; set; } = new ZipSettings().RecheckEveryFiles;
+    public long RecheckEveryBytes { get; set; } = new ZipSettings().RecheckEveryBytes;
 }
 
 public sealed class FileSystemBlobStoreOptions
@@ -116,7 +121,14 @@ public sealed class StorageOptions
         TransactionRetry = new(TransactionRetry.MaxAttempts, TransactionRetry.BaseDelay),
         TreeLockRevalidationAttempts = TreeLockRevalidationAttempts,
         DefaultUserQuotaBytes = DefaultUserQuotaBytes,
-        Zip = new(Zip.MaxBytes, Zip.MaxFiles),
+        Zip = new(Zip.MaxBytes, Zip.MaxFiles)
+        {
+            MaxConcurrentPerUser = Zip.MaxConcurrentPerUser,
+            MaxConcurrentGlobal = Zip.MaxConcurrentGlobal,
+            MaxScan = Zip.MaxScan,
+            RecheckEveryFiles = Zip.RecheckEveryFiles,
+            RecheckEveryBytes = Zip.RecheckEveryBytes,
+        },
         MaxNodeDepth = MaxNodeDepth,
         ListPageMaxSize = ListPageMaxSize,
         ListFilterMaxScan = ListFilterMaxScan,
@@ -185,7 +197,7 @@ public sealed class StorageSettings(IOptionsMonitor<StorageOptions> options, ISe
         DefaultVersioning = Versioning(b.GetJson("Storage:DefaultVersioning")),
         DefaultTrashDays = b.GetInt32("Storage:DefaultTrashDays"),
         DefaultUserQuotaBytes = b.GetOptionalInt64("Storage:DefaultUserQuotaBytes"),
-        Zip = new(b.GetInt64("Storage:Zip:MaxBytes"), b.GetInt32("Storage:Zip:MaxFiles")),
+        Zip = s.Zip with { MaxBytes = b.GetInt64("Storage:Zip:MaxBytes"), MaxFiles = b.GetInt32("Storage:Zip:MaxFiles") },
     };
 
     private static DefaultVersioningSettings Versioning(string json)

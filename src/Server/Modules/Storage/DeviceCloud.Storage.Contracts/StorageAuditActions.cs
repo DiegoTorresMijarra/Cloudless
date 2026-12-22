@@ -20,6 +20,7 @@ public static class StorageAuditActions
     public const string SpaceOwnerInactive = "storage.space.owner_inactive";
     public const string UserSpacesReassigned = "storage.user.spaces_reassigned";
     public const string NodeCreated = "storage.node.created";
+    public const string ZipPrepared = "storage.zip.prepared";
     public const string VersionCreated = "storage.version.created";
     public const string VersionRestored = "storage.version.restored";
     public const string VersionDeleted = "storage.version.deleted";

@@ -108,6 +108,15 @@ public interface INodeRepository
     Task<IReadOnlyList<NodeId>> ListDeviceRootIdsAsync(DeviceId device, CancellationToken ct);
 }
 
+public interface IStorageReadSnapshot
+{
+    /// <summary>
+    /// Runs <paramref name="work"/> in one read-only <c>REPEATABLE READ</c> transaction: everything it reads is of the same instant.
+    /// Called inside a running transaction it just runs the work.
+    /// </summary>
+    Task<T> ReadAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);
+}
+
 public interface IStorageUnitOfWork
 {
     /// <summary>

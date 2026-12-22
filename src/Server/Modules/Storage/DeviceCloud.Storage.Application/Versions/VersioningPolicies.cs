@@ -38,9 +38,12 @@ public sealed class VersioningPolicies(
     IStorageUnitOfWork unitOfWork,
     IStorageSettings settings,
     NodeAccessGuard guard,
+    IAuthorizationQueries authorizationQueries,
     IAuditLog audit,
     TimeProvider time)
 {
+    private readonly IAuthorizationQueries _authorizationQueries = authorizationQueries;
+
     private const string SpaceNotFound = SpaceErrorCodes.SpaceNotFound;
 
     // ---- the Space -----------------------------------------------------------------------------------------------------------

@@ -5,8 +5,16 @@ using DeviceCloud.Storage.Application.Ports;
 namespace DeviceCloud.Unit.Tests.Storage;
 
 /// <summary><see cref="IAuthorizationQueries"/> where every Node is readable except the listed ones; counts what is evaluated in batch.</summary>
-internal sealed class FakeReadQueries : IAuthorizationQueries
+internal sealed class FakeReadQueries : IAuthorizationQueries, IAuthorizationService
 {
+    /// <summary>Basis of the single decisions of <see cref="AuthorizeAsync"/>.</summary>
+    public DecisionBasis Basis { get; set; } = DecisionBasis.Acl;
+
+    public Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct) =>
+        Task.FromResult(action == "read" && Unreadable.Contains(nodeId)
+            ? (AuthorizationDecision)new AuthorizationDecision.Denied(DenialReason.NotPermitted)
+            : new AuthorizationDecision.Allowed(false) { Basis = Basis });
+
     public static FakeReadQueries AllowAll => new();
 
     public HashSet<Guid> Unreadable { get; } = [];

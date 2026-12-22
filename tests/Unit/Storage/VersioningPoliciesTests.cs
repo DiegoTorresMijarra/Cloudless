@@ -84,7 +84,7 @@ public class VersioningPoliciesTests
         _spaces.Spaces[_space.Id] = _space;
         _spaces.Roots[_space.Id] = _root;
         _nodes.Nodes[_root.Id] = _root;
-        _sut = new VersioningPolicies(_nodes, _spaces, _store, _store, new FakeUnitOfWork(), new FixedStorageSettings(), new NodeAccessGuard(_authorization, _audit, time), _audit, time);
+        _sut = new VersioningPolicies(_nodes, _spaces, _store, _store, new FakeUnitOfWork(), new FixedStorageSettings(), new NodeAccessGuard(_authorization, _audit, time), FakeReadQueries.AllowAll, _audit, time);
     }
 
     private Node Add(Node parent, string name, NodeKind kind = NodeKind.Folder)

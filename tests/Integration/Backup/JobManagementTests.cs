@@ -389,6 +389,130 @@ public sealed class JobManagementTests(IdentityDatabaseFixture fixture) : IClass
         await AssertErrorAsync(await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs", Body(w.Device, w.LuciaRoot), w.LuciaPwa), HttpStatusCode.Conflict, "device_not_active");
     }
 
+    private static async Task<Guid> DeviceAsync(World w, DeviceCloud.Identity.Domain.DevicePlatform platform)
+    {
+        var id = Guid.NewGuid();
+        await InScopeAsync(w.Host, async sp =>
+        {
+            await sp.GetRequiredService<DeviceCloud.Identity.Application.Ports.IDeviceRepository>().AddAsync(DeviceCloud.Identity.Domain.Device.Link(
+                new DeviceCloud.Identity.Domain.DeviceId(id), new UserId(w.Lucia), platform.ToString(), platform,
+                DeviceCloud.Identity.Domain.SessionId.New(), DateTimeOffset.UtcNow), default);
+            return true;
+        });
+        return id;
+    }
+
+    private static object PathBody(Guid device, Guid target, string name, params (string Name, string Path)[] sources) => new
+    {
+        deviceId = device, name, targetFolderId = target,
+        sources = sources.Select(s => new { name = s.Name, clientPath = s.Path }).ToArray(),
+        schedule = new { kind = "interval", intervalMinutes = 60, timeZone = "Europe/Madrid", wifiOnly = false, chargingOnly = false },
+        deleteMode = "keep",
+    };
+
+    private static async Task AssertInvalidPathAsync(HttpResponseMessage response, string source, string platform, string reason)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await JsonAsync(response);
+        Assert.Equal("invalid_client_path", problem.GetProperty("code").GetString());
+        Assert.Equal(source, problem.GetProperty("source").GetString());
+        Assert.Equal(platform, problem.GetProperty("platform").GetString());
+        Assert.Equal(reason, problem.GetProperty("reason").GetString());
+    }
+
+    private static async Task<int> JobCountAsync(World w) =>
+        (await JsonAsync(await SendAsync(w.Host, HttpMethod.Get, "/api/backup/jobs", null, w.LuciaPwa))).GetArrayLength();
+
+    // Escenario (0148): una ruta valida por plataforma
+    [Theory]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Windows, "C:\\Users\\lucia\\Documentos")]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Windows, "Z:\\Compartido")]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Linux, "/home/lucia/fotos")]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Android, "/storage/emulated/0/DCIM")]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Android, "content://com.android.externalstorage.documents/tree/primary%3ADCIM")]
+    public async Task A_path_in_the_format_of_the_platform_of_the_Device_is_accepted(DeviceCloud.Identity.Domain.DevicePlatform platform, string path)
+    {
+        await using var w = await StartAsync();
+        var device = await DeviceAsync(w, platform);
+
+        await CreateOkAsync(w, PathBody(device, w.LuciaRoot, "Fotos", ("Origen", path)));
+    }
+
+    // Escenario (0148): ruta de Linux relativa o con "..", de red o en el espacio de nombres de Windows, unidad en Linux
+    [Theory]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Linux, "fotos", "invalid_format")]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Linux, "/home/lucia/../root", "invalid_format")]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Linux, "D:\\Fotos", "invalid_format")]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Windows, "\\\\nas\\fotos\\2024", "network_path_not_supported")]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Windows, "//nas/fotos/2024", "network_path_not_supported")]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Windows, "\\\\?\\C:\\Datos", "invalid_format")]
+    [InlineData(DeviceCloud.Identity.Domain.DevicePlatform.Windows, "\\\\?\\UNC\\nas\\fotos", "invalid_format")]
+    public async Task An_invalid_path_is_invalid_client_path_with_its_source_platform_and_reason_and_nothing_is_created(
+        DeviceCloud.Identity.Domain.DevicePlatform platform, string path, string reason)
+    {
+        await using var w = await StartAsync();
+        var device = await DeviceAsync(w, platform);
+
+        var response = await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs",
+            PathBody(device, w.LuciaRoot, "Fotos", ("Bien", platform == DeviceCloud.Identity.Domain.DevicePlatform.Windows ? "C:\\a" : "/a"), ("NAS", path)), w.LuciaPwa);
+
+        await AssertInvalidPathAsync(response, "NAS", platform.ToString(), reason);
+        Assert.Equal(0, await JobCountAsync(w));
+        Assert.DoesNotContain(await AuditAsync(w.Host), a => a.Action == "backup.job.created" || a.Details.Contains("nas", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Escenario (0148): anadir un origen de red al editar
+    [Fact]
+    public async Task Editing_a_Job_with_a_network_source_is_invalid_client_path_and_the_Job_keeps_its_revision()
+    {
+        await using var w = await StartAsync();
+        var device = await DeviceAsync(w, DeviceCloud.Identity.Domain.DevicePlatform.Windows);
+        var id = (await CreateOkAsync(w, PathBody(device, w.LuciaRoot, "Fotos", ("Docs", "C:\\Docs")))).GetProperty("id").GetGuid();
+
+        var response = await PutAsync(w, id, PathBody(device, w.LuciaRoot, "Fotos", ("Docs", "C:\\Docs"), ("Red", "\\\\servidor\\recurso")), "\"1\"");
+
+        await AssertInvalidPathAsync(response, "Red", "Windows", "network_path_not_supported");
+        var job = await JsonAsync(await SendAsync(w.Host, HttpMethod.Get, $"/api/backup/jobs/{id}", null, w.LuciaPwa));
+        Assert.Equal(1, job.GetProperty("revision").GetInt32());
+        Assert.Single(job.GetProperty("sources").EnumerateArray());
+    }
+
+    // Escenario (0148): superadmin creando un Job en el Device de lucia: device_not_found sin validar la ruta
+    [Fact]
+    public async Task The_path_is_not_validated_for_a_Device_of_another_user()
+    {
+        await using var w = await StartAsync();
+        await SeedUserAsync(w.Host, "root", IdentityRole.Superadmin);
+
+        await AssertErrorAsync(await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs", PathBody(w.Device, w.LuciaRoot, "Fotos", ("Mal", "fotos")), await LoginAsync(w.Host, "root")),
+            HttpStatusCode.NotFound, "device_not_found");
+    }
+
+    // Escenario (0148): carpeta de destino que no se puede leer: 404, igual que una que no existe; con read y sin write, 403
+    [Fact]
+    public async Task A_target_folder_the_user_cannot_read_is_node_not_found_and_one_they_can_only_read_is_node_action_denied()
+    {
+        await using var w = await StartAsync();
+        var pablo = (await SeedUserAsync(w.Host, "pablo", IdentityRole.User)).Value;
+        var pabloRoot = await InScopeAsync(w.Host, async sp => (await sp.GetRequiredService<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>().EnsureAsync(pablo, default))!.RootNodeId.Value);
+        var pabloPwa = await LoginAsync(w.Host, "pablo");
+        var copias = await FolderAsync(w, pabloPwa, pabloRoot, "Copias");
+        var readable = await FolderAsync(w, pabloPwa, pabloRoot, "Lectura");
+        var grant = await SendAsync(w.Host, HttpMethod.Put, $"/api/nodes/{readable}/acl/entries/user/{w.Lucia}", new { allow = new[] { "read" } }, pabloPwa);
+        Assert.True(grant.IsSuccessStatusCode);
+        var id = (await CreateOkAsync(w, Body(w.Device, w.LuciaRoot))).GetProperty("id").GetGuid();
+
+        foreach (var target in new[] { copias, Guid.NewGuid() })
+        {
+            await AssertErrorAsync(await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs", Body(w.Device, target, "Otro", "Music"), w.LuciaPwa),
+                HttpStatusCode.NotFound, "node_not_found");
+            await AssertErrorAsync(await PutAsync(w, id, Body(w.Device, target), "\"1\""), HttpStatusCode.NotFound, "node_not_found");
+        }
+        await AssertErrorAsync(await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs", Body(w.Device, readable, "Otro", "Music"), w.LuciaPwa),
+            HttpStatusCode.Forbidden, "node_action_denied");
+        await AssertErrorAsync(await PutAsync(w, id, Body(w.Device, readable), "\"1\""), HttpStatusCode.Forbidden, "node_action_denied");
+    }
+
     private sealed class BusyRoots : IDeviceRootProvisioning
     {
         public Task<DeviceRootResult> EnsureDeviceRootAsync(CurrentPrincipal principal, Guid deviceId, Guid parentNodeId, CancellationToken ct) =>

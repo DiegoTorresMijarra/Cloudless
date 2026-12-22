@@ -34,8 +34,19 @@ public sealed class ZipDownloadTests(IdentityDatabaseFixture fixture) : IClassFi
     private sealed class Probe
     {
         private int _opened;
+        private Func<int, CancellationToken, Task>? _onOpen;
         public int Opened => Volatile.Read(ref _opened);
-        public Func<int, CancellationToken, Task>? OnOpen { get; set; }
+
+        /// <summary>Setting it restarts the count: preparing the files also opens Blobs.</summary>
+        public Func<int, CancellationToken, Task>? OnOpen
+        {
+            get => _onOpen;
+            set
+            {
+                Volatile.Write(ref _opened, 0);
+                _onOpen = value;
+            }
+        }
         public Task OpenedAsync(CancellationToken ct)
         {
             var number = Interlocked.Increment(ref _opened);
@@ -124,6 +135,13 @@ public sealed class ZipDownloadTests(IdentityDatabaseFixture fixture) : IClassFi
         if (range is not null)
             request.Headers.TryAddWithoutValidation("Range", range);
         return await host.SecureClient().SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+    }
+
+    /// <summary>The whole download; a cut connection throws, either on the headers or on the body.</summary>
+    private static async Task<byte[]> DownloadAsync(OidcTestHost host, string url)
+    {
+        using var response = await UseAsync(host, url);
+        return await response.Content.ReadAsByteArrayAsync();
     }
 
     private static async Task<ZipArchive> ArchiveAsync(HttpResponseMessage response)
@@ -306,11 +324,6 @@ public sealed class ZipDownloadTests(IdentityDatabaseFixture fixture) : IClassFi
     {
         var probe = new Probe();
         var holding = new SemaphoreSlim(0);
-        probe.OnOpen = async (_, ct) =>
-        {
-            holding.Release();
-            await Task.Delay(Timeout.Infinite, ct); // held until the client goes away
-        };
         await using var host = await StartAsync(probe);
         var lucia = await LuciaAsync(host);
         var docs = await FolderAsync(host, lucia, lucia.Root, "Docs");
@@ -318,6 +331,11 @@ public sealed class ZipDownloadTests(IdentityDatabaseFixture fixture) : IClassFi
         var urls = new List<string>();
         for (var i = 0; i < 3; i++)
             urls.Add((await TicketAsync(host, lucia.Bearer, docs)).Url);
+        probe.OnOpen = async (_, ct) =>
+        {
+            holding.Release();
+            await Task.Delay(Timeout.Infinite, ct); // held until the client goes away
+        };
         var first = await UseAsync(host, urls[0]);
         var second = await UseAsync(host, urls[1]);
         Assert.True(await holding.WaitAsync(TimeSpan.FromSeconds(30)));
@@ -361,11 +379,9 @@ public sealed class ZipDownloadTests(IdentityDatabaseFixture fixture) : IClassFi
             Assert.True(removed.IsSuccessStatusCode);
         };
 
-        using var response = await UseAsync(host, ticket.Url);
-
-        await Assert.ThrowsAnyAsync<Exception>(() => response.Content.ReadAsByteArrayAsync());
+        await Assert.ThrowsAnyAsync<Exception>(() => DownloadAsync(host, ticket.Url));
         Assert.Equal(20, probe.Opened);
-        Assert.Contains((StorageAuditActions.AccessDenied, "denied"), await AuditAsync(host));
+        Assert.Contains((StorageAuditActions.AccessDenied, "Denied"), await AuditAsync(host));
     }
 
     [Fact]
@@ -379,10 +395,8 @@ public sealed class ZipDownloadTests(IdentityDatabaseFixture fixture) : IClassFi
         var ticket = await TicketAsync(host, lucia.Bearer, docs);
         await host.Factory.Services.GetRequiredService<IBlobStore>().DeleteAsync(BlobHash.FromBytes(System.Security.Cryptography.SHA256.HashData(content)), default);
 
-        using var response = await UseAsync(host, ticket.Url);
-
-        await Assert.ThrowsAnyAsync<Exception>(() => response.Content.ReadAsByteArrayAsync());
-        Assert.Contains((StorageAuditActions.GcBlobMissing, "failed"), await AuditAsync(host));
+        await Assert.ThrowsAnyAsync<Exception>(() => DownloadAsync(host, ticket.Url));
+        Assert.Contains((StorageAuditActions.GcBlobMissing, "Failed"), await AuditAsync(host));
     }
 
     // Escenario: ticket de un solo uso
@@ -424,7 +438,7 @@ public sealed class ZipDownloadTests(IdentityDatabaseFixture fixture) : IClassFi
         await TicketAsync(host, lucia.Bearer, docs);
 
         var audit = await AuditAsync(host);
-        Assert.Contains((StorageAuditActions.AccessDenied, "denied"), audit);
-        Assert.Equal(1, audit.Count(e => e == ("storage.zip.prepared", "succeeded")));
+        Assert.Contains((StorageAuditActions.AccessDenied, "Denied"), audit);
+        Assert.Equal(1, audit.Count(e => e == ("storage.zip.prepared", "Succeeded")));
     }
 }

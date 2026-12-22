@@ -1,10 +1,13 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
+using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Application.Settings;
+using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
 
 namespace DeviceCloud.Storage.Application.Nodes;
@@ -13,7 +16,11 @@ namespace DeviceCloud.Storage.Application.Nodes;
 public sealed record IssuedContentTicket(string Ticket, DownloadDisposition Disposition, string ContentType, DateTimeOffset ExpiresAt);
 
 /// <summary>The content a ticket opens and how to serve it.</summary>
-public sealed record TicketContent(ContentDownload Download, string ContentType, DownloadDisposition Disposition);
+public sealed record TicketContent(ContentDownload Download, string ContentType, DownloadDisposition Disposition)
+{
+    /// <summary>Set for a folder ticket: the archive to write instead of <see cref="Download"/>, which only carries its name.</summary>
+    public ZipDownload? Zip { get; init; }
+}
 
 /// <summary>
 /// Issues the content tickets of the PWA and serves them (issue 0141, storage.md 12.4). The ticket is the only credential of the GET, so every use
@@ -26,7 +33,11 @@ public sealed class ContentTickets(
     IBlobStore blobs,
     NodeAccessGuard guard,
     IContentTicketStore tickets,
-    IIdentityQueries identity)
+    IIdentityQueries identity,
+    ZipDownloadLimiter limiter,
+    IStorageSettings settings,
+    IAuditLog audit,
+    TimeProvider time)
 {
     private const string OpaqueType = "application/octet-stream";
 
@@ -68,16 +79,13 @@ public sealed class ContentTickets(
     public async Task<TicketContent> OpenAsync(string ticket, bool headersOnly, ContentRangeRequest? range, string? sourceAddress, CancellationToken ct)
     {
         var hash = Hash(ticket);
-        if (tickets.Open(hash, read: !headersOnly) is not VersionContentTicket issued)
+        var opened = tickets.Open(hash, read: !headersOnly);
+        if (opened is not (VersionContentTicket or ZipContentTicket))
             throw Invalid();
-
-        if (!await identity.IsSessionActiveAsync(issued.SessionId, ct))
-            throw Forget(hash);
-
-        // The role is read again: the principal of the ticket is the one of the moment it was issued, and the role may have changed since.
-        if (await identity.GetUserSummaryAsync(issued.Principal.UserId, ct) is not { Status: IdentityUserStatus.Active } user)
-            throw Forget(hash);
-        var principal = issued.Principal with { Role = user.Role };
+        var principal = await ActivePrincipalAsync(opened, ct) ?? throw Forget(hash);
+        if (opened is ZipContentTicket zip)
+            return await OpenZipAsync(zip with { Principal = principal }, hash, headersOnly, sourceAddress, ct);
+        var issued = (VersionContentTicket)opened;
 
         var node = await nodes.GetAsync(new NodeId(issued.NodeId), ct);
         var version = await versions.GetAsync(new FileVersionId(issued.VersionId), ct);
@@ -100,6 +108,68 @@ public sealed class ContentTickets(
         }
     }
 
+    /// <summary>
+    /// The revalidation in the middle of a ZIP: the same checks as when it was opened. A refusal is audited, because the client only sees the
+    /// connection cut.
+    /// </summary>
+    public async Task<bool> CanContinueZipAsync(ZipContentTicket zip, string? sourceAddress, CancellationToken ct)
+    {
+        if (await ActivePrincipalAsync(zip, ct) is not { } principal)
+        {
+            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(zip.Principal), StorageAuditActions.AccessDenied,
+                AuditOutcome.Denied, zip.RootNodeId, null, new Dictionary<string, string> { ["action"] = NodeActions.Read }, sourceAddress), ct);
+            return false;
+        }
+        return (await guard.RequireAsync(principal, NodeActions.Read, zip.RootNodeId, sourceAddress, ct)).IsAllowed;
+    }
+
+    /// <summary>
+    /// The principal of a ticket if its Session is still active and its user still <c>Active</c>. The role is read again: the principal of the
+    /// ticket is the one of the moment it was issued, and the role may have changed since.
+    /// </summary>
+    private async Task<CurrentPrincipal?> ActivePrincipalAsync(ContentTicket ticket, CancellationToken ct)
+    {
+        if (!await identity.IsSessionActiveAsync(ticket.SessionId, ct))
+            return null;
+        return await identity.GetUserSummaryAsync(ticket.Principal.UserId, ct) is { Status: IdentityUserStatus.Active } user
+            ? ticket.Principal with { Role = user.Role }
+            : null;
+    }
+
+    private async Task<TicketContent> OpenZipAsync(ZipContentTicket zip, string hash, bool headersOnly, string? sourceAddress, CancellationToken ct)
+    {
+        if (!(await guard.RequireAsync(zip.Principal, NodeActions.Read, zip.RootNodeId, sourceAddress, ct)).IsAllowed)
+            throw Forget(hash);
+
+        var limits = settings.Current.Zip;
+        IDisposable? lease = null;
+        // A GET that finds no free slot has already consumed the ticket: it is not given back.
+        if (!headersOnly)
+            lease = limiter.TryAcquire(zip.Principal.UserId, limits.MaxConcurrentPerUser, limits.MaxConcurrentGlobal)
+                    ?? throw new NodeException(NodeErrorCodes.TooManyZipDownloads, "Hay demasiadas descargas en ZIP en curso.");
+
+        var download = new ZipDownload(zip, (plan, token) => OpenEntryAsync(zip.Principal, plan, sourceAddress, token),
+            limits.RecheckEveryFiles, limits.RecheckEveryBytes, lease);
+        return new TicketContent(new ContentDownload(Stream.Null, Guid.Empty, "", zip.FileName, 0, 0, 0, isPartial: false), "application/zip", zip.Disposition)
+        {
+            Zip = download,
+        };
+    }
+
+    private async Task<Stream> OpenEntryAsync(CurrentPrincipal principal, ZipEntryPlan plan, string? sourceAddress, CancellationToken ct)
+    {
+        try
+        {
+            return await blobs.OpenReadAsync(plan.Blob!.Value, null, ct);
+        }
+        catch (BlobNotFoundException e)
+        {
+            var version = await versions.GetAsync(new FileVersionId(plan.VersionId!.Value), ct)
+                          ?? throw new BlobMissingException(plan.Blob!.Value.Value, plan.VersionId!.Value, e);
+            throw await content.BlobMissingAsync(principal, plan.NodeId, version, e, sourceAddress);
+        }
+    }
+
     private async Task<string?> DetectAsync(CurrentPrincipal principal, Guid nodeId, FileVersion version, string? sourceAddress, CancellationToken ct)
     {
         if (version.Size == 0)
@@ -117,7 +187,7 @@ public sealed class ContentTickets(
         }
     }
 
-    private static string Hash(string ticket) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ticket)));
+    internal static string Hash(string ticket) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ticket)));
 
     private static NodeException Invalid() => new(NodeErrorCodes.ContentTicketInvalid);
 

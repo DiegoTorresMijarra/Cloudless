@@ -181,6 +181,12 @@ public static class StorageSettingsValidator
         Range(errors, "SearchMinChars", s.SearchMinChars, 3, 10);
         Range(errors, "Cursor:Lifetime", s.CursorLifetime, TimeSpan.FromMinutes(5), TimeSpan.FromHours(24));
 
+        Range(errors, "Zip:MaxConcurrentPerUser", s.Zip.MaxConcurrentPerUser, 1, 10);
+        Range(errors, "Zip:MaxConcurrentGlobal", s.Zip.MaxConcurrentGlobal, 1, 32);
+        Range(errors, "Zip:MaxScan", s.Zip.MaxScan, 1000, 1_000_000);
+        Range(errors, "Zip:RecheckEveryFiles", s.Zip.RecheckEveryFiles, 10, 10_000);
+        Range(errors, "Zip:RecheckEveryBytes", s.Zip.RecheckEveryBytes, 16L * 1024 * 1024, 4L * 1024 * 1024 * 1024);
+
         var c = s.ContentTicket;
         Range(errors, "ContentTicket:IdleTimeout", c.IdleTimeout, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30));
         Range(errors, "ContentTicket:InlineMaxLifetime", c.InlineMaxLifetime, TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(60));
@@ -226,6 +232,12 @@ public static class StorageSettingsValidator
     }
 
     private static void Range(List<string> errors, string name, int value, int min, int max)
+    {
+        if (value < min || value > max)
+            errors.Add($"Storage:{name} must be between {min} and {max} (got {value}).");
+    }
+
+    private static void Range(List<string> errors, string name, long value, long min, long max)
     {
         if (value < min || value > max)
             errors.Add($"Storage:{name} must be between {min} and {max} (got {value}).");

@@ -891,6 +891,7 @@ Constantes en `Storage.Contracts` (`StorageAuditActions`). Todas llevan principa
 | `storage.space.owner_inactive` | Marca por `UserDeactivated` (y su limpieza) | Sistema |
 | `storage.user.spaces_reassigned` | Reasignación de los Espacios de un usuario desactivado | Superadmin / admin |
 | `storage.maintenance.triggered` | Lanzamiento manual de un trabajo | Superadmin |
+| `storage.zip.prepared` | Ticket de descarga en ZIP emitido, con `fileCount` y `totalBytes` (§12.5) | Usuario |
 | `storage.superadmin.access` | Lectura de un superadmin en un Espacio ajeno | Superadmin |
 | `storage.access.denied` | `403` en un caso de uso de Storage | Cualquiera |
 

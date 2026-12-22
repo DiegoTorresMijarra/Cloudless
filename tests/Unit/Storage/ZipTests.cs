@@ -102,6 +102,36 @@ public class ZipTests
         Assert.All(zip.Entries, e => Assert.Equal((1000L, 1000L, 1980), (e.Length, e.CompressedLength, e.LastWriteTime.Year)));
     }
 
+    [Fact]
+    public async Task The_archive_is_written_without_synchronous_writes_as_an_HTTP_response_requires()
+    {
+        var output = new AsyncOnlyStream();
+        using var download = Download(3, 100_000, 100, 1 << 30);
+        await download.WriteAsync(output, _ => Task.FromResult(true), default);
+
+        using var zip = new ZipArchive(new MemoryStream(output.Written.ToArray()));
+        Assert.Equal(3, zip.Entries.Count);
+    }
+
+    /// <summary>Like the body of an HTTP response: append only, and synchronous writes or flushes are refused.</summary>
+    private sealed class AsyncOnlyStream : Stream
+    {
+        public MemoryStream Written { get; } = new();
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Write(byte[] buffer, int offset, int count) => throw new InvalidOperationException("Synchronous write.");
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) => Written.WriteAsync(buffer, ct);
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct) => Written.WriteAsync(buffer, offset, count, ct);
+        public override void Flush() => throw new InvalidOperationException("Synchronous flush.");
+        public override Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
     [Theory]
     [InlineData(50, 10, 10, 1L << 30, 0)]      // every 10 files: before the 11th
     [InlineData(3, 1 << 20, 100, 300_000L, 0)] // by bytes: inside the first file
@@ -114,7 +144,8 @@ public class ZipTests
         await Assert.ThrowsAsync<ZipRevokedException>(() => download.WriteAsync(output, _ => Task.FromResult(checks++ < checksAllowed), default));
 
         Assert.Equal(checksAllowed + 1, checks);
-        Assert.InRange(output.Length, 1, (long)Math.Min(files * (long)size - 1, 11L * (size + 100)));
+        // Stopped early: inside the first big file, or after the first ten small ones (with their headers).
+        Assert.InRange(output.Length, 1, size < 1000 ? 11L * (size + 100) : size);
         Assert.Throws<InvalidDataException>(() => new ZipArchive(new MemoryStream(output.ToArray())).Entries.Count);
     }
 

@@ -35,6 +35,7 @@ public static class StoragePersistenceModule
         services.AddScoped<INodeRepository, NodeRepository>();
         services.AddScoped<DeviceCloud.Storage.Application.Ports.INodeSearch, NodeSearch>();
         services.AddScoped<IStorageUnitOfWork, StorageUnitOfWork>();
+        services.AddScoped<IStorageReadSnapshot, StorageUnitOfWork>();
         services.AddScoped<DeviceCloud.Storage.Application.Ports.ISpaceContentPurger>(sp => (DeviceCloud.Storage.Application.Ports.ISpaceContentPurger)sp.GetRequiredService<INodeRepository>());
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageQueries, StorageQueries>();
         services.AddScoped<DeviceCloud.Storage.Application.Authorization.NodeAccessGuard>();
@@ -59,6 +60,7 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Versions.VersioningPolicies>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeContent>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ContentTickets>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.ZipDownloads>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.VersionManagement>();
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageIngestion, DeviceCloud.Storage.Application.Nodes.StorageIngestion>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, DeviceCloud.Storage.Application.Spaces.UserCreatedHandler>();

@@ -27,6 +27,9 @@ public static class NodeErrorCodes
     public const string ContentTicketInvalid = "content_ticket_invalid";
     public const string BlobMissing = "blob_missing";
     public const string ThumbnailNotAvailable = "thumbnail_not_available";
+    public const string ZipTooLarge = "zip_too_large";
+    public const string ZipScanLimitExceeded = "zip_scan_limit_exceeded";
+    public const string TooManyZipDownloads = "too_many_zip_downloads";
 }
 
 public class NodeException(string code, string? message = null) : Exception(message ?? code)

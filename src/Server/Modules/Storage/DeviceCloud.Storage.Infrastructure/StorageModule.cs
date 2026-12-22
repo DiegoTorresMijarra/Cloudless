@@ -22,6 +22,7 @@ public static class StorageModule
         services.AddSingleton<IStorageSettings, StorageSettings>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<DeviceCloud.Storage.Application.Ports.IContentTicketStore, Content.InMemoryContentTicketStore>();
+        services.AddSingleton<DeviceCloud.Storage.Application.Nodes.ZipDownloadLimiter>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingCatalogContribution, StorageSettingCatalog>());
         services.AddScoped<IStorageEventPublisher, InProcessStorageEventPublisher>();
         return services;

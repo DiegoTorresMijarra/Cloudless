@@ -1,6 +1,9 @@
 using System.Net;
 using System.Text.Json;
 using DeviceCloud.Backup.Application.Settings;
+using DeviceCloud.Ingest.Application;
+using DeviceCloud.Ingest.Application.Ports;
+using DeviceCloud.Ingest.Infrastructure.Settings;
 using DeviceCloud.Integration.Tests.Identity;
 using DeviceCloud.Settings.Contracts;
 using Microsoft.Extensions.DependencyInjection;
@@ -105,6 +108,48 @@ public sealed class ModuleSettingsIntegrationTests(IdentityDatabaseFixture fixtu
         Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
         Assert.Equal(50, port.Current.MassDeletionMaxFiles);
         Assert.Equal(100, started.MassDeletionMaxFiles);
+    }
+
+    [Fact]
+    public async Task The_tus_endpoint_reads_the_ingest_settings_once_per_request()
+    {
+        await _host.DisposeAsync();
+        var reads = new CountingIngestSettings();
+        _host = await OidcTestHost.StartAsync(ConnectionString, harness: true, configureServices: services =>
+            services.AddSingleton<IIngestSettings>(sp => reads.Over(ActivatorUtilities.CreateInstance<IngestSettings>(sp))));
+        var client = _host.SecureClient();
+        var before = reads.Count;
+
+        var response = await client.SendAsync(new HttpRequestMessage(HttpMethod.Options, "/uploads"));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(1, reads.Count - before);
+    }
+
+    private sealed class CountingIngestSettings : IIngestSettings
+    {
+        private IIngestSettings _inner = null!;
+        private int _count;
+
+        public int Count => Volatile.Read(ref _count);
+
+        public IngestSettingsSnapshot Current
+        {
+            get
+            {
+                // Only the reads of the tus endpoint: the maintenance jobs and the construction of the services read on their own.
+                if (Environment.StackTrace.Split('\n').SkipWhile(l => !l.Contains("get_Current", StringComparison.Ordinal))
+                    .Skip(1).FirstOrDefault()?.Contains("UploadEndpointExtensions.", StringComparison.Ordinal) == true)
+                    Interlocked.Increment(ref _count);
+                return _inner.Current;
+            }
+        }
+
+        public IIngestSettings Over(IIngestSettings inner)
+        {
+            _inner = inner;
+            return this;
+        }
     }
 
     // Escenario: regla entre ajustes

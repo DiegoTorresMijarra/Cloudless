@@ -6,13 +6,18 @@ public sealed record NewUpload(
     string RelativeDirectory, string FileName, string NodePath, string Sha256, long Size, DateTimeOffset SourceMTime,
     QuotaReservationId? QuotaReservationId, long ReservedShareBytes, bool Ready, DateTimeOffset Now);
 
+/// <summary>A registration made by a user from the PWA (ingest.md 12.2): born <c>Ready</c>, without Device or quota reservation.</summary>
+public sealed record NewInteractiveUpload(
+    UploadId Id, UserId UserId, CorrelationId BatchId, string ClientKey, NodeId ParentNodeId, InteractiveItem Item, DateTimeOffset Now);
+
 /// <summary>One file being transferred to the server (ingest.md 2.2). Every transition returns an outcome and a rejected one changes nothing.</summary>
 public sealed class Upload
 {
     private Upload() { } // EF
 
     public UploadId Id { get; private set; }
-    public DeviceId DeviceId { get; private set; }
+    public UploadKind Kind { get; private set; }
+    public DeviceId? DeviceId { get; private set; }
     public UserId UserId { get; private set; }
     public CorrelationId CorrelationId { get; private set; }
     public string GrantKey { get; private set; } = "";
@@ -20,7 +25,12 @@ public sealed class Upload
     public string RelativeDirectory { get; private set; } = "";
     public string FileName { get; private set; } = "";
     public string NodePath { get; private set; } = "";
-    public string Sha256 { get; private set; } = "";
+    /// <summary>The expected hash: always set for Backup, optional for interactive uploads.</summary>
+    public string? Sha256 { get; private set; }
+    public string? ComputedSha256 { get; private set; }
+    public InteractiveNamePolicy? NamePolicy { get; private set; }
+    public string? FinalName { get; private set; }
+    public bool? IsCurrent { get; private set; }
     public long Size { get; private set; }
     public DateTimeOffset SourceMTime { get; private set; }
     public QuotaReservationId? QuotaReservationId { get; private set; }
@@ -57,6 +67,8 @@ public sealed class Upload
             LastActivityAt = n.Now, CreatedAt = n.Now,
         };
     }
+
+    public static Upload RegisterInteractive(NewInteractiveUpload n) => new() { Id = n.Id, UserId = n.UserId }; // skeleton
 
     public OwnerCheck CheckOwner(DeviceId device) => device == DeviceId ? OwnerCheck.Owned : OwnerCheck.NotFound;
 

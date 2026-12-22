@@ -63,7 +63,9 @@ public sealed class IngestDbContext(DbContextOptions<IngestDbContext> options) :
             b.Property(u => u.RelativeDirectory).HasMaxLength(4096);
             b.Property(u => u.FileName).HasMaxLength(1024);
             b.Property(u => u.NodePath).HasMaxLength(4096);
-            b.Property(u => u.Sha256).HasColumnType("char(64)");
+            b.Property(u => u.Sha256).HasColumnType("char(64)").IsRequired(); // skeleton
+            b.Property(u => u.DeviceId).IsRequired(); // skeleton
+            foreach (var skeleton in new[] { "Kind", "ComputedSha256", "NamePolicy", "FinalName", "IsCurrent" }) b.Ignore(skeleton); // skeleton
             b.Property(u => u.TusResourceId).HasMaxLength(22).UseCollation("C");
             b.Property(u => u.StagingKey).HasMaxLength(22).UseCollation("C");
             b.Property(u => u.FinalizeToken).HasMaxLength(22).UseCollation("C");

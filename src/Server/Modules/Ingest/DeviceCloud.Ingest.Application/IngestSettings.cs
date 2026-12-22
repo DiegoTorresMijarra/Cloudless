@@ -37,6 +37,9 @@ public sealed record IngestSettingsSnapshot
     public TimeSpan ReservationExtendInterval { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan StagingOrphanAge { get; init; } = TimeSpan.FromHours(1);
     public TimeSpan UploadGrantMaxAge { get; init; } = TimeSpan.FromDays(7);
+    public int InteractiveBatchMaxItems { get; init; } = 500;
+    public int MaxRegisteredUploadsPerUser { get; init; } = 2000;
+    public TimeSpan InteractiveGrantMaxAge { get; init; } = TimeSpan.FromHours(24);
     public IngestMaintenanceIntervals Maintenance { get; init; } = new();
     public IngestRetrySettings TransactionRetry { get; init; } = new(3, TimeSpan.FromMilliseconds(50));
 }

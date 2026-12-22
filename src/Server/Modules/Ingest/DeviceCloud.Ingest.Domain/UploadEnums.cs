@@ -1,5 +1,7 @@
 namespace DeviceCloud.Ingest.Domain;
 
+public enum UploadKind { Backup, Interactive }
+
 public enum UploadState { Waiting, Ready, Receiving, Received, Finalizing, PendingRetry, Committed, HashMismatch, Failed, Cancelled }
 
 public enum UploadResult { Created, Unchanged, Superseded }
@@ -39,6 +41,7 @@ public static class UploadFailureCodes
 public static class CancelReasons
 {
     public const string GrantExpired = "grant_expired";
+    public const string UserCancelled = "user_cancelled";
     public const string ServerRestored = "server_restored";
     public const string DeviceNotActive = "device_not_active";
 }

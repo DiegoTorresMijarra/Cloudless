@@ -130,6 +130,12 @@ internal sealed class UploadRepository(IngestDbContext db, IIngestLockHook hook)
             .Where(u => u.CorrelationId == correlation && !TerminalStates.Contains(u.State))
             .OrderBy(u => u.Id).ToListAsync(ct);
 
+    public Task LockUserRegistrationAsync(UserId user, CancellationToken ct) => Task.CompletedTask;
+
+    public Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct) => Task.FromResult(0);
+
+    public Task<IReadOnlyList<Upload>> ListByCorrelationAsync(CorrelationId correlation, CancellationToken ct) => Task.FromResult<IReadOnlyList<Upload>>([]);
+
     public async Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct)
     {
         var rows = await db.Uploads.AsNoTracking()

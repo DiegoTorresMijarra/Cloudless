@@ -495,6 +495,12 @@ public sealed class StorageIngestion(
             ? new NameValidationResult.Ok(parsed.NormalizedName)
             : new NameValidationResult.Invalid(StorageErrorCodes.InvalidName);
 
+    public Task<InteractiveAuthorizationResult> AuthorizeInteractiveUploadAsync(CurrentPrincipal principal, Guid parentNodeId, CancellationToken ct) =>
+        Task.FromResult<InteractiveAuthorizationResult>(new InteractiveAuthorizationResult.Rejected("not_implemented"));
+
+    public Task<IReadOnlyList<QuotaShortfall>> CheckQuotaAsync(Guid spaceId, Guid userId, long bytes, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<QuotaShortfall>>([]);
+
     // ---- folders -------------------------------------------------------------------------------------------------------------
 
     public async Task<FolderResult> EnsureFolderPathAsync(CurrentPrincipal principal, Guid baseNodeId, string relativePath, CancellationToken ct)

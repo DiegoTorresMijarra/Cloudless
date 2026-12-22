@@ -44,6 +44,9 @@ public class UploadStatusTests
         public Task LockStagingAdmissionAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
+        public Task LockUserRegistrationAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Upload>> ListByCorrelationAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
         public Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct) => throw new NotSupportedException();
         public Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
         public IAsyncEnumerable<Upload> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct) => throw new NotSupportedException();
@@ -74,7 +77,7 @@ public class UploadStatusTests
         public MemoryStaging Staging { get; } = new();
         public FakeAuditLog Audit { get; } = new();
         public FakeClock Clock { get; } = new(T0);
-        public TusCaller Owner => new(Upload.DeviceId.Value, Upload.UserId.Value, "10.0.0.5");
+        public TusCaller Owner => new(Upload.DeviceId!.Value.Value, Upload.UserId.Value, "10.0.0.5");
         public TusCaller Stranger { get; } = new(Guid.NewGuid(), Guid.NewGuid(), "10.0.0.9");
 
         public World(long size = 10, bool waiting = false)

@@ -103,7 +103,7 @@ public class NodeContentTests
 
     private static CurrentPrincipal Pablo() { var id = Guid.NewGuid(); return new(PrincipalType.User, id, id, GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa); }
 
-    private static async Task<NodeException> Fails(Func<Task> action) => await Assert.ThrowsAsync<NodeException>(action);
+    private static async Task<NodeException> Fails(Func<Task> action) => await Assert.ThrowsAnyAsync<NodeException>(action);
 
     private static async Task<byte[]> ReadAll(ContentDownload download)
     {

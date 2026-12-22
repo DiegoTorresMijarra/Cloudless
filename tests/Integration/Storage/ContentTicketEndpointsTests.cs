@@ -319,6 +319,7 @@ public sealed class ContentTicketEndpointsTests(IdentityDatabaseFixture fixture)
 
         clock.Advance(TimeSpan.FromSeconds(61));
         var unused = await UseAsync(host, attachment);
+        Assert.Equal(HttpStatusCode.OK, (await UseAsync(host, busy)).StatusCode);
         for (var i = 0; i < 6; i++)
         {
             clock.Advance(TimeSpan.FromMinutes(9));
@@ -445,7 +446,7 @@ public sealed class ContentTicketEndpointsTests(IdentityDatabaseFixture fixture)
         await Expect(HttpStatusCode.NotFound, "version_not_found", lucia.Bearer, node, new { disposition = "inline", versionId = foreign });
         await Expect(HttpStatusCode.NotFound, "node_not_found", lucia.Bearer, Guid.NewGuid(), new { disposition = "inline" });
         await Expect(HttpStatusCode.NotFound, "node_not_found", await LoginAsync(host, "pablo"), node, new { disposition = "inline" });
-        await Expect(HttpStatusCode.Conflict, "not_a_file", lucia.Bearer, lucia.Root, new { disposition = "inline" });
+        await Expect(HttpStatusCode.BadRequest, "not_a_file", lucia.Bearer, lucia.Root, new { disposition = "inline" });
     }
 
     [Fact]

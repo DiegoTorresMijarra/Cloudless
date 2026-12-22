@@ -26,8 +26,8 @@ public sealed class ContentTicketRedactionTests(IdentityDatabaseFixture fixture)
         }
         var capture = new CapturingProcessor();
         var original = Console.Out;
-        var console = TextWriter.Synchronized(new StringWriter());
-        Console.SetOut(console);
+        var written = new StringWriter();
+        Console.SetOut(TextWriter.Synchronized(written));
         try
         {
             var secrets = new List<string>();
@@ -58,10 +58,10 @@ public sealed class ContentTicketRedactionTests(IdentityDatabaseFixture fixture)
             }
 
             var deadline = DateTime.UtcNow.AddSeconds(30);
-            while (!console.ToString()!.Contains("/api/content/") && DateTime.UtcNow < deadline)
+            while (!written.ToString().Contains("/api/content/") && DateTime.UtcNow < deadline)
                 await Task.Delay(50);
 
-            var logs = console.ToString()!;
+            var logs = written.ToString();
             var traces = string.Join("\n", capture.Dumps);
             Assert.Contains("/api/content/", logs); // otherwise the absence of the ticket proves nothing
             Assert.Contains("/api/content/", traces);

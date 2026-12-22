@@ -1151,6 +1151,8 @@ Decisión del usuario: el contenido de usuario se sirve de forma que un HTML o u
 - **Proxy inverso** (nota a [ADR-0018](../adr/0018-exposicion-red.md), sin editarlo; decisión del usuario D3): el ticket viaja en la **ruta** de `/api/content/{ticket}` (no hay *query*). El proxy del perfil Internet (Caddy, issue 0012) **no** debe registrar la ruta ni la *query* de las peticiones a `/api/content/*`; la configuración que lo hace está en la [guía de despliegue](../../deploy/README.md#proxy-inverso-y-tickets-de-descarga). Lo mismo vale para cualquier proxy que ponga el usuario.
 - Las miniaturas (`GET /api/nodes/{id}/thumbnail`) son WebP generados por el servidor: la PWA las pide con `Authorization` y las muestra como objeto local. Llevan `nosniff` y `image/webp`.
 
+> **Implementado en 0141**: el puerto es `IContentTicketStore` (`Storage.Application`) con `InMemoryContentTicketStore`; la clave es el SHA-256 del ticket. `expiresAt` es el límite absoluto (`AttachmentStartTimeout` para `attachment`, `InlineMaxLifetime` para `inline`; la inactividad puede cortar antes). Un `POST` sin `disposition` o con un valor desconocido responde `400 invalid_request`. En cada `GET`/`HEAD` se relee el usuario (debe seguir `Active`) y se autoriza con su rol actual, no con el que tenía al emitir el ticket. `HEAD` ignora `Range`. El `404 content_ticket_invalid` tiene un cuerpo constante, sin `traceId`. Las marcas `ftyp` admitidas son solo las de vídeo y audio MP4, MOV y M4A (HEIC, HEIF, AVIF y 3GP se descargan).
+
 ### 12.5 Descarga de carpetas en ZIP
 
 Decisión del usuario: ZIP **sin compresión** en **streaming** con los ficheros legibles; límite configurable; para más, el export de [ADR-0019](../adr/0019-export-disco-externo.md) (E10).

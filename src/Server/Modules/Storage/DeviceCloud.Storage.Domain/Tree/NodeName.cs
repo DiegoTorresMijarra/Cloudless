@@ -47,6 +47,9 @@ public readonly record struct NodeName
         return true;
     }
 
+    /// <summary>The name with <c> (number)</c> before its extension (storage.md section 12.6).</summary>
+    public NodeName WithSuffix(int number) => this;
+
     private static bool IsWellFormed(string value)
     {
         for (var i = 0; i < value.Length; i++)

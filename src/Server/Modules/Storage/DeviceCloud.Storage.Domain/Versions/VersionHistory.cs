@@ -30,7 +30,7 @@ public static class VersionHistory
     /// <param name="versioningEnabled">The effective policy's <c>Enabled</c>.</param>
     /// <param name="now">Used as <c>SupersededAt</c> of the Version that stops being current.</param>
     public static VersionAdmission Admit(IReadOnlyCollection<FileVersion> existing, FileVersion incoming, bool versioningEnabled,
-        DateTimeOffset now)
+        DateTimeOffset now, bool makeCurrent = false)
     {
         var current = existing.FirstOrDefault(v => v.IsCurrent);
 

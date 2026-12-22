@@ -10,7 +10,11 @@ namespace DeviceCloud.Authorization.Application.Assignments;
 
 /// <param name="AclsDeleted">NodeAcl rows of Nodes that no longer exist.</param>
 /// <param name="AssignmentsRemoved">Inert assignments.</param>
-public sealed record ReconcileAclResult(int AclsDeleted, int AssignmentsRemoved);
+public sealed record ReconcileAclResult(int AclsDeleted, int AssignmentsRemoved)
+{
+    /// <summary>Rows whose <c>SpaceId</c> no longer matched the Node's Space and were corrected (issue 0144).</summary>
+    public int AclsMoved { get; init; }
+}
 
 /// <summary>
 /// The periodic reconciliation that repairs lost cleanup events (authorization.md 7.9, issue 0091): orphan NodeAcl rows and inert AdminAssignments.
@@ -31,14 +35,15 @@ public sealed class ReconcileAcl(
 
     public async Task<ReconcileAclResult> RunAsync(CancellationToken ct)
     {
-        var aclsDeleted = await ReconcileAclsAsync(ct);
+        var (aclsDeleted, aclsMoved) = await ReconcileAclsAsync(ct);
         var removed = await ReconcileAssignmentsAsync(ct);
-        return new ReconcileAclResult(aclsDeleted, removed);
+        return new ReconcileAclResult(aclsDeleted, removed) { AclsMoved = aclsMoved };
     }
 
-    private async Task<int> ReconcileAclsAsync(CancellationToken ct)
+    private async Task<(int Deleted, int Moved)> ReconcileAclsAsync(CancellationToken ct)
     {
         var deleted = 0;
+        var moved = 0;
         Guid? after = null;
         while (true)
         {
@@ -46,22 +51,26 @@ public sealed class ReconcileAcl(
             if (page.Count == 0)
                 break;
             after = page[^1];
-            var existing = await storage.GetNodeNamesAsync(page, ct);
-            var orphans = page.Where(id => !existing.ContainsKey(id)).ToList();
-            if (orphans.Count > 0)
-                deleted += await unitOfWork.ExecuteAsync(async token => await acls.DeleteByNodesAsync(orphans, token), ct);
+            var locations = await storage.GetNodeLocationsManyAsync(page, ct);
+            var orphans = page.Where(id => !locations.ContainsKey(id)).ToList();
+            var (pageDeleted, pageMoved) = await unitOfWork.ExecuteAsync(async token =>
+                (await acls.DeleteByNodesAsync(orphans, token), await AclSpaces.CorrectAsync(acls, locations, token)), ct);
+            deleted += pageDeleted;
+            moved += pageMoved;
             if (page.Count < BatchSize)
                 break;
         }
 
-        if (deleted > 0)
+        if (deleted > 0 || moved > 0)
         {
             cache.Clear();
+            var details = new Dictionary<string, string> { ["count"] = deleted.ToString(CultureInfo.InvariantCulture) };
+            if (moved > 0)
+                details["spaceCorrected"] = moved.ToString(CultureInfo.InvariantCulture);
             await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.System, AuthorizationAuditActions.AclReconciled,
-                AuditOutcome.Succeeded, null, null,
-                new Dictionary<string, string> { ["count"] = deleted.ToString(CultureInfo.InvariantCulture) }, null), ct);
+                AuditOutcome.Succeeded, null, null, details, null), ct);
         }
-        return deleted;
+        return (deleted, moved);
     }
 
     private async Task<int> ReconcileAssignmentsAsync(CancellationToken ct)

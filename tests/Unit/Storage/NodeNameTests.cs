@@ -95,4 +95,30 @@ public class NodeNameTests
             return NodeName.Normalize(once) == once;
         });
     }
+
+    // Escenario: nombre con sufijo (0145, storage.md 12.6)
+    public static TheoryData<string, int, string> Suffixes => new()
+    {
+        { "informe.pdf", 1, "informe (1).pdf" },
+        { ".bashrc", 1, ".bashrc (1)" },
+        { "archivo.tar.gz", 1, "archivo.tar (1).gz" },
+        { "nota.", 1, "nota. (1)" },
+        { "sin", 2, "sin (2)" },
+        { "informe (1).pdf", 1, "informe (1) (1).pdf" },
+        { new string('a', 251) + ".pdf", 1, new string('a', 247) + " (1).pdf" },
+        { new string('a', 255), 1, new string('a', 251) + " (1)" },
+        { new string('a', 246) + "\U0001F600bbb.pdf", 1, new string('a', 246) + " (1).pdf" },
+        { "a." + new string('x', 253), 1, "a." + new string('x', 249) + " (1)" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Suffixes))]
+    public void The_suffix_goes_before_the_extension_and_the_name_stays_within_the_limit(string name, int number, string expected)
+    {
+        var suffixed = NodeName.Create(name).WithSuffix(number);
+
+        Assert.Equal(expected, suffixed.Value);
+        Assert.True(NodeName.TryCreate(suffixed.Value, out var valid));
+        Assert.Equal(valid.NormalizedName, suffixed.NormalizedName);
+    }
 }

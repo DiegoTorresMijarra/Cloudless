@@ -17,6 +17,11 @@ public interface IIngestionReads
     /// </summary>
     Task<IReadOnlyList<PathMatch?>> ResolveActivePathsAsync(NodeId baseNode, IReadOnlyList<IReadOnlyList<string>> normalizedPaths, CancellationToken ct);
 
+    /// <summary>
+    /// Like <see cref="ResolveActivePathsAsync"/> but with every level that exists: per path, the Nodes of its first segments, in order.
+    /// </summary>
+    Task<IReadOnlyList<IReadOnlyList<PathMatch>>> ResolveActivePathChainsAsync(NodeId baseNode, IReadOnlyList<IReadOnlyList<string>> normalizedPaths, CancellationToken ct);
+
     /// <summary>Whether the user uploaded some Version (current, previous or of a File in the trash) with that hash.</summary>
     Task<bool> HasVersionUploadedByAsync(BlobHash hash, UserId user, CancellationToken ct);
 

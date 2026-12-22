@@ -126,6 +126,8 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
 
         public Task<StorageSpaceSummary?> GetSpaceSummaryAsync(Guid spaceId, CancellationToken ct) => Run(nameof(GetSpaceSummaryAsync), () => inner.GetSpaceSummaryAsync(spaceId, ct));
 
+    public Task<IReadOnlyList<Guid>> ListSubtreeNodeIdsAsync(Guid rootId, Guid? cursor, int limit, CancellationToken ct) => inner.ListSubtreeNodeIdsAsync(rootId, cursor, limit, ct);
+
         public Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => Run(nameof(GetNodeNamesAsync), () => inner.GetNodeNamesAsync(nodeIds, ct));
 
         public Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => Run(nameof(GetAncestorIdsManyAsync), () => inner.GetAncestorIdsManyAsync(nodeIds, ct));

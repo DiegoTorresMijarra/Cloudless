@@ -35,6 +35,8 @@ internal sealed class FakeIngestionReads(FakeNodeRepository nodes, FakeVersions 
         return Task.FromResult<IReadOnlyList<PathMatch?>>(found);
     }
 
+    public Task<IReadOnlyList<IReadOnlyList<PathMatch>>> ResolveActivePathChainsAsync(NodeId baseNode, IReadOnlyList<IReadOnlyList<string>> normalizedPaths, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<bool> HasVersionUploadedByAsync(BlobHash hash, UserId user, CancellationToken ct) =>
         Task.FromResult(versions.All.Any(v => v.BlobHash == hash && v.UploadedByUserId == user));
 

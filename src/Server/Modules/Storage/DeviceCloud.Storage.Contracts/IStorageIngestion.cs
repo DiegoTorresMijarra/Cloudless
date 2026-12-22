@@ -38,9 +38,23 @@ public enum BlobStoreResult
     HashMismatch,
 }
 
+/// <summary>What <c>CommitVersionAsync</c> does when the name is taken in the parent (storage.md section 12.6).</summary>
+public enum NamePolicy
+{
+    /// <summary>A File with that name gets a new Version; a folder is a <c>NameConflict</c>.</summary>
+    AddVersion,
+
+    /// <summary>Any active Node with that name is a <c>NameConflict</c> and nothing is written.</summary>
+    FailIfExists,
+
+    /// <summary>A new File is created with the first free <c>name (n).ext</c> when the name is taken.</summary>
+    CreateWithSuffix,
+}
+
 /// <summary>A Version to commit under <see cref="ParentNodeId"/> with <see cref="Name"/>. The Blob must have been stored with <see cref="IStorageIngestion.StoreBlobAsync"/>.</summary>
 public sealed record CommitVersionRequest(Guid ParentNodeId, string Name, string Sha256, long Size, DateTimeOffset SourceMTime, Guid? DeviceId,
-    Guid? QuotaReservationId = null, long ReservedShareBytes = 0);
+    Guid? QuotaReservationId = null, long ReservedShareBytes = 0,
+    NamePolicy NamePolicy = NamePolicy.AddVersion, bool MakeCurrent = false);
 
 /// <summary>Reserves <see cref="Bytes"/> of the quota of a Space and of a user for a holder (storage.md 2.7). The holder is unique: asking twice returns the same reservation.</summary>
 public sealed record QuotaReservationRequest(string HolderKind, Guid HolderId, Guid SpaceId, Guid UserId, long Bytes, DateTimeOffset ExpiresAt);
@@ -80,7 +94,7 @@ public sealed record QuotaReservationInfo(Guid ReservationId, string HolderKind,
 public abstract record CommitVersionResult
 {
     /// <summary>The Version exists. <see cref="IsCurrent"/> is false when it is older than the current one (versioning on).</summary>
-    public sealed record Created(Guid VersionId, Guid NodeId, bool IsCurrent) : CommitVersionResult;
+    public sealed record Created(Guid VersionId, Guid NodeId, bool IsCurrent, string? FinalName = null) : CommitVersionResult;
 
     /// <summary>Same Blob as the current Version, or a retry of an existing (Blob, SourceMTime): nothing changed.</summary>
     public sealed record Unchanged : CommitVersionResult;
@@ -91,8 +105,8 @@ public abstract record CommitVersionResult
     /// <summary>The Blob is not <c>Present</c> (or is being deleted): store it again and retry.</summary>
     public sealed record BlobUnavailable : CommitVersionResult;
 
-    /// <summary>An active folder or DeviceRoot has that name in the parent.</summary>
-    public sealed record NameConflict : CommitVersionResult;
+    /// <summary>An active folder or DeviceRoot has that name in the parent; with <c>FailIfExists</c>, any active Node, and <c>ExistingKind</c> says which.</summary>
+    public sealed record NameConflict(string? ExistingKind = null) : CommitVersionResult;
 
     public sealed record NodeInTrash : CommitVersionResult;
 

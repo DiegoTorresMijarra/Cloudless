@@ -47,6 +47,9 @@ public interface INodeRepository
     /// <summary>The active child with this normalized name (<see cref="NodeName.NormalizedName"/>), if any.</summary>
     Task<Node?> FindActiveChildAsync(NodeId parentId, string normalizedName, CancellationToken ct);
 
+    /// <summary>Which of those normalized names an active child of the parent already has, in one query and without locks.</summary>
+    Task<IReadOnlySet<string>> FindActiveChildNamesAsync(NodeId parentId, IReadOnlyCollection<string> normalizedNames, CancellationToken ct);
+
     Task<Page<NodeListItem>> ListChildrenAsync(NodeId parentId, ChildrenQuery query, CancellationToken ct);
 
     /// <summary>The Node itself (depth 0) and its ancestors up to the root, by ascending depth.</summary>

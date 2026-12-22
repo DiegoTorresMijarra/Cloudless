@@ -16,12 +16,18 @@ internal sealed class CleanupAcls : INodeAclRepository
 
     public Task<int> DeleteByNodesAsync(IReadOnlyCollection<Guid> nodes, CancellationToken ct) => Task.FromResult(nodes.Count(Rows.Remove));
 
-    public Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct)
+    public Task<IReadOnlyList<Guid>> ListNodeIdsBySpacePageAsync(Guid space, Guid? after, int take, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Guid>>(Rows.Where(r => r.Value == space && (after is null || r.Key.CompareTo(after.Value) > 0)).Select(r => r.Key).Take(take).ToList());
+
+    public Task<int> SetSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct)
     {
-        var doomed = Rows.Where(r => r.Value == space).Select(r => r.Key).ToList();
-        doomed.ForEach(id => Rows.Remove(id));
-        return Task.FromResult(doomed.Count);
+        var changed = nodes.Where(n => Rows.TryGetValue(n, out var current) && current != space).ToList();
+        changed.ForEach(n => Rows[n] = space);
+        return Task.FromResult(changed.Count);
     }
+
+    public Task<int> DeleteByNodesInSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct) =>
+        Task.FromResult(nodes.Count(n => Rows.TryGetValue(n, out var current) && current == space && Rows.Remove(n)));
 
     public Task<IReadOnlyList<Guid>> ListNodeIdsPageAsync(Guid? after, int take, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Guid>>(Rows.Keys.Where(k => after is null || k.CompareTo(after.Value) > 0).Take(take).ToList());
@@ -93,6 +99,26 @@ internal sealed class CleanupIdentity(params IdentityUserSummary[] users) : IIde
 internal sealed class CleanupStorage : IStorageQueries
 {
     public HashSet<Guid> ExistingNodes { get; } = [];
+
+    /// <summary>Space of each Node that is not in <see cref="DefaultSpace"/>; a Node listed here exists.</summary>
+    public Dictionary<Guid, Guid> NodeSpaces { get; } = [];
+    public Guid DefaultSpace { get; set; }
+
+    /// <summary>When set, every location read fails with it: a read failure is not the same as a missing Node.</summary>
+    public Exception? LocationFailure { get; set; }
+
+    /// <summary>Subtree of each moved Node, itself included.</summary>
+    public Dictionary<Guid, List<Guid>> Subtrees { get; } = [];
+
+    /// <summary>Size of every subtree page served.</summary>
+    public List<int> SubtreePages { get; } = [];
+
+    public Task<IReadOnlyList<Guid>> ListSubtreeNodeIdsAsync(Guid rootId, Guid? cursor, int limit, CancellationToken ct)
+    {
+        IReadOnlyList<Guid> page = Subtrees.GetValueOrDefault(rootId, []).Order().Where(id => cursor is null || id.CompareTo(cursor.Value) > 0).Take(limit).ToList();
+        SubtreePages.Add(page.Count);
+        return Task.FromResult(page);
+    }
     public Dictionary<Guid, StorageSpaceState> Spaces { get; } = [];
 
     public Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) =>
@@ -104,7 +130,11 @@ internal sealed class CleanupStorage : IStorageQueries
     public Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => throw new NotSupportedException();
-    public Task<IReadOnlyDictionary<Guid, NodeLocation>> GetNodeLocationsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyDictionary<Guid, NodeLocation>> GetNodeLocationsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) =>
+        LocationFailure is not null
+            ? Task.FromException<IReadOnlyDictionary<Guid, NodeLocation>>(LocationFailure)
+            : Task.FromResult<IReadOnlyDictionary<Guid, NodeLocation>>(nodeIds.Distinct().Where(id => ExistingNodes.Contains(id) || NodeSpaces.ContainsKey(id))
+                .ToDictionary(id => id, id => new NodeLocation(NodeSpaces.GetValueOrDefault(id, DefaultSpace), Guid.NewGuid(), StorageNodeKind.Folder, null, StorageNodeState.Active)));
 
     public Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<Guid>> ListDeviceRootIdsAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();

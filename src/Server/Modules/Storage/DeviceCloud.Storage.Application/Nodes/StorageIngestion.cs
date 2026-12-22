@@ -41,6 +41,9 @@ public sealed class StorageIngestion(
     private readonly QuotaReservationUseCases reservationUseCases = new(spaces, counters, userQuotas, reservations, unitOfWork, time);
 
     private const int MaxLookups = 3;
+
+    /// <summary>The last suffix <c>CreateWithSuffix</c> tries.</summary>
+    private const int MaxSuffixAttempts = 1000;
     private const string InvalidHash = "invalid_hash";
     private const string InvalidSize = "invalid_size";
     private const string SizeMismatch = "size_mismatch";
@@ -128,6 +131,9 @@ public sealed class StorageIngestion(
     /// <summary>The File or the name changed between the lookup and the lock (or the insert lost the race): back to the savepoint and look again.</summary>
     private sealed class LookupChanged : Exception;
 
+    private sealed record Commit(CurrentPrincipal Principal, DecisionBasis? ParentBasis, NodeId ParentId, NodeName Name, BlobHash Hash, long Size,
+        DateTimeOffset SourceMTime, PrincipalRef By, DeviceId? Device, Guid? ReservationId, long Share, NamePolicy NamePolicy, bool MakeCurrent);
+
     private sealed record Committed(Node File, bool FileCreated, FileVersion Stored, FileVersion? Replaced, WrittenVersion Written);
 
     public async Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct)
@@ -141,9 +147,11 @@ public sealed class StorageIngestion(
         if (parent is null) return new CommitVersionResult.Invalid(NodeErrorCodes.NodeNotFound);
         if (parent.Kind == NodeKind.File) return new CommitVersionResult.Invalid(StorageErrorCodes.ParentNotFolder);
         // Write on the parent, before the transaction (a denial must not hold locks). A parent in the trash is decided under the lock.
+        NodeAccessResult access;
         try
         {
-            if (!(await guard.RequireAsync(principal, NodeActions.Write, parentId.Value, null, ct)).IsAllowed)
+            access = await guard.RequireAsync(principal, NodeActions.Write, parentId.Value, null, ct);
+            if (!access.IsAllowed)
                 return new CommitVersionResult.Denied();
         }
         catch (AuthorizationBusyException)
@@ -151,12 +159,13 @@ public sealed class StorageIngestion(
             return new CommitVersionResult.Busy();
         }
 
-        var by = NodeAccessGuard.ToPrincipalRef(principal);
-        DeviceId? device = request.DeviceId is { } d ? new DeviceId(d) : null;
+        var commit = new Commit(principal, access.Basis, parentId, name, hash, request.Size, request.SourceMTime,
+            NodeAccessGuard.ToPrincipalRef(principal), request.DeviceId is { } d ? new DeviceId(d) : null,
+            request.QuotaReservationId, request.ReservedShareBytes, request.NamePolicy, request.MakeCurrent);
         Committed committed;
         try
         {
-            committed = await unitOfWork.ExecuteAsync(token => CommitCoreAsync(parentId, name, hash, request.Size, request.SourceMTime, by, device, request.QuotaReservationId, request.ReservedShareBytes, token), ct);
+            committed = await unitOfWork.ExecuteAsync(token => CommitCoreAsync(commit, token), ct);
         }
         catch (CommitAborted aborted)
         {
@@ -178,18 +187,17 @@ public sealed class StorageIngestion(
         }
 
         await PublishAsync(principal, committed, ct);
-        return new CommitVersionResult.Created(committed.Stored.Id.Value, committed.File.Id.Value, committed.Stored.IsCurrent);
+        return new CommitVersionResult.Created(committed.Stored.Id.Value, committed.File.Id.Value, committed.Stored.IsCurrent, committed.File.Name.Value);
     }
 
     /// <summary>Inside the transaction. The lookup of the File is repeated, at most <see cref="MaxLookups"/> times, from a savepoint taken before the locks.</summary>
-    private async Task<Committed> CommitCoreAsync(NodeId parentId, NodeName name, BlobHash hash, long size, DateTimeOffset sourceMTime,
-        PrincipalRef by, DeviceId? device, Guid? reservationId, long share, CancellationToken ct)
+    private async Task<Committed> CommitCoreAsync(Commit commit, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return await unitOfWork.WithSavepointAsync(token => TryCommitAsync(parentId, name, hash, size, sourceMTime, by, device, reservationId, share, token), ct);
+                return await unitOfWork.WithSavepointAsync(token => TryCommitAsync(commit, token), ct);
             }
             catch (LookupChanged) when (attempt < MaxLookups)
             {
@@ -197,18 +205,19 @@ public sealed class StorageIngestion(
             }
             catch (LookupChanged e)
             {
-                throw new StorageBusyException($"The File '{name.Value}' kept changing while its Version was committed.", e);
+                throw new StorageBusyException($"The File '{commit.Name.Value}' kept changing while its Version was committed.", e);
             }
         }
     }
 
-    private async Task<Committed> TryCommitAsync(NodeId parentId, NodeName name, BlobHash hash, long size, DateTimeOffset sourceMTime,
-        PrincipalRef by, DeviceId? device, Guid? reservationId, long share, CancellationToken ct)
+    private async Task<Committed> TryCommitAsync(Commit commit, CancellationToken ct)
     {
+        var (principal, parentBasis, parentId, name, hash, size, sourceMTime, by, device, reservationId, share, namePolicy, makeCurrent) = commit;
         var now = time.GetUtcNow();
 
         // 1. Nodes (global order, storage.md 6.4): a lookup without locks, then the parent FOR SHARE and the File FOR UPDATE in Id order.
-        var found = await nodes.FindActiveChildAsync(parentId, name.NormalizedName, ct);
+        // Only AddVersion reuses a File, so only it has to lock one: the other policies look at the names once the parent is locked.
+        var found = namePolicy == NamePolicy.AddVersion ? await nodes.FindActiveChildAsync(parentId, name.NormalizedName, ct) : null;
         if (found is { Kind: not NodeKind.File })
             throw new CommitAborted(new CommitVersionResult.NameConflict());
         var requests = new List<NodeLockRequest> { new(parentId, NodeLockMode.Share) };
@@ -228,9 +237,21 @@ public sealed class StorageIngestion(
             file = locked.FirstOrDefault(n => n.Id == found.Id) ?? throw new LookupChanged();
             if (file.State != NodeState.Active || file.Kind != NodeKind.File || file.ParentId != parentId || file.Name.NormalizedName != name.NormalizedName)
                 throw new LookupChanged();
+            // A deny on the File itself (authorization.md 7.10): evaluated on the locked row, before anything is written.
+            if (!NodeAccessGuard.CoversAncestors(parentBasis)
+                && !(await guard.RequireAsync(principal, NodeActions.Write, file.Id.Value, null, ct)).IsAllowed)
+                throw new CommitAborted(new CommitVersionResult.Denied());
+        }
+        else if (namePolicy == NamePolicy.CreateWithSuffix)
+        {
+            file = await CreateWithFreeNameAsync(parent, name, now, ct);
         }
         else
         {
+            if (namePolicy == NamePolicy.FailIfExists
+                && await nodes.FindActiveChildAsync(parentId, name.NormalizedName, ct) is { } taken)
+                throw new CommitAborted(new CommitVersionResult.NameConflict(taken.Kind.ToString()));
+
             // 2. A File that does not exist is created under the savepoint. Losing the race for the name is not a NameConflict: look again.
             var ancestors = (await nodes.GetAncestorsAsync(parentId, ct)).Where(a => a.Depth > 0).Select(a => a.Node).ToList();
             file = Node.CreateChild(NodeId.New(), NodeKind.File, name, parent, ancestors, settings.Current.MaxNodeDepth, null, now);
@@ -248,7 +269,7 @@ public sealed class StorageIngestion(
         var existing = fileCreated ? [] : await versions.ListAsync(file.Id, ct);
         var policy = await writer.EffectivePolicyAsync(file, ct);
         var incoming = new FileVersion(FileVersionId.New(), file.Id, hash, size, sourceMTime, now, by, device);
-        var admission = VersionHistory.Admit(existing, incoming, policy.Enabled, now);
+        var admission = VersionHistory.Admit(existing, incoming, policy.Enabled, now, makeCurrent);
 
         // 4. Blobs in hash order (the new one and, with a replacement, the old one).
         var blob = await writer.LockBlobsAsync(hash, admission.Replaced, ct);
@@ -283,6 +304,36 @@ public sealed class StorageIngestion(
             throw new CommitAborted(new CommitVersionResult.QuotaExceeded(rejected.ScopeName), rejected.Rejection);
         }
         return new Committed(file, fileCreated, stored, admission.Replaced, written);
+    }
+
+    /// <summary>
+    /// <c>CreateWithSuffix</c> (storage.md 12.6): the new File with the first free name of <c>name</c>, <c>name (1)</c> ... The taken names are
+    /// read in one query and each attempt has its savepoint, so losing a race for a name goes on to the next one.
+    /// </summary>
+    private async Task<Node> CreateWithFreeNameAsync(Node parent, NodeName name, DateTimeOffset now, CancellationToken ct)
+    {
+        var ancestors = (await nodes.GetAncestorsAsync(parent.Id, ct)).Where(a => a.Depth > 0).Select(a => a.Node).ToList();
+        var candidates = new[] { name }.Concat(Enumerable.Range(1, MaxSuffixAttempts).Select(name.WithSuffix)).ToList();
+        var taken = await nodes.FindActiveChildNamesAsync(parent.Id, candidates.Select(c => c.NormalizedName).ToList(), ct);
+        foreach (var candidate in candidates.Where(c => !taken.Contains(c.NormalizedName)))
+        {
+            var file = Node.CreateChild(NodeId.New(), NodeKind.File, candidate, parent, ancestors, settings.Current.MaxNodeDepth, null, now);
+            try
+            {
+                await unitOfWork.WithSavepointAsync(async token =>
+                {
+                    await nodes.AddAsync(file, token);
+                    return true;
+                }, ct);
+                return file;
+            }
+            catch (StorageDomainException e) when (e.Code == StorageErrorCodes.NameConflict)
+            {
+                // Someone took it since the query.
+            }
+        }
+
+        throw new CommitAborted(new CommitVersionResult.NameConflict());
     }
 
     /// <summary>

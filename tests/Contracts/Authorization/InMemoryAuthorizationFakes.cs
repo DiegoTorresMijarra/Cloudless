@@ -125,8 +125,10 @@ internal sealed class InMemoryAclRepository(AuthorizationWorld world) : INodeAcl
 
     public int Saves { get; private set; }
     public Task<int> DeleteByNodesAsync(IReadOnlyCollection<Guid> nodes, CancellationToken ct) => throw new NotSupportedException();
-    public Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct) => throw new NotSupportedException();
     public IAsyncEnumerable<Guid> ListNodeIdsAsync(CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<Guid>> ListNodeIdsBySpacePageAsync(Guid space, Guid? after, int take, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> SetSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> DeleteByNodesInSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<Guid>> ListNodeIdsPageAsync(Guid? after, int take, CancellationToken ct) => throw new NotSupportedException();
     public Task<Page<SharedEntry>> ListSharedWithAsync(Guid user, IReadOnlyCollection<Guid> groups, PageRequest page, CancellationToken ct)
     {
@@ -284,6 +286,8 @@ internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorag
     }
 
     public int ScopeQueries { get; private set; }
+
+    public Task<IReadOnlyList<Guid>> ListSubtreeNodeIdsAsync(Guid rootId, Guid? cursor, int limit, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<Guid, string>>(world.Nodes.Where(n => nodeIds.Contains(n.Id)).ToDictionary(n => n.Id, n => n.Name));

@@ -18,7 +18,7 @@ namespace DeviceCloud.Integration.Tests.Storage;
 /// Issue 0055: <c>IStorageIngestion.StoreBlobAsync</c> and <c>CommitVersionAsync</c> on PostgreSQL and the file system Blob store.
 /// Authorization is a fake with a deny list (what is under test is the transaction, its locks and its counters).
 /// </summary>
-public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture) : IClassFixture<StorageDatabaseFixture>
+public sealed partial class CommitVersionIntegrationTests(StorageDatabaseFixture fixture) : IClassFixture<StorageDatabaseFixture>
 {
     private sealed class Authorization(HashSet<Guid> denied) : IAuthorizationService
     {
@@ -75,6 +75,7 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
         public required HashSet<Guid> Denied { get; init; }
         public required List<AuditRecord> Audit { get; init; }
         public required List<IStorageEvent> Events { get; init; }
+        public required ShiftedClock Clock { get; init; }
 
         public async ValueTask DisposeAsync()
         {
@@ -123,6 +124,7 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
         var denied = new HashSet<Guid>();
         var audit = new List<AuditRecord>();
         var events = new List<IStorageEvent>();
+        var clock = new ShiftedClock();
         var db = await fixture.CreateAsync(services =>
         {
             QueriesOverService.Register(services);
@@ -140,8 +142,9 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
             services.AddSingleton<IAuditLog>(new CapturingAudit(audit));
             services.AddSingleton<IStorageEventPublisher>(new CapturingEvents(events));
             services.AddSingleton<IBlobStore>(store);
+            services.AddSingleton<TimeProvider>(clock);
         });
-        return new Rig { Db = db, Store = store, Root = root, Denied = denied, Audit = audit, Events = events };
+        return new Rig { Db = db, Store = store, Root = root, Denied = denied, Audit = audit, Events = events, Clock = clock };
     }
 
     private static byte[] Bytes(string text) => System.Text.Encoding.UTF8.GetBytes(text);

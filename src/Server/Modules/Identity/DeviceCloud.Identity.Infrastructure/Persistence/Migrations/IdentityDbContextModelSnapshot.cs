@@ -186,6 +186,44 @@ namespace DeviceCloud.Identity.Infrastructure.Persistence.Migrations
                     b.ToTable("invitations", "identity");
                 });
 
+            modelBuilder.Entity("DeviceCloud.Identity.Domain.PasswordResetNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("AcknowledgedSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("InvitationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("IssuedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvitationId");
+
+                    b.HasIndex("IssuedByUserId");
+
+                    b.HasIndex("UserId", "AcknowledgedAt")
+                        .HasDatabaseName("ix_password_reset_notices_user_acknowledged");
+
+                    b.ToTable("password_reset_notices", "identity");
+                });
+
             modelBuilder.Entity("DeviceCloud.Identity.Domain.Token", b =>
                 {
                     b.Property<Guid>("Id")
@@ -338,6 +376,9 @@ namespace DeviceCloud.Identity.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -386,6 +427,26 @@ namespace DeviceCloud.Identity.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("DeviceCloud.Identity.Domain.Invitation", b =>
                 {
+                    b.HasOne("DeviceCloud.Identity.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DeviceCloud.Identity.Domain.PasswordResetNotice", b =>
+                {
+                    b.HasOne("DeviceCloud.Identity.Domain.Invitation", null)
+                        .WithMany()
+                        .HasForeignKey("InvitationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DeviceCloud.Identity.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("IssuedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("DeviceCloud.Identity.Domain.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")

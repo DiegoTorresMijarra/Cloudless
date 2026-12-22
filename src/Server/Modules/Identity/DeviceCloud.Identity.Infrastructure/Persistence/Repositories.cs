@@ -199,7 +199,7 @@ internal sealed class InvitationRepository(IdentityDbContext db, TimeProvider cl
         await tx.CommitAsync(ct);
     }
 
-    public async Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, CancellationToken ct) =>
+    public async Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, PasswordResetNotice? notice, CancellationToken ct) =>
         await db.Invitations
             .Where(i => i.Id == id && i.ConsumedAt == null && i.InvalidatedAt == null && i.ExpiresAt > at)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.ConsumedAt, at), ct) == 1;
@@ -308,4 +308,18 @@ internal sealed class TokenStore(IdentityDbContext db) : ITokenStore
     public async Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct) =>
         await db.Tokens.Where(t => t.OwnerUserId == owner && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, at).SetProperty(t => t.RevokedByUserId, revokedBy), ct);
+}
+
+#pragma warning disable CS9113 // skeleton
+internal sealed class PasswordResetNoticeRepository(IdentityDbContext db) : IPasswordResetNoticeRepository
+{
+    public Task<PasswordResetNotice?> FindAsync(PasswordResetNoticeId id, CancellationToken ct) => Task.FromResult<PasswordResetNotice?>(null);
+
+    public Task<IReadOnlyList<PasswordResetNotice>> ListUnacknowledgedAsync(UserId userId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PasswordResetNotice>>([]);
+
+    public Task<IReadOnlyList<PasswordResetNotice>> ListRecentAsync(UserId userId, DateTimeOffset since, int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PasswordResetNotice>>([]);
+
+    public Task<bool> TryAcknowledgeAsync(PasswordResetNoticeId id, DateTimeOffset at, SessionId? session, CancellationToken ct) => Task.FromResult(false);
 }

@@ -305,11 +305,11 @@ public sealed class IdentityPersistenceTests(IdentityDatabaseFixture fixture) : 
         var consumed = await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
         {
             await using var scope = db.Scope();
-            return await scope.ServiceProvider.GetRequiredService<IInvitationRepository>().TryConsumeAsync(second.Id, now, Ct);
+            return await scope.ServiceProvider.GetRequiredService<IInvitationRepository>().TryConsumeAsync(second.Id, now, null, Ct);
         }));
         Assert.Single(consumed, c => c);
         Assert.Null(await invitations.FindActiveByTokenHashAsync(secondHash, Ct));
-        Assert.False(await invitations.TryConsumeAsync(first.Id, now, Ct)); // invalidated
+        Assert.False(await invitations.TryConsumeAsync(first.Id, now, null, Ct)); // invalidated
     }
 
     [Fact]
@@ -328,7 +328,7 @@ public sealed class IdentityPersistenceTests(IdentityDatabaseFixture fixture) : 
         db.Clock.Advance(TimeSpan.FromHours(2));
 
         Assert.Null(await invitations.FindActiveByTokenHashAsync(hash, Ct));
-        Assert.False(await invitations.TryConsumeAsync(invitation.Id, db.Clock.GetUtcNow(), Ct));
+        Assert.False(await invitations.TryConsumeAsync(invitation.Id, db.Clock.GetUtcNow(), null, Ct));
     }
 
     [Fact]

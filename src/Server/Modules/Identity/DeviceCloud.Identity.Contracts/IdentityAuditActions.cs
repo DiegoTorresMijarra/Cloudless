@@ -31,4 +31,5 @@ public static class IdentityAuditActions
     public const string OAuthClientDisabled = "identity.oauth_client.disabled";
     public const string AccessDenied = "identity.access.denied";
     public const string RecoveryUsed = "identity.recovery.used";
+    public const string SecurityNoticeAcknowledged = "identity.security_notice.acknowledged";
 }

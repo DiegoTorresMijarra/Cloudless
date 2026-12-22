@@ -12,6 +12,9 @@ public sealed class UserCredential
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? LastUsedAt { get; private set; }
 
+    /// <summary>Last time the user set a new password (their own change or a reset). A silent rehash does not count.</summary>
+    public DateTimeOffset? ChangedAt { get; private set; }
+
     private UserCredential() { }
 
     public static UserCredential CreatePassword(UserCredentialId id, UserId userId, string phcHash, DateTimeOffset now) =>

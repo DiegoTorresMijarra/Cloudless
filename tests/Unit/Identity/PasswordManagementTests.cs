@@ -12,7 +12,7 @@ using GlobalRole = DeviceCloud.Identity.Domain.GlobalRole;
 namespace DeviceCloud.Unit.Tests.Identity;
 
 /// <summary>Issue 0027: ChangeOwnPassword, IssuePasswordReset, UnlockUser and the PasswordReset branch of AcceptInvitation with fakes (ADR-0017, application layer).</summary>
-public sealed class PasswordManagementTests
+public sealed partial class PasswordManagementTests
 {
     private const string Old = "caballo grapa batería";
     private const string New = "tren azul montaña 42";
@@ -68,11 +68,14 @@ public sealed class PasswordManagementTests
             return Task.CompletedTask;
         }
 
-        public Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, CancellationToken ct)
+        public List<PasswordResetNotice> Notices { get; } = [];
+
+        public Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, PasswordResetNotice? notice, CancellationToken ct)
         {
             var invitation = Stored.Single(i => i.Id == id);
             if (!invitation.IsValid(at)) return Task.FromResult(false);
             invitation.Consume(at);
+            if (notice is not null) Notices.Add(notice);
             return Task.FromResult(true);
         }
     }

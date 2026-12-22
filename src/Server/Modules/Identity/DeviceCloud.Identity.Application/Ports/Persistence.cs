@@ -112,7 +112,22 @@ public interface IInvitationRepository
     Task AddAsync(Invitation invitation, CancellationToken ct);
 
     /// <summary>Atomic: <c>UPDATE … WHERE ConsumedAt IS NULL …</c>; true only for the caller that consumed it.</summary>
-    Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, CancellationToken ct);
+    /// <summary>The <paramref name="notice"/>, when given, is inserted in the same transaction, only for that caller.</summary>
+    Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, PasswordResetNotice? notice, CancellationToken ct);
+}
+
+public interface IPasswordResetNoticeRepository
+{
+    Task<PasswordResetNotice?> FindAsync(PasswordResetNoticeId id, CancellationToken ct);
+
+    /// <summary>The notices of the user not yet acknowledged, newest first.</summary>
+    Task<IReadOnlyList<PasswordResetNotice>> ListUnacknowledgedAsync(UserId userId, CancellationToken ct);
+
+    /// <summary>The notices of the user accepted from <paramref name="since"/> on, read or not, newest first, at most <paramref name="limit"/>.</summary>
+    Task<IReadOnlyList<PasswordResetNotice>> ListRecentAsync(UserId userId, DateTimeOffset since, int limit, CancellationToken ct);
+
+    /// <summary>Atomic: true only for the caller that acknowledged it.</summary>
+    Task<bool> TryAcknowledgeAsync(PasswordResetNoticeId id, DateTimeOffset at, SessionId? session, CancellationToken ct);
 }
 
 public interface IDeviceRepository

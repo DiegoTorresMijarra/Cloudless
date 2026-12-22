@@ -254,7 +254,7 @@ public sealed class AcceptInvitation(
             return new AcceptInvitationResult(IdentityErrorCodes.PasswordPolicyViolation, outcome.Reasons);
 
         var now = clock.GetUtcNow();
-        if (!await invitations.TryConsumeAsync(valid.Invitation.Id, now, ct))
+        if (!await invitations.TryConsumeAsync(valid.Invitation.Id, now, PasswordResetNotice.For(valid.Invitation, now), ct))
             return Invalid();
 
         return valid.Invitation.Purpose == InvitationPurpose.Activation

@@ -148,10 +148,11 @@ public sealed class NodeUseCases(
                 ? await ReadPageAsync(parent.Id, size, position, ct)
                 : await ReadFilteredPageAsync(principal, parent.Id, size, current.ListFilterMaxScan, position, ct);
 
+            var currentVersions = await versions.GetCurrentManyAsync(visible.Where(i => i.Kind == NodeKind.File).Select(i => i.Id).ToList(), ct);
             var items = new List<ChildView>(visible.Count);
             foreach (var item in visible)
             {
-                var version = item.Kind == NodeKind.File ? await versions.GetCurrentAsync(item.Id, ct) : null;
+                var version = currentVersions.GetValueOrDefault(item.Id);
                 items.Add(new ChildView(item.Id.Value, KindOf(item.Kind), item.Name.Value, item.DeviceId?.Value, item.UpdatedAt, CurrentOf(version)));
             }
             return new ChildrenPage(items, next is null ? null : cursors.Protect(CursorPurpose.Children, principal.UserId, query, next, current.CursorLifetime));

@@ -249,6 +249,7 @@ public interface IFileVersionRepository
 {
     Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct);
     Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct);
+    Task<IReadOnlyDictionary<NodeId, FileVersion>> GetCurrentManyAsync(IReadOnlyCollection<NodeId> nodes, CancellationToken ct); // una sola consulta; sin entrada para quien no tiene Versión actual
     Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct);
     Task AddAsync(FileVersion version, CancellationToken ct);
     Task UpdateAsync(FileVersion version, CancellationToken ct);
@@ -990,7 +991,7 @@ No hay subida por REST en E2: las Versiones llegan por tus (E4) a través de `IS
 - Eventos y auditoría: `NodeCreated` (tipo `file`) si el commit crea el `File`, `FileVersionCreated` y, si reemplaza, `FileVersionPurged` (motivo `Replaced`, con `AncestorIds`, `Name` y `WasCurrent`), publicados tras el commit; auditoría `storage.version.created` con `fileCreated`, `blobHash`, `size`, `isCurrent` y `deviceId`.
 - **Nota para 0101 (E4):** `CommitVersionRequest.DeviceId` debe rellenarse desde la Sesión del Dispositivo, no desde el cuerpo de la petición; o bien la fachada exigirá `DeviceId == principal.PrincipalId` cuando el principal es un `Device`. 0055 no lo comprueba.
 - **Pendiente para 0145 (E5, decisión D5):** `write` sobre el `File` existente, autorizado bajo su bloqueo. 0055 solo autoriza `write` sobre el padre.
-- Pendiente (rendimiento): el resumen de la Versión actual de los `File` de un listado se pide uno a uno; un método por lotes en `IFileVersionRepository` lo evitaría si el explorador de E5 lo necesita.
+- El resumen de la Versión actual de los `File` de un listado o de una búsqueda se lee en lote (`IFileVersionRepository.GetCurrentManyAsync`, 0140).
 
 **Decisiones locales de 0056 (cuotas por Espacio y por usuario):**
 - `CommitVersionResult` gana `QuotaExceeded(Scope)` (`space` o `user`; la API lo traduce a `507 quota_exceeded`). En el paso 5 de la transacción, cada contador (Espacio y después usuarios, por `Id` en texto ordinal) se suma con `TryAddAsync(scope, delta, quota)`; el primero que no cabe deshace la transacción entera, también el contador del Espacio ya sumado. El delta es el neto de `UsagePlan.ForAdmission` (0055), sin duplicar su lógica.

@@ -104,13 +104,14 @@ public sealed class SearchNodes(
         readable.Add(rootId.Value);
         var chains = ancestors.ToLookup(a => a.NodeId);
 
+        var currentVersions = await versions.GetCurrentManyAsync(hits.Where(h => h.Kind == NodeKind.File).Select(h => h.Id).ToList(), ct);
         var items = new List<SearchResultView>(hits.Count);
         foreach (var hit in hits)
         {
             var path = new List<PathItem>();
             foreach (var ancestor in chains[hit.Id.Value].OrderByDescending(a => a.Depth))
                 PathItem.Append(path, readable.Contains(ancestor.AncestorId), ancestor.AncestorId, ancestor.Name);
-            var version = hit.Kind == NodeKind.File ? await versions.GetCurrentAsync(hit.Id, ct) : null;
+            var version = currentVersions.GetValueOrDefault(hit.Id);
             items.Add(new SearchResultView(hit.Id.Value, hit.Kind.ToString().ToLowerInvariant(), hit.Name.Value,
                 hit.ParentId is { } p && readable.Contains(p.Value) ? p.Value : null, path,
                 version is null ? null : new SearchCurrentView(version.Size, version.UploadedAt)));

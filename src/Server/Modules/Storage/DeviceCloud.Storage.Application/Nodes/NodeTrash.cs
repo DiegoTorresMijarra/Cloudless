@@ -49,24 +49,22 @@ public sealed class NodeTrash(
         var node = await nodes.GetAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         await RequireAsync(principal, NodeActions.Delete, id.Value, sourceAddress, ct);
         TreePolicy.ValidateTrash(node); // the root of the Space and a Node already in the trash are reported before taking any lock
-        var space = await spaces.GetAsync(node.SpaceId, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var by = NodeAccessGuard.ToPrincipalRef(principal);
         var now = time.GetUtcNow();
 
-        var count = await unitOfWork.ExecuteAsync(async token =>
+        var (count, spaceId, trashDays) = await unitOfWork.ExecuteAsync(token => LockedAsync([id], id, async t =>
         {
-            await nodes.LockTreeAsync(node.SpaceId, token);
-            await nodes.LockSubtreeForUpdateAsync(id, token);
             // Under the locks: another request may have trashed or purged it since it was read.
-            var current = await nodes.GetAsync(id, token) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+            var current = await nodes.GetAsync(id, t) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
             TreePolicy.ValidateTrash(current);
-            return await nodes.TrashSubtreeAsync(id, by, now, token);
-        }, ct);
+            var space = await spaces.GetAsync(current.SpaceId, t) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+            return (await nodes.TrashSubtreeAsync(id, by, now, t), current.SpaceId, space.TrashDays);
+        }, token), ct);
 
         await audit.RecordAsync(new AuditRecord(now, NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.NodeTrashed, AuditOutcome.Succeeded, id.Value, null,
             new Dictionary<string, string> { ["name"] = node.Name.Value, ["nodeCount"] = count.ToString(CultureInfo.InvariantCulture) }, sourceAddress), ct);
-        await events.PublishAsync(new NodeTrashed(id.Value, node.SpaceId.Value, count), ct);
-        return new TrashedNode(id.Value, count, now.AddDays(space.TrashDays));
+        await events.PublishAsync(new NodeTrashed(id.Value, spaceId.Value, count), ct);
+        return new TrashedNode(id.Value, count, now.AddDays(trashDays));
     }
 
     /// <summary>
@@ -96,27 +94,25 @@ public sealed class NodeTrash(
         var by = NodeAccessGuard.ToPrincipalRef(principal);
         var now = time.GetUtcNow();
 
-        var outcome = await unitOfWork.ExecuteAsync<(TrashFileResult? Early, int Count)>(async token =>
+        var outcome = await unitOfWork.ExecuteAsync(token => LockedAsync<(TrashFileResult? Early, SpaceId Space, int Count)>([id], id, async t =>
         {
-            await nodes.LockTreeAsync(node.SpaceId, token);
-            await nodes.LockSubtreeForUpdateAsync(id, token);
-            var current = await nodes.GetAsync(id, token);
+            var current = await nodes.GetAsync(id, t);
             if (current is null)
-                return (new TrashFileResult.NotFound(), 0);
+                return (new TrashFileResult.NotFound(), default, 0);
             if (current.Kind != NodeKind.File)
-                return (new TrashFileResult.NotAFile(), 0);
+                return (new TrashFileResult.NotAFile(), default, 0);
             if (current.State != NodeState.Active)
-                return (new TrashFileResult.AlreadyInTrash(), 0);
-            if (!await nodes.IsInSubtreeAsync(id, [ancestorId], token))
-                return (new TrashFileResult.OutsideAncestor(), 0);
-            return (null, await nodes.TrashSubtreeAsync(id, by, now, token));
-        }, ct);
+                return (new TrashFileResult.AlreadyInTrash(), default, 0);
+            if (!await nodes.IsInSubtreeAsync(id, [ancestorId], t))
+                return (new TrashFileResult.OutsideAncestor(), default, 0);
+            return (null, current.SpaceId, await nodes.TrashSubtreeAsync(id, by, now, t));
+        }, token), ct);
         if (outcome.Early is { } early)
             return early;
 
         await audit.RecordAsync(new AuditRecord(now, NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.NodeTrashed, AuditOutcome.Succeeded, id.Value, null,
             new Dictionary<string, string> { ["name"] = node.Name.Value, ["nodeCount"] = outcome.Count.ToString(CultureInfo.InvariantCulture) }, null), ct);
-        await events.PublishAsync(new NodeTrashed(id.Value, node.SpaceId.Value, outcome.Count), ct);
+        await events.PublishAsync(new NodeTrashed(id.Value, outcome.Space.Value, outcome.Count), ct);
         return new TrashFileResult.Trashed(id.Value, outcome.Count);
     }
 
@@ -171,11 +167,9 @@ public sealed class NodeTrash(
         var parentId = node.ParentId ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         await RequireAsync(principal, NodeActions.Write, parentId.Value, sourceAddress, ct);
 
-        var count = await unitOfWork.ExecuteAsync(async token =>
+        var (count, spaceId) = await unitOfWork.ExecuteAsync(token => LockedAsync([id, parentId], id, async t =>
         {
-            await nodes.LockTreeAsync(node.SpaceId, token);
-            await nodes.LockSubtreeForUpdateAsync(id, token);
-            var current = await nodes.GetAsync(id, token) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+            var current = await nodes.GetAsync(id, t) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
             EnsureTrashRoot(current);
             if (current.PurgeStartedAt is not null)
                 throw new StorageDomainException(StorageErrorCodes.PurgeInProgress, "The purge of this Node has started: it cannot be restored.");
@@ -183,7 +177,7 @@ public sealed class NodeTrash(
             Node parent;
             try
             {
-                parent = await nodes.LockParentForInsertAsync(parentId, token) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+                parent = await nodes.LockParentForInsertAsync(parentId, t) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
             }
             catch (StorageDomainException e) when (e.Code == StorageErrorCodes.NodeInTrash)
             {
@@ -191,19 +185,24 @@ public sealed class NodeTrash(
             }
 
             var target = name ?? current.Name;
-            if (await nodes.FindActiveChildAsync(parent.Id, target.NormalizedName, token) is { } clash && clash.Id != id)
+            if (await nodes.FindActiveChildAsync(parent.Id, target.NormalizedName, t) is { } clash && clash.Id != id)
                 throw new StorageDomainException(StorageErrorCodes.NameConflict);
             if (current.Kind == NodeKind.DeviceRoot && current.DeviceId is { } device
-                && await nodes.FindDeviceRootAsync(current.SpaceId, device, token) is { } other && other.Id != id)
+                && await nodes.FindDeviceRootAsync(current.SpaceId, device, t) is { } other && other.Id != id)
                 throw new StorageDomainException(StorageErrorCodes.DeviceRootConflict, "The Device already has an active DeviceRoot in this Space.");
 
-            return await nodes.RestoreSubtreeAsync(id, parent.Id, target, token);
-        }, ct);
+            return (await nodes.RestoreSubtreeAsync(id, parent.Id, target, t), current.SpaceId);
+        }, token), ct);
 
         await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.NodeRestored, AuditOutcome.Succeeded, id.Value, null,
             new Dictionary<string, string> { ["name"] = (name ?? node.Name).Value, ["nodeCount"] = count.ToString(CultureInfo.InvariantCulture) }, sourceAddress), ct);
-        await events.PublishAsync(new NodeRestored(id.Value, node.SpaceId.Value, count), ct);
+        await events.PublishAsync(new NodeRestored(id.Value, spaceId.Value, count), ct);
     }
+
+    /// <summary>The tree lock of the Spaces of <paramref name="ids"/> and the subtree of <paramref name="subtree"/>, revalidated (6.4, issue 0178).</summary>
+    private Task<T> LockedAsync<T>(IReadOnlyList<NodeId> ids, NodeId subtree, Func<CancellationToken, Task<T>> act, CancellationToken ct) =>
+        TreeLockRevalidation.ExecuteAsync(nodes, unitOfWork, settings.Current.TreeLockRevalidationAttempts, ids,
+            t => nodes.LockSubtreeForUpdateAsync(subtree, t), act, ct);
 
     private static void EnsureTrashRoot(Node node)
     {

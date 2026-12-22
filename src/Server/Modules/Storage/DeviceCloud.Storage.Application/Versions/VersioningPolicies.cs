@@ -4,6 +4,7 @@ using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Nodes;
 using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Storage.Application.Spaces;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
@@ -35,6 +36,7 @@ public sealed class VersioningPolicies(
     IFileVersionRepository versions,
     INodeVersioningOverrideRepository overrides,
     IStorageUnitOfWork unitOfWork,
+    IStorageSettings settings,
     NodeAccessGuard guard,
     IAuditLog audit,
     TimeProvider time)
@@ -105,9 +107,10 @@ public sealed class VersioningPolicies(
             var now = time.GetUtcNow();
             var by = new PrincipalRef(Enum.Parse<DomainPrincipalType>(principal.Type.ToString()), principal.PrincipalId, new UserId(principal.UserId));
 
-            var previous = await unitOfWork.ExecuteAsync<VersioningPolicy?>(async token =>
+            var spaceId = node.SpaceId;
+            var previous = await unitOfWork.ExecuteAsync(token => LockedFolderAsync<VersioningPolicy?>(node, async (current, space, token) =>
             {
-                var (current, space) = await LockedFolderAsync(node, token);
+                spaceId = current.SpaceId;
                 var existing = await overrides.GetAsync(current.Id, token);
                 if (existing?.Policy == policy)
                     return null; // nothing to change
@@ -117,12 +120,12 @@ public sealed class VersioningPolicies(
                     throw ConfirmationRequired(await versions.CountRetentionCandidatesAsync(current.Id, policy, now, token));
                 await overrides.SetAsync(new NodeVersioningOverride(current.Id, policy, now, by), token);
                 return before;
-            }, ct);
+            }, token), ct);
 
             if (previous is not null)
             {
                 var details = Change(previous, policy);
-                details["spaceId"] = node.SpaceId.Value.ToString();
+                details["spaceId"] = spaceId.Value.ToString();
                 await audit.RecordAsync(new AuditRecord(now, NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.VersioningOverrideSet,
                     AuditOutcome.Succeeded, node.Id.Value, null, details, sourceAddress), ct);
             }
@@ -136,9 +139,10 @@ public sealed class VersioningPolicies(
             var node = await LoadFolderAsync(principal, NodeActions.Admin, nodeId, sourceAddress, ct);
             var now = time.GetUtcNow();
 
-            var removed = await unitOfWork.ExecuteAsync<Removed?>(async token =>
+            var spaceId = node.SpaceId;
+            var removed = await unitOfWork.ExecuteAsync(token => LockedFolderAsync<Removed?>(node, async (current, space, token) =>
             {
-                var (current, space) = await LockedFolderAsync(node, token);
+                spaceId = current.SpaceId;
                 var existing = await overrides.GetAsync(current.Id, token);
                 if (existing is null)
                     return null;
@@ -147,12 +151,12 @@ public sealed class VersioningPolicies(
                     throw ConfirmationRequired(await versions.CountRetentionCandidatesAsync(current.Id, inherited, now, token));
                 await overrides.RemoveAsync(current.Id, token);
                 return new Removed(existing.Policy, inherited);
-            }, ct);
+            }, token), ct);
 
             if (removed is not null)
             {
                 var details = Change(removed.Previous, removed.Inherited);
-                details["spaceId"] = node.SpaceId.Value.ToString();
+                details["spaceId"] = spaceId.Value.ToString();
                 await audit.RecordAsync(new AuditRecord(now, NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.VersioningOverrideRemoved,
                     AuditOutcome.Succeeded, node.Id.Value, null, details, sourceAddress), ct);
             }
@@ -174,19 +178,22 @@ public sealed class VersioningPolicies(
     }
 
     /// <summary>
-    /// Takes the lock of the Space tree and reads the Node and its Space again: a Node that is in the trash (or gone), or in a Space that is being
-    /// deleted, when the lock is held cannot be changed. The Space is only read (overrides do not write it), so its row is not locked.
+    /// Takes the lock of the Space tree (revalidated, issue 0178) and reads the Node and its Space again for <paramref name="act"/>: a Node that is
+    /// in the trash (or gone), or in a Space that is being deleted, when the lock is held cannot be changed. The Space is only read (overrides do
+    /// not write it), so its row is not locked.
     /// </summary>
-    private async Task<(Node Node, Space Space)> LockedFolderAsync(Node read, CancellationToken ct)
-    {
-        await nodes.LockTreeAsync(read.SpaceId, ct);
-        var node = await nodes.GetAsync(read.Id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-        var space = await spaces.GetAsync(node.SpaceId, ct) ?? throw new NodeException(SpaceNotFound);
-        RequireNotDeleting(space);
-        if (node.IsTrashed)
-            throw new NodeException(StorageErrorCodes.NodeInTrash, "The folder is in the trash.");
-        return (node, space);
-    }
+    private Task<T> LockedFolderAsync<T>(Node read, Func<Node, Space, CancellationToken, Task<T>> act, CancellationToken ct) =>
+        TreeLockRevalidation.ExecuteAsync(nodes, unitOfWork, settings.Current.TreeLockRevalidationAttempts, [read.Id],
+            _ => Task.CompletedTask,
+            async token =>
+            {
+                var node = await nodes.GetAsync(read.Id, token) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+                var space = await spaces.GetAsync(node.SpaceId, token) ?? throw new NodeException(SpaceNotFound);
+                RequireNotDeleting(space);
+                if (node.IsTrashed)
+                    throw new NodeException(StorageErrorCodes.NodeInTrash, "The folder is in the trash.");
+                return await act(node, space, token);
+            }, ct);
 
     private static VersioningPolicy PolicyOf(SetVersioningCommand command) =>
         VersioningPolicy.Create(command.Enabled ?? throw new NodeException(StorageErrorCodes.InvalidPolicy, "enabled is required."), command.MaxVersions, command.MaxAgeDays);

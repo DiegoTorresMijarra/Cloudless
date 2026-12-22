@@ -316,7 +316,8 @@ public class NodeMovesTests
         var away = false;
         _nodes.OnRead = id =>
         {
-            if (id != y2026.Id || ++reads % 2 == 0) return; // the second read of an attempt is the one under the lock
+            // Four reads per attempt: the one of the request, the Space before the tree lock, the row lock and the revalidation of the Space.
+            if (id != y2026.Id || ++reads % 4 != 1) return;
             if (away)
             {
                 away = false;

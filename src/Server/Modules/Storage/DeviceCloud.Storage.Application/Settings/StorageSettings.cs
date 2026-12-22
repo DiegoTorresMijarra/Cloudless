@@ -109,6 +109,7 @@ public static class StorageSettingsValidator
         Range(errors, "BlobGcGracePeriod", s.BlobGcGracePeriod, TimeSpan.FromDays(1), TimeSpan.FromDays(90));
         Range(errors, "BlobGcResumeAfter", s.BlobGcResumeAfter, TimeSpan.FromMinutes(5), TimeSpan.FromDays(7));
         Range(errors, "TransactionRetry:MaxAttempts", s.TransactionRetry.MaxAttempts, 1, 10);
+        Range(errors, "TreeLockRevalidationAttempts", s.TreeLockRevalidationAttempts, 1, 10);
         Range(errors, "TransactionRetry:BaseDelay", s.TransactionRetry.BaseDelay, TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(1000));
         if (s.DefaultUserQuotaBytes is < 0)
             errors.Add($"Storage:DefaultUserQuotaBytes must be 0 or more, or empty for no limit (got {s.DefaultUserQuotaBytes}).");

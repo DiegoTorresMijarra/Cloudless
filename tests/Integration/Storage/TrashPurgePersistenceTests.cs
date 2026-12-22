@@ -120,7 +120,7 @@ public sealed class TrashPurgePersistenceTests(StorageDatabaseFixture fixture) :
     private static PurgeTrash NewPurge(IServiceProvider sp, int batchSize) => new(
         sp.GetRequiredService<INodeRepository>(), sp.GetRequiredService<ISpaceRepository>(), sp.GetRequiredService<IFileVersionRepository>(),
         sp.GetRequiredService<INodeVersioningOverrideRepository>(), sp.GetRequiredService<IBlobIndex>(), sp.GetRequiredService<IUsageCounterStore>(),
-        sp.GetRequiredService<IUserQuotaRepository>(), sp.GetRequiredService<IStorageUnitOfWork>(), sp.GetRequiredService<NodeAccessGuard>(),
+        sp.GetRequiredService<IUserQuotaRepository>(), sp.GetRequiredService<IStorageUnitOfWork>(), sp.GetRequiredService<IStorageSettings>(), sp.GetRequiredService<NodeAccessGuard>(),
         sp.GetRequiredService<IAuditLog>(), sp.GetRequiredService<IStorageEventPublisher>(), sp.GetRequiredService<TimeProvider>()) { BatchSize = batchSize };
 
     private static Task PurgeAsync(Rig rig, Node node, int batchSize = 500) => InScopeAsync(rig, async sp =>

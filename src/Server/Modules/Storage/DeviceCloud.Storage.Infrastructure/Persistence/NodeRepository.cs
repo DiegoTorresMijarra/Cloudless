@@ -385,6 +385,7 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
             await hook.AfterLockAsync(StorageLockPoints.PurgeBatch, root.ToString("D"), ct);
             if (await ReadRootAsync(root, ct) is not { } locked) return gone;
             EnsureTrashRoot(locked);
+            space = new SpaceId(locked.SpaceId);
             if (locked.PurgeStartedAt is null)
             {
                 // Closes the door to restore.
@@ -405,6 +406,8 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
             await hook.AfterLockAsync(StorageLockPoints.PurgeBatch, root.ToString("D"), ct);
             if (await ReadRootAsync(root, ct) is not { } locked) return gone;
             EnsureTrashRoot(locked);
+            // The peek was read without locks and the counters are discharged from this Space: take the one of the locked root (12.11).
+            space = new SpaceId(locked.SpaceId);
             var still = lockedIds.ToHashSet();
             batchIds = ids.Where(still.Contains).ToArray();
         }

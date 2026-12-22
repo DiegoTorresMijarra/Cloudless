@@ -33,6 +33,7 @@ public static class StoragePersistenceModule
             npgsql => npgsql.MigrationsHistoryTable(StorageDbContext.MigrationsHistoryTable, StorageDbContext.Schema)));
         services.AddScoped<ISpaceRepository, SpaceRepository>();
         services.AddScoped<INodeRepository, NodeRepository>();
+        services.AddScoped<DeviceCloud.Storage.Application.Ports.INodeSearch, NodeSearch>();
         services.AddScoped<IStorageUnitOfWork, StorageUnitOfWork>();
         services.AddScoped<DeviceCloud.Storage.Application.Ports.ISpaceContentPurger>(sp => (DeviceCloud.Storage.Application.Ports.ISpaceContentPurger)sp.GetRequiredService<INodeRepository>());
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageQueries, StorageQueries>();

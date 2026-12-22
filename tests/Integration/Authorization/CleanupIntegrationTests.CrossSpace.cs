@@ -111,4 +111,29 @@ public sealed partial class CleanupIntegrationTests
         Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
         Assert.Equal("node_not_found", (await JsonAsync(hidden)).GetProperty("code").GetString());
     }
+
+    // Issue 0144: the paged query behind the handler, over PostgreSQL
+    [Fact]
+    public async Task The_subtree_is_listed_by_pages_in_Id_order_with_the_root_and_the_trashed_Nodes()
+    {
+        await using var w = await StartAsync();
+        var (_, root) = await CreateSpaceAsync(w, "Lucía");
+        var viajes = await FolderAsync(w, root, "Viajes");
+        var year = await FolderAsync(w, viajes, "2024");
+        var trashed = await FolderAsync(w, viajes, "Viejo");
+        await FolderAsync(w, root, "Fuera");
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(w.Host, HttpMethod.Delete, $"/api/nodes/{trashed}", null, w.Lucia)).StatusCode);
+
+        var (first, second) = await w.InScopeAsync(async sp =>
+        {
+            var queries = sp.GetRequiredService<IStorageQueries>();
+            var page = await queries.ListSubtreeNodeIdsAsync(viajes, null, 2, default);
+            return (page, await queries.ListSubtreeNodeIdsAsync(viajes, page[^1], 2, default));
+        });
+
+        Assert.Equal((2, 1), (first.Count, second.Count));
+        Guid[] expected = [viajes, year, trashed];
+        // PostgreSQL orders a uuid by its bytes, which is the order of its text.
+        Assert.Equal(expected.OrderBy(id => id.ToString(), StringComparer.Ordinal), first.Concat(second));
+    }
 }

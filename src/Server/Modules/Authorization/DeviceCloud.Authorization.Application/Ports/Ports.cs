@@ -20,8 +20,6 @@ public interface INodeAclRepository
     Task SaveAsync(NodeAcl acl, CancellationToken ct);
 
     Task<int> DeleteByNodesAsync(IReadOnlyCollection<Guid> nodes, CancellationToken ct);
-    Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct);
-
     /// <summary>NodeIds of the NodeAcl rows recorded in <paramref name="space"/>, ordered by NodeId, after <paramref name="after"/> (issue 0144).</summary>
     Task<IReadOnlyList<Guid>> ListNodeIdsBySpacePageAsync(Guid space, Guid? after, int take, CancellationToken ct);
 

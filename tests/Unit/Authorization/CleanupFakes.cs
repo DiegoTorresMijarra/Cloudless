@@ -16,13 +16,6 @@ internal sealed class CleanupAcls : INodeAclRepository
 
     public Task<int> DeleteByNodesAsync(IReadOnlyCollection<Guid> nodes, CancellationToken ct) => Task.FromResult(nodes.Count(Rows.Remove));
 
-    public Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct)
-    {
-        var doomed = Rows.Where(r => r.Value == space).Select(r => r.Key).ToList();
-        doomed.ForEach(id => Rows.Remove(id));
-        return Task.FromResult(doomed.Count);
-    }
-
     public Task<IReadOnlyList<Guid>> ListNodeIdsBySpacePageAsync(Guid space, Guid? after, int take, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Guid>>(Rows.Where(r => r.Value == space && (after is null || r.Key.CompareTo(after.Value) > 0)).Select(r => r.Key).Take(take).ToList());
 

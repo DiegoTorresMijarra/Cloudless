@@ -1,7 +1,6 @@
 using DeviceCloud.Authorization.Application.Ports;
 using DeviceCloud.Storage.Contracts;
 
-#pragma warning disable CS9113 // skeleton
 namespace DeviceCloud.Authorization.Application.Assignments;
 
 /// <summary>
@@ -16,5 +15,25 @@ public sealed class NodeMovedHandler(
 {
     public int BatchSize { get; init; } = 500;
 
-    public Task HandleAsync(NodeMoved @event, CancellationToken ct) => Task.CompletedTask;
+    public async Task HandleAsync(NodeMoved @event, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        if (@event.OldSpaceId == @event.NewSpaceId)
+            return;
+        var changed = 0;
+        Guid? cursor = null;
+        while (true)
+        {
+            var page = await storage.ListSubtreeNodeIdsAsync(@event.NodeId, cursor, BatchSize, ct);
+            if (page.Count == 0)
+                break;
+            cursor = page[^1];
+            var locations = await storage.GetNodeLocationsManyAsync(page, ct);
+            changed += await unitOfWork.ExecuteAsync(token => AclSpaces.CorrectAsync(acls, locations, token), ct);
+            if (page.Count < BatchSize)
+                break;
+        }
+        if (changed > 0)
+            cache.Clear();
+    }
 }

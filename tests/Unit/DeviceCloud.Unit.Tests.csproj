@@ -31,5 +31,9 @@
     <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Application/DeviceCloud.Ingest.Application.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Contracts/DeviceCloud.Ingest.Contracts.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Infrastructure/DeviceCloud.Ingest.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Settings/DeviceCloud.Settings.Contracts/DeviceCloud.Settings.Contracts.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Settings/DeviceCloud.Settings.Domain/DeviceCloud.Settings.Domain.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Settings/DeviceCloud.Settings.Application/DeviceCloud.Settings.Application.csproj" />
+    <ProjectReference Include="../../src/Server/Modules/Settings/DeviceCloud.Settings.Infrastructure/DeviceCloud.Settings.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

@@ -7,6 +7,8 @@ using DeviceCloud.Host.Identity;
 using DeviceCloud.Host.Network;
 using DeviceCloud.Host.Observability;
 using DeviceCloud.Host.Pwa;
+using DeviceCloud.Host.Settings;
+using DeviceCloud.Settings.Application;
 using DeviceCloud.Host.Backup;
 using DeviceCloud.Host.Ingest;
 using DeviceCloud.Host.Storage;
@@ -32,6 +34,7 @@ catch (DataProtectionCertificateException e)
 }
 
 builder.AddAuditModule();
+builder.AddSettingsModule();
 builder.AddStorageModule();
 builder.AddBackupModule();
 builder.AddIngestModule();

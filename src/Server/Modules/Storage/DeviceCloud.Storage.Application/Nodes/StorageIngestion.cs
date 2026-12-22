@@ -42,9 +42,7 @@ public sealed class StorageIngestion(
 
     private const int MaxLookups = 3;
 
-
     /// <summary>The last suffix <c>CreateWithSuffix</c> tries.</summary>
-
     private const int MaxSuffixAttempts = 1000;
     private const string InvalidHash = "invalid_hash";
     private const string InvalidSize = "invalid_size";

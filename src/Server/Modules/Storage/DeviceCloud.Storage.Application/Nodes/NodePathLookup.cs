@@ -2,6 +2,7 @@ using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Storage.Domain;
 
 namespace DeviceCloud.Storage.Application.Nodes;
@@ -26,7 +27,8 @@ public sealed record PathLookupEntry(string Path, string? Status, string? Error 
 /// What there is at many paths below a folder, before uploading to it (storage.md section 12.6). <c>write</c> on the base; what is below it is
 /// evaluated in two batches (<c>read</c> and <c>write</c>) and is not audited: <c>exists_hidden</c> is an answer, not a denied access.
 /// </summary>
-public sealed class NodePathLookup(INodeRepository nodes, IIngestionReads reads, NodeAccessGuard guard, IAuthorizationQueries authorizationQueries)
+public sealed class NodePathLookup(INodeRepository nodes, IIngestionReads reads, NodeAccessGuard guard, IAuthorizationQueries authorizationQueries,
+    IStorageSettings settings)
 {
     public const int MaxPaths = 1000;
     public const string InvalidRequest = "invalid_request";
@@ -47,7 +49,8 @@ public sealed class NodePathLookup(INodeRepository nodes, IIngestionReads reads,
         if (paths is null || paths.Count > MaxPaths || paths.Any(p => p is null))
             throw new NodeException(InvalidRequest, $"Between 0 and {MaxPaths} paths.");
 
-        var parsed = paths.Select(p => Parse(p!)).ToList();
+        var maxSegments = settings.Current.MaxNodeDepth;
+        var parsed = paths.Select(p => Parse(p!, maxSegments)).ToList();
         var chains = await reads.ResolveActivePathChainsAsync(baseId, parsed.Select(p => p ?? []).ToList(), ct);
 
         var found = chains.SelectMany(c => c).Select(m => m.NodeId.Value).ToHashSet();
@@ -61,9 +64,15 @@ public sealed class NodePathLookup(INodeRepository nodes, IIngestionReads reads,
             : new PathLookupEntry(path!, null, InvalidPath)).ToList();
     }
 
-    /// <summary>The normalized names of a path relative to the base, or null if some segment is not a name (empty ones included).</summary>
-    private static List<string>? Parse(string path)
+    /// <summary>
+    /// The normalized names of a path relative to the base, or null if some segment is not a name (empty ones included) or there are more
+    /// than <paramref name="maxSegments"/>; the segments are counted before any of them is allocated.
+    /// </summary>
+    private static List<string>? Parse(string path, int maxSegments)
     {
+        if (path.AsSpan().Count('/') >= maxSegments)
+            return null;
+
         var segments = new List<string>();
         foreach (var segment in path.Split('/'))
         {

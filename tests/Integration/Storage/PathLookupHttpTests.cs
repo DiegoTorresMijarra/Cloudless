@@ -32,7 +32,9 @@ public sealed class PathLookupHttpTests(IdentityDatabaseFixture fixture) : IClas
     private static readonly DateTimeOffset Mtime = new(2026, 3, 1, 8, 30, 0, TimeSpan.Zero);
 
     /// <summary>A "Docs" folder of lucia in which pablo has the given permissions.</summary>
-    private async Task<World> StartAsync(params string[] pablo)
+    private Task<World> StartAsync(params string[] pablo) => StartAsync(new Dictionary<string, string>(), pablo);
+
+    private async Task<World> StartAsync(Dictionary<string, string> extraSettings, params string[] pablo)
     {
         var database = $"pathlookup_{Guid.NewGuid():N}";
         await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -42,7 +44,7 @@ public sealed class PathLookupHttpTests(IdentityDatabaseFixture fixture) : IClas
             await create.ExecuteNonQueryAsync();
         }
         var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
-            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
+            settings: new Dictionary<string, string>(extraSettings) { ["Identity:RateLimitPerMinute"] = "1000" });
         var lucia = (await SeedUserAsync(host, "lucia", DeviceCloud.Identity.Domain.GlobalRole.User)).Value;
         var pabloId = (await SeedUserAsync(host, "pablo", DeviceCloud.Identity.Domain.GlobalRole.User)).Value;
         await SeedUserAsync(host, "mallory", DeviceCloud.Identity.Domain.GlobalRole.User);
@@ -162,6 +164,18 @@ public sealed class PathLookupHttpTests(IdentityDatabaseFixture fixture) : IClas
 
         Assert.All(results[..5], r => Assert.Equal("invalid_path", r.GetProperty("error").GetString()));
         Assert.Equal("missing", Status(results[5]));
+    }
+
+    [Fact]
+    public async Task A_path_with_more_segments_than_MaxNodeDepth_is_invalid_path()
+    {
+        await using var w = await StartAsync(new Dictionary<string, string> { ["Storage:MaxNodeDepth"] = "16" }, "read", "write");
+        static string Path(int segments) => string.Join('/', Enumerable.Repeat("a", segments));
+
+        var results = await ResultsAsync(w, w.Docs, Path(16), Path(17), Path(100_000), "ok.txt");
+
+        Assert.Equal(["missing", null, null, "missing"], results.Select(Status));
+        Assert.All(results[1..3], r => Assert.Equal("invalid_path", r.GetProperty("error").GetString()));
     }
 
     // Escenario: path-lookup sin write

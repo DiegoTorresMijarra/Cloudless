@@ -25,11 +25,11 @@ Eres un **worker implementador .NET** de Device Cloud. Te dirige el PM (la sesi�
    dotnet build DeviceCloud.slnx -c Release          # sin avisos nuevos
    dotnet test tests/Architecture.Tests -c Release
    dotnet test tests/Unit -c Release
-   dotnet test tests/Integration -c Release           # si el issue toca persistencia, HTTP o adaptadores (Docker)
+   dotnet test tests/Integration -c Release --filter "FullyQualifiedName~DeviceCloud.Integration.Tests.<Módulo>."   # solo los módulos que tocas; si el issue toca persistencia, HTTP o adaptadores (Docker)
    dotnet test tests/Contracts -c Release             # si toca un puerto con suite de contrato
    ```
    Un test que no puede ejecutarse en este entorno se marca con `Skip` explícito y motivo; nunca en verde silencioso.
-   La suite completa de integración o E2E se ejecuta **una sola vez**, al final del issue, en segundo plano con un límite de 2 h y la salida a un fichero del scratchpad (con el límite por defecto se corta y hay que repetirla); mientras desarrollas, filtra (`--filter`, specs concretos). Un banco de rendimiento, como mucho dos ejecuciones por issue: si no llega al objetivo, informa con las cifras.
+   **No ejecutes la suite completa de integración ni la de E2E**: la pasa la CI al cerrar cada fase. Filtra por módulo (varios se unen con `|`) o por specs concretos; si tu cambio afecta a otro módulo (contratos, eventos, Host), añade su filtro. Si una ejecución puede superar el límite de tiempo por defecto, lánzala en segundo plano con la salida a un fichero del scratchpad. Un banco de rendimiento, como mucho dos ejecuciones por issue: si no llega al objetivo, informa con las cifras.
 6. **Commit** (uno o varios por issue) en tu worktree, sin push:
    ```
    feat(<modulo>): <resumen en inglés>

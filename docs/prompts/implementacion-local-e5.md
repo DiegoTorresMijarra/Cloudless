@@ -98,7 +98,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 - La primera ejecución de integración descarga `postgres:17-alpine`; puedes adelantarlo con `docker pull postgres:17-alpine`.
 - Si usas Docker sin root o Colima/Podman, configura `DOCKER_HOST` (y `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` si hace falta).
 - Los E2E crean sus datos por la API (usuarios, Espacios, ACEs, ficheros subidos con un cliente tus de pruebas en Node y Ejecuciones con un agente simulado por HTTP); cada test deja la base de datos como la encontró o usa nombres únicos.
-- Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`): build, unitarios, arquitectura, integración y frontend, y además `tests/Contracts`. El job `e2e` de la CI solo corre en `push` a la rama por defecto y a mano (0014): ejecútalo en local antes de abrir el PR.
+- Antes de cada push: build, unitarios, arquitectura y, si tocas la PWA, sus tests. La integración completa, `tests/Contracts` y el E2E los pasa la CI (`.github/workflows/ci.yml`, lanzada con `workflow_dispatch` al cerrar cada fase y antes de fusionar); en local, solo lo filtrado a lo que toques (skill `pm`, §2).
 
 ### Definición de hecho (por issue y para la épica)
 

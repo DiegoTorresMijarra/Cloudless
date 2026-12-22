@@ -107,7 +107,7 @@ cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test
 ```
 
 - Las pruebas instrumentadas necesitan el servidor en contenedor alcanzable desde el emulador en `10.0.2.2` con la CA de pruebas de `debug-overrides`.
-- Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`), más los *jobs* `android` y `android-e2e` cuando existan.
+- Antes de cada push: build, unitarios, arquitectura y los tests filtrados a lo que toques. Las suites completas las pasa la CI (`.github/workflows/ci.yml`, con `workflow_dispatch` al cerrar cada fase y antes de fusionar; skill `pm`, §2). Los *jobs* `android` y `android-e2e` se añaden a la CI cuando existan.
 
 ### Definición de hecho (por issue y para la épica)
 

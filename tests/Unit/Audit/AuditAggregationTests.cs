@@ -65,6 +65,7 @@ public class AuditAggregationTests
     [InlineData("storage.access.denied")]
     [InlineData("authorization.access.denied")]
     [InlineData("backup.access.denied")]
+    [InlineData("settings.access.denied")]
     [InlineData("ingest.access.denied")]
     [InlineData("ingest.upload.hash_mismatch")]
     [InlineData("ingest.upload.metadata_mismatch")]

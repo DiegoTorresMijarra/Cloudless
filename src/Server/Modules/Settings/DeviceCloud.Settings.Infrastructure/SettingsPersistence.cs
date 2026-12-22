@@ -70,6 +70,11 @@ public static class SettingsPersistenceModule
         services.AddSingleton<ISettingsConfigurationSource, ConfigurationSettingsSource>();
         services.AddSingleton<SettingsMigrator>();
         services.AddScoped<SeedSettings>();
+        services.AddScoped<SettingsAccess>();
+        services.AddScoped<ListSettings>();
+        services.AddScoped<UpdateSetting>();
+        services.AddScoped<ResetSetting>();
+        services.AddScoped<ISettingsEventPublisher, InProcessSettingsEventPublisher>();
         return services;
     }
 }

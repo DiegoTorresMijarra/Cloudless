@@ -1,4 +1,5 @@
 using DeviceCloud.Api.Backup;
+using DeviceCloud.Api.Settings;
 using DeviceCloud.Adapters.BlobStore.FileSystem;
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Host.Audit;
@@ -56,6 +57,7 @@ app.MapStorageApi();
 app.MapBackupApi();
 app.MapUploadsApi();
 app.MapAuthorizationApi();
+app.MapSettingsApi();
 
 try
 {

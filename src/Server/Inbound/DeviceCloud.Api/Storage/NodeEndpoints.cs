@@ -60,7 +60,7 @@ public static class NodeEndpoints
     {
         routes.MapGet("/api/nodes/{id:guid}", (Guid id, ICurrentPrincipalAccessor accessor, NodeUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
-                Results.Ok(NodeResponse.From(await useCases.GetAsync(accessor.Current!, id, Source(http), ct))))).RequireCurrentPrincipal();
+                Results.Ok(NodeResponse.From(await useCases.GetAsync(accessor.Current!, id, Source(http), ct))))).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapGet("/api/nodes/{id:guid}/children", (Guid id, int? limit, string? cursor, ICurrentPrincipalAccessor accessor, NodeUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
@@ -68,28 +68,28 @@ public static class NodeEndpoints
                 var page = await useCases.ListChildrenAsync(accessor.Current!, id, limit, cursor, Source(http), ct);
                 return Results.Ok(new ChildrenResponse(
                     page.Items.Select(c => new ChildResponse(c.Id, c.Kind, c.Name, c.DeviceId, c.UpdatedAt, NodeResponse.CurrentOf(c.Current))).ToList(), page.NextCursor));
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapPost("/api/nodes/{id:guid}/folders", (Guid id, CreateFolderRequest request, ICurrentPrincipalAccessor accessor, NodeUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
                 var view = await useCases.CreateFolderAsync(accessor.Current!, id, request.Name, Source(http), ct);
                 return Results.Created($"/api/nodes/{view.Id}", NodeResponse.From(view));
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapPatch("/api/nodes/{id:guid}", (Guid id, UpdateNodeRequest request, ICurrentPrincipalAccessor accessor, NodeMoves useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
                 await useCases.UpdateAsync(accessor.Current!, id, new UpdateNodeCommand(request.Name, request.ParentId, request.Confirm ?? false), Source(http), ct);
                 return Results.NoContent();
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapDelete("/api/nodes/{id:guid}", (Guid id, ICurrentPrincipalAccessor accessor, NodeTrash trash, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
                 var result = await trash.TrashAsync(accessor.Current!, id, Source(http), ct);
                 return Results.Ok(new TrashedNodeResponse(result.TrashRootId, result.NodeCount, result.ExpiresAt));
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapGet("/api/spaces/{id:guid}/trash", (Guid id, int? limit, string? cursor, ICurrentPrincipalAccessor accessor, NodeTrash trash, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
@@ -106,7 +106,7 @@ public static class NodeEndpoints
             {
                 await trash.RestoreAsync(accessor.Current!, nodeId, request?.NewName, Source(http), ct);
                 return Results.NoContent();
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable("nodeId");
 
         // Purge by hand: {confirm:true} in the body (or ?confirm=true). Without it, 409 confirmation_required.
         routes.MapDelete("/api/trash/{nodeId:guid}", (Guid nodeId, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ConfirmRequest? request, bool? confirm,
@@ -115,7 +115,7 @@ public static class NodeEndpoints
             {
                 await purge.PurgeNodeAsync(accessor.Current!, nodeId, request?.Confirm ?? confirm ?? false, Source(http), ct);
                 return Results.NoContent();
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable("nodeId");
 
         routes.MapPost("/api/spaces/{id:guid}/trash/empty", (Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ConfirmRequest? request, bool? confirm,
             ICurrentPrincipalAccessor accessor, PurgeTrash purge, HttpContext http, CancellationToken ct) =>
@@ -123,7 +123,7 @@ public static class NodeEndpoints
             {
                 var result = await purge.EmptyAsync(accessor.Current!, id, request?.Confirm ?? confirm ?? false, Source(http), ct);
                 return Results.Ok(new EmptiedTrashResponse(result.PurgedRoots));
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable(notFoundCode: "space_not_found");
 
         return routes.MapVersioningEndpoints();
     }

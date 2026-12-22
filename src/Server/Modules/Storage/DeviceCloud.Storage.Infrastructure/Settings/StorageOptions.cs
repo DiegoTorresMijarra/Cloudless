@@ -67,15 +67,15 @@ public sealed class BlobStoreOptions
     public S3BlobStoreSettingsOptions S3 { get; set; } = new();
 }
 
-/// <summary>
-/// The <c>Storage</c> section of the configuration (environment variables <c>Storage__...</c>, Q17). Defaults are those of
-/// storage.md section 8; the Host binds it and the module validates it at startup (issue 0043).
-/// </summary>
 public sealed class CursorOptions
 {
     public TimeSpan Lifetime { get; set; } = new StorageSettingsSnapshot().CursorLifetime;
 }
 
+/// <summary>
+/// The <c>Storage</c> section of the configuration (environment variables <c>Storage__...</c>, Q17). Defaults are those of
+/// storage.md section 8; the Host binds it and the module validates it at startup (issue 0043).
+/// </summary>
 public sealed class StorageOptions
 {
     public const string SectionName = "Storage";

@@ -265,7 +265,7 @@ public sealed class AuthorizationAuditCoverageTests(IdentityDatabaseFixture fixt
 
     // Escenario: cada denegación se audita
     [Fact]
-    public async Task Every_Authorization_endpoint_answers_403_to_a_principal_without_permission_and_aggregates_three_denials_into_one_entry()
+    public async Task Every_Authorization_endpoint_denies_a_principal_without_permission_and_aggregates_three_denials_into_one_entry()
     {
         var w = await StartAsync();
         await using var _ = new Cleanup(w);
@@ -302,12 +302,14 @@ public sealed class AuthorizationAuditCoverageTests(IdentityDatabaseFixture fixt
         var report = new List<string>();
         foreach (var (route, method, path, body) in attempts)
         {
+            // A stranger cannot read the Node: its routes answer as for an unknown one (Q90); the others are 403.
+            var expected = path.StartsWith("/api/nodes/", StringComparison.Ordinal) ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden;
             // A principal of its own per route: the aggregation key includes the principal, so each route owns exactly one entry.
             var stranger = await w.StrangerAsync();
             for (var i = 0; i < 3; i++)
             {
                 var response = await w.SendAsync(method, path, body, stranger.Bearer);
-                if (response.StatusCode != HttpStatusCode.Forbidden)
+                if (response.StatusCode != expected)
                     report.Add($"{route} answered {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
             }
             var mine = (await EntriesAsync(w.Host)).Where(e => e.PrincipalId == stranger.Id).ToList();
@@ -333,7 +335,7 @@ public sealed class AuthorizationAuditCoverageTests(IdentityDatabaseFixture fixt
 
     // Escenario: el riesgo de E2 está cerrado: un admin sin asignación no alcanza el Espacio de Lucía
     [Fact]
-    public async Task An_admin_without_assignment_gets_403_node_action_denied_on_every_Storage_Node_endpoint_of_the_Space()
+    public async Task An_admin_without_assignment_gets_404_node_not_found_on_every_Storage_Node_endpoint_of_the_Space()
     {
         var w = await StartAsync();
         await using var _ = new Cleanup(w);
@@ -364,8 +366,8 @@ public sealed class AuthorizationAuditCoverageTests(IdentityDatabaseFixture fixt
         foreach (var (route, method, path, body) in attempts)
         {
             var response = await w.SendAsync(method, path, body, w.Marta.Bearer);
-            var code = response.StatusCode == HttpStatusCode.Forbidden ? await CodeAsync(response) : null;
-            if (code != "node_action_denied")
+            var code = response.StatusCode == HttpStatusCode.NotFound ? await CodeAsync(response) : null;
+            if (code != "node_not_found")
                 report.Add($"{route} answered {(int)response.StatusCode} code {code}");
         }
 

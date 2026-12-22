@@ -9,6 +9,13 @@ namespace DeviceCloud.Api.Storage;
 /// </summary>
 public static class ReadDenialRule
 {
-    public static Task<string> TranslateAsync(string code, CurrentPrincipal principal, Guid nodeId, string notFoundCode,
-        IAuthorizationService authorization, CancellationToken ct) => Task.FromResult(code);
+    public static async Task<string> TranslateAsync(string code, CurrentPrincipal principal, Guid nodeId, string notFoundCode,
+        IAuthorizationService authorization, CancellationToken ct)
+    {
+        if (code != DeniedCode)
+            return code;
+        return await authorization.AuthorizeAsync(principal, NodeActions.Read, nodeId, ct) is AuthorizationDecision.Denied ? notFoundCode : code;
+    }
+
+    public const string DeniedCode = "node_action_denied";
 }

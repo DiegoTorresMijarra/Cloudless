@@ -1,4 +1,5 @@
 using DeviceCloud.Api.Security;
+using DeviceCloud.Api.Storage;
 using DeviceCloud.Authorization.Application.Acl;
 using DeviceCloud.Identity.Application.Login;
 using Microsoft.AspNetCore.Builder;
@@ -48,7 +49,7 @@ public static class AclEndpoints
                 return Results.Ok(new NodeAclResponse(v.NodeId, v.Version, v.InheritanceCut, v.Entries.Select(ToResponse).ToList(),
                     v.Inherited.Select(i => new InheritedAclResponse(i.NodeId, i.Name, i.Entries.Select(ToResponse).ToList())).ToList(), v.InheritanceStopsAt));
             }))
-            .RequireInteractiveSession("acl.get");
+            .RequireInteractiveSession("acl.get").HideUnreadable();
 
         routes.MapPut("/api/nodes/{id:guid}/acl/entries/{principalType}/{principalId:guid}",
             async (Guid id, string principalType, Guid principalId, AceRequest? body, HttpContext http, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
@@ -57,7 +58,7 @@ public static class AclEndpoints
                     SetETag(http, v.Version);
                     return Results.Json(new AceVersionResponse(v.Version), statusCode: v.Created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
                 }))
-            .RequireInteractiveSession("acl.set_ace");
+            .RequireInteractiveSession("acl.set_ace").HideUnreadable();
 
         routes.MapDelete("/api/nodes/{id:guid}/acl/entries/{principalType}/{principalId:guid}",
             async (Guid id, string principalType, Guid principalId, HttpContext http, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
@@ -66,7 +67,7 @@ public static class AclEndpoints
                     SetETag(http, v.Version);
                     return Results.Ok(new AceVersionResponse(v.Version));
                 }))
-            .RequireInteractiveSession("acl.remove_ace");
+            .RequireInteractiveSession("acl.remove_ace").HideUnreadable();
 
         routes.MapPut("/api/nodes/{id:guid}/acl/inheritance",
             async (Guid id, InheritanceRequest? body, HttpContext http, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
@@ -78,7 +79,7 @@ public static class AclEndpoints
                             SetETag(http, v);
                         return Results.NoContent();
                     }))
-            .RequireInteractiveSession("acl.set_inheritance");
+            .RequireInteractiveSession("acl.set_inheritance").HideUnreadable();
 
         routes.MapGet("/api/nodes/{id:guid}/permissions",
             async (Guid id, string? principalType, Guid? principalId, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
@@ -86,13 +87,15 @@ public static class AclEndpoints
                     Results.Ok(new PermissionExplanationResponse(v.NodeId, new AclPrincipalResponse(v.Principal.Type, v.Principal.Id, v.Principal.Name), v.Basis,
                         v.InheritanceCut, v.InheritanceCutAt, v.DecidingNodeId, v.DecidedBy, v.DecidingEntries.Select(ToResponse).ToList(),
                         v.Actions.Select(a => new ExplainedActionResponse(a.Action, a.Allowed, a.Reason)).ToList()))))
-            .RequireInteractiveSession("acl.explain");
+            .RequireInteractiveSession("acl.explain").HideUnreadable();
 
         // Any principal may ask what it can do itself: a Token and a Device get their own filtered answer.
         routes.MapGet("/api/nodes/{id:guid}/permissions/mine",
             async (Guid id, ICurrentPrincipalAccessor accessor, AclService service, CancellationToken ct) =>
-                Respond(await service.GetMyPermissionsAsync(accessor.Current!, id, ct), v => Results.Ok(new MyPermissionsResponse(v))))
-            .RequireCurrentPrincipal();
+                // Without any permission the answer is that of an unknown Node, never an empty list (Q90, authorization.md §14.2 bis).
+                Respond(await service.GetMyPermissionsAsync(accessor.Current!, id, ct), v =>
+                    v.Count == 0 ? Problem(AclErrors.NodeNotFound, null) : Results.Ok(new MyPermissionsResponse(v))))
+            .RequireCurrentPrincipal().HideUnreadable();
 
         return routes;
     }

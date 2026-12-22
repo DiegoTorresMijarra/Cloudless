@@ -185,7 +185,7 @@ public sealed class NodeMoveEndpointsTests(IdentityDatabaseFixture fixture) : IC
 
     // Escenarios: Token de solo lectura y Token sin write en el destino
     [Fact]
-    public async Task Tokens_without_move_or_without_write_on_the_destination_are_403_and_nothing_changes()
+    public async Task Tokens_without_move_or_without_write_on_the_destination_are_denied_and_nothing_changes()
     {
         await using var host = await StartAsync();
         var w = await LuciaAsync(host);
@@ -198,7 +198,8 @@ public sealed class NodeMoveEndpointsTests(IdentityDatabaseFixture fixture) : IC
         var move = await PatchAsync(w, fotos, new { parentId = archivo }, noWriteAtDestination);
 
         Assert.Equal((HttpStatusCode.Forbidden, "node_action_denied"), (rename.StatusCode, await CodeAsync(rename)));
-        Assert.Equal((HttpStatusCode.Forbidden, "node_action_denied"), (move.StatusCode, await CodeAsync(move)));
+        // The destination is outside the subtree of the Token, which therefore cannot read it either (Q90).
+        Assert.Equal((HttpStatusCode.NotFound, "node_not_found"), (move.StatusCode, await CodeAsync(move)));
         var got = await GetAsync(w, fotos);
         Assert.Equal(("Fotos", w.Root), (got.GetProperty("name").GetString(), got.GetProperty("parentId").GetGuid()));
         Assert.Equal(2, (await AuditAsync(host)).Count(a => a is { Action: "storage.access.denied", Outcome: "Denied" }));

@@ -30,6 +30,9 @@ public interface IIdentityQueries
     /// <summary>True only for a user in status <see cref="IdentityUserStatus.Active"/>.</summary>
     Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct);
 
+    /// <summary>True if the Session exists, is not revoked and its user is <see cref="IdentityUserStatus.Active"/> (issue 0141). Read without locks.</summary>
+    Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct);
+
     /// <summary>The owner of the Device (also if it is revoked); null if the Device does not exist.</summary>
     Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct);
 

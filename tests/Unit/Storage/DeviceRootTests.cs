@@ -116,6 +116,7 @@ internal sealed class DeviceIdentity : IIdentityQueries
     public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => Users.IsUserActiveAsync(userId, ct);
     public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => Users.ListUsersAsync(filter, ct);
 
+    public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
     public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) =>
         Task.FromResult(Devices.Where(d => d.Id == deviceId).Select(d => (Guid?)d.UserId).FirstOrDefault());
 

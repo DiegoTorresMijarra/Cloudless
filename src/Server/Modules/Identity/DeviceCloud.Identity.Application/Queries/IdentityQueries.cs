@@ -19,6 +19,8 @@ public sealed class IdentityQueries(IUserRepository users, IDeviceRepository dev
     public async Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) =>
         await users.GetUntrackedAsync(new UserId(userId), ct) is { Status: UserStatus.Active };
 
+    public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => Task.FromResult(false);
+
     public async Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) =>
         await devices.GetAsync(new DeviceId(deviceId), ct) is { } device ? device.UserId.Value : null;
 

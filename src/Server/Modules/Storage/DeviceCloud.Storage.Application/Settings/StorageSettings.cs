@@ -59,6 +59,15 @@ public sealed record BlobStoreSettings
 /// <summary>Limits of a zip download (consumed by issue 0142).</summary>
 public sealed record ZipSettings(long MaxBytes = 20L * 1024 * 1024 * 1024, int MaxFiles = 10_000);
 
+/// <summary>Lifetimes and limit of the content tickets (issue 0141, storage.md 12.9).</summary>
+public sealed record ContentTicketSettings
+{
+    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(10);
+    public TimeSpan InlineMaxLifetime { get; init; } = TimeSpan.FromHours(1);
+    public TimeSpan AttachmentStartTimeout { get; init; } = TimeSpan.FromSeconds(60);
+    public int MaxPerSession { get; init; } = 256;
+}
+
 /// <summary>Ranges of the business settings of Storage (settings.md 2) that the domain does not already state.</summary>
 public static class StorageBusinessRanges
 {
@@ -105,6 +114,9 @@ public sealed record StorageSettingsSnapshot
     /// <summary>How long a pagination cursor is valid (issue 0139). Infrastructure setting, not in the catalog.</summary>
     public TimeSpan CursorLifetime { get; init; } = TimeSpan.FromHours(1);
     public ThumbnailSettings Thumbnails { get; init; } = new();
+
+    /// <summary>Infrastructure setting, not in the catalog.</summary>
+    public ContentTicketSettings ContentTicket { get; init; } = new();
     public MaintenanceSettings Maintenance { get; init; } = new();
     public BlobStoreSettings BlobStore { get; init; } = new();
 }
@@ -160,6 +172,12 @@ public static class StorageSettingsValidator
         Range(errors, "SearchMaxScan", s.SearchMaxScan, 200, 20_000);
         Range(errors, "SearchMinChars", s.SearchMinChars, 3, 10);
         Range(errors, "Cursor:Lifetime", s.CursorLifetime, TimeSpan.FromMinutes(5), TimeSpan.FromHours(24));
+
+        var c = s.ContentTicket;
+        Range(errors, "ContentTicket:IdleTimeout", c.IdleTimeout, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30));
+        Range(errors, "ContentTicket:InlineMaxLifetime", c.InlineMaxLifetime, TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(60));
+        Range(errors, "ContentTicket:AttachmentStartTimeout", c.AttachmentStartTimeout, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(120));
+        Range(errors, "ContentTicket:MaxPerSession", c.MaxPerSession, 16, 4096);
 
         var t = s.Thumbnails;
         Positive(errors, "Thumbnails:MaxSourceBytes", t.MaxSourceBytes);

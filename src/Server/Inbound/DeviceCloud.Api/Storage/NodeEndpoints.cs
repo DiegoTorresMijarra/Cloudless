@@ -39,6 +39,16 @@ public sealed record ChildResponse(Guid Id, string Kind, string Name, Guid? Devi
 /// <summary>A page of children. <c>NextCursor</c> is null on the last page.</summary>
 public sealed record ChildrenResponse(IReadOnlyList<ChildResponse> Items, string? NextCursor);
 
+public sealed record SearchCurrentDto(long Size, DateTimeOffset UploadedAt);
+
+public sealed record SearchResultResponse(Guid Id, string Kind, string Name, Guid? ParentId, IReadOnlyList<PathItemDto> Path, SearchCurrentDto? Current);
+
+/// <summary>A page of search results. <c>NextCursor</c> is null on the last page.</summary>
+public sealed record SearchResponse(IReadOnlyList<SearchResultResponse> Items, string? NextCursor);
+
+/// <summary>Answer of <c>GET /api/storage/limits</c>.</summary>
+public sealed record StorageLimitsResponse(int SearchMinChars, int ZipMaxFiles, long ZipMaxBytes);
+
 /// <summary>Answer of <c>DELETE /api/nodes/{id}</c> (storage.md 9.2): <c>NodeCount</c> includes the trash root.</summary>
 public sealed record TrashedNodeResponse(Guid TrashRootId, int NodeCount, DateTimeOffset ExpiresAt);
 
@@ -58,6 +68,22 @@ public static class NodeEndpoints
 {
     public static IEndpointRouteBuilder MapNodeEndpoints(this IEndpointRouteBuilder routes)
     {
+        routes.MapGet("/api/nodes/{id:guid}/search", (Guid id, string? q, int? limit, string? cursor, ICurrentPrincipalAccessor accessor, SearchNodes search,
+                HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                var page = await search.SearchAsync(accessor.Current!, id, q, limit, cursor, Source(http), ct);
+                return Results.Ok(new SearchResponse(page.Items.Select(i => new SearchResultResponse(i.Id, i.Kind, i.Name, i.ParentId,
+                    i.Path.Select(p => new PathItemDto(p.Id, p.Name, p.IsHidden ? true : null)).ToList(),
+                    i.Current is null ? null : new SearchCurrentDto(i.Current.Size, i.Current.UploadedAt))).ToList(), page.NextCursor));
+            })).RequireCurrentPrincipal().HideUnreadable();
+
+        routes.MapGet("/api/storage/limits", (GetStorageLimits useCase) =>
+        {
+            var limits = useCase.Get();
+            return Results.Ok(new StorageLimitsResponse(limits.SearchMinChars, limits.ZipMaxFiles, limits.ZipMaxBytes));
+        }).RequireInteractiveSession("storage.limits");
+
         routes.MapGet("/api/nodes/{id:guid}", (Guid id, ICurrentPrincipalAccessor accessor, NodeUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
                 Results.Ok(NodeResponse.From(await useCases.GetAsync(accessor.Current!, id, Source(http), ct))))).RequireCurrentPrincipal().HideUnreadable();

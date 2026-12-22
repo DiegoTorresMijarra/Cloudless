@@ -21,6 +21,7 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.BlobRow", b =>
@@ -259,6 +260,13 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("DeviceId")
                         .HasFilter("\"DeviceId\" IS NOT NULL");
+
+                    b.HasIndex("NormalizedName")
+                        .HasDatabaseName("ix_nodes_name_trgm")
+                        .HasFilter("\"State\" = 'Active'");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NormalizedName"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("NormalizedName"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("ParentId")
                         .HasDatabaseName("ix_nodes_parent");

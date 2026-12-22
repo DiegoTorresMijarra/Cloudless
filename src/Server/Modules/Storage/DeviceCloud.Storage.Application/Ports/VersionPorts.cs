@@ -11,6 +11,9 @@ public interface IFileVersionRepository
     Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct);
     Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct);
 
+    /// <summary>The current Version of each of <paramref name="nodes"/>, in one query; a Node without one (a folder included) has no entry.</summary>
+    Task<IReadOnlyDictionary<NodeId, FileVersion>> GetCurrentManyAsync(IReadOnlyCollection<NodeId> nodes, CancellationToken ct);
+
     /// <summary>Every Version of the File, newest first by the order key of section 2.4 (<c>SourceMTime</c>, <c>UploadedAt</c>, <c>Id</c>).</summary>
     Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct);
 

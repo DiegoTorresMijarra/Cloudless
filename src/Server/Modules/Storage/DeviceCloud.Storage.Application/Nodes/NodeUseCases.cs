@@ -17,6 +17,8 @@ public static class NodeErrorCodes
     public const string NotAFolder = "not_a_folder";
     public const string InvalidCursor = "invalid_cursor";
     public const string InvalidLimit = "invalid_limit";
+    public const string SearchQueryTooShort = "search_query_too_short";
+    public const string SearchQueryTooLong = "search_query_too_long";
     public const string ConfirmationRequired = "confirmation_required";
     public const string ConcurrentUpdate = "concurrent_update";
     public const string NotAFile = "not_a_file";
@@ -40,6 +42,15 @@ public sealed record PathItem(Guid? Id, string? Name)
     public static PathItem Hidden { get; } = new(null, null);
 
     public bool IsHidden => Id is null;
+
+    /// <summary>Adds the next ancestor of a path, from the top down; consecutive hidden ones collapse into one <see cref="Hidden"/>.</summary>
+    internal static void Append(List<PathItem> path, bool readable, Guid id, string name)
+    {
+        if (readable)
+            path.Add(new PathItem(id, name));
+        else if (path.Count == 0 || !path[^1].IsHidden)
+            path.Add(Hidden);
+    }
 }
 
 /// <summary>Summary of the current Version of a <c>File</c> (storage.md 9.2).</summary>
@@ -137,10 +148,11 @@ public sealed class NodeUseCases(
                 ? await ReadPageAsync(parent.Id, size, position, ct)
                 : await ReadFilteredPageAsync(principal, parent.Id, size, current.ListFilterMaxScan, position, ct);
 
+            var currentVersions = await versions.GetCurrentManyAsync(visible.Where(i => i.Kind == NodeKind.File).Select(i => i.Id).ToList(), ct);
             var items = new List<ChildView>(visible.Count);
             foreach (var item in visible)
             {
-                var version = item.Kind == NodeKind.File ? await versions.GetCurrentAsync(item.Id, ct) : null;
+                var version = currentVersions.GetValueOrDefault(item.Id);
                 items.Add(new ChildView(item.Id.Value, KindOf(item.Kind), item.Name.Value, item.DeviceId?.Value, item.UpdatedAt, CurrentOf(version)));
             }
             return new ChildrenPage(items, next is null ? null : cursors.Protect(CursorPurpose.Children, principal.UserId, query, next, current.CursorLifetime));
@@ -152,35 +164,15 @@ public sealed class NodeUseCases(
         return (page.Items, page.NextCursor);
     }
 
-    /// <summary>
-    /// Reads blocks of candidates and keeps those the principal can read, until the page is full or <paramref name="maxScan"/> candidates have been
-    /// examined. The position of the next page is the last candidate examined, so the page can be short, or empty, and still have a cursor.
-    /// </summary>
+    /// <summary>The children the principal can read, scanning at most <paramref name="maxScan"/> (<see cref="ReadFilteredScan"/>).</summary>
     private async Task<(IReadOnlyList<NodeListItem> Items, string? Next)> ReadFilteredPageAsync(
         CurrentPrincipal principal, NodeId parentId, int size, int maxScan, string? position, CancellationToken ct)
     {
-        const int minBlock = 100; // a small page must not turn a run of hidden children into one query per child
-        var visible = new List<NodeListItem>(size);
-        var examined = 0;
-        while (true)
-        {
-            var block = await nodes.ListChildrenAsync(parentId, new ChildrenQuery(Math.Min(Math.Max(size, minBlock), maxScan - examined), position), ct);
-            if (block.Items.Count == 0)
-                return (visible, null);
-            var readable = await ReadableAsync(principal, block.Items.Select(i => i.Id.Value).ToList(), ct);
-            for (var i = 0; i < block.Items.Count; i++)
-            {
-                var item = block.Items[i];
-                examined++;
-                position = NodeName.Normalize(item.Name.Value);
-                if (readable.Contains(item.Id.Value))
-                    visible.Add(item);
-                if (visible.Count == size || examined == maxScan)
-                    return (visible, i < block.Items.Count - 1 || block.NextCursor is not null ? position : null);
-            }
-            if (block.NextCursor is null)
-                return (visible, null);
-        }
+        var page = await ReadFilteredScan.ScanAsync(
+            (take, after, token) => nodes.ListChildrenAsync(parentId, new ChildrenQuery(take, after), token),
+            item => NodeName.Normalize(item.Name.Value), item => item.Id.Value,
+            (ids, token) => ReadableAsync(principal, ids, token), size, maxScan, position, ct);
+        return (page.Items, page.NextCursor);
     }
 
     private async Task<HashSet<Guid>> ReadableAsync(CurrentPrincipal principal, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
@@ -209,10 +201,7 @@ public sealed class NodeUseCases(
         var path = new List<PathItem>(chain.Count);
         foreach (var ancestor in chain)
         {
-            if (readable.Contains(ancestor.Node.Id.Value))
-                path.Add(new PathItem(ancestor.Node.Id.Value, ancestor.Node.Name.Value));
-            else if (path.Count == 0 || !path[^1].IsHidden)
-                path.Add(PathItem.Hidden);
+            PathItem.Append(path, readable.Contains(ancestor.Node.Id.Value), ancestor.Node.Id.Value, ancestor.Node.Name.Value);
         }
         Guid? Visible(NodeId? id) => id is { } x && readable.Contains(x.Value) ? x.Value : null;
 

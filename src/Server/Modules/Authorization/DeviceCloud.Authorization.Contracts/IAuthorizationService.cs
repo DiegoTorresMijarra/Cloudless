@@ -61,7 +61,8 @@ public abstract record AuthorizationDecision
 
 /// <summary>
 /// Definitive port (ADR-0007, Q37). Decides whether the principal may exercise <paramref name="action"/> on a Node. A denial is a result,
-/// never an exception: the caller answers <c>403 node_action_denied</c> and audits <c>storage.access.denied</c>.
+/// never an exception: the caller audits <c>storage.access.denied</c> and answers <c>403 node_action_denied</c> only if the principal can read the
+/// Node; otherwise <c>404 node_not_found</c>, so that the Node is not disclosed (storage.md 12.2).
 /// </summary>
 public interface IAuthorizationService
 {

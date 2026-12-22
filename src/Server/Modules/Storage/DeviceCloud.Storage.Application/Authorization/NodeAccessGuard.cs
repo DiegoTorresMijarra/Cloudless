@@ -18,7 +18,8 @@ public sealed record NodeAccessResult(bool IsAllowed, string? ErrorCode)
 /// <summary>
 /// What every Storage use case does with a decision of <see cref="IAuthorizationService"/> (storage.md 5.1): a denial becomes
 /// <c>node_action_denied</c> and the audit <c>storage.access.denied</c>; an access of a superadmin to a Space that is not theirs is audited as
-/// <c>storage.superadmin.access</c>. The use case translates <see cref="NodeAccessResult.ErrorCode"/> to <c>403</c> in its adapter.
+/// <c>storage.superadmin.access</c>. The adapter answers <c>403</c> with <see cref="NodeAccessResult.ErrorCode"/>, or <c>404 node_not_found</c> when the principal cannot read the Node
+/// (storage.md 12.2).
 /// </summary>
 public sealed class NodeAccessGuard(IAuthorizationService authorization, IAuditLog audit, TimeProvider time)
 {

@@ -344,6 +344,7 @@ public sealed class AuthorizationAuditCoverageTests(IdentityDatabaseFixture fixt
         {
             ("GET /api/nodes/{id}", HttpMethod.Get, $"/api/nodes/{node}", null),
             ("GET /api/nodes/{id}/children", HttpMethod.Get, $"/api/nodes/{node}/children", null),
+            ("GET /api/nodes/{id}/search", HttpMethod.Get, $"/api/nodes/{node}/search?q=foto", null),
             ("POST /api/nodes/{id}/folders", HttpMethod.Post, $"/api/nodes/{node}/folders", new { name = "intruso" }),
             ("PATCH /api/nodes/{id}", HttpMethod.Patch, $"/api/nodes/{node}", new { name = "robado" }),
             ("DELETE /api/nodes/{id}", HttpMethod.Delete, $"/api/nodes/{node}", null),

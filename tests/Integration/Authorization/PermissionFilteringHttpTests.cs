@@ -104,8 +104,29 @@ public sealed partial class PermissionFilteringHttpTests(IdentityDatabaseFixture
         {
             await using var connection = new NpgsqlConnection(connectionString);
             await connection.OpenAsync();
-            await using var command = new NpgsqlCommand(sql, connection);
+            await using var command = new NpgsqlCommand(sql, connection) { CommandTimeout = 300 };
             await command.ExecuteNonQueryAsync();
+        }
+
+        public async Task<object?> ScalarAsync(string sql)
+        {
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(sql, connection);
+            return await command.ExecuteScalarAsync();
+        }
+
+        public async Task<string> ExplainAsync(string sql, params NpgsqlParameter[] parameters)
+        {
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand("EXPLAIN " + sql, connection);
+            command.Parameters.AddRange(parameters.Where(p => sql.Contains('@' + p.ParameterName, StringComparison.Ordinal)).ToArray());
+            await using var reader = await command.ExecuteReaderAsync();
+            var plan = new System.Text.StringBuilder();
+            while (await reader.ReadAsync())
+                plan.AppendLine(reader.GetString(0));
+            return plan.ToString();
         }
 
         public async Task GrantAsync(Tree tree, Guid node, AcePrincipal principal, Actions allow, Actions deny = Actions.None)
@@ -147,7 +168,8 @@ public sealed partial class PermissionFilteringHttpTests(IdentityDatabaseFixture
         }
     }
 
-    private async Task<Rig> StartAsync(IReadOnlyDictionary<string, string>? extra = null)
+    private async Task<Rig> StartAsync(IReadOnlyDictionary<string, string>? extra = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         var database = $"filter_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -158,7 +180,8 @@ public sealed partial class PermissionFilteringHttpTests(IdentityDatabaseFixture
         }
         var connectionString = fixture.ConnectionStringFor(database);
         var settings = new Dictionary<string, string>(extra ?? new Dictionary<string, string>()) { ["Identity:RateLimitPerMinute"] = "1000" };
-        var host = await OidcTestHost.StartAsync(connectionString, harness: true, settings: settings);
+        var host = await OidcTestHost.StartAsync(connectionString, harness: true, settings: settings,
+            configureServices: configureServices);
         return new Rig(host, connectionString);
     }
 

@@ -20,6 +20,7 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     public const string PersonalSpaceIndex = "ux_spaces_personal_owner";
     public const string ActiveNodeNameIndex = "ux_nodes_active_parent_name";
     public const string ParentIndex = "ix_nodes_parent";
+    public const string NameSearchIndex = "ix_nodes_name_trgm";
     public const string RootNodeIndex = "ux_nodes_space_root";
     public const string DeviceRootIndex = "ux_nodes_active_device_root";
     public const string CurrentVersionIndex = "ux_file_versions_current";
@@ -41,6 +42,7 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.HasPostgresExtension("pg_trgm");
 
         modelBuilder.Entity<SpaceRow>(b =>
         {
@@ -80,6 +82,9 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             b.HasIndex(n => new { n.SpaceId, n.DeviceId }).IsUnique().HasDatabaseName(DeviceRootIndex)
                 .HasFilter("\"Kind\" = 'DeviceRoot' AND \"State\" = 'Active'");
             b.HasIndex(n => n.SpaceId);
+            // Search by name (12.3): the trigram index serves the LIKE '%term%' over the active Nodes.
+            b.HasIndex(n => n.NormalizedName).HasDatabaseName(NameSearchIndex)
+                .HasMethod("gin").HasOperators("gin_trgm_ops").HasFilter("\"State\" = 'Active'");
             b.HasIndex(n => n.DeviceId).HasFilter("\"DeviceId\" IS NOT NULL");
             b.HasIndex(n => n.TrashRootId).HasFilter("\"TrashRootId\" IS NOT NULL");
             RowVersionColumn(b);

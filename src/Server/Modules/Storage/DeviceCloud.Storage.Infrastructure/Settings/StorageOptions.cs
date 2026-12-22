@@ -90,6 +90,8 @@ public sealed class StorageOptions
     public int MaxNodeDepth { get; set; } = new StorageSettingsSnapshot().MaxNodeDepth;
     public int ListPageMaxSize { get; set; } = new StorageSettingsSnapshot().ListPageMaxSize;
     public int ListFilterMaxScan { get; set; } = new StorageSettingsSnapshot().ListFilterMaxScan;
+    public int SearchMaxScan { get; set; } = new StorageSettingsSnapshot().SearchMaxScan;
+    public int SearchMinChars { get; set; } = new StorageSettingsSnapshot().SearchMinChars;
     public CursorOptions Cursor { get; set; } = new();
     public ZipOptions Zip { get; set; } = new();
     public ThumbnailOptions Thumbnails { get; set; } = new();
@@ -109,6 +111,8 @@ public sealed class StorageOptions
         MaxNodeDepth = MaxNodeDepth,
         ListPageMaxSize = ListPageMaxSize,
         ListFilterMaxScan = ListFilterMaxScan,
+        SearchMaxScan = SearchMaxScan,
+        SearchMinChars = SearchMinChars,
         CursorLifetime = Cursor.Lifetime,
         Thumbnails = new()
         {

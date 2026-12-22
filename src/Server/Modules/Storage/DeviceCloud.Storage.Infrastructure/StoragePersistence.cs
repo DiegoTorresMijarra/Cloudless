@@ -33,6 +33,7 @@ public static class StoragePersistenceModule
             npgsql => npgsql.MigrationsHistoryTable(StorageDbContext.MigrationsHistoryTable, StorageDbContext.Schema)));
         services.AddScoped<ISpaceRepository, SpaceRepository>();
         services.AddScoped<INodeRepository, NodeRepository>();
+        services.AddScoped<DeviceCloud.Storage.Application.Ports.INodeSearch, NodeSearch>();
         services.AddScoped<IStorageUnitOfWork, StorageUnitOfWork>();
         services.AddScoped<DeviceCloud.Storage.Application.Ports.ISpaceContentPurger>(sp => (DeviceCloud.Storage.Application.Ports.ISpaceContentPurger)sp.GetRequiredService<INodeRepository>());
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageQueries, StorageQueries>();
@@ -51,6 +52,8 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Quota.StorageQuotas>();
         services.AddScoped<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeUseCases>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.SearchNodes>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.GetStorageLimits>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeMoves>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeTrash>();
         services.AddScoped<DeviceCloud.Storage.Application.Versions.VersioningPolicies>();

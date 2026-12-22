@@ -21,7 +21,7 @@ using StorageUserId = DeviceCloud.Storage.Domain.UserId;
 namespace DeviceCloud.Integration.Tests.Authorization;
 
 /// <summary>Issue 0139 over HTTP: filtered listings, trimmed breadcrumbs and opaque cursors.</summary>
-public sealed class PermissionFilteringHttpTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+public sealed partial class PermissionFilteringHttpTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private sealed class Rig(OidcTestHost host, string connectionString) : IAsyncDisposable
     {

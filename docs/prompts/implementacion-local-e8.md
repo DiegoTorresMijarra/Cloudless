@@ -103,7 +103,7 @@ cd src/Web/devicecloud-pwa && npm ci && npm test && npm run build
 cd tests/E2E && npm ci && npx playwright install chromium && npx playwright test   # bandeja, consentimiento y conexiones (0297)
 ```
 
-- Antes de cada push, lo mismo que la CI (`.github/workflows/ci.yml`).
+- Antes de cada push: build, unitarios, arquitectura y los tests filtrados a lo que toques. Las suites completas las pasa la CI (`.github/workflows/ci.yml`, con `workflow_dispatch` al cerrar cada fase y antes de fusionar; skill `pm`, §2).
 
 ### Definición de hecho (por issue y para la épica)
 

@@ -15,8 +15,11 @@ public sealed class DeniedNodeTracker
     public Guid? NodeId { get; set; }
 }
 
-/// <summary>Notes every denial in <see cref="DeniedNodeTracker"/>; the decision is the one of <paramref name="inner"/>.</summary>
-internal sealed class DeniedNodeTrackingAuthorizationService(IAuthorizationService inner, DeniedNodeTracker tracker) : IAuthorizationService
+/// <summary>
+/// Notes every denial in <see cref="DeniedNodeTracker"/>; the decision is the one of <paramref name="inner"/>. It also answers the queries of
+/// <paramref name="inner"/>, as both ports are implemented by the same class (authorization.md 3.2).
+/// </summary>
+internal sealed class DeniedNodeTrackingAuthorizationService(IAuthorizationService inner, DeniedNodeTracker tracker) : IAuthorizationService, IAuthorizationQueries
 {
     public async Task<AuthorizationDecision> AuthorizeAsync(CurrentPrincipal principal, string action, Guid nodeId, CancellationToken ct)
     {
@@ -25,6 +28,13 @@ internal sealed class DeniedNodeTrackingAuthorizationService(IAuthorizationServi
             tracker.NodeId = nodeId;
         return decision;
     }
+
+    public Task<IReadOnlySet<string>> GetEffectiveActionsAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) =>
+        ((IAuthorizationQueries)inner).GetEffectiveActionsAsync(principal, nodeId, ct);
+
+    public Task<IReadOnlyDictionary<Guid, AuthorizationDecision>> AuthorizeManyAsync(
+        CurrentPrincipal principal, string action, IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) =>
+        ((IAuthorizationQueries)inner).AuthorizeManyAsync(principal, action, nodeIds, ct);
 }
 
 /// <summary>

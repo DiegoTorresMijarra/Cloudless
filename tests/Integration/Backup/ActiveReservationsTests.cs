@@ -218,7 +218,7 @@ public sealed class ActiveReservationsTests(IdentityDatabaseFixture fixture) : I
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         var count = await new NpgsqlCommand(
-            $"SELECT count(*) FROM audit.audit_entries WHERE \"Action\" = 'backup.access.denied' AND \"Details\"->>'reason' = 'superadmin_required' AND \"Details\"->>'operation' = 'reservations.list' AND \"Outcome\" = 'Denied'",
+            $"SELECT count(*) FROM audit.audit_entries WHERE \"Action\" = 'backup.access.denied' AND \"Details\"->'data'->>'reason' = 'superadmin_required' AND \"Details\"->'data'->>'operation' = 'reservations.list' AND \"Outcome\" = 'Denied'",
             connection).ExecuteScalarAsync();
         Assert.Equal(2L, count);
     }

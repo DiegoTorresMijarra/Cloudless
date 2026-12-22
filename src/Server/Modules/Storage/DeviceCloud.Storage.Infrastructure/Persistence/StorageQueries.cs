@@ -10,8 +10,15 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence;
 /// </summary>
 internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
 {
-    public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<ActiveQuotaReservationDetail>>([]);
+    public async Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct)
+    {
+        var reservations = db.QuotaReservations.AsNoTracking().Where(r => r.State == ReservationState.Active);
+        if (spaceId is { } space) reservations = reservations.Where(r => r.SpaceId == space);
+        if (userId is { } user) reservations = reservations.Where(r => r.UserId == user);
+        var rows = await reservations.Join(db.Spaces.AsNoTracking(), r => r.SpaceId, s => s.Id, (r, s) => new { Reservation = r, SpaceName = s.Name }).ToListAsync(ct);
+        return [.. rows.Select(x => new ActiveQuotaReservationDetail(x.Reservation.Id, x.Reservation.HolderKind.ToString(), x.Reservation.HolderId, x.Reservation.SpaceId,
+            x.SpaceName, x.Reservation.UserId, x.Reservation.ReservedBytes, x.Reservation.RemainingBytes, x.Reservation.ExpiresAt))];
+    }
 
     public async Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct)
     {

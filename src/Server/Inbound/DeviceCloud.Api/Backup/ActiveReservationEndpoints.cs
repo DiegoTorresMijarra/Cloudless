@@ -20,7 +20,7 @@ public static class BackupActiveReservationEndpoints
                 var result = await useCase.ExecuteAsync(principal, spaceId, userId, http.Connection.RemoteIpAddress?.ToString(), ct);
                 return result.IsOk ? Results.Json(result.Value!, ProtocolJson.Options) : JobEndpoints.Problem(result.Code!);
             })
-            .RequireCurrentPrincipal();
+            .RequireManageSession("backup.reservations.list");
 
         return routes;
     }

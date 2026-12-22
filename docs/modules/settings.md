@@ -92,6 +92,9 @@ public sealed record SettingDefinition(
     IReadOnlyList<SettingFieldDefinition>? Fields);   // solo para Composite
 
 // Reglas entre ajustes de un módulo (p. ej. MaxPatchBytes ≤ MaxFileBytes). Implementación en el módulo dueño.
+// Keys: todos los ajustes que toca la regla (§7.1 paso 6).
+public sealed record SettingRuleViolation(string Rule, string Message, IReadOnlyList<string> Keys);
+
 public interface ISettingRuleContribution
 {
     IReadOnlyList<SettingRuleViolation> Check(ISettingsSnapshot proposed);
@@ -131,6 +134,8 @@ public interface ISettingsEditLock { Task<IAsyncDisposable> AcquireAsync(Cancell
 public interface ISettingsConfigurationSource { string? GetConfiguredJson(SettingDefinition definition); }  // IConfiguration
 public interface ISettingsUnitOfWork { Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct); }
 public interface ISettingsEventPublisher { Task PublishAsync(ISettingsEvent @event, CancellationToken ct); }
+// Lado de escritura de la instantánea: recibe las filas leídas tras un commit; monótono por Version (§7.2).
+public interface ISettingsSnapshotStore : ISettingsReader { Task ApplyAsync(IReadOnlyList<SettingRecord> records, CancellationToken ct); }
 ```
 
 ### 4.3 Fachadas de otros módulos que usa Settings
@@ -154,7 +159,7 @@ public interface ISettingsEventPublisher { Task PublishAsync(ISettingsEvent @eve
 | `SeedSettings` | - (al arrancar) | ajustes creados, actualizados y avisos | - | Sistema |
 | `ListSettings` | - | ajustes de negocio con valor, origen, por defecto, valor de la configuración, `envDiffers`, `invalid`, `version` y esquema | - | `superadmin` en Sesión `Pwa` |
 | `UpdateSetting` | `key`, `value`, `ifMatch` | `version` nueva | `setting_not_found`, `invalid_setting_value` (con la lista de reglas incumplidas), `setting_version_mismatch` (412), `setting_version_required` (428) | `superadmin` en Sesión `Pwa` |
-| `ResetSetting` | `key`, `ifMatch` | `version` nueva; valor de la configuración o, si no hay, el por defecto | `setting_not_found`, `invalid_setting_value` (el valor de la configuración incumple una regla con los demás), `setting_version_mismatch`, `setting_version_required` | `superadmin` en Sesión `Pwa` |
+| `ResetSetting` | `key`, `ifMatch` | `version` nueva; valor de la configuración o, si no hay, el por defecto | `setting_not_found`, `invalid_setting_value` (el valor de la configuración no es válido por tipo o rango, o incumple una regla con los demás), `setting_version_mismatch`, `setting_version_required` | `superadmin` en Sesión `Pwa` |
 
 Cualquier otro principal (un `admin`, un `user`, un Token, una Sesión `OAuthClient` o `Device`, o el superadmin fuera de `Pwa`) recibe, si no es una Sesión `Pwa`, `403 interactive_session_required` (Token u `OAuthClient`) o `403 session_kind_not_allowed` (Sesión `Device`, regla D2 de [authorization.md §15.1](authorization.md#151-error-por-tipo-de-sesión-d2)) y `403 superadmin_required` si lo es pero no es superadmin, auditado como `settings.access.denied`. `superadmin_required` es el código común de E5 para los endpoints solo de superadmin (ajustes, panel de salud, Ejecuciones que retienen cuota) **(decisión local)**.
 
@@ -169,7 +174,11 @@ Decisión del usuario: la variable de entorno solo siembra el valor inicial; una
 3. Sin fila: inserta con el valor de la configuración (`Source = Environment`) o el por defecto (`Source = Default`).
 4. Con fila y `Source ∈ {Default, Environment}` (nunca editada desde la PWA): si la configuración trae otro valor, lo actualiza (`Source = Environment`, `Version + 1`). Así, mientras nadie edite el ajuste, la configuración sigue mandando **(interpretación del agente de «solo siembra el valor inicial»)**.
 5. Con fila y `Source = Edited`: si la configuración trae un valor distinto del guardado, escribe un **aviso en el log** (`Warning`, con la clave y los dos valores; los ajustes de negocio no son secretos) y sigue con el de la base de datos.
-6. Valida las reglas entre ajustes (`ISettingRuleContribution`) sobre el conjunto resultante. Un valor guardado que ya no es válido (p. ej. tras cambiar un rango en una versión nueva) no impide arrancar: se usa el **valor por defecto** para ese ajuste, se registra un error en el log y `ListSettings` lo marca `invalid: true` para que el superadmin lo corrija **(decisión local)**.
+6. Valida las reglas entre ajustes (`ISettingRuleContribution`) sobre el conjunto resultante. Cada `SettingRuleViolation(Rule, Message, Keys)` indica todas las claves que toca la regla **(decisión del usuario, 2026-12-22, implementación de E5)**:
+   - si **ninguno** de los ajustes de la regla está `Edited`, el Host **no arranca** y el mensaje nombra la regla y las claves, igual que con un rango inválido de la configuración; no se escribe nada;
+   - si **alguno** está `Edited`, el Host arranca, **todos** los ajustes de la regla usan su valor por defecto en la instantánea, `ListSettings` los marca `invalid: true` y se registra un error en el log. Las filas guardadas no se modifican.
+
+   La marca `invalid` se recalcula en cada recarga de la instantánea: una edición que corrija la combinación la quita. Un valor guardado que ya no es válido por sí solo (p. ej. tras cambiar un rango en una versión nueva) no impide arrancar: se usa el **valor por defecto** para ese ajuste, se registra un error en el log y `ListSettings` lo marca `invalid: true` para que el superadmin lo corrija **(decisión local)**.
 7. Carga la instantánea (`Revision = 1`).
 
 ### 7.2 Edición (`UpdateSetting`)
@@ -204,6 +213,8 @@ Prefijo `/api`. Errores en Problem Details con `code`.
 | `GET /api/admin/settings` | - | `200 [{key, module, kind, value, defaultValue, source, configuredValue?, envDiffers, invalid, updatedAt, updatedBy?: {id, userName}, version, schema: {min, max, nullable, unit, fields?}}]` | `403 interactive_session_required`, `403 superadmin_required` |
 | `PUT /api/admin/settings/{key}` | `{value}` + `If-Match: "<version>"` | `200 {version}` + `ETag` | `400 invalid_setting_value` (`errors: [{rule, message}]`), `403`, `404 setting_not_found`, `412 setting_version_mismatch` (`current`), `428 setting_version_required` |
 | `POST /api/admin/settings/{key}/reset` | `If-Match` | `200 {version, value, source}` | los mismos |
+
+En la respuesta, `kind` y `source` son los nombres del catálogo (`Integer`, `Environment`…), `value` es el valor vigente y `schema.unit` es `bytes`, `percent`, `iso8601` (duraciones) o `null`. Las reglas entre ajustes solo rechazan una edición o un restablecimiento si tocan la clave que se cambia: otra regla ya incumplida no lo impide.
 
 La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado si hace falta) **(decisión local)**. Una clave de infraestructura o desconocida responde `404 setting_not_found` (no revela si existe en la configuración).
 

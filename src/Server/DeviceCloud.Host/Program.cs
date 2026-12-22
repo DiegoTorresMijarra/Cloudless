@@ -1,4 +1,5 @@
 using DeviceCloud.Api.Backup;
+using DeviceCloud.Api.Settings;
 using DeviceCloud.Adapters.BlobStore.FileSystem;
 using DeviceCloud.Adapters.Identity.OpenIddict.Certificates;
 using DeviceCloud.Host.Audit;
@@ -7,6 +8,8 @@ using DeviceCloud.Host.Identity;
 using DeviceCloud.Host.Network;
 using DeviceCloud.Host.Observability;
 using DeviceCloud.Host.Pwa;
+using DeviceCloud.Host.Settings;
+using DeviceCloud.Settings.Application;
 using DeviceCloud.Host.Backup;
 using DeviceCloud.Host.Ingest;
 using DeviceCloud.Host.Storage;
@@ -32,6 +35,7 @@ catch (DataProtectionCertificateException e)
 }
 
 builder.AddAuditModule();
+builder.AddSettingsModule();
 builder.AddStorageModule();
 builder.AddBackupModule();
 builder.AddIngestModule();
@@ -53,6 +57,7 @@ app.MapStorageApi();
 app.MapBackupApi();
 app.MapUploadsApi();
 app.MapAuthorizationApi();
+app.MapSettingsApi();
 
 try
 {
@@ -62,6 +67,12 @@ catch (DataProtectionKeyRingException e)
 {
     // ADR-0046 point 5 (issue 0448): the ring cannot be opened with the mounted certificates. The check runs before any
     // hosted service, so nothing has been written: no key was created and the OpenIddict keys were not regenerated.
+    Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
+    return 1;
+}
+catch (SettingsStartupException e)
+{
+    // Issue 0136: the configuration of a business setting cannot be used. The message names the keys.
     Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
     return 1;
 }

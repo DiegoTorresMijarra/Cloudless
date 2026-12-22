@@ -159,7 +159,7 @@ public interface ISettingsSnapshotStore : ISettingsReader { Task ApplyAsync(IRea
 | `SeedSettings` | - (al arrancar) | ajustes creados, actualizados y avisos | - | Sistema |
 | `ListSettings` | - | ajustes de negocio con valor, origen, por defecto, valor de la configuración, `envDiffers`, `invalid`, `version` y esquema | - | `superadmin` en Sesión `Pwa` |
 | `UpdateSetting` | `key`, `value`, `ifMatch` | `version` nueva | `setting_not_found`, `invalid_setting_value` (con la lista de reglas incumplidas), `setting_version_mismatch` (412), `setting_version_required` (428) | `superadmin` en Sesión `Pwa` |
-| `ResetSetting` | `key`, `ifMatch` | `version` nueva; valor de la configuración o, si no hay, el por defecto | `setting_not_found`, `invalid_setting_value` (el valor de la configuración incumple una regla con los demás), `setting_version_mismatch`, `setting_version_required` | `superadmin` en Sesión `Pwa` |
+| `ResetSetting` | `key`, `ifMatch` | `version` nueva; valor de la configuración o, si no hay, el por defecto | `setting_not_found`, `invalid_setting_value` (el valor de la configuración no es válido por tipo o rango, o incumple una regla con los demás), `setting_version_mismatch`, `setting_version_required` | `superadmin` en Sesión `Pwa` |
 
 Cualquier otro principal (un `admin`, un `user`, un Token, una Sesión `OAuthClient` o `Device`, o el superadmin fuera de `Pwa`) recibe, si no es una Sesión `Pwa`, `403 interactive_session_required` (Token u `OAuthClient`) o `403 session_kind_not_allowed` (Sesión `Device`, regla D2 de [authorization.md §15.1](authorization.md#151-error-por-tipo-de-sesión-d2)) y `403 superadmin_required` si lo es pero no es superadmin, auditado como `settings.access.denied`. `superadmin_required` es el código común de E5 para los endpoints solo de superadmin (ajustes, panel de salud, Ejecuciones que retienen cuota) **(decisión local)**.
 
@@ -213,6 +213,8 @@ Prefijo `/api`. Errores en Problem Details con `code`.
 | `GET /api/admin/settings` | - | `200 [{key, module, kind, value, defaultValue, source, configuredValue?, envDiffers, invalid, updatedAt, updatedBy?: {id, userName}, version, schema: {min, max, nullable, unit, fields?}}]` | `403 interactive_session_required`, `403 superadmin_required` |
 | `PUT /api/admin/settings/{key}` | `{value}` + `If-Match: "<version>"` | `200 {version}` + `ETag` | `400 invalid_setting_value` (`errors: [{rule, message}]`), `403`, `404 setting_not_found`, `412 setting_version_mismatch` (`current`), `428 setting_version_required` |
 | `POST /api/admin/settings/{key}/reset` | `If-Match` | `200 {version, value, source}` | los mismos |
+
+En la respuesta, `kind` y `source` son los nombres del catálogo (`Integer`, `Environment`…), `value` es el valor vigente y `schema.unit` es `bytes`, `percent`, `iso8601` (duraciones) o `null`. Las reglas entre ajustes solo rechazan una edición o un restablecimiento si tocan la clave que se cambia: otra regla ya incumplida no lo impide.
 
 La clave va en la ruta tal cual (`Storage:DefaultTrashDays`, con `:` codificado si hace falta) **(decisión local)**. Una clave de infraestructura o desconocida responde `404 setting_not_found` (no revela si existe en la configuración).
 

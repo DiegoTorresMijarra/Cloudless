@@ -148,10 +148,10 @@ public sealed class SettingsApiTests(IdentityDatabaseFixture fixture) : IClassFi
 
         var audit = await AuditAsync();
         Assert.Equal(["settings.changed", "settings.reset"], audit.Select(a => a.Action));
-        var details = audit[0].Details;
-        Assert.Equal(("Test:Limit", "20", "40", "Environment", "succeeded"),
+        var details = audit[0].Details.GetProperty("data");
+        Assert.Equal(("Test:Limit", "20", "40", "Environment", "Succeeded"),
             (details.GetProperty("key").GetString(), details.GetProperty("oldValue").GetString(), details.GetProperty("newValue").GetString(),
-                details.GetProperty("oldSource").GetString(), details.GetProperty("outcome").GetString()));
+                details.GetProperty("oldSource").GetString(), audit[0].Details.GetProperty("outcome").GetString()));
     }
 
     [Fact]
@@ -180,9 +180,9 @@ public sealed class SettingsApiTests(IdentityDatabaseFixture fixture) : IClassFi
         Assert.Equal(1, (await SettingAsync("Test:Limit")).GetProperty("version").GetInt32());
         var audit = await AuditAsync();
         Assert.NotEmpty(audit);
-        Assert.All(audit, a => Assert.Equal(("settings.access.denied", "denied"), (a.Action, a.Details.GetProperty("outcome").GetString())));
-        Assert.Contains(audit, a => a.Details.GetProperty("reason").GetString() == "superadmin_required");
-        Assert.Contains(audit, a => a.Details.GetProperty("reason").GetString() == "interactive_session_required");
+        Assert.All(audit, a => Assert.Equal(("settings.access.denied", "Denied"), (a.Action, a.Details.GetProperty("outcome").GetString())));
+        Assert.Contains(audit, a => a.Details.GetProperty("data").GetProperty("reason").GetString() == "superadmin_required");
+        Assert.Contains(audit, a => a.Details.GetProperty("data").GetProperty("reason").GetString() == "interactive_session_required");
     }
 
     [Fact]

@@ -28,6 +28,8 @@ public sealed class SettingsUseCaseTests
     {
         var author = _h.Identities.Add("sara", GlobalRole.Superadmin);
         _h.Repository.Rows[Limit] = new(Limit, "40", SettingSource.Edited, "20", DateTimeOffset.UnixEpoch, author.Id, 3);
+        _h.Repository.Store(Patch, "1", SettingSource.Default, 1);
+        _h.Repository.Store(File, "100", SettingSource.Default, 1);
         _h.Configure((Limit, "20"), ("Test:Unknown", "1"));
 
         var result = await _h.ListAsync(Superadmin(author.Id));

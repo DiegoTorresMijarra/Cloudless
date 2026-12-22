@@ -71,6 +71,7 @@ public static class SettingsPersistenceModule
         services.AddSingleton<SettingsMigrator>();
         services.AddScoped<SeedSettings>();
         services.AddScoped<SettingsAccess>();
+        services.AddScoped<SettingEditor>();
         services.AddScoped<ListSettings>();
         services.AddScoped<UpdateSetting>();
         services.AddScoped<ResetSetting>();

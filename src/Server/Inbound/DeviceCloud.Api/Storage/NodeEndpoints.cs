@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using DeviceCloud.Api.Security;
 using DeviceCloud.Storage.Application.Nodes;
 using Microsoft.AspNetCore.Builder;
@@ -13,7 +14,11 @@ public sealed record CreateFolderRequest(string? Name);
 /// <summary>Body of <c>PATCH /api/nodes/{id}</c>: rename, move, or both. <c>Confirm</c> accepts a stricter versioning policy at the destination.</summary>
 public sealed record UpdateNodeRequest(string? Name, Guid? ParentId, bool? Confirm);
 
-public sealed record PathItemDto(Guid? Id, string? Name);
+/// <summary>A segment of the path: <c>{id, name}</c>, or <c>{"hidden": true}</c> for a run of ancestors the principal cannot read.</summary>
+public sealed record PathItemDto(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? Id,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Hidden = null);
 
 public sealed record CurrentVersionDto(Guid VersionId, long Size, DateTimeOffset SourceMTime, DateTimeOffset UploadedAt);
 
@@ -23,7 +28,7 @@ public sealed record NodeResponse(Guid Id, Guid SpaceId, Guid? ParentId, string 
     Guid? InheritedFromNodeId = null)
 {
     public static NodeResponse From(NodeView v) => new(v.Id, v.SpaceId, v.ParentId, v.Kind, v.Name, v.DeviceId, v.State,
-        v.Path.Select(p => new PathItemDto(p.Id, p.Name)).ToList(), CurrentOf(v.Current),
+        v.Path.Select(p => new PathItemDto(p.Id, p.Name, p.IsHidden ? true : null)).ToList(), CurrentOf(v.Current),
         new VersioningDto(v.EffectiveVersioning.Enabled, v.EffectiveVersioning.MaxVersions, v.EffectiveVersioning.MaxAgeDays), v.CreatedAt, v.UpdatedAt, v.InheritedFromNodeId);
 
     internal static CurrentVersionDto? CurrentOf(CurrentVersionView? c) => c is null ? null : new CurrentVersionDto(c.VersionId, c.Size, c.SourceMTime, c.UploadedAt);

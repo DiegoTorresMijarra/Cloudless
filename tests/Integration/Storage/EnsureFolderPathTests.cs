@@ -59,6 +59,7 @@ public sealed class EnsureFolderPathTests(StorageDatabaseFixture fixture) : ICla
     private Task<StorageTestDatabase> NewDatabaseAsync(bool allowed = true, int attempts = 3, HashSet<Guid>? deniedNodes = null, List<AuditRecord>? audit = null) =>
         fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new AllowAll(allowed, deniedNodes));
             services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(new NullAudit(audit));

@@ -83,6 +83,7 @@ public sealed class QuotaReservationExpiryIntegrationTests(StorageDatabaseFixtur
         var audit = new CapturingAudit();
         var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new AllowAll());
             services.AddSingleton<IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IIdentityQueries>(new ActiveUsers());

@@ -150,6 +150,8 @@ public static class StorageSettingsValidator
         Range(errors, "TransactionRetry:BaseDelay", s.TransactionRetry.BaseDelay, TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(1000));
         Range(errors, "MaxNodeDepth", s.MaxNodeDepth, 16, 512);
         Range(errors, "ListPageMaxSize", s.ListPageMaxSize, 50, 5000);
+        Range(errors, "ListFilterMaxScan", s.ListFilterMaxScan, 500, 50_000);
+        Range(errors, "Cursor:Lifetime", s.CursorLifetime, TimeSpan.FromMinutes(5), TimeSpan.FromHours(24));
 
         var t = s.Thumbnails;
         Positive(errors, "Thumbnails:MaxSourceBytes", t.MaxSourceBytes);

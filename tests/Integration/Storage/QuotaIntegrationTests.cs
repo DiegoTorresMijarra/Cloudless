@@ -87,6 +87,7 @@ public sealed class QuotaIntegrationTests(StorageDatabaseFixture fixture) : ICla
         var events = new List<IStorageEvent>();
         var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new AllowAll());
             services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IIdentityQueries>(new NoIdentity());

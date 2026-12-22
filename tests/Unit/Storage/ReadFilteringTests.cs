@@ -185,6 +185,22 @@ public sealed class ReadFilteringTests
         Assert.Equal(parentVisible ? chain[^2].Id.Value : null, view.ParentId);
     }
 
+    // An assignment or the superadmin covers the Space: evaluating the ancestors would only audit accesses that did not happen.
+    [Theory]
+    [InlineData(DecisionBasis.Superadmin)]
+    [InlineData(DecisionBasis.AdminAssignment)]
+    public async Task A_basis_that_covers_the_Space_names_the_ancestors_without_evaluating_them(DecisionBasis basis)
+    {
+        var folder = Add(Add(_root, "a"), "b");
+        _authorization.Basis = basis;
+
+        var view = await Sut().GetAsync(_pablo, folder.Id.Value, null, default);
+
+        Assert.Equal(3, view.Path.Count);
+        Assert.DoesNotContain(view.Path, p => p.IsHidden);
+        Assert.Empty(_authorization.Evaluated);
+    }
+
     [Fact]
     public async Task The_node_a_policy_is_inherited_from_is_not_named_if_it_cannot_be_read()
     {

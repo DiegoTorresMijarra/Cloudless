@@ -129,6 +129,7 @@ public sealed class TreeLockRevalidationTests(StorageDatabaseFixture fixture) : 
         var events = new Events();
         var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(authorization);
             services.AddSingleton<IAuditLog>(audit);
             services.AddSingleton<IStorageEventPublisher>(events);

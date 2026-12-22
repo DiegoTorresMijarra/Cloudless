@@ -210,7 +210,7 @@ internal sealed class FakeNodeRepository : INodeRepository
     {
         DescribeCalls.Add(roots.Count);
         IReadOnlyDictionary<NodeId, TrashEntryDetails> result = roots.ToDictionary(r => r, r => new TrashEntryDetails(
-            GetAncestorsAsync(r, ct).Result.Where(a => a.Depth > 0 && !a.Node.IsRoot).OrderByDescending(a => a.Depth).Select(a => a.Node.Name.Value).ToList(), 0));
+            GetAncestorsAsync(r, ct).Result.Where(a => a.Depth > 0 && !a.Node.IsRoot).OrderByDescending(a => a.Depth).Select(a => new TrashParent(a.Node.Id, a.Node.Name.Value)).ToList(), 0));
         return Task.FromResult(result);
     }
 

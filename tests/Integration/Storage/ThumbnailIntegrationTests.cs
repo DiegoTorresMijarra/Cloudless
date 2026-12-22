@@ -153,6 +153,7 @@ public sealed class ThumbnailIntegrationTests(StorageDatabaseFixture fixture) : 
         var db = await fixture.CreateAsync(services =>
         {
             services.AddSingleton<TimeProvider>(clock);
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(gate);
             services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(sink);

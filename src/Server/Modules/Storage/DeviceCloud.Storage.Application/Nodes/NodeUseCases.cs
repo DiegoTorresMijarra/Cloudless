@@ -1,4 +1,3 @@
-using System.Text;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
@@ -77,19 +76,15 @@ public sealed class NodeUseCases(
     IStorageEventPublisher events,
     TimeProvider time)
 {
-    // Skeleton of issue 0139: not used yet.
-    private readonly IAuthorizationQueries _authorizationQueries = authorizationQueries;
-    private readonly ICursorProtector _cursors = cursors;
-
     public Task<NodeView> CreateFolderAsync(CurrentPrincipal principal, Guid parentId, string? name, string? sourceAddress, CancellationToken ct) =>
         TranslateAsync(() => CreateFolderCoreAsync(principal, parentId, name, sourceAddress, ct));
 
     private async Task<NodeView> CreateFolderCoreAsync(CurrentPrincipal principal, Guid parentId, string? name, string? sourceAddress, CancellationToken ct)
     {
         _ = await nodes.GetAsync(new NodeId(parentId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-        await RequireAsync(principal, NodeActions.Write, parentId, sourceAddress, ct);
+        var basis = await RequireAsync(principal, NodeActions.Write, parentId, sourceAddress, ct);
         var created = await CreateChildFolderAsync(principal, new NodeId(parentId), NodeName.Create(name), sourceAddress, ct);
-        return await ViewAsync(created, ct);
+        return await ViewAsync(principal, created, basis, ct);
     }
 
     /// <summary>
@@ -118,8 +113,8 @@ public sealed class NodeUseCases(
         TranslateAsync(async () =>
         {
             var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-            await RequireAsync(principal, NodeActions.Read, nodeId, sourceAddress, ct);
-            return await ViewAsync(node, ct);
+            var basis = await RequireAsync(principal, NodeActions.Read, nodeId, sourceAddress, ct);
+            return await ViewAsync(principal, node, basis, ct);
         });
 
     /// <param name="limit">Null: <c>ListPageMaxSize</c>. Above it, it is capped.</param>
@@ -127,74 +122,119 @@ public sealed class NodeUseCases(
         TranslateAsync(async () =>
         {
             var parent = await nodes.GetAsync(new NodeId(parentId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-            await RequireAsync(principal, NodeActions.Read, parentId, sourceAddress, ct);
+            var basis = await RequireAsync(principal, NodeActions.Read, parentId, sourceAddress, ct);
             if (parent.Kind == NodeKind.File)
                 throw new NodeException(NodeErrorCodes.NotAFolder, "Only a folder has children.");
-            var max = settings.Current.ListPageMaxSize;
+            var current = settings.Current;
             if (limit is < 1)
                 throw new NodeException(NodeErrorCodes.InvalidLimit, "limit must be at least 1.");
-            var page = await nodes.ListChildrenAsync(parent.Id, new ChildrenQuery(Math.Min(limit ?? max, max), DecodeCursor(cursor)), ct);
+            var size = Math.Min(limit ?? current.ListPageMaxSize, current.ListPageMaxSize);
+            var query = parent.Id.Value.ToString("D");
+            var position = DecodeCursor(principal, query, cursor);
 
-            var items = new List<ChildView>(page.Items.Count);
-            foreach (var item in page.Items)
+            // A decision that covers the Space covers every child of a folder that can be read: nothing to filter (storage.md 12.2).
+            var (visible, next) = basis is DecisionBasis.Owner or DecisionBasis.Superadmin or DecisionBasis.AdminAssignment
+                ? await ReadPageAsync(parent.Id, size, position, ct)
+                : await ReadFilteredPageAsync(principal, parent.Id, size, current.ListFilterMaxScan, position, ct);
+
+            var items = new List<ChildView>(visible.Count);
+            foreach (var item in visible)
             {
-                var current = item.Kind == NodeKind.File ? await versions.GetCurrentAsync(item.Id, ct) : null;
-                items.Add(new ChildView(item.Id.Value, KindOf(item.Kind), item.Name.Value, item.DeviceId?.Value, item.UpdatedAt, CurrentOf(current)));
+                var version = item.Kind == NodeKind.File ? await versions.GetCurrentAsync(item.Id, ct) : null;
+                items.Add(new ChildView(item.Id.Value, KindOf(item.Kind), item.Name.Value, item.DeviceId?.Value, item.UpdatedAt, CurrentOf(version)));
             }
-            return new ChildrenPage(items, page.NextCursor is null ? null : EncodeCursor(page.NextCursor));
+            return new ChildrenPage(items, next is null ? null : cursors.Protect(CursorPurpose.Children, principal.UserId, query, next, current.CursorLifetime));
         });
+
+    private async Task<(IReadOnlyList<NodeListItem> Items, string? Next)> ReadPageAsync(NodeId parentId, int size, string? position, CancellationToken ct)
+    {
+        var page = await nodes.ListChildrenAsync(parentId, new ChildrenQuery(size, position), ct);
+        return (page.Items, page.NextCursor);
+    }
+
+    /// <summary>
+    /// Reads blocks of candidates and keeps those the principal can read, until the page is full or <paramref name="maxScan"/> candidates have been
+    /// examined. The position of the next page is the last candidate examined, so the page can be short, or empty, and still have a cursor.
+    /// </summary>
+    private async Task<(IReadOnlyList<NodeListItem> Items, string? Next)> ReadFilteredPageAsync(
+        CurrentPrincipal principal, NodeId parentId, int size, int maxScan, string? position, CancellationToken ct)
+    {
+        const int minBlock = 100; // a small page must not turn a run of hidden children into one query per child
+        var visible = new List<NodeListItem>(size);
+        var examined = 0;
+        while (true)
+        {
+            var block = await nodes.ListChildrenAsync(parentId, new ChildrenQuery(Math.Min(Math.Max(size, minBlock), maxScan - examined), position), ct);
+            if (block.Items.Count == 0)
+                return (visible, null);
+            var readable = await ReadableAsync(principal, block.Items.Select(i => i.Id.Value).ToList(), ct);
+            for (var i = 0; i < block.Items.Count; i++)
+            {
+                var item = block.Items[i];
+                examined++;
+                position = NodeName.Normalize(item.Name.Value);
+                if (readable.Contains(item.Id.Value))
+                    visible.Add(item);
+                if (visible.Count == size || examined == maxScan)
+                    return (visible, i < block.Items.Count - 1 || block.NextCursor is not null ? position : null);
+            }
+            if (block.NextCursor is null)
+                return (visible, null);
+        }
+    }
+
+    private async Task<HashSet<Guid>> ReadableAsync(CurrentPrincipal principal, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        (await authorizationQueries.AuthorizeManyAsync(principal, NodeActions.Read, ids, ct))
+            .Where(d => d.Value is AuthorizationDecision.Allowed).Select(d => d.Key).ToHashSet();
 
     // ---- helpers -------------------------------------------------------------------------------------------------------------
 
-    private async Task RequireAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
+    private async Task<DecisionBasis?> RequireAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
     {
         var access = await guard.RequireAsync(principal, action, nodeId, sourceAddress, ct);
         if (!access.IsAllowed)
             throw new NodeException(access.ErrorCode!);
+        return access.Basis;
     }
 
-    private async Task<NodeView> ViewAsync(Node node, CancellationToken ct)
+    /// <summary>The Node, which the principal can read; of its ancestors, only what the principal can read too.</summary>
+    private async Task<NodeView> ViewAsync(CurrentPrincipal principal, Node node, DecisionBasis? basis, CancellationToken ct)
     {
-        var path = (await nodes.GetAncestorsAsync(node.Id, ct)).OrderByDescending(a => a.Depth).Select(a => new PathItem(a.Node.Id.Value, a.Node.Name.Value)).ToList();
+        var chain = (await nodes.GetAncestorsAsync(node.Id, ct)).OrderByDescending(a => a.Depth).ToList();
+        var ancestorIds = chain.Where(a => a.Depth > 0).Select(a => a.Node.Id.Value).ToList();
+        var readable = NodeAccessGuard.CoversAncestors(basis) ? ancestorIds.ToHashSet()
+            : ancestorIds.Count == 0 ? [] : await ReadableAsync(principal, ancestorIds, ct);
+        readable.Add(node.Id.Value);
+
+        var path = new List<PathItem>(chain.Count);
+        foreach (var ancestor in chain)
+        {
+            if (readable.Contains(ancestor.Node.Id.Value))
+                path.Add(new PathItem(ancestor.Node.Id.Value, ancestor.Node.Name.Value));
+            else if (path.Count == 0 || !path[^1].IsHidden)
+                path.Add(PathItem.Hidden);
+        }
+        Guid? Visible(NodeId? id) => id is { } x && readable.Contains(x.Value) ? x.Value : null;
+
         var current = node.Kind == NodeKind.File ? await versions.GetCurrentAsync(node.Id, ct) : null;
         var nearest = await overrides.FindNearestOverrideAsync(node.Id, ct);
         var policy = nearest?.Policy
             ?? (await spaces.GetAsync(node.SpaceId, ct))?.Versioning
             ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-        return new NodeView(node.Id.Value, node.SpaceId.Value, node.ParentId?.Value, KindOf(node.Kind), node.Name.Value, node.DeviceId?.Value,
+        return new NodeView(node.Id.Value, node.SpaceId.Value, Visible(node.ParentId), KindOf(node.Kind), node.Name.Value, node.DeviceId?.Value,
             node.State.ToString().ToLowerInvariant(), path, CurrentOf(current), new VersioningView(policy.Enabled, policy.MaxVersions, policy.MaxAgeDays),
-            node.CreatedAt, node.UpdatedAt, nearest?.NodeId.Value);
+            node.CreatedAt, node.UpdatedAt, Visible(nearest?.NodeId));
     }
 
     private static string KindOf(NodeKind kind) => kind.ToString().ToLowerInvariant();
 
     private static CurrentVersionView? CurrentOf(FileVersion? v) => v is null ? null : new CurrentVersionView(v.Id.Value, v.Size, v.SourceMTime, v.UploadedAt);
 
-    /// <summary>The cursor is the opaque form (base64url) of the normalized name of the last item; names are unique among active siblings, so it is a total order.</summary>
-    private static string EncodeCursor(string normalizedName) => Convert.ToBase64String(Encoding.UTF8.GetBytes(normalizedName)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
-
-    private const int MaxCursorLength = 255;
-
-    private static string? DecodeCursor(string? cursor)
-    {
-        if (string.IsNullOrEmpty(cursor))
-            return null;
-        string decoded;
-        try
-        {
-            var s = cursor.Replace('-', '+').Replace('_', '/');
-            s = s.PadRight(s.Length + (4 - s.Length % 4) % 4, '=');
-            decoded = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(s));
-        }
-        catch (Exception e) when (e is FormatException or ArgumentException)
-        {
-            throw new NodeException(NodeErrorCodes.InvalidCursor, "The cursor is not valid.");
-        }
-        // A cursor we issued is the normalized name of a Node: anything else (control characters, too long, not normalized) is not ours.
-        if (decoded.Length > MaxCursorLength || decoded.Any(c => c <= '\u001F' || c == '\u007F') || decoded != NodeName.Normalize(decoded))
-            throw new NodeException(NodeErrorCodes.InvalidCursor, "The cursor is not valid.");
-        return decoded;
-    }
+    private string? DecodeCursor(CurrentPrincipal principal, string query, string? cursor) =>
+        string.IsNullOrEmpty(cursor)
+            ? null
+            : cursors.Unprotect(CursorPurpose.Children, principal.UserId, query, cursor)
+                ?? throw new NodeException(NodeErrorCodes.InvalidCursor, "The cursor is not valid.");
 
     internal static async Task<T> TranslateAsync<T>(Func<Task<T>> action)
     {

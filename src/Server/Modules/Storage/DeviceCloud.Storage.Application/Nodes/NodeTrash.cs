@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
@@ -43,10 +42,6 @@ public sealed class NodeTrash(
     IStorageEventPublisher events,
     TimeProvider time)
 {
-    // Skeleton of issue 0139: not used yet.
-    private readonly IAuthorizationQueries _authorizationQueries = authorizationQueries;
-    private readonly ICursorProtector _cursors = cursors;
-
     public Task<TrashedNode> TrashAsync(CurrentPrincipal principal, Guid nodeId, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(() => TrashCoreAsync(principal, new NodeId(nodeId), sourceAddress, ct));
 
@@ -132,29 +127,60 @@ public sealed class NodeTrash(
         var space = await spaces.GetAsync(spaceId, ct) ?? throw new NodeException(SpaceErrorCodes.SpaceNotFound);
         if (limit is < 1)
             throw new NodeException(NodeErrorCodes.InvalidLimit, "limit must be at least 1.");
-        var max = settings.Current.ListPageMaxSize;
-        var page = await nodes.ListTrashAsync(spaceId, new TrashQuery(Math.Min(limit ?? max, max), DecodeCursor(cursor)), ct);
+        var current = settings.Current;
+        var max = current.ListPageMaxSize;
+        var query = spaceId.Value.ToString("D");
+        var page = await nodes.ListTrashAsync(spaceId, new TrashQuery(Math.Min(limit ?? max, max), DecodeCursor(principal, query, cursor)), ct);
 
         // One check per entry (the authorization has no batch form) but the data comes in three statements whatever the page size.
         var readable = new List<TrashEntry>(page.Items.Count);
+        var coversAncestors = false; // the entries are of one Space: one such decision covers every ancestor of every entry
         foreach (var entry in page.Items)
-            if (await authorization.AuthorizeAsync(principal, NodeActions.Read, entry.Id.Value, ct) is AuthorizationDecision.Allowed)
+            if (await authorization.AuthorizeAsync(principal, NodeActions.Read, entry.Id.Value, ct) is AuthorizationDecision.Allowed allowed)
+            {
                 readable.Add(entry);
+                coversAncestors |= NodeAccessGuard.CoversAncestors(allowed.Basis);
+            }
 
         IReadOnlyDictionary<NodeId, TrashEntryDetails> details = readable.Count == 0
             ? new Dictionary<NodeId, TrashEntryDetails>()
             : await nodes.DescribeTrashRootsAsync(readable.Select(e => e.Id).ToList(), ct);
+        var parentIds = details.Values.SelectMany(d => d.Parents).Select(p => p.Id.Value).Distinct().ToList();
+        var readableParents = coversAncestors ? parentIds.ToHashSet()
+            : parentIds.Count == 0
+            ? []
+            : (await authorizationQueries.AuthorizeManyAsync(principal, NodeActions.Read, parentIds, ct))
+                .Where(d => d.Value is AuthorizationDecision.Allowed).Select(d => d.Key).ToHashSet();
         var items = new List<TrashEntryView>(readable.Count);
         foreach (var entry in readable)
         {
             if (!details.TryGetValue(entry.Id, out var detail))
                 continue; // purged between the two reads
-            var path = "/" + string.Join('/', detail.ParentNames.Append(entry.Name.Value));
+            var path = OriginalPath(detail.Parents, readableParents, entry.Name.Value);
             items.Add(new TrashEntryView(entry.Id.Value, entry.Name.Value, entry.Kind.ToString().ToLowerInvariant(), path, entry.TrashedAt,
                 entry.TrashedBy is { } by ? new TrashedByView(by.Type.ToString().ToLowerInvariant(), by.Id, by.OwnerUserId.Value) : null,
                 entry.TrashedAt.AddDays(space.TrashDays), detail.SizeBytes));
         }
-        return new TrashPage(items, page.NextCursor is null ? null : EncodeCursor(page.NextCursor));
+        return new TrashPage(items, page.NextCursor is null
+            ? null
+            : cursors.Protect(CursorPurpose.Trash, principal.UserId, query, page.NextCursor, current.CursorLifetime));
+    }
+
+    /// <summary><c>/a/…/b</c>: each run of ancestors the principal cannot read is one <c>…</c>, as in the breadcrumbs (storage.md 12.2).</summary>
+    private static string OriginalPath(IReadOnlyList<TrashParent> parents, HashSet<Guid> readable, string name)
+    {
+        const string hidden = "…";
+        var segments = new List<string>(parents.Count + 1);
+        var previousHidden = false;
+        foreach (var parent in parents)
+        {
+            var visible = readable.Contains(parent.Id.Value);
+            if (visible || !previousHidden)
+                segments.Add(visible ? parent.Name : hidden);
+            previousHidden = !visible;
+        }
+        segments.Add(name);
+        return "/" + string.Join('/', segments);
     }
 
     public Task RestoreAsync(CurrentPrincipal principal, Guid nodeId, string? newName, string? sourceAddress, CancellationToken ct) =>
@@ -225,31 +251,10 @@ public sealed class NodeTrash(
             throw new NodeException(access.ErrorCode!);
     }
 
-    private static string EncodeCursor(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
-
-    /// <summary>
-    /// The cursor is opaque for the caller; internally it is what the repository issued (<c>ticks|id</c> of the last entry), base64url encoded.
-    /// Anything that does not have that shape is <c>invalid_cursor</c>: the repository never sees a value it cannot parse.
-    /// </summary>
-    private static string? DecodeCursor(string? cursor)
-    {
-        if (string.IsNullOrEmpty(cursor))
-            return null;
-        try
-        {
-            var s = cursor.Replace('-', '+').Replace('_', '/');
-            s = s.PadRight(s.Length + (4 - s.Length % 4) % 4, '=');
-            var decoded = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(s));
-            var parts = decoded.Split('|');
-            if (parts.Length == 2
-                && long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) && ticks <= DateTime.MaxValue.Ticks
-                && Guid.TryParseExact(parts[1], "D", out _))
-                return decoded;
-        }
-        catch (Exception e) when (e is FormatException or ArgumentException)
-        {
-            // falls through to invalid_cursor
-        }
-        throw new NodeException(NodeErrorCodes.InvalidCursor, "The cursor is not valid.");
-    }
+    /// <summary>The position inside the cursor is what the repository issued (<c>ticks|id</c> of the last entry).</summary>
+    private string? DecodeCursor(CurrentPrincipal principal, string query, string? cursor) =>
+        string.IsNullOrEmpty(cursor)
+            ? null
+            : cursors.Unprotect(CursorPurpose.Trash, principal.UserId, query, cursor)
+                ?? throw new NodeException(NodeErrorCodes.InvalidCursor, "The cursor is not valid.");
 }

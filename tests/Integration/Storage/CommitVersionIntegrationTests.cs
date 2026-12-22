@@ -124,6 +124,7 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
         var events = new List<IStorageEvent>();
         var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             if (realAuthorization)
             {
                 services.AddSingleton<IIdentityQueries>(new NoIdentity());

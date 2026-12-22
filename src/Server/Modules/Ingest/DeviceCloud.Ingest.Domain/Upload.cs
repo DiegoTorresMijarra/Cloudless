@@ -78,6 +78,27 @@ public sealed class Upload
 
     public OwnerCheck CheckOwner(DeviceId device) => device == DeviceId ? OwnerCheck.Owned : OwnerCheck.NotFound;
 
+    /// <summary>ingest.md 12.4: only an interactive upload of that user; a backup upload is never the user's from a Pwa Session.</summary>
+    public OwnerCheck CheckInteractiveOwner(UserId user) => Kind == UploadKind.Interactive && user == UserId ? OwnerCheck.Owned : OwnerCheck.NotFound;
+
+    /// <summary>ingest.md 12.4: the interactive metadata is optional; what the client sends is compared with the grant, <c>mtime</c> at millisecond precision.</summary>
+    public MetadataCheck CheckInteractiveMetadata(string? sha256, long? size, DateTimeOffset? mtime, long uploadLength)
+    {
+        if (sha256 is not null && Sha256 is not null && !string.Equals(sha256, Sha256, StringComparison.OrdinalIgnoreCase)) return new(MetadataFields.Sha256);
+        if (size is not null && size != Size) return new(MetadataFields.Size);
+        if (mtime is not null && mtime.Value.ToUnixTimeMilliseconds() != SourceMTime.ToUnixTimeMilliseconds()) return new(MetadataFields.MTime);
+        if (uploadLength != Size) return new(MetadataFields.UploadLength);
+        return new(null);
+    }
+
+    /// <summary>Keeps the hash the server recalculated (ingest.md 12.5): it is the hash of the Blob.</summary>
+    public Transition RecordComputedHash(FinalizeToken token, string sha256)
+    {
+        if (!Holds(token)) return Transition.Rejected;
+        ComputedSha256 = sha256;
+        return Transition.Applied;
+    }
+
     /// <summary>Compares in the order of ingest.md 6.2. <c>NodePath</c> is compared ordinally and exactly; <c>mtime</c> at millisecond precision.</summary>
     public MetadataCheck CheckMetadata(TusMetadata m)
     {
@@ -171,10 +192,11 @@ public sealed class Upload
     }
 
     /// <summary>I3: a cancellation requested after the check of step 4 does not undo the Version already being created.</summary>
-    public Transition Commit(FinalizeToken token, UploadResult result, Guid? versionId, NodeId node, DateTimeOffset now, bool preCommitCheckPassed)
+    public Transition Commit(FinalizeToken token, UploadResult result, Guid? versionId, NodeId node, DateTimeOffset now, bool preCommitCheckPassed,
+        string? finalName = null, bool? isCurrent = null)
     {
         if (!Holds(token) || (CancelRequested && !preCommitCheckPassed)) return Transition.Rejected;
-        Result = result; VersionId = versionId; NodeId = node;
+        Result = result; VersionId = versionId; NodeId = node; FinalName = finalName; IsCurrent = isCurrent;
         Finish(UploadState.Committed, null, now);
         return Transition.Applied;
     }

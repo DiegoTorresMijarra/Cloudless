@@ -35,7 +35,7 @@ public sealed class GetUploadStatus(IUploadRepository uploads, IIngestUnitOfWork
         {
             var upload = await uploads.GetAsync(new UploadId(uploadId), token);
             if (upload is null) return (null, null);
-            if (upload.CheckOwner(new DeviceId(caller.DeviceId ?? Guid.Empty)) == OwnerCheck.NotFound) return (null, UploadAccess.Denied(time, caller, upload.Id.Value));
+            if (UploadAccess.Check(upload, caller) == OwnerCheck.NotFound) return (null, UploadAccess.Denied(time, caller, upload.Id.Value));
             return (ViewOf(upload), null);
         }, ct);
         if (record is not null) await audit.RecordAsync(record, ct);
@@ -50,7 +50,10 @@ public sealed class GetUploadStatus(IUploadRepository uploads, IIngestUnitOfWork
         var committed = u.State == UploadState.Committed;
         return new UploadStatusView(u.Id.Value, StateName(u.State), offset, u.Size,
             committed ? UploadWire.Result(u.Result ?? UploadResult.Created) : null,
-            committed ? u.VersionId : null, committed ? u.NodeId?.Value : null, ErrorOf(u));
+            committed ? u.VersionId : null,
+            // An interactive upload that added no Version keeps the folder as NodeId, like a backup one: it is not the Node of the File.
+            committed && (u.Kind == UploadKind.Backup || u.VersionId is not null) ? u.NodeId?.Value : null, ErrorOf(u),
+            committed ? u.FinalName : null, committed ? u.IsCurrent : null);
     }
 
     private static UploadErrorView? ErrorOf(Upload u) => u.State switch
@@ -86,7 +89,7 @@ public sealed class RetryFinalize(IUploadRepository uploads, IIngestUnitOfWork u
         {
             var upload = await uploads.GetAsync(new UploadId(uploadId), token);
             if (upload is null) return (false, null, null);
-            if (upload.CheckOwner(new DeviceId(caller.DeviceId ?? Guid.Empty)) == OwnerCheck.NotFound) return (false, UploadAccess.Denied(time, caller, upload.Id.Value), null);
+            if (UploadAccess.Check(upload, caller) == OwnerCheck.NotFound) return (false, UploadAccess.Denied(time, caller, upload.Id.Value), null);
             return (true, null, upload.State == UploadState.Receiving && upload.StagingKey is { } key ? (key.Value, upload.Size) : null);
         }, ct);
         if (record is not null) await audit.RecordAsync(record, ct);
@@ -115,8 +118,15 @@ public sealed class RetryFinalize(IUploadRepository uploads, IIngestUnitOfWork u
 
 internal static class UploadAccess
 {
+    /// <summary>A Device Session owns the backup uploads of its Device; a Pwa Session the interactive uploads of its user (ingest.md 12.4).</summary>
+    public static OwnerCheck Check(Upload upload, TusCaller caller) =>
+        caller.DeviceId is { } device ? upload.CheckOwner(new DeviceId(device)) : upload.CheckInteractiveOwner(new UserId(caller.UserId));
+
+    public static AuditPrincipal Principal(TusCaller caller) =>
+        caller.DeviceId is { } device ? AuditPrincipal.Device(device, caller.UserId) : AuditPrincipal.User(caller.UserId);
+
     public static AuditRecord Denied(TimeProvider time, TusCaller caller, string uploadId) =>
-        new(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId ?? Guid.Empty, caller.UserId), IngestAuditActions.AccessDenied, AuditOutcome.Denied, null, null,
+        new(time.GetUtcNow(), Principal(caller), IngestAuditActions.AccessDenied, AuditOutcome.Denied, null, null,
             new Dictionary<string, string> { ["reason"] = "upload_not_owned", ["uploadId"] = uploadId }, caller.SourceAddress);
 }
 

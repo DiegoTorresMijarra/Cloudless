@@ -18,6 +18,7 @@ public static class TusErrorCodes
     public const string TooManyOpenUploads = "too_many_open_uploads";
     public const string TooManyUploads = "too_many_uploads";
     public const string DeviceStagingLimit = "device_staging_limit";
+    public const string UserStagingLimit = "user_staging_limit";
     public const string StagingFull = "staging_full";
     public const string StorageBusy = "storage_busy";
     public const string UploadNotReceived = "upload_not_received";
@@ -39,7 +40,10 @@ public readonly record struct TusOutcome<T>(T? Value, TusFailure? Failure)
     public static TusOutcome<T> Fail(TusFailure failure) => new(default, failure);
 }
 
-/// <summary>The authenticated Device that calls (already known to hold a Device Session).</summary>
+/// <summary>
+/// The authenticated uploader: a Device Session (<see cref="DeviceId"/> set, backup uploads) or a Pwa Session
+/// (<see cref="DeviceId"/> null, interactive uploads of <see cref="UserId"/>).
+/// </summary>
 public sealed record TusCaller(Guid? DeviceId, Guid UserId, string? SourceAddress, GlobalRole Role = GlobalRole.User);
 
 public sealed record CreateResourceRequest(TusCaller Caller, IReadOnlyDictionary<string, string> Metadata, long UploadLength);

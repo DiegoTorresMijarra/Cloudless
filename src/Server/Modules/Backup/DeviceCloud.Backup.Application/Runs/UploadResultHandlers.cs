@@ -18,6 +18,7 @@ public sealed class UploadResultHandlers(IRunPlanRepository plan, IBackupRunRepo
 
     public async Task HandleAsync(UploadCommitted @event, CancellationToken ct)
     {
+        if (@event.Kind != IngestUploadKind.Backup) return; // the browser uploads belong to no Ejecución (ingest.md 12.1)
         var found = await plan.FindByUploadIdAsync(new Domain.UploadId(@event.UploadId), ct);
         if (found is null) return;
         var now = clock.GetUtcNow();
@@ -48,6 +49,7 @@ public sealed class UploadResultHandlers(IRunPlanRepository plan, IBackupRunRepo
 
     public async Task HandleAsync(UploadFailed @event, CancellationToken ct)
     {
+        if (@event.Kind != IngestUploadKind.Backup) return; // the browser uploads belong to no Ejecución (ingest.md 12.1)
         var found = await plan.FindByUploadIdAsync(new Domain.UploadId(@event.UploadId), ct);
         if (found is null) return;
         var now = clock.GetUtcNow();

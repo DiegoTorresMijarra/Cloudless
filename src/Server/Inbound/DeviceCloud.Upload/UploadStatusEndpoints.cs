@@ -23,7 +23,7 @@ public static class UploadStatusEndpointExtensions
 
     private static async Task GetAsync(HttpContext http, string uploadId)
     {
-        var caller = await UploadEndpointExtensions.AuthenticateDeviceAsync(http);
+        var caller = await UploadEndpointExtensions.AuthenticateUploaderAsync(http);
         if (caller is null) return;
         var outcome = await http.RequestServices.GetRequiredService<IGetUploadStatus>().GetAsync(caller, uploadId, http.RequestAborted);
         if (outcome.Failure is { } failure)
@@ -36,13 +36,15 @@ public static class UploadStatusEndpointExtensions
         if (v.Result is not null) body["result"] = v.Result;
         if (v.VersionId is not null) body["versionId"] = v.VersionId;
         if (v.NodeId is not null) body["nodeId"] = v.NodeId;
+        if (v.FinalName is not null) body["finalName"] = v.FinalName;
+        if (v.IsCurrent is not null) body["isCurrent"] = v.IsCurrent;
         if (v.Error is not null) body["error"] = new { code = v.Error.Code, retryable = v.Error.Retryable };
         await Results.Json(body).ExecuteAsync(http);
     }
 
     private static async Task FinalizeAsync(HttpContext http, string uploadId)
     {
-        var caller = await UploadEndpointExtensions.AuthenticateDeviceAsync(http);
+        var caller = await UploadEndpointExtensions.AuthenticateUploaderAsync(http);
         if (caller is null) return;
         // Its own scope and the lifetime of the application, like the finalization after the last PATCH: the work goes on if the Device disconnects.
         await using var scope = http.RequestServices.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();

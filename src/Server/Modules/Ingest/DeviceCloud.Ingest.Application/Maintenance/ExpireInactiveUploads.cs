@@ -62,7 +62,8 @@ public sealed class ExpireInactiveUploads(IUploadRepository uploads, IIngestUnit
             stats[change.Counter]++;
             if (change.DeleteStaging is { } key) await staging.DeleteAsync(key.Value, ct);
             if (change.FailureCode is { } code)
-                await events.PublishAsync(new UploadFailed(change.Snapshot.Id.Value, change.Snapshot.CorrelationId.Value, change.Snapshot.GrantKey, code), ct);
+                await events.PublishAsync(new UploadFailed(change.Snapshot.Id.Value, change.Snapshot.CorrelationId.Value, change.Snapshot.GrantKey, code,
+                    change.Snapshot.Kind == UploadKind.Interactive ? IngestUploadKind.Interactive : IngestUploadKind.Backup), ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {

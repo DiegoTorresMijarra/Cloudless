@@ -155,6 +155,14 @@ internal sealed class UploadRepository(IngestDbContext db, IIngestLockHook hook)
         return new DeviceUploadUsage(rows.Count, rows.Sum());
     }
 
+    public async Task<DeviceUploadUsage> GetUserUsageAsync(UserId user, CancellationToken ct)
+    {
+        var rows = await db.Uploads.AsNoTracking()
+            .Where(u => u.UserId == user && u.Kind == UploadKind.Interactive && OpenStates.Contains(u.State))
+            .Select(u => u.Size).ToListAsync(ct);
+        return new DeviceUploadUsage(rows.Count, rows.Sum());
+    }
+
     public async Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct) =>
         await db.Uploads.AsNoTracking().Where(u => u.CorrelationId == correlation)
             .Select(u => (DateTimeOffset?)u.LastActivityAt).MaxAsync(ct);

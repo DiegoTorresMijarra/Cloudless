@@ -33,9 +33,12 @@ public static class UploadEndpointExtensions
     private static bool IsTusVerb(string method) =>
         HttpMethods.IsOptions(method) || HttpMethods.IsPost(method) || HttpMethods.IsHead(method) || HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
 
+    // One snapshot per request: the gate of the wrapper and the limits given to tusdotnet must not see different edits.
+    private static readonly object SettingsKey = new();
+
     private static tusdotnet.Models.DefaultTusConfiguration Configure(HttpContext http)
     {
-        var settings = http.RequestServices.GetRequiredService<IIngestSettings>().Current;
+        var settings = (IngestSettingsSnapshot)http.Items[SettingsKey]!;
         var context = http.Items.TryGetValue(TusRequestContext.ItemsKey, out var c) ? (TusRequestContext)c! : new TusRequestContext(new TusCaller(Guid.Empty, Guid.Empty, null));
         return new tusdotnet.Models.DefaultTusConfiguration
         {
@@ -53,6 +56,7 @@ public static class UploadEndpointExtensions
     {
         var uploads = http.RequestServices.GetRequiredService<ITusUploads>();
         var settings = http.RequestServices.GetRequiredService<IIngestSettings>().Current;
+        http.Items[SettingsKey] = settings;
         IDisposable? lease = null;
         try
         {

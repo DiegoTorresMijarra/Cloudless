@@ -429,6 +429,12 @@ Upload(…, Kind{Backup|Interactive},
 5. Límite de subidas registradas sin terminar por usuario: `MaxRegisteredUploadsPerUser` (2000, **propuesta local**) → `429 too_many_registered_uploads`.
 6. Inserta las subidas en `Ready` (`Kind = Interactive`) con un `batchId` aleatorio de 128 bits. Responde `201 {batchId, items: [{clientKey, uploadId?, error?}]}`.
 
+**Notas de implementación (0146).**
+- Códigos por elemento: `invalid_path`, `duplicate_entry`, `file_too_large`, `invalid_size`, `invalid_mtime`, `invalid_hash`; un `namePolicy` distinto de `AddVersion`, `CreateWithSuffix` o `Reject` responde `invalid_batch` en su elemento. La petición entera responde `400 invalid_batch` sin `parentNodeId`, sin elementos o con `clientKey` vacío, de más de 200 caracteres o repetido.
+- Los nombres se guardan como llegan; el nombre normalizado de Storage solo decide qué es un duplicado.
+- El máximo de segmentos de `relativePath` es `MaxNodeDepth` de Storage (Ingest no referencia Backup).
+- Cancelar deja `CancelReason = user_cancelled`. El `507` del registro lleva `scopes`, como el de Backup.
+
 ### 12.4 Transferencia
 Igual que §6.2 y §6.3, con estas diferencias:
 - Principal: Sesión `Pwa` y `Upload.UserId` = su usuario, `Kind = Interactive`; si no, `404 upload_not_found` (nunca `403`), auditado como `ingest.access.denied`. Una Sesión `Device` con un `uploadId` interactivo, o una `Pwa` con uno de backup, reciben `404`.

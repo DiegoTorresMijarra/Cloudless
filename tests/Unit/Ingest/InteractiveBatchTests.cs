@@ -55,7 +55,7 @@ public class InteractiveBatchTests
         var outcome = Assert.Single(Validate(Item(path: "img/UPPER/b.jpg", size: 0, policy: "CreateWithSuffix", sha256: "sha256:" + Hex)));
         Assert.Null(outcome.ErrorCode);
         var item = Assert.IsType<InteractiveItem>(outcome.Item);
-        Assert.Equal(("img/upper", "b.jpg", "img/upper/b.jpg"), (item.RelativeDirectory, item.FileName, item.RelativePath));
+        Assert.Equal(("img/UPPER", "b.jpg", "img/UPPER/b.jpg"), (item.RelativeDirectory, item.FileName, item.RelativePath));
         Assert.Equal(InteractiveNamePolicy.CreateWithSuffix, item.NamePolicy);
         Assert.Equal(Hex, item.Sha256);
         Assert.Equal(new DateTimeOffset(2026, 3, 1, 9, 0, 0, 500, TimeSpan.Zero), item.MTime);

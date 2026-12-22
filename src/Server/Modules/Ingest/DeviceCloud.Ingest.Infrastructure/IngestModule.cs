@@ -34,6 +34,7 @@ public static class IngestModule
         services.AddScoped<IIngestQueries, IngestQueriesService>();
         services.AddScoped<DeviceCloud.Ingest.Application.Interactive.RegisterInteractiveUploads>();
         services.AddScoped<DeviceCloud.Ingest.Application.Interactive.CancelInteractiveUploads>();
+        services.AddScoped<DeviceCloud.Ingest.Application.Interactive.GetUploadLimits>();
         services.AddScoped<DeviceCloud.Ingest.Application.Tus.ITusUploads, DeviceCloud.Ingest.Application.Tus.TusUploadsService>();
         services.AddScoped<DeviceCloud.Ingest.Application.Finalization.IUploadFinalizer, DeviceCloud.Ingest.Application.Finalization.UploadFinalizer>();
         services.AddScoped<DeviceCloud.Ingest.Application.Status.IGetUploadStatus, DeviceCloud.Ingest.Application.Status.GetUploadStatus>();

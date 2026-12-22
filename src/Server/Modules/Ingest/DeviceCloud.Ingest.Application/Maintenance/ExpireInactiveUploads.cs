@@ -32,16 +32,18 @@ public sealed class ExpireInactiveUploads(IUploadRepository uploads, IIngestUnit
 
         var inactive = await CollectAsync(uploads.ListInactiveAsync(now - current.UploadInactivityExpiry, ct), ct);
         var stalled = await CollectAsync(uploads.ListStalledFinalizationsAsync(now, ct), ct);
-        var unstarted = await CollectAsync(uploads.ListUnstartedAsync(now - current.UploadGrantMaxAge, ct), ct);
+        var unstarted = await CollectAsync(uploads.ListUnstartedAsync(now - Min(current.UploadGrantMaxAge, current.InteractiveGrantMaxAge), ct), ct);
 
         foreach (var id in inactive)
             await HandleAsync(stats, token => ExpireInactivityAsync(id, current.UploadInactivityExpiry, token), ct);
         foreach (var id in stalled)
             await HandleAsync(stats, token => RecoverLeaseAsync(id, token), ct);
         foreach (var id in unstarted)
-            await HandleAsync(stats, token => ExpireGrantAsync(id, current.UploadGrantMaxAge, token), ct);
+            await HandleAsync(stats, token => ExpireGrantAsync(id, current, token), ct);
         return stats;
     }
+
+    private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
 
     private static async Task<List<UploadId>> CollectAsync(IAsyncEnumerable<Upload> source, CancellationToken ct)
     {
@@ -94,10 +96,11 @@ public sealed class ExpireInactiveUploads(IUploadRepository uploads, IIngestUnit
                 : new Change(LeasesRecovered, null, null, upload);
         }, ct);
 
-    private Task<Change?> ExpireGrantAsync(UploadId id, TimeSpan maxAge, CancellationToken ct) =>
+    private Task<Change?> ExpireGrantAsync(UploadId id, IngestSettingsSnapshot current, CancellationToken ct) =>
         unitOfWork.ExecuteAsync<Change?>(async token =>
         {
             if (await uploads.LockAsync(id, token) is not { } upload) return null;
+            var maxAge = upload.Kind == UploadKind.Interactive ? current.InteractiveGrantMaxAge : current.UploadGrantMaxAge;
             if (upload.ExpireGrant(clock.GetUtcNow(), maxAge) != Transition.Applied) return null;
             await uploads.UpdateAsync(upload, token);
             return new Change(GrantsExpired, null, null, upload);

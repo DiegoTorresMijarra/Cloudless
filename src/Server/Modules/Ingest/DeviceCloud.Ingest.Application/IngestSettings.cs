@@ -92,6 +92,9 @@ public static class IngestSettingsValidator
         Range(errors, "ReservationExtendInterval", s.ReservationExtendInterval, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(120));
         Range(errors, "StagingOrphanAge", s.StagingOrphanAge, TimeSpan.FromMinutes(5), TimeSpan.FromDays(7));
         Range(errors, "UploadGrantMaxAge", s.UploadGrantMaxAge, TimeSpan.FromDays(1), TimeSpan.FromDays(30));
+        Range(errors, "InteractiveBatchMaxItems", s.InteractiveBatchMaxItems, 10, 5000);
+        Range(errors, "MaxRegisteredUploadsPerUser", s.MaxRegisteredUploadsPerUser, 100, 100_000);
+        Range(errors, "InteractiveGrantMaxAge", s.InteractiveGrantMaxAge, TimeSpan.FromHours(1), TimeSpan.FromDays(7));
         Range(errors, "Maintenance:ExpireInactiveUploadsInterval", s.Maintenance.ExpireInactiveUploads, TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
         Range(errors, "Maintenance:CleanStagingInterval", s.Maintenance.CleanStaging, TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
         Range(errors, "TransactionRetry:MaxAttempts", s.TransactionRetry.MaxAttempts, 1, 10);

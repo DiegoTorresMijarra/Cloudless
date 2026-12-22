@@ -1,4 +1,3 @@
-#pragma warning disable CS9113 // skeleton
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Ingest.Application.Ports;
@@ -35,16 +34,85 @@ public static class InteractiveRequestCodes
 public sealed class RegisterInteractiveUploads(
     IUploadRepository uploads, IIngestUnitOfWork unitOfWork, IStorageIngestion storage, IIngestSettings settings, TimeProvider time)
 {
-    public Task<RegisterInteractiveResult> ExecuteAsync(RegisterInteractiveCommand command, CancellationToken ct) =>
-        Task.FromResult<RegisterInteractiveResult>(new RegisterInteractiveResult.Rejected("not_implemented"));
+    public async Task<RegisterInteractiveResult> ExecuteAsync(RegisterInteractiveCommand command, CancellationToken ct)
+    {
+        // One snapshot of the settings per request (ingest.md 6.1).
+        var current = settings.Current;
+        if (command.ParentNodeId is not { } parent || !InteractiveBatch.IsWellFormed(command.Items))
+            return Rejected(InteractiveRequestCodes.InvalidBatch);
+        var requests = command.Items!;
+        if (requests.Count > current.InteractiveBatchMaxItems) return Rejected(InteractiveRequestCodes.BatchTooLarge);
+
+        var authorization = await storage.AuthorizeInteractiveUploadAsync(command.Principal, parent, ct);
+        if (authorization is not InteractiveAuthorizationResult.Allowed allowed)
+            return Rejected(((InteractiveAuthorizationResult.Rejected)authorization).Code);
+
+        var outcomes = InteractiveBatch.Validate(requests, current.MaxFileBytes, allowed.MaxPathSegments,
+            name => storage.ValidateName(name) is NameValidationResult.Ok ok ? ok.NormalizedName : null);
+        var valid = outcomes.Where(o => o.Item is not null).ToList();
+
+        // Not binding: every Version is checked again when it is created (ingest.md 12.3).
+        if (valid.Count > 0)
+        {
+            var missing = await storage.CheckQuotaAsync(allowed.SpaceId, command.Principal.UserId, valid.Sum(o => o.Item!.Size), ct);
+            if (missing.Count > 0) return Rejected(InteractiveRequestCodes.QuotaExceeded, missing);
+        }
+
+        var user = new UserId(command.Principal.UserId);
+        var batch = Guid.NewGuid();
+        var ids = valid.ToDictionary(o => o.ClientKey, _ => UploadId.New(), StringComparer.Ordinal);
+        var accepted = valid.Count == 0 || await unitOfWork.ExecuteAsync(async token =>
+        {
+            await uploads.LockUserRegistrationAsync(user, token);
+            if (await uploads.CountOpenInteractiveAsync(user, token) + valid.Count > current.MaxRegisteredUploadsPerUser) return false;
+            var now = time.GetUtcNow();
+            await uploads.AddManyAsync([.. valid.Select(o => Upload.RegisterInteractive(new NewInteractiveUpload(
+                ids[o.ClientKey], user, new CorrelationId(batch), o.ClientKey, new NodeId(parent), o.Item!, now)))], token);
+            return true;
+        }, ct);
+        if (!accepted) return Rejected(InteractiveRequestCodes.TooManyRegisteredUploads);
+
+        return new RegisterInteractiveResult.Registered(batch, [.. outcomes.Select(o =>
+            new RegisteredInteractiveItem(o.ClientKey, o.Item is null ? null : ids[o.ClientKey].Value, o.ErrorCode))]);
+    }
+
+    private static RegisterInteractiveResult.Rejected Rejected(string code, IReadOnlyList<QuotaShortfall>? missing = null) => new(code, missing);
 }
 
 /// <summary>Cancels interactive uploads of their owner (ingest.md 12.7). False means "not found": not yours, not interactive or unknown.</summary>
 public sealed class CancelInteractiveUploads(IUploadRepository uploads, IIngestUploads ingest, IAuditLog audit, TimeProvider time)
 {
-    public Task<bool> CancelUploadAsync(CurrentPrincipal principal, string uploadId, string? sourceAddress, CancellationToken ct) =>
-        Task.FromResult(false);
+    public async Task<bool> CancelUploadAsync(CurrentPrincipal principal, string uploadId, string? sourceAddress, CancellationToken ct)
+    {
+        if (await uploads.GetAsync(new UploadId(uploadId), ct) is not { Kind: UploadKind.Interactive } upload) return false;
+        if (upload.UserId.Value != principal.UserId)
+        {
+            await DenyAsync(principal, "uploadId", uploadId, sourceAddress, ct);
+            return false;
+        }
 
-    public Task<bool> CancelBatchAsync(CurrentPrincipal principal, Guid batchId, string? sourceAddress, CancellationToken ct) =>
-        Task.FromResult(false);
+        await ingest.CancelUploadsAsync([uploadId], CancelReasons.UserCancelled, ct);
+        return true;
+    }
+
+    public async Task<bool> CancelBatchAsync(CurrentPrincipal principal, Guid batchId, string? sourceAddress, CancellationToken ct)
+    {
+        var batch = (await uploads.ListByCorrelationAsync(new CorrelationId(batchId), ct))
+            .Where(u => u.Kind == UploadKind.Interactive).ToList();
+        if (batch.Count == 0) return false;
+        if (batch.Any(u => u.UserId.Value != principal.UserId))
+        {
+            await DenyAsync(principal, "batchId", batchId.ToString(), sourceAddress, ct);
+            return false;
+        }
+
+        var open = batch.Where(u => !u.IsTerminal).Select(u => u.Id.Value).ToList();
+        if (open.Count > 0) await ingest.CancelUploadsAsync(open, CancelReasons.UserCancelled, ct);
+        return true;
+    }
+
+    private Task DenyAsync(CurrentPrincipal principal, string key, string value, string? sourceAddress, CancellationToken ct) =>
+        audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.User(principal.UserId), IngestAuditActions.AccessDenied,
+            AuditOutcome.Denied, null, null,
+            new Dictionary<string, string> { ["reason"] = InteractiveRequestCodes.UploadNotFound, [key] = value }, sourceAddress), ct);
 }

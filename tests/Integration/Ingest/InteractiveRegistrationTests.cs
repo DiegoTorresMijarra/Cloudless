@@ -26,6 +26,16 @@ public class InteractiveRegistrationTests(IdentityDatabaseFixture fixture) : ICl
     private static Task<HttpResponseMessage> Register(TusWorld w, string bearer, Guid parent, params object[] items) =>
         SendAsync(w.Host, HttpMethod.Post, "/api/uploads/interactive", new { parentNodeId = parent, items }, bearer);
 
+    /// <summary>A Device session states its protocol version on every API call (backup.md), or it gets 426 before anything else.</summary>
+    private static async Task<HttpResponseMessage> SendAsDevice(TusWorld w, HttpMethod method, string path, object? body)
+    {
+        using var client = w.Host.Factory.CreateClient();
+        using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
+        request.Headers.Authorization = new("Bearer", w.MovilToken);
+        request.Headers.TryAddWithoutValidation("DeviceCloud-Protocol", "1");
+        return await client.SendAsync(request);
+    }
+
     private static async Task<(Guid Batch, List<(string Key, string? Id, string? Code)> Items)> Created(HttpResponseMessage response)
     {
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -125,7 +135,7 @@ public class InteractiveRegistrationTests(IdentityDatabaseFixture fixture) : ICl
         var client = await w.Host.MintAsync("oauth_client", userId: w.Lucia);
 
         await TusWorld.AssertProblemAsync(await Register(w, client, w.PersonalRoot, Item("1", "a", 1)), HttpStatusCode.Forbidden, "interactive_session_required");
-        await TusWorld.AssertProblemAsync(await Register(w, w.MovilToken, w.PersonalRoot, Item("1", "a", 1)), HttpStatusCode.Forbidden, "session_kind_not_allowed");
+        await TusWorld.AssertProblemAsync(await SendAsDevice(w, HttpMethod.Post, "/api/uploads/interactive", new { parentNodeId = w.PersonalRoot, items = new[] { Item("1", "a", 1) } }), HttpStatusCode.Forbidden, "session_kind_not_allowed");
         Assert.Equal(0, await CountAsync(w));
     }
 
@@ -183,7 +193,9 @@ public class InteractiveRegistrationTests(IdentityDatabaseFixture fixture) : ICl
 
         foreach (var bearer in new[] { w.LuciaPwa, w.MovilToken })
         {
-            var response = await SendAsync(w.Host, HttpMethod.Get, "/api/uploads/limits", null, bearer);
+            var response = bearer == w.MovilToken
+                ? await SendAsDevice(w, HttpMethod.Get, "/api/uploads/limits", null)
+                : await SendAsync(w.Host, HttpMethod.Get, "/api/uploads/limits", null, bearer);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var body = await JsonAsync(response);
             Assert.Equal(10 * GiB, body.GetProperty("maxFileBytes").GetInt64());

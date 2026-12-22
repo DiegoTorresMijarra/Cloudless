@@ -130,11 +130,22 @@ internal sealed class UploadRepository(IngestDbContext db, IIngestLockHook hook)
             .Where(u => u.CorrelationId == correlation && !TerminalStates.Contains(u.State))
             .OrderBy(u => u.Id).ToListAsync(ct);
 
-    public Task LockUserRegistrationAsync(UserId user, CancellationToken ct) => Task.CompletedTask;
+    public async Task LockUserRegistrationAsync(UserId user, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(LockUserRegistrationAsync));
+        var key = $"ingest:interactive-registration:{user.Value:N}";
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+        await hook.AfterLockAsync(IngestLockPoints.Admission, key, ct);
+    }
 
-    public Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct) => Task.FromResult(0);
+    public Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct) =>
+        db.Uploads.AsNoTracking()
+            .CountAsync(u => u.UserId == user && u.Kind == UploadKind.Interactive && !TerminalStates.Contains(u.State), ct);
 
-    public Task<IReadOnlyList<Upload>> ListByCorrelationAsync(CorrelationId correlation, CancellationToken ct) => Task.FromResult<IReadOnlyList<Upload>>([]);
+    public async Task<IReadOnlyList<Upload>> ListByCorrelationAsync(CorrelationId correlation, CancellationToken ct) =>
+        await db.Uploads.AsNoTracking()
+            .Where(u => u.CorrelationId == correlation)
+            .OrderBy(u => u.Id).ToListAsync(ct);
 
     public async Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct)
     {

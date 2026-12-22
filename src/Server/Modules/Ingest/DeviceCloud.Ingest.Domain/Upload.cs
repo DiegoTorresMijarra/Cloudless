@@ -68,7 +68,13 @@ public sealed class Upload
         };
     }
 
-    public static Upload RegisterInteractive(NewInteractiveUpload n) => new() { Id = n.Id, UserId = n.UserId }; // skeleton
+    public static Upload RegisterInteractive(NewInteractiveUpload n) => new()
+    {
+        Id = n.Id, Kind = UploadKind.Interactive, UserId = n.UserId, CorrelationId = n.BatchId, GrantKey = n.ClientKey,
+        BaseNodeId = n.ParentNodeId, RelativeDirectory = n.Item.RelativeDirectory, FileName = n.Item.FileName,
+        NodePath = n.Item.RelativePath, Sha256 = n.Item.Sha256, NamePolicy = n.Item.NamePolicy, Size = n.Item.Size,
+        SourceMTime = n.Item.MTime, State = UploadState.Ready, LastActivityAt = n.Now, CreatedAt = n.Now,
+    };
 
     public OwnerCheck CheckOwner(DeviceId device) => device == DeviceId ? OwnerCheck.Owned : OwnerCheck.NotFound;
 

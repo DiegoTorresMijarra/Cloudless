@@ -10,7 +10,6 @@ public static class StorageErrorCodes
     public const string NameConflict = "name_conflict";
     public const string InvalidMove = "invalid_move";
     public const string ParentNotFolder = "parent_not_folder";
-    public const string CrossSpaceMoveNotSupported = "cross_space_move_not_supported";
     public const string RootNodeImmutable = "root_node_immutable";
     public const string DeviceRootNesting = "device_root_nesting";
     public const string MaxDepthExceeded = "max_depth_exceeded";
@@ -18,6 +17,9 @@ public static class StorageErrorCodes
     public const string NotInTrash = "not_in_trash";
     public const string NotATrashRoot = "not_a_trash_root";
     public const string ParentInTrash = "parent_in_trash";
+    public const string MoveRequiresSuperadmin = "move_requires_superadmin";
+    public const string DeviceRootCrossSpaceMove = "device_root_cross_space_move";
+    public const string MoveTooLarge = "move_too_large";
     public const string PurgeInProgress = "purge_in_progress";
     public const string InvalidPolicy = "invalid_policy";
     public const string VersionAlreadyCurrent = "version_already_current";

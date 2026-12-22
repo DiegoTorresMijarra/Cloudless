@@ -34,7 +34,7 @@ public sealed class Node
     }
 
     public NodeId Id { get; }
-    public SpaceId SpaceId { get; }
+    public SpaceId SpaceId { get; private set; }
     public NodeId? ParentId { get; private set; }
     public NodeKind Kind { get; }
     public NodeName Name { get; private set; }
@@ -97,10 +97,11 @@ public sealed class Node
 
     /// <summary>Moves under <paramref name="target"/> (see <see cref="TreePolicy.ValidateMove"/>).</summary>
     public void MoveTo(Node target, IReadOnlyList<Node> targetAncestors, int maxDepth, DateTimeOffset now,
-        int subtreeHeight = 0, bool subtreeHasDeviceRoot = false)
+        int subtreeHeight = 0, bool subtreeHasDeviceRoot = false, IReadOnlyList<Node>? sourceAncestors = null)
     {
-        TreePolicy.ValidateMove(this, target, targetAncestors, maxDepth, subtreeHeight, subtreeHasDeviceRoot);
+        TreePolicy.ValidateMove(this, target, targetAncestors, maxDepth, subtreeHeight, subtreeHasDeviceRoot, sourceAncestors);
         ParentId = target.Id;
+        SpaceId = target.SpaceId;
         UpdatedAt = now;
     }
 

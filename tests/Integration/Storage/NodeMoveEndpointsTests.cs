@@ -157,8 +157,8 @@ public sealed class NodeMoveEndpointsTests(IdentityDatabaseFixture fixture) : IC
         Assert.Equal(HttpStatusCode.NoContent, inside.StatusCode);
         var got = await GetAsync(w, movil);
         Assert.Equal(("deviceroot", device, backups), (got.GetProperty("kind").GetString(), got.GetProperty("deviceId").GetGuid(), got.GetProperty("parentId").GetGuid()));
-        Assert.Equal((HttpStatusCode.Conflict, "cross_space_move_not_supported"), (other.StatusCode, await CodeAsync(other)));
-        Assert.Equal((HttpStatusCode.Conflict, "cross_space_move_not_supported"), (folderOther.StatusCode, await CodeAsync(folderOther)));
+        Assert.Equal((HttpStatusCode.Conflict, "device_root_cross_space_move"), (other.StatusCode, await CodeAsync(other)));
+        Assert.Equal(HttpStatusCode.NoContent, folderOther.StatusCode);
     }
 
     // Escenario: un Dispositivo no saca su DeviceRoot de su alcance (0217 lo cierra después a la sesión Device; aquí, la autorización)

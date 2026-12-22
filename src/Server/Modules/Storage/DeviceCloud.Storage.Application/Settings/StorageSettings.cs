@@ -93,6 +93,9 @@ public sealed record StorageSettingsSnapshot
     /// <summary>Warning threshold of quotas, fixed (decision of the user, Q3): not a setting.</summary>
     public const int QuotaWarningPercent = 80;
 
+    /// <summary>How many Nodes a move between Spaces may take (storage.md 12.1, rule 8). Configuration, not in the catalog.</summary>
+    public int CrossSpaceMoveMaxNodes { get; init; } = 100_000;
+
     public DefaultVersioningSettings DefaultVersioning { get; init; } = new();
     public int DefaultTrashDays { get; init; } = 30;
     public TimeSpan BlobGcGracePeriod { get; init; } = TimeSpan.FromDays(7);
@@ -157,6 +160,8 @@ public static class StorageSettingsValidator
             errors.Add($"Storage:DefaultVersioning:MaxVersions must be between {VersioningPolicy.MinVersions} and {VersioningPolicy.MaxVersionsLimit} or empty for no limit (got {v.MaxVersions}).");
         if (v.MaxAgeDays is < VersioningPolicy.MinAgeDays or > VersioningPolicy.MaxAgeDaysLimit)
             errors.Add($"Storage:DefaultVersioning:MaxAgeDays must be between {VersioningPolicy.MinAgeDays} and {VersioningPolicy.MaxAgeDaysLimit} or empty for no limit (got {v.MaxAgeDays}).");
+
+        Range(errors, "CrossSpaceMoveMaxNodes", s.CrossSpaceMoveMaxNodes, 1_000, 1_000_000);
 
         Range(errors, "DefaultTrashDays", s.DefaultTrashDays, Space.MinTrashDays, Space.MaxTrashDays);
         if (s.DefaultUserQuotaBytes < StorageBusinessRanges.MinUserQuotaBytes)

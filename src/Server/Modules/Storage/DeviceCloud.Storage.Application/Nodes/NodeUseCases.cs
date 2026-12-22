@@ -35,7 +35,13 @@ public class NodeException(string code, string? message = null) : Exception(mess
     public IReadOnlyDictionary<string, object?>? Extensions { get; init; }
 }
 
-public sealed record PathItem(Guid Id, string Name);
+public sealed record PathItem(Guid? Id, string? Name)
+{
+    /// <summary>A run of consecutive ancestors the caller cannot read (storage.md §12.2): no id and no name.</summary>
+    public static PathItem Hidden { get; } = new(null, null);
+
+    public bool IsHidden => Id is null;
+}
 
 /// <summary>Summary of the current Version of a <c>File</c> (storage.md 9.2).</summary>
 public sealed record CurrentVersionView(Guid VersionId, long Size, DateTimeOffset SourceMTime, DateTimeOffset UploadedAt);
@@ -65,10 +71,16 @@ public sealed class NodeUseCases(
     IStorageUnitOfWork unitOfWork,
     IStorageSettings settings,
     NodeAccessGuard guard,
+    IAuthorizationQueries authorizationQueries,
+    ICursorProtector cursors,
     IAuditLog audit,
     IStorageEventPublisher events,
     TimeProvider time)
 {
+    // Skeleton of issue 0139: not used yet.
+    private readonly IAuthorizationQueries _authorizationQueries = authorizationQueries;
+    private readonly ICursorProtector _cursors = cursors;
+
     public Task<NodeView> CreateFolderAsync(CurrentPrincipal principal, Guid parentId, string? name, string? sourceAddress, CancellationToken ct) =>
         TranslateAsync(() => CreateFolderCoreAsync(principal, parentId, name, sourceAddress, ct));
 

@@ -37,6 +37,8 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Ports.ISpaceContentPurger>(sp => (DeviceCloud.Storage.Application.Ports.ISpaceContentPurger)sp.GetRequiredService<INodeRepository>());
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageQueries, StorageQueries>();
         services.AddScoped<DeviceCloud.Storage.Application.Authorization.NodeAccessGuard>();
+        services.AddDataProtection();
+        services.AddSingleton<DeviceCloud.Storage.Application.Ports.ICursorProtector, DataProtectionCursorProtector>();
         services.AddScoped<IFileVersionRepository, FileVersionRepository>();
         services.AddScoped<INodeVersioningOverrideRepository, NodeVersioningOverrideRepository>();
         services.AddScoped<IBlobIndex, BlobIndex>();

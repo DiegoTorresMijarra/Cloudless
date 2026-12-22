@@ -92,6 +92,12 @@ public sealed record StorageSettingsSnapshot
 
     public int MaxNodeDepth { get; init; } = 128;
     public int ListPageMaxSize { get; init; } = 500;
+
+    /// <summary>Candidates a filtered listing examines at most in one request (issue 0139). Infrastructure setting, not in the catalog.</summary>
+    public int ListFilterMaxScan { get; init; } = 5000;
+
+    /// <summary>How long a pagination cursor is valid (issue 0139). Infrastructure setting, not in the catalog.</summary>
+    public TimeSpan CursorLifetime { get; init; } = TimeSpan.FromHours(1);
     public ThumbnailSettings Thumbnails { get; init; } = new();
     public MaintenanceSettings Maintenance { get; init; } = new();
     public BlobStoreSettings BlobStore { get; init; } = new();

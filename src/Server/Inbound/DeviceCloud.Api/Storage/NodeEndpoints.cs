@@ -13,7 +13,7 @@ public sealed record CreateFolderRequest(string? Name);
 /// <summary>Body of <c>PATCH /api/nodes/{id}</c>: rename, move, or both. <c>Confirm</c> accepts a stricter versioning policy at the destination.</summary>
 public sealed record UpdateNodeRequest(string? Name, Guid? ParentId, bool? Confirm);
 
-public sealed record PathItemDto(Guid Id, string Name);
+public sealed record PathItemDto(Guid? Id, string? Name);
 
 public sealed record CurrentVersionDto(Guid VersionId, long Size, DateTimeOffset SourceMTime, DateTimeOffset UploadedAt);
 

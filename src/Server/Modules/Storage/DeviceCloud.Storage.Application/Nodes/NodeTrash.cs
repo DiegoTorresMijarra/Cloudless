@@ -37,10 +37,16 @@ public sealed class NodeTrash(
     IStorageSettings settings,
     NodeAccessGuard guard,
     IAuthorizationService authorization,
+    IAuthorizationQueries authorizationQueries,
+    ICursorProtector cursors,
     IAuditLog audit,
     IStorageEventPublisher events,
     TimeProvider time)
 {
+    // Skeleton of issue 0139: not used yet.
+    private readonly IAuthorizationQueries _authorizationQueries = authorizationQueries;
+    private readonly ICursorProtector _cursors = cursors;
+
     public Task<TrashedNode> TrashAsync(CurrentPrincipal principal, Guid nodeId, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(() => TrashCoreAsync(principal, new NodeId(nodeId), sourceAddress, ct));
 

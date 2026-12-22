@@ -110,7 +110,42 @@ jobs:
 
   # Integration mode: the DinD variant is chosen by workflow_dispatch (use_dind) or the repository variable USE_DIND.
   # Default: Testcontainers uses the Docker socket of the runner.
+  # The suite is split by test namespace so the shards run in parallel. "rest" is defined by exclusion, so the tests of a
+  # new module run there without touching this file; give a module its own shard when "rest" becomes the slowest one.
   integration:
+    name: integration (${{ matrix.shard }})
+    needs: unit-architecture
+    if: ${{ !(inputs.use_dind == true || vars.USE_DIND == 'true') }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: storage
+            filter: "FullyQualifiedName~DeviceCloud.Integration.Tests.Storage."
+          - shard: backup
+            filter: "FullyQualifiedName~DeviceCloud.Integration.Tests.Backup."
+          - shard: identity-audit
+            filter: "FullyQualifiedName~DeviceCloud.Integration.Tests.Identity.|FullyQualifiedName~DeviceCloud.Integration.Tests.Audit."
+          - shard: rest
+            filter: "FullyQualifiedName!~DeviceCloud.Integration.Tests.Storage.&FullyQualifiedName!~DeviceCloud.Integration.Tests.Backup.&FullyQualifiedName!~DeviceCloud.Integration.Tests.Identity.&FullyQualifiedName!~DeviceCloud.Integration.Tests.Audit."
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Integration tests (Testcontainers, runner socket)
+        env:
+          TEST_FILTER: ${{ matrix.filter }}
+        run: dotnet test tests/Integration -c Release --filter "$TEST_FILTER" --logger "trx;LogFileName=integration.trx"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-integration-${{ matrix.shard }}
+          path: "**/TestResults/*.trx"
+
+  # Its own job: the S3 engines need the disk that the server image build of the integration tests would take.
+  contracts:
     needs: unit-architecture
     if: ${{ !(inputs.use_dind == true || vars.USE_DIND == 'true') }}
     runs-on: ubuntu-latest
@@ -119,22 +154,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Integration tests (Testcontainers, runner socket)
-        run: dotnet test tests/Integration -c Release --logger "trx;LogFileName=integration.trx"
-      # The image smoke test builds the server image with the PWA (node:22-bookworm, node_modules, Angular build):
-      # free that space before the S3 engines run, or SeaweedFS has no writable volumes and answers "internal error".
-      - name: Free the disk used by the image build
-        run: |
-          df -h /
-          docker builder prune -af
-          docker image prune -af
-          df -h /
       - name: Contract tests (IBlobStore with FileSystem, SeaweedFS and RustFS via Testcontainers, runner socket)
         run: dotnet test tests/Contracts -c Release --logger "trx;LogFileName=contracts.trx"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test-results-integration
+          name: test-results-contracts
           path: "**/TestResults/*.trx"
 
   # Variant for runners without a usable Docker socket (ADR-0017): Docker-in-Docker as a service (issue 0015).

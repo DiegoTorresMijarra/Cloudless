@@ -1,3 +1,4 @@
+using DeviceCloud.Backup.Application.Settings;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Ports;
@@ -823,6 +824,26 @@ public sealed class ClosePlanTests
         var published = Assert.Single(r.World.Events.Published.OfType<MassDeletionPendingConfirmation>());
         Assert.Equal((pending.Id.Value, 30), (published.PendingDeletionId, published.FileCount));
         Assert.Single(r.World.Audit.Records, a => a.Action == BackupAuditActions.DeletionPending);
+    }
+
+    // Issue 0138: a close started before the limit is edited ends with the values it started with.
+    [Fact]
+    public async Task A_close_uses_the_mass_deletion_limits_it_read_when_it_started()
+    {
+        var r = await MassiveRig(deletions: 15); // 15 of 100 is under 20 percent and under 100 Files.
+        r.World.Settings = new EditedAfterFirstRead(new(), new() { MassDeletionMaxPercent = 10 });
+
+        var outcome = await r.CloseAsync(deletions: 15);
+
+        Assert.True(outcome.IsOk, outcome.Code);
+        Assert.Empty(r.Pendings.Stored);
+    }
+
+    private sealed class EditedAfterFirstRead(BackupSettingsSnapshot first, BackupSettingsSnapshot later) : IBackupSettings
+    {
+        private int _reads;
+
+        public BackupSettingsSnapshot Current => _reads++ == 0 ? first : later;
     }
 
     [Fact]

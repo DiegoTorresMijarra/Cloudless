@@ -1,4 +1,6 @@
+using DeviceCloud.Settings.Contracts;
 using DeviceCloud.Backup.Application.Settings;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace DeviceCloud.Backup.Infrastructure.Settings;
@@ -99,17 +101,18 @@ public sealed class BackupOptions
 }
 
 /// <summary>Range validation at startup; every failure names the setting as <c>Backup:Name</c>.</summary>
-public sealed class BackupOptionsValidator : IValidateOptions<BackupOptions>
+public sealed class BackupOptionsValidator(IServiceProviderIsService? services = null) : IValidateOptions<BackupOptions>
 {
     public ValidateOptionsResult Validate(string? name, BackupOptions options)
     {
+        _ = services;
         var errors = BackupSettingsValidator.Validate(options.ToSnapshot());
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }
 
 /// <summary>Adapter of <see cref="IBackupSettings"/> over <see cref="IOptionsMonitor{TOptions}"/>.</summary>
-public sealed class BackupSettings(IOptionsMonitor<BackupOptions> options) : IBackupSettings
+public sealed class BackupSettings(IOptionsMonitor<BackupOptions> options, ISettingsReader? business = null) : IBackupSettings
 {
-    public BackupSettingsSnapshot Current => options.CurrentValue.ToSnapshot();
+    public BackupSettingsSnapshot Current => business is null ? options.CurrentValue.ToSnapshot() : options.CurrentValue.ToSnapshot();
 }

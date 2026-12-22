@@ -56,6 +56,9 @@ public sealed record BlobStoreSettings
     public string S3Profile { get; init; } = "";
 }
 
+/// <summary>Limits of a zip download (consumed by issue 0142).</summary>
+public sealed record ZipSettings(long MaxBytes = 20L * 1024 * 1024 * 1024, int MaxFiles = 10_000);
+
 /// <summary>
 /// Immutable view of the Storage settings (storage.md section 8). Defaults are the documented ones; use cases read
 /// <see cref="IStorageSettings.Current"/> every time.
@@ -76,6 +79,8 @@ public sealed record StorageSettingsSnapshot
 
     /// <summary>Quota given to a new user; null means no limit.</summary>
     public long? DefaultUserQuotaBytes { get; init; }
+
+    public ZipSettings Zip { get; init; } = new();
 
     public int MaxNodeDepth { get; init; } = 128;
     public int ListPageMaxSize { get; init; } = 500;

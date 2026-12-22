@@ -1,3 +1,4 @@
+using DeviceCloud.Settings.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Identity.Application.Devices;
 using DeviceCloud.Identity.Application.Invitations;
@@ -54,6 +55,7 @@ public static class IdentityModule
         services.AddSingleton<IValidateOptions<IdentityOptions>, IdentityOptionsValidator>();
         services.AddOptions<IdentityOptions>().ValidateOnStart();
         services.AddSingleton<IIdentitySettings, IdentitySettings>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingCatalogContribution, IdentitySettingCatalog>());
         services.AddSingleton(sp => sp.GetRequiredService<IOptions<IdentityOptions>>().Value.Argon2);
         services.AddSingleton<IPasswordHasher, Argon2idPasswordHasher>();
         services.AddSingleton<ICommonPasswordList>(_ => CommonPasswordList.LoadEmbedded());

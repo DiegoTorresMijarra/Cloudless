@@ -25,6 +25,9 @@ public sealed record IngestSettingsSnapshot
     public string StagingRootPath { get; init; } = "/data/staging";
     public int MaxOpenUploadsPerDevice { get; init; } = 8;
     public long MaxStagedBytesPerDevice { get; init; } = 20 * GiB;
+    public int MaxConcurrentPatchesPerUser { get; init; } = 4;
+    public int MaxOpenUploadsPerUser { get; init; } = 8;
+    public long MaxStagedBytesPerUser { get; init; } = 20 * GiB;
     public TimeSpan FinalizeLease { get; init; } = TimeSpan.FromMinutes(5);
     public int StoreRetryAttempts { get; init; } = 3;
     /// <summary>First wait between the retries of <c>StoreBlobAsync</c>; it grows by 4 each time (1, 4 and 16 s).</summary>

@@ -1,5 +1,7 @@
+using DeviceCloud.Settings.Contracts;
 using DeviceCloud.Ingest.Application;
 using DeviceCloud.Ingest.Application.Ports;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace DeviceCloud.Ingest.Infrastructure.Settings;
@@ -36,6 +38,9 @@ public sealed class IngestOptions
     public IngestStagingOptions Staging { get; set; } = new();
     public int MaxOpenUploadsPerDevice { get; set; } = D.MaxOpenUploadsPerDevice;
     public long MaxStagedBytesPerDevice { get; set; } = D.MaxStagedBytesPerDevice;
+    public int MaxConcurrentPatchesPerUser { get; set; } = D.MaxConcurrentPatchesPerUser;
+    public int MaxOpenUploadsPerUser { get; set; } = D.MaxOpenUploadsPerUser;
+    public long MaxStagedBytesPerUser { get; set; } = D.MaxStagedBytesPerUser;
     public TimeSpan FinalizeLease { get; set; } = D.FinalizeLease;
     public int StoreRetryAttempts { get; set; } = D.StoreRetryAttempts;
     public TimeSpan StoreRetryBaseDelay { get; set; } = D.StoreRetryBaseDelay;
@@ -57,6 +62,9 @@ public sealed class IngestOptions
         StagingRootPath = Staging.RootPath,
         MaxOpenUploadsPerDevice = MaxOpenUploadsPerDevice,
         MaxStagedBytesPerDevice = MaxStagedBytesPerDevice,
+        MaxConcurrentPatchesPerUser = MaxConcurrentPatchesPerUser,
+        MaxOpenUploadsPerUser = MaxOpenUploadsPerUser,
+        MaxStagedBytesPerUser = MaxStagedBytesPerUser,
         FinalizeLease = FinalizeLease,
         StoreRetryAttempts = StoreRetryAttempts,
         StoreRetryBaseDelay = StoreRetryBaseDelay,
@@ -74,17 +82,18 @@ public sealed class IngestOptions
 }
 
 /// <summary>Range validation at startup; every failure names the setting as <c>Ingest:Name</c>.</summary>
-public sealed class IngestOptionsValidator : IValidateOptions<IngestOptions>
+public sealed class IngestOptionsValidator(IServiceProviderIsService? services = null) : IValidateOptions<IngestOptions>
 {
     public ValidateOptionsResult Validate(string? name, IngestOptions options)
     {
+        _ = services;
         var errors = IngestSettingsValidator.Validate(options.ToSnapshot());
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }
 
 /// <summary>Adapter of <see cref="IIngestSettings"/> over <see cref="IOptionsMonitor{TOptions}"/>.</summary>
-public sealed class IngestSettings(IOptionsMonitor<IngestOptions> options) : IIngestSettings
+public sealed class IngestSettings(IOptionsMonitor<IngestOptions> options, ISettingsReader? business = null) : IIngestSettings
 {
-    public IngestSettingsSnapshot Current => options.CurrentValue.ToSnapshot();
+    public IngestSettingsSnapshot Current => business is null ? options.CurrentValue.ToSnapshot() : options.CurrentValue.ToSnapshot();
 }

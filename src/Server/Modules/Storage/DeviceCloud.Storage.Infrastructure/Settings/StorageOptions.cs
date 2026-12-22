@@ -1,4 +1,6 @@
+using DeviceCloud.Settings.Contracts;
 using DeviceCloud.Storage.Application.Settings;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace DeviceCloud.Storage.Infrastructure.Settings;
@@ -35,6 +37,12 @@ public sealed class MaintenanceOptions
     public TimeSpan ReconcileWithIdentityInterval { get; set; } = new MaintenanceSettings().ReconcileWithIdentityInterval;
     public TimeSpan ProcessSpaceDeletionInterval { get; set; } = new MaintenanceSettings().ProcessSpaceDeletionInterval;
     public TimeSpan ProcessThumbnailsPollInterval { get; set; } = new MaintenanceSettings().ProcessThumbnailsPollInterval;
+}
+
+public sealed class ZipOptions
+{
+    public long MaxBytes { get; set; } = new ZipSettings().MaxBytes;
+    public int MaxFiles { get; set; } = new ZipSettings().MaxFiles;
 }
 
 public sealed class FileSystemBlobStoreOptions
@@ -75,6 +83,7 @@ public sealed class StorageOptions
     public long? DefaultUserQuotaBytes { get; set; }
     public int MaxNodeDepth { get; set; } = new StorageSettingsSnapshot().MaxNodeDepth;
     public int ListPageMaxSize { get; set; } = new StorageSettingsSnapshot().ListPageMaxSize;
+    public ZipOptions Zip { get; set; } = new();
     public ThumbnailOptions Thumbnails { get; set; } = new();
     public MaintenanceOptions Maintenance { get; set; } = new();
     public BlobStoreOptions BlobStore { get; set; } = new();
@@ -88,6 +97,7 @@ public sealed class StorageOptions
         TransactionRetry = new(TransactionRetry.MaxAttempts, TransactionRetry.BaseDelay),
         TreeLockRevalidationAttempts = TreeLockRevalidationAttempts,
         DefaultUserQuotaBytes = DefaultUserQuotaBytes,
+        Zip = new(Zip.MaxBytes, Zip.MaxFiles),
         MaxNodeDepth = MaxNodeDepth,
         ListPageMaxSize = ListPageMaxSize,
         Thumbnails = new()
@@ -124,17 +134,18 @@ public sealed class StorageOptions
 }
 
 /// <summary>Range validation at startup; every failure names the setting as <c>Storage:Name</c>.</summary>
-public sealed class StorageOptionsValidator : IValidateOptions<StorageOptions>
+public sealed class StorageOptionsValidator(IServiceProviderIsService? services = null) : IValidateOptions<StorageOptions>
 {
     public ValidateOptionsResult Validate(string? name, StorageOptions options)
     {
+        _ = services;
         var errors = StorageSettingsValidator.Validate(options.ToSnapshot());
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }
 
 /// <summary>Adapter of <see cref="IStorageSettings"/> over <see cref="IOptionsMonitor{TOptions}"/>.</summary>
-public sealed class StorageSettings(IOptionsMonitor<StorageOptions> options) : IStorageSettings
+public sealed class StorageSettings(IOptionsMonitor<StorageOptions> options, ISettingsReader? business = null) : IStorageSettings
 {
-    public StorageSettingsSnapshot Current => options.CurrentValue.ToSnapshot();
+    public StorageSettingsSnapshot Current => business is null ? options.CurrentValue.ToSnapshot() : options.CurrentValue.ToSnapshot();
 }

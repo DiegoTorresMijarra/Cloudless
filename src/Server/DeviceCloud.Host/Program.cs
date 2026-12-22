@@ -68,6 +68,12 @@ catch (DataProtectionKeyRingException e)
     Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
     return 1;
 }
+catch (SettingsStartupException e)
+{
+    // Issue 0136: the configuration of a business setting cannot be used. The message names the keys.
+    Console.Error.WriteLine($"Device Cloud cannot start: {e.Message}");
+    return 1;
+}
 catch (BlobStoreRootException e)
 {
     // Issue 0046: the Blob directory cannot be used (not a directory, not writable). The message names the path.

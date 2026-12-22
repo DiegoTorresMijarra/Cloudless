@@ -73,6 +73,11 @@ public static class ProjectDependencyRules
             };
         }
 
+        // Settings rule (issue 0136, settings.md 4.3): other modules reach Settings.Contracts from Infrastructure only.
+        if (to.Kind == ComponentKind.ModuleLayer && to.Module == "Settings" && from.Module != "Settings"
+            && from.Layer is Layer.Domain or Layer.Application)
+            return "Settings rule: Domain and Application of other modules must not reference Settings";
+
         return null;
     }
 

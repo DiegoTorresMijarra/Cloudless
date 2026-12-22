@@ -41,9 +41,34 @@ internal sealed partial class SettingsStartupHostedService(
         if (options.ApplyMigrationsOnStartup)
             await migrator.MigrateAsync(cancellationToken);
         await using var scope = scopes.CreateAsyncScope();
-        _ = logger;
-        await scope.ServiceProvider.GetRequiredService<SeedSettings>().RunAsync(cancellationToken);
+        var report = await scope.ServiceProvider.GetRequiredService<SeedSettings>().RunAsync(cancellationToken);
+        foreach (var notice in report.Notices)
+        {
+            switch (notice.Kind)
+            {
+                case SeedNoticeKind.InvalidConfiguredValue:
+                    LogInvalidConfiguredValue(logger, notice.Key, notice.ConfiguredJson, notice.Reason, notice.StoredJson);
+                    break;
+                case SeedNoticeKind.ConfiguredValueDiffers:
+                    LogConfiguredValueDiffers(logger, notice.Key, notice.StoredJson, notice.ConfiguredJson);
+                    break;
+                default:
+                    LogInvalidStoredValue(logger, notice.Key, notice.StoredJson, notice.Reason);
+                    break;
+            }
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    [LoggerMessage(LogLevel.Warning,
+        "Setting {Key} was edited: the configured value {ConfiguredValue} is not valid ({Reason}) and the stored value {StoredValue} is used.")]
+    private static partial void LogInvalidConfiguredValue(ILogger logger, string key, string? configuredValue, string reason, string? storedValue);
+
+    [LoggerMessage(LogLevel.Warning,
+        "Setting {Key} was edited: the stored value {StoredValue} is used instead of the configured value {ConfiguredValue}.")]
+    private static partial void LogConfiguredValueDiffers(ILogger logger, string key, string? storedValue, string? configuredValue);
+
+    [LoggerMessage(LogLevel.Error, "Setting {Key}: the stored value {StoredValue} is not valid and the default is used ({Reason}).")]
+    private static partial void LogInvalidStoredValue(ILogger logger, string key, string? storedValue, string reason);
 }

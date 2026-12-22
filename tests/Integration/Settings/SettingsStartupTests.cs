@@ -5,6 +5,7 @@ using DeviceCloud.Settings.Domain;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
+using HostFailureLog = DeviceCloud.Integration.Tests.Identity.CapturingLoggerProvider;
 
 namespace DeviceCloud.Integration.Tests.Settings;
 
@@ -16,7 +17,14 @@ public sealed class SettingsStartupTests(IdentityDatabaseFixture fixture) : ICla
 
     private string ConnectionString => fixture.ConnectionStringFor(_database);
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public async Task InitializeAsync()
+    {
+        // The Data Protection ring check runs before every hosted service and needs the database to exist.
+        await using var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres"));
+        await admin.OpenAsync();
+        await using var create = new NpgsqlCommand($"CREATE DATABASE {_database}", admin);
+        await create.ExecuteNonQueryAsync();
+    }
 
     public async Task DisposeAsync()
     {
@@ -33,12 +41,14 @@ public sealed class SettingsStartupTests(IdentityDatabaseFixture fixture) : ICla
         _host = null;
         var logs = new CapturingLoggerProvider();
         _host = await OidcTestHost.StartAsync(ConnectionString, harness: false, logProvider: logs,
-            settings: configuration.ToDictionary(c => c.Key, c => c.Value), configureServices: s =>
-            {
-                s.AddSingleton<ISettingCatalogContribution, TestSettings>();
-                s.AddSingleton<ISettingRuleContribution, TestPatchNotAboveFile>();
-            });
+            settings: configuration.ToDictionary(c => c.Key, c => c.Value), configureServices: AddTestSettings);
         return (_host, logs);
+    }
+
+    private static void AddTestSettings(IServiceCollection services)
+    {
+        services.AddSingleton<ISettingCatalogContribution, TestSettings>();
+        services.AddSingleton<ISettingRuleContribution, TestPatchNotAboveFile>();
     }
 
     private static string Reader(OidcTestHost host, string key) => host.Factory.Services.GetRequiredService<ISettingsReader>().Current.GetJson(key);
@@ -102,25 +112,35 @@ public sealed class SettingsStartupTests(IdentityDatabaseFixture fixture) : ICla
         AssertLogged(logs, "Test:Limit", "150");
     }
 
+    // WebApplicationFactory hides the exception of a failed start (Program catches it and exits), so the message is read from the
+    // "Hosting failed to start" log, which carries the exception.
+    private async Task<string> FailedStartLogAsync(params (string Key, string Value)[] configuration)
+    {
+        using var logs = new HostFailureLog();
+        await Assert.ThrowsAnyAsync<Exception>(() => OidcTestHost.StartAsync(ConnectionString, harness: false, logProvider: logs,
+            settings: configuration.ToDictionary(c => c.Key, c => c.Value), configureServices: AddTestSettings));
+        return string.Join("\n", logs.Messages);
+    }
+
     [Fact]
     public async Task An_out_of_range_configured_value_stops_the_host_naming_key_and_range()
     {
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => StartAsync(("Test:Limit", "500")));
+        var log = await FailedStartLogAsync(("Test:Limit", "500"));
 
-        var messages = string.Join(" | ", Chain(error).Select(e => e.Message));
-        Assert.Contains("Test:Limit", messages);
-        Assert.Contains("1..100", messages);
+        Assert.Contains("SettingsStartupException", log);
+        Assert.Contains("Test:Limit", log);
+        Assert.Contains("1..100", log);
     }
 
     [Fact]
     public async Task A_broken_rule_of_the_configuration_stops_the_host_naming_rule_and_keys()
     {
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => StartAsync(("Test:Patch", "200")));
+        var log = await FailedStartLogAsync(("Test:Patch", "200"));
 
-        var messages = string.Join(" | ", Chain(error).Select(e => e.Message));
-        Assert.Contains("Test:PatchNotAboveFile", messages);
-        Assert.Contains("Test:Patch", messages);
-        Assert.Contains("Test:File", messages);
+        Assert.Contains("SettingsStartupException", log);
+        Assert.Contains("Test:PatchNotAboveFile", log);
+        Assert.Contains("Test:Patch", log);
+        Assert.Contains("Test:File", log);
     }
 
     [Fact]
@@ -142,10 +162,5 @@ public sealed class SettingsStartupTests(IdentityDatabaseFixture fixture) : ICla
         Assert.Equal(record with { ValueJson = "4", SeededValueJson = "5", Version = 2 }, stored);
         Assert.Contains(stored, await repository.ListAsync(default));
         Assert.Null(await repository.GetAsync("Test:Missing", default));
-    }
-
-    private static IEnumerable<Exception> Chain(Exception? e)
-    {
-        for (; e is not null; e = e.InnerException) yield return e;
     }
 }

@@ -35,6 +35,7 @@ public class RedactorTests
     [InlineData("GET /api/content/tk_9f8e7d?x=1 HTTP/1.1", "GET /api/content/{ticket}?x=1 HTTP/1.1")]
     [InlineData("/api/content/{ticket}", "/api/content/{ticket}")]
     [InlineData("/api/nodes/abc", "/api/nodes/abc")]
+    [InlineData("GET /API/Content/s3cr3t-ticket", "GET /API/Content/{ticket}")]
     public void Content_ticket_route_values_are_replaced_by_the_template(string input, string expected) =>
         Assert.Equal(expected, Redactor.RedactText(input));
 

@@ -57,7 +57,15 @@ public sealed record BlobStoreSettings
 }
 
 /// <summary>Limits of a zip download (consumed by issue 0142).</summary>
-public sealed record ZipSettings(long MaxBytes = 20L * 1024 * 1024 * 1024, int MaxFiles = 10_000);
+public sealed record ZipSettings(long MaxBytes = 20L * 1024 * 1024 * 1024, int MaxFiles = 10_000)
+{
+    // Infrastructure settings (storage.md 12.9), not in the editable catalog.
+    public int MaxConcurrentPerUser { get; init; } = 2;
+    public int MaxConcurrentGlobal { get; init; } = 4;
+    public int MaxScan { get; init; } = 50_000;
+    public int RecheckEveryFiles { get; init; } = 100;
+    public long RecheckEveryBytes { get; init; } = 256L * 1024 * 1024;
+}
 
 /// <summary>Lifetimes and limit of the content tickets (issue 0141, storage.md 12.9).</summary>
 public sealed record ContentTicketSettings

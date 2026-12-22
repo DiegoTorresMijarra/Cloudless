@@ -12,6 +12,9 @@ internal sealed class FileVersionRepository(StorageDbContext db) : IFileVersionR
     public async Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) =>
         (await db.FileVersions.AsNoTracking().FirstOrDefaultAsync(v => v.NodeId == file.Value && v.IsCurrent, ct))?.ToDomain();
 
+    public Task<IReadOnlyDictionary<NodeId, FileVersion>> GetCurrentManyAsync(IReadOnlyCollection<NodeId> nodes, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<NodeId, FileVersion>>(new Dictionary<NodeId, FileVersion>());
+
     public async Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct) =>
         (await db.FileVersions.AsNoTracking().Where(v => v.NodeId == file.Value)
             .OrderByDescending(v => v.SourceMTime).ThenByDescending(v => v.UploadedAt).ThenByDescending(v => v.Id)

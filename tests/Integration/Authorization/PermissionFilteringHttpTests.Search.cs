@@ -2,9 +2,12 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using DeviceCloud.Authorization.Domain;
+using DeviceCloud.Integration.Tests.Backup;
 using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Storage.Domain;
 using DeviceCloud.Storage.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using NpgsqlTypes;
 using Xunit;
@@ -72,6 +75,41 @@ public sealed partial class PermissionFilteringHttpTests
         // A File has no descendants, and no name contains a NUL.
         Assert.Empty(Names(await SearchOkAsync(client, playa2023, "playa")));
         Assert.Empty(Names(await SearchOkAsync(client, viajes, "pla\0ya")));
+    }
+
+    // storage.md section 12.2: the current Versions of a page are read in one batch, never file by file.
+    [Theory]
+    [InlineData("search?q=photo")]
+    [InlineData("children?limit=100")]
+    public async Task The_SQL_of_a_page_does_not_grow_with_its_files(string route)
+    {
+        var recorder = new CommandRecorder();
+        await using var rig = await StartAsync(configureServices: services =>
+            services.ConfigureDbContext<StorageDbContext>(o => o.AddInterceptors(recorder)));
+        var (lucia, bearer) = await rig.UserAsync("lucia");
+        var tree = await rig.SeedSpaceAsync(lucia);
+        var client = rig.Client(bearer);
+
+        async Task<int> CommandsAsync(int files)
+        {
+            var folder = await rig.FolderAsync(tree.Root, $"Folder {files}");
+            for (var i = 0; i < files; i++)
+            {
+                var file = await rig.FileAsync(folder, $"photo {i:00}.jpg");
+                await AddVersionAsync(rig, file, lucia, 100 + i, $"{files:x2}{i:x2}".PadLeft(64, '0'));
+            }
+            recorder.Clear();
+
+            var response = await client.GetAsync($"/api/nodes/{folder}/{route}");
+
+            var commands = recorder.Commands;
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var items = (await BodyAsync(response)).GetProperty("items").EnumerateArray().ToList();
+            Assert.Equal(Enumerable.Range(100, files).Select(s => (long)s), items.Select(x => x.GetProperty("current").GetProperty("size").GetInt64()));
+            return commands.Count;
+        }
+
+        Assert.Equal(await CommandsAsync(2), await CommandsAsync(12));
     }
 
     // Escenario: comodines literales

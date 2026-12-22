@@ -59,6 +59,8 @@ internal sealed class FakeVersions : IFileVersionRepository, INodeVersioningOver
     }
     public Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct) => Task.FromResult(All.FirstOrDefault(v => v.Id == id));
     public Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) => Task.FromResult(All.FirstOrDefault(v => v.NodeId == file && v.IsCurrent));
+    public Task<IReadOnlyDictionary<NodeId, FileVersion>> GetCurrentManyAsync(IReadOnlyCollection<NodeId> nodes, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<NodeId, FileVersion>>(All.Where(v => v.IsCurrent && nodes.Contains(v.NodeId)).ToDictionary(v => v.NodeId));
 
     public Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<FileVersion>>(All.Where(v => v.NodeId == file).OrderByDescending(v => v.SourceMTime).ToList());

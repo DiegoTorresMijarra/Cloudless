@@ -60,6 +60,33 @@ public sealed class StorageVersionsPersistenceTests(StorageDatabaseFixture fixtu
     }
 
     [Fact]
+    public async Task The_current_Versions_of_several_Nodes_are_read_in_one_batch()
+    {
+        var (db, tree, file) = await FileAsync(fixture);
+        await using var _ = db;
+        var other = await tree.AddAsync(tree.Root, "other.txt", NodeKind.File);
+        var superseded = await tree.AddAsync(tree.Root, "superseded.txt", NodeKind.File);
+        var folder = await tree.AddAsync(tree.Root, "folder");
+        await ReserveAsync(db, Hash(1));
+        await ConfirmAsync(db, Hash(1));
+        await using var scope = db.Scope();
+        var versions = scope.ServiceProvider.GetRequiredService<IFileVersionRepository>();
+        var first = Version(file, Hash(1), tree.Owner, current: true);
+        var second = Version(other, Hash(1), tree.Owner, current: true);
+        await versions.AddAsync(first, CancellationToken.None);
+        await versions.AddAsync(Version(file, Hash(1), tree.Owner, mtime: Now.AddDays(-2)), CancellationToken.None);
+        await versions.AddAsync(second, CancellationToken.None);
+        await versions.AddAsync(Version(superseded, Hash(1), tree.Owner), CancellationToken.None);
+
+        Assert.Empty(await versions.GetCurrentManyAsync([], CancellationToken.None));
+        var current = await versions.GetCurrentManyAsync([file.Id, other.Id, superseded.Id, folder.Id, tree.Root.Id], CancellationToken.None);
+
+        Assert.Equal(2, current.Count);
+        Assert.Equal(first.Id, current[file.Id].Id);
+        Assert.Equal(second.Id, current[other.Id].Id);
+    }
+
+    [Fact]
     public async Task Versions_are_listed_newest_first_and_the_current_one_is_found()
     {
         var (db, tree, file) = await FileAsync(fixture);

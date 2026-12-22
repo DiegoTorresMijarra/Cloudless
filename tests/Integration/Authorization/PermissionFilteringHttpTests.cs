@@ -168,7 +168,8 @@ public sealed partial class PermissionFilteringHttpTests(IdentityDatabaseFixture
         }
     }
 
-    private async Task<Rig> StartAsync(IReadOnlyDictionary<string, string>? extra = null)
+    private async Task<Rig> StartAsync(IReadOnlyDictionary<string, string>? extra = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         var database = $"filter_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -179,7 +180,8 @@ public sealed partial class PermissionFilteringHttpTests(IdentityDatabaseFixture
         }
         var connectionString = fixture.ConnectionStringFor(database);
         var settings = new Dictionary<string, string>(extra ?? new Dictionary<string, string>()) { ["Identity:RateLimitPerMinute"] = "1000" };
-        var host = await OidcTestHost.StartAsync(connectionString, harness: true, settings: settings);
+        var host = await OidcTestHost.StartAsync(connectionString, harness: true, settings: settings,
+            configureServices: configureServices);
         return new Rig(host, connectionString);
     }
 

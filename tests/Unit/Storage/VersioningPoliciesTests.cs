@@ -55,6 +55,7 @@ internal sealed class FakeOverrideStore(FakeNodeRepository nodes) : INodeVersion
 
     public Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct) => throw new NotSupportedException();
     public Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyDictionary<NodeId, FileVersion>> GetCurrentManyAsync(IReadOnlyCollection<NodeId> nodes, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct) => throw new NotSupportedException();
     public Task AddAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();
     public Task UpdateAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();

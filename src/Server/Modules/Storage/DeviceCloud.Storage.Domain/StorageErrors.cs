@@ -10,7 +10,6 @@ public static class StorageErrorCodes
     public const string NameConflict = "name_conflict";
     public const string InvalidMove = "invalid_move";
     public const string ParentNotFolder = "parent_not_folder";
-    public const string CrossSpaceMoveNotSupported = "cross_space_move_not_supported";
     public const string RootNodeImmutable = "root_node_immutable";
     public const string DeviceRootNesting = "device_root_nesting";
     public const string MaxDepthExceeded = "max_depth_exceeded";

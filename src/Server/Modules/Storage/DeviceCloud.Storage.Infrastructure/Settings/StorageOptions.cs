@@ -101,6 +101,7 @@ public sealed class StorageOptions
     public int TreeLockRevalidationAttempts { get; set; } = new StorageSettingsSnapshot().TreeLockRevalidationAttempts;
     public long? DefaultUserQuotaBytes { get; set; }
     public int MaxNodeDepth { get; set; } = new StorageSettingsSnapshot().MaxNodeDepth;
+    public int CrossSpaceMoveMaxNodes { get; set; } = new StorageSettingsSnapshot().CrossSpaceMoveMaxNodes;
     public int ListPageMaxSize { get; set; } = new StorageSettingsSnapshot().ListPageMaxSize;
     public int ListFilterMaxScan { get; set; } = new StorageSettingsSnapshot().ListFilterMaxScan;
     public int SearchMaxScan { get; set; } = new StorageSettingsSnapshot().SearchMaxScan;
@@ -130,6 +131,7 @@ public sealed class StorageOptions
             RecheckEveryBytes = Zip.RecheckEveryBytes,
         },
         MaxNodeDepth = MaxNodeDepth,
+        CrossSpaceMoveMaxNodes = CrossSpaceMoveMaxNodes,
         ListPageMaxSize = ListPageMaxSize,
         ListFilterMaxScan = ListFilterMaxScan,
         SearchMaxScan = SearchMaxScan,

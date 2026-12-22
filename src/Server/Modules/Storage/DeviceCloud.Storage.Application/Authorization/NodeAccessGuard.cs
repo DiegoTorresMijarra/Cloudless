@@ -40,6 +40,10 @@ public sealed class NodeAccessGuard(IAuthorizationService authorization, IAuditL
         }
     }
 
+    /// <summary>Whether the Node can be read, without auditing: it only chooses between <c>node_not_found</c> and a denial that has already been audited.</summary>
+    public async Task<bool> CanReadAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) =>
+        await authorization.AuthorizeAsync(principal, NodeActions.Read, nodeId, ct) is AuthorizationDecision.Allowed;
+
     /// <summary>
     /// The superadmin and an assignment exist only in a PWA Session and cover the whole Space, ancestors included: evaluating them again would
     /// only audit accesses that did not happen. The owner does not count: a Token or a Device of the owner does not reach above its scope.

@@ -115,7 +115,7 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         return entries.Select(e =>
         {
             var details = JsonDocument.Parse(e.DetailsJson).RootElement.Clone();
-            return new Entry(e.Action, details.GetProperty("outcome").GetString()!, e.SpaceId, details);
+            return new Entry(e.Action, details.GetProperty("outcome").GetString()!, e.SpaceId, details.TryGetProperty("data", out var data) ? data : details);
         }).ToList();
     }
 
@@ -447,9 +447,9 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         };
 
         await OkAsync(MoveAsync(w, viajes, other.Root));
-        var failure = await Record.ExceptionAsync(() => commit!);
+        var outcome = await commit!.ContinueWith(t => t.IsFaulted ? t.Exception!.ToString() : t.Result.ToString(), TaskScheduler.Default);
 
         Assert.True(deleting);
-        Assert.Contains("space_deleting", failure?.Message + (failure as dynamic)?.ToString());
+        Assert.Contains("space_deleting", outcome);
     }
 }

@@ -34,7 +34,7 @@ public sealed class Node
     }
 
     public NodeId Id { get; }
-    public SpaceId SpaceId { get; }
+    public SpaceId SpaceId { get; private set; }
     public NodeId? ParentId { get; private set; }
     public NodeKind Kind { get; }
     public NodeName Name { get; private set; }
@@ -101,6 +101,7 @@ public sealed class Node
     {
         TreePolicy.ValidateMove(this, target, targetAncestors, maxDepth, subtreeHeight, subtreeHasDeviceRoot, sourceAncestors);
         ParentId = target.Id;
+        SpaceId = target.SpaceId;
         UpdatedAt = now;
     }
 

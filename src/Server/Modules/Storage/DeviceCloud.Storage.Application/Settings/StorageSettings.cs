@@ -161,6 +161,8 @@ public static class StorageSettingsValidator
         if (v.MaxAgeDays is < VersioningPolicy.MinAgeDays or > VersioningPolicy.MaxAgeDaysLimit)
             errors.Add($"Storage:DefaultVersioning:MaxAgeDays must be between {VersioningPolicy.MinAgeDays} and {VersioningPolicy.MaxAgeDaysLimit} or empty for no limit (got {v.MaxAgeDays}).");
 
+        Range(errors, "CrossSpaceMoveMaxNodes", s.CrossSpaceMoveMaxNodes, 1_000, 1_000_000);
+
         Range(errors, "DefaultTrashDays", s.DefaultTrashDays, Space.MinTrashDays, Space.MaxTrashDays);
         if (s.DefaultUserQuotaBytes < StorageBusinessRanges.MinUserQuotaBytes)
             errors.Add($"Storage:DefaultUserQuotaBytes must be 0 or more, or empty for no limit (got {s.DefaultUserQuotaBytes}).");

@@ -71,6 +71,9 @@ public sealed record StorageSettingsSnapshot
     public TimeSpan BlobGcResumeAfter { get; init; } = TimeSpan.FromHours(1);
     public TransactionRetrySettings TransactionRetry { get; init; } = new();
 
+    /// <summary>Attempts of an operation that took the tree lock of a Space the Node has since left (storage.md 12.11.1).</summary>
+    public int TreeLockRevalidationAttempts { get; init; } = 3;
+
     /// <summary>Quota given to a new user; null means no limit.</summary>
     public long? DefaultUserQuotaBytes { get; init; }
 
@@ -106,6 +109,7 @@ public static class StorageSettingsValidator
         Range(errors, "BlobGcGracePeriod", s.BlobGcGracePeriod, TimeSpan.FromDays(1), TimeSpan.FromDays(90));
         Range(errors, "BlobGcResumeAfter", s.BlobGcResumeAfter, TimeSpan.FromMinutes(5), TimeSpan.FromDays(7));
         Range(errors, "TransactionRetry:MaxAttempts", s.TransactionRetry.MaxAttempts, 1, 10);
+        Range(errors, "TreeLockRevalidationAttempts", s.TreeLockRevalidationAttempts, 1, 10);
         Range(errors, "TransactionRetry:BaseDelay", s.TransactionRetry.BaseDelay, TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(1000));
         if (s.DefaultUserQuotaBytes is < 0)
             errors.Add($"Storage:DefaultUserQuotaBytes must be 0 or more, or empty for no limit (got {s.DefaultUserQuotaBytes}).");

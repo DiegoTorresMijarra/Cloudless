@@ -68,7 +68,7 @@ public sealed class NodeMoves(
             }
 
             var result = await unitOfWork.ExecuteAsync(
-                token => ApplyAsync(id, node.SpaceId, name, target?.Id, command.ParentId is { } p ? new NodeId(p) : null, command.Confirm, token), ct);
+                token => ApplyAsync(id, name, target?.Id, command.ParentId is { } p ? new NodeId(p) : null, command.Confirm, token), ct);
             if (!result.Restart)
             {
                 outcome = result.Outcome;
@@ -106,21 +106,26 @@ public sealed class NodeMoves(
     /// under it and no destination was authorized (it was under it when it was read), the request has to be decided again.
     /// Nothing to change is a null outcome.
     /// </summary>
-    private async Task<Applied> ApplyAsync(NodeId id, SpaceId space, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm, CancellationToken ct)
+    private Task<Applied> ApplyAsync(NodeId id, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm, CancellationToken ct)
     {
-        await nodes.LockTreeAsync(space, ct);
-        Node node;
-        if (targetId is null)
-        {
-            node = await nodes.LockForUpdateAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-            if (wanted is { } w && node.ParentId != w)
-                return new Applied(null, Restart: true);
-        }
-        else
-        {
-            await nodes.LockSubtreeForUpdateAsync(id, ct);
-            node = await nodes.GetAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
-        }
+        Node? locked = null;
+        return TreeLockRevalidation.ExecuteAsync(nodes, unitOfWork, settings.Current.TreeLockRevalidationAttempts,
+            targetId is { } t ? [id, t] : [id],
+            async token =>
+            {
+                if (targetId is null)
+                    locked = await nodes.LockForUpdateAsync(id, token);
+                else
+                    await nodes.LockSubtreeForUpdateAsync(id, token);
+            },
+            token => ApplyLockedAsync(id, locked, newName, targetId, wanted, confirm, token), ct);
+    }
+
+    private async Task<Applied> ApplyLockedAsync(NodeId id, Node? locked, NodeName? newName, NodeId? targetId, NodeId? wanted, bool confirm, CancellationToken ct)
+    {
+        var node = (targetId is null ? locked : await nodes.GetAsync(id, ct)) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+        if (targetId is null && wanted is { } w && node.ParentId != w)
+            return new Applied(null, Restart: true);
 
         var now = time.GetUtcNow();
         var oldParent = node.ParentId ?? id;
@@ -131,6 +136,9 @@ public sealed class NodeMoves(
         if (targetId is { } destination && destination != node.ParentId)
         {
             var target = await nodes.LockParentForInsertAsync(destination, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+            // Both Spaces were revalidated under their locks: the destination may be in another one than the Node.
+            if (target.SpaceId != node.SpaceId)
+                throw new NodeException(StorageErrorCodes.CrossSpaceMoveNotSupported);
             var ancestors = (await nodes.GetAncestorsAsync(target.Id, ct)).Where(a => a.Depth > 0).Select(a => a.Node).ToList();
             var stats = await nodes.GetSubtreeStatsAsync(id, ct);
             node.MoveTo(target, ancestors, settings.Current.MaxNodeDepth, now, stats.Height, stats.HasDeviceRoot);

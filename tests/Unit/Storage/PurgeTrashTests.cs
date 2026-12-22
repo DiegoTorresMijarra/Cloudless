@@ -49,7 +49,7 @@ public class PurgeTrashTests
     }
 
     private PurgeTrash Sut(int batchSize = 500) =>
-        new(_nodes, _spaces, _versions, _versions, _blobs, _counters, _userQuotas, new FakeUnitOfWork(), new NodeAccessGuard(_authorization, _audit, _time), _audit, _events, _time)
+        new(_nodes, _spaces, _versions, _versions, _blobs, _counters, _userQuotas, new FakeUnitOfWork(), new FixedStorageSettings(), new NodeAccessGuard(_authorization, _audit, _time), _audit, _events, _time)
         { BatchSize = batchSize };
 
     private Node Add(Node parent, string name, NodeKind kind = NodeKind.Folder)

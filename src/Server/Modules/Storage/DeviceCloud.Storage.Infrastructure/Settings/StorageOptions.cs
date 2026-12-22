@@ -71,6 +71,7 @@ public sealed class StorageOptions
     public TimeSpan BlobGcGracePeriod { get; set; } = new StorageSettingsSnapshot().BlobGcGracePeriod;
     public TimeSpan BlobGcResumeAfter { get; set; } = new StorageSettingsSnapshot().BlobGcResumeAfter;
     public TransactionRetryOptions TransactionRetry { get; set; } = new();
+    public int TreeLockRevalidationAttempts { get; set; } = new StorageSettingsSnapshot().TreeLockRevalidationAttempts;
     public long? DefaultUserQuotaBytes { get; set; }
     public int MaxNodeDepth { get; set; } = new StorageSettingsSnapshot().MaxNodeDepth;
     public int ListPageMaxSize { get; set; } = new StorageSettingsSnapshot().ListPageMaxSize;
@@ -85,6 +86,7 @@ public sealed class StorageOptions
         BlobGcGracePeriod = BlobGcGracePeriod,
         BlobGcResumeAfter = BlobGcResumeAfter,
         TransactionRetry = new(TransactionRetry.MaxAttempts, TransactionRetry.BaseDelay),
+        TreeLockRevalidationAttempts = TreeLockRevalidationAttempts,
         DefaultUserQuotaBytes = DefaultUserQuotaBytes,
         MaxNodeDepth = MaxNodeDepth,
         ListPageMaxSize = ListPageMaxSize,

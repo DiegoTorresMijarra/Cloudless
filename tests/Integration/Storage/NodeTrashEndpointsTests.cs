@@ -1,3 +1,4 @@
+using DeviceCloud.Storage.Infrastructure.Persistence;
 using System.Net;
 using System.Text.Json;
 using DeviceCloud.Audit.Infrastructure.Persistence;
@@ -249,5 +250,41 @@ public sealed class NodeTrashEndpointsTests(IdentityDatabaseFixture fixture) : I
         var response = await SendAsync(host, HttpMethod.Get, $"/api/spaces/{w.Space}/trash?cursor={cursor}", null, w.Bearer);
 
         Assert.Equal((HttpStatusCode.BadRequest, "invalid_cursor"), (response.StatusCode, await CodeAsync(response)));
+    }
+
+    // Issue 0178: el Nodo cambia de Espacio en cada intento (harness con SQL directo; el movimiento real llega con 0143).
+    [Fact]
+    public async Task A_Space_that_changes_on_every_attempt_is_503_storage_busy_with_Retry_After()
+    {
+        var database = $"trash_{Guid.NewGuid():N}";
+        await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
+        {
+            await admin.OpenAsync();
+            await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {database}", admin);
+            await create.ExecuteNonQueryAsync();
+        }
+        var connectionString = fixture.ConnectionStringFor(database);
+        var hook = new ScriptedLockHook();
+        await using var host = await OidcTestHost.StartAsync(connectionString, harness: true,
+            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" },
+            configureServices: services => services.AddSingleton<IStorageLockHook>(hook));
+        var w = await LuciaAsync(host);
+        var created = await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "Otro", ownerUserId = w.User }, w.Admin);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var other = await JsonAsync(created);
+        var (otherSpace, otherRoot) = (other.GetProperty("id").GetGuid(), other.GetProperty("rootNodeId").GetGuid());
+        var folder = await FolderAsync(w, w.Root, "Viajes");
+        hook.OnLock = (point, key, _) => point != StorageLockPoints.Tree ? Task.CompletedTask
+            : Guid.Parse(key) == w.Space
+                ? TreeMoveHarness.MoveAsync(connectionString, folder, otherRoot, otherSpace)
+                : TreeMoveHarness.MoveAsync(connectionString, folder, w.Root, w.Space);
+
+        var response = await DeleteAsync(w, folder);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("storage_busy", await CodeAsync(response));
+        Assert.NotNull(response.Headers.RetryAfter);
+        hook.OnLock = null;
+        Assert.Equal("active", await StateAsync(w, folder));
     }
 }

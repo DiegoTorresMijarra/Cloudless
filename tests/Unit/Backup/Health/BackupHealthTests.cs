@@ -81,7 +81,7 @@ public sealed class BackupHealthTests
             m.Members[nameof(IBackupMaintenanceRuns.ListLatestAsync)] = a => (IReadOnlyList<BackupMaintenanceRun>)Maintenance
                 .Where(r => a[0] is null || r.Kind == (BackupMaintenanceKind)a[0]!).GroupBy(r => r.Kind)
                 .SelectMany(g => g.OrderByDescending(r => r.StartedAt).Take((int)a[1]!)).ToList();
-            return new BackupQueries(Jobs.Jobs, Jobs.Runs, Jobs.States, identity, maintenance);
+            return new BackupQueries(Jobs.Jobs, Jobs.Runs, Jobs.States, identity, maintenance, Jobs.Releases);
         }
 
         public Task<BackupHealth> HealthAsync(bool includeRevoked = false) => Queries().GetHealthAsync(includeRevoked, default);
@@ -221,5 +221,28 @@ public sealed class BackupHealthTests
 
         Assert.Equal("Móvil", Assert.Single(outcome.Value!.Devices).DeviceName);
         Assert.Empty(w.Jobs.Audit.Records);
+    }
+
+    [Fact]
+    public async Task The_panel_compares_each_agent_with_the_catalogue_and_warns_about_the_excluded_packages()
+    {
+        var w = new World();
+        var laptop = w.Device("Portátil", "lucia", platform: IdentityDevicePlatform.Windows);
+        w.Jobs.States.Stored[laptop.Id] = new DeviceBackupState
+        {
+            DeviceId = new DeviceId(laptop.Id), UserId = new DomainUserId(laptop.UserId), LastContactAt = Now, LastProtocolVersion = 1,
+            AgentProduct = "devicecloud-agent-pc", AgentVersion = "1.4.2", AgentOs = "windows", AgentArch = "x64", AgentReportedAt = Now,
+        };
+        w.Jobs.Releases.Publish("1.5.0");
+        w.Jobs.Releases.Snapshot = w.Jobs.Releases.Snapshot with
+        {
+            Exclusions = [new DeviceCloud.Backup.Application.Ports.AgentPackageExclusion("devicecloud-agent_1.5.0_amd64.deb", "mismatch")],
+        };
+
+        var health = await w.HealthAsync();
+
+        var device = Assert.Single(health.Devices);
+        Assert.Equal(("1.5.0", true), (device.LatestAgentVersion, device.UpdateAvailable));
+        Assert.Equal([new BackupHealthAgentPackage("devicecloud-agent_1.5.0_amd64.deb", "mismatch")], health.AgentPackageWarnings ?? []);
     }
 }

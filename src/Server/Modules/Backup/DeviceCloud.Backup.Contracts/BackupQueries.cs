@@ -11,7 +11,8 @@ public sealed record DeviceBackupAgent(string Product, string Version, string Os
 
 /// <summary>Operational state of the backups of a Device: last contact, protocol version and Jobs.</summary>
 public sealed record DeviceBackupSummary(Guid DeviceId, DateTimeOffset? LastContactAt, int? ProtocolVersion, IReadOnlyList<DeviceBackupJobSummary> Jobs,
-    DeviceBackupAgent? Agent = null, DateTimeOffset? ProtocolRejectedAt = null);
+    DeviceBackupAgent? Agent = null, DateTimeOffset? ProtocolRejectedAt = null,
+    string? LatestAgentVersion = null, bool UpdateAvailable = false);
 
 /// <summary>The last Run of a Job in the health panel.</summary>
 public sealed record BackupHealthRun(Guid RunId, string State, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt);
@@ -21,14 +22,19 @@ public sealed record BackupHealthJob(Guid JobId, string Name, bool Enabled, Back
 
 public sealed record BackupHealthDevice(
     Guid DeviceId, string DeviceName, string Platform, string Status, Guid UserId, string UserName, DateTimeOffset? LastContactAt, IReadOnlyList<BackupHealthJob> Jobs,
-    DeviceBackupAgent? Agent = null, string? AgentVersion = null, DateTimeOffset? ProtocolRejectedAt = null);
+    DeviceBackupAgent? Agent = null, string? AgentVersion = null, DateTimeOffset? ProtocolRejectedAt = null,
+    string? LatestAgentVersion = null, bool UpdateAvailable = false);
 
 public sealed record BackupHealthLastRun(DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string Status);
 
 public sealed record BackupHealthMaintenance(string Kind, BackupHealthLastRun? LastRun, bool Running);
 
+/// <summary>An agent package the server does not offer (backup.md 15.3): <c>missing</c>, <c>mismatch</c> or <c>invalid</c>.</summary>
+public sealed record BackupHealthAgentPackage(string FileName, string Reason);
+
 /// <summary>Panel of backup.md section 14.2.</summary>
-public sealed record BackupHealth(IReadOnlyList<BackupHealthDevice> Devices, int OverdueJobs, IReadOnlyList<BackupHealthMaintenance> Maintenance);
+public sealed record BackupHealth(IReadOnlyList<BackupHealthDevice> Devices, int OverdueJobs, IReadOnlyList<BackupHealthMaintenance> Maintenance,
+    IReadOnlyList<BackupHealthAgentPackage>? AgentPackageWarnings = null);
 
 /// <summary>Public facade of Backup for other modules (backup.md 3.2). It does no permission checks: the caller authorizes.</summary>
 public interface IBackupQueries

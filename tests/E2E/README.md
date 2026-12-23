@@ -71,6 +71,12 @@ Variables (todas opcionales):
 - `support/components-server.mjs` (lo arranca `webServer` en el puerto 4300) compila la PWA con la configuración `production,e2e`, que añade `/dev/components`, y la sirve con la CSP de producción. La imagen del servidor no incluye esa página.
 - `specs/navegacion.spec.ts` (0153) comprueba el menú por rol, el guard y la banda «Sin conexión» (`context.setOffline`); sus tests `@mobile` corren además con la barra inferior.
 
+### Explorador (E5, 0154)
+
+- `support/nodes.ts` prepara datos por API: `api`, `createFolder`, `childId`, `setAce`, `trashAndPurge`, `waitForThumbnail` y `jpeg(page, color)` (un JPEG real dibujado en el navegador, sin binarios en el repositorio).
+- `support/uploads.ts`: `uploadFiles(bearer, parentNodeId, [{ path, content }], concurrency)` registra el lote en `POST /api/uploads/interactive` y sube cada fichero por tus; respeta `Retry-After`. Con `concurrency` 4 no supera los límites por usuario de PATCH simultáneos.
+- El entorno sube `Ingest__InteractiveTusRequestsPerMinute` a 60000 (por defecto 600) para preparar la carpeta de 2000 ficheros.
+
 ## Trampas
 
 - `stack.sh` no tiene permiso de ejecución: lánzalo con `bash ./stack.sh`.

@@ -33,6 +33,10 @@ export interface ApiError {
   readonly retryAfterSeconds: number | null;
   /** `aceCount` of `confirmation_required`: the ACEs a group delete would remove. Present only when sent. */
   readonly aceCount?: number;
+  /** `affectedVersions` of `confirmation_required`: the earlier Versions a move would take to another Space. */
+  readonly affectedVersions?: number;
+  /** `affectedTrashedNodes` of `confirmation_required`: the elements of the trash a move would take along. */
+  readonly affectedTrashedNodes?: number;
   /** `viaUserId` of `space_reachable_via_user`: the owner whose assignment keeps the Espacio reachable. */
   readonly viaUserId?: string;
   /** Scopes of `quota_exceeded`. Present only when sent. */
@@ -52,6 +56,8 @@ export function toApiError(error: unknown): ApiError {
   const rawReasons = body?.['reasons'];
   const reasons = Array.isArray(rawReasons) ? rawReasons.filter((r): r is string => typeof r === 'string') : [];
   const aceCount = body?.['aceCount'];
+  const affectedVersions = body?.['affectedVersions'];
+  const affectedTrashedNodes = body?.['affectedTrashedNodes'];
   const viaUserId = body?.['viaUserId'];
   const quota = quotaOf(body);
   const limits = limitsOf(body);
@@ -62,6 +68,8 @@ export function toApiError(error: unknown): ApiError {
     reasons,
     retryAfterSeconds: retryAfter(error.headers.get('Retry-After')),
     ...(typeof aceCount === 'number' ? { aceCount } : {}),
+    ...(typeof affectedVersions === 'number' ? { affectedVersions } : {}),
+    ...(typeof affectedTrashedNodes === 'number' ? { affectedTrashedNodes } : {}),
     ...(typeof viaUserId === 'string' ? { viaUserId } : {}),
     ...(quota.length > 0 ? { quota } : {}),
     ...(limits !== null ? { limits } : {}),

@@ -62,8 +62,9 @@ const MESSAGES: Readonly<Record<string, string>> = {
   assignment_not_found: $localize`La asignación ya no existe`,
   superadmin_required: $localize`Solo un superadmin puede hacer esto`,
   concurrent_update: $localize`Otra persona ha cambiado estos datos. Vuelve a cargarlos e inténtalo de nuevo`,
-  move_requires_superadmin: $localize`Solo un superadmin puede mover esto a otro Espacio`,
-  device_root_cross_space_move: $localize`La carpeta de un Dispositivo no se puede mover a otro Espacio`,
+  move_requires_superadmin: $localize`Solo el superadmin puede mover este contenido a ese Espacio`,
+  device_root_cross_space_move: 
+    $localize`Las carpetas de Dispositivo no se pueden mover a otro Espacio, ni se puede mover nada desde otro Espacio a una de ellas`,
   move_too_large: $localize`Hay demasiados elementos para moverlos de una vez; muévelos por partes`,
   purge_in_progress: $localize`Se está purgando; inténtalo cuando termine`,
   search_query_too_short: $localize`Escribe un texto de búsqueda más largo`,
@@ -85,6 +86,15 @@ const MESSAGES: Readonly<Record<string, string>> = {
   invalid_batch: $localize`No se pudo enviar el lote`,
   batch_too_large: $localize`El lote es demasiado grande`,
   file_too_large: $localize`El fichero es demasiado grande`,
+  invalid_name: $localize`El nombre no es válido: de 1 a 255 caracteres, sin «/»`,
+  node_in_trash: $localize`Ese elemento está en la papelera`,
+  root_node_immutable: $localize`La carpeta raíz de un Espacio no se puede cambiar`,
+  node_action_denied: $localize`No tienes permiso para hacer esto`,
+  invalid_move: $localize`No se puede mover una carpeta dentro de sí misma`,
+  parent_not_folder: $localize`El destino no es una carpeta`,
+  max_depth_exceeded: $localize`Hay demasiadas carpetas una dentro de otra`,
+  device_root_nesting: $localize`Una carpeta de Dispositivo no puede estar dentro de otra`,
+  not_a_folder: $localize`Ese elemento no es una carpeta`,
 };
 
 /** One line per `reasons` entry of `password_policy_violation`. */

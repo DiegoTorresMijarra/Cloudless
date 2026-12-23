@@ -1,0 +1,328 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { NoticeService } from '../../core/notice/notice.service';
+import { AuthService } from '../../core/auth/auth.service';
+import { NodeAction, NodeChild, PathSegment } from '../../shared/api/node-api';
+import { settle, text } from '../form-testing';
+import { FilesPage } from './files-page';
+import { FolderPage } from './folder-page';
+import { itemMenu } from './item-menu';
+import { NodeOperations } from './node-operations';
+import { SharedPage } from './shared-page';
+import { detail, file, folder } from './testing';
+
+describe('explorer pages (issue 0154)', () => {
+  let backend: HttpTestingController;
+  let harness: RouterTestingHarness;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: 'files', component: FilesPage },
+          { path: 'files/:nodeId', component: FolderPage },
+          { path: 'shared', component: SharedPage },
+        ]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { user: () => ({ id: 'me' }) } },
+      ],
+    });
+    backend = TestBed.inject(HttpTestingController);
+  });
+
+  const root = () => harness.routeNativeElement as HTMLElement;
+  const all = (selector: string) => [...root().querySelectorAll<HTMLElement>(selector)];
+  const names = () => all('[data-testid="node-name"]').map((e) => e.textContent?.trim());
+
+  async function openFolder(path: readonly PathSegment[], items: NodeChild[], actions = ['read'], over = {}) {
+    const id = (path.at(-1) as { id: string }).id;
+    harness ??= await RouterTestingHarness.create();
+    await harness.navigateByUrl(`/files/${id}`);
+    backend.expectOne(`/api/nodes/${id}`).flush(detail(id, path, over));
+    await settle(harness.fixture);
+    backend.expectOne(`/api/nodes/${id}/permissions/mine`).flush({ actions });
+    backend.expectOne((r) => r.url === `/api/nodes/${id}/children`).flush({ items, nextCursor: null });
+    await settle(harness.fixture);
+  }
+
+  afterEach(() => (harness = undefined as never));
+
+  describe('/files', () => {
+    const space = (id: string, name: string, kind: 'personal' | 'shared', ownerUserId: string | null, quotaBytes: number | null) => ({
+      id,
+      name,
+      kind,
+      ownerUserId,
+      rootNodeId: `r-${id}`,
+      usage: { usedBytes: 1536, quotaBytes, percent: quotaBytes === null ? null : 50, reservedBytes: 0 },
+    });
+
+    it('shows a card per Espacio, the own personal one first, with its use, and «Compartido conmigo»', async () => {
+      harness = await RouterTestingHarness.create('/files');
+      backend
+        .expectOne('/api/spaces')
+        .flush([space('s1', 'Familia', 'shared', null, null), space('s2', 'Pablo', 'personal', 'other', 3072), space('s3', 'Lucía', 'personal', 'me', 3072)]);
+      await settle(harness.fixture);
+
+      const cards = all('[data-testid="space-card"]');
+      expect(cards.map((c) => c.querySelector('a')?.textContent?.trim())).toEqual(['Lucía', 'Pablo', 'Familia']);
+      expect(cards[0].querySelector('a')?.getAttribute('href')).toBe('/files/r-s3');
+      expect(cards[0].textContent).toContain('1,5 KB de 3 KB');
+      expect(cards[2].textContent).toContain('1,5 KB usados');
+      expect(root().querySelector('a[href="/shared"]')?.textContent).toContain('Compartido conmigo');
+    });
+  });
+
+  describe('/files/:nodeId', () => {
+    const path = [
+      { id: 'r', name: 'Lucía' },
+      { id: 'v', name: 'Viajes' },
+      { id: 'y', name: '2024' },
+    ];
+
+    it('shows the crumbs, the rows with size and date, and a way up', async () => {
+      await openFolder(path, [folder('d', 'Verano'), file('a', 'playa.jpg')]);
+
+      expect(text(harness.fixture, 'h1')).toBe('2024');
+      expect(all('dc-breadcrumbs li').map((li) => li.textContent?.replace('›', '').trim())).toEqual(['Lucía', 'Viajes', '2024']);
+      expect(names()).toEqual(['Verano', 'playa.jpg']);
+      expect(all('[data-testid="node-row"]')[1].textContent).toContain('1,5 KB');
+      expect(all('[data-testid="node-row"]')[0].querySelector('a')?.getAttribute('href')).toBe('/files/d');
+      expect(root().querySelector('[data-testid="up"]')?.getAttribute('href')).toBe('/files/v');
+    });
+
+    it('goes up to «Compartido conmigo» when the parent cannot be read', async () => {
+      await openFolder([{ hidden: true }, { id: 'y', name: '2024' }] as PathSegment[], []);
+
+      expect(all('dc-breadcrumbs li').map((li) => li.textContent?.replace('›', '').trim())).toEqual(['…', '2024']);
+      expect(root().querySelector('[data-testid="up"]')?.getAttribute('href')).toBe('/shared');
+      expect(root().textContent).toContain('Esta carpeta está vacía');
+    });
+
+    it('goes up to the Espacios from the root of one', async () => {
+      await openFolder([{ id: 'r', name: 'Lucía' }], []);
+      expect(root().querySelector('[data-testid="up"]')?.getAttribute('href')).toBe('/files');
+    });
+
+    it('keeps asking while the pages leave the screen unfilled', async () => {
+      harness = await RouterTestingHarness.create('/files/r');
+      backend.expectOne('/api/nodes/r').flush(detail('r', [{ id: 'r', name: 'Lucía' }]));
+      await settle(harness.fixture);
+      backend.expectOne('/api/nodes/r/permissions/mine').flush({ actions: ['read'] });
+      const page = (cursor: string | null) =>
+        backend.expectOne((r) => r.url === '/api/nodes/r/children' && r.params.get('cursor') === cursor);
+      page(null).flush({ items: [], nextCursor: 'c1' });
+      await settle(harness.fixture);
+      page('c1').flush({ items: [file('a')], nextCursor: 'c2' });
+      await settle(harness.fixture);
+      page('c2').flush({ items: [file('b')], nextCursor: null });
+      await settle(harness.fixture);
+      backend.match((r) => r.url.endsWith('/thumbnail'));
+
+      expect(names()).toEqual(['a.jpg', 'b.jpg']);
+    });
+
+    it('asks for the permissions of an item only when its menu is opened', async () => {
+      await openFolder(path, [folder('d', 'Verano')]);
+      backend.expectNone('/api/nodes/d/permissions/mine');
+
+      all('[data-testid="node-row"] dc-menu button')[0].click();
+      await settle(harness.fixture);
+      backend.expectOne('/api/nodes/d/permissions/mine').flush({ actions: ['read'] });
+      await settle(harness.fixture);
+    });
+
+    it('selects with the checkboxes and counts what is selected', async () => {
+      await openFolder(path, [folder('d', 'Verano'), file('a', 'playa.jpg')]);
+      backend.match((r) => r.url.endsWith('/thumbnail'));
+      const boxes = all('input[type="checkbox"]') as HTMLInputElement[];
+      expect(boxes.map((b) => b.getAttribute('aria-label'))).toEqual(['Seleccionar Verano', 'Seleccionar playa.jpg']);
+
+      boxes[0].click();
+      await settle(harness.fixture);
+      expect(text(harness.fixture, '[data-testid="selection"]')).toContain('1 seleccionado');
+
+      boxes[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+      await settle(harness.fixture);
+      expect(text(harness.fixture, '[data-testid="selection"]')).toContain('2 seleccionados');
+      expect(document.activeElement?.getAttribute('aria-label') ?? '').toBe('Seleccionar playa.jpg');
+    });
+
+    it('selects with a long press on touch, without opening the folder', async () => {
+      await openFolder(path, [folder('d', 'Verano')]);
+      const link = all('[data-testid="node-name"]')[0];
+      vi.useFakeTimers();
+      link.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerType: 'touch', clientX: 0, clientY: 0 }));
+      vi.advanceTimersByTime(600);
+      vi.useRealTimers();
+      link.dispatchEvent(new Event('pointerup', { bubbles: true }));
+      link.click();
+      await settle(harness.fixture);
+
+      expect(text(harness.fixture, '[data-testid="selection"]')).toContain('1 seleccionado');
+      expect(TestBed.inject(Router).url).toBe('/files/y');
+    });
+
+    it('reorders the loaded items by size on request', async () => {
+      const small = { ...file('a', 'a.txt') };
+      const big = { ...file('b', 'b.txt'), current: { ...file('b').current!, size: 5000 } };
+      await openFolder(path, [small, big]);
+      backend.match((r) => r.url.endsWith('/thumbnail'));
+
+      all('[data-testid="sort-size"]')[0].click();
+      await settle(harness.fixture);
+      expect(names()).toEqual(['b.txt', 'a.txt']);
+      expect(all('[data-testid="sort-size"]')[0].getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('goes back to the previous visible level, saying why, when the folder is gone', async () => {
+      await openFolder(path, []);
+      TestBed.inject(NoticeService).dismiss();
+
+      await harness.navigateByUrl('/files');
+      backend.expectOne('/api/spaces').flush([]);
+      await harness.navigateByUrl('/files/y');
+      backend.expectOne('/api/nodes/y').flush({ code: 'node_not_found' }, { status: 404, statusText: 'Not Found' });
+      await settle(harness.fixture);
+
+      expect(TestBed.inject(Router).url).toBe('/files/v');
+      expect(TestBed.inject(NoticeService).message()).toContain('No existe o no tienes acceso');
+      backend.expectOne('/api/nodes/v');
+    });
+
+    it('goes to the Espacios for an id it never saw', async () => {
+      harness = await RouterTestingHarness.create('/files/nope');
+      backend.expectOne('/api/nodes/nope').flush({ code: 'node_not_found' }, { status: 404, statusText: 'Not Found' });
+      await settle(harness.fixture);
+
+      expect(TestBed.inject(Router).url).toBe('/files');
+      expect(TestBed.inject(NoticeService).message()).toContain('No existe o no tienes acceso');
+      backend.expectOne('/api/spaces');
+    });
+  });
+
+  describe('actions on the folder (issue 0155)', () => {
+    const path = [{ id: 'r', name: 'Lucía' }, { id: 'docs', name: 'Docs' }];
+    const button = (label: string) => all('button').find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
+    const select = async (index: number) => {
+      all('[data-testid="node-row"] input')[index].click();
+      await settle(harness.fixture);
+    };
+
+    it('offers no «Nueva carpeta» without write', async () => {
+      await openFolder(path, [file('a')], ['read', 'move']);
+      expect(names()).toEqual(['a.jpg']);
+      expect(button('Nueva carpeta')).toBeUndefined();
+    });
+
+    it('creates a folder and shows it without emptying the page', async () => {
+      const operations = TestBed.inject(NodeOperations);
+      const create = vi.spyOn(operations, 'createFolder').mockResolvedValue(true);
+      await openFolder(path, [file('a', 'a.txt')], ['read', 'write']);
+      button('Nueva carpeta')!.click();
+      await settle(harness.fixture);
+      expect(create).toHaveBeenCalledWith('docs');
+      backend.expectOne((r) => r.url === '/api/nodes/docs/children').flush({ items: [folder('n', 'Facturas'), file('a', 'a.txt')], nextCursor: null });
+      await settle(harness.fixture);
+      expect(names()).toEqual(['Facturas', 'a.txt']);
+    });
+
+    it('moves or trashes the selection, according to what the folder allows', async () => {
+      const operations = TestBed.inject(NodeOperations);
+      const move = vi.spyOn(operations, 'moveWithPicker').mockResolvedValue(false);
+      const trash = vi.spyOn(operations, 'trash').mockResolvedValue(false);
+      await openFolder(path, [file('a'), file('b')], ['read', 'move', 'delete']);
+      await select(1);
+      button('Mover a…')!.click();
+      button('Enviar a la papelera')!.click();
+      expect(move.mock.calls[0]).toEqual([[expect.objectContaining({ id: 'b' })], { folderId: 'docs', spaceId: 's1' }]);
+      expect(trash.mock.calls[0][0].map((i) => i.id)).toEqual(['b']);
+    });
+
+    it('offers no action on the selection without permissions', async () => {
+      await openFolder(path, [file('a')], ['read']);
+      await select(0);
+      expect(button('Mover a…')).toBeUndefined();
+      expect(button('Enviar a la papelera')).toBeUndefined();
+    });
+
+    it('moves the dragged element, or the whole selection, to the folder or crumb under the pointer', async () => {
+      const operations = TestBed.inject(NodeOperations);
+      const move = vi.spyOn(operations, 'move').mockResolvedValue(false);
+      await openFolder(path, [folder('arch', 'Archivo'), file('a'), file('b')], ['read', 'move']);
+      const page = harness.routeDebugElement!.componentInstance as FolderPage;
+      const under = (id: string) => {
+        document.elementsFromPoint = () => [root().querySelector(`[data-drop-id="${id}"]`)!];
+      };
+      const items = [folder('arch', 'Archivo'), file('a'), file('b')];
+
+      under('arch');
+      await page.drop(items[1], { x: 1, y: 1 });
+      expect(move.mock.calls[0]).toEqual([
+        [expect.objectContaining({ id: 'a' })],
+        { folderId: 'docs', spaceId: 's1' },
+        { nodeId: 'arch', name: 'Archivo', spaceId: 's1' },
+      ]);
+
+      await select(1);
+      await select(2);
+      under('r');
+      await page.drop(items[1], { x: 1, y: 1 });
+      expect(move.mock.calls[1][0].map((i) => i.id)).toEqual(['a', 'b']);
+      expect(move.mock.calls[1][2]).toEqual({ nodeId: 'r', name: 'Lucía', spaceId: 's1' });
+    });
+  });
+
+  describe('item menu (issue 0155)', () => {
+    const ids = (actions: NodeAction[]) => itemMenu(file('a'), new Set(actions), true).map((i) => i.id);
+
+    it('offers each action only with its permission', () => {
+      expect(ids([])).toEqual(['open']);
+      expect(ids(['read', 'write'])).toEqual(['open']);
+      expect(ids(['move'])).toEqual(['open', 'rename', 'move']);
+      expect(ids(['delete'])).toEqual(['open', 'trash']);
+    });
+
+    it('disables the changes without connection', () => {
+      const items = itemMenu(file('a'), new Set<NodeAction>(['move', 'delete']), false);
+      expect(items.filter((i) => i.disabled).map((i) => i.id)).toEqual(['rename', 'move', 'trash']);
+    });
+  });
+
+  describe('/shared', () => {
+    const item = (nodeId: string, name: string) => ({
+      nodeId,
+      spaceId: 's',
+      name,
+      kind: 'folder',
+      via: { type: 'group', id: 'g', name: 'Familia' },
+      actions: ['read', 'write'],
+    });
+
+    it('lists what others share, through whom and with which actions, past empty pages', async () => {
+      harness = await RouterTestingHarness.create('/shared');
+      backend.expectOne((r) => r.url === '/api/me/shared' && r.params.get('cursor') === null).flush({ items: [], nextCursor: 'c' });
+      await settle(harness.fixture);
+      backend.expectOne((r) => r.url === '/api/me/shared' && r.params.get('cursor') === 'c').flush({ items: [item('y', '2024')], nextCursor: null });
+      await settle(harness.fixture);
+
+      const [row] = all('[data-testid="shared-row"]');
+      expect(row.querySelector('a')?.getAttribute('href')).toBe('/files/y');
+      expect(row.textContent).toContain('Por el grupo Familia');
+      expect(row.textContent).toContain('Ver');
+      expect(row.textContent).toContain('Escribir');
+    });
+
+    it('says so when nothing is shared', async () => {
+      harness = await RouterTestingHarness.create('/shared');
+      backend.expectOne('/api/me/shared').flush({ items: [], nextCursor: null });
+      await settle(harness.fixture);
+      expect(root().textContent).toContain('Nadie ha compartido nada contigo');
+    });
+  });
+});

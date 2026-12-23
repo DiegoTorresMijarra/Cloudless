@@ -509,6 +509,9 @@
       <trans-unit id="3738289644997633340" datatype="html">
         <source>Emitir un Token</source>
       </trans-unit>
+      <trans-unit id="3740740649572556609" datatype="html">
+        <source>Buscar · Device Cloud</source>
+      </trans-unit>
       <trans-unit id="3746235666985578940" datatype="html">
         <source>Las sesiones de tus dispositivos se gestionan desde la página de cada Dispositivo.</source>
       </trans-unit>

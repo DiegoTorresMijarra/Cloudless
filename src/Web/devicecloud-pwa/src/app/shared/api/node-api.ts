@@ -48,6 +48,23 @@ export interface NodeChildPage {
   readonly nextCursor: string | null;
 }
 
+export interface SearchResult {
+  readonly id: string;
+  readonly kind: NodeKind;
+  readonly name: string;
+  /** Absent when the parent is not readable. */
+  readonly parentId?: string | null;
+  /** From the searched folder to the parent of the result, trimmed like the breadcrumbs. */
+  readonly path: readonly PathSegment[];
+  readonly current?: { readonly size: number; readonly uploadedAt: string } | null;
+}
+
+/** A page may be empty and still have a `nextCursor`. */
+export interface SearchPageResult {
+  readonly items: readonly SearchResult[];
+  readonly nextCursor: string | null;
+}
+
 /** Nodes of the storage module (storage.md section 12). */
 @Injectable({ providedIn: 'root' })
 export class NodeApi {
@@ -82,9 +99,15 @@ export class NodeApi {
     return this.http.get<{ actions: NodeAction[] }>(`${url(nodeId)}/permissions/mine`);
   }
 
-  /** Small thumbnail; the image needs `Authorization`, so it cannot be an `<img src>` of the API. */
-  thumbnail(nodeId: string, versionId: string): Observable<Blob> {
-    const params = new HttpParams().set('size', 's').set('versionId', versionId);
+  search(nodeId: string, q: string, cursor: string | null, limit: number): Observable<SearchPageResult> {
+    let params = new HttpParams().set('q', q).set('limit', limit);
+    if (cursor !== null) params = params.set('cursor', cursor);
+    return this.http.get<SearchPageResult>(`${url(nodeId)}/search`, { params });
+  }
+
+  /** Thumbnail; the image needs `Authorization`, so it cannot be an `<img src>` of the API. */
+  thumbnail(nodeId: string, versionId: string, size: 's' | 'm' = 's'): Observable<Blob> {
+    const params = new HttpParams().set('size', size).set('versionId', versionId);
     return this.http.get(`${url(nodeId)}/thumbnail`, { params, responseType: 'blob' });
   }
 }

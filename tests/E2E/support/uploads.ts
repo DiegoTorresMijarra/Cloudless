@@ -19,6 +19,9 @@ export interface UploadedFile {
 /** `InteractiveBatchMaxItems` of the server. */
 const batchSize = 500;
 
+/** Below the request body limit of the server (30 000 000 bytes). */
+const patchSize = 8 * 1024 * 1024;
+
 export async function uploadFiles(bearer: string, parentNodeId: string, files: TestFile[], concurrency = 8): Promise<UploadedFile[]> {
   const uploaded: UploadedFile[] = [];
   for (let start = 0; start < files.length; start += batchSize) {
@@ -72,12 +75,17 @@ async function transfer(bearer: string, uploadId: string, file: TestFile): Promi
   });
   const location = created.headers.get('location');
   if (created.status !== 201 || !location) throw new Error(`POST /uploads of ${file.path} answered ${created.status}: ${await created.text()}`);
-  const patched = await send(new URL(location, pwaUrl).href, {
-    method: 'PATCH',
-    headers: { ...headers, 'upload-offset': '0', 'content-type': 'application/offset+octet-stream' },
-    body: new Uint8Array(file.content),
-  });
-  if (patched.status !== 204) throw new Error(`PATCH of ${file.path} answered ${patched.status}: ${await patched.text()}`);
+  const url = new URL(location, pwaUrl).href;
+  let offset = 0;
+  do {
+    const patched = await send(url, {
+      method: 'PATCH',
+      headers: { ...headers, 'upload-offset': String(offset), 'content-type': 'application/offset+octet-stream' },
+      body: new Uint8Array(file.content.subarray(offset, offset + patchSize)),
+    });
+    if (patched.status !== 204) throw new Error(`PATCH of ${file.path} answered ${patched.status}: ${await patched.text()}`);
+    offset += patchSize;
+  } while (offset < file.content.length);
 }
 
 /** The server answers 429 or 503 with Retry-After when it is busy (ingest.md 12.4): wait what it says and repeat. */

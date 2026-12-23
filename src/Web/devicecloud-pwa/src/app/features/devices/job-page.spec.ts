@@ -28,6 +28,8 @@ describe('JobPage (/jobs/:jobId, issue 0170)', () => {
 
   afterEach(() => backend.verify());
 
+  const pendingRequests = () => backend.match((r) => r.url === '/api/backup/jobs/j1/pending-deletions');
+
   const root = () => harness.fixture.nativeElement as HTMLElement;
   const rows = () => [...root().querySelectorAll('[data-testid="run-row"]')];
   const moreButton = () => [...root().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent!.trim() === 'Cargar más');
@@ -44,6 +46,9 @@ describe('JobPage (/jobs/:jobId, issue 0170)', () => {
     await flush('/api/devices', ownDevices);
     await flush('/api/backup/devices/d1/status', { lastContactAt: '2026-11-25T08:00:00Z', jobs: [{ id: 'j1', overdueSince }] });
     await flush('/api/backup/jobs/j1/runs', { items, nextCursor });
+    // Only the owner asks; the specs of the other view check that there is no request.
+    if (ownDevices.length) pendingRequests().forEach((r) => r.flush([]));
+    await settle(harness.fixture);
   }
 
   it('lists the Runs with state, counters and reason, and the state of the Device', async () => {
@@ -94,5 +99,24 @@ describe('JobPage (/jobs/:jobId, issue 0170)', () => {
   it('says when the Job has no Runs', async () => {
     await open([]);
     expect(text(harness.fixture, '[data-testid="runs-empty"]')).toBe('Este Job todavía no tiene Ejecuciones.');
+  });
+
+  it('shows the pending deletion to the owner of the Job', async () => {
+    harness = await RouterTestingHarness.create('/jobs/j1');
+    await flush('/api/backup/jobs/j1', job);
+    await flush('/api/devices', [device]);
+    await flush('/api/backup/devices/d1/status', { lastContactAt: null, jobs: [] });
+    await flush('/api/backup/jobs/j1/runs', { items: [], nextCursor: null });
+    await flush('/api/backup/jobs/j1/pending-deletions', [
+      { id: 'p1', state: 'pending', fileCount: 150, createdAt: '2026-11-25T08:00:00Z', expiresAt: '2026-12-02T08:00:00Z' },
+    ]);
+    expect(text(harness.fixture, '[data-testid="pending-notice"]')).toContain('150 ficheros');
+  });
+
+  it('does not ask for the pending deletions of a Job of another user, only the Runs counter (Q83)', async () => {
+    await open([summary('r1')], { url: '/jobs/j1?userId=u2', ownDevices: [] });
+    expect(pendingRequests()).toHaveLength(0);
+    expect(root().querySelector('app-pending-deletion-section')).toBeNull();
+    expect(text(harness.fixture, '[data-testid="run-row"]')).toContain('5 pendientes de borrar');
   });
 });

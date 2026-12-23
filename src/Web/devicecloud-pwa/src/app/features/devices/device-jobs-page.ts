@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { combineLatest, firstValueFrom } from 'rxjs';
@@ -6,13 +6,17 @@ import { AuthService } from '../../core/auth/auth.service';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { toApiError } from '../../core/http/api-error';
 import { describeError } from '../../core/http/error-messages';
-import { BackupApi, Job } from '../../shared/api/backup-api';
+import { BackupApi, Job, PendingDeletion } from '../../shared/api/backup-api';
 import { DeviceApi, DeviceSummary } from '../../shared/api/device-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Button } from '../../shared/ui/button';
 import { formatDateTime } from '../../shared/ui/format';
 import { JobForm } from './job-form';
 import { runStateLabel, scheduleText } from './job-labels';
+import { expiryText, pendingCountText } from './pending-deletion-labels';
+
+/** Requests for pending deletions in flight at once, however many Jobs the Device has. */
+const PENDING_CONCURRENCY = 4;
 
 /** Jobs of one Device (issue 0169, Q74): the owner manages them; with `?userId=` of another user it is read only. */
 @Component({
@@ -84,6 +88,16 @@ import { runStateLabel, scheduleText } from './job-labels';
               <p class="mt-2">
                 <a class="underline" [routerLink]="['/jobs', job.id]" [queryParams]="owner() ? {} : { userId: userId() }" [attr.aria-describedby]="'job-name-' + job.id" i18n>Ver Ejecuciones</a>
               </p>
+              @if (owner() && pendingMarks().get(job.id); as mark) {
+                @if (mark === 'error') {
+                  <p class="dc-hint mt-2" i18n>No se pudo comprobar si hay borrados pendientes.</p>
+                } @else {
+                  <p class="dc-warning mt-2" data-testid="job-pending">
+                    <span>{{ pendingText(mark) }} </span>
+                    <a class="underline" [routerLink]="['/jobs', job.id]" [attr.aria-describedby]="'job-name-' + job.id" i18n>Revisar el borrado</a>
+                  </p>
+                }
+              }
               @if (owner()) {
                 <div class="mt-3 flex flex-wrap gap-3">
                   <button dcButton variant="secondary" type="button" [disabled]="!online()" [attr.data-focus]="'edit-' + job.id" [attr.aria-describedby]="'job-name-' + job.id" (click)="edit(job, $event)" i18n>Editar</button>
@@ -125,6 +139,9 @@ export class DeviceJobsPage {
   protected readonly status = signal('');
   protected readonly rootWarning = signal('');
   protected readonly actionError = signal<{ jobId: string; text: string } | null>(null);
+  /** By Job id; only the Jobs with something to say (issue 0171). */
+  protected readonly pendingMarks = signal<ReadonlyMap<string, PendingDeletion | 'error'>>(new Map());
+  private pendingRound = 0;
   /** At most one; a new key gives a fresh form. */
   protected readonly forms = signal<readonly { key: number; job: Job | null }[]>([]);
   private nextKey = 0;
@@ -132,6 +149,7 @@ export class DeviceJobsPage {
   private generation = 0;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.pendingRound++);
     const route = inject(ActivatedRoute);
     combineLatest([route.paramMap, route.queryParamMap])
       .pipe(takeUntilDestroyed())
@@ -148,6 +166,10 @@ export class DeviceJobsPage {
 
   protected overdueText(since: string): string {
     return $localize`Atrasado desde el ${formatDateTime(since)}:date:`;
+  }
+
+  protected pendingText(pending: PendingDeletion): string {
+    return `${pendingCountText(pending.fileCount)} ${expiryText(formatDateTime(pending.expiresAt))}.`;
   }
 
   protected lastRunText(job: Job): string {
@@ -232,6 +254,8 @@ export class DeviceJobsPage {
     this.device.set(null);
     this.jobs.set(null);
     this.forms.set([]);
+    this.pendingRound++;
+    this.pendingMarks.set(new Map());
     this.loadError.set(null);
     this.status.set('');
     this.rootWarning.set('');
@@ -257,9 +281,32 @@ export class DeviceJobsPage {
       if (generation !== this.generation) return;
       this.jobs.set(jobs);
       this.loadError.set(null);
+      // Only the owner may ask (Q83); the list does not wait for the answers.
+      if (this.owner() && this.device()?.userId === this.auth.user()?.id) void this.loadPending(jobs);
     } catch (error) {
       if (generation === this.generation) this.loadError.set(describeError(toApiError(error)).text);
     }
+  }
+
+  private async loadPending(jobs: readonly Job[]): Promise<void> {
+    const round = ++this.pendingRound;
+    const queue = [...jobs];
+    const worker = async (): Promise<void> => {
+      for (let job = queue.shift(); job && round === this.pendingRound; job = queue.shift()) {
+        let mark: PendingDeletion | 'error' | undefined;
+        try {
+          mark = (await firstValueFrom(this.api.pendingDeletions(job.id))).find((d) => d.state === 'pending');
+        } catch {
+          mark = 'error';
+        }
+        if (round !== this.pendingRound) return;
+        const marks = new Map(this.pendingMarks());
+        if (mark) marks.set(job.id, mark);
+        else marks.delete(job.id);
+        this.pendingMarks.set(marks);
+      }
+    };
+    await Promise.all(Array.from({ length: PENDING_CONCURRENCY }, worker));
   }
 
   private heading(): void {

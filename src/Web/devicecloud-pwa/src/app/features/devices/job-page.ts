@@ -10,6 +10,7 @@ import { Button } from '../../shared/ui/button';
 import { formatDateTime } from '../../shared/ui/format';
 import { runStateLabel } from './job-labels';
 import { RunAccess } from './run-access';
+import { PendingDeletionSection } from './pending-deletion-section';
 import { endReasonText } from './run-labels';
 import { errorCount } from './run-stats';
 
@@ -17,7 +18,7 @@ import { errorCount } from './run-stats';
 @Component({
   selector: 'app-job-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Button, RouterLink],
+  imports: [Button, PendingDeletionSection, RouterLink],
   template: `
     <p>
       @if (job(); as job) {
@@ -42,6 +43,11 @@ import { errorCount } from './run-stats';
     }
     @if (deviceText()) {
       <p class="dc-hint mt-2" data-testid="job-device">{{ deviceText() }}</p>
+    }
+    @if (job(); as job) {
+      @if (owner()) {
+        <app-pending-deletion-section [jobId]="job.id" />
+      }
     }
 
     @if (runs(); as runs) {

@@ -497,6 +497,7 @@ export class UploadQueue {
         chunkSize: this.chunkSize,
         accessToken: () => this.auth.getValidAccessToken(),
         refresh: () => this.auth.refresh(),
+        signedIn: () => this.auth.user() !== null,
         progress: (sent) => this.progress(entry, sent),
         done: () => void this.finish(entry),
         failed: (failure) => this.failed(entry, failure),

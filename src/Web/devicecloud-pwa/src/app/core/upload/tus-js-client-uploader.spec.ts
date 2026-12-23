@@ -95,6 +95,7 @@ describe('TusJsClientUploader (issue 0158)', () => {
       chunkSize: 4,
       accessToken: () => Promise.resolve(`t${++tokens}`),
       refresh: () => Promise.resolve(++refreshes > 0),
+      signedIn: () => true,
       progress: () => {},
       done: () => done++,
       failed: (f) => failures.push(f),
@@ -168,6 +169,55 @@ describe('TusJsClientUploader (issue 0158)', () => {
     expect(server.seen[1].method).toBe('HEAD');
     expect(server.seen[1].url).toContain('/uploads/live');
     expect(done).toBe(1);
+  });
+
+  it('keeps trying while the token cannot be had for the moment', async () => {
+    let asked = 0;
+
+    await start({ accessToken: () => Promise.resolve(++asked <= 3 ? null : 't') });
+    await run(10_000);
+
+    expect(failures).toEqual([]);
+    expect(done).toBe(1);
+  });
+
+  it('keeps trying when the refresh after a 401 fails for the moment', async () => {
+    server.once('PATCH', { status: 401 });
+
+    await start({ refresh: () => Promise.resolve(++refreshes > 1) });
+    await run(10_000);
+
+    expect(failures).toEqual([]);
+    expect(done).toBe(1);
+  });
+
+  it('gives up resumable when the token never comes back and the Session is still there', async () => {
+    await start({ accessToken: () => Promise.resolve(null) });
+    await run(600_000);
+
+    expect(failures).toEqual([{ status: 401, code: null, resumable: true }]);
+    expect(server.seen).toEqual([]);
+  });
+
+  it('ends at once without a token when the Session is over', async () => {
+    await start({ accessToken: () => Promise.resolve(null), signedIn: () => false });
+
+    expect(failures).toEqual([{ status: 401, code: null, resumable: false }]);
+  });
+
+  it('says so when the local file can no longer be read, without retrying', async () => {
+    const file = new Blob(['x'.repeat(10)]);
+    const slice = file.slice.bind(file);
+    file.slice = (from?: number, to?: number) =>
+      Object.assign(slice(from, to), { arrayBuffer: () => Promise.reject(new DOMException('', 'NotReadableError')) });
+    server.faults.push((r) => (r.method === 'PATCH' ? 'cut' : undefined));
+
+    await start({ file: file as File });
+    await run(600_000);
+
+    expect(failures).toEqual([{ status: 0, code: null, resumable: false, unreadable: true }]);
+    expect(server.methods()).toEqual(['POST', 'PATCH']);
+    expect(unreachable).toBe(0);
   });
 
   it('refreshes once on 401 and does not loop', async () => {

@@ -270,4 +270,26 @@ describe('UploadIntake (issue 0159)', () => {
       expect([retried, dropped]).toEqual([[], []]);
     });
   });
+
+  it('warns before leaving while the selection is being analysed', async () => {
+    const leave = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    let whileAsking: boolean | undefined;
+    answer = (data) => {
+      whileAsking = leave();
+      decide('keepBoth')(data);
+    };
+
+    const run = intake.add('d', selection(['a']));
+    await tick();
+    expect(leave()).toBe(true);
+    await lookup({ a: 'file' });
+    await run;
+
+    expect(whileAsking).toBe(true);
+    expect(leave()).toBe(false);
+  });
 });

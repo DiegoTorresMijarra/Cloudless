@@ -37,7 +37,7 @@ describe('UploadQueue (issue 0158)', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: { user, getValidAccessToken: async () => 'token', refresh: async () => true } },
-        { provide: ConnectivityService, useValue: { online, reportNoResponse: () => {}, reportResponse: () => {} } },
+        { provide: ConnectivityService, useValue: { online, reportNoResponse: () => online.set(false), reportResponse: () => {} } },
         { provide: LiveAnnouncer, useValue: { announce: async (text: string) => void announced.push(text) } },
         {
           provide: TUS_UPLOADER,
@@ -349,6 +349,86 @@ describe('UploadQueue (issue 0158)', () => {
 
     expect(queue.items()).toEqual([]);
     expect(running()).toEqual([]);
+  });
+
+  describe('a cut while registering or saving', () => {
+    const waiting = 'Esperando a la conexión';
+    const cut = (url: string) => backend.expectOne(url).error(new ProgressEvent('error'));
+    const reconnect = async () => {
+      online.set(true);
+      await tick();
+    };
+    const rows = () => queue.items().map((i) => [i.state, i.message, i.canRetry]);
+
+    it('waits when the limits cannot be asked, and registers once when the connection is back', async () => {
+      queue.add('p1', files('a', 'b'));
+      await tick();
+      cut('/api/uploads/limits');
+      await tick(60_000);
+
+      expect(rows()).toEqual([['offline', waiting, false], ['offline', waiting, false]]);
+      backend.expectNone('/api/uploads/limits');
+
+      await reconnect();
+      await sendLimits();
+      expect((await register()).items).toHaveLength(2);
+      expect(running()).toEqual(['u-a', 'u-b']);
+    });
+
+    it.each([
+      ['no response', (url: string) => cut(url)],
+      ['the empty 504 of the service worker', (url: string) => backend.expectOne(url).flush(null, { status: 504, statusText: 'x' })],
+    ])('waits when the registration gets %s, and registers once when the connection is back', async (_, lose) => {
+      queue.add('p1', files('a', 'b'));
+      await sendLimits();
+      lose('/api/uploads/interactive');
+      await tick(60_000);
+
+      expect(rows()).toEqual([['offline', waiting, false], ['offline', waiting, false]]);
+      backend.expectNone('/api/uploads/interactive');
+
+      await reconnect();
+      expect((await register()).items).toHaveLength(2);
+      backend.expectNone('/api/uploads/interactive');
+      expect(queue.items().map((i) => [i.name, i.state, i.message])).toEqual([['a', 'uploading', null], ['b', 'uploading', null]]);
+    });
+
+    it('goes on saving a file when the connection is back, without sending it again', async () => {
+      await added('a');
+      transfers[0].request.done();
+      await tick();
+      cut('/api/uploads/u-a');
+      await tick(60_000);
+
+      expect(rows()).toEqual([['finishing', waiting, false]]);
+      backend.expectNone('/api/uploads/u-a');
+
+      await reconnect();
+      backend.expectOne('/api/uploads/u-a').flush({ uploadId: 'u-a', state: 'uploaded' });
+      await tick();
+      cut('/api/uploads/u-a/finalize');
+      await tick(60_000);
+      expect(rows()).toEqual([['finishing', waiting, false]]);
+
+      await reconnect();
+      backend.expectOne('/api/uploads/u-a').flush({ uploadId: 'u-a', state: 'committed', result: 'created', finalName: 'a' });
+      await tick();
+
+      expect(rows()).toEqual([['done', null, false]]);
+      expect(completed).toEqual(['p1']);
+      expect(transfers).toHaveLength(1);
+      expect(transfers[0].starts).toBe(1);
+      backend.expectNone('/api/uploads/interactive');
+    });
+  });
+
+  it('says the local file could not be read', async () => {
+    await added('a');
+    transfers[0].request.failed({ status: 0, code: null, resumable: false, unreadable: true });
+    await tick();
+
+    expect(queue.items()[0].message).toBe('No se ha podido leer el fichero: se ha movido, borrado o cambiado');
+    expect(queue.items()[0].canRetry).toBe(false);
   });
 
   describe('large folders (issue 0159)', () => {

@@ -7,6 +7,8 @@ export interface TransferFailure {
   readonly code: string | null;
   /** The automatic retries ran out: trying again can work, and continues from the confirmed offset. */
   readonly resumable: boolean;
+  /** The local file could not be read: moved, deleted or changed since it was chosen. */
+  unreadable?: boolean;
 }
 
 export interface TransferRequest {
@@ -16,6 +18,8 @@ export interface TransferRequest {
   readonly chunkSize: number;
   /** Asked before every request; the transfer never keeps it. */
   accessToken(): Promise<string | null>;
+  /** False once there is no Session: without a token and with one, it is worth trying again. */
+  signedIn(): boolean;
   refresh(): Promise<boolean>;
   progress(sentBytes: number): void;
   /** Every byte is on the server (the finalization may still have failed). */

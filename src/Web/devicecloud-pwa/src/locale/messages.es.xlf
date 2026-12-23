@@ -53,6 +53,9 @@
       <trans-unit id="1267519000851122725" datatype="html">
         <source>¿Revocar «<x id="PH" equiv-text="device.name"/>»?</source>
       </trans-unit>
+      <trans-unit id="1268539361658580175" datatype="html">
+        <source>No hay vista previa de este fichero.</source>
+      </trans-unit>
       <trans-unit id="1280580272788098255" datatype="html">
         <source>Quitar el Espacio <x id="name" equiv-text="name"/></source>
       </trans-unit>
@@ -203,6 +206,9 @@
       <trans-unit id="2268118592725664511" datatype="html">
         <source>Nodos</source>
       </trans-unit>
+      <trans-unit id="2272821719331436756" datatype="html">
+        <source>Al menos <x id="INTERPOLATION" equiv-text="{{ items().length }}"/> resultados</source>
+      </trans-unit>
       <trans-unit id="2302307633673258669" datatype="html">
         <source>Device Cloud</source>
       </trans-unit>
@@ -248,6 +254,9 @@
       <trans-unit id="2490220987572534365" datatype="html">
         <source>Archivo</source>
       </trans-unit>
+      <trans-unit id="2490286875407432569" datatype="html">
+        <source>Volver a la carpeta</source>
+      </trans-unit>
       <trans-unit id="2499724576313165841" datatype="html">
         <source>Volver a Usuarios</source>
       </trans-unit>
@@ -256,6 +265,9 @@
       </trans-unit>
       <trans-unit id="2519160229827573699" datatype="html">
         <source>No puedes gestionar este grupo</source>
+      </trans-unit>
+      <trans-unit id="2519933605521588691" datatype="html">
+        <source>Abrir el PDF en una pestaña nueva</source>
       </trans-unit>
       <trans-unit id="2527740130438271265" datatype="html">
         <source>Revocar</source>
@@ -280,6 +292,9 @@
       </trans-unit>
       <trans-unit id="2656760189624669010" datatype="html">
         <source>Acciones</source>
+      </trans-unit>
+      <trans-unit id="2662341202775705387" datatype="html">
+        <source>Escribe al menos <x id="INTERPOLATION" equiv-text="{{ min() }}"/> caracteres</source>
       </trans-unit>
       <trans-unit id="2669746622609810769" datatype="html">
         <source>No tiene Espacios asignados directamente.</source>
@@ -398,6 +413,9 @@
       <trans-unit id="3232920448322895569" datatype="html">
         <source>No hay sesiones abiertas.</source>
       </trans-unit>
+      <trans-unit id="3237447972400589452" datatype="html">
+        <source>Siguiente</source>
+      </trans-unit>
       <trans-unit id="3245705454898601244" datatype="html">
         <source>La caducidad tiene que ser posterior a hoy</source>
       </trans-unit>
@@ -412,6 +430,9 @@
       </trans-unit>
       <trans-unit id="3281466375051605929" datatype="html">
         <source>Desactivado</source>
+      </trans-unit>
+      <trans-unit id="3283326684855375526" datatype="html">
+        <source>{VAR_PLURAL, plural, =1 {1 resultado} other {<x id="INTERPOLATION"/> resultados}}</source>
       </trans-unit>
       <trans-unit id="3304492271597763458" datatype="html">
         <source>Volver a Grupos</source>
@@ -479,6 +500,9 @@
       <trans-unit id="3578941558381071805" datatype="html">
         <source>No puedes quitarte a ti mismo de un grupo</source>
       </trans-unit>
+      <trans-unit id="3589784793183058937" datatype="html">
+        <source>Buscar en <x id="INTERPOLATION" equiv-text="{{ node.name }}"/></source>
+      </trans-unit>
       <trans-unit id="3623636954558273174" datatype="html">
         <source>Generar otro código</source>
       </trans-unit>
@@ -527,6 +551,9 @@
       <trans-unit id="3859110193617239867" datatype="html">
         <source>Dispositivos de un usuario · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="3878390906926460912" datatype="html">
+        <source>La carpeta es demasiado grande para revisarla; usa el export a disco.</source>
+      </trans-unit>
       <trans-unit id="3880209569364833572" datatype="html">
         <source>El código ha caducado. Genera otro si todavía no lo has usado.</source>
       </trans-unit>
@@ -553,6 +580,9 @@
       </trans-unit>
       <trans-unit id="4026539822360228528" datatype="html">
         <source>Este admin sigue llegando a este Espacio porque tiene asignado a su propietario, <x id="PH" equiv-text="owner"/>. Quita primero esa asignación</source>
+      </trans-unit>
+      <trans-unit id="4031780089553928761" datatype="html">
+        <source>Sin resultados</source>
       </trans-unit>
       <trans-unit id="40620479489285778" datatype="html">
         <source>Regenerar invitación</source>
@@ -635,6 +665,9 @@
       <trans-unit id="4439407195964958053" datatype="html">
         <source>· último uso el <x id="INTERPOLATION" equiv-text="{{ formatDate(session.lastUsedAt) }}"/></source>
       </trans-unit>
+      <trans-unit id="4467583245397747852" datatype="html">
+        <source>Resultados de la búsqueda</source>
+      </trans-unit>
       <trans-unit id="44847141748484634" datatype="html">
         <source>Máximo de ficheros: <x id="PH" equiv-text="count.format(maxFiles)"/>.</source>
       </trans-unit>
@@ -647,8 +680,14 @@
       <trans-unit id="4524451333654949955" datatype="html">
         <source>Escribe el nombre de usuario y el nombre visible</source>
       </trans-unit>
+      <trans-unit id="452830638458584000" datatype="html">
+        <source>Anterior</source>
+      </trans-unit>
       <trans-unit id="4540451997494300520" datatype="html">
         <source>Contraseña actual</source>
+      </trans-unit>
+      <trans-unit id="4540506501348781476" datatype="html">
+        <source>No se puede descargar como ZIP</source>
       </trans-unit>
       <trans-unit id="4548722462586549001" datatype="html">
         <source>Tokens</source>
@@ -841,6 +880,9 @@
       </trans-unit>
       <trans-unit id="5514111026829263155" datatype="html">
         <source>Identificadores de Nodo</source>
+      </trans-unit>
+      <trans-unit id="5538099036420479410" datatype="html">
+        <source>Buscar en esta carpeta</source>
       </trans-unit>
       <trans-unit id="5587473490450976498" datatype="html">
         <source>El enlace de descarga ha caducado</source>
@@ -1070,6 +1112,9 @@
       <trans-unit id="6835675151652154934" datatype="html">
         <source>Clientes OAuth · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="6837358822100756924" datatype="html">
+        <source>El navegador no puede reproducir este fichero.</source>
+      </trans-unit>
       <trans-unit id="6857791299740666734" datatype="html">
         <source>Dispositivo revocado</source>
       </trans-unit>
@@ -1187,6 +1232,9 @@
       <trans-unit id="7504307735109376653" datatype="html">
         <source>Añadir miembro</source>
       </trans-unit>
+      <trans-unit id="7510487047845038958" datatype="html">
+        <source>No hay miniatura de este fichero.</source>
+      </trans-unit>
       <trans-unit id="7514690620774916815" datatype="html">
         <source>Invitación para <x id="PH" equiv-text="created.user.displayName"/></source>
       </trans-unit>
@@ -1208,6 +1256,9 @@
       <trans-unit id="7624770370842532537" datatype="html">
         <source>Este grupo no tiene miembros.</source>
       </trans-unit>
+      <trans-unit id="7647605638275029852" datatype="html">
+        <source>Vista previa</source>
+      </trans-unit>
       <trans-unit id="7671924836421193633" datatype="html">
         <source>Dispositivo renombrado</source>
       </trans-unit>
@@ -1228,6 +1279,9 @@
       </trans-unit>
       <trans-unit id="7747288800361270311" datatype="html">
         <source>Escribe un nombre para el Token</source>
+      </trans-unit>
+      <trans-unit id="7753941570598045870" datatype="html">
+        <source>Descargar</source>
       </trans-unit>
       <trans-unit id="7815377090679928318" datatype="html">
         <source>«<x id="PH" equiv-text="device.name"/>» está pendiente de revincular</source>
@@ -1255,6 +1309,9 @@
       </trans-unit>
       <trans-unit id="7889074341495113666" datatype="html">
         <source>Todavía no has emitido ningún Token.</source>
+      </trans-unit>
+      <trans-unit id="7906226933710115153" datatype="html">
+        <source>La carpeta tiene al menos <x id="files" equiv-text="fileCount"/> ficheros y <x id="size" equiv-text="formatBytes(totalBytes)"/>; el máximo para descargar en ZIP es <x id="maxFiles" equiv-text="maxFiles"/> ficheros y <x id="maxSize" equiv-text="formatBytes(maxBytes)"/>. Para copias grandes, usa el export a disco.</source>
       </trans-unit>
       <trans-unit id="7913488075045955114" datatype="html">
         <source>Miembro añadido</source>
@@ -1421,6 +1478,9 @@
       <trans-unit id="8891320669228550854" datatype="html">
         <source>Todavía no</source>
       </trans-unit>
+      <trans-unit id="8899872612978571952" datatype="html">
+        <source>Descargar como ZIP</source>
+      </trans-unit>
       <trans-unit id="8901774622588417570" datatype="html">
         <source>Crear el usuario</source>
       </trans-unit>
@@ -1429,6 +1489,9 @@
       </trans-unit>
       <trans-unit id="8932377587936274140" datatype="html">
         <source>Nadie ha compartido nada contigo.</source>
+      </trans-unit>
+      <trans-unit id="8945437521514466384" datatype="html">
+        <source>Buscando…</source>
       </trans-unit>
       <trans-unit id="8964499585147156277" datatype="html">
         <source>Código de vinculación</source>
@@ -1453,6 +1516,9 @@
       </trans-unit>
       <trans-unit id="9054009730033011700" datatype="html">
         <source>El grupo no existe</source>
+      </trans-unit>
+      <trans-unit id="9110158237679526340" datatype="html">
+        <source>Descargar original</source>
       </trans-unit>
       <trans-unit id="9111911768158591646" datatype="html">
         <source>Reactivar</source>

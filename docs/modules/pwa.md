@@ -177,6 +177,17 @@ Implementado (0155, `features/explorer/node-operations.ts` y `shared/ui/folder-p
 - Arrastrar (CDK) a una carpeta de la lista o a un tramo de las migas mueve el elemento; exige `move` sobre la carpeta abierta y, al tacto, mantener pulsado 700 ms **(decisión local)**. La alternativa con teclado es «Mover a…».
 - Tras un cambio, la carpeta se vuelve a cargar sin recargar la página.
 
+Implementado (0156, `features/explorer/search-box.ts` y `search-page.ts`):
+- El campo está en la barra de la carpeta y lleva a `/files/:nodeId/search?q=`; escribir allí cambia `q` sin añadir historial. El mínimo sale de `searchMinChars`; con menos, «Escribe al menos N caracteres» y no se pide nada.
+- Páginas de 50; cada búsqueda nueva cancela la anterior. Una página vacía con `nextCursor` sigue pidiendo; «Sin resultados» solo cuando no queda más, y mientras tanto el recuento es «Al menos N resultados».
+- Cada resultado es un enlace con su nombre y ruta a la carpeta que lo contiene, con `?selected=<id>`: la carpeta carga páginas hasta encontrarlo, lo selecciona y lo lleva a la vista **(decisión local)**.
+
+Implementado (0157, `features/explorer/preview-panel.ts` y `downloads.ts`; reglas en §7):
+- Un clic en el nombre de un fichero abre la vista previa sobre la carpeta (con una tecla modificadora o sin conexión, es un enlace a `/files/:fileId`, que ofrece «Vista previa» y «Descargar»). El menú añade «Vista previa» y «Descargar» (ficheros) o «Descargar como ZIP» (carpetas) con `read`; la carpeta abierta tiene su propio «Descargar como ZIP» **(decisión local)**.
+- Galería: recorre las imágenes cargadas de la carpeta, con botones, flechas y deslizamiento. Qué es imagen lo dice el `contentType` del ticket, así que para saltar las que no lo son se piden tickets `inline`, como mucho de 20 ficheros en cada sentido **(decisión local)**. JPEG, PNG y WebP se ven como imagen; GIF y HEIC se descargan.
+- Vídeo y audio: ante un error, `HEAD` del mismo ticket. `404`: se pide otro, una sola vez hasta que vuelva a poder reproducir, y se sigue en la posición; si responde, «El navegador no puede reproducir este fichero».
+- PDF: enlace a una pestaña nueva; el ticket se renueva a los 9 minutos con el panel abierto. Sin visor (`navigator.pdfViewerEnabled`), «Descargar».
+
 ## 5. Subida
 
 Decisiones del usuario: tus vía Ingest ([ADR-0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md)); arrastrar ficheros y carpetas; la PWA detecta los conflictos antes de subir.

@@ -298,7 +298,7 @@ describe('explorer pages (issue 0154)', () => {
 
     it('offers each action only with its permission', () => {
       expect(ids([])).toEqual(['open']);
-      expect(ids(['read', 'write'])).toEqual(['open']);
+      expect(ids(['write'])).toEqual(['open']);
       expect(ids(['move'])).toEqual(['open', 'rename', 'move']);
       expect(ids(['delete'])).toEqual(['open', 'trash']);
     });

@@ -151,6 +151,19 @@ describe('preview panel (issue 0157)', () => {
     expect([link?.target, link?.rel]).toEqual(['_blank', 'noopener']);
   });
 
+  it('offers the download of a PDF when the browser has no viewer', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { configurable: true, value: false });
+    try {
+      await open({ items: [item('p', 'informe')], id: 'p' });
+      await serve({ p: 'application/pdf' });
+
+      expect(element('preview-pdf')).toBeNull();
+      expect(element('preview-download')).not.toBeNull();
+    } finally {
+      delete (navigator as { pdfViewerEnabled?: boolean }).pdfViewerEnabled;
+    }
+  });
+
   describe('expired ticket', () => {
     const player = () => element<HTMLMediaElement>('preview-video')!;
 

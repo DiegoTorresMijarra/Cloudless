@@ -187,7 +187,8 @@ test.describe('Vista previa y descargas @mobile', () => {
     const tabRequest = page.context().waitForEvent('request', (request) => request.url().includes('/api/content/'));
     const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
     await tabRequest;
-    expect(await tab.opener()).toBeNull();
+    // `Page.opener()` of Playwright reports the opening page even with `rel=noopener`: ask the tab itself.
+    expect(await tab.evaluate(() => window.opener)).toBeNull();
     await tab.close();
 
     await page.evaluate(() => localStorage.setItem('e2e-no-pdf', '1'));
@@ -218,7 +219,8 @@ test.describe('Vista previa y descargas @mobile', () => {
       await expect(zip).toBeVisible();
       await zip.click();
 
-      await expect(panel(page)).toContainText('al menos 101 ficheros');
+      // The server counts by blocks and stops past the maximum, so «al menos» is any figure from 101 on.
+      await expect(panel(page)).toContainText(/al menos (10[1-9]|1[1-4]\d|150) ficheros/);
       await expect(panel(page)).toContainText('el máximo para descargar en ZIP es 100 ficheros');
       await expect(panel(page)).toContainText('usa el export a disco');
       await axeInBothThemes(page, 'diálogo de ZIP demasiado grande');
@@ -316,9 +318,11 @@ test.describe('Ticket caducado @mobile', () => {
     const first = (await state(page, 'video')).src;
 
     tickets.expire();
-    await seek(page, 'video', 4200);
+    // Behind and far from both ends of what has been read, so the player has to ask the server.
+    await seek(page, 'video', 2000);
 
     await expect.poll(async () => (await state(page, 'video')).src).not.toBe(first);
-    await expect.poll(async () => (await state(page, 'video')).time).toBeGreaterThan(4200.5);
+    await expect.poll(async () => (await state(page, 'video')).time).toBeGreaterThan(2000.5);
+    expect((await state(page, 'video')).time).toBeLessThan(2100);
   });
 });

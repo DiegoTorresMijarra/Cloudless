@@ -68,6 +68,12 @@ export class VirtualList<T> {
     );
   }
 
+  /** Brings the row at `index` into view. */
+  scrollTo(index: number): void {
+    this.viewport().checkViewportSize();
+    this.viewport().scrollToIndex(index);
+  }
+
   protected height(): number {
     return Math.min(this.items().length * this.itemSize(), this.maxHeight());
   }

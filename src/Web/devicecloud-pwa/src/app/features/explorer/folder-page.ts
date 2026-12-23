@@ -273,7 +273,7 @@ export class FolderPage {
     this.host.nativeElement.addEventListener('click', (event) => this.onClick(event), true);
     const route = inject(ActivatedRoute);
     this.uploads.completed.pipe(takeUntilDestroyed()).subscribe((parentId) => {
-      if (parentId === this.nodeId) void this.store.refresh();
+      if (parentId === this.nodeId) void this.store.refreshSoon();
     });
     route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => this.show(params.get('nodeId')!));
     route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => this.wanted.set(params.get('selected')));

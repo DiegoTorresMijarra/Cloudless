@@ -54,15 +54,16 @@ Se usan los del [glosario](../research/01-glosario.md). Además:
 ```
 src/app/
   core/            auth (0035), http (interceptores, Problem Details, reintentos), i18n, a11y, conexión, tema
+    upload/        cliente tus, cola, arrastrar, conflictos (la usan el explorador y el armazón)
   shared/ui/       componentes propios sobre el CDK: botón, campo, diálogo, confirmación, menú, aviso (toast),
                    tabla virtual, migas, selector de carpeta, selector de principal, tamaño y fecha formateados
   shared/api/      clientes tipados por área (nodes, spaces, uploads, acl, backup, admin…), solo HTTP
   features/
     explorer/      listado, migas, acciones, búsqueda, papelera, versiones, vista previa, compartir
-    upload/        cliente tus, cola, arrastrar, conflictos
     backup/        Jobs, Ejecuciones, informes, borrados masivos
     admin/         Espacios, cuotas, auditoría, ajustes, salud (más usuarios, grupos y clientes de E1/E3)
     account/       cuenta (0035) y actividad de seguridad (0172)
+  layout/          armazón: navegación y panel «Subidas»
 ```
 
 Reglas **(decisión local)**, comprobadas por un test de la PWA (0152) que recorre el código: `features/*` no importan entre sí salvo `shared` y `core`; ningún componente llama a `HttpClient` directamente (solo `shared/api`); ninguna plantilla usa `[innerHTML]` y ningún fichero usa `bypassSecurityTrust*`.
@@ -228,7 +229,7 @@ Decisión del usuario en [Q85](../research/05-preguntas-resueltas.md#q85) (resue
 Implementado (0158; `core/upload/`, `shared/api/upload-api.ts` y `layout/upload-panel.ts`):
 - La cola es el servicio raíz `UploadQueue`, en `core/upload/` y no en `features/upload/` (§2.2) porque el explorador la usa y una *feature* no puede importar otra **(decisión local)**. El panel «Subidas» está en el armazón, así que navegar no corta nada. El cliente tus se carga de forma diferida al empezar la primera transferencia.
 - En la carpeta abierta, con `write`, el botón «Subir ficheros» (sin conexión, desactivado). Al terminar un fichero se refresca la carpeta solo si es la abierta. Cerrar sesión detiene la cola y suelta los ficheros.
-- Un nombre ocupado queda «En conflicto» y «Reintentar» abre el diálogo de conflictos (0159). `429` y `503` del registro se repiten tras `Retry-After`, como mucho 5 veces.
+- Un nombre ocupado queda «En conflicto» y «Reintentar» abre el diálogo de conflictos (0159). Un `503` del registro se repite tras `Retry-After`, como mucho 5 veces (el `429`, más abajo).
 - Los lectores de pantalla oyen el inicio («Subiendo N ficheros») y el final («N ficheros subidos»), no el porcentaje.
 
 Implementado (0159; `core/upload/upload-intake.ts`, `dropped-items.ts`, `conflicts.ts`, `conflict-dialog.ts` y `features/explorer/folder-page.ts`):
@@ -236,6 +237,13 @@ Implementado (0159; `core/upload/upload-intake.ts`, `dropped-items.ts`, `conflic
 - `UploadIntake` procesa las selecciones de una en una: `path-lookup` por lotes de 1000, diálogo, cola y carpetas vacías. El panel y la cola muestran la ruta relativa.
 - Un tramo intermedio `blocked` solo admite «Omitir»: el servidor no puede crear nada por debajo de un fichero con ninguna política. Con «Aplicar a todos», los conflictos que no admiten la opción elegida se siguen preguntando uno a uno. Al cerrar el diálogo sin decidir, lo pendiente de decisión cuenta como omitido y no se pregunta más en esa selección **(decisión local)**.
 - Si `path-lookup` falla, se registra con `FailIfExists` y los conflictos aparecen en la cola. Las carpetas vacías se crean aunque se cierre el diálogo **(decisión local)**.
+
+La cola con carpetas grandes (0159) **(decisiones locales)**:
+- **Registro según se consume**: un lote de hasta 100 ficheros (o `maxBatchItems`, si es menor) cada vez, y el siguiente solo cuando quedan menos de un lote registrados esperando turno. No se registra lo pausado ni sin conexión.
+- **`429`** (`rate_limited` de `InteractiveTusRequestsPerMinute`, o `too_many_registered_uploads`): no es un error del fichero. Registro, estado, finalización y cancelaciones esperan `Retry-After` (5 s si no llega) y siguen, sin límite de intentos; con `too_many_registered_uploads`, los ficheros en espera lo dicen.
+- Si `finalize` responde con el resultado, se vuelve a leer el estado para tener `finalName`.
+- La carpeta abierta se relee como mucho una vez cada 2 s, con una lectura en curso a la vez y siempre una después del último fichero (`FolderStore.refreshSoon`).
+- El panel usa la lista virtual (filas de 152 px) y un avance solo redibuja las filas visibles. Al «Cancelar» o «Quitar», el foco pasa a la fila siguiente o, si no la hay, al título «Subidas» (el panel sigue hasta «Quitar terminadas»).
 
 ## 6. Errores (Problem Details `code`)
 

@@ -521,6 +521,9 @@
       <trans-unit id="3513990574527890835" datatype="html">
         <source>El almacenamiento no está disponible</source>
       </trans-unit>
+      <trans-unit id="3516355222342428136" datatype="html">
+        <source>Ficheros en la cola</source>
+      </trans-unit>
       <trans-unit id="3528220921628039546" datatype="html">
         <source>Usuario o contraseña incorrectos</source>
       </trans-unit>

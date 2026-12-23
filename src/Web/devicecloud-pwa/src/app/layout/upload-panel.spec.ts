@@ -44,7 +44,8 @@ describe('UploadPanel (issue 0158)', () => {
   });
 
   it('shows progress, totals and the actions of each file', async () => {
-    items.set([item('a.pdf'), item('b.jpg', { state: 'paused' }), item('c.txt', { state: 'failed', message: 'Falló', canRetry: true })]);
+    // Without layout the virtual list draws two rows.
+    items.set([item('a.pdf'), item('c.txt', { state: 'failed', message: 'Falló', canRetry: true })]);
 
     const host = await render();
 
@@ -54,10 +55,12 @@ describe('UploadPanel (issue 0158)', () => {
     expect(host.textContent).toContain('1 KB/s');
     expect(host.textContent).toContain('Falló');
     press(host, 'Pausar a.pdf');
-    press(host, 'Reanudar b.jpg');
     press(host, 'Cancelar a.pdf');
     press(host, 'Reintentar c.txt');
-    expect(calls).toEqual(['pause a.pdf', 'resume b.jpg', 'cancel a.pdf', 'retry c.txt']);
+    items.set([item('b.jpg', { state: 'paused' })]);
+    await TestBed.inject(ComponentFixtureRef).fixture!.whenStable();
+    press(host, 'Reanudar b.jpg');
+    expect(calls).toEqual(['pause a.pdf', 'cancel a.pdf', 'retry c.txt', 'resume b.jpg']);
   });
 
   it('offers no retry when it cannot help', async () => {

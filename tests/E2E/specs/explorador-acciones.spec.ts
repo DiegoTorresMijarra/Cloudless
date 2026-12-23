@@ -53,6 +53,28 @@ async function openFolder(page: Page, nodeId: string, heading: string): Promise<
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
 }
 
+/** An upload of this tab that ends when the test says: its end makes the folder be read again. */
+async function holdUpload(page: Page): Promise<() => void> {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/uploads/**', async (route) => {
+    if (route.request().method() === 'PATCH') await released;
+    await route.fallback();
+  });
+  await main(page)
+    .getByTestId('upload-input')
+    .setInputFiles({ name: 'z.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('z') });
+  return release;
+}
+
+/** Turns the wheel where the pointer is until the row shows. */
+async function scrollToRow(page: Page, name: string): Promise<void> {
+  await expect(async () => {
+    await page.mouse.wheel(0, 600);
+    await expect(row(page, name)).toBeInViewport({ timeout: 250 });
+  }).toPass();
+}
+
 async function chooseInMenu(page: Page, name: string, action: string): Promise<void> {
   await row(page, name).getByRole('button', { name: `Acciones de ${name}`, exact: true }).click();
   await page.getByRole('menuitem', { name: action, exact: true }).click();
@@ -105,16 +127,7 @@ test.describe('Acciones del explorador @mobile', () => {
     await login(page, lucia.userName, userPassword);
     await openFolder(page, docs, 'Docs');
     await expect(names(page)).toHaveText(['a', 'b', 'c']);
-    // An upload of this tab that ends when the test says: its end makes the folder be read again.
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => (release = resolve));
-    await page.route('**/uploads/**', async (route) => {
-      if (route.request().method() === 'PATCH') await released;
-      await route.fallback();
-    });
-    await main(page)
-      .getByTestId('upload-input')
-      .setInputFiles({ name: 'z.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('z') });
+    const release = await holdUpload(page);
     await row(page, 'b').getByRole('button', { name: 'Acciones de b', exact: true }).click();
     const rename = page.getByRole('menuitem', { name: 'Renombrar', exact: true });
     await expect(rename).toBeVisible();
@@ -126,6 +139,72 @@ test.describe('Acciones del explorador @mobile', () => {
 
     await rename.click();
     await expect(dialog(page).getByLabel('Nombre')).toHaveValue('b');
+  });
+
+  test('el elemento arrastrado llega a una carpeta a la que hay que desplazarse', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Arrastrar con el ratón; en el móvil la alternativa es «Mover a…»');
+    const lucia = await userWithToken('lucia');
+    const docs = await createFolder(lucia.token, lucia.root, 'Docs');
+    const folders = Array.from({ length: 70 }, (_, i) => `c${String(i + 1).padStart(2, '0')}`);
+    let last = '';
+    for (const name of folders) last = await createFolder(lucia.token, docs, name);
+    await uploadFiles(lucia.token, docs, [{ path: 'a.txt', content: Buffer.from('a') }]);
+    await login(page, lucia.userName, userPassword);
+    await openFolder(page, docs, 'Docs');
+    await expect(names(page).first()).toHaveText('a.txt');
+
+    const from = (await row(page, 'a.txt').getByTestId('node-name').boundingBox())!;
+    const x = from.x + from.width / 2;
+    await page.mouse.move(x, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, from.y + 3 * from.height, { steps: 5 });
+    await expect(page.locator('.cdk-drag-preview')).toBeVisible();
+    await scrollToRow(page, 'c70');
+    // The row it left is far above what is drawn, and the drag goes on.
+    await expect(row(page, 'c01')).toHaveCount(0);
+    await expect(page.locator('.cdk-drag-preview')).toBeVisible();
+    const to = (await row(page, 'c70').boundingBox())!;
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 });
+    await page.mouse.up();
+
+    await expect.poll(async () => [...(await childIds(lucia.token, last)).keys()]).toEqual(['a.txt']);
+    expect([...(await childIds(lucia.token, docs)).keys()].sort()).toEqual(folders);
+    await expect(row(page, 'c70')).toBeVisible();
+    await expect(page.locator('.cdk-drag-preview')).toHaveCount(0);
+  });
+
+  test('una recarga durante un arrastre no cambia qué elemento se mueve', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Arrastrar con el ratón; en el móvil la alternativa es «Mover a…»');
+    const lucia = await userWithToken('lucia');
+    const docs = await createFolder(lucia.token, lucia.root, 'Docs');
+    const target = await createFolder(lucia.token, docs, 'd');
+    for (const name of ['b', 'c']) await createFolder(lucia.token, docs, name);
+    await login(page, lucia.userName, userPassword);
+    await openFolder(page, docs, 'Docs');
+    await expect(names(page)).toHaveText(['b', 'c', 'd']);
+    const release = await holdUpload(page);
+    // The panel of the upload pushes the list: positions are read once it shows.
+    await expect(page.getByRole('region', { name: 'Subidas' })).toBeVisible();
+
+    await row(page, 'd').scrollIntoViewIfNeeded();
+    const from = (await row(page, 'c').getByTestId('node-name').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, from.y + 2 * from.height, { steps: 5 });
+    await expect(page.locator('.cdk-drag-preview')).toBeVisible();
+
+    // Another session creates a folder that sorts before the dragged one; then the folder is read again.
+    await createFolder(lucia.token, docs, 'a');
+    const read = page.waitForResponse((response) => response.url().includes(`/api/nodes/${docs}/children`));
+    release();
+    await (await read).finished();
+    await row(page, 'd').scrollIntoViewIfNeeded();
+    const to = (await row(page, 'd').boundingBox())!;
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 });
+    await page.mouse.up();
+
+    await expect(names(page)).toHaveText(['a', 'b', 'd', 'z.bin']);
+    expect([...(await childIds(lucia.token, target)).keys()]).toEqual(['c']);
   });
 
   test('un nombre en conflicto no cambia nada', async ({ page }) => {

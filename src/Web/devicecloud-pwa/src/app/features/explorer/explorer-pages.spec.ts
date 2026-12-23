@@ -1,6 +1,8 @@
+import { CdkDrag } from '@angular/cdk/drag-drop';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { NoticeService } from '../../core/notice/notice.service';
@@ -456,6 +458,28 @@ describe('explorer pages (issue 0154)', () => {
       box('A').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
       await settle(harness.fixture);
       expect(all('input:checked').map((e) => e.getAttribute('aria-label'))).toEqual(['Seleccionar A', 'Seleccionar B']);
+    });
+
+    // The CDK completes its `ended` without emitting when the row being dragged is destroyed.
+    it('unfreezes, and moves nothing, when the row being dragged is destroyed', async () => {
+      const move = vi.spyOn(TestBed.inject(NodeOperations), 'move').mockResolvedValue(false);
+      const drag = harness.fixture.debugElement.queryAll(By.directive(CdkDrag))[1].injector.get(CdkDrag);
+      drag.started.emit({ source: drag, event: new MouseEvent('mousemove') });
+      await reload([folder('z', 'Antes'), folder('a', 'A'), folder('b', 'B'), folder('c', 'C')]);
+      expect(rowNames()).toEqual(['A', 'B', 'C']);
+
+      const store = harness.routeDebugElement!.injector.get(FolderStore);
+      const node = store.node();
+      store.node.set(null);
+      await settle(harness.fixture);
+      store.node.set(node);
+      await settle(harness.fixture);
+
+      expect(rowNames()).toEqual(['Antes', 'A', 'B']);
+      // Nor is the next click taken for the one that follows a long press.
+      await click('A');
+      expect(count()).toContain('1 seleccionado');
+      expect(move).not.toHaveBeenCalled();
     });
   });
 });

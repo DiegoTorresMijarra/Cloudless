@@ -14,7 +14,7 @@ const rows = (...ids: string[]): Row[] => ids.map((id) => ({ id }));
 @Component({
   imports: [Menu, VirtualList, VirtualListItem, VirtualTable],
   template: `
-    <dc-virtual-list label="Lista" [items]="items()" [itemSize]="56" [key]="key">
+    <dc-virtual-list label="Lista" [items]="items()" [itemSize]="56" [key]="key" [keep]="keep()">
       <ng-template dcVirtualListItem let-item>
         <div class="row" [attr.data-id]="item.id">
           <input type="checkbox" />
@@ -28,6 +28,7 @@ const rows = (...ids: string[]): Row[] => ids.map((id) => ({ id }));
 })
 class Host {
   readonly items = signal(rows('a', 'b', 'c'));
+  readonly keep = signal<string | null>(null);
   readonly columns = [{ id: 'name', header: 'Nombre', text: (row: Row) => row.id }];
   readonly key = (row: Row) => row.id;
   readonly list = viewChild.required(VirtualList);
@@ -102,6 +103,25 @@ describe('virtual list after a reload', () => {
     const before = [row('a'), row('b'), row('c')];
     await reload('d', 'e', 'f');
     expect([row('d'), row('e'), row('f')].filter((element) => before.includes(element))).toEqual([]);
+  });
+
+  it('keeps the row of `keep` drawn, the same one, wherever the list is', async () => {
+    const list = fixture.componentInstance;
+    // With no layout the list draws from the top: the tenth row is outside of it.
+    list.items.set(rows('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'));
+    await settle(fixture);
+    expect(row('j')).toBeNull();
+    list.keep.set('j');
+    await settle(fixture);
+    const kept = row('j');
+    expect(kept).not.toBeNull();
+    expect(kept.closest('[role="listitem"]')!.getAttribute('aria-posinset')).toBe('10');
+    await reload('a', 'b', 'c', 'j', 'd');
+    expect(row('j')).toBe(kept);
+    list.keep.set(null);
+    list.items.set(rows('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'));
+    await settle(fixture);
+    expect(row('j')).toBeNull();
   });
 
   it('keeps the rows of a table by their key too', async () => {

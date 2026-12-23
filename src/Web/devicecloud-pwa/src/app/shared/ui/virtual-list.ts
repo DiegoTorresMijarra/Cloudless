@@ -65,6 +65,8 @@ export class VirtualList<T> implements OnChanges {
   /** What tells an element from the others, stable across readings of the list. */
   readonly key = input.required<(item: T) => string>();
   readonly maxHeight = input(384);
+  /** Key of an element whose row stays drawn wherever the list is scrolled to, such as one being dragged. */
+  readonly keep = input<string | null>(null);
   /** Rows rendered now (the visible ones and a small buffer); lists with pages load more from it. */
   readonly rangeChange = output<ListRange>();
   protected readonly row = contentChild.required(VirtualListItem);

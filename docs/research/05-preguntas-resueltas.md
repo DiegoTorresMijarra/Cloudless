@@ -147,6 +147,7 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 - [Q140](#q140) — «bucket» se sustituye por «Contenedor del motor», que entra en el glosario como el… — PR 1: glosario, storage.md, issue 0047, 03-arquitectura, `docs/prompts/sesion-setup.md`, `.claude/skills/coherence/checks.md` y `.claude/agents/impl-*.md`
 - [Q141](#q141) — los 14 y 30 días de E11, el 1 % con mínimo 100 de E10 y los objetivos p95 de Q56 son… — PR 3: replication.md, storage.md, authorization.md, roadmap, `docs/README.md`, los prompts `implementacion-local-e3.md` y `implementacion-local-e5.md` y los issues de E3, E5, E10 y E11 que citan esas cifras (entre ellos 0094 y 0176)
 - [Q142](#q142) — un export que termina `Interrupted` sí se avisa con `export.run_failed`, como ya decía… — PR 2: replication.md §12.4 e issue 0387
+- [Q143](#q143) — el listado por ACL se optimiza en un issue aparte (0451), sin caché global, y la búsqueda exige que el índice trigram sea utilizable, no que PostgreSQL lo elija — E3 (0451), E5 (0176)
 
 ## Preguntas
 
@@ -482,7 +483,7 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 
 ### Q56
 
-**Resuelta con condición** (2026-11-04, PR #8): caché solo por petición; una caché global solo si la medición de 0094 no cumple los objetivos (p95 ≤ 10 ms por decisión y ≤ 100 ms por lote de 500 hijos). Las mediciones de 0094 se anotarán en esta fila. **Medición de 0176** (2026-12-23; 4 núcleos, 15,7 GiB, PostgreSQL 17.12, 110 502 Nodos, 200 repeticiones, dos ejecuciones; p95 en ms): `ListChildren` de 500 por ACL **154 y 140** (objetivo 150), con el atajo por base 17 y 16 (50); `GetNode` a profundidad 64 por ACL 33 y 32 (50); búsqueda «fot» por ACL 211 y 195 (300); preparación de un ZIP de 10 000 ficheros por ACL 645 y 626 (5000). El listado por ACL queda al límite y el plan de la búsqueda no usa el índice trigram: ver Q143 en el [handoff](04-handoff-especificador.md#q143)
+**Resuelta con condición** (2026-11-04, PR #8): caché solo por petición; una caché global solo si la medición de 0094 no cumple los objetivos (p95 ≤ 10 ms por decisión y ≤ 100 ms por lote de 500 hijos). Las mediciones de 0094 se anotarán en esta fila. **Medición de 0176** (2026-12-23; 4 núcleos, 15,7 GiB, PostgreSQL 17.12, 110 502 Nodos, 200 repeticiones, dos ejecuciones; p95 en ms): `ListChildren` de 500 por ACL **154 y 140** (objetivo 150), con el atajo por base 17 y 16 (50); `GetNode` a profundidad 64 por ACL 33 y 32 (50); búsqueda «fot» por ACL 211 y 195 (300); preparación de un ZIP de 10 000 ficheros por ACL 645 y 626 (5000). El listado por ACL queda al límite y el plan de la búsqueda no usa el índice trigram: ver [Q143](#q143)
 
 **Dónde impacta**: ADR-0007, E3 (0094)
 
@@ -995,3 +996,12 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 **Resuelta** (2026-11-24, decisión del usuario D10, [auditoría de coherencia](../coherencia/2026-11-24-proyecto.md#tabla-de-decisiones)): un export que termina `Interrupted` **sí se avisa** con `export.run_failed`, como ya decía [notifications.md §17.1](../modules/notifications.md)
 
 **Dónde impacta**: PR 2: [replication.md §12.4](../modules/replication.md#12-eventos-y-auditoría) e issue 0387
+
+### Q143
+
+**Resuelta** (2026-12-23, decisión del usuario, medición de 0176 anotada en [Q56](#q56)):
+
+1. **Listado por ACL**. `ListChildren` de 500 hijos queda al límite (p95 154 y 140 ms frente a 150). De una petición de 94 ms, 60 son la lectura de los ancestros de los 500 hijos, que se hace dos veces para detectar movimientos. Se **optimiza en un issue aparte** ([0451](../../issues/03-autorizacion/0451-leer-una-sola-vez-los-ancestros-de-los-hermanos-al-autorizar-un-listado.md)), sin caché global y sin cambiar el objetivo; E5 se cierra con la cifra documentada y hasta entonces el banco de 0176 puede fallar por ella.
+2. **Búsqueda**. Cumple el tiempo (p95 ≤ 211 ms frente a 300), pero con 110 000 Nodos PostgreSQL elige un recorrido secuencial (15 ms) y no `ix_nodes_name_trgm` (5 ms si se fuerza). El criterio pasa a ser que el índice sea **utilizable** por la consulta real, no que se elija a ese volumen.
+
+**Dónde impacta**: ADR-0007, E3 (0451), E5 (0140, 0176)

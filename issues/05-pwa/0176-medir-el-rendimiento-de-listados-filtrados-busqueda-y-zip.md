@@ -30,7 +30,7 @@ Escenario: listado filtrado dentro del objetivo
 Escenario: búsqueda con el índice
   Dado el mismo banco
   Cuando se mide la búsqueda "fot" en la raíz del Espacio
-  Entonces el p95 de la primera página es ≤ 300 ms y el plan usa el índice trigram
+  Entonces el p95 de la primera página es ≤ 300 ms y el índice trigram es utilizable por la consulta (plan con `enable_seqscan = off`; Q143)
 
 Escenario: error, objetivo incumplido
   Dado una medición que supera algún objetivo

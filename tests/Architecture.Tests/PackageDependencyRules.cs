@@ -26,6 +26,31 @@ public static class PackageDependencyRules
     /// <summary>OpenTelemetry lives only in the Host (issue 0011): no module layer and no Shared project may use it.</summary>
     public static readonly string[] OpenTelemetryForbidden = ["OpenTelemetry*"];
 
+    /// <summary>
+    /// Packages allowed per PC agent project (agente-pc.md 2.5, Q94). An agent project that is not listed may
+    /// reference none. Anything new needs an ADR or an approval in the epic.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string[]> AgentAllowed = new Dictionary<string, string[]>
+    {
+        ["DeviceCloud.Agent.Pc"] =
+            ["Microsoft.Extensions.Hosting", "Microsoft.Extensions.Hosting.Systemd", "System.CommandLine"],
+        ["DeviceCloud.Agent.Pc.Core"] =
+        [
+            "Microsoft.Extensions.Configuration.Abstractions", "Microsoft.Extensions.DependencyInjection.Abstractions",
+            "Microsoft.Extensions.FileSystemGlobbing", "Microsoft.Extensions.Logging.Abstractions",
+            "Microsoft.Extensions.Options",
+        ],
+        ["DeviceCloud.Agent.Pc.State.Sqlite"] = ["Microsoft.Data.Sqlite"],
+        ["DeviceCloud.Agent.Pc.Platform.Windows"] = ["System.Security.Cryptography.ProtectedData"],
+        ["DeviceCloud.Agent.Pc.Platform.Linux"] = [],
+    };
+
+    // DeviceCloud.Client only uses libraries that come with .NET (cliente-dotnet.md 2.5).
+    private static readonly string[] DotNetPackages = ["Microsoft.Extensions.*", "System.*"];
+
+    private static readonly string[] AgentOnlyPackages =
+        ["Microsoft.Extensions.FileSystemGlobbing", "System.CommandLine", "System.Security.Cryptography.ProtectedData"];
+
     private const string WebSdk = "Microsoft.NET.Sdk.Web";
 
     public static IEnumerable<string> Check(Component component, ProjectManifest project)
@@ -40,6 +65,21 @@ public static class PackageDependencyRules
         {
             foreach (var r in project.References.Where(r => Matches(r.Name, OpenTelemetryForbidden)))
                 yield return $"{project.Name}: {Describe(r)}: OpenTelemetry must be referenced only by DeviceCloud.Host (composition root)";
+        }
+
+        if (component.Kind == ComponentKind.Agent)
+        {
+            var allowed = AgentAllowed.GetValueOrDefault(project.Name, []);
+            foreach (var r in project.References.Where(r => !allowed.Contains(r.Name, StringComparer.OrdinalIgnoreCase)))
+                yield return $"{project.Name}: {Describe(r)}: not in the packages approved for this agent project";
+        }
+
+        if (component.Kind == ComponentKind.SharedClient)
+        {
+            // Server packages are already reported by the shared projects rule below.
+            foreach (var r in project.References.Where(r => !Matches(r.Name, SharedForbidden) && (r.Kind == ReferenceKind.Framework
+                || !Matches(r.Name, DotNetPackages) || Matches(r.Name, AgentOnlyPackages))))
+                yield return $"{project.Name}: {Describe(r)}: DeviceCloud.Client must not use libraries outside .NET";
         }
 
         switch (component)

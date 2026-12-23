@@ -26,8 +26,9 @@ public sealed record Component(string Name, ComponentKind Kind, string? Module, 
         {
             "DeviceCloud.Api" or "DeviceCloud.Upload" or "DeviceCloud.Mcp" or "DeviceCloud.Jobs" => new(name, ComponentKind.Inbound, null, Layer.None),
             "DeviceCloud.Host" => new(name, ComponentKind.Host, null, Layer.None),
-            "DeviceCloud.Agent.Pc" or "DeviceCloud.Agent.Pc.Core" or "DeviceCloud.Agent.Pc.State.Sqlite"
-                or "DeviceCloud.Agent.Pc.Platform.Windows" or "DeviceCloud.Agent.Pc.Platform.Linux" => new(name, ComponentKind.Agent, null, Layer.None),
+            // Every agent project, also one not listed yet (it then gets the strictest package list).
+            _ when name == "DeviceCloud.Agent.Pc" || name.StartsWith("DeviceCloud.Agent.Pc.", StringComparison.Ordinal)
+                => new(name, ComponentKind.Agent, null, Layer.None),
             "DeviceCloud.Contracts" => new(name, ComponentKind.SharedContracts, null, Layer.None),
             "DeviceCloud.Client" => new(name, ComponentKind.SharedClient, null, Layer.None),
             _ => new(name, ComponentKind.Unknown, null, Layer.None),

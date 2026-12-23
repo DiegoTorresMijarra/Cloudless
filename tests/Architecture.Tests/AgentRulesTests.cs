@@ -56,7 +56,7 @@ public class AgentRulesTests : IDisposable
     [InlineData("<PackageReference Include=\"Newtonsoft.Json\" />", "Newtonsoft.Json")]
     [InlineData("<PackageReference Include=\"System.CommandLine\" />", "System.CommandLine")]
     [InlineData("<PackageReference Include=\"Microsoft.Extensions.FileSystemGlobbing\" />", "Microsoft.Extensions.FileSystemGlobbing")]
-    [InlineData("<FrameworkReference Include=\"Microsoft.AspNetCore.App\" />", "Microsoft.AspNetCore.App")]
+    [InlineData("<FrameworkReference Include=\"Microsoft.WindowsDesktop.App\" />", "Microsoft.WindowsDesktop.App")]
     public void Package_outside_dotnet_in_the_client_fails(string item, string name)
     {
         var violations = Evaluate("DeviceCloud.Client", item);

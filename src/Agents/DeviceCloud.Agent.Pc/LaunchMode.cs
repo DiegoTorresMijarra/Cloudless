@@ -9,5 +9,6 @@ public enum LaunchMode
 
 public static class LaunchModes
 {
-    public static LaunchMode Parse(IReadOnlyList<string> args) => LaunchMode.Cli;
+    public static LaunchMode Parse(IReadOnlyList<string> args) =>
+        args is ["run", "--background", ..] ? LaunchMode.Background : LaunchMode.Cli;
 }

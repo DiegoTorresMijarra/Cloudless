@@ -69,7 +69,7 @@ public class RealSolutionArchitectureTests
     [Fact]
     public void Every_project_is_classified()
     {
-        foreach (var name in ArchitectureModel.AllExpectedAssemblies())
+        foreach (var name in ArchitectureModel.AllExpectedProjects())
             Assert.NotEqual(ComponentKind.Unknown, Component.Parse(name).Kind);
     }
 

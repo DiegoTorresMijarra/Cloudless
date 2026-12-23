@@ -78,6 +78,13 @@ describe('DevicesPage (/devices, issue 0037)', () => {
     return request;
   }
 
+  it('links each Device to its Jobs (issue 0169)', async () => {
+    await open([desktop]);
+    const link = (harness.fixture.nativeElement as HTMLElement).querySelector('[data-testid=device-row] a');
+    expect(link?.textContent?.trim()).toBe('Copias');
+    expect(link?.getAttribute('href')).toBe('/devices/d2/jobs');
+  });
+
   it('lists own Devices, revoked ones included, with their status', async () => {
     const request = await open([laptop, desktop, old]);
     expect(request.request.params.get('includeRevoked')).toBe('true');

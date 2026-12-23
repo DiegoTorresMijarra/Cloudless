@@ -48,6 +48,8 @@ export interface ApiError {
   readonly limits?: RequestLimitsExceeded;
   /** `reason` of `invalid_client_path`. Present only when sent. */
   readonly reason?: string;
+  /** Name of the source `invalid_client_path` refers to. Present only when sent. */
+  readonly source?: string;
 }
 
 export function toApiError(error: unknown): ApiError {
@@ -65,6 +67,7 @@ export function toApiError(error: unknown): ApiError {
   const quota = quotaOf(body);
   const limits = limitsOf(body);
   const reason = body?.['reason'];
+  const source = body?.['source'];
   return {
     status: error.status,
     code,
@@ -77,6 +80,7 @@ export function toApiError(error: unknown): ApiError {
     ...(quota.length > 0 ? { quota } : {}),
     ...(limits !== null ? { limits } : {}),
     ...(typeof reason === 'string' ? { reason } : {}),
+    ...(typeof source === 'string' ? { source } : {}),
   };
 }
 

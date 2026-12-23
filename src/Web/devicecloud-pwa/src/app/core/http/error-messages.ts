@@ -110,6 +110,14 @@ const MESSAGES: Readonly<Record<string, string>> = {
   device_root_conflict: $localize`Ya hay una carpeta activa de ese Dispositivo en este Espacio`,
   root_node_immutable: $localize`La carpeta raíz de un Espacio no se puede cambiar`,
   node_action_denied: $localize`No tienes permiso para hacer esto`,
+  invalid_schedule: $localize`La pauta no es válida: revisa la frecuencia, la expresión y la zona horaria (mínimo 15 minutos)`,
+  invalid_filter: $localize`Algún filtro no es válido`,
+  too_many_sources: $localize`Un Job admite como mucho 20 carpetas de origen`,
+  job_name_taken: $localize`Ya hay un Job con ese nombre en este Dispositivo`,
+  source_name_taken: $localize`Dos carpetas de origen tienen el mismo nombre`,
+  job_limit_reached: $localize`Has llegado al máximo de Jobs`,
+  device_root_in_trash: $localize`La carpeta de este Dispositivo está en la papelera: restáurala primero`,
+  job_disabled: $localize`El Job está desactivado: actívalo para ejecutarlo`,
   invalid_move: $localize`No se puede mover una carpeta dentro de sí misma`,
   parent_not_folder: $localize`El destino no es una carpeta`,
   max_depth_exceeded: $localize`Hay demasiadas carpetas una dentro de otra`,
@@ -123,6 +131,10 @@ const MESSAGES: Readonly<Record<string, string>> = {
   conflicting_flags: $localize`Una acción no puede permitirse y denegarse a la vez`,
   inheritance_not_applicable: $localize`La raíz de un Espacio no hereda permisos`,
 };
+
+/** Q100, issue 0169: the same text for the local check and for the server answer. */
+export const NETWORK_PATH_TEXT = $localize`Las unidades de red no se pueden copiar en esta versión: elige una carpeta de un disco del equipo`;
+export const PATH_FORMAT_TEXT = $localize`La ruta no tiene un formato válido`;
 
 /** One line per `reasons` entry of `password_policy_violation`. */
 const PASSWORD_REASONS: Readonly<Record<string, string>> = {
@@ -165,8 +177,8 @@ export function describeError(error: ApiError, context: ErrorContext = {}): User
   if (error.code === 'invalid_client_path') {
     const text =
       error.reason === 'network_path_not_supported'
-        ? $localize`No se admiten rutas de red`
-        : $localize`La ruta no tiene un formato válido`;
+        ? NETWORK_PATH_TEXT
+        : PATH_FORMAT_TEXT;
     return { text, details: [] };
   }
   const known = error.code !== null ? MESSAGES[error.code] : undefined;

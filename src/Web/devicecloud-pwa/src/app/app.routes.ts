@@ -62,6 +62,11 @@ export const routes: Routes = [
         loadComponent: () => import('./features/explorer/shared-page').then((m) => m.SharedPage),
       },
       {
+        path: 'devices/:deviceId/jobs',
+        title: $localize`Copias · Device Cloud`,
+        loadComponent: () => import('./features/devices/device-jobs-page').then((m) => m.DeviceJobsPage),
+      },
+      {
         path: 'devices',
         title: $localize`Dispositivos · Device Cloud`,
         loadComponent: () => import('./features/devices/devices-page').then((m) => m.DevicesPage),

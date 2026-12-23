@@ -12,6 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { DeviceStatus, DeviceSummary } from '../../shared/api/device-api';
 import { DEVICE_STATUS_LABELS, PLATFORM_LABELS, RELINK_THEFT_WARNING, canForceRelink, canRelink, canRename, canRevoke } from './device-rules';
 
@@ -29,7 +30,7 @@ export interface DeviceRename {
 @Component({
   selector: 'app-device-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   template: `
     @if (devices().length === 0) {
       <p class="dc-hint" data-testid="devices-empty">{{ emptyText() }}</p>
@@ -77,6 +78,7 @@ export interface DeviceRename {
               </form>
             } @else {
               <div class="mt-4 flex flex-wrap gap-3">
+                <a i18n class="dc-button dc-button-secondary" [routerLink]="['/devices', device.id, 'jobs']" [queryParams]="owner() ? null : { userId: device.userId }" [attr.aria-describedby]="'device-name-' + device.id">Copias</a>
                 @if (owner() && canRelink(device)) {
                   <button i18n class="dc-button dc-button-primary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="relink.emit(device)">Revincular</button>
                 }

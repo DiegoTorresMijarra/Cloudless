@@ -16,7 +16,7 @@ namespace DeviceCloud.Unit.Tests.Identity;
 /// <c>IssueDeviceLinkCode</c> with a <c>deviceId</c> and <c>RedeemDeviceLinkCode</c> with a relink code; the Device side of refresh-token
 /// reuse and of <c>LastSeenAt</c>. Fakes only.
 /// </summary>
-public sealed class DeviceManagementTests
+public sealed partial class DeviceManagementTests
 {
     private sealed class FakeUsers : IUserRepository
     {

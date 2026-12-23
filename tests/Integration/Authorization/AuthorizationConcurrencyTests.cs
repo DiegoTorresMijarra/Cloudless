@@ -102,6 +102,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
     private sealed class ProbedStorage(IStorageQueries inner, Probe probe) : IStorageQueries
     {
         public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) => Run(nameof(ListActiveQuotaReservationsByScopeAsync), () => inner.ListActiveQuotaReservationsByScopeAsync(spaceId, userId, ct));
+        public Task<Guid?> GetVersionNodeIdAsync(Guid versionId, CancellationToken ct) => Run(nameof(GetVersionNodeIdAsync), () => inner.GetVersionNodeIdAsync(versionId, ct));
         private async Task<T> Run<T>(string name, Func<Task<T>> call)
         {
             probe.Note("storage." + name);

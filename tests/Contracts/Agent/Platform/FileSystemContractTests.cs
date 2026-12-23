@@ -28,6 +28,11 @@ public interface IFileSystemHarness : IAsyncDisposable
 
     void MakeWritableByOthers(LocalPath directory);
 
+    /// <summary>
+    /// A file whose name the platform cannot decode: not UTF-8 on Linux, an unpaired surrogate on Windows.
+    /// </summary>
+    void CreateUndecodableFile(LocalPath directory);
+
     /// <summary>Null if there is no file.</summary>
     byte[]? ReadFile(LocalPath path);
 }
@@ -75,6 +80,20 @@ public abstract class FileSystemContractTests : ContractSuite<IFileSystemHarness
         Assert.Equal(At("a.txt"), entries[0].Path);
         Assert.NotNull(entries[0].FileId);
         Assert.Equal(TimeSpan.Zero, entries[0].LastWriteTimeUtc.Offset);
+    }
+
+    [Fact]
+    public async Task An_undecodable_name_is_listed_with_its_mark_and_an_ordinary_one_without_it()
+    {
+        Write(At("a\u00f1o.txt"), "x");
+        Harness.CreateUndecodableFile(Harness.Root);
+
+        var entries = await List(Harness.Root);
+
+        Assert.Equal(2, entries.Count);
+        var ordinary = Assert.Single(entries, e => e.Name == "a\u00f1o.txt");
+        Assert.False(ordinary.Attributes.HasFlag(FsEntryAttributes.UndecodableName));
+        Assert.True(Assert.Single(entries, e => e != ordinary).Attributes.HasFlag(FsEntryAttributes.UndecodableName));
     }
 
     [Fact]

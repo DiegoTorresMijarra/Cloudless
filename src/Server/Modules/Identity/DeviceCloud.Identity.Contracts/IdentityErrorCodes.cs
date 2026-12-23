@@ -52,4 +52,5 @@ public static class IdentityErrorCodes
     public const string SessionRevocationFailed = "session_revocation_failed";
     public const string UserNotSuperadmin = "user_not_superadmin";
     public const string PublicUrlNotConfigured = "public_url_not_configured";
+    public const string DeviceSessionRequired = "device_session_required";
 }

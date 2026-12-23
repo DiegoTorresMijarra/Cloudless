@@ -22,6 +22,9 @@ public sealed record DeviceResponse(Guid Id, Guid UserId, string Name, string Pl
 
 public sealed record RenameDeviceRequest(string? Name);
 
+/// <summary>Body of <c>POST /api/devices/me/unlink</c> (identity.md 13.1): optional; <c>Revoke</c> is false by default.</summary>
+public sealed record UnlinkDeviceRequest(bool? Revoke);
+
 public static class DeviceEndpoints
 {
     public static IEndpointRouteBuilder MapDeviceEndpoints(this IEndpointRouteBuilder routes)
@@ -62,6 +65,17 @@ public static class DeviceEndpoints
             var result = await useCase.ExecuteAsync(accessor.Current!.UserId, id, http.Connection.RemoteIpAddress?.ToString(), ct);
             return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode);
         }).RequireInteractiveSession("device.force_relink");
+
+        // identity.md 13.1, issue 0182: the Device is the one of the Session; the body carries no id.
+        routes.MapPost("/api/devices/me/unlink", async (UnlinkDeviceRequest? request, ICurrentPrincipalAccessor accessor, ReleaseOwnDeviceCredential release,
+            RevokeOwnDevice revoke, HttpContext http, CancellationToken ct) =>
+        {
+            var source = http.Connection.RemoteIpAddress?.ToString();
+            var result = request?.Revoke == true
+                ? await revoke.ExecuteAsync(accessor.Current!, source, ct)
+                : await release.ExecuteAsync(accessor.Current!, source, ct);
+            return result.Succeeded ? Results.NoContent() : ProblemResults.From(result.ErrorCode);
+        }).RequireOwnDeviceSession("device.unlink");
 
         return routes;
     }

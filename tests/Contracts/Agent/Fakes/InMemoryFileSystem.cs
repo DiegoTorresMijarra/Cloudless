@@ -19,6 +19,12 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
     /// <summary>Raised with the folder whose direct content changed.</summary>
     public event Action<LocalPath>? DirectoryChanged;
 
+    /// <summary>Raised just before a folder is listed.</summary>
+    public Action<LocalPath>? Enumerating { get; set; }
+
+    /// <summary>Raised after a file is opened for reading, so a test can change it while it is being read.</summary>
+    public Action<LocalPath>? Opened { get; set; }
+
     private VolumeInfo RootVolume =>
         new(Rules.CaseSensitive ? "ext4" : "NTFS", "root-volume", IsNetwork: false, FileIdentityStable: true);
 
@@ -42,6 +48,18 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
         }
 
         Changed(parent);
+    }
+
+    public void SetLastWriteTime(LocalPath path, DateTimeOffset time)
+    {
+        lock (_gate)
+            (Find(path) ?? throw new FileNotFoundException("Nothing to change.", path.Value)).MTime = time.ToUniversalTime();
+    }
+
+    public void SetAttributes(LocalPath path, FsEntryAttributes attributes)
+    {
+        lock (_gate)
+            (Find(path) ?? throw new FileNotFoundException("Nothing to change.", path.Value)).Attributes = attributes;
     }
 
     /// <summary>Null if there is no file at the path.</summary>
@@ -153,6 +171,7 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
 
     public async IAsyncEnumerable<FsEntry> EnumerateAsync(LocalPath directory, [EnumeratorCancellation] CancellationToken ct)
     {
+        Enumerating?.Invoke(directory);
         List<FsEntry> entries;
         lock (_gate)
         {
@@ -196,6 +215,7 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
     public Task<ReadHandle> OpenReadAsync(LocalPath path, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        ReadHandle handle;
         lock (_gate)
         {
             var file = Find(path) switch
@@ -209,8 +229,11 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
                 throw new UnauthorizedAccessException(path.Value);
             if (file.Locks > 0)
                 throw new FileLockedException(path);
-            return Task.FromResult(new ReadHandle(new MemoryStream([.. file.Content], writable: false)));
+            handle = new ReadHandle(new MemoryStream([.. file.Content], writable: false));
         }
+
+        Opened?.Invoke(path);
+        return Task.FromResult(handle);
     }
 
     public Task<DirectoryHandle> OpenDestinationRootAsync(LocalPath root, CancellationToken ct)
@@ -383,7 +406,7 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
         node is Folder { Volume: not null } ? FsEntryType.Link : TypeOf(node),
         node is FileNode file ? file.Content.Length : 0,
         node.MTime,
-        FsEntryAttributes.None,
+        node.Attributes,
         node.FileId);
 
     private abstract class Node(long id)
@@ -392,6 +415,7 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
         public FileId FileId => new(Id.ToString(CultureInfo.InvariantCulture));
         public DateTimeOffset MTime { get; set; } = DateTimeOffset.UtcNow;
         public bool ReadDenied { get; set; }
+        public FsEntryAttributes Attributes { get; set; }
     }
 
     private sealed class FileNode(long id) : Node(id)

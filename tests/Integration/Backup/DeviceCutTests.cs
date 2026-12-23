@@ -185,6 +185,22 @@ public sealed class DeviceCutTests(IdentityDatabaseFixture fixture) : IClassFixt
         Assert.Equal(1, await RunEventsAsync(w));
     }
 
+    // Issue 0182, escenario: desvincular revocando desde el propio agente
+    [Fact]
+    public async Task Unlinking_with_revoke_from_the_agent_cancels_its_Run_with_device_revoked()
+    {
+        await using var w = await StartAsync();
+        await PlanAsync(w, "AAAA");
+
+        var unlink = await DeviceAsync(w, HttpMethod.Post, "/api/devices/me/unlink", new { revoke = true });
+
+        Assert.Equal(HttpStatusCode.NoContent, unlink.StatusCode);
+        Assert.Equal("Cancelled", await StateAsync(w, w.Run));
+        Assert.Equal("device_revoked", await ReasonAsync(w, w.Run));
+        Assert.Equal("Cancelled", await UploadStatesAsync(w));
+        Assert.Equal("Released", await ReservationAsync(w));
+    }
+
     // Escenario: la siguiente peticion del dispositivo revocado es 401
     [Fact]
     public async Task The_next_request_of_a_revoked_Device_is_401()

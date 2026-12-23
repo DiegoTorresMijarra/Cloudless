@@ -81,6 +81,14 @@ public sealed class InMemoryFileSystemContractTests : FileSystemContractTests
         public void CreateLink(LocalPath link, LocalPath target) => _fs.AddLink(link, target);
         public IDisposable Lock(LocalPath path) => _fs.Lock(path);
         public void MakeWritableByOthers(LocalPath directory) => _fs.MakeWritableByOthers(directory);
+
+        public void CreateUndecodableFile(LocalPath directory)
+        {
+            var path = directory.Append("odd\uFFFD.txt");
+            _fs.WriteFile(path, []);
+            _fs.SetAttributes(path, FsEntryAttributes.UndecodableName);
+        }
+
         public byte[]? ReadFile(LocalPath path) => _fs.ReadFile(path);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

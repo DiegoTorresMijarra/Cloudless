@@ -1254,6 +1254,7 @@ Los de negocio pasan a Settings ([ADR-0029](../adr/0029-ajustes-de-negocio-en-ba
 |---|---|---|
 | `CrossSpaceMoveMaxNodes` | 100 000 | 1000–1 000 000 |
 | `ListFilterMaxScan` / `SearchMaxScan` | 5000 / 2000 | 500–50 000 / 200–20 000 |
+| `RestoreListingMaxScan` | 10 000 | 500–100 000 |
 | `SearchMinChars` | 3 | 3–10 |
 | `ContentTicket:IdleTimeout` / `ContentTicket:InlineMaxLifetime` / `ContentTicket:AttachmentStartTimeout` / `ContentTicket:MaxPerSession` | 10 min / 1 h / 60 s / 256 | 1–30 min / 10–60 min / 10–120 s / 16–4096 (vida de 1 h y 60 s: decisión del usuario D3) |
 | `Zip:MaxConcurrentPerUser` / `Zip:MaxConcurrentGlobal` | 2 / 4 | 1–10 / 1–32 |

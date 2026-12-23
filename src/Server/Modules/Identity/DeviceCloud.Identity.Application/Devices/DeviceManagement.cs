@@ -245,3 +245,78 @@ public sealed class ForceDeviceRelink(IUserRepository users, IDeviceRepository d
         return new DeviceCommandResult(null);
     }
 }
+
+/// <summary>
+/// Use case <c>ReleaseOwnDeviceCredential</c> (identity.md 13.1, issue 0182): the agent unlinks its own Device and keeps it, in
+/// RelinkRequired. The credential read is cleared with a conditional update on the Session of the request; only if it changed a row is
+/// that Session (and no other) revoked and <c>identity.device.unlinked</c> audited. No event is published.
+/// </summary>
+public sealed class ReleaseOwnDeviceCredential(IDeviceRepository devices, IIdentityProvider provider, IAuditLog audit, TimeProvider clock)
+{
+    public async Task<DeviceCommandResult> ExecuteAsync(CurrentPrincipal principal, string? sourceAddress, CancellationToken ct)
+    {
+        // The Device is always the one of the Session, never one named by the caller.
+        var device = await devices.GetAsync(new DeviceId(principal.PrincipalId), ct);
+        var session = new SessionId(principal.SessionId!.Value);
+        if (device is null || !await devices.TryClearCredentialAsync(device.Id, session, ct))
+            return new DeviceCommandResult(IdentityErrorCodes.DeviceNotActive);
+
+        var now = clock.GetUtcNow();
+        var auditPrincipal = AuditPrincipal.Device(device.Id.Value, device.UserId.Value);
+        try
+        {
+            await provider.RevokeSessionAsync(session, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The Device no longer accepts that Session (its CredentialId is null, Q64); the failure is audited, not fatal.
+            await audit.RecordAsync(new AuditRecord(now, auditPrincipal, IdentityAuditActions.SessionRevocationFailed, AuditOutcome.Failed, null,
+                device.Id.Value, new Dictionary<string, string> { ["reason"] = "unlinked" }, sourceAddress), ct);
+        }
+
+        await audit.RecordAsync(DeviceUnlinkAudit.Record(now, device, revoke: false, sourceAddress), ct);
+        return new DeviceCommandResult(null);
+    }
+}
+
+/// <summary>Use case <c>RevokeDevice</c> with the Device itself as principal (identity.md 13.1, issue 0182).</summary>
+public sealed class RevokeOwnDevice(IDeviceRepository devices, IDeviceLinkCodeRepository codes, IIdentityProvider provider,
+    IIdentityEventPublisher events, IAuditLog audit, TimeProvider clock)
+{
+    public async Task<DeviceCommandResult> ExecuteAsync(CurrentPrincipal principal, string? sourceAddress, CancellationToken ct)
+    {
+        var device = await devices.GetAsync(new DeviceId(principal.PrincipalId), ct);
+        if (device is null || device.RevokedAt is not null || device.CredentialId?.Value != principal.SessionId)
+            return new DeviceCommandResult(IdentityErrorCodes.DeviceNotActive);
+
+        var now = clock.GetUtcNow();
+        try
+        {
+            device.RevokeBySelf(now);
+            await devices.UpdateAsync(device, ct);
+        }
+        catch (IdentityConcurrencyException)
+        {
+            return new DeviceCommandResult(IdentityErrorCodes.ConcurrentUpdate);
+        }
+
+        await provider.RevokeSessionsAsync(new SessionQuery { DeviceId = device.Id, Status = SessionStatus.Active }, ct);
+        await codes.InvalidateActiveForDeviceAsync(device.Id, now, ct);
+        await events.PublishAsync(new DeviceRevoked(device.Id.Value, device.UserId.Value), ct);
+        await audit.RecordAsync(DeviceUnlinkAudit.Record(now, device, revoke: true, sourceAddress), ct);
+        return new DeviceCommandResult(null);
+    }
+}
+
+/// <summary>Audit record of <c>identity.device.unlinked</c> (issue 0182); the principal is the Device.</summary>
+internal static class DeviceUnlinkAudit
+{
+    public static AuditRecord Record(DateTimeOffset now, Device device, bool revoke, string? sourceAddress) =>
+        new(now, AuditPrincipal.Device(device.Id.Value, device.UserId.Value), IdentityAuditActions.DeviceUnlinked, AuditOutcome.Succeeded,
+            null, device.Id.Value, new Dictionary<string, string>
+            {
+                ["revoke"] = revoke ? "true" : "false",
+                ["name"] = device.Name,
+                ["ownerId"] = device.UserId.Value.ToString(),
+            }, sourceAddress);
+}

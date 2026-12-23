@@ -62,6 +62,11 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
         <section class="dc-card mt-6" aria-labelledby="user-assignments-title">
           <h2 i18n id="user-assignments-title">Asignaciones</h2>
           <app-admin-assignments-panel [adminId]="user.id" />
+          <p class="mt-4">
+            <a i18n [routerLink]="['/admin/audit']" [queryParams]="{ principalId: user.id, targetCreatedBy: user.id }">
+              Acciones de este admin sobre usuarios que creó
+            </a>
+          </p>
         </section>
       }
 

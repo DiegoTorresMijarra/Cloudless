@@ -6,24 +6,37 @@ import { AuthService } from '../core/auth/auth.service';
 import { NoticeService } from '../core/notice/notice.service';
 import { Me } from '../shared/api/identity-api';
 import { settle, text } from '../features/form-testing';
+import { SecurityNotices } from './security-notices';
 import { Shell } from './shell';
 
 describe('Shell', () => {
   let user: ReturnType<typeof signal<Me | null>>;
   let auth: { user: typeof user; isAdmin: ReturnType<typeof computed<boolean>>; logout: ReturnType<typeof vi.fn> };
   let fixture: ComponentFixture<Shell>;
+  let securityNotices: { watch: ReturnType<typeof vi.fn> };
 
   const me = (role: Me['role']): Me => ({ id: 'u1', userName: 'ana', displayName: 'Ana Pérez', role, principalType: 'user' });
 
   beforeEach(async () => {
     user = signal<Me | null>(me('user'));
     auth = { user, isAdmin: computed(() => user()?.role === 'admin' || user()?.role === 'superadmin'), logout: vi.fn(async () => undefined) };
-    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: AuthService, useValue: auth }] });
+    securityNotices = { watch: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), { provide: AuthService, useValue: auth }, { provide: SecurityNotices, useValue: securityNotices }],
+    });
     fixture = TestBed.createComponent(Shell);
     await settle(fixture);
   });
 
   const nav = () => text(fixture, 'nav') ?? '';
+
+  it('looks for security notices of whoever is signed in, and stops when it goes away (issue 0172)', async () => {
+    expect(securityNotices.watch.mock.calls).toEqual([['u1']]);
+    user.set({ ...me('user'), id: 'u2' });
+    await settle(fixture);
+    fixture.destroy();
+    expect(securityNotices.watch.mock.calls).toEqual([['u1'], ['u2'], [null]]);
+  });
 
   it('shows the name of the signed in user', () => {
     expect(text(fixture, '[data-testid="user-display-name"]')).toBe('Ana Pérez');

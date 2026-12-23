@@ -19,7 +19,7 @@ public interface IUploadRepository
     /// <summary>Takes the transaction-scoped advisory lock of the staging admission (ingest.md 6.2 step 4, R6). Needs an open transaction.</summary>
     Task LockStagingAdmissionAsync(CancellationToken ct);
     Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct);
-    /// <summary>The non terminal uploads by kind (health panel, ingest.md 12.11).</summary>
+    /// <summary>The open uploads (Receiving, Received, PendingRetry) by kind (health panel, ingest.md 12.11).</summary>
     Task<OpenUploadCounts> CountOpenByKindAsync(CancellationToken ct);
     Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct);
     Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct);

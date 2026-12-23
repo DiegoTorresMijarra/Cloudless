@@ -5,10 +5,12 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { NoticeService } from '../../core/notice/notice.service';
 import { AuthService } from '../../core/auth/auth.service';
-import { NodeChild, PathSegment } from '../../shared/api/node-api';
+import { NodeAction, NodeChild, PathSegment } from '../../shared/api/node-api';
 import { settle, text } from '../form-testing';
 import { FilesPage } from './files-page';
 import { FolderPage } from './folder-page';
+import { itemMenu } from './item-menu';
+import { NodeOperations } from './node-operations';
 import { SharedPage } from './shared-page';
 import { detail, file, folder } from './testing';
 
@@ -201,6 +203,94 @@ describe('explorer pages (issue 0154)', () => {
       expect(TestBed.inject(Router).url).toBe('/files');
       expect(TestBed.inject(NoticeService).message()).toContain('No existe o no tienes acceso');
       backend.expectOne('/api/spaces');
+    });
+  });
+
+  describe('actions on the folder (issue 0155)', () => {
+    const path = [{ id: 'r', name: 'Lucía' }, { id: 'docs', name: 'Docs' }];
+    const button = (label: string) => all('button').find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
+    const select = async (index: number) => {
+      all('[data-testid="node-row"] input')[index].click();
+      await settle(harness.fixture);
+    };
+
+    it('offers no «Nueva carpeta» without write', async () => {
+      await openFolder(path, [file('a')], ['read', 'move']);
+      expect(names()).toEqual(['a.jpg']);
+      expect(button('Nueva carpeta')).toBeUndefined();
+    });
+
+    it('creates a folder and shows it without emptying the page', async () => {
+      const operations = TestBed.inject(NodeOperations);
+      const create = vi.spyOn(operations, 'createFolder').mockResolvedValue(true);
+      await openFolder(path, [file('a', 'a.txt')], ['read', 'write']);
+      button('Nueva carpeta')!.click();
+      await settle(harness.fixture);
+      expect(create).toHaveBeenCalledWith('docs');
+      backend.expectOne((r) => r.url === '/api/nodes/docs/children').flush({ items: [folder('n', 'Facturas'), file('a', 'a.txt')], nextCursor: null });
+      await settle(harness.fixture);
+      expect(names()).toEqual(['Facturas', 'a.txt']);
+    });
+
+    it('moves or trashes the selection, according to what the folder allows', async () => {
+      const operations = TestBed.inject(NodeOperations);
+      const move = vi.spyOn(operations, 'moveWithPicker').mockResolvedValue(false);
+      const trash = vi.spyOn(operations, 'trash').mockResolvedValue(false);
+      await openFolder(path, [file('a'), file('b')], ['read', 'move', 'delete']);
+      await select(1);
+      button('Mover a…')!.click();
+      button('Enviar a la papelera')!.click();
+      expect(move.mock.calls[0]).toEqual([[expect.objectContaining({ id: 'b' })], { folderId: 'docs', spaceId: 's1' }]);
+      expect(trash.mock.calls[0][0].map((i) => i.id)).toEqual(['b']);
+    });
+
+    it('offers no action on the selection without permissions', async () => {
+      await openFolder(path, [file('a')], ['read']);
+      await select(0);
+      expect(button('Mover a…')).toBeUndefined();
+      expect(button('Enviar a la papelera')).toBeUndefined();
+    });
+
+    it('moves the dragged element, or the whole selection, to the folder or crumb under the pointer', async () => {
+      const operations = TestBed.inject(NodeOperations);
+      const move = vi.spyOn(operations, 'move').mockResolvedValue(false);
+      await openFolder(path, [folder('arch', 'Archivo'), file('a'), file('b')], ['read', 'move']);
+      const page = harness.routeDebugElement!.componentInstance as FolderPage;
+      const under = (id: string) => {
+        document.elementsFromPoint = () => [root().querySelector(`[data-drop-id="${id}"]`)!];
+      };
+      const items = [folder('arch', 'Archivo'), file('a'), file('b')];
+
+      under('arch');
+      await page.drop(items[1], { x: 1, y: 1 });
+      expect(move.mock.calls[0]).toEqual([
+        [expect.objectContaining({ id: 'a' })],
+        { folderId: 'docs', spaceId: 's1' },
+        { nodeId: 'arch', name: 'Archivo', spaceId: 's1' },
+      ]);
+
+      await select(1);
+      await select(2);
+      under('r');
+      await page.drop(items[1], { x: 1, y: 1 });
+      expect(move.mock.calls[1][0].map((i) => i.id)).toEqual(['a', 'b']);
+      expect(move.mock.calls[1][2]).toEqual({ nodeId: 'r', name: 'Lucía', spaceId: 's1' });
+    });
+  });
+
+  describe('item menu (issue 0155)', () => {
+    const ids = (actions: NodeAction[]) => itemMenu(file('a'), new Set(actions), true).map((i) => i.id);
+
+    it('offers each action only with its permission', () => {
+      expect(ids([])).toEqual(['open']);
+      expect(ids(['read', 'write'])).toEqual(['open']);
+      expect(ids(['move'])).toEqual(['open', 'rename', 'move']);
+      expect(ids(['delete'])).toEqual(['open', 'trash']);
+    });
+
+    it('disables the changes without connection', () => {
+      const items = itemMenu(file('a'), new Set<NodeAction>(['move', 'delete']), false);
+      expect(items.filter((i) => i.disabled).map((i) => i.id)).toEqual(['rename', 'move', 'trash']);
     });
   });
 

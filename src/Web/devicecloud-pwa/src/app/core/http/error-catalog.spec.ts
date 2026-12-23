@@ -10,6 +10,8 @@ const DOCUMENTED_CODES = [
   'invalid_client_path', 'invalid_setting_value', 'setting_version_mismatch', 'superadmin_required', 'run_not_manageable',
   'pending_deletion_not_pending', 'notice_not_found', 'approval_version_required', 'invalid_batch',
   'interactive_session_required', 'batch_too_large', 'file_too_large', 'quota_exceeded',
+  'invalid_name', 'node_in_trash', 'root_node_immutable', 'node_action_denied', 'invalid_move', 'parent_not_folder',
+  'max_depth_exceeded', 'device_root_nesting', 'not_a_folder',
 ];
 
 const error = (status: number, code: string | null, extra: Partial<ApiError> = {}): ApiError => ({

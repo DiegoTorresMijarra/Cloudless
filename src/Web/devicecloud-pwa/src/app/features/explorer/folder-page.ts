@@ -214,6 +214,9 @@ export class FolderPage {
     });
   }
 
+  /** End of a drag: moves to the folder (row or crumb) under the pointer. */
+  async drop(_item: NodeChild, _point: { x: number; y: number }): Promise<void> {}
+
   protected retry(): void {
     if (this.store.node()) void this.store.loadMore();
     else void this.store.open(this.nodeId);

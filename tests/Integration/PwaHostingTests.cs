@@ -140,6 +140,41 @@ public sealed class PwaHostingTests : IClassFixture<PwaBuildDirectory>, IDisposa
         Assert.Null(Header(response, "Content-Security-Policy"));
     }
 
+    // Issue 0175: the revalidation of a cached file is a response of the PWA too.
+    [Theory]
+    [InlineData("/main-TEST.js")]
+    [InlineData("/index.html")]
+    [InlineData("/ngsw.json")]
+    public async Task A_304_of_a_file_of_the_build_keeps_the_CSP(string path)
+    {
+        var client = Client();
+        using var first = await client.GetAsync(path);
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
+        Assert.Equal(Csp, Header(response, "Content-Security-Policy"));
+        Assert.Equal("nosniff", Header(response, "X-Content-Type-Options"));
+    }
+
+    // Issue 0175: what the exact value above must keep if somebody ever edits it (and the constant with it).
+    [Fact]
+    public async Task The_CSP_allows_no_inline_script_no_eval_and_no_framing_and_requires_Trusted_Types()
+    {
+        using var response = await Client().GetAsync("/");
+        var directives = Header(response, "Content-Security-Policy")!.Split(';', StringSplitOptions.TrimEntries)
+            .Select(d => d.Split(' ')).ToDictionary(d => d[0], d => d[1..]);
+
+        Assert.Equal(["'self'"], directives["script-src"]);
+        Assert.Equal(["'none'"], directives["frame-ancestors"]);
+        Assert.Equal(["'script'"], directives["require-trusted-types-for"]);
+        Assert.NotEmpty(directives["trusted-types"]);
+        Assert.Equal(["style-src"], directives.Where(d => d.Value.Contains("'unsafe-inline'")).Select(d => d.Key));
+        Assert.DoesNotContain(directives.Values.SelectMany(v => v), v => v is "'unsafe-eval'" or "*");
+    }
+
     [Fact]
     public async Task Health_keeps_its_own_response()
     {

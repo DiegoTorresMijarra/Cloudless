@@ -48,7 +48,7 @@ const AHEAD = 10;
     </p>
 
     @if (items().length > 0) {
-      <dc-virtual-list [label]="listLabel" [items]="items()" [itemSize]="64" [maxHeight]="maxHeight" (rangeChange)="range.set($event)">
+      <dc-virtual-list [label]="listLabel" [items]="items()" [itemSize]="64" [key]="resultKey" [maxHeight]="maxHeight" (rangeChange)="range.set($event)">
         <ng-template dcVirtualListItem let-item>
           <div class="flex h-full w-full items-center gap-2 border-b border-gray-200 px-1 dark:border-gray-800">
             <app-node-icon [kind]="item.kind" />
@@ -71,6 +71,7 @@ export class SearchPage {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
+  protected readonly resultKey = (result: { readonly id: string }) => result.id;
   protected readonly listLabel = $localize`Resultados de la búsqueda`;
   protected readonly maxHeight = Math.max(280, window.innerHeight - 340);
   protected readonly range = signal<ListRange>({ start: 0, end: 0 });

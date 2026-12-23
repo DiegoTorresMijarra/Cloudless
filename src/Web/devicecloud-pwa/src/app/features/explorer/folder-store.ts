@@ -77,10 +77,9 @@ export class FolderStore {
     } catch (error) {
       if (generation !== this.generation) return;
       if (this.cursor !== null && toApiError(error).code === 'invalid_cursor') {
-        this.cursor = null;
-        this.items.set([]);
+        // From the start, without emptying the screen meanwhile.
         this.loading.set(false);
-        await this.loadMore();
+        await this.refresh();
       } else {
         this.fail(error);
       }

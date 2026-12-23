@@ -1,6 +1,17 @@
 import { CdkMenu, CdkMenuItem, CdkMenuTrigger } from '@angular/cdk/menu';
 import { STANDARD_DROPDOWN_BELOW_POSITIONS } from '@angular/cdk/overlay';
-import { ChangeDetectionStrategy, Component, afterRenderEffect, computed, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  afterEveryRender,
+  afterRenderEffect,
+  computed,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { Button } from './button';
 
 export interface MenuItem {
@@ -23,7 +34,7 @@ export interface MenuItem {
       [attr.data-testid]="testId()"
       [cdkMenuTriggerFor]="menu"
       [cdkMenuPosition]="positions()"
-      (cdkMenuOpened)="opened.emit()"
+      (cdkMenuOpened)="open()"
     >
       {{ label() }}
     </button>
@@ -49,13 +60,38 @@ export class Menu {
 
   /** Items of the last render: the menu may grow while open (permissions arrive after it). */
   private readonly rendered = signal(0);
+  /** Times the button changed place with the menu open: its row moved when the list was read again. */
+  private readonly moved = signal(0);
+  private readonly trigger = viewChild.required(CdkMenuTrigger);
+  private readonly button = viewChild.required(CdkMenuTrigger, { read: ElementRef<HTMLElement> });
+  private place = '';
   /** A new list makes CDK choose the position again; CDK locks the one it chose when the menu opened. */
   protected readonly positions = computed(() => {
     this.rendered();
+    this.moved();
     return [...STANDARD_DROPDOWN_BELOW_POSITIONS];
   });
 
   constructor() {
     afterRenderEffect(() => this.rendered.set(this.items().length));
+    afterEveryRender({ read: () => this.follow() });
+  }
+
+  protected open(): void {
+    this.place = this.where();
+    this.opened.emit();
+  }
+
+  private follow(): void {
+    if (!this.trigger().isOpen()) return;
+    const place = this.where();
+    if (place === this.place) return;
+    this.place = place;
+    this.moved.update((times) => times + 1);
+  }
+
+  private where(): string {
+    const { top, left } = this.button().nativeElement.getBoundingClientRect();
+    return `${top} ${left}`;
   }
 }

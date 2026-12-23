@@ -151,6 +151,7 @@ const PAGE_MARGIN = 10;
         i18n-label
         label="Entradas de auditoría"
         [items]="entries()"
+        [key]="entryKey"
         [itemSize]="84"
         [maxHeight]="maxHeight"
         (rangeChange)="range.set($event)"
@@ -203,6 +204,7 @@ export class AuditPage {
   });
 
   protected readonly superadmin = computed(() => this.auth.user()?.role === 'superadmin');
+  protected readonly entryKey = (entry: AuditEntry) => entry.id;
   protected readonly entries = signal<readonly AuditEntry[]>([]);
   protected readonly loading = signal(false);
   protected readonly error = signal<UserMessage | null>(null);

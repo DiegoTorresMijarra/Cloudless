@@ -1,5 +1,5 @@
 import { CdkFixedSizeVirtualScroll, CdkVirtualForOf, CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, TrackByFunction, input } from '@angular/core';
 
 export interface TableColumn<T> {
   readonly id: string;
@@ -8,7 +8,10 @@ export interface TableColumn<T> {
   readonly text: (row: T) => string;
 }
 
-/** Long table that renders only the visible rows, all of `rowHeight` px, in at most `maxHeight` px. */
+/**
+ * Long table that renders only the visible rows, all of `rowHeight` px, in at most `maxHeight` px.
+ * Rows are told apart by `key`, and no view is reused for another element (as in `dc-virtual-list`).
+ */
 @Component({
   selector: 'dc-virtual-table',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -25,7 +28,7 @@ export interface TableColumn<T> {
         <div
           class="dc-row"
           role="row"
-          *cdkVirtualFor="let row of rows(); let index = index"
+          *cdkVirtualFor="let row of rows(); let index = index; trackBy: trackBy; templateCacheSize: 0"
           [attr.aria-rowindex]="index + 2"
           [style.height.px]="rowHeight()"
           [style.grid-template-columns]="template()"
@@ -43,7 +46,9 @@ export class VirtualTable<T> {
   readonly columns = input.required<readonly TableColumn<T>[]>();
   readonly rows = input.required<readonly T[]>();
   readonly rowHeight = input.required<number>();
+  readonly key = input.required<(item: T) => string>();
   readonly maxHeight = input(384);
+  protected readonly trackBy: TrackByFunction<T> = (_index, row) => this.key()(row);
 
   protected template(): string {
     return `repeat(${this.columns().length}, minmax(0, 1fr))`;

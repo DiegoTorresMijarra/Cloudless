@@ -256,4 +256,74 @@ describe('trash page (issue 0161)', () => {
     expect(alert()).toContain(message);
     expect(rows()).toHaveLength(0);
   });
+
+  describe('while the list is read again', () => {
+    // With no layout only two rows of this list are drawn.
+    const three = () => [entry('a', 'a.txt'), entry('b', 'b.txt'), entry('c', 'c.txt')];
+    const trigger = (row: number) => rows()[row].querySelector<HTMLButtonElement>('[data-testid="trash-actions"]')!;
+    const back = () => host().querySelector<HTMLAnchorElement>('a')!;
+
+    /** Restores «a.txt» and leaves the reading that follows without an answer. */
+    async function restoreFirst(): Promise<void> {
+      await open(three());
+      await choose(0, 'Restaurar');
+      backend.expectOne('/api/trash/a/restore').flush(null);
+      await settle(fixture);
+    }
+
+    it('keeps the menu opened meanwhile on its entry, with its actions and the focus', async () => {
+      await restoreFirst();
+      const restore = (await menu(1, ['read', 'restore', 'delete']))[0];
+      restore.focus();
+      await serve([entry('b', 'b.txt'), entry('c', 'c.txt')]);
+
+      expect(document.activeElement).toBe(restore);
+      expect(restore.getAttribute('aria-disabled')).not.toBe('true');
+      restore.click();
+      await settle(fixture);
+      expect(backend.match((r) => r.url.endsWith('/restore')).map((r) => r.request.url)).toEqual(['/api/trash/b/restore']);
+    });
+
+    it('leaves the focus where the user has put it meanwhile', async () => {
+      await restoreFirst();
+      back().focus();
+      await serve([entry('b', 'b.txt'), entry('c', 'c.txt')]);
+      expect(document.activeElement).toBe(back());
+    });
+
+    it('takes the focus to where the entry was when nobody has moved it from its row', async () => {
+      await open(three());
+      trigger(1).focus();
+      await choose(1, 'Restaurar');
+      backend.expectOne('/api/trash/b/restore').flush(null);
+      await settle(fixture);
+      await serve([entry('a', 'a.txt'), entry('c', 'c.txt')]);
+      expect(document.activeElement).toBe(trigger(1));
+    });
+
+    it('does not move the focus off an entry after a refusal, if the user went to another', async () => {
+      await open(three());
+      await choose(0, 'Restaurar');
+      backend.expectOne('/api/trash/a/restore').flush({ code: 'parent_in_trash' }, { status: 409, statusText: 'Conflict' });
+      await settle(fixture);
+      const other = trigger(1);
+      other.focus();
+      await serve(three());
+      TestBed.tick();
+      expect(document.activeElement).toBe(other);
+    });
+
+    it('keeps the rows of the later pages until they have been read again', async () => {
+      await open([entry('a', 'a.txt'), entry('b', 'b.txt')], { cursor: 'c2' });
+      await serve([entry('c', 'c.txt'), entry('d', 'd.txt')]);
+      await choose(0, 'Restaurar');
+      backend.expectOne('/api/trash/a/restore').flush(null);
+      await settle(fixture);
+      const count = () => host().querySelector('[role="listitem"]')!.getAttribute('aria-setsize');
+      await serve([entry('b', 'b.txt')], 'c2');
+      expect(count()).toBe('4');
+      await serve([entry('c', 'c.txt'), entry('d', 'd.txt')]);
+      expect(count()).toBe('3');
+    });
+  });
 });

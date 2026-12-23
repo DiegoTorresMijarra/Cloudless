@@ -66,12 +66,13 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
         class="mt-4"
         [label]="listLabel"
         [items]="listing().items"
+        [key]="entryKey"
         [itemSize]="112"
         [maxHeight]="maxHeight"
         (rangeChange)="scrolled($event)"
       >
         <ng-template dcVirtualListItem let-entry let-index="index">
-          <div data-testid="trash-row" class="flex h-full w-full items-center gap-2 border-b border-gray-200 px-1 dark:border-gray-800" [attr.data-index]="index">
+          <div data-testid="trash-row" class="flex h-full w-full items-center gap-2 border-b border-gray-200 px-1 dark:border-gray-800" [attr.data-index]="index" [attr.data-node]="entry.nodeId">
             <app-node-icon [kind]="entry.kind" />
             <div class="min-w-0 flex-1 text-sm">
               <p class="truncate text-base font-semibold">{{ entry.name }}</p>
@@ -124,6 +125,7 @@ export class TrashPage {
   private readonly admin = signal(false);
   private readonly permissions = signal<ReadonlyMap<string, ReadonlySet<NodeAction>>>(new Map());
   protected readonly canEmpty = computed(() => this.admin() && isSpaceRoot(this.node()) && this.listing().items.length > 0);
+  protected readonly entryKey = (entry: TrashEntry) => entry.nodeId;
   protected readonly listLabel = $localize`Elementos de la papelera`;
   protected readonly maxHeight = Math.max(336, window.innerHeight - 280);
   private nodeId = '';
@@ -185,6 +187,7 @@ export class TrashPage {
     this.node.set(null);
     this.listing.set(START);
     this.admin.set(false);
+    this.permissions.set(new Map());
     this.loaded.set(false);
     this.loading.set(true);
     this.failed.set(false);
@@ -207,7 +210,6 @@ export class TrashPage {
 
   /** Reads from the beginning at least as much as is on screen, without emptying it meanwhile. */
   private reload(): Promise<void> {
-    this.permissions.set(new Map());
     return this.fill(START, Math.max(1, this.listing().items.length));
   }
 
@@ -227,7 +229,8 @@ export class TrashPage {
         if (generation !== this.generation) return;
         items = [...items, ...page.items];
         cursor = page.nextCursor;
-        if (items.length > 0 || cursor === null) this.listing.set({ items, cursor });
+        // Reading again, the rows of the later pages stay until their pages have been read.
+        if (cursor === null || (items.length > 0 && items.length >= this.listing().items.length)) this.listing.set({ items, cursor });
       } while (cursor !== null && items.length < wanted);
       this.loaded.set(cursor === null);
       this.loading.set(false);
@@ -258,7 +261,7 @@ export class TrashPage {
       else await this.refused(entry, error, index);
       return;
     }
-    await this.done($localize`«${entry.name}:name:» restaurado`, index);
+    await this.done($localize`«${entry.name}:name:» restaurado`, entry, index);
   }
 
   /** Another element took the name: asks for one, for as long as it keeps clashing. */
@@ -283,7 +286,7 @@ export class TrashPage {
     };
     const saved = await this.dialogs.open<boolean, NameDialogData>(NameDialog, { data, labelledBy: 'name-dialog-title' });
     if (refusal !== undefined) await this.refused(entry, refusal, index);
-    else if (saved) await this.done($localize`«${entry.name}:name:» restaurado`, index);
+    else if (saved) await this.done($localize`«${entry.name}:name:» restaurado`, entry, index);
   }
 
   private async purge(entry: TrashEntry): Promise<void> {
@@ -303,7 +306,7 @@ export class TrashPage {
       await this.refused(entry, error, index);
       return;
     }
-    await this.done($localize`«${entry.name}:name:» eliminado definitivamente`, index);
+    await this.done($localize`«${entry.name}:name:» eliminado definitivamente`, entry, index);
   }
 
   protected async empty(): Promise<void> {
@@ -354,11 +357,11 @@ export class TrashPage {
   }
 
   /** After a change: reads again and leaves the focus where the entry was. */
-  private async done(message: string, index: number): Promise<void> {
+  private async done(message: string, entry: TrashEntry, index: number): Promise<void> {
     this.busy.set(false);
     void this.announcer.announce(message);
     await this.reload();
-    this.focusRow(index);
+    this.focusRow(index, entry.nodeId);
   }
 
   private async refused(entry: TrashEntry, error: unknown, index: number): Promise<void> {
@@ -371,7 +374,7 @@ export class TrashPage {
     );
     if (!STALE.includes(apiError.code ?? '')) return;
     await this.reload();
-    this.focusRow(index);
+    this.focusRow(index, entry.nodeId);
   }
 
   /** The loaded root that held the entry, when its path says so (hidden folders come as `…`). */
@@ -385,9 +388,14 @@ export class TrashPage {
     return this.listing().items.findIndex((other) => other.nodeId === entry.nodeId);
   }
 
-  private focusRow(index: number): void {
+  /**
+   * The focus goes to the row at `index`, unless the user has put it elsewhere meanwhile: it is still free, on the
+   * entry that was acted on (`from`) or, without one, on «Vaciar papelera».
+   */
+  private focusRow(index: number, from?: string): void {
     afterNextRender(
       () => {
+        if (!this.focusIsFree(from)) return;
         const target = Math.max(0, Math.min(index, this.listing().items.length - 1));
         const button = () => this.host.nativeElement.querySelector<HTMLElement>(`[data-index="${target}"] [data-testid="trash-actions"]`);
         if (this.listing().items.length === 0) return this.host.nativeElement.querySelector('h1')?.focus();
@@ -399,5 +407,13 @@ export class TrashPage {
       },
       { injector: this.injector },
     );
+  }
+
+  private focusIsFree(from: string | undefined): boolean {
+    const { activeElement, body } = this.host.nativeElement.ownerDocument;
+    if (this.host.nativeElement.ownerDocument.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"]')) return false;
+    if (!activeElement || activeElement === body) return true;
+    if (from === undefined) return activeElement === this.host.nativeElement.querySelector('[data-testid="trash-empty"]');
+    return this.host.nativeElement.contains(activeElement) && activeElement.closest('[data-node]')?.getAttribute('data-node') === from;
   }
 }

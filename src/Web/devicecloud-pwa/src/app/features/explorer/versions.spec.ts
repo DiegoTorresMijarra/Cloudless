@@ -87,6 +87,8 @@ describe('versions panel (issue 0160)', () => {
     confirm.mockResolvedValue(true);
   });
 
+  let ref: { close: ReturnType<typeof vi.fn>; disableClose?: boolean };
+
   async function open(actions: NodeAction[] = all, versions = list()): Promise<void> {
     TestBed.configureTestingModule({
       providers: [
@@ -94,7 +96,7 @@ describe('versions panel (issue 0160)', () => {
         provideHttpClientTesting(),
         { provide: AuthService, useValue: { user: () => ({ id: 'u1' }) } },
         { provide: DIALOG_DATA, useValue: { nodeId: 'n1', name: 'a.txt', actions, changed } },
-        { provide: DialogRef, useValue: { close: () => undefined } },
+        { provide: DialogRef, useValue: (ref = { close: vi.fn() }) },
         { provide: Authors, useValue: { names: async () => names } },
         { provide: AppDialogs, useValue: { confirm, open: openDialog } },
         { provide: Downloads, useValue: { file: downloaded } },
@@ -238,5 +240,18 @@ describe('versions panel (issue 0160)', () => {
       labelledBy: 'preview-title',
       data: { id: 'n1', versioned: true, items: [{ id: 'n1', name: 'a.txt', versionId: 'v2' }] },
     });
+  });
+
+  it('cannot be closed while it is restoring', async () => {
+    await open();
+    await press(2, 'restore');
+    const request = backend.expectOne(`${url}/v1/restore`);
+    const close = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Cerrar')!;
+    close.click();
+    await settle(fixture);
+    expect([ref.disableClose, ref.close.mock.calls.length]).toEqual([true, 0]);
+    request.flush({ code: 'x' }, { status: 500, statusText: 'x' });
+    await settle(fixture);
+    expect(ref.disableClose).toBe(false);
   });
 });

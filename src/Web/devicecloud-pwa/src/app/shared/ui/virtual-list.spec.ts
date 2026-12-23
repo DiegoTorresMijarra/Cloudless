@@ -14,7 +14,7 @@ const rows = (...ids: string[]): Row[] => ids.map((id) => ({ id }));
 @Component({
   imports: [Menu, VirtualList, VirtualListItem, VirtualTable],
   template: `
-    <dc-virtual-list label="Lista" [items]="items()" [itemSize]="56" [key]="key" [keep]="keep()">
+    <dc-virtual-list label="Lista" [items]="items()" [itemSize]="56" [key]="key" [keep]="keep()" [more]="more()">
       <ng-template dcVirtualListItem let-item>
         <div class="row" [attr.data-id]="item.id">
           <input type="checkbox" />
@@ -29,6 +29,7 @@ const rows = (...ids: string[]): Row[] => ids.map((id) => ({ id }));
 class Host {
   readonly items = signal(rows('a', 'b', 'c'));
   readonly keep = signal<string | null>(null);
+  readonly more = signal(false);
   readonly columns = [{ id: 'name', header: 'Nombre', text: (row: Row) => row.id }];
   readonly key = (row: Row) => row.id;
   readonly list = viewChild.required(VirtualList);
@@ -129,5 +130,13 @@ describe('virtual list after a reload', () => {
     const before = cell();
     await reload('b', 'c');
     expect(cell()).toBe(before);
+  });
+
+  it('announces an unknown size while there are pages to come', async () => {
+    const sizes = () => [...host().querySelectorAll('dc-virtual-list [role="listitem"]')].map((item) => item.getAttribute('aria-setsize'));
+    expect(sizes()).toEqual(['3', '3', '3']);
+    fixture.componentInstance.more.set(true);
+    await settle(fixture);
+    expect(sizes()).toEqual(['-1', '-1', '-1']);
   });
 });

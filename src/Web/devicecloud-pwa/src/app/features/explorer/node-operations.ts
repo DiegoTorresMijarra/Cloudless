@@ -81,7 +81,8 @@ export class NodeOperations {
     return true;
   }
 
-  async moveWithPicker(items: readonly NodeChild[], source: SourceFolder): Promise<boolean> {
+  async moveWithPicker(items: readonly NodeChild[], source: SourceFolder, stillThere: () => boolean = () => true): Promise<boolean> {
+    void stillThere;
     // Another Space needs `delete` on everything moved (Q87), and a Device folder never leaves its own.
     const otherSpaces = !items.some((item) => item.kind === 'deviceroot') && (await this.canDeleteAll(items));
     const moved = new Set(items.map((item) => item.id));

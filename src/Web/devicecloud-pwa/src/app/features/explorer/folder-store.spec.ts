@@ -146,4 +146,42 @@ describe('FolderStore (issue 0154)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('keeps the actions that arrive after a reload of the folder', async () => {
+    void store.open('n1');
+    node('n1').flush(detail('n1', [{ id: 'n1', name: 'n1' }]));
+    await tick();
+    const late = permissions('n1');
+    children('n1').flush({ items: [file('a')], nextCursor: null });
+    await tick();
+    void store.refresh();
+    children('n1').flush({ items: [file('a')], nextCursor: null });
+    late.flush({ actions: ['read', 'write'] });
+    await tick();
+    expect([...store.actions()]).toEqual(['read', 'write']);
+  });
+
+  it('retries the reload that failed', async () => {
+    await open('n1', [file('a'), file('b')]);
+    void store.refresh();
+    children('n1').flush(null, { status: 500, statusText: 'x' });
+    await tick();
+    expect(store.failed()).toBe(true);
+
+    void store.retry();
+    children('n1').flush({ items: [file('a')], nextCursor: null });
+    await tick();
+    expect([store.failed(), store.items().map((i) => i.id)]).toEqual([false, ['a']]);
+  });
+
+  it('retries the next page that failed', async () => {
+    await open('n1', [file('a')], 'c1');
+    void store.loadMore();
+    children('n1', 'c1').flush(null, { status: 500, statusText: 'x' });
+    await tick();
+    void store.retry();
+    children('n1', 'c1').flush({ items: [file('b')], nextCursor: null });
+    await tick();
+    expect(store.items().map((i) => i.id)).toEqual(['a', 'b']);
+  });
 });

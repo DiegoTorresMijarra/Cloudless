@@ -211,4 +211,15 @@ describe('SpaceDetailPage (/admin/spaces/:id)', () => {
     expect(page().textContent).toContain('Versionado guardado');
   });
 
+  it('asks nothing about a Space that is no longer on screen', async () => {
+    await open();
+    type(harness.fixture, '#space-max-versions', '2');
+    await click('Guardar el versionado');
+    const first = backend.expectOne('/api/spaces/sp1/versioning');
+    await harness.navigateByUrl('/other');
+    first.flush({ code: 'confirmation_required', affectedVersions: 7 }, conflict);
+    await settle(harness.fixture);
+    expect(dialogs.confirm).not.toHaveBeenCalled();
+    backend.expectNone('/api/spaces/sp1/versioning');
+  });
 });

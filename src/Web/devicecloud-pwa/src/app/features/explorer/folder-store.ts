@@ -86,6 +86,11 @@ export class FolderStore {
     }
   }
 
+  /** Repeats what failed. */
+  retry(): Promise<void> {
+    return this.loadMore();
+  }
+
   /** After a change: asks again for at least what was loaded, without emptying the screen meanwhile. */
   async refresh(): Promise<void> {
     const node = this.node();

@@ -27,6 +27,7 @@ const entry = (id: string, name: string, over: Partial<TrashEntry> = {}): TrashE
 describe('trash page (issue 0161)', () => {
   let backend: HttpTestingController;
   let fixture: ComponentFixture<unknown>;
+  let harness: RouterTestingHarness;
   const confirm = vi.fn();
   const openDialog = vi.fn();
   const announce = vi.fn(() => Promise.resolve());
@@ -49,12 +50,20 @@ describe('trash page (issue 0161)', () => {
     await settle(fixture);
   }
 
+  async function spaces(name = 'Casa'): Promise<void> {
+    backend.match('/api/spaces').forEach((r) => r.flush([{ id: 's0', name: 'Otro' }, { id: 's1', name }]));
+    await settle(fixture);
+  }
+
   async function open(items: TrashEntry[], options: { admin?: boolean; node?: typeof root; cursor?: string | null } = {}): Promise<void> {
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideRouter([{ path: 'files/:nodeId/trash', component: TrashPage }]),
+        provideRouter([
+          { path: 'files/:nodeId/trash', component: TrashPage },
+          { path: 'other', children: [] },
+        ]),
         { provide: AuthService, useValue: { user: () => ({ id: 'u1' }) } },
         { provide: Authors, useValue: { names: async () => ({ users: new Map([['u1', 'Ana']]), devices: new Map(), tokens: new Map() }) } },
         { provide: AppDialogs, useValue: { confirm, open: openDialog } },
@@ -62,7 +71,7 @@ describe('trash page (issue 0161)', () => {
       ],
     });
     backend = TestBed.inject(HttpTestingController);
-    const harness = await RouterTestingHarness.create('/files/r1/trash');
+    harness = await RouterTestingHarness.create('/files/r1/trash');
     fixture = harness.fixture;
     document.body.appendChild(fixture.nativeElement);
     await settle(fixture);
@@ -167,6 +176,7 @@ describe('trash page (issue 0161)', () => {
     await settle(fixture);
     await serve([entry('a', 'a.txt'), entry('b', 'b.txt')], 'c2');
     await serve([entry('c', 'c.txt'), entry('d', 'd.txt'), entry('e', 'e.txt')]);
+    await spaces();
 
     expect(confirm).toHaveBeenCalledOnce();
     expect(confirm.mock.calls[0][0].message).toContain('5 elementos');
@@ -177,6 +187,42 @@ describe('trash page (issue 0161)', () => {
     await serve([]);
     expect(rows()).toHaveLength(0);
     expect(announce).toHaveBeenCalledWith(expect.stringContaining('5'));
+  });
+
+  it('names the Space it is about to empty', async () => {
+    await open([entry('a', 'a.txt')]);
+    confirm.mockResolvedValue(false);
+    emptyButton()!.click();
+    await settle(fixture);
+    await serve([entry('a', 'a.txt')]);
+    await spaces('Familia');
+    expect(confirm.mock.calls[0]?.[0].message).toContain('del Espacio «Familia»');
+  });
+
+  it.each([
+    ['another folder', '/files/r2/trash'],
+    ['another page', '/other'],
+  ])('asks nothing when the user is on %s by the time the count ends', async (_case, url) => {
+    await open([entry('a', 'a.txt')]);
+    emptyButton()!.click();
+    await settle(fixture);
+    const count = listRequests();
+    await harness.navigateByUrl(url);
+    count.forEach((r) => r.flush({ items: [entry('a', 'a.txt')], nextCursor: null }));
+    await settle(fixture);
+    await spaces();
+    expect(confirm).not.toHaveBeenCalled();
+    backend.expectNone(`${listUrl}/empty`);
+  });
+
+  it('retries the next page that failed, not the pages already read', async () => {
+    await open([entry('a', 'a.txt')], { cursor: 'c2' });
+    listRequests().forEach((r) => r.flush(null, { status: 500, statusText: 'x' }));
+    await settle(fixture);
+    const again = [...host().querySelectorAll('button')].find((b) => textOf(b).trim() === 'Reintentar')!;
+    again.click();
+    await settle(fixture);
+    expect(listRequests().map((r) => r.request.params.get('cursor'))).toEqual(['c2']);
   });
 
   it('restores, reads the list again and keeps the focus in the page', async () => {

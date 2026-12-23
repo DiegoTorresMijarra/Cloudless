@@ -69,6 +69,8 @@ export class VirtualListItem {
 })
 export class VirtualList<T> implements OnChanges, AfterViewInit, CdkVirtualScrollRepeater<T> {
   readonly label = input.required<string>();
+  /** There are pages still to be read: the size of the list is not known. */
+  readonly more = input(false);
   readonly items = input.required<readonly T[]>();
   readonly itemSize = input.required<number>();
   /** What tells an element from the others, stable across readings of the list. */

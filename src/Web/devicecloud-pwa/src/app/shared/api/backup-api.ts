@@ -126,9 +126,40 @@ export interface DeviceStatus {
   readonly jobs: readonly { readonly id: string; readonly overdueSince: string | null }[];
 }
 
+const pendingUrl = (id: string) => `/api/backup/pending-deletions/${encodeURIComponent(id)}`;
 const BASE = '/api/backup/jobs';
 const runUrl = (id: string): string => `/api/backup/runs/${encodeURIComponent(id)}`;
 const jobUrl = (id: string): string => `${BASE}/${encodeURIComponent(id)}`;
+
+/** A mass deletion retained for the owner to decide (backup.md 6.6, issue 0171). */
+export interface PendingDeletion {
+  readonly id: string;
+  readonly state: 'pending' | 'confirmed' | 'rejected' | 'expired' | 'superseded';
+  readonly fileCount: number;
+  readonly createdAt: string;
+  readonly expiresAt: string;
+}
+
+export interface PendingDeletionItem {
+  readonly nodeId: string;
+  readonly source: string;
+  readonly path: string;
+}
+
+export interface PendingDeletionPage extends PendingDeletion {
+  readonly items: readonly PendingDeletionItem[];
+}
+
+export interface SkippedDeletion {
+  readonly nodeId: string;
+  /** `outside_source`, `seen_by_later_run`, `denied`, `not_a_file` or `busy`. */
+  readonly reason: string;
+}
+
+export interface ConfirmResult {
+  readonly trashed: number;
+  readonly skipped: readonly SkippedDeletion[];
+}
 
 @Injectable({ providedIn: 'root' })
 export class BackupApi {
@@ -183,5 +214,23 @@ export class BackupApi {
 
   deviceStatus(deviceId: string): Observable<DeviceStatus> {
     return this.http.get<DeviceStatus>(`/api/backup/devices/${encodeURIComponent(deviceId)}/status`);
+  }
+
+  /** All the states: the caller keeps the pending one. Only the owner; anyone else gets 404 (Q83). */
+  pendingDeletions(jobId: string): Observable<PendingDeletion[]> {
+    return this.http.get<PendingDeletion[]>(`${jobUrl(jobId)}/pending-deletions`);
+  }
+
+  pendingDeletion(id: string, offset: number, limit: number): Observable<PendingDeletionPage> {
+    const params = new HttpParams().set('offset', offset).set('limit', limit);
+    return this.http.get<PendingDeletionPage>(pendingUrl(id), { params });
+  }
+
+  confirmPendingDeletion(id: string): Observable<ConfirmResult> {
+    return this.http.post<ConfirmResult>(`${pendingUrl(id)}/confirm`, { confirm: true });
+  }
+
+  rejectPendingDeletion(id: string): Observable<void> {
+    return this.http.post<void>(`${pendingUrl(id)}/reject`, null);
   }
 }

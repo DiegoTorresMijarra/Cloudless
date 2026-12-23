@@ -24,13 +24,38 @@ export function manifestFile(path: string, content = 'contenido') {
   };
 }
 
+/** Opens a Run; reading the Jobs first records the last contact of the Device, as the agent does. */
+async function openRun(token: string, jobId: string): Promise<string> {
+  const jobs = await fetch(`${pwaUrl}/api/backup/device/jobs`, { headers: { authorization: `Bearer ${token}`, 'devicecloud-protocol': '1' } });
+  if (!jobs.ok) throw new Error(`GET /api/backup/device/jobs answered ${jobs.status}: ${await jobs.text()}`);
+  return ((await (await agent(token, '', { jobId, trigger: 'manual' })).json()) as { id: string }).id;
+}
+
+/**
+ * A whole Run with no uploads, over the source `Docs`: `files` are declared with a content the server already has (they
+ * are linked or unchanged) and `deletions` are the paths the Device says it no longer has (issue 0171).
+ */
+export async function syncRun(token: string, jobId: string, files: string[], deletions: string[] = [], content = 'contenido'): Promise<string> {
+  const id = await openRun(token, jobId);
+  const manifest = await agent(token, `/${id}/manifest`, {
+    batchId: randomUUID(),
+    entries: files.map((path) => manifestFile(path, content)),
+    deletions: deletions.map((path) => ({ source: 'Docs', path })),
+  });
+  const { entries } = (await manifest.json()) as { entries: { result: string }[] };
+  const other = entries.find((e) => e.result !== 'link' && e.result !== 'unchanged');
+  if (other) throw new Error(`The manifest asks to ${other.result}: the content must be on the server already`);
+  const plan = { batchCount: 1, entryCount: files.length, deletionCount: deletions.length };
+  // 202 means the server is still linking: the protocol says to repeat the same request after 1 to 5 s.
+  while ((await agent(token, `/${id}/plan/close`, plan)).status === 202) await new Promise((resolve) => setTimeout(resolve, 1000));
+  await completeRun(token, id);
+  return id;
+}
+
 /** Opens a Run and closes its plan: it stays `uploading` until something ends it, since nothing is uploaded. */
 export async function uploadingRun(owner: Awaited<ReturnType<typeof setUp>>, jobId: string, paths: string[] = ['informe.txt']): Promise<string> {
   const token = owner.deviceToken;
-  // As the agent does before a Run: reading its Jobs records the last contact of the Device.
-  const jobs = await fetch(`${pwaUrl}/api/backup/device/jobs`, { headers: { authorization: `Bearer ${token}`, 'devicecloud-protocol': '1' } });
-  if (!jobs.ok) throw new Error(`GET /api/backup/device/jobs answered ${jobs.status}: ${await jobs.text()}`);
-  const { id } = (await (await agent(token, '', { jobId, trigger: 'manual' })).json()) as { id: string };
+  const id = await openRun(token, jobId);
   await agent(token, `/${id}/manifest`, { batchId: randomUUID(), entries: paths.map((path) => manifestFile(path, path)), deletions: [] });
   await agent(token, `/${id}/plan/close`, { batchCount: 1, entryCount: paths.length, deletionCount: 0 });
   return id;

@@ -56,7 +56,19 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
     backend = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => backend.verify());
+  const pendingRequests = () => backend.match((r) => r.url.endsWith('/pending-deletions'));
+
+  afterEach(() => {
+    // Reloading the list after an action asks again; the specs about the marks check these requests themselves.
+    pendingRequests().forEach((r) => r.flush([]));
+    backend.verify();
+  });
+
+  /** Answers the pending deletions of every Job asked so far with an empty list. */
+  async function noPending(): Promise<void> {
+    pendingRequests().forEach((r) => r.flush([]));
+    await settle(harness.fixture);
+  }
 
   const root = () => harness.fixture.nativeElement as HTMLElement;
   const button = (name: string) => [...root().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent!.trim() === name);
@@ -79,6 +91,7 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
     expect([list.request.params.get('deviceId'), list.request.params.get('userId')]).toEqual(['d1', userId ?? null]);
     list.flush(jobs);
     await settle(harness.fixture);
+    if (!userId) await noPending();
   }
 
   async function fill(path: string): Promise<void> {
@@ -223,5 +236,47 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
     await open([job()], 'u2');
     const link = [...root().querySelectorAll<HTMLAnchorElement>('a')].find((a) => a.textContent!.trim() === 'Ver Ejecuciones');
     expect(link?.getAttribute('href')).toBe('/jobs/j1?userId=u2');
+  });
+
+  const many = (count: number) => Array.from({ length: count }, (_, i) => job({ id: `j${i}`, name: `Job ${i}` }));
+  const waiting = { id: 'p1', state: 'pending', fileCount: 150, createdAt: '2026-11-25T08:00:00Z', expiresAt: '2026-12-02T08:00:00Z' };
+
+  async function openList(jobs: Job[]): Promise<void> {
+    harness = await RouterTestingHarness.create('/devices/d1/jobs');
+    expect1('GET', '/api/devices').flush([device]);
+    await settle(harness.fixture);
+    expect1('GET', '/api/backup/jobs').flush(jobs);
+    await settle(harness.fixture);
+  }
+
+  it('marks the Jobs with a pending deletion, asking for at most four at a time and going on after a failure', async () => {
+    await openList(many(10));
+    let asked = 0;
+    let batch = pendingRequests();
+    expect(batch).toHaveLength(4);
+    while (batch.length) {
+      for (const request of batch) {
+        asked++;
+        if (request.request.url.includes('/j1/')) request.flush({ code: 'boom' }, { status: 500, statusText: 'Error' });
+        else request.flush(request.request.url.includes('/j7/') ? [waiting] : [{ ...waiting, state: 'confirmed' }]);
+      }
+      await settle(harness.fixture);
+      batch = pendingRequests();
+      expect(batch.length).toBeLessThanOrEqual(4);
+    }
+    expect(asked).toBe(10);
+    const cards = [...root().querySelectorAll('[data-testid=job-row]')];
+    expect(cards).toHaveLength(10);
+    expect(cards.filter((c) => c.querySelector('[data-testid=job-pending]'))).toEqual([cards[7]]);
+    const notice = cards[7].querySelector('[data-testid=job-pending]')!;
+    expect(notice.textContent).toContain('150 ficheros');
+    expect(notice.querySelector('a')!.getAttribute('href')).toBe('/jobs/j7');
+    expect(notice.querySelector('a')!.getAttribute('aria-describedby')).toBe('job-name-j7');
+    expect(cards[1].textContent).toContain('No se pudo comprobar si hay borrados pendientes');
+  });
+
+  it('does not ask for pending deletions when looking at another user (Q83)', async () => {
+    await open([job()], 'u2');
+    expect(pendingRequests()).toHaveLength(0);
   });
 });

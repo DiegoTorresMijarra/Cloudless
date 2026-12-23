@@ -44,6 +44,8 @@ public static class BackupHostExtensions
             builder.Services.AddScoped<ListRestoreRoots>();
             builder.Services.AddScoped<ListRestoreEntries>();
             builder.Services.AddScoped<ListRestoreVersions>();
+            builder.Services.AddSingleton<RestoreDownloadGate>();
+            builder.Services.AddScoped<OpenRestoreContent>();
         builder.Services.AddSingleton<DeviceCloud.Backup.Application.Devices.AgentHeaderReader>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.Devices.RecordProtocolRejection>();
         builder.Services.AddScoped<RunTerminator>();

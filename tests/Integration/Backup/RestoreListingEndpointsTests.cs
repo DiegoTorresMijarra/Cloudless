@@ -24,7 +24,7 @@ namespace DeviceCloud.Integration.Tests.Backup;
 /// Issue 0184 (backup.md 15.4, protocolo-backup.md 8.3): two Devices of one user and one of another over the real Host, PostgreSQL and the
 /// file system Blob store, with a shared Space whose ACL does not include history.
 /// </summary>
-public sealed class RestoreListingEndpointsTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+public sealed partial class RestoreEndpointsTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private const string LinkGrant = "urn:devicecloud:params:oauth:grant-type:device_link_code";
 

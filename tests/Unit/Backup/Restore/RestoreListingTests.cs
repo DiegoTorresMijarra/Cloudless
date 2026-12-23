@@ -24,6 +24,10 @@ internal sealed class RestoreWorld
     public StorageNodeKind FileKind { get; set; } = StorageNodeKind.File;
     public StorageNodeState FileState { get; set; } = StorageNodeState.Active;
     public RestoreResolveResult? Resolve { get; set; }
+    public Guid? VersionNode { get; set; }
+    public bool KnownVersion { get; set; } = true;
+    public VersionReadResult? Opened { get; set; }
+    public List<Guid> OpenedVersions { get; } = [];
     public RestoreListingPage Page { get; set; } = new RestoreListingPage.Listed([], null);
     public RestoreVersionsResult? Versions { get; set; }
 
@@ -51,7 +55,10 @@ internal sealed class RestoreWorld
         s.Members[nameof(IStorageQueries.IsInSubtreeAsync)] = a => (Guid)a[0]! == File || (Guid)a[0]! == Folder || (Guid)a[0]! == Root;
         s.Members[nameof(IStorageQueries.GetNodeLocationAsync)] = a => new NodeLocation(Jobs.Space, Jobs.Owner,
             (Guid)a[0]! == File ? FileKind : StorageNodeKind.Folder, null, (Guid)a[0]! == File ? FileState : StorageNodeState.Active);
-        s.Members[nameof(IStorageQueries.GetAncestorIdsAsync)] = a => (IReadOnlyList<Guid>)[(Guid)a[0]!, Folder, Root, Jobs.Space];
+        s.Members[nameof(IStorageQueries.GetAncestorIdsAsync)] = a => (IReadOnlyList<Guid>)((Guid)a[0]! == Elsewhere
+            ? [Elsewhere, Jobs.Space]
+            : [(Guid)a[0]!, Folder, Root, Jobs.Space]);
+        s.Members[nameof(IStorageQueries.GetVersionNodeIdAsync)] = _ => KnownVersion ? (Guid?)(VersionNode ?? File) : null;
         return storage;
     }
 
@@ -73,6 +80,11 @@ internal sealed class RestoreWorld
             VersionReads.Add(((Guid)a[1]!, (bool)a[2]!));
             return Versions ?? new RestoreVersionsResult.Found(File, FileState == StorageNodeState.Trashed, []);
         };
+        r.Members[nameof(IStorageRestoreReads.OpenVersionAsync)] = a =>
+        {
+            OpenedVersions.Add((Guid)a[1]!);
+            return Opened ?? new VersionReadResult.NotFound();
+        };
         return reads;
     }
 
@@ -85,6 +97,15 @@ internal sealed class RestoreWorld
     }
 
     private RestoreAccess Access() => new(Jobs.Support(), Storage());
+
+    public RestoreDownloadGate Gate { get; } = new();
+
+    public OpenRestoreContent Content()
+    {
+        Jobs.Settings = new FixedRestoreSettings(Settings);
+        var support = Jobs.Support();
+        return new OpenRestoreContent(new RestoreAccess(support, Storage()), support, Reads(), Storage(), Gate, Jobs.Audit);
+    }
 
     public ListRestoreRoots Roots() => new(Access(), Storage());
 

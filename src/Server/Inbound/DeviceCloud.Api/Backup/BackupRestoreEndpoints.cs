@@ -50,6 +50,14 @@ public static class BackupRestoreEndpoints
                     x.VersionId, x.Size, ContentHash.Prefix + x.Sha256, x.SourceMTime, x.UploadedAt, x.IsCurrent, x.DeviceId))]), ProtocolJson.Options);
             })
             .RequireDeviceSession("backup.restore.versions");
+
+        routes.MapGet("/api/backup/device/restore/content/{versionId:guid}",
+                async (Guid versionId, HttpContext http, OpenRestoreContent useCase, CancellationToken ct) =>
+            {
+                var result = await useCase.ExecuteAsync(Principal(http), versionId, null, http.Connection.RemoteIpAddress?.ToString(), ct);
+                return JobEndpoints.Problem(result.Code ?? "not_implemented");
+            })
+            .RequireDeviceSession("backup.restore.content");
         return routes;
     }
 

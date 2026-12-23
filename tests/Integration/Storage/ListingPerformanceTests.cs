@@ -156,6 +156,10 @@ public sealed class ListingPerformanceTests(IdentityDatabaseFixture fixture, ITe
             Line("PLAN\n" + plan);
             if (!plan.Contains("ix_nodes_name_trgm", StringComparison.Ordinal))
                 _failures.Add("The plan of the search does not use ix_nodes_name_trgm.");
+            // Informative, to explain the plan above: the same statement with sequential scans discouraged, and with a text far less frequent.
+            Line("PLAN with enable_seqscan=off (informative)\n" + await ExplainAsync(connectionString, sql, parameters, seqScan: false));
+            Line("PLAN of the same statement for «DOC-001», 100 matches (informative)\n" + await ExplainAsync(connectionString, sql,
+                [.. parameters.Select(x => x.Name.TrimStart('@') == "pattern" ? (x.Name, (object?)"%DOC-001%") : x)]));
 
             // Preparation of a ZIP of 10 000 files.
             var zip = $"/api/nodes/{data.ZipFolder}/zip-tickets";
@@ -385,10 +389,17 @@ public sealed class ListingPerformanceTests(IdentityDatabaseFixture fixture, ITe
         return generated.Secret;
     }
 
-    private static async Task<string> ExplainAsync(string connectionString, string sql, IReadOnlyList<(string Name, object? Value)> parameters)
+    private static async Task<string> ExplainAsync(string connectionString, string sql, IReadOnlyList<(string Name, object? Value)> parameters,
+        bool seqScan = true)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
+        if (!seqScan)
+        {
+            await using var discourage = new NpgsqlCommand("SET enable_seqscan = off", connection);
+            await discourage.ExecuteNonQueryAsync();
+        }
+
         await using var command = new NpgsqlCommand("EXPLAIN (ANALYZE, BUFFERS) " + sql, connection);
         foreach (var (name, value) in parameters)
             command.Parameters.AddWithValue(name, value!);

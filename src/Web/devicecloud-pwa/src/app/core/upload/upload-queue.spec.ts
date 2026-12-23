@@ -255,18 +255,61 @@ describe('UploadQueue (issue 0158)', () => {
     expect(states()).toEqual(['done']);
   });
 
-  it('keeps a name taken in the meantime as a conflict that can be decided again', async () => {
+  it('keeps a name taken in the meantime as a conflict, registered again with the policy decided', async () => {
     await added('a');
     transfers[0].request.failed({ status: 409, code: 'name_conflict', resumable: false });
     await tick();
 
     expect(states()).toEqual(['conflict']);
     expect(queue.items()[0].canRetry).toBe(true);
-    queue.retry(queue.items()[0].key);
+    queue.retry(queue.items()[0].key, 'CreateWithSuffix');
     await tick();
-    await register();
+    // The upload that could not be finished still holds quota.
+    backend.expectOne('/api/uploads/u-a/cancel').flush(null);
+    const request = backend.expectOne('/api/uploads/interactive');
+    expect(request.request.body.items[0].namePolicy).toBe('CreateWithSuffix');
+    request.flush({ batchId: 'b2', items: [{ clientKey: queue.items()[0].key, uploadId: 'u-a2' }] });
+    await tick();
     expect(queue.items()).toHaveLength(1);
     expect(states()).toEqual(['uploading']);
+  });
+
+  it('registers each file with its path and policy, and shows the final name only when it changed', async () => {
+    queue.add('p1', [
+      { file: files('a')[0], path: 'Viaje/dia1/a', namePolicy: 'CreateWithSuffix' },
+      { file: files('b')[0], path: 'Viaje/b', namePolicy: 'AddVersion' },
+    ]);
+    await sendLimits();
+    const request = backend.expectOne('/api/uploads/interactive');
+    expect(request.request.body.items.map((i: { relativePath: string; namePolicy: string }) => [i.relativePath, i.namePolicy])).toEqual([
+      ['Viaje/dia1/a', 'CreateWithSuffix'],
+      ['Viaje/b', 'AddVersion'],
+    ]);
+    expect(queue.items().map((i) => [i.name, i.state])).toEqual([['Viaje/dia1/a', 'pending'], ['Viaje/b', 'pending']]);
+  });
+
+  it('refuses a path with a segment that is not a name', async () => {
+    queue.add('p1', [{ file: files('a')[0], path: 'x/../a', namePolicy: 'FailIfExists' }, { file: files('b')[0], path: '/b', namePolicy: 'FailIfExists' }]);
+    await sendLimits();
+
+    expect(states()).toEqual(['failed', 'failed']);
+    backend.expectNone('/api/uploads/interactive');
+  });
+
+  it('counts the skipped ones, shows a failed path and drops a conflict the user omits', async () => {
+    queue.skip(2);
+    queue.fail('p1', 'notas/vacia', 'name_conflict', 409);
+    expect(queue.summary().skipped).toBe(2);
+    expect(queue.items().map((i) => [i.name, i.state, i.canRetry])).toEqual([['notas/vacia', 'failed', false]]);
+    queue.clearFinished();
+    expect([queue.summary().skipped, queue.items().length]).toEqual([0, 0]);
+
+    await added('a');
+    transfers[0].request.failed({ status: 409, code: 'name_conflict', resumable: false });
+    await tick();
+    queue.drop(queue.items()[0].key);
+    backend.expectOne('/api/uploads/u-a/cancel').flush(null);
+    expect([queue.items().length, queue.summary().skipped, queue.summary().cancelled]).toEqual([0, 1, 0]);
   });
 
   it('offers no retry for upload_gone and continues the same upload after exhausted retries', async () => {

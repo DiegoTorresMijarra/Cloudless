@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { UploadIntake } from '../core/upload/upload-intake';
 import { UploadItem, UploadQueue, UploadSummary } from '../core/upload/upload-queue';
 import { UploadPanel } from './upload-panel';
 
@@ -9,7 +10,7 @@ const item = (name: string, over: Partial<UploadItem> = {}): UploadItem => ({
 
 describe('UploadPanel (issue 0158)', () => {
   const items = signal<readonly UploadItem[]>([]);
-  const summary = signal<UploadSummary>({ total: 3, done: 1, failed: 1, cancelled: 0, totalBytes: 6144, sentBytes: 4096, bytesPerSecond: 1024, secondsLeft: 2 });
+  const summary = signal<UploadSummary>({ total: 3, done: 1, failed: 1, cancelled: 0, skipped: 0, totalBytes: 6144, sentBytes: 4096, bytesPerSecond: 1024, secondsLeft: 2 });
   const calls: string[] = [];
   const record = (name: string) => (key?: string) => void calls.push(key ? `${name} ${key}` : name);
 
@@ -17,6 +18,7 @@ describe('UploadPanel (issue 0158)', () => {
     calls.length = 0;
     TestBed.configureTestingModule({
       providers: [
+        { provide: UploadIntake, useValue: { resolve: record('resolve') } },
         {
           provide: UploadQueue,
           useValue: { items, summary, pause: record('pause'), resume: record('resume'), cancel: record('cancel'), retry: record('retry'),
@@ -58,5 +60,23 @@ describe('UploadPanel (issue 0158)', () => {
 
     expect(host.querySelector('button[aria-label="Reintentar a"]')).toBeNull();
     expect(host.querySelector('button[aria-label="Quitar a"]')).not.toBeNull();
+  });
+
+  it('asks again for a conflict instead of retrying, and counts the omitted ones', async () => {
+    items.set([item('a', { state: 'conflict', canRetry: true })]);
+    summary.update((s) => ({ ...s, skipped: 2 }));
+    const host = await render();
+
+    press(host, 'Reintentar a');
+
+    expect(calls).toEqual(['resolve a']);
+    expect(host.textContent).toContain('2 omitidos');
+  });
+
+  it('is there when everything was omitted', async () => {
+    items.set([]);
+    summary.set({ total: 0, done: 0, failed: 0, cancelled: 0, skipped: 3, totalBytes: 0, sentBytes: 0, bytesPerSecond: null, secondsLeft: null });
+
+    expect((await render()).textContent).toContain('3 omitidos');
   });
 });

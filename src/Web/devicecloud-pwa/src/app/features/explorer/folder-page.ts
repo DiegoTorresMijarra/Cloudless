@@ -76,6 +76,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
           </div>
         }
       } @else {
+        <div data-testid="drop-zone"></div>
         <app-search-box class="mt-3 block" (term)="search($event)" />
         <div class="mt-3 flex flex-wrap gap-3">
           @if (can('write')) {

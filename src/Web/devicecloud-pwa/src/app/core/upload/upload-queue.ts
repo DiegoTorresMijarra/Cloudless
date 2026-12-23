@@ -6,6 +6,7 @@ import { UploadApi, UploadLimits, UploadStatus } from '../../shared/api/upload-a
 import { AuthService } from '../auth/auth.service';
 import { ConnectivityService } from '../connectivity/connectivity.service';
 import { ApiError, toApiError } from '../http/api-error';
+import { NamePolicy } from './conflicts';
 import { TUS_UPLOADER, Transfer, TransferFailure } from './tus-uploader';
 import { fileTooLarge, invalidName, quotaMessage, uploadMessage } from './upload-messages';
 
@@ -29,6 +30,8 @@ export interface UploadSummary {
   readonly done: number;
   readonly failed: number;
   readonly cancelled: number;
+  /** Left out on purpose: skipped or not decided in the conflict dialog. */
+  readonly skipped: number;
   readonly totalBytes: number;
   readonly sentBytes: number;
   readonly bytesPerSecond: number | null;
@@ -52,6 +55,13 @@ interface Entry {
   batchId?: string;
   uploadId?: string;
   transfer?: Transfer;
+}
+
+/** A file to upload under `path` (relative to the folder) with the policy decided for its name. */
+export interface UploadRequest {
+  readonly file: File;
+  readonly path: string;
+  readonly namePolicy: NamePolicy;
 }
 
 const MAX_CONCURRENT = 3;
@@ -112,6 +122,7 @@ export class UploadQueue {
       done: items.filter((i) => i.state === 'done').length,
       failed: items.filter((i) => i.state === 'failed' || i.state === 'conflict').length,
       cancelled: this.cancelled,
+      skipped: 0,
       totalBytes,
       sentBytes,
       bytesPerSecond: speed,
@@ -143,10 +154,19 @@ export class UploadQueue {
     });
   }
 
-  add(parentId: string, files: readonly File[]): void {
+  /** Counts files that will not be uploaded. */
+  skip(_count: number): void {}
+
+  /** A path that could not be prepared, such as a folder whose name a file has. */
+  fail(_parentId: string, _path: string, _code: string | null, _status: number): void {}
+
+  /** Removes a conflicted entry the user chose not to upload. */
+  drop(_key: string): void {}
+
+  add(parentId: string, files: readonly (File | UploadRequest)[]): void {
     if (files.length === 0) return;
     this.owner ??= this.auth.user()?.id ?? null;
-    const added = files.map<Entry>((file) => ({
+    const added = files.map((f) => (f instanceof File ? f : f.file)).map<Entry>((file) => ({
       key: `upload-${++this.nextKey}`,
       parentId,
       name: file.name.normalize('NFC'),
@@ -184,7 +204,7 @@ export class UploadQueue {
     this.changed();
   }
 
-  retry(key: string): void {
+  retry(key: string, _namePolicy?: NamePolicy): void {
     const entry = this.find(key);
     if (!entry?.retry) return;
     const retry = entry.retry;

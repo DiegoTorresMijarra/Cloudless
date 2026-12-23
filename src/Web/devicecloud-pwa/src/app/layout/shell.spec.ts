@@ -100,4 +100,18 @@ describe('Shell', () => {
       expect(element().querySelector('fieldset')?.disabled).toBe(false);
     });
   });
+
+  it.each([
+    ['dragover', ['Files'], true],
+    ['drop', ['Files'], true],
+    ['dragover', ['text/plain'], false],
+    ['drop', ['text/plain'], false],
+  ])('keeps the browser from opening what is dropped outside a drop zone: %s of %j (issue 0159)', (type, types, prevented) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', { value: { types, dropEffect: '' } });
+
+    document.body.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(prevented);
+  });
 });

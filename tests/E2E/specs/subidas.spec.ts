@@ -157,6 +157,11 @@ test('un nombre ocupado antes de terminar queda en conflicto', async ({ page }) 
 
   await expect(queue(page)).toContainText('En conflicto');
   await expect(queue(page).getByRole('button', { name: 'Reintentar nuevo.txt', exact: true })).toBeVisible();
+  // Issue 0159: "Reintentar" asks what to do with the name instead of colliding again.
+  await queue(page).getByRole('button', { name: 'Reintentar nuevo.txt', exact: true }).click();
+  await expect(page.getByRole('dialog').locator('label:has(input[type="radio"])')).toHaveText(['Mantener ambos', 'Omitir']);
+  await page.getByRole('dialog').getByRole('button', { name: 'Continuar', exact: true }).click();
+  await expect(queue(page)).toContainText('guardado como nuevo (1).txt');
 });
 
 test('sin write no hay botón, y un permiso retirado se explica en la cola', async ({ page }) => {

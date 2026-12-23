@@ -14,7 +14,7 @@ export interface UploadItemRequest {
   readonly relativePath: string;
   readonly size: number;
   readonly mtime: string;
-  readonly namePolicy: 'FailIfExists';
+  readonly namePolicy: 'FailIfExists' | 'AddVersion' | 'CreateWithSuffix';
 }
 
 export interface RegisteredBatch {

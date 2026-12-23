@@ -19,3 +19,17 @@ export function splitBytes(bytes: number): { value: string; unit: SizeUnit } {
   const unit = [...SIZE_UNITS].reverse().find((u) => bytes >= FACTORS[u]) ?? 'MB';
   return { value: String(Math.round((bytes / FACTORS[unit]) * 100) / 100).replace('.', ','), unit };
 }
+
+/** What a quota field shows for the current quota; empty without one. */
+export function quotaFieldValue(bytes: number | null): { value: string; unit: SizeUnit } {
+  return bytes === null ? { value: '', unit: 'GB' } : splitBytes(bytes);
+}
+
+/**
+ * Bytes of a quota field: `null` removes the quota, `undefined` is not a size. The field shows a rounded value, so an
+ * untouched one gives back the exact bytes of `original`.
+ */
+export function readQuota(value: string, unit: SizeUnit, original: number | null): number | null | undefined {
+  const shown = quotaFieldValue(original);
+  return value === shown.value && unit === shown.unit ? original : toBytes(value, unit);
+}

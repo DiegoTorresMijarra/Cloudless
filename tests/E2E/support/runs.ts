@@ -52,11 +52,23 @@ export async function syncRun(token: string, jobId: string, files: string[], del
   return id;
 }
 
-/** Opens a Run and closes its plan: it stays `uploading` until something ends it, since nothing is uploaded. */
-export async function uploadingRun(owner: Awaited<ReturnType<typeof setUp>>, jobId: string, paths: string[] = ['informe.txt']): Promise<string> {
+/**
+ * Opens a Run and closes its plan: it stays `uploading` until something ends it, since nothing is uploaded.
+ * `declaredBytes` is the size announced for each file, which is what the Run reserves (issue 0165).
+ */
+export async function uploadingRun(
+  owner: Awaited<ReturnType<typeof setUp>>,
+  jobId: string,
+  paths: string[] = ['informe.txt'],
+  declaredBytes?: number,
+): Promise<string> {
   const token = owner.deviceToken;
   const id = await openRun(token, jobId);
-  const manifest = await agent(token, `/${id}/manifest`, { batchId: randomUUID(), entries: paths.map((path) => manifestFile(path, path)), deletions: [] });
+  const entry = (path: string) => {
+    const file = manifestFile(path, path);
+    return declaredBytes === undefined ? file : { ...file, size: declaredBytes };
+  };
+  const manifest = await agent(token, `/${id}/manifest`, { batchId: randomUUID(), entries: paths.map(entry), deletions: [] });
   const { entries } = (await manifest.json()) as { entries: { result: string; code?: string }[] };
   const failed = entries.find((e) => e.result === 'error');
   if (failed) throw new Error(`The manifest rejects an entry (${failed.code ?? 'no code'})`);

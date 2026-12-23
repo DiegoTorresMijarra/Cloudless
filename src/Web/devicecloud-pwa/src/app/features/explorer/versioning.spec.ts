@@ -102,7 +102,7 @@ describe('VersioningPanel', () => {
     await open();
     type(fixture, '#folder-max-versions', '5000');
     await settle(fixture);
-    expect(text('folder-max-versions-hint')).toContain('1–1000');
+    expect(text('folder-max-versions-hint')).toContain('Fuera del intervalo: de 1 a 1000');
     expect(host().querySelector('#folder-max-versions')!.getAttribute('aria-invalid')).toBe('true');
     await click('Guardar la política propia');
     backend.expectOne((r) => r.method === 'PUT').flush({ code: 'invalid_policy' }, { status: 400, statusText: 'Bad Request' });

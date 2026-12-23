@@ -150,8 +150,7 @@ export const routes: Routes = [
           {
             path: 'quotas',
             title: $localize`Cuotas · Device Cloud`,
-            data: { heading: $localize`Cuotas` },
-            loadComponent: pendingPage,
+            loadComponent: () => import('./features/admin/quotas/quotas-page').then((m) => m.QuotasPage),
           },
           {
             path: 'audit',

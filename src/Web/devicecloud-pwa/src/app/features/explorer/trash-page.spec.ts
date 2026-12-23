@@ -40,6 +40,8 @@ describe('trash page (issue 0161)', () => {
 
   const root = detail('r1', [{ id: 'r1', name: 'Personal' }], { parentId: null });
   const sub = detail('r1', [{ id: 'r0', name: 'Personal' }, { id: 'r1', name: 'Fotos' }], { parentId: 'r0' });
+  // Shared folder whose parent cannot be read: `parentId` is null, but it is not the root.
+  const shared = detail('r1', [{ hidden: true }, { id: 'r1', name: 'Viajes' }]);
   const listRequests = () => backend.match((r) => r.url === listUrl);
 
   async function serve(items: TrashEntry[], nextCursor: string | null = null): Promise<void> {
@@ -150,6 +152,7 @@ describe('trash page (issue 0161)', () => {
   it.each([
     ['without admin', { admin: false }],
     ['under a folder that is not the root', { node: sub }],
+    ['under a folder whose parent is hidden', { node: shared }],
   ])('does not offer to empty %s', async (_case, options) => {
     await open([entry('a', 'a.txt')], options);
     expect(rows()).toHaveLength(1);

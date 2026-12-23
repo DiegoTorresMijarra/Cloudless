@@ -27,7 +27,7 @@ import { Button } from '../../shared/ui/button';
 import { BytesPipe, DateTimePipe } from '../../shared/ui/format';
 import { Menu } from '../../shared/ui/menu';
 import { VirtualList, VirtualListItem } from '../../shared/ui/virtual-list';
-import { crumbs } from './crumbs';
+import { crumbs, isSpaceRoot } from './crumbs';
 import { Downloads } from './downloads';
 import { FolderStore } from './folder-store';
 import { itemMenu } from './item-menu';
@@ -65,7 +65,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
       </div>
       <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3">
         <h1 class="min-w-0 break-words">{{ node.name }}</h1>
-        @if (node.parentId === null) {
+        @if (isSpaceRoot(node)) {
           <!-- On the heading line: the list, and the menus of its rows, stay where they are. -->
           <a class="dc-touch -my-2" data-testid="trash-link" [routerLink]="['/files', node.id, 'trash']" i18n>Papelera</a>
         }
@@ -125,7 +125,8 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
           @if (can('share') || can('admin')) {
             <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="share(node)" i18n>Compartir</button>
           }
-          @if (can('admin')) {
+          <!-- Not on the root of a Space: an own policy there would override the one of Administración. -->
+          @if (can('admin') && !isSpaceRoot(node)) {
             <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="versioning(node)" i18n>Política de versionado</button>
           }
         </div>
@@ -235,6 +236,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
   `,
 })
 export class FolderPage {
+  protected readonly isSpaceRoot = isSpaceRoot;
   protected readonly store = inject(FolderStore);
   private readonly thumbnails = inject(Thumbnails);
   private readonly api = inject(NodeApi);
@@ -285,7 +287,7 @@ export class FolderPage {
     const node = this.store.node();
     if (node?.parentId) return ['/files', node.parentId];
     // Hidden ancestors: the way in was «Compartido conmigo». Otherwise this is the root of an Espacio.
-    return (node?.path.length ?? 0) > 1 ? ['/shared'] : ['/files'];
+    return node && !isSpaceRoot(node) ? ['/shared'] : ['/files'];
   });
 
   constructor() {
@@ -374,7 +376,7 @@ export class FolderPage {
       nodeId: item.id,
       name: item.name,
       isFolder: item.kind !== 'file',
-      isRoot: current && this.store.node()?.parentId === null,
+      isRoot: current && isSpaceRoot(this.store.node()),
       actions: current ? this.store.actions() : (this.permissions().get(item.id) ?? NO_ACTIONS),
     };
     const { SharePanel } = await import('./share-panel');

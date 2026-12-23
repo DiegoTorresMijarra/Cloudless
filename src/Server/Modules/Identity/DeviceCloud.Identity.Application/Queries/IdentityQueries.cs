@@ -8,7 +8,7 @@ using DomainRole = DeviceCloud.Identity.Domain.GlobalRole;
 namespace DeviceCloud.Identity.Application.Queries;
 
 /// <summary>Implementation of <see cref="IIdentityQueries"/> (issue 0048): read-only, maps the domain to the types of Contracts.</summary>
-public sealed class IdentityQueries(IUserRepository users, IDeviceRepository devices, IDeviceDirectory directory) : IIdentityQueries
+public sealed class IdentityQueries(IUserRepository users, IDeviceRepository devices, IDeviceDirectory directory, IIdentityProvider provider) : IIdentityQueries
 {
     /// <summary>Largest page a consumer can ask for.</summary>
     public const int MaxTake = 500;
@@ -18,6 +18,9 @@ public sealed class IdentityQueries(IUserRepository users, IDeviceRepository dev
 
     public async Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) =>
         await users.GetUntrackedAsync(new UserId(userId), ct) is { Status: UserStatus.Active };
+
+    public async Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) =>
+        (await provider.ListSessionsAsync(new SessionQuery { SessionId = new SessionId(sessionId), Status = SessionStatus.Active }, ct)).Count == 1;
 
     public async Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) =>
         await devices.GetAsync(new DeviceId(deviceId), ct) is { } device ? device.UserId.Value : null;
@@ -37,6 +40,9 @@ public sealed class IdentityQueries(IUserRepository users, IDeviceRepository dev
 
     public async Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) =>
         (await directory.ListNotRevokedAsync(Math.Max(0, skip), Math.Clamp(take, 0, MaxTake), ct)).Select(ToSummary).ToList();
+
+    public async Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) =>
+        (await directory.ListAllAsync(Math.Max(0, skip), Math.Clamp(take, 0, MaxTake), ct)).Select(ToSummary).ToList();
 
     private static IdentityUserSummary ToSummary(User user) =>
         new(user.Id.Value, user.UserName.Value, user.DisplayName, UserManagementSupport.ToContracts(user.Role),

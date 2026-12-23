@@ -1,6 +1,7 @@
 using System.Globalization;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Ingest.Application.Ports;
+using DeviceCloud.Ingest.Application.Status;
 using DeviceCloud.Ingest.Contracts;
 using DeviceCloud.Ingest.Domain;
 
@@ -21,15 +22,20 @@ public sealed class TusUploadsService(
     public async Task<TusOutcome<CreatedResource>> CreateResourceAsync(CreateResourceRequest request, CancellationToken ct)
     {
         var s = settings.Current;
-        foreach (var field in RequiredFields)
+        var interactive = request.Caller.DeviceId is null;
+        foreach (var field in interactive ? InteractiveRequiredFields : RequiredFields)
             if (!request.Metadata.TryGetValue(field, out var value) || string.IsNullOrEmpty(value))
                 return Fail(TusErrorCodes.UploadMetadataMissing, 400, field);
 
-        var parsed = TryParse(request.Metadata, request.UploadLength, out var uploadId, out var metadata, out var badField);
+        TusMetadata? metadata = null;
+        var sent = default(InteractiveMetadata);
+        var parsed = interactive
+            ? TryParseInteractive(request.Metadata, out var uploadId, out sent, out var badField)
+            : TryParse(request.Metadata, request.UploadLength, out uploadId, out metadata, out badField);
         if (!parsed) return Fail(TusErrorCodes.UploadMetadataMismatch, 400, badField);
-        if (request.UploadLength > s.MaxFileBytes) return Fail(TusErrorCodes.FileTooLarge, 413);
+        // I16: a registered interactive upload keeps the size it was admitted with; the registration check below still binds it to that size.
+        if (!interactive && request.UploadLength > s.MaxFileBytes) return Fail(TusErrorCodes.FileTooLarge, 413);
 
-        var device = new DeviceId(request.Caller.DeviceId);
         var now = time.GetUtcNow();
         var tusId = TusResourceId.New();
         var key = StagingKey.New();
@@ -37,7 +43,7 @@ public sealed class TusUploadsService(
         var verdict = await unitOfWork.ExecuteAsync(async token =>
         {
             var upload = await uploads.LockAsync(uploadId, token);
-            if (upload is null || upload.CheckOwner(device) == OwnerCheck.NotFound)
+            if (upload is null || UploadAccess.Check(upload, request.Caller) == OwnerCheck.NotFound)
                 return new CreationVerdict(new TusFailure(TusErrorCodes.UploadNotFound, 404), null, upload is null ? null : Denied(request.Caller, "upload_not_owned", upload.Id.Value), null);
 
             switch (upload.State)
@@ -49,7 +55,9 @@ public sealed class TusUploadsService(
                 default: return Refuse(new TusFailure(TusErrorCodes.UploadGone, 410));
             }
 
-            var check = upload.CheckMetadata(metadata!);
+            var check = interactive
+                ? upload.CheckInteractiveMetadata(sent.Sha256, sent.Size, sent.MTime, request.UploadLength)
+                : upload.CheckMetadata(metadata!);
             if (check.MismatchField is { } field)
             {
                 var failure = field == MetadataFields.UploadLength
@@ -58,13 +66,24 @@ public sealed class TusUploadsService(
                 var record = field == MetadataFields.UploadLength ? null : MetadataMismatch(request.Caller, upload.Id.Value, field);
                 return new CreationVerdict(failure, null, record, null);
             }
-            if (upload.Size > s.MaxFileBytes) return Refuse(new TusFailure(TusErrorCodes.FileTooLarge, 413));
+            if (!interactive && upload.Size > s.MaxFileBytes) return Refuse(new TusFailure(TusErrorCodes.FileTooLarge, 413));
 
-            var usage = await uploads.GetDeviceUsageAsync(device, token);
-            if (usage.OpenUploads >= s.MaxOpenUploadsPerDevice) return Refuse(new TusFailure(TusErrorCodes.TooManyOpenUploads, 429));
-            if (usage.StagedBytes + upload.Size > s.MaxStagedBytesPerDevice) return Refuse(new TusFailure(TusErrorCodes.DeviceStagingLimit, 429));
+            if (request.Caller.DeviceId is { } deviceId)
+            {
+                var usage = await uploads.GetDeviceUsageAsync(new DeviceId(deviceId), token);
+                if (usage.OpenUploads >= s.MaxOpenUploadsPerDevice) return Refuse(new TusFailure(TusErrorCodes.TooManyOpenUploads, 429));
+                if (usage.StagedBytes + upload.Size > s.MaxStagedBytesPerDevice) return Refuse(new TusFailure(TusErrorCodes.DeviceStagingLimit, 429));
+                await uploads.LockStagingAdmissionAsync(token);
+            }
+            else
+            {
+                // Under the admission lock: two creations of the same user cannot both pass the limit.
+                await uploads.LockStagingAdmissionAsync(token);
+                var usage = await uploads.GetUserUsageAsync(new UserId(request.Caller.UserId), token);
+                if (usage.OpenUploads >= s.MaxOpenUploadsPerUser) return Refuse(new TusFailure(TusErrorCodes.TooManyOpenUploads, 429));
+                if (usage.StagedBytes + upload.Size > s.MaxStagedBytesPerUser) return Refuse(new TusFailure(TusErrorCodes.UserStagingLimit, 429));
+            }
 
-            await uploads.LockStagingAdmissionAsync(token);
             var free = await staging.GetAvailableBytesAsync(token);
             var committed = await uploads.SumOutstandingStagingBytesAsync(token);
             if (free - committed - upload.Size < s.StagingMinFreeBytes)
@@ -108,13 +127,53 @@ public sealed class TusUploadsService(
         uploadId = new UploadId(rawId);
         if (!Guid.TryParse(m["runId"], out var runId)) { badField = MetadataFields.RunId; return false; }
         var rawHash = m["sha256"];
-        if (!rawHash.StartsWith("sha256:", StringComparison.Ordinal) || rawHash.Length != 7 + 64) { badField = MetadataFields.Sha256; return false; }
-        if (!long.TryParse(m["size"], NumberStyles.None, CultureInfo.InvariantCulture, out var size)) { badField = MetadataFields.Size; return false; }
-        if (!DateTimeOffset.TryParseExact(m["mtime"], "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var mtime)) { badField = MetadataFields.MTime; return false; }
-        metadata = new TusMetadata(runId, m["nodePath"], rawHash[7..].ToLowerInvariant(), size, mtime, uploadLength);
+        if (!TryParseHash(rawHash, out var hash)) { badField = MetadataFields.Sha256; return false; }
+        if (!TryParseSize(m["size"], out var size)) { badField = MetadataFields.Size; return false; }
+        if (!TryParseTime(m["mtime"], out var mtime)) { badField = MetadataFields.MTime; return false; }
+        metadata = new TusMetadata(runId, m["nodePath"], hash!, size, mtime, uploadLength);
         return true;
     }
+
+    private readonly record struct InteractiveMetadata(string? Sha256, long? Size, DateTimeOffset? MTime);
+
+    private static readonly string[] InteractiveRequiredFields = ["uploadId"];
+
+    /// <summary>ingest.md 12.4: <c>runId</c> and <c>nodePath</c> are ignored; the rest are optional.</summary>
+    private static bool TryParseInteractive(IReadOnlyDictionary<string, string> m, out UploadId uploadId, out InteractiveMetadata metadata, out string badField)
+    {
+        uploadId = default; metadata = default; badField = "";
+        var rawId = m["uploadId"];
+        if (rawId.Length != 22) { badField = "uploadId"; return false; }
+        uploadId = new UploadId(rawId);
+        string? sha256 = null; long? size = null; DateTimeOffset? mtime = null;
+        if (m.TryGetValue("sha256", out var rawHash) && rawHash.Length > 0)
+        {
+            if (!TryParseHash(rawHash, out sha256)) { badField = MetadataFields.Sha256; return false; }
+        }
+        if (m.TryGetValue("size", out var rawSize) && rawSize.Length > 0)
+        {
+            if (!TryParseSize(rawSize, out var value)) { badField = MetadataFields.Size; return false; }
+            size = value;
+        }
+        if (m.TryGetValue("mtime", out var rawTime) && rawTime.Length > 0)
+        {
+            if (!TryParseTime(rawTime, out var value)) { badField = MetadataFields.MTime; return false; }
+            mtime = value;
+        }
+        metadata = new InteractiveMetadata(sha256, size, mtime);
+        return true;
+    }
+
+    private static bool TryParseHash(string raw, out string? hex)
+    {
+        hex = raw.StartsWith("sha256:", StringComparison.Ordinal) && raw.Length == 7 + 64 ? raw[7..].ToLowerInvariant() : null;
+        return hex is not null;
+    }
+
+    private static bool TryParseSize(string raw, out long size) => long.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out size);
+
+    private static bool TryParseTime(string raw, out DateTimeOffset time) => DateTimeOffset.TryParseExact(raw, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'",
+        CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out time);
 
     // ---- append ------------------------------------------------------------------------------------------------
 
@@ -123,7 +182,6 @@ public sealed class TusUploadsService(
     public async Task<TusOutcome<AppendedChunk>> AppendChunkAsync(AppendChunkRequest request, CancellationToken ct)
     {
         var s = settings.Current;
-        var device = new DeviceId(request.Caller.DeviceId);
 
         // I6: LastActivityAt is touched before writing, so a concurrent expiry sees the fresh value. A PATCH that declares no bytes does not count (Q82).
         var touch = request.DeclaredLength is not 0;
@@ -131,7 +189,7 @@ public sealed class TusUploadsService(
         {
             var upload = await uploads.LockByTusResourceAsync(new TusResourceId(request.TusId), token);
             if (upload is null) return new AppendPlan(new TusFailure(TusErrorCodes.UploadNotFound, 404), null, null, 0, "", default);
-            if (upload.CheckOwner(device) == OwnerCheck.NotFound)
+            if (UploadAccess.Check(upload, request.Caller) == OwnerCheck.NotFound)
                 return new AppendPlan(new TusFailure(TusErrorCodes.UploadNotFound, 404), Denied(request.Caller, "upload_not_owned", upload.Id.Value), null, 0, "", default);
             var now = time.GetUtcNow();
             switch (upload.State)
@@ -172,7 +230,7 @@ public sealed class TusUploadsService(
         catch (Exception e) when (e is OperationCanceledException or IOException)
         {
             // A cut connection keeps what was written: record it so HEAD and the DB agree, then let the failure travel.
-            await TryRecordFromStagingAsync(plan, CancellationToken.None);
+            await TryRecordFromStagingAsync(plan, s, CancellationToken.None);
             throw;
         }
 
@@ -180,14 +238,13 @@ public sealed class TusUploadsService(
         if (newOffset - request.ExpectedOffset == s.MaxPatchBytes && newOffset < plan.Size)
             tooLarge = await request.Body.ReadAsync(new byte[1], ct) > 0; // the body went on past MaxPatchBytes: cut it (chunked requests)
 
-        var progress = await RecordProgressAsync(plan.Id, newOffset, request.ExpectedOffset, ct);
+        var progress = await RecordProgressAsync(plan.Id, newOffset, request.ExpectedOffset, s, ct);
         if (tooLarge) return Fail<AppendedChunk>(TusErrorCodes.PatchTooLarge, 413);
         return TusOutcome<AppendedChunk>.Ok(progress);
     }
 
-    private async Task<AppendedChunk> RecordProgressAsync(UploadId id, long newOffset, long previousOffset, CancellationToken ct)
+    private async Task<AppendedChunk> RecordProgressAsync(UploadId id, long newOffset, long previousOffset, IngestSettingsSnapshot s, CancellationToken ct)
     {
-        var s = settings.Current;
         return await unitOfWork.ExecuteAsync(async token =>
         {
             var upload = await uploads.LockAsync(id, token) ?? throw new InvalidOperationException("The upload vanished while it was being written.");
@@ -200,12 +257,12 @@ public sealed class TusUploadsService(
         }, ct);
     }
 
-    private async Task TryRecordFromStagingAsync(AppendPlan plan, CancellationToken ct)
+    private async Task TryRecordFromStagingAsync(AppendPlan plan, IngestSettingsSnapshot s, CancellationToken ct)
     {
         try
         {
             var length = await staging.GetLengthAsync(plan.Key!, ct);
-            await RecordProgressAsync(plan.Id, length, -1, ct);
+            await RecordProgressAsync(plan.Id, length, -1, s, ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -218,12 +275,11 @@ public sealed class TusUploadsService(
     public async Task<TusOutcome<ResourceInfo>> GetResourceOffsetAsync(TusCaller caller, string tusId, CancellationToken ct)
     {
         var s = settings.Current;
-        var device = new DeviceId(caller.DeviceId);
         (TusFailure? failure, ResourceInfo? info, AuditRecord? record, string? key) = await unitOfWork.ExecuteAsync<(TusFailure?, ResourceInfo?, AuditRecord?, string?)>(async token =>
         {
             var upload = await uploads.LockByTusResourceAsync(new TusResourceId(tusId), token);
             if (upload is null) return (new TusFailure(TusErrorCodes.UploadNotFound, 404), null, null, null);
-            if (upload.CheckOwner(device) == OwnerCheck.NotFound)
+            if (UploadAccess.Check(upload, caller) == OwnerCheck.NotFound)
                 return (new TusFailure(TusErrorCodes.UploadNotFound, 404), null, Denied(caller, "upload_not_owned", upload.Id.Value), null);
             if (upload.IsTerminal) return (new TusFailure(TusErrorCodes.UploadGone, 410), null, null, null);
             // HEAD never counts as activity (Q82): nothing is written.
@@ -244,7 +300,7 @@ public sealed class TusUploadsService(
                 var length = await staging.GetLengthAsync(key, ct);
                 info = info! with { Offset = Math.Max(info.Offset, length) };
                 // A complete file whose registration was lost (database error, crash between the write and the record) must not stay Receiving until it expires.
-                if (length == info.Size && info.Size > 0) await RecordProgressAsync(new UploadId(info.UploadId), length, -1, ct);
+                if (length == info.Size && info.Size > 0) await RecordProgressAsync(new UploadId(info.UploadId), length, -1, s, ct);
             }
             catch (StagingNotFoundException) { return Fail<ResourceInfo>(TusErrorCodes.UploadNotFound, 404); }
         }
@@ -253,12 +309,11 @@ public sealed class TusUploadsService(
 
     public async Task<TusOutcome<bool>> TerminateResourceAsync(TusCaller caller, string tusId, CancellationToken ct)
     {
-        var device = new DeviceId(caller.DeviceId);
         (TusFailure? failure, AuditRecord? record, string? key) = await unitOfWork.ExecuteAsync<(TusFailure?, AuditRecord?, string?)>(async token =>
         {
             var upload = await uploads.LockByTusResourceAsync(new TusResourceId(tusId), token);
             if (upload is null) return (new TusFailure(TusErrorCodes.UploadNotFound, 404), null, null);
-            if (upload.CheckOwner(device) == OwnerCheck.NotFound)
+            if (UploadAccess.Check(upload, caller) == OwnerCheck.NotFound)
                 return (new TusFailure(TusErrorCodes.UploadNotFound, 404), Denied(caller, "upload_not_owned", upload.Id.Value), null);
             if (upload.IsTerminal) return (new TusFailure(TusErrorCodes.UploadGone, 410), null, null);
             var staged = upload.StagingKey?.Value;
@@ -300,10 +355,10 @@ public sealed class TusUploadsService(
     private static TusOutcome<CreatedResource> Fail(string code, int status, string? field = null) => Fail<CreatedResource>(code, status, field);
 
     private AuditRecord Denied(TusCaller caller, string reason, string uploadId) =>
-        new(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId, caller.UserId), IngestAuditActions.AccessDenied, AuditOutcome.Denied, null, null,
+        new(time.GetUtcNow(), UploadAccess.Principal(caller), IngestAuditActions.AccessDenied, AuditOutcome.Denied, null, null,
             new Dictionary<string, string> { ["reason"] = reason, ["uploadId"] = uploadId }, caller.SourceAddress);
 
     private AuditRecord MetadataMismatch(TusCaller caller, string uploadId, string field) =>
-        new(time.GetUtcNow(), AuditPrincipal.Device(caller.DeviceId, caller.UserId), IngestAuditActions.MetadataMismatch, AuditOutcome.Failed, null, null,
+        new(time.GetUtcNow(), UploadAccess.Principal(caller), IngestAuditActions.MetadataMismatch, AuditOutcome.Failed, null, null,
             new Dictionary<string, string> { ["uploadId"] = uploadId, ["field"] = field }, caller.SourceAddress);
 }

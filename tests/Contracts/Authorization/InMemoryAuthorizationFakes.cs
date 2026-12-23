@@ -125,8 +125,10 @@ internal sealed class InMemoryAclRepository(AuthorizationWorld world) : INodeAcl
 
     public int Saves { get; private set; }
     public Task<int> DeleteByNodesAsync(IReadOnlyCollection<Guid> nodes, CancellationToken ct) => throw new NotSupportedException();
-    public Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct) => throw new NotSupportedException();
     public IAsyncEnumerable<Guid> ListNodeIdsAsync(CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<Guid>> ListNodeIdsBySpacePageAsync(Guid space, Guid? after, int take, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> SetSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> DeleteByNodesInSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<Guid>> ListNodeIdsPageAsync(Guid? after, int take, CancellationToken ct) => throw new NotSupportedException();
     public Task<Page<SharedEntry>> ListSharedWithAsync(Guid user, IReadOnlyCollection<Guid> groups, PageRequest page, CancellationToken ct)
     {
@@ -225,6 +227,7 @@ internal sealed class InMemoryAssignmentRepository(AuthorizationWorld world) : I
 
 internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorageQueries
 {
+    public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) => throw new NotSupportedException();
     public int AncestorCalls { get; private set; }
 
     /// <summary>Runs after each read of the ancestors, with the number of reads so far (to change the tree between two reads).</summary>
@@ -285,6 +288,8 @@ internal sealed class InMemoryStorageQueries(AuthorizationWorld world) : IStorag
 
     public int ScopeQueries { get; private set; }
 
+    public Task<IReadOnlyList<Guid>> ListSubtreeNodeIdsAsync(Guid rootId, Guid? cursor, int limit, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<Guid, string>>(world.Nodes.Where(n => nodeIds.Contains(n.Id)).ToDictionary(n => n.Id, n => n.Name));
 
@@ -303,6 +308,7 @@ internal sealed class InMemoryIdentityQueries(AuthorizationWorld world) : IIdent
 
     public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => Task.FromResult(world.Roles.ContainsKey(userId));
 
+    public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
     public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
@@ -314,4 +320,5 @@ internal sealed class InMemoryIdentityQueries(AuthorizationWorld world) : IIdent
             .Where(u => filter.Status is null || u.Status == filter.Status).OrderBy(u => u.UserName).Skip(filter.Skip).Take(filter.Take).ToList());
 
     public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
 }

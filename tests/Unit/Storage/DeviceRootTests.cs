@@ -33,6 +33,8 @@ internal sealed class DeviceRootNodes(FakeSpaceRepository spaces) : INodeReposit
 
     public Task<Node?> GetAsync(NodeId id, CancellationToken ct) => Task.FromResult(All.FirstOrDefault(n => n.Id == id));
 
+    public Task<IReadOnlySet<string>> FindActiveChildNamesAsync(NodeId parentId, IReadOnlyCollection<string> normalizedNames, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<Node?> FindActiveChildAsync(NodeId parentId, string normalizedName, CancellationToken ct) =>
         Task.FromResult(All.FirstOrDefault(n => n.ParentId == parentId && n.State == NodeState.Active && n.Name.NormalizedName == normalizedName));
 
@@ -81,6 +83,9 @@ internal sealed class DeviceRootNodes(FakeSpaceRepository spaces) : INodeReposit
 
     public Task<Page<NodeListItem>> ListChildrenAsync(NodeId parentId, ChildrenQuery query, CancellationToken ct) => throw new NotSupportedException();
     public Task<bool> IsInSubtreeAsync(NodeId node, IReadOnlyCollection<NodeId> roots, CancellationToken ct) => throw new NotSupportedException();
+    public Task<int> CountSubtreeAsync(NodeId root, int limit, CancellationToken ct) => throw new NotImplementedException();
+    public Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct) => throw new NotImplementedException();
+
     public Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct) => throw new NotSupportedException();
     public Task RenameAsync(NodeId id, NodeName name, CancellationToken ct) => throw new NotSupportedException();
     public Task<SubtreeStats> GetSubtreeStatsAsync(NodeId root, CancellationToken ct) => throw new NotSupportedException();
@@ -116,6 +121,7 @@ internal sealed class DeviceIdentity : IIdentityQueries
     public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => Users.IsUserActiveAsync(userId, ct);
     public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => Users.ListUsersAsync(filter, ct);
 
+    public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
     public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) =>
         Task.FromResult(Devices.Where(d => d.Id == deviceId).Select(d => (Guid?)d.UserId).FirstOrDefault());
 
@@ -126,6 +132,8 @@ internal sealed class DeviceIdentity : IIdentityQueries
     }
 
     public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<IdentityDeviceSummary>>(Devices.Where(d => d.Status != IdentityDeviceStatus.Revoked).Skip(skip).Take(take).ToList());
+    public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<IdentityDeviceSummary>>(Devices.Where(d => d.Status != IdentityDeviceStatus.Revoked).Skip(skip).Take(take).ToList());
 }
 

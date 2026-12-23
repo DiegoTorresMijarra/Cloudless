@@ -38,9 +38,23 @@ public enum BlobStoreResult
     HashMismatch,
 }
 
+/// <summary>What <c>CommitVersionAsync</c> does when the name is taken in the parent (storage.md section 12.6).</summary>
+public enum NamePolicy
+{
+    /// <summary>A File with that name gets a new Version; a folder is a <c>NameConflict</c>.</summary>
+    AddVersion,
+
+    /// <summary>Any active Node with that name is a <c>NameConflict</c> and nothing is written.</summary>
+    FailIfExists,
+
+    /// <summary>A new File is created with the first free <c>name (n).ext</c> when the name is taken.</summary>
+    CreateWithSuffix,
+}
+
 /// <summary>A Version to commit under <see cref="ParentNodeId"/> with <see cref="Name"/>. The Blob must have been stored with <see cref="IStorageIngestion.StoreBlobAsync"/>.</summary>
 public sealed record CommitVersionRequest(Guid ParentNodeId, string Name, string Sha256, long Size, DateTimeOffset SourceMTime, Guid? DeviceId,
-    Guid? QuotaReservationId = null, long ReservedShareBytes = 0);
+    Guid? QuotaReservationId = null, long ReservedShareBytes = 0,
+    NamePolicy NamePolicy = NamePolicy.AddVersion, bool MakeCurrent = false, string? IdempotencyKey = null);
 
 /// <summary>Reserves <see cref="Bytes"/> of the quota of a Space and of a user for a holder (storage.md 2.7). The holder is unique: asking twice returns the same reservation.</summary>
 public sealed record QuotaReservationRequest(string HolderKind, Guid HolderId, Guid SpaceId, Guid UserId, long Bytes, DateTimeOffset ExpiresAt);
@@ -80,7 +94,7 @@ public sealed record QuotaReservationInfo(Guid ReservationId, string HolderKind,
 public abstract record CommitVersionResult
 {
     /// <summary>The Version exists. <see cref="IsCurrent"/> is false when it is older than the current one (versioning on).</summary>
-    public sealed record Created(Guid VersionId, Guid NodeId, bool IsCurrent) : CommitVersionResult;
+    public sealed record Created(Guid VersionId, Guid NodeId, bool IsCurrent, string? FinalName = null) : CommitVersionResult;
 
     /// <summary>Same Blob as the current Version, or a retry of an existing (Blob, SourceMTime): nothing changed.</summary>
     public sealed record Unchanged : CommitVersionResult;
@@ -91,8 +105,8 @@ public abstract record CommitVersionResult
     /// <summary>The Blob is not <c>Present</c> (or is being deleted): store it again and retry.</summary>
     public sealed record BlobUnavailable : CommitVersionResult;
 
-    /// <summary>An active folder or DeviceRoot has that name in the parent.</summary>
-    public sealed record NameConflict : CommitVersionResult;
+    /// <summary>An active folder or DeviceRoot has that name in the parent; with <c>FailIfExists</c>, any active Node, and <c>ExistingKind</c> says which.</summary>
+    public sealed record NameConflict(string? ExistingKind = null) : CommitVersionResult;
 
     public sealed record NodeInTrash : CommitVersionResult;
 
@@ -152,6 +166,17 @@ public abstract record TrashFileResult
     public sealed record Busy : TrashFileResult;
 }
 
+/// <summary>Outcome of <see cref="IStorageIngestion.AuthorizeInteractiveUploadAsync"/>.</summary>
+public abstract record InteractiveAuthorizationResult
+{
+    private InteractiveAuthorizationResult() { }
+
+    /// <param name="MaxPathSegments">The deepest relative path an element may have.</param>
+    public sealed record Allowed(Guid SpaceId, int MaxPathSegments) : InteractiveAuthorizationResult;
+
+    public sealed record Rejected(string Code) : InteractiveAuthorizationResult;
+}
+
 /// <summary>Outcome of <see cref="IStorageIngestion.ValidateName"/> (storage.md 2.3). <see cref="Invalid.Reason"/> is a stable error code.</summary>
 public abstract record NameValidationResult
 {
@@ -177,6 +202,12 @@ public interface IStorageIngestion
     /// and the Blob never becomes <c>Present</c> (its <c>Pending</c> reservation expires for the garbage collector).
     /// </summary>
     Task<BlobStoreResult> StoreBlobAsync(string sha256, Stream content, long size, CancellationToken ct);
+
+    /// <summary>
+    /// The result of an earlier commit with this <see cref="CommitVersionRequest.IdempotencyKey"/>, or null if none created a Version. It answers
+    /// even if the File is in the trash or the Version was deleted afterwards, so a repeated finalization never brings back what the User deleted.
+    /// </summary>
+    Task<CommitVersionResult.Created?> FindCommittedVersionAsync(string idempotencyKey, bool makeCurrent, CancellationToken ct);
 
     /// <summary>
     /// Creates the Version in one transaction that follows the lock order of storage.md 6.4 (Nodes, Blobs, counters). Needs <c>write</c> on the parent.
@@ -230,4 +261,13 @@ public interface IStorageIngestion
 
     /// <summary>Validates a name with the rules of storage.md 2.3 and gives its normalized form.</summary>
     NameValidationResult ValidateName(string name);
+
+    /// <summary>
+    /// Authorizes a batch of interactive uploads under a folder (ingest.md 12.3): an existing, active folder or Device root, in a Space that
+    /// is not being deleted, with <c>write</c>. Without <c>write</c> nor <c>read</c> the folder does not exist. Denials and Superadmin access are audited.
+    /// </summary>
+    Task<InteractiveAuthorizationResult> AuthorizeInteractiveUploadAsync(CurrentPrincipal principal, Guid parentNodeId, CancellationToken ct);
+
+    /// <summary>Non-locking quota pre-check of <paramref name="bytes"/> for the Space and the user. Empty when they fit; it reserves nothing.</summary>
+    Task<IReadOnlyList<QuotaShortfall>> CheckQuotaAsync(Guid spaceId, Guid userId, long bytes, CancellationToken ct);
 }

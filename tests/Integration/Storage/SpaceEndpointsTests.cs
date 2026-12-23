@@ -199,8 +199,8 @@ public sealed class SpaceEndpointsTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Equal(0, body.GetProperty("usedBytes").GetInt64());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("quotaBytes").ValueKind);
         Assert.Equal(10, body.GetProperty("versioning").GetProperty("maxVersions").GetInt32());
-        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
-        Assert.Equal("node_action_denied", await CodeAsync(foreign));
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        Assert.Equal("space_not_found", await CodeAsync(foreign));
         Assert.Contains(await AuditAsync(host), a => a.Action == "storage.access.denied");
     }
 
@@ -393,7 +393,8 @@ public sealed class SpaceEndpointsTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Single(await WithScopeAsync(host, sp => sp.GetRequiredService<ISpaceRepository>().ListAsync(new SpaceQuery(), default)));
         Assert.Equal(HttpStatusCode.Conflict, change.StatusCode);
         Assert.Equal("personal_space_owner_fixed", await CodeAsync(change));
-        Assert.Equal("node_action_denied", await CodeAsync(stranger));
+        Assert.Equal(HttpStatusCode.NotFound, stranger.StatusCode);
+        Assert.Equal("space_not_found", await CodeAsync(stranger));
     }
 
     // Escenarios: evento perdido + reinicio, usuario Deactivated, reactivación

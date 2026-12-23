@@ -41,6 +41,8 @@ public class AuditAggregationTests
 
     private sealed class FakeQueries(NodeLocation? location) : IStorageQueries
     {
+        public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct) => Task.FromResult(location);
         public Task<IReadOnlyList<Guid>> GetAncestorIdsAsync(Guid nodeId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> IsInSubtreeAsync(Guid nodeId, IReadOnlyCollection<Guid> roots, CancellationToken ct) => throw new NotSupportedException();
@@ -48,6 +50,8 @@ public class AuditAggregationTests
         public Task<UserStorageSummary> GetUserStorageSummaryAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<Guid>> ListSpaceIdsOwnedByAsync(IReadOnlyCollection<Guid> ownerUserIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<StorageSpaceSummary?> GetSpaceSummaryAsync(Guid spaceId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<Guid>> ListSubtreeNodeIdsAsync(Guid rootId, Guid? cursor, int limit, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<Guid, NodeLocation>> GetNodeLocationsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => throw new NotSupportedException();
@@ -65,6 +69,7 @@ public class AuditAggregationTests
     [InlineData("storage.access.denied")]
     [InlineData("authorization.access.denied")]
     [InlineData("backup.access.denied")]
+    [InlineData("settings.access.denied")]
     [InlineData("ingest.access.denied")]
     [InlineData("ingest.upload.hash_mismatch")]
     [InlineData("ingest.upload.metadata_mismatch")]

@@ -40,13 +40,16 @@ namespace DeviceCloud.Ingest.Infrastructure.Persistence.Migrations
                     b.Property<bool>("CancelRequested")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("ComputedSha256")
+                        .HasColumnType("char(64)");
+
                     b.Property<Guid>("CorrelationId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("DeviceId")
+                    b.Property<Guid?>("DeviceId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("FailureCode")
@@ -55,6 +58,10 @@ namespace DeviceCloud.Ingest.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("FileName")
                         .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<string>("FinalName")
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
 
@@ -75,8 +82,22 @@ namespace DeviceCloud.Ingest.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .UseCollation("C");
 
+                    b.Property<bool?>("IsCurrent")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Backup");
+
                     b.Property<DateTimeOffset>("LastActivityAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("NamePolicy")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<Guid?>("NodeId")
                         .HasColumnType("uuid");
@@ -114,7 +135,6 @@ namespace DeviceCloud.Ingest.Infrastructure.Persistence.Migrations
                         .HasColumnName("xmin");
 
                     b.Property<string>("Sha256")
-                        .IsRequired()
                         .HasColumnType("char(64)");
 
                     b.Property<long>("Size")
@@ -151,6 +171,8 @@ namespace DeviceCloud.Ingest.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "DeviceId", "State" }, "IX_uploads_DeviceId_State");
 
                     b.HasIndex(new[] { "State", "LastActivityAt" }, "IX_uploads_State_LastActivityAt");
+
+                    b.HasIndex(new[] { "UserId", "Kind", "State" }, "IX_uploads_UserId_Kind_State");
 
                     b.HasIndex(new[] { "CorrelationId", "GrantKey" }, "UX_uploads_CorrelationId_GrantKey")
                         .IsUnique();

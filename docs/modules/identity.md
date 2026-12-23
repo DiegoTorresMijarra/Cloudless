@@ -154,7 +154,7 @@ public interface IInvitationRepository
 {
     Task<Invitation?> FindActiveByTokenHashAsync(SecretHash hash, CancellationToken ct);
     Task AddAsync(Invitation invitation, CancellationToken ct);     // invalida la vigente del mismo propósito
-    Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, CancellationToken ct); // atómico
+    Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, PasswordResetNotice? notice, CancellationToken ct); // atómico, con el aviso (12.1)
 }
 
 public interface IDeviceRepository
@@ -342,6 +342,8 @@ Según la decisión del usuario en Q8 (resuelta): DTOs de casos de uso, la facha
 > **Ampliado por E2** ([storage.md §3.4](storage.md#34-puertos-y-fachadas-de-otros-módulos-que-usa-storage)): el issue 0048 crea `IIdentityQueries` (con `GetDeviceSummaryAsync`, `ListUsersAsync` filtrable por estado, por rol y por creador (`CreatedByUserId`) —los dos últimos, filtros aditivos para 0324 y 0090 (auditoría de coherencia, 2026-11-24, hallazgo I9)— y `ListActiveDevicesAsync`), la interfaz de manejadores `IIdentityEventHandler<T>` y la publicación de `UserCreated`. **E4** (issue 0122) añade `RelinkedAt` al resumen de `GetDeviceSummaryAsync` (cambio aditivo), para que Backup corte las Ejecuciones abiertas antes de una revinculación. Incluye `CurrentPrincipal`, la representación del principal autenticado que usarán Authorization (E3) y los adaptadores de entrada:
 
 > **Implementado en 0048** (`IIdentityQueries.cs` en `DeviceCloud.Identity.Contracts`; implementación `IdentityQueries` en `Identity.Application`): `GetUserSummaryAsync(Guid)` → `IdentityUserSummary?` (Id, UserName, DisplayName, Role, Status, CreatedByUserId); `IsUserActiveAsync(Guid)`; `GetDeviceOwnerAsync(Guid)` → `Guid?` (también para un Dispositivo revocado); `GetDeviceSummaryAsync(Guid)` → `IdentityDeviceSummary?` (Id, UserId, Name, Platform, Status); `ListUsersAsync(IdentityUserFilter)` (filtros `Status`, `Role` y `CreatedByUserId` que se combinan con AND, orden por nombre de usuario, `Skip`/`Take` con `Take` máximo 500) y `ListActiveDevicesAsync(skip, take)` (Dispositivos no revocados: incluye `RelinkRequired`, que conserva su `DeviceRoot`). Los enums `IdentityUserStatus`, `IdentityDeviceStatus` e `IdentityDevicePlatform` repiten los valores del dominio, que Contracts no puede referenciar, y llevan el prefijo para no chocar con ellos **(decisión local)**. La consulta de Dispositivos no revocados sale del puerto `IDeviceDirectory` de Application, separado de `IDeviceRepository` **(decisión local)**. El publicador `IIdentityEventPublisher` ya existía desde E1 y sigue en Application; Storage tiene el suyo (`IStorageEventPublisher`, con el mismo patrón) en `Storage.Contracts`.
+>
+> **0150** añade `ListAllDevicesAsync(skip, take)`: como `ListActiveDevicesAsync`, pero también con los Dispositivos revocados (panel de salud, [backup.md §14.2](backup.md#142-panel-de-salud-backups)).
 
 ```csharp
 public sealed record CurrentPrincipal(
@@ -453,6 +455,13 @@ public sealed record CurrentPrincipal(
 - **Modo de línea de órdenes del Host** (`DeviceCloud.Host/CommandLine`): si el primer argumento es una palabra (no empieza por `-` ni contiene `=`), `Program` llama a `HostCommandLine.RunAsync` y no arranca el servidor. Cada orden implementa `IHostCommand` (`Group`, `Name`, `Usage`, `Description`, `Options`, `Configure(IHostApplicationBuilder, ...)` y `RunAsync(IServiceProvider, ...)`) y se añade a `HostCommandLine.Commands`. Se construye un *host* genérico que nunca se arranca (sin servicios alojados, sin migraciones, sin HTTP), con el entorno de `ASPNETCORE_ENVIRONMENT`, `appsettings.json` junto a la dll y los logs en JSON redactado por la salida de error; la salida estándar solo lleva el resultado (`IHostCommandOutput`/`ConsoleHostCommandOutput`). Códigos de salida: 0, 1 (rechazo, configuración o base de datos) y 2 (orden u opciones incorrectas). `help` lista las órdenes.
 - **`identity recover --user <nombre> [--public-url <url>]`** (`IdentityRecoverCommand`): registra Identity y Audit sin migraciones, sin OpenIddict y sin el certificado de instalación; escribe el enlace en la salida estándar y por `ILogger` solo que hubo una recuperación. Uso en `deploy/README.md`.
 - **Tests**: unitarios (`RecoverAccessTests`, `HostCommandLineTests`), integración (`RecoveryCommandTests`, con la orden en proceso contra PostgreSQL, el enlace aceptado por HTTP y un inicio de sesión real, y el proceso real `DeviceCloud.Host.dll`; `RecoveryCommandStandardOutputTests` con la consola real en la colección `ObservabilityEnvironment`) y arquitectura (`RecoveryRulesTests`).
+
+#### Implementado en el issue 0151
+
+- **Aviso** (`PasswordResetNotice.For`, tabla `identity.password_reset_notices`, migración `PasswordResetNotices`): lo inserta `IInvitationRepository.TryConsumeAsync` en la **misma transacción** que consume el enlace; si el aviso no se puede guardar, la Invitación sigue sin consumir. Los pasos posteriores del restablecimiento van fuera de esa transacción, así que un fallo en ellos deja el aviso creado **(decisión local)**.
+- **`UserCredential.ChangedAt`** (columna nueva) es el origen de `passwordChangedAt`: lo fijan el cambio propio y el restablecimiento, no el rehash; es nulo tras la activación y para lo anterior a la migración **(decisión local)**.
+- **Casos de uso** (`Identity.Application/SecurityNotices`): `ListSecurityNotices`, `AcknowledgeSecurityNotice` y `GetSecurityActivity` (ventana por `AcceptedAt`). El acuse solo audita si es el que marca el aviso (repetido o concurrente: una vez), con principal `User`, `TargetId` = el usuario y `Details.noticeId`.
+- **REST** (`SecurityNoticeEndpoints`, rutas de 12.1): las denegaciones del filtro de Sesión interactiva se auditan como `identity.access.denied`. `notice_not_found` (404) es el código nuevo de `IdentityErrorCodes`.
 
 ## 5. Casos de uso
 

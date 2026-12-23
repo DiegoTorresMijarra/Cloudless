@@ -6,6 +6,7 @@ using DeviceCloud.Ingest.Application.Finalization;
 using DeviceCloud.Ingest.Application.Tus;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using tusdotnet;
 using tusdotnet.Models;
@@ -33,9 +34,12 @@ public static class UploadEndpointExtensions
     private static bool IsTusVerb(string method) =>
         HttpMethods.IsOptions(method) || HttpMethods.IsPost(method) || HttpMethods.IsHead(method) || HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
 
+    // One snapshot per request: the gate of the wrapper and the limits given to tusdotnet must not see different edits.
+    private static readonly object SettingsKey = new();
+
     private static tusdotnet.Models.DefaultTusConfiguration Configure(HttpContext http)
     {
-        var settings = http.RequestServices.GetRequiredService<IIngestSettings>().Current;
+        var settings = (IngestSettingsSnapshot)http.Items[SettingsKey]!;
         var context = http.Items.TryGetValue(TusRequestContext.ItemsKey, out var c) ? (TusRequestContext)c! : new TusRequestContext(new TusCaller(Guid.Empty, Guid.Empty, null));
         return new tusdotnet.Models.DefaultTusConfiguration
         {
@@ -53,24 +57,32 @@ public static class UploadEndpointExtensions
     {
         var uploads = http.RequestServices.GetRequiredService<ITusUploads>();
         var settings = http.RequestServices.GetRequiredService<IIngestSettings>().Current;
+        http.Items[SettingsKey] = settings;
         IDisposable? lease = null;
         try
         {
             if (!HttpMethods.IsOptions(http.Request.Method))
             {
-                var caller = await AuthenticateDeviceAsync(http);
+                var caller = await AuthenticateUploaderAsync(http);
                 if (caller is null) return;
-                var deviceId = caller.DeviceId;
+                // Kestrel would cut the body at 30 000 000 bytes, below MaxPatchBytes (ingest.md 6.2). No other limit is needed: the use case
+                // reads at most MaxPatchBytes + 1 bytes and answers patch_too_large itself. Lifted only for /uploads and an authenticated uploader.
+                if (HttpMethods.IsPatch(http.Request.Method) || HttpMethods.IsPost(http.Request.Method)) LiftBodyLimit(http);
                 http.Items[TusRequestContext.ItemsKey] = new TusRequestContext(caller);
+
+                // The body of a PATCH or of a creation-with-upload: refused before reading it when Content-Length declares it too large.
+                if ((HttpMethods.IsPatch(http.Request.Method) || HttpMethods.IsPost(http.Request.Method)) && http.Request.ContentLength > settings.MaxPatchBytes)
+                {
+                    await WriteAsync(http, new TusFailure(TusErrorCodes.PatchTooLarge, StatusCodes.Status413PayloadTooLarge));
+                    return;
+                }
 
                 if (HttpMethods.IsPatch(http.Request.Method))
                 {
-                    if (http.Request.ContentLength > settings.MaxPatchBytes)
-                    {
-                        await WriteAsync(http, new TusFailure(TusErrorCodes.PatchTooLarge, StatusCodes.Status413PayloadTooLarge));
-                        return;
-                    }
-                    lease = http.RequestServices.GetRequiredService<IUploadConcurrencyGate>().TryEnter(deviceId, settings.MaxConcurrentPatchesPerDevice);
+                    var gate = http.RequestServices.GetRequiredService<IUploadConcurrencyGate>();
+                    lease = caller.DeviceId is { } deviceId
+                        ? gate.TryEnter($"device:{deviceId}", settings.MaxConcurrentPatchesPerDevice)
+                        : gate.TryEnter($"user:{caller.UserId}", settings.MaxConcurrentPatchesPerUser);
                     if (lease is null)
                     {
                         await WriteAsync(http, new TusFailure(TusErrorCodes.TooManyUploads, StatusCodes.Status429TooManyRequests, RetryAfterSeconds: 1));
@@ -82,7 +94,9 @@ public static class UploadEndpointExtensions
             // The lease limits the simultaneous transfers: the finalization that follows (hash, Storage) does not count as one.
             lease?.Dispose();
             lease = null;
-            if (TusRequestContext.Of(http) is { CompletedUploadId: { } completed } context && !http.Response.HasStarted)
+            if (TusRequestContext.Of(http) is { CreationRefusal: { } refusal })
+                await WriteAsync(http, refusal);
+            else if (TusRequestContext.Of(http) is { CompletedUploadId: { } completed } context && !http.Response.HasStarted)
                 await FinalizeAsync(http, context, completed);
         }
         catch (TusRequestException e)
@@ -118,11 +132,17 @@ public static class UploadEndpointExtensions
         http.Response.Headers["DeviceCloud-Upload-Result"] = outcome.Value!.Result;
     }
 
+    private static void LiftBodyLimit(HttpContext http)
+    {
+        if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = null;
+    }
+
     /// <summary>
-    /// Authenticates the Device Session of the request. Anonymous gets 401; any other principal gets 403 device_session_required (and an audit record).
+    /// Authenticates the uploader of the request: a Device Session (backup uploads) or a Pwa Session (interactive uploads, ingest.md 12.4). Anonymous gets 401;
+    /// any other principal gets 403 device_session_required (and an audit record).
     /// Returns null when the response has been written. Shared with the REST endpoints of <see cref="UploadStatusEndpointExtensions"/>.
     /// </summary>
-    internal static async Task<TusCaller?> AuthenticateDeviceAsync(HttpContext http)
+    internal static async Task<TusCaller?> AuthenticateUploaderAsync(HttpContext http)
     {
         var user = http.User;
         if (user.Identity is not { IsAuthenticated: true } || !Guid.TryParse(user.FindFirstValue(IdentityClaims.Subject), out var userId))
@@ -132,15 +152,20 @@ public static class UploadEndpointExtensions
         }
         var address = http.Connection.RemoteIpAddress?.ToString();
         var kind = user.FindFirstValue(IdentityClaims.Kind);
-        if (kind != IdentityClaims.KindDevice || !Guid.TryParse(user.FindFirstValue(IdentityClaims.Device), out var deviceId))
+        if (kind == IdentityClaims.KindDevice && Guid.TryParse(user.FindFirstValue(IdentityClaims.Device), out var deviceId))
+            return new TusCaller(deviceId, userId, address);
+        if (kind == IdentityClaims.KindPwa)
         {
-            var principalId = kind == IdentityClaims.KindToken && Guid.TryParse(user.FindFirstValue(IdentityClaims.Token), out var token) ? token : userId;
-            await http.RequestServices.GetRequiredService<ITusUploads>().RecordDeviceSessionDeniedAsync(
-                kind == IdentityClaims.KindToken ? "token" : "user", principalId, userId, $"{http.Request.Method} uploads", address, http.RequestAborted);
-            await WriteAsync(http, new TusFailure(TusErrorCodes.DeviceSessionRequired, StatusCodes.Status403Forbidden));
-            return null;
+            // Informative only: authorization reads the role from the database again (identity.md 3.4).
+            var role = user.FindFirstValue(IdentityClaims.Role) switch { "superadmin" => GlobalRole.Superadmin, "admin" => GlobalRole.Admin, _ => GlobalRole.User };
+            return new TusCaller(null, userId, address, role);
         }
-        return new TusCaller(deviceId, userId, address);
+
+        var principalId = kind == IdentityClaims.KindToken && Guid.TryParse(user.FindFirstValue(IdentityClaims.Token), out var token) ? token : userId;
+        await http.RequestServices.GetRequiredService<ITusUploads>().RecordDeviceSessionDeniedAsync(
+            kind == IdentityClaims.KindToken ? "token" : "user", principalId, userId, $"{http.Request.Method} uploads", address, http.RequestAborted);
+        await WriteAsync(http, new TusFailure(TusErrorCodes.DeviceSessionRequired, StatusCodes.Status403Forbidden));
+        return null;
     }
 
     internal static Task WriteFailureAsync(HttpContext http, TusFailure failure) => WriteAsync(http, failure);

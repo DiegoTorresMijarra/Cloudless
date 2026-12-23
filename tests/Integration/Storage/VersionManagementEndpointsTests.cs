@@ -204,12 +204,42 @@ public sealed class VersionManagementEndpointsTests(IdentityDatabaseFixture fixt
         Assert.Equal(HttpStatusCode.InsufficientStorage, response.StatusCode);
         var body = await JsonAsync(response);
         Assert.Equal(("quota_exceeded", "space"), (body.GetProperty("code").GetString(), body.GetProperty("scope").GetString()));
+        Assert.Equal((1000L, 400L), Shortfall(body));
         Assert.Equal(2, (await VersionsAsync(host, lucia, node)).Count);
         Assert.Equal((1400L, 1400L), (await UsedAsync(host, lucia), await UserUsedAsync(host, lucia)));
         Assert.Equal(1L, await RefCountAsync(host, v1));
         Assert.Single(await AuditAsync(host, "storage.quota.exceeded"));
         Assert.Empty(await AuditAsync(host, "storage.version.restored"));
     }
+
+    // Escenario: restaurar sin cuota del usuario; lo reservado por una Ejecución no está disponible (0160)
+    [Fact]
+    public async Task Restoring_without_user_quota_is_507_quota_exceeded_user_with_the_bytes_and_reserved_ones_are_not_available()
+    {
+        var (host, lucia, node, _, _, v1Id, _) = await TwoVersionsAsync();
+        await using var _ = host;
+        var set = await SendAsync(host, HttpMethod.Put, $"/api/admin/users/{lucia.User}/quota", new { quotaBytes = 1900L }, await LoginAsync(host, "root"));
+        Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            var reserved = await scope.ServiceProvider.GetRequiredService<IStorageIngestion>().ReserveQuotaAsync(
+                new QuotaReservationRequest("BackupRun", Guid.NewGuid(), lucia.Space, lucia.User, 200, DateTimeOffset.UtcNow.AddDays(1)), default);
+            Assert.IsType<QuotaReservationResult.Reserved>(reserved);
+        }
+
+        var response = await RestoreAsync(host, lucia.Bearer, node, v1Id);
+
+        Assert.Equal(HttpStatusCode.InsufficientStorage, response.StatusCode);
+        var body = await JsonAsync(response);
+        Assert.Equal(("quota_exceeded", "user"), (body.GetProperty("code").GetString(), body.GetProperty("scope").GetString()));
+        Assert.Equal((1000L, 300L), Shortfall(body)); // 1900 - 1400 used - 200 reserved
+        Assert.Equal(2, (await VersionsAsync(host, lucia, node)).Count);
+        Assert.Equal((1400L, 1400L), (await UsedAsync(host, lucia), await UserUsedAsync(host, lucia)));
+    }
+
+    private static (long?, long?) Shortfall(System.Text.Json.JsonElement body) =>
+        (body.TryGetProperty("requiredBytes", out var required) ? required.GetInt64() : null,
+         body.TryGetProperty("availableBytes", out var available) ? available.GetInt64() : null);
 
     // Escenario: borrar una Versión anterior
     [Fact]

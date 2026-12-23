@@ -153,11 +153,12 @@ public sealed class AuthorizationPersistenceTests(AuthorizationDatabaseFixture f
     public async Task Deleting_a_space_removes_the_acls_of_its_nodes_only()
     {
         await using var db = await fixture.CreateAsync();
-        await SaveAclAsync(db, Guid.NewGuid(), a => a.PutAce(UserAce(Guid.NewGuid(), NodeActions.Read), 256));
-        await SaveAclAsync(db, Guid.NewGuid(), a => a.PutAce(UserAce(Guid.NewGuid(), NodeActions.Read), 256));
+        Guid[] nodes = [Guid.NewGuid(), Guid.NewGuid()];
+        foreach (var node in nodes)
+            await SaveAclAsync(db, node, a => a.PutAce(UserAce(Guid.NewGuid(), NodeActions.Read), 256));
         await db.ExecAsync($"UPDATE {S}.node_acls SET \"SpaceId\" = '{Guid.NewGuid()}' WHERE \"NodeId\" = (SELECT \"NodeId\" FROM {S}.node_acls ORDER BY \"NodeId\" LIMIT 1)");
 
-        var removed = await InUowAsync(db, (sp, ct) => sp.GetRequiredService<INodeAclRepository>().DeleteBySpaceAsync(Space, ct));
+        var removed = await InUowAsync(db, (sp, ct) => sp.GetRequiredService<INodeAclRepository>().DeleteByNodesInSpaceAsync(Space, nodes, ct));
 
         Assert.Equal(1, removed);
         Assert.Equal(1, await db.ScalarAsync<int>($"SELECT count(*) FROM {S}.node_acls"));

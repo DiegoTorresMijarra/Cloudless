@@ -40,8 +40,9 @@ public class ReconcileAclJobService(IServiceScopeFactory scopes, ReconcileAclSch
         {
             await using var scope = scopes.CreateAsyncScope();
             var result = await scope.ServiceProvider.GetRequiredService<ReconcileAcl>().RunAsync(ct);
-            if (result.AclsDeleted > 0 || result.AssignmentsRemoved > 0)
-                logger.LogInformation("ReconcileAcl removed {Acls} orphan ACLs and {Assignments} inert assignments.", result.AclsDeleted, result.AssignmentsRemoved);
+            if (result.AclsDeleted > 0 || result.AssignmentsRemoved > 0 || result.AclsMoved > 0)
+                logger.LogInformation("ReconcileAcl removed {Acls} orphan ACLs and {Assignments} inert assignments, and corrected the Space of {Moved} ACLs.",
+                    result.AclsDeleted, result.AssignmentsRemoved, result.AclsMoved);
             return result;
         }
         catch (Exception e) when (!ct.IsCancellationRequested)

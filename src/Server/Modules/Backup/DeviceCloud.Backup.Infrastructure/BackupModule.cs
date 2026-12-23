@@ -1,3 +1,5 @@
+using DeviceCloud.Settings.Contracts;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using DeviceCloud.Backup.Application.Ports;
 using DeviceCloud.Backup.Application.Settings;
 using DeviceCloud.Backup.Infrastructure.Events;
@@ -18,6 +20,7 @@ public static class BackupModule
         services.AddSingleton<IValidateOptions<BackupOptions>, BackupOptionsValidator>();
         services.AddOptions<BackupOptions>().ValidateOnStart();
         services.AddSingleton<IBackupSettings, BackupSettings>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingCatalogContribution, BackupSettingCatalog>());
         services.AddScoped<IBackupEventPublisher, InProcessBackupEventPublisher>();
         return services;
     }

@@ -1,3 +1,4 @@
+using DeviceCloud.Host.Settings;
 using DeviceCloud.Api.Backup;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Backup.Application.Jobs;
@@ -22,7 +23,7 @@ public static class BackupHostExtensions
     {
         builder.Services.AddBackupModule();
         builder.Services.AddBackupRequestLimits();
-        builder.Services.Configure<BackupOptions>(builder.Configuration.GetSection(BackupOptions.SectionName));
+        builder.BindModuleOptions<BackupOptions>(BackupOptions.SectionName, new BackupSettingCatalog());
 
         var connectionString = builder.Configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -85,6 +86,8 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.RejectPendingDeletion>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.PendingDeletions.QueryPendingDeletions>();
         builder.Services.AddScoped<ListPendingUploads>();
+        builder.Services.AddScoped<ListActiveReservations>();
+        builder.Services.AddScoped<DeviceCloud.Backup.Application.Health.GetBackupHealth>();
         builder.Services.AddSingleton<DeviceCloud.Backup.Application.Ports.IBackupLimits, BackupLimits>();
         var applyMigrations = builder.Configuration.GetValue(ApplyMigrationsKey, true);
         builder.Services.AddBackupPersistence(o =>
@@ -105,9 +108,11 @@ public static class BackupHostExtensions
         app.MapBackupProtocolEndpoints();
         app.MapBackupJobEndpoints();
         app.MapBackupDeviceJobEndpoints();
+        app.MapBackupHealthEndpoints();
         app.MapBackupRunEndpoints();
         app.MapBackupPendingDeletionEndpoints();
         app.MapBackupMaintenanceEndpoints();
+        app.MapBackupActiveReservationEndpoints();
         return app;
     }
 }

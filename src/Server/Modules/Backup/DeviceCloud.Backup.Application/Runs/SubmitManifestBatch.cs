@@ -1,3 +1,4 @@
+using DeviceCloud.Backup.Application.Settings;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -90,7 +91,7 @@ public sealed partial class SubmitManifestBatch(JobSupport support, IBackupRunRe
         if (run.PlanPhase != PlanPhase.Open) return JobOutcome.Fail<ManifestResult>(JobErrorCodes.PlanClosed);
 
         var job = await jobs.GetAsync(run.JobId, ct);
-        var validated = await ValidateAsync(run, requestHash, job?.Sources ?? [], files, deletions, ct);
+        var validated = await ValidateAsync(run, requestHash, job?.Sources ?? [], files, deletions, settings, ct);
         var mode = run.DeleteModeSnapshot;
 
         var early = await ResolveAsync(run.Id, validated, new HashSet<int>(), mode, ct);
@@ -101,7 +102,7 @@ public sealed partial class SubmitManifestBatch(JobSupport support, IBackupRunRe
 
         var now = support.Now;
         var saved = await unitOfWork.ExecuteAsync(
-            innerCt => SaveAsync(run.Id, batchId, requestHash, command, validated, classification, mode, now, innerCt), ct);
+            innerCt => SaveAsync(run.Id, batchId, requestHash, command, validated, classification, mode, now, settings, innerCt), ct);
 
         // A resend of the same body (a parallel request got there first) registers the same grants: nothing to cancel.
         if (!saved.Replayed)
@@ -115,7 +116,7 @@ public sealed partial class SubmitManifestBatch(JobSupport support, IBackupRunRe
     }
 
     private async Task<Saved> SaveAsync(BackupRunId runId, BatchId batchId, string requestHash, ManifestCommand command, IReadOnlyList<Item> validated,
-        Classification classification, DeleteMode mode, DateTimeOffset now, CancellationToken ct)
+        Classification classification, DeleteMode mode, DateTimeOffset now, BackupSettingsSnapshot settings, CancellationToken ct)
     {
         var run = await runs.LockAsync(runId, ct);
         if (run is null) return new Saved(JobOutcome.Fail<ManifestResult>(JobErrorCodes.RunNotFound), false, false);
@@ -137,7 +138,7 @@ public sealed partial class SubmitManifestBatch(JobSupport support, IBackupRunRe
         }
         var totals = await plan.GetTotalsAsync(runId, ct);
         var toStore = items.Count(i => i.Store);
-        if (totals.Entries + toStore > support.Settings.PlanMaxEntries) return new Saved(JobOutcome.Fail<ManifestResult>(JobErrorCodes.PlanTooLarge), false, false);
+        if (totals.Entries + toStore > settings.PlanMaxEntries) return new Saved(JobOutcome.Fail<ManifestResult>(JobErrorCodes.PlanTooLarge), false, false);
 
         var fileResults = new List<ManifestFileResult>();
         var deletionResults = new List<ManifestDeletionResult>();
@@ -202,9 +203,9 @@ public sealed partial class SubmitManifestBatch(JobSupport support, IBackupRunRe
 
     /// <summary>Validation of every item by the rules of protocolo-backup.md 4.5; the first violated rule is the code.</summary>
     private async Task<List<Item>> ValidateAsync(BackupRun run, string requestHash, IReadOnlyList<JobSource> sources, IReadOnlyList<ManifestFile> files,
-        IReadOnlyList<ManifestDeletion> deletions, CancellationToken ct)
+        IReadOnlyList<ManifestDeletion> deletions, BackupSettingsSnapshot s, CancellationToken ct)
     {
-        var s = support.Settings;
+        var maxFileBytes = limits.MaxFileBytes; // Once per batch, not once per entry.
         var pathLimits = new PathLimits(s.PathMaxChars, s.PathMaxSegments);
         var names = new Dictionary<string, string?>(StringComparer.Ordinal);
         string? Normalize(string name)
@@ -244,7 +245,7 @@ public sealed partial class SubmitManifestBatch(JobSupport support, IBackupRunRe
             var mtime = default(DateTimeOffset);
             if (code is null)
             {
-                if (f.Size < 0 || f.Size > limits.MaxFileBytes) code = InvalidSize;
+                if (f.Size < 0 || f.Size > maxFileBytes) code = InvalidSize;
                 else if (!TryParseMTime(f.Mtime, out mtime)) code = InvalidMTime;
                 else if (f.Sha256 is null || !HashPattern().IsMatch(f.Sha256)) code = InvalidHash;
                 else

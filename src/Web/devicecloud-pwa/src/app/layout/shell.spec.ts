@@ -1,36 +1,75 @@
+import { Dialog } from '@angular/cdk/dialog';
 import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { ConnectivityService } from '../core/connectivity/connectivity.service';
 import { AuthService } from '../core/auth/auth.service';
 import { NoticeService } from '../core/notice/notice.service';
 import { Me } from '../shared/api/identity-api';
 import { settle, text } from '../features/form-testing';
+import { SecurityNotices } from './security-notices';
 import { Shell } from './shell';
 
 describe('Shell', () => {
   let user: ReturnType<typeof signal<Me | null>>;
-  let auth: { user: typeof user; isAdmin: ReturnType<typeof computed<boolean>>; logout: ReturnType<typeof vi.fn> };
+  let auth: { user: typeof user; isAdmin: ReturnType<typeof computed<boolean>>; logout: ReturnType<typeof vi.fn>; onPersonGone: ReturnType<typeof vi.fn> };
+  let stopListening: ReturnType<typeof vi.fn>;
   let fixture: ComponentFixture<Shell>;
+  let securityNotices: { watch: ReturnType<typeof vi.fn> };
 
   const me = (role: Me['role']): Me => ({ id: 'u1', userName: 'ana', displayName: 'Ana Pérez', role, principalType: 'user' });
 
   beforeEach(async () => {
     user = signal<Me | null>(me('user'));
-    auth = { user, isAdmin: computed(() => user()?.role === 'admin' || user()?.role === 'superadmin'), logout: vi.fn(async () => undefined) };
-    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: AuthService, useValue: auth }] });
+    stopListening = vi.fn();
+    auth = { onPersonGone: vi.fn(() => stopListening), user, isAdmin: computed(() => user()?.role === 'admin' || user()?.role === 'superadmin'), logout: vi.fn(async () => undefined) };
+    securityNotices = { watch: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), { provide: AuthService, useValue: auth }, { provide: SecurityNotices, useValue: securityNotices }],
+    });
     fixture = TestBed.createComponent(Shell);
     await settle(fixture);
   });
 
   const nav = () => text(fixture, 'nav') ?? '';
 
+  it('looks for security notices of whoever is signed in, and stops when it goes away (issue 0172)', async () => {
+    expect(securityNotices.watch.mock.calls).toEqual([['u1']]);
+    user.set({ ...me('user'), id: 'u2' });
+    await settle(fixture);
+    fixture.destroy();
+    expect(securityNotices.watch.mock.calls).toEqual([['u1'], ['u2'], [null]]);
+  });
+
+  it('closes the dialogs when the person goes, for as long as the frame lives (final review of E5)', () => {
+    const closeAll = vi.spyOn(TestBed.inject(Dialog), 'closeAll');
+    (auth.onPersonGone.mock.calls[0][0] as () => void)();
+    expect(closeAll).toHaveBeenCalledOnce();
+    fixture.destroy();
+    expect(stopListening).toHaveBeenCalledOnce();
+  });
+
   it('shows the name of the signed in user', () => {
     expect(text(fixture, '[data-testid="user-display-name"]')).toBe('Ana Pérez');
   });
 
-  it('links to the own Devices and Tokens (issue 0037)', () => {
-    const links = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('nav a')).map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
-    expect(links).toEqual(expect.arrayContaining([['Dispositivos', '/devices'], ['Tokens', '/tokens']]));
+  const links = () =>
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('nav a')).map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
+
+  it('links to Archivos, Dispositivos, Cuenta and the own Tokens (issues 0037, 0153)', () => {
+    expect(links()).toEqual([
+      ['Archivos', '/files'],
+      ['Dispositivos', '/devices'],
+      ['Cuenta', '/account'],
+      ['Tokens', '/tokens'],
+    ]);
+  });
+
+  it('lists the pages of the role under Administración (issue 0153)', async () => {
+    user.set(me('admin'));
+    await settle(fixture);
+    const labels = links().map(([label]) => label);
+    expect(labels.slice(labels.indexOf('Administración') + 1)).toEqual(['Usuarios', 'Grupos', 'Espacios', 'Cuotas', 'Auditoría', 'Mis asignaciones']);
   });
 
   it('hides the admin menu from a user', () => {
@@ -58,5 +97,45 @@ describe('Shell', () => {
     (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[aria-label="Cerrar aviso"]')!.click();
     await settle(fixture);
     expect(TestBed.inject(NoticeService).message()).toBeNull();
+  });
+
+  describe('without connection (issue 0153)', () => {
+    const element = () => fixture.nativeElement as HTMLElement;
+
+    afterEach(() => window.dispatchEvent(new Event('online')));
+
+    it('shows the band and disables what needs the network, not the navigation', async () => {
+      expect(element().textContent).not.toContain('Sin conexión');
+      window.dispatchEvent(new Event('offline'));
+      await settle(fixture);
+      expect(TestBed.inject(ConnectivityService).online()).toBe(false);
+      expect(text(fixture, '[data-testid="offline-band"]')).toContain('Sin conexión');
+      expect(element().querySelector('button[type="button"]')!.matches(':disabled')).toBe(true);
+      expect(element().querySelector('#main')!.closest('fieldset')?.disabled).toBe(true);
+      expect(element().querySelector('nav')!.closest('fieldset')).toBeNull();
+    });
+
+    it('removes the band when the connection is back', async () => {
+      window.dispatchEvent(new Event('offline'));
+      await settle(fixture);
+      window.dispatchEvent(new Event('online'));
+      await settle(fixture);
+      expect(element().querySelector('[data-testid="offline-band"]')).toBeNull();
+      expect(element().querySelector('fieldset')?.disabled).toBe(false);
+    });
+  });
+
+  it.each([
+    ['dragover', ['Files'], true],
+    ['drop', ['Files'], true],
+    ['dragover', ['text/plain'], false],
+    ['drop', ['text/plain'], false],
+  ])('keeps the browser from opening what is dropped outside a drop zone: %s of %j (issue 0159)', (type, types, prevented) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', { value: { types, dropEffect: '' } });
+
+    document.body.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(prevented);
   });
 });

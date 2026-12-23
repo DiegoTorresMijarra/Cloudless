@@ -10,6 +10,16 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence;
 /// </summary>
 internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
 {
+    public async Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct)
+    {
+        var reservations = db.QuotaReservations.AsNoTracking().Where(r => r.State == ReservationState.Active);
+        if (spaceId is { } space) reservations = reservations.Where(r => r.SpaceId == space);
+        if (userId is { } user) reservations = reservations.Where(r => r.UserId == user);
+        var rows = await reservations.Join(db.Spaces.AsNoTracking(), r => r.SpaceId, s => s.Id, (r, s) => new { Reservation = r, SpaceName = s.Name }).ToListAsync(ct);
+        return [.. rows.Select(x => new ActiveQuotaReservationDetail(x.Reservation.Id, x.Reservation.HolderKind.ToString(), x.Reservation.HolderId, x.Reservation.SpaceId,
+            x.SpaceName, x.Reservation.UserId, x.Reservation.ReservedBytes, x.Reservation.RemainingBytes, x.Reservation.ExpiresAt))];
+    }
+
     public async Task<NodeLocation?> GetNodeLocationAsync(Guid nodeId, CancellationToken ct)
     {
         var row = await db.Nodes.AsNoTracking().Where(n => n.Id == nodeId)
@@ -61,6 +71,12 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
         return rows.ToDictionary(r => r.Id,
             r => new NodeLocation(r.SpaceId, r.OwnerUserId, ToContract(r.Kind), r.DeviceId, r.State == NodeState.Trashed ? StorageNodeState.Trashed : StorageNodeState.Active));
     }
+
+    public async Task<IReadOnlyList<Guid>> ListSubtreeNodeIdsAsync(Guid rootId, Guid? cursor, int limit, CancellationToken ct) =>
+        await db.NodeClosure.AsNoTracking()
+            .Where(c => c.AncestorId == rootId && (cursor == null || c.DescendantId.CompareTo(cursor.Value) > 0))
+            .OrderBy(c => c.DescendantId).Select(c => c.DescendantId).Take(limit)
+            .ToListAsync(ct);
 
     public async Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct)
     {

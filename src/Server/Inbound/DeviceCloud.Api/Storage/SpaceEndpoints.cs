@@ -45,23 +45,38 @@ public sealed record SpaceResponse(Guid Id, string Name, string Kind, Guid Owner
 
 internal static class StorageProblemResults
 {
-    public static IResult From(string code, IReadOnlyDictionary<string, object?>? extra = null)
+    /// <summary>Seconds a client is asked to wait after <c>429 too_many_zip_downloads</c>.</summary>
+    private const int ZipRetryAfterSeconds = 30;
+
+    public static IResult From(string code, IReadOnlyDictionary<string, object?>? extra = null, string? detail = null)
     {
         var extensions = new Dictionary<string, object?> { ["code"] = code };
         if (extra is not null)
             foreach (var (key, value) in extra)
                 extensions[key] = value;
-        return Results.Problem(statusCode: StatusOf(code), title: code, extensions: extensions);
+        var problem = Results.Problem(statusCode: StatusOf(code), title: code, detail: detail, extensions: extensions);
+        return code == "too_many_zip_downloads" ? new RetryAfterResult(problem, ZipRetryAfterSeconds) : problem;
+    }
+
+    private sealed class RetryAfterResult(IResult inner, int seconds) : IResult
+    {
+        public Task ExecuteAsync(HttpContext httpContext)
+        {
+            httpContext.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return inner.ExecuteAsync(httpContext);
+        }
     }
 
     private static int StatusOf(string code) => code switch
     {
-        "space_not_manageable" or "user_not_manageable" or "node_action_denied" or "interactive_session_required" or "superadmin_required" or "cannot_take_ownership" or "owner_change_requires_superadmin" => StatusCodes.Status403Forbidden,
-        "space_not_found" or "owner_not_found" or "node_not_found" or "user_not_found" or "version_not_found" or "maintenance_kind_not_found" or "thumbnail_not_available" => StatusCodes.Status404NotFound,
+        "space_not_manageable" or "user_not_manageable" or "node_action_denied" or "interactive_session_required" or "superadmin_required" or "cannot_take_ownership" or "owner_change_requires_superadmin" or "move_requires_superadmin" => StatusCodes.Status403Forbidden,
+        "space_not_found" or "owner_not_found" or "node_not_found" or "user_not_found" or "version_not_found" or "maintenance_kind_not_found" or "thumbnail_not_available" or "content_ticket_invalid" => StatusCodes.Status404NotFound,
         "range_not_satisfiable" => StatusCodes.Status416RangeNotSatisfiable,
         "blob_missing" => StatusCodes.Status500InternalServerError,
-        "name_conflict" or "node_in_trash" or "cross_space_move_not_supported" or "root_node_immutable" or "confirmation_required" or "space_name_taken" or "owner_not_active" or "personal_space_owner_fixed" or "space_deleting" or "personal_space_in_use" or "concurrent_update" or "space_owner_changed" or "user_not_deactivated" or "target_not_active" or "same_user" or "not_in_trash" or "not_a_trash_root" or "parent_in_trash" or "device_root_conflict" or "device_root_in_trash" or "purge_in_progress" or "version_already_current" or "cannot_delete_current_version" or "maintenance_already_running" => StatusCodes.Status409Conflict,
+        "name_conflict" or "node_in_trash" or "device_root_cross_space_move" or "move_too_large" or "root_node_immutable" or "confirmation_required" or "space_name_taken" or "owner_not_active" or "personal_space_owner_fixed" or "space_deleting" or "personal_space_in_use" or "concurrent_update" or "space_owner_changed" or "user_not_deactivated" or "target_not_active" or "same_user" or "not_in_trash" or "not_a_trash_root" or "parent_in_trash" or "device_root_conflict" or "device_root_in_trash" or "purge_in_progress" or "version_already_current" or "cannot_delete_current_version" or "maintenance_already_running" => StatusCodes.Status409Conflict,
         "quota_exceeded" => StatusCodes.Status507InsufficientStorage,
+        "zip_too_large" or "zip_scan_limit_exceeded" => StatusCodes.Status413PayloadTooLarge,
+        "too_many_zip_downloads" => StatusCodes.Status429TooManyRequests,
         _ => StatusCodes.Status400BadRequest,
     };
 
@@ -78,7 +93,9 @@ internal static class StorageProblemResults
         }
         catch (DeviceCloud.Storage.Application.Nodes.NodeException e)
         {
-            return From(e.Code, e.Extensions);
+            // Only an error with a text for the user carries it: the message of the others is the code or an internal English explanation.
+            var detail = e.Code is "zip_too_large" or "zip_scan_limit_exceeded" or "too_many_zip_downloads" ? e.Message : null;
+            return From(e.Code, e.Extensions, detail);
         }
         catch (StorageConcurrencyException)
         {
@@ -106,7 +123,7 @@ public static class SpaceEndpoints
 
         routes.MapGet("/api/spaces/{id:guid}", (Guid id, ICurrentPrincipalAccessor accessor, SpaceUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
-                Results.Ok(SpaceResponse.From(await useCases.GetAsync(accessor.Current!, id, Source(http), ct))))).RequireCurrentPrincipal();
+                Results.Ok(SpaceResponse.From(await useCases.GetAsync(accessor.Current!, id, Source(http), ct))))).RequireCurrentPrincipal().HideUnreadable(notFoundCode: "space_not_found");
 
         routes.MapPatch("/api/spaces/{id:guid}", (Guid id, UpdateSpaceRequest request, ICurrentPrincipalAccessor accessor, SpaceUseCases useCases, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>

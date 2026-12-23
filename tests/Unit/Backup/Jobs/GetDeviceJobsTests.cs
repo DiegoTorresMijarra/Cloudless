@@ -11,6 +11,7 @@ public sealed class GetDeviceJobsTests
 {
     private sealed class StateStore : IDeviceBackupStateStore
     {
+        public Task<IReadOnlyList<DeviceBackupState>> ListAsync(CancellationToken ct) => throw new NotSupportedException();
         public List<(Guid Device, Guid User, int Version, DateTimeOffset Now, TimeSpan Throttle)> Touches { get; } = [];
 
         public Task<bool> TouchAsync(DeviceId device, DeviceCloud.Backup.Domain.UserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct)

@@ -290,7 +290,7 @@ public sealed class UploadStatusEndpointsTests(IdentityDatabaseFixture fixture) 
     }
 
     [Fact]
-    public async Task A_Pwa_session_is_403_device_session_required()
+    public async Task A_Pwa_session_on_a_backup_upload_is_404_upload_not_found()
     {
         await using var w = await TusWorld.StartAsync(fixture);
         var pwa = w.Client(w.LuciaPwa);
@@ -299,8 +299,8 @@ public sealed class UploadStatusEndpointsTests(IdentityDatabaseFixture fixture) 
         using var status = await pwa.Http.GetAsync(StatusUrl(upload.UploadId));
         using var retry = await pwa.Http.PostAsync(FinalizeUrl(upload.UploadId), null);
 
-        await TusWorld.AssertProblemAsync(status, HttpStatusCode.Forbidden, "device_session_required");
-        await TusWorld.AssertProblemAsync(retry, HttpStatusCode.Forbidden, "device_session_required");
+        await TusWorld.AssertProblemAsync(status, HttpStatusCode.NotFound, "upload_not_found");
+        await TusWorld.AssertProblemAsync(retry, HttpStatusCode.NotFound, "upload_not_found");
     }
 
     [Fact]

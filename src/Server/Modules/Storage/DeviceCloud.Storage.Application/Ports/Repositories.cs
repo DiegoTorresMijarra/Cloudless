@@ -47,6 +47,9 @@ public interface INodeRepository
     /// <summary>The active child with this normalized name (<see cref="NodeName.NormalizedName"/>), if any.</summary>
     Task<Node?> FindActiveChildAsync(NodeId parentId, string normalizedName, CancellationToken ct);
 
+    /// <summary>Which of those normalized names an active child of the parent already has, in one query and without locks.</summary>
+    Task<IReadOnlySet<string>> FindActiveChildNamesAsync(NodeId parentId, IReadOnlyCollection<string> normalizedNames, CancellationToken ct);
+
     Task<Page<NodeListItem>> ListChildrenAsync(NodeId parentId, ChildrenQuery query, CancellationToken ct);
 
     /// <summary>The Node itself (depth 0) and its ancestors up to the root, by ascending depth.</summary>
@@ -59,6 +62,12 @@ public interface INodeRepository
 
     /// <summary>Inserts the Node and its <c>NodeClosure</c> (the parent's ancestors plus <c>(n, n, 0)</c>). Fails with <c>name_conflict</c> or <c>device_root_conflict</c>.</summary>
     Task AddAsync(Node node, CancellationToken ct);
+
+    /// <summary>The Nodes of the subtree of <paramref name="root"/> (itself and the trashed ones included), counting no further than <paramref name="limit"/>.</summary>
+    Task<int> CountSubtreeAsync(NodeId root, int limit, CancellationToken ct);
+
+    /// <summary>What a move of the subtree of <paramref name="root"/> (itself and the trashed Nodes included) to another Space takes with it, in one set query.</summary>
+    Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct);
 
     /// <summary>Changes <c>ParentId</c> and name, and rewrites the closure of the subtree. Fails with <c>invalid_move</c> if the target is inside the subtree, and with <c>name_conflict</c>.</summary>
     Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct);
@@ -108,6 +117,15 @@ public interface INodeRepository
     Task<IReadOnlyList<NodeId>> ListDeviceRootIdsAsync(DeviceId device, CancellationToken ct);
 }
 
+public interface IStorageReadSnapshot
+{
+    /// <summary>
+    /// Runs <paramref name="work"/> in one read-only <c>REPEATABLE READ</c> transaction: everything it reads is of the same instant.
+    /// Called inside a running transaction it just runs the work.
+    /// </summary>
+    Task<T> ReadAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);
+}
+
 public interface IStorageUnitOfWork
 {
     /// <summary>
@@ -124,3 +142,6 @@ public interface IStorageUnitOfWork
     /// </summary>
     Task<T> WithSavepointAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct);
 }
+
+/// <summary>Nodes of a subtree, the bytes of all their Versions, how many are trashed and whether a trash entry is being purged.</summary>
+public sealed record SubtreeTransfer(int Nodes, long Bytes, int TrashedNodes, bool PurgeInProgress);

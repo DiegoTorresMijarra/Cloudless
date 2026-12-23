@@ -47,10 +47,14 @@ public interface IIngestEventHandler<in TEvent> where TEvent : IIngestEvent
     Task HandleAsync(TEvent @event, CancellationToken ct);
 }
 
-public sealed record UploadCommitted(
-    string UploadId, Guid CorrelationId, string GrantKey, string Result, Guid? VersionId, Guid NodeId, long Size) : IIngestEvent;
+/// <summary>What registered the upload (ingest.md 12): a handler of backup results ignores the interactive ones.</summary>
+public enum IngestUploadKind { Backup, Interactive }
 
-public sealed record UploadFailed(string UploadId, Guid CorrelationId, string GrantKey, string Code) : IIngestEvent;
+public sealed record UploadCommitted(
+    string UploadId, Guid CorrelationId, string GrantKey, string Result, Guid? VersionId, Guid NodeId, long Size,
+    IngestUploadKind Kind = IngestUploadKind.Backup) : IIngestEvent;
+
+public sealed record UploadFailed(string UploadId, Guid CorrelationId, string GrantKey, string Code, IngestUploadKind Kind = IngestUploadKind.Backup) : IIngestEvent;
 
 /// <summary>Audit actions of the module (ingest.md 7.4). Never content nor local paths of the Device.</summary>
 public static class IngestAuditActions

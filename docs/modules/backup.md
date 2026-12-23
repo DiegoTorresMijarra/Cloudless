@@ -295,6 +295,7 @@ public interface IBackupQueries
 {
     Task<DeviceBackupSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct);   // última conexión, Jobs, última Ejecución por Job
     Task<IReadOnlyList<Guid>> ListActiveRunIdsAsync(Guid deviceId, CancellationToken ct);
+    Task<BackupHealth> GetHealthAsync(bool includeRevoked, CancellationToken ct);            // panel de salud (§14.2)
 }
 
 // Manejadores de eventos de Backup (mecanismo de Q36).
@@ -786,6 +787,7 @@ Decisión del usuario: panel de salud solo para el superadmin, sin réplica (E10
 - `GET /api/admin/health/backup?includeRevoked=false` (superadmin en Sesión `Pwa`, mismos `403`): `200 {devices: [{deviceId, deviceName, platform, status, userId, userName, lastContactAt?, jobs: [{jobId, name, enabled, lastRun?: {runId, state, startedAt, finishedAt?}, lastSuccessfulRunAt?, overdueSince?}]}], overdueJobs, maintenance: [{kind, lastRun?: {startedAt, finishedAt?, status}, running}]}`. Dispositivos de todos los usuarios (`IIdentityQueries.ListActiveDevicesAsync` y, con `includeRevoked`, también los revocados), ordenados por el Job atrasado más antiguo y después por `lastContactAt`.
 - Sin `clientPath` ni rutas. Lectura sin auditoría.
 - Fachada: `IBackupQueries` (§3.2) gana `GetHealthAsync()` (aditivo) para que el caso de uso no dependa del adaptador de entrada.
+- **Implementado en 0150**: `platform` va en minúsculas y `status` es `active`, `relink_required` o `revoked`. A igualdad de orden, primero los Dispositivos que nunca han conectado y luego por nombre e Id; los Jobs van por nombre. `overdueJobs` cuenta los Jobs listados con `overdueSince`. `maintenance` lleva todos los trabajos de Backup con su última ejecución. Las Ejecuciones se leen en bloque (una por Job), los Dispositivos y usuarios por páginas de 500. La denegación se audita con la acción de acceso denegado de Backup.
 
 ### 14.3 Formato de las rutas de los orígenes
 
@@ -799,6 +801,7 @@ Decisión del usuario: los orígenes de un Job son rutas del Dispositivo **escri
   - `Android`: absoluta (`/storage/…`, `/sdcard/…`) o URI `content://` del Storage Access Framework (para el selector de E7).
 - El servidor no sabe si la ruta existe: el agente lo informa al cerrar la Ejecución con la incidencia reservada `client_source_not_found` (gravedad `Error`, con el nombre del origen y sin la ruta), dentro de los `client_*` de §2.7. La anota [protocolo-backup.md §6](protocolo-backup.md#6-reglas-para-el-agente) para E6 y E7.
 - `ClientPath` sigue sin auditarse ni aparecer en eventos ni informes (§10).
+- **Tabla de casos compartida**: [`tests/TestData/client-path-cases.json`](../../tests/TestData/client-path-cases.json) es una lista de `{platform, path, result, reason}` (`result`: `valid` o `invalid`). La lee entera el test de dominio de `ClientPathRule` (0148) y la debe leer el test de la PWA (0169); un caso nuevo se añade ahí. La longitud máxima que aplica el servidor es la menor entre `PathMaxChars` y 1024, que es lo que admite la columna `ClientPath`.
 
 ### 14.4 Eventos de Ingest
 `UploadCommitted` y `UploadFailed` ganan `Kind` (ingest.md §12.2); los manejadores de Backup ignoran los de `Kind = Interactive`.

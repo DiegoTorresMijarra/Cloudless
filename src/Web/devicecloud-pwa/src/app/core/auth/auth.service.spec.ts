@@ -1,5 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Dialog } from '@angular/cdk/dialog';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
@@ -7,6 +8,8 @@ import { OidcSecurityService } from 'angular-auth-oidc-client';
 import { of } from 'rxjs';
 import { Me } from '../../shared/api/identity-api';
 import { FakeChannelHub, MemoryStorage, flush } from './auth-testing';
+import { AppDialogs } from '../../shared/ui/app-dialogs';
+import { closeDialogsOnSignOut } from '../../shared/ui/close-dialogs-on-sign-out';
 import { AUTH_LOCKS, AUTH_TIMINGS, AuthService } from './auth.service';
 import { InProcessLockManager } from './refresh-coordinator';
 import { AUTH_CONFIG_ID, DeviceCloudSecurityStorage } from './security-storage';
@@ -256,5 +259,65 @@ describe('AuthService', () => {
     await answerMe({ ...ana, role: 'admin' });
     await ensured;
     expect(service.isAdmin()).toBe(true);
+  });
+
+  describe('open dialogs when the Session ends (final review of E5)', () => {
+    async function signedIn() {
+      storage.write(AUTH_CONFIG_ID, session('at-1', 'rt-1'));
+      const ensured = service.ensureSession();
+      await answerMe();
+      await ensured;
+      // As the frame of the pages with a Session does.
+      TestBed.runInInjectionContext(closeDialogsOnSignOut);
+    }
+
+    function openBoth() {
+      const dialogs = TestBed.inject(AppDialogs);
+      const answer = dialogs.confirm({ title: 'T', message: 'M', confirmLabel: 'Sí' });
+      // Like the one time link, it cannot be closed by Escape or a click outside.
+      void dialogs.showOneTimeLink({ title: 'T', label: 'L', url: 'https://nas/secreto', expiresAt: '2026-12-08T10:00:00Z' });
+      return answer;
+    }
+
+    const openDialogs = () => TestBed.inject(Dialog).openDialogs.length;
+
+    afterEach(() => TestBed.inject(Dialog).closeAll());
+
+    it('closes them all on a sign out of another tab, and who waited gets a cancel', async () => {
+      await signedIn();
+      const answer = openBoth();
+      expect(openDialogs()).toBe(2);
+
+      new DeviceCloudSecurityStorage(local, new MemoryStorage(), hub.channel()).announceSignOut();
+      await flush(10);
+
+      expect(openDialogs()).toBe(0);
+      await expect(answer).resolves.toBe(false);
+    });
+
+    it('closes them when the server ends the Session', async () => {
+      await signedIn();
+      void openBoth();
+      service.handleUnauthenticated();
+      expect(openDialogs()).toBe(0);
+    });
+
+    it('closes them when another person takes the tab', async () => {
+      await signedIn();
+      void openBoth();
+      const done = service.completeCallback();
+      await answerMe({ ...ana, id: 'u2', userName: 'bea' });
+      await done;
+      expect(openDialogs()).toBe(0);
+    });
+
+    it('leaves them when the same person is read again', async () => {
+      await signedIn();
+      void openBoth();
+      const done = service.completeCallback();
+      await answerMe();
+      await done;
+      expect(openDialogs()).toBe(2);
+    });
   });
 });

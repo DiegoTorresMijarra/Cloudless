@@ -115,6 +115,14 @@ internal sealed class UploadRepository(IngestDbContext db, IIngestLockHook hook)
         await hook.AfterLockAsync(IngestLockPoints.Admission, key, ct);
     }
 
+    public async Task<OpenUploadCounts> CountOpenByKindAsync(CancellationToken ct)
+    {
+        var counts = await db.Uploads.AsNoTracking().Where(u => OpenStates.Contains(u.State))
+            .GroupBy(u => u.Kind).Select(g => new { Kind = g.Key, Count = g.Count() }).ToListAsync(ct);
+        int Of(UploadKind kind) => counts.Where(c => c.Kind == kind).Sum(c => c.Count);
+        return new OpenUploadCounts(Of(UploadKind.Backup), Of(UploadKind.Interactive));
+    }
+
     public async Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct)
     {
         var open = new[] { "Receiving", "Received", "PendingRetry", "Finalizing" };
@@ -130,10 +138,35 @@ internal sealed class UploadRepository(IngestDbContext db, IIngestLockHook hook)
             .Where(u => u.CorrelationId == correlation && !TerminalStates.Contains(u.State))
             .OrderBy(u => u.Id).ToListAsync(ct);
 
+    public async Task LockUserRegistrationAsync(UserId user, CancellationToken ct)
+    {
+        Transactions.RequireTransaction(db, nameof(LockUserRegistrationAsync));
+        var key = $"ingest:interactive-registration:{user.Value:N}";
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+        await hook.AfterLockAsync(IngestLockPoints.Admission, key, ct);
+    }
+
+    public Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct) =>
+        db.Uploads.AsNoTracking()
+            .CountAsync(u => u.UserId == user && u.Kind == UploadKind.Interactive && !TerminalStates.Contains(u.State), ct);
+
+    public async Task<IReadOnlyList<Upload>> ListByCorrelationAsync(CorrelationId correlation, CancellationToken ct) =>
+        await db.Uploads.AsNoTracking()
+            .Where(u => u.CorrelationId == correlation)
+            .OrderBy(u => u.Id).ToListAsync(ct);
+
     public async Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct)
     {
         var rows = await db.Uploads.AsNoTracking()
             .Where(u => u.DeviceId == device && OpenStates.Contains(u.State))
+            .Select(u => u.Size).ToListAsync(ct);
+        return new DeviceUploadUsage(rows.Count, rows.Sum());
+    }
+
+    public async Task<DeviceUploadUsage> GetUserUsageAsync(UserId user, CancellationToken ct)
+    {
+        var rows = await db.Uploads.AsNoTracking()
+            .Where(u => u.UserId == user && u.Kind == UploadKind.Interactive && OpenStates.Contains(u.State))
             .Select(u => u.Size).ToListAsync(ct);
         return new DeviceUploadUsage(rows.Count, rows.Sum());
     }

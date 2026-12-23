@@ -13,6 +13,9 @@ public class BackupRulesTests
         ["DeviceCloud.Identity.Contracts", "DeviceCloud.Authorization.Contracts", "DeviceCloud.Storage.Contracts",
          "DeviceCloud.Ingest.Contracts", "DeviceCloud.Audit.Contracts"];
 
+    // Only Infrastructure reaches Settings (settings.md 4.3).
+    private const string SettingsContracts = "DeviceCloud.Settings.Contracts";
+
     private static string[] References(string assembly) =>
         Assembly.Load(assembly).GetReferencedAssemblies().Select(a => a.Name!).ToArray();
 
@@ -36,7 +39,7 @@ public class BackupRulesTests
         var modules = ModuleReferences("DeviceCloud.Backup.Infrastructure").ToArray();
         Assert.Contains("DeviceCloud.Backup.Application", modules);
         Assert.All(modules, n => Assert.True(
-            n.StartsWith("DeviceCloud.Backup.", StringComparison.Ordinal) || AllowedOtherContracts.Contains(n),
+            n.StartsWith("DeviceCloud.Backup.", StringComparison.Ordinal) || AllowedOtherContracts.Contains(n) || n == SettingsContracts,
             $"Backup.Infrastructure references {n}."));
     }
 
@@ -60,7 +63,8 @@ public class BackupRulesTests
             var refs = XDocument.Load(csproj).Descendants("ProjectReference")
                 .Select(r => Path.GetFileNameWithoutExtension(((string)r.Attribute("Include")!).Replace('\\', '/'))).ToArray();
             Assert.All(refs, r => Assert.True(
-                r.StartsWith("DeviceCloud.Backup.", StringComparison.Ordinal) || AllowedOtherContracts.Contains(r),
+                r.StartsWith("DeviceCloud.Backup.", StringComparison.Ordinal) || AllowedOtherContracts.Contains(r)
+                    || (layer == "Infrastructure" && r == SettingsContracts),
                 $"{name}.csproj references {r}."));
             if (layer is "Domain" or "Contracts") Assert.Empty(refs);
         }

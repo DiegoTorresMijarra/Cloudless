@@ -70,12 +70,33 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     harness = await RouterTestingHarness.create(`/admin/users/${target.id}`);
     backend.expectOne(`/api/admin/users/${target.id}`).flush(target);
     await settle(harness.fixture);
+    flushSpaces();
+  }
+
+  /** The requests of the reassignment panel, shown to the superadmin on a deactivated account (issue 0163). */
+  function flushSpaces() {
+    backend.match((r) => r.url === '/api/spaces').forEach((r) => r.flush([]));
+    backend.match((r) => r.url === '/api/admin/users').forEach((r) => r.flush([]));
   }
 
   const root = () => harness.routeNativeElement as HTMLElement;
   const buttons = () => Array.from(root().querySelectorAll('button')).map((b) => b.textContent?.trim());
   const button = (label: string) => Array.from(root().querySelectorAll('button')).find((b) => b.textContent?.trim() === label)!;
   const field = (name: string) => text(harness.fixture, `[data-testid="user-${name}"]`);
+
+  it('links the superadmin to the audit of what an admin did to the users they created', async () => {
+    await open(detail({ id: 'a9', role: 'admin' }));
+    backend.match((r) => r.url.includes('/assignments')).forEach((r) => r.flush({ users: [], spaces: [], groups: [] }));
+    const link = [...root().querySelectorAll('a')].find(
+      (a) => a.textContent?.trim() === 'Acciones de este admin sobre usuarios que creó',
+    );
+    expect(link?.getAttribute('href')).toBe('/admin/audit?principalId=a9&targetCreatedBy=a9');
+  });
+
+  it('does not offer that shortcut to an admin nor on an account that is not an admin', async () => {
+    await open(detail());
+    expect(root().textContent).not.toContain('usuarios que creó');
+  });
 
   it('shows the data, the counts of Devices and Tokens and the lock', async () => {
     await open(detail({ locked: true, lockoutEndsAt: '2026-12-01T12:00:00Z' }));
@@ -172,6 +193,7 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     await settle(harness.fixture);
     backend.expectOne('/api/admin/users/u1').flush(detail({ status: 'deactivated', activeDevices: 0, activeTokens: 0 }));
     await settle(harness.fixture);
+    flushSpaces();
     expect(field('status')).toBe('Desactivado');
     expect(field('devices')).toBe('0');
     expect(field('tokens')).toBe('0');
@@ -273,6 +295,28 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     harness = await RouterTestingHarness.create('/admin/users/nope');
     backend.expectOne('/api/admin/users/nope').flush({ code: 'user_not_found' }, { status: 404, statusText: 'Not Found' });
     await settle(harness.fixture);
-    expect(text(harness.fixture, '[role="alert"]')).toBe('El usuario no existe');
+    expect(text(harness.fixture, '[role="alert"]')).toBe('No existe o no tienes acceso');
+  });
+});
+
+describe('UserDetailPage: Espacios of a deactivated user', () => {
+  it.each([
+    ['superadmin', superadmin, detail({ status: 'deactivated' }), true],
+    ['superadmin on an active user', superadmin, detail(), false],
+    ['admin', admin, detail({ status: 'deactivated' }), false],
+  ])('offers the reassignment to the %s: %o', async (_, me, target, offered) => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: 'admin/users/:id', component: UserDetailPage }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { user: signal<Me | null>(me) } },
+      ],
+    });
+    const backend = TestBed.inject(HttpTestingController);
+    const harness = await RouterTestingHarness.create(`/admin/users/${target.id}`);
+    backend.expectOne(`/api/admin/users/${target.id}`).flush(target);
+    await settle(harness.fixture);
+    expect(harness.routeNativeElement!.querySelector('app-reassign-spaces-panel') !== null).toBe(offered);
   });
 });

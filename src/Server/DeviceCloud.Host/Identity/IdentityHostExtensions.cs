@@ -1,3 +1,4 @@
+using DeviceCloud.Host.Settings;
 using System.Reflection;
 using Microsoft.AspNetCore.RateLimiting;
 using DeviceCloud.Adapters.Identity.OpenIddict;
@@ -46,7 +47,7 @@ public static class IdentityHostExtensions
             o.ApplyMigrationsOnStartup = applyMigrations;
         });
         // Section "Identity" (environment variables Identity__...): settings of issue 0019, validated at startup.
-        builder.Services.Configure<IdentityOptions>(builder.Configuration.GetSection(IdentityOptions.SectionName));
+        builder.BindModuleOptions<IdentityOptions>(IdentityOptions.SectionName, new IdentitySettingCatalog());
         if (applyMigrations)
             builder.Services.AddHostedService<IdentityMigrationHostedService>();
         // After the migrations (hosted services start in registration order): prints the installation code if needed.

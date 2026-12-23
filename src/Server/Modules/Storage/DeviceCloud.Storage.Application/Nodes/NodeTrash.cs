@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
@@ -37,6 +36,8 @@ public sealed class NodeTrash(
     IStorageSettings settings,
     NodeAccessGuard guard,
     IAuthorizationService authorization,
+    IAuthorizationQueries authorizationQueries,
+    ICursorProtector cursors,
     IAuditLog audit,
     IStorageEventPublisher events,
     TimeProvider time)
@@ -49,24 +50,22 @@ public sealed class NodeTrash(
         var node = await nodes.GetAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         await RequireAsync(principal, NodeActions.Delete, id.Value, sourceAddress, ct);
         TreePolicy.ValidateTrash(node); // the root of the Space and a Node already in the trash are reported before taking any lock
-        var space = await spaces.GetAsync(node.SpaceId, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var by = NodeAccessGuard.ToPrincipalRef(principal);
         var now = time.GetUtcNow();
 
-        var count = await unitOfWork.ExecuteAsync(async token =>
+        var (count, spaceId, trashDays) = await unitOfWork.ExecuteAsync(token => LockedAsync([id], id, async t =>
         {
-            await nodes.LockTreeAsync(node.SpaceId, token);
-            await nodes.LockSubtreeForUpdateAsync(id, token);
             // Under the locks: another request may have trashed or purged it since it was read.
-            var current = await nodes.GetAsync(id, token) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+            var current = await nodes.GetAsync(id, t) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
             TreePolicy.ValidateTrash(current);
-            return await nodes.TrashSubtreeAsync(id, by, now, token);
-        }, ct);
+            var space = await spaces.GetAsync(current.SpaceId, t) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+            return (await nodes.TrashSubtreeAsync(id, by, now, t), current.SpaceId, space.TrashDays);
+        }, token), ct);
 
         await audit.RecordAsync(new AuditRecord(now, NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.NodeTrashed, AuditOutcome.Succeeded, id.Value, null,
             new Dictionary<string, string> { ["name"] = node.Name.Value, ["nodeCount"] = count.ToString(CultureInfo.InvariantCulture) }, sourceAddress), ct);
-        await events.PublishAsync(new NodeTrashed(id.Value, node.SpaceId.Value, count), ct);
-        return new TrashedNode(id.Value, count, now.AddDays(space.TrashDays));
+        await events.PublishAsync(new NodeTrashed(id.Value, spaceId.Value, count), ct);
+        return new TrashedNode(id.Value, count, now.AddDays(trashDays));
     }
 
     /// <summary>
@@ -96,27 +95,25 @@ public sealed class NodeTrash(
         var by = NodeAccessGuard.ToPrincipalRef(principal);
         var now = time.GetUtcNow();
 
-        var outcome = await unitOfWork.ExecuteAsync<(TrashFileResult? Early, int Count)>(async token =>
+        var outcome = await unitOfWork.ExecuteAsync(token => LockedAsync<(TrashFileResult? Early, SpaceId Space, int Count)>([id], id, async t =>
         {
-            await nodes.LockTreeAsync(node.SpaceId, token);
-            await nodes.LockSubtreeForUpdateAsync(id, token);
-            var current = await nodes.GetAsync(id, token);
+            var current = await nodes.GetAsync(id, t);
             if (current is null)
-                return (new TrashFileResult.NotFound(), 0);
+                return (new TrashFileResult.NotFound(), default, 0);
             if (current.Kind != NodeKind.File)
-                return (new TrashFileResult.NotAFile(), 0);
+                return (new TrashFileResult.NotAFile(), default, 0);
             if (current.State != NodeState.Active)
-                return (new TrashFileResult.AlreadyInTrash(), 0);
-            if (!await nodes.IsInSubtreeAsync(id, [ancestorId], token))
-                return (new TrashFileResult.OutsideAncestor(), 0);
-            return (null, await nodes.TrashSubtreeAsync(id, by, now, token));
-        }, ct);
+                return (new TrashFileResult.AlreadyInTrash(), default, 0);
+            if (!await nodes.IsInSubtreeAsync(id, [ancestorId], t))
+                return (new TrashFileResult.OutsideAncestor(), default, 0);
+            return (null, current.SpaceId, await nodes.TrashSubtreeAsync(id, by, now, t));
+        }, token), ct);
         if (outcome.Early is { } early)
             return early;
 
         await audit.RecordAsync(new AuditRecord(now, NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.NodeTrashed, AuditOutcome.Succeeded, id.Value, null,
             new Dictionary<string, string> { ["name"] = node.Name.Value, ["nodeCount"] = outcome.Count.ToString(CultureInfo.InvariantCulture) }, null), ct);
-        await events.PublishAsync(new NodeTrashed(id.Value, node.SpaceId.Value, outcome.Count), ct);
+        await events.PublishAsync(new NodeTrashed(id.Value, outcome.Space.Value, outcome.Count), ct);
         return new TrashFileResult.Trashed(id.Value, outcome.Count);
     }
 
@@ -130,29 +127,60 @@ public sealed class NodeTrash(
         var space = await spaces.GetAsync(spaceId, ct) ?? throw new NodeException(SpaceErrorCodes.SpaceNotFound);
         if (limit is < 1)
             throw new NodeException(NodeErrorCodes.InvalidLimit, "limit must be at least 1.");
-        var max = settings.Current.ListPageMaxSize;
-        var page = await nodes.ListTrashAsync(spaceId, new TrashQuery(Math.Min(limit ?? max, max), DecodeCursor(cursor)), ct);
+        var current = settings.Current;
+        var max = current.ListPageMaxSize;
+        var query = spaceId.Value.ToString("D");
+        var page = await nodes.ListTrashAsync(spaceId, new TrashQuery(Math.Min(limit ?? max, max), DecodeCursor(principal, query, cursor)), ct);
 
         // One check per entry (the authorization has no batch form) but the data comes in three statements whatever the page size.
         var readable = new List<TrashEntry>(page.Items.Count);
+        var coversAncestors = false; // the entries are of one Space: one such decision covers every ancestor of every entry
         foreach (var entry in page.Items)
-            if (await authorization.AuthorizeAsync(principal, NodeActions.Read, entry.Id.Value, ct) is AuthorizationDecision.Allowed)
+            if (await authorization.AuthorizeAsync(principal, NodeActions.Read, entry.Id.Value, ct) is AuthorizationDecision.Allowed allowed)
+            {
                 readable.Add(entry);
+                coversAncestors |= NodeAccessGuard.CoversAncestors(allowed.Basis);
+            }
 
         IReadOnlyDictionary<NodeId, TrashEntryDetails> details = readable.Count == 0
             ? new Dictionary<NodeId, TrashEntryDetails>()
             : await nodes.DescribeTrashRootsAsync(readable.Select(e => e.Id).ToList(), ct);
+        var parentIds = details.Values.SelectMany(d => d.Parents).Select(p => p.Id.Value).Distinct().ToList();
+        var readableParents = coversAncestors ? parentIds.ToHashSet()
+            : parentIds.Count == 0
+            ? []
+            : (await authorizationQueries.AuthorizeManyAsync(principal, NodeActions.Read, parentIds, ct))
+                .Where(d => d.Value is AuthorizationDecision.Allowed).Select(d => d.Key).ToHashSet();
         var items = new List<TrashEntryView>(readable.Count);
         foreach (var entry in readable)
         {
             if (!details.TryGetValue(entry.Id, out var detail))
                 continue; // purged between the two reads
-            var path = "/" + string.Join('/', detail.ParentNames.Append(entry.Name.Value));
+            var path = OriginalPath(detail.Parents, readableParents, entry.Name.Value);
             items.Add(new TrashEntryView(entry.Id.Value, entry.Name.Value, entry.Kind.ToString().ToLowerInvariant(), path, entry.TrashedAt,
                 entry.TrashedBy is { } by ? new TrashedByView(by.Type.ToString().ToLowerInvariant(), by.Id, by.OwnerUserId.Value) : null,
                 entry.TrashedAt.AddDays(space.TrashDays), detail.SizeBytes));
         }
-        return new TrashPage(items, page.NextCursor is null ? null : EncodeCursor(page.NextCursor));
+        return new TrashPage(items, page.NextCursor is null
+            ? null
+            : cursors.Protect(CursorPurpose.Trash, principal.UserId, query, page.NextCursor, current.CursorLifetime));
+    }
+
+    /// <summary><c>/a/…/b</c>: each run of ancestors the principal cannot read is one <c>…</c>, as in the breadcrumbs (storage.md 12.2).</summary>
+    private static string OriginalPath(IReadOnlyList<TrashParent> parents, HashSet<Guid> readable, string name)
+    {
+        const string hidden = "…";
+        var segments = new List<string>(parents.Count + 1);
+        var previousHidden = false;
+        foreach (var parent in parents)
+        {
+            var visible = readable.Contains(parent.Id.Value);
+            if (visible || !previousHidden)
+                segments.Add(visible ? parent.Name : hidden);
+            previousHidden = !visible;
+        }
+        segments.Add(name);
+        return "/" + string.Join('/', segments);
     }
 
     public Task RestoreAsync(CurrentPrincipal principal, Guid nodeId, string? newName, string? sourceAddress, CancellationToken ct) =>
@@ -171,11 +199,9 @@ public sealed class NodeTrash(
         var parentId = node.ParentId ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         await RequireAsync(principal, NodeActions.Write, parentId.Value, sourceAddress, ct);
 
-        var count = await unitOfWork.ExecuteAsync(async token =>
+        var (count, spaceId) = await unitOfWork.ExecuteAsync(token => LockedAsync([id, parentId], id, async t =>
         {
-            await nodes.LockTreeAsync(node.SpaceId, token);
-            await nodes.LockSubtreeForUpdateAsync(id, token);
-            var current = await nodes.GetAsync(id, token) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+            var current = await nodes.GetAsync(id, t) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
             EnsureTrashRoot(current);
             if (current.PurgeStartedAt is not null)
                 throw new StorageDomainException(StorageErrorCodes.PurgeInProgress, "The purge of this Node has started: it cannot be restored.");
@@ -183,7 +209,7 @@ public sealed class NodeTrash(
             Node parent;
             try
             {
-                parent = await nodes.LockParentForInsertAsync(parentId, token) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+                parent = await nodes.LockParentForInsertAsync(parentId, t) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
             }
             catch (StorageDomainException e) when (e.Code == StorageErrorCodes.NodeInTrash)
             {
@@ -191,19 +217,24 @@ public sealed class NodeTrash(
             }
 
             var target = name ?? current.Name;
-            if (await nodes.FindActiveChildAsync(parent.Id, target.NormalizedName, token) is { } clash && clash.Id != id)
+            if (await nodes.FindActiveChildAsync(parent.Id, target.NormalizedName, t) is { } clash && clash.Id != id)
                 throw new StorageDomainException(StorageErrorCodes.NameConflict);
             if (current.Kind == NodeKind.DeviceRoot && current.DeviceId is { } device
-                && await nodes.FindDeviceRootAsync(current.SpaceId, device, token) is { } other && other.Id != id)
+                && await nodes.FindDeviceRootAsync(current.SpaceId, device, t) is { } other && other.Id != id)
                 throw new StorageDomainException(StorageErrorCodes.DeviceRootConflict, "The Device already has an active DeviceRoot in this Space.");
 
-            return await nodes.RestoreSubtreeAsync(id, parent.Id, target, token);
-        }, ct);
+            return (await nodes.RestoreSubtreeAsync(id, parent.Id, target, t), current.SpaceId);
+        }, token), ct);
 
         await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.NodeRestored, AuditOutcome.Succeeded, id.Value, null,
             new Dictionary<string, string> { ["name"] = (name ?? node.Name).Value, ["nodeCount"] = count.ToString(CultureInfo.InvariantCulture) }, sourceAddress), ct);
-        await events.PublishAsync(new NodeRestored(id.Value, node.SpaceId.Value, count), ct);
+        await events.PublishAsync(new NodeRestored(id.Value, spaceId.Value, count), ct);
     }
+
+    /// <summary>The tree lock of the Spaces of <paramref name="ids"/> and the subtree of <paramref name="subtree"/>, revalidated (6.4, issue 0178).</summary>
+    private Task<T> LockedAsync<T>(IReadOnlyList<NodeId> ids, NodeId subtree, Func<CancellationToken, Task<T>> act, CancellationToken ct) =>
+        TreeLockRevalidation.ExecuteAsync(nodes, unitOfWork, settings.Current.TreeLockRevalidationAttempts, ids,
+            t => nodes.LockSubtreeForUpdateAsync(subtree, t), act, ct);
 
     private static void EnsureTrashRoot(Node node)
     {
@@ -220,31 +251,10 @@ public sealed class NodeTrash(
             throw new NodeException(access.ErrorCode!);
     }
 
-    private static string EncodeCursor(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
-
-    /// <summary>
-    /// The cursor is opaque for the caller; internally it is what the repository issued (<c>ticks|id</c> of the last entry), base64url encoded.
-    /// Anything that does not have that shape is <c>invalid_cursor</c>: the repository never sees a value it cannot parse.
-    /// </summary>
-    private static string? DecodeCursor(string? cursor)
-    {
-        if (string.IsNullOrEmpty(cursor))
-            return null;
-        try
-        {
-            var s = cursor.Replace('-', '+').Replace('_', '/');
-            s = s.PadRight(s.Length + (4 - s.Length % 4) % 4, '=');
-            var decoded = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(s));
-            var parts = decoded.Split('|');
-            if (parts.Length == 2
-                && long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) && ticks <= DateTime.MaxValue.Ticks
-                && Guid.TryParseExact(parts[1], "D", out _))
-                return decoded;
-        }
-        catch (Exception e) when (e is FormatException or ArgumentException)
-        {
-            // falls through to invalid_cursor
-        }
-        throw new NodeException(NodeErrorCodes.InvalidCursor, "The cursor is not valid.");
-    }
+    /// <summary>The position inside the cursor is what the repository issued (<c>ticks|id</c> of the last entry).</summary>
+    private string? DecodeCursor(CurrentPrincipal principal, string query, string? cursor) =>
+        string.IsNullOrEmpty(cursor)
+            ? null
+            : cursors.Unprotect(CursorPurpose.Trash, principal.UserId, query, cursor)
+                ?? throw new NodeException(NodeErrorCodes.InvalidCursor, "The cursor is not valid.");
 }

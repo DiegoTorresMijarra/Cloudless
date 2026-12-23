@@ -17,7 +17,7 @@ public static partial class Redactor
         "(?<prefix>" + string.Join('|', SecretPrefixes.Select(Regex.Escape)) + @")[A-Za-z0-9_\-]+",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    [GeneratedRegex(@"(?<route>/api/content/)[^/?#\s""']+", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<route>/api/content/)[^/?#\s""']+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex ContentRouteRx();
 
     /// <summary>

@@ -1,7 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { IssuedLinkCode } from '../../shared/api/device-api';
-import { deadlineOf, formatRemaining } from './device-rules';
+import { deadlineOf, formatRemaining } from '../../shared/devices/device-rules';
 
 /**
  * A link or relink code with the server URL and a countdown (issue 0037, identity.md 6.6). The code lives only in the
@@ -14,22 +14,22 @@ import { deadlineOf, formatRemaining } from './device-rules';
     <section class="dc-card" aria-labelledby="link-code-title">
       <h2 id="link-code-title">{{ title() }}</h2>
       @if (expired()) {
-        <p class="dc-warning mt-4" role="status" data-testid="link-code-expired">El código ha caducado. Genera otro si todavía no lo has usado.</p>
+        <p i18n class="dc-warning mt-4" role="status" data-testid="link-code-expired">El código ha caducado. Genera otro si todavía no lo has usado.</p>
         <div class="mt-4 flex flex-wrap gap-3">
-          <button class="dc-button dc-button-primary" type="button" (click)="regenerate.emit()">Generar otro código</button>
-          <button class="dc-button dc-button-secondary" type="button" (click)="dismiss.emit()">Ocultar el código</button>
+          <button i18n class="dc-button dc-button-primary" type="button" (click)="regenerate.emit()">Generar otro código</button>
+          <button i18n class="dc-button dc-button-secondary" type="button" (click)="dismiss.emit()">Ocultar el código</button>
         </div>
       } @else {
-        <p class="mt-2">Escribe el código y la dirección del servidor en la app de Device Cloud del Dispositivo. El código solo vale una vez.</p>
+        <p i18n class="mt-2">Escribe el código y la dirección del servidor en la app de Device Cloud del Dispositivo. El código solo vale una vez.</p>
         <dl class="mt-4 grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-2">
-          <dt class="font-medium">Código</dt>
+          <dt i18n class="font-medium">Código</dt>
           <dd class="font-mono text-3xl tracking-widest" data-testid="link-code">{{ code().code }}</dd>
-          <dt class="font-medium">Servidor</dt>
+          <dt i18n class="font-medium">Servidor</dt>
           <dd class="break-all font-mono" data-testid="link-server-url">{{ serverUrl }}</dd>
         </dl>
-        <p class="dc-hint mt-2" data-testid="link-code-countdown">Caduca en {{ remaining() }} (minutos y segundos).</p>
+        <p i18n class="dc-hint mt-2" data-testid="link-code-countdown">Caduca en {{ remaining() }} (minutos y segundos).</p>
         <div class="mt-4">
-          <button class="dc-button dc-button-secondary" type="button" (click)="dismiss.emit()">Ocultar el código</button>
+          <button i18n class="dc-button dc-button-secondary" type="button" (click)="dismiss.emit()">Ocultar el código</button>
         </div>
       }
     </section>
@@ -50,7 +50,7 @@ export class LinkCodePanel {
 
   protected readonly title = computed(() => {
     const name = this.deviceName();
-    return name === null ? 'Código de vinculación' : `Código para revincular «${name}»`;
+    return name === null ? $localize`Código de vinculación` : $localize`Código para revincular «${name}»`;
   });
   protected readonly expired = computed(() => this.deadline() - this.now() <= 0);
   protected readonly remaining = computed(() => formatRemaining(this.deadline() - this.now()));

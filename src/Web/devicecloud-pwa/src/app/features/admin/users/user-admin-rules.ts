@@ -2,15 +2,15 @@ import { Role } from '../../../shared/api/identity-api';
 import { UserStatus } from '../../../shared/api/user-admin-api';
 
 export const ROLE_LABELS: Readonly<Record<Role, string>> = {
-  user: 'Usuario',
-  admin: 'Administrador',
-  superadmin: 'Superadministrador',
+  user: $localize`Usuario`,
+  admin: $localize`Administrador`,
+  superadmin: $localize`Superadministrador`,
 };
 
 export const STATUS_LABELS: Readonly<Record<UserStatus, string>> = {
-  pendingactivation: 'Pendiente de activación',
-  active: 'Activo',
-  deactivated: 'Desactivado',
+  pendingactivation: $localize`Pendiente de activación`,
+  active: $localize`Activo`,
+  deactivated: $localize`Desactivado`,
 };
 
 export interface Actor {

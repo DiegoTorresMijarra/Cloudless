@@ -7,6 +7,16 @@ namespace DeviceCloud.Backup.Infrastructure;
 
 internal sealed class BackupRunRepository(BackupDbContext db, IBackupLockHook hook) : IBackupRunRepository
 {
+    public async Task<IReadOnlyList<BackupRun>> ListLatestByJobsAsync(IReadOnlyCollection<BackupJobId> jobs, CancellationToken ct)
+    {
+        if (jobs.Count == 0) return [];
+        var ids = jobs.Select(j => j.Value).ToArray();
+        // One row per job, whatever the length of its history.
+        return await db.Runs
+            .FromSql($"""SELECT DISTINCT ON ("JobId") *, xmin FROM backup.backup_runs WHERE "JobId" = ANY({ids}) ORDER BY "JobId", "StartedAt" DESC, "Id" DESC""")
+            .AsNoTracking().ToListAsync(ct);
+    }
+
     public Task<BackupRun?> GetAsync(BackupRunId id, CancellationToken ct) => db.Runs.FirstOrDefaultAsync(r => r.Id == id, ct);
 
     public async Task<BackupRun?> LockAsync(BackupRunId id, CancellationToken ct)

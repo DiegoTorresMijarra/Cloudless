@@ -232,7 +232,7 @@ public sealed class NodeEndpointsTests(IdentityDatabaseFixture fixture) : IClass
 
     // Escenario: permiso denegado
     [Fact]
-    public async Task A_user_without_relation_to_the_Space_gets_403_node_action_denied_and_it_is_audited()
+    public async Task A_user_without_relation_to_the_Space_gets_404_node_not_found_and_it_is_audited()
     {
         await using var host = await StartAsync();
         var (_, root, _) = await LuciaAsync(host);
@@ -242,10 +242,11 @@ public sealed class NodeEndpointsTests(IdentityDatabaseFixture fixture) : IClass
         var create = await Folder(host, pablo, root, "Intruso");
         var list = await SendAsync(host, HttpMethod.Get, $"/api/nodes/{root}/children", null, pablo);
 
-        Assert.Equal(HttpStatusCode.Forbidden, create.StatusCode);
-        Assert.Equal("node_action_denied", await CodeAsync(create));
-        Assert.Equal(HttpStatusCode.Forbidden, list.StatusCode);
-        Assert.Equal("node_action_denied", await CodeAsync(list));
+        // Without read the answer is that of an unknown Node (Q90); the audit does not change.
+        Assert.Equal(HttpStatusCode.NotFound, create.StatusCode);
+        Assert.Equal("node_not_found", await CodeAsync(create));
+        Assert.Equal(HttpStatusCode.NotFound, list.StatusCode);
+        Assert.Equal("node_not_found", await CodeAsync(list));
         // Both denials are of the same principal on the same Node: one entry that counts the repeat (issue 0089).
         await using var scope = host.Factory.Services.CreateAsyncScope();
         var denials = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking()

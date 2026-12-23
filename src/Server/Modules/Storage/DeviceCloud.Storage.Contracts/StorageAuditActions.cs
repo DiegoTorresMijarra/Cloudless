@@ -20,11 +20,15 @@ public static class StorageAuditActions
     public const string SpaceOwnerInactive = "storage.space.owner_inactive";
     public const string UserSpacesReassigned = "storage.user.spaces_reassigned";
     public const string NodeCreated = "storage.node.created";
+    public const string ZipPrepared = "storage.zip.prepared";
     public const string VersionCreated = "storage.version.created";
     public const string VersionRestored = "storage.version.restored";
     public const string VersionDeleted = "storage.version.deleted";
     public const string DeviceRootCreated = "storage.device_root.created";
     public const string NodeMoved = "storage.node.moved";
+
+    /// <summary>The other half of a move between Spaces, recorded in the destination Space (storage.md 12.1).</summary>
+    public const string NodeMovedIn = "storage.node.moved_in";
     public const string NodeRenamed = "storage.node.renamed";
     public const string NodeTrashed = "storage.node.trashed";
     public const string NodeRestored = "storage.node.restored";

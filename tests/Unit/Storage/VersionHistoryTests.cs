@@ -213,4 +213,92 @@ public class VersionHistoryTests
                     && a.Where(v => !v.IsCurrent).All(v => v.SupersededAt is not null);
             }, iter: 300);
     }
+
+    // Escenario: MakeCurrent deja como actual un contenido más antiguo (0145)
+    [Fact]
+    public void MakeCurrent_makes_an_older_content_current_with_SourceMTime_now_and_demotes_the_current_one()
+    {
+        var history = Admit([], Version(1, Day.AddHours(10)));
+        var now = Day.AddDays(3);
+
+        var result = VersionHistory.Admit(history, Version(2, Day.AddYears(-3)), true, now, makeCurrent: true);
+
+        Assert.Equal(VersionOutcome.Created, result.Outcome);
+        Assert.True(result.Stored!.IsCurrent);
+        Assert.Equal(now, result.Stored.SourceMTime);
+        Assert.Equal(now, Assert.Single(result.Demoted).SupersededAt);
+    }
+
+    [Fact]
+    public void MakeCurrent_over_a_future_current_Version_takes_its_SourceMTime_plus_one_microsecond()
+    {
+        var future = Day.AddYears(1);
+        var history = Admit([], Version(1, future));
+
+        var result = VersionHistory.Admit(history, Version(2, Day), true, Day.AddDays(3), makeCurrent: true);
+
+        Assert.True(result.Stored!.IsCurrent);
+        Assert.Equal(future.AddMicroseconds(1), result.Stored.SourceMTime);
+    }
+
+    [Fact]
+    public void MakeCurrent_keeps_an_incoming_SourceMTime_that_already_sorts_after_the_current_one()
+    {
+        var history = Admit([], Version(1, Day));
+
+        var result = VersionHistory.Admit(history, Version(2, Day.AddHours(1)), true, Day.AddDays(3), makeCurrent: true);
+
+        Assert.Equal(Day.AddHours(1), result.Stored!.SourceMTime);
+        Assert.True(result.Stored.IsCurrent);
+    }
+
+    [Fact]
+    public void MakeCurrent_with_the_Blob_of_a_non_current_Version_creates_a_new_current_one_and_only_the_current_Blob_is_Unchanged()
+    {
+        var old = Version(1, Day);
+        var history = Admit(Admit([], old), Version(2, Day.AddHours(1)));
+
+        var again = VersionHistory.Admit(history, Version(1, old.SourceMTime), true, Day.AddDays(3), makeCurrent: true);
+        var current = VersionHistory.Admit(history, Version(2, Day.AddHours(5)), true, Day.AddDays(3), makeCurrent: true);
+
+        Assert.Equal(VersionOutcome.Created, again.Outcome);
+        Assert.True(again.Stored!.IsCurrent);
+        Assert.Equal(Hash(1), again.Stored.BlobHash);
+        Assert.Equal(VersionOutcome.Unchanged, current.Outcome);
+    }
+
+    [Fact]
+    public void MakeCurrent_with_versioning_off_replaces_the_current_one_and_never_answers_Superseded()
+    {
+        var history = Admit([], Version(1, Day), enabled: false);
+
+        var result = VersionHistory.Admit(history, Version(2, Day.AddYears(-1)), false, Day.AddDays(3), makeCurrent: true);
+
+        Assert.Equal(VersionOutcome.Created, result.Outcome);
+        Assert.True(result.Stored!.IsCurrent);
+        Assert.Equal(history.Single().Id, result.Replaced!.Id);
+    }
+
+    // Propiedad: la actual es la de clave mayor; si la última alta llevaba MakeCurrent y no fue Unchanged, es esa (0145)
+    [Fact]
+    public void With_and_without_MakeCurrent_the_current_Version_is_the_greatest_and_a_MakeCurrent_one_wins()
+    {
+        var step = Gen.Select(Gen.Int[1, 4], Gen.Int[0, 5000], Gen.Bool, (blob, m, make) => (blob, m, make));
+        step.List[1, 8].Sample(steps =>
+        {
+            var history = new List<FileVersion>();
+            var ok = true;
+            foreach (var (blob, m, make) in steps)
+            {
+                var result = VersionHistory.Admit(history, Version(blob, Day.AddMinutes(m)), true, Day.AddMinutes(2500), make);
+                history = Apply(history, result);
+                var current = history.Single(v => v.IsCurrent);
+                var greatest = history.OrderBy(v => v, Comparer<FileVersion>.Create(FileVersion.CompareByKey)).Last();
+                ok &= current.Id == greatest.Id;
+                if (make && result.Outcome != VersionOutcome.Unchanged) ok &= result.Stored!.Id == current.Id;
+                if (make && result.Outcome == VersionOutcome.Unchanged) ok &= current.BlobHash == Hash(blob);
+            }
+            return ok;
+        }, iter: 500);
+    }
 }

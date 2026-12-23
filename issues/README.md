@@ -137,6 +137,7 @@ Especificación del módulo: [docs/modules/authorization.md](../docs/modules/aut
 | [0096](03-autorizacion/0096-verificar-la-cobertura-de-auditoria-y-el-cierre-del-riesgo-de-e2.md) | Cobertura de auditoría y cierre del riesgo de E2 | S | 0080, 0081, 0082, 0084, 0085, 0086, 0087, 0088, 0090, 0091 |
 | [0097](03-autorizacion/0097-controlar-la-concurrencia-de-la-edicion-de-la-acl.md) | Concurrencia de la edición de la ACL (`ETag`, doble lectura, orden de bloqueo) | S | 0053, 0083, 0084 |
 | [0098](03-autorizacion/0098-aplicar-la-retencion-configurable-de-la-auditoria.md) | Retención configurable de la auditoría | S | 0060, 0089 |
+| [0451](03-autorizacion/0451-leer-una-sola-vez-los-ancestros-de-los-hermanos-al-autorizar-un-listado.md) | Ancestros de los hermanos leídos una sola vez al autorizar un listado (Q143). **Después de E5** | S | 0094, 0139, 0176 |
 
 ## E4 Ingesta y protocolo de backup (`04-ingesta-backup/`)
 

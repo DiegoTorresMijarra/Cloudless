@@ -1,28 +1,27 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { adminMenu } from '../../core/navigation/admin-menu';
 
-/** Entry of the administration area (`admin` and `superadmin`). Links to its pages; a `user` is offered none. */
+/** Menu of the administration area: the pages of the role. On a phone it is the way into them. */
 @Component({
   selector: 'app-admin-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   template: `
-    <h1>Administración</h1>
+    <h1 i18n>Administración</h1>
     <ul class="mt-4 flex flex-col gap-2">
-      @if (isAdmin()) {
-        <li><a routerLink="/admin/users">Usuarios</a>: alta, invitaciones, roles y desactivación de cuentas.</li>
-        <li><a routerLink="/admin/groups">Grupos</a>: grupos de usuarios y sus miembros.</li>
-      }
-      @if (role() === 'admin') {
-        <li><a routerLink="/admin/assignments">Mis asignaciones</a>: los Espacios y usuarios que tienes asignados.</li>
+      @for (entry of entries(); track entry.link) {
+        <li>
+          <a class="dc-touch" [routerLink]="entry.link">{{ entry.label }}</a>
+          <p class="dc-hint">{{ entry.description }}</p>
+        </li>
       }
     </ul>
-    <p class="dc-hint mt-4">Los Dispositivos y los Tokens de cada cuenta se ven desde su ficha de usuario. La instalación se gestionará aquí más adelante.</p>
+    <p i18n class="dc-hint mt-4">Los Dispositivos y los Tokens de cada cuenta se ven desde su ficha de usuario.</p>
   `,
 })
 export class AdminPage {
   private readonly auth = inject(AuthService);
-  protected readonly role = computed(() => this.auth.user()?.role);
-  protected readonly isAdmin = computed(() => this.role() === 'admin' || this.role() === 'superadmin');
+  protected readonly entries = computed(() => adminMenu(this.auth.user()?.role));
 }

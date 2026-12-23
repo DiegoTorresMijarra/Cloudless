@@ -21,6 +21,15 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         (await db.Nodes.AsNoTracking().FirstOrDefaultAsync(
             n => n.ParentId == parentId.Value && n.NormalizedName == normalizedName && n.State == NodeState.Active, ct))?.ToDomain();
 
+    public async Task<IReadOnlySet<string>> FindActiveChildNamesAsync(NodeId parentId, IReadOnlyCollection<string> normalizedNames, CancellationToken ct)
+    {
+        var names = normalizedNames.ToArray();
+        var taken = await db.Nodes.AsNoTracking()
+            .Where(n => n.ParentId == parentId.Value && n.State == NodeState.Active && names.Contains(n.NormalizedName))
+            .Select(n => n.NormalizedName).ToListAsync(ct);
+        return taken.ToHashSet(StringComparer.Ordinal);
+    }
+
     public async Task<Page<NodeListItem>> ListChildrenAsync(NodeId parentId, ChildrenQuery query, CancellationToken ct)
     {
         var q = db.Nodes.AsNoTracking().Where(n => n.ParentId == parentId.Value && n.State == NodeState.Active);
@@ -77,6 +86,34 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
             return 0;
         });
 
+    public async Task<int> CountSubtreeAsync(NodeId root, int limit, CancellationToken ct)
+    {
+        var id = root.Value;
+        var rows = await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value"
+            FROM (SELECT 1 FROM storage.node_closure WHERE "AncestorId" = {id} LIMIT {limit}) s
+            """).ToListAsync(ct);
+        return rows[0];
+    }
+
+    public async Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct)
+    {
+        var id = root.Value;
+        var rows = await db.Database.SqlQuery<SubtreeTransferRow>($"""
+            SELECT count(*)::int AS "Nodes",
+                   COALESCE(sum(v."Bytes"), 0)::bigint AS "Bytes",
+                   count(*) FILTER (WHERE n."State" = 'Trashed')::int AS "TrashedNodes",
+                   COALESCE(bool_or(n."PurgeStartedAt" IS NOT NULL), false) AS "PurgeInProgress"
+            FROM storage.node_closure c
+            JOIN storage.nodes n ON n."Id" = c."DescendantId"
+            LEFT JOIN LATERAL (SELECT sum(f."Size") AS "Bytes" FROM storage.file_versions f WHERE f."NodeId" = n."Id") v ON TRUE
+            WHERE c."AncestorId" = {id}
+            """).ToListAsync(ct);
+        return new SubtreeTransfer(rows[0].Nodes, rows[0].Bytes, rows[0].TrashedNodes, rows[0].PurgeInProgress);
+    }
+
+    private sealed record SubtreeTransferRow(int Nodes, long Bytes, int TrashedNodes, bool PurgeInProgress);
+
     public Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct) =>
         PersistenceErrors.TranslatingAsync(async () =>
         {
@@ -105,6 +142,12 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
                     FROM storage.node_closure sup CROSS JOIN storage.node_closure sub
                     WHERE sup."DescendantId" = {parent} AND sub."AncestorId" = {node}
                     """, ct);
+                // Between Spaces the whole subtree, trashed Nodes included, takes the Space of its new parent; otherwise no row matches.
+                await db.Database.ExecuteSqlAsync($"""
+                    UPDATE storage.nodes n SET "SpaceId" = p."SpaceId"
+                    FROM storage.nodes p, storage.node_closure c
+                    WHERE p."Id" = {parent} AND c."AncestorId" = {node} AND c."DescendantId" = n."Id" AND n."SpaceId" <> p."SpaceId"
+                    """, ct);
             }, ct);
             return 0;
         });
@@ -126,6 +169,7 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
     public async Task LockTreeAsync(SpaceId space, CancellationToken ct)
     {
         Transactions.RequireTransaction(db, nameof(LockTreeAsync));
+        await hook.AfterLockAsync(StorageLockPoints.BeforeTree, space.Value.ToString("D"), ct);
         var key = $"storage:space:{space.Value:D}";
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
         await hook.AfterLockAsync(StorageLockPoints.Tree, space.Value.ToString("D"), ct);
@@ -149,6 +193,13 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         }
     }
 
+    /// <summary>
+    /// A writer without the tree lock read the Space of the Node before waiting for its row: if a move between Spaces committed meanwhile, the
+    /// state that counts is the one of the Space it is in now. Out of the level order of storage.md 6.4; a deadlock is retried (40P01).
+    /// </summary>
+    private Task GateMovedAsync(HashSet<Guid> gated, Guid spaceId, CancellationToken ct) =>
+        gated.Add(spaceId) ? GateSpacesAsync([spaceId], ct) : Task.CompletedTask;
+
     private async Task<Dictionary<Guid, Guid>> SpacesOfAsync(IEnumerable<Guid> nodeIds, CancellationToken ct)
     {
         var ids = nodeIds.Distinct().ToArray();
@@ -161,10 +212,12 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
     {
         Transactions.RequireTransaction(db, nameof(LockParentForInsertAsync));
         var id = parentId.Value;
-        await GateSpacesAsync((await SpacesOfAsync([id], ct)).Values, ct);
+        var gated = (await SpacesOfAsync([id], ct)).Values.ToHashSet();
+        await GateSpacesAsync(gated, ct);
         var rows = await db.Nodes.FromSql($"SELECT n.*, n.xmin FROM storage.nodes n WHERE n.\"Id\" = {id} FOR SHARE").AsNoTracking().ToListAsync(ct);
         await hook.AfterLockAsync(StorageLockPoints.ParentForInsert, id.ToString("D"), ct);
         if (rows.Count == 0) return null;
+        await GateMovedAsync(gated, rows[0].SpaceId, ct);
         // The check happens under the lock: a trash that committed before is visible, one that comes later waits for us.
         if (rows[0].State != NodeState.Active)
             throw new StorageDomainException(StorageErrorCodes.NodeInTrash, "The parent is in the trash.");
@@ -175,10 +228,13 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
     {
         Transactions.RequireTransaction(db, nameof(LockForUpdateAsync));
         var value = id.Value;
-        await GateSpacesAsync((await SpacesOfAsync([value], ct)).Values, ct);
+        var gated = (await SpacesOfAsync([value], ct)).Values.ToHashSet();
+        await GateSpacesAsync(gated, ct);
         var rows = await db.Nodes.FromSql($"SELECT n.*, n.xmin FROM storage.nodes n WHERE n.\"Id\" = {value} FOR NO KEY UPDATE").AsNoTracking().ToListAsync(ct);
         await hook.AfterLockAsync(StorageLockPoints.ForUpdate, value.ToString("D"), ct);
-        return rows.Count == 0 ? null : rows[0].ToDomain();
+        if (rows.Count == 0) return null;
+        await GateMovedAsync(gated, rows[0].SpaceId, ct);
+        return rows[0].ToDomain();
     }
 
     public async Task LockSubtreeForUpdateAsync(NodeId root, CancellationToken ct)
@@ -221,7 +277,9 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
         var ordered = requests.GroupBy(r => r.Id.Value)
             .Select(g => (Id: g.Key, Mode: g.Any(r => r.Mode == NodeLockMode.Update) ? NodeLockMode.Update : NodeLockMode.Share))
             .OrderBy(x => x.Id.ToString("D"), StringComparer.Ordinal);
-        await GateSpacesAsync((await SpacesOfAsync(requests.Select(r => r.Id.Value), ct)).Values, ct);
+        var gated = (await SpacesOfAsync(requests.Select(r => r.Id.Value), ct)).Values.ToHashSet();
+        await hook.AfterLockAsync(StorageLockPoints.BeforeOrderedNodes, string.Join(',', requests.Select(r => r.Id.Value.ToString("D"))), ct);
+        await GateSpacesAsync(gated, ct);
         var locked = new List<Node>();
         foreach (var (id, mode) in ordered)
         {
@@ -229,7 +287,9 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
                 ? await db.Nodes.FromSql($"SELECT n.*, n.xmin FROM storage.nodes n WHERE n.\"Id\" = {id} FOR NO KEY UPDATE").AsNoTracking().ToListAsync(ct)
                 : await db.Nodes.FromSql($"SELECT n.*, n.xmin FROM storage.nodes n WHERE n.\"Id\" = {id} FOR SHARE").AsNoTracking().ToListAsync(ct);
             await hook.AfterLockAsync(StorageLockPoints.OrderedNode, id.ToString("D"), ct);
-            if (rows.Count > 0) locked.Add(rows[0].ToDomain());
+            if (rows.Count == 0) continue;
+            await GateMovedAsync(gated, rows[0].SpaceId, ct);
+            locked.Add(rows[0].ToDomain());
         }
         return locked;
     }
@@ -327,13 +387,13 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
     {
         if (roots.Count == 0) return new Dictionary<NodeId, TrashEntryDetails>();
         var ids = roots.Select(r => r.Value).Distinct().ToArray();
-        // Names of the ancestors, from the top, without the root Node of the Space (its name is the Space's, not part of the path).
+        // The ancestors, from the top, without the root Node of the Space (its name is the Space's, not part of the path).
         var names = await RawSql.QueryAsync(db, """
-            SELECT c."DescendantId", n."Name"
+            SELECT c."DescendantId", n."Name", c."AncestorId"
             FROM storage.node_closure c JOIN storage.nodes n ON n."Id" = c."AncestorId"
             WHERE c."DescendantId" = ANY(@ids) AND c."Depth" > 0 AND n."ParentId" IS NOT NULL
             ORDER BY c."DescendantId", c."Depth" DESC
-            """, r => (Root: r.GetGuid(0), Name: r.GetString(1)), ct, ("ids", ids));
+            """, r => (Root: r.GetGuid(0), Name: r.GetString(1), Id: r.GetGuid(2)), ct, ("ids", ids));
         var sizes = await RawSql.QueryAsync(db, """
             SELECT c."AncestorId", COALESCE(SUM(v."Size"), 0)::bigint
             FROM storage.node_closure c JOIN storage.file_versions v ON v."NodeId" = c."DescendantId"
@@ -341,7 +401,7 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
             GROUP BY c."AncestorId"
             """, r => (Root: r.GetGuid(0), Size: r.GetInt64(1)), ct, ("ids", ids));
         var existing = await db.Nodes.AsNoTracking().Where(n => ids.Contains(n.Id)).Select(n => n.Id).ToListAsync(ct);
-        var namesByRoot = names.GroupBy(x => x.Root).ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.Name).ToList());
+        var namesByRoot = names.GroupBy(x => x.Root).ToDictionary(g => g.Key, g => (IReadOnlyList<TrashParent>)g.Select(x => new TrashParent(new NodeId(x.Id), x.Name)).ToList());
         var sizeByRoot = sizes.ToDictionary(x => x.Root, x => x.Size);
         return existing.ToDictionary(id => new NodeId(id),
             id => new TrashEntryDetails(namesByRoot.GetValueOrDefault(id, []), sizeByRoot.GetValueOrDefault(id)));
@@ -385,6 +445,7 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
             await hook.AfterLockAsync(StorageLockPoints.PurgeBatch, root.ToString("D"), ct);
             if (await ReadRootAsync(root, ct) is not { } locked) return gone;
             EnsureTrashRoot(locked);
+            space = new SpaceId(locked.SpaceId);
             if (locked.PurgeStartedAt is null)
             {
                 // Closes the door to restore.
@@ -405,6 +466,8 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
             await hook.AfterLockAsync(StorageLockPoints.PurgeBatch, root.ToString("D"), ct);
             if (await ReadRootAsync(root, ct) is not { } locked) return gone;
             EnsureTrashRoot(locked);
+            // The peek was read without locks and the counters are discharged from this Space: take the one of the locked root (12.11).
+            space = new SpaceId(locked.SpaceId);
             var still = lockedIds.ToHashSet();
             batchIds = ids.Where(still.Contains).ToArray();
         }

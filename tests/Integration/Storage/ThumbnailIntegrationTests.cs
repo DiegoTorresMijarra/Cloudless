@@ -75,10 +75,12 @@ public sealed class ThumbnailIntegrationTests(StorageDatabaseFixture fixture) : 
     {
         public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) => Task.FromResult<IdentityUserSummary?>(null);
         public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class Env(StorageTestDatabase db, MovingClock clock, FileSystemBlobStore store, Sink sink, Gate gate, SpyGenerator generator, string root) : IAsyncDisposable
@@ -153,6 +155,7 @@ public sealed class ThumbnailIntegrationTests(StorageDatabaseFixture fixture) : 
         var db = await fixture.CreateAsync(services =>
         {
             services.AddSingleton<TimeProvider>(clock);
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(gate);
             services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(sink);

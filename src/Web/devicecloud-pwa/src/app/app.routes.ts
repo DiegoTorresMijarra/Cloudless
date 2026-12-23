@@ -1,101 +1,183 @@
 import { Routes } from '@angular/router';
-import { adminGuard, authGuard, setupGuard, setupPageGuard } from './core/auth/guards';
+import { adminGuard, authGuard, setupGuard, setupPageGuard, superadminGuard } from './core/auth/guards';
+import { DEV_ROUTES } from './dev/dev.routes';
 
-/** Routes of the authentication shell (issue 0035); pwa.md section 3. */
+/** Page of the administration that a later issue builds (0163-0168, 0038). */
+const pendingPage = () => import('./features/admin/pending-page').then((m) => m.PendingPage);
+
+/** Routes of the application; pwa.md section 3. */
 export const routes: Routes = [
   {
     path: 'setup',
-    title: 'Primer arranque · Device Cloud',
+    title: $localize`Primer arranque · Device Cloud`,
     canActivate: [setupPageGuard],
     loadComponent: () => import('./features/setup/setup-page').then((m) => m.SetupPage),
   },
   {
     path: 'login',
-    title: 'Iniciar sesión · Device Cloud',
+    title: $localize`Iniciar sesión · Device Cloud`,
     canActivate: [setupGuard],
     loadComponent: () => import('./features/login/login-page').then((m) => m.LoginPage),
   },
   {
     path: 'auth/callback',
-    title: 'Iniciando sesión · Device Cloud',
+    title: $localize`Iniciando sesión · Device Cloud`,
     loadComponent: () => import('./features/auth-callback/auth-callback-page').then((m) => m.AuthCallbackPage),
   },
   {
     path: 'invitation',
-    title: 'Invitación · Device Cloud',
+    title: $localize`Invitación · Device Cloud`,
     loadComponent: () => import('./features/invitation/invitation-page').then((m) => m.InvitationPage),
   },
+  ...DEV_ROUTES,
   {
     path: '',
     canActivate: [authGuard],
     loadComponent: () => import('./layout/shell').then((m) => m.Shell),
     children: [
+      { path: '', pathMatch: 'full', redirectTo: 'files' },
       {
-        path: '',
-        pathMatch: 'full',
-        title: 'Inicio · Device Cloud',
-        loadComponent: () => import('./features/home/home-page').then((m) => m.HomePage),
+        path: 'files',
+        title: $localize`Archivos · Device Cloud`,
+        loadComponent: () => import('./features/explorer/files-page').then((m) => m.FilesPage),
+      },
+      {
+        path: 'files/:nodeId',
+        title: $localize`Archivos · Device Cloud`,
+        loadComponent: () => import('./features/explorer/folder-page').then((m) => m.FolderPage),
+      },
+      {
+        path: 'files/:nodeId/search',
+        title: $localize`Buscar · Device Cloud`,
+        loadComponent: () => import('./features/explorer/search-page').then((m) => m.SearchPage),
+      },
+      {
+        path: 'files/:nodeId/trash',
+        title: $localize`Papelera · Device Cloud`,
+        loadComponent: () => import('./features/explorer/trash-page').then((m) => m.TrashPage),
+      },
+      {
+        path: 'shared',
+        title: $localize`Compartido conmigo · Device Cloud`,
+        loadComponent: () => import('./features/explorer/shared-page').then((m) => m.SharedPage),
+      },
+      {
+        path: 'devices/:deviceId/jobs',
+        title: $localize`Copias · Device Cloud`,
+        loadComponent: () => import('./features/devices/device-jobs-page').then((m) => m.DeviceJobsPage),
+      },
+      {
+        path: 'jobs/:jobId',
+        title: $localize`Ejecuciones · Device Cloud`,
+        loadComponent: () => import('./features/devices/job-page').then((m) => m.JobPage),
+      },
+      {
+        path: 'runs/:runId',
+        title: $localize`Ejecución · Device Cloud`,
+        loadComponent: () => import('./features/devices/run-page').then((m) => m.RunPage),
       },
       {
         path: 'devices',
-        title: 'Dispositivos · Device Cloud',
+        title: $localize`Dispositivos · Device Cloud`,
         loadComponent: () => import('./features/devices/devices-page').then((m) => m.DevicesPage),
       },
       {
         path: 'tokens',
-        title: 'Tokens · Device Cloud',
+        title: $localize`Tokens · Device Cloud`,
         loadComponent: () => import('./features/tokens/tokens-page').then((m) => m.TokensPage),
       },
       {
         path: 'account',
-        title: 'Tu cuenta · Device Cloud',
+        title: $localize`Tu cuenta · Device Cloud`,
         loadComponent: () => import('./features/account/account-page').then((m) => m.AccountPage),
       },
       {
         path: 'admin',
-        title: 'Administración · Device Cloud',
+        title: $localize`Administración · Device Cloud`,
         canActivate: [adminGuard],
         children: [
           { path: '', loadComponent: () => import('./features/admin/admin-page').then((m) => m.AdminPage) },
           {
             path: 'users',
-            title: 'Usuarios · Device Cloud',
+            title: $localize`Usuarios · Device Cloud`,
             loadComponent: () => import('./features/admin/users/users-page').then((m) => m.UsersPage),
           },
           {
             path: 'users/new',
-            title: 'Nuevo usuario · Device Cloud',
+            title: $localize`Nuevo usuario · Device Cloud`,
             loadComponent: () => import('./features/admin/users/user-create-page').then((m) => m.UserCreatePage),
           },
           {
             path: 'users/:id',
-            title: 'Usuario · Device Cloud',
+            title: $localize`Usuario · Device Cloud`,
             loadComponent: () => import('./features/admin/users/user-detail-page').then((m) => m.UserDetailPage),
           },
           {
             path: 'users/:id/devices',
-            title: 'Dispositivos de un usuario · Device Cloud',
+            title: $localize`Dispositivos de un usuario · Device Cloud`,
             loadComponent: () => import('./features/admin/users/user-devices-page').then((m) => m.UserDevicesPage),
           },
           {
             path: 'users/:id/tokens',
-            title: 'Tokens de un usuario · Device Cloud',
+            title: $localize`Tokens de un usuario · Device Cloud`,
             loadComponent: () => import('./features/admin/users/user-tokens-page').then((m) => m.UserTokensPage),
           },
           {
             path: 'groups',
-            title: 'Grupos · Device Cloud',
+            title: $localize`Grupos · Device Cloud`,
             loadComponent: () => import('./features/admin/groups/groups-page').then((m) => m.GroupsPage),
           },
           {
             path: 'groups/:id',
-            title: 'Grupo · Device Cloud',
+            title: $localize`Grupo · Device Cloud`,
             loadComponent: () => import('./features/admin/groups/group-detail-page').then((m) => m.GroupDetailPage),
           },
           {
             path: 'assignments',
-            title: 'Mis asignaciones · Device Cloud',
+            title: $localize`Mis asignaciones · Device Cloud`,
             loadComponent: () => import('./features/admin/assignments/my-assignments-page').then((m) => m.MyAssignmentsPage),
+          },
+          {
+            path: 'spaces',
+            title: $localize`Espacios · Device Cloud`,
+            loadComponent: () => import('./features/admin/spaces/spaces-page').then((m) => m.SpacesPage),
+          },
+          {
+            path: 'spaces/:id',
+            title: $localize`Espacio · Device Cloud`,
+            loadComponent: () => import('./features/admin/spaces/space-detail-page').then((m) => m.SpaceDetailPage),
+          },
+          {
+            path: 'quotas',
+            title: $localize`Cuotas · Device Cloud`,
+            loadComponent: () => import('./features/admin/quotas/quotas-page').then((m) => m.QuotasPage),
+          },
+          {
+            path: 'audit',
+            title: $localize`Auditoría · Device Cloud`,
+            data: { heading: $localize`Auditoría` },
+            loadComponent: () => import('./features/admin/audit/audit-page').then((m) => m.AuditPage),
+          },
+          {
+            path: 'settings',
+            title: $localize`Ajustes · Device Cloud`,
+            canActivate: [superadminGuard],
+            data: { heading: $localize`Ajustes` },
+            loadComponent: () =>
+              import('./features/admin/settings/settings-page').then((m) => m.SettingsPage),
+          },
+          {
+            path: 'health',
+            title: $localize`Salud · Device Cloud`,
+            canActivate: [superadminGuard],
+            loadComponent: () => import('./features/admin/health/health-page').then((m) => m.HealthPage),
+          },
+          {
+            path: 'oauth-clients',
+            title: $localize`Clientes OAuth · Device Cloud`,
+            canActivate: [superadminGuard],
+            data: { heading: $localize`Clientes OAuth` },
+            loadComponent: pendingPage,
           },
           { path: '**', redirectTo: '' },
         ],

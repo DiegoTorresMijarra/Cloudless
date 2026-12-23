@@ -27,6 +27,7 @@ public sealed class IngestDbContext(DbContextOptions<IngestDbContext> options) :
     public const string CorrelationGrantIndex = "UX_uploads_CorrelationId_GrantKey";
     public const string TusResourceIndex = "UX_uploads_TusResourceId";
     public const string DeviceStateIndex = "IX_uploads_DeviceId_State";
+    public const string UserKindStateIndex = "IX_uploads_UserId_Kind_State";
     public const string CorrelationStateIndex = "IX_uploads_CorrelationId_State";
     public const string StateActivityIndex = "IX_uploads_State_LastActivityAt";
 
@@ -64,6 +65,11 @@ public sealed class IngestDbContext(DbContextOptions<IngestDbContext> options) :
             b.Property(u => u.FileName).HasMaxLength(1024);
             b.Property(u => u.NodePath).HasMaxLength(4096);
             b.Property(u => u.Sha256).HasColumnType("char(64)");
+            b.Property(u => u.ComputedSha256).HasColumnType("char(64)");
+            // The default is what the migration writes into the backup uploads that already existed.
+            b.Property(u => u.Kind).HasConversion<string>().HasMaxLength(16).HasDefaultValue(UploadKind.Backup).HasSentinel((UploadKind)(-1));
+            b.Property(u => u.NamePolicy).HasConversion<string>().HasMaxLength(32);
+            b.Property(u => u.FinalName).HasMaxLength(1024);
             b.Property(u => u.TusResourceId).HasMaxLength(22).UseCollation("C");
             b.Property(u => u.StagingKey).HasMaxLength(22).UseCollation("C");
             b.Property(u => u.FinalizeToken).HasMaxLength(22).UseCollation("C");
@@ -73,6 +79,7 @@ public sealed class IngestDbContext(DbContextOptions<IngestDbContext> options) :
             b.HasIndex(u => new { u.CorrelationId, u.GrantKey }, CorrelationGrantIndex).IsUnique();
             b.HasIndex(u => u.TusResourceId, TusResourceIndex).IsUnique().HasFilter("\"TusResourceId\" IS NOT NULL");
             b.HasIndex(u => new { u.DeviceId, u.State }, DeviceStateIndex);
+            b.HasIndex(u => new { u.UserId, u.Kind, u.State }, UserKindStateIndex);
             b.HasIndex(u => new { u.CorrelationId, u.State }, CorrelationStateIndex);
             b.HasIndex(u => new { u.State, u.LastActivityAt }, StateActivityIndex);
         });

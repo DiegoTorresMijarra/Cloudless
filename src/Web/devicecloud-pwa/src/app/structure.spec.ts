@@ -1,0 +1,57 @@
+import { findViolations, SourceFile } from '../testing/structure-rules';
+
+async function sources(): Promise<SourceFile[]> {
+  // Variable specifier: the unit-test bundle targets the browser, the tests run on Node.
+  const name = 'node:fs';
+  const fs = await import(/* @vite-ignore */ name);
+  const root = 'src/app';
+  return (fs.readdirSync(root, { recursive: true }) as string[])
+    .map((path) => path.replaceAll('\\', '/'))
+    .filter((path) => /\.(ts|html)$/.test(path) && !path.endsWith('.spec.ts') && !path.endsWith('form-testing.ts'))
+    .map((path) => ({ path, content: fs.readFileSync(`${root}/${path}`, 'utf8') as string }));
+}
+
+const component = (template: string, imports = '') =>
+  `import { Component } from '@angular/core';\n${imports}\n@Component({ selector: 'x', template: \`${template}\` })\nexport class X {}`;
+
+describe('structure rules (pwa.md section 2.2)', () => {
+  it('holds for every source under src/app', async () => {
+    const files = await sources();
+    expect(files.length).toBeGreaterThan(30);
+    expect(findViolations(files)).toEqual([]);
+  });
+
+  it.each([
+    ['[innerHTML]', 'features/a/x.ts', component('<div [innerHTML]="html"></div>'), 'innerHTML'],
+    ['[innerHTML] in an HTML file', 'features/a/x.html', '<div [innerHTML]="html"></div>', 'innerHTML'],
+    ['innerHTML assignment', 'shared/ui/x.ts', 'export const f = (e: Element, v: string) => (e.innerHTML = v);', 'innerHTML'],
+    ['tus-js-client outside the adapter', 'core/upload/upload-queue.ts', "import { Upload } from 'tus-js-client';", 'tus-js-client'],
+    ['a lazy tus-js-client outside the adapter', 'features/a/x.ts', "export const f = () => import('tus-js-client');", 'tus-js-client'],
+    ['bypassSecurityTrust', 'core/x.ts', 'export const f = (s: any, v: string) => s.bypassSecurityTrustHtml(v);', 'bypassSecurityTrust'],
+    ['HttpClient in a component', 'shared/ui/x.ts', component('<p></p>', "import { HttpClient } from '@angular/common/http';"), 'HttpClient'],
+    ['HttpClient in a feature', 'features/a/x.service.ts', "import { HttpClient } from '@angular/common/http';", 'HttpClient'],
+    ['a feature importing another', 'features/admin/users/x.ts', "import { Y } from '../../devices/y';", 'devices'],
+    ['a lazy import of another feature', 'features/a/x.ts', "export const f = () => import('../b/y');", 'feature'],
+    ['untranslated text', 'features/a/x.ts', component('<p>Hola mundo</p>'), 'i18n'],
+    ['untranslated text in a block', 'features/a/x.ts', component('@if (a) { <p>Hola</p> }'), 'i18n'],
+    ['untranslated attribute', 'features/a/x.ts', component('<button aria-label="Cerrar"></button>'), 'i18n'],
+    ['literal text in a binding', 'features/a/x.ts', component("<p i18n>{{ busy ? 'Guardando cambios' : '' }}</p>"), 'literal'],
+  ])('detects %s', (_, path, content, expected) => {
+    expect(findViolations([{ path, content }]).join('\n')).toContain(expected);
+  });
+
+  it('accepts translated text, shared imports and HttpClient in shared/api', () => {
+    expect(
+      findViolations([
+        {
+          path: 'features/a/x.ts',
+          content: component(
+            '<p i18n>Hola {{ name }}</p><button i18n-aria-label aria-label="Cerrar">×</button>',
+            "import { Y } from '../../shared/ui/y';\nimport { Z } from './z';",
+          ),
+        },
+        { path: 'shared/api/x.ts', content: "import { HttpClient } from '@angular/common/http';" },
+      ]),
+    ).toEqual([]);
+  });
+});

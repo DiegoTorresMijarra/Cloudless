@@ -64,11 +64,11 @@ public class UploadTests
     public void Another_device_gets_not_found()
     {
         var u = NewUpload();
-        Assert.Equal(OwnerCheck.Owned, u.CheckOwner(u.DeviceId));
+        Assert.Equal(OwnerCheck.Owned, u.CheckOwner(u.DeviceId!.Value));
         Assert.Equal(OwnerCheck.NotFound, u.CheckOwner(new DeviceId(Guid.NewGuid())));
     }
 
-    private static TusMetadata Meta(Upload u) => new(u.CorrelationId.Value, u.NodePath, u.Sha256, u.Size, u.SourceMTime, u.Size);
+    private static TusMetadata Meta(Upload u) => new(u.CorrelationId.Value, u.NodePath, u.Sha256!, u.Size, u.SourceMTime, u.Size);
 
     [Fact]
     public void Matching_metadata_is_accepted()

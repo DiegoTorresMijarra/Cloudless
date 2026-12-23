@@ -8,6 +8,9 @@ namespace DeviceCloud.Unit.Tests.Storage;
 /// <summary>The task queue and the thumbnails over the state of <see cref="GcFakeBlobIndex"/>, with the checks the foreign keys of PostgreSQL make.</summary>
 internal sealed class FakeThumbnailRepository(GcFakeBlobIndex index, TimeProvider? time = null) : IThumbnailRepository
 {
+    public Task<ThumbnailBacklog> CountBacklogAsync(CancellationToken ct) => Task.FromResult(new ThumbnailBacklog(
+        index.Tasks.Values.Count(t => t.Status is ThumbnailStatus.Pending or ThumbnailStatus.Processing), index.Tasks.Values.Count(t => t.Status == ThumbnailStatus.Failed)));
+
     public List<BlobHash> Enqueued { get; } = [];
 
     public TimeProvider? Time { get; } = time;
@@ -70,6 +73,7 @@ internal sealed class FakeThumbnailRepository(GcFakeBlobIndex index, TimeProvide
 /// <summary>Reserve, PUT and confirm in one call, over the fake index and engine.</summary>
 internal sealed class FakeIngestion(GcFakeBlobIndex index, GcFakeBlobStore store, TimeProvider time) : IStorageIngestion
 {
+    public Task<CommitVersionResult.Created?> FindCommittedVersionAsync(string idempotencyKey, bool makeCurrent, CancellationToken ct) => Task.FromResult<CommitVersionResult.Created?>(null);
     public Action<string>? AfterStore { get; set; }
 
     public async Task<BlobStoreResult> StoreBlobAsync(string sha256, Stream content, long size, CancellationToken ct)
@@ -96,6 +100,8 @@ internal sealed class FakeIngestion(GcFakeBlobIndex index, GcFakeBlobStore store
     public Task<TrashFileResult> TrashFileUnderAsync(CurrentPrincipal principal, Guid fileNodeId, Guid ancestorNodeId, CancellationToken ct) => throw new NotSupportedException();
     public Task<long> CountActiveFilesUnderAsync(Guid nodeId, CancellationToken ct) => throw new NotSupportedException();
     public NameValidationResult ValidateName(string name) => throw new NotSupportedException();
+    public Task<InteractiveAuthorizationResult> AuthorizeInteractiveUploadAsync(CurrentPrincipal principal, Guid parentNodeId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<QuotaShortfall>> CheckQuotaAsync(Guid spaceId, Guid userId, long bytes, CancellationToken ct) => throw new NotSupportedException();
     public Task<QuotaReservationResult> ReserveQuotaAsync(QuotaReservationRequest request, CancellationToken ct) => throw new NotSupportedException();
     public Task<QuotaReservationExtendResult> ExtendQuotaReservationAsync(Guid reservationId, DateTimeOffset expiresAt, CancellationToken ct) => throw new NotSupportedException();
     public Task<long> ReleaseQuotaReservationAsync(string holderKind, Guid holderId, string reason, CancellationToken ct) => throw new NotSupportedException();

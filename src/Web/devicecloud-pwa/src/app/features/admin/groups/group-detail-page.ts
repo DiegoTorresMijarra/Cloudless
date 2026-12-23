@@ -26,7 +26,7 @@ interface Candidate {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, RouterLink, FormError],
   template: `
-    <p><a routerLink="/admin/groups">Volver a Grupos</a></p>
+    <p><a i18n routerLink="/admin/groups">Volver a Grupos</a></p>
 
     @if (status(); as status) {
       <p role="status" class="dc-status mt-4">{{ status }}</p>
@@ -39,20 +39,20 @@ interface Candidate {
       <h1 class="mt-2">{{ group.name }}</h1>
 
       <section class="dc-card mt-6" aria-labelledby="group-rename-title">
-        <h2 id="group-rename-title">Nombre</h2>
-        <form class="mt-4 flex flex-wrap items-end gap-4" [formGroup]="rename" (ngSubmit)="saveName()" aria-label="Renombrar el grupo">
+        <h2 i18n id="group-rename-title">Nombre</h2>
+        <form class="mt-4 flex flex-wrap items-end gap-4" [formGroup]="rename" (ngSubmit)="saveName()" i18n-aria-label aria-label="Renombrar el grupo">
           <div class="dc-field grow">
-            <label class="dc-label" for="group-rename">Nombre del grupo</label>
+            <label i18n class="dc-label" for="group-rename">Nombre del grupo</label>
             <input class="dc-input" id="group-rename" type="text" formControlName="name" autocomplete="off" maxlength="100" />
           </div>
-          <button class="dc-button dc-button-secondary" type="submit" [disabled]="busy()">Guardar el nombre</button>
+          <button i18n class="dc-button dc-button-secondary" type="submit" [disabled]="busy()">Guardar el nombre</button>
         </form>
       </section>
 
       <section class="dc-card mt-6" aria-labelledby="group-members-title">
-        <h2 id="group-members-title">Miembros</h2>
+        <h2 i18n id="group-members-title">Miembros</h2>
         @if (group.members.length === 0) {
-          <p class="mt-4" data-testid="group-members-empty">Este grupo no tiene miembros.</p>
+          <p i18n class="mt-4" data-testid="group-members-empty">Este grupo no tiene miembros.</p>
         } @else {
           <ul class="mt-4 flex flex-col gap-2">
             @for (member of group.members; track member.userId) {
@@ -60,11 +60,11 @@ interface Candidate {
                 <span class="font-medium">{{ member.displayName }}</span>
                 <span class="dc-hint">{{ member.userName }}</span>
                 @if (member.userId !== selfId()) {
-                  <button
+                  <button i18n
                     class="dc-button dc-button-secondary"
                     type="button"
                     [disabled]="busy()"
-                    [attr.aria-label]="'Quitar a ' + member.userName + ' del grupo'"
+                    [attr.aria-label]="removeLabel(member.userName)"
                     (click)="removeMember(member.userId)"
                   >
                     Quitar
@@ -75,34 +75,38 @@ interface Candidate {
           </ul>
         }
 
-        <form class="mt-4 flex flex-wrap items-end gap-4" [formGroup]="add" (ngSubmit)="addMember()" aria-label="Añadir miembro">
+        <form class="mt-4 flex flex-wrap items-end gap-4" [formGroup]="add" (ngSubmit)="addMember()" i18n-aria-label aria-label="Añadir miembro">
           <div class="dc-field grow">
-            <label class="dc-label" for="group-member-select">Añadir un usuario</label>
+            <label i18n class="dc-label" for="group-member-select">Añadir un usuario</label>
             <select class="dc-input" id="group-member-select" formControlName="userId">
-              <option value="">Elige un usuario</option>
+              <option i18n value="">Elige un usuario</option>
               @for (candidate of candidatesToAdd(); track candidate.id) {
                 <option [value]="candidate.id">{{ candidate.userName }}</option>
               }
             </select>
           </div>
-          <button class="dc-button dc-button-secondary" type="submit" [disabled]="busy()">Añadir</button>
+          <button i18n class="dc-button dc-button-secondary" type="submit" [disabled]="busy()">Añadir</button>
         </form>
         @if (isAdminOnly()) {
-          <p class="dc-hint mt-2">Solo puedes añadir a los usuarios que tienes asignados.</p>
+          <p i18n class="dc-hint mt-2">Solo puedes añadir a los usuarios que tienes asignados.</p>
         }
       </section>
 
       <section class="dc-card mt-6" aria-labelledby="group-delete-title">
-        <h2 id="group-delete-title">Eliminar el grupo</h2>
-        <p class="dc-hint mt-2">Se quitarán también los permisos que se hubieran concedido al grupo.</p>
+        <h2 i18n id="group-delete-title">Eliminar el grupo</h2>
+        <p i18n class="dc-hint mt-2">Se quitarán también los permisos que se hubieran concedido al grupo.</p>
         <div class="mt-4">
-          <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="deleteGroup()">Eliminar grupo</button>
+          <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="deleteGroup()">Eliminar grupo</button>
         </div>
       </section>
     }
   `,
 })
 export class GroupDetailPage {
+  protected removeLabel(userName: string): string {
+    return $localize`Quitar a ${userName}:userName: del grupo`;
+  }
+
   private readonly api = inject(GroupApi);
   private readonly users = inject(UserAdminApi);
   private readonly assignments = inject(AssignmentApi);
@@ -146,24 +150,24 @@ export class GroupDetailPage {
   protected saveName(): Promise<void> {
     const name = this.rename.getRawValue().name.trim();
     if (name === '') {
-      this.error.set({ text: 'Escribe el nombre del grupo', details: [] });
+      this.error.set({ text: $localize`Escribe el nombre del grupo`, details: [] });
       return Promise.resolve();
     }
-    return this.run(this.api.rename(this.id, name), 'Nombre guardado');
+    return this.run(this.api.rename(this.id, name), $localize`Nombre guardado`);
   }
 
   protected async addMember(): Promise<void> {
     const userId = this.add.getRawValue().userId;
     if (userId === '') {
-      this.error.set({ text: 'Elige un usuario', details: [] });
+      this.error.set({ text: $localize`Elige un usuario`, details: [] });
       return;
     }
-    await this.run(this.api.addMember(this.id, userId), 'Miembro añadido');
+    await this.run(this.api.addMember(this.id, userId), $localize`Miembro añadido`);
     this.add.setValue({ userId: '' });
   }
 
   protected removeMember(userId: string): Promise<void> {
-    return this.run(this.api.removeMember(this.id, userId), 'Miembro quitado');
+    return this.run(this.api.removeMember(this.id, userId), $localize`Miembro quitado`);
   }
 
   /**
@@ -174,9 +178,9 @@ export class GroupDetailPage {
     const group = this.group();
     if (!group || this.busy()) return;
     const first = await this.dialogs.confirm({
-      title: `¿Eliminar el grupo ${group.name}?`,
-      message: 'Se eliminará el grupo y su lista de miembros. Los usuarios no se borran.',
-      confirmLabel: 'Eliminar',
+      title: $localize`¿Eliminar el grupo ${group.name}?`,
+      message: $localize`Se eliminará el grupo y su lista de miembros. Los usuarios no se borran.`,
+      confirmLabel: $localize`Eliminar`,
     });
     if (!first) return;
     this.busy.set(true);
@@ -190,9 +194,9 @@ export class GroupDetailPage {
         if (apiError.code !== 'confirmation_required' || apiError.aceCount === undefined) throw error;
         const count = apiError.aceCount;
         const second = await this.dialogs.confirm({
-          title: `¿Eliminar el grupo ${group.name} con sus permisos?`,
-          message: `El grupo aparece en ${count} ${count === 1 ? 'permiso' : 'permisos'} de Nodos. Al eliminarlo se quitarán.`,
-          confirmLabel: 'Eliminar con sus permisos',
+          title: $localize`¿Eliminar el grupo ${group.name} con sus permisos?`,
+          message: $localize`El grupo aparece en ${count} ${count === 1 ? 'permiso' : 'permisos'} de Nodos. Al eliminarlo se quitarán.`,
+          confirmLabel: $localize`Eliminar con sus permisos`,
         });
         if (!second) return;
         await firstValueFrom(this.api.delete(this.id, true), { defaultValue: undefined });

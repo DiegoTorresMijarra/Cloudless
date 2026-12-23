@@ -11,7 +11,7 @@ test.describe('Administración de usuarios', () => {
 
     await login(page, superadmin.userName, superadmin.password);
     await page.goto('/admin');
-    await page.getByRole('link', { name: 'Usuarios' }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Usuarios', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Usuarios');
     await page.getByRole('link', { name: 'Nuevo usuario' }).click();
 
@@ -120,8 +120,8 @@ test.describe('Administración de usuarios', () => {
     await login(page, user.userName, userPassword);
 
     await page.goto('/admin/users');
-    await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByText('No tienes permiso para ver esta página')).toBeVisible();
+    await expect(page).toHaveURL(/\/files$/);
+    await expect(page.locator('dc-notice').getByText('No tienes permiso para ver esta página')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Usuarios' })).toHaveCount(0);
   });
 });

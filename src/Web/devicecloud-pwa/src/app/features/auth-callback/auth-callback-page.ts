@@ -11,12 +11,12 @@ import { AuthLayout } from '../../shared/ui/auth-layout';
   template: `
     <app-auth-layout>
       @if (failed()) {
-        <h1>Iniciar sesión</h1>
-        <p role="alert" class="dc-alert mt-4">No se pudo iniciar sesión. Vuelve a intentarlo.</p>
-        <p class="mt-4"><a routerLink="/login">Volver a iniciar sesión</a></p>
+        <h1 i18n>Iniciar sesión</h1>
+        <p i18n role="alert" class="dc-alert mt-4">No se pudo iniciar sesión. Vuelve a intentarlo.</p>
+        <p class="mt-4"><a i18n routerLink="/login">Volver a iniciar sesión</a></p>
       } @else {
-        <h1>Iniciando sesión…</h1>
-        <p class="dc-hint mt-2" role="status">Un momento.</p>
+        <h1 i18n>Iniciando sesión…</h1>
+        <p i18n class="dc-hint mt-2" role="status">Un momento.</p>
       }
     </app-auth-layout>
   `,

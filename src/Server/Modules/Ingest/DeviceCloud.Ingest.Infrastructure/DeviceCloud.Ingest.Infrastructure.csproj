@@ -17,6 +17,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Settings/DeviceCloud.Settings.Contracts/DeviceCloud.Settings.Contracts.csproj" />
     <ProjectReference Include="../DeviceCloud.Ingest.Application/DeviceCloud.Ingest.Application.csproj" />
     <ProjectReference Include="../DeviceCloud.Ingest.Domain/DeviceCloud.Ingest.Domain.csproj" />
     <ProjectReference Include="../DeviceCloud.Ingest.Contracts/DeviceCloud.Ingest.Contracts.csproj" />

@@ -30,6 +30,9 @@ public interface IIdentityQueries
     /// <summary>True only for a user in status <see cref="IdentityUserStatus.Active"/>.</summary>
     Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct);
 
+    /// <summary>True if the Session exists, is not revoked and its user is <see cref="IdentityUserStatus.Active"/> (issue 0141). Read without locks.</summary>
+    Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct);
+
     /// <summary>The owner of the Device (also if it is revoked); null if the Device does not exist.</summary>
     Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct);
 
@@ -41,4 +44,7 @@ public interface IIdentityQueries
 
     /// <summary>Devices that are not revoked (<c>Active</c> and <c>RelinkRequired</c>: a Device waiting to relink keeps its DeviceRoot), by link date then id.</summary>
     Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct);
+
+    /// <summary>Every device, the revoked ones included, in the same order as <see cref="ListActiveDevicesAsync"/> (health panel of Backup, issue 0150).</summary>
+    Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct);
 }

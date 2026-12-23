@@ -20,6 +20,12 @@ public readonly record struct InvitationId(Guid Value)
     public override string ToString() => Value.ToString();
 }
 
+public readonly record struct PasswordResetNoticeId(Guid Value)
+{
+    public static PasswordResetNoticeId New() => new(Guid.CreateVersion7());
+    public override string ToString() => Value.ToString();
+}
+
 public readonly record struct DeviceId(Guid Value)
 {
     public static DeviceId New() => new(Guid.CreateVersion7());

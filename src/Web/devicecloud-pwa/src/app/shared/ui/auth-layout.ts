@@ -7,7 +7,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
   template: `
     <main id="main" class="flex min-h-dvh items-start justify-center px-4 py-12 sm:items-center">
       <div class="dc-card w-full max-w-md">
-        <p class="mb-6 text-sm font-semibold tracking-wide text-gray-600 dark:text-gray-300">Device Cloud</p>
+        <p i18n class="mb-6 text-sm font-semibold tracking-wide text-gray-600 dark:text-gray-300">Device Cloud</p>
         <ng-content />
       </div>
     </main>

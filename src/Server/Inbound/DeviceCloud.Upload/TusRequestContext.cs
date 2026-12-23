@@ -14,5 +14,8 @@ internal sealed class TusRequestContext(TusCaller caller)
     /// <summary>Hook for finalization (issue 0116): set by the store when the last byte arrived. The wrapper reads it after <c>next()</c>.</summary>
     public string? CompletedUploadId { get; set; }
 
+    /// <summary>A refusal of a creation-with-upload, which tusdotnet swallows (it answers 201): the wrapper rewrites the response with it.</summary>
+    public TusFailure? CreationRefusal { get; set; }
+
     public static TusRequestContext Of(HttpContext http) => (TusRequestContext)http.Items[ItemsKey]!;
 }

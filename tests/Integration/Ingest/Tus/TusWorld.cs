@@ -68,7 +68,8 @@ internal sealed class TusWorld : IAsyncDisposable
         return (id, body.GetProperty("access_token").GetString()!, roots.Single().Value);
     }
 
-    public static async Task<TusWorld> StartAsync(Identity.IdentityDatabaseFixture fixture, Dictionary<string, string>? extra = null, long? freeBytes = null)
+    public static async Task<TusWorld> StartAsync(Identity.IdentityDatabaseFixture fixture, Dictionary<string, string>? extra = null, long? freeBytes = null,
+        TimeProvider? clock = null, Action<IServiceCollection>? configure = null)
     {
         var database = $"tus_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -86,7 +87,7 @@ internal sealed class TusWorld : IAsyncDisposable
         var storageHooks = new StorageHooks();
         var repositoryHooks = new RepositoryHooks();
         var events = new EventLog();
-        var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, settings: settings, configureServices: s =>
+        var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, settings: settings, clock: clock, configureServices: s =>
         {
             s.RemoveAll<IIngestLockHook>();
             s.AddSingleton<IIngestLockHook>(hook);
@@ -114,6 +115,7 @@ internal sealed class TusWorld : IAsyncDisposable
             s.AddSingleton<IUploadConcurrencyGate>(gate);
             s.RemoveAll<IUploadStagingStore>();
             s.AddSingleton<IUploadStagingStore>(_ => new FreeSpaceStaging(new LocalDiskUploadStagingStore(root), () => box.Bytes));
+            configure?.Invoke(s);
         });
         var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;
         Guid personalSpace;
@@ -296,9 +298,9 @@ internal sealed class ObservedGate : IUploadConcurrencyGate
     /// <summary>One count per PATCH whose lease was released: the handler is over.</summary>
     public SemaphoreSlim Left { get; } = new(0);
 
-    public IDisposable? TryEnter(Guid deviceId, int max)
+    public IDisposable? TryEnter(string key, int max)
     {
-        var lease = _inner.TryEnter(deviceId, max);
+        var lease = _inner.TryEnter(key, max);
         if (lease is null) return null;
         Entered.Release();
         return new Observed(lease, Left);
@@ -327,12 +329,16 @@ internal sealed class FreeSpaceStaging(IUploadStagingStore inner, Func<long?> fr
     public Task DeleteAsync(string key, CancellationToken ct) => inner.DeleteAsync(key, ct);
     public Task<IReadOnlyList<StagingEntryInfo>> ListAsync(CancellationToken ct) => inner.ListAsync(ct);
     public Task<long> GetAvailableBytesAsync(CancellationToken ct) => free() is { } f ? Task.FromResult(f) : inner.GetAvailableBytesAsync(ct);
+    public Task<StagingCapacity> GetCapacityAsync(CancellationToken ct) => inner.GetCapacityAsync(ct);
 }
 
 /// <summary>Makes the write that records a complete upload fail (a database error or a crash between the staging write and its registration).</summary>
 internal sealed class RepositoryHooks
 {
     public volatile bool FailCompletingProgress;
+
+    /// <summary>Makes the next N writes that record a committed upload fail: the crash between the commit of the Version and that of the upload.</summary>
+    public int FailCommitRecords;
 }
 
 internal class UploadRepositorySpy : System.Reflection.DispatchProxy
@@ -345,6 +351,10 @@ internal class UploadRepositorySpy : System.Reflection.DispatchProxy
         if (State.FailCompletingProgress && method!.Name == nameof(IUploadRepository.UpdateAsync)
             && args![0] is DeviceCloud.Ingest.Domain.Upload upload && upload.State == DeviceCloud.Ingest.Domain.UploadState.Received)
             throw new InvalidOperationException("Injected failure while recording the progress of a complete upload.");
+        if (method!.Name == nameof(IUploadRepository.UpdateAsync)
+            && args![0] is DeviceCloud.Ingest.Domain.Upload { State: DeviceCloud.Ingest.Domain.UploadState.Committed }
+            && Interlocked.Decrement(ref State.FailCommitRecords) >= 0)
+            throw new InvalidOperationException("Injected failure while recording a committed upload.");
         try { return method!.Invoke(Inner, args); }
         catch (System.Reflection.TargetInvocationException e) when (e.InnerException is not null) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw(); throw; }
     }

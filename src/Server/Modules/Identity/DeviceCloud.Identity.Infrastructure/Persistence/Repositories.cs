@@ -199,10 +199,21 @@ internal sealed class InvitationRepository(IdentityDbContext db, TimeProvider cl
         await tx.CommitAsync(ct);
     }
 
-    public async Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, CancellationToken ct) =>
-        await db.Invitations
+    public async Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, PasswordResetNotice? notice, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var consumed = await db.Invitations
             .Where(i => i.Id == id && i.ConsumedAt == null && i.InvalidatedAt == null && i.ExpiresAt > at)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.ConsumedAt, at), ct) == 1;
+        if (consumed && notice is not null)
+        {
+            db.PasswordResetNotices.Add(notice);
+            await db.SaveChangesAsync(ct);
+        }
+
+        await tx.CommitAsync(ct);
+        return consumed;
+    }
 }
 
 internal sealed class DeviceRepository(IdentityDbContext db) : IDeviceRepository, IDeviceDirectory
@@ -216,6 +227,9 @@ internal sealed class DeviceRepository(IdentityDbContext db) : IDeviceRepository
         if (!includeRevoked) devices = devices.Where(d => d.RevokedAt == null);
         return await devices.OrderBy(d => d.LinkedAt).ToListAsync(ct);
     }
+
+    public async Task<IReadOnlyList<Device>> ListAllAsync(int skip, int take, CancellationToken ct) =>
+        await db.Devices.OrderBy(d => d.LinkedAt).ThenBy(d => d.Id).Skip(skip).Take(take).ToListAsync(ct);
 
     public async Task<IReadOnlyList<Device>> ListNotRevokedAsync(int skip, int take, CancellationToken ct) =>
         await db.Devices.Where(d => d.RevokedAt == null).OrderBy(d => d.LinkedAt).ThenBy(d => d.Id).Skip(skip).Take(take).ToListAsync(ct);
@@ -308,4 +322,22 @@ internal sealed class TokenStore(IdentityDbContext db) : ITokenStore
     public async Task<int> RevokeAllByOwnerAsync(UserId owner, DateTimeOffset at, UserId revokedBy, CancellationToken ct) =>
         await db.Tokens.Where(t => t.OwnerUserId == owner && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, at).SetProperty(t => t.RevokedByUserId, revokedBy), ct);
+}
+
+internal sealed class PasswordResetNoticeRepository(IdentityDbContext db) : IPasswordResetNoticeRepository
+{
+    public Task<PasswordResetNotice?> FindAsync(PasswordResetNoticeId id, CancellationToken ct) =>
+        db.PasswordResetNotices.AsNoTracking().FirstOrDefaultAsync(n => n.Id == id, ct);
+
+    public async Task<IReadOnlyList<PasswordResetNotice>> ListUnacknowledgedAsync(UserId userId, CancellationToken ct) =>
+        await db.PasswordResetNotices.AsNoTracking().Where(n => n.UserId == userId && n.AcknowledgedAt == null)
+            .OrderByDescending(n => n.AcceptedAt).ThenByDescending(n => n.Id).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<PasswordResetNotice>> ListRecentAsync(UserId userId, DateTimeOffset since, int limit, CancellationToken ct) =>
+        await db.PasswordResetNotices.AsNoTracking().Where(n => n.UserId == userId && n.AcceptedAt >= since)
+            .OrderByDescending(n => n.AcceptedAt).ThenByDescending(n => n.Id).Take(limit).ToListAsync(ct);
+
+    public async Task<bool> TryAcknowledgeAsync(PasswordResetNoticeId id, DateTimeOffset at, SessionId? session, CancellationToken ct) =>
+        await db.PasswordResetNotices.Where(n => n.Id == id && n.AcknowledgedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.AcknowledgedAt, at).SetProperty(n => n.AcknowledgedSessionId, session), ct) == 1;
 }

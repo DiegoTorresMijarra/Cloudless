@@ -36,12 +36,18 @@ internal sealed class IngestionReads(StorageDbContext db) : IIngestionReads
         FROM walk w
         JOIN storage.nodes n ON n."Id" = w.node_id
         LEFT JOIN storage.file_versions v ON v."NodeId" = n."Id" AND v."IsCurrent"
-        WHERE w.pos = w.len
+        ORDER BY w.idx, w.pos
         """;
 
     public async Task<IReadOnlyList<PathMatch?>> ResolveActivePathsAsync(NodeId baseNode, IReadOnlyList<IReadOnlyList<string>> normalizedPaths, CancellationToken ct)
     {
-        var result = new PathMatch?[normalizedPaths.Count];
+        var chains = await ResolveActivePathChainsAsync(baseNode, normalizedPaths, ct);
+        return chains.Select((chain, i) => chain.Count > 0 && chain.Count == normalizedPaths[i].Count ? chain[^1] : null).ToList();
+    }
+
+    public async Task<IReadOnlyList<IReadOnlyList<PathMatch>>> ResolveActivePathChainsAsync(NodeId baseNode, IReadOnlyList<IReadOnlyList<string>> normalizedPaths, CancellationToken ct)
+    {
+        var result = Enumerable.Range(0, normalizedPaths.Count).Select(_ => new List<PathMatch>()).ToList();
         var idx = new List<int>();
         var pos = new List<int>();
         var seg = new List<string>();
@@ -78,7 +84,7 @@ internal sealed class IngestionReads(StorageDbContext db) : IIngestionReads
                         reader.IsDBNull(11) ? null : new DeviceId(reader.GetGuid(11)), true,
                         reader.IsDBNull(12) ? null : reader.GetFieldValue<DateTimeOffset>(12),
                         reader.IsDBNull(13) ? null : new FileVersionId(reader.GetGuid(13)));
-                result[reader.GetInt32(0)] = new PathMatch(nodeId, kind, current);
+                result[reader.GetInt32(0)].Add(new PathMatch(nodeId, kind, current));
             }
         }
         finally

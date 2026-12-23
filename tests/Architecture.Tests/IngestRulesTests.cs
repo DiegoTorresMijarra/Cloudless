@@ -11,6 +11,8 @@ public class IngestRulesTests
     private static readonly string[] Frameworks = ["Microsoft.EntityFrameworkCore", "Npgsql", "Microsoft.AspNetCore"];
     private static readonly string[] AllowedOtherContracts =
         ["DeviceCloud.Identity.Contracts", "DeviceCloud.Storage.Contracts", "DeviceCloud.Audit.Contracts"];
+    // Only Infrastructure reaches Settings (settings.md 4.3).
+    private const string SettingsContracts = "DeviceCloud.Settings.Contracts";
 
     private static string[] References(string assembly) =>
         Assembly.Load(assembly).GetReferencedAssemblies().Select(a => a.Name!).ToArray();
@@ -45,7 +47,7 @@ public class IngestRulesTests
         var modules = ModuleReferences("DeviceCloud.Ingest.Infrastructure").ToArray();
         Assert.Contains("DeviceCloud.Ingest.Application", modules);
         Assert.All(modules, n => Assert.True(
-            n.StartsWith("DeviceCloud.Ingest.", StringComparison.Ordinal) || AllowedOtherContracts.Contains(n),
+            n.StartsWith("DeviceCloud.Ingest.", StringComparison.Ordinal) || AllowedOtherContracts.Contains(n) || n == SettingsContracts,
             $"Ingest.Infrastructure references {n}."));
     }
 
@@ -61,7 +63,8 @@ public class IngestRulesTests
             var refs = XDocument.Load(csproj).Descendants("ProjectReference")
                 .Select(r => Path.GetFileNameWithoutExtension(((string)r.Attribute("Include")!).Replace('\\', '/'))).ToArray();
             Assert.All(refs, r => Assert.True(
-                r.StartsWith("DeviceCloud.Ingest.", StringComparison.Ordinal) || AllowedOtherContracts.Contains(r),
+                r.StartsWith("DeviceCloud.Ingest.", StringComparison.Ordinal) || AllowedOtherContracts.Contains(r)
+                    || (layer == "Infrastructure" && r == SettingsContracts),
                 $"{name}.csproj references {r}."));
             if (layer is "Domain" or "Contracts") Assert.Empty(refs);
         }

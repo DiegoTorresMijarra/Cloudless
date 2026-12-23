@@ -1,3 +1,4 @@
+using DeviceCloud.Storage.Application;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -33,10 +34,14 @@ public static class StoragePersistenceModule
             npgsql => npgsql.MigrationsHistoryTable(StorageDbContext.MigrationsHistoryTable, StorageDbContext.Schema)));
         services.AddScoped<ISpaceRepository, SpaceRepository>();
         services.AddScoped<INodeRepository, NodeRepository>();
+        services.AddScoped<DeviceCloud.Storage.Application.Ports.INodeSearch, NodeSearch>();
         services.AddScoped<IStorageUnitOfWork, StorageUnitOfWork>();
+        services.AddScoped<IStorageReadSnapshot, StorageUnitOfWork>();
         services.AddScoped<DeviceCloud.Storage.Application.Ports.ISpaceContentPurger>(sp => (DeviceCloud.Storage.Application.Ports.ISpaceContentPurger)sp.GetRequiredService<INodeRepository>());
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageQueries, StorageQueries>();
         services.AddScoped<DeviceCloud.Storage.Application.Authorization.NodeAccessGuard>();
+        services.AddDataProtection();
+        services.AddSingleton<DeviceCloud.Storage.Application.Ports.ICursorProtector, DataProtectionCursorProtector>();
         services.AddScoped<IFileVersionRepository, FileVersionRepository>();
         services.AddScoped<INodeVersioningOverrideRepository, NodeVersioningOverrideRepository>();
         services.AddScoped<IBlobIndex, BlobIndex>();
@@ -49,10 +54,15 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Quota.StorageQuotas>();
         services.AddScoped<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeUseCases>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodePathLookup>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.SearchNodes>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.GetStorageLimits>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeMoves>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeTrash>();
         services.AddScoped<DeviceCloud.Storage.Application.Versions.VersioningPolicies>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.NodeContent>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.ContentTickets>();
+        services.AddScoped<DeviceCloud.Storage.Application.Nodes.ZipDownloads>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.VersionManagement>();
         services.AddScoped<DeviceCloud.Storage.Contracts.IStorageIngestion, DeviceCloud.Storage.Application.Nodes.StorageIngestion>();
         services.AddScoped<DeviceCloud.Identity.Contracts.IIdentityEventHandler<DeviceCloud.Identity.Contracts.UserCreated>, DeviceCloud.Storage.Application.Spaces.UserCreatedHandler>();
@@ -83,6 +93,9 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.MaintenanceJobs>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.MaintenanceAdministration>();
         services.AddScoped<IThumbnailRepository, ThumbnailRepository>();
+        // The Host registers the probe of its Blob store; without one the capacity is unknown.
+        services.TryAddSingleton<IBlobStoreCapacityProbe, UnknownBlobStoreCapacityProbe>();
+        services.AddScoped<DeviceCloud.Storage.Application.Health.GetStorageHealth>();
         services.TryAddSingleton<IThumbnailGenerator, DeviceCloud.Storage.Infrastructure.Imaging.ImageThumbnailGenerator>();
         services.AddSingleton<DeviceCloud.Storage.Application.Nodes.AbandonedDecodes>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ProcessThumbnails>();

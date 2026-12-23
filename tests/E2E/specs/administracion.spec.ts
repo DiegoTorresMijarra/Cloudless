@@ -13,8 +13,8 @@ test.describe('Menú de administración según el rol', () => {
     await expect(nav.getByRole('link', { name: 'Administración' })).toHaveCount(0);
 
     await page.goto('/admin');
-    await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByText('No tienes permiso para ver esta página')).toBeVisible();
+    await expect(page).toHaveURL(/\/files$/);
+    await expect(page.locator('dc-notice').getByText('No tienes permiso para ver esta página')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Administración' })).toHaveCount(0);
   });
 

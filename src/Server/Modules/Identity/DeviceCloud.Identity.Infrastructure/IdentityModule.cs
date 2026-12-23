@@ -1,4 +1,6 @@
+using DeviceCloud.Settings.Contracts;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Identity.Application.SecurityNotices;
 using DeviceCloud.Identity.Application.Devices;
 using DeviceCloud.Identity.Application.Invitations;
 using DeviceCloud.Identity.Application.Login;
@@ -54,6 +56,7 @@ public static class IdentityModule
         services.AddSingleton<IValidateOptions<IdentityOptions>, IdentityOptionsValidator>();
         services.AddOptions<IdentityOptions>().ValidateOnStart();
         services.AddSingleton<IIdentitySettings, IdentitySettings>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingCatalogContribution, IdentitySettingCatalog>());
         services.AddSingleton(sp => sp.GetRequiredService<IOptions<IdentityOptions>>().Value.Argon2);
         services.AddSingleton<IPasswordHasher, Argon2idPasswordHasher>();
         services.AddSingleton<ICommonPasswordList>(_ => CommonPasswordList.LoadEmbedded());
@@ -113,6 +116,10 @@ public static class IdentityModule
         services.AddScoped<IUserLockoutStore, UserLockoutStore>();
         services.AddScoped<IInstallationRepository, InstallationRepository>();
         services.AddScoped<IInvitationRepository, InvitationRepository>();
+        services.AddScoped<ListSecurityNotices>();
+        services.AddScoped<AcknowledgeSecurityNotice>();
+        services.AddScoped<GetSecurityActivity>();
+        services.AddScoped<IPasswordResetNoticeRepository, PasswordResetNoticeRepository>();
         services.AddScoped<IDeviceRepository, DeviceRepository>();
         services.AddScoped<IDeviceDirectory, DeviceRepository>();
         services.AddScoped<IIdentityQueries, IdentityQueries>();

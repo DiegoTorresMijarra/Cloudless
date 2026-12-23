@@ -33,7 +33,8 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
         "POST /api/spaces", "PATCH /api/spaces/{id}", "PUT /api/spaces/{id}/quota", "PUT /api/spaces/{id}/owner", "PUT /api/spaces/{id}/versioning",
         "DELETE /api/spaces/{id}", "POST /api/spaces/{id}/trash/empty",
         "PUT /api/admin/users/{id}/quota", "POST /api/admin/users/{id}/spaces/reassign", "POST /api/admin/storage/maintenance/{kind}",
-        "POST /api/nodes/{id}/folders", "PATCH /api/nodes/{id}", "DELETE /api/nodes/{id}",
+        "POST /api/nodes/{id}/folders", "POST /api/nodes/{id}/path-lookup", "PATCH /api/nodes/{id}", "DELETE /api/nodes/{id}",
+        "POST /api/nodes/{id}/content-tickets", "POST /api/nodes/{id}/zip-tickets",
         "POST /api/nodes/{id}/versions/{versionId}/restore", "DELETE /api/nodes/{id}/versions/{versionId}",
         "PUT /api/nodes/{id}/versioning", "DELETE /api/nodes/{id}/versioning",
         "POST /api/trash/{nodeId}/restore", "DELETE /api/trash/{nodeId}",
@@ -301,6 +302,13 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
 
         // Versions
         var (current, old) = await VersionsOfAsync(w, file, w.Lucia);
+        // A content ticket has no entry of its own in the catalog (storage.md 7.2): issuing it mutates nothing that is stored.
+        await Step("POST /api/nodes/{id}/content-tickets", () => Send(HttpMethod.Post, $"/api/nodes/{file}/content-tickets", new { disposition = "attachment" }, w.Lucia),
+            HttpStatusCode.Created, w.Lucia.Id, null);
+        await Step("POST /api/nodes/{id}/path-lookup", () => Send(HttpMethod.Post, $"/api/nodes/{docs}/path-lookup", new { paths = new[] { "a.txt" } }, w.Lucia),
+            HttpStatusCode.OK, w.Lucia.Id, null);
+        await Step("POST /api/nodes/{id}/zip-tickets", () => Send(HttpMethod.Post, $"/api/nodes/{docs}/zip-tickets", null, w.Lucia),
+            HttpStatusCode.Created, w.Lucia.Id, docs, StorageAuditActions.ZipPrepared);
         await Step("POST /api/nodes/{id}/versions/{versionId}/restore", () => Send(HttpMethod.Post, $"/api/nodes/{file}/versions/{old}/restore", null, w.Lucia),
             HttpStatusCode.Created, w.Lucia.Id, file, StorageAuditActions.VersionRestored);
         await Step("DELETE /api/nodes/{id}/versions/{versionId}", () => Send(HttpMethod.Delete, $"/api/nodes/{file}/versions/{current}", new { confirm = true }, w.Lucia),
@@ -362,7 +370,7 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
 
     // Escenario: cada denegación se audita
     [Fact]
-    public async Task Every_protected_endpoint_answers_403_to_a_principal_without_permission_and_audits_storage_access_denied()
+    public async Task Every_protected_endpoint_denies_a_principal_without_permission_and_audits_storage_access_denied()
     {
         var w = await StartAsync();
         await using var _ = w.Host;
@@ -386,6 +394,9 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
             ("POST /api/admin/users/{id}/spaces/reassign", HttpMethod.Post, $"/api/admin/users/{w.Otto.Id}/spaces/reassign", new { toUserId = w.Mallory.Id }),
             ("POST /api/admin/storage/maintenance/{kind}", HttpMethod.Post, "/api/admin/storage/maintenance/retention", null),
             ("POST /api/nodes/{id}/folders", HttpMethod.Post, $"/api/nodes/{docs}/folders", new { name = "intruso" }),
+            ("POST /api/nodes/{id}/path-lookup", HttpMethod.Post, $"/api/nodes/{docs}/path-lookup", new { paths = new[] { "a.txt" } }),
+            ("POST /api/nodes/{id}/content-tickets", HttpMethod.Post, $"/api/nodes/{file}/content-tickets", new { disposition = "inline" }),
+            ("POST /api/nodes/{id}/zip-tickets", HttpMethod.Post, $"/api/nodes/{docs}/zip-tickets", null),
             ("PATCH /api/nodes/{id}", HttpMethod.Patch, $"/api/nodes/{file}", new { name = "robado.txt" }),
             ("DELETE /api/nodes/{id}", HttpMethod.Delete, $"/api/nodes/{file}", null),
             ("POST /api/nodes/{id}/versions/{versionId}/restore", HttpMethod.Post, $"/api/nodes/{file}/versions/{old}/restore", null),
@@ -410,7 +421,10 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
 
             var response = await SendAsync(w.Host, method, path, body, w.Mallory.Bearer);
 
-            Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{route} answered {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+            // Mallory cannot read any Node of the Space: the routes of a Node (and trash/empty) answer as for an unknown id (Q90).
+            var hidden = path.StartsWith("/api/nodes/", StringComparison.Ordinal) || path.StartsWith("/api/trash/", StringComparison.Ordinal)
+                || path.EndsWith("/trash/empty", StringComparison.Ordinal);
+            Assert.True(response.StatusCode == (hidden ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden), $"{route} answered {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
             var afterEntries = await EntriesAsync(w.Host);
             Assert.Equal(beforeRepeats + 1, afterEntries.Where(e => e.Action == StorageAuditActions.AccessDenied).Sum(e => e.RepeatCount));
             var added = afterEntries.Where(e => !before.Contains(e.Id)).ToList();
@@ -440,7 +454,7 @@ public sealed class StorageAuditCoverageTests(IdentityDatabaseFixture fixture) :
         "POST /api/spaces => create", "PATCH /api/spaces/{id} => admin", "PUT /api/spaces/{id}/quota => quota", "PUT /api/spaces/{id}/owner => owner",
         "PUT /api/spaces/{id}/versioning => admin", "DELETE /api/spaces/{id} => delete", "POST /api/spaces/{id}/trash/empty => admin",
         "PUT /api/admin/users/{id}/quota => user_quota", "POST /api/admin/users/{id}/spaces/reassign => reassign",
-        "POST /api/admin/storage/maintenance/{kind} => maintenance.run", "POST /api/nodes/{id}/folders => write", "PATCH /api/nodes/{id} => move",
+        "POST /api/admin/storage/maintenance/{kind} => maintenance.run", "POST /api/nodes/{id}/folders => write", "POST /api/nodes/{id}/path-lookup => write", "POST /api/nodes/{id}/content-tickets => read", "POST /api/nodes/{id}/zip-tickets => read", "PATCH /api/nodes/{id} => move",
         "DELETE /api/nodes/{id} => delete", "POST /api/nodes/{id}/versions/{versionId}/restore => restore", "DELETE /api/nodes/{id}/versions/{versionId} => delete",
         "PUT /api/nodes/{id}/versioning => admin", "DELETE /api/nodes/{id}/versioning => admin", "POST /api/trash/{nodeId}/restore => restore",
         "DELETE /api/trash/{nodeId} => delete",

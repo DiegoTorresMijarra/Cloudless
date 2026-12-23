@@ -101,6 +101,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
 
     private sealed class ProbedStorage(IStorageQueries inner, Probe probe) : IStorageQueries
     {
+        public Task<IReadOnlyList<ActiveQuotaReservationDetail>> ListActiveQuotaReservationsByScopeAsync(Guid? spaceId, Guid? userId, CancellationToken ct) => Run(nameof(ListActiveQuotaReservationsByScopeAsync), () => inner.ListActiveQuotaReservationsByScopeAsync(spaceId, userId, ct));
         private async Task<T> Run<T>(string name, Func<Task<T>> call)
         {
             probe.Note("storage." + name);
@@ -126,6 +127,8 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
 
         public Task<StorageSpaceSummary?> GetSpaceSummaryAsync(Guid spaceId, CancellationToken ct) => Run(nameof(GetSpaceSummaryAsync), () => inner.GetSpaceSummaryAsync(spaceId, ct));
 
+    public Task<IReadOnlyList<Guid>> ListSubtreeNodeIdsAsync(Guid rootId, Guid? cursor, int limit, CancellationToken ct) => inner.ListSubtreeNodeIdsAsync(rootId, cursor, limit, ct);
+
         public Task<IReadOnlyDictionary<Guid, string>> GetNodeNamesAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => Run(nameof(GetNodeNamesAsync), () => inner.GetNodeNamesAsync(nodeIds, ct));
 
         public Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>> GetAncestorIdsManyAsync(IReadOnlyCollection<Guid> nodeIds, CancellationToken ct) => Run(nameof(GetAncestorIdsManyAsync), () => inner.GetAncestorIdsManyAsync(nodeIds, ct));
@@ -145,6 +148,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
 
         public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => Run(nameof(IsUserActiveAsync), () => inner.IsUserActiveAsync(userId, ct));
 
+        public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => Run(nameof(GetDeviceOwnerAsync), () => inner.GetDeviceOwnerAsync(deviceId, ct));
 
         public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => Run(nameof(GetDeviceSummaryAsync), () => inner.GetDeviceSummaryAsync(deviceId, ct));
@@ -152,6 +156,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => Run(nameof(ListUsersAsync), () => inner.ListUsersAsync(filter, ct));
 
         public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => Run(nameof(ListActiveDevicesAsync), () => inner.ListActiveDevicesAsync(skip, take, ct));
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => Run(nameof(ListAllDevicesAsync), () => inner.ListAllDevicesAsync(skip, take, ct));
     }
 
     /// <summary>Marks the calls made while a transaction or snapshot of Authorization is open (the outermost one names the kind).</summary>
@@ -397,7 +402,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             var response = await ReadAsync(t.Reader, t.X);
             rig.Probe.Disarm();
 
-            await AssertCodeAsync(response, HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(response, HttpStatusCode.NotFound, "node_not_found");
             Assert.Equal(4, rig.Probe.Calls);
             await MoveAsync(t.Owner, t.X, t.A);
         }
@@ -448,7 +453,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             });
             var before = await ReadAsync(t.Reader, t.X);
             rig.Probe.Disarm();
-            await AssertCodeAsync(before, HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(before, HttpStatusCode.NotFound, "node_not_found");
             await GrantAsync(t.Owner, t.A, t.ReaderId, "read");
 
             rig.Probe.Arm(t.X, async call =>
@@ -459,7 +464,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             var after = await ReadAsync(t.Reader, t.X);
             rig.Probe.Disarm();
             Assert.Equal(HttpStatusCode.OK, after.StatusCode);
-            await AssertCodeAsync(await ReadAsync(t.Reader, t.X), HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(await ReadAsync(t.Reader, t.X), HttpStatusCode.NotFound, "node_not_found");
             await GrantAsync(t.Owner, t.A, t.ReaderId, "read");
         }
     }
@@ -484,7 +489,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             });
             var cut = await ReadAsync(t.Reader, t.X);
             rig.Probe.Disarm();
-            await AssertCodeAsync(cut, HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(cut, HttpStatusCode.NotFound, "node_not_found");
 
             // The Node keeps its mark under B; restoring it while it moves back under A gives the ACE of A: Allowed.
             rig.Probe.Arm(t.X, async call =>
@@ -532,14 +537,14 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             rig.Probe.Disarm();
 
             Assert.Equal(HttpStatusCode.OK, during.StatusCode);
-            await AssertCodeAsync(await ReadAsync(assigned, root), HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(await ReadAsync(assigned, root), HttpStatusCode.NotFound, "node_not_found");
             Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync($"/api/spaces/{space}/owner", new { ownerUserId = lucia })).StatusCode);
         }
     }
 
     // Escenario: se retira la asignación entre dos lecturas
     [Fact]
-    public async Task An_assignment_withdrawn_between_two_reads_gives_403_node_action_denied_on_the_second_one()
+    public async Task An_assignment_withdrawn_between_two_reads_gives_404_node_not_found_on_the_second_one()
     {
         await using var rig = await StartAsync();
         var (lucia, luciaBearer) = await rig.UserAsync("lucia");
@@ -557,7 +562,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
 
             Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/admin/admins/{ana}/assignments/users/{lucia}")).StatusCode);
 
-            await AssertCodeAsync(await ReadAsync(assigned, root), HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(await ReadAsync(assigned, root), HttpStatusCode.NotFound, "node_not_found");
         }
     }
 
@@ -588,7 +593,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
             var response = await set;
 
             Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
-            await AssertCodeAsync(response, HttpStatusCode.Forbidden, "node_action_denied");
+            await AssertCodeAsync(response, HttpStatusCode.NotFound, "node_not_found");
             Assert.Equal(0, await rig.CountAsync("aces", $"\"UserId\" = '{ana}'"));
             Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/admin/groups/{group}/members/{marta}", null)).StatusCode);
         }

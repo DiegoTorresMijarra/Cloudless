@@ -268,9 +268,12 @@ internal sealed class FakeIdentityQueries : IIdentityQueries
     public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<IdentityUserSummary>>(Users.Skip(filter.Skip).Take(filter.Take).ToList());
 
+    public HashSet<Guid> ActiveSessions { get; } = [];
+    public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => Task.FromResult(ActiveSessions.Contains(sessionId));
     public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
     public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
 }
 
 /// <summary>Allows an action on a Space root if the principal owns it or is superadmin (what the provisional authorization does).</summary>

@@ -138,8 +138,26 @@ internal sealed class NodeAclRepository(AuthorizationDbContext db, TimeProvider 
             ? Task.FromResult(0)
             : Sql.ExecuteAsync(db, $"DELETE FROM {Schema}.node_acls WHERE \"NodeId\" = ANY(@nodes)", ct, ("nodes", nodes.ToArray()));
 
-    public Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct) =>
-        Sql.ExecuteAsync(db, $"DELETE FROM {Schema}.node_acls WHERE \"SpaceId\" = @space", ct, ("space", space));
+    public async Task<IReadOnlyList<Guid>> ListNodeIdsBySpacePageAsync(Guid space, Guid? after, int take, CancellationToken ct) =>
+        await Sql.QueryAsync(db,
+            $"SELECT \"NodeId\" FROM {Schema}.node_acls WHERE \"SpaceId\" = @space AND (@after::uuid IS NULL OR \"NodeId\" > @after::uuid) ORDER BY \"NodeId\" LIMIT @take",
+            r => r.GetGuid(0), ct, ("space", space), ("after", after), ("take", take));
+
+    public Task<int> SetSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct) =>
+        nodes.Count == 0
+            ? Task.FromResult(0)
+            : Sql.ExecuteAsync(db,
+                $"""
+                WITH locked AS (SELECT "NodeId" FROM {Schema}.node_acls WHERE "NodeId" = ANY(@nodes) AND "SpaceId" <> @space ORDER BY "NodeId" FOR UPDATE)
+                UPDATE {Schema}.node_acls a SET "SpaceId" = @space FROM locked WHERE a."NodeId" = locked."NodeId"
+                """,
+                ct, ("space", space), ("nodes", nodes.ToArray()));
+
+    public Task<int> DeleteByNodesInSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct) =>
+        nodes.Count == 0
+            ? Task.FromResult(0)
+            : Sql.ExecuteAsync(db, $"DELETE FROM {Schema}.node_acls WHERE \"NodeId\" = ANY(@nodes) AND \"SpaceId\" = @space", ct,
+                ("space", space), ("nodes", nodes.ToArray()));
 
     public async Task<IReadOnlyList<Guid>> ListNodeIdsPageAsync(Guid? after, int take, CancellationToken ct) =>
         await Sql.QueryAsync(db,

@@ -17,6 +17,8 @@ namespace DeviceCloud.Unit.Tests.Storage;
 /// <summary>Overrides kept in memory with the real inheritance rule (nearest ancestor by the fake tree); counts Versions with a configurable answer.</summary>
 internal sealed class FakeOverrideStore(FakeNodeRepository nodes) : INodeVersioningOverrideRepository, IFileVersionRepository
 {
+    public Task LockIdempotencyKeyAsync(string key, CancellationToken ct) => Task.CompletedTask;
+    public Task<IdempotentVersion?> FindByIdempotencyKeyAsync(string key, CancellationToken ct) => Task.FromResult<IdempotentVersion?>(null);
     public Dictionary<NodeId, NodeVersioningOverride> Stored { get; } = [];
     public int Candidates { get; set; }
     public List<(NodeId Root, VersioningPolicy Policy)> Counted { get; } = [];
@@ -55,6 +57,7 @@ internal sealed class FakeOverrideStore(FakeNodeRepository nodes) : INodeVersion
 
     public Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct) => throw new NotSupportedException();
     public Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyDictionary<NodeId, FileVersion>> GetCurrentManyAsync(IReadOnlyCollection<NodeId> nodes, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct) => throw new NotSupportedException();
     public Task AddAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();
     public Task UpdateAsync(FileVersion version, CancellationToken ct) => throw new NotSupportedException();
@@ -84,7 +87,7 @@ public class VersioningPoliciesTests
         _spaces.Spaces[_space.Id] = _space;
         _spaces.Roots[_space.Id] = _root;
         _nodes.Nodes[_root.Id] = _root;
-        _sut = new VersioningPolicies(_nodes, _spaces, _store, _store, new FakeUnitOfWork(), new NodeAccessGuard(_authorization, _audit, time), _audit, time);
+        _sut = new VersioningPolicies(_nodes, _spaces, _store, _store, new FakeUnitOfWork(), new FixedStorageSettings(), new NodeAccessGuard(_authorization, _audit, time), FakeReadQueries.AllowAll, _audit, time);
     }
 
     private Node Add(Node parent, string name, NodeKind kind = NodeKind.Folder)

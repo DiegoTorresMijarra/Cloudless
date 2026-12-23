@@ -35,6 +35,8 @@ internal sealed class FakeIngestionReads(FakeNodeRepository nodes, FakeVersions 
         return Task.FromResult<IReadOnlyList<PathMatch?>>(found);
     }
 
+    public Task<IReadOnlyList<IReadOnlyList<PathMatch>>> ResolveActivePathChainsAsync(NodeId baseNode, IReadOnlyList<IReadOnlyList<string>> normalizedPaths, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<bool> HasVersionUploadedByAsync(BlobHash hash, UserId user, CancellationToken ct) =>
         Task.FromResult(versions.All.Any(v => v.BlobHash == hash && v.UploadedByUserId == user));
 
@@ -77,8 +79,8 @@ public class IngestionLookupTests
         var uow = new FakeUnitOfWork();
         var settings = new FixedStorageSettings();
         var guard = new NodeAccessGuard(_authorization, _audit, _time);
-        var useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, uow, settings, guard, _audit, _events, _time);
-        var trash = new NodeTrash(_nodes, _spaces, uow, settings, guard, _authorization, _audit, _events, _time);
+        var useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, uow, settings, guard, FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, _time);
+        var trash = new NodeTrash(_nodes, _spaces, uow, settings, guard, _authorization, FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, _time);
         _sut = new StorageIngestion(_nodes, useCases, trash, guard, _spaces, _versions, _versions, _blobs, new FakeBlobStore(), new FakeUsageCounters(), new FakeUserQuotas(),
             new FakeQuotaReservations(), uow, settings, _audit, _events, _reads, _time);
     }
@@ -318,8 +320,8 @@ public class IngestionLookupTests
         var uow = new BusyUnitOfWork();
         var settings = new FixedStorageSettings();
         var guard = new NodeAccessGuard(_authorization, _audit, _time);
-        var trash = new NodeTrash(_nodes, _spaces, uow, settings, guard, _authorization, _audit, _events, _time);
-        var useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, uow, settings, guard, _audit, _events, _time);
+        var trash = new NodeTrash(_nodes, _spaces, uow, settings, guard, _authorization, FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, _time);
+        var useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, uow, settings, guard, FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, _time);
         var sut = new StorageIngestion(_nodes, useCases, trash, guard, _spaces, _versions, _versions, _blobs, new FakeBlobStore(), new FakeUsageCounters(), new FakeUserQuotas(),
             new FakeQuotaReservations(), uow, settings, _audit, _events, _reads, _time);
 

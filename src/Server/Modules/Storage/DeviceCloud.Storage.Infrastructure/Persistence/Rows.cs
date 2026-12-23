@@ -104,6 +104,14 @@ internal sealed class NodeClosureRow
     public int Depth { get; set; }
 }
 
+internal sealed class DeletedIdempotencyKeyRow
+{
+    public string IdempotencyKey { get; set; } = "";
+    public Guid VersionId { get; set; }
+    public Guid NodeId { get; set; }
+    public string FileName { get; set; } = "";
+}
+
 internal sealed class FileVersionRow
 {
     public Guid Id { get; set; }
@@ -119,6 +127,7 @@ internal sealed class FileVersionRow
     public bool IsCurrent { get; set; }
     public DateTimeOffset? SupersededAt { get; set; }
     public Guid? RestoredFromVersionId { get; set; }
+    public string? IdempotencyKey { get; set; }
 
     public static FileVersionRow From(FileVersion v) => new FileVersionRow { Id = v.Id.Value }.CopyFrom(v);
 
@@ -136,13 +145,14 @@ internal sealed class FileVersionRow
         IsCurrent = v.IsCurrent;
         SupersededAt = v.SupersededAt;
         RestoredFromVersionId = v.RestoredFromVersionId?.Value;
+        IdempotencyKey = v.IdempotencyKey;
         return this;
     }
 
     public FileVersion ToDomain() => new(new FileVersionId(Id), new Domain.NodeId(NodeId), new Domain.BlobHash(BlobHash), Size, SourceMTime,
         UploadedAt, new PrincipalRef(UploadedByType, UploadedById, new UserId(UploadedByUserId)),
         DeviceId is { } d ? new Domain.DeviceId(d) : null, IsCurrent, SupersededAt,
-        RestoredFromVersionId is { } r ? new FileVersionId(r) : null);
+        RestoredFromVersionId is { } r ? new FileVersionId(r) : null, IdempotencyKey);
 }
 
 internal sealed class BlobRow

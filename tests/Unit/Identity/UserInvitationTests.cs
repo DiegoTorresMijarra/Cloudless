@@ -55,7 +55,7 @@ public sealed class UserInvitationTests
             return Task.CompletedTask;
         }
 
-        public Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, CancellationToken ct)
+        public Task<bool> TryConsumeAsync(InvitationId id, DateTimeOffset at, PasswordResetNotice? notice, CancellationToken ct)
         {
             var invitation = Stored.Single(i => i.Id == id);
             if (!invitation.IsValid(at)) return Task.FromResult(false);

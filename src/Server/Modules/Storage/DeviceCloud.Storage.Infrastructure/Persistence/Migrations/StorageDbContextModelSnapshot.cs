@@ -21,6 +21,7 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.BlobRow", b =>
@@ -73,6 +74,27 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.DeletedIdempotencyKeyRow", b =>
+                {
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("IdempotencyKey");
+
+                    b.ToTable("deleted_idempotency_keys", "storage");
+                });
+
             modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.FileVersionRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -86,6 +108,10 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("DeviceId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<bool>("IsCurrent")
                         .HasColumnType("boolean");
@@ -122,6 +148,11 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("BlobHash");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_file_versions_idempotency_key")
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
                     b.HasIndex("NodeId")
                         .IsUnique()
@@ -259,6 +290,13 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("DeviceId")
                         .HasFilter("\"DeviceId\" IS NOT NULL");
+
+                    b.HasIndex("NormalizedName")
+                        .HasDatabaseName("ix_nodes_name_trgm")
+                        .HasFilter("\"State\" = 'Active'");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NormalizedName"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("NormalizedName"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("ParentId")
                         .HasDatabaseName("ix_nodes_parent");

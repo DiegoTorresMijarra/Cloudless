@@ -193,6 +193,8 @@ public abstract class IdentityProviderContractTests : IAsyncLifetime
         Assert.Equal(dev.Id, Assert.Single(await SessionsAsync(Harness, new SessionQuery { UserId = diego.UserId, ClientId = new ClientId(Harness.DeviceClientId) })).Id);
         Assert.Equal(dev.Id, Assert.Single(await SessionsAsync(Harness, new SessionQuery { UserId = diego.UserId, ExceptSessionId = pwa.Id })).Id);
         Assert.Empty(await SessionsAsync(Harness, new SessionQuery { UserId = diego.UserId, Status = SessionStatus.Revoked }));
+        Assert.Equal(dev.Id, Assert.Single(await SessionsAsync(Harness, new SessionQuery { SessionId = dev.Id, Status = SessionStatus.Active })).Id);
+        Assert.Empty(await SessionsAsync(Harness, new SessionQuery { SessionId = new SessionId(Guid.NewGuid()) }));
         Assert.Single(await SessionsAsync(Harness, new SessionQuery { UserId = ana.UserId }));
     }
 

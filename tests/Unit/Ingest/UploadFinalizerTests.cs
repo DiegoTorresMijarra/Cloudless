@@ -17,7 +17,7 @@ namespace DeviceCloud.Unit.Tests.Ingest;
 using Upload = DeviceCloud.Ingest.Domain.Upload;
 
 /// <summary>Finalization of a received upload (ingest.md 6.4, issue 0116) against fakes of every outbound port.</summary>
-public class UploadFinalizerTests
+public partial class UploadFinalizerTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
 
@@ -39,8 +39,13 @@ public class UploadFinalizerTests
         public Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId? reservation, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
         public Task LockStagingAdmissionAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<OpenUploadCounts> CountOpenByKindAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
+        public Task LockUserRegistrationAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Upload>> ListByCorrelationAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
         public Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DeviceUploadUsage> GetUserUsageAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
         public Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
         public IAsyncEnumerable<Upload> ListInactiveAsync(DateTimeOffset lastActivityBefore, CancellationToken ct) => throw new NotSupportedException();
         public IAsyncEnumerable<Upload> ListStalledFinalizationsAsync(DateTimeOffset leaseBefore, CancellationToken ct) => throw new NotSupportedException();
@@ -65,6 +70,7 @@ public class UploadFinalizerTests
         public Task<long> AppendAsync(string key, long expectedOffset, Stream data, long maxBytes, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<StagingEntryInfo>> ListAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<long> GetAvailableBytesAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<StagingCapacity> GetCapacityAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class Settings(IngestSettingsSnapshot snapshot) : IIngestSettings
@@ -105,9 +111,11 @@ public class UploadFinalizerTests
         public Func<FolderResult> Folder { get; set; }
         public Action? OnStore { get; set; }
         public IdentityDeviceStatus? DeviceStatus { get; set; } = IdentityDeviceStatus.Active;
+        public CommitVersionResult.Created? Committed { get; set; }
 
         public World(byte[]? payload = null, long? declaredSize = null, string? declaredHash = null, bool withReservation = true,
-            CorrelationId? correlation = null, Guid? reservationId = null, FakeClock? clock = null)
+            CorrelationId? correlation = null, Guid? reservationId = null, FakeClock? clock = null,
+            InteractiveNamePolicy? interactive = null, bool clientHash = true)
         {
             Clock = clock ?? new FakeClock(T0);
             ReservationId = reservationId ?? Guid.NewGuid();
@@ -116,7 +124,11 @@ public class UploadFinalizerTests
             Folder = () => new FolderResult.Ok(FolderId);
             var size = declaredSize ?? Payload.Length;
             var reservation = withReservation && size > 0 ? new QuotaReservationId(ReservationId) : (QuotaReservationId?)null;
-            Upload = Upload.Register(new NewUpload(UploadId.New(), new DeviceId(Guid.NewGuid()), new UserId(Guid.NewGuid()), correlation ?? new CorrelationId(Guid.NewGuid()),
+            Upload = interactive is { } policy
+                ? Upload.RegisterInteractive(new NewInteractiveUpload(UploadId.New(), new UserId(Guid.NewGuid()), new CorrelationId(Guid.NewGuid()), "g1",
+                    new NodeId(Guid.NewGuid()), new InteractiveItem("g1", "DCIM/2026", "c.jpg", "DCIM/2026/c.jpg", size, T0, policy,
+                        declaredHash ?? (clientHash ? Hash : null)), T0))
+                : Upload.Register(new NewUpload(UploadId.New(), new DeviceId(Guid.NewGuid()), new UserId(Guid.NewGuid()), correlation ?? new CorrelationId(Guid.NewGuid()),
                 "g1", new NodeId(Guid.NewGuid()), "DCIM/2026", "c.jpg", "DCIM/2026/c.jpg", declaredHash ?? Hash, size, T0, reservation,
                 reservation is null ? 0 : size, true, T0));
             Upload.BeginReceiving(TusResourceId.New(), StagingKey.New(), T0);
@@ -132,6 +144,7 @@ public class UploadFinalizerTests
                 OnStore?.Invoke();
                 return StoreScript.Count > call ? StoreScript[call] : StoreScript.Count > 0 ? StoreScript[^1] : BlobStoreResult.Stored;
             };
+            StorageFake.Members[nameof(IStorageIngestion.FindCommittedVersionAsync)] = a => Committed;
             StorageFake.Members[nameof(IStorageIngestion.EnsureFolderPathAsync)] = a => { Folders.Add(((CurrentPrincipal)a[0]!, (Guid)a[1]!, (string)a[2]!)); return Folder(); };
             StorageFake.Members[nameof(IStorageIngestion.CommitVersionAsync)] = a => { Commits.Add(((CurrentPrincipal)a[0]!, (CommitVersionRequest)a[1]!)); return Commit(); };
             StorageFake.Members[nameof(IStorageIngestion.ExtendQuotaReservationAsync)] = a => { Extensions.Add(((Guid)a[0]!, (DateTimeOffset)a[1]!)); return QuotaReservationExtendResult.Extended; };
@@ -142,7 +155,7 @@ public class UploadFinalizerTests
         }
 
         public UploadFinalizer Finalizer() => new(Repository, new PassThrough(), Staging, new Settings(Snapshot), Storage, Identity, Published, Audit, Tracker, Clock);
-        public TusCaller Caller => new(Upload.DeviceId.Value, Upload.UserId.Value, "10.0.0.5");
+        public TusCaller Caller => new(Upload.DeviceId?.Value, Upload.UserId.Value, "10.0.0.5");
         public Task<TusOutcome<FinalizedUpload>> RunAsync() => Finalizer().FinalizeAsync(Upload.Id.Value, Caller, CancellationToken.None);
         public bool StagingExists => Staging.Files.ContainsKey(Upload.StagingKey!.Value.Value);
     }
@@ -167,13 +180,28 @@ public class UploadFinalizerTests
         Assert.False(w.StagingExists);
         var (principal, request) = Assert.Single(w.Commits);
         Assert.Equal(PrincipalType.Device, principal.Type);
-        Assert.Equal(w.Upload.DeviceId.Value, principal.PrincipalId);
+        Assert.Equal(w.Upload.DeviceId!.Value.Value, principal.PrincipalId);
         Assert.Equal(w.Upload.UserId.Value, principal.UserId);
-        Assert.Equal(new CommitVersionRequest(w.FolderId, "c.jpg", w.Hash, w.Payload.Length, T0, w.Upload.DeviceId.Value, w.ReservationId, w.Payload.Length), request);
+        Assert.Equal(new CommitVersionRequest(w.FolderId, "c.jpg", w.Hash, w.Payload.Length, T0, w.Upload.DeviceId!.Value.Value, w.ReservationId, w.Payload.Length, IdempotencyKey: w.Upload.Id.Value), request);
         var folder = Assert.Single(w.Folders);
         Assert.Equal((w.Upload.BaseNodeId.Value, "DCIM/2026"), (folder.Base, folder.Path));
         var committed = Assert.IsType<UploadCommitted>(Assert.Single(w.Published.Published));
         Assert.Equal((w.Upload.Id.Value, "g1", "created"), (committed.UploadId, committed.GrantKey, committed.Result));
+    }
+
+    [Fact]
+    public async Task A_Version_already_committed_with_this_upload_is_recorded_without_storing_or_committing_again()
+    {
+        var replayed = new CommitVersionResult.Created(Guid.NewGuid(), Guid.NewGuid(), true, "c.jpg");
+        var w = new World { Committed = replayed, DeviceStatus = IdentityDeviceStatus.Revoked };
+        var outcome = await w.RunAsync();
+
+        Assert.Equal("created", outcome.Value!.Result);
+        Assert.Equal((UploadState.Committed, UploadResult.Created), (w.Upload.State, w.Upload.Result));
+        Assert.Equal(0, w.StoreCalls);
+        Assert.Empty(w.Folders);
+        Assert.Empty(w.Commits);
+        Assert.False(w.StagingExists);
     }
 
     [Theory]

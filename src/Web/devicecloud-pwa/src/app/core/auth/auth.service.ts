@@ -43,6 +43,7 @@ export class AuthService {
   private readonly storage = inject(DeviceCloudSecurityStorage);
   private readonly api = inject(IdentityApi);
   private readonly router = inject(Router);
+  private readonly personGone = new Set<() => void>();
   private readonly timings = inject(AUTH_TIMINGS);
   private readonly coordinator = new RefreshCoordinator(
     this.storage,
@@ -146,7 +147,7 @@ export class AuthService {
 
   private async loadUser(): Promise<boolean> {
     try {
-      this.currentUser.set(await firstValueFrom(this.api.me()));
+      this.setUser(await firstValueFrom(this.api.me()));
       return true;
     } catch {
       return false;
@@ -169,8 +170,23 @@ export class AuthService {
     return this.storage.accessToken() !== null;
   }
 
+  /**
+   * Calls `listener` when the Session ends or another person takes the tab, before anything navigates.
+   * Returns how to stop listening.
+   */
+  onPersonGone(listener: () => void): () => void {
+    this.personGone.add(listener);
+    return () => this.personGone.delete(listener);
+  }
+
+  private setUser(user: Me | null): void {
+    const previous = this.currentUser();
+    this.currentUser.set(user);
+    if (previous && previous.id !== user?.id) this.personGone.forEach((listener) => listener());
+  }
+
   private forget(): void {
-    this.currentUser.set(null);
+    this.setUser(null);
     try {
       this.oidc.logoffLocal(AUTH_CONFIG_ID);
     } catch {

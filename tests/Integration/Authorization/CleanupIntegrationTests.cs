@@ -22,7 +22,7 @@ namespace DeviceCloud.Integration.Tests.Authorization;
 /// Issue 0091: the clean-up of ACLs and admin assignments when Nodes, Spaces and roles disappear, with the real Host, the real events of Storage and
 /// Identity, and PostgreSQL. Each test has its own database.
 /// </summary>
-public sealed class CleanupIntegrationTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+public sealed partial class CleanupIntegrationTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private sealed class World(OidcTestHost host, string connectionString) : IAsyncDisposable
     {
@@ -79,7 +79,7 @@ public sealed class CleanupIntegrationTests(IdentityDatabaseFixture fixture) : I
         }
     }
 
-    private async Task<World> StartAsync()
+    private async Task<World> StartAsync(Action<IServiceCollection>? configureServices = null)
     {
         var database = $"cleanup_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -89,7 +89,7 @@ public sealed class CleanupIntegrationTests(IdentityDatabaseFixture fixture) : I
             await create.ExecuteNonQueryAsync();
         }
         var connectionString = fixture.ConnectionStringFor(database);
-        var host = await OidcTestHost.StartAsync(connectionString, harness: true, settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
+        var host = await OidcTestHost.StartAsync(connectionString, harness: true, settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" }, configureServices: configureServices);
         var world = new World(host, connectionString);
         await SeedUserAsync(host, "root", IdentityRole.Superadmin);
         world.MartaId = (await SeedUserAsync(host, "marta", IdentityRole.Admin)).Value;
@@ -223,9 +223,9 @@ public sealed class CleanupIntegrationTests(IdentityDatabaseFixture fixture) : I
         Assert.Equal(0, await w.AssignmentRowsAsync(w.MartaId));
         var removed = Assert.Single(await w.AuditAsync("authorization.admin_assignment.removed"));
         Assert.Equal("reconciled", Data(removed).GetProperty("origin").GetString());
-        var forbidden = await SendAsync(w.Host, HttpMethod.Get, $"/api/nodes/{fotos}", null, await LoginAsync(w.Host, "marta"));
-        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
-        Assert.Equal("node_action_denied", (await JsonAsync(forbidden)).GetProperty("code").GetString());
+        var hidden = await SendAsync(w.Host, HttpMethod.Get, $"/api/nodes/{fotos}", null, await LoginAsync(w.Host, "marta"));
+        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        Assert.Equal("node_not_found", (await JsonAsync(hidden)).GetProperty("code").GetString());
     }
 
     // Escenario: la reconciliación borra una ACL huérfana (evento perdido) y lo audita

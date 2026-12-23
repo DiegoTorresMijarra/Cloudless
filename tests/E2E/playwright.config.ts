@@ -23,9 +23,18 @@ export default defineConfig({
     serviceWorkers: 'allow',
     launchOptions: executablePath ? { executablePath } : {},
   },
+  // Sample page of shared/ui: a development/E2E build of the PWA, not the image (see README).
+  webServer: {
+    command: 'node support/components-server.mjs 4300',
+    url: 'http://127.0.0.1:4300/',
+    reuseExistingServer: !process.env.CI,
+    timeout: 180_000,
+  },
   projects: [
     // First start (issue 0035): creates the superadmin the other specs use, so it runs once and before them.
     { name: 'setup', testMatch: /.*\.setup\.ts/, use: { ...devices['Desktop Chrome'] } },
     { name: 'chromium', dependencies: ['setup'], use: { ...devices['Desktop Chrome'] } },
+    // Only the specs tagged @mobile (in the title of a test or describe) also run on a phone viewport.
+    { name: 'mobile', dependencies: ['setup'], grep: /@mobile/, use: { ...devices['Pixel 7'] } },
   ],
 });

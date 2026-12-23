@@ -18,6 +18,7 @@
     <EmbeddedResource Include="Resources/CommonPasswords/SecLists-LICENSE.txt" LogicalName="DeviceCloud.Identity.Infrastructure.Resources.CommonPasswords.SecLists-LICENSE.txt" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Settings/DeviceCloud.Settings.Contracts/DeviceCloud.Settings.Contracts.csproj" />
     <ProjectReference Include="../DeviceCloud.Identity.Application/DeviceCloud.Identity.Application.csproj" />
     <ProjectReference Include="../DeviceCloud.Identity.Domain/DeviceCloud.Identity.Domain.csproj" />
   </ItemGroup>

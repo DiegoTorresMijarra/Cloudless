@@ -20,6 +20,7 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     public const string PersonalSpaceIndex = "ux_spaces_personal_owner";
     public const string ActiveNodeNameIndex = "ux_nodes_active_parent_name";
     public const string ParentIndex = "ix_nodes_parent";
+    public const string NameSearchIndex = "ix_nodes_name_trgm";
     public const string RootNodeIndex = "ux_nodes_space_root";
     public const string DeviceRootIndex = "ux_nodes_active_device_root";
     public const string CurrentVersionIndex = "ux_file_versions_current";
@@ -28,6 +29,7 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     internal DbSet<NodeRow> Nodes => Set<NodeRow>();
     internal DbSet<NodeClosureRow> NodeClosure => Set<NodeClosureRow>();
     internal DbSet<FileVersionRow> FileVersions => Set<FileVersionRow>();
+    internal DbSet<DeletedIdempotencyKeyRow> DeletedIdempotencyKeys => Set<DeletedIdempotencyKeyRow>();
     internal DbSet<BlobRow> Blobs => Set<BlobRow>();
     internal DbSet<NodeVersioningOverrideRow> VersioningOverrides => Set<NodeVersioningOverrideRow>();
     internal DbSet<UserQuotaRow> UserQuotas => Set<UserQuotaRow>();
@@ -41,6 +43,7 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.HasPostgresExtension("pg_trgm");
 
         modelBuilder.Entity<SpaceRow>(b =>
         {
@@ -80,6 +83,9 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             b.HasIndex(n => new { n.SpaceId, n.DeviceId }).IsUnique().HasDatabaseName(DeviceRootIndex)
                 .HasFilter("\"Kind\" = 'DeviceRoot' AND \"State\" = 'Active'");
             b.HasIndex(n => n.SpaceId);
+            // Search by name (12.3): the trigram index serves the LIKE '%term%' over the active Nodes.
+            b.HasIndex(n => n.NormalizedName).HasDatabaseName(NameSearchIndex)
+                .HasMethod("gin").HasOperators("gin_trgm_ops").HasFilter("\"State\" = 'Active'");
             b.HasIndex(n => n.DeviceId).HasFilter("\"DeviceId\" IS NOT NULL");
             b.HasIndex(n => n.TrashRootId).HasFilter("\"TrashRootId\" IS NOT NULL");
             RowVersionColumn(b);
@@ -114,6 +120,8 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             b.Property(v => v.Id).ValueGeneratedNever();
             b.Property(v => v.BlobHash).HasMaxLength(64).IsFixedLength();
             b.Property(v => v.UploadedByType).HasConversion<string>().HasMaxLength(16);
+            b.Property(v => v.IdempotencyKey).HasMaxLength(64);
+            b.HasIndex(v => v.IdempotencyKey).IsUnique().HasDatabaseName("ux_file_versions_idempotency_key").HasFilter("\"IdempotencyKey\" IS NOT NULL");
             b.HasOne<NodeRow>().WithMany().HasForeignKey(v => v.NodeId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<BlobRow>().WithMany().HasForeignKey(v => v.BlobHash).OnDelete(DeleteBehavior.Restrict);
             // At most one current Version per File (section 2.1).
@@ -123,6 +131,14 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             b.HasIndex(v => v.UploadedByUserId);
             // Possession proof of a link (issue 0103): "did this user upload a Version with this hash".
             b.HasIndex(v => new { v.BlobHash, v.UploadedByUserId });
+        });
+
+        modelBuilder.Entity<DeletedIdempotencyKeyRow>(b =>
+        {
+            // Written by a trigger of file_versions (migration AddFileVersionIdempotencyKey), never by the application.
+            b.ToTable("deleted_idempotency_keys");
+            b.HasKey(k => k.IdempotencyKey);
+            b.Property(k => k.IdempotencyKey).HasMaxLength(64);
         });
 
         modelBuilder.Entity<NodeVersioningOverrideRow>(b =>

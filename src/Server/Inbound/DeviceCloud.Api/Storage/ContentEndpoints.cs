@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace DeviceCloud.Api.Storage;
@@ -61,15 +62,11 @@ public static class ContentHttp
         long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
     /// <summary>
-    /// <c>attachment; filename="&lt;ASCII&gt;"; filename*=UTF-8''&lt;encoded&gt;</c> (storage.md 12.4). The ASCII name replaces with <c>_</c> what is not ASCII,
-    /// the quotes, <c>\</c>, <c>/</c>, <c>;</c> and the control characters, so a file name cannot inject headers; the star form carries the original name.
+    /// <c>attachment|inline; filename="&lt;ASCII&gt;"; filename*=UTF-8''&lt;encoded&gt;</c> (storage.md 12.4). The ASCII name cannot inject headers
+    /// (<see cref="AsciiFileName"/>); the star form carries the original name.
     /// </summary>
-    public static string ContentDisposition(string fileName)
+    public static string ContentDisposition(string fileName, DownloadDisposition disposition = DownloadDisposition.Attachment)
     {
-        var ascii = new StringBuilder();
-        foreach (var rune in fileName.EnumerateRunes())
-            ascii.Append(rune.Value is < 0x20 or 0x7F or > 0x7E or '"' or '\\' or '/' or ';' ? '_' : (char)rune.Value);
-
         var encoded = new StringBuilder();
         foreach (var b in Encoding.UTF8.GetBytes(fileName))
         {
@@ -78,15 +75,58 @@ public static class ContentHttp
             else
                 encoded.Append('%').Append(b.ToString("X2", CultureInfo.InvariantCulture));
         }
-        return $"attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}";
+        var type = disposition == DownloadDisposition.Inline ? "inline" : "attachment";
+        return $"{type}; filename=\"{AsciiFileName.Sanitize(fileName)}\"; filename*=UTF-8''{encoded}";
     }
+
+    /// <summary>
+    /// The headers of everything that serves the content of a File, whatever the status (storage.md 12.4). Only the inline PDF goes without
+    /// <c>sandbox</c>: the viewer of the browser does not work inside one.
+    /// </summary>
+    public static void ApplySecurityHeaders(HttpResponse response, string fileName, string contentType = OpaqueType, DownloadDisposition disposition = DownloadDisposition.Attachment)
+    {
+        var sandbox = disposition == DownloadDisposition.Inline && contentType == "application/pdf" ? "" : "; sandbox";
+        response.Headers.ContentDisposition = ContentDisposition(fileName, disposition);
+        ApplyBaseHeaders(response, sandbox);
+    }
+
+    private static void ApplyBaseHeaders(HttpResponse response, string sandbox)
+    {
+        response.Headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'self'" + sandbox;
+        response.Headers.XContentTypeOptions = "nosniff";
+        response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+        response.Headers["Referrer-Policy"] = "no-referrer";
+        response.Headers.CacheControl = "private, no-store";
+    }
+
+    /// <summary>
+    /// The default of the content routes, set before they run, so that their error answers (404, 400, 500...; not the 401 of the authentication middleware) carry the same headers as the content.
+    /// A result that serves content sets its own on top.
+    /// </summary>
+    internal static RouteHandlerBuilder WithContentSecurityHeaders(this RouteHandlerBuilder route) =>
+        route.AddEndpointFilter((context, next) =>
+        {
+            ApplyBaseHeaders(context.HttpContext.Response, "; sandbox");
+            return next(context);
+        });
+
+    /// <summary>A thumbnail only needs <c>nosniff</c> (storage.md 12.4), on every answer.</summary>
+    internal static RouteHandlerBuilder WithNoSniff(this RouteHandlerBuilder route) =>
+        route.AddEndpointFilter((context, next) =>
+        {
+            context.HttpContext.Response.Headers.XContentTypeOptions = "nosniff";
+            return next(context);
+        });
+
+    public const string OpaqueType = "application/octet-stream";
 
     // attr-char of RFC 8187: ALPHA / DIGIT / "!" / "#" / "$" / "&" / "+" / "-" / "." / "^" / "_" / "`" / "|" / "~"
     private static bool IsAttrChar(char c) => char.IsAsciiLetterOrDigit(c) || "!#$&+-.^_`|~".Contains(c);
 }
 
 /// <summary>Writes the stream of a Blob straight to the response (never buffered) and disposes the download when it ends.</summary>
-public sealed class ContentStreamResult(ContentDownload download) : IResult
+public sealed class ContentStreamResult(
+    ContentDownload download, string contentType = ContentHttp.OpaqueType, DownloadDisposition disposition = DownloadDisposition.Attachment) : IResult
 {
     public async Task ExecuteAsync(HttpContext http)
     {
@@ -94,16 +134,47 @@ public sealed class ContentStreamResult(ContentDownload download) : IResult
         {
             var response = http.Response;
             response.StatusCode = download.IsPartial ? StatusCodes.Status206PartialContent : StatusCodes.Status200OK;
-            response.ContentType = "application/octet-stream";
+            response.ContentType = contentType;
             response.ContentLength = download.Length;
             response.Headers.ETag = $"\"{download.Hash}\"";
             response.Headers.AcceptRanges = "bytes";
-            response.Headers.ContentDisposition = ContentHttp.ContentDisposition(download.FileName);
-            response.Headers.XContentTypeOptions = "nosniff";
+            ContentHttp.ApplySecurityHeaders(response, download.FileName, contentType, disposition);
             if (download.IsPartial)
                 response.Headers.ContentRange = $"bytes {download.Offset}-{download.Offset + download.Length - 1}/{download.TotalSize}";
-            await download.Content.CopyToAsync(response.Body, http.RequestAborted);
+            if (!HttpMethods.IsHead(http.Request.Method))
+                await download.Content.CopyToAsync(response.Body, http.RequestAborted);
         }
+    }
+}
+
+/// <summary>The <c>416</c> of a content, with the same headers as the content.</summary>
+internal sealed class RangeNotSatisfiableResult(RangeNotSatisfiableException error) : IResult
+{
+    public Task ExecuteAsync(HttpContext http)
+    {
+        ContentHttp.ApplySecurityHeaders(http.Response, error.FileName, error.ContentType, error.Disposition);
+        http.Response.Headers.ContentRange = $"bytes */{error.Size}";
+        return StorageProblemResults.From(error.Code, error.Extensions).ExecuteAsync(http);
+    }
+}
+
+/// <summary>
+/// The answer to every failure of a ticket: always the same bytes, with nothing of the request (not even a trace id), so that an expired ticket
+/// cannot be told from an invented one.
+/// </summary>
+internal sealed class ContentTicketInvalidResult : IResult
+{
+    private const string Body = """{"title":"content_ticket_invalid","status":404,"code":"content_ticket_invalid"}""";
+
+    public Task ExecuteAsync(HttpContext http)
+    {
+        var response = http.Response;
+        response.StatusCode = StatusCodes.Status404NotFound;
+        response.ContentType = "application/problem+json";
+        response.Headers.CacheControl = "private, no-store";
+        response.Headers.XContentTypeOptions = "nosniff";
+        response.Headers["Referrer-Policy"] = "no-referrer";
+        return HttpMethods.IsHead(http.Request.Method) ? Task.CompletedTask : response.WriteAsync(Body, http.RequestAborted);
     }
 }
 
@@ -155,13 +226,58 @@ internal static class ThumbnailHttp
     }
 }
 
-/// <summary>Answers <paramref name="inner"/> with one more header.</summary>
-internal sealed class HeaderResult(IResult inner, string name, string value) : IResult
+/// <summary>Body of <c>POST /api/nodes/{id}/content-tickets</c>: <c>disposition</c> is <c>inline</c> or <c>attachment</c>.</summary>
+public sealed record CreateContentTicketRequest(Guid? VersionId, string? Disposition);
+
+/// <summary>A content ticket: <see cref="Url"/> carries it and is used without <c>Authorization</c>. <see cref="ExpiresAt"/> is the latest it can live.</summary>
+public sealed record ContentTicketResponse(string Url, string Disposition, string ContentType, DateTimeOffset ExpiresAt);
+
+/// <summary>A ZIP ticket (storage.md 12.5): <see cref="Url"/> carries it and is used without <c>Authorization</c>.</summary>
+public sealed record ZipTicketResponse(string Url, long FileCount, long TotalBytes, DateTimeOffset ExpiresAt);
+
+/// <summary>
+/// Writes a folder as a ZIP straight to the response, without <c>Content-Length</c> or ranges. A failure in the middle aborts the connection, so
+/// that the client cannot take what it got for a complete archive.
+/// </summary>
+internal sealed class ZipStreamResult(ZipDownload zip, Func<CancellationToken, Task<bool>> stillAllowed, ILogger logger) : IResult
 {
-    public Task ExecuteAsync(HttpContext http)
+    public async Task ExecuteAsync(HttpContext http)
     {
-        http.Response.Headers[name] = value;
-        return inner.ExecuteAsync(http);
+        using (zip)
+        {
+            var response = http.Response;
+            response.StatusCode = StatusCodes.Status200OK;
+            response.ContentType = "application/zip";
+            ContentHttp.ApplySecurityHeaders(response, zip.Ticket.FileName, "application/zip", DownloadDisposition.Attachment);
+            if (HttpMethods.IsHead(http.Request.Method))
+                return;
+            try
+            {
+                await response.StartAsync(http.RequestAborted);
+                // The headers go out at once: the first Blob may take long to open.
+                await response.Body.FlushAsync(http.RequestAborted);
+                await zip.WriteAsync(response.Body, stillAllowed, http.RequestAborted);
+            }
+            catch (Exception) when (http.RequestAborted.IsCancellationRequested)
+            {
+                http.Abort(); // the client is gone: nothing to report
+            }
+            catch (BlobMissingException e)
+            {
+                logger.LogError(e.EngineError, "The Blob {Hash} of Version {VersionId} is missing from the engine.", e.Hash, e.VersionId);
+                http.Abort();
+            }
+            catch (ZipRevokedException)
+            {
+                logger.LogInformation("The ZIP of Node {NodeId} was cut: the access was revoked.", zip.Ticket.RootNodeId);
+                http.Abort();
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "The ZIP of Node {NodeId} could not be written.", zip.Ticket.RootNodeId);
+                http.Abort();
+            }
+        }
     }
 }
 
@@ -186,11 +302,13 @@ public static class ContentEndpoints
                     loggers.CreateLogger("DeviceCloud.Storage.Content").LogError(e.EngineError, "The Blob {Hash} of Version {VersionId} of Node {NodeId} is missing from the engine.", e.Hash, e.VersionId, id);
                     throw;
                 }
-                catch (NodeException e) when (e.Code == NodeErrorCodes.RangeNotSatisfiable && e.Extensions?["size"] is long size)
+                catch (RangeNotSatisfiableException e)
                 {
-                    return new HeaderResult(StorageProblemResults.From(e.Code, e.Extensions), "Content-Range", $"bytes */{size}");
+                    return new RangeNotSatisfiableResult(e);
                 }
-            })).RequireCurrentPrincipal();
+            })).WithContentSecurityHeaders().RequireCurrentPrincipal().HideUnreadable();
+
+        MapContentTickets(routes);
 
         routes.MapGet("/api/nodes/{id:guid}/thumbnail", (Guid id, string? size, Guid? versionId, ICurrentPrincipalAccessor accessor, NodeThumbnails thumbnails, ILoggerFactory loggers, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
@@ -207,27 +325,92 @@ public static class ContentEndpoints
                     loggers.CreateLogger("DeviceCloud.Storage.Content").LogError(e.EngineError, "The thumbnail Blob {Hash} of Node {NodeId} is missing from the engine.", e.Hash, id);
                     throw;
                 }
-            })).RequireCurrentPrincipal();
+            })).WithNoSniff().RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapGet("/api/nodes/{id:guid}/versions", (Guid id, ICurrentPrincipalAccessor accessor, NodeContent content, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
-                Results.Ok((await content.ListVersionsAsync(accessor.Current!, id, Source(http), ct)).Select(VersionResponse.From)))).RequireCurrentPrincipal();
+                Results.Ok((await content.ListVersionsAsync(accessor.Current!, id, Source(http), ct)).Select(VersionResponse.From)))).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapPost("/api/nodes/{id:guid}/versions/{versionId:guid}/restore", (Guid id, Guid versionId, ICurrentPrincipalAccessor accessor, VersionManagement management, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
                 var restored = await management.RestoreAsync(accessor.Current!, id, versionId, Source(http), ct);
                 return Results.Created($"/api/nodes/{restored.NodeId}/versions", new RestoredVersionResponse(restored.VersionId));
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapDelete("/api/nodes/{id:guid}/versions/{versionId:guid}", (Guid id, Guid versionId, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] DeleteVersionRequest? request, bool? confirm, ICurrentPrincipalAccessor accessor, VersionManagement management, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
             {
                 await management.DeleteAsync(accessor.Current!, id, versionId, request?.Confirm ?? confirm ?? false, Source(http), ct);
                 return Results.NoContent();
-            })).RequireCurrentPrincipal();
+            })).RequireCurrentPrincipal().HideUnreadable();
 
         return routes;
+    }
+
+    private static void MapContentTickets(IEndpointRouteBuilder routes)
+    {
+        routes.MapPost("/api/nodes/{id:guid}/content-tickets", (Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] CreateContentTicketRequest? request, ICurrentPrincipalAccessor accessor, ContentTickets tickets, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                var disposition = request?.Disposition switch { "inline" => (DownloadDisposition?)DownloadDisposition.Inline, "attachment" => DownloadDisposition.Attachment, _ => null };
+                if (disposition is null)
+                    return StorageProblemResults.From("invalid_request");
+                var issued = await tickets.IssueAsync(accessor.Current!, id, request!.VersionId, disposition.Value, Source(http), ct);
+                var url = $"/api/content/{issued.Ticket}";
+                http.Response.Headers.CacheControl = "private, no-store";
+                return Results.Json(new ContentTicketResponse(url, issued.Disposition == DownloadDisposition.Inline ? "inline" : "attachment", issued.ContentType, issued.ExpiresAt),
+                    statusCode: StatusCodes.Status201Created);
+            })).RequireInteractiveSession("storage.content_ticket").HideUnreadable();
+
+        routes.MapPost("/api/nodes/{id:guid}/zip-tickets", (Guid id, ICurrentPrincipalAccessor accessor, ZipDownloads zips, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                var issued = await zips.IssueAsync(accessor.Current!, id, Source(http), ct);
+                http.Response.Headers.CacheControl = "private, no-store";
+                return Results.Json(new ZipTicketResponse($"/api/content/{issued.Ticket}", issued.FileCount, issued.TotalBytes, issued.ExpiresAt),
+                    statusCode: StatusCodes.Status201Created);
+            })).RequireInteractiveSession("storage.zip_ticket").HideUnreadable();
+
+        // Anonymous on purpose: the ticket is the credential (a <video> sends no Authorization). No HideUnreadable: every failure is the same 404.
+        routes.MapMethods("/api/content/{ticket}", [HttpMethods.Get, HttpMethods.Head], (string ticket, ContentTickets tickets, ILoggerFactory loggers, HttpContext http, CancellationToken ct) =>
+            StorageProblemResults.RunAsync(async () =>
+            {
+                var headersOnly = HttpMethods.IsHead(http.Request.Method);
+                var range = headersOnly ? null : ContentHttp.ParseRange(http.Request.Headers.Range.ToString());
+                if (range is not null && http.Request.Headers.IfRange.ToString() is { Length: > 0 } ifRange)
+                    range = range with { IfRange = ifRange };
+                try
+                {
+                    var content = await tickets.OpenAsync(ticket, headersOnly, range, Source(http), ct);
+                    if (content.Zip is { } zip)
+                    {
+                        http.Response.RegisterForDispose(zip);
+                        var source = Source(http);
+                        var scopes = http.RequestServices.GetRequiredService<IServiceScopeFactory>();
+                        return new ZipStreamResult(zip, async token =>
+                        {
+                            // A scope of its own: every revalidation reads the current state, not what this request already loaded.
+                            await using var scope = scopes.CreateAsyncScope();
+                            return await scope.ServiceProvider.GetRequiredService<ContentTickets>().CanContinueZipAsync(zip.Ticket, source, token);
+                        }, loggers.CreateLogger("DeviceCloud.Storage.Content"));
+                    }
+                    return new ContentStreamResult(content.Download, content.ContentType, content.Disposition);
+                }
+                catch (NodeException e) when (e.Code == NodeErrorCodes.ContentTicketInvalid)
+                {
+                    return new ContentTicketInvalidResult();
+                }
+                catch (RangeNotSatisfiableException e)
+                {
+                    return new RangeNotSatisfiableResult(e);
+                }
+                catch (BlobMissingException e)
+                {
+                    loggers.CreateLogger("DeviceCloud.Storage.Content").LogError(e.EngineError, "The Blob {Hash} of Version {VersionId} is missing from the engine.", e.Hash, e.VersionId);
+                    throw;
+                }
+            })).WithContentSecurityHeaders();
     }
 
     private static string? Source(HttpContext http) => http.Connection.RemoteIpAddress?.ToString();

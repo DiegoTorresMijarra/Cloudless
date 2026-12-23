@@ -70,6 +70,8 @@ public class IngestSettingsTests
     [Fact]
     public void The_bounds_themselves_are_valid()
     {
-        Assert.Empty(IngestSettingsValidator.Validate(new() { MaxFileBytes = MiB, MaxPatchBytes = 512 * MiB, MaxOpenUploadsPerDevice = 64, StoreRetryAttempts = 0 }));
+        // MaxPatchBytes cannot exceed MaxFileBytes (settings.md 2), so each end of the two ranges is checked on its own.
+        Assert.Empty(IngestSettingsValidator.Validate(new() { MaxFileBytes = MiB, MaxPatchBytes = MiB, MaxOpenUploadsPerDevice = 64, StoreRetryAttempts = 0 }));
+        Assert.Empty(IngestSettingsValidator.Validate(new() { MaxPatchBytes = 512 * MiB }));
     }
 }

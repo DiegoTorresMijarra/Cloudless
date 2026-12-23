@@ -1,5 +1,7 @@
+using DeviceCloud.Settings.Contracts;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Identity.Infrastructure.Passwords;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace DeviceCloud.Identity.Infrastructure.Settings;
@@ -53,7 +55,7 @@ public sealed class IdentityOptions
 }
 
 /// <summary>Range validation at startup; every failure names the setting as <c>Identity:Name</c>.</summary>
-public sealed class IdentityOptionsValidator : IValidateOptions<IdentityOptions>
+public sealed class IdentityOptionsValidator(IServiceProviderIsService? services = null) : IValidateOptions<IdentityOptions>
 {
     // Argon2id: lower bounds are the OWASP minimum (19 MiB, t = 2, p = 1); upper bounds are a local decision.
     public const int MinMemoryKiB = 19456, MaxMemoryKiB = 1024 * 1024;
@@ -62,7 +64,7 @@ public sealed class IdentityOptionsValidator : IValidateOptions<IdentityOptions>
 
     public ValidateOptionsResult Validate(string? name, IdentityOptions options)
     {
-        var errors = new List<string>(IdentitySettingsValidator.Validate(options.ToSnapshot()));
+        var errors = new List<string>(IdentitySettingsValidator.Validate(options.ToSnapshot(), includeBusiness: services?.IsService(typeof(ISettingsReader)) != true));
         Check(errors, "MemoryKiB", options.Argon2.MemoryKiB, MinMemoryKiB, MaxMemoryKiB);
         Check(errors, "Iterations", options.Argon2.Iterations, MinIterations, MaxIterations);
         Check(errors, "Parallelism", options.Argon2.Parallelism, MinParallelism, MaxParallelism);
@@ -76,8 +78,16 @@ public sealed class IdentityOptionsValidator : IValidateOptions<IdentityOptions>
     }
 }
 
-/// <summary>Adapter of <see cref="IIdentitySettings"/> over <see cref="IOptionsMonitor{TOptions}"/>.</summary>
-public sealed class IdentitySettings(IOptionsMonitor<IdentityOptions> options) : IIdentitySettings
+/// <summary>Adapter of <see cref="IIdentitySettings"/>: business values from Settings, the rest from <see cref="IOptionsMonitor{TOptions}"/>.</summary>
+public sealed class IdentitySettings(IOptionsMonitor<IdentityOptions> options, ISettingsReader? business = null) : IIdentitySettings
 {
-    public IdentitySettingsSnapshot Current => options.CurrentValue.ToSnapshot();
+    private readonly BusinessSettingsCache<IdentityOptions, IdentitySettingsSnapshot> _cache = new(business, o => o.ToSnapshot(), Overlay);
+
+    public IdentitySettingsSnapshot Current => _cache.Get(options.CurrentValue);
+
+    private static IdentitySettingsSnapshot Overlay(IdentitySettingsSnapshot s, ISettingsSnapshot b) => s with
+    {
+        LockoutDuration = b.GetDuration("Identity:LockoutDuration"),
+        AccountLockoutThresholdInternet = b.GetInt32("Identity:AccountLockoutThresholdInternet"),
+    };
 }

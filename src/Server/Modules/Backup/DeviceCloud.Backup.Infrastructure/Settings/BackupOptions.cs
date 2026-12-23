@@ -1,4 +1,6 @@
+using DeviceCloud.Settings.Contracts;
 using DeviceCloud.Backup.Application.Settings;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace DeviceCloud.Backup.Infrastructure.Settings;
@@ -99,17 +101,26 @@ public sealed class BackupOptions
 }
 
 /// <summary>Range validation at startup; every failure names the setting as <c>Backup:Name</c>.</summary>
-public sealed class BackupOptionsValidator : IValidateOptions<BackupOptions>
+public sealed class BackupOptionsValidator(IServiceProviderIsService? services = null) : IValidateOptions<BackupOptions>
 {
     public ValidateOptionsResult Validate(string? name, BackupOptions options)
     {
-        var errors = BackupSettingsValidator.Validate(options.ToSnapshot());
+        var errors = BackupSettingsValidator.Validate(options.ToSnapshot(), includeBusiness: services?.IsService(typeof(ISettingsReader)) != true);
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }
 
-/// <summary>Adapter of <see cref="IBackupSettings"/> over <see cref="IOptionsMonitor{TOptions}"/>.</summary>
-public sealed class BackupSettings(IOptionsMonitor<BackupOptions> options) : IBackupSettings
+/// <summary>Adapter of <see cref="IBackupSettings"/>: business values from Settings, the rest from <see cref="IOptionsMonitor{TOptions}"/>.</summary>
+public sealed class BackupSettings(IOptionsMonitor<BackupOptions> options, ISettingsReader? business = null) : IBackupSettings
 {
-    public BackupSettingsSnapshot Current => options.CurrentValue.ToSnapshot();
+    private readonly BusinessSettingsCache<BackupOptions, BackupSettingsSnapshot> _cache = new(business, o => o.ToSnapshot(), Overlay);
+
+    public BackupSettingsSnapshot Current => _cache.Get(options.CurrentValue);
+
+    private static BackupSettingsSnapshot Overlay(BackupSettingsSnapshot s, ISettingsSnapshot b) => s with
+    {
+        MassDeletionMaxFiles = b.GetInt32("Backup:MassDeletionMaxFiles"),
+        MassDeletionMaxPercent = b.GetInt32("Backup:MassDeletionMaxPercent"),
+        MassDeletionMinSourceFiles = b.GetInt32("Backup:MassDeletionMinSourceFiles"),
+    };
 }

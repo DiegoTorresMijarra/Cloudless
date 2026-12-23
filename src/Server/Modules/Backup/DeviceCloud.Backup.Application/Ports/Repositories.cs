@@ -24,6 +24,8 @@ public sealed record PlanClosingTotals(int Batches, int Entries, int Deletions, 
 
 public interface IBackupJobRepository
 {
+    /// <summary>Every non deleted Job of every Device (health panel).</summary>
+    Task<IReadOnlyList<BackupJob>> ListAllAsync(CancellationToken ct);
     /// <summary>The Job with its sources, deleted ones included.</summary>
     Task<BackupJob?> GetAsync(BackupJobId id, CancellationToken ct);
     Task<IReadOnlyList<BackupJob>> ListByDeviceAsync(DeviceId device, bool includeDeleted, CancellationToken ct);
@@ -39,6 +41,8 @@ public interface IBackupJobRepository
 
 public interface IBackupRunRepository
 {
+    /// <summary>The newest Run of each of <paramref name="jobs"/> that has one, in a single query (health panel).</summary>
+    Task<IReadOnlyList<BackupRun>> ListLatestByJobsAsync(IReadOnlyCollection<BackupJobId> jobs, CancellationToken ct);
     Task<BackupRun?> GetAsync(BackupRunId id, CancellationToken ct);
     /// <summary><c>SELECT ... FOR UPDATE</c>; needs a transaction.</summary>
     Task<BackupRun?> LockAsync(BackupRunId id, CancellationToken ct);
@@ -112,6 +116,7 @@ public interface IPendingDeletionRepository
 
 public interface IDeviceBackupStateStore
 {
+    Task<IReadOnlyList<DeviceBackupState>> ListAsync(CancellationToken ct);
     /// <summary>Writes the last contact of the Device at most once per <paramref name="throttle"/>; returns whether it wrote.</summary>
     Task<bool> TouchAsync(DeviceId device, UserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct);
     Task<DeviceBackupState?> GetAsync(DeviceId device, CancellationToken ct);

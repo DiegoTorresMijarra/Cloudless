@@ -1,3 +1,5 @@
+using DeviceCloud.Settings.Contracts;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using DeviceCloud.Ingest.Application;
 using DeviceCloud.Ingest.Application.Ports;
 using DeviceCloud.Ingest.Contracts;
@@ -19,6 +21,8 @@ public static class IngestModule
         services.AddSingleton<IValidateOptions<IngestOptions>, IngestOptionsValidator>();
         services.AddOptions<IngestOptions>().ValidateOnStart();
         services.AddSingleton<IIngestSettings, IngestSettings>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingCatalogContribution, IngestSettingCatalog>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ISettingRuleContribution, IngestSettingRules>());
         services.AddScoped<IIngestEventPublisher, InProcessIngestEventPublisher>();
         return services;
     }
@@ -28,6 +32,10 @@ public static class IngestModule
     {
         services.AddScoped<IIngestUploads, IngestUploadsService>();
         services.AddScoped<IIngestQueries, IngestQueriesService>();
+        services.AddScoped<DeviceCloud.Ingest.Application.Health.GetIngestHealth>();
+        services.AddScoped<DeviceCloud.Ingest.Application.Interactive.RegisterInteractiveUploads>();
+        services.AddScoped<DeviceCloud.Ingest.Application.Interactive.CancelInteractiveUploads>();
+        services.AddScoped<DeviceCloud.Ingest.Application.Interactive.GetUploadLimits>();
         services.AddScoped<DeviceCloud.Ingest.Application.Tus.ITusUploads, DeviceCloud.Ingest.Application.Tus.TusUploadsService>();
         services.AddScoped<DeviceCloud.Ingest.Application.Finalization.IUploadFinalizer, DeviceCloud.Ingest.Application.Finalization.UploadFinalizer>();
         services.AddScoped<DeviceCloud.Ingest.Application.Status.IGetUploadStatus, DeviceCloud.Ingest.Application.Status.GetUploadStatus>();

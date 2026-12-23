@@ -20,7 +20,15 @@ public interface INodeAclRepository
     Task SaveAsync(NodeAcl acl, CancellationToken ct);
 
     Task<int> DeleteByNodesAsync(IReadOnlyCollection<Guid> nodes, CancellationToken ct);
-    Task<int> DeleteBySpaceAsync(Guid space, CancellationToken ct);
+    /// <summary>NodeIds of the NodeAcl rows recorded in <paramref name="space"/>, ordered by NodeId, after <paramref name="after"/> (issue 0144).</summary>
+    Task<IReadOnlyList<Guid>> ListNodeIdsBySpacePageAsync(Guid space, Guid? after, int take, CancellationToken ct);
+
+    /// <summary>Records <paramref name="space"/> on the rows of <paramref name="nodes"/> that say otherwise, locking them in NodeId order (authorization.md 7.10).
+    /// Returns the rows changed; <c>Version</c> is not touched.</summary>
+    Task<int> SetSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct);
+
+    /// <summary>Deletes the rows of <paramref name="nodes"/> that are still recorded in <paramref name="space"/>.</summary>
+    Task<int> DeleteByNodesInSpaceAsync(Guid space, IReadOnlyCollection<Guid> nodes, CancellationToken ct);
     IAsyncEnumerable<Guid> ListNodeIdsAsync(CancellationToken ct);
 
     /// <summary>Up to <paramref name="take"/> NodeIds above <paramref name="after"/> in database order (keyset batches of the reconciliation, issue 0091).</summary>

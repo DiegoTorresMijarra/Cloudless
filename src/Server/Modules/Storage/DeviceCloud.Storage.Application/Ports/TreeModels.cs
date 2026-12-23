@@ -59,4 +59,7 @@ public sealed record PurgeResult(SpaceId Space, int NodesDeleted, bool RootDelet
 public sealed record SubtreeStats(int Height, bool HasDeviceRoot);
 
 /// <summary>What a trash listing shows of a trash root besides its row: the names between the root of the Space and it, and the bytes of every Version below it (nested trash roots included).</summary>
-public sealed record TrashEntryDetails(IReadOnlyList<string> ParentNames, long SizeBytes);
+public sealed record TrashEntryDetails(IReadOnlyList<TrashParent> Parents, long SizeBytes);
+
+/// <summary>An ancestor of a trash root; the list goes from the top and leaves out the root Node of the Space.</summary>
+public sealed record TrashParent(NodeId Id, string Name);

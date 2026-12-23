@@ -30,7 +30,7 @@ async function openAccount(page: Page): Promise<void> {
 }
 
 async function openHome(page: Page): Promise<void> {
-  await page.getByRole('navigation', { name: 'Principal' }).getByRole('link', { name: 'Inicio' }).click();
+  await page.getByRole('navigation', { name: 'Principal' }).getByRole('link', { name: 'Archivos' }).click();
 }
 
 async function expectAccountLoaded(page: Page, user: CreatedUser): Promise<void> {

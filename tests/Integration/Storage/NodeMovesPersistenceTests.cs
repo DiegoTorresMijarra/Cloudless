@@ -53,6 +53,7 @@ public sealed class NodeMovesPersistenceTests(StorageDatabaseFixture fixture) : 
     private Task<StorageTestDatabase> NewDatabaseAsync() =>
         fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new AllowAll());
             services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(_capture);
@@ -170,7 +171,8 @@ public sealed class NodeMovesPersistenceTests(StorageDatabaseFixture fixture) : 
         var audit = Assert.Single(_capture.Audit);
         Assert.Equal((StorageAuditActions.NodeMoved, y2026.Id.Value), (audit.Action, audit.NodeId));
         Assert.Equal((fotos.Id.Value.ToString(), archivo.Id.Value.ToString()), (audit.Details["oldParentId"], audit.Details["newParentId"]));
-        Assert.Equal(new NodeMoved(y2026.Id.Value, fotos.Id.Value, archivo.Id.Value), Assert.Single(_capture.Events));
+        var space = tree.Root.SpaceId.Value;
+        Assert.Equal(new NodeMoved(y2026.Id.Value, fotos.Id.Value, archivo.Id.Value) { OldSpaceId = space, NewSpaceId = space }, Assert.Single(_capture.Events));
     }
 
     // Escenario: colisión de nombre en el destino
@@ -489,6 +491,7 @@ public sealed class NodeMovesPersistenceTests(StorageDatabaseFixture fixture) : 
     {
         await using var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new AllowAll());
             services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(_capture);

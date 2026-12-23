@@ -4,6 +4,7 @@ using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Storage.Application.Ports;
+using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Storage.Application.Spaces;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
@@ -31,6 +32,7 @@ public sealed class PurgeTrash(
     IUsageCounterStore counters,
     IUserQuotaRepository userQuotas,
     IStorageUnitOfWork unitOfWork,
+    IStorageSettings settings,
     NodeAccessGuard guard,
     IAuditLog audit,
     IStorageEventPublisher events,
@@ -90,7 +92,7 @@ public sealed class PurgeTrash(
         var progress = new Progress();
         try
         {
-            await PurgeRootAsync(id, node.SpaceId, progress, ct);
+            await PurgeRootAsync(id, null, progress, ct);
         }
         catch (Exception e)
         {
@@ -225,9 +227,7 @@ public sealed class PurgeTrash(
                     var progress = new Progress();
                     try
                     {
-                        var node = await nodes.GetAsync(root, ct);
-                        if (node is not null)
-                            await PurgeRootAsync(root, node.SpaceId, progress, ct);
+                        await PurgeRootAsync(root, null, progress, ct);
                     }
                     catch (StorageDomainException e) when (e.Code == StorageErrorCodes.NotInTrash)
                     {
@@ -279,16 +279,16 @@ public sealed class PurgeTrash(
 
     private sealed record BatchOutcome(PurgeResult Result, IReadOnlyList<QuotaThresholdReached> Warnings);
 
-    /// <summary>Purges the subtree batch by batch until the root itself is gone (or was already gone). Whatever was done stays in <paramref name="progress"/>, also on failure.</summary>
-    private async Task PurgeRootAsync(NodeId root, SpaceId space, Progress progress, CancellationToken ct)
+    /// <summary>Purges the subtree batch by batch until the root itself is gone (or was already gone, or is no longer in the Space <c>only</c>). Whatever was done stays in <paramref name="progress"/>, also on failure.</summary>
+    private async Task PurgeRootAsync(NodeId root, SpaceId? only, Progress progress, CancellationToken ct)
     {
         var emptyInARow = 0;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var outcome = await unitOfWork.ExecuteAsync(token => PurgeBatchAsync(root, space, token), ct);
+            var outcome = await unitOfWork.ExecuteAsync(token => PurgeBatchAsync(root, only, token), ct);
             if (outcome is null)
-                return; // somebody else finished it
+                return; // somebody else finished it, or it left the Space being emptied
 
             var result = outcome.Result;
             progress.Batches++;
@@ -309,16 +309,34 @@ public sealed class PurgeTrash(
         }
     }
 
-    private async Task<BatchOutcome?> PurgeBatchAsync(NodeId root, SpaceId space, CancellationToken ct)
+    private async Task<BatchOutcome?> PurgeBatchAsync(NodeId root, SpaceId? only, CancellationToken ct)
     {
-        // The first batch (the root has no PurgeStartedAt yet) takes the Space lock before the subtree, as every other writer of the tree does.
         var current = await nodes.GetAsync(root, ct);
-        if (current is null)
+        if (current is null || (only is { } space && current.SpaceId != space))
             return null;
-        if (current.PurgeStartedAt is null)
-            await nodes.LockTreeAsync(space, ct);
 
-        var result = await nodes.PurgeTrashedSubtreeAsync(root, BatchSize, ct);
+        PurgeResult? result;
+        if (current.PurgeStartedAt is null)
+        {
+            // The first batch (the root has no PurgeStartedAt yet) takes the Space lock before the subtree, as every other writer of the tree does.
+            // Holding the lock of the current Space keeps the root in it; the repository locks the rows.
+            result = await TreeLockRevalidation.ExecuteAsync(nodes, unitOfWork, settings.Current.TreeLockRevalidationAttempts, [root],
+                _ => Task.CompletedTask,
+                async token =>
+                {
+                    var locked = await nodes.GetAsync(root, token);
+                    if (locked is null || (only is { } emptied && locked.SpaceId != emptied))
+                        return (PurgeResult?)null;
+                    return await nodes.PurgeTrashedSubtreeAsync(root, BatchSize, token);
+                }, ct);
+        }
+        else
+        {
+            result = await nodes.PurgeTrashedSubtreeAsync(root, BatchSize, ct);
+        }
+        if (result is null)
+            return null;
+
         if (result.Versions.Count == 0)
             return new BatchOutcome(result, []);
 

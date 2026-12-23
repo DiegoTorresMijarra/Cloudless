@@ -17,6 +17,8 @@ namespace DeviceCloud.Unit.Tests.Storage;
 
 internal sealed class FakeVersions : IFileVersionRepository, INodeVersioningOverrideRepository
 {
+    public Task LockIdempotencyKeyAsync(string key, CancellationToken ct) => Task.CompletedTask;
+    public Task<IdempotentVersion?> FindByIdempotencyKeyAsync(string key, CancellationToken ct) => Task.FromResult<IdempotentVersion?>(null);
     public List<FileVersion> All { get; } = [];
     public Dictionary<NodeId, VersioningPolicy> Overrides { get; } = [];
     public List<string> Log { get; set; } = [];
@@ -59,6 +61,8 @@ internal sealed class FakeVersions : IFileVersionRepository, INodeVersioningOver
     }
     public Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct) => Task.FromResult(All.FirstOrDefault(v => v.Id == id));
     public Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) => Task.FromResult(All.FirstOrDefault(v => v.NodeId == file && v.IsCurrent));
+    public Task<IReadOnlyDictionary<NodeId, FileVersion>> GetCurrentManyAsync(IReadOnlyCollection<NodeId> nodes, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<NodeId, FileVersion>>(All.Where(v => v.IsCurrent && nodes.Contains(v.NodeId)).ToDictionary(v => v.NodeId));
 
     public Task<IReadOnlyList<FileVersion>> ListAsync(NodeId file, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<FileVersion>>(All.Where(v => v.NodeId == file).OrderByDescending(v => v.SourceMTime).ToList());
@@ -275,8 +279,8 @@ public class CommitVersionTests
     {
         var guard = new NodeAccessGuard(new DecidingAuthorization(_decide), _audit, _time);
         var settings = new FixedStorageSettings();
-        var useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, uow ?? _uow, settings, guard, _audit, _events, _time);
-        var trash = new NodeTrash(_nodes, _spaces, uow ?? _uow, settings, guard, new DecidingAuthorization(_decide), _audit, _events, _time);
+        var useCases = new NodeUseCases(_nodes, _spaces, _versions, _versions, uow ?? _uow, settings, guard, FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, _time);
+        var trash = new NodeTrash(_nodes, _spaces, uow ?? _uow, settings, guard, new DecidingAuthorization(_decide), FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, _time);
         return new StorageIngestion(_nodes, useCases, trash, guard, _spaces, _versions, _versions, _blobs, _store, _counters, _userQuotas, Reservations, uow ?? _uow, settings, _audit, _events, new FakeIngestionReads(_nodes, _versions), _time);
     }
 

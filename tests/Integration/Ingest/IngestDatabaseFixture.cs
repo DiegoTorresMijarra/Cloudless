@@ -139,6 +139,7 @@ public sealed class FakeStaging : IUploadStagingStore
     public Task DeleteAsync(string key, CancellationToken ct) { _keys.TryRemove(key, out _); return Task.CompletedTask; }
     public Task<IReadOnlyList<StagingEntryInfo>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<StagingEntryInfo>>([]);
     public Task<long> GetAvailableBytesAsync(CancellationToken ct) => Task.FromResult(long.MaxValue);
+    public Task<StagingCapacity> GetCapacityAsync(CancellationToken ct) => Task.FromResult(new StagingCapacity(long.MaxValue / 2, long.MaxValue / 2));
 }
 
 internal static class IngestData

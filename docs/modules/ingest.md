@@ -97,6 +97,7 @@ public interface IUploadRepository
     // Waiting -> Ready y fija QuotaReservationId en la misma transacción (B1)
     Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId reservation, DateTimeOffset now, CancellationToken ct);
     Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct);              // Σ (Size − Offset) de las subidas abiertas (N11)
+    Task<OpenUploadCounts> CountOpenByKindAsync(CancellationToken ct);              // 0150: subidas abiertas por clase (§12.11)
     Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct);
     Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct);  // recursos abiertos y bytes en staging
     Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct);
@@ -117,6 +118,7 @@ public interface IUploadStagingStore
     Task DeleteAsync(StagingKey key, CancellationToken ct);                         // idempotente
     IAsyncEnumerable<StagingEntryInfo> ListAsync(CancellationToken ct);             // clave, longitud, última escritura
     Task<long> GetAvailableBytesAsync(CancellationToken ct);                         // espacio libre del volumen
+    Task<StagingCapacity> GetCapacityAsync(CancellationToken ct);                   // 0150: tamaño y libre del volumen (§12.11)
 }
 
 // Subidas simultáneas por Dispositivo (PATCH en curso). En memoria: el servidor es un único proceso (ADR-0002).
@@ -221,7 +223,7 @@ Desde E5, las subidas interactivas siguen las reglas de §12 en lugar de este p�
 |---|---|---|---|---|
 | `RegisterUploads` | `UploadGrant[]`, `ready` | `uploadId` por concesión | - | Sistema (Backup) |
 | `ActivateUploads` / `CancelUploads` | `correlationId` o `uploadIds`, motivo | número de subidas | - | Sistema (Backup) |
-| `CreateUploadResource` (tus `POST`) | `Upload-Length`, `Upload-Metadata` (`uploadId`, `runId`, `nodePath`, `sha256`, `size`, `mtime`), cuerpo opcional (*creation-with-upload*) | `201 Location: /uploads/{tusId}`, `Upload-Expires` | `400 upload_metadata_missing`, `400 upload_metadata_mismatch`, `400 upload_length_mismatch`, `404 upload_not_found`, `409 upload_not_ready`, `409 upload_in_progress` (con `Location` del recurso vivo), `410 upload_gone`, `413 file_too_large`, `429 too_many_open_uploads`, `429 device_staging_limit`, `503 staging_full` | Sesión `Device` propietaria |
+| `CreateUploadResource` (tus `POST`) | `Upload-Length`, `Upload-Metadata` (`uploadId`, `runId`, `nodePath`, `sha256`, `size`, `mtime`), cuerpo opcional (*creation-with-upload*) | `201 Location: /uploads/{tusId}`, `Upload-Expires` | `400 upload_metadata_missing`, `400 upload_metadata_mismatch`, `400 upload_length_mismatch`, `404 upload_not_found`, `409 upload_not_ready`, `409 upload_in_progress` (con `Location` del recurso vivo), `410 upload_gone`, `413 file_too_large`, `413 patch_too_large` (cuerpo de más de `MaxPatchBytes`; si no lo declaraba `Content-Length`, el recurso queda creado, conserva `MaxPatchBytes` y la respuesta trae su `Location`), `429 too_many_open_uploads`, `429 device_staging_limit`, `503 staging_full` | Sesión `Device` propietaria |
 | `AppendChunk` (tus `PATCH`) | `Upload-Offset`, cuerpo (≤ `MaxPatchBytes`) | `204 Upload-Offset`; en el último, la finalización (§6.4) | `404`, `409` (offset distinto, tus), `410 upload_gone`, `413 patch_too_large`, `429 too_many_uploads` (`Retry-After`), `503 staging_full`, `460 hash_mismatch` y los de la finalización | Igual |
 | `GetResourceOffset` (tus `HEAD`) | - | `Upload-Offset`, `Upload-Length`, `Upload-Expires` | `404`, `410` | Igual |
 | `TerminateResource` (tus `DELETE`) | - | `204`; la subida vuelve a `Ready` y se borra el staging | `404`, `409 upload_finalizing` | Igual |
@@ -247,7 +249,7 @@ Decisión del usuario: la creación lleva el `uploadId` de la entrada; el servid
 6. Con `Size = 0` (fichero vacío, decisión del usuario) o con *creation-with-upload* que complete el fichero, se pasa directamente a la finalización (§6.4) en la misma petición.
 
 ### 6.3 Transferencia y reanudación
-1. `PATCH /uploads/{tusId}` con `Upload-Offset` y `Content-Type: application/offset+octet-stream`. Un cuerpo de más de `MaxPatchBytes` (64 MiB) se rechaza (`413 patch_too_large`) antes de leerlo si `Content-Length` lo declara, y se corta al superarlo si no.
+1. `PATCH /uploads/{tusId}` con `Upload-Offset` y `Content-Type: application/offset+octet-stream`. Un cuerpo de más de `MaxPatchBytes` (64 MiB) se rechaza (`413 patch_too_large`) antes de leerlo si `Content-Length` lo declara, y se corta al superarlo si no. En `/uploads`, y solo tras autenticar al llamante, se quita el límite de cuerpo de Kestrel (30 000 000 bytes), que queda por debajo de `MaxPatchBytes`; el resto de la API lo conserva.
 2. Puerta de concurrencia: como mucho `MaxConcurrentPatchesPerDevice` (4) `PATCH` en curso por Dispositivo (`429 too_many_uploads` con `Retry-After: 1`). Es la regla de «4 subidas simultáneas por Dispositivo» (cifra del brief de E4; propuesta local) **(medida sobre los `PATCH` en curso: decisión local)**.
 3. Comprueba que el volumen sigue teniendo al menos `StagingMinFreeBytes` libres (otro proceso del host podría haberlo llenado; `503 staging_full`).
 4. `AppendAsync(key, offset, cuerpo, min(MaxPatchBytes, Size − offset))`. Si la longitud real no es el `Upload-Offset` del cliente, `409` (tus). Si la conexión se corta, lo escrito se conserva y el agente lo descubre con `HEAD`.
@@ -273,7 +275,7 @@ La finalización se ejecuta con un `CancellationToken` del servidor, no con el d
 | # | Intercalado | Qué pasa |
 |---|---|---|
 | I1 | Último `PATCH` y `finalize` a la vez (el agente reintenta porque no recibió respuesta) | Solo uno obtiene el *lease* (paso 1); el otro responde `202` y el agente consulta el estado |
-| I2 | Proceso caído durante la finalización | El *lease* vence; `ExpireInactiveUploads` (o el siguiente `finalize`) devuelve la subida a `Received` (si el staging existe) y el agente reintenta. `StoreBlobAsync` y `CommitVersionAsync` son idempotentes (reserva de Blob por hash; `Unchanged` por (`BlobHash`, `SourceMTime`)) |
+| I2 | Proceso caído durante la finalización | El *lease* vence; `ExpireInactiveUploads` devuelve la subida a `Received` (si el staging existe) y el agente reintenta; hasta entonces, un `finalize` repetido responde `202`. `StoreBlobAsync` es idempotente por el hash (reserva de Blob) y `CommitVersionAsync` por el id de la subida (`IdempotencyKey`): si la Versión ya se confirmó y la anotación no, la finalización repetida recibe el mismo `Created` sin guardar el Blob, crear carpetas, consumir cuota ni auditar otra vez, con cualquier `NamePolicy`, y no vuelve a crear un fichero borrado ([storage.md §6.5](storage.md#65-alta-de-versión-y-conflictos-entre-dispositivos)) |
 | I3 | `CancelAsync` (Ejecución abandonada o cancelada) durante la finalización | `CancelRequested`; se respeta en el paso 4. Si la cancelación llega entre el paso 4 y el commit, la Versión se crea y se registra igualmente (backup.md §6.13, C6) |
 | I4 | Hash recalculado frente al GC (`Pending`/`Deleting`) | `StoreBlobAsync` devuelve `Unavailable` mientras el GC borra ese hash; Ingest reintenta y, si sigue, `PendingRetry`. El staging no se pierde, así que el agente no tiene que volver a subir |
 | I5 | Dispositivo revocado a mitad de una subida | El `PATCH` ya autenticado termina; el siguiente responde `401` (E1). Si la subida se completa, el paso 4 la cancela |
@@ -429,6 +431,18 @@ Upload(…, Kind{Backup|Interactive},
 5. Límite de subidas registradas sin terminar por usuario: `MaxRegisteredUploadsPerUser` (2000, **propuesta local**) → `429 too_many_registered_uploads`.
 6. Inserta las subidas en `Ready` (`Kind = Interactive`) con un `batchId` aleatorio de 128 bits. Responde `201 {batchId, items: [{clientKey, uploadId?, error?}]}`.
 
+**Notas de implementación (0146).**
+- Códigos por elemento: `invalid_path`, `duplicate_entry`, `file_too_large`, `invalid_size`, `invalid_mtime`, `invalid_hash`; un `namePolicy` distinto de `AddVersion`, `CreateWithSuffix` o `FailIfExists` responde `invalid_batch` en su elemento. La petición entera responde `400 invalid_batch` sin `parentNodeId`, sin elementos o con `clientKey` vacío, de más de 200 caracteres o repetido.
+- Los nombres se guardan como llegan; el nombre normalizado de Storage solo decide qué es un duplicado.
+- El máximo de segmentos de `relativePath` es `MaxNodeDepth` de Storage (Ingest no referencia Backup).
+- Cancelar deja `CancelReason = user_cancelled`. El `507` del registro lleva `scopes`, como el de Backup.
+
+**Notas de implementación (0147).**
+- `POST /uploads` de una interactiva solo exige `uploadId`; `sha256`, `size` y `mtime` se comparan si vienen, y un formato inválido responde `upload_metadata_mismatch`. Una Sesión de Token u OAuth sigue respondiendo `403 device_session_required`.
+- Los límites por usuario se comprueban bajo el bloqueo de admisión de staging. El limitador de `InteractiveTusRequestsPerMinute` es el de 0126 con una partición por usuario para las Sesiones Pwa en `/uploads` (sin `PATCH` ni `OPTIONS`) y `/api/uploads/*`.
+- En la consulta de estado, `finalName` e `isCurrent` aparecen en `committed`; `nodeId` se omite si no hay `versionId`. En `Unchanged` y `Superseded`, `finalName` es el nombre pedido.
+- Los manejadores de eventos de Backup ignoran las subidas cuyo `Kind` no es `Backup`.
+
 ### 12.4 Transferencia
 Igual que §6.2 y §6.3, con estas diferencias:
 - Principal: Sesión `Pwa` y `Upload.UserId` = su usuario, `Kind = Interactive`; si no, `404 upload_not_found` (nunca `403`), auditado como `ingest.access.denied`. Una Sesión `Device` con un `uploadId` interactivo, o una `Pwa` con uno de backup, reciben `404`.
@@ -443,7 +457,7 @@ Igual que §6.2 y §6.3, con estas diferencias:
 Igual que §6.4, con estas diferencias:
 1. **Hash**: si la concesión trae `Sha256` y el recalculado no coincide → `HashMismatch` (`460`); si no lo trae, el recalculado se guarda en `ComputedSha256` y es el del Blob.
 2. **Comprobación previa al alta**: `CancelRequested` como en §6.4; en lugar del estado del Dispositivo, el principal de la petición que finaliza tiene que ser una Sesión `Pwa` del mismo usuario (la autenticación ya rechaza Sesiones revocadas y usuarios desactivados).
-3. **Carpetas y Versión**: `EnsureFolderPathAsync(principal, BaseNodeId, RelativeDirectory)` y `CommitVersionAsync(principal, {parent, FileName, sha256, size, sourceMTime, deviceId: null, quotaReservationId: null, namePolicy, makeCurrent: true})`. `makeCurrent` hace que una «nueva Versión» de un fichero más antiguo que la Versión actual pase igualmente a ser la actual (decisión del usuario en [Q89](../research/05-preguntas-resueltas.md#q89), resuelta; [storage.md §12.6](storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)); las subidas de backup nunca lo ponen. `Created` (con `FinalName` e `IsCurrent`, que en una interactiva siempre es `true`), `Unchanged` o `Superseded` → `Committed`; `NameConflict` → `Failed(name_conflict)`; `QuotaExceeded`, `NodeInTrash`, `Denied` → `Failed`; `BlobUnavailable` o `Busy` → `PendingRetry`; `Invalid(code)` → `Failed(code)`.
+3. **Carpetas y Versión**: `EnsureFolderPathAsync(principal, BaseNodeId, RelativeDirectory)` y `CommitVersionAsync(principal, {parent, FileName, sha256, size, sourceMTime, deviceId: null, quotaReservationId: null, namePolicy, makeCurrent: true, idempotencyKey: uploadId})`. Antes de empezar, la finalización (también la de backup) pregunta `FindCommittedVersionAsync(uploadId)` y, si hay Versión, solo la anota (I2). `makeCurrent` hace que una «nueva Versión» de un fichero más antiguo que la Versión actual pase igualmente a ser la actual (decisión del usuario en [Q89](../research/05-preguntas-resueltas.md#q89), resuelta; [storage.md §12.6](storage.md#126-conflictos-de-nombre-al-crear-versiones-y-consulta-de-rutas)); las subidas de backup nunca lo ponen. `Created` (con `FinalName` e `IsCurrent`, que en una interactiva siempre es `true`), `Unchanged` o `Superseded` → `Committed`; `NameConflict` → `Failed(name_conflict)`; `QuotaExceeded`, `NodeInTrash`, `Denied` → `Failed`; `BlobUnavailable` o `Busy` → `PendingRetry`; `Invalid(code)` → `Failed(code)`.
 4. La PWA lee el resultado con `GET /api/uploads/{uploadId}`, que para una subida interactiva añade `finalName`, `isCurrent`, `nodeId` y `versionId` **(decisión local: sin cabeceras nuevas en la respuesta tus)**.
 
 ### 12.6 Intercalados de concurrencia
@@ -455,9 +469,9 @@ Igual que §6.4, con estas diferencias:
 | I11 | Carpeta destino **movida a otro Espacio** durante la subida | El commit lee el Espacio del padre bajo su bloqueo (storage.md §12.1) y aplica la cuota del Espacio nuevo |
 | I12 | El **GC** está borrando el Blob con ese hash | `StoreBlobAsync` devuelve `Unavailable` → reintentos y `PendingRetry`, sin perder el staging (como I4) |
 | I13 | **Dos subidas con el mismo nombre** a la vez en la misma carpeta | `AddVersion`: dos Versiones, la actual según la clave de orden (§2.4 de storage.md); `FailIfExists`: una crea el `File` y la otra recibe `name_conflict`; `CreateWithSuffix`: nombres distintos (`foto (1).jpg`, `foto (2).jpg`) |
-| I14 | Se **revoca el `write`** del usuario durante la subida | `CommitVersionAsync` vuelve a autorizar → `Failed(denied)` y staging borrado |
+| I14 | Se **revoca el `write`** del usuario durante la subida | `CommitVersionAsync` vuelve a autorizar → `Failed(denied)` y staging borrado. Una revocación posterior a esa autorización entra en la ventana aceptada de [authorization.md §5.5](authorization.md#55-caché-por-petición): la Versión se confirma |
 | I15 | Se **revoca la Sesión** o se desactiva el usuario | El siguiente `PATCH` responde `401`; la subida caduca por inactividad y su staging se limpia |
-| I16 | El superadmin **baja `MaxFileBytes`** durante la subida | La subida conserva el tamaño admitido al registrarla; el ajuste nuevo vale para las siguientes |
+| I16 | El superadmin **baja `MaxFileBytes`** durante la subida | La subida conserva el tamaño admitido al registrarla (tampoco da `413` el `POST` de tus de una interactiva ya registrada; su `Upload-Length` sigue teniendo que coincidir con el registro); el ajuste nuevo vale para las siguientes |
 
 ### 12.7 API
 
@@ -492,6 +506,7 @@ Las Versiones se auditan en Storage (`storage.version.created`, principal usuari
 Parte de Ingest del panel de salud del superadmin ([backup.md §14.2](backup.md#142-panel-de-salud-backups), issue 0150):
 - `IUploadStagingStore` gana `GetCapacityAsync()` → `(TotalBytes, FreeBytes)` (aditivo; la suite de contrato de 0105 lo añade).
 - `GET /api/admin/health/ingest` (superadmin en Sesión `Pwa`; si no, `403 interactive_session_required` o `403 superadmin_required`): `200 {staging: {totalBytes, freeBytes, committedBytes, minFreeBytes, warn}, openUploads: {backup, interactive}, maintenance: [{kind, lastRun?: {startedAt, finishedAt?, status}, running}]}`. `committedBytes` es lo que falta por recibir de las subidas abiertas (`SumOutstandingStagingBytesAsync`, §6.2); `warn` cuando `freeBytes − committedBytes` baja de dos veces `StagingMinFreeBytes` **(propuesta local)**. Lectura sin auditoría.
+- **Implementado en 0150**: `IUploadRepository` gana `CountOpenByKindAsync()` (subidas abiertas por `Kind`: `Receiving`, `Received` y `PendingRetry`, las mismas que cuentan `GetDeviceUsageAsync` y `MaxOpenUploads*`; las `Waiting` o `Ready` no cuentan). `maintenance` lleva `expire-uploads` y `clean-staging`, en ese orden, con la última ejecución de cada uno. La denegación se audita con la acción de acceso denegado de Ingest.
 
 ## 13. Ampliaciones de E9
 

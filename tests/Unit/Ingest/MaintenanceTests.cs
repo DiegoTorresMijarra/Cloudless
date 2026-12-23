@@ -51,8 +51,13 @@ public class MaintenanceTests
         public Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId? reservation, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
         public Task LockStagingAdmissionAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<OpenUploadCounts> CountOpenByKindAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
+        public Task LockUserRegistrationAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<Upload>> ListByCorrelationAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
         public Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DeviceUploadUsage> GetUserUsageAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
         public Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
     }
 
@@ -72,6 +77,7 @@ public class MaintenanceTests
         public Task<IReadOnlyList<StagingEntryInfo>> ListAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<StagingEntryInfo>>([.. Files.Select(f => new StagingEntryInfo(f.Key, 1, f.Value))]);
         public Task<long> GetAvailableBytesAsync(CancellationToken ct) => Task.FromResult(long.MaxValue);
+        public Task<StagingCapacity> GetCapacityAsync(CancellationToken ct) => Task.FromResult(new StagingCapacity(long.MaxValue / 2, long.MaxValue / 2));
     }
 
     private sealed class Events : IIngestEventPublisher
@@ -102,6 +108,7 @@ public class MaintenanceTests
             Records[i] = Records[i] with { Status = status, Stats = stats };
             return Task.CompletedTask;
         }
+        public Task<IReadOnlyList<IngestMaintenanceRecord>> ListLatestAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<int> CloseOrphansAsync(IngestMaintenanceKind kind, DateTimeOffset now, CancellationToken ct)
         {
             var n = 0;
@@ -259,6 +266,21 @@ public class MaintenanceTests
         await w.Expire().RunAsync(CancellationToken.None);
 
         Assert.Equal(UploadState.Finalizing, upload.State);
+    }
+
+    [Theory]
+    [InlineData(25, UploadState.Cancelled)]
+    [InlineData(23, UploadState.Ready)]
+    public async Task An_unused_Ready_interactive_upload_expires_after_its_own_grant_age(int ageHours, UploadState expected)
+    {
+        var world = new World();
+        var interactive = world.Add(InteractiveUploadTests.Interactive(now: T0 - TimeSpan.FromHours(ageHours)));
+        var backup = world.Ready(TimeSpan.FromHours(ageHours));
+
+        await world.Expire().RunAsync(CancellationToken.None);
+
+        Assert.Equal(expected, interactive.State);
+        Assert.Equal(UploadState.Ready, backup.State);
     }
 
     [Theory]

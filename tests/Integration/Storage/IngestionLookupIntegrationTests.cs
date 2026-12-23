@@ -30,10 +30,12 @@ public sealed class IngestionLookupIntegrationTests(StorageDatabaseFixture fixtu
     {
         public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) => Task.FromResult<IdentityUserSummary?>(null);
         public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FixedAuthorizationSettings : DeviceCloud.Authorization.Application.Ports.IAuthorizationSettings
@@ -86,6 +88,7 @@ public sealed class IngestionLookupIntegrationTests(StorageDatabaseFixture fixtu
         var audit = new List<AuditRecord>();
         var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             if (realAuthorization)
             {
                 services.AddSingleton<IIdentityQueries>(new NoIdentity());

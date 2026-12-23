@@ -7,5 +7,10 @@ services:
       # The suite logs in many times from the same address (the Docker gateway in front of the published port): raise the
       # per-address limit of setup, login and invitations (Identity:RateLimitPerMinute, maximum 1000).
       Identity__RateLimitPerMinute: "1000"
+      # The explorer specs prepare thousands of files through the upload API (support/uploads.ts): raise the per-user limit
+      # of tus and /api/uploads requests (ingest.md 12.4, default 600 per minute).
+      Ingest__InteractiveTusRequestsPerMinute: "60000"
+      # Seeds this business setting from the environment (specs/ajustes.spec.ts, issue 0167); it is its default value.
+      Storage__DefaultTrashDays: "30"
   # The certificate of the Data Protection ring (ADR-0046) is the secret of deploy/docker-compose.yml: stack.sh generates a
   # throwaway one with deploy/init-secrets.sh and points DATAPROTECTION_CERT_FILE to it (issue 0448).

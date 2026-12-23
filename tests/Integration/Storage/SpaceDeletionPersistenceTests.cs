@@ -55,10 +55,12 @@ public sealed class SpaceDeletionPersistenceTests(StorageDatabaseFixture fixture
             Task.FromResult<IdentityUserSummary?>(new IdentityUserSummary(userId, "user", "User", GlobalRole.User, IdentityUserStatus.Active, null));
 
         public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class Rig(StorageTestDatabase db, string root, TreeDriver tree, RecordingEvents events) : IAsyncDisposable
@@ -86,6 +88,7 @@ public sealed class SpaceDeletionPersistenceTests(StorageDatabaseFixture fixture
         var events = new RecordingEvents();
         var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new AllowAll());
             services.AddSingleton<DeviceCloud.Authorization.Contracts.IAdministrationScope>(new AllowAllAdministrationScope());
             services.AddSingleton<IAuditLog>(new NullAudit());

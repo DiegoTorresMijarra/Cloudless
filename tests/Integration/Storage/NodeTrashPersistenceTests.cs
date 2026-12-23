@@ -63,6 +63,7 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
         var root = Path.Combine(Path.GetTempPath(), "node-trash-" + Guid.NewGuid().ToString("N"));
         var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             services.AddSingleton<IAuthorizationService>(new AllowAll());
             services.AddSingleton<IAuditLog>(new NullAudit());
             services.AddSingleton<IStorageEventPublisher>(new NullEvents());
@@ -172,10 +173,12 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
     {
         public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) => Task.FromResult<IdentityUserSummary?>(null);
         public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => Task.FromResult<Guid?>(device.UserId);
         public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => Task.FromResult<IdentityDeviceSummary?>(deviceId == device.Id ? device : null);
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private static async Task<string> FailureOf(Func<Task> action) => (await Assert.ThrowsAsync<NodeException>(action)).Code;

@@ -10,6 +10,7 @@ import { UserAdminApi, UserDetail } from '../../../shared/api/user-admin-api';
 import { FormError } from '../../../shared/ui/form-error';
 import { AppDialogs } from '../../../shared/ui/app-dialogs';
 import { AdminAssignmentsPanel } from '../assignments/admin-assignments-panel';
+import { ReassignSpacesPanel } from '../spaces/reassign-spaces-panel';
 import { ROLE_LABELS, STATUS_LABELS, allowedActions, assignableRoles } from './user-admin-rules';
 
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
@@ -21,9 +22,9 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
 @Component({
   selector: 'app-user-detail-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink, FormError, AdminAssignmentsPanel],
+  imports: [ReactiveFormsModule, RouterLink, FormError, AdminAssignmentsPanel, ReassignSpacesPanel],
   template: `
-    <p><a routerLink="/admin/users">Volver a Usuarios</a></p>
+    <p><a i18n routerLink="/admin/users">Volver a Usuarios</a></p>
 
     @if (status(); as status) {
       <p role="status" class="dc-status mt-4">{{ status }}</p>
@@ -36,85 +37,97 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
       <h1 class="mt-2">{{ user.displayName }}</h1>
 
       <section class="dc-card mt-6" aria-labelledby="user-data-title">
-        <h2 id="user-data-title">Datos</h2>
+        <h2 i18n id="user-data-title">Datos</h2>
         <dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-          <dt class="font-medium">Nombre de usuario</dt>
+          <dt i18n class="font-medium">Nombre de usuario</dt>
           <dd data-testid="user-username">{{ user.userName }}</dd>
-          <dt class="font-medium">Rol</dt>
+          <dt i18n class="font-medium">Rol</dt>
           <dd data-testid="user-role">{{ roleLabels[user.role] }}</dd>
-          <dt class="font-medium">Estado</dt>
+          <dt i18n class="font-medium">Estado</dt>
           <dd data-testid="user-status">{{ statusLabels[user.status] }}</dd>
-          <dt class="font-medium">Bloqueado</dt>
+          <dt i18n class="font-medium">Bloqueado</dt>
           <dd data-testid="user-lock">{{ lockText() }}</dd>
-          <dt class="font-medium">Dispositivos activos</dt>
-          <dd><span data-testid="user-devices">{{ user.activeDevices }}</span> · <a [routerLink]="['/admin/users', user.id, 'devices']">Ver sus Dispositivos</a></dd>
-          <dt class="font-medium">Tokens activos</dt>
-          <dd><span data-testid="user-tokens">{{ user.activeTokens }}</span> · <a [routerLink]="['/admin/users', user.id, 'tokens']">Ver sus Tokens</a></dd>
-          <dt class="font-medium">Creado</dt>
+          <dt i18n class="font-medium">Dispositivos activos</dt>
+          <dd><span data-testid="user-devices">{{ user.activeDevices }}</span> · <a i18n [routerLink]="['/admin/users', user.id, 'devices']">Ver sus Dispositivos</a></dd>
+          <dt i18n class="font-medium">Tokens activos</dt>
+          <dd><span data-testid="user-tokens">{{ user.activeTokens }}</span> · <a i18n [routerLink]="['/admin/users', user.id, 'tokens']">Ver sus Tokens</a></dd>
+          <dt i18n class="font-medium">Creado</dt>
           <dd>{{ format(user.createdAt) }}</dd>
-          <dt class="font-medium">Activado</dt>
-          <dd>{{ user.activatedAt ? format(user.activatedAt) : 'Todavía no' }}</dd>
+          <dt i18n class="font-medium">Activado</dt>
+          <dd>{{ user.activatedAt ? format(user.activatedAt) : notYet }}</dd>
         </dl>
       </section>
 
       @if (showAssignments()) {
         <section class="dc-card mt-6" aria-labelledby="user-assignments-title">
-          <h2 id="user-assignments-title">Asignaciones</h2>
+          <h2 i18n id="user-assignments-title">Asignaciones</h2>
           <app-admin-assignments-panel [adminId]="user.id" />
+          <p class="mt-4">
+            <a i18n [routerLink]="['/admin/audit']" [queryParams]="{ principalId: user.id, targetCreatedBy: user.id }">
+              Acciones de este admin sobre usuarios que creó
+            </a>
+          </p>
+        </section>
+      }
+
+      @if (showSpaces()) {
+        <section class="dc-card mt-6" aria-labelledby="user-spaces-title">
+          <h2 i18n id="user-spaces-title">Espacios</h2>
+          <app-reassign-spaces-panel [userId]="user.id" />
         </section>
       }
 
       @if (actions(); as actions) {
         @if (actions.editProfile) {
           <section class="dc-card mt-6" aria-labelledby="user-profile-title">
-            <h2 id="user-profile-title">Nombre visible</h2>
+            <h2 i18n id="user-profile-title">Nombre visible</h2>
             <form class="mt-4 flex max-w-md flex-col gap-4" [formGroup]="profile" (ngSubmit)="saveProfile()" novalidate>
               <div class="dc-field">
-                <label class="dc-label" for="user-display-name">Nombre visible</label>
+                <label i18n class="dc-label" for="user-display-name">Nombre visible</label>
                 <input class="dc-input" id="user-display-name" type="text" formControlName="displayName" autocomplete="off" required />
               </div>
-              <button class="dc-button dc-button-secondary self-start" type="submit" [disabled]="busy()">Guardar el nombre</button>
+              <button i18n class="dc-button dc-button-secondary self-start" type="submit" [disabled]="busy()">Guardar el nombre</button>
             </form>
           </section>
         }
 
         @if (actions.changeRole) {
           <section class="dc-card mt-6" aria-labelledby="user-role-title">
-            <h2 id="user-role-title">Rol</h2>
+            <h2 i18n id="user-role-title">Rol</h2>
             <div class="mt-4 flex flex-wrap items-end gap-4">
               <div class="dc-field">
-                <label class="dc-label" for="user-role">Rol</label>
+                <label i18n class="dc-label" for="user-role">Rol</label>
                 <select class="dc-input" id="user-role" [formControl]="role">
                   @for (option of roleOptions(); track option) {
                     <option [value]="option">{{ roleLabels[option] }}</option>
                   }
                 </select>
               </div>
-              <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="changeRole()">Cambiar el rol</button>
+              <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="changeRole()">Cambiar el rol</button>
             </div>
           </section>
         }
 
         @if (hasAccountActions()) {
           <section class="dc-card mt-6" aria-labelledby="user-actions-title">
-            <h2 id="user-actions-title">Acciones</h2>
+            <h2 i18n id="user-actions-title">Acciones</h2>
             <div class="mt-4 flex flex-wrap gap-3">
               @if (actions.reissueInvitation) {
-                <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="reissueInvitation()">Regenerar invitación</button>
+                <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="reissueInvitation()">Regenerar invitación</button>
               }
               @if (actions.resetPassword) {
-                <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="issuePasswordReset()">
+                <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="issuePasswordReset()">
                   Generar enlace de restablecimiento
                 </button>
               }
               @if (actions.unlock) {
-                <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="unlock()">Desbloquear</button>
+                <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="unlock()">Desbloquear</button>
               }
               @if (actions.deactivate) {
-                <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="deactivate()">Desactivar</button>
+                <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="deactivate()">Desactivar</button>
               }
               @if (actions.reactivate) {
-                <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="reactivate()">Reactivar</button>
+                <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="reactivate()">Reactivar</button>
               }
             </div>
           </section>
@@ -124,6 +137,7 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
   `,
 })
 export class UserDetailPage {
+  protected readonly notYet = $localize`Todavía no`;
   private readonly api = inject(UserAdminApi);
   private readonly auth = inject(AuthService);
   private readonly dialogs = inject(AppDialogs);
@@ -151,11 +165,13 @@ export class UserDetailPage {
   });
   /** Only the superadmin manages assignments, and only of an `admin` (the server answers not_an_admin otherwise). */
   protected readonly showAssignments = computed(() => this.auth.user()?.role === 'superadmin' && this.user()?.role === 'admin');
+  /** Only the superadmin reassigns the Spaces of a deactivated account. */
+  protected readonly showSpaces = computed(() => this.auth.user()?.role === 'superadmin' && this.user()?.status === 'deactivated');
   protected readonly roleOptions = computed(() => assignableRoles(this.auth.user()?.role ?? 'user'));
   protected readonly lockText = computed(() => {
     const user = this.user();
-    if (!user?.locked) return 'No';
-    return user.lockoutEndsAt ? `Bloqueado hasta ${this.format(user.lockoutEndsAt)}` : 'Bloqueado';
+    if (!user?.locked) return $localize`No`;
+    return user.lockoutEndsAt ? $localize`Bloqueado hasta ${this.format(user.lockoutEndsAt)}` : $localize`Bloqueado`;
   });
 
   private id = '';
@@ -178,48 +194,48 @@ export class UserDetailPage {
   protected saveProfile(): Promise<void> {
     const displayName = this.profile.getRawValue().displayName.trim();
     if (displayName === '') {
-      this.error.set({ text: 'Escribe el nombre visible', details: [] });
+      this.error.set({ text: $localize`Escribe el nombre visible`, details: [] });
       return Promise.resolve();
     }
-    return this.run(this.api.updateProfile(this.id, displayName), 'Nombre guardado');
+    return this.run(this.api.updateProfile(this.id, displayName), $localize`Nombre guardado`);
   }
 
   protected changeRole(): Promise<void> {
-    return this.run(this.api.changeRole(this.id, this.role.value), 'Rol cambiado');
+    return this.run(this.api.changeRole(this.id, this.role.value), $localize`Rol cambiado`);
   }
 
   protected unlock(): Promise<void> {
-    return this.run(this.api.unlock(this.id), 'Usuario desbloqueado');
+    return this.run(this.api.unlock(this.id), $localize`Usuario desbloqueado`);
   }
 
   protected async deactivate(): Promise<void> {
     const user = this.user();
     if (!user) return;
     const confirmed = await this.dialogs.confirm({
-      title: `¿Desactivar a ${user.displayName}?`,
-      message: 'No podrá iniciar sesión y se revocarán sus Dispositivos, sus Tokens y sus sesiones. Podrás reactivar la cuenta más adelante.',
-      confirmLabel: 'Desactivar',
+      title: $localize`¿Desactivar a ${user.displayName}?`,
+      message: $localize`No podrá iniciar sesión y se revocarán sus Dispositivos, sus Tokens y sus sesiones. Podrás reactivar la cuenta más adelante.`,
+      confirmLabel: $localize`Desactivar`,
     });
-    if (confirmed) await this.run(this.api.deactivate(this.id), 'Usuario desactivado');
+    if (confirmed) await this.run(this.api.deactivate(this.id), $localize`Usuario desactivado`);
   }
 
   protected async reactivate(): Promise<void> {
     const user = this.user();
     if (!user) return;
     const confirmed = await this.dialogs.confirm({
-      title: `¿Reactivar a ${user.displayName}?`,
-      message: 'Podrá volver a iniciar sesión. Los Dispositivos y Tokens revocados no se recuperan.',
-      confirmLabel: 'Reactivar',
+      title: $localize`¿Reactivar a ${user.displayName}?`,
+      message: $localize`Podrá volver a iniciar sesión. Los Dispositivos y Tokens revocados no se recuperan.`,
+      confirmLabel: $localize`Reactivar`,
     });
-    if (confirmed) await this.run(this.api.reactivate(this.id), 'Usuario reactivado');
+    if (confirmed) await this.run(this.api.reactivate(this.id), $localize`Usuario reactivado`);
   }
 
   protected async reissueInvitation(): Promise<void> {
     const result = await this.call(this.api.reissueInvitation(this.id));
     if (!result) return;
     await this.dialogs.showOneTimeLink({
-      title: 'Nueva invitación',
-      label: 'Enlace de invitación',
+      title: $localize`Nueva invitación`,
+      label: $localize`Enlace de invitación`,
       url: result.value.invitationUrl,
       expiresAt: result.value.expiresAt,
     });
@@ -229,8 +245,8 @@ export class UserDetailPage {
     const result = await this.call(this.api.issuePasswordReset(this.id));
     if (!result) return;
     await this.dialogs.showOneTimeLink({
-      title: 'Enlace de restablecimiento',
-      label: 'Enlace para restablecer la contraseña',
+      title: $localize`Enlace de restablecimiento`,
+      label: $localize`Enlace para restablecer la contraseña`,
       url: result.value.resetUrl,
       expiresAt: result.value.expiresAt,
     });

@@ -19,17 +19,30 @@ public static class TreePolicy
     /// descendant below the node (0 for a leaf) and <paramref name="subtreeHasDeviceRoot"/> tells whether a DeviceRoot lives below it.
     /// </summary>
     public static void ValidateMove(Node node, Node target, IReadOnlyList<Node> targetAncestors, int maxDepth,
-        int subtreeHeight = 0, bool subtreeHasDeviceRoot = false)
+        int subtreeHeight = 0, bool subtreeHasDeviceRoot = false, IReadOnlyList<Node>? sourceAncestors = null)
     {
         if (node.IsRoot) throw new StorageDomainException(StorageErrorCodes.RootNodeImmutable);
         if (node.IsTrashed) throw new StorageDomainException(StorageErrorCodes.NodeInTrash);
-        if (node.SpaceId != target.SpaceId) throw new StorageDomainException(StorageErrorCodes.CrossSpaceMoveNotSupported);
+        // Rule 2 of storage.md 12.1: between Spaces, no DeviceRoot takes part on either side.
+        if (node.SpaceId != target.SpaceId && (node.Kind == NodeKind.DeviceRoot || subtreeHasDeviceRoot || target.Kind == NodeKind.DeviceRoot
+                || targetAncestors.Any(a => a.Kind == NodeKind.DeviceRoot) || sourceAncestors?.Any(a => a.Kind == NodeKind.DeviceRoot) == true))
+            throw new StorageDomainException(StorageErrorCodes.DeviceRootCrossSpaceMove);
         EnsureDestination(target);
         if (node.Id == target.Id || targetAncestors.Any(a => a.Id == node.Id))
             throw new StorageDomainException(StorageErrorCodes.InvalidMove, "A Node cannot move into itself or into its own subtree.");
         if (node.Kind == NodeKind.DeviceRoot || subtreeHasDeviceRoot) EnsureNoDeviceRootAbove(target, targetAncestors);
         EnsureDepth(targetAncestors.Count + 1, subtreeHeight, maxDepth);
     }
+
+    /// <summary>Rule 3 of a move between Spaces (storage.md 12.1): an admin assignment does not take data away from its owner.</summary>
+    public static void EnsureMoveKeepsOwner(bool decidedByAdminAssignment, UserId? sourceOwner, UserId? targetOwner)
+    {
+        if (decidedByAdminAssignment && sourceOwner != targetOwner)
+            throw new StorageDomainException(StorageErrorCodes.MoveRequiresSuperadmin, "Moving data to another owner needs a superadmin.");
+    }
+
+    /// <summary>Trashed Nodes that would expire earlier in the destination (rule 6).</summary>
+    public static int TrashedExpiringEarlier(int sourceTrashDays, int targetTrashDays, int trashedNodes) => targetTrashDays < sourceTrashDays ? trashedNodes : 0;
 
     public static void ValidateRename(Node node)
     {

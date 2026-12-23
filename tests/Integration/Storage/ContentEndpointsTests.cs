@@ -297,7 +297,7 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
         var current = await GetAsync(host, historian, $"/api/nodes/{node}/content");
 
         Assert.Equal(older, await old.Content.ReadAsByteArrayAsync());
-        Assert.Equal(HttpStatusCode.Forbidden, current.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, current.StatusCode); // without read the Node is unknown to the caller (Q90)
         Assert.Equal(["read"], await CheckedActionsAsync(host, "storage.access.denied"));
     }
 
@@ -438,8 +438,8 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
         var list = await SendAsync(host, HttpMethod.Get, $"/api/nodes/{node}/versions", null, pablo);
         var download = await GetAsync(host, pablo, $"/api/nodes/{node}/content");
 
-        Assert.Equal([HttpStatusCode.Forbidden, HttpStatusCode.Forbidden], [list.StatusCode, download.StatusCode]);
-        Assert.Equal("node_action_denied", await CodeAsync(list));
+        Assert.Equal([HttpStatusCode.NotFound, HttpStatusCode.NotFound], [list.StatusCode, download.StatusCode]);
+        Assert.Equal("node_not_found", await CodeAsync(list));
         // Repeated denials of the same principal, node and source are aggregated into one entry (0089).
         await using var scope = host.Factory.Services.CreateAsyncScope();
         var denials = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking().Where(e => e.Action == "storage.access.denied").ToListAsync();
@@ -666,7 +666,7 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
     }
 
     [Fact]
-    public async Task A_Token_without_read_gets_403_and_a_previous_Version_needs_history_for_its_thumbnail()
+    public async Task A_Token_without_read_gets_404_and_a_previous_Version_needs_history_for_its_thumbnail()
     {
         await using var host = await StartAsync();
         var lucia = await LuciaAsync(host);
@@ -682,7 +682,7 @@ public sealed class ContentEndpointsTests(IdentityDatabaseFixture fixture) : ICl
         var currentById = await GetThumbnailAsync(host, readOnly, $"/api/nodes/{node}/thumbnail?versionId={current}");
         var olderWithHistory = await GetThumbnailAsync(host, historian, $"/api/nodes/{node}/thumbnail?versionId={previous}");
 
-        Assert.Equal(HttpStatusCode.Forbidden, withoutRead.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, withoutRead.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, olderWithoutHistory.StatusCode);
         Assert.Equal("node_action_denied", await CodeAsync(olderWithoutHistory));
         Assert.Equal(HttpStatusCode.OK, currentById.StatusCode);

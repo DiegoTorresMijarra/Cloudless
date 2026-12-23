@@ -37,6 +37,8 @@ internal sealed class FakeNodeRepository : INodeRepository
     /// <summary>Changes what the ordered lock returns (a Node that changed between the lookup and the lock).</summary>
     public Func<IReadOnlyList<Node>, IReadOnlyList<Node>>? AfterLock { get; set; }
 
+    public Task<IReadOnlySet<string>> FindActiveChildNamesAsync(NodeId parentId, IReadOnlyCollection<string> normalizedNames, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<Node?> FindActiveChildAsync(NodeId parentId, string normalizedName, CancellationToken ct) =>
         Task.FromResult(CountLookup() ? Nodes.Values.FirstOrDefault(n => n.ParentId == parentId && n.State == NodeState.Active && n.Name.NormalizedName == normalizedName) : null);
 
@@ -95,6 +97,18 @@ internal sealed class FakeNodeRepository : INodeRepository
     /// <summary>Applied moves and renames, in order, and the locks taken (to assert the protocol).</summary>
     public List<string> Writes { get; } = [];
 
+    /// <summary>Bytes of all the Versions of a Node, for a move between Spaces.</summary>
+    public Dictionary<NodeId, long> Sizes { get; } = [];
+
+    public async Task<int> CountSubtreeAsync(NodeId root, int limit, CancellationToken ct) =>
+        Math.Min(limit, (await GetSubtreeTransferAsync(root, ct)).Nodes);
+
+    public Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct)
+    {
+        var all = Nodes.Values.Where(n => GetAncestorsAsync(n.Id, ct).Result.Any(a => a.Node.Id == root)).ToList();
+        return Task.FromResult(new SubtreeTransfer(all.Count, all.Sum(n => Sizes.GetValueOrDefault(n.Id)), all.Count(n => n.IsTrashed), all.Any(n => n.PurgeStartedAt is not null)));
+    }
+
     public Task MoveAsync(NodeId id, NodeId newParentId, NodeName name, CancellationToken ct)
     {
         var node = Nodes[id];
@@ -104,6 +118,10 @@ internal sealed class FakeNodeRepository : INodeRepository
         Nodes[id] = Node.Rehydrate(node.Id, node.SpaceId, target.Id, node.Kind, name, node.DeviceId, node.State, node.TrashedAt, node.TrashedBy, node.TrashRootId,
             node.PurgeStartedAt, node.CreatedAt, node.UpdatedAt);
         Writes.Add($"move {node.Name.Value}->{target.Name.Value}/{name.Value}");
+        // Like the real repository: the subtree takes the Space of its new parent.
+        foreach (var n in Nodes.Values.Where(n => n.SpaceId != target.SpaceId && GetAncestorsAsync(n.Id, ct).Result.Any(a => a.Node.Id == id)).ToList())
+            Nodes[n.Id] = Node.Rehydrate(n.Id, target.SpaceId, n.ParentId, n.Kind, n.Name, n.DeviceId, n.State, n.TrashedAt, n.TrashedBy, n.TrashRootId,
+                n.PurgeStartedAt, n.CreatedAt, n.UpdatedAt);
         return Task.CompletedTask;
     }
 
@@ -210,7 +228,7 @@ internal sealed class FakeNodeRepository : INodeRepository
     {
         DescribeCalls.Add(roots.Count);
         IReadOnlyDictionary<NodeId, TrashEntryDetails> result = roots.ToDictionary(r => r, r => new TrashEntryDetails(
-            GetAncestorsAsync(r, ct).Result.Where(a => a.Depth > 0 && !a.Node.IsRoot).OrderByDescending(a => a.Depth).Select(a => a.Node.Name.Value).ToList(), 0));
+            GetAncestorsAsync(r, ct).Result.Where(a => a.Depth > 0 && !a.Node.IsRoot).OrderByDescending(a => a.Depth).Select(a => new TrashParent(a.Node.Id, a.Node.Name.Value)).ToList(), 0));
         return Task.FromResult(result);
     }
 
@@ -261,7 +279,11 @@ internal sealed class FakeNodeRepository : INodeRepository
 
 internal sealed class NoVersions : IFileVersionRepository, INodeVersioningOverrideRepository
 {
+    public Task LockIdempotencyKeyAsync(string key, CancellationToken ct) => Task.CompletedTask;
+    public Task<IdempotentVersion?> FindByIdempotencyKeyAsync(string key, CancellationToken ct) => Task.FromResult<IdempotentVersion?>(null);
     public Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) => Task.FromResult<FileVersion?>(null);
+    public Task<IReadOnlyDictionary<NodeId, FileVersion>> GetCurrentManyAsync(IReadOnlyCollection<NodeId> nodes, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<NodeId, FileVersion>>(new Dictionary<NodeId, FileVersion>());
 
     /// <summary>What <see cref="CountRetentionCandidatesAsync"/> answers, and the policy it was asked about.</summary>
     public int Candidates { get; set; }
@@ -311,7 +333,7 @@ public class NodeUseCasesTests
         var time = new FakeTimeProvider(Now);
         _none = new NoVersions();
         var none = _none;
-        _sut = new NodeUseCases(_nodes, _spaces, none, none, new FakeUnitOfWork(), new FixedStorageSettings(), new NodeAccessGuard(authorization, _audit, time), _audit, _events, time);
+        _sut = new NodeUseCases(_nodes, _spaces, none, none, new FakeUnitOfWork(), new FixedStorageSettings(), new NodeAccessGuard(authorization, _audit, time), FakeReadQueries.AllowAll, new FakeCursorProtector(), _audit, _events, time);
         _lucia = _identity.Add("lucia");
         var (space, root) = Space.Create(SpaceId.New(), NodeId.New(), NodeName.Create("Lucía"), SpaceKind.Shared, new UserId(_lucia.Id), null, null, 30, Now);
         _spaces.Spaces[space.Id] = space;

@@ -59,6 +59,26 @@ public sealed class BlobMissingException(string hash, Guid versionId, Exception?
     public Exception? EngineError { get; } = inner;
 }
 
+/// <summary><c>416</c>. It carries the name of the File so that the answer can have the same headers as the content (storage.md 12.4).</summary>
+public sealed class RangeNotSatisfiableException : NodeException
+{
+    public RangeNotSatisfiableException(long size, string fileName) : base(NodeErrorCodes.RangeNotSatisfiable, "The requested range is outside the content.")
+    {
+        Size = size;
+        FileName = fileName;
+        Extensions = new Dictionary<string, object?> { ["size"] = size };
+    }
+
+    public long Size { get; }
+
+    public string FileName { get; }
+
+    /// <summary>How the content would have been served: a ticket knows it.</summary>
+    public string ContentType { get; init; } = "application/octet-stream";
+
+    public DownloadDisposition Disposition { get; init; } = DownloadDisposition.Attachment;
+}
+
 /// <summary>Download the content of a File and read its history of Versions (issue 0057, storage.md 5.2, 9.2).</summary>
 public sealed class NodeContent(
     INodeRepository nodes,
@@ -90,13 +110,21 @@ public sealed class NodeContent(
         if (version is null || version.NodeId != node.Id)
             throw new NodeException(NodeErrorCodes.VersionNotFound);
 
+        return await OpenAsync(principal, node, version, range, sourceAddress, ct);
+    }
+
+    /// <summary>Opens a Version already authorised: the shared tail of <see cref="DownloadAsync"/> and of the content tickets.</summary>
+    internal async Task<ContentDownload> OpenAsync(CurrentPrincipal principal, Node node, FileVersion version, ContentRangeRequest? range, string? sourceAddress, CancellationToken ct)
+    {
+        var nodeId = node.Id.Value;
+
         // RFC 9110 13.1.5: If-Range must be exactly the strong ETag; otherwise the Range is ignored and the whole content is served.
         if (range?.IfRange is { } ifRange && ifRange.Trim() != $"\"{version.BlobHash.Value}\"")
             range = null;
 
         long offset = 0, length = version.Size;
         if (range is not null)
-            (offset, length) = Resolve(range, version.Size);
+            (offset, length) = Resolve(range, version.Size, node.Name.Value);
 
         Stream content;
         try
@@ -105,12 +133,18 @@ public sealed class NodeContent(
         }
         catch (BlobNotFoundException e)
         {
-            // CancellationToken.None: a client that disconnects must not lose the audit entry of a Blob that is missing.
-            await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.GcBlobMissing, AuditOutcome.Failed,
-                nodeId, null, new Dictionary<string, string> { ["hash"] = version.BlobHash.Value, ["versionId"] = version.Id.Value.ToString() }, sourceAddress), CancellationToken.None);
-            throw new BlobMissingException(version.BlobHash.Value, version.Id.Value, e);
+            throw await BlobMissingAsync(principal, nodeId, version, e, sourceAddress);
         }
         return new ContentDownload(content, version.Id.Value, version.BlobHash.Value, node.Name.Value, version.Size, offset, length, range is not null);
+    }
+
+    /// <summary>Audits a referenced Blob that is not in the engine and builds the failure.</summary>
+    internal async Task<BlobMissingException> BlobMissingAsync(CurrentPrincipal principal, Guid nodeId, FileVersion version, Exception error, string? sourceAddress)
+    {
+        // CancellationToken.None: a client that disconnects must not lose the audit entry of a Blob that is missing.
+        await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.GcBlobMissing, AuditOutcome.Failed,
+            nodeId, null, new Dictionary<string, string> { ["hash"] = version.BlobHash.Value, ["versionId"] = version.Id.Value.ToString() }, sourceAddress), CancellationToken.None);
+        return new BlobMissingException(version.BlobHash.Value, version.Id.Value, error);
     }
 
     /// <summary>The Versions of a File, newest first (the order key of storage.md 2.4), in one query: nothing is resolved per Version. Needs <c>history</c>.</summary>
@@ -128,13 +162,13 @@ public sealed class NodeContent(
     }
 
     /// <summary>Resolves a single range against the size (RFC 9110 14.1.2). A range that starts past the end, a zero suffix or any range of an empty Version is not satisfiable.</summary>
-    private static (long Offset, long Length) Resolve(ContentRangeRequest range, long size)
+    private static (long Offset, long Length) Resolve(ContentRangeRequest range, long size, string fileName)
     {
         long first, last;
         if (range.SuffixLength is { } suffix)
         {
             if (suffix <= 0 || size == 0)
-                throw NotSatisfiable(size);
+                throw NotSatisfiable(size, fileName);
             first = Math.Max(0, size - suffix);
             last = size - 1;
         }
@@ -142,16 +176,15 @@ public sealed class NodeContent(
         {
             first = range.First ?? throw new ArgumentException("A range has a first byte or a suffix.", nameof(range));
             if (first >= size)
-                throw NotSatisfiable(size);
+                throw NotSatisfiable(size, fileName);
             last = Math.Min(range.Last ?? size - 1, size - 1);
             if (last < first)
-                throw NotSatisfiable(size);
+                throw NotSatisfiable(size, fileName);
         }
         return (first, last - first + 1);
     }
 
-    private static NodeException NotSatisfiable(long size) =>
-        new(NodeErrorCodes.RangeNotSatisfiable, "The requested range is outside the content.") { Extensions = new Dictionary<string, object?> { ["size"] = size } };
+    private static RangeNotSatisfiableException NotSatisfiable(long size, string fileName) => new(size, fileName);
 
     private async Task RequireAsync(CurrentPrincipal principal, string action, Guid nodeId, string? sourceAddress, CancellationToken ct)
     {

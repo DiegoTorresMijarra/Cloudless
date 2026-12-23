@@ -28,6 +28,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<DeviceLinkCode> DeviceLinkCodes => Set<DeviceLinkCode>();
     public DbSet<Token> Tokens => Set<Token>();
+    public DbSet<PasswordResetNotice> PasswordResetNotices => Set<PasswordResetNotice>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -60,6 +61,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             b.Property(c => c.UserId).HasConversion(Converters.UserId);
             b.Property(c => c.Kind).HasConversion<string>().HasMaxLength(16);
             b.Property(c => c.Secret).HasMaxLength(512);
+            b.Property(c => c.ChangedAt);
             b.HasOne<User>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(c => new { c.UserId, c.Kind }).IsUnique().HasDatabaseName("ux_user_credentials_user_kind");
         });
@@ -72,6 +74,24 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             b.HasKey(i => i.Id).HasName(InstallationKey);
             b.Property(i => i.Id).ValueGeneratedNever();
             b.Property(i => i.SuperadminUserId).HasConversion(Converters.UserId);
+        });
+
+        modelBuilder.Entity<PasswordResetNotice>(b =>
+        {
+            b.ToTable("password_reset_notices");
+            b.HasKey(n => n.Id);
+            b.Property(n => n.Id).HasConversion(Converters.PasswordResetNoticeId).ValueGeneratedNever();
+            b.Property(n => n.UserId).HasConversion(Converters.UserId);
+            b.Property(n => n.InvitationId).HasConversion(Converters.InvitationId);
+            b.Property(n => n.IssuedByUserId).HasConversion(Converters.UserId);
+            b.Property(n => n.IssuedAt);
+            b.Property(n => n.AcceptedAt);
+            b.Property(n => n.AcknowledgedAt);
+            b.Property(n => n.AcknowledgedSessionId).HasConversion(Converters.SessionId);
+            b.HasOne<User>().WithMany().HasForeignKey(n => n.UserId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<User>().WithMany().HasForeignKey(n => n.IssuedByUserId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Invitation>().WithMany().HasForeignKey(n => n.InvitationId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(n => new { n.UserId, n.AcknowledgedAt }).HasDatabaseName("ix_password_reset_notices_user_acknowledged");
         });
 
         modelBuilder.Entity<Invitation>(b =>
@@ -157,6 +177,7 @@ internal static class Converters
     public static readonly ValueConverter<UserId, Guid> UserId = new(v => v.Value, v => new UserId(v));
     public static readonly ValueConverter<UserCredentialId, Guid> UserCredentialId = new(v => v.Value, v => new UserCredentialId(v));
     public static readonly ValueConverter<InvitationId, Guid> InvitationId = new(v => v.Value, v => new InvitationId(v));
+    public static readonly ValueConverter<PasswordResetNoticeId, Guid> PasswordResetNoticeId = new(v => v.Value, v => new PasswordResetNoticeId(v));
     public static readonly ValueConverter<DeviceId, Guid> DeviceId = new(v => v.Value, v => new DeviceId(v));
     public static readonly ValueConverter<DeviceLinkCodeId, Guid> DeviceLinkCodeId = new(v => v.Value, v => new DeviceLinkCodeId(v));
     public static readonly ValueConverter<TokenId, Guid> TokenId = new(v => v.Value, v => new TokenId(v));

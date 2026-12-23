@@ -3,6 +3,8 @@ using DeviceCloud.Api.Security;
 using DeviceCloud.Backup.Application.Settings;
 using DeviceCloud.Contracts.Backup.V1;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Ingest.Application;
+using DeviceCloud.Ingest.Application.Ports;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -15,14 +17,15 @@ public static class RequestLimitsExtensions
 {
     internal static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
 
-    /// <summary>Registers the two limiters as singletons of the container, so the container disposes them with the Host (they hold timers).</summary>
+    /// <summary>Registers the limiters as singletons of the container, so the container disposes them with the Host (they hold timers).</summary>
     public static IServiceCollection AddBackupRequestLimits(this IServiceCollection services) =>
         services.AddSingleton<BackupRequestLimiters>();
 
     /// <summary>
     /// Per-Device limits (issue 0126, backup.md 9; Q76): <c>ProtocolRequestsPerMinute</c> for <c>/api/backup/*</c> and
     /// <c>TusRequestsPerMinute</c> for <c>/uploads</c> (except PATCH, which has its own concurrency gate) and <c>/api/uploads/*</c>.
-    /// Only Device Sessions are counted, so a request denied for its Session kind consumes no quota. It runs after authentication and after
+    /// A Pwa Session is counted per user on the same upload paths with <c>Ingest:InteractiveTusRequestsPerMinute</c> (issue 0147, ingest.md 12.8).
+    /// No other Session is counted, so a request denied for its Session kind consumes no quota. It runs after authentication and after
     /// the version filter (a 426 consumes no quota). The limit is read from the validated settings when the partition of a Device is created.
     /// Rejections are <c>429 rate_limited</c> with <c>Retry-After</c>.
     /// </summary>
@@ -31,16 +34,24 @@ public static class RequestLimitsExtensions
         var limiters = app.ApplicationServices.GetRequiredService<BackupRequestLimiters>();
         var protocol = limiters.Protocol;
         var tus = limiters.Tus;
+        var interactive = limiters.Interactive;
 
         return app.Use(async (http, next) =>
         {
-            var limiter = Kind(http) switch { Scope.Protocol => protocol, Scope.Tus => tus, _ => null };
-            if (limiter is null || CurrentPrincipalMapper.TryMap(http.User) is not { Type: PrincipalType.Device, SessionKind: SessionKind.Device } principal)
+            var scope = Kind(http);
+            var principal = scope == Scope.None ? null : CurrentPrincipalMapper.TryMap(http.User);
+            var limiter = principal switch
+            {
+                { Type: PrincipalType.Device, SessionKind: SessionKind.Device } => scope == Scope.Protocol ? protocol : tus,
+                { Type: PrincipalType.User, SessionKind: SessionKind.Pwa } when scope == Scope.Tus => interactive,
+                _ => null,
+            };
+            if (limiter is null)
             {
                 await next(http);
                 return;
             }
-            http.Items[DeviceKey] = principal.PrincipalId;
+            http.Items[PartitionKey] = principal!.PrincipalId;
             using var lease = await limiter.AcquireAsync(http, 1, http.RequestAborted);
             if (lease.IsAcquired)
             {
@@ -59,7 +70,8 @@ public static class RequestLimitsExtensions
         });
     }
 
-    internal const string DeviceKey = "DeviceCloud.Backup.RateLimitDevice";
+    /// <summary>The id the limiter partitions by: the Device, or the user for a Pwa Session.</summary>
+    internal const string PartitionKey = "DeviceCloud.Backup.RateLimitPartition";
 
     private enum Scope { None, Protocol, Tus }
 
@@ -82,13 +94,15 @@ public sealed class BackupRequestLimiters : IDisposable
 {
     public PartitionedRateLimiter<HttpContext> Protocol { get; }
     public PartitionedRateLimiter<HttpContext> Tus { get; }
+    public PartitionedRateLimiter<HttpContext> Interactive { get; }
 
     public BackupRequestLimiters(IServiceProvider services)
     {
         using (ExecutionContext.SuppressFlow())
         {
-            Protocol = Create(services, s => s.ProtocolRequestsPerMinute);
-            Tus = Create(services, s => s.TusRequestsPerMinute);
+            Protocol = Create(() => services.GetRequiredService<IBackupSettings>().Current.ProtocolRequestsPerMinute);
+            Tus = Create(() => services.GetRequiredService<IBackupSettings>().Current.TusRequestsPerMinute);
+            Interactive = Create(() => services.GetRequiredService<IIngestSettings>().Current.InteractiveTusRequestsPerMinute);
         }
     }
 
@@ -96,14 +110,15 @@ public sealed class BackupRequestLimiters : IDisposable
     {
         Protocol.Dispose();
         Tus.Dispose();
+        Interactive.Dispose();
     }
 
-    private static PartitionedRateLimiter<HttpContext> Create(IServiceProvider services, Func<BackupSettingsSnapshot, int> limit) =>
+    private static PartitionedRateLimiter<HttpContext> Create(Func<int> limit) =>
         PartitionedRateLimiter.Create<HttpContext, Guid>(http =>
         {
-            var device = (Guid)http.Items[RequestLimitsExtensions.DeviceKey]!;
-            var permits = limit(services.GetRequiredService<IBackupSettings>().Current);
-            return RateLimitPartition.Get(device, _ =>
+            var id = (Guid)http.Items[RequestLimitsExtensions.PartitionKey]!;
+            var permits = limit();
+            return RateLimitPartition.Get(id, _ =>
             {
                 using (ExecutionContext.SuppressFlow())
                     return new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions

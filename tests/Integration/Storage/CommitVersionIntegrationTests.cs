@@ -18,7 +18,7 @@ namespace DeviceCloud.Integration.Tests.Storage;
 /// Issue 0055: <c>IStorageIngestion.StoreBlobAsync</c> and <c>CommitVersionAsync</c> on PostgreSQL and the file system Blob store.
 /// Authorization is a fake with a deny list (what is under test is the transaction, its locks and its counters).
 /// </summary>
-public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture) : IClassFixture<StorageDatabaseFixture>
+public sealed partial class CommitVersionIntegrationTests(StorageDatabaseFixture fixture) : IClassFixture<StorageDatabaseFixture>
 {
     private sealed class Authorization(HashSet<Guid> denied) : IAuthorizationService
     {
@@ -75,6 +75,7 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
         public required HashSet<Guid> Denied { get; init; }
         public required List<AuditRecord> Audit { get; init; }
         public required List<IStorageEvent> Events { get; init; }
+        public required ShiftedClock Clock { get; init; }
 
         public async ValueTask DisposeAsync()
         {
@@ -104,10 +105,12 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
     {
         public Task<IdentityUserSummary?> GetUserSummaryAsync(Guid userId, CancellationToken ct) => Task.FromResult<IdentityUserSummary?>(null);
         public Task<bool> IsUserActiveAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Guid?> GetDeviceOwnerAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FixedAuthorizationSettings : DeviceCloud.Authorization.Application.Ports.IAuthorizationSettings
@@ -122,8 +125,10 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
         var denied = new HashSet<Guid>();
         var audit = new List<AuditRecord>();
         var events = new List<IStorageEvent>();
+        var clock = new ShiftedClock();
         var db = await fixture.CreateAsync(services =>
         {
+            QueriesOverService.Register(services);
             if (realAuthorization)
             {
                 services.AddSingleton<IIdentityQueries>(new NoIdentity());
@@ -138,8 +143,9 @@ public sealed class CommitVersionIntegrationTests(StorageDatabaseFixture fixture
             services.AddSingleton<IAuditLog>(new CapturingAudit(audit));
             services.AddSingleton<IStorageEventPublisher>(new CapturingEvents(events));
             services.AddSingleton<IBlobStore>(store);
+            services.AddSingleton<TimeProvider>(clock);
         });
-        return new Rig { Db = db, Store = store, Root = root, Denied = denied, Audit = audit, Events = events };
+        return new Rig { Db = db, Store = store, Root = root, Denied = denied, Audit = audit, Events = events, Clock = clock };
     }
 
     private static byte[] Bytes(string text) => System.Text.Encoding.UTF8.GetBytes(text);

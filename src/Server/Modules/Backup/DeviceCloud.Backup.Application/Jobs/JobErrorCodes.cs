@@ -18,6 +18,7 @@ public static class JobErrorCodes
     public const string RunNotManageable = "run_not_manageable";
     public const string UserNotManageable = "user_not_manageable";
     public const string RunNotActive = "run_not_active";
+    public const string InvalidClientPath = "invalid_client_path";
     public const string RunLimitExceeded = "run_limit_exceeded";
     public const string JobTargetUnavailable = "job_target_unavailable";
     public const string JobNotAuthorized = "job_not_authorized";

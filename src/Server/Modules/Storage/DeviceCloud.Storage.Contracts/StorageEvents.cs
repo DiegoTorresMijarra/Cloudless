@@ -56,7 +56,12 @@ public sealed record FileVersionPurged(
     Guid VersionId, Guid NodeId, Guid SpaceId, string BlobHash, FilePurgeReason Reason, IReadOnlyList<Guid> AncestorIds, string Name, bool WasCurrent) : IStorageEvent;
 
 /// <summary>A Node got another parent inside its Space (storage.md 7.1). Published also when the same request renames it (then <see cref="NodeRenamed"/> too).</summary>
-public sealed record NodeMoved(Guid NodeId, Guid OldParentId, Guid NewParentId) : IStorageEvent;
+public sealed record NodeMoved(Guid NodeId, Guid OldParentId, Guid NewParentId) : IStorageEvent
+{
+    /// <summary>The Space before and after the move; they differ only in a move between Spaces (storage.md 12.1).</summary>
+    public Guid OldSpaceId { get; init; }
+    public Guid NewSpaceId { get; init; }
+}
 
 /// <summary>A Node got another name (storage.md 7.1).</summary>
 public sealed record NodeRenamed(Guid NodeId, string OldName, string NewName) : IStorageEvent;

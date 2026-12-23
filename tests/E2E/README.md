@@ -64,6 +64,19 @@ Variables (todas opcionales):
   - El helper está en `support/axe.ts`.
   - El asistente de primer arranque se comprueba sustituyendo la respuesta de `GET /api/setup/status`.
 
+### Base de la interfaz (E5, 0152)
+
+- `expectNoA11yViolations(page, nombre)` de `support/axe.ts` falla con cualquier infracción `serious` o `critical` (WCAG 2.1 A y AA). El tema se elige con `test.use({ colorScheme })`.
+- Proyectos: `chromium` (escritorio) ejecuta toda la suite; `mobile` (Pixel 7) solo los tests cuyo título o `describe` lleva `@mobile`.
+- `support/components-server.mjs` (lo arranca `webServer` en el puerto 4300) compila la PWA con la configuración `production,e2e`, que añade `/dev/components`, y la sirve con la CSP de producción. La imagen del servidor no incluye esa página.
+- `specs/navegacion.spec.ts` (0153) comprueba el menú por rol, el guard y la banda «Sin conexión» (`context.setOffline`); sus tests `@mobile` corren además con la barra inferior.
+
+### Explorador (E5, 0154)
+
+- `support/nodes.ts` prepara datos por API: `api`, `createFolder`, `childId`, `setAce`, `trashAndPurge`, `waitForThumbnail` y `jpeg(page, color)` (un JPEG real dibujado en el navegador, sin binarios en el repositorio).
+- `support/uploads.ts`: `uploadFiles(bearer, parentNodeId, [{ path, content }], concurrency)` registra el lote en `POST /api/uploads/interactive` y sube cada fichero por tus; respeta `Retry-After`. Con `concurrency` 4 no supera los límites por usuario de PATCH simultáneos.
+- El entorno sube `Ingest__InteractiveTusRequestsPerMinute` a 60000 (por defecto 600) para preparar la carpeta de 2000 ficheros.
+
 ## Trampas
 
 - `stack.sh` no tiene permiso de ejecución: lánzalo con `bash ./stack.sh`.

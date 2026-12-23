@@ -96,7 +96,9 @@ internal sealed class MemoryPlan : IRunPlanRepository
 
 internal sealed class FixedLimits : IBackupLimits
 {
-    public long MaxFileBytes { get; set; } = 1L << 40;
+    private long _maxFileBytes = 1L << 40;
+    public int MaxFileBytesReads { get; private set; }
+    public long MaxFileBytes { get { MaxFileBytesReads++; return _maxFileBytes; } set => _maxFileBytes = value; }
     public int MaxNodeDepth { get; set; } = 32;
 }
 
@@ -216,6 +218,19 @@ public sealed class ManifestBatchTests
         var grant = Assert.Single(r.Registered);
         Assert.Equal("DCIM/2026/12", grant.RelativeDirectory);
         Assert.Equal("DCIM/2026/12/a.jpg", grant.NodePath);
+    }
+
+    // settings.md §7.2: a use case reads a business setting once, when it starts.
+    [Fact]
+    public async Task A_batch_reads_the_maximum_file_size_once()
+    {
+        var r = new Rig();
+        await r.InitAsync();
+
+        var outcome = await r.SendAsync(Cmd([F("a.jpg"), F("b.jpg"), F("c.jpg")]));
+
+        Assert.True(outcome.IsOk, outcome.Code);
+        Assert.Equal(1, r.Limits.MaxFileBytesReads);
     }
 
     [Fact]

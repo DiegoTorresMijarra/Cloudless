@@ -438,6 +438,27 @@ public sealed class LinkPhaseTests(IdentityDatabaseFixture fixture) : IClassFixt
         Assert.Contains(await AuditAsync(w.Host), a => a.Action == "storage.access.denied" && a.Outcome.Equals("Denied", StringComparison.OrdinalIgnoreCase));
     }
 
+    // Issue 0145, escenario 9: el permiso se exige sobre el File, no solo sobre la carpeta (D5)
+    [Fact]
+    public async Task A_deny_on_the_existing_File_gives_denied_for_its_entry_without_Versions_and_it_is_audited()
+    {
+        await using var w = await StartAsync(shared: true);
+        await SeedFileAsync(w, "a.jpg", "A");
+        await SeedFileAsync(w, "other.jpg", "NEW");
+        var file = (Guid)(await RawAsync(w, "SELECT \"Id\" FROM storage.nodes WHERE \"Name\" = 'a.jpg'"))!;
+        await SubmitAsync(w, File("a.jpg", "NEW"));
+        var change = await SendAsync(w.Host, HttpMethod.Put, $"/api/nodes/{file}/acl/entries/user/{w.Lucia}", new { allow = Array.Empty<string>(), deny = new[] { "write" } }, w.PabloPwa!);
+        Assert.True(change.IsSuccessStatusCode, await change.Content.ReadAsStringAsync());
+        var versions = await ScalarAsync(w, "SELECT count(*) FROM storage.file_versions");
+
+        var response = await CloseAsync(w, 1, 1);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, await EntriesAsync(w, "\"State\" = 'Failed' AND \"ErrorCode\" = 'denied'"));
+        Assert.Equal(versions, await ScalarAsync(w, "SELECT count(*) FROM storage.file_versions"));
+        Assert.Contains(await AuditAsync(w.Host), e => e.Action == "storage.access.denied" && e.Outcome.Equals("Denied", StringComparison.OrdinalIgnoreCase));
+    }
+
     // Escenario B1: cuota exacta; cada subida se confirma con la reserva y su parte
     [Fact]
     public async Task Exact_quota_every_upload_confirms_with_its_share_and_the_reservation_returns_to_zero()

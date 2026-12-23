@@ -161,7 +161,7 @@ describe('describeError', () => {
   });
 
   it('uses the generic message for a 429 without Retry-After', () => {
-    const message = describeError({ status: 429, code: null, reasons: [], retryAfterSeconds: null });
+    const message = describeError({ status: 429, code: 'rate_limited', reasons: [], retryAfterSeconds: null });
     expect(message.text).toBe('Demasiados intentos. Espera un momento y vuelve a intentarlo.');
   });
 
@@ -177,5 +177,11 @@ describe('describeError', () => {
 
   it('shows the status when there is no code', () => {
     expect(describeError({ ...base, status: 500, code: null }).text).toBe('Algo ha fallado (500)');
+  });
+});
+
+describe('describeError without answer of the server (issue 0153)', () => {
+  it('treats the empty 504 of the service worker as no connection', () => {
+    expect(describeError(toApiError(new HttpErrorResponse({ status: 504 }))).text).toBe('No se puede conectar con el servidor');
   });
 });

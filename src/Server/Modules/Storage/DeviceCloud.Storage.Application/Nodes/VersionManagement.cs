@@ -50,9 +50,16 @@ public sealed class VersionManagement(
         catch (QuotaRejectedException rejected)
         {
             await writer.ReportRejectionAsync(principal, rejected.Rejection, ct);
+            var (scope, _, quota, size) = rejected.Rejection;
+            var current = await counters.GetAsync(scope, ct);
             throw new NodeException(StorageErrorCodes.QuotaExceeded, "A quota would be exceeded.")
             {
-                Extensions = new Dictionary<string, object?> { ["scope"] = rejected.ScopeName },
+                Extensions = new Dictionary<string, object?>
+                {
+                    ["scope"] = rejected.ScopeName,
+                    ["requiredBytes"] = size,
+                    ["availableBytes"] = Math.Max(0, quota - current.UsedBytes - current.ReservedBytes),
+                },
             };
         }
         catch (BlobMissingException missing)

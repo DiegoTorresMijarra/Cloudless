@@ -279,6 +279,69 @@ describe('share panel', () => {
     expect($('[data-testid="principal-search"]')).not.toBeNull();
   });
 
+  it('offers no inheritance switch on a file', async () => {
+    await open(acl(), { isFolder: false });
+    expect($('[data-testid="inheritance-cut"]')).toBeNull();
+    expect($('[data-testid="principal-search"]')).not.toBeNull();
+  });
+
+  it('shows a failure to save next to the buttons of the form, as the only alert', async () => {
+    await open();
+    await pick('Fam');
+    await click(box('Permitir: Leer'));
+    await click(button('Guardar'));
+    http.expectOne('/api/nodes/n1/acl/entries/group/g1').flush({ code: 'share_exceeds_own_permissions' }, { status: 403, statusText: 'x' });
+    await settle(fixture);
+    expect($$('[role="alert"]')).toHaveLength(1);
+    expect($('[data-testid="ace-form"] [role="alert"]')).not.toBeNull();
+  });
+
+  it('keeps a failure to remove at the top and scrolls it into view', async () => {
+    const scrolled: Element[] = [];
+    const prototype = HTMLElement.prototype as { scrollIntoView: unknown };
+    const original = prototype.scrollIntoView;
+    prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this);
+    };
+    try {
+      await open(acl({ entries: [ace('group', 'g1', 'Familia', ['read'])] }));
+      await click(button('Quitar el acceso de Familia'));
+      http.expectOne('/api/nodes/n1/acl/entries/group/g1').flush({ code: 'acl_version_mismatch' }, { status: 412, statusText: 'x' });
+      await settle(fixture);
+      http.expectOne('/api/nodes/n1/acl').flush(acl({ version: 4 }));
+      await settle(fixture);
+      expect($$('[role="alert"]')).toHaveLength(1);
+      expect(scrolled).toEqual([$('[role="alert"]')]);
+    } finally {
+      prototype.scrollIntoView = original;
+    }
+  });
+
+  it('returns the focus to the search field when picking someone who cannot be edited', async () => {
+    await open();
+    await search('yo', [{ type: 'user', id: 'me', name: 'yo', displayName: 'Yo' }]);
+    $('[data-testid="principal-option"]')!.focus();
+    await click($('[data-testid="principal-option"]')!);
+    expect(document.activeElement).toBe($('[data-testid="principal-search"]'));
+  });
+
+  it('returns the focus to the search field after picking in «¿Por qué?»', async () => {
+    await open();
+    await click($$('[role="tab"]')[1]);
+    await search('Fam', [FAMILIA]);
+    $('[data-testid="principal-option"]')!.focus();
+    await click($('[data-testid="principal-option"]')!);
+    http.expectOne((r) => r.url === '/api/nodes/n1/permissions').flush({ code: 'x' }, { status: 500, statusText: 'x' });
+    await settle(fixture);
+    expect(document.activeElement).toBe($('[data-testid="principal-search"]'));
+  });
+
+  it('moves the focus to the title of the form when one opens', async () => {
+    await open();
+    await pick('Fam');
+    expect(document.activeElement).toBe($('.dc-form-heading'));
+  });
+
   it('explains actions with their reason and the deciding folder, never an id', async () => {
     await open(acl({ entries: [ace('group', 'g1', 'Familia', ['read'])] }));
     await click($$('[role="tab"]')[1]);

@@ -135,6 +135,32 @@ test.describe('compartir (0162)', () => {
     expect(acl.entries).toHaveLength(0);
   });
 
+  test('@mobile los errores de guardar y de la herencia quedan a la vista', async ({ page }) => {
+    const { owner, token, space } = await spaceOwner();
+    const media = await createFolder(token, space.rootNodeId, 'Media');
+    const pablo = await createActiveUser('user', 'pablo');
+    const ana = await createActiveUser('user', 'ana');
+    await login(page, owner.userName, userPassword);
+    const panel = await openShare(page, media, 'Media');
+    await pick(panel, ana.userName);
+    await box(panel, 'Permitir: Leer').check();
+
+    await setAce(token, media, pablo.id, { allow: ['read'] });
+    await save(panel).click();
+    await expect(aces(panel)).toContainText([pablo.userName]);
+    await expect(panel.getByRole('alert')).toContainText('Otra persona lo cambió; revisa los datos');
+    await expect(panel.getByRole('alert')).toBeInViewport();
+
+    await setAce(token, media, pablo.id, { allow: ['read', 'write'] });
+    const cut = panel.getByTestId('inheritance-cut');
+    await cut.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await cut.press('Space');
+    await page.getByRole('button', { name: 'Cortar la herencia', exact: true }).click();
+    await expect(aces(panel)).toContainText(['Escribir']);
+    await expect(panel.getByRole('alert')).toContainText('Otra persona lo cambió; revisa los datos');
+    await expect(panel.getByRole('alert')).toBeInViewport();
+  });
+
   test('@mobile con el teclado: avisos de mover, «¿Por qué?» y el diálogo cabe en la pantalla', async ({ page }) => {
     const { owner, space, spaceName } = await spaceOwner();
     const pablo = await createActiveUser('user', 'pablo');
@@ -163,6 +189,7 @@ test.describe('compartir (0162)', () => {
     await panel.getByRole('tab', { name: 'Permisos', exact: true }).press('ArrowRight');
     await expect(panel.getByRole('tabpanel', { name: '¿Por qué?', exact: true })).toBeVisible();
     await pick(panel, pablo.userName);
+    await expect(panel.getByRole('textbox', { name: 'Persona o grupo', exact: true })).toBeFocused();
     const action = (name: string) => panel.locator(`[data-testid="explain-action"][data-action="${name}"]`);
     await expect(action('move')).toContainText('Mover: permitido');
     await expect(action('delete')).toContainText('no permitido (no lo concede la ACE)');

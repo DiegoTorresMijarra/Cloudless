@@ -133,9 +133,13 @@ export class AppDialogs {
    * Opens a dialog of a page over the same rules: focus trapped inside, Escape closes, focus back to the opener.
    * `labelledBy` is the id of its title. Resolves with what the dialog passes to `DialogRef.close`.
    */
-  async open<R, D = unknown>(component: ComponentType<unknown>, options: { data?: D; labelledBy: string }): Promise<R | undefined> {
+  async open<R, D = unknown>(
+    component: ComponentType<unknown>,
+    options: { data?: D; labelledBy: string; role?: 'alertdialog' },
+  ): Promise<R | undefined> {
     const ref = this.dialog.open<R>(component, {
       data: options.data,
+      role: options.role ?? 'dialog',
       ariaLabelledBy: options.labelledBy,
       autoFocus: 'first-tabbable',
       restoreFocus: true,

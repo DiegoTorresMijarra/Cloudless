@@ -201,6 +201,25 @@ describe('QuotasPage (/admin/quotas)', () => {
     expect(content(row('pablo'))).toContain('5 % usado');
   });
 
+  it('keeps the figures and the button of a user whose storage cannot be read again after saving', async () => {
+    await open();
+    await userTab();
+    storageRequests().forEach((r) => r.flush(storage(r.request.url.split('/')[4], GB, null)));
+    await settle(harness.fixture);
+    await click(buttonIn(row('pablo'), 'Cambiar la cuota'));
+    dialogs.open.mock.calls[0][1].data.save(null).subscribe();
+    backend.expectOne('/api/admin/users/u2/quota').flush(null);
+    await settle(harness.fixture);
+    backend.expectOne('/api/admin/users/u2/storage').flush(null, { status: 500, statusText: 'Server Error' });
+    await settle(harness.fixture);
+    expect(buttonIn(row('pablo'), 'Cambiar la cuota')).toBeDefined();
+    expect(row('pablo')?.querySelector('[role="alert"]')).not.toBeNull();
+    await click(buttonIn(row('pablo'), 'Reintentar'));
+    backend.expectOne('/api/admin/users/u2/storage').flush(storage('u2', GB, null));
+    await settle(harness.fixture);
+    expect(row('pablo')?.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('asks for at most four storages at a time and a failing one does not stop the others', async () => {
     await open();
     await userTab(Array.from({ length: 10 }, (_, i) => user(`u${i}`, `user${i}`, `Persona ${i}`)));

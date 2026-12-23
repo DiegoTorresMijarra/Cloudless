@@ -8,9 +8,10 @@ import { UserMessage, describeError } from '../../../core/http/error-messages';
 import { SpaceApi, SpaceDetail } from '../../../shared/api/space-api';
 import { UserAdminApi, UserSummary } from '../../../shared/api/user-admin-api';
 import { AppDialogs } from '../../../shared/ui/app-dialogs';
-import { SIZE_UNITS, SizeUnit, splitBytes, toBytes } from '../../../shared/ui/byte-size';
+import { SizeUnit, quotaFieldValue, readQuota } from '../../../shared/ui/byte-size';
 import { FormError } from '../../../shared/ui/form-error';
 import { formatBytes } from '../../../shared/ui/format';
+import { QuotaField } from '../../../shared/ui/quota-field';
 import { VersioningFields } from '../../../shared/ui/versioning-fields';
 import { MAX_DAYS, PolicyText, parseLimit, policyText, readPolicy, shrinkConfirmation } from '../../../shared/ui/versioning-policy';
 import { DeleteSpaceDialog } from './delete-space-dialog';
@@ -31,7 +32,7 @@ type Section = 'name' | 'quota' | 'versioning' | 'trash' | 'owner' | 'delete';
 @Component({
   selector: 'app-space-detail-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink, FormError, VersioningFields],
+  imports: [ReactiveFormsModule, RouterLink, FormError, QuotaField, VersioningFields],
   template: `
     <p><a i18n routerLink="/admin/spaces" data-testid="back">Volver a Espacios</a></p>
     <div class="mt-4 empty:hidden"><app-form-error [message]="loadError()" /></div>
@@ -82,18 +83,7 @@ type Section = 'name' | 'quota' | 'versioning' | 'trash' | 'owner' | 'delete';
         <section class="dc-card mt-6" aria-labelledby="space-quota-title">
           <h2 i18n id="space-quota-title">Límite de almacenamiento</h2>
           <form class="mt-4 flex flex-wrap items-end gap-4" (submit)="saveQuota($event)" novalidate>
-            <div class="dc-field">
-              <label i18n class="dc-label" for="space-quota">Cuota</label>
-              <input class="dc-input w-32" id="space-quota" type="text" inputmode="decimal" [formControl]="form.controls.quota" autocomplete="off" aria-describedby="space-quota-hint" />
-            </div>
-            <div class="dc-field">
-              <label i18n class="dc-label" for="space-quota-unit">Unidad de la cuota</label>
-              <select class="dc-input" id="space-quota-unit" [formControl]="form.controls.unit">
-                @for (unit of units; track unit) {
-                  <option [value]="unit">{{ unit }}</option>
-                }
-              </select>
-            </div>
+            <app-quota-field prefix="space" [quota]="form.controls.quota" [unit]="form.controls.unit" />
             <button i18n class="dc-button dc-button-secondary" type="submit" [attr.aria-disabled]="busy()">Guardar la cuota</button>
             <p i18n class="dc-hint w-full" id="space-quota-hint">Sin cuota, el Espacio no tiene límite. 1 GB son 1024 MB.</p>
             <div class="w-full empty:hidden"><app-form-error [message]="errorOf('quota')" /></div>
@@ -163,7 +153,6 @@ export class SpaceDetailPage {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
 
-  protected readonly units = SIZE_UNITS;
   protected readonly maxDays = MAX_DAYS;
   protected readonly label = userLabel;
   protected readonly personal = $localize`Personal`;
@@ -237,11 +226,8 @@ export class SpaceDetailPage {
 
   protected saveQuota(event: Event): Promise<void> {
     event.preventDefault();
-    const original = this.space()!.usage.quotaBytes;
     const { quota, unit } = this.form.getRawValue();
-    const shown = original === null ? null : splitBytes(original);
-    // The field shows a rounded value: if it was not edited, the exact bytes are sent back.
-    const bytes = shown && quota === shown.value && unit === shown.unit ? original : toBytes(quota, unit);
+    const bytes = readQuota(quota, unit, this.space()!.usage.quotaBytes);
     if (bytes === undefined) return this.refuse('quota', $localize`La cuota no es válida: escribe un número o déjala vacía`);
     return this.save('quota', () => this.api.setQuota(this.id, bytes), $localize`Cuota guardada`);
   }
@@ -372,7 +358,7 @@ export class SpaceDetailPage {
     if (!this.policyEdited) this.policy.set(policyText(space.versioning));
     if (name.pristine) name.setValue(space.name);
     if (quota.pristine && unit.pristine) {
-      const size = space.usage.quotaBytes === null ? { value: '', unit: 'GB' as SizeUnit } : splitBytes(space.usage.quotaBytes);
+      const size = quotaFieldValue(space.usage.quotaBytes);
       quota.setValue(size.value);
       unit.setValue(size.unit);
     }

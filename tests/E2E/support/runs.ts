@@ -39,7 +39,11 @@ export async function uploadingRun(
   const jobs = await fetch(`${pwaUrl}/api/backup/device/jobs`, { headers: { authorization: `Bearer ${token}`, 'devicecloud-protocol': '1' } });
   if (!jobs.ok) throw new Error(`GET /api/backup/device/jobs answered ${jobs.status}: ${await jobs.text()}`);
   const { id } = (await (await agent(token, '', { jobId, trigger: 'manual' })).json()) as { id: string };
-  await agent(token, `/${id}/manifest`, { batchId: randomUUID(), entries: paths.map((path) => ({ ...manifestFile(path, path), ...(declaredBytes === undefined ? {} : { size: declaredBytes }) })),
+  await agent(token, `/${id}/manifest`, { batchId: randomUUID(), entries: paths.map((path) => {
+      const file = manifestFile(path, path);
+      // Only an accepted entry reserves quota, and the protocol takes the hash as `sha256:<hex>`.
+      return declaredBytes === undefined ? file : { ...file, size: declaredBytes, sha256: `sha256:${file.sha256}` };
+    }),
     deletions: [],
   });
   await agent(token, `/${id}/plan/close`, { batchCount: 1, entryCount: paths.length, deletionCount: 0 });

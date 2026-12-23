@@ -94,8 +94,8 @@ test.describe('cuotas (0165)', () => {
     await expect(section.getByRole('heading', { name: 'Ejecuciones que retienen cuota', exact: true })).toBeFocused();
 
     const audit = await api(root, 'GET', `/api/admin/audit?action=backup.run.cancelled_by_superadmin&spaceId=${space.id}`);
-    const { items: entries } = (await audit.json()) as { items: { details: { runId: string } }[] };
-    expect(entries.map((entry) => entry.details.runId)).toEqual([runId]);
+    const { items: entries } = (await audit.json()) as { items: { details: { data: { runId: string } } }[] };
+    expect(entries.map((entry) => entry.details.data.runId)).toEqual([runId]);
   });
 
   test.describe('cuota no válida', () => {

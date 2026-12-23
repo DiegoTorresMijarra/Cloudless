@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { EMPTY, Observable } from 'rxjs';
+import { Observable } from 'rxjs';
 
 /** A Space of `GET /api/admin/users/{id}/storage`. */
 export interface UserSpaceStorage {
@@ -48,24 +48,30 @@ export interface ActiveReservations {
 /** The server takes at most one of the two; none means all. */
 export type ReservationFilter = { readonly spaceId: string } | { readonly userId: string } | null;
 
+const userUrl = (id: string) => `/api/admin/users/${encodeURIComponent(id)}`;
+
 /** Quotas of users (storage.md 10) and the Runs that hold quota (backup.md 14.1). */
 @Injectable({ providedIn: 'root' })
 export class QuotaApi {
   private readonly http = inject(HttpClient);
 
   userStorage(userId: string): Observable<UserStorage> {
-    return EMPTY;
+    return this.http.get<UserStorage>(`${userUrl(userId)}/storage`);
   }
 
   setUserQuota(userId: string, quotaBytes: number | null): Observable<void> {
-    return EMPTY;
+    return this.http.put<void>(`${userUrl(userId)}/quota`, { quotaBytes });
   }
 
   activeReservations(filter: ReservationFilter): Observable<ActiveReservations> {
-    return EMPTY;
+    let params = new HttpParams();
+    if (filter) {
+      params = 'spaceId' in filter ? params.set('spaceId', filter.spaceId) : params.set('userId', filter.userId);
+    }
+    return this.http.get<ActiveReservations>('/api/admin/backup/active-reservations', { params });
   }
 
   cancelRun(runId: string): Observable<void> {
-    return EMPTY;
+    return this.http.post<void>(`/api/backup/runs/${encodeURIComponent(runId)}/cancel`, null);
   }
 }

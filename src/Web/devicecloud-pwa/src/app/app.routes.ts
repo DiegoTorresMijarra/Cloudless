@@ -147,7 +147,7 @@ export const routes: Routes = [
             path: 'audit',
             title: $localize`Auditoría · Device Cloud`,
             data: { heading: $localize`Auditoría` },
-            loadComponent: pendingPage,
+            loadComponent: () => import('./features/admin/audit/audit-page').then((m) => m.AuditPage),
           },
           {
             path: 'settings',

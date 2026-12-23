@@ -84,6 +84,20 @@ describe('UserDetailPage (/admin/users/:id)', () => {
   const button = (label: string) => Array.from(root().querySelectorAll('button')).find((b) => b.textContent?.trim() === label)!;
   const field = (name: string) => text(harness.fixture, `[data-testid="user-${name}"]`);
 
+  it('links the superadmin to the audit of what an admin did to the users they created', async () => {
+    await open(detail({ id: 'a9', role: 'admin' }));
+    backend.match((r) => r.url.includes('/assignments')).forEach((r) => r.flush({ users: [], spaces: [], groups: [] }));
+    const link = [...root().querySelectorAll('a')].find(
+      (a) => a.textContent?.trim() === 'Acciones de este admin sobre usuarios que creó',
+    );
+    expect(link?.getAttribute('href')).toBe('/admin/audit?principalId=a9&targetCreatedBy=a9');
+  });
+
+  it('does not offer that shortcut to an admin nor on an account that is not an admin', async () => {
+    await open(detail());
+    expect(root().textContent).not.toContain('usuarios que creó');
+  });
+
   it('shows the data, the counts of Devices and Tokens and the lock', async () => {
     await open(detail({ locked: true, lockoutEndsAt: '2026-12-01T12:00:00Z' }));
     expect(text(harness.fixture, 'h1')).toBe('Lucía García');

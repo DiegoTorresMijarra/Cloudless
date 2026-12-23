@@ -1,6 +1,20 @@
+import { ListRange } from '@angular/cdk/collections';
 import { CdkFixedSizeVirtualScroll, CdkVirtualForOf, CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, Directive, TemplateRef, contentChild, inject, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  Directive,
+  TemplateRef,
+  contentChild,
+  inject,
+  input,
+  output,
+  viewChild,
+  afterNextRender,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 /** Template of one row: `<ng-template dcVirtualListItem let-item let-index="index">`. */
 @Directive({ selector: 'ng-template[dcVirtualListItem]' })
@@ -40,7 +54,19 @@ export class VirtualList<T> {
   readonly items = input.required<readonly T[]>();
   readonly itemSize = input.required<number>();
   readonly maxHeight = input(384);
+  /** Rows rendered now (the visible ones and a small buffer); lists with pages load more from it. */
+  readonly rangeChange = output<ListRange>();
   protected readonly row = contentChild.required(VirtualListItem);
+  private readonly viewport = viewChild.required(CdkVirtualScrollViewport);
+
+  constructor() {
+    const destroyed = inject(DestroyRef);
+    afterNextRender(() =>
+      this.viewport()
+        .renderedRangeStream.pipe(takeUntilDestroyed(destroyed))
+        .subscribe((range) => this.rangeChange.emit(range)),
+    );
+  }
 
   protected height(): number {
     return Math.min(this.items().length * this.itemSize(), this.maxHeight());

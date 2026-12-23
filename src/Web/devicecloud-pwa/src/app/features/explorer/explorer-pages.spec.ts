@@ -151,6 +151,21 @@ describe('explorer pages (issue 0154)', () => {
       expect(document.activeElement?.getAttribute('aria-label') ?? '').toBe('Seleccionar playa.jpg');
     });
 
+    it('selects with a long press on touch, without opening the folder', async () => {
+      await openFolder(path, [folder('d', 'Verano')]);
+      const link = all('[data-testid="node-name"]')[0];
+      vi.useFakeTimers();
+      link.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerType: 'touch', clientX: 0, clientY: 0 }));
+      vi.advanceTimersByTime(600);
+      vi.useRealTimers();
+      link.dispatchEvent(new Event('pointerup', { bubbles: true }));
+      link.click();
+      await settle(harness.fixture);
+
+      expect(text(harness.fixture, '[data-testid="selection"]')).toContain('1 seleccionado');
+      expect(TestBed.inject(Router).url).toBe('/files/y');
+    });
+
     it('reorders the loaded items by size on request', async () => {
       const small = { ...file('a', 'a.txt') };
       const big = { ...file('b', 'b.txt'), current: { ...file('b').current!, size: 5000 } };

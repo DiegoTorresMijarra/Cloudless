@@ -24,7 +24,7 @@ export interface Crumb {
               } @else {
                 <span>{{ crumb.label }}</span>
               }
-              <span aria-hidden="true">/</span>
+              <span aria-hidden="true">›</span>
             }
           </li>
         }

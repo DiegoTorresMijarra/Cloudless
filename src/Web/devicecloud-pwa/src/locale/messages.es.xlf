@@ -23,11 +23,17 @@
       <trans-unit id="1109382725120693154" datatype="html">
         <source>Token emitido</source>
       </trans-unit>
+      <trans-unit id="1115340325274581526" datatype="html">
+        <source>Espacio compartido</source>
+      </trans-unit>
       <trans-unit id="1160546677301265423" datatype="html">
         <source>Generar un código nuevo</source>
       </trans-unit>
       <trans-unit id="1166395726425664261" datatype="html">
         <source>Si sospechas un robo, revoca el Dispositivo en lugar de revincularlo</source>
+      </trans-unit>
+      <trans-unit id="118372226654105420" datatype="html">
+        <source>Administrar</source>
       </trans-unit>
       <trans-unit id="1192749204270653245" datatype="html">
         <source><x id="PH" equiv-text="where"/>: faltan <x id="PH_1" equiv-text="formatBytes(missing)"/></source>
@@ -83,6 +89,9 @@
       <trans-unit id="153928274277610229" datatype="html">
         <source>Archivos</source>
       </trans-unit>
+      <trans-unit id="1564012466765012725" datatype="html">
+        <source>Compartido conmigo · Device Cloud</source>
+      </trans-unit>
       <trans-unit id="1564913109755573707" datatype="html">
         <source>Comprobando el enlace…</source>
       </trans-unit>
@@ -94,6 +103,9 @@
       </trans-unit>
       <trans-unit id="1579230861261358961" datatype="html">
         <source>Espacios y sus propietarios.</source>
+      </trans-unit>
+      <trans-unit id="159264465373853140" datatype="html">
+        <source>Carpetas y archivos de otros a los que tienes acceso.</source>
       </trans-unit>
       <trans-unit id="1600317526314532808" datatype="html">
         <source>Escribe una contraseña</source>
@@ -110,6 +122,9 @@
       <trans-unit id="1740131816894001902" datatype="html">
         <source>Esa sesión ya no existe</source>
       </trans-unit>
+      <trans-unit id="1756136831009691617" datatype="html">
+        <source>Carpeta</source>
+      </trans-unit>
       <trans-unit id="1785887297150702383" datatype="html">
         <source>Primer arranque · Device Cloud</source>
       </trans-unit>
@@ -121,6 +136,9 @@
       </trans-unit>
       <trans-unit id="1814472868518162100" datatype="html">
         <source>Ya existe un elemento con ese nombre</source>
+      </trans-unit>
+      <trans-unit id="1845360531265770904" datatype="html">
+        <source>Tamaño</source>
       </trans-unit>
       <trans-unit id="1905377780541533171" datatype="html">
         <source>Vincular dispositivo</source>
@@ -188,6 +206,9 @@
       <trans-unit id="2359047998271456437" datatype="html">
         <source>Restablece tu contraseña</source>
       </trans-unit>
+      <trans-unit id="2390245933811334922" datatype="html">
+        <source>Abrir</source>
+      </trans-unit>
       <trans-unit id="2397242273785596674" datatype="html">
         <source>El alcance no es válido: revisa los identificadores de Nodo y las acciones</source>
       </trans-unit>
@@ -202,6 +223,9 @@
       </trans-unit>
       <trans-unit id="2469430208669155390" datatype="html">
         <source>Elige al menos una acción</source>
+      </trans-unit>
+      <trans-unit id="2490220987572534365" datatype="html">
+        <source>Archivo</source>
       </trans-unit>
       <trans-unit id="2499724576313165841" datatype="html">
         <source>Volver a Usuarios</source>
@@ -220,6 +244,9 @@
       </trans-unit>
       <trans-unit id="253185759061102472" datatype="html">
         <source>Grupo · Device Cloud</source>
+      </trans-unit>
+      <trans-unit id="2568007904623431019" datatype="html">
+        <source>Compartido contigo</source>
       </trans-unit>
       <trans-unit id="2597697653662261729" datatype="html">
         <source>No tiene usuarios asignados.</source>
@@ -314,6 +341,9 @@
       <trans-unit id="3065112405316051465" datatype="html">
         <source>Un Token no puede tener las acciones share, admin ni token.issue</source>
       </trans-unit>
+      <trans-unit id="30771517667202465" datatype="html">
+        <source>Esta carpeta está vacía.</source>
+      </trans-unit>
       <trans-unit id="3085442714901651355" datatype="html">
         <source>El Token no existe</source>
       </trans-unit>
@@ -362,6 +392,9 @@
       <trans-unit id="3349919867745343374" datatype="html">
         <source>La cuenta no está activa</source>
       </trans-unit>
+      <trans-unit id="3367646580763901870" datatype="html">
+        <source>Compartir</source>
+      </trans-unit>
       <trans-unit id="3429212754664649127" datatype="html">
         <source>Caduca</source>
       </trans-unit>
@@ -376,6 +409,9 @@
       </trans-unit>
       <trans-unit id="3490250421072685845" datatype="html">
         <source>Buscar grupos</source>
+      </trans-unit>
+      <trans-unit id="3500461525015098726" datatype="html">
+        <source>{VAR_PLURAL, plural, =1 {1 seleccionado} other {<x id="INTERPOLATION"/> seleccionados}}</source>
       </trans-unit>
       <trans-unit id="3528220921628039546" datatype="html">
         <source>Usuario o contraseña incorrectos</source>
@@ -403,6 +439,9 @@
       </trans-unit>
       <trans-unit id="3623636954558273174" datatype="html">
         <source>Generar otro código</source>
+      </trans-unit>
+      <trans-unit id="3625781551467647354" datatype="html">
+        <source>Puedes: <x id="actions" equiv-text="item.actions.map((a) =&gt; ACTION_NAMES[a] ?? a).join(&apos;, &apos;)"/></source>
       </trans-unit>
       <trans-unit id="3658258465767077482" datatype="html">
         <source>Cuotas</source>
@@ -530,6 +569,9 @@
       <trans-unit id="4340807736935009609" datatype="html">
         <source>Servidor</source>
       </trans-unit>
+      <trans-unit id="4351167479508753469" datatype="html">
+        <source>Quitar selección</source>
+      </trans-unit>
       <trans-unit id="4381508395332549138" datatype="html">
         <source>Contraseña nueva</source>
       </trans-unit>
@@ -641,6 +683,12 @@
       <trans-unit id="5178856418139329240" datatype="html">
         <source>La carpeta de un Dispositivo no se puede mover a otro Espacio</source>
       </trans-unit>
+      <trans-unit id="5192091012421095124" datatype="html">
+        <source>Acciones de <x id="name" equiv-text="item.name"/></source>
+      </trans-unit>
+      <trans-unit id="5209508834639073737" datatype="html">
+        <source>Reintentar</source>
+      </trans-unit>
       <trans-unit id="5220071479347895605" datatype="html">
         <source><x id="PH" equiv-text="names"/> está pendiente de revincular. Si vas a conectar ese mismo equipo, usa «Revincular» en su fila: un código nuevo crearía otro Dispositivo.</source>
       </trans-unit>
@@ -653,6 +701,9 @@
       <trans-unit id="5272027804681682427" datatype="html">
         <source>Espacios · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="5297831694845247371" datatype="html">
+        <source>Compartido conmigo</source>
+      </trans-unit>
       <trans-unit id="5298504967130796115" datatype="html">
         <source>Crear la cuenta</source>
       </trans-unit>
@@ -664,6 +715,9 @@
       </trans-unit>
       <trans-unit id="5308089386353373336" datatype="html">
         <source>Activo</source>
+      </trans-unit>
+      <trans-unit id="531462435414960999" datatype="html">
+        <source>Espacio personal</source>
       </trans-unit>
       <trans-unit id="5322572581944723899" datatype="html">
         <source>El Token ya está revocado</source>
@@ -710,9 +764,6 @@
       <trans-unit id="561420587473434588" datatype="html">
         <source>Usuario desactivado</source>
       </trans-unit>
-      <trans-unit id="5628348302777412551" datatype="html">
-        <source>Tus Espacios aparecerán aquí.</source>
-      </trans-unit>
       <trans-unit id="5640259822603017253" datatype="html">
         <source>Estado de la instalación.</source>
       </trans-unit>
@@ -755,6 +806,12 @@
       <trans-unit id="5854930077401540866" datatype="html">
         <source>Debe quedar al menos un superadmin activo</source>
       </trans-unit>
+      <trans-unit id="5889495975580921262" datatype="html">
+        <source>Solo se ordena lo ya cargado.</source>
+      </trans-unit>
+      <trans-unit id="59263784021573736" datatype="html">
+        <source>Ver</source>
+      </trans-unit>
       <trans-unit id="5977743621242693999" datatype="html">
         <source>Cambiar el rol</source>
       </trans-unit>
@@ -793,6 +850,9 @@
       </trans-unit>
       <trans-unit id="6254955945880185705" datatype="html">
         <source>El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo tendrás que vincularlo como un Dispositivo nuevo.</source>
+      </trans-unit>
+      <trans-unit id="6260097265061548538" datatype="html">
+        <source>Subir</source>
       </trans-unit>
       <trans-unit id="6291407502005924941" datatype="html">
         <source>Esta acción no está disponible</source>
@@ -887,6 +947,9 @@
       <trans-unit id="6715303669351449059" datatype="html">
         <source>Debe tener como mucho 128 caracteres.</source>
       </trans-unit>
+      <trans-unit id="673735049126924203" datatype="html">
+        <source>Emitir tokens</source>
+      </trans-unit>
       <trans-unit id="6741067624647576049" datatype="html">
         <source>Ajustes</source>
       </trans-unit>
@@ -895,6 +958,9 @@
       </trans-unit>
       <trans-unit id="676840527796702294" datatype="html">
         <source>Pendiente de activación</source>
+      </trans-unit>
+      <trans-unit id="6776865968367934420" datatype="html">
+        <source>Seleccionar <x id="name" equiv-text="item.name"/></source>
       </trans-unit>
       <trans-unit id="6807320089251283346" datatype="html">
         <source>Guardar la contraseña</source>
@@ -919,6 +985,9 @@
       </trans-unit>
       <trans-unit id="6875496213897558774" datatype="html">
         <source>Volver a Administración</source>
+      </trans-unit>
+      <trans-unit id="6888493811052050108" datatype="html">
+        <source>Uso de <x id="name" equiv-text="space.name"/></source>
       </trans-unit>
       <trans-unit id="6930872320136621333" datatype="html">
         <source>Cuotas por Espacio y por usuario.</source>
@@ -983,6 +1052,9 @@
       <trans-unit id="7367301050282698924" datatype="html">
         <source>No hay espacio en el Espacio ni en tu cuota</source>
       </trans-unit>
+      <trans-unit id="7372785278073454552" datatype="html">
+        <source>Ordenar por</source>
+      </trans-unit>
       <trans-unit id="7376008147783154221" datatype="html">
         <source>No puedes gestionar esta cuenta</source>
       </trans-unit>
@@ -1001,6 +1073,9 @@
       <trans-unit id="7452981982462007482" datatype="html">
         <source>Miembro quitado</source>
       </trans-unit>
+      <trans-unit id="7454668461049399198" datatype="html">
+        <source>Ruta de navegación</source>
+      </trans-unit>
       <trans-unit id="7455895319219850783" datatype="html">
         <source>Enlace copiado</source>
       </trans-unit>
@@ -1012,6 +1087,12 @@
       </trans-unit>
       <trans-unit id="7514690620774916815" datatype="html">
         <source>Invitación para <x id="PH" equiv-text="created.user.displayName"/></source>
+      </trans-unit>
+      <trans-unit id="7544074929899528217" datatype="html">
+        <source>Por el grupo <x id="name" equiv-text="item.via.name"/></source>
+      </trans-unit>
+      <trans-unit id="7551584777535474776" datatype="html">
+        <source>Contenido de la carpeta</source>
       </trans-unit>
       <trans-unit id="7560796941741310269" datatype="html">
         <source>Ya existe un grupo con ese nombre</source>
@@ -1034,6 +1115,9 @@
       <trans-unit id="7716836142084146205" datatype="html">
         <source>¿Eliminar el grupo <x id="PH" equiv-text="group.name"/>?</source>
       </trans-unit>
+      <trans-unit id="7722155662298479749" datatype="html">
+        <source>Carpeta de Dispositivo</source>
+      </trans-unit>
       <trans-unit id="7734357083136464976" datatype="html">
         <source>Bloqueado hasta <x id="PH" equiv-text="this.format(user.lockoutEndsAt)"/></source>
       </trans-unit>
@@ -1048,6 +1132,9 @@
       </trans-unit>
       <trans-unit id="7840852188929451861" datatype="html">
         <source>El nombre del Dispositivo debe tener entre 1 y 64 caracteres, sin caracteres de control</source>
+      </trans-unit>
+      <trans-unit id="7847847783830286985" datatype="html">
+        <source>Gestionar copias</source>
       </trans-unit>
       <trans-unit id="7853174025909050413" datatype="html">
         <source>Tus Dispositivos</source>
@@ -1069,6 +1156,9 @@
       </trans-unit>
       <trans-unit id="7922830051101522041" datatype="html">
         <source>Enlace de restablecimiento</source>
+      </trans-unit>
+      <trans-unit id="7944442845393176638" datatype="html">
+        <source>Fecha</source>
       </trans-unit>
       <trans-unit id="7956566938889547368" datatype="html">
         <source>Administrador</source>
@@ -1139,6 +1229,9 @@
       <trans-unit id="8500871770961730154" datatype="html">
         <source>El Espacio se está eliminando</source>
       </trans-unit>
+      <trans-unit id="8512497358609964108" datatype="html">
+        <source>Subido</source>
+      </trans-unit>
       <trans-unit id="8541661968445057081" datatype="html">
         <source>Sesión cerrada</source>
       </trans-unit>
@@ -1193,6 +1286,9 @@
       <trans-unit id="8871818719267136403" datatype="html">
         <source>Crear grupo</source>
       </trans-unit>
+      <trans-unit id="8873994112215044629" datatype="html">
+        <source><x id="used" equiv-text="formatBytes(usage.usedBytes)"/> usados</source>
+      </trans-unit>
       <trans-unit id="8891320669228550854" datatype="html">
         <source>Todavía no</source>
       </trans-unit>
@@ -1201,6 +1297,9 @@
       </trans-unit>
       <trans-unit id="892993811365954464" datatype="html">
         <source>Caduca en <x id="INTERPOLATION" equiv-text="{{ remaining() }}"/> (minutos y segundos).</source>
+      </trans-unit>
+      <trans-unit id="8932377587936274140" datatype="html">
+        <source>Nadie ha compartido nada contigo.</source>
       </trans-unit>
       <trans-unit id="8964499585147156277" datatype="html">
         <source>Código de vinculación</source>
@@ -1231,6 +1330,9 @@
       </trans-unit>
       <trans-unit id="9184405359411095108" datatype="html">
         <source>Credenciales para scripts y asistentes de IA, limitadas a unos Nodos, unas acciones y una fecha de caducidad.</source>
+      </trans-unit>
+      <trans-unit id="951847066027756031" datatype="html">
+        <source><x id="used" equiv-text="formatBytes(usage.usedBytes)"/> de <x id="quota" equiv-text="formatBytes(usage.quotaBytes)"/></source>
       </trans-unit>
       <trans-unit id="955286460222702652" datatype="html">
         <source>Este identificador de Nodo no es válido: <x id="PH" equiv-text="malformed"/></source>

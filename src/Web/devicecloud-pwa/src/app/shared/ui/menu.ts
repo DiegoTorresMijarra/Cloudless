@@ -14,7 +14,16 @@ export interface MenuItem {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CdkMenu, CdkMenuItem, CdkMenuTrigger, Button],
   template: `
-    <button dcButton variant="secondary" type="button" [cdkMenuTriggerFor]="menu">{{ label() }}</button>
+    <button
+      dcButton
+      variant="secondary"
+      type="button"
+      [attr.aria-label]="name()"
+      [cdkMenuTriggerFor]="menu"
+      (cdkMenuOpened)="opened.emit()"
+    >
+      {{ label() }}
+    </button>
     <ng-template #menu>
       <div class="dc-menu" cdkMenu>
         @for (item of items(); track item.id) {
@@ -29,5 +38,8 @@ export interface MenuItem {
 export class Menu {
   readonly label = input.required<string>();
   readonly items = input.required<readonly MenuItem[]>();
+  /** Accessible name when the visible label is only a symbol. */
+  readonly name = input<string | null>(null);
+  readonly opened = output<void>();
   readonly selected = output<string>();
 }

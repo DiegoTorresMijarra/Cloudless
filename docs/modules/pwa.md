@@ -74,9 +74,9 @@ Implementado en el issue 0152 (`src/app/shared/ui`; muestra en `/dev/components`
 | `Button` (`button.ts`) | `<button dcButton variant="primary\|secondary\|danger">` (también en `<a>`); 44 × 44 px mínimo |
 | `Field`, `FieldControl` (`field.ts`) | `<dc-field label hint? [error]><input dcControl class="dc-input"></dc-field>`; enlaza etiqueta, ayuda y error |
 | `AppDialogs` (`app-dialogs.ts`) | `confirm({title, message, confirmLabel}) → boolean`; `open(Componente, {data?, labelledBy}) → resultado`; `sendWithConfirmation(send(confirm), describe(error))` para `409 confirmation_required` (devuelve `null` si se cancela) |
-| `Menu` (`menu.ts`) | `<dc-menu label [items]="[{id, label, disabled?}]" (selected)="…">` |
+| `Menu` (`menu.ts`) | `<dc-menu label name? [items]="[{id, label, disabled?}]" (selected)="…" (opened)="…">`; `name` es el nombre accesible cuando `label` es un símbolo |
 | `Notice` (`notice.ts`) | `<dc-notice />`, ya en el armazón; el texto lo pone `NoticeService.show(text, politeness?)`, que también lo anuncia |
-| `VirtualList` (`virtual-list.ts`) | `<dc-virtual-list label [items] [itemSize] maxHeight?><ng-template dcVirtualListItem let-item let-index="index">` |
+| `VirtualList` (`virtual-list.ts`) | `<dc-virtual-list label [items] [itemSize] maxHeight? (rangeChange)><ng-template dcVirtualListItem let-item let-index="index">`; `rangeChange` da las filas dibujadas |
 | `VirtualTable` (`virtual-table.ts`) | `<dc-virtual-table label [columns]="[{id, header, text(row)}]" [rows] [rowHeight] maxHeight?>` |
 | `Breadcrumbs` (`breadcrumbs.ts`) | `<dc-breadcrumbs [items]="[{label, link?}]">`; el último es la página actual |
 | `formatBytes`, `formatDateTime`, `dcBytes`, `dcDate` (`format.ts`) | Tamaños en base 1024 con un decimal y fechas en `es` |
@@ -160,6 +160,14 @@ Implementado (0153):
 - **Mover entre Espacios** ([storage.md §12.1](storage.md#121-mover-nodos-entre-espacios-q38)): exige `move` **y `delete`** sobre el elemento (decisión del usuario en [Q87](../research/05-preguntas-resueltas.md#q87), resuelta) y `write` sobre el destino. Si `permissions/mine` del elemento no incluye `delete`, el selector de carpeta solo ofrece destinos del mismo Espacio **(decisión local)**; si aun así el servidor responde `403 node_action_denied`, «No tienes permiso para sacar este contenido de su Espacio». Si el destino está en otro Espacio, la PWA lo dice antes («Se moverá a otro Espacio: cambian su cuota, su política de versionado y quién tiene acceso») y trata las respuestas: `409 confirmation_required` → diálogo con `affectedVersions` y `affectedTrashedNodes` y botón «Mover igualmente» (reenvía con `confirm: true`); `507 quota_exceeded` → «No cabe en el Espacio destino: faltan X»; `409 device_root_cross_space_move` → «Las carpetas de Dispositivo no se pueden mover a otro Espacio, ni se puede mover nada desde otro Espacio a una de ellas» (el selector de destino ya no ofrece carpetas de Dispositivo de otro Espacio, decisión del usuario D4); `403 move_requires_superadmin` → «Solo el superadmin puede mover este contenido a ese Espacio».
 - **Búsqueda**: campo en la barra de la carpeta; busca en la carpeta abierta (o en todo el Espacio desde su raíz) con el mínimo de caracteres que da `GET /api/storage/limits` (`searchMinChars`, 3 por defecto; N10) y 300 ms de espera tras teclear **(decisión local)**; resultados con su ruta recortada y enlace a la carpeta que los contiene.
 - **«Compartido conmigo»**: lista de `GET /api/me/shared` con quién lo comparte (`via`) y las acciones; abrir un elemento entra en el explorador por ese Nodo.
+
+Implementado (0154, `features/explorer`; datos por `shared/api/node-api.ts` y `space-api.ts`):
+- `FolderStore` carga el Nodo y pide páginas de 100 hijos mientras haya `nextCursor` y la lista dibujada llegue cerca del final; no solapa peticiones y descarta las respuestas de una carpeta anterior. Con `invalid_cursor` vuelve a empezar.
+- «Subir un nivel» lleva al padre si el servidor da `parentId`; si no, a «Compartido conmigo» cuando las migas tienen más de un tramo y a `/files` en la raíz de un Espacio **(decisión local)**.
+- Ante un `404`, «No existe o no tienes acceso» y «volver» lleva al antecesor que aún se pueda leer (se recuerda en `sessionStorage`, solo ids) o a `/files` **(decisión local)**.
+- `/files/:nodeId` de un fichero muestra su tamaño y fecha de subida **(decisión local)**.
+- Miniaturas: se piden las de las filas dibujadas, con 4 peticiones a la vez como mucho; se revocan al cambiar de carpeta.
+- Las acciones del menú de un elemento salen de `item-menu.ts` (`itemMenu(item, actions)`), con los permisos del elemento pedidos al abrirlo.
 
 ## 5. Subida
 

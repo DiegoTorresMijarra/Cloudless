@@ -1,3 +1,4 @@
+using DeviceCloud.Audit.Application;
 using DeviceCloud.Audit.Application.Ports;
 using DeviceCloud.Audit.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -14,14 +15,21 @@ namespace DeviceCloud.Audit.Infrastructure.Persistence;
 internal sealed class EfAuditEntryStore(IDbContextFactory<AuditDbContext> contexts) : IAuditEntryStore
 {
     private const string Upsert = """
-        INSERT INTO audit.audit_entries
+        INSERT INTO audit.audit_entries AS a
             ("Id", "At", "PrincipalType", "PrincipalId", "Action", "NodeId", "Details", "Outcome", "TargetId", "SourceAddress",
              "SpaceId", "PrincipalUserId", "AggregationKey", "WindowStart", "RepeatCount", "LastAt")
         VALUES (@id, @at, @principalType, @principalId, @action, @nodeId, @details, @outcome, @targetId, @sourceAddress,
                 @spaceId, @principalUserId, @key, @windowStart, 1, @lastAt)
         ON CONFLICT ("AggregationKey", "WindowStart") WHERE "AggregationKey" IS NOT NULL
-        DO UPDATE SET "RepeatCount" = audit.audit_entries."RepeatCount" + 1,
-                      "LastAt" = GREATEST(audit.audit_entries."LastAt", EXCLUDED."LastAt")
+        DO UPDATE SET "RepeatCount" = a."RepeatCount" + 1,
+                      "LastAt" = GREATEST(a."LastAt", EXCLUDED."LastAt"),
+                      "Details" = CASE WHEN @sumsCounters THEN
+                          jsonb_set(
+                              jsonb_set(a."Details", ARRAY['data','count'],
+                                  to_jsonb(((a."Details" #>> ARRAY['data','count'])::bigint + (EXCLUDED."Details" #>> ARRAY['data','count'])::bigint)::text)),
+                              ARRAY['data','bytes'],
+                              to_jsonb(((a."Details" #>> ARRAY['data','bytes'])::bigint + (EXCLUDED."Details" #>> ARRAY['data','bytes'])::bigint)::text))
+                          ELSE a."Details" END
         """;
 
     public async Task AppendAsync(AuditEntry entry, CancellationToken ct)
@@ -51,6 +59,7 @@ internal sealed class EfAuditEntryStore(IDbContextFactory<AuditDbContext> contex
             Parameter("key", NpgsqlDbType.Varchar, entry.AggregationKey),
             Parameter("windowStart", NpgsqlDbType.TimestampTz, entry.WindowStart),
             Parameter("lastAt", NpgsqlDbType.TimestampTz, entry.LastAt),
+            Parameter("sumsCounters", NpgsqlDbType.Boolean, AuditAggregation.SumsCounters(entry.Action)),
         ], ct);
     }
 

@@ -1,4 +1,5 @@
 using DeviceCloud.Api.Security;
+using DeviceCloud.Api.Storage;
 using DeviceCloud.Backup.Application.Restore;
 using DeviceCloud.Contracts.Backup.V1;
 using DeviceCloud.Identity.Contracts;
@@ -54,10 +55,21 @@ public static class BackupRestoreEndpoints
         routes.MapGet("/api/backup/device/restore/content/{versionId:guid}",
                 async (Guid versionId, HttpContext http, OpenRestoreContent useCase, CancellationToken ct) =>
             {
-                var result = await useCase.ExecuteAsync(Principal(http), versionId, null, http.Connection.RemoteIpAddress?.ToString(), ct);
-                return JobEndpoints.Problem(result.Code ?? "not_implemented");
+                var asked = ContentHttp.ParseRange(http.Request.Headers.Range.ToString());
+                RestoreByteRange? range = asked is null ? null : new RestoreByteRange(asked.First, asked.Last, asked.SuffixLength);
+                var result = await useCase.ExecuteAsync(Principal(http), versionId, range, http.Connection.RemoteIpAddress?.ToString(), ct);
+                if (result.IsOk)
+                {
+                    // Also disposed with the request, in case the result never gets to run.
+                    http.Response.RegisterForDisposeAsync(result.Value!);
+                    return new RestoreContentResult(result.Value!);
+                }
+                if (result.Code == RestoreErrorCodes.RangeNotSatisfiable)
+                    http.Response.Headers.ContentRange = $"bytes */{result.TotalSize}";
+                return JobEndpoints.Problem(result.Code!);
             })
-            .RequireDeviceSession("backup.restore.content");
+            .RequireDeviceSession("backup.restore.content")
+            .WithContentSecurityHeaders();
         return routes;
     }
 
@@ -68,4 +80,23 @@ public static class BackupRestoreEndpoints
     private static string KindOf(StorageNodeKind kind) => kind.ToString().ToLowerInvariant();
 
     private static CurrentPrincipal Principal(HttpContext http) => http.RequestServices.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
+}
+
+/// <summary>Writes the content of a Version straight to the response (never buffered) and frees the download when it ends, however it ends.</summary>
+internal sealed class RestoreContentResult(RestoreContent content) : IResult
+{
+    public async Task ExecuteAsync(HttpContext httpContext)
+    {
+        await using var download = content;
+        var response = httpContext.Response;
+        response.StatusCode = download.Partial ? StatusCodes.Status206PartialContent : StatusCodes.Status200OK;
+        response.ContentType = ContentHttp.OpaqueType;
+        response.ContentLength = download.Length;
+        response.Headers.ETag = $"\"{ContentHash.Prefix}{download.Sha256}\"";
+        response.Headers.AcceptRanges = "bytes";
+        if (download.Partial)
+            response.Headers.ContentRange = $"bytes {download.Offset}-{download.Offset + download.Length - 1}/{download.TotalSize}";
+        ContentHttp.ApplySecurityHeaders(response, download.FileName);
+        await download.Content.CopyToAsync(response.Body, httpContext.RequestAborted);
+    }
 }

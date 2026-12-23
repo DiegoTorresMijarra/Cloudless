@@ -224,7 +224,7 @@ public sealed class InteractiveInterleavingTests(IdentityDatabaseFixture fixture
 
         using var patched = await PatchRestAsync(client, location, t);
 
-        await AssertDeniedAsync(w, t);
+        await AssertFailedAsync(w, t, "denied");
         Assert.Equal(0, await VersionsAsync(w));
     }
 

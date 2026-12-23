@@ -130,19 +130,28 @@ test.describe('XSS por contenido (0175)', () => {
     await saved.tab.close();
     expect(findings).toEqual([]);
 
-    // Preview: the PWA links to the ticket in a tab without opener, where the viewer of Chromium runs the script.
+    // Preview. With a viewer (Chromium) the PWA links to the ticket in a tab without opener, where the viewer runs the
+    // script; without one (Chrome Headless Shell) it only offers the download.
+    const viewer = await page.evaluate(() => navigator.pdfViewerEnabled);
+    info.annotations.push({ type: 'pdf', description: viewer ? 'browser with PDF viewer' : 'browser without PDF viewer' });
     await page.getByRole('button', { name: `Acciones de ${name}`, exact: true }).click();
     await page.getByRole('menuitem', { name: 'Vista previa', exact: true }).click();
-    const opened = context.waitForEvent('page');
-    await page.getByRole('dialog').getByTestId('preview-pdf').click();
-    const tab = await opened;
-    const viewer = await page.evaluate(() => navigator.pdfViewerEnabled);
+    const dialog = page.getByRole('dialog');
     if (viewer) {
+      const opened = context.waitForEvent('page');
+      await dialog.getByTestId('preview-pdf').click();
+      const tab = await opened;
       await expect.poll(() => findings.length, { timeout: 30_000 }).toBeGreaterThan(0);
-      info.annotations.push({ type: 'pdf', description: 'the viewer ran app.alert in its own sandbox' });
+      expect(findings).toEqual([sandboxedPdfAlert]);
+      await tab.close();
+    } else {
+      await expect(dialog.getByRole('status')).toHaveText('No hay vista previa de este fichero.');
+      await expect(dialog.getByTestId('preview-pdf')).toHaveCount(0);
+      const download = page.waitForEvent('download');
+      await dialog.getByTestId('preview-download').click();
+      expect((await download).suggestedFilename()).toBe(name);
+      expect(findings).toEqual([]);
     }
-    expect(findings).toEqual(viewer ? [sandboxedPdfAlert] : []);
-    await tab.close();
     expect(await marks(page)).toEqual(untouched);
   });
 });

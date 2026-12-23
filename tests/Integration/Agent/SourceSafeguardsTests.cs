@@ -1,8 +1,9 @@
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
 using DeviceCloud.Agent.Pc.Core.Backup;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.State;
+using DeviceCloud.Agent.Pc.Platform.Linux;
 using DeviceCloud.Contracts.Backup.V1;
 using Xunit;
 
@@ -60,6 +61,7 @@ internal static class Shell
 }
 
 /// <summary>The safeguards over a real Linux file system: real identities of volumes and folders.</summary>
+[SupportedOSPlatform("linux")]
 public sealed class SourceSafeguardsTests : IDisposable
 {
     private static readonly Guid Job = Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -67,6 +69,7 @@ public sealed class SourceSafeguardsTests : IDisposable
     private readonly string _work = Directory.CreateTempSubdirectory("dc-safeguards-").FullName;
     private readonly List<string> _mounted = [];
     private readonly List<IndexEntry> _index = [];
+    private readonly Dictionary<string, string> _images = [];
     private SourceState? _state;
 
     public void Dispose()
@@ -98,17 +101,43 @@ public sealed class SourceSafeguardsTests : IDisposable
     public async Task An_unmounted_mount_point_reports_nothing_as_deleted()
     {
         var mount = Folder("usb");
+        var device = Attach(Image("usb.img"));
+        try
+        {
+            Publish(device);
+            Mount(device, mount);
+            Write(mount, "a.txt", "b.txt");
+            await RunAsync(mount);
+            Unmount(mount);
+
+            var result = await ScanAsync(mount);
+
+            Assert.Equal(SourceProbeState.SuspiciousEmpty, result.State.LastProbe);
+            Assert.Empty(result.DeletionCandidates);
+            Assert.Empty(result.ForgottenPaths);
+            Assert.Equal(BaselineState.Established, result.State.Baseline);
+        }
+        finally
+        {
+            Detach(device);
+        }
+    }
+
+    [MountFact]
+    public async Task A_volume_without_a_uuid_gets_no_baseline_and_reports_no_deletion()
+    {
+        var mount = Folder("ram");
         Mount("-t", "tmpfs", "tmpfs", mount);
         Write(mount, "a.txt", "b.txt");
-        await RunAsync(mount);
+        var first = await ScanAsync(mount);
         Unmount(mount);
 
-        var result = await ScanAsync(mount);
+        var second = await ScanAsync(mount);
 
-        Assert.Equal(SourceProbeState.SuspiciousEmpty, result.State.LastProbe);
-        Assert.Empty(result.DeletionCandidates);
-        Assert.Empty(result.ForgottenPaths);
-        Assert.Equal(BaselineState.Established, result.State.Baseline);
+        Assert.NotEqual(BaselineState.Established, first.State.Baseline);
+        Assert.Equal(2, first.Candidates.Count);
+        Assert.Empty(second.DeletionCandidates);
+        Assert.Empty(second.ForgottenPaths);
     }
 
     [MountFact]
@@ -120,12 +149,14 @@ public sealed class SourceSafeguardsTests : IDisposable
         var device = Attach(first);
         try
         {
+            Publish(device);
             Mount(device, mount);
             Write(mount, "a.txt");
             await RunAsync(mount);
             Unmount(mount);
             Assert.Equal(0, Shell.Run("losetup", "-d", device).Code);
             Assert.Equal(0, Shell.Run("losetup", device, second).Code);
+            Publish(device, second);
             Mount(device, mount);
             Write(mount, "other.txt");
 
@@ -137,9 +168,7 @@ public sealed class SourceSafeguardsTests : IDisposable
         }
         finally
         {
-            while (_mounted.Count > 0)
-                Unmount(_mounted[^1]);
-            Shell.Run("losetup", "-d", device);
+            Detach(device);
         }
     }
 
@@ -147,19 +176,28 @@ public sealed class SourceSafeguardsTests : IDisposable
     public async Task A_disk_removed_between_the_scan_and_the_batch_reports_no_deletion()
     {
         var mount = Folder("stick");
-        Mount("-o", "loop", Image("stick.img"), mount);
-        var root = Directory.CreateDirectory(Path.Combine(mount, "photos")).FullName;
-        Write(root, "a.txt", "b.txt");
-        await RunAsync(root);
-        File.Delete(Path.Combine(root, "a.txt"));
-        var result = await ScanAsync(root);
-        var candidate = Assert.Single(result.DeletionCandidates);
-        var verifier = new DeletionVerifier(new DiskFileSystem());
-        Assert.Single(await verifier.VerifyAsync(new LocalPath(root), result.State, [candidate], CancellationToken.None));
+        var device = Attach(Image("stick.img"));
+        try
+        {
+            Publish(device);
+            Mount(device, mount);
+            var root = Directory.CreateDirectory(Path.Combine(mount, "photos")).FullName;
+            Write(root, "a.txt", "b.txt");
+            await RunAsync(root);
+            File.Delete(Path.Combine(root, "a.txt"));
+            var result = await ScanAsync(root);
+            var candidate = Assert.Single(result.DeletionCandidates);
+            var verifier = new DeletionVerifier(FileSystem());
+            Assert.Single(await verifier.VerifyAsync(new LocalPath(root), result.State, [candidate], CancellationToken.None));
 
-        Unmount(mount);
+            Unmount(mount);
 
-        Assert.Empty(await verifier.VerifyAsync(new LocalPath(root), result.State, [candidate], CancellationToken.None));
+            Assert.Empty(await verifier.VerifyAsync(new LocalPath(root), result.State, [candidate], CancellationToken.None));
+        }
+        finally
+        {
+            Detach(device);
+        }
     }
 
     private string Folder(string name) => Directory.CreateDirectory(Path.Combine(_work, name)).FullName;
@@ -170,19 +208,42 @@ public sealed class SourceSafeguardsTests : IDisposable
             File.WriteAllText(Path.Combine(folder, name), name);
     }
 
+    private LinuxFileSystem FileSystem() => new(new LinuxFileSystemOptions { ByUuidPath = ByUuid });
+
+    private string ByUuid => Folder("by-uuid");
+
+    /// <summary>Links the UUID of the image attached to the device, as udev does.</summary>
+    private void Publish(string device, string? image = null)
+    {
+        foreach (var old in new DirectoryInfo(ByUuid).GetFiles().Where(f => f.LinkTarget == device))
+            old.Delete();
+        File.CreateSymbolicLink(Path.Combine(ByUuid, _images[image ?? _attached[device]]), device);
+    }
+
+    private void Detach(string device)
+    {
+        while (_mounted.Count > 0)
+            Unmount(_mounted[^1]);
+        Shell.Run("losetup", "-d", device);
+    }
+
     private string Image(string name)
     {
         var path = Path.Combine(_work, name);
         using (var file = File.Create(path))
             file.SetLength(8 * 1024 * 1024);
-        Assert.Equal(0, Shell.Run("mkfs.ext4", "-q", "-F", "-E", "root_owner", path).Code);
+        _images[path] = Guid.NewGuid().ToString();
+        Assert.Equal(0, Shell.Run("mkfs.ext4", "-q", "-F", "-E", "root_owner", "-U", _images[path], path).Code);
         return path;
     }
 
-    private static string Attach(string image)
+    private readonly Dictionary<string, string> _attached = [];
+
+    private string Attach(string image)
     {
         var (code, device) = Shell.Run("losetup", "--find", "--show", image);
         Assert.Equal(0, code);
+        _attached[device] = image;
         return device;
     }
 
@@ -199,7 +260,7 @@ public sealed class SourceSafeguardsTests : IDisposable
     }
 
     private Task<SourceScanResult> ScanAsync(string root) =>
-        new SafeSourceScanner(new DiskFileSystem(), new NoAgentFolders(_work), TimeProvider.System).ScanAsync(
+        new SafeSourceScanner(FileSystem(), new NoAgentFolders(_work), TimeProvider.System).ScanAsync(
             new SourceScanRequest(
                 Job, 0, "Docs", root, Guid.Empty, DeleteMode.Propagate, new AgentFilters([], ["lost+found/"], null, false),
                 new ScanLimits(1_000_000), 1, _state, _index),
@@ -233,59 +294,4 @@ public sealed class SourceSafeguardsTests : IDisposable
         public Task<IAsyncDisposable?> TryAcquireInstanceLockAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
-    /// <summary>Read-only reading of the disk with real identities, until the Linux adapter exists (0193).</summary>
-    private sealed class DiskFileSystem : IFileSystem
-    {
-        public PathRules Rules => PathRules.Linux;
-
-        public Task<SourceRootProbe> ProbeSourceRootAsync(LocalPath root, CancellationToken ct)
-        {
-            if (!Directory.Exists(root.Value))
-                return Task.FromResult(new SourceRootProbe(false, null, null, null, false));
-            var mount = Shell.Run("findmnt", "-n", "-o", "UUID,FSTYPE", "--target", root.Value).Output
-                .Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            var isMountPoint = Shell.Run("findmnt", "-n", "--mountpoint", root.Value).Code == 0;
-            var (volumeId, type) = mount.Length == 2 ? (mount[0], mount[1]) : ("no-uuid", mount[0]);
-            var id = new FileId(Shell.Run("stat", "-c", "%i", root.Value).Output);
-
-            return Task.FromResult(new SourceRootProbe(
-                true, FsEntryType.Directory, new VolumeInfo(type, volumeId, false, true), new RootIdentity(volumeId, id),
-                false));
-        }
-
-        public async IAsyncEnumerable<FsEntry> EnumerateAsync(LocalPath directory, [EnumeratorCancellation] CancellationToken ct)
-        {
-            await Task.CompletedTask;
-            foreach (var info in new DirectoryInfo(directory.Value).EnumerateFileSystemInfos())
-                yield return Entry(info);
-        }
-
-        public Task<FsEntry?> StatAsync(LocalPath path, CancellationToken ct)
-        {
-            FileSystemInfo info = Directory.Exists(path.Value) ? new DirectoryInfo(path.Value) : new FileInfo(path.Value);
-            return Task.FromResult(info.Exists ? Entry(info) : null);
-        }
-
-        public Task<ReadHandle> OpenReadAsync(LocalPath path, CancellationToken ct) =>
-            Task.FromResult(new ReadHandle(File.OpenRead(path.Value)));
-
-        private static FsEntry Entry(FileSystemInfo info) => new(
-            info.Name, new LocalPath(info.FullName),
-            info is DirectoryInfo ? FsEntryType.Directory : FsEntryType.File,
-            info is FileInfo file ? file.Length : 0,
-            new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero), FsEntryAttributes.None, null);
-
-        public Task<VolumeInfo> GetVolumeInfoAsync(LocalPath path, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<DirectoryHandle> OpenDestinationRootAsync(LocalPath root, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<DirectoryHandle> OpenOrCreateChildDirectoryAsync(DirectoryHandle parent, string name, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<WriteHandle> CreateTempAsync(DirectoryHandle dir, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task CommitTempAsync(
-            WriteHandle temp, DirectoryHandle dir, string name, bool replace, DateTimeOffset mtime, CancellationToken ct) =>
-            throw new NotSupportedException();
-    }
 }

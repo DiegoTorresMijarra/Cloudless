@@ -73,7 +73,7 @@ test.describe('Ajustes de negocio', () => {
     await expect(trash.getByRole('button', { name: 'Editar' })).toBeFocused();
 
     await trash.getByRole('button', { name: 'Volver al valor del entorno' }).click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('alertdialog');
     await expect(dialog).toContainText('30');
     await dialog.getByRole('button', { name: 'Volver al valor del entorno' }).click();
 

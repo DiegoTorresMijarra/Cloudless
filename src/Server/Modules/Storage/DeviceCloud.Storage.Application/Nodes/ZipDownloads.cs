@@ -63,7 +63,7 @@ public sealed class ZipDownloads(
                 ["fileCount"] = listing.FileCount.ToString(CultureInfo.InvariantCulture),
                 ["totalBytes"] = listing.TotalBytes.ToString(CultureInfo.InvariantCulture),
             }, sourceAddress), ct);
-        return new IssuedZipTicket(ticket, listing.FileCount, listing.TotalBytes, expiresAt);
+        return new IssuedZipTicket(ticket, listing.FileCount, listing.TotalBytes, expiresAt!.Value);
     }
 
     private sealed record Listing(IReadOnlyList<ZipEntryPlan> Entries, long FileCount, long TotalBytes);

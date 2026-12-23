@@ -30,7 +30,7 @@ public sealed record ZipContentTicket(CurrentPrincipal Principal, Guid SessionId
 public interface IContentTicketStore
 {
     /// <summary>Keeps the ticket, discarding the oldest of its Session over <c>MaxPerSession</c>. Returns when it expires at the latest.</summary>
-    DateTimeOffset Add(string ticketHash, ContentTicket ticket);
+    DateTimeOffset? Add(string ticketHash, ContentTicket ticket);
 
     /// <summary>
     /// The live ticket, counting this as a use of it; null if unknown or expired. With <paramref name="read"/>, an <c>attachment</c> ticket is

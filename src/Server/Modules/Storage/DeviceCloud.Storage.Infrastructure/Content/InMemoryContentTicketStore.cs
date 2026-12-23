@@ -21,7 +21,7 @@ public sealed class InMemoryContentTicketStore(TimeProvider time, IStorageSettin
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private long _order;
 
-    public DateTimeOffset Add(string ticketHash, ContentTicket ticket)
+    public DateTimeOffset? Add(string ticketHash, ContentTicket ticket)
     {
         var limits = settings.Current.ContentTicket;
         lock (_gate)

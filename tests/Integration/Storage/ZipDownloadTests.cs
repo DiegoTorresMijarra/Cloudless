@@ -329,16 +329,18 @@ public sealed class ZipDownloadTests(IdentityDatabaseFixture fixture) : IClassFi
         var docs = await FolderAsync(host, lucia, lucia.Root, "Docs");
         await FileAsync(host, lucia, docs, "a.txt", [1, 2, 3, 4]);
         var urls = new List<string>();
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < 2; i++)
             urls.Add((await TicketAsync(host, lucia.Bearer, docs)).Url);
         probe.OnOpen = async (_, ct) =>
         {
             holding.Release();
             await Task.Delay(Timeout.Infinite, ct); // held until the client goes away
         };
+        // A user has two pending tickets at most, so each one past that is asked for after opening another.
         var first = await UseAsync(host, urls[0]);
-        var second = await UseAsync(host, urls[1]);
         Assert.True(await holding.WaitAsync(TimeSpan.FromSeconds(30)));
+        urls.Add((await TicketAsync(host, lucia.Bearer, docs)).Url);
+        var second = await UseAsync(host, urls[1]);
         Assert.True(await holding.WaitAsync(TimeSpan.FromSeconds(30)));
 
         var third = await UseAsync(host, urls[2]);

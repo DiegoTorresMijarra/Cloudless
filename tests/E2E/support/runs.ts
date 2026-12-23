@@ -39,12 +39,13 @@ export async function syncRun(token: string, jobId: string, files: string[], del
   const id = await openRun(token, jobId);
   const manifest = await agent(token, `/${id}/manifest`, {
     batchId: randomUUID(),
-    entries: files.map((path) => manifestFile(path, content)),
+    // The protocol wants `sha256:<hex>`; with the bare digest of `manifestFile` every entry is an `invalid_hash` error.
+    entries: files.map((path) => manifestFile(path, content)).map((file) => ({ ...file, sha256: `sha256:${file.sha256}` })),
     deletions: deletions.map((path) => ({ source: 'Docs', path })),
   });
-  const { entries } = (await manifest.json()) as { entries: { result: string }[] };
+  const { entries } = (await manifest.json()) as { entries: { result: string; code?: string }[] };
   const other = entries.find((e) => e.result !== 'link' && e.result !== 'unchanged');
-  if (other) throw new Error(`The manifest asks to ${other.result}: the content must be on the server already`);
+  if (other) throw new Error(`The manifest asks to ${other.result} (${other.code ?? 'no code'}): the content must be on the server already`);
   const plan = { batchCount: 1, entryCount: files.length, deletionCount: deletions.length };
   // 202 means the server is still linking: the protocol says to repeat the same request after 1 to 5 s.
   while ((await agent(token, `/${id}/plan/close`, plan)).status === 202) await new Promise((resolve) => setTimeout(resolve, 1000));

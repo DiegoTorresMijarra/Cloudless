@@ -88,6 +88,15 @@ export class SpaceApi {
     return this.http.put<void>(`${spaceUrl(id)}/quota`, { quotaBytes });
   }
 
+  setTrashDays(id: string, trashDays: number): Observable<void> {
+    return this.http.patch<void>(spaceUrl(id), { trashDays });
+  }
+
+  /** `409 confirmation_required` with `affectedVersions` when less history is kept and `confirm` is false. */
+  setVersioning(id: string, versioning: SpaceVersioning, confirm: boolean): Observable<void> {
+    return this.http.put<void>(`${spaceUrl(id)}/versioning`, { ...versioning, confirm });
+  }
+
   changeOwner(id: string, ownerUserId: string): Observable<void> {
     return this.http.put<void>(`${spaceUrl(id)}/owner`, { ownerUserId });
   }

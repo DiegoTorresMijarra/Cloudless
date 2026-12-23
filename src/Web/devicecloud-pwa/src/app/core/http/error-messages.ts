@@ -50,6 +50,8 @@ const MESSAGES: Readonly<Record<string, string>> = {
   token_already_revoked: $localize`El Token ya está revocado`,
   group_not_manageable: $localize`No puedes gestionar este grupo`,
   group_name_taken: $localize`Ya existe un grupo con ese nombre`,
+  invalid_policy: $localize`La política no es válida: el máximo de Versiones va de 1 a 1000 y el de días de 1 a 3650`,
+  invalid_trash_days: $localize`Los días de papelera no son válidos: van de 1–3650`,
   confirmation_required: $localize`Hay que confirmar la operación`,
   not_an_admin: $localize`Esa cuenta no es un admin`,
   target_not_assignable: $localize`Ese destino no se puede asignar a un admin`,

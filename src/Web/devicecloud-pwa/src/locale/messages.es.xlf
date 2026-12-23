@@ -200,6 +200,9 @@
       <trans-unit id="1797352211105547085" datatype="html">
         <source>Aún no se ha compartido aquí con nadie.</source>
       </trans-unit>
+      <trans-unit id="1800193201732082529" datatype="html">
+        <source>Fuera del intervalo 1–<x id="INTERPOLATION" equiv-text="{{ field.max }}"/></source>
+      </trans-unit>
       <trans-unit id="1803696460448659186" datatype="html">
         <source>Pausar todo</source>
       </trans-unit>
@@ -223,6 +226,9 @@
       </trans-unit>
       <trans-unit id="1912060392378118218" datatype="html">
         <source>Mantener ambos</source>
+      </trans-unit>
+      <trans-unit id="1930275077930425064" datatype="html">
+        <source>Heredada de «<x id="name" equiv-text="source.name"/>»</source>
       </trans-unit>
       <trans-unit id="1942345046163739649" datatype="html">
         <source>Sin herencia: no aplicar los permisos de las carpetas superiores</source>
@@ -341,6 +347,9 @@
       <trans-unit id="2380814172631866466" datatype="html">
         <source>En la papelera</source>
       </trans-unit>
+      <trans-unit id="23845581677556645" datatype="html">
+        <source>Escribe un número entero o deja el campo vacío</source>
+      </trans-unit>
       <trans-unit id="2389726604387413799" datatype="html">
         <source>Carpetas</source>
       </trans-unit>
@@ -377,6 +386,9 @@
       <trans-unit id="2499724576313165841" datatype="html">
         <source>Volver a Usuarios</source>
       </trans-unit>
+      <trans-unit id="2502528972625149305" datatype="html">
+        <source>Sin límite de Versiones</source>
+      </trans-unit>
       <trans-unit id="2509078228309601962" datatype="html">
         <source>Copia el token y guárdalo en el programa que lo vaya a usar. No se volverá a mostrar: si lo pierdes, revócalo y emite otro.</source>
       </trans-unit>
@@ -403,6 +415,9 @@
       </trans-unit>
       <trans-unit id="2556686701442607797" datatype="html">
         <source><x id="PH" equiv-text="used"/>, sin límite</source>
+      </trans-unit>
+      <trans-unit id="2557840460982349198" datatype="html">
+        <source><x id="count" equiv-text="maxAgeDays"/> días</source>
       </trans-unit>
       <trans-unit id="2565936147129957411" datatype="html">
         <source>Espacio · Device Cloud</source>
@@ -530,6 +545,9 @@
       <trans-unit id="296078884770543883" datatype="html">
         <source>El enlace no es válido o ha caducado</source>
       </trans-unit>
+      <trans-unit id="2961455343139991554" datatype="html">
+        <source>La política no es válida: el máximo de Versiones va de 1 a 1000 y el de días de 1 a 3650</source>
+      </trans-unit>
       <trans-unit id="2971908926913865740" datatype="html">
         <source>Algo ha fallado (<x id="PH" equiv-text="error.code ?? error.status"/>)</source>
       </trans-unit>
@@ -577,6 +595,9 @@
       </trans-unit>
       <trans-unit id="3113960881408172944" datatype="html">
         <source>La herencia está cortada en <x id="INTERPOLATION" equiv-text="{{ r.cutName }}"/>.</source>
+      </trans-unit>
+      <trans-unit id="3126459859702458089" datatype="html">
+        <source>Guardar los días de papelera</source>
       </trans-unit>
       <trans-unit id="3132350628347374451" datatype="html">
         <source>No se pudo enviar el lote</source>
@@ -635,6 +656,9 @@
       <trans-unit id="3283326684855375526" datatype="html">
         <source>{VAR_PLURAL, plural, =1 {1 resultado} other {<x id="INTERPOLATION"/> resultados}}</source>
       </trans-unit>
+      <trans-unit id="328842077883308894" datatype="html">
+        <source>Las carpetas con política propia no cambian. La Versión actual nunca se elimina.</source>
+      </trans-unit>
       <trans-unit id="3304492271597763458" datatype="html">
         <source>Volver a Grupos</source>
       </trans-unit>
@@ -668,6 +692,9 @@
       <trans-unit id="34036952995531981" datatype="html">
         <source>Pasará a ser su propietario. Un Espacio personal se convierte en compartido.</source>
       </trans-unit>
+      <trans-unit id="3412529411010985946" datatype="html">
+        <source>Política de versionado de <x id="INTERPOLATION" equiv-text="{{ data.name }}"/></source>
+      </trans-unit>
       <trans-unit id="3429212754664649127" datatype="html">
         <source>Caduca</source>
       </trans-unit>
@@ -679,6 +706,12 @@
       </trans-unit>
       <trans-unit id="3444714219067713456" datatype="html">
         <source>Contraseña cambiada. Se han cerrado tus demás sesiones.</source>
+      </trans-unit>
+      <trans-unit id="3447418966184279753" datatype="html">
+        <source>Política propia quitada</source>
+      </trans-unit>
+      <trans-unit id="3454109262589035689" datatype="html">
+        <source>Versionado guardado</source>
       </trans-unit>
       <trans-unit id="3469056783784767967" datatype="html">
         <source>Hay que confirmar la operación.</source>
@@ -727,6 +760,9 @@
       </trans-unit>
       <trans-unit id="3589784793183058937" datatype="html">
         <source>Buscar en <x id="INTERPOLATION" equiv-text="{{ node.name }}"/></source>
+      </trans-unit>
+      <trans-unit id="3596278508398111771" datatype="html">
+        <source>Guardar el versionado</source>
       </trans-unit>
       <trans-unit id="3623636954558273174" datatype="html">
         <source>Generar otro código</source>
@@ -797,6 +833,9 @@
       <trans-unit id="3859110193617239867" datatype="html">
         <source>Dispositivos de un usuario · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="3864559361693618305" datatype="html">
+        <source>Política de versionado</source>
+      </trans-unit>
       <trans-unit id="3878390906926460912" datatype="html">
         <source>La carpeta es demasiado grande para revisarla; usa el export a disco.</source>
       </trans-unit>
@@ -814,6 +853,12 @@
       </trans-unit>
       <trans-unit id="3921660952016409308" datatype="html">
         <source>Recargar</source>
+      </trans-unit>
+      <trans-unit id="3924268108233951677" datatype="html">
+        <source><x id="count" equiv-text="maxVersions"/> Versiones</source>
+      </trans-unit>
+      <trans-unit id="3933376789446107135" datatype="html">
+        <source>Versionado</source>
       </trans-unit>
       <trans-unit id="3933864561380180831" datatype="html">
         <source>su propietario</source>
@@ -872,8 +917,14 @@
       <trans-unit id="4137114562889076767" datatype="html">
         <source>Copiar el token</source>
       </trans-unit>
+      <trans-unit id="4142785765846461793" datatype="html">
+        <source>Máximo de Versiones</source>
+      </trans-unit>
       <trans-unit id="4154002039023778212" datatype="html">
         <source>El Dispositivo ya está revocado</source>
+      </trans-unit>
+      <trans-unit id="4172962544362150019" datatype="html">
+        <source>Días en la papelera</source>
       </trans-unit>
       <trans-unit id="420218176224570301" datatype="html">
         <source>La cuota no es válida</source>
@@ -889,6 +940,9 @@
       </trans-unit>
       <trans-unit id="4217252612358469040" datatype="html">
         <source>Entre 3 y 64 caracteres: letras sin tildes, números, punto, guion o guion bajo.</source>
+      </trans-unit>
+      <trans-unit id="4242641301246737651" datatype="html">
+        <source>Origen</source>
       </trans-unit>
       <trans-unit id="4259989700432861485" datatype="html">
         <source>Dispositivos activos</source>
@@ -940,6 +994,9 @@
       </trans-unit>
       <trans-unit id="4351167479508753469" datatype="html">
         <source>Quitar selección</source>
+      </trans-unit>
+      <trans-unit id="4357816493765946836" datatype="html">
+        <source>De 1–<x id="INTERPOLATION" equiv-text="{{ field.max }}"/>; vacío, sin límite</source>
       </trans-unit>
       <trans-unit id="4361768404779825522" datatype="html">
         <source>No puedes elegir esta carpeta: no tienes el permiso necesario.</source>
@@ -1018,6 +1075,9 @@
       </trans-unit>
       <trans-unit id="4638993800113893910" datatype="html">
         <source>Afecta a <x id="trashed" equiv-text="trashed"/>.</source>
+      </trans-unit>
+      <trans-unit id="4648100581864910341" datatype="html">
+        <source>Sin versionado: cada subida reemplaza a la anterior</source>
       </trans-unit>
       <trans-unit id="4666537290705924537" datatype="html">
         <source>Reanudar</source>
@@ -1163,6 +1223,9 @@
       <trans-unit id="5155479896221271121" datatype="html">
         <source>Desbloquear</source>
       </trans-unit>
+      <trans-unit id="5183936157314019742" datatype="html">
+        <source>Política efectiva</source>
+      </trans-unit>
       <trans-unit id="5186428906094729673" datatype="html">
         <source>un Token</source>
       </trans-unit>
@@ -1304,6 +1367,9 @@
       <trans-unit id="5538099036420479410" datatype="html">
         <source>Buscar en esta carpeta</source>
       </trans-unit>
+      <trans-unit id="5554448741183614047" datatype="html">
+        <source>Quitar la política propia</source>
+      </trans-unit>
       <trans-unit id="5587473490450976498" datatype="html">
         <source>El enlace de descarga ha caducado</source>
       </trans-unit>
@@ -1336,6 +1402,9 @@
       </trans-unit>
       <trans-unit id="5679769726896086849" datatype="html">
         <source>No cumple la regla «<x id="PH" equiv-text="reason"/>».</source>
+      </trans-unit>
+      <trans-unit id="5687007370541101051" datatype="html">
+        <source>Se eliminará 1 Versión en la próxima pasada</source>
       </trans-unit>
       <trans-unit id="5687787191231845886" datatype="html">
         <source>Copia el enlace y envíaselo a la persona por un canal de confianza. No se volverá a mostrar.</source>
@@ -1405,6 +1474,12 @@
       </trans-unit>
       <trans-unit id="600376029726528115" datatype="html">
         <source>Entrar</source>
+      </trans-unit>
+      <trans-unit id="6011426277087676614" datatype="html">
+        <source>Los días de papelera no son válidos: van de 1–3650</source>
+      </trans-unit>
+      <trans-unit id="601222358572792621" datatype="html">
+        <source>Escribe los días como un número entero</source>
       </trans-unit>
       <trans-unit id="6023374210767584152" datatype="html">
         <source>¿Por qué?</source>
@@ -1565,6 +1640,9 @@
       <trans-unit id="6614449036121735990" datatype="html">
         <source>Renombrar el grupo</source>
       </trans-unit>
+      <trans-unit id="663243036893095273" datatype="html">
+        <source>Máximo de días</source>
+      </trans-unit>
       <trans-unit id="6634993233789107551" datatype="html">
         <source>¿Eliminar el grupo <x id="PH" equiv-text="group.name"/> con sus permisos?</source>
       </trans-unit>
@@ -1586,6 +1664,9 @@
       <trans-unit id="6665903341931535342" datatype="html">
         <source>Eliminar</source>
       </trans-unit>
+      <trans-unit id="6673330307979298253" datatype="html">
+        <source>Se eliminarán <x id="count" equiv-text="affectedVersions"/> Versiones en la próxima pasada</source>
+      </trans-unit>
       <trans-unit id="6676381747451997725" datatype="html">
         <source>Caduca el</source>
       </trans-unit>
@@ -1601,11 +1682,17 @@
       <trans-unit id="672413826035071166" datatype="html">
         <source>La raíz de un Espacio no hereda permisos</source>
       </trans-unit>
+      <trans-unit id="6736020285419600303" datatype="html">
+        <source>De 1–<x id="INTERPOLATION" equiv-text="{{ maxDays }}"/> días antes de borrar definitivamente.</source>
+      </trans-unit>
       <trans-unit id="673735049126924203" datatype="html">
         <source>Emitir tokens</source>
       </trans-unit>
       <trans-unit id="6741067624647576049" datatype="html">
         <source>Ajustes</source>
+      </trans-unit>
+      <trans-unit id="6761481214450812043" datatype="html">
+        <source>Heredada del Espacio o de una carpeta superior que no puedes ver</source>
       </trans-unit>
       <trans-unit id="6763572945037379569" datatype="html">
         <source><x id="PH" equiv-text="names"/> están pendientes de revincular. Si vas a conectar uno de esos equipos, usa «Revincular» en su fila: un código nuevo crearía otro Dispositivo.</source>
@@ -1652,6 +1739,9 @@
       <trans-unit id="6880570151898529626" datatype="html">
         <source>La papelera está vacía.</source>
       </trans-unit>
+      <trans-unit id="6885554989952723588" datatype="html">
+        <source>1 Versión</source>
+      </trans-unit>
       <trans-unit id="6888493811052050108" datatype="html">
         <source>Uso de <x id="name" equiv-text="space.name"/></source>
       </trans-unit>
@@ -1663,6 +1753,12 @@
       </trans-unit>
       <trans-unit id="6930872320136621333" datatype="html">
         <source>Cuotas por Espacio y por usuario.</source>
+      </trans-unit>
+      <trans-unit id="698621119692977387" datatype="html">
+        <source>Días de papelera guardados</source>
+      </trans-unit>
+      <trans-unit id="6990046949103150493" datatype="html">
+        <source>Heredada de una carpeta superior</source>
       </trans-unit>
       <trans-unit id="6992402130421794076" datatype="html">
         <source>Acceso quitado</source>
@@ -1760,6 +1856,9 @@
       <trans-unit id="7376008147783154221" datatype="html">
         <source>No puedes gestionar esta cuenta</source>
       </trans-unit>
+      <trans-unit id="7395039806543294098" datatype="html">
+        <source>Política guardada</source>
+      </trans-unit>
       <trans-unit id="7420886364820675447" datatype="html">
         <source>Lista de usuarios</source>
       </trans-unit>
@@ -1796,6 +1895,9 @@
       <trans-unit id="7514690620774916815" datatype="html">
         <source>Invitación para <x id="PH" equiv-text="created.user.displayName"/></source>
       </trans-unit>
+      <trans-unit id="7536368245838332811" datatype="html">
+        <source>Política propia, también para las subcarpetas</source>
+      </trans-unit>
       <trans-unit id="7544074929899528217" datatype="html">
         <source>Por el grupo <x id="name" equiv-text="item.via.name"/></source>
       </trans-unit>
@@ -1816,6 +1918,9 @@
       </trans-unit>
       <trans-unit id="7624770370842532537" datatype="html">
         <source>Este grupo no tiene miembros.</source>
+      </trans-unit>
+      <trans-unit id="7642367947350357537" datatype="html">
+        <source>Guardar la política propia</source>
       </trans-unit>
       <trans-unit id="7647605638275029852" datatype="html">
         <source>Vista previa</source>
@@ -1855,6 +1960,9 @@
       </trans-unit>
       <trans-unit id="7774047072579848828" datatype="html">
         <source>Elige una persona</source>
+      </trans-unit>
+      <trans-unit id="779148832006237236" datatype="html">
+        <source>sin límite de días</source>
       </trans-unit>
       <trans-unit id="7800102928825401266" datatype="html">
         <source>Marca al menos un permiso</source>
@@ -1958,6 +2066,9 @@
       <trans-unit id="8115223259817038923" datatype="html">
         <source>es superadministrador</source>
       </trans-unit>
+      <trans-unit id="8133371247468265703" datatype="html">
+        <source>Se conservará menos historial</source>
+      </trans-unit>
       <trans-unit id="8137547035774104560" datatype="html">
         <source>La ruta no tiene un formato válido</source>
       </trans-unit>
@@ -2024,11 +2135,17 @@
       <trans-unit id="8420848003124878371" datatype="html">
         <source>Usuarios · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="8425859407216836444" datatype="html">
+        <source>1 día</source>
+      </trans-unit>
       <trans-unit id="846163281369562871" datatype="html">
         <source>Emitir el Token</source>
       </trans-unit>
       <trans-unit id="8465928083891944619" datatype="html">
         <source>Escribir</source>
+      </trans-unit>
+      <trans-unit id="8467467603909851810" datatype="html">
+        <source>Heredada del Espacio</source>
       </trans-unit>
       <trans-unit id="8472677144253107821" datatype="html">
         <source>En cola</source>
@@ -2123,6 +2240,9 @@
       <trans-unit id="8743815005715663785" datatype="html">
         <source>Revocado</source>
       </trans-unit>
+      <trans-unit id="8786649928174089726" datatype="html">
+        <source>Conservar Versiones anteriores</source>
+      </trans-unit>
       <trans-unit id="8796437339719611930" datatype="html">
         <source>Guardando</source>
       </trans-unit>
@@ -2198,6 +2318,9 @@
       <trans-unit id="9046996325246977147" datatype="html">
         <source>Compartido</source>
       </trans-unit>
+      <trans-unit id="9048177430594285600" datatype="html">
+        <source>Esta carpeta no tiene política propia</source>
+      </trans-unit>
       <trans-unit id="9053637642799870707" datatype="html">
         <source>No existe o no tienes acceso</source>
       </trans-unit>
@@ -2248,6 +2371,9 @@
       </trans-unit>
       <trans-unit id="9221473411956413346" datatype="html">
         <source>Continuar</source>
+      </trans-unit>
+      <trans-unit id="945589986477963390" datatype="html">
+        <source>Propia de esta carpeta</source>
       </trans-unit>
       <trans-unit id="946353515323190892" datatype="html">
         <source>Ese nombre está repetido en la selección</source>

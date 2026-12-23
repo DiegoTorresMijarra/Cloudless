@@ -37,6 +37,7 @@ import type { PreviewData } from './preview-panel';
 import { SearchBox } from './search-box';
 import { Thumbnails } from './thumbnails';
 import type { SharePanelData } from './share-panel';
+import type { VersioningPanelData } from './versioning-panel';
 import type { VersionsData } from './versions-panel';
 
 type SortBy = 'name' | 'size' | 'date';
@@ -123,6 +124,9 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
           }
           @if (can('share') || can('admin')) {
             <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="share(node)" i18n>Compartir</button>
+          }
+          @if (can('admin')) {
+            <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="versioning(node)" i18n>Política de versionado</button>
           }
         </div>
         <div class="mt-4 flex flex-wrap items-center gap-2">
@@ -377,6 +381,17 @@ export class FolderPage {
     await this.dialogs.open(SharePanel, { data, labelledBy: 'share-title' });
   }
 
+  protected async versioning(item: Pick<NodeChild, 'id' | 'name'>): Promise<void> {
+    const path = this.store.node()?.path ?? [];
+    const data: VersioningPanelData = {
+      nodeId: item.id,
+      name: item.name,
+      path: item.id === this.nodeId ? path : [...path, { id: item.id, name: item.name }],
+    };
+    const { VersioningPanel } = await import('./versioning-panel');
+    await this.dialogs.open(VersioningPanel, { data, labelledBy: 'versioning-title' });
+  }
+
   /** Over the list; loaded when first used. */
   protected async versions(item: Pick<NodeChild, 'id' | 'name'>): Promise<void> {
     const nodeId = this.nodeId;
@@ -528,6 +543,7 @@ export class FolderPage {
     else if (action === 'zip') this.downloadZip(item.id);
     else if (action === 'versions') void this.versions(item);
     else if (action === 'share') void this.share(item);
+    else if (action === 'versioning') void this.versioning(item);
     else if (action === 'rename') void this.change(() => this.operations.rename(item));
     else if (action === 'move') void this.change(() => this.operations.moveWithPicker([item], this.source()));
     else if (action === 'trash') void this.change(() => this.operations.trash([item]));

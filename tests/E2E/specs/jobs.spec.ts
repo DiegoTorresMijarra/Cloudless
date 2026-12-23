@@ -98,31 +98,36 @@ test.describe('Jobs de un Dispositivo', () => {
     expect(await response.json()).toMatchObject({ code: 'invalid_client_path' });
   });
 
-  test('una ruta de red se rechaza en el campo, con y sin validación local', async ({ page }) => {
-    const { user, spaceName } = await setUp();
-    await openJobs(page, user.userName);
-    await fillJob(page, spaceName, { name: 'NAS', path: '\\\\nas\\fotos' });
-    await save(page);
-    const path = page.getByLabel('Ruta en el equipo');
-    const alert = page.getByTestId('job-form').getByRole('alert');
-    await expect(path).toHaveAttribute('aria-invalid', 'true');
-    await expect(path).toBeFocused();
-    await expect(alert).toContainText(NETWORK_TEXT);
-    await expect(path).toHaveAccessibleDescription(new RegExp(NETWORK_TEXT));
+  test.describe('sin service worker', () => {
+    // The service worker would answer the request before `page.route` could see it.
+    test.use({ serviceWorkers: 'block' });
 
-    // The local check is skipped by rewriting the request: the answer of the real server lands on the same field.
-    await page.route('**/api/backup/jobs', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue();
-      const body = route.request().postDataJSON() as { sources: { clientPath: string }[] };
-      body.sources[0].clientPath = '\\\\nas\\fotos';
-      await route.continue({ postData: JSON.stringify(body) });
+    test('una ruta de red se rechaza en el campo, con y sin validación local', async ({ page }) => {
+      const { user, spaceName } = await setUp();
+      await openJobs(page, user.userName);
+      await fillJob(page, spaceName, { name: 'NAS', path: '\\\\nas\\fotos' });
+      await save(page);
+      const path = page.getByLabel('Ruta en el equipo');
+      const alert = page.getByTestId('job-form').getByRole('alert');
+      await expect(path).toHaveAttribute('aria-invalid', 'true');
+      await expect(path).toBeFocused();
+      await expect(alert).toContainText(NETWORK_TEXT);
+      await expect(path).toHaveAccessibleDescription(new RegExp(NETWORK_TEXT));
+
+      // The local check is skipped by rewriting the request: the answer of the real server lands on the same field.
+      await page.route('**/api/backup/jobs', async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        const body = route.request().postDataJSON() as { sources: { clientPath: string }[] };
+        body.sources[0].clientPath = '\\\\nas\\fotos';
+        await route.continue({ postData: JSON.stringify(body) });
+      });
+      await path.fill('C:\\fotos');
+      await expect(path).not.toHaveAttribute('aria-invalid', 'true');
+      await save(page);
+      await expect(alert).toContainText(NETWORK_TEXT);
+      await expect(path).toHaveAttribute('aria-invalid', 'true');
+      await expect(path).toHaveValue('C:\\fotos');
     });
-    await path.fill('C:\\fotos');
-    await expect(path).not.toHaveAttribute('aria-invalid', 'true');
-    await save(page);
-    await expect(alert).toContainText(NETWORK_TEXT);
-    await expect(path).toHaveAttribute('aria-invalid', 'true');
-    await expect(path).toHaveValue('C:\\fotos');
   });
 
   test('la edición concurrente no pisa los cambios ni pierde lo escrito', async ({ page }) => {
@@ -147,7 +152,7 @@ test.describe('Jobs de un Dispositivo', () => {
     await page.getByRole('button', { name: 'Ejecutar ahora' }).click();
     await expect(page.getByTestId('job-status')).toContainText('El equipo lo recogerá en su próxima consulta');
     await page.getByRole('button', { name: 'Eliminar', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Eliminar el Job' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Eliminar el Job' }).click();
     await expect(page.getByTestId('jobs-empty')).toBeVisible();
   });
 

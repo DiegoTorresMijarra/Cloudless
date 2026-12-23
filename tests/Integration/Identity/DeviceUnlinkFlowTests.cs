@@ -141,7 +141,7 @@ public sealed class DeviceUnlinkFlowTests(IdentityDatabaseFixture fixture) : ICl
         Assert.Equal("revoked", await SessionStatusAsync(host, session));
         Assert.Equal("invalid_grant", await ErrorAsync(await RefreshAsync(host, refresh)));
         var unlinked = Assert.Single(await AuditAsync(host), a => a.Action == "identity.device.unlinked");
-        Assert.Equal("false", JsonDocument.Parse(unlinked.DetailsJson).RootElement.GetProperty("revoke").GetString());
+        Assert.Equal("false", JsonDocument.Parse(unlinked.DetailsJson).RootElement.GetProperty("data").GetProperty("revoke").GetString());
 
         var (code, target) = await NewCodeAsync(host, bearer, id);
         var relinked = await LinkAsync(host, code, "Portátil", "linux");
@@ -170,7 +170,7 @@ public sealed class DeviceUnlinkFlowTests(IdentityDatabaseFixture fixture) : ICl
         Assert.Equal("invalid_grant", await ErrorAsync(await RefreshAsync(host, refresh)));
         var audit = await AuditAsync(host);
         var unlinked = Assert.Single(audit, a => a.Action == "identity.device.unlinked");
-        Assert.Equal("true", JsonDocument.Parse(unlinked.DetailsJson).RootElement.GetProperty("revoke").GetString());
+        Assert.Equal("true", JsonDocument.Parse(unlinked.DetailsJson).RootElement.GetProperty("data").GetProperty("revoke").GetString());
         Assert.DoesNotContain(audit, a => a.Action == "identity.device.revoked");
     }
 
@@ -228,9 +228,18 @@ public sealed class DeviceUnlinkFlowTests(IdentityDatabaseFixture fixture) : ICl
         }
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
         Assert.Equal(DeviceStatus.Active, (await DeviceAsync(host, id)).Status);
-        var denials = (await AuditAsync(host)).Where(a => a.Action == "identity.access.denied").ToList();
-        Assert.Equal(3, denials.Count);
-        Assert.All(denials, d => Assert.Contains("device.unlink", d.DetailsJson));
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var denials = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking()
+            .Where(e => e.Action == "identity.access.denied").ToListAsync();
+        // The Pwa and the OAuthClient attempts are by the same User, so they share one aggregated entry (authorization.md 8.3).
+        Assert.Equal(3, denials.Sum(e => e.RepeatCount));
+        Assert.All(denials, e =>
+        {
+            var json = JsonDocument.Parse(e.DetailsJson).RootElement;
+            Assert.Equal("Denied", json.GetProperty("outcome").GetString());
+            Assert.Equal("device_session_required", json.GetProperty("data").GetProperty("reason").GetString());
+            Assert.Equal("device.unlink", json.GetProperty("data").GetProperty("operation").GetString());
+        });
     }
 
     // Escenario: solo su propio Dispositivo

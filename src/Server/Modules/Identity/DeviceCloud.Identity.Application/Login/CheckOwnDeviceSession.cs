@@ -9,9 +9,20 @@ namespace DeviceCloud.Identity.Application.Login;
 /// </summary>
 public sealed class CheckOwnDeviceSession(IAuditLog audit, TimeProvider clock)
 {
-    public Task<string?> ExecuteAsync(CurrentPrincipal principal, string operation, string? sourceAddress, CancellationToken ct)
+    public async Task<string?> ExecuteAsync(CurrentPrincipal principal, string operation, string? sourceAddress, CancellationToken ct)
     {
-        _ = (audit, clock);
-        return Task.FromResult<string?>(null);
+        if (principal is { Type: PrincipalType.Device, SessionKind: SessionKind.Device, SessionId: not null })
+            return null;
+
+        const string code = IdentityErrorCodes.DeviceSessionRequired;
+        var auditPrincipal = principal.Type switch
+        {
+            PrincipalType.Device => AuditPrincipal.Device(principal.PrincipalId, principal.UserId),
+            PrincipalType.Token => AuditPrincipal.Token(principal.PrincipalId, principal.UserId),
+            _ => AuditPrincipal.User(principal.UserId),
+        };
+        await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), auditPrincipal, IdentityAuditActions.AccessDenied, AuditOutcome.Denied,
+            null, null, new Dictionary<string, string> { ["reason"] = code, ["operation"] = operation }, sourceAddress), ct);
+        return code;
     }
 }

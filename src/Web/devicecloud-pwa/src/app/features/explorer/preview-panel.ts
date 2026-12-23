@@ -31,6 +31,8 @@ export interface PreviewData {
   /** The loaded files of the folder, in the order on screen (the gallery goes through its images). */
   readonly items: readonly PreviewItem[];
   readonly id: string;
+  /** The single item is an older Version: its tickets name it and there is no gallery. */
+  readonly versioned?: boolean;
 }
 
 type View =

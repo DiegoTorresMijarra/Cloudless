@@ -10,6 +10,25 @@ export interface ContentTicket {
   readonly expiresAt: string;
 }
 
+/** Who did something: a User, one of their Devices or one of their Tokens. Only ids. */
+export interface Author {
+  readonly type: 'user' | 'device' | 'token';
+  readonly id: string;
+  readonly userId: string;
+}
+
+/** Item of `GET /api/nodes/{id}/versions`, the newest first. */
+export interface Version {
+  readonly id: string;
+  readonly size: number;
+  readonly sourceMTime: string | null;
+  readonly uploadedAt: string;
+  readonly uploadedBy: Author | null;
+  readonly deviceId: string | null;
+  readonly isCurrent: boolean;
+  readonly restoredFromVersionId: string | null;
+}
+
 export interface ZipTicket {
   readonly url: string;
   readonly fileCount: number;
@@ -17,12 +36,30 @@ export interface ZipTicket {
   readonly expiresAt: string;
 }
 
+const versionsUrl = (nodeId: string): string => `/api/nodes/${encodeURIComponent(nodeId)}/versions`;
+
 @Injectable({ providedIn: 'root' })
 export class ContentApi {
   private readonly http = inject(HttpClient);
 
-  ticket(nodeId: string, disposition: 'inline' | 'attachment'): Observable<ContentTicket> {
-    return this.http.post<ContentTicket>(`/api/nodes/${encodeURIComponent(nodeId)}/content-tickets`, { disposition });
+  /** Without `versionId`, of the current Version (`read`); an older one needs `history`. */
+  ticket(nodeId: string, disposition: 'inline' | 'attachment', versionId?: string): Observable<ContentTicket> {
+    const body = versionId ? { versionId, disposition } : { disposition };
+    return this.http.post<ContentTicket>(`/api/nodes/${encodeURIComponent(nodeId)}/content-tickets`, body);
+  }
+
+  versions(nodeId: string): Observable<Version[]> {
+    return this.http.get<Version[]>(versionsUrl(nodeId));
+  }
+
+  /** The content of an older Version becomes a new current one. */
+  restoreVersion(nodeId: string, versionId: string): Observable<{ versionId: string }> {
+    return this.http.post<{ versionId: string }>(`${versionsUrl(nodeId)}/${encodeURIComponent(versionId)}/restore`, {});
+  }
+
+  /** Irreversible: the caller has asked before. */
+  deleteVersion(nodeId: string, versionId: string): Observable<void> {
+    return this.http.delete<void>(`${versionsUrl(nodeId)}/${encodeURIComponent(versionId)}`, { body: { confirm: true } });
   }
 
   zipTicket(nodeId: string): Observable<ZipTicket> {

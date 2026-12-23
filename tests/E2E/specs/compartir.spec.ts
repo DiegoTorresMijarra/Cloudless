@@ -137,6 +137,38 @@ test.describe('compartir (0162)', () => {
     });
   });
 
+  test('en una carpeta compartida con «admin», sin acceso al padre, no se la trata como raíz (0164)', async ({ page }) => {
+    const { token, space, spaceName } = await spaceOwner();
+    const media = await createFolder(token, space.rootNodeId, 'Media');
+    const trips = await createFolder(token, media, 'Viajes');
+    const pablo = await createActiveUser('user', 'pablo');
+    await setAce(token, trips, pablo.id, { allow: ['read', 'share', 'admin'] });
+    await login(page, pablo.userName, userPassword);
+
+    const panel = await openShare(page, trips, 'Viajes');
+    await expect(panel.getByTestId('inheritance-cut')).toBeVisible();
+    await panel.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await expect(main(page).getByRole('button', { name: 'Política de versionado', exact: true })).toBeVisible();
+    await expect(main(page).getByRole('link', { name: 'Papelera', exact: true })).toHaveCount(0);
+    // «Subir» leads out of a folder whose parent cannot be seen.
+    await expect(main(page).getByRole('link', { name: 'Subir un nivel', exact: true })).toHaveAttribute('href', '/shared');
+
+    // The root of a Space, for its owner, stays as it was.
+    const other = await page.context().browser()!.newContext();
+    const ownerPage = await other.newPage();
+    const owner = await createActiveUser('user', 'ana');
+    const root = await accessTokenFor(superadmin.userName, superadmin.password);
+    const ownName = uniqueName(spaceName);
+    const own = await createSpace(root, ownName, owner.id);
+    await login(ownerPage, owner.userName, userPassword);
+    const rootPanel = await openShare(ownerPage, own.rootNodeId, ownName);
+    await expect(rootPanel.getByTestId('inheritance-cut')).toHaveCount(0);
+    await rootPanel.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await expect(main(ownerPage).getByRole('link', { name: 'Papelera', exact: true })).toBeVisible();
+    await expect(main(ownerPage).getByRole('button', { name: 'Política de versionado', exact: true })).toHaveCount(0);
+    await other.close();
+  });
+
   test('dos pestañas: la segunda recibe el aviso y no pierde lo que editaba', async ({ page, context }) => {
     const { owner, space, spaceName } = await spaceOwner();
     const pablo = await createActiveUser('user', 'pablo');

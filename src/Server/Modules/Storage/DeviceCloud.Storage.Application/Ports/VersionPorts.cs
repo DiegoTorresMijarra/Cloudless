@@ -5,9 +5,20 @@ namespace DeviceCloud.Storage.Application.Ports;
 /// <summary>A non-current Version that the retention of the effective policy of its File would purge (<see cref="IFileVersionRepository.ListRetentionCandidatesAsync"/>).</summary>
 public sealed record RetentionCandidate(NodeId FileId, FileVersionId VersionId);
 
+/// <summary>What a repeated commit answers: <paramref name="FileName"/> is that of the File now (or when its Version was deleted).</summary>
+public sealed record IdempotentVersion(FileVersionId VersionId, NodeId NodeId, string FileName, bool IsCurrent);
+
 /// <summary>Persistence of the Versions of a File (storage.md section 3.1).</summary>
 public interface IFileVersionRepository
 {
+    /// <summary>
+    /// Serializes the commits with the same idempotency key until the end of the transaction. Taken before any other lock (storage.md 6.4).
+    /// </summary>
+    Task LockIdempotencyKeyAsync(string key, CancellationToken ct);
+
+    /// <summary>The Version created with this key, also if it was deleted since.</summary>
+    Task<IdempotentVersion?> FindByIdempotencyKeyAsync(string key, CancellationToken ct);
+
     Task<FileVersion?> GetAsync(FileVersionId id, CancellationToken ct);
     Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct);
 

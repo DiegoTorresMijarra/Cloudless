@@ -15,7 +15,7 @@ public sealed record FileVersion(
     DeviceId? DeviceId,
     bool IsCurrent = false,
     DateTimeOffset? SupersededAt = null,
-    FileVersionId? RestoredFromVersionId = null)
+    FileVersionId? RestoredFromVersionId = null, string? IdempotencyKey = null)
 {
     /// <summary>Order key of section 2.4: (SourceMTime, UploadedAt, Id). The current Version is the one with the greatest key.</summary>
     public static int CompareByKey(FileVersion a, FileVersion b)

@@ -107,6 +107,9 @@ public sealed class UploadFinalizer(
 
     private async Task<TusOutcome<FinalizedUpload>> WorkAsync(UploadId id, FinalizeToken token, Upload snapshot, TusCaller caller, IngestSettingsSnapshot s, CancellationToken ct)
     {
+        // I2: a previous attempt may have committed the Version and died before recording it. Nothing is redone then, not even the folders.
+        if (await storage.FindCommittedVersionAsync(snapshot.Id.Value, snapshot.Kind == UploadKind.Interactive, ct) is { } replayed)
+            return await CommittedAsync(id, token, snapshot, replayed, ct);
         await ExtendReservationAsync(snapshot, s, ct);
         var key = snapshot.StagingKey!.Value.Value;
 
@@ -186,14 +189,13 @@ public sealed class UploadFinalizer(
             }
         }
         var request = new CommitVersionRequest(parent, snapshot.FileName, actual, snapshot.Size, snapshot.SourceMTime, caller.DeviceId,
-            snapshot.QuotaReservationId?.Value, snapshot.ReservedShareBytes);
+            snapshot.QuotaReservationId?.Value, snapshot.ReservedShareBytes, IdempotencyKey: snapshot.Id.Value);
         if (interactive) request = request with { NamePolicy = PolicyOf(snapshot.NamePolicy), MakeCurrent = true };
         var committed = await storage.CommitVersionAsync(principal, request, ct);
         switch (committed)
         {
             case CommitVersionResult.Created c:
-                return await CommitAsync(id, token, snapshot, UploadResult.Created, c.VersionId, c.NodeId,
-                    interactive ? c.FinalName ?? snapshot.FileName : null, interactive ? c.IsCurrent : null, ct);
+                return await CommittedAsync(id, token, snapshot, c, ct);
             case CommitVersionResult.Unchanged:
                 return await CommitAsync(id, token, snapshot, UploadResult.Unchanged, null, parent,
                     interactive ? snapshot.FileName : null, interactive ? true : null, ct);
@@ -221,6 +223,13 @@ public sealed class UploadFinalizer(
             await uploads.UpdateAsync(upload, c);
             return true;
         }, ct);
+
+    private Task<TusOutcome<FinalizedUpload>> CommittedAsync(UploadId id, FinalizeToken token, Upload snapshot, CommitVersionResult.Created c, CancellationToken ct)
+    {
+        var interactive = snapshot.Kind == UploadKind.Interactive;
+        return CommitAsync(id, token, snapshot, UploadResult.Created, c.VersionId, c.NodeId,
+            interactive ? c.FinalName ?? snapshot.FileName : null, interactive ? c.IsCurrent : null, ct);
+    }
 
     private async Task<TusOutcome<FinalizedUpload>> CommitAsync(UploadId id, FinalizeToken token, Upload snapshot, UploadResult result, Guid? versionId, Guid node,
         string? finalName, bool? isCurrent, CancellationToken ct)

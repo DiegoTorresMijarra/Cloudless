@@ -204,6 +204,12 @@ public interface IStorageIngestion
     Task<BlobStoreResult> StoreBlobAsync(string sha256, Stream content, long size, CancellationToken ct);
 
     /// <summary>
+    /// The result of an earlier commit with this <see cref="CommitVersionRequest.IdempotencyKey"/>, or null if none created a Version. It answers
+    /// even if the File is in the trash or the Version was deleted afterwards, so a repeated finalization never brings back what the User deleted.
+    /// </summary>
+    Task<CommitVersionResult.Created?> FindCommittedVersionAsync(string idempotencyKey, bool makeCurrent, CancellationToken ct);
+
+    /// <summary>
     /// Creates the Version in one transaction that follows the lock order of storage.md 6.4 (Nodes, Blobs, counters). Needs <c>write</c> on the parent.
     /// A File that does not exist is created; if another commit creates it first this one uses it, it never answers <c>NameConflict</c> for that race.
     /// </summary>

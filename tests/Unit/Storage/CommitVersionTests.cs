@@ -17,6 +17,8 @@ namespace DeviceCloud.Unit.Tests.Storage;
 
 internal sealed class FakeVersions : IFileVersionRepository, INodeVersioningOverrideRepository
 {
+    public Task LockIdempotencyKeyAsync(string key, CancellationToken ct) => Task.CompletedTask;
+    public Task<IdempotentVersion?> FindByIdempotencyKeyAsync(string key, CancellationToken ct) => Task.FromResult<IdempotentVersion?>(null);
     public List<FileVersion> All { get; } = [];
     public Dictionary<NodeId, VersioningPolicy> Overrides { get; } = [];
     public List<string> Log { get; set; } = [];

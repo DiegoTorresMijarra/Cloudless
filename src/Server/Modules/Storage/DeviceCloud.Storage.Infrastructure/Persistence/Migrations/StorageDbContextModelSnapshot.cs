@@ -74,6 +74,27 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.DeletedIdempotencyKeyRow", b =>
+                {
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("NodeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("IdempotencyKey");
+
+                    b.ToTable("deleted_idempotency_keys", "storage");
+                });
+
             modelBuilder.Entity("DeviceCloud.Storage.Infrastructure.Persistence.FileVersionRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -87,6 +108,10 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("DeviceId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<bool>("IsCurrent")
                         .HasColumnType("boolean");
@@ -123,6 +148,11 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("BlobHash");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_file_versions_idempotency_key")
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
                     b.HasIndex("NodeId")
                         .IsUnique()

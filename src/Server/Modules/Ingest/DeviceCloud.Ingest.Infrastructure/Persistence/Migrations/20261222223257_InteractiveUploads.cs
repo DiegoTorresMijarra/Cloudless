@@ -78,6 +78,9 @@ namespace DeviceCloud.Ingest.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Without the Kind column they would become backup rows of an empty Device.
+            migrationBuilder.Sql("DELETE FROM ingest.uploads WHERE \"Kind\" = 'Interactive';");
+
             migrationBuilder.DropIndex(
                 name: "IX_uploads_UserId_Kind_State",
                 schema: "ingest",

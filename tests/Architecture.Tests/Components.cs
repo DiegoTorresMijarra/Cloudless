@@ -26,7 +26,8 @@ public sealed record Component(string Name, ComponentKind Kind, string? Module, 
         {
             "DeviceCloud.Api" or "DeviceCloud.Upload" or "DeviceCloud.Mcp" or "DeviceCloud.Jobs" => new(name, ComponentKind.Inbound, null, Layer.None),
             "DeviceCloud.Host" => new(name, ComponentKind.Host, null, Layer.None),
-            "DeviceCloud.Agent.Pc" => new(name, ComponentKind.Agent, null, Layer.None),
+            "DeviceCloud.Agent.Pc" or "DeviceCloud.Agent.Pc.Core" or "DeviceCloud.Agent.Pc.State.Sqlite"
+                or "DeviceCloud.Agent.Pc.Platform.Windows" or "DeviceCloud.Agent.Pc.Platform.Linux" => new(name, ComponentKind.Agent, null, Layer.None),
             "DeviceCloud.Contracts" => new(name, ComponentKind.SharedContracts, null, Layer.None),
             "DeviceCloud.Client" => new(name, ComponentKind.SharedClient, null, Layer.None),
             _ => new(name, ComponentKind.Unknown, null, Layer.None),
@@ -54,8 +55,20 @@ public static class ArchitectureModel
         "DeviceCloud.Adapters.Import.Takeout",
     ];
 
+    public static readonly string[] Agents =
+    [
+        "DeviceCloud.Agent.Pc",
+        "DeviceCloud.Agent.Pc.Core",
+        "DeviceCloud.Agent.Pc.State.Sqlite",
+        "DeviceCloud.Agent.Pc.Platform.Windows",
+        "DeviceCloud.Agent.Pc.Platform.Linux",
+    ];
+
     public static readonly string[] Others =
-        ["DeviceCloud.Host", "DeviceCloud.Agent.Pc", "DeviceCloud.Client", "DeviceCloud.Contracts"];
+        ["DeviceCloud.Host", "DeviceCloud.Client", "DeviceCloud.Contracts"];
+
+    /// <summary>Assembly name of a project: the project name, except for the agent executable (agente-pc.md 2.1).</summary>
+    public static string AssemblyName(string project) => project == "DeviceCloud.Agent.Pc" ? "devicecloud-agent" : project;
 
     /// <summary>Module whose ports an outbound adapter implements.</summary>
     public static string PortModule(string adapterPort) => adapterPort switch
@@ -67,7 +80,9 @@ public static class ArchitectureModel
         _ => adapterPort,
     };
 
-    public static IEnumerable<string> AllExpectedAssemblies() =>
+    public static IEnumerable<string> AllExpectedProjects() =>
         Modules.SelectMany(m => Layers.Select(l => $"DeviceCloud.{m}.{l}"))
-            .Concat(InboundAdapters).Concat(OutboundAdapters).Concat(Others);
+            .Concat(InboundAdapters).Concat(OutboundAdapters).Concat(Agents).Concat(Others);
+
+    public static IEnumerable<string> AllExpectedAssemblies() => AllExpectedProjects().Select(AssemblyName);
 }

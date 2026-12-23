@@ -89,6 +89,34 @@ public static class TypeDependencyRules
         Add("PC agent depends only on Client and Contracts",
             $@"^{prefix}Agent\.Pc(\.|$)", anyLayerOfAnyModule, inboundOrAdapterOrHost);
 
+        AddAgentRules(prefix, rules);
+
         return rules;
+    }
+
+    // PC agent (agente-pc.md 2.2, issue 0186). Matching is by full type name so that single types can be named.
+    private static void AddAgentRules(string prefix, List<NamedRule> rules)
+    {
+        var agent = $@"{prefix}Agent\.Pc\.";
+        var core = $@"^{agent}Core(\.|$)";
+
+        void Add(string name, string subject, string forbiddenTypes)
+        {
+            var rule = Types().That().ResideInNamespaceMatching(subject)
+                .Should().NotDependOnAnyTypesThat().HaveFullNameMatching(forbiddenTypes)
+                .Because(name);
+            rules.Add(new NamedRule(name, rule));
+        }
+
+        // TODO(0186): the forbidden patterns are stubs.
+        const string Nothing = "^DeviceCloud\\.Nothing$";
+
+        Add("Agent Core does not depend on platform or state adapters", core, Nothing);
+        Add("Agent Core does not use Windows APIs", core, Nothing);
+        Add("Agent Core does not access the file system outside the adapters", core, Nothing);
+        Add("Agent Windows adapters do not depend on Linux adapters", $@"^{agent}Platform\.Windows(\.|$)", Nothing);
+        Add("Agent Linux adapters do not depend on Windows adapters", $@"^{agent}Platform\.Linux(\.|$)", Nothing);
+        Add("Agent file globbing is used only by Backup.Filters", $@"^{agent}Core(?!\.Backup\.Filters(\.|$))(\.|$)", Nothing);
+        Add("Agent file globbing never reads directories", core, Nothing);
     }
 }

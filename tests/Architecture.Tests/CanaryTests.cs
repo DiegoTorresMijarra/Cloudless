@@ -35,6 +35,14 @@ public class CanaryTests
         ["Adapters.BlobStore depend only on the Storage module"] = ["FsUsesOtherModule"],
         ["Shared Contracts and Client do not depend on server code"] = ["SharedUsesDomain"],
         ["PC agent depends only on Client and Contracts"] = ["AgentUsesApplication"],
+        ["Agent Core does not depend on platform or state adapters"] =
+            ["CoreUsesWindowsAdapter", "CoreUsesLinuxAdapter", "CoreUsesSqliteState", "CoreUsesSqliteLibrary", "CoreUsesDpapi"],
+        ["Agent Core does not use Windows APIs"] = ["CoreUsesRegistry", "CoreUsesWinRt"],
+        ["Agent Core does not access the file system outside the adapters"] = ["CoreUsesFile", "CoreUsesDirectoryInAsyncLambda"],
+        ["Agent Windows adapters do not depend on Linux adapters"] = ["WindowsUsesLinux"],
+        ["Agent Linux adapters do not depend on Windows adapters"] = ["LinuxUsesWindows"],
+        ["Agent file globbing is used only by Backup.Filters"] = ["CoreUsesGlobbing"],
+        ["Agent file globbing never reads directories"] = ["FiltersWrapDirectory", "FiltersExecuteMatcher"],
     };
 
     public static IEnumerable<object[]> RuleNames() =>
@@ -82,6 +90,18 @@ public class CanaryTests
             ("DeviceCloud.Storage.Application", "DeviceCloud.Identity.Application"),
             ("DeviceCloud.Storage.Infrastructure", "DeviceCloud.Identity.Domain"),
             ("DeviceCloud.Backup.Application", "DeviceCloud.Storage.Infrastructure"),
+            ("DeviceCloud.Agent.Pc.Core", "DeviceCloud.Agent.Pc.Platform.Linux"),
+            ("DeviceCloud.Agent.Pc.Core", "DeviceCloud.Agent.Pc.Platform.Windows"),
+            ("DeviceCloud.Agent.Pc.Core", "DeviceCloud.Agent.Pc.State.Sqlite"),
+            ("DeviceCloud.Agent.Pc.Core", "DeviceCloud.Agent.Pc"),
+            ("DeviceCloud.Agent.Pc.Platform.Windows", "DeviceCloud.Agent.Pc.Platform.Linux"),
+            ("DeviceCloud.Agent.Pc.Platform.Linux", "DeviceCloud.Agent.Pc.Platform.Windows"),
+            ("DeviceCloud.Agent.Pc.State.Sqlite", "DeviceCloud.Agent.Pc.Platform.Linux"),
+            ("DeviceCloud.Agent.Pc.Core", "DeviceCloud.Backup.Contracts"),
+            ("DeviceCloud.Agent.Pc.Platform.Linux", "DeviceCloud.Storage.Contracts"),
+            ("DeviceCloud.Client", "DeviceCloud.Backup.Contracts"),
+            ("DeviceCloud.Client", "DeviceCloud.Agent.Pc.Core"),
+            ("DeviceCloud.Contracts", "DeviceCloud.Client"),
         ];
         (string From, string To)[] legal =
         [
@@ -98,6 +118,15 @@ public class CanaryTests
             ("DeviceCloud.Agent.Pc", "DeviceCloud.Client"),
             ("DeviceCloud.Client", "DeviceCloud.Contracts"),
             ("DeviceCloud.Host", "DeviceCloud.Storage.Infrastructure"),
+            ("DeviceCloud.Agent.Pc.Core", "DeviceCloud.Client"),
+            ("DeviceCloud.Agent.Pc.Core", "DeviceCloud.Contracts"),
+            ("DeviceCloud.Agent.Pc.State.Sqlite", "DeviceCloud.Agent.Pc.Core"),
+            ("DeviceCloud.Agent.Pc.Platform.Windows", "DeviceCloud.Agent.Pc.Core"),
+            ("DeviceCloud.Agent.Pc.Platform.Linux", "DeviceCloud.Agent.Pc.Core"),
+            ("DeviceCloud.Agent.Pc", "DeviceCloud.Agent.Pc.Core"),
+            ("DeviceCloud.Agent.Pc", "DeviceCloud.Agent.Pc.State.Sqlite"),
+            ("DeviceCloud.Agent.Pc", "DeviceCloud.Agent.Pc.Platform.Windows"),
+            ("DeviceCloud.Agent.Pc", "DeviceCloud.Agent.Pc.Platform.Linux"),
         ];
 
         foreach (var edge in illegal)

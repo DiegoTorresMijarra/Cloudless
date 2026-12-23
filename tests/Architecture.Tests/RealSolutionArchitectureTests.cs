@@ -47,7 +47,7 @@ public class RealSolutionArchitectureTests
     {
         var onDisk = Directory.EnumerateFiles(Path.Combine(RepoPaths.Root, "src"), "*.csproj", SearchOption.AllDirectories)
             .Select(Path.GetFileNameWithoutExtension).Order().ToArray();
-        Assert.Equal(ArchitectureModel.AllExpectedAssemblies().Order().ToArray(), onDisk);
+        Assert.Equal(ArchitectureModel.AllExpectedProjects().Order().ToArray(), onDisk);
     }
 
     [Theory]

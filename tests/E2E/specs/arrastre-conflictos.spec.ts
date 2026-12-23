@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
-import type { Browser, Page } from '@playwright/test';
+import { dirname, join } from 'node:path';
+import type { Browser, Page, TestInfo } from '@playwright/test';
 import { test, expect } from '../support/fixtures';
 import { expectNoA11yViolations } from '../support/axe';
 import { accessTokenFor, createActiveUser, userPassword } from '../support/identity';
@@ -39,6 +39,9 @@ interface Upload {
   /** Modification date of the file on disk. */
   modified?: Date;
 }
+
+/** A directory of the test in ASCII: without a UTF-8 locale Chromium cannot read a path with the accents of a title. */
+const scratch = (info: TestInfo, name: string) => join(info.project.outputDir, info.testId, name);
 
 /** Writes real files, so the browser reads their dates and, for a folder, their relative paths. */
 function onDisk(directory: string, files: Upload[]): string[] {
@@ -159,12 +162,12 @@ test('soltar ficheros los sube, y soltar fuera de la zona no abre nada', async (
 test('«Mantener ambos» con «Aplicar a todos» no vuelve a preguntar', async ({ page }, info) => {
   const user = await userWithFolder();
   await openFolder(page, user.userName, user.docs);
-  const first = onDisk(info.outputPath('primero'), [{ name: 'a.pdf', content: 'a1' }, { name: 'b.pdf', content: 'b1' }]);
+  const first = onDisk(scratch(info, 'primero'), [{ name: 'a.pdf', content: 'a1' }, { name: 'b.pdf', content: 'b1' }]);
   await choose(page, 'Subir ficheros', first);
   await done(page, 2);
   await queue(page).getByRole('button', { name: 'Quitar terminadas', exact: true }).click();
 
-  await choose(page, 'Subir ficheros', onDisk(info.outputPath('segundo'), [{ name: 'a.pdf', content: 'a2' }, { name: 'b.pdf', content: 'b2' }, { name: 'c.pdf', content: 'c2' }]));
+  await choose(page, 'Subir ficheros', onDisk(scratch(info, 'segundo'), [{ name: 'a.pdf', content: 'a2' }, { name: 'b.pdf', content: 'b2' }, { name: 'c.pdf', content: 'c2' }]));
   await expect(dialog(page)).toContainText('a.pdf');
   await radio(page, 'Mantener ambos').check();
   await applyToAll(page).check();
@@ -181,11 +184,11 @@ test('por defecto es «Nueva Versión», y un fichero más antiguo pasa a ser el
   await openFolder(page, user.userName, user.docs);
   const red = await jpeg(page, '#ff0000');
   const blue = await jpeg(page, '#0000ff');
-  await choose(page, 'Subir ficheros', onDisk(info.outputPath('nueva'), [{ name: 'foto.jpg', content: red, modified: new Date('2026-05-02') }]));
+  await choose(page, 'Subir ficheros', onDisk(scratch(info, 'nueva'), [{ name: 'foto.jpg', content: red, modified: new Date('2026-05-02') }]));
   await done(page, 1);
   await queue(page).getByRole('button', { name: 'Quitar terminadas', exact: true }).click();
 
-  await choose(page, 'Subir ficheros', onDisk(info.outputPath('antigua'), [{ name: 'foto.jpg', content: blue, modified: new Date('2020-01-01') }]));
+  await choose(page, 'Subir ficheros', onDisk(scratch(info, 'antigua'), [{ name: 'foto.jpg', content: blue, modified: new Date('2020-01-01') }]));
   await expect(radio(page, 'Nueva Versión')).toBeChecked();
   await expect(dialog(page)).not.toContainText(/anterior|Hacerla actual/);
   await proceed(page).click();
@@ -220,12 +223,12 @@ test('por defecto es «Nueva Versión», y un fichero más antiguo pasa a ser el
 test('con write y sin restore, «Nueva Versión» de un fichero antiguo también pasa a ser la actual', async ({ page, browser }, info) => {
   const owner = await userWithFolder('lucia', 'Fotos familia');
   const pablo = await userWithFolder('pablo');
-  const uploaded = onDisk(info.outputPath('actual'), [{ name: 'foto.jpg', content: 'la de la familia', modified: new Date('2026-05-02') }]);
+  const uploaded = onDisk(scratch(info, 'actual'), [{ name: 'foto.jpg', content: 'la de la familia', modified: new Date('2026-05-02') }]);
   await uploadAs(browser, owner, 'Fotos familia', uploaded);
   await setAce(owner.token, owner.docs, pablo.id, { allow: ['read', 'write'] });
 
   await openFolder(page, pablo.userName, owner.docs, 'Fotos familia');
-  await choose(page, 'Subir ficheros', onDisk(info.outputPath('vieja'), [{ name: 'foto.jpg', content: 'la de 2020', modified: new Date('2020-01-01') }]));
+  await choose(page, 'Subir ficheros', onDisk(scratch(info, 'vieja'), [{ name: 'foto.jpg', content: 'la de 2020', modified: new Date('2020-01-01') }]));
   await expect(radio(page, 'Nueva Versión')).toBeChecked();
   await proceed(page).click();
   await done(page, 1);
@@ -241,7 +244,7 @@ test('contra una carpeta solo se ofrece «Mantener ambos» u «Omitir»', async 
   await createFolder(user.token, user.docs, 'notas');
   await openFolder(page, user.userName, user.docs);
 
-  await choose(page, 'Subir ficheros', onDisk(info.outputPath('f'), [{ name: 'notas', content: 'x' }]));
+  await choose(page, 'Subir ficheros', onDisk(scratch(info, 'f'), [{ name: 'notas', content: 'x' }]));
 
   await expect(radios(page)).toHaveText(['Mantener ambos', 'Omitir']);
   await radio(page, 'Omitir').check();
@@ -253,13 +256,13 @@ test('contra una carpeta solo se ofrece «Mantener ambos» u «Omitir»', async 
 test('un nombre ocupado por algo que no se puede ver no muestra nada de ello', async ({ page, browser }, info) => {
   const owner = await userWithFolder('lucia', 'Buzón');
   const pablo = await userWithFolder('pablo');
-  await uploadAs(browser, owner, 'Buzón', onDisk(info.outputPath('secreto'), [{ name: 'oculto.txt', content: 'un secreto muy largo' }]));
+  await uploadAs(browser, owner, 'Buzón', onDisk(scratch(info, 'secreto'), [{ name: 'oculto.txt', content: 'un secreto muy largo' }]));
   await setAce(owner.token, owner.docs, pablo.id, { allow: ['read', 'write'] });
   await setAce(owner.token, await childId(owner.token, owner.docs, 'oculto.txt'), pablo.id, { deny: ['read'] });
   await openFolder(page, pablo.userName, owner.docs, 'Buzón');
 
   const lookup = page.waitForResponse((r) => r.url().endsWith('/path-lookup'));
-  await choose(page, 'Subir ficheros', onDisk(info.outputPath('mio'), [{ name: 'oculto.txt', content: 'otra cosa' }]));
+  await choose(page, 'Subir ficheros', onDisk(scratch(info, 'mio'), [{ name: 'oculto.txt', content: 'otra cosa' }]));
 
   expect(await (await lookup).json()).toEqual({ results: [{ path: 'oculto.txt', status: 'exists_hidden' }] });
   await expect(radios(page)).toHaveText(['Mantener ambos', 'Omitir']);
@@ -271,7 +274,7 @@ test('un nombre ocupado por algo que no se puede ver no muestra nada de ello', a
 test('con teclado: «Subir carpeta» y resolver el conflicto; axe en los dos temas', async ({ page }, info) => {
   const user = await userWithFolder();
   await openFolder(page, user.userName, user.docs);
-  const directory = info.outputPath('Viaje');
+  const directory = scratch(info, 'Viaje');
   onDisk(directory, [{ name: 'dia1/a.jpg', content: 'uno' }, { name: 'dia2/b.jpg', content: 'dos' }]);
   await choose(page, 'Subir carpeta', directory);
   await done(page, 2);
@@ -283,7 +286,8 @@ test('con teclado: «Subir carpeta» y resolver el conflicto; axe en los dos tem
   await page.keyboard.press('Enter');
   await (await chooser).setFiles(directory);
 
-  await expect(dialog(page)).toContainText('Viaje/dia1/a.jpg');
+  // The browser gives the files of a folder in no particular order: either conflict may come first.
+  await expect(dialog(page)).toContainText(/Viaje\/dia[12]\/[ab]\.jpg/);
   await axeInBothThemes(page, 'diálogo de conflictos');
   await expect(radio(page, 'Nueva Versión')).toBeFocused();
   await page.keyboard.press('ArrowDown');

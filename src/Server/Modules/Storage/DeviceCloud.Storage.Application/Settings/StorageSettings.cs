@@ -193,6 +193,8 @@ public static class StorageSettingsValidator
         Range(errors, "SearchMinChars", s.SearchMinChars, 3, 10);
         Range(errors, "Cursor:Lifetime", s.CursorLifetime, TimeSpan.FromMinutes(5), TimeSpan.FromHours(24));
 
+        Range(errors, "Health:FreeSpaceWarnPercent", s.Health.FreeSpaceWarnPercent, 1, 50);
+
         Range(errors, "Zip:MaxConcurrentPerUser", s.Zip.MaxConcurrentPerUser, 1, 10);
         Range(errors, "Zip:MaxConcurrentGlobal", s.Zip.MaxConcurrentGlobal, 1, 32);
         Range(errors, "Zip:MaxScan", s.Zip.MaxScan, 1000, 1_000_000);

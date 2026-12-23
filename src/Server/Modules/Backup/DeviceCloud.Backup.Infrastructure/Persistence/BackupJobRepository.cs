@@ -6,7 +6,8 @@ namespace DeviceCloud.Backup.Infrastructure;
 
 internal sealed class BackupJobRepository(BackupDbContext db) : IBackupJobRepository
 {
-    public Task<IReadOnlyList<BackupJob>> ListAllAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<BackupJob>>([]);
+    public async Task<IReadOnlyList<BackupJob>> ListAllAsync(CancellationToken ct) =>
+        await db.Jobs.AsNoTracking().Where(j => j.DeletedAt == null).ToListAsync(ct);
 
     public Task<BackupJob?> GetAsync(BackupJobId id, CancellationToken ct) =>
         db.Jobs.FirstOrDefaultAsync(j => j.Id == id, ct);

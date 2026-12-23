@@ -228,7 +228,8 @@ internal sealed class DeviceRepository(IdentityDbContext db) : IDeviceRepository
         return await devices.OrderBy(d => d.LinkedAt).ToListAsync(ct);
     }
 
-    public Task<IReadOnlyList<Device>> ListAllAsync(int skip, int take, CancellationToken ct) => Task.FromResult<IReadOnlyList<Device>>([]);
+    public async Task<IReadOnlyList<Device>> ListAllAsync(int skip, int take, CancellationToken ct) =>
+        await db.Devices.OrderBy(d => d.LinkedAt).ThenBy(d => d.Id).Skip(skip).Take(take).ToListAsync(ct);
 
     public async Task<IReadOnlyList<Device>> ListNotRevokedAsync(int skip, int take, CancellationToken ct) =>
         await db.Devices.Where(d => d.RevokedAt == null).OrderBy(d => d.LinkedAt).ThenBy(d => d.Id).Skip(skip).Take(take).ToListAsync(ct);

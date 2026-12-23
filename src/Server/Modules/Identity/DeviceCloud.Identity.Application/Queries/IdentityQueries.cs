@@ -41,8 +41,8 @@ public sealed class IdentityQueries(IUserRepository users, IDeviceRepository dev
     public async Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) =>
         (await directory.ListNotRevokedAsync(Math.Max(0, skip), Math.Clamp(take, 0, MaxTake), ct)).Select(ToSummary).ToList();
 
-    public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<IdentityDeviceSummary>>([]);
+    public async Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) =>
+        (await directory.ListAllAsync(Math.Max(0, skip), Math.Clamp(take, 0, MaxTake), ct)).Select(ToSummary).ToList();
 
     private static IdentityUserSummary ToSummary(User user) =>
         new(user.Id.Value, user.UserName.Value, user.DisplayName, UserManagementSupport.ToContracts(user.Role),

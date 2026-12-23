@@ -113,5 +113,10 @@ internal sealed class ThumbnailRepository(StorageDbContext db) : IThumbnailRepos
         return r is null ? null : new Thumbnail(source, r.Size, new BlobHash(r.ThumbBlobHash), r.Width, r.Height, r.CreatedAt);
     }
 
-    public Task<ThumbnailBacklog> CountBacklogAsync(CancellationToken ct) => Task.FromResult(new ThumbnailBacklog(0, 0));
+    public async Task<ThumbnailBacklog> CountBacklogAsync(CancellationToken ct)
+    {
+        var counts = await db.ThumbnailTasks.AsNoTracking().GroupBy(t => t.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
+        int Of(ThumbnailStatus status) => counts.Where(c => c.Status == status).Sum(c => c.Count);
+        return new ThumbnailBacklog(Of(ThumbnailStatus.Pending) + Of(ThumbnailStatus.Processing), Of(ThumbnailStatus.Failed));
+    }
 }

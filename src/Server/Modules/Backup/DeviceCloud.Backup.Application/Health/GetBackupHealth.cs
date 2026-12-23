@@ -5,12 +5,19 @@ using DeviceCloud.Identity.Contracts;
 
 namespace DeviceCloud.Backup.Application.Health;
 
-/// <summary>Issue 0150 (backup.md 14.2).</summary>
-#pragma warning disable CS9113 // skeleton
+/// <summary>Issue 0150 (backup.md 14.2): the Backup panel. Only a superadmin reads it (the endpoint demands the interactive session); a refusal is audited.</summary>
 public sealed class GetBackupHealth(IBackupQueries queries, IAuditLog audit, TimeProvider clock)
 {
     public const string Operation = "health.get";
 
-    public Task<JobOutcome<BackupHealth>> ExecuteAsync(CurrentPrincipal principal, bool includeRevoked, string? sourceAddress, CancellationToken ct) =>
-        Task.FromResult(JobOutcome.Ok(new BackupHealth([], 0, [])));
+    public async Task<JobOutcome<BackupHealth>> ExecuteAsync(CurrentPrincipal principal, bool includeRevoked, string? sourceAddress, CancellationToken ct)
+    {
+        if (principal.Role != GlobalRole.Superadmin)
+        {
+            await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), AuditPrincipal.User(principal.UserId), BackupAuditActions.AccessDenied, AuditOutcome.Denied,
+                null, null, new Dictionary<string, string> { ["reason"] = MaintenanceAdministration.SuperadminRequired, ["operation"] = Operation }, sourceAddress), ct);
+            return JobOutcome.Fail<BackupHealth>(MaintenanceAdministration.SuperadminRequired);
+        }
+        return JobOutcome.Ok(await queries.GetHealthAsync(includeRevoked, ct));
+    }
 }

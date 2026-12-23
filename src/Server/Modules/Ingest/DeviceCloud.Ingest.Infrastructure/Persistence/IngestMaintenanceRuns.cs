@@ -25,5 +25,15 @@ internal sealed class IngestMaintenanceRuns(IngestDbContext db) : IIngestMainten
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, MaintenanceStatus.Failed)
                 .SetProperty(r => r.Stats, "{\"errorCode\":\"maintenance_interrupted\"}").SetProperty(r => r.FinishedAt, now), ct);
 
-    public Task<IReadOnlyList<IngestMaintenanceRecord>> ListLatestAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<IngestMaintenanceRecord>>([]);
+    public async Task<IReadOnlyList<IngestMaintenanceRecord>> ListLatestAsync(CancellationToken ct)
+    {
+        var latest = new List<IngestMaintenanceRecord>();
+        foreach (var kind in Enum.GetValues<IngestMaintenanceKind>())
+        {
+            var record = await db.MaintenanceRuns.AsNoTracking().Where(r => r.Kind == kind)
+                .OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id).FirstOrDefaultAsync(ct);
+            if (record is not null) latest.Add(new IngestMaintenanceRecord(kind, record.StartedAt, record.FinishedAt, record.Status));
+        }
+        return latest;
+    }
 }

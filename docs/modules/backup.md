@@ -295,6 +295,7 @@ public interface IBackupQueries
 {
     Task<DeviceBackupSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct);   // última conexión, Jobs, última Ejecución por Job
     Task<IReadOnlyList<Guid>> ListActiveRunIdsAsync(Guid deviceId, CancellationToken ct);
+    Task<BackupHealth> GetHealthAsync(bool includeRevoked, CancellationToken ct);            // panel de salud (§14.2)
 }
 
 // Manejadores de eventos de Backup (mecanismo de Q36).
@@ -786,6 +787,7 @@ Decisión del usuario: panel de salud solo para el superadmin, sin réplica (E10
 - `GET /api/admin/health/backup?includeRevoked=false` (superadmin en Sesión `Pwa`, mismos `403`): `200 {devices: [{deviceId, deviceName, platform, status, userId, userName, lastContactAt?, jobs: [{jobId, name, enabled, lastRun?: {runId, state, startedAt, finishedAt?}, lastSuccessfulRunAt?, overdueSince?}]}], overdueJobs, maintenance: [{kind, lastRun?: {startedAt, finishedAt?, status}, running}]}`. Dispositivos de todos los usuarios (`IIdentityQueries.ListActiveDevicesAsync` y, con `includeRevoked`, también los revocados), ordenados por el Job atrasado más antiguo y después por `lastContactAt`.
 - Sin `clientPath` ni rutas. Lectura sin auditoría.
 - Fachada: `IBackupQueries` (§3.2) gana `GetHealthAsync()` (aditivo) para que el caso de uso no dependa del adaptador de entrada.
+- **Implementado en 0150**: `platform` va en minúsculas y `status` es `active`, `relink_required` o `revoked`. A igualdad de orden, primero los Dispositivos que nunca han conectado y luego por nombre e Id; los Jobs van por nombre. `overdueJobs` cuenta los Jobs listados con `overdueSince`. `maintenance` lleva todos los trabajos de Backup con su última ejecución. Las Ejecuciones se leen en bloque (una por Job), los Dispositivos y usuarios por páginas de 500. La denegación se audita con la acción de acceso denegado de Backup.
 
 ### 14.3 Formato de las rutas de los orígenes
 

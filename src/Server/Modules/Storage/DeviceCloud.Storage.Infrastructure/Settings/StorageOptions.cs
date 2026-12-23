@@ -169,6 +169,7 @@ public sealed class StorageOptions
             ProcessSpaceDeletionInterval = Maintenance.ProcessSpaceDeletionInterval,
             ProcessThumbnailsPollInterval = Maintenance.ProcessThumbnailsPollInterval,
         },
+        Health = new() { FreeSpaceWarnPercent = Health.FreeSpaceWarnPercent },
         BlobStore = new()
         {
             // An unknown name maps to an undefined value, which the validator rejects naming the admitted providers.

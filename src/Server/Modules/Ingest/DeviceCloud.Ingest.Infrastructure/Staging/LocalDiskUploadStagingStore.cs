@@ -98,7 +98,12 @@ public sealed partial class LocalDiskUploadStagingStore : IUploadStagingStore
         return Task.FromResult(new DriveInfo(_root).AvailableFreeSpace);
     }
 
-    public Task<StagingCapacity> GetCapacityAsync(CancellationToken ct) => Task.FromResult(new StagingCapacity(0, 0));
+    public Task<StagingCapacity> GetCapacityAsync(CancellationToken ct)
+    {
+        Directory.CreateDirectory(_root);
+        var drive = new DriveInfo(_root);
+        return Task.FromResult(new StagingCapacity(drive.TotalSize, drive.AvailableFreeSpace));
+    }
 
     private string PathOf(string key)
     {

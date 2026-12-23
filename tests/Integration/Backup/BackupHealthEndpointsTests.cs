@@ -58,15 +58,29 @@ public sealed class BackupHealthEndpointsTests(IdentityDatabaseFixture fixture) 
             return (await JsonAsync(created)).GetProperty("id").GetGuid();
         }
 
-        /// <summary>Opens a Run of the Job over the Agent API, which also records the Device's last contact.</summary>
+        /// <summary>Fetches the Jobs as the Agent does (which records the Device's last contact, backup.md 6.2) and opens a Run of the Job.</summary>
         public async Task<Guid> RunAsync(Owner owner, Guid job)
         {
+            var contact = new HttpRequestMessage(HttpMethod.Get, "/api/backup/device/jobs");
+            contact.Headers.Authorization = new("Bearer", owner.DeviceToken);
+            contact.Headers.TryAddWithoutValidation("DeviceCloud-Protocol", "1");
+            var jobs = await Host.SecureClient().SendAsync(contact);
+            Assert.True(jobs.StatusCode == HttpStatusCode.OK, await jobs.Content.ReadAsStringAsync());
             var request = new HttpRequestMessage(HttpMethod.Post, "/api/backup/runs") { Content = System.Net.Http.Json.JsonContent.Create(new { jobId = job, trigger = "manual" }) };
             request.Headers.Authorization = new("Bearer", owner.DeviceToken);
             request.Headers.TryAddWithoutValidation("DeviceCloud-Protocol", "1");
             var open = await Host.SecureClient().SendAsync(request);
             Assert.True(open.StatusCode == HttpStatusCode.Created, await open.Content.ReadAsStringAsync());
             return (await JsonAsync(open)).GetProperty("id").GetGuid();
+        }
+
+        public async Task CancelAsync(Owner owner, Guid run)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, $"/api/backup/runs/{run}/cancel") { Content = System.Net.Http.Json.JsonContent.Create(new { }) };
+            request.Headers.Authorization = new("Bearer", owner.DeviceToken);
+            request.Headers.TryAddWithoutValidation("DeviceCloud-Protocol", "1");
+            var response = await Host.SecureClient().SendAsync(request);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         }
 
         public async ValueTask DisposeAsync()
@@ -118,6 +132,8 @@ public sealed class BackupHealthEndpointsTests(IdentityDatabaseFixture fixture) 
         var lucia = await w.OwnerAsync("lucia", "Portatil");
         var movilJob = await w.JobAsync(pablo, "DCIM");
         var portatilJob = await w.JobAsync(lucia, "Documentos");
+        // Two Runs in the history of the Job: only the newest one is the last Run.
+        await w.CancelAsync(pablo, await w.RunAsync(pablo, movilJob));
         var movilRun = await w.RunAsync(pablo, movilJob);
         var portatilRun = await w.RunAsync(lucia, portatilJob);
         await w.ScalarAsync($"UPDATE backup.backup_jobs SET \"OverdueSince\" = now() - interval '1 day' WHERE \"Id\" = '{portatilJob}'");

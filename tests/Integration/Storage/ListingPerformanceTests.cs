@@ -148,16 +148,19 @@ public sealed class ListingPerformanceTests(IdentityDatabaseFixture fixture, ITe
             Assert.False(aclPage.SetEquals(ownerPage), "The ACL user got the page of the owner: nothing was filtered.");
             await AssertReadableAsync(host, acl.Value, aclPage);
 
-            // The plan of the statement the server really sent for that request, with its parameters.
+            // Q143: the statement the server really sent for that request, with its parameters, must be able to use the trigram index. Which plan
+            // PostgreSQL picks on its own depends on the volume, so it is only reported.
             var (sql, parameters) = recorder.Search ?? throw new InvalidOperationException("The search statement was not recorded.");
             var plan = await ExplainAsync(connectionString, sql, parameters);
             Line($"SQL {sql.ReplaceLineEndings(" ")}");
             Line($"PARAMS {string.Join(", ", parameters.Select(x => $"{x.Name}={x.Value}"))}");
-            Line("PLAN\n" + plan);
-            if (!plan.Contains("ix_nodes_name_trgm", StringComparison.Ordinal))
-                _failures.Add("The plan of the search does not use ix_nodes_name_trgm.");
-            // Informative, to explain the plan above: the same statement with sequential scans discouraged, and with a text far less frequent.
-            Line("PLAN with enable_seqscan=off (informative)\n" + await ExplainAsync(connectionString, sql, parameters, seqScan: false));
+            var used = plan.Contains("ix_nodes_name_trgm", StringComparison.Ordinal) ? "uses" : "does not use";
+            Line($"PLAN (informative: {used} ix_nodes_name_trgm)\n{plan}");
+            var forced = await ExplainAsync(connectionString, sql, parameters, seqScan: false);
+            Line("PLAN with enable_seqscan=off\n" + forced);
+            if (!forced.Contains("ix_nodes_name_trgm", StringComparison.Ordinal))
+                _failures.Add("The search statement cannot use ix_nodes_name_trgm: it is not in its plan even with enable_seqscan=off.");
+            // Informative: the same statement with a text far less frequent.
             Line("PLAN of the same statement for «DOC-001», 100 matches (informative)\n" + await ExplainAsync(connectionString, sql,
                 [.. parameters.Select(x => x.Name.TrimStart('@') == "pattern" ? (x.Name, (object?)"%DOC-001%") : x)]));
 

@@ -186,10 +186,11 @@ public sealed class AuthorizationPerformanceTests(IdentityDatabaseFixture fixtur
         return (At(0.50), At(0.95), At(0.99));
     }
 
-    /// <summary>Creates the Space and bulk-loads the tree, the closure, the groups and the ACEs. Returns the spine (depth 1..128), the 500 children at depth 120 and every Node.</summary>
     private static readonly AsyncLocal<bool> Measuring = new();
 
-    private static async Task<(List<Guid> Spine, List<Guid> Children, List<Guid> All)> LoadAsync(OidcTestHost host, string connectionString, Random random, Guid userId)
+    /// <summary>Creates the Space and bulk-loads the tree, the closure, the groups and the ACEs. Also used by the bench of issue 0176, which may ask for a smaller volume while it is developed. Returns the spine (depth 1..128), the 500 children at depth 120 and every Node.</summary>
+    internal static async Task<(List<Guid> Spine, List<Guid> Children, List<Guid> All)> LoadAsync(OidcTestHost host, string connectionString, Random random, Guid userId,
+        int totalNodes = TotalNodes, int aceCount = AceCount)
     {
         Guid spaceId, rootId;
         await using (var scope = host.Factory.Services.CreateAsyncScope())
@@ -220,7 +221,7 @@ public sealed class AuthorizationPerformanceTests(IdentityDatabaseFixture fixtur
         for (var d = 1; d <= SpineDepth; d++) { p = Add(p); spineIdx.Add(p); }
         var childIdx = new List<int>();
         for (var i = 0; i < ChildrenAtDepth120; i++) childIdx.Add(Add(spineIdx[118])); // spine[118] has depth 119
-        while (ids.Count < TotalNodes)
+        while (ids.Count < totalNodes)
         {
             int parent;
             if (random.Next(10) == 0) parent = spineIdx[random.Next(100, SpineDepth - 1)]; // deep, up to depth 127
@@ -321,7 +322,7 @@ public sealed class AuthorizationPerformanceTests(IdentityDatabaseFixture fixtur
         var aceRows = new List<(int Node, bool Group, Guid Principal, int Allow, int Deny)>();
         var seen = new HashSet<(int, Guid)>();
         var others = Enumerable.Range(0, 200).Select(_ => Guid.NewGuid()).ToArray();
-        while (aceRows.Count < AceCount)
+        while (aceRows.Count < aceCount)
         {
             var node = random.Next(10) < 4 ? spineIdx[random.Next(SpineDepth)] : random.Next(1, ids.Count);
             var kind = random.Next(10);

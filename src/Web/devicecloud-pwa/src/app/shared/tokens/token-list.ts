@@ -4,11 +4,13 @@ import { TOKEN_ACTION_LABELS, TOKEN_KIND_LABELS } from './token-form-rules';
 
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
 
-export type TokenState = 'Vigente' | 'Caducado' | 'Revocado';
+export type TokenState = string;
+
+const VALID = $localize`Vigente`;
 
 export function tokenState(token: TokenSummary, now: number = Date.now()): TokenState {
-  if (token.revokedAt !== null) return 'Revocado';
-  return Date.parse(token.expiresAt) <= now ? 'Caducado' : 'Vigente';
+  if (token.revokedAt !== null) return $localize`Revocado`;
+  return Date.parse(token.expiresAt) <= now ? $localize`Caducado` : VALID;
 }
 
 /** Visible part of a Token: `dc_ak_|dc_ai_` and its prefix. The secret never reaches the list (identity.md 6.7). */
@@ -32,28 +34,28 @@ export function tokenPrefix(token: TokenSummary): string {
               <span [class]="stateClass(token)" data-testid="token-status">{{ state(token) }}</span>
             </div>
             <dl class="dc-hint mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-              <dt>Tipo</dt>
+              <dt i18n>Tipo</dt>
               <dd>{{ kindLabels[token.kind] }}</dd>
-              <dt>Token</dt>
+              <dt i18n>Token</dt>
               <dd class="break-all font-mono" data-testid="token-prefix">{{ prefix(token) }}</dd>
-              <dt>Acciones</dt>
+              <dt i18n>Acciones</dt>
               <dd>{{ actions(token) }}</dd>
-              <dt>Nodos</dt>
+              <dt i18n>Nodos</dt>
               <dd>{{ token.scopeNodeIds.length }}</dd>
-              <dt>Emitido</dt>
+              <dt i18n>Emitido</dt>
               <dd>{{ format(token.createdAt) }}</dd>
-              <dt>Caduca</dt>
+              <dt i18n>Caduca</dt>
               <dd data-testid="token-expires">{{ format(token.expiresAt) }}</dd>
-              <dt>Último uso</dt>
-              <dd>{{ token.lastUsedAt ? format(token.lastUsedAt) : 'Nunca' }}</dd>
+              <dt i18n>Último uso</dt>
+              <dd>{{ token.lastUsedAt ? format(token.lastUsedAt) : never }}</dd>
               @if (token.revokedAt) {
-                <dt>Revocado</dt>
+                <dt i18n>Revocado</dt>
                 <dd>{{ format(token.revokedAt) }}</dd>
               }
             </dl>
             @if (state(token) === 'Vigente') {
               <div class="mt-4">
-                <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'token-name-' + token.id" (click)="revoke.emit(token)">Revocar</button>
+                <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'token-name-' + token.id" (click)="revoke.emit(token)">Revocar</button>
               </div>
             }
           </li>
@@ -63,9 +65,10 @@ export function tokenPrefix(token: TokenSummary): string {
   `,
 })
 export class TokenList {
+  protected readonly never = $localize`Nunca`;
   readonly tokens = input.required<readonly TokenSummary[]>();
   readonly busy = input(false);
-  readonly emptyText = input('Todavía no has emitido ningún Token.');
+  readonly emptyText = input($localize`Todavía no has emitido ningún Token.`);
   readonly revoke = output<TokenSummary>();
 
   protected readonly kindLabels = TOKEN_KIND_LABELS;
@@ -83,7 +86,7 @@ export class TokenList {
   protected stateClass(token: TokenSummary): string {
     const state = tokenState(token);
     const tone =
-      state === 'Vigente'
+      state === VALID
         ? 'border-green-700 text-green-900 dark:border-green-400 dark:text-green-200'
         : 'border-gray-500 text-gray-700 dark:border-gray-400 dark:text-gray-300';
     return `dc-badge ${tone}`;

@@ -8,17 +8,17 @@ import { AuthService } from '../../core/auth/auth.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   template: `
-    <h1>Administración</h1>
+    <h1 i18n>Administración</h1>
     <ul class="mt-4 flex flex-col gap-2">
       @if (isAdmin()) {
-        <li><a routerLink="/admin/users">Usuarios</a>: alta, invitaciones, roles y desactivación de cuentas.</li>
-        <li><a routerLink="/admin/groups">Grupos</a>: grupos de usuarios y sus miembros.</li>
+        <li><a i18n routerLink="/admin/users">Usuarios</a><ng-container i18n>: alta, invitaciones, roles y desactivación de cuentas.</ng-container></li>
+        <li><a i18n routerLink="/admin/groups">Grupos</a><ng-container i18n>: grupos de usuarios y sus miembros.</ng-container></li>
       }
       @if (role() === 'admin') {
-        <li><a routerLink="/admin/assignments">Mis asignaciones</a>: los Espacios y usuarios que tienes asignados.</li>
+        <li><a i18n routerLink="/admin/assignments">Mis asignaciones</a><ng-container i18n>: los Espacios y usuarios que tienes asignados.</ng-container></li>
       }
     </ul>
-    <p class="dc-hint mt-4">Los Dispositivos y los Tokens de cada cuenta se ven desde su ficha de usuario. La instalación se gestionará aquí más adelante.</p>
+    <p i18n class="dc-hint mt-4">Los Dispositivos y los Tokens de cada cuenta se ven desde su ficha de usuario. La instalación se gestionará aquí más adelante.</p>
   `,
 })
 export class AdminPage {

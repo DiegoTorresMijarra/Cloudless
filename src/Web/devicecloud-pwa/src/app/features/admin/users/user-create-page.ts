@@ -20,22 +20,22 @@ import { ROLE_LABELS, assignableRoles } from './user-admin-rules';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, RouterLink, FormError],
   template: `
-    <p><a routerLink="/admin/users">Volver a Usuarios</a></p>
-    <h1 class="mt-2">Nuevo usuario</h1>
-    <p class="dc-hint mt-1">La cuenta queda pendiente hasta que la persona abra el enlace de invitación y elija su contraseña.</p>
+    <p><a i18n routerLink="/admin/users">Volver a Usuarios</a></p>
+    <h1 i18n class="mt-2">Nuevo usuario</h1>
+    <p i18n class="dc-hint mt-1">La cuenta queda pendiente hasta que la persona abra el enlace de invitación y elija su contraseña.</p>
 
     <form class="dc-card mt-6 flex max-w-md flex-col gap-4" [formGroup]="form" (ngSubmit)="create()" novalidate [attr.aria-busy]="saving()">
       <div class="dc-field">
-        <label class="dc-label" for="user-create-username">Nombre de usuario</label>
+        <label i18n class="dc-label" for="user-create-username">Nombre de usuario</label>
         <input class="dc-input" id="user-create-username" type="text" formControlName="userName" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="user-create-username-hint" />
-        <p class="dc-hint" id="user-create-username-hint">Entre 3 y 64 caracteres: letras sin tildes, números, punto, guion o guion bajo.</p>
+        <p i18n class="dc-hint" id="user-create-username-hint">Entre 3 y 64 caracteres: letras sin tildes, números, punto, guion o guion bajo.</p>
       </div>
       <div class="dc-field">
-        <label class="dc-label" for="user-create-display-name">Nombre visible</label>
+        <label i18n class="dc-label" for="user-create-display-name">Nombre visible</label>
         <input class="dc-input" id="user-create-display-name" type="text" formControlName="displayName" autocomplete="off" required />
       </div>
       <div class="dc-field">
-        <label class="dc-label" for="user-create-role">Rol</label>
+        <label i18n class="dc-label" for="user-create-role">Rol</label>
         <select class="dc-input" id="user-create-role" formControlName="role">
           @for (role of roles(); track role) {
             <option [value]="role">{{ roleLabels[role] }}</option>
@@ -43,7 +43,7 @@ import { ROLE_LABELS, assignableRoles } from './user-admin-rules';
         </select>
       </div>
       <app-form-error [message]="error()" />
-      <button class="dc-button dc-button-primary self-start" type="submit" [disabled]="saving()">Crear el usuario</button>
+      <button i18n class="dc-button dc-button-primary self-start" type="submit" [disabled]="saving()">Crear el usuario</button>
     </form>
   `,
 })
@@ -69,7 +69,7 @@ export class UserCreatePage {
     if (this.saving()) return;
     const { userName, displayName, role } = this.form.getRawValue();
     if (userName.trim() === '' || displayName.trim() === '') {
-      this.error.set({ text: 'Escribe el nombre de usuario y el nombre visible', details: [] });
+      this.error.set({ text: $localize`Escribe el nombre de usuario y el nombre visible`, details: [] });
       return;
     }
     this.saving.set(true);
@@ -77,8 +77,8 @@ export class UserCreatePage {
     try {
       const created = await firstValueFrom(this.api.create({ userName: userName.trim(), displayName: displayName.trim(), role }));
       await this.dialogs.showOneTimeLink({
-        title: `Invitación para ${created.user.displayName}`,
-        label: 'Enlace de invitación',
+        title: $localize`Invitación para ${created.user.displayName}`,
+        label: $localize`Enlace de invitación`,
         url: created.invitationUrl,
         expiresAt: created.expiresAt,
       });

@@ -64,6 +64,12 @@ Variables (todas opcionales):
   - El helper está en `support/axe.ts`.
   - El asistente de primer arranque se comprueba sustituyendo la respuesta de `GET /api/setup/status`.
 
+### Base de la interfaz (E5, 0152)
+
+- `expectNoA11yViolations(page, nombre)` de `support/axe.ts` falla con cualquier infracción `serious` o `critical` (WCAG 2.1 A y AA). El tema se elige con `test.use({ colorScheme })`.
+- Proyectos: `chromium` (escritorio) ejecuta toda la suite; `mobile` (Pixel 7) solo los tests cuyo título o `describe` lleva `@mobile`.
+- `support/components-server.mjs` (lo arranca `webServer` en el puerto 4300) compila la PWA con la configuración `production,e2e`, que añade `/dev/components`, y la sirve con la CSP de producción. La imagen del servidor no incluye esa página.
+
 ## Trampas
 
 - `stack.sh` no tiene permiso de ejecución: lánzalo con `bash ./stack.sh`.

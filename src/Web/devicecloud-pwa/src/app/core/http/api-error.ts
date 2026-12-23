@@ -1,5 +1,18 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
+/** One scope of a `quota_exceeded` answer; `missingBytes` is computed from required and available when absent. */
+export interface QuotaShortfall {
+  readonly scope: 'space' | 'user';
+  readonly missingBytes: number | null;
+}
+
+/** Limits of a 413 (`zip_too_large`, `batch_too_large`, `file_too_large`). */
+export interface RequestLimitsExceeded {
+  readonly maxItems?: number;
+  readonly maxFiles?: number;
+  readonly maxBytes?: number;
+}
+
 /** Normalized view of a failed API call: the Problem Details `code`, the password policy `reasons` and `Retry-After`. */
 export interface ApiError {
   /** HTTP status; 0 when the server could not be reached. */
@@ -8,12 +21,18 @@ export interface ApiError {
   readonly code: string | null;
   /** `reasons` of `password_policy_violation`; empty otherwise. */
   readonly reasons: readonly string[];
-  /** Seconds from the `Retry-After` header of a 429, or null. */
+  /** Seconds from the `Retry-After` header of a 429 or 503, or null. */
   readonly retryAfterSeconds: number | null;
   /** `aceCount` of `confirmation_required`: the ACEs a group delete would remove. Present only when sent. */
   readonly aceCount?: number;
   /** `viaUserId` of `space_reachable_via_user`: the owner whose assignment keeps the Espacio reachable. */
   readonly viaUserId?: string;
+  /** Scopes of `quota_exceeded`. Present only when sent. */
+  readonly quota?: readonly QuotaShortfall[];
+  /** Limits of a 413. Present only when sent. */
+  readonly limits?: RequestLimitsExceeded;
+  /** `reason` of `invalid_client_path`. Present only when sent. */
+  readonly reason?: string;
 }
 
 export function toApiError(error: unknown): ApiError {
@@ -26,6 +45,9 @@ export function toApiError(error: unknown): ApiError {
   const reasons = Array.isArray(rawReasons) ? rawReasons.filter((r): r is string => typeof r === 'string') : [];
   const aceCount = body?.['aceCount'];
   const viaUserId = body?.['viaUserId'];
+  const quota = quotaOf(body);
+  const limits = limitsOf(body);
+  const reason = body?.['reason'];
   return {
     status: error.status,
     code,
@@ -33,7 +55,33 @@ export function toApiError(error: unknown): ApiError {
     retryAfterSeconds: retryAfter(error.headers.get('Retry-After')),
     ...(typeof aceCount === 'number' ? { aceCount } : {}),
     ...(typeof viaUserId === 'string' ? { viaUserId } : {}),
+    ...(quota.length > 0 ? { quota } : {}),
+    ...(limits !== null ? { limits } : {}),
+    ...(typeof reason === 'string' ? { reason } : {}),
   };
+}
+
+/** `scopes: [...]`, or a single `scope` with its bytes at the root of the body. */
+function quotaOf(body: Record<string, unknown> | null): QuotaShortfall[] {
+  const scopes: unknown[] = Array.isArray(body?.['scopes']) ? body['scopes'] : [body];
+  return scopes.flatMap((entry) => {
+    const item = parseBody(entry);
+    const scope = item?.['scope'];
+    if (scope !== 'space' && scope !== 'user') return [];
+    const { missingBytes, requiredBytes, availableBytes } = item!;
+    let missing: number | null = typeof missingBytes === 'number' ? missingBytes : null;
+    if (missing === null && typeof requiredBytes === 'number' && typeof availableBytes === 'number') {
+      missing = Math.max(requiredBytes - availableBytes, 0);
+    }
+    return [{ scope, missingBytes: missing }];
+  });
+}
+
+function limitsOf(body: Record<string, unknown> | null): RequestLimitsExceeded | null {
+  const limits = (['maxItems', 'maxFiles', 'maxBytes'] as const).flatMap((key) =>
+    typeof body?.[key] === 'number' ? [[key, body[key]] as const] : [],
+  );
+  return limits.length > 0 ? Object.fromEntries(limits) : null;
 }
 
 function parseBody(body: unknown): Record<string, unknown> | null {

@@ -42,14 +42,14 @@ export interface DeviceRename {
               <span [class]="statusClass(device.status)" data-testid="device-status">{{ statusLabels[device.status] }}</span>
             </div>
             <dl class="dc-hint mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-              <dt>Plataforma</dt>
+              <dt i18n>Plataforma</dt>
               <dd>{{ platformLabels[device.platform] ?? device.platform }}</dd>
-              <dt>Vinculado</dt>
+              <dt i18n>Vinculado</dt>
               <dd>{{ format(device.relinkedAt ?? device.linkedAt) }}</dd>
-              <dt>Última conexión</dt>
-              <dd>{{ device.lastSeenAt ? format(device.lastSeenAt) : 'Nunca' }}</dd>
+              <dt i18n>Última conexión</dt>
+              <dd>{{ device.lastSeenAt ? format(device.lastSeenAt) : never }}</dd>
               @if (device.revokedAt) {
-                <dt>Revocado</dt>
+                <dt i18n>Revocado</dt>
                 <dd>{{ format(device.revokedAt) }}</dd>
               }
             </dl>
@@ -61,7 +61,7 @@ export interface DeviceRename {
             @if (editingId() === device.id) {
               <form class="mt-4 flex flex-wrap items-end gap-3" [formGroup]="renameForm" (ngSubmit)="saveName(device)" novalidate>
                 <div class="dc-field">
-                  <label class="dc-label" [for]="'device-rename-' + device.id">Nombre nuevo</label>
+                  <label i18n class="dc-label" [for]="'device-rename-' + device.id">Nombre nuevo</label>
                   <input
                     #renameInput
                     class="dc-input"
@@ -72,22 +72,22 @@ export interface DeviceRename {
                     formControlName="name"
                   />
                 </div>
-                <button class="dc-button dc-button-primary" type="submit" [disabled]="busy()">Guardar el nombre</button>
-                <button class="dc-button dc-button-secondary" type="button" (click)="editingId.set(null)">Cancelar</button>
+                <button i18n class="dc-button dc-button-primary" type="submit" [disabled]="busy()">Guardar el nombre</button>
+                <button i18n class="dc-button dc-button-secondary" type="button" (click)="editingId.set(null)">Cancelar</button>
               </form>
             } @else {
               <div class="mt-4 flex flex-wrap gap-3">
                 @if (owner() && canRelink(device)) {
-                  <button class="dc-button dc-button-primary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="relink.emit(device)">Revincular</button>
+                  <button i18n class="dc-button dc-button-primary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="relink.emit(device)">Revincular</button>
                 }
                 @if (owner() && canForceRelink(device)) {
-                  <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="forceRelink.emit(device)">Este equipo no llegó a conectarse</button>
+                  <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="forceRelink.emit(device)">Este equipo no llegó a conectarse</button>
                 }
                 @if (owner() && canRename(device)) {
-                  <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="startRename(device)">Renombrar</button>
+                  <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="startRename(device)">Renombrar</button>
                 }
                 @if (canRevoke(device)) {
-                  <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="revoke.emit(device)">Revocar</button>
+                  <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" [attr.aria-describedby]="'device-name-' + device.id" (click)="revoke.emit(device)">Revocar</button>
                 }
               </div>
             }
@@ -98,11 +98,12 @@ export interface DeviceRename {
   `,
 })
 export class DeviceList {
+  protected readonly never = $localize`Nunca`;
   readonly devices = input.required<readonly DeviceSummary[]>();
   /** The owner's view; false for the admin view of another user's Devices. */
   readonly owner = input(true);
   readonly busy = input(false);
-  readonly emptyText = input('Todavía no tienes Dispositivos vinculados.');
+  readonly emptyText = input($localize`Todavía no tienes Dispositivos vinculados.`);
 
   readonly relink = output<DeviceSummary>();
   /** «Este equipo no llegó a conectarse» (issue 0135): owner only. */

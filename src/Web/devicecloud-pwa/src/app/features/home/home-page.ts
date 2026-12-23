@@ -6,8 +6,8 @@ import { AuthService } from '../../core/auth/auth.service';
   selector: 'app-home-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h1>Hola, {{ user()?.displayName }}</h1>
-    <p class="mt-2">Has iniciado sesión en Device Cloud.</p>
+    <h1 i18n>Hola, {{ user()?.displayName }}</h1>
+    <p i18n class="mt-2">Has iniciado sesión en Device Cloud.</p>
   `,
 })
 export class HomePage {

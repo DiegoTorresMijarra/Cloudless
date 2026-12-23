@@ -7,7 +7,7 @@ import { DeviceApi, DeviceSummary } from '../../../shared/api/device-api';
 import { UserAdminApi } from '../../../shared/api/user-admin-api';
 import { AppDialogs } from '../../../shared/ui/app-dialogs';
 import { FormError } from '../../../shared/ui/form-error';
-import { DeviceList } from '../../devices/device-list';
+import { DeviceList } from '../../../shared/devices/device-list';
 
 /**
  * `/admin/users/:id/devices`: the Devices of a user for admin and superadmin (issue 0037, Q19). They can only be revoked:
@@ -18,7 +18,7 @@ import { DeviceList } from '../../devices/device-list';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, FormError, DeviceList],
   template: `
-    <p><a [routerLink]="['/admin/users', id()]">Volver a {{ displayName() ?? 'la cuenta' }}</a></p>
+    <p><a i18n [routerLink]="['/admin/users', id()]">Volver a {{ displayName() ?? accountFallback }}</a></p>
     <h1 class="mt-2">{{ title() }}</h1>
 
     @if (status(); as status) {
@@ -30,7 +30,7 @@ import { DeviceList } from '../../devices/device-list';
 
     @if (devices(); as devices) {
       <section class="mt-6" aria-labelledby="user-devices-title">
-        <h2 id="user-devices-title">Dispositivos vinculados</h2>
+        <h2 i18n id="user-devices-title">Dispositivos vinculados</h2>
         <div class="mt-4">
           <app-device-list
             [devices]="devices"
@@ -45,13 +45,14 @@ import { DeviceList } from '../../devices/device-list';
   `,
 })
 export class UserDevicesPage {
+  protected readonly accountFallback = $localize`la cuenta`;
   private readonly api = inject(DeviceApi);
   private readonly users = inject(UserAdminApi);
   private readonly dialogs = inject(AppDialogs);
 
   protected readonly id = signal('');
   protected readonly displayName = signal<string | null>(null);
-  protected readonly title = signal('Dispositivos');
+  protected readonly title = signal($localize`Dispositivos`);
   protected readonly devices = signal<readonly DeviceSummary[] | null>(null);
   protected readonly busy = signal(false);
   protected readonly status = signal<string | null>(null);
@@ -72,9 +73,9 @@ export class UserDevicesPage {
   protected async revoke(device: DeviceSummary): Promise<void> {
     if (this.busy()) return;
     const confirmed = await this.dialogs.confirm({
-      title: `¿Revocar «${device.name}»?`,
-      message: 'El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo, su dueño tendrá que vincularlo como un Dispositivo nuevo.',
-      confirmLabel: 'Revocar',
+      title: $localize`¿Revocar «${device.name}»?`,
+      message: $localize`El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo, su dueño tendrá que vincularlo como un Dispositivo nuevo.`,
+      confirmLabel: $localize`Revocar`,
     });
     if (!confirmed) return;
     this.busy.set(true);
@@ -91,14 +92,14 @@ export class UserDevicesPage {
     }
     if (failure !== null && failure.status !== 404 && failure.status !== 409) return;
     await this.load();
-    if (failure === null && this.error() === null) this.status.set('Dispositivo revocado');
+    if (failure === null && this.error() === null) this.status.set($localize`Dispositivo revocado`);
   }
 
   private async loadUser(): Promise<void> {
     try {
       const user = await firstValueFrom(this.users.get(this.id()));
       this.displayName.set(user.displayName);
-      this.title.set(`Dispositivos de ${user.displayName}`);
+      this.title.set($localize`Dispositivos de ${user.displayName}`);
     } catch (error) {
       this.error.set(describeError(toApiError(error)));
     }

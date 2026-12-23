@@ -12,17 +12,17 @@ export const TOKEN_NAME_MAX = 100;
 
 export const TOKEN_KIND_LABELS: Readonly<Record<TokenKind, string>> = {
   api_key: 'API key',
-  ai: 'Token de IA',
+  ai: $localize`Token de IA`,
 };
 
 export const TOKEN_ACTION_LABELS: Readonly<Record<string, string>> = {
-  read: 'Leer',
-  write: 'Escribir',
-  delete: 'Borrar',
-  restore: 'Restaurar',
-  move: 'Mover',
-  history: 'Ver versiones',
-  'backup.manage': 'Gestionar los backups',
+  read: $localize`Leer`,
+  write: $localize`Escribir`,
+  delete: $localize`Borrar`,
+  restore: $localize`Restaurar`,
+  move: $localize`Mover`,
+  history: $localize`Ver versiones`,
+  'backup.manage': $localize`Gestionar los backups`,
 };
 
 export interface TokenFormValue {
@@ -53,22 +53,22 @@ export function validateTokenForm(value: TokenFormValue, now: Date): TokenFormEr
   const errors: TokenFormErrors = {};
 
   const name = value.name.trim();
-  if (name === '') errors.name = 'Escribe un nombre para el Token';
-  else if (name.length > TOKEN_NAME_MAX) errors.name = `El nombre puede tener como mucho ${TOKEN_NAME_MAX} caracteres`;
+  if (name === '') errors.name = $localize`Escribe un nombre para el Token`;
+  else if (name.length > TOKEN_NAME_MAX) errors.name = $localize`El nombre puede tener como mucho ${TOKEN_NAME_MAX} caracteres`;
 
   const notAllowed = value.actions.find((a) => !(TOKEN_ACTIONS as readonly string[]).includes(a));
-  if (value.actions.length === 0) errors.actions = 'Elige al menos una acción';
-  else if (notAllowed !== undefined) errors.actions = `La acción «${notAllowed}» no se puede dar a un Token`;
+  if (value.actions.length === 0) errors.actions = $localize`Elige al menos una acción`;
+  else if (notAllowed !== undefined) errors.actions = $localize`La acción «${notAllowed}» no se puede dar a un Token`;
 
   const nodeIds = parseNodeIds(value.nodeIds);
   const malformed = nodeIds.find((id) => !NODE_ID.test(id));
-  if (nodeIds.length === 0) errors.nodeIds = 'Escribe al menos un identificador de Nodo';
-  else if (malformed !== undefined) errors.nodeIds = `Este identificador de Nodo no es válido: ${malformed}`;
+  if (nodeIds.length === 0) errors.nodeIds = $localize`Escribe al menos un identificador de Nodo`;
+  else if (malformed !== undefined) errors.nodeIds = $localize`Este identificador de Nodo no es válido: ${malformed}`;
 
   const days = daysUntil(value.expiresOn, now);
-  if (value.expiresOn === '' || days === null) errors.expiresOn = 'Elige la fecha de caducidad';
-  else if (days < 1) errors.expiresOn = 'La caducidad tiene que ser posterior a hoy';
-  else if (days > TOKEN_MAX_DAYS) errors.expiresOn = `La caducidad puede ser como mucho dentro de ${TOKEN_MAX_DAYS} días`;
+  if (value.expiresOn === '' || days === null) errors.expiresOn = $localize`Elige la fecha de caducidad`;
+  else if (days < 1) errors.expiresOn = $localize`La caducidad tiene que ser posterior a hoy`;
+  else if (days > TOKEN_MAX_DAYS) errors.expiresOn = $localize`La caducidad puede ser como mucho dentro de ${TOKEN_MAX_DAYS} días`;
 
   return errors;
 }

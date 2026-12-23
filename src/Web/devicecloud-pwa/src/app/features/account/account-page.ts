@@ -8,15 +8,15 @@ import { IdentityApi, OwnSession, Role, SessionKind } from '../../shared/api/ide
 import { FormError } from '../../shared/ui/form-error';
 
 const ROLE_LABELS: Readonly<Record<Role, string>> = {
-  user: 'Usuario',
-  admin: 'Administrador',
-  superadmin: 'Superadministrador',
+  user: $localize`Usuario`,
+  admin: $localize`Administrador`,
+  superadmin: $localize`Superadministrador`,
 };
 
 const SESSION_KIND_LABELS: Readonly<Record<SessionKind, string>> = {
-  pwa: 'Navegador',
-  device: 'Dispositivo',
-  oauth_client: 'Aplicación conectada',
+  pwa: $localize`Navegador`,
+  device: $localize`Dispositivo`,
+  oauth_client: $localize`Aplicación conectada`,
 };
 
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
@@ -27,37 +27,37 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, FormError],
   template: `
-    <h1>Tu cuenta</h1>
+    <h1 i18n>Tu cuenta</h1>
 
     @if (status(); as status) {
       <p role="status" class="dc-status mt-4">{{ status }}</p>
     }
 
     <section class="dc-card mt-6" aria-labelledby="account-profile-title">
-      <h2 id="account-profile-title">Perfil</h2>
+      <h2 i18n id="account-profile-title">Perfil</h2>
       @if (user(); as user) {
         <dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-          <dt class="font-medium">Nombre visible</dt>
+          <dt i18n class="font-medium">Nombre visible</dt>
           <dd data-testid="profile-display-name">{{ user.displayName }}</dd>
-          <dt class="font-medium">Nombre de usuario</dt>
+          <dt i18n class="font-medium">Nombre de usuario</dt>
           <dd data-testid="profile-username">{{ user.userName }}</dd>
-          <dt class="font-medium">Rol</dt>
+          <dt i18n class="font-medium">Rol</dt>
           <dd data-testid="profile-role">{{ roleLabel() }}</dd>
         </dl>
       }
     </section>
 
     <section class="dc-card mt-6" aria-labelledby="account-password-title">
-      <h2 id="account-password-title">Cambiar la contraseña</h2>
-      <p class="dc-hint mt-1">Al cambiarla se cierran tus demás sesiones del navegador y de las aplicaciones conectadas.</p>
+      <h2 i18n id="account-password-title">Cambiar la contraseña</h2>
+      <p i18n class="dc-hint mt-1">Al cambiarla se cierran tus demás sesiones del navegador y de las aplicaciones conectadas.</p>
       <form class="mt-4 flex max-w-md flex-col gap-4" [formGroup]="passwordForm" (ngSubmit)="changePassword()" novalidate [attr.aria-busy]="changingPassword()">
         <input type="text" class="sr-only" autocomplete="username" [value]="user()?.userName ?? ''" readonly tabindex="-1" aria-hidden="true" />
         <div class="dc-field">
-          <label class="dc-label" for="account-current-password">Contraseña actual</label>
+          <label i18n class="dc-label" for="account-current-password">Contraseña actual</label>
           <input class="dc-input" id="account-current-password" type="password" formControlName="currentPassword" autocomplete="current-password" required />
         </div>
         <div class="dc-field">
-          <label class="dc-label" for="account-new-password">Contraseña nueva</label>
+          <label i18n class="dc-label" for="account-new-password">Contraseña nueva</label>
           <input
             class="dc-input"
             id="account-new-password"
@@ -67,10 +67,10 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
             aria-describedby="account-new-password-hint"
             required
           />
-          <p class="dc-hint" id="account-new-password-hint">Al menos 12 caracteres. Puedes usar una frase.</p>
+          <p i18n class="dc-hint" id="account-new-password-hint">Al menos 12 caracteres. Puedes usar una frase.</p>
         </div>
         <div class="dc-field">
-          <label class="dc-label" for="account-new-password-confirmation">Repite la contraseña nueva</label>
+          <label i18n class="dc-label" for="account-new-password-confirmation">Repite la contraseña nueva</label>
           <input
             class="dc-input"
             id="account-new-password-confirmation"
@@ -81,12 +81,12 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
           />
         </div>
         <app-form-error [message]="passwordError()" />
-        <button class="dc-button dc-button-primary self-start" type="submit" [disabled]="changingPassword()">Cambiar la contraseña</button>
+        <button i18n class="dc-button dc-button-primary self-start" type="submit" [disabled]="changingPassword()">Cambiar la contraseña</button>
       </form>
     </section>
 
     <section class="dc-card mt-6" aria-labelledby="account-sessions-title">
-      <h2 id="account-sessions-title">Sesiones abiertas</h2>
+      <h2 i18n id="account-sessions-title">Sesiones abiertas</h2>
       <app-form-error [message]="sessionsError()" />
       @if (sessions(); as sessions) {
         <ul class="mt-4 flex flex-col divide-y divide-gray-200 dark:divide-gray-800">
@@ -96,18 +96,18 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
                 <p class="font-medium">
                   {{ kindLabel(session) }}
                   @if (session.current) {
-                    <span class="ms-2 rounded bg-blue-100 px-2 py-0.5 text-sm text-blue-900 dark:bg-blue-900 dark:text-blue-100">Esta sesión</span>
+                    <span i18n class="ms-2 rounded bg-blue-100 px-2 py-0.5 text-sm text-blue-900 dark:bg-blue-900 dark:text-blue-100">Esta sesión</span>
                   }
                 </p>
                 <p class="dc-hint">
-                  Iniciada el {{ formatDate(session.createdAt) }}
+                  <ng-container i18n>Iniciada el {{ formatDate(session.createdAt) }}</ng-container>
                   @if (session.lastUsedAt) {
-                    · último uso el {{ formatDate(session.lastUsedAt) }}
+                    <ng-container i18n>· último uso el {{ formatDate(session.lastUsedAt) }}</ng-container>
                   }
                 </p>
               </div>
               @if (session.kind !== 'device') {
-                <button
+                <button i18n
                   class="dc-button dc-button-secondary"
                   type="button"
                   [attr.aria-describedby]="'session-' + session.id"
@@ -119,12 +119,12 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
               }
             </li>
           } @empty {
-            <li class="py-3">No hay sesiones abiertas.</li>
+            <li i18n class="py-3">No hay sesiones abiertas.</li>
           }
         </ul>
-        <p class="dc-hint mt-2">Las sesiones de tus dispositivos se gestionan desde la página de cada Dispositivo.</p>
+        <p i18n class="dc-hint mt-2">Las sesiones de tus dispositivos se gestionan desde la página de cada Dispositivo.</p>
       } @else if (!sessionsError()) {
-        <p class="dc-hint mt-4">Cargando…</p>
+        <p i18n class="dc-hint mt-4">Cargando…</p>
       }
     </section>
   `,
@@ -176,7 +176,7 @@ export class AccountPage implements OnInit {
         return;
       }
       this.sessions.update((list) => list?.filter((s) => s.id !== session.id) ?? null);
-      this.status.set('Sesión cerrada');
+      this.status.set($localize`Sesión cerrada`);
     } catch (failure) {
       const apiError = toApiError(failure);
       if (apiError.code === 'session_not_found') this.sessions.update((list) => list?.filter((s) => s.id !== session.id) ?? null);
@@ -190,11 +190,11 @@ export class AccountPage implements OnInit {
     if (this.changingPassword()) return;
     const { currentPassword, newPassword, newPasswordConfirmation } = this.passwordForm.getRawValue();
     if (!currentPassword || !newPassword) {
-      this.passwordError.set({ text: 'Escribe la contraseña actual y la nueva', details: [] });
+      this.passwordError.set({ text: $localize`Escribe la contraseña actual y la nueva`, details: [] });
       return;
     }
     if (newPassword !== newPasswordConfirmation) {
-      this.passwordError.set({ text: 'Las contraseñas no coinciden', details: [] });
+      this.passwordError.set({ text: $localize`Las contraseñas no coinciden`, details: [] });
       return;
     }
     this.passwordError.set(null);
@@ -203,7 +203,7 @@ export class AccountPage implements OnInit {
     try {
       await firstValueFrom(this.api.changePassword(currentPassword, newPassword), { defaultValue: undefined });
       this.passwordForm.reset();
-      this.status.set('Contraseña cambiada. Se han cerrado tus demás sesiones.');
+      this.status.set($localize`Contraseña cambiada. Se han cerrado tus demás sesiones.`);
       void this.loadSessions();
     } catch (failure) {
       this.passwordError.set(describeError(toApiError(failure)));

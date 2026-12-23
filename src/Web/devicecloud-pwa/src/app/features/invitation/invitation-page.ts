@@ -9,7 +9,7 @@ import { IdentityApi, InvitationInfo } from '../../shared/api/identity-api';
 import { AuthLayout } from '../../shared/ui/auth-layout';
 import { FormError } from '../../shared/ui/form-error';
 
-const INVALID_LINK: UserMessage = { text: 'El enlace no es válido o ha caducado', details: [] };
+const INVALID_LINK: UserMessage = { text: $localize`El enlace no es válido o ha caducado`, details: [] };
 /** Token of the link: 32 random bytes in base64url (43 characters); anything else is not worth a request. */
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{20,200}$/;
 
@@ -31,23 +31,23 @@ type State =
     <app-auth-layout>
       @switch (state().kind) {
         @case ('loading') {
-          <h1>Invitación</h1>
-          <p class="dc-hint mt-2" role="status">Comprobando el enlace…</p>
+          <h1 i18n>Invitación</h1>
+          <p i18n class="dc-hint mt-2" role="status">Comprobando el enlace…</p>
         }
         @case ('unavailable') {
-          <h1>Invitación</h1>
+          <h1 i18n>Invitación</h1>
           <div class="mt-4"><app-form-error [message]="unavailableMessage()" /></div>
-          <p class="mt-4">Pide a quien administra Device Cloud un enlace nuevo.</p>
+          <p i18n class="mt-4">Pide a quien administra Device Cloud un enlace nuevo.</p>
         }
         @case ('ready') {
           <h1>{{ heading() }}</h1>
-          <p class="mt-2" data-testid="invitation-user">
+          <p i18n class="mt-2" data-testid="invitation-user">
             Cuenta <strong>{{ info()?.userName }}</strong> ({{ info()?.displayName }})
           </p>
           <form class="mt-6 flex flex-col gap-4" [formGroup]="form" (ngSubmit)="submit()" novalidate [attr.aria-busy]="busy()">
             <input type="text" class="sr-only" autocomplete="username" [value]="info()?.userName ?? ''" readonly tabindex="-1" aria-hidden="true" />
             <div class="dc-field">
-              <label class="dc-label" for="invitation-password">Contraseña nueva</label>
+              <label i18n class="dc-label" for="invitation-password">Contraseña nueva</label>
               <input
                 class="dc-input"
                 id="invitation-password"
@@ -57,10 +57,10 @@ type State =
                 aria-describedby="invitation-password-hint"
                 required
               />
-              <p class="dc-hint" id="invitation-password-hint">Al menos 12 caracteres. Puedes usar una frase.</p>
+              <p i18n class="dc-hint" id="invitation-password-hint">Al menos 12 caracteres. Puedes usar una frase.</p>
             </div>
             <div class="dc-field">
-              <label class="dc-label" for="invitation-password-confirmation">Repite la contraseña</label>
+              <label i18n class="dc-label" for="invitation-password-confirmation">Repite la contraseña</label>
               <input
                 class="dc-input"
                 id="invitation-password-confirmation"
@@ -71,13 +71,13 @@ type State =
               />
             </div>
             <app-form-error [message]="error()" />
-            <button class="dc-button dc-button-primary" type="submit" [disabled]="busy()">Guardar la contraseña</button>
+            <button i18n class="dc-button dc-button-primary" type="submit" [disabled]="busy()">Guardar la contraseña</button>
           </form>
         }
         @case ('done') {
           <h1>{{ heading() }}</h1>
           <p role="status" class="dc-status mt-4">{{ doneMessage() }}</p>
-          <p class="mt-4"><a routerLink="/login">Iniciar sesión</a></p>
+          <p class="mt-4"><a i18n routerLink="/login">Iniciar sesión</a></p>
         }
       }
     </app-auth-layout>
@@ -102,12 +102,12 @@ export class InvitationPage implements OnInit {
     return state.kind === 'unavailable' ? state.message : null;
   });
   protected readonly heading = computed(() =>
-    this.info()?.purpose === 'password_reset' ? 'Restablece tu contraseña' : 'Activa tu cuenta',
+    this.info()?.purpose === 'password_reset' ? $localize`Restablece tu contraseña` : $localize`Activa tu cuenta`,
   );
   protected readonly doneMessage = computed(() =>
     this.info()?.purpose === 'password_reset'
-      ? 'Contraseña restablecida. Ya puedes iniciar sesión.'
-      : 'Tu cuenta está activa. Ya puedes iniciar sesión.',
+      ? $localize`Contraseña restablecida. Ya puedes iniciar sesión.`
+      : $localize`Tu cuenta está activa. Ya puedes iniciar sesión.`,
   );
 
   async ngOnInit(): Promise<void> {
@@ -130,11 +130,11 @@ export class InvitationPage implements OnInit {
     if (this.busy() || state.kind !== 'ready') return;
     const { password, passwordConfirmation } = this.form.getRawValue();
     if (!password) {
-      this.error.set({ text: 'Escribe una contraseña', details: [] });
+      this.error.set({ text: $localize`Escribe una contraseña`, details: [] });
       return;
     }
     if (password !== passwordConfirmation) {
-      this.error.set({ text: 'Las contraseñas no coinciden', details: [] });
+      this.error.set({ text: $localize`Las contraseñas no coinciden`, details: [] });
       return;
     }
     this.error.set(null);

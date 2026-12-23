@@ -7,7 +7,7 @@ import { UserMessage, describeError } from '../../core/http/error-messages';
 import { TOKEN_ACTIONS, TokenApi, TokenKind, TokenSummary } from '../../shared/api/token-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { FormError } from '../../shared/ui/form-error';
-import { TokenList } from './token-list';
+import { TokenList } from '../../shared/tokens/token-list';
 import {
   TOKEN_ACTION_LABELS,
   TOKEN_DEFAULT_DAYS,
@@ -18,7 +18,7 @@ import {
   expiresAtOf,
   parseNodeIds,
   validateTokenForm,
-} from './token-form-rules';
+} from '../../shared/tokens/token-form-rules';
 
 /**
  * `/tokens`: the user's own Tokens (issue 0037). Issues one with a name, a kind, the actions of the catalog that a Token
@@ -30,18 +30,18 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, FormError, TokenList],
   template: `
-    <h1>Tokens</h1>
-    <p class="dc-hint mt-1">Credenciales para scripts y asistentes de IA, limitadas a unos Nodos, unas acciones y una fecha de caducidad.</p>
+    <h1 i18n>Tokens</h1>
+    <p i18n class="dc-hint mt-1">Credenciales para scripts y asistentes de IA, limitadas a unos Nodos, unas acciones y una fecha de caducidad.</p>
 
     @if (status(); as status) {
       <p role="status" class="dc-status mt-4">{{ status }}</p>
     }
 
     <section class="dc-card mt-6" aria-labelledby="token-form-title">
-      <h2 id="token-form-title">Emitir un Token</h2>
+      <h2 i18n id="token-form-title">Emitir un Token</h2>
       <form class="mt-4 flex max-w-xl flex-col gap-4" [formGroup]="form" (ngSubmit)="issue()" novalidate [attr.aria-busy]="busy()">
         <div class="dc-field">
-          <label class="dc-label" for="token-name">Nombre</label>
+          <label i18n class="dc-label" for="token-name">Nombre</label>
           <input
             class="dc-input"
             id="token-name"
@@ -59,7 +59,7 @@ import {
         </div>
 
         <div class="dc-field">
-          <label class="dc-label" for="token-kind">Tipo</label>
+          <label i18n class="dc-label" for="token-kind">Tipo</label>
           <select class="dc-input" id="token-kind" formControlName="kind">
             @for (kind of kinds; track kind) {
               <option [value]="kind">{{ kindLabels[kind] }}</option>
@@ -73,7 +73,7 @@ import {
           [attr.aria-invalid]="errors().actions ? true : null"
           [attr.aria-describedby]="errors().actions ? 'token-actions-error' : null"
         >
-          <legend class="dc-label">Acciones permitidas</legend>
+          <legend i18n class="dc-label">Acciones permitidas</legend>
           <div class="mt-1 grid gap-2 sm:grid-cols-2">
             @for (action of actions; track action; let i = $index) {
               <label class="flex min-h-11 items-center gap-2">
@@ -88,7 +88,7 @@ import {
         </fieldset>
 
         <div class="dc-field">
-          <label class="dc-label" for="token-node-ids">Identificadores de Nodo</label>
+          <label i18n class="dc-label" for="token-node-ids">Identificadores de Nodo</label>
           <textarea
             class="dc-input font-mono text-sm"
             id="token-node-ids"
@@ -100,14 +100,14 @@ import {
             [attr.aria-invalid]="errors().nodeIds ? true : null"
             [attr.aria-describedby]="errors().nodeIds ? 'token-node-ids-hint token-node-ids-error' : 'token-node-ids-hint'"
           ></textarea>
-          <p class="dc-hint" id="token-node-ids-hint">Uno por línea. El Token solo podrá actuar sobre esos Nodos y lo que contienen.</p>
+          <p i18n class="dc-hint" id="token-node-ids-hint">Uno por línea. El Token solo podrá actuar sobre esos Nodos y lo que contienen.</p>
           @if (errors().nodeIds; as message) {
             <p class="dc-field-error" id="token-node-ids-error">{{ message }}</p>
           }
         </div>
 
         <div class="dc-field">
-          <label class="dc-label" for="token-expires-on">Caduca el</label>
+          <label i18n class="dc-label" for="token-expires-on">Caduca el</label>
           <input
             class="dc-input self-start"
             id="token-expires-on"
@@ -119,19 +119,19 @@ import {
             [attr.aria-invalid]="errors().expiresOn ? true : null"
             [attr.aria-describedby]="errors().expiresOn ? 'token-expires-on-hint token-expires-on-error' : 'token-expires-on-hint'"
           />
-          <p class="dc-hint" id="token-expires-on-hint">Como mucho dentro de {{ maxDays }} días.</p>
+          <p i18n class="dc-hint" id="token-expires-on-hint">Como mucho dentro de {{ maxDays }} días.</p>
           @if (errors().expiresOn; as message) {
             <p class="dc-field-error" id="token-expires-on-error">{{ message }}</p>
           }
         </div>
 
         <app-form-error [message]="error()" />
-        <button class="dc-button dc-button-primary self-start" type="submit" [disabled]="busy()">Emitir el Token</button>
+        <button i18n class="dc-button dc-button-primary self-start" type="submit" [disabled]="busy()">Emitir el Token</button>
       </form>
     </section>
 
     <section class="mt-6" aria-labelledby="tokens-list-title">
-      <h2 id="tokens-list-title">Tus Tokens</h2>
+      <h2 i18n id="tokens-list-title">Tus Tokens</h2>
       <div class="mt-4">
         <app-token-list [tokens]="tokens()" [busy]="busy()" (revoke)="revoke($event)" />
       </div>
@@ -200,27 +200,27 @@ export class TokensPage {
     if (result === null) return;
     const issued = result.value;
     await this.dialogs.showOneTimeLink({
-      title: `Token «${issued.name}»`,
-      label: 'Token',
+      title: $localize`Token «${issued.name}»`,
+      label: $localize`Token`,
       url: issued.token,
       expiresAt: issued.expiresAt,
-      notice: 'Copia el token y guárdalo en el programa que lo vaya a usar. No se volverá a mostrar: si lo pierdes, revócalo y emite otro.',
-      copyLabel: 'Copiar el token',
-      copiedText: 'Token copiado',
+      notice: $localize`Copia el token y guárdalo en el programa que lo vaya a usar. No se volverá a mostrar: si lo pierdes, revócalo y emite otro.`,
+      copyLabel: $localize`Copiar el token`,
+      copiedText: $localize`Token copiado`,
     });
     this.resetForm();
-    await this.reloadAnnouncing('Token emitido');
+    await this.reloadAnnouncing($localize`Token emitido`);
   }
 
   protected async revoke(token: TokenSummary): Promise<void> {
     const confirmed = await this.dialogs.confirm({
-      title: `¿Revocar el Token «${token.name}»?`,
-      message: 'Dejará de funcionar en cuanto lo confirmes. No se puede deshacer.',
-      confirmLabel: 'Revocar',
+      title: $localize`¿Revocar el Token «${token.name}»?`,
+      message: $localize`Dejará de funcionar en cuanto lo confirmes. No se puede deshacer.`,
+      confirmLabel: $localize`Revocar`,
     });
     if (!confirmed) return;
     if ((await this.call(this.api.revoke(token.id))) === null) return;
-    await this.reloadAnnouncing('Token revocado');
+    await this.reloadAnnouncing($localize`Token revocado`);
   }
 
   private resetForm(): void {

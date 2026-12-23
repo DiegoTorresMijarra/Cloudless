@@ -67,6 +67,24 @@ src/app/
 
 Reglas **(decisión local)**, comprobadas por un test de la PWA (0152) que recorre el código: `features/*` no importan entre sí salvo `shared` y `core`; ningún componente llama a `HttpClient` directamente (solo `shared/api`); ninguna plantilla usa `[innerHTML]` y ningún fichero usa `bypassSecurityTrust*`.
 
+Implementado en el issue 0152 (`src/app/shared/ui`; muestra en `/dev/components`, solo en los *builds* `development` y `e2e`):
+
+| Pieza | Uso |
+|---|---|
+| `Button` (`button.ts`) | `<button dcButton variant="primary\|secondary\|danger">` (también en `<a>`); 44 × 44 px mínimo |
+| `Field`, `FieldControl` (`field.ts`) | `<dc-field label hint? [error]><input dcControl class="dc-input"></dc-field>`; enlaza etiqueta, ayuda y error |
+| `AppDialogs` (`app-dialogs.ts`) | `confirm({title, message, confirmLabel}) → boolean`; `open(Componente, {data?, labelledBy}) → resultado`; `sendWithConfirmation(send(confirm), describe(error))` para `409 confirmation_required` (devuelve `null` si se cancela) |
+| `Menu` (`menu.ts`) | `<dc-menu label [items]="[{id, label, disabled?}]" (selected)="…">` |
+| `Notice` (`notice.ts`) | `<dc-notice />`, ya en el armazón; el texto lo pone `NoticeService.show(text, politeness?)`, que también lo anuncia |
+| `VirtualList` (`virtual-list.ts`) | `<dc-virtual-list label [items] [itemSize] maxHeight?><ng-template dcVirtualListItem let-item let-index="index">` |
+| `VirtualTable` (`virtual-table.ts`) | `<dc-virtual-table label [columns]="[{id, header, text(row)}]" [rows] [rowHeight] maxHeight?>` |
+| `Breadcrumbs` (`breadcrumbs.ts`) | `<dc-breadcrumbs [items]="[{label, link?}]">`; el último es la página actual |
+| `formatBytes`, `formatDateTime`, `dcBytes`, `dcDate` (`format.ts`) | Tamaños en base 1024 con un decimal y fechas en `es` |
+
+- Errores: `ErrorNotifier.notify(error)` (`core/http`) muestra y anuncia el texto del catálogo y devuelve `{text, details}`; `describeError(toApiError(error))` para pintarlo en la pantalla.
+- `retryInterceptor` aplica §2.4 a `GET` y `HEAD` (no espera un `Retry-After` de más de 30 s). `AppUpdate` muestra «Hay una versión nueva».
+- Listas de Dispositivos y Tokens compartidas entre áreas: `shared/devices`, `shared/tokens`.
+
 ### 2.3 Estado y datos
 - **El servidor es la fuente de verdad.** Cada pantalla carga lo que necesita al entrar y tras cada mutación; no hay caché persistente de datos de la API (ni en el *service worker* ni en `localStorage`/`IndexedDB`). En memoria, cada área tiene un *store* con *signals* que se vacía al cerrar sesión **(decisión local)**.
 - **Listas paginadas por cursor** (hijos, búsqueda, papelera, auditoría, Ejecuciones): carga incremental al llegar al final de la lista virtual. Una página puede venir incompleta o vacía con `nextCursor` (listados filtrados, [storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)): la PWA sigue pidiendo mientras haya cursor y la lista visible no llene la pantalla.
@@ -282,6 +300,8 @@ Decisión del usuario: responsive pensado primero para el móvil; WCAG 2.1 AA b�
 
 ### 10.3 Idioma
 Solo español; todos los textos con `$localize` o `i18n` y un fichero de traducción `messages.es.xlf` (idioma de origen `es`). Fechas, tamaños y números con el formato de `es` **(decisión local)**.
+
+Implementado en 0152: `src/locale/messages.es.xlf` se regenera con `npm run i18n` tras cambiar textos (también tras mover líneas, porque guarda su posición) y `npm run i18n:check` falla si no coincide con lo extraído; la CI no lo ejecuta. El test de estructura (`src/testing/structure-rules.ts`) falla además con textos sueltos en plantillas.
 
 ## 11. Estrategia de tests (ADR-0017)
 

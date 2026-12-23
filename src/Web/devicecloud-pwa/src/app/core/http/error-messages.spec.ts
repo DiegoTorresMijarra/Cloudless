@@ -161,7 +161,7 @@ describe('describeError', () => {
   });
 
   it('uses the generic message for a 429 without Retry-After', () => {
-    const message = describeError({ status: 429, code: null, reasons: [], retryAfterSeconds: null });
+    const message = describeError({ status: 429, code: 'rate_limited', reasons: [], retryAfterSeconds: null });
     expect(message.text).toBe('Demasiados intentos. Espera un momento y vuelve a intentarlo.');
   });
 

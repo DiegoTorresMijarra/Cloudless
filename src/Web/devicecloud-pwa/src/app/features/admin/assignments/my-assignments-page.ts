@@ -8,9 +8,9 @@ import { AdminAssignmentsPanel } from './admin-assignments-panel';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, AdminAssignmentsPanel],
   template: `
-    <p><a routerLink="/admin">Volver a Administración</a></p>
-    <h1 class="mt-2">Mis asignaciones</h1>
-    <p class="dc-hint mt-2">Solo el superadmin puede cambiar estas asignaciones.</p>
+    <p><a i18n routerLink="/admin">Volver a Administración</a></p>
+    <h1 i18n class="mt-2">Mis asignaciones</h1>
+    <p i18n class="dc-hint mt-2">Solo el superadmin puede cambiar estas asignaciones.</p>
     <app-admin-assignments-panel [adminId]="null" />
   `,
 })

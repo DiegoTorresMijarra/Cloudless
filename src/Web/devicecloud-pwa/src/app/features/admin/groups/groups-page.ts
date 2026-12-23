@@ -13,23 +13,23 @@ import { FormError } from '../../../shared/ui/form-error';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, RouterLink, FormError],
   template: `
-    <p><a routerLink="/admin">Volver a Administración</a></p>
-    <h1 class="mt-2">Grupos</h1>
+    <p><a i18n routerLink="/admin">Volver a Administración</a></p>
+    <h1 i18n class="mt-2">Grupos</h1>
 
-    <form class="dc-card mt-6 flex flex-wrap items-end gap-4" [formGroup]="create" (ngSubmit)="submitCreate()" aria-label="Crear un grupo">
+    <form class="dc-card mt-6 flex flex-wrap items-end gap-4" [formGroup]="create" (ngSubmit)="submitCreate()" i18n-aria-label aria-label="Crear un grupo">
       <div class="dc-field grow">
-        <label class="dc-label" for="group-name">Nombre del nuevo grupo</label>
+        <label i18n class="dc-label" for="group-name">Nombre del nuevo grupo</label>
         <input class="dc-input" id="group-name" type="text" formControlName="name" autocomplete="off" maxlength="100" />
       </div>
-      <button class="dc-button dc-button-primary" type="submit" [disabled]="busy()">Crear grupo</button>
+      <button i18n class="dc-button dc-button-primary" type="submit" [disabled]="busy()">Crear grupo</button>
     </form>
 
-    <form class="dc-card mt-4 flex flex-wrap items-end gap-4" [formGroup]="filter" (ngSubmit)="load()" role="search" aria-label="Buscar grupos">
+    <form class="dc-card mt-4 flex flex-wrap items-end gap-4" [formGroup]="filter" (ngSubmit)="load()" role="search" i18n-aria-label aria-label="Buscar grupos">
       <div class="dc-field grow">
-        <label class="dc-label" for="groups-filter-q">Buscar</label>
+        <label i18n class="dc-label" for="groups-filter-q">Buscar</label>
         <input class="dc-input" id="groups-filter-q" type="search" formControlName="q" autocomplete="off" />
       </div>
-      <button class="dc-button dc-button-secondary" type="submit">Buscar</button>
+      <button i18n class="dc-button dc-button-secondary" type="submit">Buscar</button>
     </form>
 
     <div class="mt-4">
@@ -37,10 +37,10 @@ import { FormError } from '../../../shared/ui/form-error';
     </div>
 
     <section class="mt-4" aria-labelledby="groups-list-title" [attr.aria-busy]="loading()">
-      <h2 id="groups-list-title" class="sr-only">Lista de grupos</h2>
+      <h2 i18n id="groups-list-title" class="sr-only">Lista de grupos</h2>
       @if (groups(); as groups) {
         @if (groups.length === 0) {
-          <p data-testid="groups-empty">No hay grupos que coincidan.</p>
+          <p i18n data-testid="groups-empty">No hay grupos que coincidan.</p>
         } @else {
           <ul class="flex flex-col gap-2">
             @for (group of groups; track group.id) {
@@ -52,7 +52,7 @@ import { FormError } from '../../../shared/ui/form-error';
           </ul>
         }
         @if (nextCursor()) {
-          <button class="dc-button dc-button-secondary mt-4" type="button" [disabled]="loading()" (click)="loadMore()">Cargar más</button>
+          <button i18n class="dc-button dc-button-secondary mt-4" type="button" [disabled]="loading()" (click)="loadMore()">Cargar más</button>
         }
       }
     </section>
@@ -90,7 +90,7 @@ export class GroupsPage implements OnInit {
     const name = this.create.getRawValue().name.trim();
     this.error.set(null);
     if (name === '') {
-      this.error.set({ text: 'Escribe el nombre del grupo', details: [] });
+      this.error.set({ text: $localize`Escribe el nombre del grupo`, details: [] });
       return;
     }
     if (this.busy()) return;

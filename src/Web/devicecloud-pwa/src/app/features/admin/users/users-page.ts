@@ -16,34 +16,34 @@ import { ROLE_LABELS, STATUS_LABELS } from './user-admin-rules';
   imports: [ReactiveFormsModule, RouterLink, FormError],
   template: `
     <div class="flex flex-wrap items-center justify-between gap-4">
-      <h1>Usuarios</h1>
-      <a routerLink="/admin/users/new" class="dc-button dc-button-primary no-underline">Nuevo usuario</a>
+      <h1 i18n>Usuarios</h1>
+      <a i18n routerLink="/admin/users/new" class="dc-button dc-button-primary no-underline">Nuevo usuario</a>
     </div>
 
-    <form class="dc-card mt-6 flex flex-wrap items-end gap-4" [formGroup]="filter" (ngSubmit)="load()" role="search" aria-label="Filtrar usuarios">
+    <form class="dc-card mt-6 flex flex-wrap items-end gap-4" [formGroup]="filter" (ngSubmit)="load()" role="search" i18n-aria-label aria-label="Filtrar usuarios">
       <div class="dc-field">
-        <label class="dc-label" for="users-filter-role">Rol</label>
+        <label i18n class="dc-label" for="users-filter-role">Rol</label>
         <select class="dc-input" id="users-filter-role" formControlName="role">
-          <option value="">Todos</option>
+          <option i18n value="">Todos</option>
           @for (role of roles; track role) {
             <option [value]="role">{{ roleLabels[role] }}</option>
           }
         </select>
       </div>
       <div class="dc-field">
-        <label class="dc-label" for="users-filter-status">Estado</label>
+        <label i18n class="dc-label" for="users-filter-status">Estado</label>
         <select class="dc-input" id="users-filter-status" formControlName="status">
-          <option value="">Todos</option>
+          <option i18n value="">Todos</option>
           @for (status of statuses; track status) {
             <option [value]="status">{{ statusLabels[status] }}</option>
           }
         </select>
       </div>
       <div class="dc-field grow">
-        <label class="dc-label" for="users-filter-q">Buscar</label>
+        <label i18n class="dc-label" for="users-filter-q">Buscar</label>
         <input class="dc-input" id="users-filter-q" type="search" formControlName="q" autocomplete="off" />
       </div>
-      <button class="dc-button dc-button-secondary" type="submit">Filtrar</button>
+      <button i18n class="dc-button dc-button-secondary" type="submit">Filtrar</button>
     </form>
 
     <div class="mt-4">
@@ -51,10 +51,10 @@ import { ROLE_LABELS, STATUS_LABELS } from './user-admin-rules';
     </div>
 
     <section class="mt-4" aria-labelledby="users-list-title" [attr.aria-busy]="loading()">
-      <h2 id="users-list-title" class="sr-only">Lista de usuarios</h2>
+      <h2 i18n id="users-list-title" class="sr-only">Lista de usuarios</h2>
       @if (users(); as users) {
         @if (users.length === 0) {
-          <p data-testid="users-empty">No hay usuarios que coincidan con el filtro.</p>
+          <p i18n data-testid="users-empty">No hay usuarios que coincidan con el filtro.</p>
         } @else {
           <ul class="flex flex-col gap-2">
             @for (user of users; track user.id) {
@@ -64,7 +64,7 @@ import { ROLE_LABELS, STATUS_LABELS } from './user-admin-rules';
                 <span>{{ roleLabels[user.role] }}</span>
                 <span class="dc-badge" [class]="statusClass(user.status)">{{ statusLabels[user.status] }}</span>
                 @if (user.locked) {
-                  <span class="dc-badge border-amber-600 text-amber-900 dark:border-amber-400 dark:text-amber-200">Bloqueado</span>
+                  <span i18n class="dc-badge border-amber-600 text-amber-900 dark:border-amber-400 dark:text-amber-200">Bloqueado</span>
                 }
               </li>
             }

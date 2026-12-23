@@ -7,7 +7,7 @@ import { TokenApi, TokenSummary } from '../../../shared/api/token-api';
 import { UserAdminApi } from '../../../shared/api/user-admin-api';
 import { AppDialogs } from '../../../shared/ui/app-dialogs';
 import { FormError } from '../../../shared/ui/form-error';
-import { TokenList } from '../../tokens/token-list';
+import { TokenList } from '../../../shared/tokens/token-list';
 
 /**
  * `/admin/users/:id/tokens`: the Tokens of a user for admin and superadmin (issue 0037, Q19). They can only be revoked:
@@ -18,7 +18,7 @@ import { TokenList } from '../../tokens/token-list';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, FormError, TokenList],
   template: `
-    <p><a [routerLink]="['/admin/users', id()]">Volver a {{ displayName() ?? 'la cuenta' }}</a></p>
+    <p><a i18n [routerLink]="['/admin/users', id()]">Volver a {{ displayName() ?? accountFallback }}</a></p>
     <h1 class="mt-2">{{ title() }}</h1>
 
     @if (status(); as status) {
@@ -30,7 +30,7 @@ import { TokenList } from '../../tokens/token-list';
 
     @if (tokens(); as tokens) {
       <section class="mt-6" aria-labelledby="user-tokens-title">
-        <h2 id="user-tokens-title">Tokens emitidos</h2>
+        <h2 i18n id="user-tokens-title">Tokens emitidos</h2>
         <div class="mt-4">
           <app-token-list [tokens]="tokens" [busy]="busy()" emptyText="Esta cuenta no ha emitido ningún Token." (revoke)="revoke($event)" />
         </div>
@@ -39,13 +39,14 @@ import { TokenList } from '../../tokens/token-list';
   `,
 })
 export class UserTokensPage {
+  protected readonly accountFallback = $localize`la cuenta`;
   private readonly api = inject(TokenApi);
   private readonly users = inject(UserAdminApi);
   private readonly dialogs = inject(AppDialogs);
 
   protected readonly id = signal('');
   protected readonly displayName = signal<string | null>(null);
-  protected readonly title = signal('Tokens');
+  protected readonly title = signal($localize`Tokens`);
   protected readonly tokens = signal<readonly TokenSummary[] | null>(null);
   protected readonly busy = signal(false);
   protected readonly status = signal<string | null>(null);
@@ -66,9 +67,9 @@ export class UserTokensPage {
   protected async revoke(token: TokenSummary): Promise<void> {
     if (this.busy()) return;
     const confirmed = await this.dialogs.confirm({
-      title: `¿Revocar el Token «${token.name}»?`,
-      message: 'Dejará de funcionar en cuanto lo confirmes. No se puede deshacer.',
-      confirmLabel: 'Revocar',
+      title: $localize`¿Revocar el Token «${token.name}»?`,
+      message: $localize`Dejará de funcionar en cuanto lo confirmes. No se puede deshacer.`,
+      confirmLabel: $localize`Revocar`,
     });
     if (!confirmed) return;
     this.busy.set(true);
@@ -85,14 +86,14 @@ export class UserTokensPage {
     }
     if (failure !== null && failure.status !== 404 && failure.status !== 409) return;
     await this.load();
-    if (failure === null && this.error() === null) this.status.set('Token revocado');
+    if (failure === null && this.error() === null) this.status.set($localize`Token revocado`);
   }
 
   private async loadUser(): Promise<void> {
     try {
       const user = await firstValueFrom(this.users.get(this.id()));
       this.displayName.set(user.displayName);
-      this.title.set(`Tokens de ${user.displayName}`);
+      this.title.set($localize`Tokens de ${user.displayName}`);
     } catch (error) {
       this.error.set(describeError(toApiError(error)));
     }

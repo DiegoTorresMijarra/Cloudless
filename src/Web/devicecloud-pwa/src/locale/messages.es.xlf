@@ -1,0 +1,3106 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+  <file source-language="es" datatype="plaintext" original="ng2.template">
+    <body>
+      <trans-unit id="1785887297150702383" datatype="html">
+        <source>Primer arranque · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">9</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6401774530619135040" datatype="html">
+        <source>Iniciar sesión · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">15</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6052281391973579192" datatype="html">
+        <source>Iniciando sesión · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">21</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8643630858285724145" datatype="html">
+        <source>Invitación · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">26</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4358454335791847736" datatype="html">
+        <source>Inicio · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">38</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8694914526159951362" datatype="html">
+        <source>Dispositivos · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">43</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5340217292573729385" datatype="html">
+        <source>Tokens · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">48</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="21655728595735966" datatype="html">
+        <source>Tu cuenta · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">53</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6318430034533290126" datatype="html">
+        <source>Administración · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">58</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8420848003124878371" datatype="html">
+        <source>Usuarios · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">64</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="786239454134777942" datatype="html">
+        <source>Nuevo usuario · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">69</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1911842349798781406" datatype="html">
+        <source>Usuario · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">74</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3859110193617239867" datatype="html">
+        <source>Dispositivos de un usuario · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">79</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7253901296306161440" datatype="html">
+        <source>Tokens de un usuario · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">84</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2684478067608602858" datatype="html">
+        <source>Grupos · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">89</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="253185759061102472" datatype="html">
+        <source>Grupo · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">94</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2914159635685559851" datatype="html">
+        <source>Mis asignaciones · Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/app.routes.ts</context>
+          <context context-type="linenumber">99</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6215672808102354200" datatype="html">
+        <source>No tienes permiso para ver esta página</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/auth/guards.ts</context>
+          <context context-type="linenumber">7</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2331922454242712594" datatype="html">
+        <source>El código de instalación no es válido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">12</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2925024432862373855" datatype="html">
+        <source>La instalación ya está configurada</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">13</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3321804698877080294" datatype="html">
+        <source>El nombre de usuario debe tener entre 3 y 64 caracteres: letras sin tildes, números, punto, guion o guion bajo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">14</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8222055570544389348" datatype="html">
+        <source>El nombre visible no es válido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">15</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3528220921628039546" datatype="html">
+        <source>Usuario o contraseña incorrectos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">16</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="296078884770543883" datatype="html">
+        <source>El enlace no es válido o ha caducado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">17</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">12</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="655342980560890732" datatype="html">
+        <source>La contraseña actual no es correcta</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">18</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4768371162488856607" datatype="html">
+        <source>La contraseña no cumple la política</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">19</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7009202470748161883" datatype="html">
+        <source>La contraseña se cambió, pero no se pudieron cerrar tus demás sesiones. Ciérralas desde la lista de sesiones.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">21</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1740131816894001902" datatype="html">
+        <source>Esa sesión ya no existe</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">22</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3768205466961899069" datatype="html">
+        <source>Esta acción no está disponible para este tipo de sesión</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">23</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6291407502005924941" datatype="html">
+        <source>Esta acción no está disponible</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">24</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2021027915334188707" datatype="html">
+        <source>No tienes permiso para hacer esto</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">25</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3349919867745343374" datatype="html">
+        <source>La cuenta no está activa</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">26</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2428259563060889099" datatype="html">
+        <source>Ese nombre de usuario ya existe</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">27</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3532287251401951100" datatype="html">
+        <source>No puedes asignar ese rol</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">28</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7376008147783154221" datatype="html">
+        <source>No puedes gestionar esta cuenta</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">29</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3156420825556770341" datatype="html">
+        <source>El usuario no existe</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">30</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8057199320877505501" datatype="html">
+        <source>La cuenta ya no está pendiente de activación</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">31</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4895674957725737781" datatype="html">
+        <source>La cuenta no está desactivada</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">32</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5854930077401540866" datatype="html">
+        <source>Debe quedar al menos un superadmin activo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">33</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7041295010566049288" datatype="html">
+        <source>No puedes cambiar tu propio rol</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">34</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1453206874811187830" datatype="html">
+        <source>No puedes desactivar tu propia cuenta</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">35</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2209290580342546692" datatype="html">
+        <source>El rol no es válido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">36</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4748186913426686245" datatype="html">
+        <source>El estado no es válido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">37</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3718539672966667613" datatype="html">
+        <source>El Dispositivo no existe</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">38</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2648816969280447719" datatype="html">
+        <source>El Dispositivo ya no está pendiente de revincular</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">39</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4154002039023778212" datatype="html">
+        <source>El Dispositivo ya está revocado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">40</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="9134505318355551425" datatype="html">
+        <source>El Dispositivo ya no está activo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">41</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7840852188929451861" datatype="html">
+        <source>El nombre del Dispositivo debe tener entre 1 y 64 caracteres, sin caracteres de control</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">42</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3065112405316051465" datatype="html">
+        <source>Un Token no puede tener las acciones share, admin ni token.issue</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">43</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2397242273785596674" datatype="html">
+        <source>El alcance no es válido: revisa los identificadores de Nodo y las acciones</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">44</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1788703001361642422" datatype="html">
+        <source>El tipo de Token no es válido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">45</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8638510045708671861" datatype="html">
+        <source>El nombre del Token no es válido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">46</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4015045459810087597" datatype="html">
+        <source>La caducidad es obligatoria y tiene que ser posterior a ahora</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">47</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4891641701703919487" datatype="html">
+        <source>La caducidad supera el máximo que permite el servidor</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">48</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3085442714901651355" datatype="html">
+        <source>El Token no existe</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">49</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5322572581944723899" datatype="html">
+        <source>El Token ya está revocado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">50</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2519160229827573699" datatype="html">
+        <source>No puedes gestionar este grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">51</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7560796941741310269" datatype="html">
+        <source>Ya existe un grupo con ese nombre</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">52</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2406990666990402057" datatype="html">
+        <source>Hay que confirmar la operación</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">53</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="398322188274983209" datatype="html">
+        <source>Esa cuenta no es un admin</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">54</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4131467561274924236" datatype="html">
+        <source>Ese destino no se puede asignar a un admin</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">55</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7338754227652270020" datatype="html">
+        <source>No puedes añadirte a ti mismo a un grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">56</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3578941558381071805" datatype="html">
+        <source>No puedes quitarte a ti mismo de un grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">57</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="9054009730033011700" datatype="html">
+        <source>El grupo no existe</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">58</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8042130011854925706" datatype="html">
+        <source>El nombre del grupo no es válido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">59</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3439466923707858616" datatype="html">
+        <source>El Espacio no existe</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">60</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8500871770961730154" datatype="html">
+        <source>El Espacio se está eliminando</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">61</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3002860699876437256" datatype="html">
+        <source>La asignación ya no existe</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">62</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6394945042763625817" datatype="html">
+        <source>Solo un superadmin puede hacer esto</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">63</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4338600327293440999" datatype="html">
+        <source>Otra persona ha cambiado estos datos. Vuelve a cargarlos e inténtalo de nuevo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">64</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2502356053765867259" datatype="html">
+        <source>Solo un superadmin puede mover esto a otro Espacio</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">65</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5178856418139329240" datatype="html">
+        <source>La carpeta de un Dispositivo no se puede mover a otro Espacio</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">66</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5128944357100244860" datatype="html">
+        <source>Hay demasiados elementos para moverlos de una vez; muévelos por partes</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">67</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="357824247953762353" datatype="html">
+        <source>Se está purgando; inténtalo cuando termine</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">68</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2927606059338127731" datatype="html">
+        <source>Escribe un texto de búsqueda más largo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">69</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6058902735611978553" datatype="html">
+        <source>La carpeta es demasiado grande para descargarla en ZIP</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">70</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2694742245213491117" datatype="html">
+        <source>Ya hay descargas en ZIP en curso</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">71</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5587473490450976498" datatype="html">
+        <source>El enlace de descarga ha caducado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">72</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3667241632000995038" datatype="html">
+        <source>La carpeta es demasiado grande para revisarla; usa el export a disco</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">73</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5376241552496531" datatype="html">
+        <source>La lista se recarga desde el principio</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">74</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1814472868518162100" datatype="html">
+        <source>Ya existe un elemento con ese nombre</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">75</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3678613875349409409" datatype="html">
+        <source>Tienes demasiadas subidas pendientes; espera a que terminen</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">76</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7053507972096599845" datatype="html">
+        <source>Tus subidas en curso ocupan todo el espacio temporal que puedes usar; espera a que terminen</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">77</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6169503886688061429" datatype="html">
+        <source>El servidor no tiene espacio temporal libre para subidas; inténtalo más tarde</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">78</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7688796543044871584" datatype="html">
+        <source>El valor del ajuste no es válido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">79</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5226757223484145203" datatype="html">
+        <source>Otra persona ha cambiado este ajuste: se recarga y vuelves a guardar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">80</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2118394137877972896" datatype="html">
+        <source>No puedes gestionar esta Ejecución</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">81</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1426286544123119745" datatype="html">
+        <source>Este borrado ya no está pendiente de aprobación</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">82</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2322785408049845264" datatype="html">
+        <source>El aviso ya no existe</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">83</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5108485090855452053" datatype="html">
+        <source>La solicitud ha cambiado: se recarga y vuelves a decidir</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">84</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3132350628347374451" datatype="html">
+        <source>No se pudo enviar el lote</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">85</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2940235174857348565" datatype="html">
+        <source>El lote es demasiado grande</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">86</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4566931363190972495" datatype="html">
+        <source>El fichero es demasiado grande</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">87</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8084314443379384660" datatype="html">
+        <source>Debe tener al menos 12 caracteres.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">92</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6715303669351449059" datatype="html">
+        <source>Debe tener como mucho 128 caracteres.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">93</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8015802067812457622" datatype="html">
+        <source>No puede contener caracteres de control.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">94</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6096410024122322881" datatype="html">
+        <source>Es una contraseña demasiado común.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">95</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6612006208128948432" datatype="html">
+        <source>No puede contener tu nombre de usuario.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">96</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8221902425590886405" datatype="html">
+        <source>No se puede conectar con el servidor</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">105</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="9053637642799870707" datatype="html">
+        <source>No existe o no tienes acceso</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">108</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2303960529787568205" datatype="html">
+        <source>Otra persona lo cambió; revisa los datos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">110</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1614142029197023023" datatype="html">
+        <source>Demasiados intentos. Vuelve a intentarlo dentro de <x id="PH" equiv-text="error.retryAfterSeconds"/> segundos.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">114</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4842948153903224745" datatype="html">
+        <source>Demasiados intentos. Espera un momento y vuelve a intentarlo.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">115</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3933864561380180831" datatype="html">
+        <source>su propietario</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">119</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">180</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4026539822360228528" datatype="html">
+        <source>Este admin sigue llegando a este Espacio porque tiene asignado a su propietario, <x id="PH" equiv-text="owner"/>. Quita primero esa asignación</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">121</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4685753393487135215" datatype="html">
+        <source>No se admiten rutas de red</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">129</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8137547035774104560" datatype="html">
+        <source>La ruta no tiene un formato válido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">130</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2971908926913865740" datatype="html">
+        <source>Algo ha fallado (<x id="PH" equiv-text="error.code ?? error.status"/>)</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">135</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5679769726896086849" datatype="html">
+        <source>No cumple la regla «<x id="PH" equiv-text="reason"/>».</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">138</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5641146744593325909" datatype="html">
+        <source>El servidor está ocupado; inténtalo en <x id="PH" equiv-text="retryAfterSeconds"/> s</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">145</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3248746256463757985" datatype="html">
+        <source>El servidor está ocupado; inténtalo en unos segundos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">146</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7367301050282698924" datatype="html">
+        <source>No hay espacio en el Espacio ni en tu cuota</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">154</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1255016853730062287" datatype="html">
+        <source>No hay espacio en tu cuota</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">156</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8185836070331469802" datatype="html">
+        <source>No hay espacio en el Espacio</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">158</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8827530801124205502" datatype="html">
+        <source>No hay espacio en el Espacio (o en tu cuota)</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">159</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1192749204270653245" datatype="html">
+        <source><x id="PH" equiv-text="where"/>: faltan <x id="PH_1" equiv-text="formatBytes(missing)"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">161</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8630914816813673994" datatype="html">
+        <source>Máximo de elementos: <x id="PH" equiv-text="count.format(maxItems)"/>.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">168</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="44847141748484634" datatype="html">
+        <source>Máximo de ficheros: <x id="PH" equiv-text="count.format(maxFiles)"/>.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">169</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1966417549106669987" datatype="html">
+        <source>Tamaño máximo: <x id="PH" equiv-text="formatBytes(maxBytes)"/>.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/core/http/error-messages.ts</context>
+          <context context-type="linenumber">170</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="9016536884183098576" datatype="html">
+        <source>Usuario</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">11</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-admin-rules.ts</context>
+          <context context-type="linenumber">5</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7956566938889547368" datatype="html">
+        <source>Administrador</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">12</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-admin-rules.ts</context>
+          <context context-type="linenumber">6</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6816802534875095667" datatype="html">
+        <source>Superadministrador</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">13</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-admin-rules.ts</context>
+          <context context-type="linenumber">7</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8627448919171559806" datatype="html">
+        <source>Navegador</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">17</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7278093138443235263" datatype="html">
+        <source>Dispositivo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">18</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5246402525397892104" datatype="html">
+        <source>Aplicación conectada</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">19</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="887092445872049423" datatype="html">
+        <source>Tu cuenta</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">30,32</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5797087197643200257" datatype="html">
+        <source>Perfil</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">37,38</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5008561755353244183" datatype="html">
+        <source>Nombre visible</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">40,41</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-create-page.ts</context>
+          <context context-type="linenumber">34,35</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">70,71</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">73,74</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">55,56</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="872962334542218491" datatype="html">
+        <source>Nombre de usuario</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">42,43</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-create-page.ts</context>
+          <context context-type="linenumber">29,30</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">41,42</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/login/login-page.ts</context>
+          <context context-type="linenumber">36,37</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">41,42</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6459338148967667237" datatype="html">
+        <source>Rol</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">45</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-create-page.ts</context>
+          <context context-type="linenumber">38,39</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">44</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">84</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">86,87</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">25,26</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="290313232585469193" datatype="html">
+        <source>Cambiar la contraseña</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">51,52</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">84,85</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6347275065559886702" datatype="html">
+        <source>Al cambiarla se cierran tus demás sesiones del navegador y de las aplicaciones conectadas.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">52,53</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4540451997494300520" datatype="html">
+        <source>Contraseña actual</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">56,57</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4381508395332549138" datatype="html">
+        <source>Contraseña nueva</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">60,61</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">50,51</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5810992793111692254" datatype="html">
+        <source>Al menos 12 caracteres. Puedes usar una frase.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">70,71</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">60,61</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">69,70</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1392686864344813083" datatype="html">
+        <source>Repite la contraseña nueva</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">73,74</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3199197529904362460" datatype="html">
+        <source>Sesiones abiertas</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">89,90</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3573109240772939738" datatype="html">
+        <source>Esta sesión</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">99,100</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="616100366660757101" datatype="html">
+        <source>Iniciada el <x id="INTERPOLATION" equiv-text="{{ formatDate(session.createdAt) }}"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">103,104</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4439407195964958053" datatype="html">
+        <source>· último uso el <x id="INTERPOLATION" equiv-text="{{ formatDate(session.lastUsedAt) }}"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">105,106</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="121717047064447691" datatype="html">
+        <source> Cerrar esta sesión </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">117</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3232920448322895569" datatype="html">
+        <source>No hay sesiones abiertas.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">122,123</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3746235666985578940" datatype="html">
+        <source>Las sesiones de tus dispositivos se gestionan desde la página de cada Dispositivo.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">125,126</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6231488788918865804" datatype="html">
+        <source>Cargando…</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">127,128</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8541661968445057081" datatype="html">
+        <source>Sesión cerrada</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">179</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="9174379716398757702" datatype="html">
+        <source>Escribe la contraseña actual y la nueva</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">193</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="728039864504584525" datatype="html">
+        <source>Las contraseñas no coinciden</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">197</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">137</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">112</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3444714219067713456" datatype="html">
+        <source>Contraseña cambiada. Se han cerrado tus demás sesiones.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/account/account-page.ts</context>
+          <context context-type="linenumber">206</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2874407596643567198" datatype="html">
+        <source>Administración</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/admin-page.ts</context>
+          <context context-type="linenumber">11,12</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/layout/shell.ts</context>
+          <context context-type="linenumber">26,27</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5359751386135164450" datatype="html">
+        <source>Usuarios</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/admin-page.ts</context>
+          <context context-type="linenumber">14</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">19,20</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2262433702164332175" datatype="html">
+        <source>: alta, invitaciones, roles y desactivación de cuentas.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/admin-page.ts</context>
+          <context context-type="linenumber">14</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3544855837011830650" datatype="html">
+        <source>Grupos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/admin-page.ts</context>
+          <context context-type="linenumber">15</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">17,19</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5074054175503124871" datatype="html">
+        <source>: grupos de usuarios y sus miembros.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/admin-page.ts</context>
+          <context context-type="linenumber">15</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5481155688456063556" datatype="html">
+        <source>Mis asignaciones</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/admin-page.ts</context>
+          <context context-type="linenumber">18</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/my-assignments-page.ts</context>
+          <context context-type="linenumber">12,13</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7457782772453593110" datatype="html">
+        <source>: los Espacios y usuarios que tienes asignados.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/admin-page.ts</context>
+          <context context-type="linenumber">18</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1631789645433255403" datatype="html">
+        <source>Los Dispositivos y los Tokens de cada cuenta se ven desde su ficha de usuario. La instalación se gestionará aquí más adelante.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/admin-page.ts</context>
+          <context context-type="linenumber">21,23</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2233560223291461480" datatype="html">
+        <source>Manual</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">11</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7823155473466887652" datatype="html">
+        <source>Creado por el admin</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">12</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8259839720742732269" datatype="html">
+        <source>Cambio de rol</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">13</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2317739034227270826" datatype="html">
+        <source>Espacio eliminado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">14</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8303361808449410269" datatype="html">
+        <source>Por su propietario</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">15</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1007901640775810219" datatype="html">
+        <source>Espacios asignados</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">37,38</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2669746622609810769" datatype="html">
+        <source>No tiene Espacios asignados directamente.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">39,40</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6872589929710935758" datatype="html">
+        <source> Quitar </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">54</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">106</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">70</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3331734874470710484" datatype="html">
+        <source>Espacios por la asignación de su propietario</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">63,64</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4306561326492524760" datatype="html">
+        <source>a través de <x id="INTERPOLATION" equiv-text="{{ ownerName(space.viaUserId) }}"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">68,69</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2418288758313977360" datatype="html">
+        <source>Asignar un Espacio</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">75,76</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">77,78</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1050573279399109428" datatype="html">
+        <source>Elige un Espacio</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">79,80</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">186</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7018841206874484558" datatype="html">
+        <source>Asignar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">85,86</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">125,126</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4944902345743228655" datatype="html">
+        <source>Usuarios asignados</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">89,90</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2597697653662261729" datatype="html">
+        <source>No tiene usuarios asignados.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">91,92</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5349512248818777187" datatype="html">
+        <source>Asignar un usuario</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">115,116</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">117,118</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6700441971133332733" datatype="html">
+        <source>Elige un usuario</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">119,120</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">199</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">82,83</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">162</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2975439394272360279" datatype="html">
+        <source>Quitar al usuario <x id="userName" equiv-text="userName"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">132</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1280580272788098255" datatype="html">
+        <source>Quitar el Espacio <x id="name" equiv-text="name"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/admin-assignments-panel.ts</context>
+          <context context-type="linenumber">136</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6875496213897558774" datatype="html">
+        <source>Volver a Administración</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/my-assignments-page.ts</context>
+          <context context-type="linenumber">11,12</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">16,17</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5068325876677499430" datatype="html">
+        <source>Solo el superadmin puede cambiar estas asignaciones.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/assignments/my-assignments-page.ts</context>
+          <context context-type="linenumber">13,14</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3304492271597763458" datatype="html">
+        <source>Volver a Grupos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">29,31</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5357661269973482487" datatype="html">
+        <source>Nombre</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">42,43</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">44,45</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6614449036121735990" datatype="html">
+        <source>Renombrar el grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">43,44</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6497234027699118022" datatype="html">
+        <source>Nombre del grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">45,46</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="107770982388770225" datatype="html">
+        <source>Guardar el nombre</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">48,49</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">76,77</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">75,76</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7362339307565743533" datatype="html">
+        <source>Miembros</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">53,54</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7624770370842532537" datatype="html">
+        <source>Este grupo no tiene miembros.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">55,56</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7504307735109376653" datatype="html">
+        <source>Añadir miembro</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">78,79</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1646606794261136779" datatype="html">
+        <source>Añadir un usuario</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">80,81</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6503613780068201083" datatype="html">
+        <source>Añadir</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">88,89</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5443223791507179771" datatype="html">
+        <source>Solo puedes añadir a los usuarios que tienes asignados.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">91,92</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1018068991583042384" datatype="html">
+        <source>Eliminar el grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">96,97</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4716476799972486290" datatype="html">
+        <source>Se quitarán también los permisos que se hubieran concedido al grupo.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">97,98</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1342070396030481299" datatype="html">
+        <source>Eliminar grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">99,100</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6095847817099689975" datatype="html">
+        <source>Quitar a <x id="userName" equiv-text="userName"/> del grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">107</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2804322047276830470" datatype="html">
+        <source>Escribe el nombre del grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">153</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">93</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="42774019182398864" datatype="html">
+        <source>Nombre guardado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">156</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">185</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7913488075045955114" datatype="html">
+        <source>Miembro añadido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">165</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7452981982462007482" datatype="html">
+        <source>Miembro quitado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">170</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7716836142084146205" datatype="html">
+        <source>¿Eliminar el grupo <x id="PH" equiv-text="group.name"/>?</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">181</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="370830756773766192" datatype="html">
+        <source>Se eliminará el grupo y su lista de miembros. Los usuarios no se borran.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">182</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6665903341931535342" datatype="html">
+        <source>Eliminar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">183</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6634993233789107551" datatype="html">
+        <source>¿Eliminar el grupo <x id="PH" equiv-text="group.name"/> con sus permisos?</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">197</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5500354184202807064" datatype="html">
+        <source>El grupo aparece en <x id="PH" equiv-text="count"/> <x id="PH_1" equiv-text="count === 1 ? &apos;permiso&apos; : &apos;permisos&apos;"/> de Nodos. Al eliminarlo se quitarán.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">198</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8345973894022873516" datatype="html">
+        <source>Eliminar con sus permisos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/group-detail-page.ts</context>
+          <context context-type="linenumber">199</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3267965537259328266" datatype="html">
+        <source>Crear un grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">19,20</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3430854010693779805" datatype="html">
+        <source>Nombre del nuevo grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">21,22</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8871818719267136403" datatype="html">
+        <source>Crear grupo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">24,25</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3490250421072685845" datatype="html">
+        <source>Buscar grupos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">27,28</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8713073708350341933" datatype="html">
+        <source>Buscar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">29,30</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">32,33</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">43,44</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2909423786174849047" datatype="html">
+        <source>Lista de grupos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">40,41</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1476540931699118906" datatype="html">
+        <source>No hay grupos que coincidan.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">43,44</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7055419002212694105" datatype="html">
+        <source>Cargar más</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/groups/groups-page.ts</context>
+          <context context-type="linenumber">55,56</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="676840527796702294" datatype="html">
+        <source>Pendiente de activación</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-admin-rules.ts</context>
+          <context context-type="linenumber">11</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5308089386353373336" datatype="html">
+        <source>Activo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-admin-rules.ts</context>
+          <context context-type="linenumber">12</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-rules.ts</context>
+          <context context-type="linenumber">4</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3281466375051605929" datatype="html">
+        <source>Desactivado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-admin-rules.ts</context>
+          <context context-type="linenumber">13</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2499724576313165841" datatype="html">
+        <source>Volver a Usuarios</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-create-page.ts</context>
+          <context context-type="linenumber">23,24</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">26,28</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6656578832316385104" datatype="html">
+        <source>Nuevo usuario</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-create-page.ts</context>
+          <context context-type="linenumber">24,25</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">20,21</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7715298544558643046" datatype="html">
+        <source>La cuenta queda pendiente hasta que la persona abra el enlace de invitación y elija su contraseña.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-create-page.ts</context>
+          <context context-type="linenumber">25,27</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4217252612358469040" datatype="html">
+        <source>Entre 3 y 64 caracteres: letras sin tildes, números, punto, guion o guion bajo.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-create-page.ts</context>
+          <context context-type="linenumber">31,32</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">52,53</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8901774622588417570" datatype="html">
+        <source>Crear el usuario</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-create-page.ts</context>
+          <context context-type="linenumber">46,47</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4524451333654949955" datatype="html">
+        <source>Escribe el nombre de usuario y el nombre visible</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-create-page.ts</context>
+          <context context-type="linenumber">72</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7514690620774916815" datatype="html">
+        <source>Invitación para <x id="PH" equiv-text="created.user.displayName"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-create-page.ts</context>
+          <context context-type="linenumber">80</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7197842077430231669" datatype="html">
+        <source>Enlace de invitación</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-create-page.ts</context>
+          <context context-type="linenumber">81</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">223</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="12541135793590170" datatype="html">
+        <source>Datos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">39,40</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4963172891871550734" datatype="html">
+        <source>Estado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">45,46</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">34,35</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6862626812042441479" datatype="html">
+        <source>Bloqueado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">47,48</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">159</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">67,68</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4259989700432861485" datatype="html">
+        <source>Dispositivos activos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">49,50</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5730529622065336337" datatype="html">
+        <source>Ver sus Dispositivos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">50,51</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7435907612030189288" datatype="html">
+        <source>Tokens activos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">51,52</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2168734414827598077" datatype="html">
+        <source>Ver sus Tokens</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">52,53</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7284413204045478097" datatype="html">
+        <source>Creado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">53,54</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8556119557939647401" datatype="html">
+        <source>Activado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">55,56</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7572719159627823489" datatype="html">
+        <source>Asignaciones</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">62,63</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5977743621242693999" datatype="html">
+        <source>Cambiar el rol</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">93,94</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2656760189624669010" datatype="html">
+        <source>Acciones</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">100,101</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">41,42</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="40620479489285778" datatype="html">
+        <source>Regenerar invitación</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">103,104</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3532790246842603695" datatype="html">
+        <source> Generar enlace de restablecimiento </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">107</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5155479896221271121" datatype="html">
+        <source>Desbloquear</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">111,112</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3737090945159841789" datatype="html">
+        <source>Desactivar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">114,115</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">202</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="9111911768158591646" datatype="html">
+        <source>Reactivar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">117,118</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">213</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8891320669228550854" datatype="html">
+        <source>Todavía no</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">127</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3542042671420335679" datatype="html">
+        <source>No</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">158</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7734357083136464976" datatype="html">
+        <source>Bloqueado hasta <x id="PH" equiv-text="this.format(user.lockoutEndsAt)"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">159</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="604988139364364458" datatype="html">
+        <source>Escribe el nombre visible</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">182</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1976700829909000745" datatype="html">
+        <source>Rol cambiado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">189</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3795745119594262505" datatype="html">
+        <source>Usuario desbloqueado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">193</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="700145798172646858" datatype="html">
+        <source>¿Desactivar a <x id="PH" equiv-text="user.displayName"/>?</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">200</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3781775857128798181" datatype="html">
+        <source>No podrá iniciar sesión y se revocarán sus Dispositivos, sus Tokens y sus sesiones. Podrás reactivar la cuenta más adelante.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">201</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="561420587473434588" datatype="html">
+        <source>Usuario desactivado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">204</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5133836347146656813" datatype="html">
+        <source>¿Reactivar a <x id="PH" equiv-text="user.displayName"/>?</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">211</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4746776458385032255" datatype="html">
+        <source>Podrá volver a iniciar sesión. Los Dispositivos y Tokens revocados no se recuperan.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">212</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="964501853279636971" datatype="html">
+        <source>Usuario reactivado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">215</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5116304424669737807" datatype="html">
+        <source>Nueva invitación</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">222</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7922830051101522041" datatype="html">
+        <source>Enlace de restablecimiento</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">233</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="838805516484292295" datatype="html">
+        <source>Enlace para restablecer la contraseña</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-detail-page.ts</context>
+          <context context-type="linenumber">234</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4745707877681571517" datatype="html">
+        <source>Volver a <x id="INTERPOLATION" equiv-text="{{ displayName() ?? accountFallback }}"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-devices-page.ts</context>
+          <context context-type="linenumber">21,22</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-tokens-page.ts</context>
+          <context context-type="linenumber">21,22</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1399189279534054177" datatype="html">
+        <source>Dispositivos vinculados</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-devices-page.ts</context>
+          <context context-type="linenumber">33,34</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4509708314248345010" datatype="html">
+        <source>la cuenta</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-devices-page.ts</context>
+          <context context-type="linenumber">48</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-tokens-page.ts</context>
+          <context context-type="linenumber">42</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2714130204971319144" datatype="html">
+        <source>Dispositivos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-devices-page.ts</context>
+          <context context-type="linenumber">55</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">29,30</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/layout/shell.ts</context>
+          <context context-type="linenumber">22,23</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1267519000851122725" datatype="html">
+        <source>¿Revocar «<x id="PH" equiv-text="device.name"/>»?</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-devices-page.ts</context>
+          <context context-type="linenumber">76</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">123</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8219622999311287948" datatype="html">
+        <source>El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo, su dueño tendrá que vincularlo como un Dispositivo nuevo.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-devices-page.ts</context>
+          <context context-type="linenumber">77</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2527740130438271265" datatype="html">
+        <source>Revocar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-devices-page.ts</context>
+          <context context-type="linenumber">78</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-tokens-page.ts</context>
+          <context context-type="linenumber">72</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">125</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">219</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">90,91</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">58,59</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6857791299740666734" datatype="html">
+        <source>Dispositivo revocado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-devices-page.ts</context>
+          <context context-type="linenumber">95</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">131</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6523100185257051978" datatype="html">
+        <source>Dispositivos de <x id="PH" equiv-text="user.displayName"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-devices-page.ts</context>
+          <context context-type="linenumber">102</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2807878914081684965" datatype="html">
+        <source>Tokens emitidos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-tokens-page.ts</context>
+          <context context-type="linenumber">33,34</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4548722462586549001" datatype="html">
+        <source>Tokens</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-tokens-page.ts</context>
+          <context context-type="linenumber">49</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">33,34</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/layout/shell.ts</context>
+          <context context-type="linenumber">23,24</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5657963571853626180" datatype="html">
+        <source>¿Revocar el Token «<x id="PH" equiv-text="token.name"/>»?</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-tokens-page.ts</context>
+          <context context-type="linenumber">70</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">217</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4511840300125280462" datatype="html">
+        <source>Dejará de funcionar en cuanto lo confirmes. No se puede deshacer.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-tokens-page.ts</context>
+          <context context-type="linenumber">71</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">218</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6314888119118971164" datatype="html">
+        <source>Token revocado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-tokens-page.ts</context>
+          <context context-type="linenumber">89</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">223</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1992220531306468851" datatype="html">
+        <source>Tokens de <x id="PH" equiv-text="user.displayName"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/user-tokens-page.ts</context>
+          <context context-type="linenumber">96</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8187384710652607268" datatype="html">
+        <source>Filtrar usuarios</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">23,24</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2975016556673138449" datatype="html">
+        <source>Todos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">27,28</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">36,37</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5656265501179877938" datatype="html">
+        <source>Filtrar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">46,47</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7420886364820675447" datatype="html">
+        <source>Lista de usuarios</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">54,55</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7886826411698257166" datatype="html">
+        <source>No hay usuarios que coincidan con el filtro.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/admin/users/users-page.ts</context>
+          <context context-type="linenumber">57,58</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4311569858228721961" datatype="html">
+        <source>Iniciar sesión</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/auth-callback/auth-callback-page.ts</context>
+          <context context-type="linenumber">14,15</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">80,81</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/login/login-page.ts</context>
+          <context context-type="linenumber">30,31</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2176046394050773113" datatype="html">
+        <source>No se pudo iniciar sesión. Vuelve a intentarlo.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/auth-callback/auth-callback-page.ts</context>
+          <context context-type="linenumber">15,16</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5402716190486720291" datatype="html">
+        <source>Volver a iniciar sesión</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/auth-callback/auth-callback-page.ts</context>
+          <context context-type="linenumber">16,17</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6453432866472992481" datatype="html">
+        <source>Iniciando sesión…</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/auth-callback/auth-callback-page.ts</context>
+          <context context-type="linenumber">18,19</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6488881989589415212" datatype="html">
+        <source>Un momento.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/auth-callback/auth-callback-page.ts</context>
+          <context context-type="linenumber">19,20</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2091113424473238503" datatype="html">
+        <source>Los equipos y móviles que hacen copias en Device Cloud. Para añadir uno, genera un código y escríbelo en la app del Dispositivo.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">30,32</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1905377780541533171" datatype="html">
+        <source>Vincular dispositivo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">33,34</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6995976274410998331" datatype="html">
+        <source>Actualizar la lista</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">34,35</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7853174025909050413" datatype="html">
+        <source>Tus Dispositivos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">51,52</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="859123595991345012" datatype="html">
+        <source>¿Vincular un Dispositivo nuevo?</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">85</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5220071479347895605" datatype="html">
+        <source><x id="PH" equiv-text="names"/> está pendiente de revincular. Si vas a conectar ese mismo equipo, usa «Revincular» en su fila: un código nuevo crearía otro Dispositivo.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">88</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6763572945037379569" datatype="html">
+        <source><x id="PH" equiv-text="names"/> están pendientes de revincular. Si vas a conectar uno de esos equipos, usa «Revincular» en su fila: un código nuevo crearía otro Dispositivo.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">89</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1160546677301265423" datatype="html">
+        <source>Generar un código nuevo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">90</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6587498165541656044" datatype="html">
+        <source>¿«<x id="PH" equiv-text="device.name"/>» no llegó a conectarse?</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">111</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1338318432041036057" datatype="html">
+        <source>El Dispositivo pasará a pendiente de revincular y podrás generar un código para revincularlo. Si su agente sí llegó a conectarse, dejará de funcionar hasta que lo revincules.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">113</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3965996549538363376" datatype="html">
+        <source>Pasar a pendiente de revincular</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">114</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7815377090679928318" datatype="html">
+        <source>«<x id="PH" equiv-text="device.name"/>» está pendiente de revincular</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">118</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6254955945880185705" datatype="html">
+        <source>El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo tendrás que vincularlo como un Dispositivo nuevo.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">124</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4866706058319134898" datatype="html">
+        <source>Escribe un nombre para el Dispositivo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">138</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7671924836421193633" datatype="html">
+        <source>Dispositivo renombrado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/devices-page.ts</context>
+          <context context-type="linenumber">142</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3880209569364833572" datatype="html">
+        <source>El código ha caducado. Genera otro si todavía no lo has usado.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/link-code-panel.ts</context>
+          <context context-type="linenumber">17,18</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3623636954558273174" datatype="html">
+        <source>Generar otro código</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/link-code-panel.ts</context>
+          <context context-type="linenumber">19,20</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8330499276216880723" datatype="html">
+        <source>Ocultar el código</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/link-code-panel.ts</context>
+          <context context-type="linenumber">20,21</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/link-code-panel.ts</context>
+          <context context-type="linenumber">32,33</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1574746189254380377" datatype="html">
+        <source>Escribe el código y la dirección del servidor en la app de Device Cloud del Dispositivo. El código solo vale una vez.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/link-code-panel.ts</context>
+          <context context-type="linenumber">23,24</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8092481494731054331" datatype="html">
+        <source>Código</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/link-code-panel.ts</context>
+          <context context-type="linenumber">25,26</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4340807736935009609" datatype="html">
+        <source>Servidor</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/link-code-panel.ts</context>
+          <context context-type="linenumber">27,28</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="892993811365954464" datatype="html">
+        <source>Caduca en <x id="INTERPOLATION" equiv-text="{{ remaining() }}"/> (minutos y segundos).</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/link-code-panel.ts</context>
+          <context context-type="linenumber">30,31</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8964499585147156277" datatype="html">
+        <source>Código de vinculación</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/link-code-panel.ts</context>
+          <context context-type="linenumber">53</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6658984224983276044" datatype="html">
+        <source>Código para revincular «<x id="PH" equiv-text="name"/>»</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/devices/link-code-panel.ts</context>
+          <context context-type="linenumber">53</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8682336715675321056" datatype="html">
+        <source>Hola, <x id="INTERPOLATION" equiv-text="{{ user()?.displayName }}"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/home/home-page.ts</context>
+          <context context-type="linenumber">9,10</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2689624370571318315" datatype="html">
+        <source>Has iniciado sesión en Device Cloud.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/home/home-page.ts</context>
+          <context context-type="linenumber">10,12</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7452571441318241572" datatype="html">
+        <source>Invitación</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">34,35</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">38,39</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1564913109755573707" datatype="html">
+        <source>Comprobando el enlace…</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">35,36</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4202931922471891012" datatype="html">
+        <source>Pide a quien administra Device Cloud un enlace nuevo.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">40,41</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5759145030644158503" datatype="html">
+        <source> Cuenta <x id="START_TAG_STRONG" ctype="x-strong" equiv-text="&lt;strong&gt;"/><x id="INTERPOLATION" equiv-text="{{ info()?.userName }}"/><x id="CLOSE_TAG_STRONG" ctype="x-strong" equiv-text="&lt;/strong&gt;"/> (<x id="INTERPOLATION_1" equiv-text="{{ info()?.displayName }}"/>) </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">45,47</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4852110901663767312" datatype="html">
+        <source>Repite la contraseña</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">63,64</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">72,73</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6807320089251283346" datatype="html">
+        <source>Guardar la contraseña</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">74,75</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2359047998271456437" datatype="html">
+        <source>Restablece tu contraseña</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">105</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4339678389304417257" datatype="html">
+        <source>Activa tu cuenta</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">105</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3018257419708891017" datatype="html">
+        <source>Contraseña restablecida. Ya puedes iniciar sesión.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">109</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2880034771404286937" datatype="html">
+        <source>Tu cuenta está activa. Ya puedes iniciar sesión.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">110</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1600317526314532808" datatype="html">
+        <source>Escribe una contraseña</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/invitation/invitation-page.ts</context>
+          <context context-type="linenumber">133</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7132730488496169673" datatype="html">
+        <source>Contraseña</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/login/login-page.ts</context>
+          <context context-type="linenumber">48,49</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">59,60</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="600376029726528115" datatype="html">
+        <source>Entrar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/login/login-page.ts</context>
+          <context context-type="linenumber">59,60</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2870090435658206123" datatype="html">
+        <source>Escribe tu nombre de usuario y tu contraseña</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/login/login-page.ts</context>
+          <context context-type="linenumber">84</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="370405736348595049" datatype="html">
+        <source>La instalación está lista. Inicia sesión con tu cuenta.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">13</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="507579861638149356" datatype="html">
+        <source>Configura Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">22,23</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8092796580539911573" datatype="html">
+        <source> Crea la cuenta de superadministrador. El código de instalación aparece en el registro del servidor al arrancar por primera vez. </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">24,25</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6403399287517563160" datatype="html">
+        <source>Código de instalación</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">29,30</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5298504967130796115" datatype="html">
+        <source>Crear la cuenta</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">83,84</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4091845219451456751" datatype="html">
+        <source>Rellena todos los campos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">108</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7475073533457146493" datatype="html">
+        <source>La instalación ya estaba configurada. Inicia sesión.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/setup/setup-page.ts</context>
+          <context context-type="linenumber">125</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="9184405359411095108" datatype="html">
+        <source>Credenciales para scripts y asistentes de IA, limitadas a unos Nodos, unas acciones y una fecha de caducidad.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">34,36</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3738289644997633340" datatype="html">
+        <source>Emitir un Token</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">41,42</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2759773909798147145" datatype="html">
+        <source>Tipo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">62,63</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">37,38</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4216004901910208895" datatype="html">
+        <source>Acciones permitidas</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">76,77</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5514111026829263155" datatype="html">
+        <source>Identificadores de Nodo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">91,92</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3053030224718322923" datatype="html">
+        <source>Uno por línea. El Token solo podrá actuar sobre esos Nodos y lo que contienen.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">103,104</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6676381747451997725" datatype="html">
+        <source>Caduca el</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">110,111</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4728951628129714131" datatype="html">
+        <source>Como mucho dentro de <x id="INTERPOLATION" equiv-text="{{ maxDays }}"/> días.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">122,123</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="846163281369562871" datatype="html">
+        <source>Emitir el Token</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">129,130</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7450631417806274669" datatype="html">
+        <source>Tus Tokens</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">134,135</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="9176816500034936943" datatype="html">
+        <source>Token «<x id="PH" equiv-text="issued.name"/>»</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">203</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3039940756451018621" datatype="html">
+        <source>Token</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">204</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">39,40</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2509078228309601962" datatype="html">
+        <source>Copia el token y guárdalo en el programa que lo vaya a usar. No se volverá a mostrar: si lo pierdes, revócalo y emite otro.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">207</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4137114562889076767" datatype="html">
+        <source>Copiar el token</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">208</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1796193215741516004" datatype="html">
+        <source>Token copiado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">209</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1109382725120693154" datatype="html">
+        <source>Token emitido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/features/tokens/tokens-page.ts</context>
+          <context context-type="linenumber">212</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1076183859888720082" datatype="html">
+        <source> Saltar al contenido </source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/layout/shell.ts</context>
+          <context context-type="linenumber">15,16</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2302307633673258669" datatype="html">
+        <source>Device Cloud</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/layout/shell.ts</context>
+          <context context-type="linenumber">19,20</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/ui/auth-layout.ts</context>
+          <context context-type="linenumber">10,11</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6333053818705726495" datatype="html">
+        <source>Principal</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/layout/shell.ts</context>
+          <context context-type="linenumber">20</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1926157928707021468" datatype="html">
+        <source>Inicio</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/layout/shell.ts</context>
+          <context context-type="linenumber">21,22</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6313734668493507850" datatype="html">
+        <source>Cuenta</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/layout/shell.ts</context>
+          <context context-type="linenumber">24,25</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1294390259244223882" datatype="html">
+        <source>Cerrar sesión</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/layout/shell.ts</context>
+          <context context-type="linenumber">31,32</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8688936642798905733" datatype="html">
+        <source>Hay una versión nueva</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/layout/shell.ts</context>
+          <context context-type="linenumber">38,39</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3921660952016409308" datatype="html">
+        <source>Recargar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/layout/shell.ts</context>
+          <context context-type="linenumber">39,40</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5299218461070639270" datatype="html">
+        <source>Plataforma</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">45,46</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="391965033705720317" datatype="html">
+        <source>Vinculado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">47,48</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4277512040086076000" datatype="html">
+        <source>Última conexión</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">49,50</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8743815005715663785" datatype="html">
+        <source>Revocado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">52,53</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-rules.ts</context>
+          <context context-type="linenumber">6</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">12</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">52,53</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3264324816695225931" datatype="html">
+        <source>Nombre nuevo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">64,65</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6402951927316857780" datatype="html">
+        <source>Cancelar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">76,77</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/ui/app-dialogs.ts</context>
+          <context context-type="linenumber">88,89</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5067423922662185242" datatype="html">
+        <source>Revincular</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">81,82</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8002179646887243552" datatype="html">
+        <source>Este equipo no llegó a conectarse</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">84,85</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7883868744074242410" datatype="html">
+        <source>Renombrar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">87,88</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5661562245215817640" datatype="html">
+        <source>Nunca</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">101</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">68</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3160024825564145819" datatype="html">
+        <source>Todavía no tienes Dispositivos vinculados.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-list.ts</context>
+          <context context-type="linenumber">106</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="669853295383800001" datatype="html">
+        <source>Pendiente de revincular</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-rules.ts</context>
+          <context context-type="linenumber">5</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1166395726425664261" datatype="html">
+        <source>Si sospechas un robo, revoca el Dispositivo en lugar de revincularlo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/devices/device-rules.ts</context>
+          <context context-type="linenumber">16</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="699570048557700133" datatype="html">
+        <source>Token de IA</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">15</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4333733863543260974" datatype="html">
+        <source>Leer</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">19</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8465928083891944619" datatype="html">
+        <source>Escribir</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">20</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7099780434896458019" datatype="html">
+        <source>Borrar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">21</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7321991329220023298" datatype="html">
+        <source>Restaurar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">22</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3179350076346263504" datatype="html">
+        <source>Mover</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">23</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8717829105479422200" datatype="html">
+        <source>Ver versiones</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">24</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="6647143557451844290" datatype="html">
+        <source>Gestionar los backups</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">25</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7747288800361270311" datatype="html">
+        <source>Escribe un nombre para el Token</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">56</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1568250233543867648" datatype="html">
+        <source>El nombre puede tener como mucho <x id="PH" equiv-text="TOKEN_NAME_MAX"/> caracteres</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">57</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2469430208669155390" datatype="html">
+        <source>Elige al menos una acción</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">60</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3010792782501384702" datatype="html">
+        <source>La acción «<x id="PH" equiv-text="notAllowed"/>» no se puede dar a un Token</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">61</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4132015250806978586" datatype="html">
+        <source>Escribe al menos un identificador de Nodo</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">65</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="955286460222702652" datatype="html">
+        <source>Este identificador de Nodo no es válido: <x id="PH" equiv-text="malformed"/></source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">66</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="8668524491449857405" datatype="html">
+        <source>Elige la fecha de caducidad</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">69</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3245705454898601244" datatype="html">
+        <source>La caducidad tiene que ser posterior a hoy</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">70</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2886022338556023904" datatype="html">
+        <source>La caducidad puede ser como mucho dentro de <x id="PH" equiv-text="TOKEN_MAX_DAYS"/> días</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-form-rules.ts</context>
+          <context context-type="linenumber">71</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5841756609741609319" datatype="html">
+        <source>Vigente</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">9</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="486933946294481759" datatype="html">
+        <source>Caducado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">13</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2268118592725664511" datatype="html">
+        <source>Nodos</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">43,44</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="426902242837870641" datatype="html">
+        <source>Emitido</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">45,46</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3429212754664649127" datatype="html">
+        <source>Caduca</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">47,48</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="2221594157925603600" datatype="html">
+        <source>Último uso</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">49,50</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7889074341495113666" datatype="html">
+        <source>Todavía no has emitido ningún Token.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/tokens/token-list.ts</context>
+          <context context-type="linenumber">71</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4298670743944006181" datatype="html">
+        <source>Caduca el <x id="INTERPOLATION" equiv-text="{{ expiry }}"/>.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/ui/app-dialogs.ts</context>
+          <context context-type="linenumber">45,46</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="4798961227159743968" datatype="html">
+        <source>Cerrar</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/ui/app-dialogs.ts</context>
+          <context context-type="linenumber">49,50</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="5687787191231845886" datatype="html">
+        <source>Copia el enlace y envíaselo a la persona por un canal de confianza. No se volverá a mostrar.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/ui/app-dialogs.ts</context>
+          <context context-type="linenumber">55</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="483533989011703355" datatype="html">
+        <source>Copiar el enlace</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/ui/app-dialogs.ts</context>
+          <context context-type="linenumber">56</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="7455895319219850783" datatype="html">
+        <source>Enlace copiado</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/ui/app-dialogs.ts</context>
+          <context context-type="linenumber">65</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="1387649480968062017" datatype="html">
+        <source>No se ha podido copiar. Selecciona el texto y cópialo a mano.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/ui/app-dialogs.ts</context>
+          <context context-type="linenumber">67</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="54849096616599700" datatype="html">
+        <source>Cerrar aviso</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/shared/ui/notice.ts</context>
+          <context context-type="linenumber">17</context>
+        </context-group>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

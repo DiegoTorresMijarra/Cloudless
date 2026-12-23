@@ -4,7 +4,7 @@ import { NoticeService } from '../notice/notice.service';
 import { AuthService } from './auth.service';
 import { SetupStatusService } from './setup-status.service';
 
-export const PERMISSION_DENIED_NOTICE = 'No tienes permiso para ver esta página';
+export const PERMISSION_DENIED_NOTICE = $localize`No tienes permiso para ver esta página`;
 
 // Every inject() runs before the first await: the injection context ends there.
 

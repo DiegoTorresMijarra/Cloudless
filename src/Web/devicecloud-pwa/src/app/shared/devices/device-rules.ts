@@ -1,9 +1,9 @@
 import { DeviceStatus, DeviceSummary } from '../../shared/api/device-api';
 
 export const DEVICE_STATUS_LABELS: Readonly<Record<DeviceStatus, string>> = {
-  active: 'Activo',
-  relink_required: 'Pendiente de revincular',
-  revoked: 'Revocado',
+  active: $localize`Activo`,
+  relink_required: $localize`Pendiente de revincular`,
+  revoked: $localize`Revocado`,
 };
 
 export const PLATFORM_LABELS: Readonly<Record<string, string>> = {
@@ -13,7 +13,7 @@ export const PLATFORM_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** Warning next to «Revincular» (Q65): a relink code gives the whole `DeviceRoot`, and the reuse that caused it may be a theft. */
-export const RELINK_THEFT_WARNING = 'Si sospechas un robo, revoca el Dispositivo en lugar de revincularlo';
+export const RELINK_THEFT_WARNING = $localize`Si sospechas un robo, revoca el Dispositivo en lugar de revincularlo`;
 
 /** «Revincular» only in `relink_required` (Q34); the server answers `409 device_not_relink_required` otherwise. */
 export function canRelink(device: DeviceSummary): boolean {

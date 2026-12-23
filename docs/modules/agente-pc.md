@@ -140,6 +140,15 @@ public interface IChangeWatcher
 }
 ```
 
+Los tipos que acompañan a los puertos están en `Agent.Pc.Core/Platform` (0191). `IFileSystem` y sus suites fijan además que:
+
+- `StatAsync` se comporta como `lstat`; un punto de montaje visto desde su carpeta es `Link`, y como raíz de fuente es un directorio.
+- `ProbeSourceRootAsync` devuelve hechos (existe, tipo, volumen, identidad, punto de montaje vacío); el motor decide `Changed`, `SuspiciousEmpty` o `Unsupported`.
+- Un enlace, algo que no es carpeta o un destino escribible por otros se rechaza con `UnsafePathException` (motivo `Link`, `NotADirectory` o `WritableByOthers`); un fichero bloqueado, con `FileLockedException`; un nombre que no es un solo segmento válido, con `ArgumentException`.
+- Liberar un temporal sin confirmarlo lo borra.
+
+Las suites de contrato están en `tests/Contracts/Agent/Platform` y los fakes en memoria en `tests/Contracts/Agent/Fakes`.
+
 Además: `TimeProvider` (reloj de pared y monotónico) y `IAgentStateStore` (§3), que es un puerto del estado local, no de plataforma.
 
 ### 2.4 Adaptadores por plataforma
@@ -245,6 +254,7 @@ Ningún secreto vive en `state.db` (la credencial está en su almacén, §7.4) s
 - Al arrancar: `PRAGMA quick_check`. Si falla, o la base no se abre, o la migración falla: se renombra `state.db` a `state.db.corrupt-<fecha>` (se conservan las dos últimas, **propuesta local**), se crea una base nueva, se reconstruye `AgentConfig` desde la credencial (que guarda `deviceId`, las URL y la CA propia, §7.4) y se pide de nuevo la lista de Jobs. **Todas** las fuentes quedan con `Baseline = None` e `IndexGeneration + 1` **(decisión local)**.
 - Un índice perdido o reconstruido **nunca propaga borrados**: sin línea base no hay candidatos a borrado (§4.7). La primera Ejecución tras reconstruir envía todos los ficheros (el prefiltro no tiene datos): el servidor responde `unchanged` a lo que ya tiene, sin transferir nada. Si el plan supera `planMaxEntries`, se reparte entre varias Ejecuciones (§4.8).
 - Si la base es de una versión del esquema **más nueva** que el agente (instalación de una versión anterior), el agente no arranca y lo dice en `status` **(decisión local)**.
+- Implementación (`IAgentStateStore` en `Core`, adaptador en `State.Sqlite`): solo el proceso dueño del estado crea, migra o reconstruye; la CLI abre como cliente y, si la base falta, está dañada o es de un esquema anterior, falla sin tocarla. Los errores del entorno (bloqueo, permisos, disco lleno, E/S) no apartan la base. La generación del índice se guarda en `AgentConfig` (`indexGeneration`), ninguna fuente se guarda con una menor, y una reconstrucción interrumpida se completa en el siguiente arranque a partir de la copia apartada. `AgentConfig` guarda además `jobsETag`.
 
 ## 4. Motor de backup
 

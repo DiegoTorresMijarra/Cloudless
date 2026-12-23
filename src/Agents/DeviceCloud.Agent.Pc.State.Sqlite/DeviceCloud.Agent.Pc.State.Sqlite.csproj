@@ -4,6 +4,9 @@
     <AssemblyName>DeviceCloud.Agent.Pc.State.Sqlite</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Agent.Pc.Core/DeviceCloud.Agent.Pc.Core.csproj" />
   </ItemGroup>
 </Project>

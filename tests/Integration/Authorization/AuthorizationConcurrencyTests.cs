@@ -156,6 +156,7 @@ public sealed class AuthorizationConcurrencyTests(IdentityDatabaseFixture fixtur
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => Run(nameof(ListUsersAsync), () => inner.ListUsersAsync(filter, ct));
 
         public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => Run(nameof(ListActiveDevicesAsync), () => inner.ListActiveDevicesAsync(skip, take, ct));
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => Run(nameof(ListAllDevicesAsync), () => inner.ListAllDevicesAsync(skip, take, ct));
     }
 
     /// <summary>Marks the calls made while a transaction or snapshot of Authorization is open (the outermost one names the kind).</summary>

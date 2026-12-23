@@ -65,6 +65,7 @@ public class InMemoryUploadStagingStore : IUploadStagingStore
     }
 
     public virtual Task<long> GetAvailableBytesAsync(CancellationToken ct) => Task.FromResult(long.MaxValue / 2);
+    public virtual Task<StagingCapacity> GetCapacityAsync(CancellationToken ct) => Task.FromResult(new StagingCapacity(long.MaxValue / 2, long.MaxValue / 2));
 
     private Entry Get(string key) => _entries.TryGetValue(key, out var e) ? e : throw new StagingNotFoundException(key);
 }
@@ -79,4 +80,5 @@ public sealed class LowFreeSpaceStagingStore(IUploadStagingStore inner, long ava
     public Task DeleteAsync(string key, CancellationToken ct) => inner.DeleteAsync(key, ct);
     public Task<IReadOnlyList<StagingEntryInfo>> ListAsync(CancellationToken ct) => inner.ListAsync(ct);
     public Task<long> GetAvailableBytesAsync(CancellationToken ct) => Task.FromResult(availableBytes);
+    public Task<StagingCapacity> GetCapacityAsync(CancellationToken ct) => Task.FromResult(new StagingCapacity(long.MaxValue / 2, long.MaxValue / 2));
 }

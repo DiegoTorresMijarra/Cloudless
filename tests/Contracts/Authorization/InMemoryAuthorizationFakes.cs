@@ -320,4 +320,5 @@ internal sealed class InMemoryIdentityQueries(AuthorizationWorld world) : IIdent
             .Where(u => filter.Status is null || u.Status == filter.Status).OrderBy(u => u.UserName).Skip(filter.Skip).Take(filter.Take).ToList());
 
     public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
 }

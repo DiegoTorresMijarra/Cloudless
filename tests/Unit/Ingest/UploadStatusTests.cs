@@ -30,6 +30,7 @@ public class UploadStatusTests
         public Task<long> AppendAsync(string key, long expectedOffset, Stream data, long maxBytes, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<StagingEntryInfo>> ListAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<long> GetAvailableBytesAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<StagingCapacity> GetCapacityAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class Repo : IUploadRepository
@@ -43,6 +44,7 @@ public class UploadStatusTests
         public Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId? reservation, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
         public Task LockStagingAdmissionAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<OpenUploadCounts> CountOpenByKindAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
         public Task LockUserRegistrationAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();

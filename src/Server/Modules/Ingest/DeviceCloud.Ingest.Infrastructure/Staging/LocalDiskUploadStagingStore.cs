@@ -98,6 +98,8 @@ public sealed partial class LocalDiskUploadStagingStore : IUploadStagingStore
         return Task.FromResult(new DriveInfo(_root).AvailableFreeSpace);
     }
 
+    public Task<StagingCapacity> GetCapacityAsync(CancellationToken ct) => Task.FromResult(new StagingCapacity(0, 0));
+
     private string PathOf(string key)
     {
         if (string.IsNullOrEmpty(key) || !KeyPattern().IsMatch(key)) throw new ArgumentException("Invalid staging key.", nameof(key));

@@ -164,6 +164,9 @@ public interface IDeviceDirectory
 {
     /// <summary>Devices not revoked (Active and RelinkRequired), by <c>LinkedAt</c> then id.</summary>
     Task<IReadOnlyList<Device>> ListNotRevokedAsync(int skip, int take, CancellationToken ct);
+
+    /// <summary>Every device, revoked included, in the same order.</summary>
+    Task<IReadOnlyList<Device>> ListAllAsync(int skip, int take, CancellationToken ct);
 }
 
 public interface IDeviceLinkCodeRepository

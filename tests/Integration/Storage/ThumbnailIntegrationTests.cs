@@ -80,6 +80,7 @@ public sealed class ThumbnailIntegrationTests(StorageDatabaseFixture fixture) : 
         public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class Env(StorageTestDatabase db, MovingClock clock, FileSystemBlobStore store, Sink sink, Gate gate, SpyGenerator generator, string root) : IAsyncDisposable

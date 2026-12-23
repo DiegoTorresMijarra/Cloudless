@@ -8,6 +8,9 @@ namespace DeviceCloud.Unit.Tests.Storage;
 /// <summary>The task queue and the thumbnails over the state of <see cref="GcFakeBlobIndex"/>, with the checks the foreign keys of PostgreSQL make.</summary>
 internal sealed class FakeThumbnailRepository(GcFakeBlobIndex index, TimeProvider? time = null) : IThumbnailRepository
 {
+    public Task<ThumbnailBacklog> CountBacklogAsync(CancellationToken ct) => Task.FromResult(new ThumbnailBacklog(
+        index.Tasks.Values.Count(t => t.Status is ThumbnailStatus.Pending or ThumbnailStatus.Processing), index.Tasks.Values.Count(t => t.Status == ThumbnailStatus.Failed)));
+
     public List<BlobHash> Enqueued { get; } = [];
 
     public TimeProvider? Time { get; } = time;

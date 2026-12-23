@@ -32,6 +32,7 @@ public static class IngestModule
     {
         services.AddScoped<IIngestUploads, IngestUploadsService>();
         services.AddScoped<IIngestQueries, IngestQueriesService>();
+        services.AddScoped<DeviceCloud.Ingest.Application.Health.GetIngestHealth>();
         services.AddScoped<DeviceCloud.Ingest.Application.Interactive.RegisterInteractiveUploads>();
         services.AddScoped<DeviceCloud.Ingest.Application.Interactive.CancelInteractiveUploads>();
         services.AddScoped<DeviceCloud.Ingest.Application.Interactive.GetUploadLimits>();

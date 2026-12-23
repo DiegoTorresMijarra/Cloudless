@@ -26,6 +26,12 @@ public sealed record ThumbnailSettings
     public bool HeicEnabled { get; init; } = true;
 }
 
+/// <summary>Thresholds of the health panel (storage.md 12.7).</summary>
+public sealed record HealthSettings
+{
+    public int FreeSpaceWarnPercent { get; init; } = 10;
+}
+
 /// <summary>Intervals of the maintenance jobs (storage.md section 6.13).</summary>
 public sealed record MaintenanceSettings
 {
@@ -130,6 +136,7 @@ public sealed record StorageSettingsSnapshot
     public ContentTicketSettings ContentTicket { get; init; } = new();
     public MaintenanceSettings Maintenance { get; init; } = new();
     public BlobStoreSettings BlobStore { get; init; } = new();
+    public HealthSettings Health { get; init; } = new();
 }
 
 /// <summary>Port: the Storage settings read from configuration (Q17).</summary>

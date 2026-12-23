@@ -312,6 +312,7 @@ public sealed class ReassignUserSpacesEndpointsTests(IdentityDatabaseFixture fix
         public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => inner.GetDeviceSummaryAsync(deviceId, ct);
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => inner.ListUsersAsync(filter, ct);
         public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => inner.ListActiveDevicesAsync(skip, take, ct);
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => inner.ListAllDevicesAsync(skip, take, ct);
     }
 
     private sealed class ReactivationHook

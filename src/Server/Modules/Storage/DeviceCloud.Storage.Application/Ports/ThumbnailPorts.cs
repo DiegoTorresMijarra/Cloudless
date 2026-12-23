@@ -79,4 +79,9 @@ public interface IThumbnailRepository
     Task<ThumbnailTask?> GetTaskAsync(BlobHash source, CancellationToken ct);
 
     Task<Thumbnail?> GetAsync(BlobHash source, ThumbnailSize size, CancellationToken ct);
+
+    /// <summary>How many tasks are waiting (<c>Pending</c> or <c>Processing</c>) and how many ended <c>Failed</c>.</summary>
+    Task<ThumbnailBacklog> CountBacklogAsync(CancellationToken ct);
 }
+
+public sealed record ThumbnailBacklog(int Pending, int Failed);

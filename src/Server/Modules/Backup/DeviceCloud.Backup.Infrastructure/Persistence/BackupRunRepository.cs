@@ -7,6 +7,8 @@ namespace DeviceCloud.Backup.Infrastructure;
 
 internal sealed class BackupRunRepository(BackupDbContext db, IBackupLockHook hook) : IBackupRunRepository
 {
+    public Task<IReadOnlyList<BackupRun>> ListLatestByJobsAsync(IReadOnlyCollection<BackupJobId> jobs, CancellationToken ct) => Task.FromResult<IReadOnlyList<BackupRun>>([]);
+
     public Task<BackupRun?> GetAsync(BackupRunId id, CancellationToken ct) => db.Runs.FirstOrDefaultAsync(r => r.Id == id, ct);
 
     public async Task<BackupRun?> LockAsync(BackupRunId id, CancellationToken ct)

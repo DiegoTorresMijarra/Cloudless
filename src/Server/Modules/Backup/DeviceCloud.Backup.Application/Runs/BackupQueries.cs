@@ -2,12 +2,17 @@ using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Ports;
 using DeviceCloud.Backup.Contracts;
 using DeviceCloud.Backup.Domain;
+using DeviceCloud.Identity.Contracts;
 
 namespace DeviceCloud.Backup.Application.Runs;
 
 /// <summary>Issue 0127: <see cref="IBackupQueries"/> over the repositories. Pure reads, no audit and no permission checks.</summary>
-public sealed class BackupQueries(IBackupJobRepository jobs, IBackupRunRepository runs, IDeviceBackupStateStore states) : IBackupQueries
+#pragma warning disable CS9113 // skeleton
+public sealed class BackupQueries(
+    IBackupJobRepository jobs, IBackupRunRepository runs, IDeviceBackupStateStore states, IIdentityQueries identity, IBackupMaintenanceRuns maintenance) : IBackupQueries
 {
+    public Task<BackupHealth> GetHealthAsync(bool includeRevoked, CancellationToken ct) => Task.FromResult(new BackupHealth([], 0, []));
+
     public async Task<DeviceBackupSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct)
     {
         var device = new DeviceId(deviceId);

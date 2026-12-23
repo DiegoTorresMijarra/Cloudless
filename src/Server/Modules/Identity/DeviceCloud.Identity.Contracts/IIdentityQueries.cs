@@ -44,4 +44,7 @@ public interface IIdentityQueries
 
     /// <summary>Devices that are not revoked (<c>Active</c> and <c>RelinkRequired</c>: a Device waiting to relink keeps its DeviceRoot), by link date then id.</summary>
     Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct);
+
+    /// <summary>Every device, the revoked ones included, in the same order as <see cref="ListActiveDevicesAsync"/> (health panel of Backup, issue 0150).</summary>
+    Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct);
 }

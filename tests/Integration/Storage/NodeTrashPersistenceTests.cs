@@ -178,6 +178,7 @@ public sealed class NodeTrashPersistenceTests(StorageDatabaseFixture fixture) : 
         public Task<IdentityDeviceSummary?> GetDeviceSummaryAsync(Guid deviceId, CancellationToken ct) => Task.FromResult<IdentityDeviceSummary?>(deviceId == device.Id ? device : null);
         public Task<IReadOnlyList<IdentityUserSummary>> ListUsersAsync(IdentityUserFilter filter, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private static async Task<string> FailureOf(Func<Task> action) => (await Assert.ThrowsAsync<NodeException>(action)).Code;

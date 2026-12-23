@@ -6,6 +6,8 @@ namespace DeviceCloud.Backup.Infrastructure;
 
 internal sealed class DeviceBackupStateStore(BackupDbContext db) : IDeviceBackupStateStore
 {
+    public Task<IReadOnlyList<DeviceBackupState>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<DeviceBackupState>>([]);
+
     public async Task<bool> TouchAsync(DeviceId device, UserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct)
     {
         var (d, u, at, threshold) = (device.Value, user.Value, now.ToUniversalTime(), (now - throttle).ToUniversalTime());

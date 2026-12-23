@@ -24,4 +24,6 @@ internal sealed class IngestMaintenanceRuns(IngestDbContext db) : IIngestMainten
         await db.MaintenanceRuns.Where(r => r.Kind == kind && r.Status == MaintenanceStatus.Running)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, MaintenanceStatus.Failed)
                 .SetProperty(r => r.Stats, "{\"errorCode\":\"maintenance_interrupted\"}").SetProperty(r => r.FinishedAt, now), ct);
+
+    public Task<IReadOnlyList<IngestMaintenanceRecord>> ListLatestAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<IngestMaintenanceRecord>>([]);
 }

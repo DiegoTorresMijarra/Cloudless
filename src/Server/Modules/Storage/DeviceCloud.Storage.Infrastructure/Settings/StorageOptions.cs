@@ -72,6 +72,11 @@ public sealed class BlobStoreOptions
     public S3BlobStoreSettingsOptions S3 { get; set; } = new();
 }
 
+public sealed class HealthOptions
+{
+    public int FreeSpaceWarnPercent { get; set; } = new HealthSettings().FreeSpaceWarnPercent;
+}
+
 public sealed class CursorOptions
 {
     public TimeSpan Lifetime { get; set; } = new StorageSettingsSnapshot().CursorLifetime;
@@ -112,6 +117,7 @@ public sealed class StorageOptions
     public ThumbnailOptions Thumbnails { get; set; } = new();
     public MaintenanceOptions Maintenance { get; set; } = new();
     public BlobStoreOptions BlobStore { get; set; } = new();
+    public HealthOptions Health { get; set; } = new();
 
     public StorageSettingsSnapshot ToSnapshot() => new()
     {

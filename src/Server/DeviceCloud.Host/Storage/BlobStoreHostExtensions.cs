@@ -27,6 +27,13 @@ public static class BlobStoreHostExtensions
                 _ => throw new NotSupportedException($"The Blob store provider {settings.Provider} is not registered yet (issue 0047)."),
             };
         });
+        builder.Services.AddSingleton<IBlobStoreCapacityProbe>(sp =>
+        {
+            var settings = sp.GetRequiredService<IStorageSettings>().Current.BlobStore;
+            return settings.Provider == BlobStoreProvider.FileSystem
+                ? new FileSystemBlobStoreCapacityProbe(settings.FileSystemRootPath)
+                : new UnknownBlobStoreCapacityProbe();
+        });
         builder.Services.AddHostedService<BlobStoreStartupService>();
         return builder;
     }

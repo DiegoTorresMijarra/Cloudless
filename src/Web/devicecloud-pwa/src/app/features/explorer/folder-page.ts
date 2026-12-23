@@ -47,7 +47,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
   template: `
     @if (store.node(); as node) {
       <div class="flex flex-wrap items-center gap-x-3">
-        <a data-testid="up" class="dc-touch" [routerLink]="upLink()" i18n>Subir</a>
+        <a data-testid="up" class="dc-touch" [routerLink]="upLink()" i18n>Subir un nivel</a>
         <dc-breadcrumbs [items]="trail()" />
       </div>
       <h1 class="mt-2 break-words">{{ node.name }}</h1>

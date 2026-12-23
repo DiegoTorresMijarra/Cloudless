@@ -941,9 +941,6 @@
       <trans-unit id="6254955945880185705" datatype="html">
         <source>El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo tendrás que vincularlo como un Dispositivo nuevo.</source>
       </trans-unit>
-      <trans-unit id="6260097265061548538" datatype="html">
-        <source>Subir</source>
-      </trans-unit>
       <trans-unit id="6291407502005924941" datatype="html">
         <source>Esta acción no está disponible</source>
       </trans-unit>
@@ -1105,6 +1102,9 @@
       </trans-unit>
       <trans-unit id="7041295010566049288" datatype="html">
         <source>No puedes cambiar tu propio rol</source>
+      </trans-unit>
+      <trans-unit id="7050680090850755052" datatype="html">
+        <source>Subir un nivel</source>
       </trans-unit>
       <trans-unit id="7053507972096599845" datatype="html">
         <source>Tus subidas en curso ocupan todo el espacio temporal que puedes usar; espera a que terminen</source>

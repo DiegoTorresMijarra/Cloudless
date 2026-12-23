@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- On Windows the Windows adapters are tested too; DcWindowsBuild=true compiles that variant elsewhere. -->
+    <DcWindowsBuild Condition="'$(DcWindowsBuild)' == '' And $([MSBuild]::IsOSPlatform('Windows'))">true</DcWindowsBuild>
+    <TargetFramework Condition="'$(DcWindowsBuild)' == 'true'">net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
@@ -27,5 +31,11 @@
     <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Application/DeviceCloud.Ingest.Application.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Contracts/DeviceCloud.Ingest.Contracts.csproj" />
     <ProjectReference Include="../../src/Server/Modules/Ingest/DeviceCloud.Ingest.Infrastructure/DeviceCloud.Ingest.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DcWindowsBuild)' == 'true'">
+    <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.Platform.Windows/DeviceCloud.Agent.Pc.Platform.Windows.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DcWindowsBuild)' != 'true'">
+    <Compile Remove="Agent/Windows/**" />
   </ItemGroup>
 </Project>

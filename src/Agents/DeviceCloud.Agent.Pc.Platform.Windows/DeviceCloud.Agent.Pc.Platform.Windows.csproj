@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Agent.Pc.Core/DeviceCloud.Agent.Pc.Core.csproj" />
+    <InternalsVisibleTo Include="DeviceCloud.Contract.Tests" />
   </ItemGroup>
 </Project>

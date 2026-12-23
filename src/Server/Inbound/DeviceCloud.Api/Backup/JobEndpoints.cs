@@ -45,7 +45,7 @@ public static class JobEndpoints
                 return Results.Json(ToDto(result.Value), ProtocolJson.Options, statusCode: StatusCodes.Status201Created);
             })
             .RequireManageSession("backup.jobs.create")
-            .HideUnreadable();
+            .HideUnreadable(routeKey: null);
 
         routes.MapGet("/api/backup/jobs", async (Guid? deviceId, Guid? userId, HttpContext http, QueryJobs useCase, CancellationToken ct) =>
             {
@@ -71,7 +71,7 @@ public static class JobEndpoints
                 return Results.Json(ToDto(result.Value), ProtocolJson.Options);
             })
             .RequireManageSession("backup.jobs.update")
-            .HideUnreadable();
+            .HideUnreadable(routeKey: null);
 
         routes.MapDelete("/api/backup/jobs/{id:guid}", async (Guid id, HttpContext http, ManageJob useCase, CancellationToken ct) =>
             {

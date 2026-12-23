@@ -29,7 +29,11 @@ public sealed record ZipContentTicket(CurrentPrincipal Principal, Guid SessionId
 /// </summary>
 public interface IContentTicketStore
 {
-    /// <summary>Keeps the ticket, discarding the oldest of its Session over <c>MaxPerSession</c>. Returns when it expires at the latest.</summary>
+    /// <summary>
+    /// Keeps the ticket and returns when it expires at the latest. A Version ticket discards the oldest of its Session over <c>MaxPerSession</c>.
+    /// Pending ZIP tickets are counted apart (2 per user, 8 in total; storage.md 12.5): a new one discards the oldest of its user, and null means
+    /// there is no room and the user has none to give up.
+    /// </summary>
     DateTimeOffset? Add(string ticketHash, ContentTicket ticket);
 
     /// <summary>

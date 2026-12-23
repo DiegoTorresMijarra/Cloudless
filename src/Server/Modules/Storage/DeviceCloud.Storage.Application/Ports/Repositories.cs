@@ -63,6 +63,9 @@ public interface INodeRepository
     /// <summary>Inserts the Node and its <c>NodeClosure</c> (the parent's ancestors plus <c>(n, n, 0)</c>). Fails with <c>name_conflict</c> or <c>device_root_conflict</c>.</summary>
     Task AddAsync(Node node, CancellationToken ct);
 
+    /// <summary>The Nodes of the subtree of <paramref name="root"/> (itself and the trashed ones included), counting no further than <paramref name="limit"/>.</summary>
+    Task<int> CountSubtreeAsync(NodeId root, int limit, CancellationToken ct);
+
     /// <summary>What a move of the subtree of <paramref name="root"/> (itself and the trashed Nodes included) to another Space takes with it, in one set query.</summary>
     Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct);
 

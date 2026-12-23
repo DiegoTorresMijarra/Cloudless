@@ -85,6 +85,8 @@ public sealed class NodeMoves(
             Applied result;
             try
             {
+                if (target is not null && target.SpaceId != node.SpaceId)
+                    await RejectBeforeLockingAsync(node, target, authorized, ct);
                 result = await unitOfWork.ExecuteAsync(
                     token => ApplyAsync(id, name, target?.Id, command.ParentId is { } p ? new NodeId(p) : null, command.Confirm, authorized, token), ct);
             }
@@ -153,6 +155,23 @@ public sealed class NodeMoves(
             await events.PublishAsync(new NodeRenamed(id.Value, outcome.OldName, outcome.NewName), ct);
         }
     }
+
+    /// <summary>
+    /// The rejections of a move between Spaces that would otherwise lock a whole tree to say no (storage.md 12.1): the owner rule first, so that
+    /// who may not take the tree elsewhere hears that and not its size, then a count that stops one past the maximum. Both are decided again under
+    /// the locks.
+    /// </summary>
+    private async Task RejectBeforeLockingAsync(Node node, Node target, Authorized authorized, CancellationToken ct)
+    {
+        var source = await spaces.GetAsync(node.SpaceId, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+        var destination = await spaces.GetAsync(target.SpaceId, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
+        TreePolicy.EnsureMoveKeepsOwner(authorized.ByAdminAssignment, source.OwnerUserId, destination.OwnerUserId);
+        var max = settings.Current.CrossSpaceMoveMaxNodes;
+        if (await nodes.CountSubtreeAsync(node.Id, max + 1, ct) > max)
+            throw TooLarge();
+    }
+
+    private static NodeException TooLarge() => new(StorageErrorCodes.MoveTooLarge, "The folder has too many Nodes to move to another Space.");
 
     private readonly record struct Applied(Outcome? Outcome, bool Restart = false);
 
@@ -228,7 +247,7 @@ public sealed class NodeMoves(
             TreePolicy.EnsureMoveKeepsOwner(authorized.ByAdminAssignment, source.OwnerUserId, destinationSpace.OwnerUserId);
             var transfer = await nodes.GetSubtreeTransferAsync(id, ct);
             if (transfer.Nodes > settings.Current.CrossSpaceMoveMaxNodes)
-                throw new NodeException(StorageErrorCodes.MoveTooLarge, "The folder has too many Nodes to move to another Space.");
+                throw TooLarge();
             if (transfer.PurgeInProgress)
                 throw new NodeException(StorageErrorCodes.PurgeInProgress);
             if (!confirm)

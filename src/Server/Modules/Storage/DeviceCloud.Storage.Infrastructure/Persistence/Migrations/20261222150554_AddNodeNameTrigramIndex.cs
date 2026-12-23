@@ -30,9 +30,7 @@ namespace DeviceCloud.Storage.Infrastructure.Persistence.Migrations
                 name: "ix_nodes_name_trgm",
                 schema: "storage",
                 table: "nodes");
-
-            migrationBuilder.AlterDatabase()
-                .OldAnnotation("Npgsql:PostgresExtension:pg_trgm", ",,");
+            // pg_trgm stays: it is an extension of the whole database, not of this module.
         }
     }
 }

@@ -33,6 +33,12 @@ public sealed class ZipDownloads(
 {
     private const int BlockSize = 500;
 
+    /// <summary>
+    /// Characters of all the composed paths, folders still to be listed included: it bounds the memory of the scan, of the ticket and of the
+    /// directory of the archive, whatever the depth and the length of the names (storage.md 12.5).
+    /// </summary>
+    private const long MaxPathCharacters = 4_000_000;
+
     public async Task<IssuedZipTicket> IssueAsync(CurrentPrincipal principal, Guid nodeId, string? sourceAddress, CancellationToken ct)
     {
         var node = await nodes.GetAsync(new NodeId(nodeId), ct);
@@ -46,8 +52,8 @@ public sealed class ZipDownloads(
 
         var current = settings.Current;
         var zip = current.Zip;
-        if (!limiter.CanStart(principal.UserId, zip.MaxConcurrentPerUser, zip.MaxConcurrentGlobal))
-            throw new NodeException(NodeErrorCodes.TooManyZipDownloads, "Hay demasiadas descargas en ZIP en curso.");
+        // Preparing the list costs a slot as well: otherwise any number of scans could run at once. It is free again when the ticket is answered.
+        using var slot = limiter.TryAcquire(principal.UserId, zip.MaxConcurrentPerUser, zip.MaxConcurrentGlobal) ?? throw TooMany();
 
         // These decisions cover the whole Space: nothing below can be unreadable.
         var wholeSpace = access.Basis is DecisionBasis.Owner or DecisionBasis.Superadmin or DecisionBasis.AdminAssignment;
@@ -56,15 +62,18 @@ public sealed class ZipDownloads(
         var fileName = ZipEntryNames.Sanitize(node.Name.Value) + ".zip";
         var ticket = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var expiresAt = tickets.Add(ContentTickets.Hash(ticket), new ZipContentTicket(
-            principal, principal.SessionId ?? throw new InvalidOperationException("A content ticket needs a Session."), nodeId, fileName, listing.Entries));
+            principal, principal.SessionId ?? throw new InvalidOperationException("A content ticket needs a Session."), nodeId, fileName, listing.Entries))
+            ?? throw TooMany();
         await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.ZipPrepared,
             AuditOutcome.Succeeded, nodeId, null, new Dictionary<string, string>
             {
                 ["fileCount"] = listing.FileCount.ToString(CultureInfo.InvariantCulture),
                 ["totalBytes"] = listing.TotalBytes.ToString(CultureInfo.InvariantCulture),
             }, sourceAddress), ct);
-        return new IssuedZipTicket(ticket, listing.FileCount, listing.TotalBytes, expiresAt!.Value);
+        return new IssuedZipTicket(ticket, listing.FileCount, listing.TotalBytes, expiresAt);
     }
+
+    private static NodeException TooMany() => new(NodeErrorCodes.TooManyZipDownloads, "Hay demasiadas descargas en ZIP en curso.");
 
     private sealed record Listing(IReadOnlyList<ZipEntryPlan> Entries, long FileCount, long TotalBytes);
 
@@ -72,9 +81,36 @@ public sealed class ZipDownloads(
     private async Task<Listing> ScanAsync(CurrentPrincipal principal, NodeId root, bool wholeSpace, ZipSettings zip, CancellationToken ct)
     {
         var entries = new List<ZipEntryPlan>();
-        long scanned = 0, fileCount = 0, totalBytes = 0;
+        long scanned = 0, fileCount = 0, totalBytes = 0, pathCharacters = 0;
         var folders = new Queue<(NodeId Id, string Path, DateTimeOffset UpdatedAt)>();
         folders.Enqueue((root, "", default));
+
+        NodeException TooLarge(Dictionary<string, object?> extensions)
+        {
+            // Empty folders are entries too, so they are counted against the maximum of files.
+            extensions["fileCount"] = Math.Max(fileCount, entries.Count);
+            extensions["totalBytes"] = totalBytes;
+            return new NodeException(NodeErrorCodes.ZipTooLarge,
+                "La carpeta supera los límites de la descarga en ZIP. Descarga una subcarpeta o usa el export a disco externo.")
+            {
+                Extensions = extensions,
+            };
+        }
+
+        void CheckLimits()
+        {
+            if (entries.Count > zip.MaxFiles || totalBytes > zip.MaxBytes)
+                throw TooLarge(new() { ["maxFiles"] = zip.MaxFiles, ["maxBytes"] = zip.MaxBytes });
+        }
+
+        string Compose(string parent, string name)
+        {
+            pathCharacters += parent.Length + name.Length;
+            if (pathCharacters > MaxPathCharacters)
+                throw TooLarge(new() { ["pathCharacters"] = pathCharacters, ["maxPathCharacters"] = MaxPathCharacters });
+            return parent + name;
+        }
+
         while (folders.TryDequeue(out var folder))
         {
             var names = new ZipEntryNames();
@@ -99,36 +135,28 @@ public sealed class ZipDownloads(
                 {
                     if (item.Kind != NodeKind.File)
                     {
-                        folders.Enqueue((item.Id, folder.Path + names.Reserve(item.Name.Value, isDirectory: true) + "/", item.UpdatedAt));
+                        folders.Enqueue((item.Id, Compose(folder.Path, names.Reserve(item.Name.Value, isDirectory: true) + "/"), item.UpdatedAt));
                         included++;
                     }
                     else if (current.TryGetValue(item.Id, out var version))
                     {
                         fileCount++;
                         totalBytes += version.Size;
-                        entries.Add(new ZipEntryPlan(folder.Path + names.Reserve(item.Name.Value, isDirectory: false), version.BlobHash,
+                        entries.Add(new ZipEntryPlan(Compose(folder.Path, names.Reserve(item.Name.Value, isDirectory: false)), version.BlobHash,
                             item.Id.Value, version.Id.Value, version.Size, version.SourceMTime));
                         included++;
                     }
                 }
 
-                if (fileCount > zip.MaxFiles || totalBytes > zip.MaxBytes)
-                    throw new NodeException(NodeErrorCodes.ZipTooLarge,
-                        "La carpeta supera los límites de la descarga en ZIP. Descarga una subcarpeta o usa el export a disco externo.")
-                    {
-                        Extensions = new Dictionary<string, object?>
-                        {
-                            ["fileCount"] = fileCount,
-                            ["totalBytes"] = totalBytes,
-                            ["maxFiles"] = zip.MaxFiles,
-                            ["maxBytes"] = zip.MaxBytes,
-                        },
-                    };
+                CheckLimits();
             }
             while (cursor is not null);
 
             if (included == 0 && folder.Path.Length > 0)
+            {
                 entries.Add(new ZipEntryPlan(folder.Path, null, folder.Id.Value, null, 0, folder.UpdatedAt));
+                CheckLimits();
+            }
         }
         return new Listing(entries, fileCount, totalBytes);
     }

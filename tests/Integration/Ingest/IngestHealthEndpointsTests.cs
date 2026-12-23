@@ -27,15 +27,17 @@ public sealed class IngestHealthEndpointsTests(IdentityDatabaseFixture fixture) 
     {
         await using var w = await TusWorld.StartAsync(fixture);
         var root = await SignInAsync(w, "root", IdentityRole.Superadmin);
-        var tus = w.Client(w.MovilToken);
-        await w.CreateAsync(tus, w.Movil, 100 * Mb);
-        await w.CreateAsync(tus, w.Movil, 200 * Mb);
-        var interactive = await SendAsync(w.Host, HttpMethod.Post, "/api/uploads/interactive", new
-        {
-            parentNodeId = w.PersonalRoot,
-            items = new[] { new { clientKey = "a", relativePath = "a.jpg", size = 10, mtime = "2026-11-30T12:00:00Z", namePolicy = "AddVersion" } },
-        }, w.LuciaPwa);
-        Assert.True(interactive.IsSuccessStatusCode, await interactive.Content.ReadAsStringAsync());
+        // One Receiving and one Ready upload of each class: only the Receiving ones are open (ingest.md 12.11).
+        var (_, backupReceiving) = await w.CreateAsync(w.Client(w.MovilToken), w.Movil, 100 * Mb);
+        var backupReady = await w.RegisterAsync(w.Movil, 200 * Mb);
+        var interactiveReceiving = await InteractiveTusTests.RegisterAsync(w, 10, name: "a.jpg");
+        using (var created = await w.Client(w.LuciaPwa, protocol: null).CreateAsync("/uploads", 10, new Dictionary<string, string> { ["uploadId"] = interactiveReceiving.UploadId }))
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var interactiveReady = await InteractiveTusTests.RegisterAsync(w, 20, name: "b.jpg");
+        Assert.Equal("Receiving", await w.StateAsync(backupReceiving.UploadId));
+        Assert.Equal("Ready", await w.StateAsync(backupReady.UploadId));
+        Assert.Equal("Receiving", await w.StateAsync(interactiveReceiving.UploadId));
+        Assert.Equal("Ready", await w.StateAsync(interactiveReady.UploadId));
 
         var response = await SendAsync(w.Host, HttpMethod.Get, Endpoint, null, root);
         var text = await response.Content.ReadAsStringAsync();
@@ -45,9 +47,9 @@ public sealed class IngestHealthEndpointsTests(IdentityDatabaseFixture fixture) 
         var staging = body.GetProperty("staging");
         Assert.True(staging.GetProperty("totalBytes").GetInt64() > 0);
         Assert.InRange(staging.GetProperty("freeBytes").GetInt64(), 1, staging.GetProperty("totalBytes").GetInt64());
-        Assert.Equal(300 * Mb, staging.GetProperty("committedBytes").GetInt64());
+        Assert.Equal(100 * Mb + 10, staging.GetProperty("committedBytes").GetInt64());
         Assert.True(staging.GetProperty("minFreeBytes").GetInt64() > 0);
-        Assert.Equal(2, body.GetProperty("openUploads").GetProperty("backup").GetInt32());
+        Assert.Equal(1, body.GetProperty("openUploads").GetProperty("backup").GetInt32());
         Assert.Equal(1, body.GetProperty("openUploads").GetProperty("interactive").GetInt32());
         Assert.Equal(["expire-uploads", "clean-staging"], body.GetProperty("maintenance").EnumerateArray().Select(m => m.GetProperty("kind").GetString()));
         Assert.DoesNotContain(w.StagingRoot, text);

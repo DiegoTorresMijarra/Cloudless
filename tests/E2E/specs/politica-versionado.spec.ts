@@ -29,6 +29,8 @@ async function openFolderPolicy(page: Page, folderId: string): Promise<void> {
   await open.click();
 }
 
+const confirmation = (page: Page) => page.getByRole('alertdialog', { name: 'Se conservará menos historial', exact: true });
+
 async function axeInBothThemes(page: Page, screen: string): Promise<void> {
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
@@ -47,7 +49,9 @@ test.describe('política de versionado (0164)', () => {
 
     await maxVersions(dialog).fill('3');
     await dialog.getByRole('button', { name: 'Guardar la política propia', exact: true }).click();
-    // Fewer than ten: nothing to lose yet, so nothing is asked.
+    // The server asks for confirmation of any stricter policy, even with nothing to lose.
+    await expect(confirmation(page)).toContainText('Se eliminarán 0 Versiones en la próxima pasada');
+    await confirmation(page).getByRole('button', { name: 'Guardar', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('Política guardada');
     await expect(dialog.getByTestId('origin')).toHaveText('Propia de esta carpeta');
     await expect(dialog.getByTestId('effective')).toContainText('3 Versiones');
@@ -82,14 +86,13 @@ test.describe('política de versionado (0164)', () => {
     const dialog = panel(page, 'Docs');
     await maxVersions(dialog).fill('2');
     await dialog.getByRole('button', { name: 'Guardar la política propia', exact: true }).click();
-    const confirmation = page.getByRole('dialog', { name: 'Se conservará menos historial', exact: true });
-    await expect(confirmation).toContainText(`Se eliminarán ${affectedVersions} Versiones en la próxima pasada`);
-    await confirmation.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await expect(confirmation(page)).toContainText(`Se eliminarán ${affectedVersions} Versiones en la próxima pasada`);
+    await confirmation(page).getByRole('button', { name: 'Cancelar', exact: true }).click();
     await expect(maxVersions(dialog)).toHaveValue('2');
     expect((await policy(user.token, user.docs)).override).toBeNull();
 
     await dialog.getByRole('button', { name: 'Guardar la política propia', exact: true }).click();
-    await confirmation.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await confirmation(page).getByRole('button', { name: 'Guardar', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('Política guardada');
     expect((await policy(user.token, user.docs)).override.maxVersions).toBe(2);
   });
@@ -162,6 +165,7 @@ test.describe('política de versionado (0164)', () => {
     await expect(versions).toHaveValue('10');
     await versions.fill('5');
     await page.getByRole('button', { name: 'Guardar el versionado', exact: true }).click();
+    await confirmation(page).getByRole('button', { name: 'Guardar', exact: true }).click();
     await expect(main(page).getByRole('status').filter({ hasText: 'Versionado guardado' })).toHaveCount(1);
     const saved = await (await api(root, 'GET', `/api/spaces/${space.id}`)).json();
     expect([saved.trashDays, saved.versioning.maxVersions]).toEqual([7, 5]);

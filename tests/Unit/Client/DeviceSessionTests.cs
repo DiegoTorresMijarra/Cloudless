@@ -48,7 +48,13 @@ public sealed class DeviceSessionTests
         public List<(TimeSpan At, string Refresh)> Presented { get; } = [];
         public DateTimeOffset Start { get; }
 
-        public Script() => Start = Time.GetUtcNow();
+        public Script()
+        {
+            // Without the context of xunit the continuations run where the response or the timer completes them, so the virtual clock
+            // does not run ahead of work that is still queued.
+            SynchronizationContext.SetSynchronizationContext(null);
+            Start = Time.GetUtcNow();
+        }
 
         public TimeSpan Now => Time.GetUtcNow() - Start;
 
@@ -224,18 +230,43 @@ public sealed class DeviceSessionTests
 
         Assert.Equal(DeviceSessionState.CredentialNotPersisted, channel.Session.State);
         var sentWhileFailing = server.Requests.Count;
+        // Not even a request that needs no token leaves.
+        var anonymous = channel.Http.GetAsync(".well-known/openid-configuration");
         Assert.Equal(0, Count(server, "/api/backup/device/jobs"));
         script.Time.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal(2, sink.Attempts);
         Assert.Equal(sentWhileFailing, server.Requests.Count);
 
-        await script.Drive(() => first.IsCompleted && second.IsCompleted);
+        await script.Drive(() => first.IsCompleted && second.IsCompleted && anonymous.IsCompleted);
 
         Assert.Equal(3, sink.Attempts);
         Assert.Equal(["R2", "R3"], sink.Persisted);
         Assert.Equal(DeviceSessionState.Active, channel.Session.State);
         Assert.All(server.Requests.Where(r => r.Uri.AbsolutePath == "/api/backup/device/jobs"), r => Assert.Equal("Bearer A2", r.Header("Authorization")));
         Assert.Equal(2, Count(server, "/connect/token"));
+    }
+
+    [Fact]
+    public async Task A_failed_link_does_not_leave_the_rotated_token_off_the_disk()
+    {
+        var script = new Script();
+        var server = script.Server(other: r => r.Body.Contains("link_code", StringComparison.Ordinal)
+            ? FakeServer.Json(HttpStatusCode.BadRequest, """{"error":"invalid_grant"}""")
+            : null);
+        var sink = FakeSink.With("R1");
+        sink.FailuresLeft = 1;
+        using var channel = script.Channel(server, sink);
+        using var caller = new CancellationTokenSource();
+        var waiting = channel.Session.GetAccessTokenAsync(caller.Token);
+        await caller.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+
+        await Assert.ThrowsAsync<ProtocolException>(() =>
+            channel.Session.LinkAsync(ClientTestKit.Primary, "WRONG", "Portátil", "linux", default));
+        await script.Drive(() => sink.Persisted.Count > 0);
+
+        Assert.Equal("R2", sink.Persisted[0]);
+        Assert.Equal(DeviceSessionState.Active, channel.Session.State);
     }
 
     // Escenario: error, conexión rechazada al refrescar (N5)

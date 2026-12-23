@@ -10,10 +10,18 @@ internal sealed class ChannelState(IReadOnlyList<Uri> servers)
 
     private JsonElement? _unsupportedProblem;
     private volatile bool _unsupported;
+    private volatile TaskCompletionSource? _hold;
 
     public IReadOnlyList<Uri> Servers { get; } = servers;
 
     public bool ProtocolUnsupported => _unsupported;
+
+    /// <summary>Completes when requests may leave; incomplete while the rotated credential is not on disk.</summary>
+    public Task Released => _hold?.Task ?? Task.CompletedTask;
+
+    public void Hold() => _hold ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Release() => Interlocked.Exchange(ref _hold, null)?.TrySetResult();
 
     public void MarkUnsupported(JsonElement? problem)
     {

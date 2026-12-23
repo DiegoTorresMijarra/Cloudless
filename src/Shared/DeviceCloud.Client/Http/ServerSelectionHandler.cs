@@ -13,6 +13,8 @@ internal sealed class ServerSelectionHandler(ChannelState state, TimeProvider ti
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var route = state.Route(request);
+        if (route is not (null or "connect/token"))
+            await state.Released.WaitAsync(cancellationToken).ConfigureAwait(false);
         // It may have been rejected while this request waited for its budget.
         state.ThrowIfUnsupported(route);
         if (route is null)

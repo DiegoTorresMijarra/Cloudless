@@ -40,6 +40,7 @@ public sealed class DeviceCloudChannel : IDisposable
             next = handlers[i];
         }
         Http = new HttpClient(next) { BaseAddress = servers[0], Timeout = Timeout.InfiniteTimeSpan };
+        (session as DeviceSession)?.Attach(Http, _state, options.EffectiveTokenRequestTimeout, clock, log, random);
     }
 
     /// <summary>A channel with its own <see cref="IDeviceSession"/> over the credential that <paramref name="credentials"/> keeps.</summary>
@@ -61,5 +62,9 @@ public sealed class DeviceCloudChannel : IDisposable
     /// <summary>True once the server answered <c>426 protocol_unsupported</c>.</summary>
     public bool ProtocolUnsupported => _state.ProtocolUnsupported;
 
-    public void Dispose() => Http.Dispose();
+    public void Dispose()
+    {
+        (Session as DeviceSession)?.Dispose();
+        Http.Dispose();
+    }
 }

@@ -145,8 +145,8 @@ public sealed class DeviceSessionFlowTests(IdentityDatabaseFixture fixture) : IC
         using var first = Channel(proxy, sink);
         var linked = await first.Session.LinkAsync(Server, await LinkCodeAsync(host), "Portátil", "linux", default);
         var old = sink.Stored!;
-        using (var second = Channel(proxy, sink))
-            await second.Session.GetAccessTokenAsync(default);
+        using var second = Channel(proxy, sink); // not disposed before the end: the proxy is shared
+        await second.Session.GetAccessTokenAsync(default);
         clock.Advance(TimeSpan.FromSeconds(11));
 
         using var thief = Channel(proxy, new Sink { Stored = old });

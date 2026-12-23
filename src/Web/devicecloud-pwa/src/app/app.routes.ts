@@ -154,7 +154,8 @@ export const routes: Routes = [
             title: $localize`Ajustes · Device Cloud`,
             canActivate: [superadminGuard],
             data: { heading: $localize`Ajustes` },
-            loadComponent: pendingPage,
+            loadComponent: () =>
+              import('./features/admin/settings/settings-page').then((m) => m.SettingsPage),
           },
           {
             path: 'health',

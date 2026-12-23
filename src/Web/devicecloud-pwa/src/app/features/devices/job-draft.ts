@@ -54,7 +54,7 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 const two = (value: string): string => value.padStart(2, '0');
 
 /** Daily or weekly at a fixed time; anything else stays as a `custom` expression. */
-function readCron(cron: string): Pick<JobDraft, 'frequency' | 'time' | 'weekdays' | 'cron'> {
+export function readCron(cron: string): Pick<JobDraft, 'frequency' | 'time' | 'weekdays' | 'cron'> {
   const match = SIMPLE_CRON.exec(cron);
   if (!match || Number(match[1]) > 59 || Number(match[2]) > 23) return { frequency: 'custom', time: '02:00', weekdays: [], cron };
   const days = match[3] === '*' ? [] : [...new Set(match[3].split(',').map((d) => Number(d) % 7))].sort((a, b) => a - b);

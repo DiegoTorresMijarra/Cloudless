@@ -1,4 +1,5 @@
 import { JobSchedule } from '../../shared/api/backup-api';
+import { readCron } from './job-draft';
 
 /** Cron day numbers, listed from Monday. */
 export const WEEKDAYS = [
@@ -25,5 +26,11 @@ export const runStateLabel = (state: string): string => RUN_STATES[state] ?? $lo
 
 export function scheduleText(schedule: JobSchedule): string {
   if (schedule.kind === 'interval') return $localize`Cada ${schedule.intervalMinutes}:minutes: minutos`;
+  const read = readCron(schedule.cron ?? '');
+  if (read.frequency === 'daily') return $localize`Cada día a las ${read.time}:time: (${schedule.timeZone}:zone:)`;
+  if (read.frequency === 'weekly') {
+    const days = WEEKDAYS.filter((d) => read.weekdays.includes(d.value)).map((d) => d.label).join(', ');
+    return $localize`${days}:days: a las ${read.time}:time: (${schedule.timeZone}:zone:)`;
+  }
   return $localize`Según la expresión cron «${schedule.cron}:cron:» (${schedule.timeZone}:zone:)`;
 }

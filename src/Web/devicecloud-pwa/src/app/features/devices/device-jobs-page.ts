@@ -81,6 +81,9 @@ import { runStateLabel, scheduleText } from './job-labels';
                   </li>
                 }
               </ul>
+              <p class="mt-2">
+                <a class="underline" [routerLink]="['/jobs', job.id]" [queryParams]="owner() ? {} : { userId: userId() }" [attr.aria-describedby]="'job-name-' + job.id" i18n>Ver Ejecuciones</a>
+              </p>
               @if (owner()) {
                 <div class="mt-3 flex flex-wrap gap-3">
                   <button dcButton variant="secondary" type="button" [disabled]="!online()" [attr.data-focus]="'edit-' + job.id" [attr.aria-describedby]="'job-name-' + job.id" (click)="edit(job, $event)" i18n>Editar</button>

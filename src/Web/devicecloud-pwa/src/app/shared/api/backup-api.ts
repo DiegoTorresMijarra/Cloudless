@@ -67,7 +67,67 @@ export interface JobRequest {
   readonly enabled: boolean;
 }
 
+export interface RunStats {
+  readonly seen: number;
+  readonly unchanged: number;
+  readonly linked: number;
+  readonly uploaded: number;
+  readonly uploadedBytes: number;
+  readonly linkedBytes: number;
+  readonly deleted: number;
+  readonly deletionPending: number;
+  readonly deletionNotFound: number;
+  readonly errorsByCode: Readonly<Record<string, number>>;
+  readonly warningsByCode: Readonly<Record<string, number>>;
+  readonly skippedChanging: number;
+  readonly notUploaded: number;
+  readonly lateCommits: number;
+}
+
+export interface RunSummary {
+  readonly id: string;
+  readonly state: RunState;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  readonly endReason: string | null;
+  readonly stats: RunStats;
+}
+
+export interface RunPage {
+  readonly items: readonly RunSummary[];
+  readonly nextCursor: string | null;
+}
+
+export interface RunDetail {
+  readonly id: string;
+  readonly jobId: string;
+  readonly state: RunState;
+  readonly startedAt: string;
+  /** Omitted by the server while the Run is active. */
+  readonly finishedAt?: string | null;
+  readonly endReason?: string | null;
+  readonly stats: RunStats;
+}
+
+export interface RunIssue {
+  readonly source: string;
+  readonly path: string;
+  readonly code: string;
+  readonly severity: 'error' | 'warning';
+}
+
+export interface RunIssues {
+  readonly items: readonly RunIssue[];
+  readonly truncated: boolean;
+}
+
+export interface DeviceStatus {
+  readonly lastContactAt: string | null;
+  readonly jobs: readonly { readonly id: string; readonly overdueSince: string | null }[];
+}
+
 const BASE = '/api/backup/jobs';
+const runUrl = (id: string): string => `/api/backup/runs/${encodeURIComponent(id)}`;
 const jobUrl = (id: string): string => `${BASE}/${encodeURIComponent(id)}`;
 
 @Injectable({ providedIn: 'root' })
@@ -102,5 +162,26 @@ export class BackupApi {
 
   runNow(id: string): Observable<{ readonly runRequestedAt: string }> {
     return this.http.post<{ readonly runRequestedAt: string }>(`${jobUrl(id)}/run-now`, null);
+  }
+
+  runs(jobId: string, cursor?: string): Observable<RunPage> {
+    const params = cursor ? new HttpParams().set('cursor', cursor) : new HttpParams();
+    return this.http.get<RunPage>(`${jobUrl(jobId)}/runs`, { params });
+  }
+
+  run(id: string): Observable<RunDetail> {
+    return this.http.get<RunDetail>(runUrl(id));
+  }
+
+  runIssues(id: string): Observable<RunIssues> {
+    return this.http.get<RunIssues>(`${runUrl(id)}/issues`);
+  }
+
+  cancelRun(id: string): Observable<void> {
+    return this.http.post<void>(`${runUrl(id)}/cancel`, null);
+  }
+
+  deviceStatus(deviceId: string): Observable<DeviceStatus> {
+    return this.http.get<DeviceStatus>(`/api/backup/devices/${encodeURIComponent(deviceId)}/status`);
   }
 }

@@ -30,18 +30,16 @@ export async function watchInjection(context: BrowserContext): Promise<string[]>
       report(`${event.effectiveDirective} ${event.blockedURI} ${event.sample}`);
     });
   });
-  const watch = (page: Page) => {
-    page.on('dialog', (dialog) => {
-      findings.push(`dialog: ${dialog.type()} ${dialog.message()}`);
-      void dialog.dismiss().catch(() => undefined);
-    });
-    page.on('console', (message) => {
-      if (/Content Security Policy|Trusted ?Type|TrustedHTML|TrustedScript/i.test(message.text())) findings.push(`console: ${message.text()}`);
-    });
-    page.on('pageerror', (error) => findings.push(`pageerror: ${error.message}`));
-  };
-  context.pages().forEach(watch);
-  context.on('page', watch);
+  // Listen on the context, never on each page from `context.on('page')`: a popup can raise its dialog before the
+  // subscription of its own page reaches the browser, which then dismisses it unseen.
+  context.on('dialog', (dialog) => {
+    findings.push(`dialog: ${dialog.type()} ${dialog.message()}`);
+    void dialog.dismiss().catch(() => undefined);
+  });
+  context.on('console', (message) => {
+    if (/Content Security Policy|Trusted ?Type|TrustedHTML|TrustedScript/i.test(message.text())) findings.push(`console: ${message.text()}`);
+  });
+  context.on('weberror', (webError) => findings.push(`pageerror: ${webError.error().message}`));
   return findings;
 }
 

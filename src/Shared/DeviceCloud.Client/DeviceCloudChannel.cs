@@ -42,6 +42,18 @@ public sealed class DeviceCloudChannel : IDisposable
         Http = new HttpClient(next) { BaseAddress = servers[0], Timeout = Timeout.InfiniteTimeSpan };
     }
 
+    /// <summary>A channel with its own <see cref="IDeviceSession"/> over the credential that <paramref name="credentials"/> keeps.</summary>
+    public DeviceCloudChannel(DeviceCloudClientOptions options, ICredentialSink credentials, TimeProvider? time = null, Action<string>? log = null)
+        : this(options, credentials, time, log, primary: null, random: null)
+    {
+    }
+
+    internal DeviceCloudChannel(DeviceCloudClientOptions options, ICredentialSink credentials, TimeProvider? time, Action<string>? log,
+        HttpMessageHandler? primary, Func<double>? random)
+        : this(options, new DeviceSession(credentials), time, log, primary, random)
+    {
+    }
+
     public HttpClient Http { get; }
 
     public IDeviceSession Session { get; }

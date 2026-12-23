@@ -266,8 +266,11 @@ export class AuditPage {
     return `${user.displayName} (${user.userName})`;
   }
 
+  /** A login is anonymous: the account it is about is what tells whose it was. */
   protected who(entry: AuditEntry): string {
-    return principalText(entry.principal, (id) => this.userName(id));
+    const principal = principalText(entry.principal, (id) => this.userName(id));
+    const about = entry.principal.type === 'Anonymous' && entry.targetId ? this.userName(entry.targetId) : null;
+    return about ? $localize`${principal}:principal: · sobre ${about}:target:` : principal;
   }
 
   protected pickPerson(): void {

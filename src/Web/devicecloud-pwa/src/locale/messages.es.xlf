@@ -143,6 +143,9 @@
       <trans-unit id="1426286544123119745" datatype="html">
         <source>Este borrado ya no está pendiente de aprobación</source>
       </trans-unit>
+      <trans-unit id="1435386126056289992" datatype="html">
+        <source><x id="principal" equiv-text="principal"/> · sobre <x id="target" equiv-text="about"/></source>
+      </trans-unit>
       <trans-unit id="1447098581911609229" datatype="html">
         <source>Espacios</source>
       </trans-unit>

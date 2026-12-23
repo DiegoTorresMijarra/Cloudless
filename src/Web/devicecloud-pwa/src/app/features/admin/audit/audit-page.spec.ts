@@ -104,6 +104,18 @@ describe('AuditPage (/admin/audit)', () => {
     expect(status()).toBe('2 entradas');
   });
 
+  it('says which account an anonymous entry is about, like a login', async () => {
+    await open();
+    const anonymous = { type: 'Anonymous', id: null, userId: null };
+    await answer(query(), [
+      entry('e1', { principal: anonymous, action: 'identity.login.succeeded', targetId: 'u1' }),
+      entry('e2', { principal: anonymous, action: 'identity.login.failed', targetId: null }),
+    ]);
+
+    expect(rowText(0)).toContain('Anónimo · sobre Pablo (pablo)');
+    expect(rowText(1)).not.toContain('sobre');
+  });
+
   it('sends the filters of the URL with the names of the server and shows them in the form', async () => {
     await open(
       '/admin/audit?from=2026-03-01&to=2026-03-02&action=storage.*&principalType=Device&principalId=d1&nodeId=n1' +

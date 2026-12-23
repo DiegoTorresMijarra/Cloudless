@@ -36,11 +36,11 @@ test.describe('Auditoría', () => {
     const to = await createFolder(pablo.token, root, 'Destino');
     expect((await api(pablo.token, 'PATCH', `/api/nodes/${from}`, { parentId: to })).status).toBe(204);
 
-    await openAudit(page, superadmin.userName, superadmin.password);
+    await openAudit(page, superadmin.userName, superadmin.password, `?principalId=${pablo.id}`);
     await page.getByLabel('Acción', { exact: true }).fill('storage.*');
     await page.getByRole('button', { name: 'Filtrar', exact: true }).click();
 
-    await expect(page).toHaveURL(/\/admin\/audit\?action=storage\.\*$/);
+    await expect(page).toHaveURL(new RegExp(`/admin/audit\\?action=storage\\.\\*&principalId=${pablo.id}$`));
     await expect(rowActions(page).first()).toHaveText('storage.node.moved');
     for (const action of await rowActions(page).all()) await expect(action).toHaveText(/^storage\./);
     const times = await rows(page).locator('time').evaluateAll((all) => all.map((t) => t.getAttribute('datetime')!));
@@ -123,7 +123,7 @@ test.describe('Auditoría', () => {
 
   test('se usa con el teclado y pasa axe en claro y oscuro @mobile', async ({ page }) => {
     const pablo = await person('user', 'pablo');
-    await openAudit(page, superadmin.userName, superadmin.password);
+    await openAudit(page, superadmin.userName, superadmin.password, `?principalId=${pablo.id}`);
 
     await page.getByLabel('Acción', { exact: true }).fill('identity.login.succeeded');
     await page.keyboard.press('Enter');

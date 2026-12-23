@@ -469,7 +469,7 @@ Igual que §6.4, con estas diferencias:
 | I11 | Carpeta destino **movida a otro Espacio** durante la subida | El commit lee el Espacio del padre bajo su bloqueo (storage.md §12.1) y aplica la cuota del Espacio nuevo |
 | I12 | El **GC** está borrando el Blob con ese hash | `StoreBlobAsync` devuelve `Unavailable` → reintentos y `PendingRetry`, sin perder el staging (como I4) |
 | I13 | **Dos subidas con el mismo nombre** a la vez en la misma carpeta | `AddVersion`: dos Versiones, la actual según la clave de orden (§2.4 de storage.md); `FailIfExists`: una crea el `File` y la otra recibe `name_conflict`; `CreateWithSuffix`: nombres distintos (`foto (1).jpg`, `foto (2).jpg`) |
-| I14 | Se **revoca el `write`** del usuario durante la subida | `CommitVersionAsync` vuelve a autorizar → `Failed(denied)` y staging borrado |
+| I14 | Se **revoca el `write`** del usuario durante la subida | `CommitVersionAsync` vuelve a autorizar → `Failed(denied)` y staging borrado. Una revocación posterior a esa autorización entra en la ventana aceptada de [authorization.md §5.5](authorization.md#55-caché-por-petición): la Versión se confirma |
 | I15 | Se **revoca la Sesión** o se desactiva el usuario | El siguiente `PATCH` responde `401`; la subida caduca por inactividad y su staging se limpia |
 | I16 | El superadmin **baja `MaxFileBytes`** durante la subida | La subida conserva el tamaño admitido al registrarla; el ajuste nuevo vale para las siguientes |
 

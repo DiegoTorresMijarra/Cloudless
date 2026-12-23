@@ -147,3 +147,15 @@ public interface IBackupMaintenanceLock
 {
     Task<IAsyncDisposable?> TryAcquireAsync(BackupMaintenanceKind kind, CancellationToken ct);
 }
+
+/// <summary>The settings of each Device (backup.md 15.1), one row per Device that has been configured at least once.</summary>
+public interface IDeviceBackupSettingsStore
+{
+    Task<DeviceBackupSettings?> GetAsync(DeviceId device, CancellationToken ct);
+
+    /// <summary>
+    /// Compare-and-swap on the version: writes <paramref name="next"/> only if the stored version is <paramref name="expectedVersion"/>
+    /// (0 means there is no row yet). Returns false when somebody else changed it first.
+    /// </summary>
+    Task<bool> TrySaveAsync(DeviceBackupSettings next, int expectedVersion, CancellationToken ct);
+}

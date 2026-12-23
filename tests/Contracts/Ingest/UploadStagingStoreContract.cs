@@ -27,6 +27,14 @@ public abstract class UploadStagingStoreContract
     }
 
     [Fact]
+    public async Task Capacity_of_the_staging_volume_is_reported_even_before_the_first_entry()
+    {
+        var capacity = await CreateStore().GetCapacityAsync(default);
+        Assert.InRange(capacity.TotalBytes, 1, long.MaxValue);
+        Assert.InRange(capacity.FreeBytes, 0, capacity.TotalBytes);
+    }
+
+    [Fact]
     public async Task Create_makes_an_empty_entry_and_is_idempotent()
     {
         var store = CreateStore(); var key = NewKey();

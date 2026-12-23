@@ -3,6 +3,9 @@ namespace DeviceCloud.Ingest.Application.Ports;
 /// <summary>An entry of the staging area: its key, bytes written and the last write time (ingest.md 3.1).</summary>
 public sealed record StagingEntryInfo(string Key, long Length, DateTimeOffset LastWriteAt);
 
+/// <summary>Size and free space of the volume that holds the staging area (ingest.md 12.11).</summary>
+public sealed record StagingCapacity(long TotalBytes, long FreeBytes);
+
 /// <summary>The staging file does not exist.</summary>
 public sealed class StagingNotFoundException(string key) : Exception($"Staging entry '{key}' does not exist.")
 {
@@ -44,4 +47,6 @@ public interface IUploadStagingStore
     Task<IReadOnlyList<StagingEntryInfo>> ListAsync(CancellationToken ct);
 
     Task<long> GetAvailableBytesAsync(CancellationToken ct);
+
+    Task<StagingCapacity> GetCapacityAsync(CancellationToken ct);
 }

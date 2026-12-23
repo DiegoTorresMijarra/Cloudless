@@ -101,6 +101,8 @@ public static class AuthEndpoints
             return Results.NoContent();
         }).RequireInteractiveSession("session.logout");
 
+        routes.MapSecurityNotices();
+
         return routes;
     }
 }

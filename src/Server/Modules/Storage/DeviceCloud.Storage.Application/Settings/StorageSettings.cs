@@ -26,6 +26,12 @@ public sealed record ThumbnailSettings
     public bool HeicEnabled { get; init; } = true;
 }
 
+/// <summary>Thresholds of the health panel (storage.md 12.7).</summary>
+public sealed record HealthSettings
+{
+    public int FreeSpaceWarnPercent { get; init; } = 10;
+}
+
 /// <summary>Intervals of the maintenance jobs (storage.md section 6.13).</summary>
 public sealed record MaintenanceSettings
 {
@@ -130,6 +136,7 @@ public sealed record StorageSettingsSnapshot
     public ContentTicketSettings ContentTicket { get; init; } = new();
     public MaintenanceSettings Maintenance { get; init; } = new();
     public BlobStoreSettings BlobStore { get; init; } = new();
+    public HealthSettings Health { get; init; } = new();
 }
 
 /// <summary>Port: the Storage settings read from configuration (Q17).</summary>
@@ -185,6 +192,8 @@ public static class StorageSettingsValidator
         Range(errors, "SearchMaxScan", s.SearchMaxScan, 200, 20_000);
         Range(errors, "SearchMinChars", s.SearchMinChars, 3, 10);
         Range(errors, "Cursor:Lifetime", s.CursorLifetime, TimeSpan.FromMinutes(5), TimeSpan.FromHours(24));
+
+        Range(errors, "Health:FreeSpaceWarnPercent", s.Health.FreeSpaceWarnPercent, 1, 50);
 
         Range(errors, "Zip:MaxConcurrentPerUser", s.Zip.MaxConcurrentPerUser, 1, 10);
         Range(errors, "Zip:MaxConcurrentGlobal", s.Zip.MaxConcurrentGlobal, 1, 32);

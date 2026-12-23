@@ -49,7 +49,7 @@ public sealed class ChangeOwnPassword(IUserRepository users, IUserLockoutStore l
         // Conditional on the account not being locked now: a concurrent lockout wins and nothing changes.
         if (!await lockout.TryRegisterSuccessfulLoginAsync(user.Id, now, ct))
             return Failed(IdentityErrorCodes.InvalidCurrentPassword);
-        credential.ReplacePassword(hasher.Hash(outcome.Normalized!));
+        credential.ChangePassword(hasher.Hash(outcome.Normalized!), now);
         await users.SavePasswordCredentialAsync(credential, ct);
 
         var principal = AuditPrincipal.User(user.Id.Value);

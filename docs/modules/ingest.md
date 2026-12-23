@@ -97,6 +97,7 @@ public interface IUploadRepository
     // Waiting -> Ready y fija QuotaReservationId en la misma transacción (B1)
     Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId reservation, DateTimeOffset now, CancellationToken ct);
     Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct);              // Σ (Size − Offset) de las subidas abiertas (N11)
+    Task<OpenUploadCounts> CountOpenByKindAsync(CancellationToken ct);              // 0150: subidas abiertas por clase (§12.11)
     Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct);
     Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct);  // recursos abiertos y bytes en staging
     Task<DateTimeOffset?> GetLastActivityAsync(CorrelationId correlation, CancellationToken ct);
@@ -117,6 +118,7 @@ public interface IUploadStagingStore
     Task DeleteAsync(StagingKey key, CancellationToken ct);                         // idempotente
     IAsyncEnumerable<StagingEntryInfo> ListAsync(CancellationToken ct);             // clave, longitud, última escritura
     Task<long> GetAvailableBytesAsync(CancellationToken ct);                         // espacio libre del volumen
+    Task<StagingCapacity> GetCapacityAsync(CancellationToken ct);                   // 0150: tamaño y libre del volumen (§12.11)
 }
 
 // Subidas simultáneas por Dispositivo (PATCH en curso). En memoria: el servidor es un único proceso (ADR-0002).
@@ -504,6 +506,7 @@ Las Versiones se auditan en Storage (`storage.version.created`, principal usuari
 Parte de Ingest del panel de salud del superadmin ([backup.md §14.2](backup.md#142-panel-de-salud-backups), issue 0150):
 - `IUploadStagingStore` gana `GetCapacityAsync()` → `(TotalBytes, FreeBytes)` (aditivo; la suite de contrato de 0105 lo añade).
 - `GET /api/admin/health/ingest` (superadmin en Sesión `Pwa`; si no, `403 interactive_session_required` o `403 superadmin_required`): `200 {staging: {totalBytes, freeBytes, committedBytes, minFreeBytes, warn}, openUploads: {backup, interactive}, maintenance: [{kind, lastRun?: {startedAt, finishedAt?, status}, running}]}`. `committedBytes` es lo que falta por recibir de las subidas abiertas (`SumOutstandingStagingBytesAsync`, §6.2); `warn` cuando `freeBytes − committedBytes` baja de dos veces `StagingMinFreeBytes` **(propuesta local)**. Lectura sin auditoría.
+- **Implementado en 0150**: `IUploadRepository` gana `CountOpenByKindAsync()` (subidas abiertas por `Kind`: `Receiving`, `Received` y `PendingRetry`, las mismas que cuentan `GetDeviceUsageAsync` y `MaxOpenUploads*`; las `Waiting` o `Ready` no cuentan). `maintenance` lleva `expire-uploads` y `clean-staging`, en ese orden, con la última ejecución de cada uno. La denegación se audita con la acción de acceso denegado de Ingest.
 
 ## 13. Ampliaciones de E9
 

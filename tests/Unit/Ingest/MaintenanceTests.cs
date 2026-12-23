@@ -51,6 +51,7 @@ public class MaintenanceTests
         public Task<int> ActivateAsync(CorrelationId correlation, QuotaReservationId? reservation, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
         public Task LockStagingAdmissionAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<OpenUploadCounts> CountOpenByKindAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct) => throw new NotSupportedException();
         public Task LockUserRegistrationAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> CountOpenInteractiveAsync(UserId user, CancellationToken ct) => throw new NotSupportedException();
@@ -76,6 +77,7 @@ public class MaintenanceTests
         public Task<IReadOnlyList<StagingEntryInfo>> ListAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<StagingEntryInfo>>([.. Files.Select(f => new StagingEntryInfo(f.Key, 1, f.Value))]);
         public Task<long> GetAvailableBytesAsync(CancellationToken ct) => Task.FromResult(long.MaxValue);
+        public Task<StagingCapacity> GetCapacityAsync(CancellationToken ct) => Task.FromResult(new StagingCapacity(long.MaxValue / 2, long.MaxValue / 2));
     }
 
     private sealed class Events : IIngestEventPublisher
@@ -106,6 +108,7 @@ public class MaintenanceTests
             Records[i] = Records[i] with { Status = status, Stats = stats };
             return Task.CompletedTask;
         }
+        public Task<IReadOnlyList<IngestMaintenanceRecord>> ListLatestAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<int> CloseOrphansAsync(IngestMaintenanceKind kind, DateTimeOffset now, CancellationToken ct)
         {
             var n = 0;

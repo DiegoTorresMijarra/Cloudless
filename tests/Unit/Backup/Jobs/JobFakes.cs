@@ -51,6 +51,7 @@ internal sealed class FakeClock(DateTimeOffset now) : TimeProvider
 
 internal sealed class MemoryJobs : IBackupJobRepository
 {
+    public Task<IReadOnlyList<BackupJob>> ListAllAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<BackupJob>>(Stored.Where(j => !j.IsDeleted).ToList());
     public List<BackupJob> Stored { get; } = [];
     public int Added { get; private set; }
     public int Updated { get; private set; }
@@ -269,6 +270,8 @@ internal sealed class RecordingEvents : IBackupEventPublisher
 
 internal sealed class MemoryRuns : IBackupRunRepository
 {
+    public Task<IReadOnlyList<BackupRun>> ListLatestByJobsAsync(IReadOnlyCollection<BackupJobId> jobs, CancellationToken ct) => Task.FromResult<IReadOnlyList<BackupRun>>(
+        Stored.Where(r => jobs.Contains(r.JobId)).GroupBy(r => r.JobId).Select(g => g.OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id.Value).First()).ToList());
     public List<BackupRun> Stored { get; } = [];
     /// <summary>Starts counted for the Device in the window, beyond the stored Runs.</summary>
     public int ExtraStarted { get; set; }
@@ -363,6 +366,7 @@ internal sealed class MemoryPendings : IPendingDeletionRepository
 
 internal sealed class MemoryStates : IDeviceBackupStateStore
 {
+    public Task<IReadOnlyList<DeviceBackupState>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<DeviceBackupState>>(Stored.Values.ToList());
     public Dictionary<Guid, DeviceBackupState> Stored { get; } = [];
 
     public Task<bool> TouchAsync(DeviceId device, DomainUserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct) => Task.FromResult(true);

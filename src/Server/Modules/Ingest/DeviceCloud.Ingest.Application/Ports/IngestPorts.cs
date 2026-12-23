@@ -6,6 +6,8 @@ namespace DeviceCloud.Ingest.Application.Ports;
 /// <summary>Open uploads and bytes still staged for a Device (admission limits, ingest.md 6.1).</summary>
 public sealed record DeviceUploadUsage(int OpenUploads, long StagedBytes);
 
+public sealed record OpenUploadCounts(int Backup, int Interactive);
+
 public interface IUploadRepository
 {
     Task<Upload?> GetAsync(UploadId id, CancellationToken ct);
@@ -17,6 +19,8 @@ public interface IUploadRepository
     /// <summary>Takes the transaction-scoped advisory lock of the staging admission (ingest.md 6.2 step 4, R6). Needs an open transaction.</summary>
     Task LockStagingAdmissionAsync(CancellationToken ct);
     Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct);
+    /// <summary>The open uploads (Receiving, Received, PendingRetry) by kind (health panel, ingest.md 12.11).</summary>
+    Task<OpenUploadCounts> CountOpenByKindAsync(CancellationToken ct);
     Task<IReadOnlyList<Upload>> ListNonTerminalAsync(CorrelationId correlation, CancellationToken ct);
     Task<DeviceUploadUsage> GetDeviceUsageAsync(DeviceId device, CancellationToken ct);
 

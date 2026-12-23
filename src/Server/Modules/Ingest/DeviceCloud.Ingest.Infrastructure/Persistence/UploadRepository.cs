@@ -115,6 +115,14 @@ internal sealed class UploadRepository(IngestDbContext db, IIngestLockHook hook)
         await hook.AfterLockAsync(IngestLockPoints.Admission, key, ct);
     }
 
+    public async Task<OpenUploadCounts> CountOpenByKindAsync(CancellationToken ct)
+    {
+        var counts = await db.Uploads.AsNoTracking().Where(u => OpenStates.Contains(u.State))
+            .GroupBy(u => u.Kind).Select(g => new { Kind = g.Key, Count = g.Count() }).ToListAsync(ct);
+        int Of(UploadKind kind) => counts.Where(c => c.Kind == kind).Sum(c => c.Count);
+        return new OpenUploadCounts(Of(UploadKind.Backup), Of(UploadKind.Interactive));
+    }
+
     public async Task<long> SumOutstandingStagingBytesAsync(CancellationToken ct)
     {
         var open = new[] { "Receiving", "Received", "PendingRetry", "Finalizing" };

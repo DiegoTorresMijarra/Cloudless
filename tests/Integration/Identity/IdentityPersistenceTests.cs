@@ -305,11 +305,33 @@ public sealed class IdentityPersistenceTests(IdentityDatabaseFixture fixture) : 
         var consumed = await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
         {
             await using var scope = db.Scope();
-            return await scope.ServiceProvider.GetRequiredService<IInvitationRepository>().TryConsumeAsync(second.Id, now, Ct);
+            return await scope.ServiceProvider.GetRequiredService<IInvitationRepository>().TryConsumeAsync(second.Id, now, null, Ct);
         }));
         Assert.Single(consumed, c => c);
         Assert.Null(await invitations.FindActiveByTokenHashAsync(secondHash, Ct));
-        Assert.False(await invitations.TryConsumeAsync(first.Id, now, Ct)); // invalidated
+        Assert.False(await invitations.TryConsumeAsync(first.Id, now, null, Ct)); // invalidated
+    }
+
+    // Issue 0151: the notice and the consumption of the Invitation are one transaction.
+    [Fact]
+    public async Task A_notice_that_cannot_be_stored_leaves_the_invitation_unconsumed()
+    {
+        await using var db = await fixture.CreateAsync();
+        var now = db.Clock.GetUtcNow();
+        var admin = Samples.NewUser("admin", now, GlobalRole.Superadmin);
+        await using var scope = db.Scope();
+        await scope.ServiceProvider.GetRequiredService<IUserRepository>().AddAsync(admin, Ct);
+        var invitations = scope.ServiceProvider.GetRequiredService<IInvitationRepository>();
+        var hash = Samples.NewHash();
+        var invitation = Invitation.Issue(InvitationId.New(), admin.Id, InvitationPurpose.PasswordReset, hash, null, now, TimeSpan.FromHours(1));
+        await invitations.AddAsync(invitation, Ct);
+        // A notice pointing at an Invitation that does not exist violates its foreign key.
+        var orphan = PasswordResetNotice.For(
+            Invitation.Issue(InvitationId.New(), admin.Id, InvitationPurpose.PasswordReset, Samples.NewHash(), null, now, TimeSpan.FromHours(1)), now);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => invitations.TryConsumeAsync(invitation.Id, now, orphan, Ct));
+
+        Assert.NotNull(await invitations.FindActiveByTokenHashAsync(hash, Ct));
     }
 
     [Fact]
@@ -328,7 +350,7 @@ public sealed class IdentityPersistenceTests(IdentityDatabaseFixture fixture) : 
         db.Clock.Advance(TimeSpan.FromHours(2));
 
         Assert.Null(await invitations.FindActiveByTokenHashAsync(hash, Ct));
-        Assert.False(await invitations.TryConsumeAsync(invitation.Id, db.Clock.GetUtcNow(), Ct));
+        Assert.False(await invitations.TryConsumeAsync(invitation.Id, db.Clock.GetUtcNow(), null, Ct));
     }
 
     [Fact]

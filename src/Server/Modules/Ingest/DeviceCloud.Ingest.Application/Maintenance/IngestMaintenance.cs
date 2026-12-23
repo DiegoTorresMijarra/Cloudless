@@ -12,6 +12,8 @@ public static class MaintenanceStatus
     public const string Failed = "Failed";
 }
 
+public sealed record IngestMaintenanceRecord(IngestMaintenanceKind Kind, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string Status);
+
 /// <summary>The record of each pass of a periodic job (<c>IngestMaintenanceRun</c>, ingest.md 2.1). Each call saves on its own.</summary>
 public interface IIngestMaintenanceRuns
 {
@@ -19,6 +21,8 @@ public interface IIngestMaintenanceRuns
     Task EndAsync(Guid id, string status, string stats, DateTimeOffset now, CancellationToken ct);
     /// <summary>Marks as Failed the Running records of the kind: with the lock held they belong to a process that died.</summary>
     Task<int> CloseOrphansAsync(IngestMaintenanceKind kind, DateTimeOffset now, CancellationToken ct);
+    /// <summary>The newest record of each kind that has one.</summary>
+    Task<IReadOnlyList<IngestMaintenanceRecord>> ListLatestAsync(CancellationToken ct);
 }
 
 /// <summary>Issue 0124 (ingest.md 6.7): wraps a pass with the advisory lock and its run record, like Backup's maintenance.</summary>

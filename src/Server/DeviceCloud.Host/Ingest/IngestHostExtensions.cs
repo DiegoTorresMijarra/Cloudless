@@ -51,6 +51,7 @@ public static class IngestHostExtensions
         if (app.Services.GetService<DeviceCloud.Identity.Application.Settings.IIdentitySettings>() is null || string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString(ConnectionStringName)))
             return app;
         app.MapUploadStatusEndpoints();
+        DeviceCloud.Api.Uploads.IngestHealthEndpoints.MapIngestHealthEndpoints(app);
         DeviceCloud.Api.Uploads.InteractiveUploadEndpoints.MapInteractiveUploadEndpoints(app);
         return app;
     }

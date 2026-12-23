@@ -54,6 +54,7 @@ public static class StorageHostExtensions
         app.MapQuotaEndpoints();
         app.MapContentEndpoints();
         app.MapMaintenanceEndpoints();
+        app.MapStorageHealthEndpoints();
         return app;
     }
 }

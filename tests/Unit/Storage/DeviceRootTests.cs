@@ -132,6 +132,8 @@ internal sealed class DeviceIdentity : IIdentityQueries
 
     public Task<IReadOnlyList<IdentityDeviceSummary>> ListActiveDevicesAsync(int skip, int take, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<IdentityDeviceSummary>>(Devices.Where(d => d.Status != IdentityDeviceStatus.Revoked).Skip(skip).Take(take).ToList());
+    public Task<IReadOnlyList<IdentityDeviceSummary>> ListAllDevicesAsync(int skip, int take, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<IdentityDeviceSummary>>(Devices.Where(d => d.Status != IdentityDeviceStatus.Revoked).Skip(skip).Take(take).ToList());
 }
 
 /// <summary>Allows any action on a Node of a Space the principal owns (the provisional authorization, for nested Nodes too).</summary>

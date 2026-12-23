@@ -327,6 +327,7 @@ internal sealed class FreeSpaceStaging(IUploadStagingStore inner, Func<long?> fr
     public Task DeleteAsync(string key, CancellationToken ct) => inner.DeleteAsync(key, ct);
     public Task<IReadOnlyList<StagingEntryInfo>> ListAsync(CancellationToken ct) => inner.ListAsync(ct);
     public Task<long> GetAvailableBytesAsync(CancellationToken ct) => free() is { } f ? Task.FromResult(f) : inner.GetAvailableBytesAsync(ct);
+    public Task<StagingCapacity> GetCapacityAsync(CancellationToken ct) => inner.GetCapacityAsync(ct);
 }
 
 /// <summary>Makes the write that records a complete upload fail (a database error or a crash between the staging write and its registration).</summary>

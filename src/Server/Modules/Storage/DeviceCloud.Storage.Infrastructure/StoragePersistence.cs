@@ -1,3 +1,4 @@
+using DeviceCloud.Storage.Application;
 using DeviceCloud.Storage.Application.Ports;
 using DeviceCloud.Storage.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -92,6 +93,9 @@ public static class StoragePersistenceModule
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.MaintenanceJobs>();
         services.AddScoped<DeviceCloud.Storage.Application.Maintenance.MaintenanceAdministration>();
         services.AddScoped<IThumbnailRepository, ThumbnailRepository>();
+        // The Host registers the probe of its Blob store; without one the capacity is unknown.
+        services.TryAddSingleton<IBlobStoreCapacityProbe, UnknownBlobStoreCapacityProbe>();
+        services.AddScoped<DeviceCloud.Storage.Application.Health.GetStorageHealth>();
         services.TryAddSingleton<IThumbnailGenerator, DeviceCloud.Storage.Infrastructure.Imaging.ImageThumbnailGenerator>();
         services.AddSingleton<DeviceCloud.Storage.Application.Nodes.AbandonedDecodes>();
         services.AddScoped<DeviceCloud.Storage.Application.Nodes.ProcessThumbnails>();

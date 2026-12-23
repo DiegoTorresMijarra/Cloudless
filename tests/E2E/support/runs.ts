@@ -24,14 +24,24 @@ export function manifestFile(path: string, content = 'contenido') {
   };
 }
 
-/** Opens a Run and closes its plan: it stays `uploading` until something ends it, since nothing is uploaded. */
-export async function uploadingRun(owner: Awaited<ReturnType<typeof setUp>>, jobId: string, paths: string[] = ['informe.txt']): Promise<string> {
+/**
+ * Opens a Run and closes its plan: it stays `uploading` until something ends it, since nothing is uploaded.
+ * `declaredBytes` is the size announced for each file, which is what the Run reserves (issue 0165).
+ */
+export async function uploadingRun(
+  owner: Awaited<ReturnType<typeof setUp>>,
+  jobId: string,
+  paths: string[] = ['informe.txt'],
+  declaredBytes?: number,
+): Promise<string> {
   const token = owner.deviceToken;
   // As the agent does before a Run: reading its Jobs records the last contact of the Device.
   const jobs = await fetch(`${pwaUrl}/api/backup/device/jobs`, { headers: { authorization: `Bearer ${token}`, 'devicecloud-protocol': '1' } });
   if (!jobs.ok) throw new Error(`GET /api/backup/device/jobs answered ${jobs.status}: ${await jobs.text()}`);
   const { id } = (await (await agent(token, '', { jobId, trigger: 'manual' })).json()) as { id: string };
-  await agent(token, `/${id}/manifest`, { batchId: randomUUID(), entries: paths.map((path) => manifestFile(path, path)), deletions: [] });
+  await agent(token, `/${id}/manifest`, { batchId: randomUUID(), entries: paths.map((path) => ({ ...manifestFile(path, path), ...(declaredBytes === undefined ? {} : { size: declaredBytes }) })),
+    deletions: [],
+  });
   await agent(token, `/${id}/plan/close`, { batchCount: 1, entryCount: paths.length, deletionCount: 0 });
   return id;
 }

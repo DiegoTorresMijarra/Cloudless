@@ -483,7 +483,7 @@ Una línea por pregunta: `Qnn — inicio de la decisión — dónde impacta`.
 
 ### Q56
 
-**Resuelta con condición** (2026-11-04, PR #8): caché solo por petición; una caché global solo si la medición de 0094 no cumple los objetivos (p95 ≤ 10 ms por decisión y ≤ 100 ms por lote de 500 hijos). Las mediciones de 0094 se anotarán en esta fila. **Medición de 0176** (2026-12-23; 4 núcleos, 15,7 GiB, PostgreSQL 17.12, 110 502 Nodos, 200 repeticiones, dos ejecuciones; p95 en ms): `ListChildren` de 500 por ACL **154 y 140** (objetivo 150), con el atajo por base 17 y 16 (50); `GetNode` a profundidad 64 por ACL 33 y 32 (50); búsqueda «fot» por ACL 211 y 195 (300); preparación de un ZIP de 10 000 ficheros por ACL 645 y 626 (5000). El listado por ACL queda al límite y el plan de la búsqueda no usa el índice trigram: ver [Q143](#q143)
+**Resuelta con condición** (2026-11-04, PR #8): caché solo por petición; una caché global solo si la medición de 0094 no cumple los objetivos (p95 ≤ 10 ms por decisión y ≤ 100 ms por lote de 500 hijos). Las mediciones de 0094 se anotarán en esta fila. **Medición de 0176** (2026-12-23; 4 núcleos, 15,7 GiB, PostgreSQL 17.12, 110 502 Nodos, 200 repeticiones, dos ejecuciones; p95 en ms): `ListChildren` de 500 por ACL **154 y 140** (objetivo 150), con el atajo por base 17 y 16 (50); `GetNode` a profundidad 64 por ACL 33 y 32 (50); búsqueda «fot» por ACL 211 y 195 (300); preparación de un ZIP de 10 000 ficheros por ACL 645 y 626 (5000). Tercera ejecución tras Q143: listado por ACL 138, búsqueda por ACL 188, ZIP por ACL 650. El listado por ACL queda al límite y PostgreSQL no siempre elige el índice trigram en la búsqueda (no en las dos primeras, sí en la tercera): ver [Q143](#q143)
 
 **Dónde impacta**: ADR-0007, E3 (0094)
 

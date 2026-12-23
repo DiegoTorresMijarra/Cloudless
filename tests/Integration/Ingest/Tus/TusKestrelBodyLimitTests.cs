@@ -146,6 +146,9 @@ public sealed class TusKestrelBodyLimitTests(IdentityDatabaseFixture fixture) : 
         using var response = await Answer(client.CreateAsync("/uploads", 200 * MiB, TusWorld.Metadata(upload), body, declared));
 
         await TusWorld.AssertProblemAsync(response, HttpStatusCode.RequestEntityTooLarge, "patch_too_large");
+        // Declared: nothing is created. Chunked: the resource exists, keeps MaxPatchBytes and the refusal says where to resume.
+        Assert.Equal(chunked, response.Headers.Location is not null);
+        if (chunked) Assert.Equal(32 * MiB, await w.OffsetOfAsync(upload.UploadId));
     }
 
     // ---- only /uploads, only after authenticating -----------------------------------------------------------------------------------

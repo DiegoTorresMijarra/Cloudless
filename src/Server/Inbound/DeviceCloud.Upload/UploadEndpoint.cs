@@ -6,6 +6,7 @@ using DeviceCloud.Ingest.Application.Finalization;
 using DeviceCloud.Ingest.Application.Tus;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using tusdotnet;
 using tusdotnet.Models;
@@ -64,15 +65,20 @@ public static class UploadEndpointExtensions
             {
                 var caller = await AuthenticateUploaderAsync(http);
                 if (caller is null) return;
+                // Kestrel would cut the body at 30 000 000 bytes, below MaxPatchBytes (ingest.md 6.2). No other limit is needed: the use case
+                // reads at most MaxPatchBytes + 1 bytes and answers patch_too_large itself. Lifted only for /uploads and an authenticated uploader.
+                if (HttpMethods.IsPatch(http.Request.Method) || HttpMethods.IsPost(http.Request.Method)) LiftBodyLimit(http);
                 http.Items[TusRequestContext.ItemsKey] = new TusRequestContext(caller);
+
+                // The body of a PATCH or of a creation-with-upload: refused before reading it when Content-Length declares it too large.
+                if ((HttpMethods.IsPatch(http.Request.Method) || HttpMethods.IsPost(http.Request.Method)) && http.Request.ContentLength > settings.MaxPatchBytes)
+                {
+                    await WriteAsync(http, new TusFailure(TusErrorCodes.PatchTooLarge, StatusCodes.Status413PayloadTooLarge));
+                    return;
+                }
 
                 if (HttpMethods.IsPatch(http.Request.Method))
                 {
-                    if (http.Request.ContentLength > settings.MaxPatchBytes)
-                    {
-                        await WriteAsync(http, new TusFailure(TusErrorCodes.PatchTooLarge, StatusCodes.Status413PayloadTooLarge));
-                        return;
-                    }
                     var gate = http.RequestServices.GetRequiredService<IUploadConcurrencyGate>();
                     lease = caller.DeviceId is { } deviceId
                         ? gate.TryEnter($"device:{deviceId}", settings.MaxConcurrentPatchesPerDevice)
@@ -88,7 +94,9 @@ public static class UploadEndpointExtensions
             // The lease limits the simultaneous transfers: the finalization that follows (hash, Storage) does not count as one.
             lease?.Dispose();
             lease = null;
-            if (TusRequestContext.Of(http) is { CompletedUploadId: { } completed } context && !http.Response.HasStarted)
+            if (TusRequestContext.Of(http) is { CreationRefusal: { } refusal })
+                await WriteAsync(http, refusal);
+            else if (TusRequestContext.Of(http) is { CompletedUploadId: { } completed } context && !http.Response.HasStarted)
                 await FinalizeAsync(http, context, completed);
         }
         catch (TusRequestException e)
@@ -129,6 +137,11 @@ public static class UploadEndpointExtensions
     /// any other principal gets 403 device_session_required (and an audit record).
     /// Returns null when the response has been written. Shared with the REST endpoints of <see cref="UploadStatusEndpointExtensions"/>.
     /// </summary>
+    private static void LiftBodyLimit(HttpContext http)
+    {
+        if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = null;
+    }
+
     internal static async Task<TusCaller?> AuthenticateUploaderAsync(HttpContext http)
     {
         var user = http.User;

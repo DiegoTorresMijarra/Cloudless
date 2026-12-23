@@ -2,41 +2,14 @@ import type { Page } from '@playwright/test';
 import { createSpace, uniqueName } from '../support/authorization';
 import { expectNoA11yViolations } from '../support/axe';
 import { pwaUrl } from '../support/config';
-import { linkDevice } from '../support/devices';
 import { test, expect } from '../support/fixtures';
+import { createJob, jobBody, setUp } from '../support/jobs';
 import { accessTokenFor, createActiveUser, superadmin, userPassword } from '../support/identity';
 import { api, createFolder, setAce } from '../support/nodes';
 import { login } from '../support/pages';
-import { personalRootNodeId } from '../support/storage';
 
 // Issue 0169: the Jobs of a Device (/devices/:deviceId/jobs).
 const NETWORK_TEXT = 'Las unidades de red no se pueden copiar en esta versión: elige una carpeta de un disco del equipo';
-
-async function setUp(platform: 'windows' | 'linux' = 'windows', deviceName = 'Portátil') {
-  const user = await createActiveUser('user', 'e2e-jobs');
-  const bearer = await accessTokenFor(user.userName, userPassword);
-  const device = await linkDevice(bearer, deviceName, platform);
-  const rootId = await personalRootNodeId(user.userName);
-  const targetId = await createFolder(bearer, rootId, 'Copias');
-  const spaces = (await (await api(bearer, 'GET', '/api/spaces')).json()) as { rootNodeId: string; name: string }[];
-  const spaceName = spaces.find((s) => s.rootNodeId === rootId)!.name;
-  return { user, bearer, deviceId: device.device_id, targetId, spaceName };
-}
-
-const jobBody = (deviceId: string, targetFolderId: string, name = 'Documentos', clientPath = 'C:\\Users\\lucia\\Documentos') => ({
-  deviceId,
-  name,
-  targetFolderId,
-  sources: [{ name: 'Docs', clientPath }],
-  schedule: { kind: 'interval', intervalMinutes: 60, timeZone: 'Europe/Madrid', wifiOnly: false, chargingOnly: false },
-  deleteMode: 'keep',
-});
-
-async function createJob(bearer: string, body: unknown): Promise<string> {
-  const response = await api(bearer, 'POST', '/api/backup/jobs', body);
-  if (response.status !== 201) throw new Error(`POST /api/backup/jobs answered ${response.status}: ${await response.text()}`);
-  return ((await response.json()) as { id: string }).id;
-}
 
 /** Saves the Job from «another tab»: the same user, through the API, with the first revision. */
 async function updateElsewhere(bearer: string, jobId: string, body: unknown): Promise<number> {

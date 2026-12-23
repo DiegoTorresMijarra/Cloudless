@@ -218,4 +218,10 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
     expect(root().querySelector('[data-testid=job-row]')).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
   });
+
+  it('links each Job to its Runs, keeping ?userId in the read only view (issue 0170)', async () => {
+    await open([job()], 'u2');
+    const link = [...root().querySelectorAll<HTMLAnchorElement>('a')].find((a) => a.textContent!.trim() === 'Ver Ejecuciones');
+    expect(link?.getAttribute('href')).toBe('/jobs/j1?userId=u2');
+  });
 });

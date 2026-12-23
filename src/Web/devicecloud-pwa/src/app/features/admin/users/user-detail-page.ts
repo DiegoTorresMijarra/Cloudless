@@ -10,6 +10,7 @@ import { UserAdminApi, UserDetail } from '../../../shared/api/user-admin-api';
 import { FormError } from '../../../shared/ui/form-error';
 import { AppDialogs } from '../../../shared/ui/app-dialogs';
 import { AdminAssignmentsPanel } from '../assignments/admin-assignments-panel';
+import { ReassignSpacesPanel } from '../spaces/reassign-spaces-panel';
 import { ROLE_LABELS, STATUS_LABELS, allowedActions, assignableRoles } from './user-admin-rules';
 
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
@@ -21,7 +22,7 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
 @Component({
   selector: 'app-user-detail-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink, FormError, AdminAssignmentsPanel],
+  imports: [ReactiveFormsModule, RouterLink, FormError, AdminAssignmentsPanel, ReassignSpacesPanel],
   template: `
     <p><a i18n routerLink="/admin/users">Volver a Usuarios</a></p>
 
@@ -61,6 +62,13 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
         <section class="dc-card mt-6" aria-labelledby="user-assignments-title">
           <h2 i18n id="user-assignments-title">Asignaciones</h2>
           <app-admin-assignments-panel [adminId]="user.id" />
+        </section>
+      }
+
+      @if (showSpaces()) {
+        <section class="dc-card mt-6" aria-labelledby="user-spaces-title">
+          <h2 i18n id="user-spaces-title">Espacios</h2>
+          <app-reassign-spaces-panel [userId]="user.id" />
         </section>
       }
 
@@ -152,6 +160,8 @@ export class UserDetailPage {
   });
   /** Only the superadmin manages assignments, and only of an `admin` (the server answers not_an_admin otherwise). */
   protected readonly showAssignments = computed(() => this.auth.user()?.role === 'superadmin' && this.user()?.role === 'admin');
+  /** Only the superadmin reassigns the Spaces of a deactivated account. */
+  protected readonly showSpaces = computed(() => this.auth.user()?.role === 'superadmin' && this.user()?.status === 'deactivated');
   protected readonly roleOptions = computed(() => assignableRoles(this.auth.user()?.role ?? 'user'));
   protected readonly lockText = computed(() => {
     const user = this.user();

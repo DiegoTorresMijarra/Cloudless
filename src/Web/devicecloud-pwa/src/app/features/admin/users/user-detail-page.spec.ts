@@ -70,6 +70,13 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     harness = await RouterTestingHarness.create(`/admin/users/${target.id}`);
     backend.expectOne(`/api/admin/users/${target.id}`).flush(target);
     await settle(harness.fixture);
+    flushSpaces();
+  }
+
+  /** The requests of the reassignment panel, shown to the superadmin on a deactivated account (issue 0163). */
+  function flushSpaces() {
+    backend.match((r) => r.url === '/api/spaces').forEach((r) => r.flush([]));
+    backend.match((r) => r.url === '/api/admin/users').forEach((r) => r.flush([]));
   }
 
   const root = () => harness.routeNativeElement as HTMLElement;
@@ -172,6 +179,7 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     await settle(harness.fixture);
     backend.expectOne('/api/admin/users/u1').flush(detail({ status: 'deactivated', activeDevices: 0, activeTokens: 0 }));
     await settle(harness.fixture);
+    flushSpaces();
     expect(field('status')).toBe('Desactivado');
     expect(field('devices')).toBe('0');
     expect(field('tokens')).toBe('0');

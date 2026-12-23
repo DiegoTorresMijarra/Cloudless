@@ -125,8 +125,12 @@ export const routes: Routes = [
           {
             path: 'spaces',
             title: $localize`Espacios · Device Cloud`,
-            data: { heading: $localize`Espacios` },
-            loadComponent: pendingPage,
+            loadComponent: () => import('./features/admin/spaces/spaces-page').then((m) => m.SpacesPage),
+          },
+          {
+            path: 'spaces/:id',
+            title: $localize`Espacio · Device Cloud`,
+            loadComponent: () => import('./features/admin/spaces/space-detail-page').then((m) => m.SpaceDetailPage),
           },
           {
             path: 'quotas',

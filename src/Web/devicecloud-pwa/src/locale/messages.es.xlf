@@ -26,6 +26,9 @@
       <trans-unit id="107770982388770225" datatype="html">
         <source>Guardar el nombre</source>
       </trans-unit>
+      <trans-unit id="1082532137218150221" datatype="html">
+        <source>Volver a Espacios</source>
+      </trans-unit>
       <trans-unit id="1109382725120693154" datatype="html">
         <source>Token emitido</source>
       </trans-unit>
@@ -82,6 +85,9 @@
       </trans-unit>
       <trans-unit id="1280580272788098255" datatype="html">
         <source>Quitar el Espacio <x id="name" equiv-text="name"/></source>
+      </trans-unit>
+      <trans-unit id="1283241409166703000" datatype="html">
+        <source>Personal</source>
       </trans-unit>
       <trans-unit id="128871548550713350" datatype="html">
         <source>Los Dispositivos y los Tokens de cada cuenta se ven desde su ficha de usuario.</source>
@@ -146,11 +152,17 @@
       <trans-unit id="1579230861261358961" datatype="html">
         <source>Espacios y sus propietarios.</source>
       </trans-unit>
+      <trans-unit id="1580063432917358586" datatype="html">
+        <source>Espacios reasignados a <x id="PH" equiv-text="target.displayName"/>: <x id="PH_1" equiv-text="reassignedSpaceIds.length"/></source>
+      </trans-unit>
       <trans-unit id="159264465373853140" datatype="html">
         <source>Carpetas y archivos de otros a los que tienes acceso.</source>
       </trans-unit>
       <trans-unit id="1600317526314532808" datatype="html">
         <source>Escribe una contraseña</source>
+      </trans-unit>
+      <trans-unit id="1614011562586124201" datatype="html">
+        <source>Espacio «<x id="PH" equiv-text="created.name"/>» creado</source>
       </trans-unit>
       <trans-unit id="1614142029197023023" datatype="html">
         <source>Demasiados intentos. Vuelve a intentarlo dentro de <x id="PH" equiv-text="error.retryAfterSeconds"/> segundos.</source>
@@ -200,6 +212,9 @@
       <trans-unit id="1845360531265770904" datatype="html">
         <source>Tamaño</source>
       </trans-unit>
+      <trans-unit id="1894080488433557861" datatype="html">
+        <source>El nombre escrito no coincide con el del Espacio</source>
+      </trans-unit>
       <trans-unit id="1905377780541533171" datatype="html">
         <source>Vincular dispositivo</source>
       </trans-unit>
@@ -227,14 +242,26 @@
       <trans-unit id="1992220531306468851" datatype="html">
         <source>Tokens de <x id="PH" equiv-text="user.displayName"/></source>
       </trans-unit>
+      <trans-unit id="1992856700017188017" datatype="html">
+        <source>La persona elegida no está activa</source>
+      </trans-unit>
+      <trans-unit id="2007856450756636946" datatype="html">
+        <source>Elige la persona que recibirá los Espacios</source>
+      </trans-unit>
       <trans-unit id="2021027915334188707" datatype="html">
         <source>No tienes permiso para hacer esto</source>
+      </trans-unit>
+      <trans-unit id="2076578039474520220" datatype="html">
+        <source>Crear Espacio</source>
       </trans-unit>
       <trans-unit id="2084713913535547826" datatype="html">
         <source>Qué se ha hecho y quién lo ha hecho.</source>
       </trans-unit>
       <trans-unit id="2091113424473238503" datatype="html">
         <source>Los equipos y móviles que hacen copias en Device Cloud. Para añadir uno, genera un código y escríbelo en la app del Dispositivo.</source>
+      </trans-unit>
+      <trans-unit id="2111366360255563133" datatype="html">
+        <source>Reasignar</source>
       </trans-unit>
       <trans-unit id="2118394137877972896" datatype="html">
         <source>No puedes gestionar esta Ejecución</source>
@@ -265,6 +292,9 @@
       </trans-unit>
       <trans-unit id="2239036026575391943" datatype="html">
         <source>Permitir: <x id="action" equiv-text="ACTION_LABELS[action]"/></source>
+      </trans-unit>
+      <trans-unit id="2257587528418455151" datatype="html">
+        <source>¿Reasignar los Espacios a <x id="PH" equiv-text="target.displayName"/>?</source>
       </trans-unit>
       <trans-unit id="2268118592725664511" datatype="html">
         <source>Nodos</source>
@@ -371,6 +401,12 @@
       <trans-unit id="2551035060714664992" datatype="html">
         <source>Esa versión ya es la actual</source>
       </trans-unit>
+      <trans-unit id="2556686701442607797" datatype="html">
+        <source><x id="PH" equiv-text="used"/>, sin límite</source>
+      </trans-unit>
+      <trans-unit id="2565936147129957411" datatype="html">
+        <source>Espacio · Device Cloud</source>
+      </trans-unit>
       <trans-unit id="2568007904623431019" datatype="html">
         <source>Compartido contigo</source>
       </trans-unit>
@@ -379,6 +415,9 @@
       </trans-unit>
       <trans-unit id="2610396149156554143" datatype="html">
         <source>«<x id="name" equiv-text="items[0].name"/>» se enviará a la papelera con todo su contenido</source>
+      </trans-unit>
+      <trans-unit id="2614187306416062559" datatype="html">
+        <source>Propietario desactivado</source>
       </trans-unit>
       <trans-unit id="2626773912821754615" datatype="html">
         <source>Ese elemento está en la papelera</source>
@@ -434,6 +473,9 @@
       <trans-unit id="2790116402120715965" datatype="html">
         <source>Una acción no puede permitirse y denegarse a la vez</source>
       </trans-unit>
+      <trans-unit id="2794943272337337869" datatype="html">
+        <source>Escribe el nombre del Espacio para confirmar</source>
+      </trans-unit>
       <trans-unit id="2804322047276830470" datatype="html">
         <source>Escribe el nombre del grupo</source>
       </trans-unit>
@@ -448,6 +490,9 @@
       </trans-unit>
       <trans-unit id="2880034771404286937" datatype="html">
         <source>Tu cuenta está activa. Ya puedes iniciar sesión.</source>
+      </trans-unit>
+      <trans-unit id="2880101844320101299" datatype="html">
+        <source>Eliminar <x id="PH" equiv-text="this.space.name"/></source>
       </trans-unit>
       <trans-unit id="2883834543615348907" datatype="html">
         <source>Esta pantalla todavía no está disponible.</source>
@@ -475,6 +520,9 @@
       </trans-unit>
       <trans-unit id="2940235174857348565" datatype="html">
         <source>El lote es demasiado grande</source>
+      </trans-unit>
+      <trans-unit id="2943380115388084000" datatype="html">
+        <source>Otra persona</source>
       </trans-unit>
       <trans-unit id="2953493635940820334" datatype="html">
         <source>Podrá reorganizarlo dentro de este Espacio, pero no sacarlo a otro</source>
@@ -590,6 +638,9 @@
       <trans-unit id="3304492271597763458" datatype="html">
         <source>Volver a Grupos</source>
       </trans-unit>
+      <trans-unit id="3305091231661654515" datatype="html">
+        <source>La cuota no es válida: escribe un número o déjala vacía</source>
+      </trans-unit>
       <trans-unit id="3321804698877080294" datatype="html">
         <source>El nombre de usuario debe tener entre 3 y 64 caracteres: letras sin tildes, números, punto, guion o guion bajo</source>
       </trans-unit>
@@ -614,6 +665,9 @@
       <trans-unit id="3395574209078907455" datatype="html">
         <source>Conflicto <x id="INTERPOLATION" equiv-text="{{ index() + 1 }}"/> de <x id="INTERPOLATION_1" equiv-text="{{ data.conflicts.length }}"/></source>
       </trans-unit>
+      <trans-unit id="34036952995531981" datatype="html">
+        <source>Pasará a ser su propietario. Un Espacio personal se convierte en compartido.</source>
+      </trans-unit>
       <trans-unit id="3429212754664649127" datatype="html">
         <source>Caduca</source>
       </trans-unit>
@@ -637,6 +691,9 @@
       </trans-unit>
       <trans-unit id="350249811195829995" datatype="html">
         <source>Se moverá a otro Espacio: cambian su cuota, su política de versionado y quién tiene acceso</source>
+      </trans-unit>
+      <trans-unit id="3507286750833848993" datatype="html">
+        <source>Elimina el Espacio con todo su contenido.</source>
       </trans-unit>
       <trans-unit id="3513990574527890835" datatype="html">
         <source>El almacenamiento no está disponible</source>
@@ -770,6 +827,9 @@
       <trans-unit id="398322188274983209" datatype="html">
         <source>Esa cuenta no es un admin</source>
       </trans-unit>
+      <trans-unit id="3995063468454919493" datatype="html">
+        <source>Solo un superadmin puede dar este Espacio a esa persona</source>
+      </trans-unit>
       <trans-unit id="4002144749096366359" datatype="html">
         <source>No se pudo conectar con el servidor</source>
       </trans-unit>
@@ -778,6 +838,9 @@
       </trans-unit>
       <trans-unit id="4026539822360228528" datatype="html">
         <source>Este admin sigue llegando a este Espacio porque tiene asignado a su propietario, <x id="PH" equiv-text="owner"/>. Quita primero esa asignación</source>
+      </trans-unit>
+      <trans-unit id="4029010702639648927" datatype="html">
+        <source>Reasignar Espacios</source>
       </trans-unit>
       <trans-unit id="4031780089553928761" datatype="html">
         <source>Sin resultados</source>
@@ -811,6 +874,9 @@
       </trans-unit>
       <trans-unit id="4154002039023778212" datatype="html">
         <source>El Dispositivo ya está revocado</source>
+      </trans-unit>
+      <trans-unit id="420218176224570301" datatype="html">
+        <source>La cuota no es válida</source>
       </trans-unit>
       <trans-unit id="4202931922471891012" datatype="html">
         <source>Pide a quien administra Device Cloud un enlace nuevo.</source>
@@ -857,6 +923,9 @@
       <trans-unit id="4311569858228721961" datatype="html">
         <source>Iniciar sesión</source>
       </trans-unit>
+      <trans-unit id="4322430265434835149" datatype="html">
+        <source>Elige una persona distinta</source>
+      </trans-unit>
       <trans-unit id="4333733863543260974" datatype="html">
         <source>Leer</source>
       </trans-unit>
@@ -874,6 +943,9 @@
       </trans-unit>
       <trans-unit id="4361768404779825522" datatype="html">
         <source>No puedes elegir esta carpeta: no tienes el permiso necesario.</source>
+      </trans-unit>
+      <trans-unit id="4364525088598642090" datatype="html">
+        <source>El propietario no es válido</source>
       </trans-unit>
       <trans-unit id="4381508395332549138" datatype="html">
         <source>Contraseña nueva</source>
@@ -895,6 +967,9 @@
       </trans-unit>
       <trans-unit id="4470071254665626130" datatype="html">
         <source>No hay espacio en el Espacio o en tu cuota</source>
+      </trans-unit>
+      <trans-unit id="4473385128815770456" datatype="html">
+        <source>Sin cuota, el Espacio no tiene límite. 1 GB son 1024 MB.</source>
       </trans-unit>
       <trans-unit id="44847141748484634" datatype="html">
         <source>Máximo de ficheros: <x id="PH" equiv-text="count.format(maxFiles)"/>.</source>
@@ -923,6 +998,9 @@
       <trans-unit id="4566931363190972495" datatype="html">
         <source>El fichero es demasiado grande</source>
       </trans-unit>
+      <trans-unit id="4569836841722683179" datatype="html">
+        <source>Eliminándose. El contenido se borra en segundo plano.</source>
+      </trans-unit>
       <trans-unit id="4574426037644970825" datatype="html">
         <source>Mover igualmente</source>
       </trans-unit>
@@ -950,6 +1028,9 @@
       <trans-unit id="4693127313721600605" datatype="html">
         <source>La carpeta raíz de un Espacio no se puede cambiar</source>
       </trans-unit>
+      <trans-unit id="4697554092154660266" datatype="html">
+        <source>Propietario cambiado</source>
+      </trans-unit>
       <trans-unit id="4709964714374426258" datatype="html">
         <source>Quitar terminadas</source>
       </trans-unit>
@@ -970,6 +1051,9 @@
       </trans-unit>
       <trans-unit id="4748186913426686245" datatype="html">
         <source>El estado no es válido</source>
+      </trans-unit>
+      <trans-unit id="4755053751378142474" datatype="html">
+        <source>Lista de Espacios</source>
       </trans-unit>
       <trans-unit id="476379910919387856" datatype="html">
         <source>Quitar</source>
@@ -1000,6 +1084,9 @@
       </trans-unit>
       <trans-unit id="4852110901663767312" datatype="html">
         <source>Repite la contraseña</source>
+      </trans-unit>
+      <trans-unit id="4866238262883516243" datatype="html">
+        <source>Uso</source>
       </trans-unit>
       <trans-unit id="4866706058319134898" datatype="html">
         <source>Escribe un nombre para el Dispositivo</source>
@@ -1043,6 +1130,9 @@
       <trans-unit id="5025654996867015547" datatype="html">
         <source>«<x id="name" equiv-text="entry.name"/>» restaurado</source>
       </trans-unit>
+      <trans-unit id="5039920693394072639" datatype="html">
+        <source>El Espacio se ha eliminado.</source>
+      </trans-unit>
       <trans-unit id="504481873407969916" datatype="html">
         <source>Cortar la herencia</source>
       </trans-unit>
@@ -1057,6 +1147,9 @@
       </trans-unit>
       <trans-unit id="5108485090855452053" datatype="html">
         <source>La solicitud ha cambiado: se recarga y vuelves a decidir</source>
+      </trans-unit>
+      <trans-unit id="5115795705913427358" datatype="html">
+        <source>Cuota</source>
       </trans-unit>
       <trans-unit id="5116304424669737807" datatype="html">
         <source>Nueva invitación</source>
@@ -1082,6 +1175,9 @@
       <trans-unit id="5199420898360274162" datatype="html">
         <source>Reintentar <x id="name" equiv-text="name"/></source>
       </trans-unit>
+      <trans-unit id="5205568354184766343" datatype="html">
+        <source>(desactivado)</source>
+      </trans-unit>
       <trans-unit id="5209508834639073737" datatype="html">
         <source>Reintentar</source>
       </trans-unit>
@@ -1105,6 +1201,9 @@
       </trans-unit>
       <trans-unit id="5256829143389506609" datatype="html">
         <source><x id="count" equiv-text="affectedTrashedNodes"/> elementos de la papelera</source>
+      </trans-unit>
+      <trans-unit id="5261800665970379620" datatype="html">
+        <source>No puedes gestionar este Espacio</source>
       </trans-unit>
       <trans-unit id="5262139528142311860" datatype="html">
         <source>El almacenamiento está ocupado</source>
@@ -1220,6 +1319,9 @@
       <trans-unit id="564245309591933216" datatype="html">
         <source>Los Espacios y usuarios que tienes asignados.</source>
       </trans-unit>
+      <trans-unit id="5643167595645019283" datatype="html">
+        <source>Ya existe un Espacio con ese nombre</source>
+      </trans-unit>
       <trans-unit id="5656265501179877938" datatype="html">
         <source>Filtrar</source>
       </trans-unit>
@@ -1243,6 +1345,9 @@
       </trans-unit>
       <trans-unit id="5759145030644158503" datatype="html">
         <source> Cuenta <x id="START_TAG_STRONG" ctype="x-strong" equiv-text="&lt;strong&gt;"/><x id="INTERPOLATION" equiv-text="{{ info()?.userName }}"/><x id="CLOSE_TAG_STRONG" ctype="x-strong" equiv-text="&lt;/strong&gt;"/> (<x id="INTERPOLATION_1" equiv-text="{{ info()?.displayName }}"/>) </source>
+      </trans-unit>
+      <trans-unit id="5760500223403892596" datatype="html">
+        <source>Unidad de la cuota</source>
       </trans-unit>
       <trans-unit id="5777472053301107661" datatype="html">
         <source>Mover a…</source>
@@ -1268,6 +1373,9 @@
       <trans-unit id="5826505206292694323" datatype="html">
         <source>Se borrará la versión del <x id="date" equiv-text="date"/> de «<x id="name" equiv-text="this.data.name"/>». No se puede deshacer.</source>
       </trans-unit>
+      <trans-unit id="5827184488009899557" datatype="html">
+        <source>Se eliminarán todo su contenido y sus Versiones. No se puede deshacer.</source>
+      </trans-unit>
       <trans-unit id="5841756609741609319" datatype="html">
         <source>Vigente</source>
       </trans-unit>
@@ -1291,6 +1399,9 @@
       </trans-unit>
       <trans-unit id="5977743621242693999" datatype="html">
         <source>Cambiar el rol</source>
+      </trans-unit>
+      <trans-unit id="5988891517245820719" datatype="html">
+        <source>La persona elegida como propietaria no está activa</source>
       </trans-unit>
       <trans-unit id="600376029726528115" datatype="html">
         <source>Entrar</source>
@@ -1319,6 +1430,9 @@
       <trans-unit id="6096410024122322881" datatype="html">
         <source>Es una contraseña demasiado común.</source>
       </trans-unit>
+      <trans-unit id="6107530320576912584" datatype="html">
+        <source>No hay Espacios que mostrar.</source>
+      </trans-unit>
       <trans-unit id="6133710391563108356" datatype="html">
         <source>Omitir</source>
       </trans-unit>
@@ -1328,8 +1442,14 @@
       <trans-unit id="6169503886688061429" datatype="html">
         <source>El servidor no tiene espacio temporal libre para subidas; inténtalo más tarde</source>
       </trans-unit>
+      <trans-unit id="6196219766090251955" datatype="html">
+        <source>Está tardando más de lo habitual.</source>
+      </trans-unit>
       <trans-unit id="6215672808102354200" datatype="html">
         <source>No tienes permiso para ver esta página</source>
+      </trans-unit>
+      <trans-unit id="6217537574332687457" datatype="html">
+        <source>Nuevo propietario</source>
       </trans-unit>
       <trans-unit id="6231488788918865804" datatype="html">
         <source>Cargando…</source>
@@ -1367,6 +1487,9 @@
       <trans-unit id="6347275065559886702" datatype="html">
         <source>Al cambiarla se cierran tus demás sesiones del navegador y de las aplicaciones conectadas.</source>
       </trans-unit>
+      <trans-unit id="6355059406405034581" datatype="html">
+        <source>Cambiar el nombre</source>
+      </trans-unit>
       <trans-unit id="6394945042763625817" datatype="html">
         <source>Solo un superadmin puede hacer esto</source>
       </trans-unit>
@@ -1397,11 +1520,17 @@
       <trans-unit id="645472642410839676" datatype="html">
         <source>Decide: <x id="INTERPOLATION" equiv-text="{{ r.decidingName }}"/></source>
       </trans-unit>
+      <trans-unit id="6455291521154525501" datatype="html">
+        <source>Elige otra persona como propietario</source>
+      </trans-unit>
       <trans-unit id="6459338148967667237" datatype="html">
         <source>Rol</source>
       </trans-unit>
       <trans-unit id="6488881989589415212" datatype="html">
         <source>Un momento.</source>
+      </trans-unit>
+      <trans-unit id="6491600130990274910" datatype="html">
+        <source>Filtrar por propietario</source>
       </trans-unit>
       <trans-unit id="6497234027699118022" datatype="html">
         <source>Nombre del grupo</source>
@@ -1448,6 +1577,9 @@
       <trans-unit id="6657138923975471449" datatype="html">
         <source>1 fichero omitido</source>
       </trans-unit>
+      <trans-unit id="6658405676110595824" datatype="html">
+        <source>Crear un Espacio</source>
+      </trans-unit>
       <trans-unit id="6658984224983276044" datatype="html">
         <source>Código para revincular «<x id="PH" equiv-text="name"/>»</source>
       </trans-unit>
@@ -1487,6 +1619,9 @@
       <trans-unit id="6807320089251283346" datatype="html">
         <source>Guardar la contraseña</source>
       </trans-unit>
+      <trans-unit id="6812161393996492227" datatype="html">
+        <source>No se puede eliminar el Espacio personal de una cuenta activa</source>
+      </trans-unit>
       <trans-unit id="6816802534875095667" datatype="html">
         <source>Superadministrador</source>
       </trans-unit>
@@ -1519,6 +1654,9 @@
       </trans-unit>
       <trans-unit id="6888493811052050108" datatype="html">
         <source>Uso de <x id="name" equiv-text="space.name"/></source>
+      </trans-unit>
+      <trans-unit id="6918301403434793475" datatype="html">
+        <source>El propietario del Espacio ha cambiado mientras tanto. Revísalo y vuelve a intentarlo</source>
       </trans-unit>
       <trans-unit id="6922421203533618777" datatype="html">
         <source>Persona o grupo</source>
@@ -1564,6 +1702,9 @@
       </trans-unit>
       <trans-unit id="7055419002212694105" datatype="html">
         <source>Cargar más</source>
+      </trans-unit>
+      <trans-unit id="707048186892896460" datatype="html">
+        <source>Eliminación</source>
       </trans-unit>
       <trans-unit id="7099780434896458019" datatype="html">
         <source>Borrar</source>
@@ -1691,6 +1832,9 @@
       <trans-unit id="7702017446635752561" datatype="html">
         <source>No se puede subir: una carpeta de la ruta es un fichero.</source>
       </trans-unit>
+      <trans-unit id="7708839945651690916" datatype="html">
+        <source>No puedes nombrarte propietario de este Espacio</source>
+      </trans-unit>
       <trans-unit id="7715298544558643046" datatype="html">
         <source>La cuenta queda pendiente hasta que la persona abra el enlace de invitación y elija su contraseña.</source>
       </trans-unit>
@@ -1708,6 +1852,9 @@
       </trans-unit>
       <trans-unit id="7753941570598045870" datatype="html">
         <source>Descargar</source>
+      </trans-unit>
+      <trans-unit id="7774047072579848828" datatype="html">
+        <source>Elige una persona</source>
       </trans-unit>
       <trans-unit id="7800102928825401266" datatype="html">
         <source>Marca al menos un permiso</source>
@@ -1766,11 +1913,20 @@
       <trans-unit id="7985320369185313683" datatype="html">
         <source>Denegar: <x id="action" equiv-text="ACTION_LABELS[action]"/></source>
       </trans-unit>
+      <trans-unit id="7997973185561204362" datatype="html">
+        <source>Límite de almacenamiento</source>
+      </trans-unit>
       <trans-unit id="8002179646887243552" datatype="html">
         <source>Este equipo no llegó a conectarse</source>
       </trans-unit>
       <trans-unit id="8005537332900367381" datatype="html">
         <source>Grupo</source>
+      </trans-unit>
+      <trans-unit id="8010696543147823579" datatype="html">
+        <source>No es propietario de ningún Espacio.</source>
+      </trans-unit>
+      <trans-unit id="8013341922071259923" datatype="html">
+        <source>Guardar la cuota</source>
       </trans-unit>
       <trans-unit id="8015802067812457622" datatype="html">
         <source>No puede contener caracteres de control.</source>
@@ -1810,6 +1966,9 @@
       </trans-unit>
       <trans-unit id="8167294030468848400" datatype="html">
         <source>Permisos de este fichero</source>
+      </trans-unit>
+      <trans-unit id="8175282139864089112" datatype="html">
+        <source>El propietario de un Espacio personal no se puede cambiar</source>
       </trans-unit>
       <trans-unit id="8185836070331469802" datatype="html">
         <source>No hay espacio en el Espacio</source>
@@ -1886,6 +2045,9 @@
       <trans-unit id="8512497358609964108" datatype="html">
         <source>Subido</source>
       </trans-unit>
+      <trans-unit id="8539797442625232442" datatype="html">
+        <source>Cuota guardada</source>
+      </trans-unit>
       <trans-unit id="8541661968445057081" datatype="html">
         <source>Sesión cerrada</source>
       </trans-unit>
@@ -1937,6 +2099,9 @@
       <trans-unit id="8694914526159951362" datatype="html">
         <source>Dispositivos · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="8699724066704472373" datatype="html">
+        <source>Comprobar otra vez</source>
+      </trans-unit>
       <trans-unit id="8713073708350341933" datatype="html">
         <source>Buscar</source>
       </trans-unit>
@@ -1967,6 +2132,9 @@
       <trans-unit id="8827530801124205502" datatype="html">
         <source>No hay espacio en el Espacio (o en tu cuota)</source>
       </trans-unit>
+      <trans-unit id="8867140032279363491" datatype="html">
+        <source>Escribe el nombre del Espacio</source>
+      </trans-unit>
       <trans-unit id="887092445872049423" datatype="html">
         <source>Tu cuenta</source>
       </trans-unit>
@@ -1978,6 +2146,9 @@
       </trans-unit>
       <trans-unit id="8891320669228550854" datatype="html">
         <source>Todavía no</source>
+      </trans-unit>
+      <trans-unit id="889336840918967396" datatype="html">
+        <source>Cambio de propietario</source>
       </trans-unit>
       <trans-unit id="8899872612978571952" datatype="html">
         <source>Descargar como ZIP</source>
@@ -2003,6 +2174,9 @@
       <trans-unit id="8964499585147156277" datatype="html">
         <source>Código de vinculación</source>
       </trans-unit>
+      <trans-unit id="89775847726946602" datatype="html">
+        <source><x id="PH" equiv-text="used"/> de <x id="PH_1" equiv-text="formatBytes(usage.quotaBytes)"/></source>
+      </trans-unit>
       <trans-unit id="8985794509130852678" datatype="html">
         <source>Clientes OAuth</source>
       </trans-unit>
@@ -2015,8 +2189,14 @@
       <trans-unit id="9016536884183098576" datatype="html">
         <source>Usuario</source>
       </trans-unit>
+      <trans-unit id="904101231807536726" datatype="html">
+        <source>Eliminar el Espacio…</source>
+      </trans-unit>
       <trans-unit id="9046879529466536935" datatype="html">
         <source><x id="count" equiv-text="items.length"/> elementos se enviarán a la papelera con todo su contenido</source>
+      </trans-unit>
+      <trans-unit id="9046996325246977147" datatype="html">
+        <source>Compartido</source>
       </trans-unit>
       <trans-unit id="9053637642799870707" datatype="html">
         <source>No existe o no tienes acceso</source>
@@ -2060,6 +2240,9 @@
       <trans-unit id="9193247881914389942" datatype="html">
         <source>Nombre desconocido</source>
       </trans-unit>
+      <trans-unit id="9197819002960517479" datatype="html">
+        <source>Cambiar el propietario</source>
+      </trans-unit>
       <trans-unit id="9204126466737238819" datatype="html">
         <source>Afecta a <x id="versions" equiv-text="versions"/> y a <x id="trashed" equiv-text="trashed"/>.</source>
       </trans-unit>
@@ -2072,11 +2255,17 @@
       <trans-unit id="951847066027756031" datatype="html">
         <source><x id="used" equiv-text="formatBytes(usage.usedBytes)"/> de <x id="quota" equiv-text="formatBytes(usage.quotaBytes)"/></source>
       </trans-unit>
+      <trans-unit id="951980859490462646" datatype="html">
+        <source>Elige la persona propietaria</source>
+      </trans-unit>
       <trans-unit id="955286460222702652" datatype="html">
         <source>Este identificador de Nodo no es válido: <x id="PH" equiv-text="malformed"/></source>
       </trans-unit>
       <trans-unit id="964501853279636971" datatype="html">
         <source>Usuario reactivado</source>
+      </trans-unit>
+      <trans-unit id="987823001782896119" datatype="html">
+        <source>Propietario</source>
       </trans-unit>
       <trans-unit id="99375117426564596" datatype="html">
         <source>Versión borrada</source>

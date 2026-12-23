@@ -65,7 +65,7 @@ export interface SearchPageResult {
   readonly nextCursor: string | null;
 }
 
-/** Nodes of the storage module (storage.md section 12). */
+/** Answer for one path: a `status`, or an `error` when the path itself is not valid. */
 export interface PathLookup {
   readonly path: string;
   readonly status?: 'file' | 'folder' | 'blocked' | 'missing' | 'exists_hidden';
@@ -75,6 +75,7 @@ export interface PathLookup {
   readonly sourceMTime?: string;
 }
 
+/** Nodes of the storage module (storage.md section 12). */
 @Injectable({ providedIn: 'root' })
 export class NodeApi {
   private readonly http = inject(HttpClient);

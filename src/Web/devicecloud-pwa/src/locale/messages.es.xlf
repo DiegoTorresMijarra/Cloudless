@@ -1704,6 +1704,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6497234027699118022" datatype="html">
         <source>Nombre del grupo</source>
       </trans-unit>
+      <trans-unit id="6502834245479510276" datatype="html">
+        <source>Cada día a las <x id="time" equiv-text="read.time"/> (<x id="zone" equiv-text="schedule.timeZone"/>)</source>
+      </trans-unit>
       <trans-unit id="6503613780068201083" datatype="html">
         <source>Añadir</source>
       </trans-unit>
@@ -1736,6 +1739,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="660225073114583223" datatype="html">
         <source>Ajustes de la instalación.</source>
+      </trans-unit>
+      <trans-unit id="6607451595993652323" datatype="html">
+        <source><x id="days" equiv-text="days"/> a las <x id="time" equiv-text="read.time"/> (<x id="zone" equiv-text="schedule.timeZone"/>)</source>
       </trans-unit>
       <trans-unit id="6612006208128948432" datatype="html">
         <source>No puede contener tu nombre de usuario.</source>

@@ -159,4 +159,25 @@ public sealed class DeviceSessionFlowTests(IdentityDatabaseFixture fixture) : IC
         Assert.Equal(sent, proxy.Tokens);
         Assert.Equal(DeviceStatus.RelinkRequired, await StatusAsync(host, linked.DeviceId));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unlinking_ends_the_Session_on_the_server_and_clears_the_credential(bool revoke)
+    {
+        var (host, _) = await StartAsync();
+        await using var _h = host;
+        var sink = new Sink();
+        using var proxy = new Proxy(host.Factory.Server.CreateHandler());
+        using var channel = Channel(proxy, sink);
+        var linked = await channel.Session.LinkAsync(Server, await LinkCodeAsync(host), "Portátil", "linux", default);
+        var access = await channel.Session.GetAccessTokenAsync(default);
+
+        await channel.Session.UnlinkAsync(revoke, default);
+
+        Assert.Null(sink.Stored);
+        Assert.Equal(DeviceSessionState.None, channel.Session.State);
+        Assert.Equal(HttpStatusCode.Unauthorized, await PrincipalAsync(host, access));
+        Assert.Equal(revoke ? DeviceStatus.Revoked : DeviceStatus.RelinkRequired, await StatusAsync(host, linked.DeviceId));
+    }
 }

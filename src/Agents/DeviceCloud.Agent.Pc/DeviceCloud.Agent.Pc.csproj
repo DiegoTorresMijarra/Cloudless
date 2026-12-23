@@ -4,7 +4,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>devicecloud-agent</AssemblyName>
     <!--
-      The platform adapters follow the RID (ADR-0011): win-* builds for Windows with Platform.Windows, anything
+      The platform adapters follow the RID (ADR-0031): win-* builds for Windows with Platform.Windows, anything
       else (including no RID) builds net10.0 with Platform.Linux. Only Platform.Windows has a fixed Windows TFM.
     -->
     <AgentForWindows Condition="$(RuntimeIdentifier.StartsWith('win'))">true</AgentForWindows>

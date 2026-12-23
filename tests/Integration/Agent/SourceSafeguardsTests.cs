@@ -72,6 +72,16 @@ public sealed class SourceSafeguardsTests : IDisposable
     private readonly Dictionary<string, string> _images = [];
     private SourceState? _state;
 
+    public SourceSafeguardsTests()
+    {
+        // The disk that holds the plain folders: containers and CI runners have no udev links.
+        if (OperatingSystem.IsLinux())
+        {
+            var source = Shell.Run("findmnt", "-n", "-o", "SOURCE", "-T", _work).Output;
+            File.CreateSymbolicLink(Path.Combine(ByUuid, Guid.NewGuid().ToString()), source);
+        }
+    }
+
     public void Dispose()
     {
         foreach (var mount in Enumerable.Reverse(_mounted))

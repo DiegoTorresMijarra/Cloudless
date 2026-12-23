@@ -47,5 +47,6 @@ internal sealed class LinuxSandbox : IDisposable
             throw new InvalidOperationException($"{command} failed with {process.ExitCode}.");
     }
 
-    public void Dispose() => Directory.Delete(Work, recursive: true);
+    // Not Directory.Delete: it cannot remove a name that is not UTF-8.
+    public void Dispose() => Shell("rm", "-rf", "--", Work);
 }

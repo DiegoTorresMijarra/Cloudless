@@ -102,7 +102,7 @@ public sealed class LinuxFileSystemTests : IDisposable
         var plain = Folder("empty");
         var fstab = Path.Combine(_work, "fstab");
         File.WriteAllText(fstab, $"# disks\nUUID={Uuid} {Escape(mount)} ext4 noauto 0 2\n");
-        var fileSystem = FileSystem(fstab, Mount("/", "ext4", Device()));
+        var fileSystem = FileSystemWithFstab(fstab, Mount("/", "ext4", Device()));
 
         Assert.True((await fileSystem.ProbeSourceRootAsync(new LocalPath(mount), default)).IsEmptyMountPoint);
         Assert.False((await fileSystem.ProbeSourceRootAsync(new LocalPath(plain), default)).IsEmptyMountPoint);
@@ -120,9 +120,10 @@ public sealed class LinuxFileSystemTests : IDisposable
     [LinuxFact]
     public async Task A_legitimate_replacement_character_in_a_name_is_not_undecodable()
     {
-        File.WriteAllText(Path.Combine(_work, "a\uFFFD.txt"), "x");
+        var folder = Folder("names");
+        File.WriteAllText(Path.Combine(folder, "a\uFFFD.txt"), "x");
 
-        var entry = Assert.Single(await FileSystem().EnumerateAsync(new LocalPath(_work), default).ToListAsync());
+        var entry = Assert.Single(await FileSystem().EnumerateAsync(new LocalPath(folder), default).ToListAsync());
 
         Assert.Equal("a\uFFFD.txt", entry.Name);
         Assert.Equal(FsEntryAttributes.None, entry.Attributes);
@@ -212,9 +213,9 @@ public sealed class LinuxFileSystemTests : IDisposable
     private static string Mount(string point, string type, string source) =>
         $"/ {Escape(point)} rw,relatime shared:1 - {type} {Escape(source)} rw";
 
-    private LinuxFileSystem FileSystem(params string[] mounts) => FileSystem(Path.Combine(_work, "no-fstab"), mounts);
+    private LinuxFileSystem FileSystem(params string[] mounts) => FileSystemWithFstab(Path.Combine(_work, "no-fstab"), mounts);
 
-    private LinuxFileSystem FileSystem(string fstab, params string[] mounts)
+    private LinuxFileSystem FileSystemWithFstab(string fstab, params string[] mounts)
     {
         var table = Path.Combine(_work, "mountinfo");
         File.WriteAllLines(table, mounts.Select((m, i) => $"{900000 + i} 1 250:{i} {m}"));

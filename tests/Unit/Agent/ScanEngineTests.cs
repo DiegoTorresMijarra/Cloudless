@@ -23,6 +23,24 @@ public sealed class ScanEngineTests
     private readonly List<string> _listed = [];
 
     [Fact]
+    public async Task A_name_marked_as_undecodable_is_an_invalid_name_and_is_not_walked_into()
+    {
+        Write("odd.txt", "a");
+        Write("folder/inside.txt", "a");
+        Write("fine.txt", "a");
+        _files.SetAttributes(At("odd.txt"), FsEntryAttributes.UndecodableName);
+        _files.SetAttributes(At("folder"), FsEntryAttributes.UndecodableName);
+
+        var result = await ScanAsync();
+
+        Assert.Equal(["fine.txt"], Paths(result));
+        Assert.Equal(
+            [new ScanIssue(ClientIssueCodes.InvalidName, "folder"), new ScanIssue(ClientIssueCodes.InvalidName, "odd.txt")],
+            result.Issues.OrderBy(i => i.RelativePath, StringComparer.Ordinal));
+        Assert.DoesNotContain(At("odd.txt").Value, _opened);
+    }
+
+    [Fact]
     public async Task Only_new_and_changed_files_are_hashed_and_proposed()
     {
         Write("a.txt", "a");

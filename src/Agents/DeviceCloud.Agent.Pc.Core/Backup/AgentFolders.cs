@@ -61,7 +61,7 @@ internal sealed class AgentFolders
             var probe = await files.ProbeSourceRootAsync(folder, ct);
             return probe.Type == FsEntryType.Directory ? probe.Identity : null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (RootCheck.IsIoFailure(e, ct))
         {
             // A folder that cannot be looked at cannot be walked into either.
             return null;

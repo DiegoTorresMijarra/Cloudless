@@ -25,6 +25,7 @@ public static class RequestLimitsExtensions
     /// Per-Device limits (issue 0126, backup.md 9; Q76): <c>ProtocolRequestsPerMinute</c> for <c>/api/backup/*</c> and
     /// <c>TusRequestsPerMinute</c> for <c>/uploads</c> (except PATCH, which has its own concurrency gate) and <c>/api/uploads/*</c>.
     /// A Pwa Session is counted per user on the same upload paths with <c>Ingest:InteractiveTusRequestsPerMinute</c> (issue 0147, ingest.md 12.8).
+    /// <c>AgentPackageDownloadsPerMinute</c> counts the downloads of <c>/api/agent-releases/packages/*</c> per Device or per user (issue 0181).
     /// No other Session is counted, so a request denied for its Session kind consumes no quota. It runs after authentication and after
     /// the version filter (a 426 consumes no quota). The limit is read from the validated settings when the partition of a Device is created.
     /// Rejections are <c>429 rate_limited</c> with <c>Retry-After</c>.
@@ -35,6 +36,7 @@ public static class RequestLimitsExtensions
         var protocol = limiters.Protocol;
         var tus = limiters.Tus;
         var interactive = limiters.Interactive;
+        var packages = limiters.Packages;
 
         return app.Use(async (http, next) =>
         {
@@ -42,8 +44,9 @@ public static class RequestLimitsExtensions
             var principal = scope == Scope.None ? null : CurrentPrincipalMapper.TryMap(http.User);
             var limiter = principal switch
             {
-                { Type: PrincipalType.Device, SessionKind: SessionKind.Device } => scope == Scope.Protocol ? protocol : tus,
+                { Type: PrincipalType.Device, SessionKind: SessionKind.Device } => scope switch { Scope.Protocol => protocol, Scope.Tus => tus, _ => packages },
                 { Type: PrincipalType.User, SessionKind: SessionKind.Pwa } when scope == Scope.Tus => interactive,
+                { Type: PrincipalType.User, SessionKind: SessionKind.Pwa } when scope == Scope.Packages => packages,
                 _ => null,
             };
             if (limiter is null)
@@ -73,7 +76,7 @@ public static class RequestLimitsExtensions
     /// <summary>The id the limiter partitions by: the Device, or the user for a Pwa Session.</summary>
     internal const string PartitionKey = "DeviceCloud.Backup.RateLimitPartition";
 
-    private enum Scope { None, Protocol, Tus }
+    private enum Scope { None, Protocol, Tus, Packages }
 
     private static Scope Kind(HttpContext http)
     {
@@ -82,6 +85,7 @@ public static class RequestLimitsExtensions
         if (path.StartsWithSegments("/api/backup", StringComparison.OrdinalIgnoreCase)) return Scope.Protocol;
         if (path.StartsWithSegments("/api/uploads", StringComparison.OrdinalIgnoreCase)) return Scope.Tus;
         if (path.StartsWithSegments("/uploads", StringComparison.OrdinalIgnoreCase) && !HttpMethods.IsPatch(http.Request.Method)) return Scope.Tus;
+        if (path.StartsWithSegments("/api/agent-releases/packages", StringComparison.OrdinalIgnoreCase)) return Scope.Packages;
         return Scope.None;
     }
 }
@@ -95,6 +99,7 @@ public sealed class BackupRequestLimiters : IDisposable
     public PartitionedRateLimiter<HttpContext> Protocol { get; }
     public PartitionedRateLimiter<HttpContext> Tus { get; }
     public PartitionedRateLimiter<HttpContext> Interactive { get; }
+    public PartitionedRateLimiter<HttpContext> Packages { get; }
 
     public BackupRequestLimiters(IServiceProvider services)
     {
@@ -103,6 +108,7 @@ public sealed class BackupRequestLimiters : IDisposable
             Protocol = Create(() => services.GetRequiredService<IBackupSettings>().Current.ProtocolRequestsPerMinute);
             Tus = Create(() => services.GetRequiredService<IBackupSettings>().Current.TusRequestsPerMinute);
             Interactive = Create(() => services.GetRequiredService<IIngestSettings>().Current.InteractiveTusRequestsPerMinute);
+            Packages = Create(() => services.GetRequiredService<IBackupSettings>().Current.AgentPackageDownloadsPerMinute);
         }
     }
 
@@ -111,6 +117,7 @@ public sealed class BackupRequestLimiters : IDisposable
         Protocol.Dispose();
         Tus.Dispose();
         Interactive.Dispose();
+        Packages.Dispose();
     }
 
     private static PartitionedRateLimiter<HttpContext> Create(Func<int> limit) =>

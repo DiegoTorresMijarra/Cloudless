@@ -1,6 +1,7 @@
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Ports;
+using DeviceCloud.Backup.Contracts;
 using DeviceCloud.Identity.Contracts;
 
 namespace DeviceCloud.Backup.Application.Releases;
@@ -14,10 +15,20 @@ public static class AgentReleaseErrorCodes
 /// <summary>Who may read the installers (Q97): a user in a Pwa Session or a Device. Refusals are audited.</summary>
 public sealed class AgentReleaseAccess(IAuditLog audit, TimeProvider clock)
 {
-    public Task<string?> CheckAsync(CurrentPrincipal principal, string operation, string? sourceAddress, CancellationToken ct)
+    public async Task<string?> CheckAsync(CurrentPrincipal principal, string operation, string? sourceAddress, CancellationToken ct)
     {
-        _ = (audit, clock);
-        return Task.FromResult<string?>("not_implemented");
+        if (principal is { Type: PrincipalType.User, SessionKind: SessionKind.Pwa } or { Type: PrincipalType.Device, SessionKind: SessionKind.Device })
+            return null;
+
+        var auditPrincipal = principal.Type switch
+        {
+            PrincipalType.Device => AuditPrincipal.Device(principal.PrincipalId, principal.UserId),
+            PrincipalType.Token => AuditPrincipal.Token(principal.PrincipalId, principal.UserId),
+            _ => AuditPrincipal.User(principal.UserId),
+        };
+        await audit.RecordAsync(new AuditRecord(clock.GetUtcNow(), auditPrincipal, BackupAuditActions.AccessDenied, AuditOutcome.Denied, null, null,
+            new Dictionary<string, string> { ["reason"] = AgentReleaseErrorCodes.SessionKindNotAllowed, ["operation"] = operation }, sourceAddress), ct);
+        return AgentReleaseErrorCodes.SessionKindNotAllowed;
     }
 }
 

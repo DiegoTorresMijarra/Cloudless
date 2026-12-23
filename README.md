@@ -18,7 +18,7 @@ src/Server/Modules/<Modulo>/        Domain, Application, Infrastructure, Contrac
 src/Server/Adapters/                BlobStore.S3/FileSystem, Replication.S3/LocalDisk, Identity.OpenIddict, Import.Takeout
 src/Server/Inbound/                 Api, Upload (tus), Mcp, Jobs
 src/Shared/                         Contracts y Client (usados por el agente PC)
-src/Agents/DeviceCloud.Agent.Pc     Worker Service (Windows y Linux)
+src/Agents/DeviceCloud.Agent.Pc     agente PC, ejecutable devicecloud-agent (Windows y Linux)
 src/Web/devicecloud-pwa             PWA Angular
 tests/                              Architecture.Tests, Unit, Integration, Contracts (xUnit); E2E (Playwright, ver tests/E2E/README.md)
 deploy/                             docker-compose.yml, .env.example y README de uso

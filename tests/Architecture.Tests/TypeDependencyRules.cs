@@ -1,4 +1,5 @@
 using ArchUnitNET.Domain;
+using ArchUnitNET.Domain.Dependencies;
 using ArchUnitNET.Fluent;
 using static ArchUnitNET.Fluent.ArchRuleDefinition;
 
@@ -89,6 +90,53 @@ public static class TypeDependencyRules
         Add("PC agent depends only on Client and Contracts",
             $@"^{prefix}Agent\.Pc(\.|$)", anyLayerOfAnyModule, inboundOrAdapterOrHost);
 
+        AddAgentRules(prefix, rules);
+
         return rules;
     }
+
+    // PC agent (agente-pc.md 2.2, issue 0186). Matching is by full type name so that single types can be named.
+    private static void AddAgentRules(string prefix, List<NamedRule> rules)
+    {
+        var agent = $@"{prefix}Agent\.Pc\.";
+        var core = $@"^{agent}Core(\.|$)";
+
+        void Add(string name, string subject, string forbiddenTypes)
+        {
+            var rule = Types().That().ResideInNamespaceMatching(subject)
+                .Should().NotDependOnAnyTypesThat().HaveFullNameMatching(forbiddenTypes)
+                .Because(name);
+            rules.Add(new NamedRule(name, rule));
+        }
+
+        const string PlatformAndState = @"Platform\.(Windows|Linux)\.|State\.Sqlite\.";
+        Add("Agent Core does not depend on platform or state adapters", core,
+            $@"^{agent}({PlatformAndState})|^Microsoft\.Data\.Sqlite\.|^System\.Security\.Cryptography\.(ProtectedData|DataProtectionScope)$");
+        // SafeHandles is part of the portable base library.
+        Add("Agent Core does not use Windows APIs", core, @"^(Microsoft\.Win32\.(?!SafeHandles\.)|Windows\.|WinRT\.)");
+        // Path, the enums and the exceptions of System.IO do not touch the disk, so they are not listed.
+        Add("Agent Core does not access the file system outside the adapters", core,
+            @"^System\.IO\.(File|FileInfo|FileStream|FileSystemInfo|FileSystemWatcher|Directory|DirectoryInfo|DriveInfo)$");
+        Add("Agent Windows adapters do not depend on Linux adapters",
+            $@"^{agent}Platform\.Windows(\.|$)", $@"^{agent}Platform\.Linux\.");
+        Add("Agent Linux adapters do not depend on Windows adapters",
+            $@"^{agent}Platform\.Linux(\.|$)", $@"^{agent}Platform\.Windows\.");
+        Add("Agent file globbing is used only by Backup.Filters",
+            $@"^{agent}Core(?!\.Backup\.Filters(\.|$))(\.|$)", @"^Microsoft\.Extensions\.FileSystemGlobbing\.");
+
+        // Member-level rule: the matcher only receives lists of names, it never walks directories (agente-pc.md 2.5).
+        const string ReadsNoDirectories = "Agent file globbing never reads directories";
+        rules.Add(new NamedRule(ReadsNoDirectories, Types().That().ResideInNamespaceMatching(core)
+            .Should().FollowCustomCondition(
+                t => !t.Dependencies.Any(ReadsDirectories), "not read directories through FileSystemGlobbing",
+                "reads directories through FileSystemGlobbing")
+            .Because(ReadsNoDirectories)));
+    }
+
+    private static bool ReadsDirectories(ITypeDependency dependency) =>
+        dependency.Target.FullName == "Microsoft.Extensions.FileSystemGlobbing.Abstractions.DirectoryInfoWrapper"
+        || dependency is MethodCallDependency call
+        && call.TargetMember.FullName.Contains("Microsoft.Extensions.FileSystemGlobbing.", StringComparison.Ordinal)
+        && (call.TargetMember.FullName.Contains("Matcher::Execute(", StringComparison.Ordinal)
+            || call.TargetMember.FullName.Contains("::GetResultsInFullPath(", StringComparison.Ordinal));
 }

@@ -38,10 +38,7 @@ public static class ProjectDependencyRules
                 return null;
 
             case ComponentKind.Agent:
-                // ADR-0011: the PC agent only knows the Client and the protocol Contracts.
-                return to.Kind is ComponentKind.SharedClient or ComponentKind.SharedContracts
-                    ? null
-                    : "DeviceCloud.Agent.Pc may reference only DeviceCloud.Client and DeviceCloud.Contracts";
+                return CheckAgent(from, to);
 
             case ComponentKind.SharedClient:
             case ComponentKind.SharedContracts:
@@ -52,6 +49,24 @@ public static class ProjectDependencyRules
             default:
                 return null; // Host (composition root) may reference everything.
         }
+    }
+
+    // ADR-0011 and agente-pc.md 2.1: the agent only shares the Client and the protocol Contracts with the server.
+    private static string? CheckAgent(Component from, Component to)
+    {
+        const string Core = "DeviceCloud.Agent.Pc.Core";
+        var allowed = from.Name switch
+        {
+            "DeviceCloud.Agent.Pc" => to.Kind is ComponentKind.Agent or ComponentKind.SharedClient or ComponentKind.SharedContracts,
+            Core => to.Kind is ComponentKind.SharedClient or ComponentKind.SharedContracts,
+            _ => to.Name == Core,
+        };
+        return allowed ? null : from.Name switch
+        {
+            "DeviceCloud.Agent.Pc" => "the agent must not reference server projects",
+            Core => "Core may reference only DeviceCloud.Client and DeviceCloud.Contracts",
+            _ => "agent adapters may reference only DeviceCloud.Agent.Pc.Core",
+        };
     }
 
     private static string? CheckModuleLayer(Component from, Component to)

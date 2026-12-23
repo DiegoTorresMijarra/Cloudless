@@ -1,15 +1,32 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
   <PropertyGroup>
     <RootNamespace>DeviceCloud.Agent.Pc</RootNamespace>
-    <AssemblyName>DeviceCloud.Agent.Pc</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>devicecloud-agent</AssemblyName>
+    <!--
+      The platform adapters follow the RID (ADR-0011): win-* builds for Windows with Platform.Windows, anything
+      else (including no RID) builds net10.0 with Platform.Linux. Only Platform.Windows has a fixed Windows TFM.
+    -->
+    <AgentForWindows Condition="$(RuntimeIdentifier.StartsWith('win'))">true</AgentForWindows>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(AgentForWindows)' == 'true'">
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Shared/DeviceCloud.Client/DeviceCloud.Client.csproj" />
     <ProjectReference Include="../../Shared/DeviceCloud.Contracts/DeviceCloud.Contracts.csproj" />
+    <ProjectReference Include="../DeviceCloud.Agent.Pc.Core/DeviceCloud.Agent.Pc.Core.csproj" />
+    <ProjectReference Include="../DeviceCloud.Agent.Pc.State.Sqlite/DeviceCloud.Agent.Pc.State.Sqlite.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(AgentForWindows)' == 'true'">
+    <ProjectReference Include="../DeviceCloud.Agent.Pc.Platform.Windows/DeviceCloud.Agent.Pc.Platform.Windows.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(AgentForWindows)' != 'true'">
+    <ProjectReference Include="../DeviceCloud.Agent.Pc.Platform.Linux/DeviceCloud.Agent.Pc.Platform.Linux.csproj" />
   </ItemGroup>
 </Project>

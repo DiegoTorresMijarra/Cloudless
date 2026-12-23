@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <!-- Builds on Linux too (CI and containers): the Windows targeting pack comes from NuGet. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>DeviceCloud.Agent.Pc.Platform.Windows</RootNamespace>
+    <AssemblyName>DeviceCloud.Agent.Pc.Platform.Windows</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DeviceCloud.Agent.Pc.Core/DeviceCloud.Agent.Pc.Core.csproj" />
+  </ItemGroup>
+</Project>

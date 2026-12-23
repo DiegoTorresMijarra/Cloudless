@@ -107,6 +107,13 @@ jobs:
             dotnet publish src/Agents/DeviceCloud.Agent.Pc/DeviceCloud.Agent.Pc.csproj -c Release -r "$rid" \
               --self-contained true -p:Version=0.0.0-ci -o "artifacts/$rid"
           done
+          # One executable, devicecloud-agent, with the platform adapters of its RID only (issue 0186).
+          test -f artifacts/win-x64/devicecloud-agent.exe
+          test -f artifacts/win-x64/DeviceCloud.Agent.Pc.Platform.Windows.dll
+          test ! -f artifacts/win-x64/DeviceCloud.Agent.Pc.Platform.Linux.dll
+          test -f artifacts/linux-x64/devicecloud-agent
+          test -f artifacts/linux-x64/DeviceCloud.Agent.Pc.Platform.Linux.dll
+          test ! -f artifacts/linux-x64/DeviceCloud.Agent.Pc.Platform.Windows.dll
 
   # Integration mode: the DinD variant is chosen by workflow_dispatch (use_dind) or the repository variable USE_DIND.
   # Default: Testcontainers uses the Docker socket of the runner.

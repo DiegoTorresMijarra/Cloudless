@@ -52,6 +52,9 @@ public enum FsEntryAttributes
 
     /// <summary>Content lives in a cloud provider; reading it would download it.</summary>
     CloudPlaceholder = 4,
+
+    /// <summary>The name on disk cannot be decoded (not UTF-8), so <see cref="FsEntry.Name"/> is only an approximation.</summary>
+    UndecodableName = 8,
 }
 
 /// <summary>Opaque identity of a file inside its volume (inode, Windows file id).</summary>

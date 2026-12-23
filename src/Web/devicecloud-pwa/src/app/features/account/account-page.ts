@@ -1,12 +1,21 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
-import { IdentityApi, OwnSession, Role, SessionKind } from '../../shared/api/identity-api';
+import { SecurityNoticeState } from '../../core/security/security-notice-state';
+import {
+  IdentityApi,
+  OwnSession,
+  PasswordResetRecord,
+  Role,
+  SecurityActivity,
+  SessionKind,
+} from '../../shared/api/identity-api';
 import { FormError } from '../../shared/ui/form-error';
+import { formatDateTime } from '../../shared/ui/format';
 
 const ROLE_LABELS: Readonly<Record<Role, string>> = {
   user: $localize`Usuario`,
@@ -22,7 +31,7 @@ const SESSION_KIND_LABELS: Readonly<Record<SessionKind, string>> = {
 
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
 
-/** `/account`: profile, password change and own Sessions (docs/modules/identity.md section 9). */
+/** `/account`: profile, password change, own Sessions and security activity (docs/modules/identity.md sections 9 and 12.1). */
 @Component({
   selector: 'app-account-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -56,7 +65,7 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
         <input type="text" class="sr-only" autocomplete="username" [value]="user()?.userName ?? ''" readonly tabindex="-1" aria-hidden="true" />
         <div class="dc-field">
           <label i18n class="dc-label" for="account-current-password">Contraseña actual</label>
-          <input class="dc-input" id="account-current-password" type="password" formControlName="currentPassword" autocomplete="current-password" required />
+          <input #currentPassword class="dc-input" id="account-current-password" type="password" formControlName="currentPassword" autocomplete="current-password" required />
         </div>
         <div class="dc-field">
           <label i18n class="dc-label" for="account-new-password">Contraseña nueva</label>
@@ -129,6 +138,27 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
         <p i18n class="dc-hint mt-4">Cargando…</p>
       }
     </section>
+
+    <section class="dc-card mt-6" aria-labelledby="account-security-title" data-testid="security-activity">
+      <h2 i18n id="account-security-title">Actividad de seguridad</h2>
+      <app-form-error [message]="activityError()" />
+      @if (activity(); as activity) {
+        <p class="mt-4">{{ passwordChange(activity) }}</p>
+        <h3 i18n class="mt-4 font-medium">Restablecimientos de la contraseña</h3>
+        <ul class="mt-2 flex flex-col divide-y divide-gray-200 dark:divide-gray-800">
+          @for (reset of activity.resets; track reset.issuedAt) {
+            <li class="py-3" data-testid="security-reset">
+              <p>{{ resetBy(reset) }}</p>
+              <p class="dc-hint">{{ readState(reset) }}</p>
+            </li>
+          } @empty {
+            <li i18n class="py-3">Nadie te ha restablecido la contraseña en los últimos 365 días.</li>
+          }
+        </ul>
+      } @else if (!activityError()) {
+        <p i18n class="dc-hint mt-4">Cargando…</p>
+      }
+    </section>
   `,
 })
 export class AccountPage implements OnInit {
@@ -153,6 +183,26 @@ export class AccountPage implements OnInit {
   protected readonly changingPassword = signal(false);
   protected readonly passwordError = signal<UserMessage | null>(null);
 
+  protected readonly activity = signal<SecurityActivity | null>(null);
+  protected readonly activityError = signal<UserMessage | null>(null);
+  private readonly currentPassword = viewChild.required<ElementRef<HTMLInputElement>>('currentPassword');
+  /** The last load wins: marking two notices reloads twice. */
+  private activityLoad = 0;
+
+  constructor() {
+    const notices = inject(SecurityNoticeState);
+    const injector = inject(Injector);
+    effect(() => {
+      notices.acknowledged();
+      untracked(() => void this.loadActivity());
+    });
+    effect(() => {
+      if (!notices.passwordRequested()) return;
+      untracked(() => notices.passwordRequested.set(false));
+      afterNextRender(() => this.currentPassword().nativeElement.focus(), { injector });
+    });
+  }
+
   ngOnInit(): void {
     void this.loadSessions();
   }
@@ -165,6 +215,25 @@ export class AccountPage implements OnInit {
   protected formatDate(value: string): string {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? value : dateFormat.format(date);
+  }
+
+  protected passwordChange(activity: SecurityActivity): string {
+    return activity.passwordChangedAt
+      ? $localize`Último cambio de tu contraseña: ${formatDateTime(activity.passwordChangedAt)}:date:`
+      : $localize`No has cambiado la contraseña desde que activaste la cuenta.`;
+  }
+
+  protected resetBy({ issuedBy, issuedAt }: PasswordResetRecord): string {
+    const date = formatDateTime(issuedAt);
+    return issuedBy
+      ? $localize`La restableció ${issuedBy.displayName}:name: (${issuedBy.userName}:userName:) el ${date}:date:`
+      : $localize`Se restableció desde el servidor el ${date}:date:`;
+  }
+
+  protected readState({ acknowledgedAt }: PasswordResetRecord): string {
+    return acknowledgedAt
+      ? $localize`Marcado como leído el ${formatDateTime(acknowledgedAt)}:date:`
+      : $localize`Sin marcar como leído`;
   }
 
   protected async revoke(session: OwnSession): Promise<void> {
@@ -207,6 +276,7 @@ export class AccountPage implements OnInit {
       this.passwordForm.reset();
       this.status.set($localize`Contraseña cambiada. Se han cerrado tus demás sesiones.`);
       void this.loadSessions();
+      void this.loadActivity();
     } catch (failure) {
       this.passwordError.set(describeError(toApiError(failure)));
       if (toApiError(failure).code === 'session_revocation_failed') {
@@ -215,6 +285,18 @@ export class AccountPage implements OnInit {
       }
     } finally {
       this.changingPassword.set(false);
+    }
+  }
+
+  private async loadActivity(): Promise<void> {
+    const load = ++this.activityLoad;
+    try {
+      const activity = await firstValueFrom(this.api.securityActivity());
+      if (load !== this.activityLoad) return;
+      this.activity.set(activity);
+      this.activityError.set(null);
+    } catch (failure) {
+      if (load === this.activityLoad) this.activityError.set(describeError(toApiError(failure)));
     }
   }
 

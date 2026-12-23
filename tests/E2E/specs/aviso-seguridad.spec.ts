@@ -111,6 +111,8 @@ test.describe('Aviso de restablecimiento de contraseña @mobile', () => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await expectNoA11yViolations(page, 'security-notice-dark');
     await page.keyboard.press('Tab');
+    await expect(dialog(page).getByRole('link', { name: 'Cambiar la contraseña', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(acknowledgeButton(page)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(dialog(page)).toHaveCount(0);

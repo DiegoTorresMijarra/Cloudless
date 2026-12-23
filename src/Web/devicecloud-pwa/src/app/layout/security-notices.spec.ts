@@ -24,7 +24,7 @@ describe('SecurityNotices', () => {
   let state: SecurityNoticeState;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideRouter([{ path: 'account', children: [] }]), provideHttpClient(), provideHttpClientTesting()] });
     backend = TestBed.inject(HttpTestingController);
     notices = TestBed.inject(SecurityNotices);
     state = TestBed.inject(SecurityNoticeState);

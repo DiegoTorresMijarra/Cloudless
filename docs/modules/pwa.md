@@ -167,7 +167,15 @@ Implementado (0154, `features/explorer`; datos por `shared/api/node-api.ts` y `s
 - Ante un `404`, «No existe o no tienes acceso» y «volver» lleva al antecesor que aún se pueda leer (se recuerda en `sessionStorage`, solo ids) o a `/files` **(decisión local)**.
 - `/files/:nodeId` de un fichero muestra su tamaño y fecha de subida **(decisión local)**.
 - Miniaturas: se piden las de las filas dibujadas, con 4 peticiones a la vez como mucho; se revocan al cambiar de carpeta.
-- Las acciones del menú de un elemento salen de `item-menu.ts` (`itemMenu(item, actions)`), con los permisos del elemento pedidos al abrirlo.
+- Las acciones del menú de un elemento salen de `item-menu.ts` (`itemMenu(item, actions, online)`), con los permisos del elemento pedidos al abrirlo.
+
+Implementado (0155, `features/explorer/node-operations.ts` y `shared/ui/folder-picker.ts`):
+- «Nueva carpeta» en la carpeta; «Renombrar», «Mover a…» y «Enviar a la papelera» en el menú del elemento; «Mover a…» y «Enviar a la papelera» también para la selección, según los permisos de la carpeta **(decisión local)**. Sin conexión quedan desactivadas.
+- `name_conflict` e `invalid_name` se muestran junto al campo, sin cerrar el diálogo; renombrar con el mismo nombre no envía nada **(decisión local)**.
+- Enviar a la papelera pide confirmación **(decisión local)**. Mover o borrar varios son una petición por elemento; lo hecho no se deshace si otra falla, y un diálogo lista el resultado de cada uno. Entre Espacios se avisa una vez por lote y cada `409 confirmation_required` se confirma por elemento.
+- El selector de carpeta recibe la acción exigida en el destino (`write` por defecto), un filtro `offers` de carpetas y la carpeta deshabilitada; lista los Espacios y lo compartido y baja carpeta a carpeta. No ofrece carpetas de Dispositivo de otro Espacio; no puede saber si una carpeta compartida está dentro de una, y en ese caso responde el servidor con `device_root_cross_space_move`.
+- Arrastrar (CDK) a una carpeta de la lista o a un tramo de las migas mueve el elemento; exige `move` sobre la carpeta abierta y, al tacto, mantener pulsado 700 ms **(decisión local)**. La alternativa con teclado es «Mover a…».
+- Tras un cambio, la carpeta se vuelve a cargar sin recargar la página.
 
 ## 5. Subida
 
@@ -224,7 +232,7 @@ Toda respuesta de error de la API es Problem Details con `code`. `core/http` lo 
 | `507 quota_exceeded` | «No hay espacio en el Espacio (o en tu cuota): faltan X», según el ámbito y los bytes de la respuesta |
 | Sin respuesta | Aviso de conexión (§7) |
 
-Mensajes propios de E5 (además de los de E1–E4): `move_requires_superadmin`, `device_root_cross_space_move`, `move_too_large`, `purge_in_progress`, `space_deleting`, `search_query_too_short`, `zip_too_large`, `too_many_zip_downloads`, `content_ticket_invalid` (la vista previa caducó: se pide otro ticket una vez de forma transparente), `zip_scan_limit_exceeded`, `invalid_cursor` (la lista se recarga desde el principio), `name_conflict`, `too_many_registered_uploads`, `user_staging_limit`, `staging_full`, `invalid_client_path`, `invalid_setting_value`, `setting_version_mismatch`, `superadmin_required`, `run_not_manageable`, `pending_deletion_not_pending`, `notice_not_found`, `approval_version_required` («La solicitud ha cambiado: se recarga y vuelves a decidir»; el cliente envía siempre `If-Match`), `invalid_batch` (error de programación: «No se pudo enviar el lote»; se registra y se reintenta una vez). Los textos van en el fichero de traducción y los comprueba un test unitario que recorre la lista de códigos de la documentación **(decisión local)**.
+Mensajes propios de E5 (además de los de E1–E4): `move_requires_superadmin`, `device_root_cross_space_move`, `invalid_name`, `node_in_trash`, `root_node_immutable`, `node_action_denied`, `invalid_move`, `parent_not_folder`, `max_depth_exceeded`, `device_root_nesting`, `not_a_folder`, `move_too_large`, `purge_in_progress`, `space_deleting`, `search_query_too_short`, `zip_too_large`, `too_many_zip_downloads`, `content_ticket_invalid` (la vista previa caducó: se pide otro ticket una vez de forma transparente), `zip_scan_limit_exceeded`, `invalid_cursor` (la lista se recarga desde el principio), `name_conflict`, `too_many_registered_uploads`, `user_staging_limit`, `staging_full`, `invalid_client_path`, `invalid_setting_value`, `setting_version_mismatch`, `superadmin_required`, `run_not_manageable`, `pending_deletion_not_pending`, `notice_not_found`, `approval_version_required` («La solicitud ha cambiado: se recarga y vuelves a decidir»; el cliente envía siempre `If-Match`), `invalid_batch` (error de programación: «No se pudo enviar el lote»; se registra y se reintenta una vez). Los textos van en el fichero de traducción y los comprueba un test unitario que recorre la lista de códigos de la documentación **(decisión local)**.
 
 **Nombres de usuario en los mensajes**: siempre por interpolación de Angular (escapada), nunca como HTML.
 

@@ -1,4 +1,5 @@
 import { ListRange } from '@angular/cdk/collections';
+import { CdkDrag, CdkDragEnd, CdkDropList } from '@angular/cdk/drag-drop';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -12,6 +13,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { NodeAction, NodeApi, NodeChild } from '../../shared/api/node-api';
 import { Breadcrumbs } from '../../shared/ui/breadcrumbs';
 import { Button } from '../../shared/ui/button';
@@ -22,6 +24,7 @@ import { crumbs } from './crumbs';
 import { FolderStore } from './folder-store';
 import { itemMenu } from './item-menu';
 import { NodeIcon } from './node-icon';
+import { NodeOperations, SourceFolder } from './node-operations';
 import { Thumbnails } from './thumbnails';
 
 type SortBy = 'name' | 'size' | 'date';
@@ -39,7 +42,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
 @Component({
   selector: 'app-folder-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Breadcrumbs, Button, BytesPipe, DateTimePipe, Menu, NodeIcon, RouterLink, VirtualList, VirtualListItem],
+  imports: [Breadcrumbs, Button, BytesPipe, CdkDrag, CdkDropList, DateTimePipe, Menu, NodeIcon, RouterLink, VirtualList, VirtualListItem],
   providers: [FolderStore, Thumbnails],
   template: `
     @if (store.node(); as node) {
@@ -59,6 +62,11 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
           }
         </dl>
       } @else {
+        @if (can('write')) {
+          <div class="mt-3">
+            <button dcButton type="button" [disabled]="!online()" (click)="createFolder()" i18n>Nueva carpeta</button>
+          </div>
+        }
         <div class="mt-4 flex flex-wrap items-center gap-2">
           <span id="sort-label" i18n>Ordenar por</span>
           <div class="flex gap-1" role="group" aria-labelledby="sort-label">
@@ -75,10 +83,17 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
           @if (selected().size > 0) {
             <span i18n>{selected().size, plural, =1 {1 seleccionado} other {{{ selected().size }} seleccionados}}</span>
             <button dcButton variant="secondary" type="button" (click)="clearSelection()" i18n>Quitar selección</button>
+            @if (can('move')) {
+              <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="moveSelected()" i18n>Mover a…</button>
+            }
+            @if (can('delete')) {
+              <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="trashSelected()" i18n>Enviar a la papelera</button>
+            }
           }
         </div>
 
         @if (items().length > 0) {
+          <div cdkDropList [cdkDropListSortingDisabled]="true">
           <dc-virtual-list
             [label]="listLabel"
             [items]="items()"
@@ -93,6 +108,12 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
                 [class.bg-blue-50]="selected().has(item.id)"
                 [class.dark:bg-blue-950]="selected().has(item.id)"
                 [attr.data-index]="index"
+                [attr.data-drop-id]="item.kind === 'file' ? null : item.id"
+                cdkDrag
+                [cdkDragDisabled]="!can('move') || !online()"
+                [cdkDragStartDelay]="dragDelay"
+                (cdkDragStarted)="dragStarted()"
+                (cdkDragEnded)="dragEnded($event, item)"
                 (keydown)="onKey($event, index)"
                 (pointerdown)="pressStart($event, item, index)"
                 (pointermove)="pressMove($event)"
@@ -134,6 +155,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
               </div>
             </ng-template>
           </dc-virtual-list>
+          </div>
         } @else if (store.complete()) {
           <p class="dc-hint mt-4" i18n>Esta carpeta está vacía.</p>
         }
@@ -155,6 +177,10 @@ export class FolderPage {
   private readonly api = inject(NodeApi);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly operations = inject(NodeOperations);
+  protected readonly online = inject(ConnectivityService).online;
+  /** A touch drags after the long press that selects, so that neither scrolling nor selecting start one. */
+  protected readonly dragDelay = { touch: 700, mouse: 0 };
 
   private nodeId = '';
   protected readonly listLabel = $localize`Contenido de la carpeta`;
@@ -178,7 +204,11 @@ export class FolderPage {
     const key = (item: NodeChild) => (by === 'size' ? (item.current?.size ?? -1) : Date.parse(this.dateOf(item)));
     return [...items].sort((a, b) => key(b) - key(a));
   });
-  protected readonly trail = computed(() => crumbs(this.store.node()?.path ?? []));
+  protected readonly trail = computed(() =>
+    crumbs(this.store.node()?.path ?? []).map((crumb) =>
+      crumb.link ? { ...crumb, dropId: crumb.link[1] as string } : crumb,
+    ),
+  );
   protected readonly upLink = computed<readonly string[]>(() => {
     const node = this.store.node();
     if (node?.parentId) return ['/files', node.parentId];
@@ -215,7 +245,70 @@ export class FolderPage {
   }
 
   /** End of a drag: moves to the folder (row or crumb) under the pointer. */
-  async drop(_item: NodeChild, _point: { x: number; y: number }): Promise<void> {}
+  async drop(dragged: NodeChild, point: { x: number; y: number }): Promise<void> {
+    const node = this.store.node();
+    if (!node || !this.online()) return;
+    const items = this.selected().has(dragged.id)
+      ? this.items().filter((item) => this.selected().has(item.id))
+      : this.items().filter((item) => item.id === dragged.id);
+    // The preview that follows the pointer is a copy of the dragged row, so its own ids never count.
+    const id = this.host.nativeElement.ownerDocument
+      .elementsFromPoint(point.x, point.y)
+      .map((element) => element.closest('[data-drop-id]')?.getAttribute('data-drop-id'))
+      .find((id) => id && !items.some((item) => item.id === id));
+    const name =
+      this.items().find((item) => item.id === id)?.name ??
+      node.path.flatMap((s) => (!s.hidden && s.id === id ? [s.name] : []))[0];
+    if (!items.length || !id || id === node.id || name === undefined) return;
+    await this.change(() => this.operations.move(items, this.source(), { nodeId: id, name, spaceId: node.spaceId }));
+  }
+
+  protected can(action: NodeAction): boolean {
+    return this.store.actions().has(action);
+  }
+
+  protected createFolder(): void {
+    void this.change(() => this.operations.createFolder(this.nodeId));
+  }
+
+  protected moveSelected(): void {
+    const items = this.selectedItems();
+    void this.change(() => this.operations.moveWithPicker(items, this.source()));
+  }
+
+  protected trashSelected(): void {
+    const items = this.selectedItems();
+    void this.change(() => this.operations.trash(items));
+  }
+
+  protected dragStarted(): void {
+    this.pressEnd();
+    this.longPressed = true;
+  }
+
+  protected dragEnded(event: CdkDragEnd, item: NodeChild): void {
+    event.source.reset();
+    // The click that may follow the release comes before any timer.
+    setTimeout(() => (this.longPressed = false));
+    void this.drop(item, event.dropPoint);
+  }
+
+  private selectedItems(): NodeChild[] {
+    return this.items().filter((item) => this.selected().has(item.id));
+  }
+
+  private source(): SourceFolder {
+    return { folderId: this.nodeId, spaceId: this.store.node()!.spaceId };
+  }
+
+  /** Runs a change and, if it asks for it and the folder is still on screen, reloads it. */
+  private async change(operation: () => Promise<boolean>): Promise<void> {
+    const nodeId = this.nodeId;
+    if (!(await operation()) || nodeId !== this.nodeId) return;
+    this.clearSelection();
+    this.permissions.set(new Map());
+    await this.store.refresh();
+  }
 
   protected retry(): void {
     if (this.store.node()) void this.store.loadMore();
@@ -239,7 +332,7 @@ export class FolderPage {
   }
 
   protected menuOf(item: NodeChild) {
-    return itemMenu(item, this.permissions().get(item.id) ?? NO_ACTIONS);
+    return itemMenu(item, this.permissions().get(item.id) ?? NO_ACTIONS, this.online());
   }
 
   /** Asked when the menu of an item opens, never while listing. */
@@ -255,6 +348,9 @@ export class FolderPage {
 
   protected run(action: string, item: NodeChild): void {
     if (action === 'open') void this.router.navigate(['/files', item.id]);
+    else if (action === 'rename') void this.change(() => this.operations.rename(item));
+    else if (action === 'move') void this.change(() => this.operations.moveWithPicker([item], this.source()));
+    else if (action === 'trash') void this.change(() => this.operations.trash([item]));
   }
 
   protected toggle(item: NodeChild, index: number): void {

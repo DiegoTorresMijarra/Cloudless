@@ -2,7 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { toApiError } from '../../core/http/api-error';
 import { ErrorNotifier } from '../../core/http/error-notifier';
-import { NodeAction, NodeApi, NodeChild, NodeDetail } from '../../shared/api/node-api';
+import { NodeAction, NodeApi, NodeChild, NodeChildPage, NodeDetail } from '../../shared/api/node-api';
 
 export const PAGE_SIZE = 100;
 
@@ -75,6 +75,32 @@ export class FolderStore {
       } else {
         this.fail(error);
       }
+    }
+  }
+
+  /** After a change: asks again for at least what was loaded, without emptying the screen meanwhile. */
+  async refresh(): Promise<void> {
+    const node = this.node();
+    if (!node) return;
+    const generation = ++this.generation;
+    const wanted = this.items().length;
+    this.loading.set(true);
+    this.failed.set(false);
+    try {
+      const items: NodeChild[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: NodeChildPage = await firstValueFrom(this.api.children(node.id, cursor, PAGE_SIZE));
+        if (generation !== this.generation) return;
+        items.push(...page.items);
+        cursor = page.nextCursor;
+      } while (cursor !== null && items.length < wanted);
+      this.items.set(items);
+      this.cursor = cursor;
+      this.complete.set(cursor === null);
+      this.loading.set(false);
+    } catch (error) {
+      if (generation === this.generation) this.fail(error);
     }
   }
 

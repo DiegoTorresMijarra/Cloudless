@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { EMPTY, Observable } from 'rxjs';
+import { Observable } from 'rxjs';
 
 export type NodeKind = 'folder' | 'file' | 'deviceroot';
 
@@ -57,18 +57,18 @@ export class NodeApi {
     return this.http.get<NodeDetail>(url(nodeId));
   }
 
-  createFolder(_parentId: string, _name: string): Observable<NodeDetail> {
-    return EMPTY;
+  createFolder(parentId: string, name: string): Observable<NodeDetail> {
+    return this.http.post<NodeDetail>(`${url(parentId)}/folders`, { name });
   }
 
   /** Renames (`name`) or moves (`parentId`); `confirm` accepts what a `confirmation_required` described. */
-  update(_nodeId: string, _change: { name?: string; parentId?: string; confirm?: boolean }): Observable<void> {
-    return EMPTY;
+  update(nodeId: string, change: { name?: string; parentId?: string; confirm?: boolean }): Observable<void> {
+    return this.http.patch<void>(url(nodeId), change);
   }
 
   /** To the trash of its Space, with its contents. */
-  trash(_nodeId: string): Observable<unknown> {
-    return EMPTY;
+  trash(nodeId: string): Observable<unknown> {
+    return this.http.delete(url(nodeId));
   }
 
   children(nodeId: string, cursor: string | null, limit: number): Observable<NodeChildPage> {

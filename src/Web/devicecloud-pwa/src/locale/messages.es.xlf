@@ -14,6 +14,9 @@
       <trans-unit id="1029288091046010751" datatype="html">
         <source>Salud · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="1033077598074813952" datatype="html">
+        <source>Denegar</source>
+      </trans-unit>
       <trans-unit id="1050573279399109428" datatype="html">
         <source>Elige un Espacio</source>
       </trans-unit>
@@ -44,8 +47,14 @@
       <trans-unit id="1192749204270653245" datatype="html">
         <source><x id="PH" equiv-text="where"/>: faltan <x id="PH_1" equiv-text="formatBytes(missing)"/></source>
       </trans-unit>
+      <trans-unit id="1197896797922543365" datatype="html">
+        <source>· deniega <x id="INTERPOLATION" equiv-text="{{ list(entry.deny) }}"/></source>
+      </trans-unit>
       <trans-unit id="1206535677069733058" datatype="html">
         <source>No hay carpetas aquí.</source>
+      </trans-unit>
+      <trans-unit id="1206907748448390719" datatype="html">
+        <source>su rol tiene acceso privilegiado</source>
       </trans-unit>
       <trans-unit id="121717047064447691" datatype="html">
         <source> Cerrar esta sesión </source>
@@ -68,6 +77,9 @@
       <trans-unit id="1268539361658580175" datatype="html">
         <source>No hay vista previa de este fichero.</source>
       </trans-unit>
+      <trans-unit id="1279538815662451526" datatype="html">
+        <source>Acción</source>
+      </trans-unit>
       <trans-unit id="1280580272788098255" datatype="html">
         <source>Quitar el Espacio <x id="name" equiv-text="name"/></source>
       </trans-unit>
@@ -82,6 +94,9 @@
       </trans-unit>
       <trans-unit id="1342070396030481299" datatype="html">
         <source>Eliminar grupo</source>
+      </trans-unit>
+      <trans-unit id="1372173599787735409" datatype="html">
+        <source>Guardar</source>
       </trans-unit>
       <trans-unit id="1381853060644141898" datatype="html">
         <source>Usuario desconocido</source>
@@ -170,6 +185,9 @@
       <trans-unit id="1796193215741516004" datatype="html">
         <source>Token copiado</source>
       </trans-unit>
+      <trans-unit id="1797352211105547085" datatype="html">
+        <source>Aún no se ha compartido aquí con nadie.</source>
+      </trans-unit>
       <trans-unit id="1803696460448659186" datatype="html">
         <source>Pausar todo</source>
       </trans-unit>
@@ -190,6 +208,9 @@
       </trans-unit>
       <trans-unit id="1912060392378118218" datatype="html">
         <source>Mantener ambos</source>
+      </trans-unit>
+      <trans-unit id="1942345046163739649" datatype="html">
+        <source>Sin herencia: no aplicar los permisos de las carpetas superiores</source>
       </trans-unit>
       <trans-unit id="1966417549106669987" datatype="html">
         <source>Tamaño máximo: <x id="PH" equiv-text="formatBytes(maxBytes)"/>.</source>
@@ -221,6 +242,9 @@
       <trans-unit id="2132683071922932906" datatype="html">
         <source>Mover aquí</source>
       </trans-unit>
+      <trans-unit id="2153980152639237955" datatype="html">
+        <source>Editar</source>
+      </trans-unit>
       <trans-unit id="21655728595735966" datatype="html">
         <source>Tu cuenta · Device Cloud</source>
       </trans-unit>
@@ -239,11 +263,20 @@
       <trans-unit id="2233560223291461480" datatype="html">
         <source>Manual</source>
       </trans-unit>
+      <trans-unit id="2239036026575391943" datatype="html">
+        <source>Permitir: <x id="action" equiv-text="ACTION_LABELS[action]"/></source>
+      </trans-unit>
       <trans-unit id="2268118592725664511" datatype="html">
         <source>Nodos</source>
       </trans-unit>
       <trans-unit id="2272821719331436756" datatype="html">
         <source>Al menos <x id="INTERPOLATION" equiv-text="{{ items().length }}"/> resultados</source>
+      </trans-unit>
+      <trans-unit id="2297653054958975655" datatype="html">
+        <source>Permite: <x id="INTERPOLATION" equiv-text="{{ list(entry.allow) }}"/></source>
+      </trans-unit>
+      <trans-unit id="2299939379390253991" datatype="html">
+        <source>Permitir</source>
       </trans-unit>
       <trans-unit id="2302307633673258669" datatype="html">
         <source>Device Cloud</source>
@@ -263,11 +296,17 @@
       <trans-unit id="2331922454242712594" datatype="html">
         <source>El código de instalación no es válido</source>
       </trans-unit>
+      <trans-unit id="2337442223503892181" datatype="html">
+        <source>permitido</source>
+      </trans-unit>
       <trans-unit id="2359047998271456437" datatype="html">
         <source>Restablece tu contraseña</source>
       </trans-unit>
       <trans-unit id="2369054495133196137" datatype="html">
         <source><x id="count" equiv-text="count"/> ficheros omitidos</source>
+      </trans-unit>
+      <trans-unit id="23771855271894956" datatype="html">
+        <source>no lo concede la ACE</source>
       </trans-unit>
       <trans-unit id="2380814172631866466" datatype="html">
         <source>En la papelera</source>
@@ -280,6 +319,9 @@
       </trans-unit>
       <trans-unit id="2397242273785596674" datatype="html">
         <source>El alcance no es válido: revisa los identificadores de Nodo y las acciones</source>
+      </trans-unit>
+      <trans-unit id="2400396442299471511" datatype="html">
+        <source>una carpeta que no puedes ver</source>
       </trans-unit>
       <trans-unit id="2406990666990402057" datatype="html">
         <source>Hay que confirmar la operación</source>
@@ -307,6 +349,9 @@
       </trans-unit>
       <trans-unit id="2509078228309601962" datatype="html">
         <source>Copia el token y guárdalo en el programa que lo vaya a usar. No se volverá a mostrar: si lo pierdes, revócalo y emite otro.</source>
+      </trans-unit>
+      <trans-unit id="2516083955028644471" datatype="html">
+        <source>Quitar el acceso</source>
       </trans-unit>
       <trans-unit id="2519160229827573699" datatype="html">
         <source>No puedes gestionar este grupo</source>
@@ -359,6 +404,9 @@
       <trans-unit id="2669746622609810769" datatype="html">
         <source>No tiene Espacios asignados directamente.</source>
       </trans-unit>
+      <trans-unit id="267296013945654916" datatype="html">
+        <source>Permisos</source>
+      </trans-unit>
       <trans-unit id="2684478067608602858" datatype="html">
         <source>Grupos · Device Cloud</source>
       </trans-unit>
@@ -377,8 +425,14 @@
       <trans-unit id="2714130204971319144" datatype="html">
         <source>Dispositivos</source>
       </trans-unit>
+      <trans-unit id="2731801694769663761" datatype="html">
+        <source>Permisos efectivos de <x id="INTERPOLATION" equiv-text="{{ r.who }}"/></source>
+      </trans-unit>
       <trans-unit id="2759773909798147145" datatype="html">
         <source>Tipo</source>
+      </trans-unit>
+      <trans-unit id="2790116402120715965" datatype="html">
+        <source>Una acción no puede permitirse y denegarse a la vez</source>
       </trans-unit>
       <trans-unit id="2804322047276830470" datatype="html">
         <source>Escribe el nombre del grupo</source>
@@ -401,6 +455,9 @@
       <trans-unit id="2886022338556023904" datatype="html">
         <source>La caducidad puede ser como mucho dentro de <x id="PH" equiv-text="TOKEN_MAX_DAYS"/> días</source>
       </trans-unit>
+      <trans-unit id="2889879186807378642" datatype="html">
+        <source>no permitido</source>
+      </trans-unit>
       <trans-unit id="290313232585469193" datatype="html">
         <source>Cambiar la contraseña</source>
       </trans-unit>
@@ -418,6 +475,9 @@
       </trans-unit>
       <trans-unit id="2940235174857348565" datatype="html">
         <source>El lote es demasiado grande</source>
+      </trans-unit>
+      <trans-unit id="2953493635940820334" datatype="html">
+        <source>Podrá reorganizarlo dentro de este Espacio, pero no sacarlo a otro</source>
       </trans-unit>
       <trans-unit id="296078884770543883" datatype="html">
         <source>El enlace no es válido o ha caducado</source>
@@ -443,6 +503,9 @@
       <trans-unit id="3010792782501384702" datatype="html">
         <source>La acción «<x id="PH" equiv-text="notAllowed"/>» no se puede dar a un Token</source>
       </trans-unit>
+      <trans-unit id="3012705380650358494" datatype="html">
+        <source>La carpeta ya tiene el máximo de entradas de permisos</source>
+      </trans-unit>
       <trans-unit id="3018257419708891017" datatype="html">
         <source>Contraseña restablecida. Ya puedes iniciar sesión.</source>
       </trans-unit>
@@ -464,6 +527,9 @@
       <trans-unit id="31044806892635714" datatype="html">
         <source>Movido</source>
       </trans-unit>
+      <trans-unit id="3113960881408172944" datatype="html">
+        <source>La herencia está cortada en <x id="INTERPOLATION" equiv-text="{{ r.cutName }}"/>.</source>
+      </trans-unit>
       <trans-unit id="3132350628347374451" datatype="html">
         <source>No se pudo enviar el lote</source>
       </trans-unit>
@@ -476,11 +542,17 @@
       <trans-unit id="3179350076346263504" datatype="html">
         <source>Mover</source>
       </trans-unit>
+      <trans-unit id="31899466171468528" datatype="html">
+        <source>No hay coincidencias</source>
+      </trans-unit>
       <trans-unit id="3199197529904362460" datatype="html">
         <source>Sesiones abiertas</source>
       </trans-unit>
       <trans-unit id="3215161148573465406" datatype="html">
         <source><x id="count" equiv-text="affectedVersions"/> Versiones anteriores</source>
+      </trans-unit>
+      <trans-unit id="3230366598061262084" datatype="html">
+        <source>· permite <x id="INTERPOLATION" equiv-text="{{ list(entry.allow) }}"/></source>
       </trans-unit>
       <trans-unit id="3232920448322895569" datatype="html">
         <source>No hay sesiones abiertas.</source>
@@ -503,6 +575,12 @@
       <trans-unit id="3267965537259328266" datatype="html">
         <source>Crear un grupo</source>
       </trans-unit>
+      <trans-unit id="3268889738182931251" datatype="html">
+        <source>Quien pueda mover y borrar también podrá llevárselo a otro Espacio en el que pueda escribir</source>
+      </trans-unit>
+      <trans-unit id="327577058477825400" datatype="html">
+        <source>no hay ninguna ACE que se aplique</source>
+      </trans-unit>
       <trans-unit id="3281466375051605929" datatype="html">
         <source>Desactivado</source>
       </trans-unit>
@@ -520,6 +598,9 @@
       </trans-unit>
       <trans-unit id="3337100957132024262" datatype="html">
         <source>No cabe en el Espacio destino</source>
+      </trans-unit>
+      <trans-unit id="3339598288711078355" datatype="html">
+        <source>Permisos de <x id="INTERPOLATION" equiv-text="{{ d.principal.name ?? unknown }}"/></source>
       </trans-unit>
       <trans-unit id="3349919867745343374" datatype="html">
         <source>La cuenta no está activa</source>
@@ -599,6 +680,9 @@
       <trans-unit id="3633191558965684620" datatype="html">
         <source>Pausar</source>
       </trans-unit>
+      <trans-unit id="3637488852320492756" datatype="html">
+        <source>Plantillas</source>
+      </trans-unit>
       <trans-unit id="3658258465767077482" datatype="html">
         <source>Cuotas</source>
       </trans-unit>
@@ -632,6 +716,9 @@
       <trans-unit id="3740740649572556609" datatype="html">
         <source>Buscar · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="3742657416068781599" datatype="html">
+        <source>Editor</source>
+      </trans-unit>
       <trans-unit id="3746235666985578940" datatype="html">
         <source>Las sesiones de tus dispositivos se gestionan desde la página de cada Dispositivo.</source>
       </trans-unit>
@@ -646,6 +733,9 @@
       </trans-unit>
       <trans-unit id="3795745119594262505" datatype="html">
         <source>Usuario desbloqueado</source>
+      </trans-unit>
+      <trans-unit id="3803395076611071254" datatype="html">
+        <source>administra el Espacio por asignación</source>
       </trans-unit>
       <trans-unit id="3859110193617239867" datatype="html">
         <source>Dispositivos de un usuario · Device Cloud</source>
@@ -788,6 +878,9 @@
       <trans-unit id="4381508395332549138" datatype="html">
         <source>Contraseña nueva</source>
       </trans-unit>
+      <trans-unit id="4420404145624969395" datatype="html">
+        <source>Deniega: <x id="INTERPOLATION" equiv-text="{{ list(entry.deny) }}"/></source>
+      </trans-unit>
       <trans-unit id="4427046182456355511" datatype="html">
         <source>Quitar <x id="name" equiv-text="name"/></source>
       </trans-unit>
@@ -887,6 +980,9 @@
       <trans-unit id="4776103414560871441" datatype="html">
         <source>Cancelar <x id="name" equiv-text="name"/></source>
       </trans-unit>
+      <trans-unit id="4779125066042316042" datatype="html">
+        <source>Heredado de <x id="INTERPOLATION" equiv-text="{{ origin.name }}"/></source>
+      </trans-unit>
       <trans-unit id="478081953932186608" datatype="html">
         <source>Descargar la versión del <x id="date" equiv-text="formatDateTime(v.uploadedAt)"/></source>
       </trans-unit>
@@ -938,11 +1034,17 @@
       <trans-unit id="4995893347367699484" datatype="html">
         <source>La versión actual no se puede borrar</source>
       </trans-unit>
+      <trans-unit id="5007424014429826264" datatype="html">
+        <source>No puedes cambiar tus propios permisos</source>
+      </trans-unit>
       <trans-unit id="5008561755353244183" datatype="html">
         <source>Nombre visible</source>
       </trans-unit>
       <trans-unit id="5025654996867015547" datatype="html">
         <source>«<x id="name" equiv-text="entry.name"/>» restaurado</source>
+      </trans-unit>
+      <trans-unit id="504481873407969916" datatype="html">
+        <source>Cortar la herencia</source>
       </trans-unit>
       <trans-unit id="5067423922662185242" datatype="html">
         <source>Revincular</source>
@@ -973,6 +1075,9 @@
       </trans-unit>
       <trans-unit id="5192091012421095124" datatype="html">
         <source>Acciones de <x id="name" equiv-text="item.name"/></source>
+      </trans-unit>
+      <trans-unit id="5197624587097127829" datatype="html">
+        <source>Quien solo tenga acceso por las carpetas superiores dejará de verlo.</source>
       </trans-unit>
       <trans-unit id="5199420898360274162" datatype="html">
         <source>Reintentar <x id="name" equiv-text="name"/></source>
@@ -1006,6 +1111,9 @@
       </trans-unit>
       <trans-unit id="5264665099007460055" datatype="html">
         <source>Ya hay un fichero con este nombre.</source>
+      </trans-unit>
+      <trans-unit id="5269703542239662753" datatype="html">
+        <source>lo concede una ACE</source>
       </trans-unit>
       <trans-unit id="5272027804681682427" datatype="html">
         <source>Espacios · Device Cloud</source>
@@ -1055,6 +1163,9 @@
       <trans-unit id="5402716190486720291" datatype="html">
         <source>Volver a iniciar sesión</source>
       </trans-unit>
+      <trans-unit id="5417569005990746289" datatype="html">
+        <source>Heredado de una carpeta que no puedes ver</source>
+      </trans-unit>
       <trans-unit id="5424084453158098843" datatype="html">
         <source>«<x id="name" equiv-text="items[0].name"/>» está en la papelera</source>
       </trans-unit>
@@ -1069,6 +1180,9 @@
       </trans-unit>
       <trans-unit id="54849096616599700" datatype="html">
         <source>Cerrar aviso</source>
+      </trans-unit>
+      <trans-unit id="5485422463039785405" datatype="html">
+        <source>No puedes cambiar tus propios permisos ni los de tus grupos</source>
       </trans-unit>
       <trans-unit id="5492036181252660725" datatype="html">
         <source>El nombre está ocupado por un elemento que no puedes ver.</source>
@@ -1148,6 +1262,9 @@
       <trans-unit id="5814441386864523441" datatype="html">
         <source>Subiendo</source>
       </trans-unit>
+      <trans-unit id="582528345796399355" datatype="html">
+        <source>Apartados</source>
+      </trans-unit>
       <trans-unit id="5826505206292694323" datatype="html">
         <source>Se borrará la versión del <x id="date" equiv-text="date"/> de «<x id="name" equiv-text="this.data.name"/>». No se puede deshacer.</source>
       </trans-unit>
@@ -1166,11 +1283,20 @@
       <trans-unit id="59263784021573736" datatype="html">
         <source>Ver</source>
       </trans-unit>
+      <trans-unit id="5928242216134908936" datatype="html">
+        <source>Se aplica su ACE individual.</source>
+      </trans-unit>
+      <trans-unit id="5942238006051884693" datatype="html">
+        <source>es propietario del Espacio</source>
+      </trans-unit>
       <trans-unit id="5977743621242693999" datatype="html">
         <source>Cambiar el rol</source>
       </trans-unit>
       <trans-unit id="600376029726528115" datatype="html">
         <source>Entrar</source>
+      </trans-unit>
+      <trans-unit id="6023374210767584152" datatype="html">
+        <source>¿Por qué?</source>
       </trans-unit>
       <trans-unit id="6045980108579718817" datatype="html">
         <source>Subiendo 1 fichero</source>
@@ -1253,14 +1379,23 @@
       <trans-unit id="6403399287517563160" datatype="html">
         <source>Código de instalación</source>
       </trans-unit>
+      <trans-unit id="6409754436867778228" datatype="html">
+        <source>Quitar el acceso de <x id="name" equiv-text="entry.principal.name ?? this.unknown"/></source>
+      </trans-unit>
       <trans-unit id="6420080984810678963" datatype="html">
         <source>En conflicto</source>
       </trans-unit>
       <trans-unit id="6421721161084554632" datatype="html">
         <source><x id="count" equiv-text="done"/> ficheros subidos</source>
       </trans-unit>
+      <trans-unit id="6434927850150168887" datatype="html">
+        <source>Compartir <x id="INTERPOLATION" equiv-text="{{ data.name }}"/></source>
+      </trans-unit>
       <trans-unit id="6453432866472992481" datatype="html">
         <source>Iniciando sesión…</source>
+      </trans-unit>
+      <trans-unit id="645472642410839676" datatype="html">
+        <source>Decide: <x id="INTERPOLATION" equiv-text="{{ r.decidingName }}"/></source>
       </trans-unit>
       <trans-unit id="6459338148967667237" datatype="html">
         <source>Rol</source>
@@ -1331,6 +1466,9 @@
       <trans-unit id="6715303669351449059" datatype="html">
         <source>Debe tener como mucho 128 caracteres.</source>
       </trans-unit>
+      <trans-unit id="672413826035071166" datatype="html">
+        <source>La raíz de un Espacio no hereda permisos</source>
+      </trans-unit>
       <trans-unit id="673735049126924203" datatype="html">
         <source>Emitir tokens</source>
       </trans-unit>
@@ -1382,8 +1520,14 @@
       <trans-unit id="6888493811052050108" datatype="html">
         <source>Uso de <x id="name" equiv-text="space.name"/></source>
       </trans-unit>
+      <trans-unit id="6922421203533618777" datatype="html">
+        <source>Persona o grupo</source>
+      </trans-unit>
       <trans-unit id="6930872320136621333" datatype="html">
         <source>Cuotas por Espacio y por usuario.</source>
+      </trans-unit>
+      <trans-unit id="6992402130421794076" datatype="html">
+        <source>Acceso quitado</source>
       </trans-unit>
       <trans-unit id="699570048557700133" datatype="html">
         <source>Token de IA</source>
@@ -1430,8 +1574,14 @@
       <trans-unit id="7163802134712586315" datatype="html">
         <source>Aplicaciones que pueden pedir acceso.</source>
       </trans-unit>
+      <trans-unit id="717040755902898953" datatype="html">
+        <source>No puedes conceder ni quitar permisos que tú no tienes</source>
+      </trans-unit>
       <trans-unit id="7197842077430231669" datatype="html">
         <source>Enlace de invitación</source>
+      </trans-unit>
+      <trans-unit id="7202312781784639966" datatype="html">
+        <source>Se quitarán los permisos que «<x id="name" equiv-text="name"/>» tiene en «<x id="node" equiv-text="this.data.name"/>».</source>
       </trans-unit>
       <trans-unit id="7238697538825713346" datatype="html">
         <source>Modificado el <x id="INTERPOLATION" equiv-text="{{ version.sourceMTime | dcDate }}"/></source>
@@ -1517,6 +1667,9 @@
       <trans-unit id="7572719159627823489" datatype="html">
         <source>Asignaciones</source>
       </trans-unit>
+      <trans-unit id="7587195752764178036" datatype="html">
+        <source>Herencia cambiada</source>
+      </trans-unit>
       <trans-unit id="7601409465331919443" datatype="html">
         <source>¿Mover a otro Espacio?</source>
       </trans-unit>
@@ -1556,6 +1709,9 @@
       <trans-unit id="7753941570598045870" datatype="html">
         <source>Descargar</source>
       </trans-unit>
+      <trans-unit id="7800102928825401266" datatype="html">
+        <source>Marca al menos un permiso</source>
+      </trans-unit>
       <trans-unit id="7815377090679928318" datatype="html">
         <source>«<x id="PH" equiv-text="device.name"/>» está pendiente de revincular</source>
       </trans-unit>
@@ -1570,6 +1726,9 @@
       </trans-unit>
       <trans-unit id="7853174025909050413" datatype="html">
         <source>Tus Dispositivos</source>
+      </trans-unit>
+      <trans-unit id="7855860031574511907" datatype="html">
+        <source>Lector</source>
       </trans-unit>
       <trans-unit id="786239454134777942" datatype="html">
         <source>Nuevo usuario · Device Cloud</source>
@@ -1604,11 +1763,20 @@
       <trans-unit id="7956566938889547368" datatype="html">
         <source>Administrador</source>
       </trans-unit>
+      <trans-unit id="7985320369185313683" datatype="html">
+        <source>Denegar: <x id="action" equiv-text="ACTION_LABELS[action]"/></source>
+      </trans-unit>
       <trans-unit id="8002179646887243552" datatype="html">
         <source>Este equipo no llegó a conectarse</source>
       </trans-unit>
+      <trans-unit id="8005537332900367381" datatype="html">
+        <source>Grupo</source>
+      </trans-unit>
       <trans-unit id="8015802067812457622" datatype="html">
         <source>No puede contener caracteres de control.</source>
+      </trans-unit>
+      <trans-unit id="8026708039409400972" datatype="html">
+        <source>Tiene permisos que tú no tienes: no puedes cambiar su acceso</source>
       </trans-unit>
       <trans-unit id="8042130011854925706" datatype="html">
         <source>El nombre del grupo no es válido</source>
@@ -1628,14 +1796,26 @@
       <trans-unit id="8110384880381504795" datatype="html">
         <source>Enviado el <x id="INTERPOLATION" equiv-text="{{ entry.trashedAt | dcDate }}"/> por <x id="INTERPOLATION_1" equiv-text="{{ author(entry) }}"/></source>
       </trans-unit>
+      <trans-unit id="8112512932365013199" datatype="html">
+        <source>Editar los permisos de <x id="name" equiv-text="entry.principal.name ?? this.unknown"/></source>
+      </trans-unit>
+      <trans-unit id="8115223259817038923" datatype="html">
+        <source>es superadministrador</source>
+      </trans-unit>
       <trans-unit id="8137547035774104560" datatype="html">
         <source>La ruta no tiene un formato válido</source>
       </trans-unit>
       <trans-unit id="8146704521433424780" datatype="html">
         <source>Afecta a <x id="versions" equiv-text="versions"/>.</source>
       </trans-unit>
+      <trans-unit id="8167294030468848400" datatype="html">
+        <source>Permisos de este fichero</source>
+      </trans-unit>
       <trans-unit id="8185836070331469802" datatype="html">
         <source>No hay espacio en el Espacio</source>
+      </trans-unit>
+      <trans-unit id="818635743153410653" datatype="html">
+        <source>Gestor</source>
       </trans-unit>
       <trans-unit id="8187384710652607268" datatype="html">
         <source>Filtrar usuarios</source>
@@ -1676,6 +1856,9 @@
       <trans-unit id="8345973894022873516" datatype="html">
         <source>Eliminar con sus permisos</source>
       </trans-unit>
+      <trans-unit id="8384267197068958927" datatype="html">
+        <source>Se aplican las ACEs de sus grupos.</source>
+      </trans-unit>
       <trans-unit id="838805516484292295" datatype="html">
         <source>Enlace para restablecer la contraseña</source>
       </trans-unit>
@@ -1690,6 +1873,9 @@
       </trans-unit>
       <trans-unit id="8472677144253107821" datatype="html">
         <source>En cola</source>
+      </trans-unit>
+      <trans-unit id="8483083550527828723" datatype="html">
+        <source>Ver el historial</source>
       </trans-unit>
       <trans-unit id="8500871770961730154" datatype="html">
         <source>El Espacio se está eliminando</source>
@@ -1708,6 +1894,9 @@
       </trans-unit>
       <trans-unit id="8556119557939647401" datatype="html">
         <source>Activado</source>
+      </trans-unit>
+      <trans-unit id="8558959721712452093" datatype="html">
+        <source>lo deniega una ACE</source>
       </trans-unit>
       <trans-unit id="8572275024029565165" datatype="html">
         <source><x id="INTERPOLATION" equiv-text="{{ totals.sentBytes | dcBytes }}"/> de <x id="INTERPOLATION_1" equiv-text="{{ totals.totalBytes | dcBytes }}"/></source>
@@ -1805,6 +1994,9 @@
       <trans-unit id="8932377587936274140" datatype="html">
         <source>Nadie ha compartido nada contigo.</source>
       </trans-unit>
+      <trans-unit id="8936703454926375467" datatype="html">
+        <source>Permisos guardados</source>
+      </trans-unit>
       <trans-unit id="8945437521514466384" datatype="html">
         <source>Buscando…</source>
       </trans-unit>
@@ -1841,11 +2033,17 @@
       <trans-unit id="9111911768158591646" datatype="html">
         <source>Reactivar</source>
       </trans-unit>
+      <trans-unit id="9118269335966714038" datatype="html">
+        <source>Permisos de esta carpeta</source>
+      </trans-unit>
       <trans-unit id="9134505318355551425" datatype="html">
         <source>El Dispositivo ya no está activo</source>
       </trans-unit>
       <trans-unit id="9137277343569662896" datatype="html">
         <source>No cabe en el Espacio destino: faltan <x id="size" equiv-text="formatBytes(missing)"/></source>
+      </trans-unit>
+      <trans-unit id="9139432450287722029" datatype="html">
+        <source>La persona o el grupo no está activo</source>
       </trans-unit>
       <trans-unit id="9148980768740059095" datatype="html">
         <source><x id="INTERPOLATION" equiv-text="{{ totals.bytesPerSecond | dcBytes }}"/>/s</source>
@@ -1858,6 +2056,9 @@
       </trans-unit>
       <trans-unit id="9184405359411095108" datatype="html">
         <source>Credenciales para scripts y asistentes de IA, limitadas a unos Nodos, unas acciones y una fecha de caducidad.</source>
+      </trans-unit>
+      <trans-unit id="9193247881914389942" datatype="html">
+        <source>Nombre desconocido</source>
       </trans-unit>
       <trans-unit id="9204126466737238819" datatype="html">
         <source>Afecta a <x id="versions" equiv-text="versions"/> y a <x id="trashed" equiv-text="trashed"/>.</source>

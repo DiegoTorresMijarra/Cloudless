@@ -102,6 +102,13 @@ const MESSAGES: Readonly<Record<string, string>> = {
   max_depth_exceeded: $localize`Hay demasiadas carpetas una dentro de otra`,
   device_root_nesting: $localize`Una carpeta de Dispositivo no puede estar dentro de otra`,
   not_a_folder: $localize`Ese elemento no es una carpeta`,
+  share_exceeds_own_permissions: $localize`No puedes conceder ni quitar permisos que tú no tienes`,
+  ace_affects_self: $localize`No puedes cambiar tus propios permisos ni los de tus grupos`,
+  principal_not_active: $localize`La persona o el grupo no está activo`,
+  acl_too_large: $localize`La carpeta ya tiene el máximo de entradas de permisos`,
+  empty_ace: $localize`Marca al menos un permiso`,
+  conflicting_flags: $localize`Una acción no puede permitirse y denegarse a la vez`,
+  inheritance_not_applicable: $localize`La raíz de un Espacio no hereda permisos`,
 };
 
 /** One line per `reasons` entry of `password_policy_violation`. */

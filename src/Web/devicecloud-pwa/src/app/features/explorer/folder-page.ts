@@ -36,6 +36,7 @@ import { NodeOperations, SourceFolder } from './node-operations';
 import type { PreviewData } from './preview-panel';
 import { SearchBox } from './search-box';
 import { Thumbnails } from './thumbnails';
+import type { SharePanelData } from './share-panel';
 import type { VersionsData } from './versions-panel';
 
 type SortBy = 'name' | 'size' | 'date';
@@ -87,6 +88,9 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
         @if (can('history')) {
           <button dcButton variant="secondary" type="button" class="mt-3" data-testid="file-versions" [disabled]="!online()" (click)="versions(node)" i18n>Versiones</button>
         }
+        @if (can('share') || can('admin')) {
+          <button dcButton variant="secondary" type="button" class="mt-3 ml-3" [disabled]="!online()" (click)="share(node)" i18n>Compartir</button>
+        }
       } @else {
         <!-- Files of the system only: dragging Nodes inside the list is the CDK, which uses pointer events. -->
         <div
@@ -116,6 +120,9 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
           }
           @if (can('read')) {
             <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="downloadZip(node.id)" i18n>Descargar como ZIP</button>
+          }
+          @if (can('share') || can('admin')) {
+            <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="share(node)" i18n>Compartir</button>
           }
         </div>
         <div class="mt-4 flex flex-wrap items-center gap-2">
@@ -357,6 +364,20 @@ export class FolderPage {
   }
 
   /** Over the list; loaded when first used. */
+  protected async share(item: Pick<NodeChild, 'id' | 'name' | 'kind'>): Promise<void> {
+    const current = item.id === this.nodeId;
+    const data: SharePanelData = {
+      nodeId: item.id,
+      name: item.name,
+      isFolder: item.kind !== 'file',
+      isRoot: current && this.store.node()?.parentId === null,
+      actions: current ? this.store.actions() : (this.permissions().get(item.id) ?? NO_ACTIONS),
+    };
+    const { SharePanel } = await import('./share-panel');
+    await this.dialogs.open(SharePanel, { data, labelledBy: 'share-title' });
+  }
+
+  /** Over the list; loaded when first used. */
   protected async versions(item: Pick<NodeChild, 'id' | 'name'>): Promise<void> {
     const nodeId = this.nodeId;
     const actions = item.id === nodeId ? this.store.actions() : (this.permissions().get(item.id) ?? NO_ACTIONS);
@@ -506,6 +527,7 @@ export class FolderPage {
     else if (action === 'download') this.download(item.id);
     else if (action === 'zip') this.downloadZip(item.id);
     else if (action === 'versions') void this.versions(item);
+    else if (action === 'share') void this.share(item);
     else if (action === 'rename') void this.change(() => this.operations.rename(item));
     else if (action === 'move') void this.change(() => this.operations.moveWithPicker([item], this.source()));
     else if (action === 'trash') void this.change(() => this.operations.trash([item]));

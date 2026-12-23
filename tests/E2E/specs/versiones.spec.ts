@@ -104,7 +104,8 @@ test.describe('Versiones @mobile', () => {
 
     await versions(page).nth(1).getByTestId('version-restore').click();
     await expect(panel(page).getByRole('alert')).toContainText('No hay espacio en el Espacio');
-    // The restore answer carries `scope` only (storage.md 12.4), so "faltan X" of the issue cannot be shown yet.
+    // 3 MB of quota, 2.5 MB used and the 2 MB version to restore: 1.5 MB short.
+    await expect(panel(page).getByRole('alert')).toContainText('faltan 1,5 MB');
     await expect(versions(page)).toHaveCount(2);
   });
 

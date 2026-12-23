@@ -132,16 +132,16 @@ public static class UploadEndpointExtensions
         http.Response.Headers["DeviceCloud-Upload-Result"] = outcome.Value!.Result;
     }
 
-    /// <summary>
-    /// Authenticates the uploader of the request: a Device Session (backup uploads) or a Pwa Session (interactive uploads, ingest.md 12.4). Anonymous gets 401;
-    /// any other principal gets 403 device_session_required (and an audit record).
-    /// Returns null when the response has been written. Shared with the REST endpoints of <see cref="UploadStatusEndpointExtensions"/>.
-    /// </summary>
     private static void LiftBodyLimit(HttpContext http)
     {
         if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = null;
     }
 
+    /// <summary>
+    /// Authenticates the uploader of the request: a Device Session (backup uploads) or a Pwa Session (interactive uploads, ingest.md 12.4). Anonymous gets 401;
+    /// any other principal gets 403 device_session_required (and an audit record).
+    /// Returns null when the response has been written. Shared with the REST endpoints of <see cref="UploadStatusEndpointExtensions"/>.
+    /// </summary>
     internal static async Task<TusCaller?> AuthenticateUploaderAsync(HttpContext http)
     {
         var user = http.User;

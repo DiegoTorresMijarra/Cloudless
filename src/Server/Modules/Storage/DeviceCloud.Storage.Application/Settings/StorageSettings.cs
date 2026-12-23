@@ -122,6 +122,9 @@ public sealed record StorageSettingsSnapshot
     /// <summary>Candidates a filtered listing examines at most in one request (issue 0139). Infrastructure setting, not in the catalog.</summary>
     public int ListFilterMaxScan { get; init; } = 5000;
 
+    /// <summary>Nodes a restore listing examines at most in one request, readable or not (storage.md 13.2, issue 0183).</summary>
+    public int RestoreListingMaxScan { get; init; } = 10_000;
+
     /// <summary>Candidates a search examines at most in one request (issue 0140). Infrastructure setting, not in the catalog.</summary>
     public int SearchMaxScan { get; init; } = 2000;
 
@@ -189,6 +192,7 @@ public static class StorageSettingsValidator
         Range(errors, "MaxNodeDepth", s.MaxNodeDepth, 16, 512);
         Range(errors, "ListPageMaxSize", s.ListPageMaxSize, 50, 5000);
         Range(errors, "ListFilterMaxScan", s.ListFilterMaxScan, 500, 50_000);
+        Range(errors, "RestoreListingMaxScan", s.RestoreListingMaxScan, 500, 100_000);
         Range(errors, "SearchMaxScan", s.SearchMaxScan, 200, 20_000);
         Range(errors, "SearchMinChars", s.SearchMinChars, 3, 10);
         Range(errors, "Cursor:Lifetime", s.CursorLifetime, TimeSpan.FromMinutes(5), TimeSpan.FromHours(24));

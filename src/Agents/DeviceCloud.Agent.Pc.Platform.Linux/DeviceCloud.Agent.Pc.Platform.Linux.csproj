@@ -2,8 +2,13 @@
   <PropertyGroup>
     <RootNamespace>DeviceCloud.Agent.Pc.Platform.Linux</RootNamespace>
     <AssemblyName>DeviceCloud.Agent.Pc.Platform.Linux</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Agent.Pc.Core/DeviceCloud.Agent.Pc.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DeviceCloud.Contract.Tests" />
+    <InternalsVisibleTo Include="DeviceCloud.Integration.Tests" />
   </ItemGroup>
 </Project>

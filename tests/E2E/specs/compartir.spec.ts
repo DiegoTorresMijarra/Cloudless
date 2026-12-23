@@ -94,6 +94,8 @@ test.describe('compartir (0162)', () => {
       await panel.getByRole('button', { name: 'Lector', exact: true }).click();
       await page.route('**/api/nodes/*/acl/entries/**', (route) => route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{}' }));
 
+      // Disabled until the template is rendered: focusing it earlier does nothing.
+      await expect(save(panel)).toBeEnabled();
       await save(panel).focus();
       await expect(save(panel)).toBeFocused();
       await page.keyboard.press('Enter');

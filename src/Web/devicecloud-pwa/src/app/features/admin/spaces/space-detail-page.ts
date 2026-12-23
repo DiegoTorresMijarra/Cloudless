@@ -102,7 +102,7 @@ type Section = 'name' | 'quota' | 'owner' | 'delete';
           <section class="dc-card mt-6" aria-labelledby="space-owner-title">
             <h2 i18n id="space-owner-title">Cambio de propietario</h2>
             <form class="mt-4 flex flex-wrap items-end gap-4" (submit)="changeOwner($event)" novalidate>
-              <div class="dc-field">
+              <div class="dc-field min-w-0 max-w-full">
                 <label i18n class="dc-label" for="space-owner">Propietario</label>
                 <select class="dc-input" id="space-owner" [formControl]="form.controls.owner">
                   <option i18n value="">Elige una persona</option>

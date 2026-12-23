@@ -30,7 +30,7 @@ import { ownerChoices, ownerName, userLabel } from './space-owners';
         <label i18n class="dc-label" for="space-name">Nombre</label>
         <input class="dc-input" id="space-name" type="text" formControlName="name" autocomplete="off" />
       </div>
-      <div class="dc-field">
+      <div class="dc-field min-w-0 max-w-full">
         <label i18n class="dc-label" for="space-owner">Propietario</label>
         <select class="dc-input" id="space-owner" formControlName="owner">
           <option i18n value="">Elige una persona</option>

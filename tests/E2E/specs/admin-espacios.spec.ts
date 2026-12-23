@@ -25,6 +25,9 @@ async function openSpace(page: Page, id: string, name: string): Promise<void> {
   await expect(main(page).getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
 }
 
+const expectNoHorizontalScroll = (page: Page) =>
+  expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+
 test.describe('administrar Espacios (0163)', () => {
   test('el superadmin crea un Espacio compartido y su propietaria lo ve', async ({ page, browser }) => {
     const lucia = await createActiveUser('user', 'lucia');
@@ -55,6 +58,9 @@ test.describe('administrar Espacios (0163)', () => {
     const space = await createSpace(root, name, lucia.id);
     await login(page, superadmin.userName, superadmin.password);
     await openSpace(page, space.id, name);
+    // A long owner name must not make the page wider than the screen.
+    await expect(main(page).getByTestId('space-owner')).toContainText(lucia.displayName);
+    await expectNoHorizontalScroll(page);
 
     await button(page, 'Eliminar el Espacio…').click();
     const dialog = page.getByRole('dialog', { name: `Eliminar ${name}`, exact: true });
@@ -75,6 +81,7 @@ test.describe('administrar Espacios (0163)', () => {
     await openSpaces(page);
     await expect(rows(page).first()).toBeVisible();
     await expect(row(page, name)).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
   });
 
   test('el segundo cambio de propietario avisa de que ha cambiado y recarga', async ({ page, context }) => {

@@ -27,7 +27,7 @@ import { userLabel } from './space-owners';
           }
         </ul>
         <form class="mt-4 flex flex-wrap items-end gap-4" (submit)="reassign($event)" novalidate>
-          <div class="dc-field">
+          <div class="dc-field min-w-0 max-w-full">
             <label i18n class="dc-label" for="reassign-target">Nuevo propietario</label>
             <select class="dc-input" id="reassign-target" (change)="choose($event)">
               <option i18n value="">Elige una persona</option>

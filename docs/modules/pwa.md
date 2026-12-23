@@ -206,7 +206,8 @@ Decisiones del usuario: tus vía Ingest ([ADR-0028](../adr/0028-subida-interacti
 |---|---|---|
 | Nada (`missing`) | - | `FailIfExists`: si alguien lo crea entre medias, el servidor responde `name_conflict` y el fichero vuelve al diálogo |
 | Un fichero legible (`file`) | Nueva Versión (por defecto) · Mantener ambos · Omitir | `AddVersion` · `CreateWithSuffix` · no se registra |
-| Una carpeta (`folder`) o un tramo intermedio que es un fichero (`blocked`) | Mantener ambos · Omitir | `CreateWithSuffix` · no se registra |
+| Una carpeta (`folder`) | Mantener ambos · Omitir | `CreateWithSuffix` · no se registra |
+| Un tramo intermedio que es un fichero (`blocked`) | Omitir: ninguna política puede crear nada por debajo de un fichero (decisión del usuario) | no se registra |
 | Algo que no se puede leer (`exists_hidden`) | Mantener ambos · Omitir (no se ofrece sobrescribir lo que no se ve) **(decisión local)** | `CreateWithSuffix` · no se registra |
 
 ### 5.2 Cola

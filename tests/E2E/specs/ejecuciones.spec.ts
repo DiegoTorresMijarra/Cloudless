@@ -31,8 +31,12 @@ async function openRun(page: Page, userName: string, password: string, runId: st
 
 test.describe('Ejecuciones de un Job', () => {
   test('el informe muestra contadores e incidencias con su ruta del servidor @mobile', async ({ page }) => {
-    const run = await prepare(['../uno.txt', '../dos.txt']);
-    await completeRun(run.deviceToken, run.runId, [{ source: 'Docs', path: '', code: 'client_source_not_found' }]);
+    const run = await prepare();
+    await completeRun(run.deviceToken, run.runId, [
+      { source: 'Docs', path: '', code: 'client_source_not_found' },
+      { source: 'Docs', path: 'uno.txt', code: 'client_file_locked' },
+      { source: 'Docs', path: 'dos.txt', code: 'client_symlink_skipped' },
+    ]);
     await login(page, run.user.userName, userPassword);
     await page.getByRole('navigation', { name: 'Principal' }).getByRole('link', { name: 'Dispositivos' }).click();
     await page.getByTestId('device-row').getByRole('link', { name: 'Copias', exact: true }).click();
@@ -43,10 +47,15 @@ test.describe('Ejecuciones de un Job', () => {
     await page.getByTestId('run-row').getByRole('link').click();
     await expect(page.getByTestId('run-stats')).toContainText('Vistos');
     await expect(page.getByTestId('run-issue')).toHaveCount(3);
-    await expect(page.getByTestId('run-issue').filter({ hasText: '../uno.txt' })).toHaveCount(1);
-    await expect(page.getByTestId('run-issue').filter({ hasText: '../dos.txt' })).toHaveCount(1);
+    await expect(page.getByTestId('run-issue').filter({ hasText: 'uno.txt' })).toHaveCount(1);
+    await expect(page.getByTestId('run-issue').filter({ hasText: 'dos.txt' })).toHaveCount(1);
+    await expect(page.getByTestId('run-issue').filter({ hasText: 'Enlace simbólico omitido' })).toContainText('Aviso');
     await expect(page.getByTestId('run-issue').filter({ hasText: 'No se encontró el origen «Docs» en el equipo' })).toHaveCount(1);
     await expect(page.locator('main')).not.toContainText('C:\\');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await expectNoA11yViolations(page, `run with issues ${scheme}`);
+    }
   });
 
   test('el propietario cancela una Ejecución activa', async ({ page }) => {
@@ -69,7 +78,7 @@ test.describe('Ejecuciones de un Job', () => {
     await completeRun(run.deviceToken, run.runId);
     await confirmButton(page).click();
     await expect(page.getByRole('alert')).toContainText('La Ejecución ya había terminado');
-    await expect(state(page)).toContainText('Completada con errores');
+    await expect(state(page)).toHaveText('Completada');
     await expect(cancelButton(page)).toHaveCount(0);
   });
 
@@ -102,9 +111,9 @@ test.describe('Ejecuciones de un Job', () => {
   });
 
   test('el informe se recorre con teclado sin infracciones de accesibilidad @mobile', async ({ page }) => {
-    const run = await prepare(['../uno.txt', 'informe.txt']);
+    const run = await prepare();
     await openRun(page, run.user.userName, userPassword, run.runId);
-    await expect(page.getByTestId('run-issue')).toHaveCount(1);
+    await expect(page.getByTestId('run-no-issues')).toBeVisible();
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await expectNoA11yViolations(page, `run ${scheme}`);

@@ -19,7 +19,7 @@ const INCIDENTS = [
 describe('Texts of a Run (issue 0170)', () => {
   it('translates every state', () => {
     expect((['planning', 'uploading', 'completed', 'completed_with_errors', 'failed', 'cancelled', 'abandoned'] as const).map(runStateLabel)).toEqual([
-      'Planificando', 'Subiendo', 'Completada', 'Completada con errores', 'Fallida', 'Cancelada', 'Abandonada',
+      'Preparando', 'Subiendo', 'Completada', 'Completada con errores', 'Fallida', 'Cancelada', 'Abandonada',
     ]);
   });
 
@@ -41,5 +41,9 @@ describe('Texts of a Run (issue 0170)', () => {
   it('does not take a name of Object.prototype for a known code', () => {
     expect(issueText('constructor', 'Docs')).toBe('Incidencia no reconocida (constructor)');
     expect(endReasonText('toString')).toBe('motivo no reconocido (toString)');
+  });
+
+  it('names no origin when the counters by code have none', () => {
+    expect(issueText('client_source_not_found', '')).toBe('No se encontró el origen del Job en el equipo');
   });
 });

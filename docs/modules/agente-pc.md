@@ -79,7 +79,7 @@ En `Agent.Pc.Core/Platform`. Todas las rutas que cruzan un puerto son `LocalPath
 public interface IFileSystem
 {
     Task<SourceRootProbe> ProbeSourceRootAsync(LocalPath root, CancellationToken ct);       // §4.7: existe, tipo de volumen, identidad (con el UUID o GUID del volumen), punto de montaje vacío
-    IAsyncEnumerable<FsEntry> EnumerateAsync(LocalPath directory, CancellationToken ct);    // sin seguir enlaces; FsEntry lleva tipo, tamaño, mtime UTC, atributos y FileId
+    IAsyncEnumerable<FsEntry> EnumerateAsync(LocalPath directory, CancellationToken ct);    // sin seguir enlaces; FsEntry lleva tipo, tamaño, mtime UTC, atributos y FileId; el atributo `UndecodableName` marca un nombre que la plataforma no ha podido decodificar (p. ej. bytes no UTF-8 en Linux): no se copia y da `client_invalid_name`
     Task<FsEntry?> StatAsync(LocalPath path, CancellationToken ct);                         // lstat: null si no existe
     Task<VolumeInfo> GetVolumeInfoAsync(LocalPath path, CancellationToken ct);              // tipo de sistema de ficheros, id del volumen, red o local,
                                                                                             // FileIdentityStable (false en vfat/exFAT de Linux y FAT de Windows)
@@ -353,6 +353,15 @@ Decisión del usuario: un extraíble no montado se omite con `client_source_not_
 3. Con `deleteMode: keep`, el índice se mantiene igual pero no se envían borrados.
 4. Tras el cierre del plan con `200` (borrados `accepted` y aplicados o retenidos por borrado masivo), las entradas pasan a `DeletionReported` y se eliminan del índice al completar la Ejecución: no se reenvían ([protocolo-backup.md §6](protocolo-backup.md#6-reglas-para-el-agente)). Si la Ejecución falla antes del cierre, siguen `Confirmed` y se vuelven a evaluar en la siguiente.
 5. El umbral de **borrado masivo** lo aplica el servidor ([backup.md §2.6](backup.md#26-borrados-y-borrados-masivos)); el agente no lo duplica.
+
+**Cómo se aplica** (`SafeSourceScanner`, `DeletionVerifier` y `SourcePlanner` en `Core.Backup`):
+
+- La sonda se repite tras el escaneo. Si la raíz ya no es la misma (falta, es de red, cambió de identidad o la sonda falla), no se usa nada de ese escaneo: ni ficheros, ni borrados, ni olvidos, y la línea base no cambia.
+- Una sonda que falla (error de E/S, permiso o *timeout*) deja `LastProbe = Error` con `client_unreadable` en la raíz; una raíz que ahora es un enlace, `Error` con `client_symlink_skipped`. Nunca es `Ok`.
+- Con un escaneo incompleto no hay ningún candidato en ese origen, tampoco fuera del directorio que falló.
+- En un sistema de ficheros que no distingue mayúsculas, un cambio solo de mayúsculas olvida la entrada antigua sin borrarla.
+- Comprobación final: además de `StatAsync`, algún antecesor tiene que poder leerse y no contener el nombre que falta; la raíz se vuelve a sondear una vez por lote, después de las comprobaciones. Cualquier duda deja la entrada `Confirmed`.
+- La aplicación del resultado (olvidos, renombrado o baja de orígenes, nota de `status` `source_suspicious_empty:{jobId}:{origen}`) la hace quien ejecuta el Job. Un origen conserva lo recordado por nombre, o con otro nombre si mantiene posición y carpeta.
 
 Los renombrados no se detectan (E4): la ruta nueva va como fichero nuevo (normalmente `link`) y la antigua sigue el `DeleteMode`.
 

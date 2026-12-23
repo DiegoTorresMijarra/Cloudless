@@ -16,14 +16,16 @@ public sealed record ScanOptions
 /// <summary>The limits the server publishes that the scan applies (<c>ProtocolLimits</c>).</summary>
 public sealed record ScanLimits(long MaxFileBytes, int PathMaxChars = 1024, int PathMaxSegments = 64);
 
-/// <summary>One source of a Job. <paramref name="Filters"/> are the ones in force for it: its own, or those of the Job.</summary>
+/// <summary>One source of a Job. <paramref name="Filters"/> are the ones in force for it: its own, or those of the Job. <paramref name="Probe"/> is
+/// the probe of the root if the caller already has it.</summary>
 public sealed record ScanRequest(
     Guid JobId,
     string SourceName,
     LocalPath Root,
     AgentFilters? Filters,
     ScanLimits Limits,
-    IReadOnlyList<IndexEntry> Index);
+    IReadOnlyList<IndexEntry> Index,
+    SourceRootProbe? Probe = null);
 
 /// <summary>A new or changed file, already hashed. <paramref name="MTimeUtc"/> is truncated to milliseconds.</summary>
 public sealed record ScanCandidate(

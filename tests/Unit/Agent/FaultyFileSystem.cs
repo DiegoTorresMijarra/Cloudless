@@ -21,6 +21,10 @@ internal sealed class FaultyFileSystem(InMemoryFileSystem inner) : IFileSystem
     public async Task<SourceRootProbe> ProbeSourceRootAsync(LocalPath root, CancellationToken ct)
     {
         var probe = await inner.ProbeSourceRootAsync(root, ct);
+        // Only the probes of the sources, which these tests keep under /mnt, not those of the folders of the agent.
+        if (!root.Value.StartsWith("/mnt", StringComparison.Ordinal))
+            return probe;
+
         Probes++;
         return OnProbe?.Invoke(Probes, probe) ?? probe;
     }

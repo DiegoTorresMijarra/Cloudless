@@ -304,31 +304,30 @@ public sealed class SafeSourceScannerTests
         var before = _state!;
         _files.Remove(At("a.txt"));
         Write("new.txt");
-        if (change is "second probe fails")
-            _faulty.OnProbe = (n, p) => n % 2 == 0 ? throw new IOException() : p;
-        else if (change is "became network")
-            _faulty.OnProbe = (n, p) => n % 2 == 0 ? p with { Volume = p.Volume! with { IsNetwork = true } } : p;
-        else
+        _files.Enumerating = _ =>
         {
-            _files.Enumerating = _ =>
+            _files.Enumerating = null;
+            switch (change)
             {
-                _files.Enumerating = null;
-                switch (change)
-                {
-                    case "unmounted":
-                        _files.Unmount(new LocalPath("/mnt/disk"));
-                        break;
-                    case "removed":
-                        _files.Remove(new LocalPath(Source));
-                        break;
-                    default:
-                        _files.Unmount(new LocalPath("/mnt/disk"));
-                        _files.Mount(new LocalPath("/mnt/disk"), DiskB);
-                        _files.AddDirectory(new LocalPath(Source));
-                        break;
-                }
-            };
-        }
+                case "unmounted":
+                    _files.Unmount(new LocalPath("/mnt/disk"));
+                    break;
+                case "removed":
+                    _files.Remove(new LocalPath(Source));
+                    break;
+                case "second probe fails":
+                    _faulty.OnProbe = (_, _) => throw new IOException();
+                    break;
+                case "became network":
+                    _faulty.OnProbe = (_, p) => p with { Volume = p.Volume! with { IsNetwork = true } };
+                    break;
+                default:
+                    _files.Unmount(new LocalPath("/mnt/disk"));
+                    _files.Mount(new LocalPath("/mnt/disk"), DiskB);
+                    _files.AddDirectory(new LocalPath(Source));
+                    break;
+            }
+        };
 
         var result = await ScanAsync();
 
@@ -358,7 +357,7 @@ public sealed class SafeSourceScannerTests
         switch (reason)
         {
             case "excluded":
-                _filters = new AgentFilters([], ["*.log"], null, false);
+                _filters = new AgentFilters([], ["**/*.log"], null, false);
                 break;
             case "too large":
                 _limits = new ScanLimits(2);
@@ -552,6 +551,21 @@ public sealed class SafeSourceScannerTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ScanAsync(cancel.Token));
     }
 
+    [Fact]
+    public async Task A_timeout_looking_at_the_folders_above_the_root_does_not_stop_the_scan()
+    {
+        await BaselineAsync("a.txt", "b.txt");
+        _files.Remove(At("a.txt"));
+        var calls = 0;
+
+        // The first probe is the one of the root; the second, the search for the folders of the agent.
+        _faulty.OnProbe = (_, p) => ++calls == 2 ? throw new OperationCanceledException() : p;
+
+        var result = await ScanAsync();
+
+        Assert.Equal(["a.txt"], Deleted(result));
+    }
+
     // ---- sources of the Job
 
     [Fact]
@@ -613,14 +627,7 @@ public sealed class SafeSourceScannerTests
 
     private Task<SourceScanResult> ScanAsync(CancellationToken ct = default)
     {
-        // Tests that change the answer by the number of the probe count from the start of the scan.
         var scanner = new SafeSourceScanner(_faulty, _environment, TimeProvider.System);
-        if (_faulty.OnProbe is { } hook)
-        {
-            var offset = _faulty.Probes;
-            _faulty.OnProbe = (n, p) => hook(n - offset, p);
-        }
-
         return scanner.ScanAsync(
             new SourceScanRequest(
                 Job, 0, "Docs", _clientPath, DeviceRoot, _deleteMode, _filters, _limits, _generation, _state, _index),

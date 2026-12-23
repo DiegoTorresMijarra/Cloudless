@@ -30,7 +30,7 @@ public sealed class ScanEngine(IFileSystem files, IProcessEnvironment environmen
         SourceRootProbe probe;
         try
         {
-            probe = await files.ProbeSourceRootAsync(root, ct);
+            probe = scan.Request.Probe ?? await files.ProbeSourceRootAsync(root, ct);
         }
         catch (Exception e) when (IsElementFailure(e, ct))
         {
@@ -204,7 +204,7 @@ public sealed class ScanEngine(IFileSystem files, IProcessEnvironment environmen
         {
             if (!matcher.IsDirectoryExcluded(relative, entry.Attributes))
             {
-                if (!ProtocolPath.IsValidName(entry.Name))
+                if (!IsValidName(entry))
                     Issue(ClientIssueCodes.InvalidName, relative);
                 else if (!ProtocolPath.IsWithin(relative, request.Limits))
                     Issue(ClientIssueCodes.PathTooLong, relative);
@@ -215,6 +215,10 @@ public sealed class ScanEngine(IFileSystem files, IProcessEnvironment environmen
             ForgetUnder(relative);
             return false;
         }
+
+        /// <summary>A name the platform could not decode is not the name on disk, whatever it looks like.</summary>
+        private static bool IsValidName(FsEntry entry) =>
+            !entry.Attributes.HasFlag(FsEntryAttributes.UndecodableName) && ProtocolPath.IsValidName(entry.Name);
 
         public void Link(FsEntry entry, string relative)
         {
@@ -231,7 +235,7 @@ public sealed class ScanEngine(IFileSystem files, IProcessEnvironment environmen
                 return;
             }
 
-            if (!ProtocolPath.IsValidName(entry.Name))
+            if (!IsValidName(entry))
             {
                 Seen(relative);
                 Issue(ClientIssueCodes.InvalidName, relative);

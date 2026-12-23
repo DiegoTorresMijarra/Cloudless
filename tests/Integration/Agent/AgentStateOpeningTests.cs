@@ -110,6 +110,21 @@ public sealed class AgentStateOpeningTests : IDisposable
     }
 
     [Fact]
+    public async Task A_rebuild_cut_short_by_a_crash_still_raises_the_generation()
+    {
+        await FillAsync();
+        Damage();
+        var dying = new SqliteStateOptions { BeforeCommit = () => throw new InvalidOperationException("the process dies") };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _folder.OpenAsync(dying));
+
+        await using var store = await _folder.OpenAsync();
+        await store.SaveSourceStateAsync(StateFolder.Source(baseline: BaselineState.None));
+
+        Assert.Equal(StateOpening.Rebuilt, store.Opening);
+        Assert.Equal(1, (await store.GetSourceStateAsync(StateFolder.Job, "Docs"))!.IndexGeneration);
+    }
+
+    [Fact]
     public async Task A_lost_index_propagates_no_deletions()
     {
         var scan = Guid.NewGuid();

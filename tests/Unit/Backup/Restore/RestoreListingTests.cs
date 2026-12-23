@@ -91,7 +91,7 @@ internal sealed class RestoreWorld
     public ListRestoreEntries Entries()
     {
         Jobs.Settings = new FixedRestoreSettings(Settings);
-        return new ListRestoreEntries(Access(), Reads(), Ingestion(), Jobs.Settings, Jobs.Clock, Storage());
+        return new ListRestoreEntries(Access(), Reads(), Ingestion(), Jobs.Settings, Jobs.Clock);
     }
 
     public ListRestoreVersions FileVersions() => new(Access(), Reads(), Storage());

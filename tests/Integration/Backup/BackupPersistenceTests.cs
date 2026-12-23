@@ -346,9 +346,9 @@ public sealed class BackupPersistenceTests(BackupDatabaseFixture fixture) : ICla
         var device = DeviceId.New();
         var throttle = TimeSpan.FromSeconds(60);
 
-        Assert.True(await store.TouchAsync(device, Owner, 1, Now, throttle, CancellationToken.None));
-        Assert.False(await store.TouchAsync(device, Owner, 1, Now.AddSeconds(30), throttle, CancellationToken.None));
-        Assert.True(await store.TouchAsync(device, Owner, 2, Now.AddSeconds(61), throttle, CancellationToken.None));
+        Assert.True(await store.TouchAsync(device, Owner, 1, null, Now, throttle, CancellationToken.None));
+        Assert.False(await store.TouchAsync(device, Owner, 1, null, Now.AddSeconds(30), throttle, CancellationToken.None));
+        Assert.True(await store.TouchAsync(device, Owner, 2, null, Now.AddSeconds(61), throttle, CancellationToken.None));
 
         var state = (await store.GetAsync(device, CancellationToken.None))!;
         Assert.Equal(Now.AddSeconds(61), state.LastContactAt);

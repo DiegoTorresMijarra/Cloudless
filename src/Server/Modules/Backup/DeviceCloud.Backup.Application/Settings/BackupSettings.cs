@@ -25,6 +25,7 @@ public sealed record BackupSettingsSnapshot
     public int PathMaxSegments { get; init; } = 64;
     public int ProtocolRequestsPerMinute { get; init; } = 60;
     public int TusRequestsPerMinute { get; init; } = 600;
+    public int AgentPackageDownloadsPerMinute { get; init; } = 10;
     public int MaxRunsPerDevicePerDay { get; init; } = 10;
     public TimeSpan RunInactivityTimeout { get; init; } = TimeSpan.FromHours(6);
     public TimeSpan MaxRunDuration { get; init; } = TimeSpan.FromDays(7);

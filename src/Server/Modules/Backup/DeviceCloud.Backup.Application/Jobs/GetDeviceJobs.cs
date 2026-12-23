@@ -7,6 +7,7 @@ using DeviceCloud.Identity.Contracts;
 using DomainDeviceId = DeviceCloud.Backup.Domain.DeviceId;
 using DomainUserId = DeviceCloud.Backup.Domain.UserId;
 
+using DeviceCloud.Backup.Application.Devices;
 namespace DeviceCloud.Backup.Application.Jobs;
 
 /// <summary>A Job as the agent reads it (protocolo-backup.md 4.2): no domain types; <c>Filters</c> is null when the Job has none.</summary>
@@ -14,7 +15,8 @@ public sealed record AgentJobView(Guid Id, string Name, int Revision, bool Enabl
     IReadOnlyList<SourceInput> Sources, FiltersInput? Filters, bool RunRequested);
 
 /// <summary>The answer of <c>GetDeviceJobs</c>. When <see cref="NotModified"/> the list is empty and the caller answers 304.</summary>
-public sealed record DeviceJobsView(Guid DeviceId, DateTimeOffset ServerTime, string ETag, bool NotModified, IReadOnlyList<AgentJobView> Jobs);
+public sealed record DeviceJobsView(Guid DeviceId, DateTimeOffset ServerTime, string ETag, bool NotModified, IReadOnlyList<AgentJobView> Jobs,
+    long? UploadBandwidthLimitBytesPerSecond = null);
 
 /// <summary>
 /// Issue 0110 (backup.md 6.2, protocolo-backup.md 4.2): the Jobs of the calling Device. The ETag covers every Job of the Device, deleted ones
@@ -28,29 +30,36 @@ public sealed class GetDeviceJobs
     private readonly IBackupJobRepository _jobs;
     private readonly IDeviceBackupStateStore _state;
 
-    public GetDeviceJobs(JobSupport support, IBackupJobRepository jobs, IDeviceBackupStateStore state)
+    private readonly IDeviceBackupSettingsStore _settings;
+    private readonly AgentHeaderReader _agents;
+
+    public GetDeviceJobs(JobSupport support, IBackupJobRepository jobs, IDeviceBackupStateStore state, IDeviceBackupSettingsStore settings,
+        AgentHeaderReader agents)
     {
+        _settings = settings;
         _support = support;
         _jobs = jobs;
         _state = state;
+        _agents = agents;
     }
 
     public async Task<JobOutcome<DeviceJobsView>> ExecuteAsync(CurrentPrincipal principal, string? ifNoneMatch, int protocolVersion, string? sourceAddress,
-        CancellationToken ct)
+        string? agentHeader, CancellationToken ct)
     {
         var (device, code) = await _support.LoadOwnDeviceAsync(principal, principal.PrincipalId, requireActive: true, Operation, sourceAddress, ct);
         if (code is not null) return JobOutcome.Fail<DeviceJobsView>(code);
 
         var now = _support.Now;
-        await _state.TouchAsync(new DomainDeviceId(device!.Id), new DomainUserId(device.UserId), protocolVersion, now, _support.Settings.LastContactWriteThrottle, ct);
+        await _state.TouchAsync(new DomainDeviceId(device!.Id), new DomainUserId(device.UserId), protocolVersion, _agents.Read(device.Id, agentHeader), now, _support.Settings.LastContactWriteThrottle, ct);
 
         var all = await _jobs.ListByDeviceAsync(new DomainDeviceId(device.Id), includeDeleted: true, ct);
-        var etag = ETagOf(all);
+        var deviceSettings = await _settings.GetAsync(new DomainDeviceId(device.Id), ct);
+        var etag = ETagOf(all, deviceSettings?.Version ?? 0);
         if (Matches(ifNoneMatch, etag))
-            return JobOutcome.Ok(new DeviceJobsView(device.Id, now, etag, true, []));
+            return JobOutcome.Ok(new DeviceJobsView(device.Id, now, etag, true, [], deviceSettings?.UploadBandwidthLimitBytesPerSecond));
 
         var views = all.Where(j => !j.IsDeleted).OrderBy(j => j.Id.Value).Select(ToView).ToList();
-        return JobOutcome.Ok(new DeviceJobsView(device.Id, now, etag, false, views));
+        return JobOutcome.Ok(new DeviceJobsView(device.Id, now, etag, false, views, deviceSettings?.UploadBandwidthLimitBytesPerSecond));
     }
 
     private static AgentJobView ToView(BackupJob j)
@@ -62,10 +71,11 @@ public sealed class GetDeviceJobs
             [.. j.Sources.Select(x => new SourceInput(x.Name, x.ClientPath, Map(x.Filters)))], Map(j.Filters), j.RunRequestedAt is not null);
     }
 
-    /// <summary>A truncated SHA-256 (16 hex characters) of the ordered (Id, Revision, Enabled, DeletedAt, RunRequestedAt) of every Job of the Device.</summary>
-    private static string ETagOf(IReadOnlyList<BackupJob> jobs)
+    /// <summary>A truncated SHA-256 (16 hex characters) of the version of the Device settings and the ordered
+    /// (Id, Revision, Enabled, DeletedAt, RunRequestedAt) of every Job of the Device.</summary>
+    private static string ETagOf(IReadOnlyList<BackupJob> jobs, int settingsVersion)
     {
-        var text = string.Join('\n', jobs.OrderBy(j => j.Id.Value).Select(j => string.Create(CultureInfo.InvariantCulture,
+        var text = string.Create(CultureInfo.InvariantCulture, $"settings|{settingsVersion}\n") + string.Join('\n', jobs.OrderBy(j => j.Id.Value).Select(j => string.Create(CultureInfo.InvariantCulture,
             $"{j.Id.Value:N}|{j.Revision}|{(j.Enabled ? 1 : 0)}|{j.DeletedAt?.UtcTicks}|{j.RunRequestedAt?.UtcTicks}")));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16].ToLowerInvariant();
     }

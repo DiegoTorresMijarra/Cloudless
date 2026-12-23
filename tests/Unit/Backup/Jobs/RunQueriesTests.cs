@@ -351,7 +351,7 @@ public sealed class RunQueriesTests
         var job = await w.StoredJobAsync();
         AddRun(w, job, JobWorld.Now.AddHours(-2), finished: true);
         var active = AddRun(w, job, JobWorld.Now.AddHours(-1));
-        IBackupQueries queries = new BackupQueries(w.Jobs, w.Runs, w.States, null!, null!);
+        IBackupQueries queries = new BackupQueries(w.Jobs, w.Runs, w.States, null!, null!, w.Releases);
 
         var summary = await queries.GetDeviceSummaryAsync(w.DeviceId, default);
 

@@ -12,10 +12,13 @@ public sealed class GetDeviceJobsTests
     private sealed class StateStore : IDeviceBackupStateStore
     {
         public Task<IReadOnlyList<DeviceBackupState>> ListAsync(CancellationToken ct) => throw new NotSupportedException();
+        public List<AgentInfo?> Agents { get; } = [];
+        public Task<bool> RecordRejectionAsync(DeviceId device, DeviceCloud.Backup.Domain.UserId user, int? rejectedVersion, AgentInfo? agent, DateTimeOffset now, TimeSpan throttle, CancellationToken ct) => throw new NotSupportedException();
         public List<(Guid Device, Guid User, int Version, DateTimeOffset Now, TimeSpan Throttle)> Touches { get; } = [];
 
-        public Task<bool> TouchAsync(DeviceId device, DeviceCloud.Backup.Domain.UserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct)
+        public Task<bool> TouchAsync(DeviceId device, DeviceCloud.Backup.Domain.UserId user, int protocolVersion, AgentInfo? agent, DateTimeOffset now, TimeSpan throttle, CancellationToken ct)
         {
+            Agents.Add(agent);
             Touches.Add((device.Value, user.Value, protocolVersion, now, throttle));
             return Task.FromResult(true);
         }
@@ -26,7 +29,7 @@ public sealed class GetDeviceJobsTests
     private static CurrentPrincipal DevicePrincipal(JobWorld w, Guid? device = null) =>
         new(PrincipalType.Device, device ?? w.DeviceId, w.Owner, GlobalRole.User, null, Guid.NewGuid(), SessionKind.Device);
 
-    private static GetDeviceJobs UseCase(JobWorld w, StateStore state) => new(w.Support(), w.Jobs, state);
+    private static GetDeviceJobs UseCase(JobWorld w, StateStore state) => new(w.Support(), w.Jobs, state, new MemoryDeviceSettings(), new DeviceCloud.Backup.Application.Devices.AgentHeaderReader(new FakeClock(DateTimeOffset.UnixEpoch), new DeviceCloud.Unit.Tests.Backup.Agents.CapturingDiagnostics()));
 
     private static async Task<BackupJob> AddAsync(JobWorld w, string name, Guid? device = null)
     {
@@ -49,7 +52,7 @@ public sealed class GetDeviceJobsTests
         deleted.Delete(new DeviceCloud.Backup.Domain.UserId(w.Owner), JobWorld.Now);
         await AddAsync(w, "Ajeno", Guid.NewGuid());
 
-        var outcome = await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, default);
+        var outcome = await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, null, default);
 
         Assert.True(outcome.IsOk, outcome.Code);
         Assert.Equal(w.DeviceId, outcome.Value!.DeviceId);
@@ -73,10 +76,10 @@ public sealed class GetDeviceJobsTests
     {
         var w = new JobWorld();
         var job = await AddAsync(w, "Fotos");
-        var before = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, default)).Value!;
+        var before = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, null, default)).Value!;
 
         job.RequestRun(new DeviceCloud.Backup.Domain.UserId(w.Owner), JobWorld.Now);
-        var after = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, default)).Value!;
+        var after = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, null, default)).Value!;
 
         Assert.True(Assert.Single(after.Jobs).RunRequested);
         Assert.NotEqual(before.ETag, after.ETag);
@@ -88,12 +91,12 @@ public sealed class GetDeviceJobsTests
     {
         var w = new JobWorld();
         await AddAsync(w, "Fotos");
-        var first = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, default)).Value!;
+        var first = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, null, default)).Value!;
         Assert.False(string.IsNullOrEmpty(first.ETag));
 
-        var same = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), first.ETag, 1, null, default)).Value!;
-        var quoted = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), $"\"{first.ETag}\"", 1, null, default)).Value!;
-        var stale = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), "\"other\"", 1, null, default)).Value!;
+        var same = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), first.ETag, 1, null, null, default)).Value!;
+        var quoted = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), $"\"{first.ETag}\"", 1, null, null, default)).Value!;
+        var stale = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), "\"other\"", 1, null, null, default)).Value!;
 
         Assert.True(same.NotModified);
         Assert.True(quoted.NotModified);
@@ -107,11 +110,11 @@ public sealed class GetDeviceJobsTests
     {
         var w = new JobWorld();
         var job = await AddAsync(w, "Fotos");
-        var one = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, default)).Value!;
+        var one = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, null, default)).Value!;
         await AddAsync(w, "Docs");
-        var two = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), one.ETag, 1, null, default)).Value!;
+        var two = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), one.ETag, 1, null, null, default)).Value!;
         job.Delete(new DeviceCloud.Backup.Domain.UserId(w.Owner), JobWorld.Now);
-        var afterDelete = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), two.ETag, 1, null, default)).Value!;
+        var afterDelete = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), two.ETag, 1, null, null, default)).Value!;
 
         Assert.False(two.NotModified);
         Assert.Equal(2, two.Jobs.Count);
@@ -126,10 +129,10 @@ public sealed class GetDeviceJobsTests
         var w = new JobWorld();
         await AddAsync(w, "Fotos");
         await AddAsync(w, "Docs");
-        var a = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, default)).Value!;
+        var a = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, null, default)).Value!;
         w.Jobs.Stored.Reverse();
         await AddAsync(w, "Ajeno", Guid.NewGuid());
-        var b = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, default)).Value!;
+        var b = (await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w), null, 1, null, null, default)).Value!;
 
         Assert.Equal(a.ETag, b.ETag);
     }
@@ -141,8 +144,8 @@ public sealed class GetDeviceJobsTests
         var w = new JobWorld();
         await AddAsync(w, "Fotos");
         var state = new StateStore();
-        var first = (await UseCase(w, state).ExecuteAsync(DevicePrincipal(w), null, 1, null, default)).Value!;
-        await UseCase(w, state).ExecuteAsync(DevicePrincipal(w), first.ETag, 1, null, default);
+        var first = (await UseCase(w, state).ExecuteAsync(DevicePrincipal(w), null, 1, null, null, default)).Value!;
+        await UseCase(w, state).ExecuteAsync(DevicePrincipal(w), first.ETag, 1, null, null, default);
 
         Assert.Equal(2, state.Touches.Count);
         Assert.All(state.Touches, t =>
@@ -156,7 +159,7 @@ public sealed class GetDeviceJobsTests
     {
         var w = new JobWorld { DeviceStatus = IdentityDeviceStatus.Revoked };
         var state = new StateStore();
-        var outcome = await UseCase(w, state).ExecuteAsync(DevicePrincipal(w), null, 1, null, default);
+        var outcome = await UseCase(w, state).ExecuteAsync(DevicePrincipal(w), null, 1, null, null, default);
 
         Assert.Equal("device_not_active", outcome.Code);
         Assert.Empty(state.Touches);
@@ -166,7 +169,7 @@ public sealed class GetDeviceJobsTests
     public async Task An_unknown_Device_is_device_not_found()
     {
         var w = new JobWorld();
-        var outcome = await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w, Guid.NewGuid()), null, 1, null, default);
+        var outcome = await UseCase(w, new StateStore()).ExecuteAsync(DevicePrincipal(w, Guid.NewGuid()), null, 1, null, null, default);
 
         Assert.Equal("device_not_found", outcome.Code);
     }

@@ -352,6 +352,7 @@ public sealed class BackupAuditCoverageTests(IdentityDatabaseFixture fixture) : 
             [BackupAuditActions.DeletionConfirmed] = nameof(PendingDeletionTests),
             [BackupAuditActions.DeletionRejected] = nameof(PendingDeletionTests),
             [BackupAuditActions.DeletionExpired] = nameof(PendingDeletionTests),
+            [BackupAuditActions.DeviceSettingsUpdated] = nameof(DeviceSettingsEndpointsTests),
         };
         var constants = typeof(BackupAuditActions).GetFields().Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!).ToHashSet();
         Assert.Equal(constants.Order(), covered.Keys.Order());

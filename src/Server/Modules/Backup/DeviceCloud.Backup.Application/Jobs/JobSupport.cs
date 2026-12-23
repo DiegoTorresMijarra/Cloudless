@@ -237,6 +237,11 @@ public sealed class JobSupport(IIdentityQueries identity, IAuthorizationService 
         return (job, null);
     }
 
+    /// <summary>Audits a change of the settings of a Device (issue 0179) with the old and new limit.</summary>
+    public Task DeviceSettingsAuditAsync(CurrentPrincipal principal, Guid deviceId, string oldValue, string newValue, string? sourceAddress, CancellationToken ct) =>
+        audit.RecordAsync(new AuditRecord(Now, ActorOf(principal), BackupAuditActions.DeviceSettingsUpdated, AuditOutcome.Succeeded, null, deviceId,
+            new Dictionary<string, string> { ["old"] = oldValue, ["new"] = newValue }, sourceAddress), ct);
+
     /// <summary>The code for a unique violation raised by the adapter, or <c>null</c> if it is not one of the translated ones.</summary>
     public static string? CodeOf(BackupUniqueViolationException e) => e.Constraint switch
     {

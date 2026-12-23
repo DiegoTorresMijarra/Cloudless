@@ -188,20 +188,23 @@ public sealed class RestoreReadsTests(IdentityDatabaseFixture fixture) : IClassF
         await using var w = await StartAsync();
         var docs = await FolderAsync(w, w.DeviceRoot, "Docs");
         var v1 = await CommitAsync(w, docs, "c.txt", Bytes(1, 1), sourceDay: 10);
-        await CommitAsync(w, docs, "c.txt", Bytes(2, 2), sourceDay: 20);
-        var older = await CommitAsync(w, docs, "c.txt", Bytes(3, 3), sourceDay: 5, makeCurrent: true);
+        var second = await CommitAsync(w, docs, "c.txt", Bytes(2, 2), sourceDay: 20);
+        var backfill = await CommitAsync(w, docs, "c.txt", Bytes(3, 3), sourceDay: 5);
+        var made = await CommitAsync(w, docs, "c.txt", Bytes(4, 4), sourceDay: 3, makeCurrent: true);
         var versions = await VersionsAsync(w, v1.NodeId);
         DateTimeOffset Uploaded(Guid id) => versions.Single(x => x.Id.Value == id).UploadedAt;
-        var second = versions.Single(x => x.SourceMTime == Source.AddDays(20));
 
         var now = await ListAllAsync(w, AsUser(w.Lucia), docs, 100);
-        var atEnd = await ListAllAsync(w, AsUser(w.Lucia), docs, 100, at: Uploaded(older.VersionId));
+        var atEnd = await ListAllAsync(w, AsUser(w.Lucia), docs, 100, at: Uploaded(made.VersionId));
+        var atBackfill = await ListAllAsync(w, AsUser(w.Lucia), docs, 100, at: Uploaded(backfill.VersionId));
         var atFirst = await ListAllAsync(w, AsUser(w.Lucia), docs, 100, at: Uploaded(v1.VersionId));
         var before = await ListAllAsync(w, AsUser(w.Lucia), docs, 100, at: Uploaded(v1.VersionId).AddSeconds(-1));
 
-        Assert.Equal(older.VersionId, now.Single(e => e.RelativePath == "c.txt").VersionId);
-        Assert.Equal(second.Id.Value, atEnd.Single(e => e.RelativePath == "c.txt").VersionId);
-        Assert.Equal(v1.VersionId, atFirst.Single(e => e.RelativePath == "c.txt").VersionId);
+        Guid? Of(List<RestoreEntry> entries) => entries.Single(e => e.RelativePath == "c.txt").VersionId;
+        Assert.Equal(made.VersionId, Of(now));
+        Assert.Equal(made.VersionId, Of(atEnd));
+        Assert.Equal(second.VersionId, Of(atBackfill));
+        Assert.Equal(v1.VersionId, Of(atFirst));
         Assert.DoesNotContain(before, e => e.RelativePath == "c.txt");
     }
 
@@ -280,7 +283,7 @@ public sealed class RestoreReadsTests(IdentityDatabaseFixture fixture) : IClassF
             await Reads(w, r => r.ListVersionsAsync(AsUser(pablo.Value), v1.NodeId, false, Ct)));
         Assert.Equal([v2.VersionId], listed.Versions.Select(v => v.VersionId));
         Assert.IsType<VersionReadResult.Found>(await Reads(w, r => r.OpenVersionAsync(AsUser(pablo.Value), v2.VersionId, Ct)));
-        Assert.Equal([("denied", (string?)"history")], await DenialsAsync(w));
+        Assert.Equal([("Denied", (string?)"history")], await DenialsAsync(w));
 
         var owner = Assert.IsType<RestoreVersionsResult.Found>(
             await Reads(w, r => r.ListVersionsAsync(AsUser(w.Lucia), v1.NodeId, false, Ct)));
@@ -299,7 +302,7 @@ public sealed class RestoreReadsTests(IdentityDatabaseFixture fixture) : IClassF
 
         Assert.IsType<VersionReadResult.NotFound>(await Reads(w, r => r.OpenVersionAsync(AsDevice(w), secret.VersionId, Ct)));
         Assert.IsType<RestoreListingPage.NotFound>(await Reads(w, r => r.ListAsync(AsDevice(w), outside, true, null, false, null, 100, Ct)));
-        Assert.Equal([("denied", (string?)"read"), ("denied", "read")], await DenialsAsync(w));
+        Assert.Equal([("Denied", (string?)"read"), ("Denied", "read")], await DenialsAsync(w));
 
         var page = Assert.IsType<RestoreListingPage.Listed>(await Reads(w, r => r.ListAsync(AsDevice(w), docs, true, null, false, null, 1, Ct)));
         var cursor = page.NextCursor!.ToCharArray();

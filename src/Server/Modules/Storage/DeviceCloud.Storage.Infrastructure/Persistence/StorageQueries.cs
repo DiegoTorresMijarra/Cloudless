@@ -136,5 +136,6 @@ internal sealed class StorageQueries(StorageDbContext db) : IStorageQueries
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
-    public Task<Guid?> GetVersionNodeIdAsync(Guid versionId, CancellationToken ct) => Task.FromResult<Guid?>(null);
+    public Task<Guid?> GetVersionNodeIdAsync(Guid versionId, CancellationToken ct) =>
+        db.FileVersions.AsNoTracking().Where(v => v.Id == versionId).Select(v => (Guid?)v.NodeId).FirstOrDefaultAsync(ct);
 }

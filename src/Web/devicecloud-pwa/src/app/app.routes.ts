@@ -161,8 +161,7 @@ export const routes: Routes = [
             path: 'health',
             title: $localize`Salud · Device Cloud`,
             canActivate: [superadminGuard],
-            data: { heading: $localize`Salud` },
-            loadComponent: pendingPage,
+            loadComponent: () => import('./features/admin/health/health-page').then((m) => m.HealthPage),
           },
           {
             path: 'oauth-clients',

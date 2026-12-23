@@ -276,3 +276,25 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     expect(text(harness.fixture, '[role="alert"]')).toBe('No existe o no tienes acceso');
   });
 });
+
+describe('UserDetailPage: Espacios of a deactivated user', () => {
+  it.each([
+    ['superadmin', superadmin, detail({ status: 'deactivated' }), true],
+    ['superadmin on an active user', superadmin, detail(), false],
+    ['admin', admin, detail({ status: 'deactivated' }), false],
+  ])('offers the reassignment to the %s: %o', async (_, me, target, offered) => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: 'admin/users/:id', component: UserDetailPage }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { user: signal<Me | null>(me) } },
+      ],
+    });
+    const backend = TestBed.inject(HttpTestingController);
+    const harness = await RouterTestingHarness.create(`/admin/users/${target.id}`);
+    backend.expectOne(`/api/admin/users/${target.id}`).flush(target);
+    await settle(harness.fixture);
+    expect(harness.routeNativeElement!.querySelector('app-reassign-spaces-panel') !== null).toBe(offered);
+  });
+});

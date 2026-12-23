@@ -12,6 +12,8 @@ const DOCUMENTED_CODES = [
   'interactive_session_required', 'batch_too_large', 'file_too_large', 'quota_exceeded',
   'invalid_name', 'node_in_trash', 'root_node_immutable', 'node_action_denied', 'invalid_move', 'parent_not_folder',
   'max_depth_exceeded', 'device_root_nesting', 'not_a_folder',
+  'invalid_schedule', 'invalid_filter', 'job_name_taken', 'source_name_taken', 'job_limit_reached', 'device_not_active',
+  'device_root_in_trash', 'too_many_sources', 'job_disabled',
 ];
 
 const error = (status: number, code: string | null, extra: Partial<ApiError> = {}): ApiError => ({
@@ -73,7 +75,7 @@ describe('error catalog (pwa.md section 6)', () => {
   });
 
   it.each([
-    ['network_path_not_supported', 'No se admiten rutas de red'],
+    ['network_path_not_supported', 'Las unidades de red no se pueden copiar en esta versión: elige una carpeta de un disco del equipo'],
     ['invalid_format', 'La ruta no tiene un formato válido'],
   ])('explains invalid_client_path with reason %s', (reason, expected) => {
     expect(text(body(400, { code: 'invalid_client_path', reason }))).toBe(expected);

@@ -15,6 +15,7 @@ export function itemMenu(item: NodeChild, actions: ReadonlySet<NodeAction>, onli
     { id: 'open', label: $localize`Abrir` },
     ...(actions.has('read') ? reads : []),
     ...(item.kind === 'file' && actions.has('history') ? [needsServer('versions', $localize`Versiones`)] : []),
+    ...(actions.has('share') || actions.has('admin') ? [needsServer('share', $localize`Compartir`)] : []),
     ...(actions.has('move') ? [needsServer('rename', $localize`Renombrar`), needsServer('move', $localize`Mover a…`)] : []),
     ...(actions.has('delete') ? [needsServer('trash', $localize`Enviar a la papelera`)] : []),
   ];

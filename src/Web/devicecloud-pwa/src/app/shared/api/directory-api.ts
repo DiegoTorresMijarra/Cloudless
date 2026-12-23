@@ -13,7 +13,8 @@ export interface DirectoryPrincipal {
   readonly type: 'user' | 'group';
   readonly id: string;
   readonly name: string;
-  readonly displayName: string;
+  /** Null for groups. */
+  readonly displayName: string | null;
 }
 
 @Injectable({ providedIn: 'root' })

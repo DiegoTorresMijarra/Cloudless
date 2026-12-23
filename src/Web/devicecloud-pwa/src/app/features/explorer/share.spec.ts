@@ -19,7 +19,7 @@ const TEMPLATES = [
   { name: 'editor', actions: ['read', 'write', 'delete', 'restore', 'move', 'history'] },
   { name: 'manager', actions: ALL },
 ];
-const FAMILIA = { type: 'group', id: 'g1', name: 'Familia', displayName: 'Familia' } as const;
+const FAMILIA = { type: 'group', id: 'g1', name: 'Familia', displayName: null } as const;
 
 const ace = (type: 'user' | 'group', id: string, name: string | null, allow: NodeAction[], deny: NodeAction[] = []): AclEntry => ({
   principal: { type, id, name },
@@ -273,7 +273,7 @@ describe('share panel', () => {
     expect($<HTMLInputElement>('[data-testid="inheritance-cut"]')!.checked).toBe(true);
   });
 
-  it('offers no inheritance switch on the root of a Space nor on a file', async () => {
+  it('offers no inheritance switch on the root of a Space', async () => {
     await open(acl(), { isRoot: true });
     expect($('[data-testid="inheritance-cut"]')).toBeNull();
     expect($('[data-testid="principal-search"]')).not.toBeNull();

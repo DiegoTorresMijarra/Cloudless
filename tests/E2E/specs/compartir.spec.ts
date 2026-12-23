@@ -67,6 +67,7 @@ test.describe('compartir (0162)', () => {
     await expectNoA11yViolations(page, 'compartir (oscuro)');
 
     await panel.getByRole('tab', { name: '¿Por qué?', exact: true }).click();
+    await expect(panel.getByRole('tabpanel', { name: '¿Por qué?', exact: true })).toBeVisible();
     await pick(panel, pablo.userName);
     const write = panel.locator('[data-testid="explain-action"][data-action="write"]');
     await expect(write).toContainText('no permitido');
@@ -105,33 +106,33 @@ test.describe('compartir (0162)', () => {
   });
 
   test('no puede conceder más de lo que tiene ni tocar su propia ACE', async ({ page }) => {
-    const { owner, token, space } = await spaceOwner();
+    const { token, space } = await spaceOwner();
     const media = await createFolder(token, space.rootNodeId, 'Media');
     const photos = await createFolder(token, media, 'Fotos');
     const pablo = await createActiveUser('user', 'pablo');
     const ana = await createActiveUser('user', 'ana');
     await setAce(token, media, pablo.id, { allow: ['read', 'share', 'write'] });
-    await setAce(token, photos, pablo.id, { allow: ['read'] });
     await login(page, pablo.userName, userPassword);
-    const panel = await openShare(page, photos, 'Fotos');
 
-    await expect(aces(panel)).toContainText([pablo.userName]);
-    await expect(panel.getByRole('button', { name: `Editar los permisos de ${pablo.userName}`, exact: true })).toHaveCount(0);
-    await expect(panel.getByRole('button', { name: `Quitar el acceso de ${pablo.userName}`, exact: true })).toHaveCount(0);
-    const forced = await api(await accessTokenFor(pablo.userName, userPassword), 'PUT', `/api/nodes/${photos}/acl/entries/user/${pablo.id}`, { allow: ['read'] });
+    const own = await openShare(page, media, 'Media');
+    await expect(aces(own)).toContainText([pablo.userName]);
+    await expect(own.getByRole('button', { name: `Editar los permisos de ${pablo.userName}`, exact: true })).toHaveCount(0);
+    await expect(own.getByRole('button', { name: `Quitar el acceso de ${pablo.userName}`, exact: true })).toHaveCount(0);
+    const forced = await api(await accessTokenFor(pablo.userName, userPassword), 'PUT', `/api/nodes/${media}/acl/entries/user/${pablo.id}`, { allow: ['read'] });
     expect(forced.status).toBe(403);
     expect(((await forced.json()) as { code: string }).code).toBe('ace_affects_self');
 
+    const panel = await openShare(page, photos, 'Fotos');
+    await expect(panel.getByTestId('inherited')).toContainText('Heredado de Media');
     await pick(panel, ana.userName);
     await box(panel, 'Permitir: Escribir').check();
     // The owner takes «write» away while the dialog is open: the server has the last word.
     await setAce(token, media, pablo.id, { allow: ['read', 'share'] });
     await save(panel).click();
     await expect(panel.getByRole('alert')).toContainText('No puedes conceder ni quitar permisos que tú no tienes');
-    await expect(aces(panel)).toHaveCount(1);
+    await expect(aces(panel)).toHaveCount(0);
     const acl = (await (await api(token, 'GET', `/api/nodes/${photos}/acl`)).json()) as { entries: unknown[] };
-    expect(acl.entries).toHaveLength(1);
-    expect(owner.id).toBeTruthy();
+    expect(acl.entries).toHaveLength(0);
   });
 
   test('@mobile con el teclado: avisos de mover, «¿Por qué?» y el diálogo cabe en la pantalla', async ({ page }) => {
@@ -160,6 +161,7 @@ test.describe('compartir (0162)', () => {
     await expect(aces(panel)).toContainText([pablo.userName]);
 
     await panel.getByRole('tab', { name: 'Permisos', exact: true }).press('ArrowRight');
+    await expect(panel.getByRole('tabpanel', { name: '¿Por qué?', exact: true })).toBeVisible();
     await pick(panel, pablo.userName);
     const action = (name: string) => panel.locator(`[data-testid="explain-action"][data-action="${name}"]`);
     await expect(action('move')).toContainText('Mover: permitido');

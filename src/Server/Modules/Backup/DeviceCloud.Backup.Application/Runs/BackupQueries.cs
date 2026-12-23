@@ -1,3 +1,4 @@
+using DeviceCloud.Backup.Application.Devices;
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Ports;
 using DeviceCloud.Backup.Contracts;
@@ -25,12 +26,18 @@ public sealed class BackupQueries(
         var shown = (await jobs.ListAllAsync(ct)).Where(j => listed.Contains(j.DeviceId.Value)).ToList();
         var latest = (await runs.ListLatestByJobsAsync(shown.Select(j => j.Id).ToList(), ct)).ToDictionary(r => r.JobId);
         var jobsByDevice = shown.ToLookup(j => j.DeviceId.Value);
-        var contacts = (await states.ListAsync(ct)).ToDictionary(s => s.DeviceId.Value, s => s.LastContactAt);
+        var byDevice = (await states.ListAsync(ct)).ToDictionary(s => s.DeviceId.Value);
 
-        var items = devices.Select(d => new BackupHealthDevice(
+        var items = devices.Select(d =>
+            {
+                var state = byDevice.GetValueOrDefault(d.Id);
+                var agent = state.Agent();
+                return new BackupHealthDevice(
                 d.Id, d.Name, d.Platform.ToString().ToLowerInvariant(), StatusName(d.Status), d.UserId, userNames.GetValueOrDefault(d.UserId, ""),
-                contacts.TryGetValue(d.Id, out var contact) ? contact : null,
-                jobsByDevice[d.Id].OrderBy(j => j.Name, StringComparer.Ordinal).ThenBy(j => j.Id.Value).Select(j => ToHealth(j, latest.GetValueOrDefault(j.Id))).ToList()))
+                state?.LastContactAt,
+                jobsByDevice[d.Id].OrderBy(j => j.Name, StringComparer.Ordinal).ThenBy(j => j.Id.Value).Select(j => ToHealth(j, latest.GetValueOrDefault(j.Id))).ToList(),
+                    agent, agent?.Version, state?.LastProtocolRejectedAt);
+            })
             // Devices with overdue jobs first (longest overdue first), then the longest without contact (never is the oldest).
             .Select(d => (Device: d, Overdue: d.Jobs.Min(j => j.OverdueSince)))
             .OrderBy(x => x.Overdue is null).ThenBy(x => x.Overdue)
@@ -89,7 +96,7 @@ public sealed class BackupQueries(
             items.Add(new DeviceBackupJobSummary(job.Id.Value, job.Name,
                 last is null ? null : new DeviceBackupRunSummary(last.Id.Value, JobView.Snake(last.State), last.StartedAt, last.FinishedAt), job.OverdueSince));
         }
-        return new DeviceBackupSummary(deviceId, state?.LastContactAt, state?.LastProtocolVersion, items);
+        return new DeviceBackupSummary(deviceId, state?.LastContactAt, state?.LastProtocolVersion, items, state.Agent(), state?.LastProtocolRejectedAt);
     }
 
     public async Task<IReadOnlyList<Guid>> ListActiveRunIdsAsync(Guid deviceId, CancellationToken ct)

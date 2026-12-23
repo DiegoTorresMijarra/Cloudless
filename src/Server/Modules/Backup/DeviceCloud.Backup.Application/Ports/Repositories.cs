@@ -167,4 +167,5 @@ public interface IDeviceBackupSettingsStore
 public interface IAgentHeaderDiagnostics
 {
     void Malformed(Guid deviceId);
+    void RejectionNotRecorded(Guid deviceId, Exception exception);
 }

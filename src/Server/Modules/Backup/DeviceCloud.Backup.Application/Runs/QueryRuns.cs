@@ -5,6 +5,7 @@ using DeviceCloud.Backup.Domain;
 using DeviceCloud.Identity.Contracts;
 
 using DeviceCloud.Backup.Contracts;
+using DeviceCloud.Backup.Application.Devices;
 namespace DeviceCloud.Backup.Application.Runs;
 
 /// <summary>A Run in the history of a Job (backup.md 7.1).</summary>
@@ -83,6 +84,6 @@ public sealed class QueryRuns(JobSupport support, IBackupJobRepository jobs, IBa
             items.Add(new DeviceStatusJob(job.Id.Value, job.Name,
                 last is null ? null : new LastRunSummary(last.Id.Value, JobView.Snake(last.State), last.StartedAt, last.FinishedAt), job.OverdueSince));
         }
-        return JobOutcome.Ok(new DeviceStatusView(state?.LastContactAt, state?.LastProtocolVersion, items));
+        return JobOutcome.Ok(new DeviceStatusView(state?.LastContactAt, state?.LastProtocolVersion, items, state.Agent(), state?.LastProtocolRejectedAt));
     }
 }

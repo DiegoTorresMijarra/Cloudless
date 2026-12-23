@@ -846,7 +846,8 @@ Decisión del usuario: el agente informa de su versión y la PWA la muestra.
 
 - `DeviceBackupState` gana `AgentProduct?`, `AgentVersion?`, `AgentOs?`, `AgentArch?`, `AgentReportedAt?`, `LastProtocolRejectedAt?` y `LastRejectedProtocolVersion?` (aditivo). La cabecera `DeviceCloud-Agent` ([protocolo-backup.md §8.2](protocolo-backup.md#82-versión-del-agente)) se guarda en la misma escritura limitada de `LastContactAt` (§6.2), y además en cuanto cambia la versión.
 - El filtro de versión del protocolo (0108), al responder `426`, anota `LastProtocolRejectedAt`, la versión rechazada y la cabecera `DeviceCloud-Agent` del Dispositivo (como mucho una escritura por minuto), para que la PWA pueda decir «este agente necesita actualizarse» aunque el agente ya no pueda usar el protocolo **(decisión local)**.
-- `GET /api/backup/devices/{deviceId}/status` (§7.1) y `IBackupQueries.GetDeviceSummaryAsync` ganan `agent: {product, version, os, arch, reportedAt}?`, `latestAgentVersion?` (del catálogo de §15.3 para su producto, sistema y arquitectura), `updateAvailable` (SemVer: la del catálogo es mayor que la del agente) y `protocolRejectedAt?` (aditivo). `GET /api/admin/health/backup` (§14.2) gana `agentVersion` y `updateAvailable` por Dispositivo.
+- `GET /api/backup/devices/{deviceId}/status` (§7.1) y `IBackupQueries.GetDeviceSummaryAsync` ganan `agent: {product, version, os, arch, reportedAt}?`, `latestAgentVersion?` (del catálogo de §15.3 para su producto, sistema y arquitectura), `updateAvailable` (SemVer: la del catálogo es mayor que la del agente) y `protocolRejectedAt?` (aditivo). `GET /api/admin/health/backup` (§14.2) gana `agent`, `agentVersion`, `updateAvailable` y `protocolRejectedAt` por Dispositivo.
+- Un Dispositivo que solo ha recibido `426` no tiene último contacto: `lastContactAt` y `protocolVersion` son nulos.
 
 ### 15.3 Catálogo de versiones y paquetes del agente
 

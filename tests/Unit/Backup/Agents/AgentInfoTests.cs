@@ -10,6 +10,7 @@ public sealed class CapturingDiagnostics : IAgentHeaderDiagnostics
 {
     public List<Guid> Warnings { get; } = [];
     public void Malformed(Guid deviceId) => Warnings.Add(deviceId);
+    public void RejectionNotRecorded(Guid deviceId, Exception exception) => throw new InvalidOperationException("unexpected", exception);
 }
 
 public sealed class AgentInfoTests

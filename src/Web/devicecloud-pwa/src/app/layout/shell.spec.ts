@@ -1,6 +1,7 @@
 import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { ConnectivityService } from '../core/connectivity/connectivity.service';
 import { AuthService } from '../core/auth/auth.service';
 import { NoticeService } from '../core/notice/notice.service';
 import { Me } from '../shared/api/identity-api';
@@ -28,9 +29,23 @@ describe('Shell', () => {
     expect(text(fixture, '[data-testid="user-display-name"]')).toBe('Ana Pérez');
   });
 
-  it('links to the own Devices and Tokens (issue 0037)', () => {
-    const links = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('nav a')).map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
-    expect(links).toEqual(expect.arrayContaining([['Dispositivos', '/devices'], ['Tokens', '/tokens']]));
+  const links = () =>
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('nav a')).map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
+
+  it('links to Archivos, Dispositivos, Cuenta and the own Tokens (issues 0037, 0153)', () => {
+    expect(links()).toEqual([
+      ['Archivos', '/files'],
+      ['Dispositivos', '/devices'],
+      ['Cuenta', '/account'],
+      ['Tokens', '/tokens'],
+    ]);
+  });
+
+  it('lists the pages of the role under Administración (issue 0153)', async () => {
+    user.set(me('admin'));
+    await settle(fixture);
+    const labels = links().map(([label]) => label);
+    expect(labels.slice(labels.indexOf('Administración') + 1)).toEqual(['Usuarios', 'Grupos', 'Espacios', 'Cuotas', 'Auditoría', 'Mis asignaciones']);
   });
 
   it('hides the admin menu from a user', () => {
@@ -58,5 +73,31 @@ describe('Shell', () => {
     (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[aria-label="Cerrar aviso"]')!.click();
     await settle(fixture);
     expect(TestBed.inject(NoticeService).message()).toBeNull();
+  });
+
+  describe('without connection (issue 0153)', () => {
+    const element = () => fixture.nativeElement as HTMLElement;
+
+    afterEach(() => window.dispatchEvent(new Event('online')));
+
+    it('shows the band and disables what needs the network, not the navigation', async () => {
+      expect(element().textContent).not.toContain('Sin conexión');
+      window.dispatchEvent(new Event('offline'));
+      await settle(fixture);
+      expect(TestBed.inject(ConnectivityService).online()).toBe(false);
+      expect(text(fixture, '[data-testid="offline-band"]')).toContain('Sin conexión');
+      expect(element().querySelector('button[type="button"]')!.matches(':disabled')).toBe(true);
+      expect(element().querySelector('#main')!.closest('fieldset')?.disabled).toBe(true);
+      expect(element().querySelector('nav')!.closest('fieldset')).toBeNull();
+    });
+
+    it('removes the band when the connection is back', async () => {
+      window.dispatchEvent(new Event('offline'));
+      await settle(fixture);
+      window.dispatchEvent(new Event('online'));
+      await settle(fixture);
+      expect(element().querySelector('[data-testid="offline-band"]')).toBeNull();
+      expect(element().querySelector('fieldset')?.disabled).toBe(false);
+    });
   });
 });

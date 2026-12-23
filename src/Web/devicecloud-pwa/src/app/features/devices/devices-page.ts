@@ -5,8 +5,8 @@ import { UserMessage, describeError } from '../../core/http/error-messages';
 import { DeviceApi, DeviceSummary, IssuedLinkCode } from '../../shared/api/device-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { FormError } from '../../shared/ui/form-error';
-import { DeviceList, DeviceRename } from './device-list';
-import { relinkPending } from './device-rules';
+import { DeviceList, DeviceRename } from '../../shared/devices/device-list';
+import { relinkPending } from '../../shared/devices/device-rules';
 import { LinkCodePanel } from './link-code-panel';
 
 interface ShownCode {
@@ -26,12 +26,12 @@ interface ShownCode {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DeviceList, FormError, LinkCodePanel],
   template: `
-    <h1>Dispositivos</h1>
-    <p class="dc-hint mt-1">Los equipos y móviles que hacen copias en Device Cloud. Para añadir uno, genera un código y escríbelo en la app del Dispositivo.</p>
+    <h1 i18n>Dispositivos</h1>
+    <p i18n class="dc-hint mt-1">Los equipos y móviles que hacen copias en Device Cloud. Para añadir uno, genera un código y escríbelo en la app del Dispositivo.</p>
 
     <div class="mt-4 flex flex-wrap gap-3">
-      <button class="dc-button dc-button-primary" type="button" [disabled]="busy()" (click)="link()">Vincular dispositivo</button>
-      <button class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="refresh()">Actualizar la lista</button>
+      <button i18n class="dc-button dc-button-primary" type="button" [disabled]="busy()" (click)="link()">Vincular dispositivo</button>
+      <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="busy()" (click)="refresh()">Actualizar la lista</button>
     </div>
 
     @if (status(); as status) {
@@ -48,7 +48,7 @@ interface ShownCode {
     }
 
     <section class="mt-6" aria-labelledby="devices-list-title">
-      <h2 id="devices-list-title">Tus Dispositivos</h2>
+      <h2 i18n id="devices-list-title">Tus Dispositivos</h2>
       <div class="mt-4">
         <app-device-list [devices]="devices()" [busy]="busy()" (relink)="relink($event)" (forceRelink)="forceRelink($event)" (revoke)="revoke($event)" (rename)="rename($event)" />
       </div>
@@ -82,12 +82,12 @@ export class DevicesPage {
     if (pending.length > 0) {
       const names = pending.map((d) => `«${d.name}»`).join(', ');
       const confirmed = await this.dialogs.confirm({
-        title: '¿Vincular un Dispositivo nuevo?',
+        title: $localize`¿Vincular un Dispositivo nuevo?`,
         message:
           pending.length === 1
-            ? `${names} está pendiente de revincular. Si vas a conectar ese mismo equipo, usa «Revincular» en su fila: un código nuevo crearía otro Dispositivo.`
-            : `${names} están pendientes de revincular. Si vas a conectar uno de esos equipos, usa «Revincular» en su fila: un código nuevo crearía otro Dispositivo.`,
-        confirmLabel: 'Generar un código nuevo',
+            ? $localize`${names} está pendiente de revincular. Si vas a conectar ese mismo equipo, usa «Revincular» en su fila: un código nuevo crearía otro Dispositivo.`
+            : $localize`${names} están pendientes de revincular. Si vas a conectar uno de esos equipos, usa «Revincular» en su fila: un código nuevo crearía otro Dispositivo.`,
+        confirmLabel: $localize`Generar un código nuevo`,
       });
       if (!confirmed) return;
     }
@@ -108,38 +108,38 @@ export class DevicesPage {
    */
   protected async forceRelink(device: DeviceSummary): Promise<void> {
     const confirmed = await this.dialogs.confirm({
-      title: `¿«${device.name}» no llegó a conectarse?`,
+      title: $localize`¿«${device.name}» no llegó a conectarse?`,
       message:
-        'El Dispositivo pasará a pendiente de revincular y podrás generar un código para revincularlo. Si su agente sí llegó a conectarse, dejará de funcionar hasta que lo revincules.',
-      confirmLabel: 'Pasar a pendiente de revincular',
+        $localize`El Dispositivo pasará a pendiente de revincular y podrás generar un código para revincularlo. Si su agente sí llegó a conectarse, dejará de funcionar hasta que lo revincules.`,
+      confirmLabel: $localize`Pasar a pendiente de revincular`,
     });
     if (!confirmed) return;
     if ((await this.call(this.api.forceRelink(device.id))) === null) return;
-    await this.reloadAnnouncing(`«${device.name}» está pendiente de revincular`);
+    await this.reloadAnnouncing($localize`«${device.name}» está pendiente de revincular`);
   }
 
   protected async revoke(device: DeviceSummary): Promise<void> {
     const confirmed = await this.dialogs.confirm({
-      title: `¿Revocar «${device.name}»?`,
-      message: 'El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo tendrás que vincularlo como un Dispositivo nuevo.',
-      confirmLabel: 'Revocar',
+      title: $localize`¿Revocar «${device.name}»?`,
+      message: $localize`El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo tendrás que vincularlo como un Dispositivo nuevo.`,
+      confirmLabel: $localize`Revocar`,
     });
     if (!confirmed) return;
     const done = await this.call(this.api.revoke(device.id));
     if (done === null) return;
     if (this.shown()?.device?.id === device.id) this.shown$.set(null);
-    await this.reloadAnnouncing('Dispositivo revocado');
+    await this.reloadAnnouncing($localize`Dispositivo revocado`);
   }
 
   protected async rename({ device, name }: DeviceRename): Promise<void> {
     const trimmed = name.trim();
     if (trimmed === '') {
       this.status.set(null);
-      this.error.set({ text: 'Escribe un nombre para el Dispositivo', details: [] });
+      this.error.set({ text: $localize`Escribe un nombre para el Dispositivo`, details: [] });
       return;
     }
     if ((await this.call(this.api.rename(device.id, trimmed))) === null) return;
-    await this.reloadAnnouncing('Dispositivo renombrado');
+    await this.reloadAnnouncing($localize`Dispositivo renombrado`);
   }
 
   private async issue(device: DeviceSummary | null): Promise<void> {

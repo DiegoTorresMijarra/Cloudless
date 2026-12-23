@@ -8,6 +8,13 @@
     color-scheme: light dark;
   }
 
+  /* The bottom bar of a phone must not cover what gets the focus. */
+  @media (width < 48rem) {
+    html {
+      scroll-padding-bottom: 5rem;
+    }
+  }
+
   body {
     @apply bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100;
   }
@@ -29,7 +36,7 @@
   }
 }
 
-/* Provisional building blocks of the identity pages, replaced by the design system of issue 0152. */
+/* Building blocks of shared/ui and of the pages (pwa.md section 2.2). */
 @layer components {
   .dc-card {
     @apply rounded-lg border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-800 dark:bg-gray-900;
@@ -48,11 +55,11 @@
   }
 
   .dc-input {
-    @apply rounded-md border border-gray-500 bg-white px-3 py-2 text-base text-gray-900 dark:border-gray-400 dark:bg-gray-950 dark:text-gray-100;
+    @apply min-h-11 rounded-md border border-gray-500 bg-white px-3 py-2 text-base text-gray-900 dark:border-gray-400 dark:bg-gray-950 dark:text-gray-100;
   }
 
   .dc-button {
-    @apply inline-flex min-h-11 items-center justify-center rounded-md px-4 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-4 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .dc-button-primary {
@@ -61,6 +68,38 @@
 
   .dc-button-secondary {
     @apply border border-gray-500 bg-transparent text-gray-900 hover:bg-gray-100 dark:border-gray-400 dark:text-gray-100 dark:hover:bg-gray-800;
+  }
+
+  .dc-button-danger {
+    @apply bg-red-700 text-white hover:bg-red-800 dark:bg-red-300 dark:text-gray-950 dark:hover:bg-red-200;
+  }
+
+  .dc-touch {
+    @apply inline-flex min-h-11 min-w-11 items-center justify-center;
+  }
+
+  .dc-nav-link {
+    @apply flex min-h-11 items-center justify-center px-1 text-center text-xs text-gray-900 no-underline hover:bg-gray-100 focus-visible:-outline-offset-2 md:justify-start md:rounded-md md:px-3 md:text-start md:text-base dark:text-gray-100 dark:hover:bg-gray-800;
+  }
+
+  .dc-nav-active {
+    @apply bg-gray-100 font-semibold dark:bg-gray-800;
+  }
+
+  .dc-offline {
+    @apply bg-amber-200 px-4 py-2 text-center font-medium text-gray-950 dark:bg-amber-300;
+  }
+
+  .dc-menu {
+    @apply flex min-w-48 flex-col rounded-md border border-gray-300 bg-white py-1 text-gray-900 shadow-lg dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100;
+  }
+
+  .dc-menu-item {
+    @apply flex min-h-11 items-center px-4 text-start hover:bg-gray-100 focus-visible:-outline-offset-2 aria-disabled:opacity-60 dark:hover:bg-gray-800;
+  }
+
+  .dc-row {
+    @apply grid items-center gap-3 border-b border-gray-200 px-3 py-2 dark:border-gray-800;
   }
 
   .dc-alert {

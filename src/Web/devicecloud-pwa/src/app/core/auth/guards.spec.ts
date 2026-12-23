@@ -4,7 +4,7 @@ import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree, provideRo
 import { Me } from '../../shared/api/identity-api';
 import { NoticeService } from '../notice/notice.service';
 import { AuthService } from './auth.service';
-import { PERMISSION_DENIED_NOTICE, adminGuard, authGuard, setupGuard, setupPageGuard } from './guards';
+import { PERMISSION_DENIED_NOTICE, adminGuard, authGuard, setupGuard, setupPageGuard, superadminGuard } from './guards';
 import { SetupStatusService } from './setup-status.service';
 
 describe('guards', () => {
@@ -76,7 +76,7 @@ describe('guards', () => {
     it('sends a user home with the permission notice', async () => {
       hasSession = true;
       user.set(me('user'));
-      expect(path(await run(adminGuard, '/admin'))).toBe('/');
+      expect(path(await run(adminGuard, '/admin'))).toBe('/files');
       expect(TestBed.inject(NoticeService).message()).toBe(PERMISSION_DENIED_NOTICE);
     });
 
@@ -84,6 +84,23 @@ describe('guards', () => {
       hasSession = true;
       user.set(me(role));
       expect(await run(adminGuard, '/admin')).toBe(true);
+    });
+  });
+
+  describe('superadminGuard (issue 0153)', () => {
+    const me = (role: Me['role']): Me => ({ id: 'u1', userName: 'u', displayName: 'U', role, principalType: 'user' });
+
+    it.each(['user', 'admin'] as const)('sends a %s to /files with a notice', async (role) => {
+      hasSession = true;
+      user.set(me(role));
+      expect(path(await run(superadminGuard, '/admin/settings'))).toBe('/files');
+      expect(TestBed.inject(NoticeService).message()).toBe(PERMISSION_DENIED_NOTICE);
+    });
+
+    it('lets the superadmin through', async () => {
+      hasSession = true;
+      user.set(me('superadmin'));
+      expect(await run(superadminGuard, '/admin/settings')).toBe(true);
     });
   });
 });

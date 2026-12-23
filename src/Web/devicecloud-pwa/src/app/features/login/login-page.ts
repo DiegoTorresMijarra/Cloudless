@@ -27,13 +27,13 @@ function pendingAuthorizeRequest(value: string | null): string | null {
   imports: [ReactiveFormsModule, AuthLayout, FormError],
   template: `
     <app-auth-layout>
-      <h1>Iniciar sesión</h1>
+      <h1 i18n>Iniciar sesión</h1>
       @if (notice(); as notice) {
         <p role="status" class="dc-status mt-4">{{ notice }}</p>
       }
       <form class="mt-6 flex flex-col gap-4" [formGroup]="form" (ngSubmit)="submit()" novalidate [attr.aria-busy]="busy()">
         <div class="dc-field">
-          <label class="dc-label" for="login-username">Nombre de usuario</label>
+          <label i18n class="dc-label" for="login-username">Nombre de usuario</label>
           <input
             class="dc-input"
             id="login-username"
@@ -45,7 +45,7 @@ function pendingAuthorizeRequest(value: string | null): string | null {
           />
         </div>
         <div class="dc-field">
-          <label class="dc-label" for="login-password">Contraseña</label>
+          <label i18n class="dc-label" for="login-password">Contraseña</label>
           <input
             class="dc-input"
             id="login-password"
@@ -56,7 +56,7 @@ function pendingAuthorizeRequest(value: string | null): string | null {
           />
         </div>
         <app-form-error [message]="error()" />
-        <button class="dc-button dc-button-primary" type="submit" [disabled]="busy()">Entrar</button>
+        <button i18n class="dc-button dc-button-primary" type="submit" [disabled]="busy()">Entrar</button>
       </form>
     </app-auth-layout>
   `,
@@ -81,7 +81,7 @@ export class LoginPage implements OnDestroy {
     if (this.busy()) return;
     const { userName, password } = this.form.getRawValue();
     if (!userName.trim() || !password) {
-      this.error.set({ text: 'Escribe tu nombre de usuario y tu contraseña', details: [] });
+      this.error.set({ text: $localize`Escribe tu nombre de usuario y tu contraseña`, details: [] });
       return;
     }
     this.error.set(null);

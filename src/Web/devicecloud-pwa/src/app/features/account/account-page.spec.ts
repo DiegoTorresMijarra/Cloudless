@@ -37,6 +37,10 @@ describe('AccountPage', () => {
 
   const rows = () => Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="session"]'));
 
+  it('links to the own Tokens, which the bottom bar of a phone does not list (issue 0153)', () => {
+    expect((fixture.nativeElement as HTMLElement).querySelector('a[href="/tokens"]')?.textContent?.trim()).toBe('Tokens');
+  });
+
   it('shows the profile', () => {
     expect(text(fixture, '[data-testid="profile-display-name"]')).toBe('Ana Pérez');
     expect(text(fixture, '[data-testid="profile-username"]')).toBe('ana');

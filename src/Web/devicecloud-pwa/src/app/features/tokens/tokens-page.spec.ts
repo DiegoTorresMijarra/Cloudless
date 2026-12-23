@@ -6,7 +6,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { TokenSummary } from '../../shared/api/token-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { settle, submit, text, type } from '../form-testing';
-import { dateAfter } from './token-form-rules';
+import { dateAfter } from '../../shared/tokens/token-form-rules';
 import { TokensPage } from './tokens-page';
 
 const NODE = '0f8fad5b-d9cb-469f-a165-70867728950e';

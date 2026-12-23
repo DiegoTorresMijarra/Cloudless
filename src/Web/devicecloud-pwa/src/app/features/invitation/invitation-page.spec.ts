@@ -11,12 +11,12 @@ const TOKEN = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ';
 
 describe('InvitationPage', () => {
   let backend: HttpTestingController;
-  let location: { assign: ReturnType<typeof vi.fn>; hash: () => string; clearHash: ReturnType<typeof vi.fn> };
+  let location: { assign: ReturnType<typeof vi.fn>; hash: () => string; clearHash: ReturnType<typeof vi.fn>; reload: ReturnType<typeof vi.fn> };
   let hash: string;
 
   beforeEach(() => {
     hash = TOKEN;
-    location = { assign: vi.fn(), hash: () => hash, clearHash: vi.fn() };
+    location = { assign: vi.fn(), hash: () => hash, clearHash: vi.fn(), reload: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'invitation', component: InvitationPage }]),

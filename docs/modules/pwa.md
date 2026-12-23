@@ -67,6 +67,24 @@ src/app/
 
 Reglas **(decisión local)**, comprobadas por un test de la PWA (0152) que recorre el código: `features/*` no importan entre sí salvo `shared` y `core`; ningún componente llama a `HttpClient` directamente (solo `shared/api`); ninguna plantilla usa `[innerHTML]` y ningún fichero usa `bypassSecurityTrust*`.
 
+Implementado en el issue 0152 (`src/app/shared/ui`; muestra en `/dev/components`, solo en los *builds* `development` y `e2e`):
+
+| Pieza | Uso |
+|---|---|
+| `Button` (`button.ts`) | `<button dcButton variant="primary\|secondary\|danger">` (también en `<a>`); 44 × 44 px mínimo |
+| `Field`, `FieldControl` (`field.ts`) | `<dc-field label hint? [error]><input dcControl class="dc-input"></dc-field>`; enlaza etiqueta, ayuda y error |
+| `AppDialogs` (`app-dialogs.ts`) | `confirm({title, message, confirmLabel}) → boolean`; `open(Componente, {data?, labelledBy}) → resultado`; `sendWithConfirmation(send(confirm), describe(error))` para `409 confirmation_required` (devuelve `null` si se cancela) |
+| `Menu` (`menu.ts`) | `<dc-menu label [items]="[{id, label, disabled?}]" (selected)="…">` |
+| `Notice` (`notice.ts`) | `<dc-notice />`, ya en el armazón; el texto lo pone `NoticeService.show(text, politeness?)`, que también lo anuncia |
+| `VirtualList` (`virtual-list.ts`) | `<dc-virtual-list label [items] [itemSize] maxHeight?><ng-template dcVirtualListItem let-item let-index="index">` |
+| `VirtualTable` (`virtual-table.ts`) | `<dc-virtual-table label [columns]="[{id, header, text(row)}]" [rows] [rowHeight] maxHeight?>` |
+| `Breadcrumbs` (`breadcrumbs.ts`) | `<dc-breadcrumbs [items]="[{label, link?}]">`; el último es la página actual |
+| `formatBytes`, `formatDateTime`, `dcBytes`, `dcDate` (`format.ts`) | Tamaños en base 1024 con un decimal y fechas en `es` |
+
+- Errores: `ErrorNotifier.notify(error)` (`core/http`) muestra y anuncia el texto del catálogo y devuelve `{text, details}`; `describeError(toApiError(error))` para pintarlo en la pantalla.
+- `retryInterceptor` aplica §2.4 a `GET` y `HEAD` (no espera un `Retry-After` de más de 30 s). `AppUpdate` muestra «Hay una versión nueva».
+- Listas de Dispositivos y Tokens compartidas entre áreas: `shared/devices`, `shared/tokens`.
+
 ### 2.3 Estado y datos
 - **El servidor es la fuente de verdad.** Cada pantalla carga lo que necesita al entrar y tras cada mutación; no hay caché persistente de datos de la API (ni en el *service worker* ni en `localStorage`/`IndexedDB`). En memoria, cada área tiene un *store* con *signals* que se vacía al cerrar sesión **(decisión local)**.
 - **Listas paginadas por cursor** (hijos, búsqueda, papelera, auditoría, Ejecuciones): carga incremental al llegar al final de la lista virtual. Una página puede venir incompleta o vacía con `nextCursor` (listados filtrados, [storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)): la PWA sigue pidiendo mientras haya cursor y la lista visible no llene la pantalla.
@@ -123,7 +141,13 @@ Reglas **(decisión local)**, comprobadas por un test de la PWA (0152) que recor
 | `/admin/settings` | Ajustes de negocio | superadmin | `/api/admin/settings` | 0167 |
 | `/admin/health` | Panel de salud | superadmin | `/api/admin/health/*` | 0168 |
 
-**Navegación** (0153): en pantallas anchas, barra lateral; en el móvil, barra inferior con Archivos, Dispositivos, Cuenta y, según el rol, Administración. El menú de administración muestra solo las entradas del rol (`GET /api/me`). Un `user` que navega a `/admin/*` vuelve al inicio con «No tienes permiso para ver esta página».
+**Navegación** (0153): en pantallas anchas, barra lateral; en el móvil, barra inferior con Archivos, Dispositivos, Cuenta y, según el rol, Administración. El menú de administración muestra solo las entradas del rol (`GET /api/me`). Un `user` que navega a `/admin/*` vuelve a `/files` con «No tienes permiso para ver esta página».
+
+Implementado (0153):
+- Hay un solo `nav` («Principal», `layout/shell.ts`): barra inferior fija en el móvil y lateral desde `md`. Las entradas de segundo nivel (Tokens bajo Cuenta y las páginas de Administración) solo se ven en la lateral; en el móvil se llega a ellas desde `/account` y `/admin`.
+- `core/navigation/admin-menu.ts` (`adminMenu(rol)`) es la única lista de páginas de administración; la usan la lateral y `/admin`. superadmin: Usuarios, Grupos, Espacios, Cuotas, Auditoría, Ajustes, Salud y Clientes OAuth. admin: Usuarios, Grupos, Espacios, Cuotas, Auditoría y Mis asignaciones.
+- *Guards* `adminGuard` y `superadminGuard` (`core/auth/guards.ts`). `/admin/settings`, `/admin/health` y `/admin/oauth-clients` usan `superadminGuard`.
+- Las páginas que aún no existen cargan `features/admin/pending-page.ts`; cada issue (0163-0168, 0038) cambia el `loadComponent` de su ruta.
 
 **Superadmin y admin fuera de `Pwa`**: la PWA siempre es una Sesión `Pwa`, así que el superadmin y el admin asignado tienen aquí sus bases (auditadas). En el APK pasa lo mismo: la PWA empaquetada inicia sesión igual. La Sesión `Device` del motor de backup de Android no la usa la interfaz.
 
@@ -270,6 +294,9 @@ Decisión del usuario: imagen (miniaturas de E2 y galería), vídeo y audio con 
 Decisión del usuario: solo el armazón; sin conexión, «sin conexión».
 - `ngsw-config.json`: grupo `app` con el HTML, el JS y el CSS del build (`prefetch`); grupo `assets` limitado a las carpetas de recursos del build (`/assets/**`, `/media/**`), **sin** el patrón `/**/*.(png|jpg|webp…)` del esqueleto, que podría coincidir con rutas de la API; **sin `dataGroups`**; `navigationUrls` excluye `/api/**`, `/connect/**`, `/uploads/**` y `/.well-known/**`.
 - Indicador de conexión: `navigator.onLine` y los errores sin respuesta de `HttpClient` → banda «Sin conexión» y acciones que necesitan red desactivadas; la cola de subidas se pausa.
+  - `core/connectivity/ConnectivityService.online` (señal de solo lectura, sin dependencias de pantallas). Lo alimentan los eventos `online` y `offline` y `connectivityInterceptor`. Sin respuesta es un estado `0` o un `504` sin cuerpo (lo que devuelve el *service worker* de Angular cuando no puede enviar la petición).
+  - Mientras el servidor no responde, se pide `GET /api/setup/status` cada 5 s para recuperarse solo.
+  - El armazón envuelve `main` en un `fieldset` desactivado sin conexión: las pantallas no tienen que desactivar sus controles de formulario. Los enlaces siguen activos. Lo que se pinte fuera de `main` (diálogos, menús del CDK, panel de subidas) y las acciones que no sean controles de formulario (arrastrar y soltar) deben leer `online()`.
 - Nueva versión de la aplicación (`SwUpdate`): aviso «Hay una versión nueva» con «Recargar»; nunca recarga sola con subidas activas.
 
 ### 10.2 Accesibilidad, diseño y temas
@@ -282,6 +309,8 @@ Decisión del usuario: responsive pensado primero para el móvil; WCAG 2.1 AA b�
 
 ### 10.3 Idioma
 Solo español; todos los textos con `$localize` o `i18n` y un fichero de traducción `messages.es.xlf` (idioma de origen `es`). Fechas, tamaños y números con el formato de `es` **(decisión local)**.
+
+Implementado en 0152: `src/locale/messages.es.xlf` se regenera con `npm run i18n` tras cambiar textos; el script (`scripts/i18n.mjs`) quita la posición en el código y ordena por `id`, así que solo cambia cuando cambia un texto. `npm run i18n:check` falla si no coincide con lo extraído y la CI lo ejecuta en el job `frontend`. El test de estructura (`src/testing/structure-rules.ts`) falla además con textos sueltos en plantillas.
 
 ## 11. Estrategia de tests (ADR-0017)
 

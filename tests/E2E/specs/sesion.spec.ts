@@ -14,9 +14,10 @@ test.describe('Inicio y cierre de sesión', () => {
     await page.goto('/login');
     await submitLogin(page, user.userName, userPassword);
 
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/files$/);
     await expect(page.getByTestId('user-display-name')).toHaveText(user.displayName);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Hola, ${user.displayName}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Archivos');
+    await expect(page.getByTestId('user-display-name')).toHaveText(user.displayName);
 
     await page.getByRole('button', { name: 'Cerrar sesión' }).click();
     await expect(page).toHaveURL(/\/login$/);

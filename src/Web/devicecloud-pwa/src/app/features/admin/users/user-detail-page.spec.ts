@@ -273,6 +273,6 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     harness = await RouterTestingHarness.create('/admin/users/nope');
     backend.expectOne('/api/admin/users/nope').flush({ code: 'user_not_found' }, { status: 404, statusText: 'Not Found' });
     await settle(harness.fixture);
-    expect(text(harness.fixture, '[role="alert"]')).toBe('El usuario no existe');
+    expect(text(harness.fixture, '[role="alert"]')).toBe('No existe o no tienes acceso');
   });
 });

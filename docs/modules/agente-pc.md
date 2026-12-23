@@ -172,6 +172,12 @@ Detalles del adaptador de Linux (issue 0193) **(decisión local)**:
 - Sin `renameat2` (`RENAME_NOREPLACE`), `CommitTempAsync` usa `linkat` y, sin enlaces duros, reserva el nombre con `O_EXCL` y renombra encima.
 - `ICredentialStore.CheckAsync` corrige a 0600 un fichero con permisos abiertos y lo da por seguro; una carpeta abierta la cierra a 0700 pero devuelve `Insecure`, porque otros pudieron entrar. Un `credential.json` que es un enlace es `Insecure`.
 
+Detalles del adaptador de Windows (issue 0194) **(decisión local)**:
+- Un punto de reanálisis es un enlace solo si su etiqueta es un sustituto de nombre (enlace simbólico, unión o punto de montaje). Los de la nube o la deduplicación son ficheros y carpetas corrientes; un fichero cuyo contenido solo está en la nube se marca `CloudPlaceholder` y no se abre.
+- Las raíces de red (UNC o unidad conectada) se reconocen sin tocar la red. `VolumeId` es `{guid}/{serie}`; en FAT y exFAT la identidad de fichero no es estable.
+- Las carpetas de destino se abren compartiendo el borrado, para que se puedan renombrar mientras tanto; toda escritura es relativa al descriptor (`NtCreateFile`, `NtSetInformationFile`). Se rechaza la que permite escribir a `Todos`, `Usuarios` o `Usuarios autentificados`, lo que incluye las carpetas creadas directamente en la raíz de una unidad.
+- Un volumen montado en una carpeta usado como raíz de una Fuente se informa como enlace.
+
 ### 2.5 Dependencias aprobadas (Q94)
 
 Decisión del usuario ([Q94](../research/05-preguntas-resueltas.md#q94), 2026-11-09). Ningún ADR enumera las dependencias del agente, así que la aprobación queda en esta tabla y en la fila de Q94, sin ADR nuevo **(decisión local**, ver la nota de abajo**)**. Las versiones se fijan en `Directory.Packages.props` (gestión central de paquetes) y la comprobación de paquetes por proyecto de los tests de arquitectura (§2.2, 0186, con 0099 si ya existe) prohíbe cualquier otra. Además de las de la tabla, siguen permitidos los paquetes del *Generic Host* que ya trae el esqueleto (`Microsoft.Extensions.Hosting` y `Microsoft.Extensions.Hosting.Systemd`, ADR-0031) y sus abstracciones `Microsoft.Extensions.*` (registro, configuración, inyección de dependencias) en `Core`.

@@ -53,9 +53,15 @@ public sealed class WindowsPathsTests
     [InlineData(0x400000u, "a", FsEntryAttributes.CloudPlaceholder)]
     [InlineData(0x40000u, "a", FsEntryAttributes.CloudPlaceholder)]
     [InlineData(0x1000u, "a", FsEntryAttributes.CloudPlaceholder)]
-    [InlineData(0x80u, "bad\uD800.txt", FsEntryAttributes.UndecodableName)]
-    [InlineData(0x80u, "bad\uDC00", FsEntryAttributes.UndecodableName)]
     [InlineData(0x80u, "ok\U0001F600", FsEntryAttributes.None)]
     public void The_flags_of_an_entry(uint attributes, string name, FsEntryAttributes expected) =>
         Assert.Equal(expected, WindowsAttributes.Flags(attributes, name));
+
+    // Not inline data: the metadata of an attribute cannot hold an unpaired surrogate.
+    [Fact]
+    public void A_name_with_an_unpaired_surrogate_is_undecodable()
+    {
+        foreach (var name in new[] { "bad\uD800.txt", "bad\uDC00" })
+            Assert.Equal(FsEntryAttributes.UndecodableName, WindowsAttributes.Flags(0x80, name));
+    }
 }

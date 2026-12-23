@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, untracked } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth/auth.service';
 import { ConnectivityService } from '../core/connectivity/connectivity.service';
@@ -6,6 +6,7 @@ import { adminMenu } from '../core/navigation/admin-menu';
 import { AppUpdate } from '../core/update/app-update';
 import { Button } from '../shared/ui/button';
 import { Notice } from '../shared/ui/notice';
+import { SecurityNotices } from './security-notices';
 import { UploadPanel } from './upload-panel';
 
 /** Frame of the pages with a Session: header, navigation by role, "Sin conexión" band, notices and logout. */
@@ -96,6 +97,17 @@ export class Shell {
   protected readonly updateAvailable = this.update.available;
   protected readonly online = inject(ConnectivityService).online;
   protected readonly adminEntries = computed(() => adminMenu(this.user()?.role));
+
+  constructor() {
+    const notices = inject(SecurityNotices);
+    const userId = computed(() => this.user()?.id ?? null);
+    // The shell exists whenever there is a Session, however it started (login or restore on reload).
+    effect(() => {
+      const id = userId();
+      untracked(() => notices.watch(id));
+    });
+    inject(DestroyRef).onDestroy(() => notices.watch(null));
+  }
 
   protected refuseFiles(event: DragEvent): void {
     if (event.defaultPrevented || !event.dataTransfer?.types.includes('Files')) return;

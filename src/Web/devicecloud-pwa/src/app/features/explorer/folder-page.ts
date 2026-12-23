@@ -4,27 +4,34 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { NodeAction, NodeApi, NodeChild } from '../../shared/api/node-api';
+import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Breadcrumbs } from '../../shared/ui/breadcrumbs';
 import { Button } from '../../shared/ui/button';
 import { BytesPipe, DateTimePipe } from '../../shared/ui/format';
 import { Menu } from '../../shared/ui/menu';
 import { VirtualList, VirtualListItem } from '../../shared/ui/virtual-list';
 import { crumbs } from './crumbs';
+import { Downloads } from './downloads';
 import { FolderStore } from './folder-store';
 import { itemMenu } from './item-menu';
 import { NodeIcon } from './node-icon';
 import { NodeOperations, SourceFolder } from './node-operations';
+import type { PreviewData } from './preview-panel';
+import { SearchBox } from './search-box';
 import { Thumbnails } from './thumbnails';
 
 type SortBy = 'name' | 'size' | 'date';
@@ -36,18 +43,18 @@ const TRAIL_KEY = 'dc.explorer.trail';
 const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
 
 /**
- * `/files/:nodeId`: the content of a folder (or the data of a file). The panels of later issues
- * (preview, Versiones, sharing) go next to the list in this page.
+ * `/files/:nodeId`: the content of a folder (or the data of a file). The preview opens over it; the panels of
+ * later issues (Versiones, sharing) go next to the list in this page.
  */
 @Component({
   selector: 'app-folder-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Breadcrumbs, Button, BytesPipe, CdkDrag, CdkDropList, DateTimePipe, Menu, NodeIcon, RouterLink, VirtualList, VirtualListItem],
+  imports: [Breadcrumbs, Button, BytesPipe, CdkDrag, CdkDropList, DateTimePipe, Menu, NodeIcon, RouterLink, SearchBox, VirtualList, VirtualListItem],
   providers: [FolderStore, Thumbnails],
   template: `
     @if (store.node(); as node) {
       <div class="flex flex-wrap items-center gap-x-3">
-        <a data-testid="up" class="dc-touch" [routerLink]="upLink()" i18n>Subir</a>
+        <a data-testid="up" class="dc-touch" [routerLink]="upLink()" i18n>Subir un nivel</a>
         <dc-breadcrumbs [items]="trail()" />
       </div>
       <h1 class="mt-2 break-words">{{ node.name }}</h1>
@@ -61,12 +68,22 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
             <dd>{{ current.uploadedAt | dcDate }}</dd>
           }
         </dl>
-      } @else {
-        @if (can('write')) {
-          <div class="mt-3">
-            <button dcButton type="button" [disabled]="!online()" (click)="createFolder()" i18n>Nueva carpeta</button>
+        @if (node.current && can('read')) {
+          <div class="mt-3 flex flex-wrap gap-3">
+            <button dcButton type="button" [disabled]="!online()" (click)="preview(node)" i18n>Vista previa</button>
+            <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="download(node.id)" i18n>Descargar</button>
           </div>
         }
+      } @else {
+        <app-search-box class="mt-3 block" (term)="search($event)" />
+        <div class="mt-3 flex flex-wrap gap-3">
+          @if (can('write')) {
+            <button dcButton type="button" [disabled]="!online()" (click)="createFolder()" i18n>Nueva carpeta</button>
+          }
+          @if (can('read')) {
+            <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="downloadZip(node.id)" i18n>Descargar como ZIP</button>
+          }
+        </div>
         <div class="mt-4 flex flex-wrap items-center gap-2">
           <span id="sort-label" i18n>Ordenar por</span>
           <div class="flex gap-1" role="group" aria-labelledby="sort-label">
@@ -178,6 +195,12 @@ export class FolderPage {
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly operations = inject(NodeOperations);
+  private readonly downloads = inject(Downloads);
+  private readonly dialogs = inject(AppDialogs);
+  private readonly injector = inject(Injector);
+  private readonly list = viewChild(VirtualList);
+  /** The element a search result points at (`?selected=`), until it is found. */
+  private readonly wanted = signal<string | null>(null);
   protected readonly online = inject(ConnectivityService).online;
   /** A touch drags after the long press that selects, so that neither scrolling nor selecting start one. */
   protected readonly dragDelay = { touch: 700, mouse: 0 };
@@ -217,11 +240,13 @@ export class FolderPage {
   });
 
   constructor() {
-    // Capture phase: the click that follows a long press must stop before `routerLink` or the checkbox see it.
-    this.host.nativeElement.addEventListener('click', (event) => this.swallowAfterLongPress(event), true);
-    inject(ActivatedRoute)
-      .paramMap.pipe(takeUntilDestroyed())
-      .subscribe((params) => this.show(params.get('nodeId')!));
+    // Capture phase: the click that follows a long press must stop before `routerLink` or the checkbox see it,
+    // and so must the click on the name of a file, which opens the preview.
+    this.host.nativeElement.addEventListener('click', (event) => this.onClick(event), true);
+    const route = inject(ActivatedRoute);
+    route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => this.show(params.get('nodeId')!));
+    route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => this.wanted.set(params.get('selected')));
+    effect(() => this.selectWanted());
 
     effect(() => {
       const { store } = this;
@@ -265,6 +290,29 @@ export class FolderPage {
 
   protected can(action: NodeAction): boolean {
     return this.store.actions().has(action);
+  }
+
+  protected search(term: string): void {
+    if (term) void this.router.navigate(['/files', this.nodeId, 'search'], { queryParams: { q: term } });
+  }
+
+  protected download(nodeId: string): void {
+    void this.downloads.file(nodeId);
+  }
+
+  protected downloadZip(nodeId: string): void {
+    void this.downloads.zip(nodeId);
+  }
+
+  /** Over the list; loaded when first used. */
+  protected async preview(item: NodeChild): Promise<void> {
+    const files = item.id === this.nodeId ? [item] : this.items();
+    const data: PreviewData = {
+      id: item.id,
+      items: files.flatMap(({ id, name, current }) => (current ? [{ id, name, versionId: current.versionId }] : [])),
+    };
+    const { PreviewPanel } = await import('./preview-panel');
+    await this.dialogs.open(PreviewPanel, { data, labelledBy: 'preview-title' });
   }
 
   protected createFolder(): void {
@@ -348,6 +396,9 @@ export class FolderPage {
 
   protected run(action: string, item: NodeChild): void {
     if (action === 'open') void this.router.navigate(['/files', item.id]);
+    else if (action === 'preview') void this.preview(item);
+    else if (action === 'download') this.download(item.id);
+    else if (action === 'zip') this.downloadZip(item.id);
     else if (action === 'rename') void this.change(() => this.operations.rename(item));
     else if (action === 'move') void this.change(() => this.operations.moveWithPicker([item], this.source()));
     else if (action === 'trash') void this.change(() => this.operations.trash([item]));
@@ -410,11 +461,42 @@ export class FolderPage {
     clearTimeout(this.pressTimer);
   }
 
-  private swallowAfterLongPress(event: Event): void {
-    if (!this.longPressed) return;
+  private onClick(event: MouseEvent): void {
+    const file = this.longPressed ? undefined : this.fileClicked(event);
+    if (!this.longPressed && !file) return;
     this.longPressed = false;
     event.preventDefault();
     event.stopPropagation();
+    if (!file) return;
+    // The dialog gives the focus back to what had it, and not every browser focuses a link on click.
+    (event.target as Element).closest('a')?.focus();
+    void this.preview(file);
+  }
+
+  /** The file whose name got a plain click; with a modifier or without connection it is a link like any other. */
+  private fileClicked(event: MouseEvent): NodeChild | undefined {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !this.online()) return;
+    const row = (event.target as Element).closest('[data-testid="node-name"]')?.closest('[data-index]');
+    const item = row ? this.items()[Number(row.getAttribute('data-index'))] : undefined;
+    return item?.kind === 'file' && item.current ? item : undefined;
+  }
+
+  /** Loads pages until the wanted element shows up, selects it and brings it into view. */
+  private selectWanted(): void {
+    const id = this.wanted();
+    const node = this.store.node();
+    if (!id || !node || node.id !== this.nodeId) return;
+    const index = this.items().findIndex((item) => item.id === id);
+    if (index < 0) {
+      if (!this.store.complete() && !this.store.loading() && !this.store.failed()) untracked(() => void this.store.loadMore());
+      return;
+    }
+    untracked(() => {
+      this.wanted.set(null);
+      this.anchor = index;
+      this.selected.set(new Set([id]));
+      afterNextRender(() => this.list()?.scrollTo(index), { injector: this.injector });
+    });
   }
 
   private show(nodeId: string): void {

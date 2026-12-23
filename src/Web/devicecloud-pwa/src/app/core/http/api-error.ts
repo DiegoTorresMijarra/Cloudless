@@ -19,6 +19,9 @@ export interface RequestLimitsExceeded {
   readonly maxItems?: number;
   readonly maxFiles?: number;
   readonly maxBytes?: number;
+  /** `zip_too_large`: what was counted before stopping. */
+  readonly fileCount?: number;
+  readonly totalBytes?: number;
 }
 
 /** Normalized view of a failed API call: the Problem Details `code`, the password policy `reasons` and `Retry-After`. */
@@ -94,7 +97,7 @@ function quotaOf(body: Record<string, unknown> | null): QuotaShortfall[] {
 }
 
 function limitsOf(body: Record<string, unknown> | null): RequestLimitsExceeded | null {
-  const limits = (['maxItems', 'maxFiles', 'maxBytes'] as const).flatMap((key) =>
+  const limits = (['maxItems', 'maxFiles', 'maxBytes', 'fileCount', 'totalBytes'] as const).flatMap((key) =>
     typeof body?.[key] === 'number' ? [[key, body[key]] as const] : [],
   );
   return limits.length > 0 ? Object.fromEntries(limits) : null;

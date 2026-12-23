@@ -155,7 +155,7 @@ Implementado (0153):
 
 - **Inicio** (`/files`): tarjetas de los Espacios visibles con uso y cuota (`GET /api/spaces`), el Espacio personal primero, y una entrada «Compartido conmigo».
 - **Carpeta**: lista virtual (CDK) con icono o miniatura S, nombre, tamaño, fecha de modificación y menú de acciones; selección múltiple con teclado (espacio, mayúsculas + flechas) y con toque largo en el móvil. Orden por nombre (el del servidor); ordenar por otra columna solo reordena lo cargado **(decisión local)**.
-- **Migas**: las de `GET /api/nodes/{id}` ([storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)); un tramo `{hidden: true}` se muestra como «…» sin enlace. Si `parentId` es null, el botón «subir un nivel» lleva a «Compartido conmigo».
+- **Migas**: las de `GET /api/nodes/{id}` ([storage.md §12.2](storage.md#122-listados-filtrados-migas-recortadas-y-404-en-lecturas-sin-acceso-q55)); un tramo `{hidden: true}` se muestra como «…» sin enlace. Si `parentId` es null, «Subir un nivel» lleva a `/files` en la raíz de un Espacio y, con ancestros ocultos, a «Compartido conmigo».
 - **Acciones** (según `permissions/mine`): nueva carpeta (`write`), renombrar y mover (`move`; destino con el selector de carpeta, que lista los Espacios y carpetas con `write`; otros Espacios solo con `delete` sobre el elemento, Q87), enviar a la papelera (`delete`), descargar (`read`), descargar carpeta en ZIP (`read`), Versiones (`history`), compartir (`share` o `admin`), subir (`write`).
 - **Mover entre Espacios** ([storage.md §12.1](storage.md#121-mover-nodos-entre-espacios-q38)): exige `move` **y `delete`** sobre el elemento (decisión del usuario en [Q87](../research/05-preguntas-resueltas.md#q87), resuelta) y `write` sobre el destino. Si `permissions/mine` del elemento no incluye `delete`, el selector de carpeta solo ofrece destinos del mismo Espacio **(decisión local)**; si aun así el servidor responde `403 node_action_denied`, «No tienes permiso para sacar este contenido de su Espacio». Si el destino está en otro Espacio, la PWA lo dice antes («Se moverá a otro Espacio: cambian su cuota, su política de versionado y quién tiene acceso») y trata las respuestas: `409 confirmation_required` → diálogo con `affectedVersions` y `affectedTrashedNodes` y botón «Mover igualmente» (reenvía con `confirm: true`); `507 quota_exceeded` → «No cabe en el Espacio destino: faltan X»; `409 device_root_cross_space_move` → «Las carpetas de Dispositivo no se pueden mover a otro Espacio, ni se puede mover nada desde otro Espacio a una de ellas» (el selector de destino ya no ofrece carpetas de Dispositivo de otro Espacio, decisión del usuario D4); `403 move_requires_superadmin` → «Solo el superadmin puede mover este contenido a ese Espacio».
 - **Búsqueda**: campo en la barra de la carpeta; busca en la carpeta abierta (o en todo el Espacio desde su raíz) con el mínimo de caracteres que da `GET /api/storage/limits` (`searchMinChars`, 3 por defecto; N10) y 300 ms de espera tras teclear **(decisión local)**; resultados con su ruta recortada y enlace a la carpeta que los contiene.
@@ -163,7 +163,7 @@ Implementado (0153):
 
 Implementado (0154, `features/explorer`; datos por `shared/api/node-api.ts` y `space-api.ts`):
 - `FolderStore` carga el Nodo y pide páginas de 100 hijos mientras haya `nextCursor` y la lista dibujada llegue cerca del final; no solapa peticiones y descarta las respuestas de una carpeta anterior. Con `invalid_cursor` vuelve a empezar.
-- «Subir un nivel» lleva al padre si el servidor da `parentId`; si no, a «Compartido conmigo» cuando las migas tienen más de un tramo y a `/files` en la raíz de un Espacio **(decisión local)**.
+- «Subir un nivel» lleva al padre si el servidor da `parentId`; si no, a «Compartido conmigo» cuando las migas tienen más de un tramo y a `/files` en la raíz de un Espacio (decisión del usuario).
 - Ante un `404`, «No existe o no tienes acceso» y «volver» lleva al antecesor que aún se pueda leer (se recuerda en `sessionStorage`, solo ids) o a `/files` **(decisión local)**.
 - `/files/:nodeId` de un fichero muestra su tamaño y fecha de subida **(decisión local)**.
 - Miniaturas: se piden las de las filas dibujadas, con 4 peticiones a la vez como mucho; se revocan al cambiar de carpeta.
@@ -176,6 +176,17 @@ Implementado (0155, `features/explorer/node-operations.ts` y `shared/ui/folder-p
 - El selector de carpeta recibe la acción exigida en el destino (`write` por defecto), un filtro `offers` de carpetas y la carpeta deshabilitada; lista los Espacios y lo compartido y baja carpeta a carpeta. No ofrece carpetas de Dispositivo de otro Espacio; no puede saber si una carpeta compartida está dentro de una, y en ese caso responde el servidor con `device_root_cross_space_move`.
 - Arrastrar (CDK) a una carpeta de la lista o a un tramo de las migas mueve el elemento; exige `move` sobre la carpeta abierta y, al tacto, mantener pulsado 700 ms **(decisión local)**. La alternativa con teclado es «Mover a…».
 - Tras un cambio, la carpeta se vuelve a cargar sin recargar la página.
+
+Implementado (0156, `features/explorer/search-box.ts` y `search-page.ts`):
+- El campo está en la barra de la carpeta y lleva a `/files/:nodeId/search?q=`; escribir allí cambia `q` sin añadir historial. El mínimo sale de `searchMinChars`; con menos, «Escribe al menos N caracteres» y no se pide nada.
+- Páginas de 50; cada búsqueda nueva cancela la anterior. Una página vacía con `nextCursor` sigue pidiendo; «Sin resultados» solo cuando no queda más, y mientras tanto el recuento es «Al menos N resultados».
+- Cada resultado es un enlace con su nombre y ruta a la carpeta que lo contiene, con `?selected=<id>`: la carpeta carga páginas hasta encontrarlo, lo selecciona y lo lleva a la vista **(decisión local)**.
+
+Implementado (0157, `features/explorer/preview-panel.ts` y `downloads.ts`; reglas en §7):
+- Un clic en el nombre de un fichero abre la vista previa sobre la carpeta (con una tecla modificadora o sin conexión, es un enlace a `/files/:fileId`, que ofrece «Vista previa» y «Descargar»). El menú añade «Vista previa» y «Descargar» (ficheros) o «Descargar como ZIP» (carpetas) con `read`; la carpeta abierta tiene su propio «Descargar como ZIP» **(decisión local)**.
+- Galería: recorre las imágenes cargadas de la carpeta, con botones, flechas y deslizamiento. Qué es imagen lo dice el `contentType` del ticket, así que para saltar las que no lo son se piden tickets `inline`, como mucho de 20 ficheros en cada sentido **(decisión local)**. JPEG, PNG y WebP se ven como imagen; GIF y HEIC se descargan.
+- Vídeo y audio: ante un error, `HEAD` del mismo ticket. `404`: se pide otro, una sola vez hasta que vuelva a poder reproducir, y se sigue en la posición; si responde, «El navegador no puede reproducir este fichero».
+- PDF: enlace a una pestaña nueva; el ticket se renueva a los 9 minutos con el panel abierto. Sin visor (`navigator.pdfViewerEnabled`), «Descargar».
 
 ## 5. Subida
 

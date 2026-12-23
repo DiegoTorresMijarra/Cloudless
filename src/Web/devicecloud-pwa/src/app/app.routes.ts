@@ -47,6 +47,11 @@ export const routes: Routes = [
         loadComponent: () => import('./features/explorer/folder-page').then((m) => m.FolderPage),
       },
       {
+        path: 'files/:nodeId/search',
+        title: $localize`Buscar · Device Cloud`,
+        loadComponent: () => import('./features/explorer/search-page').then((m) => m.SearchPage),
+      },
+      {
         path: 'shared',
         title: $localize`Compartido conmigo · Device Cloud`,
         loadComponent: () => import('./features/explorer/shared-page').then((m) => m.SharedPage),

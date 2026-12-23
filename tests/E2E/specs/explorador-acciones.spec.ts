@@ -230,7 +230,7 @@ test.describe('Acciones del explorador @mobile', () => {
     await row(page, 'a.txt').getByRole('button', { name: 'Acciones de a.txt', exact: true }).click();
     await permissions;
 
-    await expect(menuItems(page)).toHaveText(['Abrir']);
+    await expect(menuItems(page)).toHaveText(['Abrir', 'Vista previa', 'Descargar']);
     await expect(main(page).getByRole('button', { name: 'Nueva carpeta', exact: true })).toHaveCount(0);
     const file = await childId(pablo.token, docs, 'a.txt');
     expect((await api(pablo.token, 'PATCH', `/api/nodes/${file}`, { name: 'b.txt' })).status).toBe(403);

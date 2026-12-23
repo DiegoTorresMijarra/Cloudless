@@ -63,7 +63,10 @@ public sealed record AgentJob(
     AgentFilters? Filters,
     bool RunRequested);
 
-public sealed record DeviceJobsResponse(Guid DeviceId, DateTimeOffset ServerTime, IReadOnlyList<AgentJob> Jobs);
+/// <summary>Per Device settings sent with its Jobs (issue 0179); a null limit means no limit.</summary>
+public sealed record AgentDeviceSettings(long? UploadBandwidthLimitBytesPerSecond);
+
+public sealed record DeviceJobsResponse(Guid DeviceId, DateTimeOffset ServerTime, IReadOnlyList<AgentJob> Jobs, AgentDeviceSettings? Device = null);
 
 public sealed record OpenRunRequest(Guid JobId, RunTrigger Trigger);
 

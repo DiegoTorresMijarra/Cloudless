@@ -420,6 +420,31 @@ namespace DeviceCloud.Backup.Infrastructure.Persistence.Migrations
                     b.ToTable("backup_run_entries", "backup");
                 });
 
+            modelBuilder.Entity("DeviceCloud.Backup.Domain.DeviceBackupSettings", b =>
+                {
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("UploadBandwidthLimitBytesPerSecond")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("DeviceId");
+
+                    b.ToTable("device_backup_settings", "backup");
+                });
+
             modelBuilder.Entity("DeviceCloud.Backup.Domain.DeviceBackupState", b =>
                 {
                     b.Property<Guid>("DeviceId")

@@ -17,5 +17,6 @@ public sealed class DeviceBackupSettings
     public UserId UpdatedByUserId { get; set; }
 
     /// <summary><c>null</c> means "no limit"; a value must be within the range of the specification.</summary>
-    public static bool IsValidUploadLimit(long? bytesPerSecond) => true;
+    public static bool IsValidUploadLimit(long? bytesPerSecond) =>
+        bytesPerSecond is null or (>= MinUploadBandwidthLimitBytesPerSecond and <= MaxUploadBandwidthLimitBytesPerSecond);
 }

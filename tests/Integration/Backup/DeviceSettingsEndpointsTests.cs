@@ -123,9 +123,9 @@ public sealed class DeviceSettingsEndpointsTests(IdentityDatabaseFixture fixture
         Assert.Equal(HttpStatusCode.NotModified, (await JobsAsync(w, changed.Headers.ETag!.Tag)).StatusCode);
 
         var updated = Assert.Single(await AuditAsync(w), e => e.Action == BackupAuditActions.DeviceSettingsUpdated);
-        Assert.Equal("succeeded", updated.Outcome);
-        Assert.Equal("null", updated.Details.GetProperty("old").GetString());
-        Assert.Equal("2097152", updated.Details.GetProperty("new").GetString());
+        Assert.Equal("Succeeded", updated.Outcome);
+        Assert.Equal("null", updated.Details.GetProperty("data").GetProperty("old").GetString());
+        Assert.Equal("2097152", updated.Details.GetProperty("data").GetProperty("new").GetString());
 
         // Escenario: quitar el límite
         Assert.Equal(HttpStatusCode.NoContent, (await PutAsync(w, w.LuciaPwa, null, "\"1\"")).StatusCode);
@@ -168,8 +168,8 @@ public sealed class DeviceSettingsEndpointsTests(IdentityDatabaseFixture fixture
         Assert.Equal(((long?)null, 0), await ReadAsync(w, w.LuciaPwa));
 
         var denied = (await AuditAsync(w)).Where(e => e.Action == BackupAuditActions.AccessDenied).ToList();
-        Assert.All(denied, e => Assert.Equal("denied", e.Outcome));
-        Assert.Contains(denied, e => e.Details.GetProperty("reason").GetString() == "device_settings_not_manageable");
+        Assert.All(denied, e => Assert.Equal("Denied", e.Outcome));
+        Assert.Contains(denied, e => e.Details.GetProperty("data").GetProperty("reason").GetString() == "device_settings_not_manageable");
     }
 
     // Escenario: Dispositivo revocado

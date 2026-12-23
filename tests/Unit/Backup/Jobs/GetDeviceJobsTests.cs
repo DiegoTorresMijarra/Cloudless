@@ -26,7 +26,7 @@ public sealed class GetDeviceJobsTests
     private static CurrentPrincipal DevicePrincipal(JobWorld w, Guid? device = null) =>
         new(PrincipalType.Device, device ?? w.DeviceId, w.Owner, GlobalRole.User, null, Guid.NewGuid(), SessionKind.Device);
 
-    private static GetDeviceJobs UseCase(JobWorld w, StateStore state) => new(w.Support(), w.Jobs, state);
+    private static GetDeviceJobs UseCase(JobWorld w, StateStore state) => new(w.Support(), w.Jobs, state, new MemoryDeviceSettings());
 
     private static async Task<BackupJob> AddAsync(JobWorld w, string name, Guid? device = null)
     {

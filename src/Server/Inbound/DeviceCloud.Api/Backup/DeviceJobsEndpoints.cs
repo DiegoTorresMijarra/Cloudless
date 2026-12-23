@@ -37,7 +37,8 @@ public static class DeviceJobsEndpoints
     private static DeviceJobsResponse ToResponse(DeviceJobsView v) =>
         new(v.DeviceId, v.ServerTime, [.. v.Jobs.Select(j => new AgentJob(j.Id, j.Name, j.Revision, j.Enabled, j.DeviceRootNodeId,
             Enum.Parse<DeleteMode>(j.DeleteMode, ignoreCase: true), ToSchedule(j.Schedule), [.. j.Sources.Select(s => new AgentJobSource(s.Name, s.ClientPath, ToFilters(s.Filters)))],
-            ToFilters(j.Filters), j.RunRequested))]);
+            ToFilters(j.Filters), j.RunRequested))],
+            new AgentDeviceSettings(v.UploadBandwidthLimitBytesPerSecond));
 
     private static AgentSchedule ToSchedule(ScheduleInput s) =>
         new(Enum.Parse<ScheduleKind>(s.Kind, ignoreCase: true), s.IntervalMinutes, s.Cron, s.TimeZone, s.WifiOnly, s.ChargingOnly);

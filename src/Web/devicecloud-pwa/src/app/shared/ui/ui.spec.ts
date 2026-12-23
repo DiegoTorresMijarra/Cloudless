@@ -18,14 +18,15 @@ import { VirtualTable } from './virtual-table';
     <dc-field label="Nombre" hint="Pista" [error]="error()"><input dcControl /></dc-field>
     <dc-menu label="Acciones" [items]="[{ id: 'rename', label: 'Renombrar' }]" (selected)="chosen = $event" />
     <dc-breadcrumbs [items]="[{ label: 'Archivos', link: '/files' }, { label: 'Fotos' }]" />
-    <dc-virtual-list label="Lista" [items]="items" [itemSize]="44"><ng-template dcVirtualListItem let-item>{{ item }}</ng-template></dc-virtual-list>
-    <dc-virtual-table label="Tabla" [columns]="columns" [rows]="items" [rowHeight]="44" />
+    <dc-virtual-list label="Lista" [items]="items" [itemSize]="44" [key]="key"><ng-template dcVirtualListItem let-item>{{ item }}</ng-template></dc-virtual-list>
+    <dc-virtual-table label="Tabla" [columns]="columns" [rows]="items" [rowHeight]="44" [key]="key" />
   `,
 })
 class Host {
   readonly error = signal<string | null>(null);
   readonly items = Array.from({ length: 500 }, (_, i) => `fila ${i}`);
   readonly columns = [{ id: 'name', header: 'Nombre', text: (row: string) => row }];
+  readonly key = (row: string) => row;
   chosen = '';
 }
 

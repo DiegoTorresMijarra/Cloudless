@@ -160,6 +160,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
           <dc-virtual-list
             [label]="listLabel"
             [items]="items()"
+            [key]="itemKey"
             [itemSize]="56"
             [maxHeight]="maxHeight"
             (rangeChange)="range.set($event)"
@@ -178,7 +179,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
                 (cdkDragStarted)="dragStarted()"
                 (cdkDragEnded)="dragEnded($event, item)"
                 (keydown)="onKey($event, index)"
-                (pointerdown)="pressStart($event, item, index)"
+                (pointerdown)="pressStart($event, item)"
                 (pointermove)="pressMove($event)"
                 (pointerup)="pressEnd()"
                 (pointercancel)="pressEnd()"
@@ -191,7 +192,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
                     class="size-5"
                     [checked]="selected().has(item.id)"
                     [attr.aria-label]="selectLabel(item)"
-                    (change)="toggle(item, index)"
+                    (change)="toggle(item)"
                   />
                 </label>
                 @if (thumbnailOf(item); as url) {
@@ -257,13 +258,17 @@ export class FolderPage {
   private readonly uploads = inject(UploadQueue);
   private readonly intake = inject(UploadIntake);
   protected readonly dropping = signal(false);
+  protected readonly itemKey = (item: NodeChild) => item.id;
   protected readonly listLabel = $localize`Contenido de la carpeta`;
   protected readonly maxHeight = Math.max(280, window.innerHeight - 320);
   protected readonly range = signal<ListRange>({ start: 0, end: 0 });
   protected readonly sortBy = signal<SortBy>('name');
   protected readonly selected = signal<ReadonlySet<string>>(new Set());
   private readonly permissions = signal<ReadonlyMap<string, ReadonlySet<NodeAction>>>(new Map());
-  private anchor = 0;
+  /** The element a selection extended with Shift started at. */
+  private anchor = '';
+  /** What the list showed when a drag started, until it ends. */
+  private readonly held = signal<readonly NodeChild[] | null>(null);
 
   protected pressed = false;
   private longPressed = false;
@@ -271,7 +276,8 @@ export class FolderPage {
   private pressOrigin = { x: 0, y: 0 };
 
   /** The loaded children in the order on screen: the server sorts by name, the other orders only move these. */
-  protected readonly items = computed(() => {
+  protected readonly items = computed(() => this.held() ?? this.ordered());
+  private readonly ordered = computed(() => {
     const items = this.store.items();
     const by = this.sortBy();
     if (by === 'name') return items;
@@ -301,6 +307,11 @@ export class FolderPage {
     route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => this.show(params.get('nodeId')!));
     route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => this.wanted.set(params.get('selected')));
     effect(() => this.selectWanted());
+    effect(() => {
+      // What is no longer in the folder is no longer selected.
+      const items = this.store.items();
+      if (!this.store.loading() && !this.store.failed()) untracked(() => this.keepSelected(items));
+    });
 
     effect(() => {
       const { store } = this;
@@ -473,7 +484,9 @@ export class FolderPage {
     void this.change(() => this.operations.trash(items));
   }
 
+  /** The list stays as it is for as long as the drag lasts: the CDK holds the row and the place it left. */
   protected dragStarted(): void {
+    this.held.set(this.items());
     this.pressEnd();
     this.longPressed = true;
   }
@@ -482,7 +495,13 @@ export class FolderPage {
     event.source.reset();
     // The click that may follow the release comes before any timer.
     setTimeout(() => (this.longPressed = false));
-    void this.drop(item, event.dropPoint);
+    const nodeId = this.nodeId;
+    const gone = !this.store.items().some((other) => other.id === item.id);
+    if (gone) this.held.set(null);
+    else {
+      // The drop reads the rows on screen: the list moves again after it.
+      void this.drop(item, event.dropPoint).finally(() => nodeId === this.nodeId && this.held.set(null));
+    }
   }
 
   private selectedItems(): NodeChild[] {
@@ -498,7 +517,6 @@ export class FolderPage {
     const nodeId = this.nodeId;
     if (!(await operation()) || nodeId !== this.nodeId) return;
     this.clearSelection();
-    this.permissions.set(new Map());
     await this.store.refresh();
   }
 
@@ -551,8 +569,8 @@ export class FolderPage {
     else if (action === 'trash') void this.change(() => this.operations.trash([item]));
   }
 
-  protected toggle(item: NodeChild, index: number): void {
-    this.anchor = index;
+  protected toggle(item: NodeChild): void {
+    this.anchor = item.id;
     this.selected.update((selected) => {
       const next = new Set(selected);
       if (!next.delete(item.id)) next.add(item.id);
@@ -580,14 +598,15 @@ export class FolderPage {
     if (!next) return;
     event.preventDefault();
     if (event.shiftKey) {
-      if (this.selected().size === 0) this.anchor = index;
-      const [from, to] = [Math.min(this.anchor, target), Math.max(this.anchor, target)];
+      if (this.selected().size === 0 || !items.some((i) => i.id === this.anchor)) this.anchor = items[index].id;
+      const anchor = items.findIndex((i) => i.id === this.anchor);
+      const [from, to] = [Math.min(anchor, target), Math.max(anchor, target)];
       this.selected.set(new Set(items.slice(from, to + 1).map((i) => i.id)));
     }
     next.focus();
   }
 
-  protected pressStart(event: PointerEvent, item: NodeChild, index: number): void {
+  protected pressStart(event: PointerEvent, item: NodeChild): void {
     this.longPressed = false;
     if (event.pointerType === 'mouse') return;
     this.pressed = true;
@@ -595,7 +614,7 @@ export class FolderPage {
     clearTimeout(this.pressTimer);
     this.pressTimer = setTimeout(() => {
       this.longPressed = true;
-      this.toggle(item, index);
+      this.toggle(item);
     }, LONG_PRESS_MS);
   }
 
@@ -640,15 +659,23 @@ export class FolderPage {
     }
     untracked(() => {
       this.wanted.set(null);
-      this.anchor = index;
+      this.anchor = id;
       this.selected.set(new Set([id]));
       afterNextRender(() => this.list()?.scrollTo(index), { injector: this.injector });
     });
   }
 
+  private keepSelected(items: readonly NodeChild[]): void {
+    const present = new Set(items.map((item) => item.id));
+    const selected = this.selected();
+    const kept = [...selected].filter((id) => present.has(id));
+    if (kept.length < selected.size) this.selected.set(new Set(kept));
+  }
+
   private show(nodeId: string): void {
     this.nodeId = nodeId;
     this.thumbnails.clear();
+    this.held.set(null);
     this.clearSelection();
     this.permissions.set(new Map());
     this.range.set({ start: 0, end: 0 });

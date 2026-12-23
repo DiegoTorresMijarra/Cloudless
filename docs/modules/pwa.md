@@ -77,10 +77,12 @@ Implementado en el issue 0152 (`src/app/shared/ui`; muestra en `/dev/components`
 | `AppDialogs` (`app-dialogs.ts`) | `confirm({title, message, confirmLabel}) → boolean`; `open(Componente, {data?, labelledBy}) → resultado`; `sendWithConfirmation(send(confirm), describe(error))` para `409 confirmation_required` (devuelve `null` si se cancela) |
 | `Menu` (`menu.ts`) | `<dc-menu label name? [items]="[{id, label, disabled?}]" (selected)="…" (opened)="…">`; `name` es el nombre accesible cuando `label` es un símbolo |
 | `Notice` (`notice.ts`) | `<dc-notice />`, ya en el armazón; el texto lo pone `NoticeService.show(text, politeness?)`, que también lo anuncia |
-| `VirtualList` (`virtual-list.ts`) | `<dc-virtual-list label [items] [itemSize] maxHeight? (rangeChange)><ng-template dcVirtualListItem let-item let-index="index">`; `rangeChange` da las filas dibujadas |
-| `VirtualTable` (`virtual-table.ts`) | `<dc-virtual-table label [columns]="[{id, header, text(row)}]" [rows] [rowHeight] maxHeight?>` |
+| `VirtualList` (`virtual-list.ts`) | `<dc-virtual-list label [items] [key] [itemSize] maxHeight? (rangeChange)><ng-template dcVirtualListItem let-item let-index="index">`; `rangeChange` da las filas dibujadas; `key(item)` es obligatoria (ver debajo) |
+| `VirtualTable` (`virtual-table.ts`) | `<dc-virtual-table label [columns]="[{id, header, text(row)}]" [rows] [key] [rowHeight] maxHeight?>` |
 | `Breadcrumbs` (`breadcrumbs.ts`) | `<dc-breadcrumbs [items]="[{label, link?}]">`; el último es la página actual |
 | `formatBytes`, `formatDateTime`, `dcBytes`, `dcDate` (`format.ts`) | Tamaños en base 1024 con un decimal y fechas en `es` |
+
+**Identidad de las filas** **(decisión local)**: cada fila de las dos listas es de un elemento, identificado por `key` (el id), y ninguna vista se reutiliza para otro (`templateCacheSize: 0`). Al volver a leer la lista, el menú abierto (que se recoloca), el foco y el estado siguen con su elemento; si ya no está, se cierran sin actuar. En el explorador, lo que ya no está en la carpeta se deselecciona, la selección con Mayús se ancla a un elemento y no a una posición, y la lista no cambia mientras dura un arrastre.
 
 - Errores: `ErrorNotifier.notify(error)` (`core/http`) muestra y anuncia el texto del catálogo y devuelve `{text, details}`; `describeError(toApiError(error))` para pintarlo en la pantalla.
 - `retryInterceptor` aplica §2.4 a `GET` y `HEAD` (no espera un `Retry-After` de más de 30 s). `AppUpdate` muestra «Hay una versión nueva».
@@ -163,7 +165,7 @@ Implementado (0153):
 - **«Compartido conmigo»**: lista de `GET /api/me/shared` con quién lo comparte (`via`) y las acciones; abrir un elemento entra en el explorador por ese Nodo.
 
 Implementado (0154, `features/explorer`; datos por `shared/api/node-api.ts` y `space-api.ts`):
-- `FolderStore` carga el Nodo y pide páginas de 100 hijos mientras haya `nextCursor` y la lista dibujada llegue cerca del final; no solapa peticiones y descarta las respuestas de una carpeta anterior. Con `invalid_cursor` vuelve a empezar.
+- `FolderStore` carga el Nodo y pide páginas de 100 hijos mientras haya `nextCursor` y la lista dibujada llegue cerca del final; no solapa peticiones y descarta las respuestas de una carpeta anterior. Con `invalid_cursor` vuelve a empezar, sin vaciar la lista entretanto.
 - «Subir un nivel» lleva al padre si el servidor da `parentId`; si no, a «Compartido conmigo» cuando las migas tienen más de un tramo y a `/files` en la raíz de un Espacio (decisión del usuario).
 - Ante un `404`, «No existe o no tienes acceso» y «volver» lleva al antecesor que aún se pueda leer (se recuerda en `sessionStorage`, solo ids) o a `/files` **(decisión local)**.
 - `/files/:nodeId` de un fichero muestra su tamaño y fecha de subida **(decisión local)**.
@@ -199,6 +201,7 @@ Implementado (0161, `features/explorer/trash-page.ts` y `restored-name.ts`):
 - Lista virtual que encadena páginas mientras haya cursor, aunque vengan vacías; ante `invalid_cursor` vuelve a empezar una vez. Los tramos ocultos de la ruta original se ven como «…».
 - «Vaciar papelera» exige `admin` sobre la raíz; antes de confirmar recorre todas las páginas para decir cuántos elementos se purgarán.
 - `name_conflict` al restaurar pide un nombre junto al campo, con propuesta «nombre (restaurado).ext» **(decisión local)**. `parent_in_trash` nombra la carpeta que hay que restaurar antes solo si está cargada. Si otra sesión ya restauró o purgó, se explica y se recarga la lista.
+- Al recargar, las filas de las páginas siguientes se mantienen hasta haberlas leído, y el foco solo se mueve a la fila si el usuario no lo ha puesto en otro sitio ni tiene un menú o un diálogo abierto **(decisión local)**.
 
 ## 5. Subida
 

@@ -39,13 +39,13 @@ interface Row {
         <input dcControl class="dc-input" type="text" />
       </dc-field>
 
-      <dc-virtual-list i18n-label label="Lista de ejemplo" [items]="rows" [itemSize]="44">
+      <dc-virtual-list i18n-label label="Lista de ejemplo" [items]="rows" [key]="rowKey" [itemSize]="44">
         <ng-template dcVirtualListItem let-item>
           <span class="truncate px-3">{{ item.name }}</span>
         </ng-template>
       </dc-virtual-list>
 
-      <dc-virtual-table i18n-label label="Tabla de ejemplo" [columns]="columns" [rows]="rows" [rowHeight]="44" />
+      <dc-virtual-table i18n-label label="Tabla de ejemplo" [columns]="columns" [rows]="rows" [key]="rowKey" [rowHeight]="44" />
 
       <p>{{ sampleDate }}</p>
     </main>
@@ -65,6 +65,7 @@ export class ComponentsPage {
     { id: 'rename', label: $localize`Renombrar` },
     { id: 'move', label: $localize`Mover`, disabled: true },
   ];
+  protected readonly rowKey = (row: Row) => row.name;
   protected readonly rows: readonly Row[] = Array.from({ length: 1000 }, (_, i) => ({
     name: $localize`Elemento ${i + 1}`,
     bytes: (i + 1) * 1536,

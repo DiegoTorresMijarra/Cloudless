@@ -97,6 +97,37 @@ test.describe('Acciones del explorador @mobile', () => {
     expect(loads).toBe(0);
   });
 
+  test('el menú abierto sigue en su elemento cuando la carpeta se vuelve a leer', async ({ page }) => {
+    const lucia = await userWithToken('lucia');
+    const docs = await createFolder(lucia.token, lucia.root, 'Docs');
+    const first = await createFolder(lucia.token, docs, 'a');
+    for (const name of ['b', 'c']) await createFolder(lucia.token, docs, name);
+    await login(page, lucia.userName, userPassword);
+    await openFolder(page, docs, 'Docs');
+    await expect(names(page)).toHaveText(['a', 'b', 'c']);
+    // An upload of this tab that ends when the test says: its end makes the folder be read again.
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/uploads/**', async (route) => {
+      if (route.request().method() === 'PATCH') await released;
+      await route.fallback();
+    });
+    await main(page)
+      .getByTestId('upload-input')
+      .setInputFiles({ name: 'z.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('z') });
+    await row(page, 'b').getByRole('button', { name: 'Acciones de b', exact: true }).click();
+    const rename = page.getByRole('menuitem', { name: 'Renombrar', exact: true });
+    await expect(rename).toBeVisible();
+
+    // Another session takes away the folder before «b», which moves it up.
+    expect((await api(lucia.token, 'DELETE', `/api/nodes/${first}`)).ok).toBe(true);
+    release();
+    await expect(names(page)).toHaveText(['b', 'c', 'z.bin']);
+
+    await rename.click();
+    await expect(dialog(page).getByLabel('Nombre')).toHaveValue('b');
+  });
+
   test('un nombre en conflicto no cambia nada', async ({ page }) => {
     const lucia = await userWithToken('lucia');
     const docs = await createFolder(lucia.token, lucia.root, 'Docs');

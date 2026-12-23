@@ -54,7 +54,7 @@ const STATES: Readonly<Record<UploadDisplayState, string>> = {
             }
           }
         </p>
-        <dc-virtual-list class="mt-2" i18n-label label="Ficheros en la cola" [items]="keys()" [itemSize]="152" [maxHeight]="304">
+        <dc-virtual-list class="mt-2" i18n-label label="Ficheros en la cola" [items]="keys()" [key]="rowKey" [itemSize]="152" [maxHeight]="304">
           <ng-template dcVirtualListItem let-key>
             @if (row(key); as row) {
               <div class="flex h-full w-full flex-wrap content-center items-center gap-x-2 border-t border-gray-200 dark:border-gray-800">
@@ -97,6 +97,7 @@ export class UploadPanel {
   protected readonly summary = this.queue.summary;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   /** The list only changes with the files in it, not with their progress. */
+  protected readonly rowKey = (key: string) => key;
   protected readonly keys = computed(() => this.queue.items().map((i) => i.key), {
     equal: (a, b) => a.length === b.length && a.every((key, i) => key === b[i]),
   });

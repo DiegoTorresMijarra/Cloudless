@@ -5,7 +5,7 @@ import { expect, type Page } from '@playwright/test';
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 /** Fails with a readable list if axe finds a `serious` or `critical` violation on the current page. */
-export async function expectNoSeriousA11yViolations(page: Page, screen: string): Promise<void> {
+export async function expectNoA11yViolations(page: Page, screen: string): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
   const blocking = results.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')

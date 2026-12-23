@@ -1,3 +1,5 @@
+import { Observable } from 'rxjs';
+import { ApiError } from '../../core/http/api-error';
 import { Dialog, DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -123,5 +125,12 @@ export class AppDialogs {
       restoreFocus: true,
     });
     return (await firstValueFrom(ref.closed)) === true;
+  }
+
+  async sendWithConfirmation<T>(
+    send: (confirm: boolean) => Observable<T>,
+    describe: (error: ApiError) => ConfirmData,
+  ): Promise<T | null> {
+    return null;
   }
 }

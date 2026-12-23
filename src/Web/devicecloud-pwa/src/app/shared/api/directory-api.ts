@@ -8,7 +8,6 @@ export interface DirectoryUser {
   readonly displayName: string | null;
 }
 
-/** The directory of principals (authorization.md 10.1): active Users, fifty at most. */
 export interface DirectoryPrincipal {
   readonly type: 'user' | 'group';
   readonly id: string;
@@ -17,6 +16,7 @@ export interface DirectoryPrincipal {
   readonly displayName: string | null;
 }
 
+/** The directory of principals (authorization.md 10.1): active Users, fifty at most. */
 @Injectable({ providedIn: 'root' })
 export class DirectoryApi {
   private readonly http = inject(HttpClient);

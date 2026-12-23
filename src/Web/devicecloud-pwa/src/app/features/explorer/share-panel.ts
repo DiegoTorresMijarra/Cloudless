@@ -66,7 +66,7 @@ type Tab = 'permissions' | 'explain';
           <app-explain-view [nodeId]="data.nodeId" [nodeName]="data.name" [acl]="acl()" />
         } @else {
           @if (error(); as message) {
-            <p class="dc-alert" role="alert">{{ message }}</p>
+            <p class="dc-alert" role="alert" data-alert="panel">{{ message }}</p>
           }
           @if (acl(); as current) {
             <h3 class="dc-list-heading" tabindex="-1">
@@ -176,6 +176,9 @@ type Tab = 'permissions' | 'explain';
                   </tbody>
                 </table>
                 <p class="mt-2" [class.dc-warning]="moveWarning()" role="status" data-testid="move-warning">{{ moveWarning() }}</p>
+                @if (saveError(); as message) {
+                  <p class="dc-alert mt-2" role="alert" data-alert="save">{{ message }}</p>
+                }
                 <div class="mt-3 flex flex-wrap justify-end gap-3">
                   <button dcButton variant="secondary" type="button" (click)="cancel()" i18n>Cancelar</button>
                   <button dcButton type="submit" [disabled]="!online() || busy() || (d.allow.size === 0 && d.deny.size === 0)" i18n>Guardar</button>
@@ -218,7 +221,10 @@ export class SharePanel {
   protected readonly templates = signal<readonly AclTemplate[]>([]);
   protected readonly draft = signal<Draft | null>(null);
   protected readonly busy = signal(false);
+  /** Failures to load, remove or switch the inheritance, shown at the top. */
   protected readonly error = signal<string | null>(null);
+  /** Failure to save, shown next to the buttons of the form. */
+  protected readonly saveError = signal<string | null>(null);
   protected readonly notice = signal('');
 
   /** Notice of `authorization.md` 10.1: it depends on the `allow` of the ACE being edited, template or not. */
@@ -284,7 +290,7 @@ export class SharePanel {
       );
       return;
     }
-    this.error.set(null);
+    this.clearErrors();
     this.draft.set({ principal: entry?.principal ?? principal, allow: new Set(entry?.allow), deny: new Set(entry?.deny) });
     this.focus('.dc-form-heading');
   }
@@ -310,7 +316,7 @@ export class SharePanel {
 
   protected cancel(): void {
     this.draft.set(null);
-    this.error.set(null);
+    this.clearErrors();
     this.focus('.dc-list-heading');
   }
 
@@ -323,6 +329,7 @@ export class SharePanel {
     const saved = await this.write(
       this.api.putEntry(this.data.nodeId, draft.principal.type, draft.principal.id, ace, acl.version),
       $localize`Permisos guardados`,
+      this.saveError,
     );
     if (saved) {
       this.draft.set(null);
@@ -372,15 +379,17 @@ export class SharePanel {
     this.focus(`#share-tab-${next}`);
   }
 
-  private async write(request: Observable<unknown>, done: string): Promise<boolean> {
+  private async write(request: Observable<unknown>, done: string, failure = this.error): Promise<boolean> {
     this.busy.set(true);
-    this.error.set(null);
+    this.clearErrors();
     try {
       await firstValueFrom(request);
     } catch (error) {
-      this.fail(error);
+      this.fail(error, failure);
       if (toApiError(error).status === 412) await this.load();
       this.busy.set(false);
+      // The dialog may be scrolled away from the alert.
+      this.reveal(failure === this.saveError ? '[data-alert="save"]' : '[data-alert="panel"]');
       return false;
     }
     await this.load();
@@ -397,8 +406,17 @@ export class SharePanel {
     }
   }
 
-  private fail(error: unknown): void {
-    this.error.set(describeError(toApiError(error)).text);
+  private fail(error: unknown, target = this.error): void {
+    target.set(describeError(toApiError(error)).text);
+  }
+
+  private clearErrors(): void {
+    this.error.set(null);
+    this.saveError.set(null);
+  }
+
+  private reveal(selector: string): void {
+    afterNextRender(() => this.host.nativeElement.querySelector(selector)?.scrollIntoView?.({ block: 'nearest' }), { injector: this.injector });
   }
 
   private isSelf(principal: AclPrincipal): boolean {

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { describeError } from '../../core/http/error-messages';
 import { toApiError } from '../../core/http/api-error';
@@ -45,6 +45,7 @@ export const SEARCH_DEBOUNCE_MS = 300;
 export class PrincipalPicker {
   readonly picked = output<DirectoryPrincipal>();
   private readonly directory = inject(DirectoryApi);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly query = signal('');
   protected readonly results = signal<readonly DirectoryPrincipal[] | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -74,6 +75,8 @@ export class PrincipalPicker {
     this.latest++;
     this.query.set('');
     this.results.set(null);
+    // The pressed button goes away with the list: without this the focus falls to the body.
+    this.host.nativeElement.querySelector('input')?.focus();
     this.picked.emit(principal);
   }
 

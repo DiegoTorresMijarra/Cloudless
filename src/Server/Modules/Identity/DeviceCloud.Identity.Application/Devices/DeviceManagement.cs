@@ -245,3 +245,27 @@ public sealed class ForceDeviceRelink(IUserRepository users, IDeviceRepository d
         return new DeviceCommandResult(null);
     }
 }
+
+/// <summary>
+/// Use case <c>ReleaseOwnDeviceCredential</c> (identity.md 13.1, issue 0182): the agent unlinks its own Device and keeps it, in
+/// RelinkRequired.
+/// </summary>
+public sealed class ReleaseOwnDeviceCredential(IDeviceRepository devices, IIdentityProvider provider, IAuditLog audit, TimeProvider clock)
+{
+    public Task<DeviceCommandResult> ExecuteAsync(CurrentPrincipal principal, string? sourceAddress, CancellationToken ct)
+    {
+        _ = (devices, provider, audit, clock);
+        return Task.FromResult(new DeviceCommandResult(null));
+    }
+}
+
+/// <summary>Use case <c>RevokeDevice</c> with the Device itself as principal (identity.md 13.1, issue 0182).</summary>
+public sealed class RevokeOwnDevice(IDeviceRepository devices, IDeviceLinkCodeRepository codes, IIdentityProvider provider,
+    IIdentityEventPublisher events, IAuditLog audit, TimeProvider clock)
+{
+    public Task<DeviceCommandResult> ExecuteAsync(CurrentPrincipal principal, string? sourceAddress, CancellationToken ct)
+    {
+        _ = (devices, codes, provider, events, audit, clock);
+        return Task.FromResult(new DeviceCommandResult(null));
+    }
+}

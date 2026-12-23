@@ -79,6 +79,9 @@ public static class IdentityModule
         services.AddScoped<RenameDevice>();
         services.AddScoped<RevokeDevice>();
         services.AddScoped<ForceDeviceRelink>();
+        services.AddScoped<ReleaseOwnDeviceCredential>();
+        services.AddScoped<RevokeOwnDevice>();
+        services.AddScoped<CheckOwnDeviceSession>();
         services.AddScoped<SignInWithPassword>();
         services.AddScoped<GetCurrentUser>();
         services.AddScoped<CheckInteractiveSession>();

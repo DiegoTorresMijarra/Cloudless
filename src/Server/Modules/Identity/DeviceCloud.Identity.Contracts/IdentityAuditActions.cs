@@ -32,4 +32,5 @@ public static class IdentityAuditActions
     public const string AccessDenied = "identity.access.denied";
     public const string RecoveryUsed = "identity.recovery.used";
     public const string SecurityNoticeAcknowledged = "identity.security_notice.acknowledged";
+    public const string DeviceUnlinked = "identity.device.unlinked";
 }

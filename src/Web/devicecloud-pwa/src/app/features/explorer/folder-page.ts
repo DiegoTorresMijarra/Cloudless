@@ -1,10 +1,11 @@
 import { ListRange } from '@angular/cdk/collections';
-import { CdkDrag, CdkDragEnd, CdkDropList } from '@angular/cdk/drag-drop';
+import { CdkDrag, CdkDragEnd, CdkDragStart, CdkDropList } from '@angular/cdk/drag-drop';
 import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
   Injector,
+  afterEveryRender,
   afterNextRender,
   computed,
   effect,
@@ -161,6 +162,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
             [label]="listLabel"
             [items]="items()"
             [key]="itemKey"
+            [keep]="drag()?.item?.id ?? null"
             [itemSize]="56"
             [maxHeight]="maxHeight"
             (rangeChange)="range.set($event)"
@@ -176,8 +178,8 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
                 cdkDrag
                 [cdkDragDisabled]="!can('move') || !online()"
                 [cdkDragStartDelay]="dragDelay"
-                (cdkDragStarted)="dragStarted()"
-                (cdkDragEnded)="dragEnded($event, item)"
+                (cdkDragStarted)="dragStarted($event, item)"
+                (cdkDragEnded)="dragEnded($event)"
                 (keydown)="onKey($event, index)"
                 (pointerdown)="pressStart($event, item)"
                 (pointermove)="pressMove($event)"
@@ -267,8 +269,8 @@ export class FolderPage {
   private readonly permissions = signal<ReadonlyMap<string, ReadonlySet<NodeAction>>>(new Map());
   /** The element a selection extended with Shift started at. */
   private anchor = '';
-  /** What the list showed when a drag started, until it ends. */
-  private readonly held = signal<readonly NodeChild[] | null>(null);
+  /** The drag going on: what is dragged, its row, and what the list showed when it started. */
+  protected readonly drag = signal<{ item: NodeChild; row: CdkDrag; shown: readonly NodeChild[] } | null>(null);
 
   protected pressed = false;
   private longPressed = false;
@@ -276,7 +278,7 @@ export class FolderPage {
   private pressOrigin = { x: 0, y: 0 };
 
   /** The loaded children in the order on screen: the server sorts by name, the other orders only move these. */
-  protected readonly items = computed(() => this.held() ?? this.ordered());
+  protected readonly items = computed(() => this.drag()?.shown ?? this.ordered());
   private readonly ordered = computed(() => {
     const items = this.store.items();
     const by = this.sortBy();
@@ -297,6 +299,7 @@ export class FolderPage {
   });
 
   constructor() {
+    afterEveryRender(() => this.dropLostDrag());
     // Capture phase: the click that follows a long press must stop before `routerLink` or the checkbox see it,
     // and so must the click on the name of a file, which opens the preview.
     this.host.nativeElement.addEventListener('click', (event) => this.onClick(event), true);
@@ -485,23 +488,35 @@ export class FolderPage {
   }
 
   /** The list stays as it is for as long as the drag lasts: the CDK holds the row and the place it left. */
-  protected dragStarted(): void {
-    this.held.set(this.items());
+  protected dragStarted(event: CdkDragStart, item: NodeChild): void {
+    this.drag.set({ item, row: event.source, shown: this.items() });
     this.pressEnd();
     this.longPressed = true;
   }
 
-  protected dragEnded(event: CdkDragEnd, item: NodeChild): void {
+  protected dragEnded(event: CdkDragEnd): void {
     event.source.reset();
-    // The click that may follow the release comes before any timer.
+    this.releaseClick();
+    const drag = this.drag();
+    if (!drag) return;
+    // Unless another drag started meanwhile.
+    const unfreeze = () => this.drag() === drag && this.drag.set(null);
+    if (!this.store.items().some((other) => other.id === drag.item.id)) unfreeze();
+    // The drop reads the rows on screen: the list moves again after it.
+    else void this.drop(drag.item, event.dropPoint).finally(unfreeze);
+  }
+
+  /** A row destroyed while it is dragged ends the drag without the CDK saying so. */
+  private dropLostDrag(): void {
+    const drag = this.drag();
+    if (!drag || drag.row.element.nativeElement.isConnected) return;
+    this.drag.set(null);
+    this.releaseClick();
+  }
+
+  /** The click that may follow the release comes before any timer. */
+  private releaseClick(): void {
     setTimeout(() => (this.longPressed = false));
-    const nodeId = this.nodeId;
-    const gone = !this.store.items().some((other) => other.id === item.id);
-    if (gone) this.held.set(null);
-    else {
-      // The drop reads the rows on screen: the list moves again after it.
-      void this.drop(item, event.dropPoint).finally(() => nodeId === this.nodeId && this.held.set(null));
-    }
   }
 
   private selectedItems(): NodeChild[] {
@@ -675,7 +690,7 @@ export class FolderPage {
   private show(nodeId: string): void {
     this.nodeId = nodeId;
     this.thumbnails.clear();
-    this.held.set(null);
+    this.drag.set(null);
     this.clearSelection();
     this.permissions.set(new Map());
     this.range.set({ start: 0, end: 0 });

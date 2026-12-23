@@ -475,7 +475,7 @@ describe('explorer pages (issue 0154)', () => {
       store.node.set(node);
       await settle(harness.fixture);
 
-      expect(rowNames()).toEqual(['Antes', 'A', 'B']);
+      expect(rowNames().slice(0, 3)).toEqual(['Antes', 'A', 'B']);
       // Nor is the next click taken for the one that follows a long press.
       await click('A');
       expect(count()).toContain('1 seleccionado');

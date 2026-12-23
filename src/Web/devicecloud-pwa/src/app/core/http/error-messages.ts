@@ -130,6 +130,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   empty_ace: $localize`Marca al menos un permiso`,
   conflicting_flags: $localize`Una acción no puede permitirse y denegarse a la vez`,
   inheritance_not_applicable: $localize`La raíz de un Espacio no hereda permisos`,
+  invalid_audit_query: $localize`La consulta no es válida. Revisa los filtros\: «Desde» no puede ser posterior a «Hasta» y el rango máximo de fechas es de 366 días, salvo que el servidor tenga otro configurado`,
 };
 
 /** Q100, issue 0169: the same text for the local check and for the server answer. */

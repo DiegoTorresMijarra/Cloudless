@@ -34,7 +34,7 @@ test.describe('Auditoría', () => {
     const root = await personalRootNodeId(pablo.userName);
     const from = await createFolder(pablo.token, root, 'Origen');
     const to = await createFolder(pablo.token, root, 'Destino');
-    expect((await api(pablo.token, 'PATCH', `/api/nodes/${from}`, { parentId: to })).status).toBe(200);
+    expect((await api(pablo.token, 'PATCH', `/api/nodes/${from}`, { parentId: to })).status).toBe(204);
 
     await openAudit(page, superadmin.userName, superadmin.password);
     await page.getByLabel('Acción', { exact: true }).fill('storage.*');

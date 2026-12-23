@@ -431,6 +431,15 @@ describe('UploadQueue (issue 0158)', () => {
     expect(queue.items()[0].canRetry).toBe(false);
   });
 
+  it('does not say the Session ended when the token could not be renewed', async () => {
+    await added('a');
+    transfers[0].request.failed({ status: 401, code: null, resumable: true });
+    await tick();
+
+    expect(queue.items()[0].message).toBe('No se pudo conectar con el servidor');
+    expect(queue.items()[0].canRetry).toBe(true);
+  });
+
   describe('large folders (issue 0159)', () => {
     const names = (count: number) => Array.from({ length: count }, (_, i) => `f${i}`);
     const registration = () => backend.match('/api/uploads/interactive');

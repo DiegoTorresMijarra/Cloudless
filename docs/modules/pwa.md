@@ -261,6 +261,12 @@ La cola con carpetas grandes (0159) **(decisiones locales)**:
 - La carpeta abierta se relee como mucho una vez cada 2 s, con una lectura en curso a la vez y siempre una después del último fichero (`FolderStore.refreshSoon`).
 - El panel usa la lista virtual (filas de 152 px) y un avance solo redibuja las filas visibles. Al «Cancelar» o «Quitar», el foco pasa a la fila siguiente o, si no la hay, al título «Subidas» (el panel sigue hasta «Quitar terminadas»).
 
+Cortes y fallos pasajeros (0158, 0159) **(decisiones locales)**:
+- **Sin respuesta** (estado 0 o el `504` vacío del *service worker*) al pedir los límites, registrar, consultar el estado o finalizar: los ficheros no pasan a error. Se avisa a `ConnectivityService`, se quedan pendientes o «Guardando» con «Esperando a la conexión», no se hacen peticiones mientras no hay red y la cola sigue sola al volver. Lo ya enviado no se reenvía. Si solo se perdió la respuesta de un registro, el que quedó en el servidor no se puede recuperar (no hay consulta de subidas por `clientKey`): ocupa cupo hasta caducar.
+- **Token**: si no se puede obtener o refrescar y la Sesión sigue, se reintenta con las esperas de §5.3 y, agotadas, el fichero queda reanudable. Solo termina sin reintentar cuando ya no hay Sesión.
+- **Fichero local ilegible** (movido, borrado o cambiado; se comprueba leyéndolo cuando una petición queda sin respuesta): error «No se ha podido leer el fichero: se ha movido, borrado o cambiado», sin «Reintentar».
+- El aviso `beforeunload` cubre también el análisis de la selección (`path-lookup`, diálogo de conflictos y carpetas vacías).
+
 ## 6. Errores (Problem Details `code`)
 
 Toda respuesta de error de la API es Problem Details con `code`. `core/http` lo traduce con un catálogo de mensajes en el fichero de traducción; un `code` desconocido muestra «Algo ha fallado ({code})» **(decisión local)**. Reglas generales:

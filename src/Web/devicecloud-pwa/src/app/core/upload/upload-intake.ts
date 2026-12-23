@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { DestroyRef, Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { NodeApi, PathLookup } from '../../shared/api/node-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
@@ -25,14 +25,24 @@ export class UploadIntake {
   private last: Promise<unknown> = Promise.resolve();
   /** How many times «Cancelar todo» was pressed: what began before the last one goes no further. */
   private cancellations = 0;
+  /** Selections not yet in the queue: it only warns before leaving for what it has. */
+  private analysing = 0;
+  private readonly warn = (event: BeforeUnloadEvent) => {
+    if (this.auth.user()) event.preventDefault();
+  };
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => window.removeEventListener('beforeunload', this.warn));
     this.queue.cancellations.subscribe(() => this.cancellations++);
   }
 
   add(parentId: string, selection: Selection): Promise<void> {
     const chosen = this.cancellations;
-    return this.inTurn(() => this.intake(parentId, selection, () => this.cancellations !== chosen));
+    this.analysing++;
+    window.addEventListener('beforeunload', this.warn);
+    return this.inTurn(() => this.intake(parentId, selection, () => this.cancellations !== chosen)).finally(() => {
+      if (--this.analysing === 0) window.removeEventListener('beforeunload', this.warn);
+    });
   }
 
   /** Asks again about a file whose name was taken (`name_conflict`). */

@@ -1155,6 +1155,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="370405736348595049" datatype="html">
         <source>La instalación está lista. Inicia sesión con tu cuenta.</source>
       </trans-unit>
+      <trans-unit id="3708195793757649379" datatype="html">
+        <source>Esperando a la conexión</source>
+      </trans-unit>
       <trans-unit id="370830756773766192" datatype="html">
         <source>Se eliminará el grupo y su lista de miembros. Los usuarios no se borran.</source>
       </trans-unit>
@@ -3620,6 +3623,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="9204126466737238819" datatype="html">
         <source>Afecta a <x id="versions" equiv-text="versions"/> y a <x id="trashed" equiv-text="trashed"/>.</source>
+      </trans-unit>
+      <trans-unit id="9215120802337492440" datatype="html">
+        <source>No se ha podido leer el fichero: se ha movido, borrado o cambiado</source>
       </trans-unit>
       <trans-unit id="9221473411956413346" datatype="html">
         <source>Continuar</source>

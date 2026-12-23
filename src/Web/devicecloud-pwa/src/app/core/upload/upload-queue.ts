@@ -5,10 +5,10 @@ import { Observable, Subject, firstValueFrom, retry, throwError, timer } from 'r
 import { UploadApi, UploadLimits, UploadStatus } from '../../shared/api/upload-api';
 import { AuthService } from '../auth/auth.service';
 import { ConnectivityService } from '../connectivity/connectivity.service';
-import { ApiError, toApiError } from '../http/api-error';
+import { ApiError, isNoResponse, toApiError } from '../http/api-error';
 import { NamePolicy } from './conflicts';
 import { TUS_UPLOADER, Transfer, TransferFailure } from './tus-uploader';
-import { fileTooLarge, invalidName, quotaMessage, uploadMessage } from './upload-messages';
+import { fileTooLarge, invalidName, quotaMessage, unreadableFile, uploadMessage, waitingForConnection } from './upload-messages';
 
 export type UploadPhase = 'pending' | 'queued' | 'uploading' | 'finishing' | 'done' | 'failed' | 'conflict';
 export type UploadDisplayState = UploadPhase | 'paused' | 'offline';
@@ -57,6 +57,8 @@ interface Entry {
   batchId?: string;
   uploadId?: string;
   transfer?: Transfer;
+  /** Saving it got no response: it is asked again when the connection is back. */
+  unsaved?: boolean;
 }
 
 /** A file to upload under `path` (relative to the folder) with the policy decided for its name. */
@@ -160,11 +162,13 @@ export class UploadQueue {
   private view(e: Entry, online: boolean): UploadItem {
     const state = displayState(e, online);
     const canRetry = e.retry !== null;
+    const waiting = !online && (state === 'offline' || state === 'finishing');
+    const message = waiting ? waitingForConnection() : e.message;
     const last = this.views.get(e);
-    if (last && last.state === state && last.sent === e.sent && last.message === e.message && last.canRetry === canRetry && last.finalName === e.finalName) {
+    if (last && last.state === state && last.sent === e.sent && last.message === message && last.canRetry === canRetry && last.finalName === e.finalName) {
       return last;
     }
-    const { key, parentId, name, sent, message, finalName } = e;
+    const { key, parentId, name, sent, finalName } = e;
     const view = { key, parentId, name, size: e.file.size, sent, state, message, canRetry, finalName };
     this.views.set(e, view);
     return view;
@@ -339,6 +343,10 @@ export class UploadQueue {
 
   private pump(): void {
     if (!this.connectivity.online()) return;
+    const unsaved = this.entries.filter((e) => e.unsaved);
+    // All cleared first: finish() pumps again.
+    unsaved.forEach((e) => (e.unsaved = false));
+    unsaved.forEach((e) => void this.finish(e));
     let running = this.entries.filter((e) => e.phase === 'uploading' || e.phase === 'finishing').length;
     for (const entry of this.entries) {
       if (running >= this.maxConcurrent) return;
@@ -393,7 +401,8 @@ export class UploadQueue {
       try {
         limits = await this.loadLimits();
       } catch (error) {
-        this.rejectBatch(this.toRegister(), toApiError(error as HttpErrorResponse));
+        // Without a response the files stay pending: the queue goes on when the connection is back.
+        if (!this.noResponse(error)) this.rejectBatch(this.toRegister(), toApiError(error as HttpErrorResponse));
         return;
       }
       this.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT, limits.maxConcurrentPatches));
@@ -445,6 +454,7 @@ export class UploadQueue {
         }
         return;
       } catch (error) {
+        if (this.noResponse(error)) return;
         const problem = toApiError(error as HttpErrorResponse);
         if (problem.status === 429) {
           // No room for more registered uploads: the files say why they are waiting.
@@ -529,7 +539,9 @@ export class UploadQueue {
 
   private failed(entry: Entry, failure: TransferFailure): void {
     if (!this.has(entry)) return;
-    this.reject(entry, failure.code, failure.status);
+    // Resumable with a 401: the token could not be renewed, but the Session is still there.
+    this.reject(entry, failure.code, failure.resumable && failure.status === 401 ? 0 : failure.status);
+    if (failure.unreadable) entry.message = unreadableFile();
     if (failure.resumable) entry.retry = 'transfer';
     this.changed();
   }
@@ -552,6 +564,10 @@ export class UploadQueue {
         }
         await delay(Math.min(30_000, 1000 * 2 ** attempt++));
       } catch (error) {
+        if (this.noResponse(error)) {
+          entry.unsaved = true;
+          return this.changed();
+        }
         const problem = toApiError(error as HttpErrorResponse);
         if (problem.status !== 429) return this.unfinished(entry, problem.code ?? null, problem.status);
         await delay((problem.retryAfterSeconds ?? BUSY_SECONDS) * 1000);
@@ -565,6 +581,14 @@ export class UploadQueue {
     this.reject(entry, code, status);
     if (status === 0 || status === 429 || status >= 500) entry.retry = 'finalize';
     this.changed();
+  }
+
+  /** True when the server did not answer, which the connectivity is told so that it asks until it does. */
+  private noResponse(error: unknown): boolean {
+    const { status, error: body } = error as HttpErrorResponse;
+    if (!isNoResponse(status, body)) return false;
+    this.connectivity.reportNoResponse();
+    return true;
   }
 
   private succeed(entry: Entry, finalName: string | undefined): void {

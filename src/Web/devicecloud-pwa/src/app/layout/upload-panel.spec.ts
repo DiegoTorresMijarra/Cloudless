@@ -89,6 +89,13 @@ describe('UploadPanel (issue 0158)', () => {
     expect((await render()).textContent).toContain('3 omitidos');
   });
 
+  it('gives no time left while nothing advances', async () => {
+    items.set([item('a')]);
+    summary.set({ total: 1, done: 0, failed: 0, cancelled: 0, skipped: 0, totalBytes: 2048, sentBytes: 0, bytesPerSecond: 0, secondsLeft: null });
+
+    expect((await render()).textContent).not.toContain('quedan');
+  });
+
   it('draws only the rows in view of a long queue (issue 0159)', async () => {
     items.set(Array.from({ length: 500 }, (_, i) => item(`f${i}`)));
     const host = await render();

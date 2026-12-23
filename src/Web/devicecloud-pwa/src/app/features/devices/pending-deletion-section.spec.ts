@@ -113,6 +113,16 @@ describe('PendingDeletionSection (issue 0171)', () => {
     expect(document.activeElement).toBe(button('Cargar más'));
   });
 
+  it('moves the focus to the paths when retrying the first page removes the button', async () => {
+    await open();
+    await click('Revisar los ficheros');
+    await answer('GET', DETAIL, { code: 'invalid_query' }, { status: 400, statusText: 'Bad Request' });
+    await click('Cargar más');
+    await answer('GET', DETAIL, { ...pending({ fileCount: 2 }), decidedAt: null, items: items(0, 2) });
+    expect(button('Cargar más')).toBeUndefined();
+    expect(document.activeElement).toBe(rows()[0]);
+  });
+
   it('cannot send without the box checked, with the number of the server in its label', async () => {
     await open();
     await review();

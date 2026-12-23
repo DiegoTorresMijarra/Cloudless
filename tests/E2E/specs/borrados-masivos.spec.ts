@@ -13,7 +13,9 @@ import { uploadFiles } from '../support/uploads';
 const CONTENT = 'contenido';
 const NOT_PENDING = 'Este borrado ya no está pendiente de aprobación';
 
-const paths = (count: number) => Array.from({ length: count }, (_, i) => `fotos/${String(i).padStart(3, '0')}.jpg`);
+/** The first path is a very long one without spaces, which must wrap instead of widening the page. */
+const paths = (count: number) =>
+  Array.from({ length: count }, (_, i) => `fotos/${String(i).padStart(3, '0')}${i === 0 ? '-' + 'x'.repeat(180) : ''}.jpg`);
 
 /**
  * A Job "Cámara" that propagates deletions, with `count` copied files that the Device then declares deleted: all of its
@@ -61,7 +63,7 @@ test.describe('Borrados masivos de un Job', () => {
     await expect(notice(page)).toContainText('150 ficheros');
     await review(page).click();
     await expect(rows(page)).toHaveCount(100);
-    await page.getByRole('button', { name: 'Cargar más', exact: true }).last().click();
+    await page.getByTestId('pending-detail').getByRole('button', { name: 'Cargar más', exact: true }).click();
     await expect(rows(page)).toHaveCount(150);
     await expect(rows(page)).toHaveText(data.files.map((path) => `Docs / ${path}`));
     await expect(send(page)).toHaveAttribute('aria-disabled', 'true');
@@ -134,6 +136,7 @@ test.describe('Borrados masivos de un Job', () => {
     await page.keyboard.press('Enter');
     await expect(rows(page)).toHaveCount(50);
     await axe(page, 'pending detail');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     await box(page, 50).focus();
     await page.keyboard.press('Space');
     await page.keyboard.press('Tab');

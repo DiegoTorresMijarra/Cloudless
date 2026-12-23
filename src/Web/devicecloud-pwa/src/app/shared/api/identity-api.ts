@@ -49,6 +49,34 @@ export interface CompleteSetupRequest {
 }
 
 /** Identity endpoints used by the PWA (docs/modules/identity.md section 9). The only place that calls them. */
+/** Who reset the password; `null` when it was issued from the server (issue 0172, identity.md section 12.1). */
+export interface SecurityActor {
+  readonly id: string;
+  readonly userName: string;
+  readonly displayName: string;
+}
+
+export interface SecurityNotice {
+  readonly id: string;
+  readonly kind: 'password_reset_by_admin';
+  readonly issuedBy: SecurityActor | null;
+  readonly issuedAt: string;
+  readonly acceptedAt: string;
+}
+
+export interface PasswordResetRecord {
+  readonly issuedBy: SecurityActor | null;
+  readonly issuedAt: string;
+  readonly acceptedAt: string;
+  readonly acknowledgedAt: string | null;
+}
+
+export interface SecurityActivity {
+  /** Last time the user set a new password (own change or reset); `null` if never since the activation. */
+  readonly passwordChangedAt: string | null;
+  readonly resets: readonly PasswordResetRecord[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class IdentityApi {
   private readonly http = inject(HttpClient);
@@ -84,6 +112,19 @@ export class IdentityApi {
 
   changePassword(currentPassword: string, newPassword: string): Observable<void> {
     return this.http.post<void>('/api/me/password', { currentPassword, newPassword });
+  }
+
+  /** Own password resets not yet acknowledged. */
+  securityNotices(): Observable<SecurityNotice[]> {
+    return this.http.get<SecurityNotice[]>('/api/me/security-notices');
+  }
+
+  acknowledgeSecurityNotice(id: string): Observable<void> {
+    return this.http.post<void>(`/api/me/security-notices/${encodeURIComponent(id)}/acknowledge`, null);
+  }
+
+  securityActivity(): Observable<SecurityActivity> {
+    return this.http.get<SecurityActivity>('/api/me/security-activity');
   }
 
   inspectInvitation(token: string): Observable<InvitationInfo> {

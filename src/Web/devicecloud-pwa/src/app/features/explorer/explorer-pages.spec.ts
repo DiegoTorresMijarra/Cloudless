@@ -6,6 +6,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { NoticeService } from '../../core/notice/notice.service';
 import { AuthService } from '../../core/auth/auth.service';
 import { NodeAction, NodeChild, PathSegment } from '../../shared/api/node-api';
+import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { settle, text } from '../form-testing';
 import { FilesPage } from './files-page';
 import { FolderPage } from './folder-page';
@@ -362,6 +363,39 @@ describe('explorer pages (issue 0154)', () => {
 
       await openFolder([{ id: 'r', name: 'Personal' }], [], ['read', 'admin'], { parentId: null });
       expect(offered()).toBe(false);
+    });
+  });
+
+  describe('carpeta compartida con el padre oculto, que no es la raíz (0164)', () => {
+    // The server answers `parentId: null` when the parent cannot be read; the path still has the hidden ancestor.
+    const openShared = () => openFolder([{ hidden: true }, { id: 'y', name: 'Viajes' }], [], ['read', 'share', 'admin']);
+    const button = (label: string) => all('button').find((b) => b.textContent?.trim() === label);
+
+    async function shareData(open: () => Promise<void>): Promise<{ isRoot: boolean }> {
+      const dialog = vi.spyOn(TestBed.inject(AppDialogs), 'open').mockResolvedValue(undefined);
+      await open();
+      (button('Compartir') as HTMLElement).click();
+      await vi.waitFor(() => expect(dialog).toHaveBeenCalled());
+      return (dialog.mock.calls[0][1] as { data: { isRoot: boolean } }).data;
+    }
+
+    it('is offered «Política de versionado»', async () => {
+      await openShared();
+      expect(button('Política de versionado')).toBeDefined();
+    });
+
+    it('has no link to the trash', async () => {
+      await openShared();
+      expect(root().querySelector('[data-testid="trash-link"]')).toBeNull();
+    });
+
+    it('is not shared as a root, so inheritance can be cut', async () => {
+      expect((await shareData(openShared)).isRoot).toBe(false);
+    });
+
+    it('still shares the root folder of a Space as a root', async () => {
+      const data = await shareData(() => openFolder([{ id: 'r', name: 'Personal' }], [], ['read', 'share'], { parentId: null }));
+      expect(data.isRoot).toBe(true);
     });
   });
 });

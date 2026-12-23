@@ -131,7 +131,7 @@ describe('versions panel (issue 0160)', () => {
     const [current, device, old] = rows().map(textOf);
     expect(rows()).toHaveLength(3);
     expect(current).toContain('Actual');
-    expect(current).toContain('Restaurada de la versión');
+    expect(current).toContain('Restaurada de la Versión');
     expect(current).toContain('1,5 KB');
     expect(current).toContain('Ana');
     expect(device).toContain('Ana · Móvil de Ana');

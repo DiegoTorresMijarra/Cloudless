@@ -3,6 +3,7 @@ import { CdkDrag, CdkDragEnd, CdkDragStart, CdkDropList } from '@angular/cdk/dra
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterEveryRender,
@@ -163,6 +164,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
             [items]="items()"
             [key]="itemKey"
             [keep]="drag()?.item?.id ?? null"
+            [more]="!store.complete()"
             [itemSize]="56"
             [maxHeight]="maxHeight"
             (rangeChange)="range.set($event)"
@@ -257,6 +259,7 @@ export class FolderPage {
   protected readonly dragDelay = { touch: 700, mouse: 0 };
 
   private nodeId = '';
+  private destroyed = false;
   private readonly uploads = inject(UploadQueue);
   private readonly intake = inject(UploadIntake);
   protected readonly dropping = signal(false);
@@ -299,10 +302,15 @@ export class FolderPage {
   });
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.destroyed = true));
     afterEveryRender(() => this.dropLostDrag());
     // Capture phase: the click that follows a long press must stop before `routerLink` or the checkbox see it,
     // and so must the click on the name of a file, which opens the preview.
     this.host.nativeElement.addEventListener('click', (event) => this.onClick(event), true);
+    // A long press may end without a `click`: the next gesture or key must not pay for it.
+    for (const start of ['pointerdown', 'keydown']) {
+      this.host.nativeElement.addEventListener(start, () => (this.longPressed = false), true);
+    }
     const route = inject(ActivatedRoute);
     this.uploads.completed.pipe(takeUntilDestroyed()).subscribe((parentId) => {
       if (parentId === this.nodeId) void this.store.refreshSoon();
@@ -479,7 +487,7 @@ export class FolderPage {
 
   protected moveSelected(): void {
     const items = this.selectedItems();
-    void this.change(() => this.operations.moveWithPicker(items, this.source()));
+    void this.change(() => this.operations.moveWithPicker(items, this.source(), this.stillHere()));
   }
 
   protected trashSelected(): void {
@@ -527,6 +535,12 @@ export class FolderPage {
     return { folderId: this.nodeId, spaceId: this.store.node()!.spaceId };
   }
 
+  /** Whether the folder on screen now is still on screen later. */
+  private stillHere(): () => boolean {
+    const nodeId = this.nodeId;
+    return () => nodeId === this.nodeId && !this.destroyed;
+  }
+
   /** Runs a change and, if it asks for it and the folder is still on screen, reloads it. */
   private async change(operation: () => Promise<boolean>): Promise<void> {
     const nodeId = this.nodeId;
@@ -536,7 +550,7 @@ export class FolderPage {
   }
 
   protected retry(): void {
-    if (this.store.node()) void this.store.loadMore();
+    if (this.store.node()) void this.store.retry();
     else void this.store.open(this.nodeId);
   }
 
@@ -580,7 +594,7 @@ export class FolderPage {
     else if (action === 'share') void this.share(item);
     else if (action === 'versioning') void this.versioning(item);
     else if (action === 'rename') void this.change(() => this.operations.rename(item));
-    else if (action === 'move') void this.change(() => this.operations.moveWithPicker([item], this.source()));
+    else if (action === 'move') void this.change(() => this.operations.moveWithPicker([item], this.source(), this.stillHere()));
     else if (action === 'trash') void this.change(() => this.operations.trash([item]));
   }
 

@@ -227,7 +227,7 @@ describe('node operations (issue 0155)', () => {
       backend.expectNone('/api/nodes/b');
       expect(await done).toBe(false);
       expect(openDialog).not.toHaveBeenCalled();
-      expect(message()).toBe('');
+      expect(message()).toBeNull();
     });
 
     it('stops a move too', async () => {

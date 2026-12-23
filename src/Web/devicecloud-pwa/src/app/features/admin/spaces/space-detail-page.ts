@@ -242,11 +242,13 @@ export class SpaceDetailPage {
     const policy = readPolicy(this.policy());
     if (!policy) return this.refuse('versioning', $localize`Escribe un número entero o deja el campo vacío`);
     if (!this.start()) return;
+    const id = this.id;
     try {
       const saved = await this.dialogs.sendWithConfirmation(
         // `204` has no body: mapped so that null only means cancelled.
-        (confirm) => this.api.setVersioning(this.id, policy, confirm).pipe(map(() => true)),
+        (confirm) => this.api.setVersioning(id, policy, confirm).pipe(map(() => true)),
         (error) => shrinkConfirmation(error.affectedVersions ?? 0),
+        () => id === this.id && !this.destroyed,
       );
       if (saved === null) return;
       this.policyEdited = false;

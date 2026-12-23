@@ -58,7 +58,7 @@ export class VirtualListItem {
           [class.inset-x-0]="entry.outside"
           [style.top.px]="entry.outside ? (entry.index - range().start) * itemSize() : null"
           [style.height.px]="itemSize()"
-          [attr.aria-setsize]="items().length"
+          [attr.aria-setsize]="more() ? -1 : items().length"
           [attr.aria-posinset]="entry.index + 1"
         >
           <ng-container [ngTemplateOutlet]="row().template" [ngTemplateOutletContext]="{ $implicit: entry.item, index: entry.index }" />

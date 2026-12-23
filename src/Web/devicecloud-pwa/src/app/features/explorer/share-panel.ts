@@ -190,7 +190,7 @@ type Tab = 'permissions' | 'explain';
       </div>
 
       <div class="mt-4 flex justify-end">
-        <button dcButton variant="secondary" type="button" (click)="ref.close()" i18n>Cerrar</button>
+        <button dcButton variant="secondary" type="button" [attr.aria-disabled]="busy()" (click)="close()" i18n>Cerrar</button>
       </div>
     </div>
   `,
@@ -385,21 +385,31 @@ export class SharePanel {
     this.focus(`#share-tab-${next}`);
   }
 
+  protected close(): void {
+    if (!this.busy()) this.ref.close();
+  }
+
+  /** While a change is on its way the dialog stays: its outcome has to be seen. */
+  private setBusy(busy: boolean): void {
+    this.busy.set(busy);
+    this.ref.disableClose = busy;
+  }
+
   private async write(request: Observable<unknown>, done: string, failure = this.error): Promise<boolean> {
-    this.busy.set(true);
+    this.setBusy(true);
     this.clearErrors();
     try {
       await firstValueFrom(request);
     } catch (error) {
       this.fail(error, failure);
       if (toApiError(error).status === 412) await this.load();
-      this.busy.set(false);
+      this.setBusy(false);
       // The dialog may be scrolled away from the alert.
       this.reveal(failure === this.saveError ? '[data-alert="save"]' : '[data-alert="panel"]');
       return false;
     }
     await this.load();
-    this.busy.set(false);
+    this.setBusy(false);
     void this.announcer.announce(done);
     return true;
   }

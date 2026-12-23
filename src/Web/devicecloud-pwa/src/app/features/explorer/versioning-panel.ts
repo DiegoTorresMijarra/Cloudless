@@ -59,7 +59,7 @@ export interface VersioningPanelData {
       }
 
       <div class="mt-4 flex justify-end">
-        <button dcButton variant="secondary" type="button" (click)="ref.close()" i18n>Cerrar</button>
+        <button dcButton variant="secondary" type="button" [attr.aria-disabled]="busy()" (click)="close()" i18n>Cerrar</button>
       </div>
     </div>
   `,
@@ -114,6 +114,10 @@ export class VersioningPanel {
     if (removed) afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('#versioning-title')?.focus(), { injector: this.injector });
   }
 
+  protected close(): void {
+    if (!this.busy()) this.ref.close();
+  }
+
   private async write(
     send: (confirm: boolean) => Observable<void>,
     ask: (error: ApiError) => ReturnType<typeof shrinkConfirmation>,
@@ -121,6 +125,8 @@ export class VersioningPanel {
   ): Promise<boolean> {
     if (this.busy()) return false;
     this.busy.set(true);
+    // While a change is on its way the dialog stays: its outcome has to be seen.
+    this.ref.disableClose = true;
     this.status.set('');
     this.error.set(null);
     try {
@@ -134,6 +140,7 @@ export class VersioningPanel {
       this.error.set(describeError(toApiError(error)).text);
       return false;
     } finally {
+      this.ref.disableClose = false;
       this.busy.set(false);
     }
   }

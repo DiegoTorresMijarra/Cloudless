@@ -154,13 +154,15 @@ export class AppDialogs {
   async sendWithConfirmation<T>(
     send: (confirm: boolean) => Observable<T>,
     describe: (error: ApiError) => ConfirmData,
+    stillThere: () => boolean = () => true,
   ): Promise<T | null> {
     try {
       return await firstValueFrom(send(false));
     } catch (error) {
       const apiError = toApiError(error);
       if (apiError.status !== 409 || apiError.code !== 'confirmation_required') throw error;
-      if (!(await this.confirm(describe(apiError)))) return null;
+      // The answer came too late: the question would be asked over another screen.
+      if (!stillThere() || !(await this.confirm(describe(apiError)))) return null;
       return firstValueFrom(send(true));
     }
   }

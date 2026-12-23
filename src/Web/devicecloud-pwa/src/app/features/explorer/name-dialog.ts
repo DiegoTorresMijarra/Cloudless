@@ -24,7 +24,7 @@ export interface NameDialogData {
         <input dcControl class="dc-input" type="text" autocomplete="off" required [value]="name" (input)="write($event)" />
       </dc-field>
       <div class="mt-6 flex flex-wrap justify-end gap-3">
-        <button dcButton variant="secondary" type="button" (click)="ref.close()" i18n>Cancelar</button>
+        <button dcButton variant="secondary" type="button" [attr.aria-disabled]="busy()" (click)="cancel()" i18n>Cancelar</button>
         <button dcButton type="submit" [disabled]="busy() || !online()">{{ data.confirmLabel }}</button>
       </div>
     </form>
@@ -43,13 +43,20 @@ export class NameDialog {
     this.name = (event.target as HTMLInputElement).value;
   }
 
+  protected cancel(): void {
+    if (!this.busy()) this.ref.close();
+  }
+
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
     if (this.busy() || !this.online()) return;
     if (this.name === '') return this.error.set($localize`Escribe un nombre`);
     this.busy.set(true);
     this.error.set(null);
+    // The server does it whether the dialog is there or not: closing now would pass it off as cancelled.
+    this.ref.disableClose = true;
     const error = await this.data.save(this.name);
+    this.ref.disableClose = false;
     this.busy.set(false);
     if (error === null) this.ref.close(true);
     else this.error.set(error);

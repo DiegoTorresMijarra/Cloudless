@@ -22,7 +22,7 @@ import { FormError } from '../../../shared/ui/form-error';
       </div>
       <div class="mt-4 empty:hidden"><app-form-error [message]="error()" /></div>
       <div class="mt-6 flex flex-wrap justify-end gap-3">
-        <button i18n type="button" class="dc-button dc-button-secondary" (click)="cancel()">Cancelar</button>
+        <button i18n type="button" class="dc-button dc-button-secondary" [attr.aria-disabled]="busy()" (click)="cancel()">Cancelar</button>
         <button i18n type="submit" class="dc-button dc-button-primary" [disabled]="typed() !== space.name" [attr.aria-disabled]="busy()">Eliminar</button>
       </div>
     </form>
@@ -43,7 +43,7 @@ export class DeleteSpaceDialog {
   }
 
   protected cancel(): void {
-    this.ref.close(false);
+    if (!this.busy()) this.ref.close(false);
   }
 
   protected async submit(event: Event): Promise<void> {
@@ -51,12 +51,15 @@ export class DeleteSpaceDialog {
     if (this.busy() || this.typed() !== this.space.name) return;
     this.busy.set(true);
     this.error.set(null);
+    // Closing while it is being accepted would leave the list with a Space that is going away.
+    this.ref.disableClose = true;
     try {
       await firstValueFrom(this.api.remove(this.space.id, this.typed()), { defaultValue: undefined });
       this.ref.close(true);
     } catch (error) {
       this.error.set(describeError(toApiError(error)));
     } finally {
+      this.ref.disableClose = false;
       this.busy.set(false);
     }
   }

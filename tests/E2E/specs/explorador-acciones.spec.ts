@@ -430,3 +430,72 @@ test.describe('Acciones del explorador @mobile', () => {
     expect((await childIds(lucia.token, docs)).size).toBe(0);
   });
 });
+
+/**
+ * Real touch input, through the protocol: a synthetic pointer event would not make the browser decide about the click.
+ * After a long press a browser may send a `click` or not. Headless Chromium sends it when the touch events are
+ * dispatched one by one, however long the finger stays, and does not when it synthesizes the whole gesture, as a
+ * phone does once it takes it for a long press. The explorer has to cope with both.
+ */
+async function touchOn(page: Page, target: Locator) {
+  await expect(target).toBeVisible();
+  const box = (await target.boundingBox())!;
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const session = await page.context().newCDPSession(page);
+  const start = () => session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  const end = () => session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  return {
+    start,
+    end,
+    tap: async () => {
+      await start();
+      await end();
+    },
+    hold: (duration: number) => session.send('Input.synthesizeTapGesture', { ...point, duration, gestureSourceType: 'touch' }),
+  };
+}
+
+test.describe('Pulsación larga en el explorador @mobile', () => {
+  // Without `move` a row cannot be dragged, so nothing but the next touch can end the long press.
+  for (const actions of [
+    ['read', 'delete'],
+    ['read', 'move', 'delete'],
+  ]) {
+    for (const click of [true, false]) {
+      const title = `selecciona sin abrir y el primer toque en la barra funciona (${actions.join(', ')}; ${click ? 'con' : 'sin'} click)`;
+      test(title, async ({ page, isMobile }) => {
+        test.skip(!isMobile, 'Solo con pantalla táctil');
+        const owner = await userWithToken('marta');
+        const reader = await userWithToken('nico');
+        const folder = await createFolder(owner.token, owner.root, 'Compartida');
+        await uploadFiles(owner.token, folder, [{ path: 'nota.txt', content: Buffer.from('hola') }]);
+        await setAce(owner.token, folder, reader.id, { allow: actions });
+        await login(page, reader.userName, userPassword);
+        await openFolder(page, folder, 'Compartida');
+        await expect(main(page).getByRole('button', { name: 'Acciones de nota.txt', exact: true })).toBeVisible();
+        const selected = row(page, 'nota.txt').getByRole('checkbox');
+
+        const press = await touchOn(page, row(page, 'nota.txt').getByTestId('node-name'));
+        if (click) {
+          await press.start();
+          // Held until the row is selected, which is what the long press does.
+          await expect(selected).toBeChecked();
+          await press.end();
+        } else {
+          await press.hold(1_000);
+        }
+        await expect(selected).toBeChecked();
+        await expect(dialog(page)).toHaveCount(0);
+
+        const trash = main(page).getByRole('button', { name: 'Enviar a la papelera', exact: true });
+        await (await touchOn(page, trash)).tap();
+
+        await expect(confirmation(page)).toBeVisible();
+        await expect(dialog(page)).toHaveCount(0);
+        await expect(page).toHaveURL(`/files/${folder}`);
+        await confirmation(page).getByRole('button', { name: 'Cancelar', exact: true }).click();
+        await expect(selected).toBeChecked();
+      });
+    }
+  }
+});

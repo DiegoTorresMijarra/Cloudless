@@ -12,7 +12,8 @@ import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Button } from '../../shared/ui/button';
 import { formatDateTime } from '../../shared/ui/format';
 import { JobForm } from './job-form';
-import { runStateLabel, scheduleText } from './job-labels';
+import { runStateLabel } from '../../shared/ui/run-state';
+import { scheduleText } from './job-labels';
 import { expiryText, pendingCountText } from './pending-deletion-labels';
 
 /** Requests for pending deletions in flight at once, however many Jobs the Device has. */

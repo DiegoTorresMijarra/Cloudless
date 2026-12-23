@@ -17,6 +17,10 @@ export class FolderStore {
   private readonly api = inject(NodeApi);
   private readonly errors = inject(ErrorNotifier);
   private generation = 0;
+  /** One per `open`: the permissions belong to the node on screen, not to one reading of its children. */
+  private opening = 0;
+  /** The last reload failed: what is on screen is old, even if every page of it was read. */
+  private outdated = false;
   private cursor: string | null = null;
   private stale = false;
   private draining: Promise<void> | null = null;
@@ -38,7 +42,9 @@ export class FolderStore {
 
   async open(nodeId: string): Promise<void> {
     const generation = ++this.generation;
+    const opening = ++this.opening;
     this.stale = false;
+    this.outdated = false;
     this.cursor = null;
     this.node.set(null);
     this.items.set([]);
@@ -52,7 +58,7 @@ export class FolderStore {
       if (generation !== this.generation) return;
       this.node.set(node);
       this.loading.set(false);
-      void this.loadActions(nodeId, generation);
+      void this.loadActions(nodeId, opening);
       if (node.kind === 'file') this.complete.set(true);
       else await this.loadMore();
     } catch (error) {
@@ -86,9 +92,9 @@ export class FolderStore {
     }
   }
 
-  /** Repeats what failed. */
+  /** Repeats what failed: the reload, or else the next page. */
   retry(): Promise<void> {
-    return this.loadMore();
+    return this.outdated ? this.refresh() : this.loadMore();
   }
 
   /** After a change: asks again for at least what was loaded, without emptying the screen meanwhile. */
@@ -105,6 +111,7 @@ export class FolderStore {
         const fresh = await firstValueFrom(this.api.get(node.id));
         if (generation !== this.generation) return;
         this.node.set(fresh);
+        this.outdated = false;
         this.loading.set(false);
         return;
       }
@@ -119,9 +126,12 @@ export class FolderStore {
       this.items.set(items);
       this.cursor = cursor;
       this.complete.set(cursor === null);
+      this.outdated = false;
       this.loading.set(false);
     } catch (error) {
-      if (generation === this.generation) this.fail(error);
+      if (generation !== this.generation) return;
+      this.outdated = true;
+      this.fail(error);
     }
   }
 
@@ -152,10 +162,10 @@ export class FolderStore {
     else this.failed.set(true);
   }
 
-  private async loadActions(nodeId: string, generation: number): Promise<void> {
+  private async loadActions(nodeId: string, opening: number): Promise<void> {
     try {
       const { actions } = await firstValueFrom(this.api.myPermissions(nodeId));
-      if (generation === this.generation) this.actions.set(new Set(actions));
+      if (opening === this.opening) this.actions.set(new Set(actions));
     } catch {
       // Without them no action is offered; the server checks every operation anyway.
     }

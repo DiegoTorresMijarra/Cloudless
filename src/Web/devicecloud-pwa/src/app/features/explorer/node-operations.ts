@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import { AuthService } from '../../core/auth/auth.service';
 import { firstValueFrom, map } from 'rxjs';
 import { ApiError, toApiError } from '../../core/http/api-error';
 import { ErrorNotifier } from '../../core/http/error-notifier';
@@ -30,6 +31,7 @@ export class NodeOperations {
   private readonly dialogs = inject(AppDialogs);
   private readonly notices = inject(NoticeService);
   private readonly errors = inject(ErrorNotifier);
+  private readonly auth = inject(AuthService);
 
   createFolder(parentId: string): Promise<boolean> {
     return this.askName({
@@ -68,6 +70,7 @@ export class NodeOperations {
       confirmLabel: $localize`Enviar a la papelera`,
     });
     if (!confirmed) return false;
+    const gone = this.sessionGone();
     const results: OperationResult[] = [];
     for (const item of items) {
       try {
@@ -76,15 +79,18 @@ export class NodeOperations {
       } catch (error) {
         results.push({ name: item.name, ok: false, message: describeError(toApiError(error)).text });
       }
+      if (gone()) return false;
     }
     await this.report($localize`Enviar a la papelera`, results, $localize`«${items[0].name}:name:» está en la papelera`);
     return true;
   }
 
+  /** `stillThere` says whether the folder the items were chosen in is still on screen. */
   async moveWithPicker(items: readonly NodeChild[], source: SourceFolder, stillThere: () => boolean = () => true): Promise<boolean> {
-    void stillThere;
     // Another Space needs `delete` on everything moved (Q87), and a Device folder never leaves its own.
     const otherSpaces = !items.some((item) => item.kind === 'deviceroot') && (await this.canDeleteAll(items));
+    // The check took a while: the picker would open over another screen.
+    if (!stillThere()) return false;
     const moved = new Set(items.map((item) => item.id));
     const data: FolderPickerData = {
       title:
@@ -114,6 +120,7 @@ export class NodeOperations {
       });
       if (!accepted) return false;
     }
+    const gone = this.sessionGone();
     const results: OperationResult[] = [];
     let sent = false;
     for (const item of items) {
@@ -131,6 +138,7 @@ export class NodeOperations {
         sent = true;
         results.push({ name: item.name, ok: false, message: moveError(toApiError(error), crossSpace) });
       }
+      if (gone()) return false;
     }
     // Refused at the only confirmation: nothing happened and there is nothing to say.
     if (!sent) return false;
@@ -140,6 +148,12 @@ export class NodeOperations {
       $localize`Se ha movido «${items[0].name}:name:» a «${destination.name}:destination:»`,
     );
     return true;
+  }
+
+  /** True once the Session in which an operation started is over: nothing more is sent or shown. */
+  private sessionGone(): () => boolean {
+    const person = this.auth.user()?.id;
+    return () => this.auth.user()?.id !== person;
   }
 
   private async askName(data: Omit<NameDialogData, 'save'> & { save: (name: string) => Promise<void> }): Promise<boolean> {

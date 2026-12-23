@@ -3,6 +3,7 @@ import { ListRange } from '@angular/cdk/collections';
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -18,6 +19,7 @@ import { ConnectivityService } from '../../core/connectivity/connectivity.servic
 import { toApiError } from '../../core/http/api-error';
 import { describeError } from '../../core/http/error-messages';
 import { NodeAction, NodeApi, NodeDetail } from '../../shared/api/node-api';
+import { SpaceApi } from '../../shared/api/space-api';
 import { TrashApi, TrashEntry } from '../../shared/api/trash-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Button } from '../../shared/ui/button';
@@ -66,6 +68,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
         class="mt-4"
         [label]="listLabel"
         [items]="listing().items"
+        [more]="listing().cursor !== null"
         [key]="entryKey"
         [itemSize]="112"
         [maxHeight]="maxHeight"
@@ -107,6 +110,7 @@ export class TrashPage {
   private readonly nodes = inject(NodeApi);
   private readonly authors = inject(Authors);
   private readonly dialogs = inject(AppDialogs);
+  private readonly spaces = inject(SpaceApi);
   private readonly announcer = inject(LiveAnnouncer);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -130,8 +134,14 @@ export class TrashPage {
   protected readonly maxHeight = Math.max(336, window.innerHeight - 280);
   private nodeId = '';
   private generation = 0;
+  /** One per folder opened: a question about another one is not asked. */
+  private visit = 0;
+  /** Repeats the reading that failed. */
+  private again: () => Promise<void> = () => this.reload();
 
   constructor() {
+    // Gone: the same as being somewhere else.
+    inject(DestroyRef).onDestroy(() => this.visit++);
     void this.authors.names().then((names) => this.names.set(names));
     inject(ActivatedRoute)
       .paramMap.pipe(takeUntilDestroyed())
@@ -177,12 +187,13 @@ export class TrashPage {
   }
 
   protected retry(): void {
-    if (this.node()) void this.reload();
+    if (this.node()) void this.again();
     else void this.open(this.nodeId);
   }
 
   private async open(nodeId: string): Promise<void> {
     const generation = ++this.generation;
+    this.visit++;
     this.nodeId = nodeId;
     this.node.set(null);
     this.listing.set(START);
@@ -237,7 +248,11 @@ export class TrashPage {
     } catch (error) {
       if (generation !== this.generation) return;
       if (!retried && cursor !== null && toApiError(error).code === 'invalid_cursor') await this.fill(START, wanted, true);
-      else this.fail(error);
+      else {
+        // A next page is asked from what is on screen then; a reading from the beginning, from the beginning.
+        this.again = from === START ? () => this.fill(START, wanted) : () => this.fill(this.listing(), this.listing().items.length + 1);
+        this.fail(error);
+      }
     }
   }
 
@@ -250,6 +265,7 @@ export class TrashPage {
   private async restore(entry: TrashEntry): Promise<void> {
     if (this.busy()) return;
     const index = this.indexOf(entry);
+    const stillThere = this.stillThere();
     this.busy.set(true);
     this.error.set('');
     try {
@@ -257,7 +273,8 @@ export class TrashPage {
     } catch (error) {
       const apiError = toApiError(error);
       this.busy.set(false);
-      if (apiError.code === 'name_conflict') await this.restoreAs(entry, index);
+      // The name is only asked for on the screen where the restore was asked.
+      if (apiError.code === 'name_conflict' && stillThere()) await this.restoreAs(entry, index);
       else await this.refused(entry, error, index);
       return;
     }
@@ -312,30 +329,52 @@ export class TrashPage {
   protected async empty(): Promise<void> {
     const node = this.node();
     if (!node || this.busy()) return;
+    const stillThere = this.stillThere();
     this.busy.set(true);
     this.error.set('');
     try {
       const count = await this.countRoots(node.spaceId);
+      if (!stillThere()) return;
       if (count > 0) {
+        const space = await this.spaceName(node);
+        // Counting takes a request per page: by now the user may be looking at another Space.
+        if (!stillThere()) return;
         const confirmed = await this.dialogs.confirm({
           title: $localize`Vaciar papelera`,
           message:
             count === 1
-              ? $localize`Se eliminará definitivamente 1 elemento, con sus Versiones. No se puede deshacer.`
-              : $localize`Se eliminarán definitivamente ${count}:count: elementos, con sus Versiones. No se puede deshacer.`,
+              ? $localize`Se eliminará definitivamente 1 elemento del Espacio «${space}:space:», con sus Versiones. No se puede deshacer.`
+              : $localize`Se eliminarán definitivamente ${count}:count: elementos del Espacio «${space}:space:», con sus Versiones. No se puede deshacer.`,
           confirmLabel: $localize`Vaciar papelera`,
         });
-        if (!confirmed) return;
+        if (!confirmed || !stillThere()) return;
         const { purgedRoots } = await firstValueFrom(this.api.empty(node.spaceId));
         void this.announcer.announce($localize`Papelera vaciada. Elementos eliminados: ${purgedRoots}:count:`);
       }
       await this.reload();
       this.focusRow(0);
     } catch (error) {
+      if (!stillThere()) return;
       this.error.set(describeError(toApiError(error)).text);
       await this.reload();
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  /** Whether the folder on screen now is still on screen later. */
+  private stillThere(): () => boolean {
+    const visit = this.visit;
+    return () => visit === this.visit;
+  }
+
+  /** The name the Space has now; the one of its root folder if the list cannot be read. */
+  private async spaceName(root: NodeDetail): Promise<string> {
+    try {
+      const spaces = await firstValueFrom(this.spaces.list());
+      return spaces.find((space) => space.id === root.spaceId)?.name ?? root.name;
+    } catch {
+      return root.name;
     }
   }
 

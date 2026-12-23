@@ -1,5 +1,5 @@
 import { endReasonText, issueText } from './run-labels';
-import { runStateLabel } from './job-labels';
+import { runStateLabel } from '../../shared/ui/run-state';
 
 const END_REASONS = [
   'quota_exceeded', 'space_deleting', 'device_relink_required', 'agent_reported_failure', 'user_stopped', 'cancelled_by_superadmin',

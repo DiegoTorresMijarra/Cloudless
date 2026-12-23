@@ -9,6 +9,7 @@ import { of } from 'rxjs';
 import { Me } from '../../shared/api/identity-api';
 import { FakeChannelHub, MemoryStorage, flush } from './auth-testing';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
+import { closeDialogsOnSignOut } from '../../shared/ui/close-dialogs-on-sign-out';
 import { AUTH_LOCKS, AUTH_TIMINGS, AuthService } from './auth.service';
 import { InProcessLockManager } from './refresh-coordinator';
 import { AUTH_CONFIG_ID, DeviceCloudSecurityStorage } from './security-storage';
@@ -266,6 +267,8 @@ describe('AuthService', () => {
       const ensured = service.ensureSession();
       await answerMe();
       await ensured;
+      // As the frame of the pages with a Session does.
+      TestBed.runInInjectionContext(closeDialogsOnSignOut);
     }
 
     function openBoth() {

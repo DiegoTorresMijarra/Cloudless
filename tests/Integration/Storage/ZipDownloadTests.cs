@@ -9,6 +9,7 @@ using DeviceCloud.Storage.Application.Settings;
 using DeviceCloud.Storage.Contracts;
 using DeviceCloud.Storage.Domain;
 using DeviceCloud.Storage.Infrastructure.Settings;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -30,7 +31,7 @@ public sealed class ZipDownloadTests(IdentityDatabaseFixture fixture) : IClassFi
         public StorageSettingsSnapshot Current => inner.Current with { Zip = zip(inner.Current.Zip) };
     }
 
-    /// <summary>Counts the Blobs opened and lets a test act (or hold the download) at a given point.</summary>
+    /// <summary>Counts the Blobs opened by requests and lets a test act (or hold the download) at a given point.</summary>
     private sealed class Probe
     {
         private int _opened;
@@ -54,13 +55,15 @@ public sealed class ZipDownloadTests(IdentityDatabaseFixture fixture) : IClassFi
         }
     }
 
-    private sealed class ProbedBlobStore(IBlobStore inner, Probe probe) : IBlobStore
+    private sealed class ProbedBlobStore(IBlobStore inner, Probe probe, IHttpContextAccessor http) : IBlobStore
     {
         public Task<bool> ExistsAsync(BlobHash hash, CancellationToken ct) => inner.ExistsAsync(hash, ct);
         public Task PutAsync(BlobHash hash, Stream content, long size, CancellationToken ct) => inner.PutAsync(hash, content, size, ct);
         public async Task<Stream> OpenReadAsync(BlobHash hash, ByteRange? range, CancellationToken ct)
         {
-            await probe.OpenedAsync(ct);
+            // The thumbnail worker opens the same Blobs in the background, whenever it gets to them: it is not part of the download.
+            if (http.HttpContext is not null)
+                await probe.OpenedAsync(ct);
             return await inner.OpenReadAsync(hash, range, ct);
         }
         public Task DeleteAsync(BlobHash hash, CancellationToken ct) => inner.DeleteAsync(hash, ct);
@@ -83,7 +86,9 @@ public sealed class ZipDownloadTests(IdentityDatabaseFixture fixture) : IClassFi
                 if (probe is not null)
                 {
                     var store = services.Last(d => d.ServiceType == typeof(IBlobStore));
-                    services.AddSingleton<IBlobStore>(sp => new ProbedBlobStore((IBlobStore)store.ImplementationFactory!(sp), probe));
+                    services.AddHttpContextAccessor();
+                    services.AddSingleton<IBlobStore>(sp =>
+                        new ProbedBlobStore((IBlobStore)store.ImplementationFactory!(sp), probe, sp.GetRequiredService<IHttpContextAccessor>()));
                 }
                 if (zip is not null)
                     services.AddSingleton<IStorageSettings>(sp => new SettingsOverride(new StorageSettings(sp.GetRequiredService<IOptionsMonitor<StorageOptions>>()), zip));

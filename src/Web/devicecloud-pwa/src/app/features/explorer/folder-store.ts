@@ -96,6 +96,14 @@ export class FolderStore {
     this.loading.set(true);
     this.failed.set(false);
     try {
+      // A file has no children: what changes is its current Version.
+      if (node.kind === 'file') {
+        const fresh = await firstValueFrom(this.api.get(node.id));
+        if (generation !== this.generation) return;
+        this.node.set(fresh);
+        this.loading.set(false);
+        return;
+      }
       const items: NodeChild[] = [];
       let cursor: string | null = null;
       do {

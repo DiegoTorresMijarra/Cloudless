@@ -36,6 +36,7 @@ import { NodeOperations, SourceFolder } from './node-operations';
 import type { PreviewData } from './preview-panel';
 import { SearchBox } from './search-box';
 import { Thumbnails } from './thumbnails';
+import type { VersionsData } from './versions-panel';
 
 type SortBy = 'name' | 'size' | 'date';
 
@@ -60,7 +61,13 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
         <a data-testid="up" class="dc-touch" [routerLink]="upLink()" i18n>Subir un nivel</a>
         <dc-breadcrumbs [items]="trail()" />
       </div>
-      <h1 class="mt-2 break-words">{{ node.name }}</h1>
+      <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3">
+        <h1 class="min-w-0 break-words">{{ node.name }}</h1>
+        @if (node.parentId === null) {
+          <!-- On the heading line: the list, and the menus of its rows, stay where they are. -->
+          <a class="dc-touch -my-2" data-testid="trash-link" [routerLink]="['/files', node.id, 'trash']" i18n>Papelera</a>
+        }
+      </div>
 
       @if (node.kind === 'file') {
         <dl class="dc-card mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
@@ -76,6 +83,9 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
             <button dcButton type="button" [disabled]="!online()" (click)="preview(node)" i18n>Vista previa</button>
             <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="download(node.id)" i18n>Descargar</button>
           </div>
+        }
+        @if (can('history')) {
+          <button dcButton variant="secondary" type="button" class="mt-3" data-testid="file-versions" [disabled]="!online()" (click)="versions(node)" i18n>Versiones</button>
         }
       } @else {
         <!-- Files of the system only: dragging Nodes inside the list is the CDK, which uses pointer events. -->
@@ -346,6 +356,40 @@ export class FolderPage {
     await this.dialogs.open(PreviewPanel, { data, labelledBy: 'preview-title' });
   }
 
+  /** Over the list; loaded when first used. */
+  protected async versions(item: Pick<NodeChild, 'id' | 'name'>): Promise<void> {
+    const nodeId = this.nodeId;
+    const actions = item.id === nodeId ? this.store.actions() : (this.permissions().get(item.id) ?? NO_ACTIONS);
+    let changed = false;
+    const data: VersionsData = {
+      nodeId: item.id,
+      name: item.name,
+      actions: [...actions],
+      changed: () => {
+        changed = true;
+        if (nodeId === this.nodeId) void this.store.refresh();
+      },
+    };
+    const { VersionsPanel } = await import('./versions-panel');
+    await this.dialogs.open(VersionsPanel, { data, labelledBy: 'versions-title' });
+    if (changed && item.id !== nodeId) this.refocusMenu(item);
+  }
+
+  /** The refresh may have drawn the row again, leaving the dialog nothing to give the focus back to. */
+  private refocusMenu(item: Pick<NodeChild, 'id' | 'name'>): void {
+    afterNextRender(
+      () => {
+        const document = this.host.nativeElement.ownerDocument;
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const label = this.menuLabel(item);
+        [...this.host.nativeElement.querySelectorAll<HTMLElement>('[data-testid="node-row"] dc-menu button')]
+          .find((button) => button.getAttribute('aria-label') === label)
+          ?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
   protected upload(input: HTMLInputElement): void {
     void this.intake.add(this.nodeId, selectionOfFiles([...(input.files ?? [])]));
     // So choosing the same file again is a change.
@@ -437,7 +481,7 @@ export class FolderPage {
     return $localize`Seleccionar ${item.name}:name:`;
   }
 
-  protected menuLabel(item: NodeChild): string {
+  protected menuLabel(item: Pick<NodeChild, 'name'>): string {
     return $localize`Acciones de ${item.name}:name:`;
   }
 
@@ -461,6 +505,7 @@ export class FolderPage {
     else if (action === 'preview') void this.preview(item);
     else if (action === 'download') this.download(item.id);
     else if (action === 'zip') this.downloadZip(item.id);
+    else if (action === 'versions') void this.versions(item);
     else if (action === 'rename') void this.change(() => this.operations.rename(item));
     else if (action === 'move') void this.change(() => this.operations.moveWithPicker([item], this.source()));
     else if (action === 'trash') void this.change(() => this.operations.trash([item]));

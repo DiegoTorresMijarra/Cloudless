@@ -50,6 +50,9 @@
       <trans-unit id="121717047064447691" datatype="html">
         <source> Cerrar esta sesión </source>
       </trans-unit>
+      <trans-unit id="1249884074877675386" datatype="html">
+        <source>Borrar la versión del <x id="date" equiv-text="formatDateTime(v.uploadedAt)"/></source>
+      </trans-unit>
       <trans-unit id="1251423505183478560" datatype="html">
         <source>Progreso de <x id="name" equiv-text="name"/></source>
       </trans-unit>
@@ -79,6 +82,9 @@
       </trans-unit>
       <trans-unit id="1342070396030481299" datatype="html">
         <source>Eliminar grupo</source>
+      </trans-unit>
+      <trans-unit id="1381853060644141898" datatype="html">
+        <source>Usuario desconocido</source>
       </trans-unit>
       <trans-unit id="1387649480968062017" datatype="html">
         <source>No se ha podido copiar. Selecciona el texto y cópialo a mano.</source>
@@ -146,6 +152,9 @@
       <trans-unit id="1663183315189398778" datatype="html">
         <source>Solo el superadmin puede mover este contenido a ese Espacio</source>
       </trans-unit>
+      <trans-unit id="1728196934239623689" datatype="html">
+        <source>Se eliminarán definitivamente <x id="count" equiv-text="count"/> elementos, con sus Versiones. No se puede deshacer.</source>
+      </trans-unit>
       <trans-unit id="1740131816894001902" datatype="html">
         <source>Esa sesión ya no existe</source>
       </trans-unit>
@@ -184,6 +193,9 @@
       </trans-unit>
       <trans-unit id="1966417549106669987" datatype="html">
         <source>Tamaño máximo: <x id="PH" equiv-text="formatBytes(maxBytes)"/>.</source>
+      </trans-unit>
+      <trans-unit id="1968311895611916655" datatype="html">
+        <source>Versión restaurada</source>
       </trans-unit>
       <trans-unit id="1976700829909000745" datatype="html">
         <source>Rol cambiado</source>
@@ -242,6 +254,9 @@
       <trans-unit id="2317739034227270826" datatype="html">
         <source>Espacio eliminado</source>
       </trans-unit>
+      <trans-unit id="2320962184701722421" datatype="html">
+        <source>Borrar la versión</source>
+      </trans-unit>
       <trans-unit id="2322785408049845264" datatype="html">
         <source>El aviso ya no existe</source>
       </trans-unit>
@@ -278,6 +293,9 @@
       <trans-unit id="2469430208669155390" datatype="html">
         <source>Elige al menos una acción</source>
       </trans-unit>
+      <trans-unit id="2482040009896677134" datatype="html">
+        <source>Papelera</source>
+      </trans-unit>
       <trans-unit id="2490220987572534365" datatype="html">
         <source>Archivo</source>
       </trans-unit>
@@ -305,6 +323,9 @@
       <trans-unit id="253185759061102472" datatype="html">
         <source>Grupo · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="2551035060714664992" datatype="html">
+        <source>Esa versión ya es la actual</source>
+      </trans-unit>
       <trans-unit id="2568007904623431019" datatype="html">
         <source>Compartido contigo</source>
       </trans-unit>
@@ -317,8 +338,17 @@
       <trans-unit id="2626773912821754615" datatype="html">
         <source>Ese elemento está en la papelera</source>
       </trans-unit>
+      <trans-unit id="2628961601867476622" datatype="html">
+        <source>Actual</source>
+      </trans-unit>
+      <trans-unit id="2640609912389969241" datatype="html">
+        <source>La carpeta de origen está en la papelera: restáurala primero</source>
+      </trans-unit>
       <trans-unit id="2648816969280447719" datatype="html">
         <source>El Dispositivo ya no está pendiente de revincular</source>
+      </trans-unit>
+      <trans-unit id="2655812229126890671" datatype="html">
+        <source>Restaurada de una versión anterior</source>
       </trans-unit>
       <trans-unit id="2656760189624669010" datatype="html">
         <source>Acciones</source>
@@ -331,6 +361,9 @@
       </trans-unit>
       <trans-unit id="2684478067608602858" datatype="html">
         <source>Grupos · Device Cloud</source>
+      </trans-unit>
+      <trans-unit id="2689611991593526398" datatype="html">
+        <source>Papelera vaciada. Elementos eliminados: <x id="count" equiv-text="purgedRoots"/></source>
       </trans-unit>
       <trans-unit id="2694742245213491117" datatype="html">
         <source>Ya hay descargas en ZIP en curso</source>
@@ -397,6 +430,9 @@
       </trans-unit>
       <trans-unit id="2975439394272360279" datatype="html">
         <source>Quitar al usuario <x id="userName" equiv-text="userName"/></source>
+      </trans-unit>
+      <trans-unit id="2981732394058443426" datatype="html">
+        <source>Vaciar papelera</source>
       </trans-unit>
       <trans-unit id="2996139428378900774" datatype="html">
         <source><x id="INTERPOLATION" equiv-text="{{ totals.failed }}"/> con errores</source>
@@ -490,6 +526,9 @@
       </trans-unit>
       <trans-unit id="3367646580763901870" datatype="html">
         <source>Compartir</source>
+      </trans-unit>
+      <trans-unit id="3372228680608948654" datatype="html">
+        <source>Versiones</source>
       </trans-unit>
       <trans-unit id="3395574209078907455" datatype="html">
         <source>Conflicto <x id="INTERPOLATION" equiv-text="{{ index() + 1 }}"/> de <x id="INTERPOLATION_1" equiv-text="{{ data.conflicts.length }}"/></source>
@@ -596,6 +635,9 @@
       <trans-unit id="3746235666985578940" datatype="html">
         <source>Las sesiones de tus dispositivos se gestionan desde la página de cada Dispositivo.</source>
       </trans-unit>
+      <trans-unit id="375909229512393114" datatype="html">
+        <source>Ya hay una carpeta activa de ese Dispositivo en este Espacio</source>
+      </trans-unit>
       <trans-unit id="3768205466961899069" datatype="html">
         <source>Esta acción no está disponible para este tipo de sesión</source>
       </trans-unit>
@@ -629,6 +671,9 @@
       <trans-unit id="3933864561380180831" datatype="html">
         <source>su propietario</source>
       </trans-unit>
+      <trans-unit id="3947182886879184469" datatype="html">
+        <source>Token <x id="prefix" equiv-text="prefix"/></source>
+      </trans-unit>
       <trans-unit id="3965996549538363376" datatype="html">
         <source>Pasar a pendiente de revincular</source>
       </trans-unit>
@@ -649,6 +694,9 @@
       </trans-unit>
       <trans-unit id="40620479489285778" datatype="html">
         <source>Regenerar invitación</source>
+      </trans-unit>
+      <trans-unit id="4086752089185849163" datatype="html">
+        <source>Ya existe «<x id="name" equiv-text="entry.name"/>»: elige otro nombre</source>
       </trans-unit>
       <trans-unit id="4090911692338421719" datatype="html">
         <source>El destino no es una carpeta</source>
@@ -700,6 +748,9 @@
       </trans-unit>
       <trans-unit id="4277512040086076000" datatype="html">
         <source>Última conexión</source>
+      </trans-unit>
+      <trans-unit id="4289442155018927250" datatype="html">
+        <source>Este elemento ya no está en la papelera</source>
       </trans-unit>
       <trans-unit id="4291147874493482970" datatype="html">
         <source>No tienes permiso para subir aquí</source>
@@ -782,6 +833,9 @@
       <trans-unit id="4574426037644970825" datatype="html">
         <source>Mover igualmente</source>
       </trans-unit>
+      <trans-unit id="4616870698047482733" datatype="html">
+        <source>Papelera · Device Cloud</source>
+      </trans-unit>
       <trans-unit id="463123004364045125" datatype="html">
         <source>Aplicar a todos los conflictos</source>
       </trans-unit>
@@ -809,6 +863,9 @@
       <trans-unit id="4716476799972486290" datatype="html">
         <source>Se quitarán también los permisos que se hubieran concedido al grupo.</source>
       </trans-unit>
+      <trans-unit id="4718840768879653569" datatype="html">
+        <source>(restaurado)</source>
+      </trans-unit>
       <trans-unit id="4728951628129714131" datatype="html">
         <source>Como mucho dentro de <x id="INTERPOLATION" equiv-text="{{ maxDays }}"/> días.</source>
       </trans-unit>
@@ -829,6 +886,9 @@
       </trans-unit>
       <trans-unit id="4776103414560871441" datatype="html">
         <source>Cancelar <x id="name" equiv-text="name"/></source>
+      </trans-unit>
+      <trans-unit id="478081953932186608" datatype="html">
+        <source>Descargar la versión del <x id="date" equiv-text="formatDateTime(v.uploadedAt)"/></source>
       </trans-unit>
       <trans-unit id="4798961227159743968" datatype="html">
         <source>Cerrar</source>
@@ -851,6 +911,9 @@
       <trans-unit id="486933946294481759" datatype="html">
         <source>Caducado</source>
       </trans-unit>
+      <trans-unit id="4889691927586501586" datatype="html">
+        <source>Elementos de la papelera</source>
+      </trans-unit>
       <trans-unit id="4891641701703919487" datatype="html">
         <source>La caducidad supera el máximo que permite el servidor</source>
       </trans-unit>
@@ -872,8 +935,14 @@
       <trans-unit id="4995466172529058436" datatype="html">
         <source><x id="INTERPOLATION" equiv-text="{{ totals.skipped }}"/> omitidos</source>
       </trans-unit>
+      <trans-unit id="4995893347367699484" datatype="html">
+        <source>La versión actual no se puede borrar</source>
+      </trans-unit>
       <trans-unit id="5008561755353244183" datatype="html">
         <source>Nombre visible</source>
+      </trans-unit>
+      <trans-unit id="5025654996867015547" datatype="html">
+        <source>«<x id="name" equiv-text="entry.name"/>» restaurado</source>
       </trans-unit>
       <trans-unit id="5067423922662185242" datatype="html">
         <source>Revincular</source>
@@ -899,6 +968,9 @@
       <trans-unit id="5155479896221271121" datatype="html">
         <source>Desbloquear</source>
       </trans-unit>
+      <trans-unit id="5186428906094729673" datatype="html">
+        <source>un Token</source>
+      </trans-unit>
       <trans-unit id="5192091012421095124" datatype="html">
         <source>Acciones de <x id="name" equiv-text="item.name"/></source>
       </trans-unit>
@@ -907,6 +979,9 @@
       </trans-unit>
       <trans-unit id="5209508834639073737" datatype="html">
         <source>Reintentar</source>
+      </trans-unit>
+      <trans-unit id="5214955473999998121" datatype="html">
+        <source>Restaurar la versión del <x id="date" equiv-text="formatDateTime(v.uploadedAt)"/></source>
       </trans-unit>
       <trans-unit id="5215636043968148886" datatype="html">
         <source>Hay demasiadas subidas pendientes</source>
@@ -1010,6 +1085,9 @@
       <trans-unit id="5514111026829263155" datatype="html">
         <source>Identificadores de Nodo</source>
       </trans-unit>
+      <trans-unit id="5522776834887008915" datatype="html">
+        <source>«<x id="name" equiv-text="parent.name"/>» está en la papelera. Restáurala primero</source>
+      </trans-unit>
       <trans-unit id="5538099036420479410" datatype="html">
         <source>Buscar en esta carpeta</source>
       </trans-unit>
@@ -1069,6 +1147,9 @@
       </trans-unit>
       <trans-unit id="5814441386864523441" datatype="html">
         <source>Subiendo</source>
+      </trans-unit>
+      <trans-unit id="5826505206292694323" datatype="html">
+        <source>Se borrará la versión del <x id="date" equiv-text="date"/> de «<x id="name" equiv-text="this.data.name"/>». No se puede deshacer.</source>
       </trans-unit>
       <trans-unit id="5841756609741609319" datatype="html">
         <source>Vigente</source>
@@ -1136,6 +1217,9 @@
       <trans-unit id="6254955945880185705" datatype="html">
         <source>El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo tendrás que vincularlo como un Dispositivo nuevo.</source>
       </trans-unit>
+      <trans-unit id="6283953077907174223" datatype="html">
+        <source>Restaurada de la versión del <x id="date" equiv-text="formatDateTime(from.uploadedAt)"/></source>
+      </trans-unit>
       <trans-unit id="6291407502005924941" datatype="html">
         <source>Esta acción no está disponible</source>
       </trans-unit>
@@ -1147,6 +1231,9 @@
       </trans-unit>
       <trans-unit id="6318430034533290126" datatype="html">
         <source>Administración · Device Cloud</source>
+      </trans-unit>
+      <trans-unit id="6332409773476096768" datatype="html">
+        <source>Esa versión ya no existe</source>
       </trans-unit>
       <trans-unit id="6333053818705726495" datatype="html">
         <source>Principal</source>
@@ -1274,6 +1361,9 @@
       <trans-unit id="6837358822100756924" datatype="html">
         <source>El navegador no puede reproducir este fichero.</source>
       </trans-unit>
+      <trans-unit id="6844346410039660628" datatype="html">
+        <source>Caduca el <x id="INTERPOLATION" equiv-text="{{ entry.expiresAt | dcDate }}"/></source>
+      </trans-unit>
       <trans-unit id="6857791299740666734" datatype="html">
         <source>Dispositivo revocado</source>
       </trans-unit>
@@ -1285,6 +1375,9 @@
       </trans-unit>
       <trans-unit id="6875496213897558774" datatype="html">
         <source>Volver a Administración</source>
+      </trans-unit>
+      <trans-unit id="6880570151898529626" datatype="html">
+        <source>La papelera está vacía.</source>
       </trans-unit>
       <trans-unit id="6888493811052050108" datatype="html">
         <source>Uso de <x id="name" equiv-text="space.name"/></source>
@@ -1313,6 +1406,9 @@
       <trans-unit id="7018841206874484558" datatype="html">
         <source>Asignar</source>
       </trans-unit>
+      <trans-unit id="7025181447049928547" datatype="html">
+        <source>Versiones de <x id="INTERPOLATION" equiv-text="{{ data.name }}"/></source>
+      </trans-unit>
       <trans-unit id="7041295010566049288" datatype="html">
         <source>No puedes cambiar tu propio rol</source>
       </trans-unit>
@@ -1337,6 +1433,9 @@
       <trans-unit id="7197842077430231669" datatype="html">
         <source>Enlace de invitación</source>
       </trans-unit>
+      <trans-unit id="7238697538825713346" datatype="html">
+        <source>Modificado el <x id="INTERPOLATION" equiv-text="{{ version.sourceMTime | dcDate }}"/></source>
+      </trans-unit>
       <trans-unit id="7253901296306161440" datatype="html">
         <source>Tokens de un usuario · Device Cloud</source>
       </trans-unit>
@@ -1354,6 +1453,9 @@
       </trans-unit>
       <trans-unit id="7338754227652270020" datatype="html">
         <source>No puedes añadirte a ti mismo a un grupo</source>
+      </trans-unit>
+      <trans-unit id="7341511530002043817" datatype="html">
+        <source>«<x id="name" equiv-text="entry.name"/>» eliminado definitivamente</source>
       </trans-unit>
       <trans-unit id="7362339307565743533" datatype="html">
         <source>Miembros</source>
@@ -1426,6 +1528,9 @@
       </trans-unit>
       <trans-unit id="7671924836421193633" datatype="html">
         <source>Dispositivo renombrado</source>
+      </trans-unit>
+      <trans-unit id="7673454972308092991" datatype="html">
+        <source>Autor desconocido</source>
       </trans-unit>
       <trans-unit id="7688796543044871584" datatype="html">
         <source>El valor del ajuste no es válido</source>
@@ -1519,6 +1624,9 @@
       </trans-unit>
       <trans-unit id="8092796580539911573" datatype="html">
         <source> Crea la cuenta de superadministrador. El código de instalación aparece en el registro del servidor al arrancar por primera vez. </source>
+      </trans-unit>
+      <trans-unit id="8110384880381504795" datatype="html">
+        <source>Enviado el <x id="INTERPOLATION" equiv-text="{{ entry.trashedAt | dcDate }}"/> por <x id="INTERPOLATION_1" equiv-text="{{ author(entry) }}"/></source>
       </trans-unit>
       <trans-unit id="8137547035774104560" datatype="html">
         <source>La ruta no tiene un formato válido</source>
@@ -1616,6 +1724,9 @@
       <trans-unit id="8630914816813673994" datatype="html">
         <source>Máximo de elementos: <x id="PH" equiv-text="count.format(maxItems)"/>.</source>
       </trans-unit>
+      <trans-unit id="8634428649424031159" datatype="html">
+        <source>«<x id="name" equiv-text="entry.name"/>» y todas sus Versiones se borrarán para siempre. No se puede deshacer.</source>
+      </trans-unit>
       <trans-unit id="8638510045708671861" datatype="html">
         <source>El nombre del Token no es válido</source>
       </trans-unit>
@@ -1624,6 +1735,9 @@
       </trans-unit>
       <trans-unit id="8659605883838437428" datatype="html">
         <source>No hay espacio: faltan <x id="bytes" equiv-text="missing"/> en tu cuota</source>
+      </trans-unit>
+      <trans-unit id="8663438097154096769" datatype="html">
+        <source>Eliminar definitivamente</source>
       </trans-unit>
       <trans-unit id="8668524491449857405" datatype="html">
         <source>Elige la fecha de caducidad</source>
@@ -1648,6 +1762,9 @@
       </trans-unit>
       <trans-unit id="8737639856674757479" datatype="html">
         <source>El nombre no es válido: de 1 a 255 caracteres, sin «/»</source>
+      </trans-unit>
+      <trans-unit id="8738489261893283839" datatype="html">
+        <source>Vista previa de la versión del <x id="date" equiv-text="formatDateTime(v.uploadedAt)"/></source>
       </trans-unit>
       <trans-unit id="8743815005715663785" datatype="html">
         <source>Revocado</source>
@@ -1682,6 +1799,9 @@
       <trans-unit id="892993811365954464" datatype="html">
         <source>Caduca en <x id="INTERPOLATION" equiv-text="{{ remaining() }}"/> (minutos y segundos).</source>
       </trans-unit>
+      <trans-unit id="8932281377872876799" datatype="html">
+        <source>un Dispositivo</source>
+      </trans-unit>
       <trans-unit id="8932377587936274140" datatype="html">
         <source>Nadie ha compartido nada contigo.</source>
       </trans-unit>
@@ -1711,6 +1831,9 @@
       </trans-unit>
       <trans-unit id="9054009730033011700" datatype="html">
         <source>El grupo no existe</source>
+      </trans-unit>
+      <trans-unit id="9095235785745007580" datatype="html">
+        <source>Se eliminará definitivamente 1 elemento, con sus Versiones. No se puede deshacer.</source>
       </trans-unit>
       <trans-unit id="9110158237679526340" datatype="html">
         <source>Descargar original</source>
@@ -1753,6 +1876,9 @@
       </trans-unit>
       <trans-unit id="964501853279636971" datatype="html">
         <source>Usuario reactivado</source>
+      </trans-unit>
+      <trans-unit id="99375117426564596" datatype="html">
+        <source>Versión borrada</source>
       </trans-unit>
     </body>
   </file>

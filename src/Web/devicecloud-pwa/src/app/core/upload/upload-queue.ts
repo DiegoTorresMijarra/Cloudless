@@ -133,6 +133,8 @@ export class UploadQueue {
 
   /** Folder that received a new Version. */
   readonly completed = new Subject<string>();
+  /** «Cancelar todo», so that what is still being analysed stops too. */
+  readonly cancellations = new Subject<void>();
 
   private readonly warn = (event: BeforeUnloadEvent) => event.preventDefault();
 
@@ -278,6 +280,7 @@ export class UploadQueue {
     }
     batches.forEach((id) => this.ignore(this.api.cancelBatch(id)));
     this.changed();
+    this.cancellations.next();
   }
 
   clearFinished(): void {

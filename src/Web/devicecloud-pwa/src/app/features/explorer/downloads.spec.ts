@@ -37,6 +37,14 @@ describe('downloads (issue 0157)', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  it('asks for the ticket of the chosen Version (issue 0160)', async () => {
+    const done = downloads.file('n1', 'v2');
+    const request = backend.expectOne('/api/nodes/n1/content-tickets');
+    expect(request.request.body).toEqual({ versionId: 'v2', disposition: 'attachment' });
+    request.flush({ url: '/api/content/t', expiresAt: '2030-01-01T00:00:00Z', contentType: 'text/plain' });
+    await done;
+  });
+
   it('asks for a new attachment ticket each time and follows it in a hidden link with download', async () => {
     for (const url of ['/api/content/one', '/api/content/two']) {
       const done = downloads.file('f');

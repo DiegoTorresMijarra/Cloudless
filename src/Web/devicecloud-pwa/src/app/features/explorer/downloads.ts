@@ -19,9 +19,9 @@ export class Downloads {
   private readonly dialogs = inject(AppDialogs);
   private readonly document = inject(DOCUMENT);
 
-  async file(nodeId: string): Promise<void> {
+  async file(nodeId: string, versionId?: string): Promise<void> {
     try {
-      this.follow((await firstValueFrom(this.api.ticket(nodeId, 'attachment'))).url);
+      this.follow((await firstValueFrom(this.api.ticket(nodeId, 'attachment', versionId))).url);
     } catch (error) {
       this.errors.notify(error);
     }

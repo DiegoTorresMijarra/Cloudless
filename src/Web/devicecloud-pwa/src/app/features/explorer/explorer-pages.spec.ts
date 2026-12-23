@@ -340,4 +340,16 @@ describe('explorer pages (issue 0154)', () => {
       expect(root().textContent).toContain('Nadie ha compartido nada contigo');
     });
   });
+
+  describe('papelera y versiones (issues 0160, 0161)', () => {
+    const link = () => root().querySelector('[data-testid="trash-link"]')?.getAttribute('href') ?? null;
+
+    it('links to the trash from the root folder of the Space only', async () => {
+      await openFolder([{ id: 'r', name: 'Personal' }], [], ['read'], { parentId: null });
+      expect(link()).toBe('/files/r/trash');
+
+      await openFolder([{ id: 'r', name: 'Personal' }, { id: 'y', name: '2024' }], [], ['read'], { parentId: 'r' });
+      expect(link()).toBeNull();
+    });
+  });
 });

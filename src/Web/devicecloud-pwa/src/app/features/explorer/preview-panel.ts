@@ -31,6 +31,8 @@ export interface PreviewData {
   /** The loaded files of the folder, in the order on screen (the gallery goes through its images). */
   readonly items: readonly PreviewItem[];
   readonly id: string;
+  /** The single item is an older Version: its tickets name it and there is no gallery. */
+  readonly versioned?: boolean;
 }
 
 type View =
@@ -185,7 +187,7 @@ export class PreviewPanel {
   }
 
   protected download(): void {
-    void this.downloads.file(this.item().id);
+    void this.downloads.file(this.item().id, this.versionId(this.item()));
   }
 
   protected go(index: number | null, event?: Event): void {
@@ -236,7 +238,7 @@ export class PreviewPanel {
     }
 
     const kind: PreviewKind = previewKind(contentType);
-    this.gallery.set(kind === 'image');
+    this.gallery.set(kind === 'image' && !this.data.versioned);
     if (kind === 'image') {
       await this.showImage(item, at, generation);
       if (generation === this.generation && pressed) this.refocus(pressed);
@@ -287,8 +289,13 @@ export class PreviewPanel {
     return null;
   }
 
+  /** Named in tickets only when it is not the current one. */
+  private versionId(item: PreviewItem): string | undefined {
+    return this.data.versioned ? item.versionId : undefined;
+  }
+
   private async ticket(item: PreviewItem): Promise<ContentTicket> {
-    const ticket = await firstValueFrom(this.api.ticket(item.id, 'inline'));
+    const ticket = await firstValueFrom(this.api.ticket(item.id, 'inline', this.versionId(item)));
     this.types.set(item.versionId, ticket.contentType);
     return ticket;
   }

@@ -104,6 +104,34 @@ describe('preview panel (issue 0157)', () => {
     expect(element<HTMLButtonElement>('preview-next')?.disabled).toBe(true);
   });
 
+  it('asks for the tickets and the thumbnail of an older Version, without a gallery (issue 0160)', async () => {
+    await open({ items: [item('a', 'a.jpg')], id: 'a', versioned: true });
+    const first = backend.expectOne('/api/nodes/a/content-tickets');
+    expect(first.request.body).toEqual({ versionId: 'v-a', disposition: 'inline' });
+    first.flush(ticket('/api/content/t-a', 'image/jpeg'));
+    await settle(fixture);
+    const thumbnail = backend.expectOne((r) => r.url === '/api/nodes/a/thumbnail');
+    expect(thumbnail.request.params.get('versionId')).toBe('v-a');
+    thumbnail.flush(webp());
+    await settle(fixture);
+
+    expect(element('preview-prev')).toBeNull();
+    expect(element('preview-next')).toBeNull();
+    await click('preview-download');
+    expect(backend.expectOne('/api/nodes/a/content-tickets').request.body).toEqual({ versionId: 'v-a', disposition: 'attachment' });
+  });
+
+  it('asks again with the Version when the ticket of a video expired (issue 0160)', async () => {
+    await open({ items: [item('v', 'v.mp4')], id: 'v', versioned: true });
+    backend.expectOne('/api/nodes/v/content-tickets').flush(ticket('/api/content/t-v', 'video/mp4'));
+    await settle(fixture);
+    element('preview-video')!.dispatchEvent(new Event('error'));
+    await settle(fixture);
+    backend.expectOne({ method: 'HEAD', url: '/api/content/t-v' }).flush(null, { status: 404, statusText: 'Not Found' });
+
+    await vi.waitFor(() => expect(backend.match('/api/nodes/v/content-tickets').map((r) => r.request.body.versionId)).toEqual(['v-v']));
+  });
+
   it('creates object URLs only from WebP thumbnails and revokes them on change and close', async () => {
     const types = { a: 'image/jpeg', b: 'image/jpeg' };
     await open({ items: [item('a', 'a.jpg'), item('b', 'b.jpg')], id: 'a' });

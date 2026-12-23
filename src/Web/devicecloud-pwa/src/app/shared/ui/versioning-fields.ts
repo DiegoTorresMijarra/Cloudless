@@ -27,9 +27,9 @@ import { MAX_DAYS, MAX_VERSIONS, PolicyText, outOfRange } from './versioning-pol
         />
         <p class="dc-hint" [class.dc-warning]="invalid(field.key, field.max)" [id]="prefix() + field.id + '-hint'" [attr.data-testid]="prefix() + field.id + '-hint'">
           @if (invalid(field.key, field.max)) {
-            <ng-container i18n>Fuera del intervalo 1–{{ field.max }}</ng-container>
+            <ng-container i18n>Fuera del intervalo: de 1 a {{ field.max }}</ng-container>
           } @else {
-            <ng-container i18n>De 1–{{ field.max }}; vacío, sin límite</ng-container>
+            <ng-container i18n>De 1 a {{ field.max }}; vacío, sin límite</ng-container>
           }
         </p>
       </div>

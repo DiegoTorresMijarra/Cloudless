@@ -125,7 +125,8 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
           @if (can('share') || can('admin')) {
             <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="share(node)" i18n>Compartir</button>
           }
-          @if (can('admin')) {
+          <!-- Not on the root of a Space: an own policy there would override the one of Administración. -->
+          @if (can('admin') && node.parentId !== null) {
             <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="versioning(node)" i18n>Política de versionado</button>
           }
         </div>

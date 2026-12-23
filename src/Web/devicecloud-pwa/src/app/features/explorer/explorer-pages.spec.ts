@@ -352,4 +352,16 @@ describe('explorer pages (issue 0154)', () => {
       expect(link()).toBeNull();
     });
   });
+
+  describe('política de versionado (issue 0164)', () => {
+    const offered = () => all('button').some((b) => b.textContent?.trim() === 'Política de versionado');
+
+    it('is not offered on the root folder of a Space, which is configured in Administración', async () => {
+      await openFolder([{ id: 'r', name: 'Personal' }, { id: 'y', name: '2024' }], [], ['read', 'admin'], { parentId: 'r' });
+      expect(offered()).toBe(true);
+
+      await openFolder([{ id: 'r', name: 'Personal' }], [], ['read', 'admin'], { parentId: null });
+      expect(offered()).toBe(false);
+    });
+  });
 });

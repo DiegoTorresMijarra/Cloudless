@@ -175,6 +175,13 @@ describe('SpaceDetailPage (/admin/spaces/:id)', () => {
     backend.expectNone('/api/spaces/sp1');
   });
 
+  it('writes the ranges as «de 1 a N»', async () => {
+    await open();
+    const hint = (id: string) => page().querySelector(id)?.textContent?.trim();
+    expect(hint('#space-trash-hint')).toBe('De 1 a 3650 días antes de borrar definitivamente.');
+    expect(hint('#space-max-versions-hint')).toBe('De 1 a 1000; vacío, sin límite');
+  });
+
   it('saves the trash days, and says the range of invalid_trash_days', async () => {
     await open();
     expect(page().querySelector<HTMLInputElement>('#space-trash-days')?.value).toBe('30');
@@ -184,7 +191,7 @@ describe('SpaceDetailPage (/admin/spaces/:id)', () => {
     expect(request.request.body).toEqual({ trashDays: 5000 });
     request.flush({ code: 'invalid_trash_days' }, { status: 400, statusText: 'Bad Request' });
     await settle(harness.fixture);
-    expect(alert()).toContain('1–3650');
+    expect(alert()).toContain('van de 1 a 3650');
   });
 
   it('saves the versioning only once the loss of history is confirmed', async () => {

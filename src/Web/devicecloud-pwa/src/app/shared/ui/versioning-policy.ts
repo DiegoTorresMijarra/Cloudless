@@ -66,7 +66,9 @@ export function shrinkConfirmation(affectedVersions: number): ConfirmData {
   return {
     title: $localize`Se conservará menos historial`,
     message:
-      affectedVersions === 1
+      affectedVersions === 0
+        ? $localize`Ahora no se elimina ninguna Versión, pero desde ahora se conservará menos historial`
+        : affectedVersions === 1
         ? $localize`Se eliminará 1 Versión en la próxima pasada`
         : $localize`Se eliminarán ${affectedVersions}:count: Versiones en la próxima pasada`,
     confirmLabel: $localize`Guardar`,

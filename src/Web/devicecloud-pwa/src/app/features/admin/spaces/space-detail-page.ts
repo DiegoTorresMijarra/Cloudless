@@ -118,7 +118,7 @@ type Section = 'name' | 'quota' | 'versioning' | 'trash' | 'owner' | 'delete';
               <input class="dc-input w-32" id="space-trash-days" type="text" inputmode="numeric" [formControl]="form.controls.trashDays" autocomplete="off" aria-describedby="space-trash-hint" />
             </div>
             <button i18n class="dc-button dc-button-secondary" type="submit" [attr.aria-disabled]="busy()">Guardar los días de papelera</button>
-            <p i18n class="dc-hint w-full" id="space-trash-hint">De 1–{{ maxDays }} días antes de borrar definitivamente.</p>
+            <p i18n class="dc-hint w-full" id="space-trash-hint">De 1 a {{ maxDays }} días antes de borrar definitivamente.</p>
             <div class="w-full empty:hidden"><app-form-error [message]="errorOf('trash')" /></div>
           </form>
         </section>

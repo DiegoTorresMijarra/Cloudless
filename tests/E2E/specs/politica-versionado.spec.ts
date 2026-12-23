@@ -43,6 +43,11 @@ test.describe('política de versionado (0164)', () => {
     const user = await userWithDocs();
     await createFolder(user.token, user.docs, 'Facturas');
     await login(page, user.userName, userPassword);
+    // The root folder of a Space is configured in Administration, not from the explorer.
+    await page.goto(`/files/${await personalRootNodeId(user.userName)}`);
+    await expect(main(page).getByRole('button', { name: 'Nueva carpeta', exact: true })).toBeVisible();
+    await expect(main(page).getByRole('button', { name: 'Política de versionado', exact: true })).toHaveCount(0);
+
     await openFolderPolicy(page, user.docs);
     const dialog = panel(page, 'Docs');
     await expect(dialog.getByTestId('origin')).toHaveText('Heredada del Espacio');
@@ -50,7 +55,7 @@ test.describe('política de versionado (0164)', () => {
     await maxVersions(dialog).fill('3');
     await dialog.getByRole('button', { name: 'Guardar la política propia', exact: true }).click();
     // The server asks for confirmation of any stricter policy, even with nothing to lose.
-    await expect(confirmation(page)).toContainText('Se eliminarán 0 Versiones en la próxima pasada');
+    await expect(confirmation(page)).toContainText('Ahora no se elimina ninguna Versión, pero desde ahora se conservará menos historial');
     await confirmation(page).getByRole('button', { name: 'Guardar', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('Política guardada');
     await expect(dialog.getByTestId('origin')).toHaveText('Propia de esta carpeta');
@@ -117,7 +122,7 @@ test.describe('política de versionado (0164)', () => {
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('5000');
     await expect(maxVersions(dialog)).toHaveAttribute('aria-invalid', 'true');
-    await expect(dialog).toContainText('1–1000');
+    await expect(dialog).toContainText('de 1 a 1000');
     await page.keyboard.press('Enter');
     await expect(dialog.getByRole('alert')).toContainText('La política no es válida');
     await axeInBothThemes(page, 'política de versionado');

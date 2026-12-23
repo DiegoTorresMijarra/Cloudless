@@ -236,9 +236,6 @@
       <trans-unit id="1797352211105547085" datatype="html">
         <source>Aún no se ha compartido aquí con nadie.</source>
       </trans-unit>
-      <trans-unit id="1800193201732082529" datatype="html">
-        <source>Fuera del intervalo 1–<x id="INTERPOLATION" equiv-text="{{ field.max }}"/></source>
-      </trans-unit>
       <trans-unit id="1800528156410833415" datatype="html">
         <source>Volver a Dispositivos</source>
       </trans-unit>
@@ -711,6 +708,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3152571968247027789" datatype="html">
         <source>Tamaño de trozo</source>
       </trans-unit>
+      <trans-unit id="3154351317480352834" datatype="html">
+        <source>Ahora no se elimina ninguna Versión, pero desde ahora se conservará menos historial</source>
+      </trans-unit>
       <trans-unit id="3156420825556770341" datatype="html">
         <source>El usuario no existe</source>
       </trans-unit>
@@ -1161,9 +1161,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="4351167479508753469" datatype="html">
         <source>Quitar selección</source>
       </trans-unit>
-      <trans-unit id="4357816493765946836" datatype="html">
-        <source>De 1–<x id="INTERPOLATION" equiv-text="{{ field.max }}"/>; vacío, sin límite</source>
-      </trans-unit>
       <trans-unit id="4361768404779825522" datatype="html">
         <source>No puedes elegir esta carpeta: no tienes el permiso necesario.</source>
       </trans-unit>
@@ -1334,6 +1331,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="4798961227159743968" datatype="html">
         <source>Cerrar</source>
+      </trans-unit>
+      <trans-unit id="4830167408120704348" datatype="html">
+        <source>Fuera del intervalo: de 1 a <x id="INTERPOLATION" equiv-text="{{ field.max }}"/></source>
       </trans-unit>
       <trans-unit id="483533989011703355" datatype="html">
         <source>Copiar el enlace</source>
@@ -1755,9 +1755,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="600376029726528115" datatype="html">
         <source>Entrar</source>
       </trans-unit>
-      <trans-unit id="6011426277087676614" datatype="html">
-        <source>Los días de papelera no son válidos: van de 1–3650</source>
-      </trans-unit>
       <trans-unit id="601222358572792621" datatype="html">
         <source>Escribe los días como un número entero</source>
       </trans-unit>
@@ -2018,9 +2015,6 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="672413826035071166" datatype="html">
         <source>La raíz de un Espacio no hereda permisos</source>
-      </trans-unit>
-      <trans-unit id="6736020285419600303" datatype="html">
-        <source>De 1–<x id="INTERPOLATION" equiv-text="{{ maxDays }}"/> días antes de borrar definitivamente.</source>
       </trans-unit>
       <trans-unit id="673735049126924203" datatype="html">
         <source>Emitir tokens</source>
@@ -2286,6 +2280,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="7515922089395500081" datatype="html">
         <source>Viernes</source>
       </trans-unit>
+      <trans-unit id="7517968934748156565" datatype="html">
+        <source>De 1 a <x id="INTERPOLATION" equiv-text="{{ field.max }}"/>; vacío, sin límite</source>
+      </trans-unit>
       <trans-unit id="7536368245838332811" datatype="html">
         <source>Política propia, también para las subcarpetas</source>
       </trans-unit>
@@ -2357,6 +2354,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7753941570598045870" datatype="html">
         <source>Descargar</source>
+      </trans-unit>
+      <trans-unit id="7760750157485889186" datatype="html">
+        <source>Los días de papelera no son válidos: van de 1 a 3650</source>
       </trans-unit>
       <trans-unit id="7774047072579848828" datatype="html">
         <source>Elige una persona</source>
@@ -2504,6 +2504,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="8146704521433424780" datatype="html">
         <source>Afecta a <x id="versions" equiv-text="versions"/>.</source>
+      </trans-unit>
+      <trans-unit id="8154432748397419093" datatype="html">
+        <source>De 1 a <x id="INTERPOLATION" equiv-text="{{ maxDays }}"/> días antes de borrar definitivamente.</source>
       </trans-unit>
       <trans-unit id="8167294030468848400" datatype="html">
         <source>Permisos de este fichero</source>

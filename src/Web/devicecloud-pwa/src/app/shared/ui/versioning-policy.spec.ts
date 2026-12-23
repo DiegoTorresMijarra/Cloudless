@@ -29,4 +29,8 @@ describe('versioning policy', () => {
     expect(shrinkConfirmation(12).message).toBe('Se eliminarán 12 Versiones en la próxima pasada');
     expect(shrinkConfirmation(1).message).toBe('Se eliminará 1 Versión en la próxima pasada');
   });
+
+  it('does not say that 0 Versiones are deleted when the server confirms a stricter policy with nothing to lose', () => {
+    expect(shrinkConfirmation(0).message).toBe('Ahora no se elimina ninguna Versión, pero desde ahora se conservará menos historial');
+  });
 });

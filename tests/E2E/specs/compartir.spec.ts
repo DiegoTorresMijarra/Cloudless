@@ -81,6 +81,30 @@ test.describe('compartir (0162)', () => {
     await other.context().close();
   });
 
+  // page.route does not see the requests that the service worker forwards: it is blocked here.
+  test.describe(() => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('tras un guardado fallido con teclado el foco no se pierde', async ({ page }) => {
+      const { owner, space, spaceName } = await spaceOwner();
+      const pablo = await createActiveUser('user', 'pablo');
+      await login(page, owner.userName, userPassword);
+      const panel = await openShare(page, space.rootNodeId, spaceName);
+      await pick(panel, pablo.userName);
+      await panel.getByRole('button', { name: 'Lector', exact: true }).click();
+      await page.route('**/api/nodes/*/acl/entries/**', (route) => route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{}' }));
+
+      // Disabled until the template is rendered: focusing it earlier does nothing.
+      await expect(save(panel)).toBeEnabled();
+      await save(panel).focus();
+      await expect(save(panel)).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(panel.getByRole('alert')).toBeVisible();
+      await expect(save(panel)).toBeEnabled();
+      await expect(save(panel)).toBeFocused();
+    });
+  });
+
   test('dos pestañas: la segunda recibe el aviso y no pierde lo que editaba', async ({ page, context }) => {
     const { owner, space, spaceName } = await spaceOwner();
     const pablo = await createActiveUser('user', 'pablo');

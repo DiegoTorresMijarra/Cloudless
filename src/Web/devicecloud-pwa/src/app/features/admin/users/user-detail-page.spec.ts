@@ -70,6 +70,13 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     harness = await RouterTestingHarness.create(`/admin/users/${target.id}`);
     backend.expectOne(`/api/admin/users/${target.id}`).flush(target);
     await settle(harness.fixture);
+    flushSpaces();
+  }
+
+  /** The requests of the reassignment panel, shown to the superadmin on a deactivated account (issue 0163). */
+  function flushSpaces() {
+    backend.match((r) => r.url === '/api/spaces').forEach((r) => r.flush([]));
+    backend.match((r) => r.url === '/api/admin/users').forEach((r) => r.flush([]));
   }
 
   const root = () => harness.routeNativeElement as HTMLElement;
@@ -172,6 +179,7 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     await settle(harness.fixture);
     backend.expectOne('/api/admin/users/u1').flush(detail({ status: 'deactivated', activeDevices: 0, activeTokens: 0 }));
     await settle(harness.fixture);
+    flushSpaces();
     expect(field('status')).toBe('Desactivado');
     expect(field('devices')).toBe('0');
     expect(field('tokens')).toBe('0');
@@ -274,5 +282,27 @@ describe('UserDetailPage (/admin/users/:id)', () => {
     backend.expectOne('/api/admin/users/nope').flush({ code: 'user_not_found' }, { status: 404, statusText: 'Not Found' });
     await settle(harness.fixture);
     expect(text(harness.fixture, '[role="alert"]')).toBe('No existe o no tienes acceso');
+  });
+});
+
+describe('UserDetailPage: Espacios of a deactivated user', () => {
+  it.each([
+    ['superadmin', superadmin, detail({ status: 'deactivated' }), true],
+    ['superadmin on an active user', superadmin, detail(), false],
+    ['admin', admin, detail({ status: 'deactivated' }), false],
+  ])('offers the reassignment to the %s: %o', async (_, me, target, offered) => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: 'admin/users/:id', component: UserDetailPage }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { user: signal<Me | null>(me) } },
+      ],
+    });
+    const backend = TestBed.inject(HttpTestingController);
+    const harness = await RouterTestingHarness.create(`/admin/users/${target.id}`);
+    backend.expectOne(`/api/admin/users/${target.id}`).flush(target);
+    await settle(harness.fixture);
+    expect(harness.routeNativeElement!.querySelector('app-reassign-spaces-panel') !== null).toBe(offered);
   });
 });

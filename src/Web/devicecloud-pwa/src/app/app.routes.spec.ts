@@ -28,7 +28,7 @@ describe('routes (issue 0153)', () => {
   }
 
   const installationPages = ['/admin/settings', '/admin/health', '/admin/oauth-clients'];
-  const adminPages = ['/admin/spaces', '/admin/quotas', '/admin/audit'];
+  const adminPages = ['/admin/quotas', '/admin/audit'];
 
   it('sends / to /files', async () => {
     expect(await visit('user', '/')).toBe('/files');

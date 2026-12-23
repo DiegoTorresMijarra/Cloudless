@@ -334,6 +334,9 @@ export class SharePanel {
     if (saved) {
       this.draft.set(null);
       this.focus('.dc-list-heading');
+    } else {
+      // The button was disabled while saving, which drops the focus to the page.
+      this.focus('[data-testid="ace-form"] button[type="submit"]');
     }
   }
 

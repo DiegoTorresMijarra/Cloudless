@@ -96,7 +96,7 @@ type Tab = 'permissions' | 'explain';
                   </div>
                   @if (editable(entry)) {
                     <button dcButton variant="secondary" type="button" i18n [attr.aria-label]="editLabel(entry)" (click)="edit(entry.principal)">Editar</button>
-                    <button dcButton variant="secondary" type="button" i18n [attr.aria-label]="removeLabel(entry)" [disabled]="!online() || busy()" (click)="remove(entry)">Quitar</button>
+                    <button dcButton variant="secondary" type="button" i18n [attr.aria-label]="removeLabel(entry)" [disabled]="!online()" [attr.aria-disabled]="busy()" (click)="remove(entry)">Quitar</button>
                   }
                 </li>
               }
@@ -129,7 +129,7 @@ type Tab = 'permissions' | 'explain';
 
             @if (data.isFolder && !data.isRoot) {
               <label class="dc-touch mt-4 flex items-center gap-2">
-                <input type="checkbox" data-testid="inheritance-cut" [checked]="current.inheritanceCut" [disabled]="!online() || busy()" (click)="toggleInheritance($event)" />
+                <input type="checkbox" data-testid="inheritance-cut" [checked]="current.inheritanceCut" [disabled]="!online()" [attr.aria-disabled]="busy()" (click)="toggleInheritance($event)" />
                 <span i18n>Sin herencia: no aplicar los permisos de las carpetas superiores</span>
               </label>
             }
@@ -341,6 +341,8 @@ export class SharePanel {
   }
 
   protected async remove(entry: AclEntry): Promise<void> {
+    // `aria-disabled` instead of `disabled` while a write is in flight: the button keeps the focus if it fails.
+    if (this.busy()) return;
     const name = entry.principal.name ?? this.unknown;
     const confirmed = await this.dialogs.confirm({
       title: $localize`Quitar el acceso`,
@@ -359,6 +361,7 @@ export class SharePanel {
   protected async toggleInheritance(event: Event): Promise<void> {
     // The box follows the server: it changes when the ACL is read again.
     event.preventDefault();
+    if (this.busy()) return;
     const inherit = this.acl()?.inheritanceCut === true;
     if (
       !inherit &&

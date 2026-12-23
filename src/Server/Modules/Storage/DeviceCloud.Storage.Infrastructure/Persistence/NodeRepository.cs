@@ -159,6 +159,7 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
     public async Task LockTreeAsync(SpaceId space, CancellationToken ct)
     {
         Transactions.RequireTransaction(db, nameof(LockTreeAsync));
+        await hook.AfterLockAsync(StorageLockPoints.BeforeTree, space.Value.ToString("D"), ct);
         var key = $"storage:space:{space.Value:D}";
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
         await hook.AfterLockAsync(StorageLockPoints.Tree, space.Value.ToString("D"), ct);
@@ -267,6 +268,7 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
             .Select(g => (Id: g.Key, Mode: g.Any(r => r.Mode == NodeLockMode.Update) ? NodeLockMode.Update : NodeLockMode.Share))
             .OrderBy(x => x.Id.ToString("D"), StringComparer.Ordinal);
         var gated = (await SpacesOfAsync(requests.Select(r => r.Id.Value), ct)).Values.ToHashSet();
+        await hook.AfterLockAsync(StorageLockPoints.BeforeOrderedNodes, string.Join(',', requests.Select(r => r.Id.Value.ToString("D"))), ct);
         await GateSpacesAsync(gated, ct);
         var locked = new List<Node>();
         foreach (var (id, mode) in ordered)

@@ -25,7 +25,7 @@ namespace DeviceCloud.Integration.Tests.Storage;
 /// <summary>Issue 0143 (storage.md 12.1): moving Nodes between Spaces with the real Host, PostgreSQL and the authorization of E3.</summary>
 public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
-    private async Task<OidcTestHost> StartAsync(Action<IServiceCollection>? services = null, Dictionary<string, string>? settings = null)
+    internal static async Task<OidcTestHost> StartAsync(IdentityDatabaseFixture fixture, Action<IServiceCollection>? services = null, Dictionary<string, string>? settings = null)
     {
         var database = $"cross_{Guid.NewGuid():N}";
         await using (var admin = new Npgsql.NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -39,11 +39,11 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         return await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, settings: settings, configureServices: services);
     }
 
-    private sealed record Space(Guid Id, Guid Root);
+    internal sealed record Space(Guid Id, Guid Root);
 
-    private sealed record World(OidcTestHost Host, string Root, string Lucia, Guid LuciaId, Guid PabloId, Guid MartaId, string Marta);
+    internal sealed record World(OidcTestHost Host, string Root, string Lucia, Guid LuciaId, Guid PabloId, Guid MartaId, string Marta);
 
-    private static async Task<World> WorldAsync(OidcTestHost host)
+    internal static async Task<World> WorldAsync(OidcTestHost host)
     {
         await SeedUserAsync(host, "root", IdentityRole.Superadmin);
         var lucia = await SeedUserAsync(host, "lucia", IdentityRole.User);
@@ -52,7 +52,7 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         return new World(host, await LoginAsync(host, "root"), await LoginAsync(host, "lucia"), lucia.Value, pablo.Value, marta.Value, await LoginAsync(host, "marta"));
     }
 
-    private static async Task<Space> SpaceAsync(World w, string name, Guid owner)
+    internal static async Task<Space> SpaceAsync(World w, string name, Guid owner)
     {
         var created = await SendAsync(w.Host, HttpMethod.Post, "/api/spaces", new { name, ownerUserId = owner }, w.Root);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -60,26 +60,26 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         return new Space(body.GetProperty("id").GetGuid(), body.GetProperty("rootNodeId").GetGuid());
     }
 
-    private static async Task OkAsync(Task<HttpResponseMessage> call)
+    internal static async Task OkAsync(Task<HttpResponseMessage> call)
     {
         var response = await call;
         Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
     }
 
-    private static Task QuotaAsync(World w, Space space, long quota) =>
+    internal static Task QuotaAsync(World w, Space space, long quota) =>
         OkAsync(SendAsync(w.Host, HttpMethod.Put, $"/api/spaces/{space.Id}/quota", new { quotaBytes = quota }, w.Root));
 
-    private static async Task<Guid> FolderAsync(World w, Guid parent, string name)
+    internal static async Task<Guid> FolderAsync(World w, Guid parent, string name)
     {
         var response = await SendAsync(w.Host, HttpMethod.Post, $"/api/nodes/{parent}/folders", new { name }, w.Root);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await JsonAsync(response)).GetProperty("id").GetGuid();
     }
 
-    private static CurrentPrincipal AsUser(Guid user) =>
+    internal static CurrentPrincipal AsUser(Guid user) =>
         new(DeviceCloud.Identity.Contracts.PrincipalType.User, user, user, DeviceCloud.Identity.Contracts.GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
 
-    private static async Task<CommitVersionResult> CommitAsync(OidcTestHost host, Guid user, Guid parent, string name, int size, int seed)
+    internal static async Task<CommitVersionResult> CommitAsync(OidcTestHost host, Guid user, Guid parent, string name, int size, int seed)
     {
         var content = new byte[size];
         new Random(seed).NextBytes(content);
@@ -90,25 +90,25 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         return await ingestion.CommitVersionAsync(AsUser(user), new CommitVersionRequest(parent, name, hash, content.Length, DateTimeOffset.UtcNow, null), default);
     }
 
-    private static async Task<Guid> FileAsync(World w, Guid owner, Guid parent, string name, int size, int seed) =>
+    internal static async Task<Guid> FileAsync(World w, Guid owner, Guid parent, string name, int size, int seed) =>
         Assert.IsType<CommitVersionResult.Created>(await CommitAsync(w.Host, owner, parent, name, size, seed)).NodeId;
 
-    private static Task<HttpResponseMessage> MoveAsync(World w, Guid node, Guid parent, string? bearer = null, bool confirm = false) =>
+    internal static Task<HttpResponseMessage> MoveAsync(World w, Guid node, Guid parent, string? bearer = null, bool confirm = false) =>
         SendAsync(w.Host, HttpMethod.Patch, $"/api/nodes/{node}", new { parentId = parent, confirm }, bearer ?? w.Lucia);
 
-    private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    internal static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
     {
         var body = await JsonAsync(response);
         Assert.Equal((status, code), (response.StatusCode, body.GetProperty("code").GetString()));
         return body;
     }
 
-    private static async Task<long> UsedAsync(World w, Space space) =>
+    internal static async Task<long> UsedAsync(World w, Space space) =>
         (await JsonAsync(await SendAsync(w.Host, HttpMethod.Get, $"/api/spaces/{space.Id}", null, w.Root))).GetProperty("usedBytes").GetInt64();
 
-    private sealed record Entry(string Action, string Outcome, Guid? SpaceId, JsonElement Details);
+    internal sealed record Entry(string Action, string Outcome, Guid? SpaceId, JsonElement Details);
 
-    private static async Task<List<Entry>> AuditAsync(OidcTestHost host)
+    internal static async Task<List<Entry>> AuditAsync(OidcTestHost host)
     {
         await using var scope = host.Factory.Services.CreateAsyncScope();
         var entries = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Entries.AsNoTracking().OrderBy(e => e.At).ToListAsync();
@@ -119,21 +119,21 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         }).ToList();
     }
 
-    private static async Task<T> SqlAsync<T>(OidcTestHost host, FormattableString sql)
+    internal static async Task<T> SqlAsync<T>(OidcTestHost host, FormattableString sql)
     {
         await using var scope = host.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
         return (await db.Database.SqlQuery<T>(sql).ToListAsync())[0];
     }
 
-    private static async Task ExecuteAsync(OidcTestHost host, FormattableString sql)
+    internal static async Task ExecuteAsync(OidcTestHost host, FormattableString sql)
     {
         await using var scope = host.Factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<StorageDbContext>().Database.ExecuteSqlAsync(sql);
     }
 
     /// <summary>NodeClosure is exactly what ParentId says, and no Node is in another Space than its parent.</summary>
-    private static async Task AssertTreeAsync(OidcTestHost host)
+    internal static async Task AssertTreeAsync(OidcTestHost host)
     {
         Assert.Equal(0, await SqlAsync<int>(host, $"""
             WITH RECURSIVE t AS (
@@ -145,10 +145,10 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         Assert.Equal(0, await SqlAsync<int>(host, $"""SELECT count(*)::int AS "Value" FROM storage.nodes n JOIN storage.nodes p ON p."Id" = n."ParentId" WHERE n."SpaceId" <> p."SpaceId" """));
     }
 
-    private static Task<Guid> SpaceOfAsync(OidcTestHost host, Guid node) =>
+    internal static Task<Guid> SpaceOfAsync(OidcTestHost host, Guid node) =>
         SqlAsync<Guid>(host, $"""SELECT "SpaceId" AS "Value" FROM storage.nodes WHERE "Id" = {node}""");
 
-    private static async Task<string> TokenAsync(OidcTestHost host, Guid user, Guid[] scopeNodes, params string[] actions)
+    internal static async Task<string> TokenAsync(OidcTestHost host, Guid user, Guid[] scopeNodes, params string[] actions)
     {
         await using var scope = host.Factory.Services.CreateAsyncScope();
         var generated = scope.ServiceProvider.GetRequiredService<ISecretGenerator>().NewToken(TokenKind.Ai);
@@ -159,7 +159,7 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         return generated.Secret;
     }
 
-    private static async Task<Guid> AddAsync(OidcTestHost host, Guid parentId, StorageNodeKind kind, params string[] names)
+    internal static async Task<Guid> AddAsync(OidcTestHost host, Guid parentId, StorageNodeKind kind, params string[] names)
     {
         await using var scope = host.Factory.Services.CreateAsyncScope();
         var nodes = scope.ServiceProvider.GetRequiredService<INodeRepository>();
@@ -182,7 +182,7 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
     [Fact]
     public async Task A_folder_moves_with_its_trashed_Nodes_and_the_usage_of_both_Spaces_follows_without_drift()
     {
-        await using var host = await StartAsync();
+        await using var host = await StartAsync(fixture);
         var w = await WorldAsync(host);
         var lucia = await SpaceAsync(w, "Lucía", w.LuciaId);
         var fotos = await SpaceAsync(w, "Fotos familia", w.LuciaId);
@@ -221,7 +221,7 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
     [Fact]
     public async Task The_quota_of_the_destination_counts_reservations_and_both_counters_recompute_their_thresholds()
     {
-        await using var host = await StartAsync();
+        await using var host = await StartAsync(fixture);
         var w = await WorldAsync(host);
         var lucia = await SpaceAsync(w, "Lucía", w.LuciaId);
         var fotos = await SpaceAsync(w, "Fotos familia", w.LuciaId);
@@ -248,13 +248,13 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         await ProblemAsync(await MoveAsync(w, empty, fotos.Root), HttpStatusCode.InsufficientStorage, "quota_exceeded");
     }
 
-    private static Task<int?> WarnedAsync(OidcTestHost host, Guid space) =>
+    internal static Task<int?> WarnedAsync(OidcTestHost host, Guid space) =>
         SqlAsync<int?>(host, $"""SELECT "WarnedThreshold"::int AS "Value" FROM storage.usage_counters WHERE "ScopeId" = {space}""");
 
     [Fact]
     public async Task A_stricter_destination_needs_confirmation_and_a_name_clash_is_name_conflict()
     {
-        await using var host = await StartAsync();
+        await using var host = await StartAsync(fixture);
         var w = await WorldAsync(host);
         var lucia = await SpaceAsync(w, "Lucía", w.LuciaId);
         var other = await SpaceAsync(w, "Sin versiones", w.LuciaId);
@@ -282,7 +282,7 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
     [Fact]
     public async Task A_DeviceRoot_does_not_cross_Spaces_in_any_shape()
     {
-        await using var host = await StartAsync();
+        await using var host = await StartAsync(fixture);
         var w = await WorldAsync(host);
         var lucia = await SpaceAsync(w, "Lucía", w.LuciaId);
         var other = await SpaceAsync(w, "Fotos", w.LuciaId);
@@ -301,7 +301,7 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
     [Fact]
     public async Task Purge_in_progress_too_many_Nodes_and_a_Space_being_deleted_are_refused()
     {
-        await using var host = await StartAsync(settings: new() { ["Storage:CrossSpaceMoveMaxNodes"] = "1000" });
+        await using var host = await StartAsync(fixture, settings: new() { ["Storage:CrossSpaceMoveMaxNodes"] = "1000" });
         var w = await WorldAsync(host);
         var lucia = await SpaceAsync(w, "Lucía", w.LuciaId);
         var other = await SpaceAsync(w, "Fotos", w.LuciaId);
@@ -323,7 +323,7 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
     [Fact]
     public async Task Delete_is_needed_only_across_Spaces_and_nothing_is_revealed_about_an_unreadable_destination()
     {
-        await using var host = await StartAsync();
+        await using var host = await StartAsync(fixture);
         var w = await WorldAsync(host);
         var lucia = await SpaceAsync(w, "Lucía", w.LuciaId);
         var other = await SpaceAsync(w, "Fotos", w.LuciaId);
@@ -349,13 +349,13 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         }
     }
 
-    private static string WithoutTrace(string body) => System.Text.RegularExpressions.Regex.Replace(body, "\"traceId\":\"[^\"]*\"", "");
+    internal static string WithoutTrace(string body) => System.Text.RegularExpressions.Regex.Replace(body, "\"traceId\":\"[^\"]*\"", "");
 
     [Fact]
     public async Task An_assigned_admin_moves_only_between_Spaces_of_the_same_owner_even_if_it_changes_after_authorizing()
     {
         var after = new AfterAuthorize();
-        await using var host = await StartAsync(after.Register);
+        await using var host = await StartAsync(fixture, after.Register);
         var w = await WorldAsync(host);
         var trips = await SpaceAsync(w, "Viajes Pablo", w.PabloId);
         var pablo = await SpaceAsync(w, "Pablo", w.PabloId);
@@ -377,10 +377,11 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
         await OkAsync(MoveAsync(w, folder, pablo.Root, w.Marta));
         Assert.Equal(pablo.Id, await SpaceOfAsync(host, folder));
         Assert.Contains(await AuditAsync(host), a => a.Action == "authorization.admin.access");
+        await CrossSpaceMoveInterleavingTests.AssertConsistentAsync(host);
     }
 
     /// <summary>Runs something once, right after an authorization of an action on a Node has been answered.</summary>
-    private sealed class AfterAuthorize
+    internal sealed class AfterAuthorize
     {
         private (string Action, Guid Node, Func<Task> Then)? armed;
 
@@ -422,7 +423,7 @@ public sealed class CrossSpaceMoveEndpointsTests(IdentityDatabaseFixture fixture
     public async Task A_commit_that_waited_for_a_move_is_refused_if_the_new_Space_is_being_deleted()
     {
         var hook = new CommitDuringMove();
-        await using var host = await StartAsync(services => services.AddSingleton<IStorageLockHook>(hook));
+        await using var host = await StartAsync(fixture, services => services.AddSingleton<IStorageLockHook>(hook));
         var w = await WorldAsync(host);
         var lucia = await SpaceAsync(w, "Lucía", w.LuciaId);
         var other = await SpaceAsync(w, "Fotos", w.LuciaId);

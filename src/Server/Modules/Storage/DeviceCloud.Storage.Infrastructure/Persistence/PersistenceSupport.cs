@@ -62,6 +62,10 @@ public interface IStorageLockHook
 public static class StorageLockPoints
 {
     public const string Tree = "tree";
+    /// <summary>Reached BEFORE the tree lock is asked for: whatever was read without locks may go stale while paused here.</summary>
+    public const string BeforeTree = "before_tree";
+    /// <summary>Reached BEFORE the first Node of an ordered lock is asked for (a commit has already looked its File up).</summary>
+    public const string BeforeOrderedNodes = "before_ordered_nodes";
     public const string SpaceRow = "space_row";
     public const string ParentForInsert = "parent_for_insert";
     public const string ForUpdate = "for_update";

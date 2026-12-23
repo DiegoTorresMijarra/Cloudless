@@ -28,11 +28,11 @@ public class InteractiveTusTests(IdentityDatabaseFixture fixture) : IClassFixtur
         return new Target(bearer, id, new TusGeneratedData(size, seed));
     }
 
-    private static Dictionary<string, string> Only(string uploadId) => new() { ["uploadId"] = uploadId };
+    internal static Dictionary<string, string> Only(string uploadId) => new() { ["uploadId"] = uploadId };
 
-    private static TusTestClient Pwa(TusWorld w, string bearer) => w.Client(bearer, protocol: null);
+    internal static TusTestClient Pwa(TusWorld w, string bearer) => w.Client(bearer, protocol: null);
 
-    private static async Task<(TusTestClient Client, Uri Location)> CreateAsync(TusWorld w, Target t)
+    internal static async Task<(TusTestClient Client, Uri Location)> CreateAsync(TusWorld w, Target t)
     {
         var client = Pwa(w, t.Bearer);
         using var response = await client.CreateAsync("/uploads", t.Data.Size, Only(t.UploadId));
@@ -40,17 +40,17 @@ public class InteractiveTusTests(IdentityDatabaseFixture fixture) : IClassFixtur
         return (client, new Uri(client.Http.BaseAddress!, response.Headers.Location!));
     }
 
-    private static async Task<HttpResponseMessage> PatchRestAsync(TusTestClient client, Uri location, Target t, long offset = 0) =>
+    internal static async Task<HttpResponseMessage> PatchRestAsync(TusTestClient client, Uri location, Target t, long offset = 0) =>
         await client.PatchAsync(location, offset, t.Data.OpenAt(offset));
 
-    private static async Task<JsonElement> StatusAsync(TusWorld w, Target t)
+    internal static async Task<JsonElement> StatusAsync(TusWorld w, Target t)
     {
         var response = await SendAsync(w.Host, HttpMethod.Get, $"/api/uploads/{t.UploadId}", null, t.Bearer);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await JsonAsync(response);
     }
 
-    private static async Task<JsonElement> UploadAsync(TusWorld w, Target t)
+    internal static async Task<JsonElement> UploadAsync(TusWorld w, Target t)
     {
         var (client, location) = await CreateAsync(w, t);
         using var patched = await PatchRestAsync(client, location, t);
@@ -58,41 +58,41 @@ public class InteractiveTusTests(IdentityDatabaseFixture fixture) : IClassFixtur
         return await StatusAsync(w, t);
     }
 
-    private static string? Text(JsonElement body, string name) =>
+    internal static string? Text(JsonElement body, string name) =>
         body.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private static bool? Flag(JsonElement body, string name) =>
+    internal static bool? Flag(JsonElement body, string name) =>
         body.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null;
 
-    private static void AssertCommitted(JsonElement status, string finalName)
+    internal static void AssertCommitted(JsonElement status, string finalName)
     {
         Assert.Equal(("committed", (string?)finalName, (bool?)true), (Text(status, "state"), Text(status, "finalName"), Flag(status, "isCurrent")));
         Assert.NotNull(Text(status, "versionId"));
     }
 
-    private static async Task<long> VersionsAsync(TusWorld w, string where = "true") => Convert.ToInt64(await w.ScalarAsync(
+    internal static async Task<long> VersionsAsync(TusWorld w, string where = "true") => Convert.ToInt64(await w.ScalarAsync(
         $"SELECT count(*) FROM storage.file_versions v JOIN storage.nodes n ON n.\"Id\" = v.\"NodeId\" WHERE {where}"));
 
-    private static async Task<Guid> FolderAsync(TusWorld w, Guid parent, string name)
+    internal static async Task<Guid> FolderAsync(TusWorld w, Guid parent, string name)
     {
         var response = await SendAsync(w.Host, HttpMethod.Post, $"/api/nodes/{parent}/folders", new { name }, w.LuciaPwa);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         return (await JsonAsync(response)).GetProperty("id").GetGuid();
     }
 
-    private static async Task<(Guid Id, string Token)> PabloAsync(TusWorld w)
+    internal static async Task<(Guid Id, string Token)> PabloAsync(TusWorld w)
     {
         var pablo = (await SeedUserAsync(w.Host, "pablo", IdentityRole.User)).Value;
         return (pablo, await w.Host.MintAsync("pwa", userId: pablo));
     }
 
-    private static async Task AclAsync(TusWorld w, Guid node, Guid user, string[] allow, string[] deny)
+    internal static async Task AclAsync(TusWorld w, Guid node, Guid user, string[] allow, string[] deny)
     {
         var response = await SendAsync(w.Host, HttpMethod.Put, $"/api/nodes/{node}/acl/entries/user/{user}", new { allow, deny }, w.LuciaPwa);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    private static async Task AssertDeniedAsync(TusWorld w, Target t)
+    internal static async Task AssertDeniedAsync(TusWorld w, Target t)
     {
         var status = await StatusAsync(w, t);
         Assert.Equal(("failed", "denied"), (Text(status, "state"), status.GetProperty("error").GetProperty("code").GetString()));

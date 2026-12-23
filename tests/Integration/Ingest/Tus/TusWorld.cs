@@ -68,7 +68,8 @@ internal sealed class TusWorld : IAsyncDisposable
         return (id, body.GetProperty("access_token").GetString()!, roots.Single().Value);
     }
 
-    public static async Task<TusWorld> StartAsync(Identity.IdentityDatabaseFixture fixture, Dictionary<string, string>? extra = null, long? freeBytes = null)
+    public static async Task<TusWorld> StartAsync(Identity.IdentityDatabaseFixture fixture, Dictionary<string, string>? extra = null, long? freeBytes = null,
+        TimeProvider? clock = null, Action<IServiceCollection>? configure = null)
     {
         var database = $"tus_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -86,7 +87,7 @@ internal sealed class TusWorld : IAsyncDisposable
         var storageHooks = new StorageHooks();
         var repositoryHooks = new RepositoryHooks();
         var events = new EventLog();
-        var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, settings: settings, configureServices: s =>
+        var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, settings: settings, clock: clock, configureServices: s =>
         {
             s.RemoveAll<IIngestLockHook>();
             s.AddSingleton<IIngestLockHook>(hook);
@@ -114,6 +115,7 @@ internal sealed class TusWorld : IAsyncDisposable
             s.AddSingleton<IUploadConcurrencyGate>(gate);
             s.RemoveAll<IUploadStagingStore>();
             s.AddSingleton<IUploadStagingStore>(_ => new FreeSpaceStaging(new LocalDiskUploadStagingStore(root), () => box.Bytes));
+            configure?.Invoke(s);
         });
         var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;
         Guid personalSpace;

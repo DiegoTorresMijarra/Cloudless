@@ -87,12 +87,36 @@ public static class ContentHttp
     {
         var sandbox = disposition == DownloadDisposition.Inline && contentType == "application/pdf" ? "" : "; sandbox";
         response.Headers.ContentDisposition = ContentDisposition(fileName, disposition);
+        ApplyBaseHeaders(response, sandbox);
+    }
+
+    private static void ApplyBaseHeaders(HttpResponse response, string sandbox)
+    {
         response.Headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'self'" + sandbox;
         response.Headers.XContentTypeOptions = "nosniff";
         response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
         response.Headers["Referrer-Policy"] = "no-referrer";
         response.Headers.CacheControl = "private, no-store";
     }
+
+    /// <summary>
+    /// The default of the content routes, set before they run, so that their error answers (404, 400, 500...; not the 401 of the authentication middleware) carry the same headers as the content.
+    /// A result that serves content sets its own on top.
+    /// </summary>
+    internal static RouteHandlerBuilder WithContentSecurityHeaders(this RouteHandlerBuilder route) =>
+        route.AddEndpointFilter((context, next) =>
+        {
+            ApplyBaseHeaders(context.HttpContext.Response, "; sandbox");
+            return next(context);
+        });
+
+    /// <summary>A thumbnail only needs <c>nosniff</c> (storage.md 12.4), on every answer.</summary>
+    internal static RouteHandlerBuilder WithNoSniff(this RouteHandlerBuilder route) =>
+        route.AddEndpointFilter((context, next) =>
+        {
+            context.HttpContext.Response.Headers.XContentTypeOptions = "nosniff";
+            return next(context);
+        });
 
     public const string OpaqueType = "application/octet-stream";
 
@@ -282,7 +306,7 @@ public static class ContentEndpoints
                 {
                     return new RangeNotSatisfiableResult(e);
                 }
-            })).RequireCurrentPrincipal().HideUnreadable();
+            })).WithContentSecurityHeaders().RequireCurrentPrincipal().HideUnreadable();
 
         MapContentTickets(routes);
 
@@ -301,7 +325,7 @@ public static class ContentEndpoints
                     loggers.CreateLogger("DeviceCloud.Storage.Content").LogError(e.EngineError, "The thumbnail Blob {Hash} of Node {NodeId} is missing from the engine.", e.Hash, id);
                     throw;
                 }
-            })).RequireCurrentPrincipal().HideUnreadable();
+            })).WithNoSniff().RequireCurrentPrincipal().HideUnreadable();
 
         routes.MapGet("/api/nodes/{id:guid}/versions", (Guid id, ICurrentPrincipalAccessor accessor, NodeContent content, HttpContext http, CancellationToken ct) =>
             StorageProblemResults.RunAsync(async () =>
@@ -386,7 +410,7 @@ public static class ContentEndpoints
                     loggers.CreateLogger("DeviceCloud.Storage.Content").LogError(e.EngineError, "The Blob {Hash} of Version {VersionId} is missing from the engine.", e.Hash, e.VersionId);
                     throw;
                 }
-            }));
+            })).WithContentSecurityHeaders();
     }
 
     private static string? Source(HttpContext http) => http.Connection.RemoteIpAddress?.ToString();

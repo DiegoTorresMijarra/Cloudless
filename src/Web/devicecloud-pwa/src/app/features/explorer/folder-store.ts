@@ -104,6 +104,10 @@ export class FolderStore {
     }
   }
 
+  refreshSoon(): Promise<void> {
+    return this.refresh();
+  }
+
   private fail(error: unknown): void {
     this.loading.set(false);
     this.errors.notify(error);

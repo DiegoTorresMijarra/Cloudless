@@ -1,8 +1,12 @@
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { UploadIntake } from '../core/upload/upload-intake';
 import { UploadItem, UploadQueue, UploadSummary } from '../core/upload/upload-queue';
 import { UploadPanel } from './upload-panel';
+
+class ComponentFixtureRef {
+  fixture: ComponentFixture<UploadPanel> | null = null;
+}
 
 const item = (name: string, over: Partial<UploadItem> = {}): UploadItem => ({
   key: name, parentId: 'p', name, size: 2048, sent: 1024, state: 'uploading', message: null, canRetry: false, finalName: null, ...over,
@@ -14,19 +18,21 @@ describe('UploadPanel (issue 0158)', () => {
   const calls: string[] = [];
   const record = (name: string) => (key?: string) => void calls.push(key ? `${name} ${key}` : name);
 
-  async function render() {
+  async function render(cancel: (key: string) => void = record('cancel')) {
     calls.length = 0;
     TestBed.configureTestingModule({
       providers: [
+        ComponentFixtureRef,
         { provide: UploadIntake, useValue: { resolve: record('resolve') } },
         {
           provide: UploadQueue,
-          useValue: { items, summary, pause: record('pause'), resume: record('resume'), cancel: record('cancel'), retry: record('retry'),
+          useValue: { items, summary, pause: record('pause'), resume: record('resume'), cancel, retry: record('retry'),
             pauseAll: record('pauseAll'), resumeAll: record('resumeAll'), cancelAll: record('cancelAll'), clearFinished: record('clear') },
         },
       ],
     });
     const fixture = TestBed.createComponent(UploadPanel);
+    TestBed.inject(ComponentFixtureRef).fixture = fixture;
     await fixture.whenStable();
     return fixture.nativeElement as HTMLElement;
   }
@@ -78,5 +84,28 @@ describe('UploadPanel (issue 0158)', () => {
     summary.set({ total: 0, done: 0, failed: 0, cancelled: 0, skipped: 3, totalBytes: 0, sentBytes: 0, bytesPerSecond: null, secondsLeft: null });
 
     expect((await render()).textContent).toContain('3 omitidos');
+  });
+
+  it('draws only the rows in view of a long queue (issue 0159)', async () => {
+    items.set(Array.from({ length: 500 }, (_, i) => item(`f${i}`)));
+    const host = await render();
+
+    const rows = host.querySelectorAll('[role="listitem"]').length;
+    expect(rows).toBeGreaterThan(0);
+    expect(rows).toBeLessThan(50);
+  });
+
+  it('moves the focus to the next row, or to the title, after removing one (issue 0159)', async () => {
+    items.set([item('a', { state: 'done' }), item('b')]);
+    const host = await render((key) => items.update((all) => all.filter((i) => i.key !== key)));
+    const fixture = TestBed.inject(ComponentFixtureRef).fixture!;
+
+    for (const [label, expected] of [['Quitar a', 'Cancelar b'], ['Cancelar b', 'Subidas']]) {
+      (host.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).focus();
+      press(host, label);
+      await fixture.whenStable();
+      const focused = document.activeElement as HTMLElement;
+      expect(focused.getAttribute('aria-label') ?? focused.textContent?.trim()).toBe(expected);
+    }
   });
 });

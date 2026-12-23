@@ -80,6 +80,15 @@ describe('folder page uploads (issue 0158)', () => {
     expect(backend.match((r) => r.url.startsWith('/api/nodes/d')).length).toBeGreaterThan(0);
   });
 
+  it('does not read the folder once per finished file (issue 0159)', async () => {
+    const { backend, harness } = await open(['read', 'write']);
+
+    for (let i = 0; i < 5; i++) completed.next('d');
+    await settle(harness.fixture);
+
+    expect(backend.match((r) => r.url === '/api/nodes/d/children')).toHaveLength(1);
+  });
+
   const drag = (host: HTMLElement, type: string, types = ['Files']) => {
     const event = new Event(type, { bubbles: true, cancelable: true });
     const file = new File(['x'], 's.txt');

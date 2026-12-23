@@ -251,6 +251,8 @@ describe('UploadQueue (issue 0158)', () => {
     await finish('a', { state: 'pendingRetry', result: undefined, error: { code: 'blob_unavailable', retryable: true } });
     backend.expectOne('/api/uploads/u-a/finalize').flush({ result: 'created' });
     await tick();
+    backend.match('/api/uploads/u-a').forEach((r) => r.flush({ uploadId: 'u-a', state: 'committed', result: 'created', finalName: 'a' }));
+    await tick();
 
     expect(states()).toEqual(['done']);
   });
@@ -347,5 +349,119 @@ describe('UploadQueue (issue 0158)', () => {
 
     expect(queue.items()).toEqual([]);
     expect(running()).toEqual([]);
+  });
+
+  describe('large folders (issue 0159)', () => {
+    const names = (count: number) => Array.from({ length: count }, (_, i) => `f${i}`);
+    const registration = () => backend.match('/api/uploads/interactive');
+    const tooMany = { status: 429, statusText: 'x' };
+
+    it('registers as the queue is consumed, a few batches ahead', async () => {
+      queue.add('p1', files(...names(7)));
+      await sendLimits({ maxBatchItems: 2 });
+      await register();
+      await register();
+      await register();
+
+      backend.expectNone('/api/uploads/interactive');
+      expect(states()).toEqual(['uploading', 'uploading', 'uploading', 'queued', 'queued', 'queued', 'pending']);
+
+      await finish('f0');
+      backend.expectNone('/api/uploads/interactive');
+      await finish('f1');
+      expect((await register()).items).toHaveLength(1);
+    });
+
+    it('registers at most a hundred files at once', async () => {
+      queue.add('p1', files(...names(150)));
+      await sendLimits({ maxBatchItems: 1000 });
+
+      expect((await register()).items).toHaveLength(100);
+    });
+
+    it('does not register what is paused until it is resumed', async () => {
+      queue.add('p1', files('a'));
+      queue.pauseAll();
+      await sendLimits();
+
+      backend.expectNone('/api/uploads/interactive');
+      expect(states()).toEqual(['paused']);
+      queue.resumeAll();
+      await tick();
+      await register();
+      expect(states()).toEqual(['uploading']);
+    });
+
+    it('waits for room in the server as long as it takes, without failing', async () => {
+      queue.add('p1', files('a'));
+      await sendLimits();
+      for (let i = 0; i < 12; i++) {
+        const [request] = registration();
+        expect(request, `attempt ${i + 1}`).toBeDefined();
+        request.flush({ code: 'too_many_registered_uploads' }, tooMany);
+        await tick(5000);
+        expect(states()).toEqual(['pending']);
+      }
+      await register();
+
+      expect(states()).toEqual(['uploading']);
+    });
+
+    it('waits Retry-After when asking the state or finalizing is rate limited, and goes on', async () => {
+      await added('a');
+      transfers[0].request.done();
+      await tick();
+      const limited = { status: 429, statusText: 'x', headers: { 'Retry-After': '20' } };
+      for (let i = 0; i < 10; i++) {
+        const [request] = backend.match('/api/uploads/u-a');
+        expect(request, `attempt ${i + 1}`).toBeDefined();
+        request.flush({ code: 'rate_limited' }, limited);
+        await tick(19_999);
+        backend.expectNone('/api/uploads/u-a');
+        await tick(1);
+      }
+      backend.expectOne('/api/uploads/u-a').flush({ uploadId: 'u-a', state: 'uploaded' });
+      await tick();
+      backend.expectOne('/api/uploads/u-a/finalize').flush({ code: 'rate_limited' }, limited);
+      await tick(20_000);
+      backend.expectOne('/api/uploads/u-a').flush({ uploadId: 'u-a', state: 'uploaded' });
+      await tick();
+      backend.expectOne('/api/uploads/u-a/finalize').flush({ result: 'created' });
+      await tick();
+      backend.expectOne('/api/uploads/u-a').flush({ uploadId: 'u-a', state: 'committed', result: 'created', finalName: 'a' });
+      await tick();
+
+      expect(states()).toEqual(['done']);
+    });
+
+    it('reads the final name after finalizing', async () => {
+      await added('a');
+      await finish('a', { state: 'uploaded', result: undefined, finalName: undefined });
+      backend.expectOne('/api/uploads/u-a/finalize').flush({ result: 'created' });
+      await tick();
+      backend.expectOne('/api/uploads/u-a').flush({ uploadId: 'u-a', state: 'committed', result: 'created', finalName: 'a (1)' });
+      await tick();
+
+      expect(queue.items()[0]).toMatchObject({ state: 'done', finalName: 'a (1)' });
+    });
+
+    it('sends a rate limited cancellation again', async () => {
+      await added('a');
+      queue.cancel(queue.items()[0].key);
+      backend.expectOne('/api/uploads/u-a/cancel').flush({ code: 'rate_limited' }, { status: 429, statusText: 'x', headers: { 'Retry-After': '7' } });
+      await tick(7000);
+
+      backend.expectOne('/api/uploads/u-a/cancel').flush(null);
+    });
+
+    it('keeps the items that did not change when one advances', async () => {
+      await added('a', 'b');
+      const before = queue.items();
+
+      transfers[0].request.progress(5);
+
+      expect(queue.items()[0].sent).toBe(5);
+      expect(queue.items()[1]).toBe(before[1]);
+    });
   });
 });

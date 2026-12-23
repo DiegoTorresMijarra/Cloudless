@@ -115,4 +115,25 @@ describe('FolderStore (issue 0154)', () => {
     expect(store.node()?.kind).toBe('file');
     expect(store.complete()).toBe(true);
   });
+
+  it('groups the refreshes of many uploads and still shows the last one (issue 0159)', async () => {
+    await open('n1');
+    vi.useFakeTimers();
+    try {
+      for (let i = 0; i < 50; i++) void store.refreshSoon();
+      const first = backend.match((r) => r.url === '/api/nodes/n1/children');
+      expect(first).toHaveLength(1);
+      first[0].flush({ items: [file('a')], nextCursor: null });
+      await vi.advanceTimersByTimeAsync(1999);
+      backend.expectNone((r) => r.url === '/api/nodes/n1/children');
+      await vi.advanceTimersByTimeAsync(1);
+      children('n1').flush({ items: [file('a'), file('b')], nextCursor: null });
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      backend.expectNone((r) => r.url === '/api/nodes/n1/children');
+      expect(store.items().map((i) => i.id)).toEqual(['a', 'b']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -49,7 +49,9 @@ const STATES: Readonly<Record<UploadDisplayState, string>> = {
           }
           @if (totals.bytesPerSecond !== null) {
             · <ng-container i18n>{{ totals.bytesPerSecond | dcBytes }}/s</ng-container>
-            · <ng-container i18n>quedan {{ totals.secondsLeft }} s</ng-container>
+            @if (totals.secondsLeft !== null) {
+              · <ng-container i18n>quedan {{ totals.secondsLeft }} s</ng-container>
+            }
           }
         </p>
         <dc-virtual-list class="mt-2" i18n-label label="Ficheros en la cola" [items]="keys()" [itemSize]="152" [maxHeight]="304">

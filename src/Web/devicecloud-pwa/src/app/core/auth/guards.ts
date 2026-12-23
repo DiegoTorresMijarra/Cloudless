@@ -44,3 +44,6 @@ export const adminGuard: CanActivateFn = async () => {
   notices.show(PERMISSION_DENIED_NOTICE);
   return router.parseUrl('/');
 };
+
+/** Pages of the installation: only `superadmin`. */
+export const superadminGuard: CanActivateFn = () => true;

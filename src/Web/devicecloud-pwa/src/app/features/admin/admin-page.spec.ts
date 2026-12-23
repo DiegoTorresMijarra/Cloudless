@@ -30,6 +30,18 @@ describe('AdminPage (issue 0095 links)', () => {
     expect(await links('admin')).toEqual(expect.arrayContaining(['/admin/users', '/admin/groups', '/admin/assignments']));
   });
 
+  it('offers the superadmin the eight pages of the menu (issue 0153)', async () => {
+    expect(await links('superadmin')).toEqual(
+      ['users', 'groups', 'spaces', 'quotas', 'audit', 'settings', 'health', 'oauth-clients'].map((page) => `/admin/${page}`),
+    );
+  });
+
+  it('offers an admin no page of the installation (issue 0153)', async () => {
+    const hrefs = await links('admin');
+    expect(hrefs).toContain('/admin/audit');
+    for (const page of ['settings', 'health', 'oauth-clients']) expect(hrefs).not.toContain(`/admin/${page}`);
+  });
+
   it('offers a user none of them', async () => {
     expect(await links('user')).toEqual([]);
   });

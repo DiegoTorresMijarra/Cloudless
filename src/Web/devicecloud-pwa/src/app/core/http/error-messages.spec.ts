@@ -179,3 +179,9 @@ describe('describeError', () => {
     expect(describeError({ ...base, status: 500, code: null }).text).toBe('Algo ha fallado (500)');
   });
 });
+
+describe('describeError without answer of the server (issue 0153)', () => {
+  it('treats the empty 504 of the service worker as no connection', () => {
+    expect(describeError(toApiError(new HttpErrorResponse({ status: 504 }))).text).toBe('No se puede conectar con el servidor');
+  });
+});

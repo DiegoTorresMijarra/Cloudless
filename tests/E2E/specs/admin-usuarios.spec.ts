@@ -120,7 +120,7 @@ test.describe('Administración de usuarios', () => {
     await login(page, user.userName, userPassword);
 
     await page.goto('/admin/users');
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/files$/);
     await expect(page.getByText('No tienes permiso para ver esta página')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Usuarios' })).toHaveCount(0);
   });

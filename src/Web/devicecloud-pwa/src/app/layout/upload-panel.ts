@@ -96,8 +96,8 @@ export class UploadPanel {
   private readonly intake = inject(UploadIntake);
   protected readonly summary = this.queue.summary;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  /** The list only changes with the files in it, not with their progress. */
   protected readonly rowKey = (key: string) => key;
+  /** The list only changes with the files in it, not with their progress. */
   protected readonly keys = computed(() => this.queue.items().map((i) => i.key), {
     equal: (a, b) => a.length === b.length && a.every((key, i) => key === b[i]),
   });

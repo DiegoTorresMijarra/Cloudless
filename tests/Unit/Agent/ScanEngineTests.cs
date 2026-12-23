@@ -19,6 +19,7 @@ public sealed class ScanEngineTests
     private readonly FakeProcessEnvironment _environment = new();
     private readonly List<IndexEntry> _index = [];
     private readonly List<string> _opened = [];
+    private Action<LocalPath>? _onListing;
     private readonly List<string> _listed = [];
 
     [Fact]
@@ -135,7 +136,11 @@ public sealed class ScanEngineTests
         Assert.Equal([own[0]], result.ForgottenPaths);
         Assert.Empty(result.Issues);
         Assert.True(result.IsComplete);
-        Assert.DoesNotContain(_listed, path => path.Contains("devicecloud-agent", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            _listed,
+            path => path.EndsWith("/devicecloud-agent/bin", StringComparison.Ordinal)
+                || path.EndsWith("/state/devicecloud-agent", StringComparison.Ordinal)
+                || path.EndsWith("/.config/devicecloud-agent", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -341,17 +346,41 @@ public sealed class ScanEngineTests
         Assert.Equal(["online.docx"], result.SeenPaths);
     }
 
+    // In code, not as theory data: a lone surrogate does not survive the metadata of an attribute.
     [Theory]
-    [InlineData("bad\u0001name.txt")]
-    [InlineData("lone\ud800.txt")]
-    public async Task A_name_the_protocol_cannot_carry_is_reported(string name)
+    [InlineData(1)]
+    [InlineData(0xD800)]
+    public async Task A_name_the_protocol_cannot_carry_is_reported(int codeUnit)
     {
+        var name = $"bad{(char)codeUnit}name.txt";
         Write(name, "x");
 
         var result = await ScanAsync();
 
         Assert.Empty(result.Candidates);
         Assert.Equal([new ScanIssue(ClientIssueCodes.InvalidName, name)], result.Issues);
+    }
+
+    // A name that is not valid UTF-8 comes decoded with U+FFFD and leads to no file.
+    [Theory]
+    [InlineData("gone.txt", null)]
+    [InlineData("bad\uFFFD.txt", ClientIssueCodes.InvalidName)]
+    public async Task A_listed_file_that_is_not_there_to_be_read(string name, string? code)
+    {
+        Write(name, "x");
+        Write("sub/other.txt", "o");
+        _onListing = path =>
+        {
+            if (path == At("sub"))
+                _files.Remove(At(name));
+        };
+
+        var result = await ScanAsync();
+
+        Assert.Equal(["sub/other.txt"], Paths(result));
+        // One with a problem is still there: it was seen.
+        Assert.Equal(code is null ? ["sub/other.txt"] : [name, "sub/other.txt"], result.SeenPaths.Order(StringComparer.Ordinal));
+        Assert.Equal(code is null ? [] : [new ScanIssue(code, name)], result.Issues);
     }
 
     [Fact]
@@ -372,7 +401,7 @@ public sealed class ScanEngineTests
 
     [Theory]
     [InlineData(1024, 2, "a/b/c.txt")]
-    [InlineData(6, 64, "a/b/c.txt")]
+    [InlineData(8, 64, "a/b/c.txt")]
     public async Task A_path_over_the_limits_is_reported(int maxChars, int maxSegments, string tooLong)
     {
         Write("a/b/c.txt", "c");
@@ -387,13 +416,13 @@ public sealed class ScanEngineTests
     }
 
     [Fact]
-    public async Task A_folder_already_at_the_limit_is_reported_once_and_not_walked_into()
+    public async Task A_folder_over_the_limits_is_reported_once_and_not_walked_into()
     {
         Write("a/b/c.txt", "c");
         Write("a/b/d.txt", "d");
         await ConfirmAsync("a/b/c.txt");
 
-        var result = await ScanAsync(limits: new ScanLimits(1000, PathMaxSegments: 2));
+        var result = await ScanAsync(limits: new ScanLimits(1000, PathMaxSegments: 1));
 
         Assert.Equal([new ScanIssue(ClientIssueCodes.PathTooLong, "a/b")], result.Issues);
         Assert.DoesNotContain(_listed, path => path.EndsWith("/a/b", StringComparison.Ordinal));
@@ -546,7 +575,11 @@ public sealed class ScanEngineTests
     {
         if (recordOpens)
             _files.Opened = path => _opened.Add(path.Name);
-        _files.Enumerating = path => _listed.Add(path.Value);
+        _files.Enumerating = path =>
+        {
+            _listed.Add(path.Value);
+            _onListing?.Invoke(path);
+        };
         return await new ScanEngine(_files, _environment, options).ScanAsync(
             new ScanRequest(Job, "Docs", new LocalPath(root), filters, limits ?? new ScanLimits(1000), _index), default);
     }

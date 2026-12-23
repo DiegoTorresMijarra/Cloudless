@@ -28,7 +28,7 @@ describe('folder page uploads (issue 0158)', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: { user: () => ({ id: 'me' }) } },
-        { provide: UploadQueue, useValue: { completed, add: () => {} } },
+        { provide: UploadQueue, useValue: { completed } },
         { provide: UploadIntake, useValue: { add: async (id: string, s: Selection) => void added.push([id, s.files.map((f) => f.path)]) } },
         { provide: ConnectivityService, useValue: { online, reportNoResponse: () => {}, reportResponse: () => {} } },
       ],

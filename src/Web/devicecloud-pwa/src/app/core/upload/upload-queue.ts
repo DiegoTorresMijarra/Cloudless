@@ -44,8 +44,10 @@ type Retry = 'register' | 'transfer' | 'finalize';
 interface Entry {
   readonly key: string;
   readonly parentId: string;
+  /** Path relative to the folder. */
   readonly name: string;
   readonly file: File;
+  namePolicy: NamePolicy;
   phase: UploadPhase;
   paused: boolean;
   sent: number;
@@ -86,6 +88,7 @@ export class UploadQueue {
   private entries: Entry[] = [];
   private readonly version = signal(0);
   private cancelled = 0;
+  private skipped = 0;
   private limits: Promise<UploadLimits> | null = null;
   private maxConcurrent = MAX_CONCURRENT;
   private chunkSize = CHUNK_BYTES;
@@ -122,7 +125,7 @@ export class UploadQueue {
       done: items.filter((i) => i.state === 'done').length,
       failed: items.filter((i) => i.state === 'failed' || i.state === 'conflict').length,
       cancelled: this.cancelled,
-      skipped: 0,
+      skipped: this.skipped,
       totalBytes,
       sentBytes,
       bytesPerSecond: speed,
@@ -155,33 +158,58 @@ export class UploadQueue {
   }
 
   /** Counts files that will not be uploaded. */
-  skip(_count: number): void {}
+  skip(count: number): void {
+    this.owner ??= this.auth.user()?.id ?? null;
+    this.skipped += count;
+    void this.announcer.announce(count === 1 ? $localize`1 fichero omitido` : $localize`${count}:count: ficheros omitidos`);
+    this.changed();
+  }
 
   /** A path that could not be prepared, such as a folder whose name a file has. */
-  fail(_parentId: string, _path: string, _code: string | null, _status: number): void {}
+  fail(parentId: string, path: string, code: string | null, status: number, message = uploadMessage(code, status)): void {
+    this.owner ??= this.auth.user()?.id ?? null;
+    const entry = this.entry(parentId, { file: new File([], path), path, namePolicy: 'FailIfExists' });
+    this.entries.push(Object.assign(entry, { phase: 'failed' as const, message }));
+    void this.announcer.announce($localize`${entry.name}:name:: ${message}:message:`);
+    this.changed();
+  }
 
   /** Removes a conflicted entry the user chose not to upload. */
-  drop(_key: string): void {}
+  drop(key: string): void {
+    const entry = this.find(key);
+    if (!entry) return;
+    if (entry.uploadId) this.ignore(this.api.cancel(entry.uploadId));
+    this.entries = this.entries.filter((e) => e !== entry);
+    this.skipped++;
+    this.changed();
+  }
 
   add(parentId: string, files: readonly (File | UploadRequest)[]): void {
     if (files.length === 0) return;
     this.owner ??= this.auth.user()?.id ?? null;
-    const added = files.map((f) => (f instanceof File ? f : f.file)).map<Entry>((file) => ({
+    const added = files.map((f) =>
+      this.entry(parentId, f instanceof File ? { file: f, path: f.name, namePolicy: 'FailIfExists' } : f),
+    );
+    this.entries.push(...added);
+    void this.announcer.announce(added.length === 1 ? $localize`Subiendo 1 fichero` : $localize`Subiendo ${added.length}:count: ficheros`);
+    this.changed();
+    void this.register(added);
+  }
+
+  private entry(parentId: string, { file, path, namePolicy }: UploadRequest): Entry {
+    return {
       key: `upload-${++this.nextKey}`,
       parentId,
-      name: file.name.normalize('NFC'),
+      name: path.normalize('NFC'),
       file,
+      namePolicy,
       phase: 'pending',
       paused: false,
       sent: 0,
       message: null,
       retry: null,
       finalName: null,
-    }));
-    this.entries.push(...added);
-    void this.announcer.announce(added.length === 1 ? $localize`Subiendo 1 fichero` : $localize`Subiendo ${added.length}:count: ficheros`);
-    this.changed();
-    void this.register(added);
+    };
   }
 
   pause(key: string): void {
@@ -204,14 +232,17 @@ export class UploadQueue {
     this.changed();
   }
 
-  retry(key: string, _namePolicy?: NamePolicy): void {
+  retry(key: string, namePolicy?: NamePolicy): void {
     const entry = this.find(key);
     if (!entry?.retry) return;
+    if (namePolicy) entry.namePolicy = namePolicy;
     const retry = entry.retry;
     Object.assign(entry, { retry: null, message: null, paused: false });
     if (retry === 'transfer') entry.phase = 'queued';
     else if (retry === 'finalize') void this.finish(entry);
     else {
+      // Registering again starts a new upload: the one that failed must not keep its quota.
+      if (entry.uploadId) this.ignore(this.api.cancel(entry.uploadId));
       Object.assign(entry, { phase: 'pending', sent: 0, uploadId: undefined, batchId: undefined, transfer: undefined });
       void this.register([entry]);
     }
@@ -245,6 +276,7 @@ export class UploadQueue {
     for (const e of this.entries) if (e.uploadId && (e.phase === 'failed' || e.phase === 'conflict')) this.ignore(this.api.cancel(e.uploadId));
     this.entries = this.entries.filter((e) => ACTIVE.includes(e.phase));
     this.cancelled = 0;
+    this.skipped = 0;
     this.changed();
   }
 
@@ -252,6 +284,7 @@ export class UploadQueue {
     this.entries.forEach((e) => e.transfer?.stop());
     this.entries = [];
     this.cancelled = 0;
+    this.skipped = 0;
     this.limits = null;
     this.busy = false;
     this.changed();
@@ -337,7 +370,7 @@ export class UploadQueue {
     this.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT, limits.maxConcurrentPatches));
     this.chunkSize = Math.min(limits.maxPatchBytes, CHUNK_BYTES);
     const valid = added.filter((entry) => {
-      const message = !isValidName(entry.name) ? invalidName() : entry.file.size > limits.maxFileBytes ? fileTooLarge() : null;
+      const message = !entry.name.split('/').every(isValidName) ? invalidName() : entry.file.size > limits.maxFileBytes ? fileTooLarge() : null;
       if (message) Object.assign(entry, { phase: 'failed', message });
       return !message;
     });
@@ -360,7 +393,7 @@ export class UploadQueue {
               relativePath: e.name,
               size: e.file.size,
               mtime: new Date(e.file.lastModified).toISOString(),
-              namePolicy: 'FailIfExists' as const,
+              namePolicy: e.namePolicy,
             })),
           ),
         );
@@ -493,7 +526,7 @@ export class UploadQueue {
 
   private succeed(entry: Entry, finalName: string | undefined): void {
     if (!this.has(entry)) return;
-    Object.assign(entry, { phase: 'done', message: null, finalName: finalName && finalName !== entry.name ? finalName : null });
+    Object.assign(entry, { phase: 'done', message: null, finalName: finalName && finalName !== entry.name.split('/').at(-1) ? finalName : null });
     this.changed();
     this.completed.next(entry.parentId);
   }

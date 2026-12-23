@@ -228,8 +228,14 @@ Decisión del usuario en [Q85](../research/05-preguntas-resueltas.md#q85) (resue
 Implementado (0158; `core/upload/`, `shared/api/upload-api.ts` y `layout/upload-panel.ts`):
 - La cola es el servicio raíz `UploadQueue`, en `core/upload/` y no en `features/upload/` (§2.2) porque el explorador la usa y una *feature* no puede importar otra **(decisión local)**. El panel «Subidas» está en el armazón, así que navegar no corta nada. El cliente tus se carga de forma diferida al empezar la primera transferencia.
 - En la carpeta abierta, con `write`, el botón «Subir ficheros» (sin conexión, desactivado). Al terminar un fichero se refresca la carpeta solo si es la abierta. Cerrar sesión detiene la cola y suelta los ficheros.
-- Registro siempre con `FailIfExists`: un nombre ocupado queda «En conflicto» con «Reintentar» (el diálogo de conflictos es de 0159). `429` y `503` del registro se repiten tras `Retry-After`, como mucho 5 veces.
+- Un nombre ocupado queda «En conflicto» y «Reintentar» abre el diálogo de conflictos (0159). `429` y `503` del registro se repiten tras `Retry-After`, como mucho 5 veces.
 - Los lectores de pantalla oyen el inicio («Subiendo N ficheros») y el final («N ficheros subidos»), no el porcentaje.
+
+Implementado (0159; `core/upload/upload-intake.ts`, `dropped-items.ts`, `conflicts.ts`, `conflict-dialog.ts` y `features/explorer/folder-page.ts`):
+- Toda la carpeta abierta es la zona de soltar (con `write` y con conexión), más los botones «Subir ficheros» y «Subir carpeta» (`webkitdirectory`). Las entradas se recogen en el propio evento `drop`. Solo se atienden los arrastres con `Files`, así que el arrastre interno de Nodos (CDK) no se ve afectado; fuera de la zona, el armazón anula el soltar para que el navegador no abra el fichero.
+- `UploadIntake` procesa las selecciones de una en una: `path-lookup` por lotes de 1000, diálogo, cola y carpetas vacías. El panel y la cola muestran la ruta relativa.
+- Un tramo intermedio `blocked` solo admite «Omitir»: el servidor no puede crear nada por debajo de un fichero con ninguna política. Con «Aplicar a todos», los conflictos que no admiten la opción elegida se siguen preguntando uno a uno. Al cerrar el diálogo sin decidir, lo pendiente de decisión cuenta como omitido y no se pregunta más en esa selección **(decisión local)**.
+- Si `path-lookup` falla, se registra con `FailIfExists` y los conflictos aparecen en la cola. Las carpetas vacías se crean aunque se cierre el diálogo **(decisión local)**.
 
 ## 6. Errores (Problem Details `code`)
 

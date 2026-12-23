@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { UploadIntake } from '../core/upload/upload-intake';
 import { UploadDisplayState, UploadItem, UploadQueue } from '../core/upload/upload-queue';
 import { Button } from '../shared/ui/button';
 import { BytesPipe } from '../shared/ui/format';
@@ -21,7 +22,7 @@ const STATES: Readonly<Record<UploadDisplayState, string>> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Button, BytesPipe],
   template: `
-    @if (rows().length > 0) {
+    @if (rows().length > 0 || summary().skipped > 0) {
       <section i18n-aria-label aria-label="Subidas" class="mt-4 rounded-md border border-gray-200 p-3 dark:border-gray-800">
         @let totals = summary();
         <div class="flex flex-wrap items-center gap-2">
@@ -39,6 +40,11 @@ const STATES: Readonly<Record<UploadDisplayState, string>> = {
           }
           @if (totals.cancelled) {
             · <ng-container i18n>{{ totals.cancelled }} cancelados</ng-container>
+          }
+          @if (totals.skipped === 1) {
+            · <ng-container i18n>1 omitido</ng-container>
+          } @else if (totals.skipped) {
+            · <ng-container i18n>{{ totals.skipped }} omitidos</ng-container>
           }
           @if (totals.bytesPerSecond !== null) {
             · <ng-container i18n>{{ totals.bytesPerSecond | dcBytes }}/s</ng-container>
@@ -68,7 +74,7 @@ const STATES: Readonly<Record<UploadDisplayState, string>> = {
                 </button>
               }
               @if (row.item.canRetry) {
-                <button i18n dcButton variant="secondary" type="button" [attr.aria-label]="row.retryLabel" (click)="queue.retry(row.item.key)">Reintentar</button>
+                <button i18n dcButton variant="secondary" type="button" [attr.aria-label]="row.retryLabel" (click)="retry(row.item)">Reintentar</button>
               }
               @if (row.item.state === 'done' || row.item.state === 'failed') {
                 <button i18n dcButton variant="secondary" type="button" [attr.aria-label]="row.removeLabel" (click)="queue.cancel(row.item.key)">Quitar</button>
@@ -84,8 +90,15 @@ const STATES: Readonly<Record<UploadDisplayState, string>> = {
 })
 export class UploadPanel {
   protected readonly queue = inject(UploadQueue);
+  private readonly intake = inject(UploadIntake);
   protected readonly summary = this.queue.summary;
   protected readonly rows = computed(() => this.queue.items().map(toRow));
+
+  /** A name taken in the meantime goes back to the conflict dialog. */
+  protected retry(item: UploadItem): void {
+    if (item.state === 'conflict') void this.intake.resolve(item.key);
+    else this.queue.retry(item.key);
+  }
 
   protected toggle(item: UploadItem): void {
     if (item.state === 'paused') this.queue.resume(item.key);

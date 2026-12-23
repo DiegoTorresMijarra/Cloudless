@@ -95,3 +95,20 @@ public static class ProtocolErrorCodes
     // Section 6 (issue 0148): reserved for the client that no longer finds the folder of a Source.
     public const string ClientSourceNotFound = "client_source_not_found";
 }
+
+/// <summary>Issues found by the client that it reports when it completes a run (protocol section 8.4; agente-pc.md 4.10).</summary>
+public static class ClientIssueCodes
+{
+    public const string SourceNotFound = "client_source_not_found";
+    public const string SourceUnsupported = "client_source_unsupported";
+    public const string SourceChanged = "client_source_changed";
+    public const string SourceSuspiciousEmpty = "client_source_suspicious_empty";
+    public const string Unreadable = "client_unreadable";
+    public const string FileLocked = "client_file_locked";
+    public const string FileChanging = "client_file_changing";
+    public const string SymlinkSkipped = "client_symlink_skipped";
+    public const string CloudPlaceholderSkipped = "client_cloud_placeholder_skipped";
+    public const string InvalidName = "client_invalid_name";
+    public const string PathTooLong = "client_path_too_long";
+    public const string TooLarge = "client_too_large";
+}

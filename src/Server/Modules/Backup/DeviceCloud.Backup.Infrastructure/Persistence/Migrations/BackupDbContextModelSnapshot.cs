@@ -450,10 +450,31 @@ namespace DeviceCloud.Backup.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("DeviceId")
                         .HasColumnType("uuid");
 
-                    b.Property<DateTimeOffset>("LastContactAt")
+                    b.Property<string>("AgentArch")
+                        .HasColumnType("text");
+
+                    b.Property<string>("AgentOs")
+                        .HasColumnType("text");
+
+                    b.Property<string>("AgentProduct")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("AgentReportedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("LastProtocolVersion")
+                    b.Property<string>("AgentVersion")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("LastContactAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LastProtocolRejectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("LastProtocolVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("LastRejectedProtocolVersion")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("UpdatedAt")

@@ -1,9 +1,11 @@
 using System.Text.Json;
 using DeviceCloud.Api.Security;
+using DeviceCloud.Backup.Application.Devices;
 using DeviceCloud.Contracts.Backup.V1;
 using DeviceCloud.Identity.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DeviceCloud.Api.Backup;
 
@@ -30,6 +32,9 @@ public static class ProtocolVersionExtensions
             && CurrentPrincipalMapper.TryMap(http.User) is { Type: PrincipalType.Device, SessionKind: SessionKind.Device }
             && !IsSupported(http.Request.Headers[ProtocolHeaders.Protocol].ToString()))
         {
+            var rejected = CurrentPrincipalMapper.TryMap(http.User)!;
+            await http.RequestServices.GetRequiredService<RecordProtocolRejection>().ExecuteAsync(rejected,
+                http.Request.Headers[ProtocolHeaders.Protocol].ToString(), http.Request.Headers[ProtocolHeaders.Agent].ToString(), http.RequestAborted);
             http.Response.StatusCode = StatusCodes.Status426UpgradeRequired;
             http.Response.Headers[ProtocolHeaders.ProtocolMin] = ProtocolVersions.Minimum.ToString();
             http.Response.Headers[ProtocolHeaders.ProtocolMax] = ProtocolVersions.Current.ToString();

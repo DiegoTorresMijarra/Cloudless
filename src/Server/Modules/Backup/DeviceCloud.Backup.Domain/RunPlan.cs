@@ -116,9 +116,17 @@ public sealed class DeviceBackupState
 {
     public DeviceId DeviceId { get; set; }
     public UserId UserId { get; set; }
-    public DateTimeOffset LastContactAt { get; set; }
-    public int LastProtocolVersion { get; set; }
+    /// <summary>Null when the Device has only been rejected by the protocol version filter and never served.</summary>
+    public DateTimeOffset? LastContactAt { get; set; }
+    public int? LastProtocolVersion { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    public string? AgentProduct { get; set; }
+    public string? AgentVersion { get; set; }
+    public string? AgentOs { get; set; }
+    public string? AgentArch { get; set; }
+    public DateTimeOffset? AgentReportedAt { get; set; }
+    public DateTimeOffset? LastProtocolRejectedAt { get; set; }
+    public int? LastRejectedProtocolVersion { get; set; }
 }
 
 public sealed class BackupMaintenanceRun

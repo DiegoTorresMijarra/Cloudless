@@ -19,7 +19,8 @@ public static class DeviceJobsEndpoints
                 var principal = http.RequestServices.GetRequiredService<ICurrentPrincipalAccessor>().Current!;
                 // The version filter has already checked the header; the endpoint only needs the number to record it.
                 var version = int.TryParse(http.Request.Headers[ProtocolHeaders.Protocol].ToString(), out var v) ? v : ProtocolVersions.Current;
-                var result = await useCase.ExecuteAsync(principal, http.Request.Headers.IfNoneMatch.ToString(), version, http.Connection.RemoteIpAddress?.ToString(), ct);
+                var result = await useCase.ExecuteAsync(principal, http.Request.Headers.IfNoneMatch.ToString(), version, http.Connection.RemoteIpAddress?.ToString(),
+                    http.Request.Headers[ProtocolHeaders.Agent].ToString(), ct);
                 if (!result.IsOk)
                 {
                     var status = JobEndpoints.StatusOf(result.Code!);

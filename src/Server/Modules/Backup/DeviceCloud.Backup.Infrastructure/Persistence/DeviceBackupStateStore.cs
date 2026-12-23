@@ -8,7 +8,7 @@ internal sealed class DeviceBackupStateStore(BackupDbContext db) : IDeviceBackup
 {
     public async Task<IReadOnlyList<DeviceBackupState>> ListAsync(CancellationToken ct) => await db.DeviceStates.AsNoTracking().ToListAsync(ct);
 
-    public async Task<bool> TouchAsync(DeviceId device, UserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct)
+    public async Task<bool> TouchAsync(DeviceId device, UserId user, int protocolVersion, AgentInfo? agent, DateTimeOffset now, TimeSpan throttle, CancellationToken ct)
     {
         var (d, u, at, threshold) = (device.Value, user.Value, now.ToUniversalTime(), (now - throttle).ToUniversalTime());
         // One statement: inserts the row or, when the last write is old enough, moves it forward. No read, so no race between two requests.
@@ -21,6 +21,9 @@ internal sealed class DeviceBackupStateStore(BackupDbContext db) : IDeviceBackup
             """, ct);
         return rows > 0;
     }
+
+    public Task<bool> RecordRejectionAsync(DeviceId device, UserId user, int? rejectedVersion, AgentInfo? agent, DateTimeOffset now, TimeSpan throttle, CancellationToken ct) =>
+        Task.FromResult(false);
 
     public Task<DeviceBackupState?> GetAsync(DeviceId device, CancellationToken ct) =>
         db.DeviceStates.AsNoTracking().FirstOrDefaultAsync(s => s.DeviceId == device, ct);

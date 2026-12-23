@@ -369,7 +369,8 @@ internal sealed class MemoryStates : IDeviceBackupStateStore
     public Task<IReadOnlyList<DeviceBackupState>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<DeviceBackupState>>(Stored.Values.ToList());
     public Dictionary<Guid, DeviceBackupState> Stored { get; } = [];
 
-    public Task<bool> TouchAsync(DeviceId device, DomainUserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct) => Task.FromResult(true);
+    public Task<bool> TouchAsync(DeviceId device, DomainUserId user, int protocolVersion, AgentInfo? agent, DateTimeOffset now, TimeSpan throttle, CancellationToken ct) => Task.FromResult(true);
+    public Task<bool> RecordRejectionAsync(DeviceId device, DomainUserId user, int? rejectedVersion, AgentInfo? agent, DateTimeOffset now, TimeSpan throttle, CancellationToken ct) => Task.FromResult(true);
 
     public Task<DeviceBackupState?> GetAsync(DeviceId device, CancellationToken ct) => Task.FromResult(Stored.GetValueOrDefault(device.Value));
 }

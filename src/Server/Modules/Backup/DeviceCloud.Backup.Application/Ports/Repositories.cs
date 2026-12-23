@@ -118,7 +118,10 @@ public interface IDeviceBackupStateStore
 {
     Task<IReadOnlyList<DeviceBackupState>> ListAsync(CancellationToken ct);
     /// <summary>Writes the last contact of the Device at most once per <paramref name="throttle"/>; returns whether it wrote.</summary>
-    Task<bool> TouchAsync(DeviceId device, UserId user, int protocolVersion, DateTimeOffset now, TimeSpan throttle, CancellationToken ct);
+    Task<bool> TouchAsync(DeviceId device, UserId user, int protocolVersion, AgentInfo? agent, DateTimeOffset now, TimeSpan throttle, CancellationToken ct);
+
+    /// <summary>Records a request rejected for its protocol version, at most once per <paramref name="throttle"/>; the last contact is left alone.</summary>
+    Task<bool> RecordRejectionAsync(DeviceId device, UserId user, int? rejectedVersion, AgentInfo? agent, DateTimeOffset now, TimeSpan throttle, CancellationToken ct);
     Task<DeviceBackupState?> GetAsync(DeviceId device, CancellationToken ct);
 }
 
@@ -158,4 +161,10 @@ public interface IDeviceBackupSettingsStore
     /// (0 means there is no row yet). Returns false when somebody else changed it first.
     /// </summary>
     Task<bool> TrySaveAsync(DeviceBackupSettings next, int expectedVersion, CancellationToken ct);
+}
+
+/// <summary>Where the server notes a <c>DeviceCloud-Agent</c> header it could not read.</summary>
+public interface IAgentHeaderDiagnostics
+{
+    void Malformed(Guid deviceId);
 }

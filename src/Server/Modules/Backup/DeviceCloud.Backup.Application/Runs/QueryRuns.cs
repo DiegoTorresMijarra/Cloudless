@@ -4,6 +4,7 @@ using DeviceCloud.Backup.Application.Ports;
 using DeviceCloud.Backup.Domain;
 using DeviceCloud.Identity.Contracts;
 
+using DeviceCloud.Backup.Contracts;
 namespace DeviceCloud.Backup.Application.Runs;
 
 /// <summary>A Run in the history of a Job (backup.md 7.1).</summary>
@@ -17,7 +18,8 @@ public sealed record RunIssuesView(IReadOnlyList<RunIssueDetail> Items, bool Tru
 
 public sealed record DeviceStatusJob(Guid Id, string Name, LastRunSummary? LastRun, DateTimeOffset? OverdueSince);
 
-public sealed record DeviceStatusView(DateTimeOffset? LastContactAt, int? ProtocolVersion, IReadOnlyList<DeviceStatusJob> Jobs);
+public sealed record DeviceStatusView(DateTimeOffset? LastContactAt, int? ProtocolVersion, IReadOnlyList<DeviceStatusJob> Jobs,
+    DeviceBackupAgent? Agent = null, DateTimeOffset? ProtocolRejectedAt = null);
 
 /// <summary>Issue 0127: the history, the incidents and the status of a Device for the PWA, for the owner and the managers.</summary>
 public sealed class QueryRuns(JobSupport support, IBackupJobRepository jobs, IBackupRunRepository runs, IRunPlanRepository plans, IDeviceBackupStateStore states,

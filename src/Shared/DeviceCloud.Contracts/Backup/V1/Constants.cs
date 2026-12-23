@@ -6,6 +6,7 @@ public static class ProtocolHeaders
     public const string ProtocolMin = "DeviceCloud-Protocol-Min";
     public const string ProtocolMax = "DeviceCloud-Protocol-Max";
     public const string UploadResult = "DeviceCloud-Upload-Result";
+    public const string Agent = "DeviceCloud-Agent";
 }
 
 public static class TusMetadataKeys

@@ -37,6 +37,8 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<ManageJob>();
         builder.Services.AddScoped<QueryJobs>();
         builder.Services.AddScoped<GetDeviceJobs>();
+        builder.Services.AddSingleton<DeviceCloud.Backup.Application.Devices.AgentHeaderReader>();
+        builder.Services.AddScoped<DeviceCloud.Backup.Application.Devices.RecordProtocolRejection>();
         builder.Services.AddScoped<RunTerminator>();
         builder.Services.AddScoped<OpenRun>();
         builder.Services.AddScoped<GetRun>();

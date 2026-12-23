@@ -7,6 +7,7 @@ using DeviceCloud.Identity.Contracts;
 using DomainDeviceId = DeviceCloud.Backup.Domain.DeviceId;
 using DomainUserId = DeviceCloud.Backup.Domain.UserId;
 
+using DeviceCloud.Backup.Application.Devices;
 namespace DeviceCloud.Backup.Application.Jobs;
 
 /// <summary>A Job as the agent reads it (protocolo-backup.md 4.2): no domain types; <c>Filters</c> is null when the Job has none.</summary>
@@ -30,23 +31,26 @@ public sealed class GetDeviceJobs
     private readonly IDeviceBackupStateStore _state;
 
     private readonly IDeviceBackupSettingsStore _settings;
+    private readonly AgentHeaderReader _agents;
 
-    public GetDeviceJobs(JobSupport support, IBackupJobRepository jobs, IDeviceBackupStateStore state, IDeviceBackupSettingsStore settings)
+    public GetDeviceJobs(JobSupport support, IBackupJobRepository jobs, IDeviceBackupStateStore state, IDeviceBackupSettingsStore settings,
+        AgentHeaderReader agents)
     {
         _settings = settings;
         _support = support;
         _jobs = jobs;
         _state = state;
+        _agents = agents;
     }
 
     public async Task<JobOutcome<DeviceJobsView>> ExecuteAsync(CurrentPrincipal principal, string? ifNoneMatch, int protocolVersion, string? sourceAddress,
-        CancellationToken ct)
+        string? agentHeader, CancellationToken ct)
     {
         var (device, code) = await _support.LoadOwnDeviceAsync(principal, principal.PrincipalId, requireActive: true, Operation, sourceAddress, ct);
         if (code is not null) return JobOutcome.Fail<DeviceJobsView>(code);
 
         var now = _support.Now;
-        await _state.TouchAsync(new DomainDeviceId(device!.Id), new DomainUserId(device.UserId), protocolVersion, now, _support.Settings.LastContactWriteThrottle, ct);
+        await _state.TouchAsync(new DomainDeviceId(device!.Id), new DomainUserId(device.UserId), protocolVersion, _agents.Read(device.Id, agentHeader), now, _support.Settings.LastContactWriteThrottle, ct);
 
         var all = await _jobs.ListByDeviceAsync(new DomainDeviceId(device.Id), includeDeleted: true, ct);
         var deviceSettings = await _settings.GetAsync(new DomainDeviceId(device.Id), ct);

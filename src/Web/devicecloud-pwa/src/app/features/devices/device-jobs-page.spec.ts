@@ -4,7 +4,6 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { of } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { Job } from '../../shared/api/backup-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
@@ -43,7 +42,7 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
   beforeEach(() => {
     dialogs = {
       confirm: vi.fn(async () => true),
-      open: vi.fn(() => ({ closed: of({ nodeId: 'f1', name: 'Copias', spaceId: 's1' }) })),
+      open: vi.fn(() => Promise.resolve({ nodeId: 'f1', name: 'Copias', spaceId: 's1' })),
     };
     TestBed.configureTestingModule({
       providers: [
@@ -84,10 +83,10 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
 
   async function fill(path: string): Promise<void> {
     await click('Nuevo Job');
-    type(harness.fixture, '#job-name', 'Documentos');
+    type(harness.fixture, '[data-focus=name]', 'Documentos');
     await click('Elegir carpeta de destino');
-    type(harness.fixture, '#source-name-0', 'NAS');
-    type(harness.fixture, '#source-path-0', path);
+    type(harness.fixture, '[data-focus=source-name-0]', 'NAS');
+    type(harness.fixture, '[data-focus=source-path-0]', path);
     await settle(harness.fixture);
   }
 
@@ -118,10 +117,10 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
     await open([]);
     await fill('\\\\nas\\fotos');
     await save();
-    const path = root().querySelector<HTMLInputElement>('#source-path-0')!;
+    const path = root().querySelector<HTMLInputElement>('[data-focus=source-path-0]')!;
     expect(path.getAttribute('aria-invalid')).toBe('true');
     expect(text(harness.fixture, '[data-testid=job-form] [role=alert]')).toContain(NETWORK_TEXT);
-    expect(document.activeElement?.id).toBe('source-path-0');
+    expect(document.activeElement?.id).toBe(path.id);
     backend.expectNone('/api/backup/jobs');
   });
 
@@ -135,8 +134,8 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
     );
     await settle(harness.fixture);
     expect(text(harness.fixture, '[data-testid=job-form] [role=alert]')).toContain(NETWORK_TEXT);
-    expect(root().querySelector<HTMLInputElement>('#source-path-0')!.value).toBe('C:\\fotos');
-    expect(root().querySelector('#source-path-0')!.getAttribute('aria-invalid')).toBe('true');
+    expect(root().querySelector<HTMLInputElement>('[data-focus=source-path-0]')!.value).toBe('C:\\fotos');
+    expect(root().querySelector('[data-focus=source-path-0]')!.getAttribute('aria-invalid')).toBe('true');
   });
 
   it('warns with the path when the Device folder is reused', async () => {
@@ -157,7 +156,7 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
   it('keeps what was written after a 412 and saves again with the new revision', async () => {
     await open([job()]);
     await click('Editar');
-    type(harness.fixture, '#job-name', 'Mis documentos');
+    type(harness.fixture, '[data-focus=name]', 'Mis documentos');
     await save();
     const put = expect1('PUT', '/api/backup/jobs/j1');
     expect(put.request.headers.get('If-Match')).toBe('"3"');
@@ -167,7 +166,7 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
     expect1('GET', '/api/backup/jobs/j1').flush(job({ revision: 4, name: 'Otro' }));
     await settle(harness.fixture);
     expect(text(harness.fixture, '[data-testid=job-form]')).toContain('Otra persona lo cambió; revisa los datos');
-    expect(root().querySelector<HTMLInputElement>('#job-name')!.value).toBe('Mis documentos');
+    expect(root().querySelector<HTMLInputElement>('[data-focus=name]')!.value).toBe('Mis documentos');
     await save();
     const again = expect1('PUT', '/api/backup/jobs/j1');
     expect(again.request.headers.get('If-Match')).toBe('"4"');

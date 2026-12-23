@@ -26,11 +26,17 @@
       <trans-unit id="107770982388770225" datatype="html">
         <source>Guardar el nombre</source>
       </trans-unit>
+      <trans-unit id="1103329610972625273" datatype="html">
+        <source>Algún filtro no es válido</source>
+      </trans-unit>
       <trans-unit id="1109382725120693154" datatype="html">
         <source>Token emitido</source>
       </trans-unit>
       <trans-unit id="1115340325274581526" datatype="html">
         <source>Espacio compartido</source>
+      </trans-unit>
+      <trans-unit id="1159410974267203748" datatype="html">
+        <source>Elige una carpeta de destino</source>
       </trans-unit>
       <trans-unit id="1160546677301265423" datatype="html">
         <source>Generar un código nuevo</source>
@@ -58,6 +64,12 @@
       </trans-unit>
       <trans-unit id="121717047064447691" datatype="html">
         <source> Cerrar esta sesión </source>
+      </trans-unit>
+      <trans-unit id="1223029244620518754" datatype="html">
+        <source>Solo mientras se carga</source>
+      </trans-unit>
+      <trans-unit id="1235808024197131529" datatype="html">
+        <source>Excluir</source>
       </trans-unit>
       <trans-unit id="1249884074877675386" datatype="html">
         <source>Borrar la versión del <x id="date" equiv-text="formatDateTime(v.uploadedAt)"/></source>
@@ -125,6 +137,9 @@
       <trans-unit id="1476540931699118906" datatype="html">
         <source>No hay grupos que coincidan.</source>
       </trans-unit>
+      <trans-unit id="1499960917107297119" datatype="html">
+        <source>Copias</source>
+      </trans-unit>
       <trans-unit id="1519954996184640001" datatype="html">
         <source>Error</source>
       </trans-unit>
@@ -188,6 +203,9 @@
       <trans-unit id="1797352211105547085" datatype="html">
         <source>Aún no se ha compartido aquí con nadie.</source>
       </trans-unit>
+      <trans-unit id="1800528156410833415" datatype="html">
+        <source>Volver a Dispositivos</source>
+      </trans-unit>
       <trans-unit id="1803696460448659186" datatype="html">
         <source>Pausar todo</source>
       </trans-unit>
@@ -209,8 +227,14 @@
       <trans-unit id="1912060392378118218" datatype="html">
         <source>Mantener ambos</source>
       </trans-unit>
+      <trans-unit id="1940124307689706438" datatype="html">
+        <source>Carpetas de origen en el equipo</source>
+      </trans-unit>
       <trans-unit id="1942345046163739649" datatype="html">
         <source>Sin herencia: no aplicar los permisos de las carpetas superiores</source>
+      </trans-unit>
+      <trans-unit id="1965139145102506619" datatype="html">
+        <source>Ruta en el equipo</source>
       </trans-unit>
       <trans-unit id="1966417549106669987" datatype="html">
         <source>Tamaño máximo: <x id="PH" equiv-text="formatBytes(maxBytes)"/>.</source>
@@ -254,6 +278,9 @@
       <trans-unit id="2176046394050773113" datatype="html">
         <source>No se pudo iniciar sesión. Vuelve a intentarlo.</source>
       </trans-unit>
+      <trans-unit id="2176094626493086866" datatype="html">
+        <source>Cada día a una hora</source>
+      </trans-unit>
       <trans-unit id="2209290580342546692" datatype="html">
         <source>El rol no es válido</source>
       </trans-unit>
@@ -287,6 +314,9 @@
       <trans-unit id="2317739034227270826" datatype="html">
         <source>Espacio eliminado</source>
       </trans-unit>
+      <trans-unit id="2318419071082241451" datatype="html">
+        <source>Filtros (opcionales)</source>
+      </trans-unit>
       <trans-unit id="2320962184701722421" datatype="html">
         <source>Borrar la versión</source>
       </trans-unit>
@@ -301,6 +331,9 @@
       </trans-unit>
       <trans-unit id="2359047998271456437" datatype="html">
         <source>Restablece tu contraseña</source>
+      </trans-unit>
+      <trans-unit id="2368534391694153075" datatype="html">
+        <source>Jueves</source>
       </trans-unit>
       <trans-unit id="2369054495133196137" datatype="html">
         <source><x id="count" equiv-text="count"/> ficheros omitidos</source>
@@ -332,11 +365,20 @@
       <trans-unit id="2428259563060889099" datatype="html">
         <source>Ese nombre de usuario ya existe</source>
       </trans-unit>
+      <trans-unit id="2428738231368452595" datatype="html">
+        <source>Si borras algo en el equipo</source>
+      </trans-unit>
+      <trans-unit id="2437157489452385676" datatype="html">
+        <source>Un patrón por línea, por ejemplo *.tmp</source>
+      </trans-unit>
       <trans-unit id="2469430208669155390" datatype="html">
         <source>Elige al menos una acción</source>
       </trans-unit>
       <trans-unit id="2482040009896677134" datatype="html">
         <source>Papelera</source>
+      </trans-unit>
+      <trans-unit id="248830466134471087" datatype="html">
+        <source>Minutos entre copias</source>
       </trans-unit>
       <trans-unit id="2490220987572534365" datatype="html">
         <source>Archivo</source>
@@ -392,6 +434,9 @@
       <trans-unit id="2648816969280447719" datatype="html">
         <source>El Dispositivo ya no está pendiente de revincular</source>
       </trans-unit>
+      <trans-unit id="2652079859777955568" datatype="html">
+        <source>Copiar aquí</source>
+      </trans-unit>
       <trans-unit id="2655812229126890671" datatype="html">
         <source>Restaurada de una versión anterior</source>
       </trans-unit>
@@ -427,6 +472,9 @@
       </trans-unit>
       <trans-unit id="2731801694769663761" datatype="html">
         <source>Permisos efectivos de <x id="INTERPOLATION" equiv-text="{{ r.who }}"/></source>
+      </trans-unit>
+      <trans-unit id="2744027217414919252" datatype="html">
+        <source>Elegir carpeta de destino</source>
       </trans-unit>
       <trans-unit id="2759773909798147145" datatype="html">
         <source>Tipo</source>
@@ -494,6 +542,9 @@
       <trans-unit id="2981732394058443426" datatype="html">
         <source>Vaciar papelera</source>
       </trans-unit>
+      <trans-unit id="2993621522082597440" datatype="html">
+        <source>Ejecutar ahora</source>
+      </trans-unit>
       <trans-unit id="2996139428378900774" datatype="html">
         <source><x id="INTERPOLATION" equiv-text="{{ totals.failed }}"/> con errores</source>
       </trans-unit>
@@ -509,6 +560,9 @@
       <trans-unit id="3018257419708891017" datatype="html">
         <source>Contraseña restablecida. Ya puedes iniciar sesión.</source>
       </trans-unit>
+      <trans-unit id="3034133202174050830" datatype="html">
+        <source>Martes</source>
+      </trans-unit>
       <trans-unit id="3039940756451018621" datatype="html">
         <source>Token</source>
       </trans-unit>
@@ -517,6 +571,10 @@
       </trans-unit>
       <trans-unit id="3065112405316051465" datatype="html">
         <source>Un Token no puede tener las acciones share, admin ni token.issue</source>
+      </trans-unit>
+      <trans-unit id="3071485680353858695" datatype="html">
+        <source>Por ejemplo C:Users
+ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: el informe de la Ejecución la marcará como no admitida.</source>
       </trans-unit>
       <trans-unit id="30771517667202465" datatype="html">
         <source>Esta carpeta está vacía.</source>
@@ -547,6 +605,9 @@
       </trans-unit>
       <trans-unit id="3199197529904362460" datatype="html">
         <source>Sesiones abiertas</source>
+      </trans-unit>
+      <trans-unit id="3201796637734044393" datatype="html">
+        <source>Job activo</source>
       </trans-unit>
       <trans-unit id="3215161148573465406" datatype="html">
         <source><x id="count" equiv-text="affectedVersions"/> Versiones anteriores</source>
@@ -581,6 +642,9 @@
       <trans-unit id="327577058477825400" datatype="html">
         <source>no hay ninguna ACE que se aplique</source>
       </trans-unit>
+      <trans-unit id="3279361939339881718" datatype="html">
+        <source>Lunes</source>
+      </trans-unit>
       <trans-unit id="3281466375051605929" datatype="html">
         <source>Desactivado</source>
       </trans-unit>
@@ -604,6 +668,9 @@
       </trans-unit>
       <trans-unit id="3349919867745343374" datatype="html">
         <source>La cuenta no está activa</source>
+      </trans-unit>
+      <trans-unit id="3353568725293056047" datatype="html">
+        <source>Job desactivado.</source>
       </trans-unit>
       <trans-unit id="3367646580763901870" datatype="html">
         <source>Compartir</source>
@@ -647,6 +714,9 @@
       <trans-unit id="3528220921628039546" datatype="html">
         <source>Usuario o contraseña incorrectos</source>
       </trans-unit>
+      <trans-unit id="3530537588349176319" datatype="html">
+        <source>Frecuencia</source>
+      </trans-unit>
       <trans-unit id="3532287251401951100" datatype="html">
         <source>No puedes asignar ese rol</source>
       </trans-unit>
@@ -658,6 +728,9 @@
       </trans-unit>
       <trans-unit id="3544855837011830650" datatype="html">
         <source>Grupos</source>
+      </trans-unit>
+      <trans-unit id="3550229199320196233" datatype="html">
+        <source>Las unidades de red no se pueden copiar en esta versión: elige una carpeta de un disco del equipo</source>
       </trans-unit>
       <trans-unit id="3573109240772939738" datatype="html">
         <source>Esta sesión</source>
@@ -710,6 +783,9 @@
       <trans-unit id="3737090945159841789" datatype="html">
         <source>Desactivar</source>
       </trans-unit>
+      <trans-unit id="3737832618574540162" datatype="html">
+        <source>Cancelada</source>
+      </trans-unit>
       <trans-unit id="3738289644997633340" datatype="html">
         <source>Emitir un Token</source>
       </trans-unit>
@@ -740,6 +816,9 @@
       <trans-unit id="3859110193617239867" datatype="html">
         <source>Dispositivos de un usuario · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="386404506022914425" datatype="html">
+        <source>Ruta absoluta, por ejemplo /home/nombre/Documentos.</source>
+      </trans-unit>
       <trans-unit id="3878390906926460912" datatype="html">
         <source>La carpeta es demasiado grande para revisarla; usa el export a disco.</source>
       </trans-unit>
@@ -763,6 +842,9 @@
       </trans-unit>
       <trans-unit id="3947182886879184469" datatype="html">
         <source>Token <x id="prefix" equiv-text="prefix"/></source>
+      </trans-unit>
+      <trans-unit id="3963243909406135552" datatype="html">
+        <source>Algunos días de la semana</source>
       </trans-unit>
       <trans-unit id="3965996549538363376" datatype="html">
         <source>Pasar a pendiente de revincular</source>
@@ -869,6 +951,9 @@
       <trans-unit id="4340807736935009609" datatype="html">
         <source>Servidor</source>
       </trans-unit>
+      <trans-unit id="4341001882394665352" datatype="html">
+        <source>Eliminar el Job</source>
+      </trans-unit>
       <trans-unit id="4351167479508753469" datatype="html">
         <source>Quitar selección</source>
       </trans-unit>
@@ -881,8 +966,17 @@
       <trans-unit id="4420404145624969395" datatype="html">
         <source>Deniega: <x id="INTERPOLATION" equiv-text="{{ list(entry.deny) }}"/></source>
       </trans-unit>
+      <trans-unit id="4424217911575943493" datatype="html">
+        <source>Guardar el Job</source>
+      </trans-unit>
+      <trans-unit id="4426788640060583603" datatype="html">
+        <source>Editar el Job</source>
+      </trans-unit>
       <trans-unit id="4427046182456355511" datatype="html">
         <source>Quitar <x id="name" equiv-text="name"/></source>
+      </trans-unit>
+      <trans-unit id="443867719313957074" datatype="html">
+        <source>Todavía no se ha ejecutado</source>
       </trans-unit>
       <trans-unit id="4439407195964958053" datatype="html">
         <source>· último uso el <x id="INTERPOLATION" equiv-text="{{ formatDate(session.lastUsedAt) }}"/></source>
@@ -898,6 +992,9 @@
       </trans-unit>
       <trans-unit id="44847141748484634" datatype="html">
         <source>Máximo de ficheros: <x id="PH" equiv-text="count.format(maxFiles)"/>.</source>
+      </trans-unit>
+      <trans-unit id="449060694185154156" datatype="html">
+        <source>Expresión cron</source>
       </trans-unit>
       <trans-unit id="4509708314248345010" datatype="html">
         <source>la cuenta</source>
@@ -917,8 +1014,17 @@
       <trans-unit id="4540506501348781476" datatype="html">
         <source>No se puede descargar como ZIP</source>
       </trans-unit>
+      <trans-unit id="4542044252640182001" datatype="html">
+        <source>Completada con errores</source>
+      </trans-unit>
       <trans-unit id="4548722462586549001" datatype="html">
         <source>Tokens</source>
+      </trans-unit>
+      <trans-unit id="4550363912694193808" datatype="html">
+        <source>Hora</source>
+      </trans-unit>
+      <trans-unit id="4554804387777412746" datatype="html">
+        <source>Job «<x id="name" equiv-text="job.name"/>» guardado.</source>
       </trans-unit>
       <trans-unit id="4566931363190972495" datatype="html">
         <source>El fichero es demasiado grande</source>
@@ -944,11 +1050,11 @@
       <trans-unit id="4666537290705924537" datatype="html">
         <source>Reanudar</source>
       </trans-unit>
-      <trans-unit id="4685753393487135215" datatype="html">
-        <source>No se admiten rutas de red</source>
-      </trans-unit>
       <trans-unit id="4693127313721600605" datatype="html">
         <source>La carpeta raíz de un Espacio no se puede cambiar</source>
+      </trans-unit>
+      <trans-unit id="4694980684677751388" datatype="html">
+        <source>Ya hay un Job con ese nombre en este Dispositivo</source>
       </trans-unit>
       <trans-unit id="4709964714374426258" datatype="html">
         <source>Quitar terminadas</source>
@@ -1001,6 +1107,9 @@
       <trans-unit id="4852110901663767312" datatype="html">
         <source>Repite la contraseña</source>
       </trans-unit>
+      <trans-unit id="4861189399419654133" datatype="html">
+        <source>Conservar: lo que borres en el equipo se queda en el servidor.</source>
+      </trans-unit>
       <trans-unit id="4866706058319134898" datatype="html">
         <source>Escribe un nombre para el Dispositivo</source>
       </trans-unit>
@@ -1016,6 +1125,9 @@
       <trans-unit id="4895674957725737781" datatype="html">
         <source>La cuenta no está desactivada</source>
       </trans-unit>
+      <trans-unit id="4919095152852379368" datatype="html">
+        <source>Este Dispositivo no tiene Jobs.</source>
+      </trans-unit>
       <trans-unit id="4937448974483509080" datatype="html">
         <source>No se ha movido</source>
       </trans-unit>
@@ -1027,6 +1139,9 @@
       </trans-unit>
       <trans-unit id="4981267489405883309" datatype="html">
         <source>En pausa</source>
+      </trans-unit>
+      <trans-unit id="4990838555611978200" datatype="html">
+        <source>Cada <x id="minutes" equiv-text="schedule.intervalMinutes"/> minutos</source>
       </trans-unit>
       <trans-unit id="4995466172529058436" datatype="html">
         <source><x id="INTERPOLATION" equiv-text="{{ totals.skipped }}"/> omitidos</source>
@@ -1055,11 +1170,20 @@
       <trans-unit id="507579861638149356" datatype="html">
         <source>Configura Device Cloud</source>
       </trans-unit>
+      <trans-unit id="5082334867615461865" datatype="html">
+        <source>Job activado.</source>
+      </trans-unit>
       <trans-unit id="5108485090855452053" datatype="html">
         <source>La solicitud ha cambiado: se recarga y vuelves a decidir</source>
       </trans-unit>
+      <trans-unit id="5112834580480450049" datatype="html">
+        <source>Has llegado al máximo de Jobs</source>
+      </trans-unit>
       <trans-unit id="5116304424669737807" datatype="html">
         <source>Nueva invitación</source>
+      </trans-unit>
+      <trans-unit id="5124986847673213278" datatype="html">
+        <source>Solo lectura: los Jobs los gestiona su propietario.</source>
       </trans-unit>
       <trans-unit id="5128944357100244860" datatype="html">
         <source>Hay demasiados elementos para moverlos de una vez; muévelos por partes</source>
@@ -1091,8 +1215,14 @@
       <trans-unit id="5215636043968148886" datatype="html">
         <source>Hay demasiadas subidas pendientes</source>
       </trans-unit>
+      <trans-unit id="5219769002790552760" datatype="html">
+        <source>Sin elegir</source>
+      </trans-unit>
       <trans-unit id="5220071479347895605" datatype="html">
         <source><x id="PH" equiv-text="names"/> está pendiente de revincular. Si vas a conectar ese mismo equipo, usa «Revincular» en su fila: un código nuevo crearía otro Dispositivo.</source>
+      </trans-unit>
+      <trans-unit id="5221323135260499346" datatype="html">
+        <source>Sábado</source>
       </trans-unit>
       <trans-unit id="5226757223484145203" datatype="html">
         <source>Otra persona ha cambiado este ajuste: se recarga y vuelves a guardar</source>
@@ -1148,6 +1278,9 @@
       <trans-unit id="5349512248818777187" datatype="html">
         <source>Asignar un usuario</source>
       </trans-unit>
+      <trans-unit id="5353801078920828179" datatype="html">
+        <source>Según la expresión cron «<x id="cron" equiv-text="schedule.cron"/>» (<x id="zone" equiv-text="schedule.timeZone"/>)</source>
+      </trans-unit>
       <trans-unit id="5357661269973482487" datatype="html">
         <source>Nombre</source>
       </trans-unit>
@@ -1163,6 +1296,9 @@
       <trans-unit id="5402716190486720291" datatype="html">
         <source>Volver a iniciar sesión</source>
       </trans-unit>
+      <trans-unit id="5412991827145160697" datatype="html">
+        <source>Zona horaria</source>
+      </trans-unit>
       <trans-unit id="5417569005990746289" datatype="html">
         <source>Heredado de una carpeta que no puedes ver</source>
       </trans-unit>
@@ -1174,6 +1310,9 @@
       </trans-unit>
       <trans-unit id="5443223791507179771" datatype="html">
         <source>Solo puedes añadir a los usuarios que tienes asignados.</source>
+      </trans-unit>
+      <trans-unit id="5467035578593518722" datatype="html">
+        <source>Job eliminado.</source>
       </trans-unit>
       <trans-unit id="5481155688456063556" datatype="html">
         <source>Mis asignaciones</source>
@@ -1205,8 +1344,17 @@
       <trans-unit id="5538099036420479410" datatype="html">
         <source>Buscar en esta carpeta</source>
       </trans-unit>
+      <trans-unit id="5575034047047399326" datatype="html">
+        <source>Pauta</source>
+      </trans-unit>
       <trans-unit id="5587473490450976498" datatype="html">
         <source>El enlace de descarga ha caducado</source>
+      </trans-unit>
+      <trans-unit id="5606256235604787064" datatype="html">
+        <source>Estado desconocido</source>
+      </trans-unit>
+      <trans-unit id="5612029023989077837" datatype="html">
+        <source>Dos carpetas de origen tienen el mismo nombre</source>
       </trans-unit>
       <trans-unit id="561420587473434588" datatype="html">
         <source>Usuario desactivado</source>
@@ -1322,14 +1470,29 @@
       <trans-unit id="6133710391563108356" datatype="html">
         <source>Omitir</source>
       </trans-unit>
+      <trans-unit id="6153546602430353751" datatype="html">
+        <source>Miércoles</source>
+      </trans-unit>
       <trans-unit id="616100366660757101" datatype="html">
         <source>Iniciada el <x id="INTERPOLATION" equiv-text="{{ formatDate(session.createdAt) }}"/></source>
+      </trans-unit>
+      <trans-unit id="6167337293380464411" datatype="html">
+        <source>Elige al menos un día</source>
       </trans-unit>
       <trans-unit id="6169503886688061429" datatype="html">
         <source>El servidor no tiene espacio temporal libre para subidas; inténtalo más tarde</source>
       </trans-unit>
+      <trans-unit id="6181371069918240643" datatype="html">
+        <source>Este campo es obligatorio</source>
+      </trans-unit>
+      <trans-unit id="61920291027435839" datatype="html">
+        <source>Días</source>
+      </trans-unit>
       <trans-unit id="6215672808102354200" datatype="html">
         <source>No tienes permiso para ver esta página</source>
+      </trans-unit>
+      <trans-unit id="6227711055821214491" datatype="html">
+        <source>Completada</source>
       </trans-unit>
       <trans-unit id="6231488788918865804" datatype="html">
         <source>Cargando…</source>
@@ -1342,6 +1505,9 @@
       </trans-unit>
       <trans-unit id="6254955945880185705" datatype="html">
         <source>El Dispositivo dejará de poder conectarse con el servidor. Para volver a usarlo tendrás que vincularlo como un Dispositivo nuevo.</source>
+      </trans-unit>
+      <trans-unit id="6270278858592007485" datatype="html">
+        <source>Domingo</source>
       </trans-unit>
       <trans-unit id="6283953077907174223" datatype="html">
         <source>Restaurada de la versión del <x id="date" equiv-text="formatDateTime(from.uploadedAt)"/></source>
@@ -1382,6 +1548,9 @@
       <trans-unit id="6409754436867778228" datatype="html">
         <source>Quitar el acceso de <x id="name" equiv-text="entry.principal.name ?? this.unknown"/></source>
       </trans-unit>
+      <trans-unit id="6418169523079495830" datatype="html">
+        <source>Nombre de la carpeta de origen</source>
+      </trans-unit>
       <trans-unit id="6420080984810678963" datatype="html">
         <source>En conflicto</source>
       </trans-unit>
@@ -1409,8 +1578,14 @@
       <trans-unit id="6503613780068201083" datatype="html">
         <source>Añadir</source>
       </trans-unit>
+      <trans-unit id="6515947715499475680" datatype="html">
+        <source>Solo con Wi-Fi</source>
+      </trans-unit>
       <trans-unit id="6523100185257051978" datatype="html">
         <source>Dispositivos de <x id="PH" equiv-text="user.displayName"/></source>
+      </trans-unit>
+      <trans-unit id="6543257983999081620" datatype="html">
+        <source>Un patrón por línea, por ejemplo *.jpg</source>
       </trans-unit>
       <trans-unit id="6545854870300512101" datatype="html">
         <source>Cuotas · Device Cloud</source>
@@ -1427,6 +1602,9 @@
       <trans-unit id="6587498165541656044" datatype="html">
         <source>¿«<x id="PH" equiv-text="device.name"/>» no llegó a conectarse?</source>
       </trans-unit>
+      <trans-unit id="6599510507257336248" datatype="html">
+        <source>Última Ejecución: <x id="state" equiv-text="runStateLabel(run.state)"/>, <x id="date" equiv-text="formatDateTime(run.startedAt)"/></source>
+      </trans-unit>
       <trans-unit id="660225073114583223" datatype="html">
         <source>Ajustes de la instalación.</source>
       </trans-unit>
@@ -1435,6 +1613,9 @@
       </trans-unit>
       <trans-unit id="6614449036121735990" datatype="html">
         <source>Renombrar el grupo</source>
+      </trans-unit>
+      <trans-unit id="6623674485145209487" datatype="html">
+        <source>Activar</source>
       </trans-unit>
       <trans-unit id="6634993233789107551" datatype="html">
         <source>¿Eliminar el grupo <x id="PH" equiv-text="group.name"/> con sus permisos?</source>
@@ -1484,6 +1665,9 @@
       <trans-unit id="6776865968367934420" datatype="html">
         <source>Seleccionar <x id="name" equiv-text="item.name"/></source>
       </trans-unit>
+      <trans-unit id="6784189361996623794" datatype="html">
+        <source>El Job está desactivado: actívalo para ejecutarlo</source>
+      </trans-unit>
       <trans-unit id="6807320089251283346" datatype="html">
         <source>Guardar la contraseña</source>
       </trans-unit>
@@ -1526,6 +1710,9 @@
       <trans-unit id="6930872320136621333" datatype="html">
         <source>Cuotas por Espacio y por usuario.</source>
       </trans-unit>
+      <trans-unit id="6967601387018893223" datatype="html">
+        <source>La pauta no es válida: revisa la frecuencia, la expresión y la zona horaria (mínimo 15 minutos)</source>
+      </trans-unit>
       <trans-unit id="6992402130421794076" datatype="html">
         <source>Acceso quitado</source>
       </trans-unit>
@@ -1546,6 +1733,9 @@
       </trans-unit>
       <trans-unit id="7009202470748161883" datatype="html">
         <source>La contraseña se cambió, pero no se pudieron cerrar tus demás sesiones. Ciérralas desde la lista de sesiones.</source>
+      </trans-unit>
+      <trans-unit id="7012910707186453175" datatype="html">
+        <source>Ya existía una carpeta de este Dispositivo y se reutiliza: «<x id="path" equiv-text="job.deviceRootPath"/>».</source>
       </trans-unit>
       <trans-unit id="7018841206874484558" datatype="html">
         <source>Asignar</source>
@@ -1607,6 +1797,9 @@
       <trans-unit id="7341511530002043817" datatype="html">
         <source>«<x id="name" equiv-text="entry.name"/>» eliminado definitivamente</source>
       </trans-unit>
+      <trans-unit id="7350413296546163796" datatype="html">
+        <source>Cada cierto número de minutos</source>
+      </trans-unit>
       <trans-unit id="7362339307565743533" datatype="html">
         <source>Miembros</source>
       </trans-unit>
@@ -1643,17 +1836,26 @@
       <trans-unit id="7455895319219850783" datatype="html">
         <source>Enlace copiado</source>
       </trans-unit>
+      <trans-unit id="746172812100742214" datatype="html">
+        <source>No copiar ficheros ocultos</source>
+      </trans-unit>
       <trans-unit id="7475073533457146493" datatype="html">
         <source>La instalación ya estaba configurada. Inicia sesión.</source>
       </trans-unit>
       <trans-unit id="7504307735109376653" datatype="html">
         <source>Añadir miembro</source>
       </trans-unit>
+      <trans-unit id="7505070214596630983" datatype="html">
+        <source>Mínimo 15.</source>
+      </trans-unit>
       <trans-unit id="7510487047845038958" datatype="html">
         <source>No hay miniatura de este fichero.</source>
       </trans-unit>
       <trans-unit id="7514690620774916815" datatype="html">
         <source>Invitación para <x id="PH" equiv-text="created.user.displayName"/></source>
+      </trans-unit>
+      <trans-unit id="7515922089395500081" datatype="html">
+        <source>Viernes</source>
       </trans-unit>
       <trans-unit id="7544074929899528217" datatype="html">
         <source>Por el grupo <x id="name" equiv-text="item.via.name"/></source>
@@ -1679,6 +1881,9 @@
       <trans-unit id="7647605638275029852" datatype="html">
         <source>Vista previa</source>
       </trans-unit>
+      <trans-unit id="766633218249958383" datatype="html">
+        <source>Quitar esta carpeta de origen</source>
+      </trans-unit>
       <trans-unit id="7671924836421193633" datatype="html">
         <source>Dispositivo renombrado</source>
       </trans-unit>
@@ -1703,6 +1908,9 @@
       <trans-unit id="7734357083136464976" datatype="html">
         <source>Bloqueado hasta <x id="PH" equiv-text="this.format(user.lockoutEndsAt)"/></source>
       </trans-unit>
+      <trans-unit id="7746454681262995749" datatype="html">
+        <source>La carpeta de este Dispositivo está en la papelera: restáurala primero</source>
+      </trans-unit>
       <trans-unit id="7747288800361270311" datatype="html">
         <source>Escribe un nombre para el Token</source>
       </trans-unit>
@@ -1714,6 +1922,9 @@
       </trans-unit>
       <trans-unit id="7815377090679928318" datatype="html">
         <source>«<x id="PH" equiv-text="device.name"/>» está pendiente de revincular</source>
+      </trans-unit>
+      <trans-unit id="7819460680595511196" datatype="html">
+        <source>Carpeta del Dispositivo:</source>
       </trans-unit>
       <trans-unit id="7823155473466887652" datatype="html">
         <source>Creado por el admin</source>
@@ -1727,6 +1938,9 @@
       <trans-unit id="7853174025909050413" datatype="html">
         <source>Tus Dispositivos</source>
       </trans-unit>
+      <trans-unit id="7855294033528412769" datatype="html">
+        <source>El equipo lo recogerá en su próxima consulta (pedido el <x id="date" equiv-text="formatDateTime(runRequestedAt)"/>).</source>
+      </trans-unit>
       <trans-unit id="7855860031574511907" datatype="html">
         <source>Lector</source>
       </trans-unit>
@@ -1738,6 +1952,9 @@
       </trans-unit>
       <trans-unit id="7886826411698257166" datatype="html">
         <source>No hay usuarios que coincidan con el filtro.</source>
+      </trans-unit>
+      <trans-unit id="7887398690537745092" datatype="html">
+        <source>Incluir solo</source>
       </trans-unit>
       <trans-unit id="7889074341495113666" datatype="html">
         <source>Todavía no has emitido ningún Token.</source>
@@ -1754,6 +1971,9 @@
       <trans-unit id="7922830051101522041" datatype="html">
         <source>Enlace de restablecimiento</source>
       </trans-unit>
+      <trans-unit id="7927077616904309729" datatype="html">
+        <source>Expresión cron actual</source>
+      </trans-unit>
       <trans-unit id="7944442845393176638" datatype="html">
         <source>Fecha</source>
       </trans-unit>
@@ -1762,6 +1982,9 @@
       </trans-unit>
       <trans-unit id="7956566938889547368" datatype="html">
         <source>Administrador</source>
+      </trans-unit>
+      <trans-unit id="798524065920291929" datatype="html">
+        <source>Cinco campos. Se guarda tal cual si no la cambias.</source>
       </trans-unit>
       <trans-unit id="7985320369185313683" datatype="html">
         <source>Denegar: <x id="action" equiv-text="ACTION_LABELS[action]"/></source>
@@ -1781,8 +2004,14 @@
       <trans-unit id="8042130011854925706" datatype="html">
         <source>El nombre del grupo no es válido</source>
       </trans-unit>
+      <trans-unit id="8055291453103658804" datatype="html">
+        <source>Se elimina el Job «<x id="name" equiv-text="job.name"/>». Lo ya copiado en el servidor no se borra.</source>
+      </trans-unit>
       <trans-unit id="8057199320877505501" datatype="html">
         <source>La cuenta ya no está pendiente de activación</source>
+      </trans-unit>
+      <trans-unit id="8060872396551137735" datatype="html">
+        <source>Carpeta de destino</source>
       </trans-unit>
       <trans-unit id="8084314443379384660" datatype="html">
         <source>Debe tener al menos 12 caracteres.</source>
@@ -1805,11 +2034,17 @@
       <trans-unit id="8137547035774104560" datatype="html">
         <source>La ruta no tiene un formato válido</source>
       </trans-unit>
+      <trans-unit id="814628980908057936" datatype="html">
+        <source>Fallida</source>
+      </trans-unit>
       <trans-unit id="8146704521433424780" datatype="html">
         <source>Afecta a <x id="versions" equiv-text="versions"/>.</source>
       </trans-unit>
       <trans-unit id="8167294030468848400" datatype="html">
         <source>Permisos de este fichero</source>
+      </trans-unit>
+      <trans-unit id="8184076230119556926" datatype="html">
+        <source>Atrasado desde el <x id="date" equiv-text="formatDateTime(since)"/></source>
       </trans-unit>
       <trans-unit id="8185836070331469802" datatype="html">
         <source>No hay espacio en el Espacio</source>
@@ -1829,6 +2064,9 @@
       <trans-unit id="8222055570544389348" datatype="html">
         <source>El nombre visible no es válido</source>
       </trans-unit>
+      <trans-unit id="8240663805440356644" datatype="html">
+        <source>Copias · Device Cloud</source>
+      </trans-unit>
       <trans-unit id="8259839720742732269" datatype="html">
         <source>Cambio de rol</source>
       </trans-unit>
@@ -1843,6 +2081,9 @@
       </trans-unit>
       <trans-unit id="8284705088749866157" datatype="html">
         <source>Crear</source>
+      </trans-unit>
+      <trans-unit id="830335561148282627" datatype="html">
+        <source>Un Job admite como mucho 20 carpetas de origen</source>
       </trans-unit>
       <trans-unit id="8303361808449410269" datatype="html">
         <source>Por su propietario</source>
@@ -1865,6 +2106,9 @@
       <trans-unit id="8420848003124878371" datatype="html">
         <source>Usuarios · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="8450079869657807747" datatype="html">
+        <source>Propagar: los ficheros que borres en el equipo se mandan a la papelera del servidor. Si de golpe faltan muchos (borrado masivo), no se borran: quedan pendientes de tu aprobación.</source>
+      </trans-unit>
       <trans-unit id="846163281369562871" datatype="html">
         <source>Emitir el Token</source>
       </trans-unit>
@@ -1886,11 +2130,17 @@
       <trans-unit id="8512497358609964108" datatype="html">
         <source>Subido</source>
       </trans-unit>
+      <trans-unit id="8533304063758888634" datatype="html">
+        <source>Escribe un número entero de minutos entre 15 y 43200</source>
+      </trans-unit>
       <trans-unit id="8541661968445057081" datatype="html">
         <source>Sesión cerrada</source>
       </trans-unit>
       <trans-unit id="854771396909054550" datatype="html">
         <source>Mover <x id="count" equiv-text="items.length"/> elementos a…</source>
+      </trans-unit>
+      <trans-unit id="8547920028119435481" datatype="html">
+        <source>Abandonada</source>
       </trans-unit>
       <trans-unit id="8556119557939647401" datatype="html">
         <source>Activado</source>
@@ -1934,6 +2184,9 @@
       <trans-unit id="8688936642798905733" datatype="html">
         <source>Hay una versión nueva</source>
       </trans-unit>
+      <trans-unit id="8694129630601040310" datatype="html">
+        <source>Añadir otra carpeta de origen</source>
+      </trans-unit>
       <trans-unit id="8694914526159951362" datatype="html">
         <source>Dispositivos · Device Cloud</source>
       </trans-unit>
@@ -1961,11 +2214,17 @@
       <trans-unit id="8796437339719611930" datatype="html">
         <source>Guardando</source>
       </trans-unit>
+      <trans-unit id="8804480015954196655" datatype="html">
+        <source>El tamaño debe ser mayor que cero</source>
+      </trans-unit>
       <trans-unit id="8804973917871782478" datatype="html">
         <source>Reanudar <x id="name" equiv-text="name"/></source>
       </trans-unit>
       <trans-unit id="8827530801124205502" datatype="html">
         <source>No hay espacio en el Espacio (o en tu cuota)</source>
+      </trans-unit>
+      <trans-unit id="8861539833523565539" datatype="html">
+        <source>Tamaño máximo por fichero (MB)</source>
       </trans-unit>
       <trans-unit id="887092445872049423" datatype="html">
         <source>Tu cuenta</source>
@@ -1984,6 +2243,9 @@
       </trans-unit>
       <trans-unit id="8901774622588417570" datatype="html">
         <source>Crear el usuario</source>
+      </trans-unit>
+      <trans-unit id="8917194865799757803" datatype="html">
+        <source>Nombre del Job</source>
       </trans-unit>
       <trans-unit id="892993811365954464" datatype="html">
         <source>Caduca en <x id="INTERPOLATION" equiv-text="{{ remaining() }}"/> (minutos y segundos).</source>
@@ -2012,8 +2274,17 @@
       <trans-unit id="8989463244002639453" datatype="html">
         <source>Ya está en esta carpeta.</source>
       </trans-unit>
+      <trans-unit id="9005077704511367572" datatype="html">
+        <source>Por ejemplo /storage/emulated/0/DCIM o una dirección content://.</source>
+      </trans-unit>
+      <trans-unit id="9007826885641196511" datatype="html">
+        <source>Por ejemplo Europe/Madrid.</source>
+      </trans-unit>
       <trans-unit id="9016536884183098576" datatype="html">
         <source>Usuario</source>
+      </trans-unit>
+      <trans-unit id="904503544296756900" datatype="html">
+        <source>Volver a los Dispositivos del usuario</source>
       </trans-unit>
       <trans-unit id="9046879529466536935" datatype="html">
         <source><x id="count" equiv-text="items.length"/> elementos se enviarán a la papelera con todo su contenido</source>
@@ -2035,6 +2306,9 @@
       </trans-unit>
       <trans-unit id="9118269335966714038" datatype="html">
         <source>Permisos de esta carpeta</source>
+      </trans-unit>
+      <trans-unit id="9118788776894676112" datatype="html">
+        <source>Nuevo Job</source>
       </trans-unit>
       <trans-unit id="9134505318355551425" datatype="html">
         <source>El Dispositivo ya no está activo</source>

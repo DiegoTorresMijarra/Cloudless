@@ -1,8 +1,11 @@
 import { Routes } from '@angular/router';
-import { adminGuard, authGuard, setupGuard, setupPageGuard } from './core/auth/guards';
+import { adminGuard, authGuard, setupGuard, setupPageGuard, superadminGuard } from './core/auth/guards';
 import { DEV_ROUTES } from './dev/dev.routes';
 
-/** Routes of the authentication shell (issue 0035); pwa.md section 3. */
+/** Page of the administration that a later issue builds (0163-0168, 0038). */
+const pendingPage = () => import('./features/admin/pending-page').then((m) => m.PendingPage);
+
+/** Routes of the application; pwa.md section 3. */
 export const routes: Routes = [
   {
     path: 'setup',
@@ -32,11 +35,11 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadComponent: () => import('./layout/shell').then((m) => m.Shell),
     children: [
+      { path: '', pathMatch: 'full', redirectTo: 'files' },
       {
-        path: '',
-        pathMatch: 'full',
-        title: $localize`Inicio · Device Cloud`,
-        loadComponent: () => import('./features/home/home-page').then((m) => m.HomePage),
+        path: 'files',
+        title: $localize`Archivos · Device Cloud`,
+        loadComponent: () => import('./features/explorer/files-page').then((m) => m.FilesPage),
       },
       {
         path: 'devices',
@@ -98,6 +101,45 @@ export const routes: Routes = [
             path: 'assignments',
             title: $localize`Mis asignaciones · Device Cloud`,
             loadComponent: () => import('./features/admin/assignments/my-assignments-page').then((m) => m.MyAssignmentsPage),
+          },
+          {
+            path: 'spaces',
+            title: $localize`Espacios · Device Cloud`,
+            data: { heading: $localize`Espacios` },
+            loadComponent: pendingPage,
+          },
+          {
+            path: 'quotas',
+            title: $localize`Cuotas · Device Cloud`,
+            data: { heading: $localize`Cuotas` },
+            loadComponent: pendingPage,
+          },
+          {
+            path: 'audit',
+            title: $localize`Auditoría · Device Cloud`,
+            data: { heading: $localize`Auditoría` },
+            loadComponent: pendingPage,
+          },
+          {
+            path: 'settings',
+            title: $localize`Ajustes · Device Cloud`,
+            canActivate: [superadminGuard],
+            data: { heading: $localize`Ajustes` },
+            loadComponent: pendingPage,
+          },
+          {
+            path: 'health',
+            title: $localize`Salud · Device Cloud`,
+            canActivate: [superadminGuard],
+            data: { heading: $localize`Salud` },
+            loadComponent: pendingPage,
+          },
+          {
+            path: 'oauth-clients',
+            title: $localize`Clientes OAuth · Device Cloud`,
+            canActivate: [superadminGuard],
+            data: { heading: $localize`Clientes OAuth` },
+            loadComponent: pendingPage,
           },
           { path: '**', redirectTo: '' },
         ],

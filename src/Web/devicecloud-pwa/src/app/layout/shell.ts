@@ -1,11 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth/auth.service';
+import { ConnectivityService } from '../core/connectivity/connectivity.service';
+import { adminMenu } from '../core/navigation/admin-menu';
 import { AppUpdate } from '../core/update/app-update';
 import { Button } from '../shared/ui/button';
 import { Notice } from '../shared/ui/notice';
 
-/** Frame of the pages with a Session: header with the user, navigation (admin menu by role), notices and logout. */
+/** Frame of the pages with a Session: header, navigation by role, "Sin conexión" band, notices and logout. */
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -15,35 +17,69 @@ import { Notice } from '../shared/ui/notice';
       Saltar al contenido
     </a>
     <header class="border-b border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
-      <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-        <a i18n routerLink="/" class="font-semibold text-gray-900 no-underline dark:text-gray-100">Device Cloud</a>
-        <nav i18n-aria-label aria-label="Principal" class="flex flex-1 flex-wrap gap-4">
-          <a i18n routerLink="/" routerLinkActive="font-semibold" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Inicio</a>
-          <a i18n routerLink="/devices" routerLinkActive="font-semibold" ariaCurrentWhenActive="page">Dispositivos</a>
-          <a i18n routerLink="/tokens" routerLinkActive="font-semibold" ariaCurrentWhenActive="page">Tokens</a>
-          <a i18n routerLink="/account" routerLinkActive="font-semibold" ariaCurrentWhenActive="page">Cuenta</a>
-          @if (isAdmin()) {
-            <a i18n routerLink="/admin" routerLinkActive="font-semibold" ariaCurrentWhenActive="page">Administración</a>
-          }
-        </nav>
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
+        <a i18n routerLink="/files" class="dc-touch font-semibold text-gray-900 no-underline dark:text-gray-100">Device Cloud</a>
         <div class="flex items-center gap-3">
           <span data-testid="user-display-name">{{ user()?.displayName }}</span>
-          <button i18n class="dc-button dc-button-secondary" type="button" (click)="logout()">Cerrar sesión</button>
+          <button i18n class="dc-button dc-button-secondary" type="button" [disabled]="!online()" (click)="logout()">Cerrar sesión</button>
         </div>
       </div>
     </header>
-    @if (updateAvailable()) {
-      <div class="mx-auto mt-4 max-w-5xl px-4">
-        <div class="dc-warning flex flex-wrap items-center justify-between gap-4">
-          <p i18n>Hay una versión nueva</p>
-          <button i18n dcButton variant="secondary" type="button" (click)="reload()">Recargar</button>
-        </div>
+    <div role="status">
+      @if (!online()) {
+        <div i18n class="dc-offline" data-testid="offline-band">Sin conexión</div>
+      }
+    </div>
+    <div class="mx-auto max-w-7xl md:flex">
+      <!-- One navigation: bottom bar on a phone, sidebar from md up (the entries under another one only there). -->
+      <nav
+        i18n-aria-label
+        aria-label="Principal"
+        class="fixed inset-x-0 bottom-0 z-10 border-t border-gray-200 bg-white md:static md:w-56 md:shrink-0 md:border-t-0 md:py-4 md:ps-2 dark:border-gray-800 dark:bg-gray-900 md:dark:bg-transparent md:bg-transparent"
+      >
+        <ul class="flex md:flex-col">
+          <li class="flex-1">
+            <a i18n class="dc-nav-link" routerLink="/files" routerLinkActive="dc-nav-active" ariaCurrentWhenActive="page">Archivos</a>
+          </li>
+          <li class="flex-1">
+            <a i18n class="dc-nav-link" routerLink="/devices" routerLinkActive="dc-nav-active" ariaCurrentWhenActive="page">Dispositivos</a>
+          </li>
+          <li class="flex-1">
+            <a i18n class="dc-nav-link" routerLink="/account" routerLinkActive="dc-nav-active" ariaCurrentWhenActive="page">Cuenta</a>
+            <ul class="hidden md:block md:ps-4">
+              <li><a i18n class="dc-nav-link" routerLink="/tokens" routerLinkActive="dc-nav-active" ariaCurrentWhenActive="page">Tokens</a></li>
+            </ul>
+          </li>
+          @if (isAdmin()) {
+            <li class="flex-1">
+              <a i18n class="dc-nav-link" routerLink="/admin" routerLinkActive="dc-nav-active" [ariaCurrentWhenActive]="true">Administración</a>
+              <ul class="hidden md:block md:ps-4">
+                @for (entry of adminEntries(); track entry.link) {
+                  <li><a class="dc-nav-link" [routerLink]="entry.link" routerLinkActive="dc-nav-active" ariaCurrentWhenActive="page">{{ entry.label }}</a></li>
+                }
+              </ul>
+            </li>
+          }
+        </ul>
+      </nav>
+      <div class="min-w-0 flex-1 pb-20 md:pb-0">
+        @if (updateAvailable()) {
+          <div class="mx-auto mt-4 max-w-5xl px-4">
+            <div class="dc-warning flex flex-wrap items-center justify-between gap-4">
+              <p i18n>Hay una versión nueva</p>
+              <button i18n dcButton variant="secondary" type="button" (click)="reload()">Recargar</button>
+            </div>
+          </div>
+        }
+        <dc-notice class="mx-auto max-w-5xl px-4" />
+        <!-- Without connection every control of the page is disabled at once; links keep working. -->
+        <fieldset class="min-w-0" [disabled]="!online()">
+          <main id="main" tabindex="-1" class="mx-auto max-w-5xl px-4 py-6">
+            <router-outlet />
+          </main>
+        </fieldset>
       </div>
-    }
-    <dc-notice class="mx-auto max-w-5xl px-4" />
-    <main id="main" tabindex="-1" class="mx-auto max-w-5xl px-4 py-6">
-      <router-outlet />
-    </main>
+    </div>
   `,
 })
 export class Shell {
@@ -53,6 +89,8 @@ export class Shell {
   protected readonly user = this.auth.user;
   protected readonly isAdmin = this.auth.isAdmin;
   protected readonly updateAvailable = this.update.available;
+  protected readonly online = inject(ConnectivityService).online;
+  protected readonly adminEntries = computed(() => adminMenu(this.user()?.role));
 
   protected logout(): void {
     void this.auth.logout();

@@ -252,7 +252,7 @@ test.describe('Dispositivos y Tokens de otro usuario', () => {
     await login(page, user.userName, userPassword);
     await page.goto(`/admin/users/${other.id}/devices`);
     await expect(page).toHaveURL(/\/files$/);
-    await expect(page.getByText('No tienes permiso para ver esta página')).toBeVisible();
+    await expect(page.locator('dc-notice').getByText('No tienes permiso para ver esta página')).toBeVisible();
     await expect(page.getByTestId('device-row')).toHaveCount(0);
   });
 });

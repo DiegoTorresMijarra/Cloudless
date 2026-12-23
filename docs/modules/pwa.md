@@ -141,7 +141,13 @@ Implementado en el issue 0152 (`src/app/shared/ui`; muestra en `/dev/components`
 | `/admin/settings` | Ajustes de negocio | superadmin | `/api/admin/settings` | 0167 |
 | `/admin/health` | Panel de salud | superadmin | `/api/admin/health/*` | 0168 |
 
-**Navegación** (0153): en pantallas anchas, barra lateral; en el móvil, barra inferior con Archivos, Dispositivos, Cuenta y, según el rol, Administración. El menú de administración muestra solo las entradas del rol (`GET /api/me`). Un `user` que navega a `/admin/*` vuelve al inicio con «No tienes permiso para ver esta página».
+**Navegación** (0153): en pantallas anchas, barra lateral; en el móvil, barra inferior con Archivos, Dispositivos, Cuenta y, según el rol, Administración. El menú de administración muestra solo las entradas del rol (`GET /api/me`). Un `user` que navega a `/admin/*` vuelve a `/files` con «No tienes permiso para ver esta página».
+
+Implementado (0153):
+- Hay un solo `nav` («Principal», `layout/shell.ts`): barra inferior fija en el móvil y lateral desde `md`. Las entradas de segundo nivel (Tokens bajo Cuenta y las páginas de Administración) solo se ven en la lateral; en el móvil se llega a ellas desde `/account` y `/admin`.
+- `core/navigation/admin-menu.ts` (`adminMenu(rol)`) es la única lista de páginas de administración; la usan la lateral y `/admin`. superadmin: Usuarios, Grupos, Espacios, Cuotas, Auditoría, Ajustes, Salud y Clientes OAuth. admin: Usuarios, Grupos, Espacios, Cuotas, Auditoría y Mis asignaciones.
+- *Guards* `adminGuard` y `superadminGuard` (`core/auth/guards.ts`). `/admin/settings`, `/admin/health` y `/admin/oauth-clients` usan `superadminGuard`.
+- Las páginas que aún no existen cargan `features/admin/pending-page.ts`; cada issue (0163-0168, 0038) cambia el `loadComponent` de su ruta.
 
 **Superadmin y admin fuera de `Pwa`**: la PWA siempre es una Sesión `Pwa`, así que el superadmin y el admin asignado tienen aquí sus bases (auditadas). En el APK pasa lo mismo: la PWA empaquetada inicia sesión igual. La Sesión `Device` del motor de backup de Android no la usa la interfaz.
 
@@ -288,6 +294,9 @@ Decisión del usuario: imagen (miniaturas de E2 y galería), vídeo y audio con 
 Decisión del usuario: solo el armazón; sin conexión, «sin conexión».
 - `ngsw-config.json`: grupo `app` con el HTML, el JS y el CSS del build (`prefetch`); grupo `assets` limitado a las carpetas de recursos del build (`/assets/**`, `/media/**`), **sin** el patrón `/**/*.(png|jpg|webp…)` del esqueleto, que podría coincidir con rutas de la API; **sin `dataGroups`**; `navigationUrls` excluye `/api/**`, `/connect/**`, `/uploads/**` y `/.well-known/**`.
 - Indicador de conexión: `navigator.onLine` y los errores sin respuesta de `HttpClient` → banda «Sin conexión» y acciones que necesitan red desactivadas; la cola de subidas se pausa.
+  - `core/connectivity/ConnectivityService.online` (señal de solo lectura, sin dependencias de pantallas). Lo alimentan los eventos `online` y `offline` y `connectivityInterceptor`. Sin respuesta es un estado `0` o un `504` sin cuerpo (lo que devuelve el *service worker* de Angular cuando no puede enviar la petición).
+  - Mientras el servidor no responde, se pide `GET /api/setup/status` cada 5 s para recuperarse solo.
+  - El armazón envuelve `main` en un `fieldset` desactivado sin conexión: las pantallas no tienen que desactivar sus controles de formulario. Los enlaces siguen activos. Lo que se pinte fuera de `main` (diálogos, menús del CDK, panel de subidas) y las acciones que no sean controles de formulario (arrastrar y soltar) deben leer `online()`.
 - Nueva versión de la aplicación (`SwUpdate`): aviso «Hay una versión nueva» con «Recargar»; nunca recarga sola con subidas activas.
 
 ### 10.2 Accesibilidad, diseño y temas

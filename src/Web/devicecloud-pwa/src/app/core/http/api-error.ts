@@ -1,6 +1,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
 /** One scope of a `quota_exceeded` answer; `missingBytes` is computed from required and available when absent. */
+/**
+ * True when the server did not answer: no response at all, or the empty 504 that the Angular service worker builds
+ * for a request it could not send.
+ */
+export function isNoResponse(status: number, body: unknown): boolean {
+  return status === 0 || (status === 504 && !body);
+}
+
 export interface QuotaShortfall {
   readonly scope: 'space' | 'user';
   readonly missingBytes: number | null;

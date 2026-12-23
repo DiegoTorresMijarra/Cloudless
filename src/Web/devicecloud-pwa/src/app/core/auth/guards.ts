@@ -33,17 +33,20 @@ export const setupPageGuard: CanActivateFn = async () => {
   return (await setup.setupRequired()) ? true : router.parseUrl('/login');
 };
 
-/** Administration: `admin` and `superadmin` (role of `GET /api/me`); anyone else goes home with a notice. */
-export const adminGuard: CanActivateFn = async () => {
-  const auth = inject(AuthService);
-  const router = inject(Router);
-  const notices = inject(NoticeService);
-  if (!(await auth.ensureSession())) return router.parseUrl('/login');
-  const role = auth.user()?.role;
-  if (role === 'admin' || role === 'superadmin') return true;
-  notices.show(PERMISSION_DENIED_NOTICE);
-  return router.parseUrl('/');
-};
+function roleGuard(allowed: readonly string[]): CanActivateFn {
+  return async () => {
+    const auth = inject(AuthService);
+    const router = inject(Router);
+    const notices = inject(NoticeService);
+    if (!(await auth.ensureSession())) return router.parseUrl('/login');
+    if (allowed.includes(auth.user()?.role ?? '')) return true;
+    notices.show(PERMISSION_DENIED_NOTICE);
+    return router.parseUrl('/files');
+  };
+}
+
+/** Administration: `admin` and `superadmin` (role of `GET /api/me`); anyone else goes to /files with a notice. */
+export const adminGuard: CanActivateFn = roleGuard(['admin', 'superadmin']);
 
 /** Pages of the installation: only `superadmin`. */
-export const superadminGuard: CanActivateFn = () => true;
+export const superadminGuard: CanActivateFn = roleGuard(['superadmin']);

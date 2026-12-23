@@ -69,6 +69,7 @@ Variables (todas opcionales):
 - `expectNoA11yViolations(page, nombre)` de `support/axe.ts` falla con cualquier infracción `serious` o `critical` (WCAG 2.1 A y AA). El tema se elige con `test.use({ colorScheme })`.
 - Proyectos: `chromium` (escritorio) ejecuta toda la suite; `mobile` (Pixel 7) solo los tests cuyo título o `describe` lleva `@mobile`.
 - `support/components-server.mjs` (lo arranca `webServer` en el puerto 4300) compila la PWA con la configuración `production,e2e`, que añade `/dev/components`, y la sirve con la CSP de producción. La imagen del servidor no incluye esa página.
+- `specs/navegacion.spec.ts` (0153) comprueba el menú por rol, el guard y la banda «Sin conexión» (`context.setOffline`); sus tests `@mobile` corren además con la barra inferior.
 
 ## Trampas
 

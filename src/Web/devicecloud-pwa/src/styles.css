@@ -8,6 +8,13 @@
     color-scheme: light dark;
   }
 
+  /* The bottom bar of a phone must not cover what gets the focus. */
+  @media (width < 48rem) {
+    html {
+      scroll-padding-bottom: 5rem;
+    }
+  }
+
   body {
     @apply bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100;
   }
@@ -69,6 +76,18 @@
 
   .dc-touch {
     @apply inline-flex min-h-11 min-w-11 items-center justify-center;
+  }
+
+  .dc-nav-link {
+    @apply flex min-h-11 items-center justify-center px-1 text-center text-xs text-gray-900 no-underline hover:bg-gray-100 focus-visible:-outline-offset-2 md:justify-start md:rounded-md md:px-3 md:text-start md:text-base dark:text-gray-100 dark:hover:bg-gray-800;
+  }
+
+  .dc-nav-active {
+    @apply bg-gray-100 font-semibold dark:bg-gray-800;
+  }
+
+  .dc-offline {
+    @apply bg-amber-200 px-4 py-2 text-center font-medium text-gray-950 dark:bg-amber-300;
   }
 
   .dc-menu {

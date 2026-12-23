@@ -102,7 +102,7 @@ export interface ErrorContext {
 }
 
 export function describeError(error: ApiError, context: ErrorContext = {}): UserMessage {
-  if (error.status === 0) return { text: $localize`No se puede conectar con el servidor`, details: [] };
+  if (error.status === 0 || (error.status === 504 && error.code === null)) return { text: $localize`No se puede conectar con el servidor`, details: [] };
   if (error.status === 404 && (error.code === null || error.code.endsWith('_not_found'))) {
     // The same text whether it does not exist or there is no access: the server does not tell them apart (Q90).
     return { text: $localize`No existe o no tienes acceso`, details: [] };

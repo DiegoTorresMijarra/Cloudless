@@ -47,7 +47,7 @@ test.describe('Navegación por rol @mobile', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Archivos');
     await page.goto('/admin/settings');
     await expect(page).toHaveURL(/\/files$/);
-    await expect(page.getByText('No tienes permiso para ver esta página')).toBeVisible();
+    await expect(page.locator('dc-notice').getByText('No tienes permiso para ver esta página')).toBeVisible();
   });
 
   test('sin conexión aparece la banda y al volver desaparece', async ({ page, context }) => {

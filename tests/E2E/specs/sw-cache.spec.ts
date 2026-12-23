@@ -1,6 +1,6 @@
 import { expect, test } from '../support/fixtures';
 import { login } from '../support/pages';
-import { superadmin } from '../support/test-data';
+import { superadmin } from '../support/identity';
 
 test('el service worker no guarda datos de la API', async ({ page }) => {
   test.setTimeout(90_000);

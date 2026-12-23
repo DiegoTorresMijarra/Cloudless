@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
@@ -25,9 +26,10 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
 @Component({
   selector: 'app-account-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, FormError],
+  imports: [ReactiveFormsModule, RouterLink, FormError],
   template: `
     <h1 i18n>Tu cuenta</h1>
+    <p class="mt-2"><a i18n class="dc-touch" routerLink="/tokens">Tokens</a></p>
 
     @if (status(); as status) {
       <p role="status" class="dc-status mt-4">{{ status }}</p>

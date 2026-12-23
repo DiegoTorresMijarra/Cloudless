@@ -105,6 +105,38 @@ test.describe('compartir (0162)', () => {
     });
   });
 
+  test.describe(() => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('tras fallar «Quitar» o «sin herencia» con teclado el foco no se pierde', async ({ page }) => {
+      const { owner, token, space } = await spaceOwner();
+      const media = await createFolder(token, space.rootNodeId, 'Media');
+      const pablo = await createActiveUser('user', 'pablo');
+      await setAce(token, media, pablo.id, { allow: ['read'] });
+      await login(page, owner.userName, userPassword);
+      const panel = await openShare(page, media, 'Media');
+      await page.route(/\/api\/nodes\/[^/]+\/acl\//, (route) => route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{}' }));
+
+      const remove = panel.getByRole('button', { name: `Quitar el acceso de ${pablo.userName}`, exact: true });
+      await expect(remove).toBeEnabled();
+      await remove.focus();
+      await page.keyboard.press('Enter');
+      const confirmRemove = page.getByRole('button', { name: 'Quitar', exact: true });
+      await confirmRemove.press('Enter');
+      await expect(panel.getByRole('alert')).toBeVisible();
+      await expect(remove).toBeEnabled();
+      await expect(remove).toBeFocused();
+
+      const cut = panel.getByTestId('inheritance-cut');
+      await cut.focus();
+      await page.keyboard.press('Space');
+      await page.getByRole('button', { name: 'Cortar la herencia', exact: true }).press('Enter');
+      await expect(panel.getByRole('alert')).toBeVisible();
+      await expect(cut).toBeEnabled();
+      await expect(cut).toBeFocused();
+    });
+  });
+
   test('dos pestañas: la segunda recibe el aviso y no pierde lo que editaba', async ({ page, context }) => {
     const { owner, space, spaceName } = await spaceOwner();
     const pablo = await createActiveUser('user', 'pablo');

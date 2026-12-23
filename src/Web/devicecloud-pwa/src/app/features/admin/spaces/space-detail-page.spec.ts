@@ -22,7 +22,7 @@ describe('SpaceDetailPage (/admin/spaces/:id)', () => {
 
   async function open(target: SpaceDetail = space(), me: Me = root, listed = users) {
     user.set(me);
-    dialogs = { open: vi.fn(async () => true), confirm: vi.fn(async () => true) };
+    dialogs = { open: vi.fn(async () => true), confirm: vi.fn(async () => true), sendWithConfirmation: AppDialogs.prototype.sendWithConfirmation } as typeof dialogs;
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
@@ -174,4 +174,34 @@ describe('SpaceDetailPage (/admin/spaces/:id)', () => {
     await wait();
     backend.expectNone('/api/spaces/sp1');
   });
+
+  it('saves the trash days, and says the range of invalid_trash_days', async () => {
+    await open();
+    expect(page().querySelector<HTMLInputElement>('#space-trash-days')?.value).toBe('30');
+    type(harness.fixture, '#space-trash-days', '5000');
+    await click('Guardar los días de papelera');
+    const request = backend.expectOne((r) => r.method === 'PATCH');
+    expect(request.request.body).toEqual({ trashDays: 5000 });
+    request.flush({ code: 'invalid_trash_days' }, { status: 400, statusText: 'Bad Request' });
+    await settle(harness.fixture);
+    expect(alert()).toContain('1–3650');
+  });
+
+  it('saves the versioning only once the loss of history is confirmed', async () => {
+    await open();
+    type(harness.fixture, '#space-max-versions', '2');
+    await click('Guardar el versionado');
+    const first = backend.expectOne('/api/spaces/sp1/versioning');
+    expect(first.request.body).toEqual({ enabled: true, maxVersions: 2, maxAgeDays: null, confirm: false });
+    first.flush({ code: 'confirmation_required', affectedVersions: 7 }, conflict);
+    await settle(harness.fixture);
+    expect(dialogs.confirm.mock.calls[0][0].message).toBe('Se eliminarán 7 Versiones en la próxima pasada');
+    const again = backend.expectOne('/api/spaces/sp1/versioning');
+    expect(again.request.body.confirm).toBe(true);
+    again.flush(null, { status: 204, statusText: 'No Content' });
+    await settle(harness.fixture);
+    await reload({ versioning: { enabled: true, maxVersions: 2, maxAgeDays: null } });
+    expect(page().textContent).toContain('Versionado guardado');
+  });
+
 });

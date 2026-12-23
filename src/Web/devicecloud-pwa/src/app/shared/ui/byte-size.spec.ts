@@ -14,6 +14,14 @@ describe('byte sizes of a form (units of 1024, like formatBytes)', () => {
     for (const bad of ['-1', 'abc', '1e3', '50 GB', '99999999999']) expect(toBytes(bad, 'TB'), bad).toBeUndefined();
   });
 
+  it('rejects a dot before exactly three digits: «1.500» reads as 1500 in Spanish', () => {
+    expect(toBytes('1.500', 'GB')).toBeUndefined();
+    expect(toBytes(' 12.000 ', 'MB')).toBeUndefined();
+    expect(toBytes('1,125', 'GB')).toBe(1_207_959_552);
+    expect(toBytes('1.5', 'GB')).toBe(1_610_612_736);
+    expect(toBytes('1.1250', 'GB')).toBe(1_207_959_552);
+  });
+
   it('shows bytes in the largest unit that fits', () => {
     expect(splitBytes(53_687_091_200)).toEqual({ value: '50', unit: 'GB' });
     expect(splitBytes(1_649_267_441_664)).toEqual({ value: '1,5', unit: 'TB' });

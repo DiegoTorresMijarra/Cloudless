@@ -25,6 +25,8 @@ describe('structure rules (pwa.md section 2.2)', () => {
     ['[innerHTML]', 'features/a/x.ts', component('<div [innerHTML]="html"></div>'), 'innerHTML'],
     ['[innerHTML] in an HTML file', 'features/a/x.html', '<div [innerHTML]="html"></div>', 'innerHTML'],
     ['innerHTML assignment', 'shared/ui/x.ts', 'export const f = (e: Element, v: string) => (e.innerHTML = v);', 'innerHTML'],
+    ['tus-js-client outside the adapter', 'core/upload/upload-queue.ts', "import { Upload } from 'tus-js-client';", 'tus-js-client'],
+    ['a lazy tus-js-client outside the adapter', 'features/a/x.ts', "export const f = () => import('tus-js-client');", 'tus-js-client'],
     ['bypassSecurityTrust', 'core/x.ts', 'export const f = (s: any, v: string) => s.bypassSecurityTrustHtml(v);', 'bypassSecurityTrust'],
     ['HttpClient in a component', 'shared/ui/x.ts', component('<p></p>', "import { HttpClient } from '@angular/common/http';"), 'HttpClient'],
     ['HttpClient in a feature', 'features/a/x.service.ts', "import { HttpClient } from '@angular/common/http';", 'HttpClient'],

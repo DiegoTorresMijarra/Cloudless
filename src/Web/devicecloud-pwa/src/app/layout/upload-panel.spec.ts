@@ -1,0 +1,62 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { UploadItem, UploadQueue, UploadSummary } from '../core/upload/upload-queue';
+import { UploadPanel } from './upload-panel';
+
+const item = (name: string, over: Partial<UploadItem> = {}): UploadItem => ({
+  key: name, parentId: 'p', name, size: 2048, sent: 1024, state: 'uploading', message: null, canRetry: false, finalName: null, ...over,
+});
+
+describe('UploadPanel (issue 0158)', () => {
+  const items = signal<readonly UploadItem[]>([]);
+  const summary = signal<UploadSummary>({ total: 3, done: 1, failed: 1, cancelled: 0, totalBytes: 6144, sentBytes: 4096, bytesPerSecond: 1024, secondsLeft: 2 });
+  const calls: string[] = [];
+  const record = (name: string) => (key?: string) => void calls.push(key ? `${name} ${key}` : name);
+
+  async function render() {
+    calls.length = 0;
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: UploadQueue,
+          useValue: { items, summary, pause: record('pause'), resume: record('resume'), cancel: record('cancel'), retry: record('retry'),
+            pauseAll: record('pauseAll'), resumeAll: record('resumeAll'), cancelAll: record('cancelAll'), clearFinished: record('clear') },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(UploadPanel);
+    await fixture.whenStable();
+    return fixture.nativeElement as HTMLElement;
+  }
+  const press = (host: HTMLElement, label: string) => (host.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).click();
+
+  it('is not there with an empty queue', async () => {
+    items.set([]);
+    expect((await render()).textContent?.trim()).toBe('');
+  });
+
+  it('shows progress, totals and the actions of each file', async () => {
+    items.set([item('a.pdf'), item('b.jpg', { state: 'paused' }), item('c.txt', { state: 'failed', message: 'Falló', canRetry: true })]);
+
+    const host = await render();
+
+    const bar = host.querySelector('progress[aria-label="Progreso de a.pdf"]') as HTMLProgressElement;
+    expect([bar.value, bar.max]).toEqual([1024, 2048]);
+    expect(host.textContent).toContain('1 de 3 ficheros');
+    expect(host.textContent).toContain('1 KB/s');
+    expect(host.textContent).toContain('Falló');
+    press(host, 'Pausar a.pdf');
+    press(host, 'Reanudar b.jpg');
+    press(host, 'Cancelar a.pdf');
+    press(host, 'Reintentar c.txt');
+    expect(calls).toEqual(['pause a.pdf', 'resume b.jpg', 'cancel a.pdf', 'retry c.txt']);
+  });
+
+  it('offers no retry when it cannot help', async () => {
+    items.set([item('a', { state: 'failed', message: 'x' })]);
+    const host = await render();
+
+    expect(host.querySelector('button[aria-label="Reintentar a"]')).toBeNull();
+    expect(host.querySelector('button[aria-label="Quitar a"]')).not.toBeNull();
+  });
+});

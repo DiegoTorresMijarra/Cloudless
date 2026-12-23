@@ -23,9 +23,16 @@ export class UploadIntake {
   private readonly dialogs = inject(AppDialogs);
   private readonly auth = inject(AuthService);
   private last: Promise<unknown> = Promise.resolve();
+  /** How many times «Cancelar todo» was pressed: what began before the last one goes no further. */
+  private cancellations = 0;
+
+  constructor() {
+    this.queue.cancellations.subscribe(() => this.cancellations++);
+  }
 
   add(parentId: string, selection: Selection): Promise<void> {
-    return this.inTurn(() => this.intake(parentId, selection));
+    const chosen = this.cancellations;
+    return this.inTurn(() => this.intake(parentId, selection, () => this.cancellations !== chosen));
   }
 
   /** Asks again about a file whose name was taken (`name_conflict`). */
@@ -42,9 +49,11 @@ export class UploadIntake {
     return run;
   }
 
-  private async intake(parentId: string, selection: Selection): Promise<void> {
+  private async intake(parentId: string, selection: Selection, cancelled: () => boolean): Promise<void> {
+    if (cancelled()) return;
     const user = this.auth.user()?.id;
-    const gone = () => this.auth.user()?.id !== user;
+    const signedOut = () => this.auth.user()?.id !== user;
+    const gone = () => signedOut() || cancelled();
     for (const path of selection.unreadable) this.queue.fail(parentId, path.normalize('NFC'), null, 0, $localize`No se ha podido leer`);
 
     const files = selection.files.map(({ path, file }) => ({ path: path.normalize('NFC'), file }));
@@ -52,7 +61,7 @@ export class UploadIntake {
     let closed = false;
     for (let start = 0; start < files.length; start += LOOKUP_BATCH) {
       const batch = files.slice(start, start + LOOKUP_BATCH);
-      const results = await this.lookup(parentId, batch.map((f) => f.path));
+      const results = await this.lookup(parentId, batch.map((f) => f.path), gone);
       if (gone()) return;
 
       const conflicts: { path: string; status: ConflictStatus }[] = [];
@@ -84,7 +93,7 @@ export class UploadIntake {
       if (left > 0) this.queue.skip(left);
       this.queue.add(parentId, requests);
     }
-    await this.createFolders(parentId, selection.emptyFolders.map((path) => path.normalize('NFC')), gone);
+    await this.createFolders(parentId, selection.emptyFolders.map((path) => path.normalize('NFC')), signedOut, gone);
   }
 
   private async askAgain(key: string): Promise<void> {
@@ -104,16 +113,16 @@ export class UploadIntake {
   }
 
   /** Null when it cannot be asked: the files go on with `FailIfExists` and the server has the last word. */
-  private async lookup(nodeId: string, paths: readonly string[]): Promise<readonly PathLookup[] | null> {
+  private async lookup(nodeId: string, paths: readonly string[], gone?: () => boolean): Promise<readonly PathLookup[] | null> {
     try {
-      return (await this.whenAllowed(() => firstValueFrom(this.nodes.pathLookup(nodeId, paths)))).results;
+      return (await this.whenAllowed(() => firstValueFrom(this.nodes.pathLookup(nodeId, paths)), gone)).results;
     } catch {
       return null;
     }
   }
 
   /** The empty folders and the ones above them, level by level. */
-  private async createFolders(parentId: string, empty: readonly string[], gone: () => boolean): Promise<void> {
+  private async createFolders(parentId: string, empty: readonly string[], signedOut: () => boolean, gone: () => boolean): Promise<void> {
     const paths = new Set(
       empty.flatMap((path) => {
         const names = path.split('/');
@@ -130,12 +139,13 @@ export class UploadIntake {
         errors.set(path, errors.get(above)!);
         continue;
       }
-      const folder = await this.folder(aboveId, path.slice(cut + 1));
-      if (gone()) return;
+      if (gone()) break;
+      const folder = await this.folder(aboveId, path.slice(cut + 1), gone);
+      if (signedOut()) return;
       if ('id' in folder) ids.set(path, folder.id);
       else errors.set(path, folder);
     }
-    for (const path of empty) {
+    for (const path of gone() ? [] : empty) {
       const error = errors.get(path);
       if (error) this.queue.fail(parentId, path, error.code, error.status);
     }
@@ -143,13 +153,13 @@ export class UploadIntake {
   }
 
   /** Creates a folder; one that is already there serves as well. */
-  private async folder(parentId: string, name: string): Promise<Folder> {
+  private async folder(parentId: string, name: string, gone: () => boolean): Promise<Folder> {
     try {
-      return { id: (await this.whenAllowed(() => firstValueFrom(this.nodes.createFolder(parentId, name)))).id };
+      return { id: (await this.whenAllowed(() => firstValueFrom(this.nodes.createFolder(parentId, name)), gone)).id };
     } catch (error) {
       const problem = toApiError(error as HttpErrorResponse);
       if (problem.code === 'name_conflict') {
-        const found = (await this.lookup(parentId, [name]))?.[0];
+        const found = (await this.lookup(parentId, [name], gone))?.[0];
         if (found?.status === 'folder' && found.nodeId) return { id: found.nodeId };
       }
       return { code: problem.code ?? null, status: problem.status };
@@ -157,7 +167,7 @@ export class UploadIntake {
   }
 
   /** Repeats a request refused for the moment: a rate limit as long as it lasts, a busy server a few times. */
-  private async whenAllowed<T>(request: () => Promise<T>): Promise<T> {
+  private async whenAllowed<T>(request: () => Promise<T>, gone?: () => boolean): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       try {
         return await request();
@@ -165,6 +175,7 @@ export class UploadIntake {
         const problem = toApiError(error as HttpErrorResponse);
         if (problem.status !== 429 && (problem.status !== 503 || attempt >= BUSY_ATTEMPTS)) throw error;
         await new Promise((resolve) => setTimeout(resolve, (problem.retryAfterSeconds ?? 2) * 1000));
+        if (gone?.()) throw error;
       }
     }
   }

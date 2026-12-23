@@ -237,6 +237,7 @@ Implementado (0159; `core/upload/upload-intake.ts`, `dropped-items.ts`, `conflic
 - `UploadIntake` procesa las selecciones de una en una: `path-lookup` por lotes de 1000, diálogo, cola y carpetas vacías. El panel y la cola muestran la ruta relativa.
 - Un tramo intermedio `blocked` solo admite «Omitir»: el servidor no puede crear nada por debajo de un fichero con ninguna política. Con «Aplicar a todos», los conflictos que no admiten la opción elegida se siguen preguntando uno a uno. Al cerrar el diálogo sin decidir, lo pendiente de decisión cuenta como omitido y no se pregunta más en esa selección **(decisión local)**.
 - Si `path-lookup` falla, se registra con `FailIfExists` y los conflictos aparecen en la cola. Las carpetas vacías se crean aunque se cierre el diálogo **(decisión local)**.
+- «Cancelar todo» detiene también lo que aún se está analizando: las consultas de rutas pendientes, las selecciones en espera y las carpetas vacías sin crear. Las carpetas ya creadas se quedan y la carpeta abierta se refresca.
 
 La cola con carpetas grandes (0159) **(decisiones locales)**:
 - **Registro según se consume**: un lote de hasta 100 ficheros (o `maxBatchItems`, si es menor) cada vez, y el siguiente solo cuando quedan menos de un lote registrados esperando turno. No se registra lo pausado ni sin conexión.

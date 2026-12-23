@@ -109,6 +109,7 @@ public sealed class StorageOptions
     public int CrossSpaceMoveMaxNodes { get; set; } = new StorageSettingsSnapshot().CrossSpaceMoveMaxNodes;
     public int ListPageMaxSize { get; set; } = new StorageSettingsSnapshot().ListPageMaxSize;
     public int ListFilterMaxScan { get; set; } = new StorageSettingsSnapshot().ListFilterMaxScan;
+    public int RestoreListingMaxScan { get; set; } = new StorageSettingsSnapshot().RestoreListingMaxScan;
     public int SearchMaxScan { get; set; } = new StorageSettingsSnapshot().SearchMaxScan;
     public int SearchMinChars { get; set; } = new StorageSettingsSnapshot().SearchMinChars;
     public CursorOptions Cursor { get; set; } = new();
@@ -140,6 +141,7 @@ public sealed class StorageOptions
         CrossSpaceMoveMaxNodes = CrossSpaceMoveMaxNodes,
         ListPageMaxSize = ListPageMaxSize,
         ListFilterMaxScan = ListFilterMaxScan,
+        RestoreListingMaxScan = RestoreListingMaxScan,
         SearchMaxScan = SearchMaxScan,
         SearchMinChars = SearchMinChars,
         CursorLifetime = Cursor.Lifetime,

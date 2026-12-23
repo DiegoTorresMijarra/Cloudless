@@ -6,6 +6,7 @@ public enum CursorPurpose
     Children,
     Search,
     Trash,
+    Restore,
 }
 
 /// <summary>

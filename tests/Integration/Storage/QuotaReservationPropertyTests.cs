@@ -26,7 +26,8 @@ namespace DeviceCloud.Integration.Tests.Storage;
 /// <summary>
 /// Issue 0129 (storage.md 2.7, 6.15; ADR-0004, ADR-0017): model-based property test of the quota reservations against PostgreSQL and the file-system
 /// engine. Each case is a script of four concurrent lanes (reserve, commit with and without reservation, Unchanged and Superseded, extend, release,
-/// expiry with the clock moving, recount, quota changes up and down, mark and GC). After every operation a snapshot of the counters and reservations is
+/// expiry with the clock moving, recount, quota changes up and down, mark and GC). Issue 0174 adds the interactive upload: the commit of a user with a <c>Pwa</c>
+/// Session, without Device nor reservation, under each name policy. After every operation a snapshot of the counters and reservations is
 /// checked; at rest the sums, the drift and the data of the GC are checked. The number of cases is <c>DC_PROPERTY_CASES</c> (default
 /// <see cref="DefaultCases"/>); a failing case prints the CsCheck seed and the script, and <c>DC_PROPERTY_SEED</c> replays it. The script and its lane split
 /// are in the seed, the thread scheduling is not: a violation of these properties is a bug whatever the interleaving.
@@ -60,13 +61,13 @@ public sealed class QuotaReservationPropertyTests(StorageDatabaseFixture fixture
     private static readonly string[] Kinds =
     [
         "Reserve", "Reserve", "Reserve", "Commit", "Commit", "Commit", "Commit", "CommitFixed", "CommitFixed", "Extend", "Release", "Release", "Expire",
-        "Recompute", "SpaceQuota", "UserQuota", "Mark", "Gc", "Store", "Clock", "Clock",
+        "Recompute", "SpaceQuota", "UserQuota", "Mark", "Gc", "Store", "Clock", "Clock", "Interactive", "Interactive", "Interactive",
     ];
 
     // Property 8 runs with the quota and the clock constant and the holder of the exact commits only touched by them.
     private static readonly string[] NoiseKinds =
     [
-        "Reserve", "Reserve", "Commit", "Commit", "Commit", "CommitFixed", "Extend", "Release", "Expire", "Recompute", "Mark", "Gc", "Store",
+        "Reserve", "Reserve", "Commit", "Commit", "Commit", "CommitFixed", "Extend", "Release", "Expire", "Recompute", "Mark", "Gc", "Store", "Interactive",
     ];
 
     private static Gen<Op> OpGen(string[] kinds) =>
@@ -104,6 +105,7 @@ public sealed class QuotaReservationPropertyTests(StorageDatabaseFixture fixture
         public ConcurrentQueue<string> Violations { get; } = new();
         public int Cases;
         public int Stamp;
+        public int InteractiveCommits;
 
         /// <summary>Deliberate mutation of the harness (scenario "una propiedad falla"): the release forgets to discount ReservedBytes.</summary>
         public bool OmitReleaseDecrement { get; set; }
@@ -189,6 +191,8 @@ public sealed class QuotaReservationPropertyTests(StorageDatabaseFixture fixture
 
         public byte[] ContentOf(int blob, int size, string tag = "b") => Encoding.UTF8.GetBytes($"{Id}|{tag}{blob}|".PadRight(size, 'x'));
 
+        public CurrentPrincipal PwaPrincipal => new(DeviceCloud.Identity.Contracts.PrincipalType.User, User, User, IdentityGlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
+
         public CurrentPrincipal DevicePrincipal => new(DeviceCloud.Identity.Contracts.PrincipalType.Device, Device, User, IdentityGlobalRole.User, null, Guid.NewGuid(), SessionKind.Device);
     }
 
@@ -214,19 +218,28 @@ public sealed class QuotaReservationPropertyTests(StorageDatabaseFixture fixture
         }
     }
 
-    private static async Task<CommitVersionResult> CommitAsync(Case c, IServiceProvider sp, Op op, string name, byte[] bytes, DateTimeOffset mtime, Guid? reservation, long share)
+    private static async Task<CommitVersionResult> CommitAsync(Case c, IServiceProvider sp, Op op, string name, byte[] bytes, DateTimeOffset mtime, Guid? reservation, long share,
+        NamePolicy namePolicy = NamePolicy.AddVersion)
     {
+        var interactive = op.Kind == "Interactive";
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
         var ingestion = sp.GetRequiredService<IStorageIngestion>();
         var stored = await ingestion.StoreBlobAsync(hash, new MemoryStream(bytes), bytes.Length, CancellationToken.None);
         if (stored is BlobStoreResult.HashMismatch)
             c.Rig.Violations.Enqueue($"{op}: {stored}");
-        var result = await ingestion.CommitVersionAsync(c.DevicePrincipal,
-            new CommitVersionRequest(c.Tree.Root.Id.Value, name, hash, bytes.Length, mtime, c.Device, reservation, share), CancellationToken.None);
+        var result = await ingestion.CommitVersionAsync(interactive ? c.PwaPrincipal : c.DevicePrincipal,
+            new CommitVersionRequest(c.Tree.Root.Id.Value, name, hash, bytes.Length, mtime, interactive ? null : c.Device, reservation, share) { NamePolicy = namePolicy },
+            CancellationToken.None);
         switch (result)
         {
             case CommitVersionResult.Invalid or CommitVersionResult.Denied or CommitVersionResult.NodeInTrash:
                 c.Rig.Violations.Enqueue($"{op}: unexpected {result}");
+                break;
+            case CommitVersionResult.NameConflict when namePolicy != NamePolicy.FailIfExists:
+                c.Rig.Violations.Enqueue($"{op}: unexpected {result} under {namePolicy}");
+                break;
+            case CommitVersionResult.Created when interactive:
+                Interlocked.Increment(ref c.Rig.InteractiveCommits);
                 break;
             case CommitVersionResult.Busy:
                 Interlocked.Increment(ref c.Busy);
@@ -271,6 +284,13 @@ public sealed class QuotaReservationPropertyTests(StorageDatabaseFixture fixture
                     var share = op.Arg switch { 1 => size, 2 => size / 2, 3 => size * 2, _ => 0 };
                     var mtime = op.Kind == "Commit" ? TreeDriver.Now.AddMinutes(Interlocked.Increment(ref rig.Stamp)) : TreeDriver.Now.AddMinutes(-1 - op.Blob);
                     await CommitAsync(c, sp, op, $"f{op.Slot}.txt", c.ContentOf(op.Blob, size), mtime, reservation, share);
+                    break;
+                }
+                case "Interactive":
+                {
+                    var policy = op.Arg switch { 2 => NamePolicy.FailIfExists, 3 => NamePolicy.CreateWithSuffix, _ => NamePolicy.AddVersion };
+                    var mtime = TreeDriver.Now.AddMinutes(Interlocked.Increment(ref rig.Stamp));
+                    await CommitAsync(c, sp, op, $"f{op.Slot}.txt", c.ContentOf(op.Blob, Sizes[op.Blob]), mtime, null, 0, policy);
                     break;
                 }
                 case "Store":
@@ -583,6 +603,9 @@ public sealed class QuotaReservationPropertyTests(StorageDatabaseFixture fixture
         await using var rig = await CreateRigAsync();
         await ScriptGen.SampleAsync(script => RunCaseAsync(rig, script), iter: PropertySettings.Cases(DefaultCases), seed: PropertySettings.Seed, threads: 1,
             print: s => s.ToString(), writeLine: Console.WriteLine);
+        // Not vacuous: the interactive uploads do commit Versions (a replay of a few cases may have none).
+        if (PropertySettings.Cases(DefaultCases) >= DefaultCases)
+            Assert.True(rig.InteractiveCommits > 0, "no interactive upload was committed");
     }
 
     [Fact]

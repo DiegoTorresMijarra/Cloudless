@@ -1,0 +1,78 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+
+export type NodeKind = 'folder' | 'file' | 'deviceroot';
+
+export type NodeAction =
+  | 'read'
+  | 'write'
+  | 'delete'
+  | 'restore'
+  | 'move'
+  | 'history'
+  | 'share'
+  | 'admin'
+  | 'backup.manage'
+  | 'token.issue';
+
+export interface NodeVersionSummary {
+  readonly versionId: string;
+  readonly size: number;
+  readonly sourceMTime: string | null;
+  readonly uploadedAt: string;
+}
+
+export interface NodeChild {
+  readonly id: string;
+  readonly kind: NodeKind;
+  readonly name: string;
+  readonly deviceId: string | null;
+  readonly updatedAt: string;
+  readonly current: NodeVersionSummary | null;
+}
+
+/** An ancestor (or the node itself) from the root; unreadable consecutive ancestors are one hidden segment. */
+export type PathSegment = { readonly id: string; readonly name: string; readonly hidden?: never } | { readonly hidden: true };
+
+export interface NodeDetail extends NodeChild {
+  readonly spaceId: string;
+  /** Null for a Space root and when the parent is not readable. */
+  readonly parentId: string | null;
+  readonly state: 'active' | 'trashed';
+  readonly path: readonly PathSegment[];
+}
+
+export interface NodeChildPage {
+  readonly items: readonly NodeChild[];
+  readonly nextCursor: string | null;
+}
+
+/** Nodes of the storage module (storage.md section 12). */
+@Injectable({ providedIn: 'root' })
+export class NodeApi {
+  private readonly http = inject(HttpClient);
+
+  get(nodeId: string): Observable<NodeDetail> {
+    return this.http.get<NodeDetail>(url(nodeId));
+  }
+
+  children(nodeId: string, cursor: string | null, limit: number): Observable<NodeChildPage> {
+    let params = new HttpParams().set('limit', limit);
+    if (cursor !== null) params = params.set('cursor', cursor);
+    return this.http.get<NodeChildPage>(`${url(nodeId)}/children`, { params });
+  }
+
+  /** What the caller may do on the node (authorization.md, `permissions/mine`). */
+  myPermissions(nodeId: string): Observable<{ readonly actions: readonly NodeAction[] }> {
+    return this.http.get<{ actions: NodeAction[] }>(`${url(nodeId)}/permissions/mine`);
+  }
+
+  /** Small thumbnail; the image needs `Authorization`, so it cannot be an `<img src>` of the API. */
+  thumbnail(nodeId: string, versionId: string): Observable<Blob> {
+    const params = new HttpParams().set('size', 's').set('versionId', versionId);
+    return this.http.get(`${url(nodeId)}/thumbnail`, { params, responseType: 'blob' });
+  }
+}
+
+const url = (nodeId: string) => `/api/nodes/${encodeURIComponent(nodeId)}`;

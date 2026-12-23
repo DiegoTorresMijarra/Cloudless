@@ -2,6 +2,10 @@ import { HttpStack } from 'tus-js-client';
 import { TusJsClientUploader } from './tus-js-client-uploader';
 import { TransferFailure, TransferRequest } from './tus-uploader';
 
+// The test runner resolves the Node build of the library; the application is built with the browser one.
+// @ts-expect-error: that build ships without its own types.
+vi.mock('tus-js-client', () => import('tus-js-client/lib.esm/browser/index.js'));
+
 interface Seen {
   method: string;
   url: string;

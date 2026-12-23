@@ -4,7 +4,7 @@ import { test, expect } from '../support/fixtures';
 import { uniqueName } from '../support/authorization';
 import { expectNoA11yViolations } from '../support/axe';
 import { accessTokenFor, createActiveUser, superadmin, userPassword } from '../support/identity';
-import { api, childIds, createFolder, setAce } from '../support/nodes';
+import { api, childId, childIds, createFolder, setAce } from '../support/nodes';
 import { login } from '../support/pages';
 import { personalRootNodeId } from '../support/storage';
 
@@ -97,7 +97,7 @@ test('un corte de red pausa la subida y se reanuda desde el offset confirmado', 
   await expect(names(page)).toHaveText(['grande.bin']);
   // Two chunks were confirmed; the third goes again from there, never from zero.
   expect(gate.offsets.slice(0, 4)).toEqual([0, 8 * MiB, 16 * MiB, 16 * MiB]);
-  const [id] = await childIds(user.token, user.docs);
+  const id = await childId(user.token, user.docs, 'grande.bin');
   expect(await sha256Of(page, user.token, id)).toBe(createHash('sha256').update(big.buffer).digest('hex'));
 });
 
@@ -126,7 +126,7 @@ test('pausar, reanudar y cancelar con teclado; axe en los dos temas; cancelar no
 
   expect((await cancelled).status()).toBe(204);
   await expect(queue(page)).toHaveCount(0);
-  expect(await childIds(user.token, user.docs)).toEqual([]);
+  expect((await childIds(user.token, user.docs)).size).toBe(0);
 });
 
 test('sin cuota no se transfiere nada', async ({ page }) => {
@@ -160,12 +160,14 @@ test('un nombre ocupado antes de terminar queda en conflicto', async ({ page }) 
 });
 
 test('sin write no hay botón, y un permiso retirado se explica en la cola', async ({ page }) => {
+  // In someone else's Space: the owner of a Space keeps every permission whatever the entries say.
+  const owner = await userWithFolder();
   const user = await userWithFolder();
-  const root = await accessTokenFor(superadmin.userName, superadmin.password);
-  await openDocs(page, user);
+  await setAce(owner.token, owner.docs, user.id, { allow: ['read', 'write'] });
+  await openDocs(page, { userName: user.userName, docs: owner.docs });
   await expect(uploadButton(page)).toBeVisible();
 
-  await setAce(root, user.docs, user.id, { allow: ['read'], deny: ['write'] });
+  await setAce(owner.token, owner.docs, user.id, { allow: ['read'] });
   await choose(page, file('a.txt', 10));
 
   await expect(queue(page)).toContainText('No tienes permiso para subir aquí');

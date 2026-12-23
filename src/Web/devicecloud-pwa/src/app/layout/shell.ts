@@ -6,12 +6,13 @@ import { adminMenu } from '../core/navigation/admin-menu';
 import { AppUpdate } from '../core/update/app-update';
 import { Button } from '../shared/ui/button';
 import { Notice } from '../shared/ui/notice';
+import { UploadPanel } from './upload-panel';
 
 /** Frame of the pages with a Session: header, navigation by role, "Sin conexión" band, notices and logout. */
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Button, Notice],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Button, Notice, UploadPanel],
   template: `
     <a i18n class="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-10 focus:bg-white focus:p-2 dark:focus:bg-gray-900" href="#main">
       Saltar al contenido
@@ -72,6 +73,8 @@ import { Notice } from '../shared/ui/notice';
           </div>
         }
         <dc-notice class="mx-auto max-w-5xl px-4" />
+        <!-- Outside the fieldset: pausing and cancelling also work without connection. -->
+        <dc-upload-panel class="mx-auto block max-w-5xl px-4" />
         <!-- Without connection every control of the page is disabled at once; links keep working. -->
         <fieldset class="min-w-0" [disabled]="!online()">
           <main id="main" tabindex="-1" class="mx-auto max-w-5xl px-4 py-6">

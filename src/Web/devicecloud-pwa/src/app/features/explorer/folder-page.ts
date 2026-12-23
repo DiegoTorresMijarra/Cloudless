@@ -20,6 +20,7 @@ import { ConnectivityService } from '../../core/connectivity/connectivity.servic
 import { NodeAction, NodeApi, NodeChild } from '../../shared/api/node-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Breadcrumbs } from '../../shared/ui/breadcrumbs';
+import { UploadQueue } from '../../core/upload/upload-queue';
 import { Button } from '../../shared/ui/button';
 import { BytesPipe, DateTimePipe } from '../../shared/ui/format';
 import { Menu } from '../../shared/ui/menu';
@@ -79,6 +80,8 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
         <div class="mt-3 flex flex-wrap gap-3">
           @if (can('write')) {
             <button dcButton type="button" [disabled]="!online()" (click)="createFolder()" i18n>Nueva carpeta</button>
+            <button dcButton type="button" [disabled]="!online()" (click)="files.click()" i18n>Subir ficheros</button>
+            <input #files type="file" multiple hidden data-testid="upload-input" (change)="upload(files)" />
           }
           @if (can('read')) {
             <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="downloadZip(node.id)" i18n>Descargar como ZIP</button>
@@ -206,6 +209,7 @@ export class FolderPage {
   protected readonly dragDelay = { touch: 700, mouse: 0 };
 
   private nodeId = '';
+  private readonly uploads = inject(UploadQueue);
   protected readonly listLabel = $localize`Contenido de la carpeta`;
   protected readonly maxHeight = Math.max(280, window.innerHeight - 320);
   protected readonly range = signal<ListRange>({ start: 0, end: 0 });
@@ -244,6 +248,9 @@ export class FolderPage {
     // and so must the click on the name of a file, which opens the preview.
     this.host.nativeElement.addEventListener('click', (event) => this.onClick(event), true);
     const route = inject(ActivatedRoute);
+    this.uploads.completed.pipe(takeUntilDestroyed()).subscribe((parentId) => {
+      if (parentId === this.nodeId) void this.store.refresh();
+    });
     route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => this.show(params.get('nodeId')!));
     route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => this.wanted.set(params.get('selected')));
     effect(() => this.selectWanted());
@@ -313,6 +320,12 @@ export class FolderPage {
     };
     const { PreviewPanel } = await import('./preview-panel');
     await this.dialogs.open(PreviewPanel, { data, labelledBy: 'preview-title' });
+  }
+
+  protected upload(input: HTMLInputElement): void {
+    this.uploads.add(this.nodeId, [...(input.files ?? [])]);
+    // So choosing the same file again is a change.
+    input.value = '';
   }
 
   protected createFolder(): void {

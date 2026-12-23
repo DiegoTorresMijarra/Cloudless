@@ -316,6 +316,27 @@ public sealed class InteractiveInterleavingTests(IdentityDatabaseFixture fixture
         Assert.Equal("file_too_large", (await JsonAsync(later)).GetProperty("items")[0].GetProperty("error").GetProperty("code").GetString());
     }
 
+    // I16: el superadmin baja MaxFileBytes entre el registro y el POST de tus
+    [Fact]
+    public async Task I16_lowering_the_maximum_file_size_before_the_tus_creation_does_not_refuse_a_registered_upload()
+    {
+        const int MiB = 1024 * 1024;
+        await using var w = await TusWorld.StartAsync(fixture);
+        var root = await RootAsync(w);
+        var t = await RegisterAsync(w, 3 * MiB, "big.bin");
+
+        await SetSettingAsync(w, root, "Ingest:MaxPatchBytes", MiB);
+        await SetSettingAsync(w, root, "Ingest:MaxFileBytes", MiB);
+        var (client, location) = await CreateAsync(w, t);
+        for (var offset = 0; offset < 3 * MiB; offset += MiB)
+        {
+            using var patched = await client.PatchAsync(location, offset, new TusLimitedStream(t.Data.OpenAt(offset), MiB), MiB);
+            Assert.Equal(HttpStatusCode.NoContent, patched.StatusCode);
+        }
+
+        AssertCommitted(await StatusAsync(w, t), "big.bin");
+    }
+
     private Task<TusWorld> StartAsync(ScriptedLockHook locks) => TusWorld.StartAsync(fixture, configure: s =>
     {
         s.RemoveAll<IStorageLockHook>();

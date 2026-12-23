@@ -54,7 +54,7 @@ public enum NamePolicy
 /// <summary>A Version to commit under <see cref="ParentNodeId"/> with <see cref="Name"/>. The Blob must have been stored with <see cref="IStorageIngestion.StoreBlobAsync"/>.</summary>
 public sealed record CommitVersionRequest(Guid ParentNodeId, string Name, string Sha256, long Size, DateTimeOffset SourceMTime, Guid? DeviceId,
     Guid? QuotaReservationId = null, long ReservedShareBytes = 0,
-    NamePolicy NamePolicy = NamePolicy.AddVersion, bool MakeCurrent = false);
+    NamePolicy NamePolicy = NamePolicy.AddVersion, bool MakeCurrent = false, string? IdempotencyKey = null);
 
 /// <summary>Reserves <see cref="Bytes"/> of the quota of a Space and of a user for a holder (storage.md 2.7). The holder is unique: asking twice returns the same reservation.</summary>
 public sealed record QuotaReservationRequest(string HolderKind, Guid HolderId, Guid SpaceId, Guid UserId, long Bytes, DateTimeOffset ExpiresAt);

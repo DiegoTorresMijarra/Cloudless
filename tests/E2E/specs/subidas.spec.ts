@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { rm, writeFile } from 'node:fs/promises';
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../support/fixtures';
 import { uniqueName } from '../support/authorization';
@@ -99,6 +100,54 @@ test('un corte de red pausa la subida y se reanuda desde el offset confirmado', 
   expect(gate.offsets.slice(0, 4)).toEqual([0, 8 * MiB, 16 * MiB, 16 * MiB]);
   const id = await childId(user.token, user.docs, 'grande.bin');
   expect(await sha256Of(page, user.token, id)).toBe(createHash('sha256').update(big.buffer).digest('hex'));
+});
+
+test.describe('registro de las subidas', () => {
+  // Without the service worker the registration can be held and cut from the test.
+  test.use({ serviceWorkers: 'block' });
+  const registration = '**/api/uploads/interactive';
+
+  test('un corte durante el registro deja la cola esperando y sigue sola al volver la red', async ({ page }) => {
+    const user = await userWithFolder();
+    await openDocs(page, user);
+    let registrations = 0;
+    await page.route(registration, async (route) => {
+      if (++registrations > 1) return route.fallback();
+      await page.context().setOffline(true);
+      await route.abort('internetdisconnected');
+    });
+
+    await choose(page, file('a.pdf', MiB), file('b.jpg', MiB));
+
+    await expect(queue(page).getByRole('listitem').filter({ hasText: 'Esperando a la conexión' })).toHaveCount(2);
+    await expect(queue(page).getByRole('button', { name: /^Reintentar/ })).toHaveCount(0);
+    await page.context().setOffline(false);
+
+    await expect(names(page)).toHaveText(['a.pdf', 'b.jpg']);
+    await expect(queue(page)).toContainText('2 de 2 ficheros');
+    expect(registrations).toBe(2);
+    expect((await childIds(user.token, user.docs)).size).toBe(2);
+  });
+
+  test('un fichero borrado antes de enviarse dice que no se ha podido leer', async ({ page }) => {
+    const user = await userWithFolder();
+    await openDocs(page, user);
+    let arrived!: (route: Route) => void;
+    const held = new Promise<Route>((resolve) => (arrived = resolve));
+    await page.route(registration, (route) => arrived(route));
+    const path = test.info().outputPath('borrado.bin');
+    await writeFile(path, randomBytes(MiB));
+    const chooser = page.waitForEvent('filechooser');
+    await uploadButton(page).click();
+    await (await chooser).setFiles(path);
+    const route = await held;
+
+    await rm(path);
+    await route.fallback();
+
+    await expect(queue(page)).toContainText('No se ha podido leer el fichero: se ha movido, borrado o cambiado');
+    await expect(queue(page)).not.toContainText('No se pudo conectar');
+  });
 });
 
 test('pausar, reanudar y cancelar con teclado; axe en los dos temas; cancelar no crea Versión', async ({ page }) => {

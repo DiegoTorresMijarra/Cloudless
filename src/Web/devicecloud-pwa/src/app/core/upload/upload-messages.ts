@@ -24,6 +24,8 @@ const MESSAGES: Readonly<Record<string, string>> = {
 
 export const invalidName = (): string => MESSAGES['invalid_path'];
 export const fileTooLarge = (): string => MESSAGES['file_too_large'];
+export const unreadableFile = (): string => $localize`No se ha podido leer el fichero: se ha movido, borrado o cambiado`;
+export const waitingForConnection = (): string => $localize`Esperando a la conexión`;
 
 /** The text of a failed item of the queue. */
 export function uploadMessage(code: string | null, status: number): string {

@@ -111,13 +111,12 @@ class TusTransfer implements Transfer {
   }
 
   private handle(error: DetailedError): void {
-    if (error.causingError instanceof NoSession) return this.fail(401, null);
+    if (error.causingError instanceof NoSession) return this.withoutToken();
     const response = error.originalResponse;
     if (!response) {
       // The library could not even read the file: retrying would not change that.
-      if (!error.originalRequest) return this.fail(0, null);
-      this.request.unreachable();
-      return this.retry(0, null);
+      if (!error.originalRequest) return this.unreadable();
+      return void this.noResponse();
     }
     const status = response.getStatus();
     const code = response.getHeader('Upload-Error') ?? null;
@@ -144,14 +143,46 @@ class TusTransfer implements Transfer {
     this.fail(status, code);
   }
 
+  /** No token: the Session is over, or it could not be renewed just now (the server is restarting, no network). */
+  private withoutToken(): void {
+    if (!this.request.signedIn()) return this.fail(401, null);
+    this.retry(401, null);
+  }
+
+  /**
+   * A browser reads the file while it sends it, so a file that was moved, deleted or changed looks like a cut
+   * connection: it is told apart by reading it.
+   */
+  private async noResponse(): Promise<void> {
+    const generation = this.generation;
+    const readable = await this.request.file
+      .slice(0, 1)
+      .arrayBuffer()
+      .then(
+        () => true,
+        () => false,
+      );
+    if (generation !== this.generation) return;
+    if (!readable) return this.unreadable();
+    this.request.unreachable();
+    this.retry(0, null);
+  }
+
+  private unreadable(): void {
+    this.running = false;
+    this.request.failed({ status: 0, code: null, resumable: false, unreadable: true });
+  }
+
   private refreshOnce(): void {
     if (this.refreshed) return this.fail(401, null);
     this.refreshed = true;
     const generation = this.generation;
     void this.request.refresh().then((ok) => {
       if (generation !== this.generation) return;
-      if (ok) this.send();
-      else this.fail(401, null);
+      if (ok) return this.send();
+      // A refresh that failed for now does not count as the one attempt.
+      this.refreshed = false;
+      this.withoutToken();
     });
   }
 }

@@ -65,6 +65,8 @@ test.describe('Papelera @mobile', () => {
     await menu(page, 'a.txt').focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menuitem', { name: 'Restaurar', exact: true })).toBeFocused();
+    // The permissions of the entry arrive after the menu opens.
+    await expect(page.getByRole('menuitem', { name: 'Restaurar', exact: true })).not.toHaveAttribute('aria-disabled', 'true');
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog');
     const field = dialog.getByRole('textbox');
@@ -81,8 +83,8 @@ test.describe('Papelera @mobile', () => {
     await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true);
 
     await main(page).getByRole('button', { name: 'Vaciar papelera', exact: true }).click();
-    await expect(page.getByRole('dialog')).toContainText('2 elementos');
-    await page.getByRole('dialog').getByRole('button', { name: 'Vaciar papelera', exact: true }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('2 elementos');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Vaciar papelera', exact: true }).click();
     await expect(main(page)).toContainText('La papelera está vacía');
     await expect(rows(page)).toHaveCount(0);
   });
@@ -98,7 +100,7 @@ test.describe('Papelera @mobile', () => {
     await expect(rows(page)).toHaveCount(2);
 
     await choose(page, 'Uno', 'Eliminar definitivamente');
-    await page.getByRole('dialog').getByRole('button', { name: 'Eliminar definitivamente', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Eliminar definitivamente', exact: true }).click();
     await expect(rows(page)).toHaveCount(1);
 
     expect((await api(user.token, 'POST', `/api/trash/${two}/restore`, {})).status).toBeLessThan(300);
@@ -109,19 +111,18 @@ test.describe('Papelera @mobile', () => {
 
   test('sin «admin» sobre la raíz no se ofrece vaciar y la API lo niega', async ({ page }) => {
     const ana = await userWithRoot();
-    const shared = await createFolder(ana.token, ana.root, 'Compartida');
-    const old = await createFolder(ana.token, shared, 'Vieja');
+    const old = await createFolder(ana.token, ana.root, 'Vieja');
     const pablo = await createActiveUser('user', 'pablo');
     const pabloToken = await accessTokenFor(pablo.userName, userPassword);
-    await setAce(ana.token, shared, pablo.id, { allow: ['read', 'delete'] });
+    await setAce(ana.token, ana.root, pablo.id, { allow: ['read', 'delete'] });
     await trash(ana.token, old);
     await login(page, pablo.userName, userPassword);
-    await page.goto(`/files/${shared}/trash`);
+    await page.goto(`/files/${ana.root}/trash`);
 
     await expect(rows(page)).toHaveCount(1);
     await expect(main(page).getByRole('button', { name: 'Vaciar papelera', exact: true })).toHaveCount(0);
 
-    const me = (await (await api(ana.token, 'GET', `/api/nodes/${shared}`)).json()) as { spaceId: string };
+    const me = (await (await api(ana.token, 'GET', `/api/nodes/${ana.root}`)).json()) as { spaceId: string };
     const denied = await api(pabloToken, 'POST', `/api/spaces/${me.spaceId}/trash/empty`, { confirm: true });
     expect(denied.status).toBe(403);
   });

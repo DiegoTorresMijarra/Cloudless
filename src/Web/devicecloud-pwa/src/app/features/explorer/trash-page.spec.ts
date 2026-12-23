@@ -102,7 +102,7 @@ describe('trash page (issue 0161)', () => {
     expect(row).toContain('a.txt');
     expect(row).toContain('/…/Viajes/a.txt');
     expect(row).toContain('Ana');
-    expect(row).toContain('1,5 KiB');
+    expect(row).toContain('1,5 KB');
     expect(row).toMatch(/Caduca.*2026/);
   });
 
@@ -138,7 +138,7 @@ describe('trash page (issue 0161)', () => {
     [['read'], []],
   ])('with %j on the entry offers %j', async (actions, expected) => {
     await open([entry('a', 'a.txt')]);
-    const offered = (await menu(0, actions)).filter((b) => !b.disabled).map((b) => textOf(b).trim());
+    const offered = (await menu(0, actions)).filter((b) => b.getAttribute('aria-disabled') !== 'true').map((b) => textOf(b).trim());
     expect(offered).toEqual(expected);
   });
 
@@ -243,7 +243,7 @@ describe('trash page (issue 0161)', () => {
   it.each([
     ['not_in_trash', 409, 'ya no está en la papelera'],
     ['node_not_found', 404, 'No existe o no tienes acceso'],
-    ['purge_in_progress', 409, 'eliminando'],
+    ['purge_in_progress', 409, 'purgando'],
   ])('explains %s from another session and reads the list again', async (code, status, message) => {
     await open([entry('a', 'a.txt')]);
     await choose(0, 'Restaurar');

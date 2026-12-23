@@ -88,6 +88,13 @@ const MESSAGES: Readonly<Record<string, string>> = {
   file_too_large: $localize`El fichero es demasiado grande`,
   invalid_name: $localize`El nombre no es válido: de 1 a 255 caracteres, sin «/»`,
   node_in_trash: $localize`Ese elemento está en la papelera`,
+  version_already_current: $localize`Esa versión ya es la actual`,
+  cannot_delete_current_version: $localize`La versión actual no se puede borrar`,
+  version_not_found: $localize`Esa versión ya no existe`,
+  parent_in_trash: $localize`La carpeta de origen está en la papelera: restáurala primero`,
+  not_in_trash: $localize`Este elemento ya no está en la papelera`,
+  not_a_trash_root: $localize`Este elemento ya no está en la papelera`,
+  device_root_conflict: $localize`Ya hay una carpeta activa de ese Dispositivo en este Espacio`,
   root_node_immutable: $localize`La carpeta raíz de un Espacio no se puede cambiar`,
   node_action_denied: $localize`No tienes permiso para hacer esto`,
   invalid_move: $localize`No se puede mover una carpeta dentro de sí misma`,
@@ -113,6 +120,8 @@ export interface ErrorContext {
 
 export function describeError(error: ApiError, context: ErrorContext = {}): UserMessage {
   if (error.status === 0 || (error.status === 504 && error.code === null)) return { text: $localize`No se puede conectar con el servidor`, details: [] };
+  // Asked from the Versions panel, where the File is in sight: it is the Version that is gone.
+  if (error.code === 'version_not_found') return { text: MESSAGES['version_not_found'], details: [] };
   if (error.status === 404 && (error.code === null || error.code.endsWith('_not_found'))) {
     // The same text whether it does not exist or there is no access: the server does not tell them apart (Q90).
     return { text: $localize`No existe o no tienes acceso`, details: [] };

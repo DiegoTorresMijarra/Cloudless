@@ -189,6 +189,17 @@ Implementado (0157, `features/explorer/preview-panel.ts` y `downloads.ts`; regla
 - Vídeo y audio: ante un error, `HEAD` del mismo ticket. `404`: se pide otro, una sola vez hasta que vuelva a poder reproducir, y se sigue en la posición; si responde, «El navegador no puede reproducir este fichero».
 - PDF: enlace a una pestaña nueva; el ticket se renueva a los 9 minutos con el panel abierto. Sin visor (`navigator.pdfViewerEnabled`), «Descargar».
 
+Implementado (0160, `features/explorer/versions-panel.ts` y `authors.ts`; datos por `shared/api/node-api.ts`):
+- «Versiones» está en el menú de cada fichero y en la página `/files/:fileId`, solo con `history`, y abre un panel sobre la carpeta. «Restaurar» exige `restore`; «Borrar», `delete` e `history`, y nunca se ofrece en la Versión actual. Restaurar no pide confirmación; borrar, sí **(decisión local)**. Tras cualquiera de las dos se recargan el panel y la carpeta (o el detalle del fichero), también si otra sesión se adelantó.
+- Autor: el usuario (por el directorio, que solo lista activos), el Dispositivo o el Token por su prefijo. La API no da el nombre de Dispositivos ni Tokens ajenos: «un Dispositivo» o «un Token» **(decisión local)**.
+- La vista previa, la descarga, los tickets repetidos por caducidad y la miniatura de una Versión anterior llevan `versionId`; esa vista previa no tiene galería **(decisión local)**.
+
+Implementado (0161, `features/explorer/trash-page.ts` y `restored-name.ts`):
+- El enlace «Papelera» está solo en la carpeta raíz del Espacio; quien solo tiene una asignación en una subcarpeta no lo ve (la ruta `/files/:nodeId/trash` sigue valiendo) **(decisión local)**.
+- Lista virtual que encadena páginas mientras haya cursor, aunque vengan vacías; ante `invalid_cursor` vuelve a empezar una vez. Los tramos ocultos de la ruta original se ven como «…».
+- «Vaciar papelera» exige `admin` sobre la raíz; antes de confirmar recorre todas las páginas para decir cuántos elementos se purgarán.
+- `name_conflict` al restaurar pide un nombre junto al campo, con propuesta «nombre (restaurado).ext» **(decisión local)**. `parent_in_trash` nombra la carpeta que hay que restaurar antes solo si está cargada. Si otra sesión ya restauró o purgó, se explica y se recarga la lista.
+
 ## 5. Subida
 
 Decisiones del usuario: tus vía Ingest ([ADR-0028](../adr/0028-subida-interactiva-desde-la-pwa-por-tus.md)); arrastrar ficheros y carpetas; la PWA detecta los conflictos antes de subir.

@@ -125,8 +125,9 @@ describe('preview panel (issue 0157)', () => {
     await open({ items: [item('v', 'v.mp4')], id: 'v', versioned: true });
     backend.expectOne('/api/nodes/v/content-tickets').flush(ticket('/api/content/t-v', 'video/mp4'));
     await settle(fixture);
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
     element('preview-video')!.dispatchEvent(new Event('error'));
+    await settle(fixture);
+    backend.expectOne({ method: 'HEAD', url: '/api/content/t-v' }).flush(null, { status: 404, statusText: 'Not Found' });
 
     await vi.waitFor(() => expect(backend.match('/api/nodes/v/content-tickets').map((r) => r.request.body.versionId)).toEqual(['v-v']));
   });

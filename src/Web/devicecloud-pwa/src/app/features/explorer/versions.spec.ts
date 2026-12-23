@@ -130,7 +130,7 @@ describe('versions panel (issue 0160)', () => {
     expect(rows()).toHaveLength(3);
     expect(current).toContain('Actual');
     expect(current).toContain('Restaurada de la versión');
-    expect(current).toContain('1,5 KiB');
+    expect(current).toContain('1,5 KB');
     expect(current).toContain('Ana');
     expect(device).toContain('Ana · Móvil de Ana');
     expect(device).not.toContain('Actual');
@@ -203,10 +203,10 @@ describe('versions panel (issue 0160)', () => {
     await press(2, 'restore');
     backend
       .expectOne(`${url}/v1/restore`)
-      .flush({ code: 'quota_exceeded', missingBytes: 2048 }, { status: 507, statusText: 'Insufficient Storage' });
+      .flush({ code: 'quota_exceeded', scope: 'space', missingBytes: 2048 }, { status: 507, statusText: 'Insufficient Storage' });
     await settle(fixture);
 
-    expect(alert()).toContain('No hay espacio en el Espacio: faltan 2 KiB');
+    expect(alert()).toContain('No hay espacio en el Espacio: faltan 2 KB');
     expect(changed).not.toHaveBeenCalled();
     backend.expectNone(url);
   });

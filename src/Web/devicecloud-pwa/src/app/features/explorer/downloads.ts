@@ -20,9 +20,8 @@ export class Downloads {
   private readonly document = inject(DOCUMENT);
 
   async file(nodeId: string, versionId?: string): Promise<void> {
-    void versionId;
     try {
-      this.follow((await firstValueFrom(this.api.ticket(nodeId, 'attachment'))).url);
+      this.follow((await firstValueFrom(this.api.ticket(nodeId, 'attachment', versionId))).url);
     } catch (error) {
       this.errors.notify(error);
     }

@@ -2,6 +2,7 @@ using DeviceCloud.Host.Settings;
 using DeviceCloud.Api.Backup;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Backup.Application.Jobs;
+using DeviceCloud.Backup.Application.Restore;
 using DeviceCloud.Backup.Application.Protocol;
 using DeviceCloud.Backup.Application.Releases;
 using DeviceCloud.Backup.Application.Runs;
@@ -39,6 +40,10 @@ public static class BackupHostExtensions
         builder.Services.AddScoped<ManageJob>();
         builder.Services.AddScoped<QueryJobs>();
         builder.Services.AddScoped<GetDeviceJobs>();
+            builder.Services.AddScoped<RestoreAccess>();
+            builder.Services.AddScoped<ListRestoreRoots>();
+            builder.Services.AddScoped<ListRestoreEntries>();
+            builder.Services.AddScoped<ListRestoreVersions>();
         builder.Services.AddSingleton<DeviceCloud.Backup.Application.Devices.AgentHeaderReader>();
         builder.Services.AddScoped<DeviceCloud.Backup.Application.Devices.RecordProtocolRejection>();
         builder.Services.AddScoped<RunTerminator>();
@@ -128,6 +133,7 @@ public static class BackupHostExtensions
         app.MapBackupActiveReservationEndpoints();
         app.MapBackupDeviceSettingsEndpoints();
         app.MapAgentReleaseEndpoints();
+        app.MapBackupRestoreEndpoints();
         return app;
     }
 }

@@ -46,7 +46,12 @@ test.describe('Ejecuciones de un Job', () => {
     await expect(page.getByTestId('job-device')).toContainText('Último contacto del Dispositivo');
     await page.getByTestId('run-row').getByRole('link').click();
     await expect(page.getByTestId('run-stats')).toContainText('Vistos');
-    await expect(page.getByTestId('run-issue')).toHaveCount(3);
+    // The three of the origin of the Device plus the file of the plan that was never uploaded (backup.md §6).
+    await expect(page.getByTestId('run-issue')).toHaveCount(4);
+    const notUploaded = page.getByTestId('run-issue').filter({ hasText: 'No se llegó a subir' });
+    await expect(notUploaded).toHaveCount(1);
+    await expect(notUploaded).toContainText('Error');
+    await expect(notUploaded).toContainText('Docs / informe.txt');
     await expect(page.getByTestId('run-issue').filter({ hasText: 'uno.txt' })).toHaveCount(1);
     await expect(page.getByTestId('run-issue').filter({ hasText: 'dos.txt' })).toHaveCount(1);
     await expect(page.getByTestId('run-issue').filter({ hasText: 'Enlace simbólico omitido' })).toContainText('Aviso');
@@ -78,7 +83,8 @@ test.describe('Ejecuciones de un Job', () => {
     await completeRun(run.deviceToken, run.runId);
     await confirmButton(page).click();
     await expect(page.getByRole('alert')).toContainText('La Ejecución ya había terminado');
-    await expect(state(page)).toHaveText('Completada');
+    // Its file was never uploaded, so it ends with errors (backup.md §6).
+    await expect(state(page)).toHaveText('Completada con errores');
     await expect(cancelButton(page)).toHaveCount(0);
   });
 

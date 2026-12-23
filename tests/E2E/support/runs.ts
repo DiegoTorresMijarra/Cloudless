@@ -13,14 +13,14 @@ async function agent(token: string, path: string, body: unknown): Promise<Respon
   return response;
 }
 
-/** A file of the manifest; `valid: false` gives a path the server rejects with `invalid_path`. */
+/** A file of the manifest over the source `Docs`, with the hash as the protocol wants it: `sha256:<hex>`. */
 export function manifestFile(path: string, content = 'contenido') {
   return {
     source: 'Docs',
     path,
     size: Buffer.byteLength(content),
     mtime: '2026-11-01T10:00:00Z',
-    sha256: createHash('sha256').update(content).digest('hex'),
+    sha256: `sha256:${createHash('sha256').update(content).digest('hex')}`,
   };
 }
 
@@ -39,8 +39,7 @@ export async function syncRun(token: string, jobId: string, files: string[], del
   const id = await openRun(token, jobId);
   const manifest = await agent(token, `/${id}/manifest`, {
     batchId: randomUUID(),
-    // The protocol wants `sha256:<hex>`; with the bare digest of `manifestFile` every entry is an `invalid_hash` error.
-    entries: files.map((path) => manifestFile(path, content)).map((file) => ({ ...file, sha256: `sha256:${file.sha256}` })),
+    entries: files.map((path) => manifestFile(path, content)),
     deletions: deletions.map((path) => ({ source: 'Docs', path })),
   });
   const { entries } = (await manifest.json()) as { entries: { result: string; code?: string }[] };
@@ -57,7 +56,10 @@ export async function syncRun(token: string, jobId: string, files: string[], del
 export async function uploadingRun(owner: Awaited<ReturnType<typeof setUp>>, jobId: string, paths: string[] = ['informe.txt']): Promise<string> {
   const token = owner.deviceToken;
   const id = await openRun(token, jobId);
-  await agent(token, `/${id}/manifest`, { batchId: randomUUID(), entries: paths.map((path) => manifestFile(path, path)), deletions: [] });
+  const manifest = await agent(token, `/${id}/manifest`, { batchId: randomUUID(), entries: paths.map((path) => manifestFile(path, path)), deletions: [] });
+  const { entries } = (await manifest.json()) as { entries: { result: string; code?: string }[] };
+  const failed = entries.find((e) => e.result === 'error');
+  if (failed) throw new Error(`The manifest rejects an entry (${failed.code ?? 'no code'})`);
   await agent(token, `/${id}/plan/close`, { batchCount: 1, entryCount: paths.length, deletionCount: 0 });
   return id;
 }

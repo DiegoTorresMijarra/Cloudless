@@ -96,10 +96,10 @@ export async function accessTokenFor(userName: string, password: string): Promis
 }
 
 /** Creates a user in PendingActivation through POST /api/admin/users, as the superadmin. */
-export async function createUser(role: Role = 'user', prefix = 'e2e'): Promise<CreatedUser> {
+export async function createUser(role: Role = 'user', prefix = 'e2e', display?: string): Promise<CreatedUser> {
   const bearer = await accessTokenFor(superadmin.userName, superadmin.password);
   const userName = uniqueUserName(prefix);
-  const displayName = `Usuario ${userName}`;
+  const displayName = display ?? `Usuario ${userName}`;
   const response = await fetch(`${pwaUrl}/api/admin/users`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` },
@@ -125,8 +125,8 @@ export async function acceptInvitation(invitationUrl: string, password = userPas
 }
 
 /** A user in Active with {@link userPassword}. */
-export async function createActiveUser(role: Role = 'user', prefix = 'e2e'): Promise<CreatedUser> {
-  const user = await createUser(role, prefix);
+export async function createActiveUser(role: Role = 'user', prefix = 'e2e', display?: string): Promise<CreatedUser> {
+  const user = await createUser(role, prefix, display);
   await acceptInvitation(user.invitationUrl);
   return user;
 }

@@ -13,10 +13,10 @@ async function agent(token: string, path: string, body: unknown): Promise<Respon
   return response;
 }
 
-/** A file of the manifest over the source `Docs`, with the hash as the protocol wants it: `sha256:<hex>`. */
-export function manifestFile(path: string, content = 'contenido') {
+/** A file of the manifest (by default over the source `Docs`), with the hash as the protocol wants it: `sha256:<hex>`. */
+export function manifestFile(path: string, content = 'contenido', source = 'Docs') {
   return {
-    source: 'Docs',
+    source,
     path,
     size: Buffer.byteLength(content),
     mtime: '2026-11-01T10:00:00Z',
@@ -31,16 +31,30 @@ async function openRun(token: string, jobId: string): Promise<string> {
   return ((await (await agent(token, '', { jobId, trigger: 'manual' })).json()) as { id: string }).id;
 }
 
+export interface ClientIssue {
+  source: string;
+  path: string;
+  code: string;
+}
+
 /**
- * A whole Run with no uploads, over the source `Docs`: `files` are declared with a content the server already has (they
- * are linked or unchanged) and `deletions` are the paths the Device says it no longer has (issue 0171).
+ * A whole Run with no uploads, over the source `Docs` unless another is given: `files` are declared with a content the
+ * server already has (they are linked or unchanged) and `deletions` are the paths the Device says it no longer has
+ * (issue 0171).
  */
-export async function syncRun(token: string, jobId: string, files: string[], deletions: string[] = [], content = 'contenido'): Promise<string> {
+export async function syncRun(
+  token: string,
+  jobId: string,
+  files: string[],
+  deletions: string[] = [],
+  content = 'contenido',
+  { source = 'Docs', clientIssues = [] as ClientIssue[] } = {},
+): Promise<string> {
   const id = await openRun(token, jobId);
   const manifest = await agent(token, `/${id}/manifest`, {
     batchId: randomUUID(),
-    entries: files.map((path) => manifestFile(path, content)),
-    deletions: deletions.map((path) => ({ source: 'Docs', path })),
+    entries: files.map((path) => manifestFile(path, content, source)),
+    deletions: deletions.map((path) => ({ source, path })),
   });
   const { entries } = (await manifest.json()) as { entries: { result: string; code?: string }[] };
   const other = entries.find((e) => e.result !== 'link' && e.result !== 'unchanged');
@@ -48,7 +62,7 @@ export async function syncRun(token: string, jobId: string, files: string[], del
   const plan = { batchCount: 1, entryCount: files.length, deletionCount: deletions.length };
   // 202 means the server is still linking: the protocol says to repeat the same request after 1 to 5 s.
   while ((await agent(token, `/${id}/plan/close`, plan)).status === 202) await new Promise((resolve) => setTimeout(resolve, 1000));
-  await completeRun(token, id);
+  await completeRun(token, id, clientIssues);
   return id;
 }
 
@@ -61,11 +75,12 @@ export async function uploadingRun(
   jobId: string,
   paths: string[] = ['informe.txt'],
   declaredBytes?: number,
+  source = 'Docs',
 ): Promise<string> {
   const token = owner.deviceToken;
   const id = await openRun(token, jobId);
   const entry = (path: string) => {
-    const file = manifestFile(path, path);
+    const file = manifestFile(path, path, source);
     return declaredBytes === undefined ? file : { ...file, size: declaredBytes };
   };
   const manifest = await agent(token, `/${id}/manifest`, { batchId: randomUUID(), entries: paths.map(entry), deletions: [] });
@@ -76,6 +91,6 @@ export async function uploadingRun(
   return id;
 }
 
-export async function completeRun(token: string, runId: string, clientIssues: { source: string; path: string; code: string }[] = []): Promise<void> {
+export async function completeRun(token: string, runId: string, clientIssues: ClientIssue[] = []): Promise<void> {
   await agent(token, `/${runId}/complete`, { clientIssues });
 }

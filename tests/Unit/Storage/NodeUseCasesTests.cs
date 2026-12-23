@@ -279,6 +279,8 @@ internal sealed class FakeNodeRepository : INodeRepository
 
 internal sealed class NoVersions : IFileVersionRepository, INodeVersioningOverrideRepository
 {
+    public Task LockIdempotencyKeyAsync(string key, CancellationToken ct) => Task.CompletedTask;
+    public Task<IdempotentVersion?> FindByIdempotencyKeyAsync(string key, CancellationToken ct) => Task.FromResult<IdempotentVersion?>(null);
     public Task<FileVersion?> GetCurrentAsync(NodeId file, CancellationToken ct) => Task.FromResult<FileVersion?>(null);
     public Task<IReadOnlyDictionary<NodeId, FileVersion>> GetCurrentManyAsync(IReadOnlyCollection<NodeId> nodes, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<NodeId, FileVersion>>(new Dictionary<NodeId, FileVersion>());

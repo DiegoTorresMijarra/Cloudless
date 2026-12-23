@@ -22,6 +22,7 @@ public sealed class TusKestrelBodyLimitTests(IdentityDatabaseFixture fixture) : 
 {
     private const long MiB = 1024 * 1024;
     private const long KestrelDefault = 30_000_000;
+    private static readonly TimeSpan ContinueWait = TimeSpan.FromMinutes(10); // above HttpClient.Timeout (100 s)
 
     private sealed class Kestrel(OidcTestHost host, BodyLimitProbe probe) : IAsyncDisposable
     {
@@ -29,8 +30,11 @@ public sealed class TusKestrelBodyLimitTests(IdentityDatabaseFixture fixture) : 
 
         public HttpClient Http(string? token)
         {
-            var http = host.Client();
-            // With Expect: 100-continue a refusal arrives as a response instead of a broken pipe while the body is still being sent.
+            // With Expect: 100-continue a refusal arrives as a response instead of a broken pipe while the body is still being sent. That only
+            // holds while the client waits for the server: by default it sends the body anyway after a second, which a loaded machine can take.
+            // So it waits longer than the request may last, and the body travels only once the server has asked for it with 100 Continue.
+            var handler = new SocketsHttpHandler { Expect100ContinueTimeout = ContinueWait, AllowAutoRedirect = false, UseProxy = false };
+            var http = new HttpClient(handler) { BaseAddress = host.Factory.ClientOptions.BaseAddress };
             http.DefaultRequestHeaders.ExpectContinue = true;
             if (token is not null) http.DefaultRequestHeaders.Authorization = new("Bearer", token);
             http.DefaultRequestHeaders.TryAddWithoutValidation("DeviceCloud-Protocol", "1");

@@ -54,7 +54,7 @@ public enum NamePolicy
 /// <summary>A Version to commit under <see cref="ParentNodeId"/> with <see cref="Name"/>. The Blob must have been stored with <see cref="IStorageIngestion.StoreBlobAsync"/>.</summary>
 public sealed record CommitVersionRequest(Guid ParentNodeId, string Name, string Sha256, long Size, DateTimeOffset SourceMTime, Guid? DeviceId,
     Guid? QuotaReservationId = null, long ReservedShareBytes = 0,
-    NamePolicy NamePolicy = NamePolicy.AddVersion, bool MakeCurrent = false);
+    NamePolicy NamePolicy = NamePolicy.AddVersion, bool MakeCurrent = false, string? IdempotencyKey = null);
 
 /// <summary>Reserves <see cref="Bytes"/> of the quota of a Space and of a user for a holder (storage.md 2.7). The holder is unique: asking twice returns the same reservation.</summary>
 public sealed record QuotaReservationRequest(string HolderKind, Guid HolderId, Guid SpaceId, Guid UserId, long Bytes, DateTimeOffset ExpiresAt);
@@ -202,6 +202,12 @@ public interface IStorageIngestion
     /// and the Blob never becomes <c>Present</c> (its <c>Pending</c> reservation expires for the garbage collector).
     /// </summary>
     Task<BlobStoreResult> StoreBlobAsync(string sha256, Stream content, long size, CancellationToken ct);
+
+    /// <summary>
+    /// The result of an earlier commit with this <see cref="CommitVersionRequest.IdempotencyKey"/>, or null if none created a Version. It answers
+    /// even if the File is in the trash or the Version was deleted afterwards, so a repeated finalization never brings back what the User deleted.
+    /// </summary>
+    Task<CommitVersionResult.Created?> FindCommittedVersionAsync(string idempotencyKey, bool makeCurrent, CancellationToken ct);
 
     /// <summary>
     /// Creates the Version in one transaction that follows the lock order of storage.md 6.4 (Nodes, Blobs, counters). Needs <c>write</c> on the parent.

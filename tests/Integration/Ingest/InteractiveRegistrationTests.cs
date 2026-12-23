@@ -235,4 +235,46 @@ public class InteractiveRegistrationTests(IdentityDatabaseFixture fixture) : ICl
         Assert.Equal("Backup:true:-", await command.ExecuteScalarAsync());
         NpgsqlConnection.ClearAllPools();
     }
+
+    [Fact]
+    public async Task Reverting_the_migration_removes_the_interactive_uploads_instead_of_turning_them_into_backup_ones()
+    {
+        var database = $"ingest_mig_{Guid.NewGuid():N}";
+        await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
+        {
+            await admin.OpenAsync();
+            await using var create = new NpgsqlCommand($"CREATE DATABASE {database}", admin);
+            await create.ExecuteNonQueryAsync();
+        }
+        await using var db = new IngestDbContext(new DbContextOptionsBuilder<IngestDbContext>()
+            .UseNpgsql(fixture.ConnectionStringFor(database), n => n.MigrationsHistoryTable(IngestDbContext.MigrationsHistoryTable, IngestDbContext.Schema)).Options);
+        var migrator = db.GetService<IMigrator>();
+        var all = db.Database.GetMigrations().ToList();
+        var interactive = all.FindIndex(m => m.EndsWith("_InteractiveUploads", StringComparison.Ordinal));
+        await migrator.MigrateAsync();
+        foreach (var (id, kind, device) in new[] { ("b1", "Backup", "gen_random_uuid()"), ("i1", "Interactive", "NULL") })
+        {
+#pragma warning disable EF1002, EF1003 // constant test data
+            await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO ingest.uploads (\"Id\",\"Kind\",\"DeviceId\",\"UserId\",\"CorrelationId\",\"GrantKey\",\"BaseNodeId\",\"RelativeDirectory\",\"FileName\",\"NodePath\",\"Sha256\",\"Size\",\"SourceMTime\",\"ReservedShareBytes\",\"State\",\"Offset\",\"LastActivityAt\",\"CancelRequested\",\"CreatedAt\") " +
+                $"VALUES ('{id}', '{kind}', {device}, gen_random_uuid(), gen_random_uuid(), '{id}', gen_random_uuid(), '', 'a', 'a', repeat('a',64), 1, now(), 0, 'Ready', 0, now(), false, now())");
+#pragma warning restore EF1002, EF1003
+        }
+
+        await migrator.MigrateAsync(all[interactive - 1]);
+
+        await db.Database.OpenConnectionAsync();
+        await using (var command = db.Database.GetDbConnection().CreateCommand())
+        {
+            command.CommandText = "SELECT string_agg(\"Id\", ',') FROM ingest.uploads";
+            Assert.Equal("b1", await command.ExecuteScalarAsync());
+        }
+        await migrator.MigrateAsync();
+        await using (var command = db.Database.GetDbConnection().CreateCommand())
+        {
+            command.CommandText = "SELECT string_agg(\"Id\" || ':' || \"Kind\", ',') FROM ingest.uploads";
+            Assert.Equal("b1:Backup", await command.ExecuteScalarAsync());
+        }
+        NpgsqlConnection.ClearAllPools();
+    }
 }

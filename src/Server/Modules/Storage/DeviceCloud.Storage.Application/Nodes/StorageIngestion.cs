@@ -132,12 +132,22 @@ public sealed class StorageIngestion(
     private sealed class LookupChanged : Exception;
 
     private sealed record Commit(CurrentPrincipal Principal, DecisionBasis? ParentBasis, NodeId ParentId, NodeName Name, BlobHash Hash, long Size,
-        DateTimeOffset SourceMTime, PrincipalRef By, DeviceId? Device, Guid? ReservationId, long Share, NamePolicy NamePolicy, bool MakeCurrent);
+        DateTimeOffset SourceMTime, PrincipalRef By, DeviceId? Device, Guid? ReservationId, long Share, NamePolicy NamePolicy, bool MakeCurrent,
+        string? IdempotencyKey);
 
     private sealed record Committed(Node File, bool FileCreated, FileVersion Stored, FileVersion? Replaced, WrittenVersion Written);
 
+    public async Task<CommitVersionResult.Created?> FindCommittedVersionAsync(string idempotencyKey, bool makeCurrent, CancellationToken ct) =>
+        await versions.FindByIdempotencyKeyAsync(idempotencyKey, ct) is { } v
+            // A commit that asked for MakeCurrent always created the current Version, whatever happened to it afterwards.
+            ? new CommitVersionResult.Created(v.VersionId.Value, v.NodeId.Value, makeCurrent || v.IsCurrent, v.FileName)
+            : null;
+
     public async Task<CommitVersionResult> CommitVersionAsync(CurrentPrincipal principal, CommitVersionRequest request, CancellationToken ct)
     {
+        // A repeated commit answers what the first one did, before any check of the present state (ingest.md I2).
+        if (request.IdempotencyKey is { } key && await FindCommittedVersionAsync(key, request.MakeCurrent, ct) is { } repeated)
+            return repeated;
         if (!BlobHash.TryParse(request.Sha256, out var hash)) return new CommitVersionResult.Invalid(InvalidHash);
         if (request.Size < 0) return new CommitVersionResult.Invalid(InvalidSize);
         if (!NodeName.TryCreate(request.Name, out var name)) return new CommitVersionResult.Invalid(StorageErrorCodes.InvalidName);
@@ -161,7 +171,7 @@ public sealed class StorageIngestion(
 
         var commit = new Commit(principal, access.Basis, parentId, name, hash, request.Size, request.SourceMTime,
             NodeAccessGuard.ToPrincipalRef(principal), request.DeviceId is { } d ? new DeviceId(d) : null,
-            request.QuotaReservationId, request.ReservedShareBytes, request.NamePolicy, request.MakeCurrent);
+            request.QuotaReservationId, request.ReservedShareBytes, request.NamePolicy, request.MakeCurrent, request.IdempotencyKey);
         Committed committed;
         try
         {
@@ -193,6 +203,13 @@ public sealed class StorageIngestion(
     /// <summary>Inside the transaction. The lookup of the File is repeated, at most <see cref="MaxLookups"/> times, from a savepoint taken before the locks.</summary>
     private async Task<Committed> CommitCoreAsync(Commit commit, CancellationToken ct)
     {
+        if (commit.IdempotencyKey is { } key)
+        {
+            // Outside the savepoints, so a retry of the lookup keeps the lock. Another commit of this key has either ended or waits here.
+            await versions.LockIdempotencyKeyAsync(key, ct);
+            if (await FindCommittedVersionAsync(key, commit.MakeCurrent, ct) is { } repeated)
+                throw new CommitAborted(repeated);
+        }
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -212,7 +229,7 @@ public sealed class StorageIngestion(
 
     private async Task<Committed> TryCommitAsync(Commit commit, CancellationToken ct)
     {
-        var (principal, parentBasis, parentId, name, hash, size, sourceMTime, by, device, reservationId, share, namePolicy, makeCurrent) = commit;
+        var (principal, parentBasis, parentId, name, hash, size, sourceMTime, by, device, reservationId, share, namePolicy, makeCurrent, idempotencyKey) = commit;
         var now = time.GetUtcNow();
 
         // 1. Nodes (global order, storage.md 6.4): a lookup without locks, then the parent FOR SHARE and the File FOR UPDATE in Id order.
@@ -268,7 +285,7 @@ public sealed class StorageIngestion(
         // 3. Decide with the Versions of the File (they cannot change: the File is locked) and the effective policy.
         var existing = fileCreated ? [] : await versions.ListAsync(file.Id, ct);
         var policy = await writer.EffectivePolicyAsync(file, ct);
-        var incoming = new FileVersion(FileVersionId.New(), file.Id, hash, size, sourceMTime, now, by, device);
+        var incoming = new FileVersion(FileVersionId.New(), file.Id, hash, size, sourceMTime, now, by, device, IdempotencyKey: idempotencyKey);
         var admission = VersionHistory.Admit(existing, incoming, policy.Enabled, now, makeCurrent);
 
         // 4. Blobs in hash order (the new one and, with a replacement, the old one).

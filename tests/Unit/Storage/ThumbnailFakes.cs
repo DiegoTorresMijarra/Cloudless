@@ -73,6 +73,7 @@ internal sealed class FakeThumbnailRepository(GcFakeBlobIndex index, TimeProvide
 /// <summary>Reserve, PUT and confirm in one call, over the fake index and engine.</summary>
 internal sealed class FakeIngestion(GcFakeBlobIndex index, GcFakeBlobStore store, TimeProvider time) : IStorageIngestion
 {
+    public Task<CommitVersionResult.Created?> FindCommittedVersionAsync(string idempotencyKey, bool makeCurrent, CancellationToken ct) => Task.FromResult<CommitVersionResult.Created?>(null);
     public Action<string>? AfterStore { get; set; }
 
     public async Task<BlobStoreResult> StoreBlobAsync(string sha256, Stream content, long size, CancellationToken ct)

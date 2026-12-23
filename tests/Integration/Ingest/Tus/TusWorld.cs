@@ -336,6 +336,9 @@ internal sealed class FreeSpaceStaging(IUploadStagingStore inner, Func<long?> fr
 internal sealed class RepositoryHooks
 {
     public volatile bool FailCompletingProgress;
+
+    /// <summary>Makes the next N writes that record a committed upload fail: the crash between the commit of the Version and that of the upload.</summary>
+    public int FailCommitRecords;
 }
 
 internal class UploadRepositorySpy : System.Reflection.DispatchProxy
@@ -348,6 +351,10 @@ internal class UploadRepositorySpy : System.Reflection.DispatchProxy
         if (State.FailCompletingProgress && method!.Name == nameof(IUploadRepository.UpdateAsync)
             && args![0] is DeviceCloud.Ingest.Domain.Upload upload && upload.State == DeviceCloud.Ingest.Domain.UploadState.Received)
             throw new InvalidOperationException("Injected failure while recording the progress of a complete upload.");
+        if (method!.Name == nameof(IUploadRepository.UpdateAsync)
+            && args![0] is DeviceCloud.Ingest.Domain.Upload { State: DeviceCloud.Ingest.Domain.UploadState.Committed }
+            && Interlocked.Decrement(ref State.FailCommitRecords) >= 0)
+            throw new InvalidOperationException("Injected failure while recording a committed upload.");
         try { return method!.Invoke(Inner, args); }
         catch (System.Reflection.TargetInvocationException e) when (e.InnerException is not null) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw(); throw; }
     }

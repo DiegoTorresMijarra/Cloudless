@@ -17,6 +17,8 @@ namespace DeviceCloud.Unit.Tests.Storage;
 /// <summary>Overrides kept in memory with the real inheritance rule (nearest ancestor by the fake tree); counts Versions with a configurable answer.</summary>
 internal sealed class FakeOverrideStore(FakeNodeRepository nodes) : INodeVersioningOverrideRepository, IFileVersionRepository
 {
+    public Task LockIdempotencyKeyAsync(string key, CancellationToken ct) => Task.CompletedTask;
+    public Task<IdempotentVersion?> FindByIdempotencyKeyAsync(string key, CancellationToken ct) => Task.FromResult<IdempotentVersion?>(null);
     public Dictionary<NodeId, NodeVersioningOverride> Stored { get; } = [];
     public int Candidates { get; set; }
     public List<(NodeId Root, VersioningPolicy Policy)> Counted { get; } = [];

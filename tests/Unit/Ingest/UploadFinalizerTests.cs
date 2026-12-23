@@ -111,6 +111,7 @@ public partial class UploadFinalizerTests
         public Func<FolderResult> Folder { get; set; }
         public Action? OnStore { get; set; }
         public IdentityDeviceStatus? DeviceStatus { get; set; } = IdentityDeviceStatus.Active;
+        public CommitVersionResult.Created? Committed { get; set; }
 
         public World(byte[]? payload = null, long? declaredSize = null, string? declaredHash = null, bool withReservation = true,
             CorrelationId? correlation = null, Guid? reservationId = null, FakeClock? clock = null,
@@ -143,6 +144,7 @@ public partial class UploadFinalizerTests
                 OnStore?.Invoke();
                 return StoreScript.Count > call ? StoreScript[call] : StoreScript.Count > 0 ? StoreScript[^1] : BlobStoreResult.Stored;
             };
+            StorageFake.Members[nameof(IStorageIngestion.FindCommittedVersionAsync)] = a => Committed;
             StorageFake.Members[nameof(IStorageIngestion.EnsureFolderPathAsync)] = a => { Folders.Add(((CurrentPrincipal)a[0]!, (Guid)a[1]!, (string)a[2]!)); return Folder(); };
             StorageFake.Members[nameof(IStorageIngestion.CommitVersionAsync)] = a => { Commits.Add(((CurrentPrincipal)a[0]!, (CommitVersionRequest)a[1]!)); return Commit(); };
             StorageFake.Members[nameof(IStorageIngestion.ExtendQuotaReservationAsync)] = a => { Extensions.Add(((Guid)a[0]!, (DateTimeOffset)a[1]!)); return QuotaReservationExtendResult.Extended; };
@@ -180,11 +182,26 @@ public partial class UploadFinalizerTests
         Assert.Equal(PrincipalType.Device, principal.Type);
         Assert.Equal(w.Upload.DeviceId!.Value.Value, principal.PrincipalId);
         Assert.Equal(w.Upload.UserId.Value, principal.UserId);
-        Assert.Equal(new CommitVersionRequest(w.FolderId, "c.jpg", w.Hash, w.Payload.Length, T0, w.Upload.DeviceId!.Value.Value, w.ReservationId, w.Payload.Length), request);
+        Assert.Equal(new CommitVersionRequest(w.FolderId, "c.jpg", w.Hash, w.Payload.Length, T0, w.Upload.DeviceId!.Value.Value, w.ReservationId, w.Payload.Length, IdempotencyKey: w.Upload.Id.Value), request);
         var folder = Assert.Single(w.Folders);
         Assert.Equal((w.Upload.BaseNodeId.Value, "DCIM/2026"), (folder.Base, folder.Path));
         var committed = Assert.IsType<UploadCommitted>(Assert.Single(w.Published.Published));
         Assert.Equal((w.Upload.Id.Value, "g1", "created"), (committed.UploadId, committed.GrantKey, committed.Result));
+    }
+
+    [Fact]
+    public async Task A_Version_already_committed_with_this_upload_is_recorded_without_storing_or_committing_again()
+    {
+        var replayed = new CommitVersionResult.Created(Guid.NewGuid(), Guid.NewGuid(), true, "c.jpg");
+        var w = new World { Committed = replayed, DeviceStatus = IdentityDeviceStatus.Revoked };
+        var outcome = await w.RunAsync();
+
+        Assert.Equal("created", outcome.Value!.Result);
+        Assert.Equal((UploadState.Committed, UploadResult.Created), (w.Upload.State, w.Upload.Result));
+        Assert.Equal(0, w.StoreCalls);
+        Assert.Empty(w.Folders);
+        Assert.Empty(w.Commits);
+        Assert.False(w.StagingExists);
     }
 
     [Theory]

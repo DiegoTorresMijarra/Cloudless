@@ -28,7 +28,7 @@ public partial class UploadFinalizerTests
         var (principal, request) = Assert.Single(w.Commits);
         var user = w.Upload.UserId.Value;
         Assert.Equal((PrincipalType.User, user, user, SessionKind.Pwa), (principal.Type, principal.PrincipalId, principal.UserId, principal.SessionKind!.Value));
-        Assert.Equal(new CommitVersionRequest(w.FolderId, "c.jpg", w.Hash, w.Payload.Length, T0, null, null, 0, expected, true), request);
+        Assert.Equal(new CommitVersionRequest(w.FolderId, "c.jpg", w.Hash, w.Payload.Length, T0, null, null, 0, expected, true, w.Upload.Id.Value), request);
         var folder = Assert.Single(w.Folders);
         Assert.Equal((w.Upload.BaseNodeId.Value, "DCIM/2026", PrincipalType.User), (folder.Base, folder.Path, folder.Principal.Type));
         Assert.Equal((UploadState.Committed, "c.jpg", true), (w.Upload.State, w.Upload.FinalName, w.Upload.IsCurrent!.Value));

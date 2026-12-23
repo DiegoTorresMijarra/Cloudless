@@ -33,7 +33,8 @@ public sealed class TusUploadsService(
             ? TryParseInteractive(request.Metadata, out var uploadId, out sent, out var badField)
             : TryParse(request.Metadata, request.UploadLength, out uploadId, out metadata, out badField);
         if (!parsed) return Fail(TusErrorCodes.UploadMetadataMismatch, 400, badField);
-        if (request.UploadLength > s.MaxFileBytes) return Fail(TusErrorCodes.FileTooLarge, 413);
+        // I16: a registered interactive upload keeps the size it was admitted with; the registration check below still binds it to that size.
+        if (!interactive && request.UploadLength > s.MaxFileBytes) return Fail(TusErrorCodes.FileTooLarge, 413);
 
         var now = time.GetUtcNow();
         var tusId = TusResourceId.New();
@@ -65,7 +66,7 @@ public sealed class TusUploadsService(
                 var record = field == MetadataFields.UploadLength ? null : MetadataMismatch(request.Caller, upload.Id.Value, field);
                 return new CreationVerdict(failure, null, record, null);
             }
-            if (upload.Size > s.MaxFileBytes) return Refuse(new TusFailure(TusErrorCodes.FileTooLarge, 413));
+            if (!interactive && upload.Size > s.MaxFileBytes) return Refuse(new TusFailure(TusErrorCodes.FileTooLarge, 413));
 
             if (request.Caller.DeviceId is { } deviceId)
             {

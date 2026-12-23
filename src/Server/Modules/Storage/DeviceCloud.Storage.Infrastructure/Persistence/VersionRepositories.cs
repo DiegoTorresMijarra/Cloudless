@@ -26,6 +26,25 @@ internal sealed class FileVersionRepository(StorageDbContext db) : IFileVersionR
             .OrderByDescending(v => v.SourceMTime).ThenByDescending(v => v.UploadedAt).ThenByDescending(v => v.Id)
             .ToListAsync(ct)).Select(r => r.ToDomain()).ToList();
 
+    public async Task LockIdempotencyKeyAsync(string key, CancellationToken ct)
+    {
+        var lockName = "commit-version:" + key;
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockName}, 0))", ct);
+    }
+
+    public async Task<IdempotentVersion?> FindByIdempotencyKeyAsync(string key, CancellationToken ct)
+    {
+        // One statement: a Version deleted meanwhile is in one of the two tables, never in neither.
+        var live = from v in db.FileVersions
+                   where v.IdempotencyKey == key
+                   join n in db.Nodes on v.NodeId equals n.Id
+                   select new { VersionId = v.Id, v.NodeId, FileName = n.Name, v.IsCurrent };
+        var deleted = db.DeletedIdempotencyKeys.Where(k => k.IdempotencyKey == key)
+            .Select(k => new { k.VersionId, k.NodeId, k.FileName, IsCurrent = false });
+        var found = await live.Concat(deleted).FirstOrDefaultAsync(ct);
+        return found is null ? null : new IdempotentVersion(new FileVersionId(found.VersionId), new NodeId(found.NodeId), found.FileName, found.IsCurrent);
+    }
+
     public Task AddAsync(FileVersion version, CancellationToken ct) =>
         PersistenceErrors.TranslatingAsync(async () =>
         {

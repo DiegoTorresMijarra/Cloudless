@@ -83,6 +83,16 @@ describe('FolderStore (issue 0154)', () => {
     expect(store.items().map((i) => i.id)).toEqual(['b']);
   });
 
+  it('keeps the rows on screen while it starts again (0161)', async () => {
+    await open('n1', [file('a')], 'old');
+    void store.loadMore();
+    children('n1', 'old').flush({ code: 'invalid_cursor' }, { status: 400, statusText: 'Bad Request' });
+    await tick();
+    const onScreen = store.items().map((i) => i.id);
+    children('n1').flush({ items: [file('a')], nextCursor: null });
+    expect(onScreen).toEqual(['a']);
+  });
+
   it('keeps what it had after a failed page, and tries it again when asked', async () => {
     await open('n1', [file('a')], 'c1');
     void store.loadMore();

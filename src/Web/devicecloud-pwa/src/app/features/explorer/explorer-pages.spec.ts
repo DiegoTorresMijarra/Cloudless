@@ -10,6 +10,7 @@ import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { settle, text } from '../form-testing';
 import { FilesPage } from './files-page';
 import { FolderPage } from './folder-page';
+import { FolderStore } from './folder-store';
 import { itemMenu } from './item-menu';
 import { NodeOperations } from './node-operations';
 import { SharedPage } from './shared-page';
@@ -396,6 +397,65 @@ describe('explorer pages (issue 0154)', () => {
     it('still shares the root folder of a Space as a root', async () => {
       const data = await shareData(() => openFolder([{ id: 'r', name: 'Personal' }], [], ['read', 'share'], { parentId: null }));
       expect(data.isRoot).toBe(true);
+    });
+  });
+
+  describe('a folder read again while the user is on a row (0161)', () => {
+    const path = [{ id: 'r', name: 'Lucía' }, { id: 'docs', name: 'Docs' }];
+    const rowNames = () => names();
+    const count = () => text(harness.fixture, '[data-testid="selection"]');
+
+    async function reload(items: NodeChild[]): Promise<void> {
+      void harness.routeDebugElement!.injector.get(FolderStore).refresh();
+      backend.expectOne((r) => r.url === '/api/nodes/docs/children').flush({ items, nextCursor: null });
+      await settle(harness.fixture);
+    }
+
+    const box = (name: string) => all('input[type="checkbox"]').find((b) => b.getAttribute('aria-label') === `Seleccionar ${name}`)!;
+
+    async function click(name: string): Promise<void> {
+      box(name).click();
+      await settle(harness.fixture);
+    }
+
+    beforeEach(async () => {
+      await openFolder(path, [folder('a', 'A'), folder('b', 'B'), folder('c', 'C')], ['read', 'move']);
+      document.body.appendChild(harness.fixture.nativeElement);
+    });
+
+    afterEach(() => (harness.fixture.nativeElement as HTMLElement).remove());
+
+    it('keeps the open menu on its element and does not lose its actions', async () => {
+      const rename = vi.spyOn(TestBed.inject(NodeOperations), 'rename').mockResolvedValue(false);
+      all('[data-testid="node-row"] dc-menu button')[1].click();
+      await settle(harness.fixture);
+      backend.expectOne('/api/nodes/b/permissions/mine').flush({ actions: ['read', 'move'] });
+      await settle(harness.fixture);
+
+      await reload([folder('z', 'Antes'), folder('a', 'A'), folder('b', 'B'), folder('c', 'C')]);
+      // With no layout only the first three rows are drawn.
+      expect(rowNames()).toEqual(['Antes', 'A', 'B']);
+      const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === 'Renombrar');
+      expect(item, 'Renombrar').toBeDefined();
+      item!.click();
+      expect(rename.mock.calls.map(([node]) => node.id)).toEqual(['b']);
+    });
+
+    it('takes out of the selection what is no longer there', async () => {
+      await click('A');
+      await click('B');
+      await reload([folder('b', 'B')]);
+      expect(count()).toContain('1 seleccionado');
+      await reload([folder('a', 'A'), folder('b', 'B')]);
+      expect(all('input:checked').map((e) => e.getAttribute('aria-label'))).toEqual(['Seleccionar B']);
+    });
+
+    it('extends the selection from the element where it started, wherever it is now', async () => {
+      await click('A');
+      await reload([folder('z', 'Antes'), folder('a', 'A'), folder('b', 'B')]);
+      box('A').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+      await settle(harness.fixture);
+      expect(all('input:checked').map((e) => e.getAttribute('aria-label'))).toEqual(['Seleccionar A', 'Seleccionar B']);
     });
   });
 });

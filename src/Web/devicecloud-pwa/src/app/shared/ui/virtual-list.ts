@@ -53,6 +53,7 @@ export class VirtualList<T> {
   readonly label = input.required<string>();
   readonly items = input.required<readonly T[]>();
   readonly itemSize = input.required<number>();
+  readonly key = input<(item: T) => string>();
   readonly maxHeight = input(384);
   /** Rows rendered now (the visible ones and a small buffer); lists with pages load more from it. */
   readonly rangeChange = output<ListRange>();

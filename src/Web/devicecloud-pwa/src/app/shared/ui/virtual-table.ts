@@ -43,6 +43,7 @@ export class VirtualTable<T> {
   readonly columns = input.required<readonly TableColumn<T>[]>();
   readonly rows = input.required<readonly T[]>();
   readonly rowHeight = input.required<number>();
+  readonly key = input<(item: T) => string>();
   readonly maxHeight = input(384);
 
   protected template(): string {

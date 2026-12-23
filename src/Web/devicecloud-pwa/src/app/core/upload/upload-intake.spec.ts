@@ -31,6 +31,7 @@ describe('UploadIntake (issue 0159)', () => {
   let items: UploadItem[];
   const completed = new Subject<string>();
   const refreshed: string[] = [];
+  const cancellations = new Subject<void>();
   completed.subscribe((id) => refreshed.push(id));
 
   /** Decides every conflict of a dialog with the first option that admits it. */
@@ -64,6 +65,7 @@ describe('UploadIntake (issue 0159)', () => {
           provide: UploadQueue,
           useValue: {
             completed,
+            cancellations,
             items: () => items,
             add: (_id: string, files: UploadRequest[]) => added.push(...files.map((f) => `${f.path} ${f.namePolicy}`)),
             skip: (n: number) => (skipped += n),
@@ -198,6 +200,43 @@ describe('UploadIntake (issue 0159)', () => {
     await tick();
 
     expect(failed).toEqual([['d', 'notas/vacia', 'name_conflict', 409]]);
+  });
+
+  describe('«Cancelar todo»', () => {
+    it('queues nothing of what was still being looked up, nor of the selections waiting', async () => {
+      void intake.add('d', selection(['a']));
+      void intake.add('d', selection(['b']));
+      await tick();
+      const request = backend.expectOne('/api/nodes/d/path-lookup');
+
+      cancellations.next();
+      request.flush({ results: [{ path: 'a', status: 'missing' }] });
+      await tick();
+
+      expect(added).toEqual([]);
+      expect(backend.match('/api/nodes/d/path-lookup')).toHaveLength(0);
+    });
+
+    it('creates no more empty folders, and refreshes for the ones already made', async () => {
+      void intake.add('d', selection([], ['uno/dos']));
+      await tick();
+      const first = backend.expectOne((r) => r.method === 'POST');
+
+      cancellations.next();
+      first.flush({ id: 'uno-id' });
+      await tick();
+
+      expect(backend.match((r) => r.method === 'POST')).toHaveLength(0);
+      expect(refreshed).toEqual(['d']);
+    });
+
+    it('takes what is chosen afterwards', async () => {
+      cancellations.next();
+      void intake.add('d', selection(['c']));
+      await lookup();
+
+      expect(added).toEqual(['c FailIfExists']);
+    });
   });
 
   describe('a name taken in the meantime', () => {

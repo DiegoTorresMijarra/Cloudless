@@ -43,7 +43,11 @@ internal sealed class ManualTimeProvider : TimeProvider
                 due.Due = null;
                 _timers.Remove(due);
             }
-            due.Fire();
+            // Without the context of the test thread the continuations of the timer run inline, before the clock moves again.
+            var context = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            try { due.Fire(); }
+            finally { SynchronizationContext.SetSynchronizationContext(context); }
         }
     }
 

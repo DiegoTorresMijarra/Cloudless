@@ -1,3 +1,5 @@
+using DeviceCloud.Client.Http;
+
 namespace DeviceCloud.Client;
 
 /// <summary>
@@ -6,6 +8,8 @@ namespace DeviceCloud.Client;
 /// </summary>
 public sealed class DeviceCloudChannel : IDisposable
 {
+    private readonly ChannelState _state;
+
     public DeviceCloudChannel(DeviceCloudClientOptions options, IDeviceSession session, TimeProvider? time = null, Action<string>? log = null)
         : this(options, session, time, log, primary: null, random: null)
     {
@@ -16,8 +20,26 @@ public sealed class DeviceCloudChannel : IDisposable
         HttpMessageHandler? primary, Func<double>? random)
     {
         var servers = options.ValidatedServerUrls();
+        var clock = time ?? TimeProvider.System;
+        _state = new ChannelState(servers);
         Session = session;
-        Http = new HttpClient(primary ?? new SocketsHttpHandler()) { BaseAddress = servers[0], Timeout = Timeout.InfiniteTimeSpan };
+        DelegatingHandler[] handlers =
+        [
+            new ProblemDetailsHandler(_state, clock),
+            new RetryHandler(_state, clock, random ?? Random.Shared.NextDouble),
+            new AuthenticationHandler(_state, session),
+            new ProtocolHeadersHandler(_state, options),
+            new RateBudgetHandler(_state, clock, options.RateBudgetFraction),
+            new ServerSelectionHandler(_state, clock),
+            new RedactionHandler(log ?? (static _ => { })),
+        ];
+        HttpMessageHandler next = primary ?? Transport.Create(servers, options.ExtraTrustedRoot);
+        for (var i = handlers.Length - 1; i >= 0; i--)
+        {
+            handlers[i].InnerHandler = next;
+            next = handlers[i];
+        }
+        Http = new HttpClient(next) { BaseAddress = servers[0], Timeout = Timeout.InfiniteTimeSpan };
     }
 
     public HttpClient Http { get; }
@@ -25,7 +47,7 @@ public sealed class DeviceCloudChannel : IDisposable
     public IDeviceSession Session { get; }
 
     /// <summary>True once the server answered <c>426 protocol_unsupported</c>.</summary>
-    public bool ProtocolUnsupported => false;
+    public bool ProtocolUnsupported => _state.ProtocolUnsupported;
 
     public void Dispose() => Http.Dispose();
 }

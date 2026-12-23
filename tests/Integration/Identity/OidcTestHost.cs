@@ -45,7 +45,7 @@ internal sealed class OidcTestHost : IAsyncDisposable
 
     public static async Task<OidcTestHost> StartAsync(string connectionString, bool harness = true, string? certificatePath = null,
         string[]? publicUrls = null, IReadOnlyDictionary<string, string>? settings = null, TimeProvider? clock = null,
-        ILoggerProvider? logProvider = null, Action<IServiceCollection>? configureServices = null)
+        ILoggerProvider? logProvider = null, Action<IServiceCollection>? configureServices = null, bool kestrel = false)
     {
         publicUrls ??= ["https://nube.example.org", "http://192.168.1.10:8080"];
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
@@ -68,7 +68,15 @@ internal sealed class OidcTestHost : IAsyncDisposable
             if (clock is not null)
                 b.ConfigureServices(services => services.AddSingleton(clock)); // last registration wins: OpenIddict, Identity and the audit use it
         });
-        _ = factory.Server; // starts the Host: migrations, keys and clients
+        if (kestrel)
+        {
+            factory.UseKestrel(0); // a real server: TestServer does not apply Kestrel's limits
+            factory.StartServer();
+        }
+        else
+        {
+            _ = factory.Server; // starts the Host: migrations, keys and clients
+        }
         var host = new OidcTestHost(factory, connectionString);
         if (harness)
             await host.EnsureMinterAsync();
@@ -135,7 +143,8 @@ internal sealed class OidcTestHost : IAsyncDisposable
     }
 
     public HttpClient Client(bool followRedirects = false) =>
-        Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = followRedirects });
+        // ClientOptions.BaseAddress is http://localhost over TestServer and the address of the server over Kestrel.
+        Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = followRedirects, BaseAddress = Factory.ClientOptions.BaseAddress });
 
     /// <summary>
     /// An access token whose claims the test chooses (dc_kind, dc_device...). By default it is a valid token of this server: the

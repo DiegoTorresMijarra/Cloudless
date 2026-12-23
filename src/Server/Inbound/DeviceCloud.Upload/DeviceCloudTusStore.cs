@@ -32,6 +32,8 @@ internal sealed class DeviceCloudTusStore(ITusUploads uploads, TusRequestContext
         var offset = HttpMethods.IsPatch(http.Request.Method) && long.TryParse(http.Request.Headers["Upload-Offset"].ToString(), out var o) ? o : 0;
         long? declared = http.Request.ContentLength;
         var outcome = await SerialAsync(() => uploads.AppendChunkAsync(new AppendChunkRequest(context.Caller, fileId, offset, stream, declared), cancellationToken), cancellationToken);
+        if (HttpMethods.IsPost(http.Request.Method) && outcome.Failure is { Code: TusErrorCodes.PatchTooLarge } tooLarge)
+            context.CreationRefusal = tooLarge with { ResourceId = fileId }; // Location: the resource exists and keeps the first MaxPatchBytes
         var chunk = Unwrap(outcome);
         context.Expires[fileId] = chunk.Expires;
         if (chunk.Completed) context.CompletedUploadId = chunk.UploadId;

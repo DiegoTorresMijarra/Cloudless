@@ -1,0 +1,499 @@
+import { LiveAnnouncer } from '@angular/cdk/a11y';
+import { HttpErrorResponse } from '@angular/common/http';
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Subject, firstValueFrom } from 'rxjs';
+import { UploadApi, UploadLimits, UploadStatus } from '../../shared/api/upload-api';
+import { AuthService } from '../auth/auth.service';
+import { ConnectivityService } from '../connectivity/connectivity.service';
+import { ApiError, toApiError } from '../http/api-error';
+import { TUS_UPLOADER, Transfer, TransferFailure } from './tus-uploader';
+import { fileTooLarge, invalidName, quotaMessage, uploadMessage } from './upload-messages';
+
+export type UploadPhase = 'pending' | 'queued' | 'uploading' | 'finishing' | 'done' | 'failed' | 'conflict';
+export type UploadDisplayState = UploadPhase | 'paused' | 'offline';
+
+export interface UploadItem {
+  readonly key: string;
+  readonly parentId: string;
+  readonly name: string;
+  readonly size: number;
+  readonly sent: number;
+  readonly state: UploadDisplayState;
+  readonly message: string | null;
+  readonly canRetry: boolean;
+  readonly finalName: string | null;
+}
+
+export interface UploadSummary {
+  readonly total: number;
+  readonly done: number;
+  readonly failed: number;
+  readonly cancelled: number;
+  readonly totalBytes: number;
+  readonly sentBytes: number;
+  readonly bytesPerSecond: number | null;
+  readonly secondsLeft: number | null;
+}
+
+/** What retrying a failed item does. */
+type Retry = 'register' | 'transfer' | 'finalize';
+
+interface Entry {
+  readonly key: string;
+  readonly parentId: string;
+  readonly name: string;
+  readonly file: File;
+  phase: UploadPhase;
+  paused: boolean;
+  sent: number;
+  message: string | null;
+  retry: Retry | null;
+  finalName: string | null;
+  batchId?: string;
+  uploadId?: string;
+  transfer?: Transfer;
+}
+
+const MAX_CONCURRENT = 3;
+const CHUNK_BYTES = 8 * 1024 * 1024;
+const REGISTER_ATTEMPTS = 5;
+const STATUS_ATTEMPTS = 8;
+const SPEED_WINDOW_MS = 10_000;
+const ACTIVE: readonly UploadPhase[] = ['pending', 'queued', 'uploading', 'finishing'];
+
+/**
+ * The upload queue of the tab: it outlives the pages that add files to it (pwa.md section 5.2). Entries are mutated
+ * in place and `changed()` publishes a new view of them.
+ */
+@Injectable({ providedIn: 'root' })
+export class UploadQueue {
+  private readonly api = inject(UploadApi);
+  private readonly auth = inject(AuthService);
+  private readonly connectivity = inject(ConnectivityService);
+  private readonly announcer = inject(LiveAnnouncer);
+  private readonly loadUploader = inject(TUS_UPLOADER);
+
+  private entries: Entry[] = [];
+  private readonly version = signal(0);
+  private cancelled = 0;
+  private limits: Promise<UploadLimits> | null = null;
+  private maxConcurrent = MAX_CONCURRENT;
+  private chunkSize = CHUNK_BYTES;
+  private samples: { at: number; bytes: number }[] = [];
+  private sentTotal = 0;
+  private busy = false;
+  private nextKey = 0;
+  private owner: string | null = null;
+
+  readonly items = computed<readonly UploadItem[]>(() => {
+    this.version();
+    const online = this.connectivity.online();
+    return this.entries.map((e) => ({
+      key: e.key,
+      parentId: e.parentId,
+      name: e.name,
+      size: e.file.size,
+      sent: e.sent,
+      state: displayState(e, online),
+      message: e.message,
+      canRetry: e.retry !== null,
+      finalName: e.finalName,
+    }));
+  });
+
+  readonly summary = computed<UploadSummary>(() => {
+    const items = this.items();
+    const counted = items.filter((i) => i.state !== 'failed' && i.state !== 'conflict');
+    const totalBytes = sum(counted.map((i) => i.size));
+    const sentBytes = sum(counted.map((i) => i.sent));
+    const speed = this.speed();
+    return {
+      total: items.length,
+      done: items.filter((i) => i.state === 'done').length,
+      failed: items.filter((i) => i.state === 'failed' || i.state === 'conflict').length,
+      cancelled: this.cancelled,
+      totalBytes,
+      sentBytes,
+      bytesPerSecond: speed,
+      secondsLeft: speed ? Math.ceil((totalBytes - sentBytes) / speed) : null,
+    };
+  });
+
+  /** Folder that received a new Version. */
+  readonly completed = new Subject<string>();
+
+  private readonly warn = (event: BeforeUnloadEvent) => event.preventDefault();
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => window.removeEventListener('beforeunload', this.warn));
+    // The queue belongs to a Session: signing out, or another user, empties it.
+    effect(() => {
+      const user = this.auth.user()?.id ?? null;
+      untracked(() => {
+        if (this.owner !== null && user !== this.owner) this.reset();
+        this.owner = user;
+      });
+    });
+    effect(() => {
+      const online = this.connectivity.online();
+      untracked(() => {
+        if (!online) this.entries.filter((e) => e.phase === 'uploading').forEach((e) => this.hold(e));
+        this.changed();
+      });
+    });
+  }
+
+  add(parentId: string, files: readonly File[]): void {
+    if (files.length === 0) return;
+    this.owner ??= this.auth.user()?.id ?? null;
+    const added = files.map<Entry>((file) => ({
+      key: `upload-${++this.nextKey}`,
+      parentId,
+      name: file.name.normalize('NFC'),
+      file,
+      phase: 'pending',
+      paused: false,
+      sent: 0,
+      message: null,
+      retry: null,
+      finalName: null,
+    }));
+    this.entries.push(...added);
+    void this.announcer.announce(added.length === 1 ? $localize`Subiendo 1 fichero` : $localize`Subiendo ${added.length}:count: ficheros`);
+    this.changed();
+    void this.register(added);
+  }
+
+  pause(key: string): void {
+    this.update(key, (e) => {
+      if (!ACTIVE.includes(e.phase) || e.phase === 'finishing') return;
+      e.paused = true;
+      if (e.phase === 'uploading') this.hold(e);
+    });
+  }
+
+  resume(key: string): void {
+    this.update(key, (e) => (e.paused = false));
+  }
+
+  cancel(key: string): void {
+    const entry = this.find(key);
+    if (!entry) return;
+    this.discard(entry);
+    if (entry.uploadId && entry.phase !== 'done') this.ignore(this.api.cancel(entry.uploadId));
+    this.changed();
+  }
+
+  retry(key: string): void {
+    const entry = this.find(key);
+    if (!entry?.retry) return;
+    const retry = entry.retry;
+    Object.assign(entry, { retry: null, message: null, paused: false });
+    if (retry === 'transfer') entry.phase = 'queued';
+    else if (retry === 'finalize') void this.finish(entry);
+    else {
+      Object.assign(entry, { phase: 'pending', sent: 0, uploadId: undefined, batchId: undefined, transfer: undefined });
+      void this.register([entry]);
+    }
+    this.changed();
+  }
+
+  pauseAll(): void {
+    this.entries.forEach((e) => this.pause(e.key));
+  }
+
+  resumeAll(): void {
+    this.entries.forEach((e) => (e.paused = false));
+    this.changed();
+  }
+
+  /** Whole batches are cancelled at once; finished and failed files stay until they are cleared. */
+  cancelAll(): void {
+    // Also the ones that stopped with a resource on the server that could still be resumed.
+    const pending = this.entries.filter((e) => ACTIVE.includes(e.phase) || e.retry === 'transfer' || e.retry === 'finalize');
+    const batches = new Set<string>();
+    for (const entry of pending) {
+      this.discard(entry);
+      if (entry.batchId) batches.add(entry.batchId);
+    }
+    batches.forEach((id) => this.ignore(this.api.cancelBatch(id)));
+    this.changed();
+  }
+
+  clearFinished(): void {
+    // What failed may still hold quota on the server.
+    for (const e of this.entries) if (e.uploadId && (e.phase === 'failed' || e.phase === 'conflict')) this.ignore(this.api.cancel(e.uploadId));
+    this.entries = this.entries.filter((e) => ACTIVE.includes(e.phase));
+    this.cancelled = 0;
+    this.changed();
+  }
+
+  private reset(): void {
+    this.entries.forEach((e) => e.transfer?.stop());
+    this.entries = [];
+    this.cancelled = 0;
+    this.limits = null;
+    this.busy = false;
+    this.changed();
+  }
+
+  private discard(entry: Entry): void {
+    entry.transfer?.stop();
+    this.entries = this.entries.filter((e) => e !== entry);
+    // Removing a finished or failed line is not cancelling.
+    if (ACTIVE.includes(entry.phase)) this.cancelled++;
+  }
+
+  private find(key: string): Entry | undefined {
+    return this.entries.find((e) => e.key === key);
+  }
+
+  private has(entry: Entry): boolean {
+    return this.entries.includes(entry);
+  }
+
+  private update(key: string, change: (entry: Entry) => void): void {
+    const entry = this.find(key);
+    if (!entry) return;
+    change(entry);
+    this.changed();
+  }
+
+  /** Stops the transfer and leaves the entry waiting for its turn. */
+  private hold(entry: Entry): void {
+    entry.transfer?.stop();
+    entry.phase = 'queued';
+  }
+
+  private changed(): void {
+    this.pump();
+    this.version.update((v) => v + 1);
+    this.watch();
+  }
+
+  private pump(): void {
+    if (!this.connectivity.online()) return;
+    let running = this.entries.filter((e) => e.phase === 'uploading' || e.phase === 'finishing').length;
+    for (const entry of this.entries) {
+      if (running >= this.maxConcurrent) return;
+      if (entry.phase !== 'queued' || entry.paused) continue;
+      entry.phase = 'uploading';
+      running++;
+      void this.transfer(entry);
+    }
+  }
+
+  private watch(): void {
+    const active = this.entries.some((e) => ACTIVE.includes(e.phase));
+    if (active) window.addEventListener('beforeunload', this.warn);
+    else window.removeEventListener('beforeunload', this.warn);
+    if (!active && this.busy && this.entries.length > 0) this.announceEnd();
+    this.busy = active;
+  }
+
+  private announceEnd(): void {
+    const done = this.entries.filter((e) => e.phase === 'done').length;
+    const failed = this.entries.length - done;
+    const uploaded = done === 1 ? $localize`1 fichero subido` : $localize`${done}:count: ficheros subidos`;
+    void this.announcer.announce(failed ? $localize`${uploaded}:uploaded:, ${failed}:failed: con errores` : uploaded);
+  }
+
+  private loadLimits(): Promise<UploadLimits> {
+    this.limits ??= firstValueFrom(this.api.limits()).catch((error: unknown) => {
+      this.limits = null;
+      throw error;
+    });
+    return this.limits;
+  }
+
+  private async register(added: Entry[]): Promise<void> {
+    let limits: UploadLimits;
+    try {
+      limits = await this.loadLimits();
+    } catch (error) {
+      this.rejectBatch(added, toApiError(error as HttpErrorResponse));
+      return;
+    }
+    this.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT, limits.maxConcurrentPatches));
+    this.chunkSize = Math.min(limits.maxPatchBytes, CHUNK_BYTES);
+    const valid = added.filter((entry) => {
+      const message = !isValidName(entry.name) ? invalidName() : entry.file.size > limits.maxFileBytes ? fileTooLarge() : null;
+      if (message) Object.assign(entry, { phase: 'failed', message });
+      return !message;
+    });
+    this.changed();
+    for (let i = 0; i < valid.length; i += limits.maxBatchItems) {
+      await this.registerBatch(valid.slice(i, i + limits.maxBatchItems));
+    }
+  }
+
+  private async registerBatch(batch: Entry[]): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+      const pending = batch.filter((e) => this.has(e));
+      if (pending.length === 0) return;
+      try {
+        const registered = await firstValueFrom(
+          this.api.register(
+            pending[0].parentId,
+            pending.map((e) => ({
+              clientKey: e.key,
+              relativePath: e.name,
+              size: e.file.size,
+              mtime: new Date(e.file.lastModified).toISOString(),
+              namePolicy: 'FailIfExists' as const,
+            })),
+          ),
+        );
+        for (const item of registered.items) {
+          const entry = pending.find((e) => e.key === item.clientKey);
+          if (!entry) continue;
+          // Cancelled (or signed out) while the answer was on its way.
+          if (!this.has(entry)) {
+            if (item.uploadId) this.ignore(this.api.cancel(item.uploadId));
+          } else if (item.uploadId) {
+            Object.assign(entry, { phase: 'queued', uploadId: item.uploadId, batchId: registered.batchId });
+          } else {
+            this.reject(entry, item.error?.code ?? null, 400);
+          }
+        }
+        this.changed();
+        return;
+      } catch (error) {
+        const problem = toApiError(error as HttpErrorResponse);
+        if ((problem.status === 429 || problem.status === 503) && attempt < REGISTER_ATTEMPTS) {
+          await delay((problem.retryAfterSeconds ?? 2 ** attempt) * 1000);
+          continue;
+        }
+        this.rejectBatch(pending, problem);
+        return;
+      }
+    }
+  }
+
+  private rejectBatch(batch: Entry[], problem: ApiError): void {
+    const retriable = problem.status === 0 || problem.status === 429 || problem.status >= 500;
+    for (const entry of batch.filter((e) => this.has(e))) {
+      if (problem.code === 'quota_exceeded') {
+        Object.assign(entry, { phase: 'failed', message: quotaMessage(problem.quota), retry: 'register' });
+      } else {
+        this.reject(entry, problem.code ?? null, problem.status);
+        if (retriable) entry.retry = 'register';
+      }
+    }
+    this.changed();
+  }
+
+  private reject(entry: Entry, code: string | null, status: number): void {
+    const conflict = code === 'name_conflict';
+    entry.phase = conflict ? 'conflict' : 'failed';
+    entry.message = uploadMessage(code, status);
+    entry.retry = conflict || code === 'quota_exceeded' || code === 'storage_busy' ? 'register' : null;
+  }
+
+  private async transfer(entry: Entry): Promise<void> {
+    if (!entry.transfer) {
+      const uploader = await this.loadUploader().catch(() => null);
+      // The chunk with the client could not be loaded.
+      if (!uploader) return this.failed(entry, { status: 0, code: null, resumable: true });
+      // Paused, cancelled or offline while the client was loading.
+      if (!this.has(entry) || entry.phase !== 'uploading' || entry.transfer) return this.startIfWanted(entry);
+      entry.transfer = uploader.create({
+        uploadId: entry.uploadId!,
+        file: entry.file,
+        mtime: new Date(entry.file.lastModified).toISOString(),
+        chunkSize: this.chunkSize,
+        accessToken: () => this.auth.getValidAccessToken(),
+        refresh: () => this.auth.refresh(),
+        progress: (sent) => this.progress(entry, sent),
+        done: () => void this.finish(entry),
+        failed: (failure) => this.failed(entry, failure),
+        unreachable: () => this.connectivity.reportNoResponse(),
+      });
+    }
+    this.startIfWanted(entry);
+  }
+
+  private startIfWanted(entry: Entry): void {
+    if (this.has(entry) && entry.phase === 'uploading') entry.transfer?.start();
+  }
+
+  private progress(entry: Entry, sent: number): void {
+    const now = Date.now();
+    this.sentTotal += Math.max(0, sent - entry.sent);
+    this.samples = [...this.samples.filter((s) => now - s.at < SPEED_WINDOW_MS), { at: now, bytes: this.sentTotal }];
+    entry.sent = sent;
+    this.version.update((v) => v + 1);
+  }
+
+  private speed(): number | null {
+    const first = this.samples[0];
+    const last = this.samples.at(-1);
+    if (!first || !last || last.at === first.at) return null;
+    if (!this.entries.some((e) => e.phase === 'uploading')) return null;
+    return Math.round(((last.bytes - first.bytes) * 1000) / (last.at - first.at));
+  }
+
+  private failed(entry: Entry, failure: TransferFailure): void {
+    if (!this.has(entry)) return;
+    this.reject(entry, failure.code, failure.status);
+    if (failure.resumable) entry.retry = 'transfer';
+    this.changed();
+  }
+
+  /** Every byte is on the server: asks for the result, and for the finalization again when it failed for now. */
+  private async finish(entry: Entry): Promise<void> {
+    Object.assign(entry, { phase: 'finishing', sent: entry.file.size, paused: false });
+    this.changed();
+    try {
+      let asked = false;
+      for (let attempt = 0; attempt < STATUS_ATTEMPTS && this.has(entry); attempt++) {
+        const status: UploadStatus = await firstValueFrom(this.api.status(entry.uploadId!));
+        if (status.result) return this.succeed(entry, status.finalName);
+        if (status.error && !status.error.retryable) return this.failed(entry, { status: 409, code: status.error.code, resumable: false });
+        if (status.state !== 'finalizing' && !asked) {
+          asked = true;
+          const finalized = await firstValueFrom(this.api.finalize(entry.uploadId!));
+          if (finalized.result) return this.succeed(entry, status.finalName);
+        }
+        await delay(Math.min(30_000, 1000 * 2 ** attempt));
+      }
+      this.unfinished(entry, null, 503);
+    } catch (error) {
+      const problem = toApiError(error as HttpErrorResponse);
+      this.unfinished(entry, problem.code ?? null, problem.status);
+    }
+  }
+
+  private unfinished(entry: Entry, code: string | null, status: number): void {
+    if (!this.has(entry)) return;
+    this.reject(entry, code, status);
+    if (status === 0 || status === 429 || status >= 500) entry.retry = 'finalize';
+    this.changed();
+  }
+
+  private succeed(entry: Entry, finalName: string | undefined): void {
+    if (!this.has(entry)) return;
+    Object.assign(entry, { phase: 'done', message: null, finalName: finalName && finalName !== entry.name ? finalName : null });
+    this.changed();
+    this.completed.next(entry.parentId);
+  }
+
+  private ignore(request: ReturnType<UploadApi['cancel']>): void {
+    request.subscribe({ error: () => {} });
+  }
+}
+
+function displayState(entry: Entry, online: boolean): UploadDisplayState {
+  if (!ACTIVE.includes(entry.phase) || entry.phase === 'finishing') return entry.phase;
+  if (entry.paused) return 'paused';
+  return online ? entry.phase : 'offline';
+}
+
+/** 1 to 255 characters, no `/`, no control characters, not `.` nor `..`. */
+function isValidName(name: string): boolean {
+  const length = [...name].length;
+  return length > 0 && length <= 255 && name !== '.' && name !== '..' && !/[/\u0000-\u001f\u007f-\u009f]/.test(name);
+}
+
+const sum = (values: number[]): number => values.reduce((a, b) => a + b, 0);
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

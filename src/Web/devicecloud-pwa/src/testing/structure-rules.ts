@@ -27,6 +27,8 @@ function codeRules({ path, content }: SourceFile): string[] {
   const found: string[] = [];
   if (/\.innerHTML\s*\+?=(?!=)/.test(content)) found.push('writes innerHTML');
   if (content.includes('bypassSecurityTrust')) found.push('uses bypassSecurityTrust*');
+  if (path !== 'core/upload/tus-js-client-uploader.ts' && /(?:\bfrom\s*|\bimport\s*\(\s*)'tus-js-client'/.test(content) && !path.endsWith('.spec.ts'))
+    found.push('imports tus-js-client (only core/upload/tus-js-client-uploader.ts may, ADR-0030)');
   const inFeature = path.startsWith('features/');
   const usesHttpClient = /import\s*(type\s*)?\{[^}]*\bHttpClient\b[^}]*\}\s*from\s*'@angular\/common\/http'/.test(content);
   if (usesHttpClient && !path.startsWith('shared/api/') && (inFeature || content.includes('@Component(')))

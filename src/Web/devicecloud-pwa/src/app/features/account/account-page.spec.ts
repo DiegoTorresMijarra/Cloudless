@@ -4,7 +4,8 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
-import { Me, OwnSession } from '../../shared/api/identity-api';
+import { SecurityNoticeState } from '../../core/security/security-notice-state';
+import { Me, OwnSession, SecurityActivity } from '../../shared/api/identity-api';
 import { settle, submit, text, type } from '../form-testing';
 import { AccountPage } from './account-page';
 
@@ -30,6 +31,7 @@ describe('AccountPage', () => {
     fixture = TestBed.createComponent(AccountPage);
     await settle(fixture);
     backend.expectOne('/api/me/sessions').flush(sessions);
+    for (const request of backend.match('/api/me/security-activity')) request.flush({ passwordChangedAt: null, resets: [] });
     await settle(fixture);
   });
 
@@ -89,6 +91,7 @@ describe('AccountPage', () => {
     await settle(fixture);
     expect(text(fixture, '[role="status"]')).toBe('Contraseña cambiada. Se han cerrado tus demás sesiones.');
     backend.expectOne('/api/me/sessions').flush([sessions[0]]);
+    for (const request of backend.match('/api/me/security-activity')) request.flush({ passwordChangedAt: null, resets: [] });
     await settle(fixture);
     expect(rows().length).toBe(1);
   });
@@ -105,5 +108,91 @@ describe('AccountPage', () => {
     await settle(fixture);
     backend.expectNone('/api/me/password');
     expect(text(fixture, '[role="alert"]')).toBe('Las contraseñas no coinciden');
+  });
+});
+
+describe('AccountPage · Actividad de seguridad (issue 0172)', () => {
+  let backend: HttpTestingController;
+  let state: SecurityNoticeState;
+  let fixture: ComponentFixture<AccountPage>;
+
+  const marta = { id: 'a1', userName: 'marta', displayName: 'Marta Ruiz' };
+  const activity: SecurityActivity = {
+    passwordChangedAt: '2026-12-20T11:00:00Z',
+    resets: [
+      { issuedBy: marta, issuedAt: '2026-12-20T10:00:00Z', acceptedAt: '2026-12-20T11:00:00Z', acknowledgedAt: '2026-12-21T08:00:00Z' },
+      { issuedBy: null, issuedAt: '2026-11-02T10:00:00Z', acceptedAt: '2026-11-02T11:00:00Z', acknowledgedAt: null },
+    ],
+  };
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { user: signal<Me | null>(ana), logout: vi.fn() } },
+      ],
+    });
+    backend = TestBed.inject(HttpTestingController);
+    state = TestBed.inject(SecurityNoticeState);
+    fixture = TestBed.createComponent(AccountPage);
+    document.body.append(fixture.nativeElement);
+    await settle(fixture);
+    backend.expectOne('/api/me/sessions').flush(sessions);
+  });
+
+  afterEach(() => (fixture.nativeElement as HTMLElement).remove());
+
+  async function answer(body: SecurityActivity): Promise<void> {
+    backend.expectOne('/api/me/security-activity').flush(body);
+    await settle(fixture);
+  }
+
+  const section = () => text(fixture, '[data-testid="security-activity"]');
+  const resets = () =>
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="security-reset"]')).map((item) =>
+      item.textContent!.replace(/\s+/g, ' ').trim(),
+    );
+
+  it('shows the last password change and each reset with who, when and whether it was read', async () => {
+    await answer(activity);
+    expect(section()).toContain('Actividad de seguridad');
+    expect(section()).toContain('Último cambio de tu contraseña: 20 dic 2026');
+    expect(resets()).toHaveLength(2);
+    expect(resets()[0]).toContain('La restableció Marta Ruiz (marta) el 20 dic 2026');
+    expect(resets()[0]).toContain('Marcado como leído el 21 dic 2026');
+    expect(resets()[1]).toContain('Se restableció desde el servidor el 2 nov 2026');
+    expect(resets()[1]).toContain('Sin marcar como leído');
+  });
+
+  it('is understandable when there was never a change nor a reset', async () => {
+    await answer({ passwordChangedAt: null, resets: [] });
+    expect(section()).toContain('No has cambiado la contraseña desde que activaste la cuenta.');
+    expect(section()).toContain('Nadie te ha restablecido la contraseña en los últimos 365 días.');
+  });
+
+  it('keeps the rest of the page working when it cannot be loaded', async () => {
+    backend.expectOne('/api/me/security-activity').flush(null, { status: 500, statusText: 'Server Error' });
+    await settle(fixture);
+    expect(text(fixture, '[data-testid="security-activity"] [role="alert"]')).toContain('Algo ha fallado');
+    expect(section()).not.toContain('Nadie te ha restablecido');
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="session"]')).toHaveLength(3);
+  });
+
+  it('loads again after a notice is marked as read', async () => {
+    await answer({ passwordChangedAt: null, resets: [] });
+    state.acknowledged.update((n) => n + 1);
+    await settle(fixture);
+    await answer(activity);
+    expect(resets()).toHaveLength(2);
+  });
+
+  it('focuses the password form when the notice asks for it', async () => {
+    await answer(activity);
+    state.passwordRequested.set(true);
+    await settle(fixture);
+    expect(document.activeElement?.id).toBe('account-current-password');
+    expect(state.passwordRequested()).toBe(false);
   });
 });

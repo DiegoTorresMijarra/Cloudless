@@ -140,6 +140,15 @@ public interface IChangeWatcher
 }
 ```
 
+Los tipos que acompañan a los puertos están en `Agent.Pc.Core/Platform` (0191). `IFileSystem` y sus suites fijan además que:
+
+- `StatAsync` se comporta como `lstat`; un punto de montaje visto desde su carpeta es `Link`, y como raíz de fuente es un directorio.
+- `ProbeSourceRootAsync` devuelve hechos (existe, tipo, volumen, identidad, punto de montaje vacío); el motor decide `Changed`, `SuspiciousEmpty` o `Unsupported`.
+- Un enlace, algo que no es carpeta o un destino escribible por otros se rechaza con `UnsafePathException` (motivo `Link`, `NotADirectory` o `WritableByOthers`); un fichero bloqueado, con `FileLockedException`; un nombre que no es un solo segmento válido, con `ArgumentException`.
+- Liberar un temporal sin confirmarlo lo borra.
+
+Las suites de contrato están en `tests/Contracts/Agent/Platform` y los fakes en memoria en `tests/Contracts/Agent/Fakes`.
+
 Además: `TimeProvider` (reloj de pared y monotónico) y `IAgentStateStore` (§3), que es un puerto del estado local, no de plataforma.
 
 ### 2.4 Adaptadores por plataforma

@@ -1,0 +1,98 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { AuthService } from '../../core/auth/auth.service';
+import { RunSummary } from '../../shared/api/backup-api';
+import { settle, text } from '../form-testing';
+import { JobPage } from './job-page';
+import { device, job, summary } from './run-fixtures';
+
+describe('JobPage (/jobs/:jobId, issue 0170)', () => {
+  let backend: HttpTestingController;
+  let harness: RouterTestingHarness;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: 'jobs/:jobId', component: JobPage }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { user: signal({ id: 'u1', role: 'user' }) } },
+      ],
+    });
+    backend = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => backend.verify());
+
+  const root = () => harness.fixture.nativeElement as HTMLElement;
+  const rows = () => [...root().querySelectorAll('[data-testid="run-row"]')];
+  const moreButton = () => [...root().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent!.trim() === 'Cargar más');
+  const expect1 = (url: string) => backend.expectOne((r) => r.method === 'GET' && r.url === url);
+
+  async function flush(url: string, body: Parameters<ReturnType<typeof expect1>['flush']>[0]): Promise<void> {
+    expect1(url).flush(body);
+    await settle(harness.fixture);
+  }
+
+  async function open(items: RunSummary[], { nextCursor = null as string | null, url = '/jobs/j1', ownDevices = [device], overdueSince = null as string | null } = {}): Promise<void> {
+    harness = await RouterTestingHarness.create(url);
+    await flush('/api/backup/jobs/j1', job);
+    await flush('/api/devices', ownDevices);
+    await flush('/api/backup/devices/d1/status', { lastContactAt: '2026-11-25T08:00:00Z', jobs: [{ id: 'j1', overdueSince }] });
+    await flush('/api/backup/jobs/j1/runs', { items, nextCursor });
+  }
+
+  it('lists the Runs with state, counters and reason, and the state of the Device', async () => {
+    await open([summary('r2', { state: 'failed', endReason: 'quota_exceeded' }), summary('r1')], { overdueSince: '2026-11-22T10:00:00Z' });
+    expect(root().querySelector('h1')!.textContent).toContain('Documentos');
+    expect(text(harness.fixture, '[data-testid="job-device"]')).toContain('Último contacto del Dispositivo');
+    expect(text(harness.fixture, '[data-testid="job-overdue"]')).toContain('Atrasado desde el');
+    expect(rows()).toHaveLength(2);
+    const first = text(harness.fixture, '[data-testid="run-row"]')!;
+    expect(first).toContain('Fallida');
+    expect(first).toContain('10 vistos');
+    expect(first).toContain('5 pendientes de borrar');
+    expect(first).toContain('cuota');
+    expect(rows()[0].querySelector('a')!.getAttribute('href')).toBe('/runs/r2');
+    expect(moreButton()).toBeUndefined();
+  });
+
+  it('appends the next page without repeating a Run and keeps the focus on the first new one', async () => {
+    await open([summary('r3'), summary('r2')], { nextCursor: 'abc' });
+    moreButton()!.click();
+    await settle(harness.fixture);
+    const next = expect1('/api/backup/jobs/j1/runs');
+    expect(next.request.params.get('cursor')).toBe('abc');
+    next.flush({ items: [summary('r2'), summary('r1')], nextCursor: null });
+    await settle(harness.fixture);
+    expect(rows().map((r) => r.querySelector('a')!.getAttribute('href'))).toEqual(['/runs/r3', '/runs/r2', '/runs/r1']);
+    expect(moreButton()).toBeUndefined();
+    expect(document.activeElement).toBe(rows()[2].querySelector('a'));
+  });
+
+  it('keeps the list and the button when the next page fails', async () => {
+    await open([summary('r2')], { nextCursor: 'abc' });
+    moreButton()!.click();
+    await settle(harness.fixture);
+    expect1('/api/backup/jobs/j1/runs').flush({ code: 'invalid_cursor' }, { status: 400, statusText: 'Bad Request' });
+    await settle(harness.fixture);
+    expect(rows()).toHaveLength(1);
+    expect(moreButton()).toBeDefined();
+    expect(root().querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('keeps ?userId in the links of the read only view', async () => {
+    await open([summary('r1')], { url: '/jobs/j1?userId=u2', ownDevices: [] });
+    expect(rows()[0].querySelector('a')!.getAttribute('href')).toBe('/runs/r1?userId=u2');
+    expect(root().querySelector<HTMLAnchorElement>('[data-testid="job-back"]')!.getAttribute('href')).toBe('/devices/d1/jobs?userId=u2');
+  });
+
+  it('says when the Job has no Runs', async () => {
+    await open([]);
+    expect(text(harness.fixture, '[data-testid="runs-empty"]')).toBe('Este Job todavía no tiene Ejecuciones.');
+  });
+});

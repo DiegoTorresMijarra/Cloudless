@@ -67,6 +67,16 @@ export const routes: Routes = [
         loadComponent: () => import('./features/devices/device-jobs-page').then((m) => m.DeviceJobsPage),
       },
       {
+        path: 'jobs/:jobId',
+        title: $localize`Ejecuciones · Device Cloud`,
+        loadComponent: () => import('./features/devices/job-page').then((m) => m.JobPage),
+      },
+      {
+        path: 'runs/:runId',
+        title: $localize`Ejecución · Device Cloud`,
+        loadComponent: () => import('./features/devices/run-page').then((m) => m.RunPage),
+      },
+      {
         path: 'devices',
         title: $localize`Dispositivos · Device Cloud`,
         loadComponent: () => import('./features/devices/devices-page').then((m) => m.DevicesPage),
@@ -161,8 +171,7 @@ export const routes: Routes = [
             path: 'health',
             title: $localize`Salud · Device Cloud`,
             canActivate: [superadminGuard],
-            data: { heading: $localize`Salud` },
-            loadComponent: pendingPage,
+            loadComponent: () => import('./features/admin/health/health-page').then((m) => m.HealthPage),
           },
           {
             path: 'oauth-clients',

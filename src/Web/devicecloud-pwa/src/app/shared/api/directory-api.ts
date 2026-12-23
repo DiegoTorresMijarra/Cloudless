@@ -9,11 +9,23 @@ export interface DirectoryUser {
 }
 
 /** The directory of principals (authorization.md 10.1): active Users, fifty at most. */
+export interface DirectoryPrincipal {
+  readonly type: 'user' | 'group';
+  readonly id: string;
+  readonly name: string;
+  readonly displayName: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class DirectoryApi {
   private readonly http = inject(HttpClient);
 
   users(): Observable<DirectoryUser[]> {
     return this.http.get<DirectoryUser[]>('/api/directory/principals', { params: { type: 'user' } });
+  }
+
+  /** Users and groups whose name matches (`authorization.md` 10.1). */
+  search(q: string): Observable<DirectoryPrincipal[]> {
+    return this.http.get<DirectoryPrincipal[]>('/api/directory/principals', { params: { q } });
   }
 }

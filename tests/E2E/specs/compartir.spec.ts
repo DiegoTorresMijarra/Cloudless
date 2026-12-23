@@ -1,0 +1,171 @@
+import type { Browser, Locator, Page } from '@playwright/test';
+import { expectNoA11yViolations } from '../support/axe';
+import { addGroupMember, createGroup, createSpace, uniqueName } from '../support/authorization';
+import { expect, test } from '../support/fixtures';
+import { accessTokenFor, createActiveUser, superadmin, userPassword } from '../support/identity';
+import { api, createFolder, setAce } from '../support/nodes';
+import { login } from '../support/pages';
+
+type User = Awaited<ReturnType<typeof createActiveUser>>;
+
+const main = (page: Page) => page.getByRole('main');
+const dialog = (page: Page, name: string) => page.getByRole('dialog', { name: `Compartir ${name}`, exact: true });
+const aces = (panel: Locator) => panel.getByTestId('ace');
+const box = (panel: Locator, label: string) => panel.getByRole('checkbox', { name: label, exact: true });
+const save = (panel: Locator) => panel.getByRole('button', { name: 'Guardar', exact: true });
+
+const MOVE_AND_DELETE = 'Quien pueda mover y borrar también podrá llevárselo a otro Espacio en el que pueda escribir';
+const MOVE_ONLY = 'Podrá reorganizarlo dentro de este Espacio, pero no sacarlo a otro';
+
+/** A user that owns a Space, with a token. */
+async function spaceOwner(prefix = 'lucia') {
+  const root = await accessTokenFor(superadmin.userName, superadmin.password);
+  const owner = await createActiveUser('user', prefix);
+  const spaceName = uniqueName('Viajes');
+  const space = await createSpace(root, spaceName, owner.id);
+  const token = await accessTokenFor(owner.userName, userPassword);
+  return { owner, token, space, spaceName, root };
+}
+
+async function openShare(page: Page, nodeId: string, name: string): Promise<Locator> {
+  await page.goto(`/files/${nodeId}`);
+  await main(page).getByRole('button', { name: 'Compartir', exact: true }).click();
+  const panel = dialog(page, name);
+  await expect(panel.getByRole('heading', { name: 'Permisos de esta carpeta', exact: true })).toBeVisible();
+  return panel;
+}
+
+async function pick(panel: Locator, name: string): Promise<void> {
+  await panel.getByRole('textbox', { name: 'Persona o grupo', exact: true }).fill(name);
+  await panel.getByTestId('principal-option').filter({ hasText: name }).click();
+}
+
+async function userPage(browser: Browser, user: User): Promise<Page> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await login(page, user.userName, userPassword);
+  return page;
+}
+
+test.describe('compartir (0162)', () => {
+  test('lucia comparte su Espacio con un grupo como Lector y «¿Por qué?» lo explica', async ({ page, browser }) => {
+    const { owner, space, spaceName, root } = await spaceOwner();
+    const pablo = await createActiveUser('user', 'pablo');
+    const family = uniqueName('Familia');
+    const group = await createGroup(root, family);
+    await addGroupMember(root, group.id, pablo.id);
+    await login(page, owner.userName, userPassword);
+
+    const panel = await openShare(page, space.rootNodeId, spaceName);
+    await pick(panel, family);
+    await panel.getByRole('button', { name: 'Lector', exact: true }).click();
+    await save(panel).click();
+    await expect(aces(panel)).toHaveCount(1);
+    await expect(aces(panel)).toContainText(family);
+    await expectNoA11yViolations(page, 'compartir (claro)');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expectNoA11yViolations(page, 'compartir (oscuro)');
+
+    await panel.getByRole('tab', { name: '¿Por qué?', exact: true }).click();
+    await pick(panel, pablo.userName);
+    const write = panel.locator('[data-testid="explain-action"][data-action="write"]');
+    await expect(write).toContainText('no permitido');
+    await expect(write).toContainText('no lo concede la ACE');
+    await expect(panel.getByTestId('explanation')).toContainText(`Decide: ${spaceName}`);
+    await expectNoA11yViolations(page, 'por qué (oscuro)');
+
+    const other = await userPage(browser, pablo);
+    await other.goto('/shared');
+    await expect(main(other)).toContainText(spaceName);
+    await other.context().close();
+  });
+
+  test('dos pestañas: la segunda recibe el aviso y no pierde lo que editaba', async ({ page, context }) => {
+    const { owner, space, spaceName } = await spaceOwner();
+    const pablo = await createActiveUser('user', 'pablo');
+    const ana = await createActiveUser('user', 'ana');
+    await login(page, owner.userName, userPassword);
+    const first = await openShare(page, space.rootNodeId, spaceName);
+    const secondPage = await context.newPage();
+    const second = await openShare(secondPage, space.rootNodeId, spaceName);
+
+    await pick(second, ana.userName);
+    await box(second, 'Permitir: Leer').check();
+    await pick(first, pablo.userName);
+    await box(first, 'Permitir: Leer').check();
+    await save(first).click();
+    await expect(aces(first)).toHaveCount(1);
+
+    await save(second).click();
+    await expect(second.getByRole('alert')).toContainText('Otra persona lo cambió; revisa los datos');
+    await expect(aces(second)).toContainText([pablo.userName]);
+    await expect(box(second, 'Permitir: Leer')).toBeChecked();
+    await save(second).click();
+    await expect(aces(second)).toHaveCount(2);
+  });
+
+  test('no puede conceder más de lo que tiene ni tocar su propia ACE', async ({ page }) => {
+    const { owner, token, space } = await spaceOwner();
+    const media = await createFolder(token, space.rootNodeId, 'Media');
+    const photos = await createFolder(token, media, 'Fotos');
+    const pablo = await createActiveUser('user', 'pablo');
+    const ana = await createActiveUser('user', 'ana');
+    await setAce(token, media, pablo.id, { allow: ['read', 'share', 'write'] });
+    await setAce(token, photos, pablo.id, { allow: ['read'] });
+    await login(page, pablo.userName, userPassword);
+    const panel = await openShare(page, photos, 'Fotos');
+
+    await expect(aces(panel)).toContainText([pablo.userName]);
+    await expect(panel.getByRole('button', { name: `Editar los permisos de ${pablo.userName}`, exact: true })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: `Quitar el acceso de ${pablo.userName}`, exact: true })).toHaveCount(0);
+    const forced = await api(await accessTokenFor(pablo.userName, userPassword), 'PUT', `/api/nodes/${photos}/acl/entries/user/${pablo.id}`, { allow: ['read'] });
+    expect(forced.status).toBe(403);
+    expect(((await forced.json()) as { code: string }).code).toBe('ace_affects_self');
+
+    await pick(panel, ana.userName);
+    await box(panel, 'Permitir: Escribir').check();
+    // The owner takes «write» away while the dialog is open: the server has the last word.
+    await setAce(token, media, pablo.id, { allow: ['read', 'share'] });
+    await save(panel).click();
+    await expect(panel.getByRole('alert')).toContainText('No puedes conceder ni quitar permisos que tú no tienes');
+    await expect(aces(panel)).toHaveCount(1);
+    const acl = (await (await api(token, 'GET', `/api/nodes/${photos}/acl`)).json()) as { entries: unknown[] };
+    expect(acl.entries).toHaveLength(1);
+    expect(owner.id).toBeTruthy();
+  });
+
+  test('@mobile con el teclado: avisos de mover, «¿Por qué?» y el diálogo cabe en la pantalla', async ({ page }) => {
+    const { owner, space, spaceName } = await spaceOwner();
+    const pablo = await createActiveUser('user', 'pablo');
+    await login(page, owner.userName, userPassword);
+    await page.goto(`/files/${space.rootNodeId}`);
+    await main(page).getByRole('button', { name: 'Compartir', exact: true }).press('Enter');
+    const panel = dialog(page, spaceName);
+    await panel.getByRole('textbox', { name: 'Persona o grupo', exact: true }).pressSequentially(pablo.userName);
+    await panel.getByTestId('principal-option').filter({ hasText: pablo.userName }).press('Enter');
+
+    const warning = panel.getByTestId('move-warning');
+    await panel.getByRole('button', { name: 'Editor', exact: true }).press('Enter');
+    await expect(warning).toHaveText(MOVE_AND_DELETE);
+    await box(panel, 'Permitir: Borrar').press('Space');
+    await expect(warning).toHaveText(MOVE_ONLY);
+    await box(panel, 'Permitir: Restaurar').press('Space');
+    await box(panel, 'Permitir: Ver el historial').press('Space');
+    await expectNoA11yViolations(page, 'compartir: editor');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expectNoA11yViolations(page, 'compartir: editor (oscuro)');
+    const overflow = await panel.evaluate((element) => Math.max(element.scrollWidth - element.clientWidth, document.documentElement.scrollWidth - innerWidth));
+    expect(overflow).toBeLessThanOrEqual(0);
+    await save(panel).press('Enter');
+    await expect(aces(panel)).toContainText([pablo.userName]);
+
+    await panel.getByRole('tab', { name: 'Permisos', exact: true }).press('ArrowRight');
+    await pick(panel, pablo.userName);
+    const action = (name: string) => panel.locator(`[data-testid="explain-action"][data-action="${name}"]`);
+    await expect(action('move')).toContainText('Mover: permitido');
+    await expect(action('delete')).toContainText('no permitido (no lo concede la ACE)');
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(main(page).getByRole('button', { name: 'Compartir', exact: true })).toBeFocused();
+  });
+});

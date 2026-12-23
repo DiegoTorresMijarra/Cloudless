@@ -13,6 +13,8 @@ import { UploadPanel } from './upload-panel';
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Button, Notice, UploadPanel],
+  // A file dropped outside a drop zone would make the browser leave the application to open it.
+  host: { '(window:dragover)': 'refuseFiles($event)', '(window:drop)': 'refuseFiles($event)' },
   template: `
     <a i18n class="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-10 focus:bg-white focus:p-2 dark:focus:bg-gray-900" href="#main">
       Saltar al contenido
@@ -94,6 +96,12 @@ export class Shell {
   protected readonly updateAvailable = this.update.available;
   protected readonly online = inject(ConnectivityService).online;
   protected readonly adminEntries = computed(() => adminMenu(this.user()?.role));
+
+  protected refuseFiles(event: DragEvent): void {
+    if (event.defaultPrevented || !event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    if (event.type === 'dragover') event.dataTransfer.dropEffect = 'none';
+  }
 
   protected logout(): void {
     void this.auth.logout();

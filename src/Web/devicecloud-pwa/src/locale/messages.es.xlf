@@ -179,11 +179,17 @@
       <trans-unit id="1911842349798781406" datatype="html">
         <source>Usuario · Device Cloud</source>
       </trans-unit>
+      <trans-unit id="1912060392378118218" datatype="html">
+        <source>Mantener ambos</source>
+      </trans-unit>
       <trans-unit id="1966417549106669987" datatype="html">
         <source>Tamaño máximo: <x id="PH" equiv-text="formatBytes(maxBytes)"/>.</source>
       </trans-unit>
       <trans-unit id="1976700829909000745" datatype="html">
         <source>Rol cambiado</source>
+      </trans-unit>
+      <trans-unit id="1988049718976783692" datatype="html">
+        <source>No se ha podido leer</source>
       </trans-unit>
       <trans-unit id="1992220531306468851" datatype="html">
         <source>Tokens de <x id="PH" equiv-text="user.displayName"/></source>
@@ -244,6 +250,9 @@
       </trans-unit>
       <trans-unit id="2359047998271456437" datatype="html">
         <source>Restablece tu contraseña</source>
+      </trans-unit>
+      <trans-unit id="2369054495133196137" datatype="html">
+        <source><x id="count" equiv-text="count"/> ficheros omitidos</source>
       </trans-unit>
       <trans-unit id="2380814172631866466" datatype="html">
         <source>En la papelera</source>
@@ -482,6 +491,9 @@
       <trans-unit id="3367646580763901870" datatype="html">
         <source>Compartir</source>
       </trans-unit>
+      <trans-unit id="3395574209078907455" datatype="html">
+        <source>Conflicto <x id="INTERPOLATION" equiv-text="{{ index() + 1 }}"/> de <x id="INTERPOLATION_1" equiv-text="{{ data.conflicts.length }}"/></source>
+      </trans-unit>
       <trans-unit id="3429212754664649127" datatype="html">
         <source>Caduca</source>
       </trans-unit>
@@ -508,6 +520,9 @@
       </trans-unit>
       <trans-unit id="3513990574527890835" datatype="html">
         <source>El almacenamiento no está disponible</source>
+      </trans-unit>
+      <trans-unit id="3516355222342428136" datatype="html">
+        <source>Ficheros en la cola</source>
       </trans-unit>
       <trans-unit id="3528220921628039546" datatype="html">
         <source>Usuario o contraseña incorrectos</source>
@@ -728,6 +743,9 @@
       <trans-unit id="4439407195964958053" datatype="html">
         <source>· último uso el <x id="INTERPOLATION" equiv-text="{{ formatDate(session.lastUsedAt) }}"/></source>
       </trans-unit>
+      <trans-unit id="445392127107821703" datatype="html">
+        <source>Ya hay una carpeta con este nombre.</source>
+      </trans-unit>
       <trans-unit id="4467583245397747852" datatype="html">
         <source>Resultados de la búsqueda</source>
       </trans-unit>
@@ -763,6 +781,9 @@
       </trans-unit>
       <trans-unit id="4574426037644970825" datatype="html">
         <source>Mover igualmente</source>
+      </trans-unit>
+      <trans-unit id="463123004364045125" datatype="html">
+        <source>Aplicar a todos los conflictos</source>
       </trans-unit>
       <trans-unit id="4634414045797029131" datatype="html">
         <source>Subir ficheros</source>
@@ -848,6 +869,9 @@
       <trans-unit id="4981267489405883309" datatype="html">
         <source>En pausa</source>
       </trans-unit>
+      <trans-unit id="4995466172529058436" datatype="html">
+        <source><x id="INTERPOLATION" equiv-text="{{ totals.skipped }}"/> omitidos</source>
+      </trans-unit>
       <trans-unit id="5008561755353244183" datatype="html">
         <source>Nombre visible</source>
       </trans-unit>
@@ -904,6 +928,9 @@
       </trans-unit>
       <trans-unit id="5262139528142311860" datatype="html">
         <source>El almacenamiento está ocupado</source>
+      </trans-unit>
+      <trans-unit id="5264665099007460055" datatype="html">
+        <source>Ya hay un fichero con este nombre.</source>
       </trans-unit>
       <trans-unit id="5272027804681682427" datatype="html">
         <source>Espacios · Device Cloud</source>
@@ -968,6 +995,9 @@
       <trans-unit id="54849096616599700" datatype="html">
         <source>Cerrar aviso</source>
       </trans-unit>
+      <trans-unit id="5492036181252660725" datatype="html">
+        <source>El nombre está ocupado por un elemento que no puedes ver.</source>
+      </trans-unit>
       <trans-unit id="5495027883639195307" datatype="html">
         <source>1 Versión anterior</source>
       </trans-unit>
@@ -1007,6 +1037,9 @@
       <trans-unit id="5661562245215817640" datatype="html">
         <source>Nunca</source>
       </trans-unit>
+      <trans-unit id="5670247696442538269" datatype="html">
+        <source>Nueva Versión</source>
+      </trans-unit>
       <trans-unit id="5679769726896086849" datatype="html">
         <source>No cumple la regla «<x id="PH" equiv-text="reason"/>».</source>
       </trans-unit>
@@ -1028,6 +1061,9 @@
       <trans-unit id="5803256489820266287" datatype="html">
         <source>Mover «<x id="name" equiv-text="items[0].name"/>» a…</source>
       </trans-unit>
+      <trans-unit id="5806193704371646030" datatype="html">
+        <source><x id="name" equiv-text="entry.name"/>: <x id="message" equiv-text="message"/></source>
+      </trans-unit>
       <trans-unit id="5810992793111692254" datatype="html">
         <source>Al menos 12 caracteres. Puedes usar una frase.</source>
       </trans-unit>
@@ -1042,6 +1078,9 @@
       </trans-unit>
       <trans-unit id="5889495975580921262" datatype="html">
         <source>Solo se ordena lo ya cargado.</source>
+      </trans-unit>
+      <trans-unit id="5900776729194183773" datatype="html">
+        <source>Qué hacer</source>
       </trans-unit>
       <trans-unit id="59263784021573736" datatype="html">
         <source>Ver</source>
@@ -1072,6 +1111,9 @@
       </trans-unit>
       <trans-unit id="6096410024122322881" datatype="html">
         <source>Es una contraseña demasiado común.</source>
+      </trans-unit>
+      <trans-unit id="6133710391563108356" datatype="html">
+        <source>Omitir</source>
       </trans-unit>
       <trans-unit id="616100366660757101" datatype="html">
         <source>Iniciada el <x id="INTERPOLATION" equiv-text="{{ formatDate(session.createdAt) }}"/></source>
@@ -1181,6 +1223,9 @@
       <trans-unit id="6656578832316385104" datatype="html">
         <source>Nuevo usuario</source>
       </trans-unit>
+      <trans-unit id="6657138923975471449" datatype="html">
+        <source>1 fichero omitido</source>
+      </trans-unit>
       <trans-unit id="6658984224983276044" datatype="html">
         <source>Código para revincular «<x id="PH" equiv-text="name"/>»</source>
       </trans-unit>
@@ -1255,6 +1300,9 @@
       </trans-unit>
       <trans-unit id="6997759220049348659" datatype="html">
         <source>El nombre no es válido</source>
+      </trans-unit>
+      <trans-unit id="699779055414757769" datatype="html">
+        <source>1 omitido</source>
       </trans-unit>
       <trans-unit id="700145798172646858" datatype="html">
         <source>¿Desactivar a <x id="PH" equiv-text="user.displayName"/>?</source>
@@ -1382,6 +1430,9 @@
       <trans-unit id="7688796543044871584" datatype="html">
         <source>El valor del ajuste no es válido</source>
       </trans-unit>
+      <trans-unit id="7702017446635752561" datatype="html">
+        <source>No se puede subir: una carpeta de la ruta es un fichero.</source>
+      </trans-unit>
       <trans-unit id="7715298544558643046" datatype="html">
         <source>La cuenta queda pendiente hasta que la persona abra el enlace de invitación y elija su contraseña.</source>
       </trans-unit>
@@ -1495,6 +1546,12 @@
       </trans-unit>
       <trans-unit id="8260816664333155769" datatype="html">
         <source>¿Mover «<x id="name" equiv-text="name"/>»?</source>
+      </trans-unit>
+      <trans-unit id="826249107842916075" datatype="html">
+        <source>Suelta para subir a esta carpeta</source>
+      </trans-unit>
+      <trans-unit id="8276582778974762260" datatype="html">
+        <source>Subir carpeta</source>
       </trans-unit>
       <trans-unit id="8284705088749866157" datatype="html">
         <source>Crear</source>
@@ -1681,6 +1738,9 @@
       </trans-unit>
       <trans-unit id="9204126466737238819" datatype="html">
         <source>Afecta a <x id="versions" equiv-text="versions"/> y a <x id="trashed" equiv-text="trashed"/>.</source>
+      </trans-unit>
+      <trans-unit id="9221473411956413346" datatype="html">
+        <source>Continuar</source>
       </trans-unit>
       <trans-unit id="946353515323190892" datatype="html">
         <source>Ese nombre está repetido en la selección</source>

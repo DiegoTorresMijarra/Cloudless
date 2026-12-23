@@ -1,11 +1,12 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { Subject, firstValueFrom } from 'rxjs';
+import { Observable, Subject, firstValueFrom, retry, throwError, timer } from 'rxjs';
 import { UploadApi, UploadLimits, UploadStatus } from '../../shared/api/upload-api';
 import { AuthService } from '../auth/auth.service';
 import { ConnectivityService } from '../connectivity/connectivity.service';
 import { ApiError, toApiError } from '../http/api-error';
+import { NamePolicy } from './conflicts';
 import { TUS_UPLOADER, Transfer, TransferFailure } from './tus-uploader';
 import { fileTooLarge, invalidName, quotaMessage, uploadMessage } from './upload-messages';
 
@@ -29,6 +30,8 @@ export interface UploadSummary {
   readonly done: number;
   readonly failed: number;
   readonly cancelled: number;
+  /** Left out on purpose: skipped or not decided in the conflict dialog. */
+  readonly skipped: number;
   readonly totalBytes: number;
   readonly sentBytes: number;
   readonly bytesPerSecond: number | null;
@@ -41,8 +44,10 @@ type Retry = 'register' | 'transfer' | 'finalize';
 interface Entry {
   readonly key: string;
   readonly parentId: string;
+  /** Path relative to the folder. */
   readonly name: string;
   readonly file: File;
+  namePolicy: NamePolicy;
   phase: UploadPhase;
   paused: boolean;
   sent: number;
@@ -54,10 +59,21 @@ interface Entry {
   transfer?: Transfer;
 }
 
+/** A file to upload under `path` (relative to the folder) with the policy decided for its name. */
+export interface UploadRequest {
+  readonly file: File;
+  readonly path: string;
+  readonly namePolicy: NamePolicy;
+}
+
 const MAX_CONCURRENT = 3;
 const CHUNK_BYTES = 8 * 1024 * 1024;
 const REGISTER_ATTEMPTS = 5;
 const STATUS_ATTEMPTS = 8;
+/** Files per registration: how far ahead of the transfers the queue registers. */
+const REGISTER_AHEAD = 100;
+/** Wait after a `429` without `Retry-After`. */
+const BUSY_SECONDS = 5;
 const SPEED_WINDOW_MS = 10_000;
 const ACTIVE: readonly UploadPhase[] = ['pending', 'queued', 'uploading', 'finishing'];
 
@@ -76,6 +92,7 @@ export class UploadQueue {
   private entries: Entry[] = [];
   private readonly version = signal(0);
   private cancelled = 0;
+  private skipped = 0;
   private limits: Promise<UploadLimits> | null = null;
   private maxConcurrent = MAX_CONCURRENT;
   private chunkSize = CHUNK_BYTES;
@@ -83,22 +100,16 @@ export class UploadQueue {
   private sentTotal = 0;
   private busy = false;
   private nextKey = 0;
+  private batchSize = REGISTER_AHEAD;
+  private registering = false;
+  /** The view of each entry, kept while it does not change so that rows are not redrawn. */
+  private readonly views = new WeakMap<Entry, UploadItem>();
   private owner: string | null = null;
 
   readonly items = computed<readonly UploadItem[]>(() => {
     this.version();
     const online = this.connectivity.online();
-    return this.entries.map((e) => ({
-      key: e.key,
-      parentId: e.parentId,
-      name: e.name,
-      size: e.file.size,
-      sent: e.sent,
-      state: displayState(e, online),
-      message: e.message,
-      canRetry: e.retry !== null,
-      finalName: e.finalName,
-    }));
+    return this.entries.map((e) => this.view(e, online));
   });
 
   readonly summary = computed<UploadSummary>(() => {
@@ -112,6 +123,7 @@ export class UploadQueue {
       done: items.filter((i) => i.state === 'done').length,
       failed: items.filter((i) => i.state === 'failed' || i.state === 'conflict').length,
       cancelled: this.cancelled,
+      skipped: this.skipped,
       totalBytes,
       sentBytes,
       bytesPerSecond: speed,
@@ -143,25 +155,71 @@ export class UploadQueue {
     });
   }
 
-  add(parentId: string, files: readonly File[]): void {
+  private view(e: Entry, online: boolean): UploadItem {
+    const state = displayState(e, online);
+    const canRetry = e.retry !== null;
+    const last = this.views.get(e);
+    if (last && last.state === state && last.sent === e.sent && last.message === e.message && last.canRetry === canRetry && last.finalName === e.finalName) {
+      return last;
+    }
+    const { key, parentId, name, sent, message, finalName } = e;
+    const view = { key, parentId, name, size: e.file.size, sent, state, message, canRetry, finalName };
+    this.views.set(e, view);
+    return view;
+  }
+
+  /** Counts files that will not be uploaded. */
+  skip(count: number): void {
+    this.owner ??= this.auth.user()?.id ?? null;
+    this.skipped += count;
+    void this.announcer.announce(count === 1 ? $localize`1 fichero omitido` : $localize`${count}:count: ficheros omitidos`);
+    this.changed();
+  }
+
+  /** A path that could not be prepared, such as a folder whose name a file has. */
+  fail(parentId: string, path: string, code: string | null, status: number, message = uploadMessage(code, status)): void {
+    this.owner ??= this.auth.user()?.id ?? null;
+    const entry = this.entry(parentId, { file: new File([], path), path, namePolicy: 'FailIfExists' });
+    this.entries.push(Object.assign(entry, { phase: 'failed' as const, message }));
+    void this.announcer.announce($localize`${entry.name}:name:: ${message}:message:`);
+    this.changed();
+  }
+
+  /** Removes a conflicted entry the user chose not to upload. */
+  drop(key: string): void {
+    const entry = this.find(key);
+    if (!entry) return;
+    if (entry.uploadId) this.ignore(this.api.cancel(entry.uploadId));
+    this.entries = this.entries.filter((e) => e !== entry);
+    this.skipped++;
+    this.changed();
+  }
+
+  add(parentId: string, files: readonly (File | UploadRequest)[]): void {
     if (files.length === 0) return;
     this.owner ??= this.auth.user()?.id ?? null;
-    const added = files.map<Entry>((file) => ({
+    const added = files.map((f) =>
+      this.entry(parentId, f instanceof File ? { file: f, path: f.name, namePolicy: 'FailIfExists' } : f),
+    );
+    this.entries.push(...added);
+    void this.announcer.announce(added.length === 1 ? $localize`Subiendo 1 fichero` : $localize`Subiendo ${added.length}:count: ficheros`);
+    this.changed();
+  }
+
+  private entry(parentId: string, { file, path, namePolicy }: UploadRequest): Entry {
+    return {
       key: `upload-${++this.nextKey}`,
       parentId,
-      name: file.name.normalize('NFC'),
+      name: path.normalize('NFC'),
       file,
+      namePolicy,
       phase: 'pending',
       paused: false,
       sent: 0,
       message: null,
       retry: null,
       finalName: null,
-    }));
-    this.entries.push(...added);
-    void this.announcer.announce(added.length === 1 ? $localize`Subiendo 1 fichero` : $localize`Subiendo ${added.length}:count: ficheros`);
-    this.changed();
-    void this.register(added);
+    };
   }
 
   pause(key: string): void {
@@ -184,16 +242,18 @@ export class UploadQueue {
     this.changed();
   }
 
-  retry(key: string): void {
+  retry(key: string, namePolicy?: NamePolicy): void {
     const entry = this.find(key);
     if (!entry?.retry) return;
+    if (namePolicy) entry.namePolicy = namePolicy;
     const retry = entry.retry;
     Object.assign(entry, { retry: null, message: null, paused: false });
     if (retry === 'transfer') entry.phase = 'queued';
     else if (retry === 'finalize') void this.finish(entry);
     else {
+      // Registering again starts a new upload: the one that failed must not keep its quota.
+      if (entry.uploadId) this.ignore(this.api.cancel(entry.uploadId));
       Object.assign(entry, { phase: 'pending', sent: 0, uploadId: undefined, batchId: undefined, transfer: undefined });
-      void this.register([entry]);
     }
     this.changed();
   }
@@ -225,6 +285,7 @@ export class UploadQueue {
     for (const e of this.entries) if (e.uploadId && (e.phase === 'failed' || e.phase === 'conflict')) this.ignore(this.api.cancel(e.uploadId));
     this.entries = this.entries.filter((e) => ACTIVE.includes(e.phase));
     this.cancelled = 0;
+    this.skipped = 0;
     this.changed();
   }
 
@@ -232,6 +293,7 @@ export class UploadQueue {
     this.entries.forEach((e) => e.transfer?.stop());
     this.entries = [];
     this.cancelled = 0;
+    this.skipped = 0;
     this.limits = null;
     this.busy = false;
     this.changed();
@@ -269,6 +331,7 @@ export class UploadQueue {
     this.pump();
     this.version.update((v) => v + 1);
     this.watch();
+    if (this.needsRegistration()) void this.register();
   }
 
   private pump(): void {
@@ -306,31 +369,52 @@ export class UploadQueue {
     return this.limits;
   }
 
-  private async register(added: Entry[]): Promise<void> {
-    let limits: UploadLimits;
-    try {
-      limits = await this.loadLimits();
-    } catch (error) {
-      this.rejectBatch(added, toApiError(error as HttpErrorResponse));
-      return;
-    }
-    this.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT, limits.maxConcurrentPatches));
-    this.chunkSize = Math.min(limits.maxPatchBytes, CHUNK_BYTES);
-    const valid = added.filter((entry) => {
-      const message = !isValidName(entry.name) ? invalidName() : entry.file.size > limits.maxFileBytes ? fileTooLarge() : null;
-      if (message) Object.assign(entry, { phase: 'failed', message });
-      return !message;
-    });
-    this.changed();
-    for (let i = 0; i < valid.length; i += limits.maxBatchItems) {
-      await this.registerBatch(valid.slice(i, i + limits.maxBatchItems));
-    }
+  private toRegister(): Entry[] {
+    return this.entries.filter((e) => e.phase === 'pending' && !e.paused);
   }
 
+  /** There are files to register and few registered ones waiting for their turn. */
+  private needsRegistration(): boolean {
+    if (this.registering || !this.connectivity.online() || !this.entries.some((e) => e.phase === 'pending' && !e.paused)) return false;
+    return this.entries.filter((e) => e.phase === 'queued' && !e.paused).length < this.batchSize;
+  }
+
+  /**
+   * Registers one batch after another while the transfers keep up with them: the server limits the uploads a user
+   * may have registered and unfinished.
+   */
+  private async register(): Promise<void> {
+    this.registering = true;
+    try {
+      let limits: UploadLimits;
+      try {
+        limits = await this.loadLimits();
+      } catch (error) {
+        this.rejectBatch(this.toRegister(), toApiError(error as HttpErrorResponse));
+        return;
+      }
+      this.maxConcurrent = Math.max(1, Math.min(MAX_CONCURRENT, limits.maxConcurrentPatches));
+      this.chunkSize = Math.min(limits.maxPatchBytes, CHUNK_BYTES);
+      this.batchSize = Math.max(1, Math.min(REGISTER_AHEAD, limits.maxBatchItems));
+      for (const entry of this.entries.filter((e) => e.phase === 'pending')) {
+        const message = !entry.name.split('/').every(isValidName) ? invalidName() : entry.file.size > limits.maxFileBytes ? fileTooLarge() : null;
+        if (message) Object.assign(entry, { phase: 'failed', message });
+      }
+      const pending = this.toRegister();
+      const batch = pending.filter((e) => e.parentId === pending[0].parentId).slice(0, this.batchSize);
+      if (batch.length > 0) await this.registerBatch(batch);
+    } finally {
+      this.registering = false;
+    }
+    // Starts the next batch when it is due.
+    this.changed();
+  }
+
+  /** A `429` is the server asking to wait, however long: it is not a failure of the files. */
   private async registerBatch(batch: Entry[]): Promise<void> {
-    for (let attempt = 1; ; attempt++) {
-      const pending = batch.filter((e) => this.has(e));
-      if (pending.length === 0) return;
+    for (let attempt = 1; ; ) {
+      const pending = batch.filter((e) => this.has(e) && e.phase === 'pending' && !e.paused);
+      if (pending.length === 0 || !this.connectivity.online()) return;
       try {
         const registered = await firstValueFrom(
           this.api.register(
@@ -340,7 +424,7 @@ export class UploadQueue {
               relativePath: e.name,
               size: e.file.size,
               mtime: new Date(e.file.lastModified).toISOString(),
-              namePolicy: 'FailIfExists' as const,
+              namePolicy: e.namePolicy,
             })),
           ),
         );
@@ -351,21 +435,27 @@ export class UploadQueue {
           if (!this.has(entry)) {
             if (item.uploadId) this.ignore(this.api.cancel(item.uploadId));
           } else if (item.uploadId) {
-            Object.assign(entry, { phase: 'queued', uploadId: item.uploadId, batchId: registered.batchId });
+            Object.assign(entry, { phase: 'queued', message: null, uploadId: item.uploadId, batchId: registered.batchId });
           } else {
             this.reject(entry, item.error?.code ?? null, 400);
           }
         }
-        this.changed();
         return;
       } catch (error) {
         const problem = toApiError(error as HttpErrorResponse);
-        if ((problem.status === 429 || problem.status === 503) && attempt < REGISTER_ATTEMPTS) {
-          await delay((problem.retryAfterSeconds ?? 2 ** attempt) * 1000);
-          continue;
+        if (problem.status === 429) {
+          // No room for more registered uploads: the files say why they are waiting.
+          if (problem.code === 'too_many_registered_uploads') {
+            pending.forEach((e) => (e.message = uploadMessage(problem.code ?? null, 429)));
+            this.changed();
+          }
+          await delay((problem.retryAfterSeconds ?? BUSY_SECONDS) * 1000);
+        } else if (problem.status === 503 && attempt < REGISTER_ATTEMPTS) {
+          await delay((problem.retryAfterSeconds ?? 2 ** attempt++) * 1000);
+        } else {
+          this.rejectBatch(pending, problem);
+          return;
         }
-        this.rejectBatch(pending, problem);
-        return;
       }
     }
   }
@@ -444,24 +534,26 @@ export class UploadQueue {
   private async finish(entry: Entry): Promise<void> {
     Object.assign(entry, { phase: 'finishing', sent: entry.file.size, paused: false });
     this.changed();
-    try {
-      let asked = false;
-      for (let attempt = 0; attempt < STATUS_ATTEMPTS && this.has(entry); attempt++) {
+    let asked = false;
+    for (let attempt = 0; attempt < STATUS_ATTEMPTS && this.has(entry); ) {
+      try {
         const status: UploadStatus = await firstValueFrom(this.api.status(entry.uploadId!));
         if (status.result) return this.succeed(entry, status.finalName);
         if (status.error && !status.error.retryable) return this.failed(entry, { status: 409, code: status.error.code, resumable: false });
         if (status.state !== 'finalizing' && !asked) {
-          asked = true;
           const finalized = await firstValueFrom(this.api.finalize(entry.uploadId!));
-          if (finalized.result) return this.succeed(entry, status.finalName);
+          asked = true;
+          // The name it was saved under is only in the state: read it at once.
+          if (finalized.result) continue;
         }
-        await delay(Math.min(30_000, 1000 * 2 ** attempt));
+        await delay(Math.min(30_000, 1000 * 2 ** attempt++));
+      } catch (error) {
+        const problem = toApiError(error as HttpErrorResponse);
+        if (problem.status !== 429) return this.unfinished(entry, problem.code ?? null, problem.status);
+        await delay((problem.retryAfterSeconds ?? BUSY_SECONDS) * 1000);
       }
-      this.unfinished(entry, null, 503);
-    } catch (error) {
-      const problem = toApiError(error as HttpErrorResponse);
-      this.unfinished(entry, problem.code ?? null, problem.status);
     }
+    this.unfinished(entry, null, 503);
   }
 
   private unfinished(entry: Entry, code: string | null, status: number): void {
@@ -473,13 +565,18 @@ export class UploadQueue {
 
   private succeed(entry: Entry, finalName: string | undefined): void {
     if (!this.has(entry)) return;
-    Object.assign(entry, { phase: 'done', message: null, finalName: finalName && finalName !== entry.name ? finalName : null });
+    Object.assign(entry, { phase: 'done', message: null, finalName: finalName && finalName !== entry.name.split('/').at(-1) ? finalName : null });
     this.changed();
     this.completed.next(entry.parentId);
   }
 
-  private ignore(request: ReturnType<UploadApi['cancel']>): void {
-    request.subscribe({ error: () => {} });
+  /** Sends a cancellation without waiting for it; a rate limited one is sent again. */
+  private ignore(request: Observable<unknown>): void {
+    const again = (error: HttpErrorResponse) => {
+      const problem = toApiError(error);
+      return problem.status === 429 ? timer((problem.retryAfterSeconds ?? BUSY_SECONDS) * 1000) : throwError(() => error);
+    };
+    request.pipe(retry({ delay: again })).subscribe({ error: () => {} });
   }
 }
 

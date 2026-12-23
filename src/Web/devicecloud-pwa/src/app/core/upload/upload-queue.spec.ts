@@ -251,22 +251,67 @@ describe('UploadQueue (issue 0158)', () => {
     await finish('a', { state: 'pendingRetry', result: undefined, error: { code: 'blob_unavailable', retryable: true } });
     backend.expectOne('/api/uploads/u-a/finalize').flush({ result: 'created' });
     await tick();
+    backend.match('/api/uploads/u-a').forEach((r) => r.flush({ uploadId: 'u-a', state: 'committed', result: 'created', finalName: 'a' }));
+    await tick();
 
     expect(states()).toEqual(['done']);
   });
 
-  it('keeps a name taken in the meantime as a conflict that can be decided again', async () => {
+  it('keeps a name taken in the meantime as a conflict, registered again with the policy decided', async () => {
     await added('a');
     transfers[0].request.failed({ status: 409, code: 'name_conflict', resumable: false });
     await tick();
 
     expect(states()).toEqual(['conflict']);
     expect(queue.items()[0].canRetry).toBe(true);
-    queue.retry(queue.items()[0].key);
+    queue.retry(queue.items()[0].key, 'CreateWithSuffix');
     await tick();
-    await register();
+    // The upload that could not be finished still holds quota.
+    backend.expectOne('/api/uploads/u-a/cancel').flush(null);
+    const request = backend.expectOne('/api/uploads/interactive');
+    expect(request.request.body.items[0].namePolicy).toBe('CreateWithSuffix');
+    request.flush({ batchId: 'b2', items: [{ clientKey: queue.items()[0].key, uploadId: 'u-a2' }] });
+    await tick();
     expect(queue.items()).toHaveLength(1);
     expect(states()).toEqual(['uploading']);
+  });
+
+  it('registers each file with its path and policy, and shows the final name only when it changed', async () => {
+    queue.add('p1', [
+      { file: files('a')[0], path: 'Viaje/dia1/a', namePolicy: 'CreateWithSuffix' },
+      { file: files('b')[0], path: 'Viaje/b', namePolicy: 'AddVersion' },
+    ]);
+    await sendLimits();
+    const request = backend.expectOne('/api/uploads/interactive');
+    expect(request.request.body.items.map((i: { relativePath: string; namePolicy: string }) => [i.relativePath, i.namePolicy])).toEqual([
+      ['Viaje/dia1/a', 'CreateWithSuffix'],
+      ['Viaje/b', 'AddVersion'],
+    ]);
+    expect(queue.items().map((i) => [i.name, i.state])).toEqual([['Viaje/dia1/a', 'pending'], ['Viaje/b', 'pending']]);
+  });
+
+  it('refuses a path with a segment that is not a name', async () => {
+    queue.add('p1', [{ file: files('a')[0], path: 'x/../a', namePolicy: 'FailIfExists' }, { file: files('b')[0], path: '/b', namePolicy: 'FailIfExists' }]);
+    await sendLimits();
+
+    expect(states()).toEqual(['failed', 'failed']);
+    backend.expectNone('/api/uploads/interactive');
+  });
+
+  it('counts the skipped ones, shows a failed path and drops a conflict the user omits', async () => {
+    queue.skip(2);
+    queue.fail('p1', 'notas/vacia', 'name_conflict', 409);
+    expect(queue.summary().skipped).toBe(2);
+    expect(queue.items().map((i) => [i.name, i.state, i.canRetry])).toEqual([['notas/vacia', 'failed', false]]);
+    queue.clearFinished();
+    expect([queue.summary().skipped, queue.items().length]).toEqual([0, 0]);
+
+    await added('a');
+    transfers[0].request.failed({ status: 409, code: 'name_conflict', resumable: false });
+    await tick();
+    queue.drop(queue.items()[0].key);
+    backend.expectOne('/api/uploads/u-a/cancel').flush(null);
+    expect([queue.items().length, queue.summary().skipped, queue.summary().cancelled]).toEqual([0, 1, 0]);
   });
 
   it('offers no retry for upload_gone and continues the same upload after exhausted retries', async () => {
@@ -304,5 +349,119 @@ describe('UploadQueue (issue 0158)', () => {
 
     expect(queue.items()).toEqual([]);
     expect(running()).toEqual([]);
+  });
+
+  describe('large folders (issue 0159)', () => {
+    const names = (count: number) => Array.from({ length: count }, (_, i) => `f${i}`);
+    const registration = () => backend.match('/api/uploads/interactive');
+    const tooMany = { status: 429, statusText: 'x' };
+
+    it('registers as the queue is consumed, a few batches ahead', async () => {
+      queue.add('p1', files(...names(7)));
+      await sendLimits({ maxBatchItems: 2 });
+      await register();
+      await register();
+      await register();
+
+      backend.expectNone('/api/uploads/interactive');
+      expect(states()).toEqual(['uploading', 'uploading', 'uploading', 'queued', 'queued', 'queued', 'pending']);
+
+      await finish('f0');
+      backend.expectNone('/api/uploads/interactive');
+      await finish('f1');
+      expect((await register()).items).toHaveLength(1);
+    });
+
+    it('registers at most a hundred files at once', async () => {
+      queue.add('p1', files(...names(150)));
+      await sendLimits({ maxBatchItems: 1000 });
+
+      expect((await register()).items).toHaveLength(100);
+    });
+
+    it('does not register what is paused until it is resumed', async () => {
+      queue.add('p1', files('a'));
+      queue.pauseAll();
+      await sendLimits();
+
+      backend.expectNone('/api/uploads/interactive');
+      expect(states()).toEqual(['paused']);
+      queue.resumeAll();
+      await tick();
+      await register();
+      expect(states()).toEqual(['uploading']);
+    });
+
+    it('waits for room in the server as long as it takes, without failing', async () => {
+      queue.add('p1', files('a'));
+      await sendLimits();
+      for (let i = 0; i < 12; i++) {
+        const [request] = registration();
+        expect(request, `attempt ${i + 1}`).toBeDefined();
+        request.flush({ code: 'too_many_registered_uploads' }, tooMany);
+        await tick(5000);
+        expect(states()).toEqual(['pending']);
+      }
+      await register();
+
+      expect(states()).toEqual(['uploading']);
+    });
+
+    it('waits Retry-After when asking the state or finalizing is rate limited, and goes on', async () => {
+      await added('a');
+      transfers[0].request.done();
+      await tick();
+      const limited = { status: 429, statusText: 'x', headers: { 'Retry-After': '20' } };
+      for (let i = 0; i < 10; i++) {
+        const [request] = backend.match('/api/uploads/u-a');
+        expect(request, `attempt ${i + 1}`).toBeDefined();
+        request.flush({ code: 'rate_limited' }, limited);
+        await tick(19_999);
+        backend.expectNone('/api/uploads/u-a');
+        await tick(1);
+      }
+      backend.expectOne('/api/uploads/u-a').flush({ uploadId: 'u-a', state: 'uploaded' });
+      await tick();
+      backend.expectOne('/api/uploads/u-a/finalize').flush({ code: 'rate_limited' }, limited);
+      await tick(20_000);
+      backend.expectOne('/api/uploads/u-a').flush({ uploadId: 'u-a', state: 'uploaded' });
+      await tick();
+      backend.expectOne('/api/uploads/u-a/finalize').flush({ result: 'created' });
+      await tick();
+      backend.expectOne('/api/uploads/u-a').flush({ uploadId: 'u-a', state: 'committed', result: 'created', finalName: 'a' });
+      await tick();
+
+      expect(states()).toEqual(['done']);
+    });
+
+    it('reads the final name after finalizing', async () => {
+      await added('a');
+      await finish('a', { state: 'uploaded', result: undefined, finalName: undefined });
+      backend.expectOne('/api/uploads/u-a/finalize').flush({ result: 'created' });
+      await tick();
+      backend.expectOne('/api/uploads/u-a').flush({ uploadId: 'u-a', state: 'committed', result: 'created', finalName: 'a (1)' });
+      await tick();
+
+      expect(queue.items()[0]).toMatchObject({ state: 'done', finalName: 'a (1)' });
+    });
+
+    it('sends a rate limited cancellation again', async () => {
+      await added('a');
+      queue.cancel(queue.items()[0].key);
+      backend.expectOne('/api/uploads/u-a/cancel').flush({ code: 'rate_limited' }, { status: 429, statusText: 'x', headers: { 'Retry-After': '7' } });
+      await tick(7000);
+
+      backend.expectOne('/api/uploads/u-a/cancel').flush(null);
+    });
+
+    it('keeps the items that did not change when one advances', async () => {
+      await added('a', 'b');
+      const before = queue.items();
+
+      transfers[0].request.progress(5);
+
+      expect(queue.items()[0].sent).toBe(5);
+      expect(queue.items()[1]).toBe(before[1]);
+    });
   });
 });

@@ -20,6 +20,8 @@ import { ConnectivityService } from '../../core/connectivity/connectivity.servic
 import { NodeAction, NodeApi, NodeChild } from '../../shared/api/node-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Breadcrumbs } from '../../shared/ui/breadcrumbs';
+import { selectionOfDrop, selectionOfFiles } from '../../core/upload/dropped-items';
+import { UploadIntake } from '../../core/upload/upload-intake';
 import { UploadQueue } from '../../core/upload/upload-queue';
 import { Button } from '../../shared/ui/button';
 import { BytesPipe, DateTimePipe } from '../../shared/ui/format';
@@ -76,12 +78,31 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
           </div>
         }
       } @else {
+        <!-- Files of the system only: dragging Nodes inside the list is the CDK, which uses pointer events. -->
+        <div
+          data-testid="drop-zone"
+          class="mt-1 min-h-64 rounded-md outline-offset-4"
+          [class.outline-2]="dropping()"
+          [class.outline-dashed]="dropping()"
+          [class.outline-blue-600]="dropping()"
+          (dragenter)="filesOver($event)"
+          (dragover)="filesOver($event)"
+          (dragleave)="filesLeft($event)"
+          (drop)="filesDropped($event)"
+        >
+        <p role="status">
+          @if (dropping()) {
+            <span i18n>Suelta para subir a esta carpeta</span>
+          }
+        </p>
         <app-search-box class="mt-3 block" (term)="search($event)" />
         <div class="mt-3 flex flex-wrap gap-3">
           @if (can('write')) {
             <button dcButton type="button" [disabled]="!online()" (click)="createFolder()" i18n>Nueva carpeta</button>
             <button dcButton type="button" [disabled]="!online()" (click)="files.click()" i18n>Subir ficheros</button>
             <input #files type="file" multiple hidden data-testid="upload-input" (change)="upload(files)" />
+            <button dcButton type="button" [disabled]="!online()" (click)="folder.click()" i18n>Subir carpeta</button>
+            <input #folder type="file" webkitdirectory hidden data-testid="upload-folder-input" (change)="upload(folder)" />
           }
           @if (can('read')) {
             <button dcButton variant="secondary" type="button" [disabled]="!online()" (click)="downloadZip(node.id)" i18n>Descargar como ZIP</button>
@@ -182,6 +203,7 @@ const NO_ACTIONS: ReadonlySet<NodeAction> = new Set();
         @if (store.loading()) {
           <p class="dc-hint mt-2" i18n>Cargando…</p>
         }
+        </div>
       }
     } @else if (store.loading()) {
       <p class="dc-hint" i18n>Cargando…</p>
@@ -210,6 +232,8 @@ export class FolderPage {
 
   private nodeId = '';
   private readonly uploads = inject(UploadQueue);
+  private readonly intake = inject(UploadIntake);
+  protected readonly dropping = signal(false);
   protected readonly listLabel = $localize`Contenido de la carpeta`;
   protected readonly maxHeight = Math.max(280, window.innerHeight - 320);
   protected readonly range = signal<ListRange>({ start: 0, end: 0 });
@@ -249,7 +273,7 @@ export class FolderPage {
     this.host.nativeElement.addEventListener('click', (event) => this.onClick(event), true);
     const route = inject(ActivatedRoute);
     this.uploads.completed.pipe(takeUntilDestroyed()).subscribe((parentId) => {
-      if (parentId === this.nodeId) void this.store.refresh();
+      if (parentId === this.nodeId) void this.store.refreshSoon();
     });
     route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => this.show(params.get('nodeId')!));
     route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => this.wanted.set(params.get('selected')));
@@ -323,9 +347,34 @@ export class FolderPage {
   }
 
   protected upload(input: HTMLInputElement): void {
-    this.uploads.add(this.nodeId, [...(input.files ?? [])]);
+    void this.intake.add(this.nodeId, selectionOfFiles([...(input.files ?? [])]));
     // So choosing the same file again is a change.
     input.value = '';
+  }
+
+  protected filesOver(event: DragEvent): void {
+    if (!this.takesFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer!.dropEffect = 'copy';
+    this.dropping.set(true);
+  }
+
+  protected filesLeft(event: DragEvent): void {
+    const zone = event.currentTarget as HTMLElement;
+    if (!zone.contains(event.relatedTarget as Node | null)) this.dropping.set(false);
+  }
+
+  protected filesDropped(event: DragEvent): void {
+    this.dropping.set(false);
+    if (!this.takesFiles(event)) return;
+    event.preventDefault();
+    const nodeId = this.nodeId;
+    // Read now: the DataTransfer is empty once this handler returns.
+    void selectionOfDrop(event.dataTransfer!).then((selection) => this.intake.add(nodeId, selection));
+  }
+
+  private takesFiles(event: DragEvent): boolean {
+    return !!event.dataTransfer?.types.includes('Files') && this.can('write') && this.online();
   }
 
   protected createFolder(): void {

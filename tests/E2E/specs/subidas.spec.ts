@@ -125,8 +125,37 @@ test('pausar, reanudar y cancelar con teclado; axe en los dos temas; cancelar no
   await page.keyboard.press('Enter');
 
   expect((await cancelled).status()).toBe(204);
+  // With no row left, the focus goes to the title and the panel stays until it is cleared (issue 0159).
+  await expect(queue(page).getByRole('heading', { name: 'Subidas', exact: true })).toBeFocused();
+  await expect(queue(page).getByRole('listitem')).toHaveCount(0);
+  await queue(page).getByRole('button', { name: 'Quitar terminadas', exact: true }).click();
   await expect(queue(page)).toHaveCount(0);
   expect((await childIds(user.token, user.docs)).size).toBe(0);
+});
+
+test('una cola larga dibuja solo las filas visibles y el foco pasa a la fila siguiente @mobile', async ({ page }) => {
+  const user = await userWithFolder();
+  await openDocs(page, user);
+  // No transfer ever advances: the queue stays as it is.
+  await page.route('**/uploads/**', (route) => (route.request().method() === 'PATCH' ? undefined : route.fallback()));
+
+  await choose(page, ...Array.from({ length: 40 }, (_, i) => file(`f${i}.bin`, 10)));
+
+  await expect(queue(page)).toContainText('0 de 40 ficheros');
+  await expect(queue(page).getByRole('button', { name: 'Cancelar f0.bin', exact: true })).toBeVisible();
+  expect(await queue(page).getByRole('listitem').count()).toBeLessThan(15);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expectNoA11yViolations(page, `cola larga (${colorScheme})`);
+  }
+  // Each cancellation removes the first row; the focus is already on the next one.
+  await queue(page).getByRole('button', { name: 'Cancelar f0.bin', exact: true }).focus();
+  for (let i = 1; i <= 6; i++) {
+    await page.keyboard.press('Enter');
+    // Only once the list is drawn without the row: the focus has to be there after that, not just before.
+    await expect(queue(page)).toContainText(`${i} cancelados`);
+    await expect(queue(page).getByRole('button', { name: `Cancelar f${i}.bin`, exact: true })).toBeFocused();
+  }
 });
 
 test('sin cuota no se transfiere nada', async ({ page }) => {
@@ -157,6 +186,11 @@ test('un nombre ocupado antes de terminar queda en conflicto', async ({ page }) 
 
   await expect(queue(page)).toContainText('En conflicto');
   await expect(queue(page).getByRole('button', { name: 'Reintentar nuevo.txt', exact: true })).toBeVisible();
+  // Issue 0159: "Reintentar" asks what to do with the name instead of colliding again.
+  await queue(page).getByRole('button', { name: 'Reintentar nuevo.txt', exact: true }).click();
+  await expect(page.getByRole('dialog').locator('label:has(input[type="radio"])')).toHaveText(['Mantener ambos', 'Omitir']);
+  await page.getByRole('dialog').getByRole('button', { name: 'Continuar', exact: true }).click();
+  await expect(queue(page)).toContainText('guardado como nuevo (1).txt');
 });
 
 test('sin write no hay botón, y un permiso retirado se explica en la cola', async ({ page }) => {

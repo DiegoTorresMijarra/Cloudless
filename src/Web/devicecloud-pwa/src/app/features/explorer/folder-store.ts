@@ -1,10 +1,12 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { toApiError } from '../../core/http/api-error';
 import { ErrorNotifier } from '../../core/http/error-notifier';
 import { NodeAction, NodeApi, NodeChild, NodeChildPage, NodeDetail } from '../../shared/api/node-api';
 
 export const PAGE_SIZE = 100;
+/** Least time between two of the readings that `refreshSoon` groups. */
+const REFRESH_INTERVAL_MS = 2000;
 
 /**
  * The node on screen and its children (pwa.md section 3): one per page, so it is emptied when the page
@@ -16,6 +18,8 @@ export class FolderStore {
   private readonly errors = inject(ErrorNotifier);
   private generation = 0;
   private cursor: string | null = null;
+  private stale = false;
+  private draining: Promise<void> | null = null;
 
   readonly node = signal<NodeDetail | null>(null);
   readonly items = signal<readonly NodeChild[]>([]);
@@ -28,8 +32,13 @@ export class FolderStore {
   /** The node does not exist or cannot be read. */
   readonly missing = signal(false);
 
+  constructor() {
+    inject(DestroyRef).onDestroy(() => (this.stale = false));
+  }
+
   async open(nodeId: string): Promise<void> {
     const generation = ++this.generation;
+    this.stale = false;
     this.cursor = null;
     this.node.set(null);
     this.items.set([]);
@@ -101,6 +110,26 @@ export class FolderStore {
       this.loading.set(false);
     } catch (error) {
       if (generation === this.generation) this.fail(error);
+    }
+  }
+
+  /**
+   * `refresh` for changes that arrive in bursts (uploads): one reading at a time, spaced out, and always one after
+   * the last change.
+   */
+  refreshSoon(): Promise<void> {
+    this.stale = true;
+    this.draining ??= this.drain().finally(() => (this.draining = null));
+    return this.draining;
+  }
+
+  private async drain(): Promise<void> {
+    while (this.stale) {
+      this.stale = false;
+      const started = Date.now();
+      await this.refresh();
+      const rest = REFRESH_INTERVAL_MS - (Date.now() - started);
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, rest)));
     }
   }
 

@@ -66,6 +66,15 @@ export interface SearchPageResult {
 }
 
 /** Nodes of the storage module (storage.md section 12). */
+export interface PathLookup {
+  readonly path: string;
+  readonly status?: 'file' | 'folder' | 'blocked' | 'missing' | 'exists_hidden';
+  readonly error?: string;
+  readonly nodeId?: string;
+  readonly size?: number;
+  readonly sourceMTime?: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class NodeApi {
   private readonly http = inject(HttpClient);
@@ -76,6 +85,11 @@ export class NodeApi {
 
   createFolder(parentId: string, name: string): Observable<NodeDetail> {
     return this.http.post<NodeDetail>(`${url(parentId)}/folders`, { name });
+  }
+
+  /** What there is at each relative path under a folder; at most 1000, answered in the order asked. */
+  pathLookup(nodeId: string, paths: readonly string[]): Observable<{ readonly results: readonly PathLookup[] }> {
+    return this.http.post<{ results: PathLookup[] }>(`${url(nodeId)}/path-lookup`, { paths });
   }
 
   /** Renames (`name`) or moves (`parentId`); `confirm` accepts what a `confirmation_required` described. */

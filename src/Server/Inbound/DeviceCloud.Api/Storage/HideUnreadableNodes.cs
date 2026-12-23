@@ -60,8 +60,10 @@ public static class UnreadableNodes
     /// <summary>
     /// Answers <paramref name="notFoundCode"/>, as for an id that does not exist, when the route answered <c>node_action_denied</c> and the caller cannot
     /// read the Node of that denial (the one of <paramref name="routeKey"/> when the use case did not ask <see cref="IAuthorizationService"/>).
+    /// A route that does not take the id of a Node passes a null <paramref name="routeKey"/>: a denial that names no Node is then the same
+    /// <paramref name="notFoundCode"/>, as there is nothing to ask about.
     /// </summary>
-    public static TBuilder HideUnreadable<TBuilder>(this TBuilder builder, string routeKey = "id", string notFoundCode = "node_not_found")
+    public static TBuilder HideUnreadable<TBuilder>(this TBuilder builder, string? routeKey = "id", string notFoundCode = "node_not_found")
         where TBuilder : IEndpointConventionBuilder
     {
         builder.AddEndpointFilter(async (context, next) =>
@@ -73,7 +75,10 @@ public static class UnreadableNodes
 
             var http = context.HttpContext;
             var services = http.RequestServices;
-            var node = services.GetService<DeniedNodeTracker>()?.NodeId ?? Guid.Parse((string)http.Request.RouteValues[routeKey]!);
+            var tracked = services.GetService<DeniedNodeTracker>()?.NodeId;
+            if (tracked is null && routeKey is null)
+                return StorageProblemResults.From(notFoundCode);
+            var node = tracked ?? Guid.Parse((string)http.Request.RouteValues[routeKey!]!);
             var translated = await ReadDenialRule.TranslateAsync(ReadDenialRule.DeniedCode, services.GetRequiredService<ICurrentPrincipalAccessor>().Current!,
                 node, notFoundCode, services.GetRequiredService<IAuthorizationService>(), http.RequestAborted);
             return translated == ReadDenialRule.DeniedCode ? result : StorageProblemResults.From(translated);

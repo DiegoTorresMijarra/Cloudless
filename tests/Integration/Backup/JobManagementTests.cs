@@ -583,4 +583,28 @@ public sealed class JobManagementTests(IdentityDatabaseFixture fixture) : IClass
         await AssertErrorAsync(response, HttpStatusCode.ServiceUnavailable, "backup_busy");
         Assert.Equal("5", Assert.Single(response.Headers.GetValues("Retry-After")));
     }
+
+    private sealed class RefusingProvisioning(IDeviceRootProvisioning inner) : IDeviceRootProvisioning
+    {
+        public bool Refuse { get; set; }
+
+        public Task<DeviceRootResult> EnsureDeviceRootAsync(CurrentPrincipal principal, Guid deviceId, Guid parentNodeId, CancellationToken ct) =>
+            Refuse ? Task.FromResult<DeviceRootResult>(new DeviceRootResult.Denied()) : inner.EnsureDeviceRootAsync(principal, deviceId, parentNodeId, ct);
+    }
+
+    // The denial of the provisioning names no Node (storage.md 12.5): there is nothing to translate it by, so the answer is the constant 404.
+    [Fact]
+    public async Task A_denial_that_names_no_Node_is_the_constant_404_when_creating_and_when_moving_a_Job()
+    {
+        var refusing = false;
+        await using var w = await StartAsync(configure: s => s.AddScoped<IDeviceRootProvisioning>(sp =>
+            new RefusingProvisioning(ActivatorUtilities.CreateInstance<DeviceCloud.Storage.Application.Devices.DeviceRootProvisioning>(sp)) { Refuse = refusing }));
+        var job = (await CreateOkAsync(w, Body(w.Device, w.LuciaRoot))).GetProperty("id").GetGuid();
+        var other = await FolderAsync(w, w.LuciaPwa, w.LuciaRoot, "Otra");
+        refusing = true;
+
+        await AssertErrorAsync(await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs", Body(w.Device, other, "Musica", "Music"), w.LuciaPwa),
+            HttpStatusCode.NotFound, "node_not_found");
+        await AssertErrorAsync(await PutAsync(w, job, Body(w.Device, other), "\"1\""), HttpStatusCode.NotFound, "node_not_found");
+    }
 }

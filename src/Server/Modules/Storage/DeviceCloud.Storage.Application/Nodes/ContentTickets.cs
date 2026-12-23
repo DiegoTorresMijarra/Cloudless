@@ -67,7 +67,7 @@ public sealed class ContentTickets(
         var contentType = detected ?? OpaqueType;
 
         var ticket = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-        var expiresAt = tickets.Add(Hash(ticket), new VersionContentTicket(principal, principal.SessionId ?? throw new InvalidOperationException("A content ticket needs a Session."), disposition, nodeId, version.Id.Value, contentType));
+        var expiresAt = tickets.Add(Hash(ticket), new VersionContentTicket(principal, principal.SessionId ?? throw new InvalidOperationException("A content ticket needs a Session."), disposition, nodeId, version.Id.Value, contentType))!.Value;
         return new IssuedContentTicket(ticket, disposition, contentType, expiresAt);
     }
 

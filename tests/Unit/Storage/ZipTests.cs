@@ -70,10 +70,8 @@ public class ZipTests
         var first = limiter.TryAcquire(ana, 2, 3);
         Assert.NotNull(first);
         Assert.NotNull(limiter.TryAcquire(ana, 2, 3));
-        Assert.False(limiter.CanStart(ana, 2, 3));
         Assert.Null(limiter.TryAcquire(ana, 2, 3));
         Assert.NotNull(limiter.TryAcquire(bea, 2, 3));
-        Assert.False(limiter.CanStart(carl, 2, 3));
         Assert.Null(limiter.TryAcquire(carl, 2, 3));
         first.Dispose();
         first.Dispose();

@@ -2,7 +2,7 @@ namespace DeviceCloud.Storage.Application.Nodes;
 
 /// <summary>
 /// The ZIP downloads in progress, per user and in total (storage.md 12.5). In memory: there is one Host, and a download does not survive it.
-/// Pending tickets do not count.
+/// Preparing a list holds a slot too; pending tickets do not, the ticket store caps them.
 /// </summary>
 public sealed class ZipDownloadLimiter
 {
@@ -10,19 +10,12 @@ public sealed class ZipDownloadLimiter
     private readonly Dictionary<Guid, int> _perUser = [];
     private int _total;
 
-    /// <summary>Whether a download could start now. Only advisory: <see cref="TryAcquire"/> is what reserves the slot.</summary>
-    public bool CanStart(Guid userId, int maxPerUser, int maxGlobal)
-    {
-        lock (_gate)
-            return _total < maxGlobal && _perUser.GetValueOrDefault(userId) < maxPerUser;
-    }
-
     /// <summary>Reserves a slot atomically, or returns null. Disposing the result frees it, once.</summary>
     public IDisposable? TryAcquire(Guid userId, int maxPerUser, int maxGlobal)
     {
         lock (_gate)
         {
-            if (!CanStart(userId, maxPerUser, maxGlobal))
+            if (_total >= maxGlobal || _perUser.GetValueOrDefault(userId) >= maxPerUser)
                 return null;
             _total++;
             _perUser[userId] = _perUser.GetValueOrDefault(userId) + 1;

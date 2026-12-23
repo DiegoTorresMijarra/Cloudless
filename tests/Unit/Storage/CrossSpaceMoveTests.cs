@@ -253,4 +253,38 @@ public class CrossSpaceMoveTests
         Assert.Equal("move_too_large", failure.Code);
         Assert.Empty(_nodes.Writes);
     }
+
+    [Fact]
+    public async Task A_tree_that_is_too_big_is_rejected_before_taking_any_lock()
+    {
+        var failure = await Fails(_folder, _targetRoot, Sut(new StorageSettingsSnapshot { CrossSpaceMoveMaxNodes = 1 }));
+
+        Assert.Equal("move_too_large", failure.Code);
+        Assert.Empty(_nodes.Locks);
+        Assert.Empty(_nodes.Log);
+    }
+
+    [Fact]
+    public async Task Who_may_not_delete_a_tree_that_is_too_big_is_told_only_that()
+    {
+        _authorization.Denied.Add(("delete", _folder.Id.Value));
+
+        var failure = await Fails(_folder, _targetRoot, Sut(new StorageSettingsSnapshot { CrossSpaceMoveMaxNodes = 1 }));
+
+        Assert.Equal("node_action_denied", failure.Code);
+    }
+
+    [Fact]
+    public async Task An_assignment_to_another_owner_is_refused_before_the_size_and_without_locks()
+    {
+        _authorization.Bases[("move", _folder.Id.Value)] = DecisionBasis.AdminAssignment;
+        GiveOwner(_target, new UserId(Guid.NewGuid()));
+
+        var failure = await Fails(_folder, _targetRoot, Sut(new StorageSettingsSnapshot { CrossSpaceMoveMaxNodes = 1 }));
+
+        Assert.Equal("move_requires_superadmin", failure.Code);
+        Assert.Equal(new[] { "move" }, Denials());
+        Assert.Empty(_nodes.Locks);
+        Assert.Empty(_nodes.Log);
+    }
 }

@@ -100,6 +100,9 @@ internal sealed class FakeNodeRepository : INodeRepository
     /// <summary>Bytes of all the Versions of a Node, for a move between Spaces.</summary>
     public Dictionary<NodeId, long> Sizes { get; } = [];
 
+    public async Task<int> CountSubtreeAsync(NodeId root, int limit, CancellationToken ct) =>
+        Math.Min(limit, (await GetSubtreeTransferAsync(root, ct)).Nodes);
+
     public Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct)
     {
         var all = Nodes.Values.Where(n => GetAncestorsAsync(n.Id, ct).Result.Any(a => a.Node.Id == root)).ToList();

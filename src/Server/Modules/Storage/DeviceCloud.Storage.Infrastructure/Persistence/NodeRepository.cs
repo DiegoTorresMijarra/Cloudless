@@ -86,6 +86,16 @@ internal sealed class NodeRepository(StorageDbContext db, TimeProvider time, ISt
             return 0;
         });
 
+    public async Task<int> CountSubtreeAsync(NodeId root, int limit, CancellationToken ct)
+    {
+        var id = root.Value;
+        var rows = await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value"
+            FROM (SELECT 1 FROM storage.node_closure WHERE "AncestorId" = {id} LIMIT {limit}) s
+            """).ToListAsync(ct);
+        return rows[0];
+    }
+
     public async Task<SubtreeTransfer> GetSubtreeTransferAsync(NodeId root, CancellationToken ct)
     {
         var id = root.Value;

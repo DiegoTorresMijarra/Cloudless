@@ -215,6 +215,83 @@ public class ContentTicketStoreTests
 
         Assert.Equal(1, _store.Count);
     }
+
+    private static ZipContentTicket Zip(Guid user, Guid? session = null)
+    {
+        var sid = session ?? Guid.NewGuid();
+        return new(new CurrentPrincipal(PrincipalType.User, user, user, GlobalRole.User, null, sid, SessionKind.Pwa), sid, Guid.NewGuid(), "x.zip", []);
+    }
+
+    [Fact]
+    public void A_third_pending_ZIP_ticket_of_a_user_discards_the_oldest_of_theirs()
+    {
+        var (ana, bea) = (Guid.NewGuid(), Guid.NewGuid());
+        _store.Add("other", Zip(bea));
+        foreach (var hash in new[] { "a", "b", "c" })
+            Assert.NotNull((object?)_store.Add(hash, Zip(ana)));
+
+        Assert.Null(_store.Open("a", read: false));
+        Assert.All(new[] { "b", "c", "other" }, hash => Assert.NotNull(_store.Open(hash, read: false)));
+    }
+
+    [Fact]
+    public void At_the_total_of_pending_ZIP_tickets_nobody_loses_theirs_to_another_user()
+    {
+        var users = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToList();
+        for (var i = 0; i < 8; i++)
+            _store.Add($"t{i}", Zip(users[i / 2]));
+
+        Assert.Null((object?)_store.Add("fifth", Zip(Guid.NewGuid())));
+        Assert.Null(_store.Open("fifth", read: false));
+        Assert.Equal(8, _store.Count);
+    }
+
+    [Fact]
+    public void At_the_total_a_user_with_one_pending_replaces_their_own()
+    {
+        var users = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToList();
+        var owners = new[] { 0, 0, 1, 1, 2, 2, 3, 4 };
+        for (var i = 0; i < owners.Length; i++)
+            _store.Add($"t{i}", Zip(users[owners[i]]));
+
+        Assert.NotNull((object?)_store.Add("new", Zip(users[3])));
+
+        Assert.Null(_store.Open("t6", read: false));
+        Assert.NotNull(_store.Open("new", read: false));
+        Assert.Equal(8, _store.Count);
+    }
+
+    [Fact]
+    public void A_started_or_expired_ZIP_ticket_stops_being_pending()
+    {
+        var ana = Guid.NewGuid();
+        _store.Add("a", Zip(ana));
+        _store.Add("b", Zip(ana));
+        Assert.NotNull(_store.Open("b", read: true));
+        _store.Add("c", Zip(ana));
+        Assert.NotNull(_store.Open("a", read: false));
+
+        After(TimeSpan.FromSeconds(61));
+        for (var i = 0; i < 4; i++)
+        {
+            var user = Guid.NewGuid();
+            Assert.NotNull((object?)_store.Add($"x{i}", Zip(user)));
+            Assert.NotNull((object?)_store.Add($"y{i}", Zip(user)));
+        }
+    }
+
+    [Fact]
+    public void ZIP_tickets_are_counted_apart_from_the_Version_tickets_of_a_Session()
+    {
+        var session = Guid.NewGuid();
+        var ana = Guid.NewGuid();
+        foreach (var hash in new[] { "v1", "v2", "v3" })
+            _store.Add(hash, Ticket(DownloadDisposition.Inline, session));
+        _store.Add("z1", Zip(ana, session));
+        _store.Add("z2", Zip(ana, session));
+
+        Assert.All(new[] { "v1", "v2", "v3", "z1", "z2" }, hash => Assert.NotNull(_store.Open(hash, read: false)));
+    }
 }
 
 /// <summary>Issue 0141, application layer (ADR-0017): every use of a ticket checks the Session and authorises again.</summary>

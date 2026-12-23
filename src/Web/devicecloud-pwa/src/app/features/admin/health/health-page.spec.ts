@@ -128,7 +128,7 @@ describe('HealthPage (/admin/health, issue 0168)', () => {
     const row = devices()[0] as HTMLElement;
     expect(row.textContent).toContain('Atrasado desde');
     expect(row.textContent).toContain('Fallida');
-    expect(row.querySelector('a')!.getAttribute('href')).toBe('/devices/id-Portátil/jobs?userId=u-lucia');
+    expect(decodeURIComponent(row.querySelector('a')!.getAttribute('href')!)).toBe('/devices/id-Portátil/jobs?userId=u-lucia');
   });
 
   it('highlights a disk with little free space, with text', async () => {

@@ -131,8 +131,12 @@ test.describe('Panel de salud: recarga y acceso', () => {
     await openPanel(page);
     expect(requests).toBe(1);
 
+    const time = card(page, 'storage').getByTestId('health-time');
+    const first = (await time.textContent())!;
     await page.clock.fastForward(60_000);
-    await expect.poll(() => requests).toBe(2);
+    // The time on the card changes once the answer is in: only then is the next request not an overlapping one.
+    await expect(time).not.toHaveText(first);
+    expect(requests).toBe(2);
 
     const visibility = (state: string) =>
       page.evaluate((value) => {

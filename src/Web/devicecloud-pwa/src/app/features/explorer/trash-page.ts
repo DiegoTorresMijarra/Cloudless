@@ -25,6 +25,7 @@ import { BytesPipe, DateTimePipe } from '../../shared/ui/format';
 import { Menu, MenuItem } from '../../shared/ui/menu';
 import { VirtualList, VirtualListItem } from '../../shared/ui/virtual-list';
 import { AuthorNames, Authors, authorLabel } from './authors';
+import { isSpaceRoot } from './crumbs';
 import { NameDialog, NameDialogData } from './name-dialog';
 import { NodeIcon } from './node-icon';
 import { restoredName } from './restored-name';
@@ -122,7 +123,7 @@ export class TrashPage {
   private readonly names = signal(NO_NAMES);
   private readonly admin = signal(false);
   private readonly permissions = signal<ReadonlyMap<string, ReadonlySet<NodeAction>>>(new Map());
-  protected readonly canEmpty = computed(() => this.admin() && this.node()?.parentId === null && this.listing().items.length > 0);
+  protected readonly canEmpty = computed(() => this.admin() && isSpaceRoot(this.node()) && this.listing().items.length > 0);
   protected readonly listLabel = $localize`Elementos de la papelera`;
   protected readonly maxHeight = Math.max(336, window.innerHeight - 280);
   private nodeId = '';

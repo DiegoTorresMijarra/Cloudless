@@ -310,7 +310,7 @@ Decisión del usuario: responsive pensado primero para el móvil; WCAG 2.1 AA b�
 ### 10.3 Idioma
 Solo español; todos los textos con `$localize` o `i18n` y un fichero de traducción `messages.es.xlf` (idioma de origen `es`). Fechas, tamaños y números con el formato de `es` **(decisión local)**.
 
-Implementado en 0152: `src/locale/messages.es.xlf` se regenera con `npm run i18n` tras cambiar textos (también tras mover líneas, porque guarda su posición) y `npm run i18n:check` falla si no coincide con lo extraído; la CI no lo ejecuta. El test de estructura (`src/testing/structure-rules.ts`) falla además con textos sueltos en plantillas.
+Implementado en 0152: `src/locale/messages.es.xlf` se regenera con `npm run i18n` tras cambiar textos; el script (`scripts/i18n.mjs`) quita la posición en el código y ordena por `id`, así que solo cambia cuando cambia un texto. `npm run i18n:check` falla si no coincide con lo extraído y la CI lo ejecuta en el job `frontend`. El test de estructura (`src/testing/structure-rules.ts`) falla además con textos sueltos en plantillas.
 
 ## 11. Estrategia de tests (ADR-0017)
 

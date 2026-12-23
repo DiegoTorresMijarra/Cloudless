@@ -238,6 +238,7 @@ jobs:
       - run: npm ci
       - run: npx ng build
       - run: npx ng test --no-watch
+      - run: npm run i18n:check
 
   # Slow: only on push to the default branch and on manual runs. Stack = server + PostgreSQL + RustFS
   # (profile rustfs); the server image builds the PWA and the Host serves it on the same origin (issue 0035).

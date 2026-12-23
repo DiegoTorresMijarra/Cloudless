@@ -77,7 +77,7 @@ test.describe('Versiones @mobile', () => {
     await versions(page).nth(2).getByTestId('version-restore').click();
     await expect(versions(page)).toHaveCount(4);
     await expect(versions(page).nth(0)).toContainText('Actual');
-    await expect(versions(page).nth(0)).toContainText('Restaurada de la versión del');
+    await expect(versions(page).nth(0)).toContainText('Restaurada de la Versión del');
     await expect(versions(page).nth(0)).toContainText('1 KB');
     await expect(versions(page).nth(0)).toBeFocused();
 

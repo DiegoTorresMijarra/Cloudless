@@ -58,7 +58,7 @@ export class VirtualListItem {
           [class.inset-x-0]="entry.outside"
           [style.top.px]="entry.outside ? (entry.index - range().start) * itemSize() : null"
           [style.height.px]="itemSize()"
-          [attr.aria-setsize]="items().length"
+          [attr.aria-setsize]="more() ? -1 : items().length"
           [attr.aria-posinset]="entry.index + 1"
         >
           <ng-container [ngTemplateOutlet]="row().template" [ngTemplateOutletContext]="{ $implicit: entry.item, index: entry.index }" />
@@ -69,6 +69,8 @@ export class VirtualListItem {
 })
 export class VirtualList<T> implements OnChanges, AfterViewInit, CdkVirtualScrollRepeater<T> {
   readonly label = input.required<string>();
+  /** There are pages still to be read: the size of the list is not known. */
+  readonly more = input(false);
   readonly items = input.required<readonly T[]>();
   readonly itemSize = input.required<number>();
   /** What tells an element from the others, stable across readings of the list. */

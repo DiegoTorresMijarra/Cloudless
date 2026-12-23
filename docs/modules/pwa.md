@@ -107,6 +107,7 @@ Implementado en el issue 0152 (`src/app/shared/ui`; muestra en `/dev/components`
     - Una pestaña nueva pide el access token a las demás antes de refrescar.
     - Cada token nuevo se comparte con el resto de pestañas.
     - El cierre de sesión llega a todas.
+  - Al acabar la sesión (aquí o en otra pestaña), o al pasar a otra persona, se cierran todos los diálogos y paneles, también los que no se cierran con `Escape`; quien esperaba la respuesta la recibe como cancelada.
   - **Refresco coordinado** (Web Lock `dc-auth-refresh`): dentro del candado, si otra pestaña ya rotó el refresh token, se espera su access token en lugar de canjear otra vez (`RefreshReuseLeeway` = 0).
     - Antes de canjear, la pestaña pide su access token a las demás y espera 150 ms. Chromium propaga `localStorage` entre los procesos de las pestañas de forma asíncrona: la pestaña que toma el candado justo después de otra aún puede leer el refresh token ya rotado. Canjearlo revocaría la sesión **(decisión local, detectada en E2E)**.
   - El access token se renueva 30 s antes de caducar. Ante un `401`, se refresca una vez y se repite la petición; si falla otra vez, se vuelve a `/login` y se recuerda la ruta.
@@ -179,6 +180,10 @@ Implementado (0155, `features/explorer/node-operations.ts` y `shared/ui/folder-p
 - El selector de carpeta recibe la acción exigida en el destino (`write` por defecto), un filtro `offers` de carpetas y la carpeta deshabilitada; lista los Espacios y lo compartido y baja carpeta a carpeta. No ofrece carpetas de Dispositivo de otro Espacio; no puede saber si una carpeta compartida está dentro de una, y en ese caso responde el servidor con `device_root_cross_space_move`.
 - Arrastrar (CDK) a una carpeta de la lista o a un tramo de las migas mueve el elemento; exige `move` sobre la carpeta abierta y, al tacto, mantener pulsado 700 ms **(decisión local)**. La alternativa con teclado es «Mover a…».
 - Tras un cambio, la carpeta se vuelve a cargar sin recargar la página.
+- Mientras un diálogo está enviando (nombre, Compartir, Versiones, borrar un Espacio, su versionado) no se cierra, tampoco con `Escape`.
+- Si mientras se prepara una confirmación se pasa a otra carpeta o pantalla, no se pregunta ni se hace nada.
+- Los permisos de la carpeta abierta se piden al abrirla y una recarga no los descarta. «Reintentar» repite lo que falló: la recarga o la página siguiente.
+- Una pulsación larga selecciona sin abrir, llegue o no un `click` detrás; el siguiente toque o tecla actúa con normalidad.
 
 Implementado (0156, `features/explorer/search-box.ts` y `search-page.ts`):
 - El campo está en la barra de la carpeta y lleva a `/files/:nodeId/search?q=`; escribir allí cambia `q` sin añadir historial. El mínimo sale de `searchMinChars`; con menos, «Escribe al menos N caracteres» y no se pide nada.
@@ -199,7 +204,7 @@ Implementado (0160, `features/explorer/versions-panel.ts` y `authors.ts`; datos 
 Implementado (0161, `features/explorer/trash-page.ts` y `restored-name.ts`):
 - El enlace «Papelera» está solo en la carpeta raíz del Espacio; quien solo tiene una asignación en una subcarpeta no lo ve (la ruta `/files/:nodeId/trash` sigue valiendo) **(decisión local)**.
 - Lista virtual que encadena páginas mientras haya cursor, aunque vengan vacías; ante `invalid_cursor` vuelve a empezar una vez. Los tramos ocultos de la ruta original se ven como «…».
-- «Vaciar papelera» exige `admin` sobre la raíz; antes de confirmar recorre todas las páginas para decir cuántos elementos se purgarán.
+- «Vaciar papelera» exige `admin` sobre la raíz; antes de confirmar recorre todas las páginas para decir cuántos elementos se purgarán y nombra el Espacio; si entretanto se sale de esa papelera, no pregunta.
 - `name_conflict` al restaurar pide un nombre junto al campo, con propuesta «nombre (restaurado).ext» **(decisión local)**. `parent_in_trash` nombra la carpeta que hay que restaurar antes solo si está cargada. Si otra sesión ya restauró o purgó, se explica y se recarga la lista.
 - Al recargar, las filas de las páginas siguientes se mantienen hasta haberlas leído, y el foco solo se mueve a la fila si el usuario no lo ha puesto en otro sitio ni tiene un menú o un diálogo abierto **(decisión local)**.
 
@@ -386,7 +391,8 @@ Decisión del usuario: solo el armazón; sin conexión, «sin conexión».
 
 ### 10.2 Accesibilidad, diseño y temas
 Decisión del usuario: responsive pensado primero para el móvil; WCAG 2.1 AA básico (teclado, foco visible y contraste) comprobado con axe en los E2E; tema claro y oscuro según el sistema.
-- Todo se puede hacer con teclado: orden de tabulación lógico, foco visible (anillo de 2 px con contraste ≥ 3:1), diálogos con `FocusTrap` y devolución del foco, menús y listas con flechas, `Escape` cierra (salvo el aviso de Q62).
+- Todo se puede hacer con teclado: orden de tabulación lógico, foco visible (anillo de 2 px con contraste ≥ 3:1), diálogos con `FocusTrap` y devolución del foco, menús y listas con flechas, `Escape` cierra (salvo el aviso de Q62, el enlace o secreto de un solo uso y un diálogo mientras envía).
+- En las listas virtuales paginadas, `aria-setsize` es `-1` mientras queden páginas.
 - Alternativa al arrastrar: botones «Subir ficheros» y «Subir carpeta».
 - Contraste AA en los dos temas (paleta de Tailwind fijada en 0152); tamaño táctil mínimo de 44 × 44 px en el móvil **(propuesta local)**.
 - Anuncios para lectores de pantalla (`LiveAnnouncer`) del progreso y del fin de las subidas, de los errores y de los cambios de carpeta.

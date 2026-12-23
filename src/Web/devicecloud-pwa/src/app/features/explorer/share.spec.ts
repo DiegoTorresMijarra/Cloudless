@@ -63,6 +63,8 @@ describe('share panel', () => {
     await settle(fixture);
   };
 
+  let ref: { close: ReturnType<typeof vi.fn>; disableClose?: boolean };
+
   async function open(initial = acl(), over: Partial<SharePanelData> = {}): Promise<void> {
     confirm = vi.fn().mockResolvedValue(true);
     const data: SharePanelData = { nodeId: 'n1', name: 'Viajes', isFolder: true, isRoot: false, actions: new Set(ALL), ...over };
@@ -72,7 +74,7 @@ describe('share panel', () => {
         provideHttpClientTesting(),
         { provide: AuthService, useValue: { user: () => ({ id: 'me' }) } },
         { provide: DIALOG_DATA, useValue: data },
-        { provide: DialogRef, useValue: { close: vi.fn() } },
+        { provide: DialogRef, useValue: (ref = { close: vi.fn() }) },
         { provide: AppDialogs, useValue: { confirm, open: vi.fn() } },
         { provide: LiveAnnouncer, useValue: { announce: vi.fn().mockResolvedValue(undefined) } },
       ],
@@ -369,5 +371,17 @@ describe('share panel', () => {
     expect(result).toContain('Decide: Viajes');
     expect(result).toContain('Familia');
     expect(result).not.toContain('n1');
+  });
+
+  it('cannot be closed while it is writing', async () => {
+    await open();
+    await click($('[data-testid="inheritance-cut"]')!);
+    const put = http.expectOne('/api/nodes/n1/acl/inheritance');
+    const close = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Cerrar')!;
+    await click(close);
+    expect([ref.disableClose, ref.close.mock.calls.length]).toEqual([true, 0]);
+    put.flush(null, { status: 500, statusText: 'x' });
+    await settle(fixture);
+    expect(ref.disableClose).toBe(false);
   });
 });

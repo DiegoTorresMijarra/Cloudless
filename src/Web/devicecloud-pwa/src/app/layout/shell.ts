@@ -5,6 +5,7 @@ import { ConnectivityService } from '../core/connectivity/connectivity.service';
 import { adminMenu } from '../core/navigation/admin-menu';
 import { AppUpdate } from '../core/update/app-update';
 import { Button } from '../shared/ui/button';
+import { closeDialogsOnSignOut } from '../shared/ui/close-dialogs-on-sign-out';
 import { Notice } from '../shared/ui/notice';
 import { SecurityNotices } from './security-notices';
 import { UploadPanel } from './upload-panel';
@@ -99,6 +100,7 @@ export class Shell {
   protected readonly adminEntries = computed(() => adminMenu(this.user()?.role));
 
   constructor() {
+    closeDialogsOnSignOut();
     const notices = inject(SecurityNotices);
     const userId = computed(() => this.user()?.id ?? null);
     // The shell exists whenever there is a Session, however it started (login or restore on reload).

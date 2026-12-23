@@ -17,6 +17,7 @@ describe('VersioningPanel', () => {
   let fixture: ComponentFixture<VersioningPanel>;
   let backend: HttpTestingController;
   let confirm: ReturnType<typeof vi.fn>;
+  let ref: { close: ReturnType<typeof vi.fn>; disableClose?: boolean };
 
   async function open(answer: object = { override: null, effective: three, inheritedFromNodeId: 'docs' }) {
     confirm = vi.fn(async () => true);
@@ -25,7 +26,7 @@ describe('VersioningPanel', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: DIALOG_DATA, useValue: { nodeId: 'sub', name: 'Sub', path } },
-        { provide: DialogRef, useValue: { close: vi.fn() } },
+        { provide: DialogRef, useValue: (ref = { close: vi.fn() }) },
         { provide: AppDialogs, useValue: { confirm, sendWithConfirmation: AppDialogs.prototype.sendWithConfirmation } },
       ],
     });
@@ -46,6 +47,17 @@ describe('VersioningPanel', () => {
     await settle(fixture);
   };
   const conflict = { status: 409, statusText: 'Conflict' };
+
+  it('cannot be closed while it is being saved', async () => {
+    await open();
+    await click('Guardar la política propia');
+    const request = backend.expectOne((r) => r.method === 'PUT');
+    await click('Cerrar');
+    expect([ref.disableClose, ref.close.mock.calls.length]).toEqual([true, 0]);
+    request.flush(null, { status: 500, statusText: 'x' });
+    await settle(fixture);
+    expect(ref.disableClose).toBe(false);
+  });
 
   it('tells the effective policy, its origin and that there is no own one', async () => {
     await open();

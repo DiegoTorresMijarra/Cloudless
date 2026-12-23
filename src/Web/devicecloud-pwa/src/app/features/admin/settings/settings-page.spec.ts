@@ -178,9 +178,9 @@ describe('SettingsPage (/admin/settings, issue 0167)', () => {
   it('edits each field of a composite value, with «Sin límite» for the nullable ones', async () => {
     await open(versioning());
     const key = 'Storage:DefaultVersioning';
-    expect(part(key, 'setting-value')).toContain('Máximo de versiones: 10');
+    expect(part(key, 'setting-value')).toContain('Máximo de Versiones: 10');
     await click(key, 'Editar');
-    const enabled = field(key, 'Conservar versiones');
+    const enabled = field(key, 'Conservar Versiones');
     expect(enabled.getAttribute('role')).toBe('switch');
     enabled.click();
     const unlimited = row(key).querySelectorAll<HTMLInputElement>('input[data-testid="setting-none"]');

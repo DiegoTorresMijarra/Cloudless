@@ -1,3 +1,4 @@
+import { Dialog } from '@angular/cdk/dialog';
 import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -11,7 +12,8 @@ import { Shell } from './shell';
 
 describe('Shell', () => {
   let user: ReturnType<typeof signal<Me | null>>;
-  let auth: { user: typeof user; isAdmin: ReturnType<typeof computed<boolean>>; logout: ReturnType<typeof vi.fn> };
+  let auth: { user: typeof user; isAdmin: ReturnType<typeof computed<boolean>>; logout: ReturnType<typeof vi.fn>; onPersonGone: ReturnType<typeof vi.fn> };
+  let stopListening: ReturnType<typeof vi.fn>;
   let fixture: ComponentFixture<Shell>;
   let securityNotices: { watch: ReturnType<typeof vi.fn> };
 
@@ -19,7 +21,8 @@ describe('Shell', () => {
 
   beforeEach(async () => {
     user = signal<Me | null>(me('user'));
-    auth = { user, isAdmin: computed(() => user()?.role === 'admin' || user()?.role === 'superadmin'), logout: vi.fn(async () => undefined) };
+    stopListening = vi.fn();
+    auth = { onPersonGone: vi.fn(() => stopListening), user, isAdmin: computed(() => user()?.role === 'admin' || user()?.role === 'superadmin'), logout: vi.fn(async () => undefined) };
     securityNotices = { watch: vi.fn() };
     TestBed.configureTestingModule({
       providers: [provideRouter([]), { provide: AuthService, useValue: auth }, { provide: SecurityNotices, useValue: securityNotices }],
@@ -36,6 +39,14 @@ describe('Shell', () => {
     await settle(fixture);
     fixture.destroy();
     expect(securityNotices.watch.mock.calls).toEqual([['u1'], ['u2'], [null]]);
+  });
+
+  it('closes the dialogs when the person goes, for as long as the frame lives (final review of E5)', () => {
+    const closeAll = vi.spyOn(TestBed.inject(Dialog), 'closeAll');
+    (auth.onPersonGone.mock.calls[0][0] as () => void)();
+    expect(closeAll).toHaveBeenCalledOnce();
+    fixture.destroy();
+    expect(stopListening).toHaveBeenCalledOnce();
   });
 
   it('shows the name of the signed in user', () => {

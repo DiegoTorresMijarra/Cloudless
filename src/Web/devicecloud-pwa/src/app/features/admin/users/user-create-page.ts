@@ -82,6 +82,8 @@ export class UserCreatePage {
         url: created.invitationUrl,
         expiresAt: created.expiresAt,
       });
+      // Closed because the Session ended: the person is on /login and stays there.
+      if (!this.auth.user()) return;
       await this.router.navigate(['/admin/users', created.user.id]);
     } catch (error) {
       this.error.set(describeError(toApiError(error)));

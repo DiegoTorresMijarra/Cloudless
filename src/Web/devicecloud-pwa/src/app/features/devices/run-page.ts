@@ -9,7 +9,7 @@ import { BackupApi, Job, RunDetail, RunIssue, RunIssues } from '../../shared/api
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Button } from '../../shared/ui/button';
 import { formatBytes, formatDateTime } from '../../shared/ui/format';
-import { runStateLabel } from './job-labels';
+import { runStateLabel } from '../../shared/ui/run-state';
 import { RunAccess } from './run-access';
 import { endReasonText, issueText } from './run-labels';
 

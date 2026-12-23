@@ -17,7 +17,7 @@ const ACTION_NAMES: Record<NodeAction, string> = {
   delete: $localize`Borrar`,
   restore: $localize`Restaurar`,
   move: $localize`Mover`,
-  history: $localize`Ver versiones`,
+  history: $localize`Ver Versiones`,
   share: $localize`Compartir`,
   admin: $localize`Administrar`,
   'backup.manage': $localize`Gestionar copias`,

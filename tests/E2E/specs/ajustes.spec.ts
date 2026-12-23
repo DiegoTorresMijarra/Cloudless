@@ -141,7 +141,7 @@ test.describe('Ajustes: acceso y accesibilidad @mobile', () => {
 
     const versioning = row(page, 'Storage:DefaultVersioning');
     await versioning.getByRole('button', { name: 'Editar' }).click();
-    await expect(versioning.getByRole('switch', { name: 'Conservar versiones' })).toBeFocused();
+    await expect(versioning.getByRole('switch', { name: 'Conservar Versiones' })).toBeFocused();
 
     for (const control of await main(page).locator('input, select').all()) {
       await expect(control).toHaveAccessibleName(/.+/);

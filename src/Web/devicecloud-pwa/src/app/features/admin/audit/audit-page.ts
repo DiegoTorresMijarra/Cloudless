@@ -151,6 +151,7 @@ const PAGE_MARGIN = 10;
         i18n-label
         label="Entradas de auditoría"
         [items]="entries()"
+        [more]="nextCursor() !== null"
         [key]="entryKey"
         [itemSize]="84"
         [maxHeight]="maxHeight"
@@ -211,7 +212,7 @@ export class AuditPage {
   protected readonly queryError = signal<UserMessage | null>(null);
   protected readonly namesFailed = signal(false);
   protected readonly range = signal<ListRange>({ start: 0, end: 0 });
-  private readonly nextCursor = signal<string | null>(null);
+  protected readonly nextCursor = signal<string | null>(null);
   private readonly filters = signal<AuditFilters>({});
   private readonly users = signal<readonly UserSummary[]>([]);
   private readonly spaces = signal<readonly SpaceDetail[]>([]);

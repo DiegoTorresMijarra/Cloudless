@@ -1,3 +1,4 @@
+import { AuthService } from '../../core/auth/auth.service';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -20,10 +21,13 @@ describe('node operations (issue 0155)', () => {
   const same = { nodeId: 'archive', name: 'Archivo', spaceId: 's1' };
   const other = { nodeId: 'photos', name: 'Fotos familia', spaceId: 's2' };
 
+  let person: string | null;
+
+  beforeEach(() => (person = 'u1'));
   beforeEach(() => {
     confirm = vi.fn<AppDialogs['confirm']>().mockResolvedValue(true);
     openDialog = vi.fn().mockResolvedValue(undefined);
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [{ provide: AuthService, useValue: { user: () => (person ? { id: person } : null) } }, provideHttpClient(), provideHttpClientTesting()] });
     const dialogs = TestBed.inject(AppDialogs);
     dialogs.confirm = confirm;
     dialogs.open = openDialog as unknown as AppDialogs['open'];
@@ -209,6 +213,43 @@ describe('node operations (issue 0155)', () => {
       confirm.mockResolvedValue(false);
       expect(await operations.trash([file('a')])).toBe(false);
       backend.verify();
+    });
+  });
+
+  describe('left behind (final review of E5)', () => {
+    it('sends nothing more, and reports nothing, once the Session has ended', async () => {
+      const done = operations.trash([file('a', 'a.txt'), file('b', 'b.txt')]);
+      await tick();
+      const first = backend.expectOne('/api/nodes/a');
+      person = null;
+      first.flush({ trashRootId: 'a', nodeCount: 1 });
+      await tick();
+      backend.expectNone('/api/nodes/b');
+      expect(await done).toBe(false);
+      expect(openDialog).not.toHaveBeenCalled();
+      expect(message()).toBeNull();
+    });
+
+    it('stops a move too', async () => {
+      const done = operations.move([file('a', 'a.txt'), file('b', 'b.txt')], source, same);
+      await tick();
+      const first = patch('a');
+      person = 'u2';
+      first.flush(null, noContent);
+      await tick();
+      backend.expectNone('/api/nodes/b');
+      expect(await done).toBe(false);
+      expect(openDialog).not.toHaveBeenCalled();
+    });
+
+    it('does not open the folder picker on another folder', async () => {
+      let here = true;
+      const done = operations.moveWithPicker([file('a')], source, () => here);
+      await tick();
+      here = false;
+      backend.expectOne('/api/nodes/a/permissions/mine').flush({ actions: ['move', 'delete'] });
+      expect(await done).toBe(false);
+      expect(openDialog).not.toHaveBeenCalled();
     });
   });
 });

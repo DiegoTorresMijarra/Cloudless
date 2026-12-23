@@ -71,7 +71,7 @@ const NO_NAMES: AuthorNames = { users: new Map(), devices: new Map(), tokens: ne
         <p role="status" i18n>Cargando…</p>
       }
       <div class="mt-4 flex justify-end">
-        <button dcButton type="button" (click)="ref.close()" i18n>Cerrar</button>
+        <button dcButton type="button" [attr.aria-disabled]="busy()" (click)="close()" i18n>Cerrar</button>
       </div>
     </div>
   `,
@@ -95,10 +95,10 @@ export class VersionsPanel {
 
   /** Each starts with the visible text of its button and says which Version (WCAG 2.5.3). */
   protected readonly labels = {
-    preview: (v: Version) => $localize`Vista previa de la versión del ${formatDateTime(v.uploadedAt)}:date:`,
-    download: (v: Version) => $localize`Descargar la versión del ${formatDateTime(v.uploadedAt)}:date:`,
-    restore: (v: Version) => $localize`Restaurar la versión del ${formatDateTime(v.uploadedAt)}:date:`,
-    remove: (v: Version) => $localize`Borrar la versión del ${formatDateTime(v.uploadedAt)}:date:`,
+    preview: (v: Version) => $localize`Vista previa de la Versión del ${formatDateTime(v.uploadedAt)}:date:`,
+    download: (v: Version) => $localize`Descargar la Versión del ${formatDateTime(v.uploadedAt)}:date:`,
+    restore: (v: Version) => $localize`Restaurar la Versión del ${formatDateTime(v.uploadedAt)}:date:`,
+    remove: (v: Version) => $localize`Borrar la Versión del ${formatDateTime(v.uploadedAt)}:date:`,
   };
 
   constructor() {
@@ -117,8 +117,8 @@ export class VersionsPanel {
   protected restoredFrom(versionId: string): string {
     const from = this.versions()?.find((version) => version.id === versionId);
     return from
-      ? $localize`Restaurada de la versión del ${formatDateTime(from.uploadedAt)}:date:`
-      : $localize`Restaurada de una versión anterior`;
+      ? $localize`Restaurada de la Versión del ${formatDateTime(from.uploadedAt)}:date:`
+      : $localize`Restaurada de una Versión anterior`;
   }
 
   protected download(version: Version): void {
@@ -146,8 +146,8 @@ export class VersionsPanel {
   protected async remove(version: Version): Promise<void> {
     const date = formatDateTime(version.uploadedAt);
     const confirmed = await this.dialogs.confirm({
-      title: $localize`Borrar la versión`,
-      message: $localize`Se borrará la versión del ${date}:date: de «${this.data.name}:name:». No se puede deshacer.`,
+      title: $localize`Borrar la Versión`,
+      message: $localize`Se borrará la Versión del ${date}:date: de «${this.data.name}:name:». No se puede deshacer.`,
       confirmLabel: $localize`Borrar`,
     });
     if (!confirmed) return;
@@ -163,10 +163,20 @@ export class VersionsPanel {
     }
   }
 
+  protected close(): void {
+    if (!this.busy()) this.ref.close();
+  }
+
+  /** While a change is on its way the dialog stays: its outcome has to be seen. */
+  private setBusy(busy: boolean): void {
+    this.busy.set(busy);
+    this.ref.disableClose = busy;
+  }
+
   /** Runs a change and reads the list again, leaving the focus on the row at `focus`. */
   private async change(operation: () => ReturnType<ContentApi['restoreVersion']> | ReturnType<ContentApi['deleteVersion']>, done: string, focus: number): Promise<void> {
     if (this.busy()) return;
-    this.busy.set(true);
+    this.setBusy(true);
     this.error.set('');
     try {
       await firstValueFrom<unknown>(operation());
@@ -177,12 +187,12 @@ export class VersionsPanel {
         this.data.changed();
         await this.load();
       }
-      this.busy.set(false);
+      this.setBusy(false);
       return;
     }
     this.data.changed();
     await this.load();
-    this.busy.set(false);
+    this.setBusy(false);
     void this.announcer.announce(done);
     afterNextRender(
       () => {

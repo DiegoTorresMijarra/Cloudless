@@ -8,7 +8,7 @@ import { describeError } from '../../core/http/error-messages';
 import { BackupApi, Job, RunSummary } from '../../shared/api/backup-api';
 import { Button } from '../../shared/ui/button';
 import { formatDateTime } from '../../shared/ui/format';
-import { runStateLabel } from './job-labels';
+import { runStateLabel } from '../../shared/ui/run-state';
 import { RunAccess } from './run-access';
 import { PendingDeletionSection } from './pending-deletion-section';
 import { endReasonText } from './run-labels';

@@ -110,4 +110,18 @@ describe('UserCreatePage (/admin/users/new)', () => {
     expect(dialogs.showOneTimeLink).not.toHaveBeenCalled();
     expect(TestBed.inject(Router).url).toBe('/admin/users/new');
   });
+
+  it('goes nowhere when the Session ends with the link on screen', async () => {
+    const harness = await open();
+    dialogs.showOneTimeLink.mockImplementation(async () => user.set(null));
+    type(harness.fixture, '#user-create-username', 'lucia');
+    type(harness.fixture, '#user-create-display-name', 'Lucía García');
+    submit(harness.fixture);
+    backend.expectOne('/api/admin/users').flush(
+      { user: { id: 'u9', displayName: 'Lucía García' }, invitationUrl: URL, expiresAt: '2026-12-08T10:00:00Z' },
+      { status: 201, statusText: 'Created' },
+    );
+    await settle(harness.fixture);
+    expect(TestBed.inject(Router).url).toBe('/admin/users/new');
+  });
 });

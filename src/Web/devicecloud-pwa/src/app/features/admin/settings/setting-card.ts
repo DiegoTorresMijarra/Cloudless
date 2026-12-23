@@ -29,8 +29,8 @@ function partOf(name: string | null, id: string, label: string, kind: SettingKin
 }
 
 const FIELD_LABELS: Readonly<Record<string, string>> = {
-  Enabled: $localize`Conservar versiones`,
-  MaxVersions: $localize`Máximo de versiones`,
+  Enabled: $localize`Conservar Versiones`,
+  MaxVersions: $localize`Máximo de Versiones`,
   MaxAgeDays: $localize`Antigüedad máxima en días`,
 };
 

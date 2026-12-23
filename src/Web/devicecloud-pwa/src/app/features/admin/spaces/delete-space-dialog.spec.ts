@@ -10,6 +10,7 @@ describe('DeleteSpaceDialog', () => {
   let fixture: ComponentFixture<DeleteSpaceDialog>;
   let backend: HttpTestingController;
   const close = vi.fn();
+  let ref: { close: typeof close; disableClose?: boolean };
 
   beforeEach(async () => {
     close.mockClear();
@@ -18,7 +19,7 @@ describe('DeleteSpaceDialog', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: DIALOG_DATA, useValue: space({ name: 'Pruebas' }) },
-        { provide: DialogRef, useValue: { close } },
+        { provide: DialogRef, useValue: (ref = { close }) },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -59,5 +60,19 @@ describe('DeleteSpaceDialog', () => {
       'No se puede eliminar el Espacio personal de una cuenta activa',
     );
     expect(close).not.toHaveBeenCalled();
+  });
+
+  it('cannot be closed while it is being sent', async () => {
+    type(fixture, '#delete-space-name', 'Pruebas');
+    await settle(fixture);
+    confirm().click();
+    const request = backend.expectOne('/api/spaces/sp1');
+    await settle(fixture);
+    const cancel = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Cancelar')!;
+    cancel.click();
+    expect([ref.disableClose, close.mock.calls.length]).toEqual([true, 0]);
+    request.flush({ code: 'personal_space_in_use' }, { status: 409, statusText: 'x' });
+    await settle(fixture);
+    expect(ref.disableClose).toBe(false);
   });
 });

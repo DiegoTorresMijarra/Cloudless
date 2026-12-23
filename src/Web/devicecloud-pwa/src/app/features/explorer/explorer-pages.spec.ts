@@ -259,7 +259,7 @@ describe('explorer pages (issue 0154)', () => {
       await select(1);
       button('Mover a…')!.click();
       button('Enviar a la papelera')!.click();
-      expect(move.mock.calls[0]).toEqual([[expect.objectContaining({ id: 'b' })], { folderId: 'docs', spaceId: 's1' }]);
+      expect(move.mock.calls[0]).toEqual([[expect.objectContaining({ id: 'b' })], { folderId: 'docs', spaceId: 's1' }, expect.any(Function)]);
       expect(trash.mock.calls[0][0].map((i) => i.id)).toEqual(['b']);
     });
 

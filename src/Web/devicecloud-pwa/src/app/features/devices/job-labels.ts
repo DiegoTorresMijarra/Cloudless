@@ -12,18 +12,6 @@ export const WEEKDAYS = [
   { value: 0, label: $localize`Domingo` },
 ];
 
-const RUN_STATES: Readonly<Record<string, string>> = {
-  planning: $localize`Preparando`,
-  uploading: $localize`Subiendo`,
-  completed: $localize`Completada`,
-  completed_with_errors: $localize`Completada con errores`,
-  failed: $localize`Fallida`,
-  cancelled: $localize`Cancelada`,
-  abandoned: $localize`Abandonada`,
-};
-
-export const runStateLabel = (state: string): string => RUN_STATES[state] ?? $localize`Estado desconocido`;
-
 export function scheduleText(schedule: JobSchedule): string {
   if (schedule.kind === 'interval') return $localize`Cada ${schedule.intervalMinutes}:minutes: minutos`;
   const read = readCron(schedule.cron ?? '');

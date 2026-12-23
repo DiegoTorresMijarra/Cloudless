@@ -6,6 +6,7 @@ import { NameDialog } from './name-dialog';
 describe('name dialog (issue 0155)', () => {
   const close = vi.fn();
   const save = vi.fn();
+  let ref: { close: typeof close; disableClose?: boolean };
 
   async function open(initial = '') {
     close.mockClear();
@@ -13,7 +14,7 @@ describe('name dialog (issue 0155)', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: DIALOG_DATA, useValue: { title: 'Renombrar', confirmLabel: 'Guardar', initial, save } },
-        { provide: DialogRef, useValue: { close } },
+        { provide: DialogRef, useValue: (ref = { close }) },
       ],
     });
     const fixture = TestBed.createComponent(NameDialog);
@@ -47,5 +48,19 @@ describe('name dialog (issue 0155)', () => {
     await settle(fixture);
     expect(save).not.toHaveBeenCalled();
     expect(text(fixture, '[role="alert"]')).toBe('Escribe un nombre');
+  });
+
+  it('cannot be closed while it is being sent', async () => {
+    const fixture = await open('a.txt');
+    let answer!: (refusal: string | null) => void;
+    save.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    submit(fixture);
+    await settle(fixture);
+    const cancel = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Cancelar')!;
+    cancel.click();
+    expect([ref.disableClose, cancel.getAttribute('aria-disabled'), close.mock.calls.length]).toEqual([true, 'true', 0]);
+    answer('No');
+    await settle(fixture);
+    expect([ref.disableClose, cancel.getAttribute('aria-disabled')]).toEqual([false, 'false']);
   });
 });

@@ -2,18 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { RouterLink } from '@angular/router';
 import { HealthDevice } from '../../../shared/api/health-api';
 import { DateTimePipe } from '../../../shared/ui/format';
+import { runStateLabel } from '../../../shared/ui/run-state';
 
 const PLATFORMS: Readonly<Record<string, string>> = { android: 'Android', windows: 'Windows', linux: 'Linux' };
-
-const RUN_STATES: Readonly<Record<string, string>> = {
-  planning: $localize`Preparando`,
-  uploading: $localize`Subiendo`,
-  completed: $localize`Completada`,
-  completed_with_errors: $localize`Completada con errores`,
-  failed: $localize`Fallida`,
-  cancelled: $localize`Cancelada`,
-  abandoned: $localize`Abandonada`,
-};
 
 /** The oldest moment since a Job of the Device is overdue; empty when none is. ISO dates compare as text. */
 const overdueSince = (device: HealthDevice): string =>
@@ -54,7 +45,7 @@ function mostLate(a: HealthDevice, b: HealthDevice): number {
               <li>
                 <span class="font-medium">{{ job.name }}</span>
                 @if (!job.enabled) {
-                  <span i18n class="dc-hint"> (pausado)</span>
+                  <span i18n class="dc-hint"> (Desactivado)</span>
                 }
                 @if (job.lastRun; as run) {
                   <span>: {{ runState(run.state) }} ({{ run.startedAt | dcDate }})</span>
@@ -89,7 +80,5 @@ export class HealthDevices {
     return PLATFORMS[platform] ?? platform;
   }
 
-  protected runState(state: string): string {
-    return RUN_STATES[state] ?? $localize`Estado desconocido`;
-  }
+  protected readonly runState = runStateLabel;
 }

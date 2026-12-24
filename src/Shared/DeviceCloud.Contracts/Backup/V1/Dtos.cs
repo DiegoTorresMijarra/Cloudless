@@ -29,7 +29,9 @@ public sealed record ProtocolLimits(
     int RequestsPerMinute,
     int TusRequestsPerMinute,
     int RunInactivityMinutes,
-    int MaxRunDays);
+    int MaxRunDays,
+    int RestoreRequestsPerMinute,
+    int MaxConcurrentRestoreDownloads);
 
 public sealed record ProtocolInfo(int Current, int Minimum, IReadOnlyList<int> Supported, ProtocolLimits Limits);
 

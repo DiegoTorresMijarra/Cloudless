@@ -33,6 +33,9 @@ public static class BackupSettingsValidator
         Int(nameof(s.PathMaxSegments), s.PathMaxSegments, 8, 128);
         Int(nameof(s.ProtocolRequestsPerMinute), s.ProtocolRequestsPerMinute, 10, 6000);
         Int(nameof(s.TusRequestsPerMinute), s.TusRequestsPerMinute, 60, 60_000);
+        Int(nameof(s.RestoreRequestsPerMinute), s.RestoreRequestsPerMinute, 60, 60_000);
+        Int(nameof(s.MaxConcurrentRestoreDownloadsPerDevice), s.MaxConcurrentRestoreDownloadsPerDevice, 1, 16);
+        Int(nameof(s.RestoreListingPageMax), s.RestoreListingPageMax, 100, 1000);
         Int(nameof(s.MaxRunsPerDevicePerDay), s.MaxRunsPerDevicePerDay, 1, 1000);
         Time(nameof(s.RunInactivityTimeout), s.RunInactivityTimeout, TimeSpan.FromMinutes(15), TimeSpan.FromDays(7));
         Time(nameof(s.MaxRunDuration), s.MaxRunDuration, TimeSpan.FromDays(1), TimeSpan.FromDays(30));

@@ -79,8 +79,9 @@ public sealed class ProtocolDtoGoldenTests
         AssertGolden("""
         {"current":1,"minimum":1,"supported":[1],"limits":{"batchMaxEntries":1000,"batchMaxBytes":1048576,"planMaxEntries":200000,"pathMaxChars":1024,
          "pathMaxSegments":64,"maxFileBytes":10737418240,"maxPatchBytes":67108864,"maxConcurrentUploads":4,"requestsPerMinute":60,
-         "tusRequestsPerMinute":600,"runInactivityMinutes":360,"maxRunDays":7}}
-        """, new ProtocolInfo(1, 1, [1], new ProtocolLimits(1000, 1048576, 200000, 1024, 64, 10737418240, 67108864, 4, 60, 600, 360, 7)));
+         "tusRequestsPerMinute":600,"runInactivityMinutes":360,"maxRunDays":7,"restoreRequestsPerMinute":600,
+         "maxConcurrentRestoreDownloads":4}}
+        """, new ProtocolInfo(1, 1, [1], new ProtocolLimits(1000, 1048576, 200000, 1024, 64, 10737418240, 67108864, 4, 60, 600, 360, 7, 600, 4)));
     }
 
     [Fact]

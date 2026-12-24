@@ -83,6 +83,22 @@ public sealed class AuditAggregationTests(AuditDatabaseFixture fixture) : IClass
         Assert.Equal(UserId, row["PrincipalUserId"]);
     }
 
+    // Issue 0185: the content reads of a restore keep one entry per window with the sum of what was served
+    [Fact]
+    public async Task Content_reads_in_the_same_window_add_up_their_count_and_bytes()
+    {
+        var (module, _) = await CreateAsync(true);
+        await using var _m = module;
+
+        foreach (var bytes in new[] { "10", "3000000000", "5" })
+            await module.Log.RecordAsync(Record("backup.restore.content_read", Fotos, outcome: AuditOutcome.Succeeded,
+                details: new() { ["count"] = "1", ["bytes"] = bytes }), CancellationToken.None);
+
+        var row = Assert.Single(await module.QueryAsync(
+            "SELECT \"RepeatCount\", \"Details\" #>> '{data,count}' AS count, \"Details\" #>> '{data,bytes}' AS bytes FROM audit.audit_entries"));
+        Assert.Equal((3, "3", "3000000015"), ((int)row["RepeatCount"]!, (string)row["count"]!, (string)row["bytes"]!));
+    }
+
     // Escenario: Nodos distintos
     [Fact]
     public async Task Denials_on_different_nodes_make_two_entries()

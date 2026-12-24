@@ -26,6 +26,9 @@ public sealed record BackupSettingsSnapshot
     public int ProtocolRequestsPerMinute { get; init; } = 60;
     public int TusRequestsPerMinute { get; init; } = 600;
     public int AgentPackageDownloadsPerMinute { get; init; } = 10;
+    public int RestoreRequestsPerMinute { get; init; } = 600;
+    public int MaxConcurrentRestoreDownloadsPerDevice { get; init; } = 4;
+    public int RestoreListingPageMax { get; init; } = 1000;
     public int MaxRunsPerDevicePerDay { get; init; } = 10;
     public TimeSpan RunInactivityTimeout { get; init; } = TimeSpan.FromHours(6);
     public TimeSpan MaxRunDuration { get; init; } = TimeSpan.FromDays(7);

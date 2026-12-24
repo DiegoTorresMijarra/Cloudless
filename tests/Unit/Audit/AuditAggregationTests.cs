@@ -77,6 +77,7 @@ public class AuditAggregationTests
     [InlineData("storage.superadmin.access")]
     [InlineData("authorization.superadmin.access")]
     [InlineData("authorization.admin.access")]
+    [InlineData("backup.restore.content_read")]
     public void Listed_actions_get_a_key_and_the_same_key_for_identical_records(string action)
     {
         var first = AuditAggregation.TryCompute(Record(action), Settings);

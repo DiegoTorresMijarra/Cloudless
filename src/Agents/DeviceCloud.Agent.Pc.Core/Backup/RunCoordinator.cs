@@ -22,7 +22,7 @@ public sealed class RunCoordinator(
     RunOptions? options = null,
     Action<string>? log = null)
 {
-    private const string LinkResult = "link_pending";
+    internal const string LinkResult = "link_pending";
     private const string WithdrawnResult = "withdrawn";
     private const string QuotaNote = "quota_exceeded:";
     private const string MtimeFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
@@ -455,6 +455,14 @@ public sealed class RunCoordinator(
 
         results.AddRange(response.Deletions.Select(a => deletionEntries[a.Index] with { Result = a.Result, EntryId = a.EntryId }));
         await state.SaveEntryResultsAsync(results, index, ct);
+        // The server holds a file under that name: the index forgets the entry, which must never be deleted again.
+        foreach (var group in results
+            .Where(e => e.Kind == PlanEntryKind.Deletion && e.Result == DeletionEntryResults.IgnoredConflictsWithFile)
+            .GroupBy(e => e.SourceName))
+        {
+            await state.RemoveIndexEntriesAsync(run.JobId, group.Key, [.. group.Select(e => e.RelativePath)], ct);
+        }
+
         await state.SaveRunBatchAsync(batch with { State = LocalRunBatchState.Accepted }, ct);
     }
 
@@ -483,22 +491,19 @@ public sealed class RunCoordinator(
         return await state.GetRunEntriesAsync(run.Id, ct);
     }
 
-    /// <summary>What only the close answered with 200 confirms: links, deletions and the reconciliation.</summary>
+    /// <summary>
+    /// What only the close answered with 200 confirms: deletions and the reconciliation. A link may still fail there
+    /// (ClosePlan.cs), so it stays pending until the report of the run is read (<see cref="RunExecutor"/>).
+    /// </summary>
     private async Task ConfirmAsync(LocalRun run, AgentJob job, CancellationToken ct)
     {
         var index = new List<IndexEntry>();
         foreach (var entry in await SettleLinksAsync(run, ct))
         {
-            var linked = entry.Result == FileEntryResults.Link;
-            var deleted = entry.Kind == PlanEntryKind.Deletion && entry.Result == DeletionEntryResults.Accepted;
-            if (!linked && !deleted)
+            if (entry.Kind != PlanEntryKind.Deletion || entry.Result != DeletionEntryResults.Accepted)
                 continue;
-            var known = await state.GetIndexEntryAsync(job.Id, entry.SourceName, entry.RelativePath, ct);
-            if (known is null)
-                continue;
-            index.Add(linked
-                ? known with { State = IndexEntryState.Confirmed, LastResult = entry.Result, ConfirmedAt = time.GetUtcNow() }
-                : known with { State = IndexEntryState.DeletionReported, LastResult = entry.Result });
+            if (await state.GetIndexEntryAsync(job.Id, entry.SourceName, entry.RelativePath, ct) is { } known)
+                index.Add(known with { State = IndexEntryState.DeletionReported, LastResult = entry.Result });
         }
 
         await state.SaveIndexEntriesAsync(index, ct);

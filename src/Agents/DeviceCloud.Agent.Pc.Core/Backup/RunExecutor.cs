@@ -47,6 +47,9 @@ public sealed class RunExecutor(
     private const string ClientIssuePrefix = "client_";
     private const int MaxClientIssues = 1000;
 
+    // RunIssueListMax of the server, fixed: the report does not say whether it was truncated.
+    private const int MaxReportIssues = 1000;
+
     // Only a bound: each continuation takes a part of what was pending, or drops it.
     private const int MaxRounds = 1000;
 
@@ -129,6 +132,9 @@ public sealed class RunExecutor(
             .ToList();
         var report = await client.CompleteAsync(run.ServerRunId!.Value, new CompleteRunRequest(issues), ct);
 
+        // Before the run is ended: cut here, the run is completed again and answers the same report.
+        await ConfirmLinksAsync(run, report, ct);
+
         foreach (var source in job.Sources)
         {
             var reported = (await state.GetIndexEntriesAsync(job.Id, source.Name, ct))
@@ -140,6 +146,37 @@ public sealed class RunExecutor(
 
         await EndAsync(run, LocalRunPhase.Done, null, ct);
         return new RunOutcome(RunStatus.Completed, run.Id, Report: report);
+    }
+
+    /// <summary>
+    /// Confirms the links the report does not name. A report with as many issues as it can hold may be truncated, and
+    /// then none is confirmed: they are sent again by the next run.
+    /// </summary>
+    private async Task ConfirmLinksAsync(LocalRun run, RunReport report, CancellationToken ct)
+    {
+        if (report.Issues.Count >= MaxReportIssues)
+            return;
+
+        var failed = report.Issues.Select(i => ServerName.KeyOf(i.Path)).ToHashSet(StringComparer.Ordinal);
+        var index = new List<IndexEntry>();
+        foreach (var entry in await state.GetRunEntriesAsync(run.Id, ct))
+        {
+            if (entry.Result != FileEntryResults.Link || failed.Contains(ServerName.KeyOf($"{entry.SourceName}/{entry.RelativePath}")))
+                continue;
+            var known = await state.GetIndexEntryAsync(run.JobId, entry.SourceName, entry.RelativePath, ct);
+            if (known is { State: IndexEntryState.Pending, LastResult: RunCoordinator.LinkResult }
+                && known.Sha256 == entry.Sha256)
+            {
+                index.Add(known with
+                {
+                    State = IndexEntryState.Confirmed,
+                    LastResult = entry.Result,
+                    ConfirmedAt = time.GetUtcNow(),
+                });
+            }
+        }
+
+        await state.SaveIndexEntriesAsync(index, ct);
     }
 
     /// <summary>Closes the local run the way the server says it ended.</summary>

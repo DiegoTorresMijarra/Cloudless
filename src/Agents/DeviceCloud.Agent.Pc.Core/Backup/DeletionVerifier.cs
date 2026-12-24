@@ -16,7 +16,7 @@ public sealed class DeletionVerifier(IFileSystem files)
         if (state is not { Baseline: BaselineState.Established, RootIdentity: { } identity } || candidates.Count == 0)
             return [];
 
-        var listings = new Dictionary<LocalPath, Dictionary<string, FsEntry>?>();
+        var listings = new Dictionary<LocalPath, Dictionary<string, List<FsEntry>>?>();
         if (await ListAsync(root, listings, ct) is not { Count: > 0 })
             return [];
 
@@ -40,7 +40,7 @@ public sealed class DeletionVerifier(IFileSystem files)
     private async Task<bool> IsGoneAsync(
         LocalPath root,
         string relative,
-        Dictionary<LocalPath, Dictionary<string, FsEntry>?> listings,
+        Dictionary<LocalPath, Dictionary<string, List<FsEntry>>?> listings,
         CancellationToken ct)
     {
         var segments = relative.Split('/');
@@ -55,34 +55,50 @@ public sealed class DeletionVerifier(IFileSystem files)
             return false;
         }
 
-        // lstat alone does not tell "not there" from "cannot be reached": an ancestor has to be read and lack the name.
-        var current = root;
+        // lstat alone does not tell "not there" from "cannot be reached": an ancestor has to be read and lack the name,
+        // as the server compares names: a file under another case or form is the same Node, so it is not gone.
+        IReadOnlyList<LocalPath> folders = [root];
         for (var i = 0; i < segments.Length; i++)
         {
-            if (await ListAsync(current, listings, ct) is not { } entries)
-                return false;
-            if (!entries.TryGetValue(segments[i], out var entry))
+            var key = ServerName.KeyOf(segments[i]);
+            var matches = new List<FsEntry>();
+            foreach (var folder in folders)
+            {
+                if (await ListAsync(folder, listings, ct) is not { } entries)
+                    return false;
+                if (entries.TryGetValue(key, out var found))
+                    matches.AddRange(found);
+            }
+
+            if (matches.Count == 0)
                 return true;
-            if (i == segments.Length - 1 || entry.Type != FsEntryType.Directory)
+            if (i == segments.Length - 1)
                 return false;
-            current = entry.Path;
+            folders = [.. matches.Where(e => e.Type == FsEntryType.Directory).Select(e => e.Path)];
+            if (folders.Count == 0)
+                return false;
         }
 
         return false;
     }
 
-    /// <summary>The entries of a folder by name, or null if it cannot be read whole.</summary>
-    private async Task<Dictionary<string, FsEntry>?> ListAsync(
-        LocalPath folder, Dictionary<LocalPath, Dictionary<string, FsEntry>?> listings, CancellationToken ct)
+    /// <summary>The entries of a folder by server key, or null if it cannot be read whole.</summary>
+    private async Task<Dictionary<string, List<FsEntry>>?> ListAsync(
+        LocalPath folder, Dictionary<LocalPath, Dictionary<string, List<FsEntry>>?> listings, CancellationToken ct)
     {
         if (listings.TryGetValue(folder, out var known))
             return known;
 
-        Dictionary<string, FsEntry>? entries = new(files.Rules.NameComparer);
+        Dictionary<string, List<FsEntry>>? entries = new(StringComparer.Ordinal);
         try
         {
             await foreach (var entry in files.EnumerateAsync(folder, ct))
-                entries[entry.Name] = entry;
+            {
+                var key = ServerName.KeyOf(entry.Name);
+                if (!entries.TryGetValue(key, out var same))
+                    entries[key] = same = [];
+                same.Add(entry);
+            }
         }
         catch (Exception e) when (RootCheck.IsIoFailure(e, ct))
         {

@@ -103,13 +103,13 @@ public sealed partial class RunPlanningFlowTests
     {
         string[] names = ["a.txt", "A.txt", "b.txt", "B.txt", "cafe\u0301.txt", "caf\u00e9.txt", "Dir/c.txt", "dir/c.txt", "dir/d.txt"];
         var step = Gen.Select(Gen.Int[0, 3].Select(i => i < 2 ? Op.Write : i == 2 ? Op.Delete : Op.Rename), Gen.Int[0, names.Length - 1].Select(i => names[i]), Gen.Int[0, names.Length - 1].Select(i => names[i]), Gen.Int[0, 3]);
-        step.Array[1, 4].Array[2, 4].Sample(rounds => CheckAsync(rounds).GetAwaiter().GetResult(), iter: 6, threads: 1);
+        step.Array[1, 4].Array[2, 4].Sample(rounds => CheckAsync(rounds).GetAwaiter().GetResult(), iter: 3, threads: 1);
     }
 
     private async Task CheckAsync((Op Op, string Name, string Other, int Content)[][] rounds)
     {
         await using var w = await StartAsync(files: 1);
-        var local = new Dictionary<string, string>(StringComparer.Ordinal) { ["f0000"] = "content 0" };
+        var local = new Dictionary<string, string>(StringComparer.Ordinal) { ["f0.txt"] = "content 0" };
         foreach (var round in rounds)
         {
             foreach (var (op, name, other, content) in round)

@@ -504,14 +504,16 @@ public sealed class SafeSourceScannerTests
     }
 
     [Fact]
-    public async Task Where_case_is_significant_a_case_only_rename_deletes_the_old_name()
+    public async Task Where_case_is_significant_a_case_only_rename_still_deletes_nothing()
     {
         await BaselineAsync("Photo.jpg", "a.txt");
         _files.Move(At("Photo.jpg"), At("photo.jpg"));
 
         var result = await ScanAsync();
 
-        Assert.Equal(["Photo.jpg"], Deleted(result));
+        // The server takes both names for one Node: deleting the old one would delete the new one.
+        Assert.Empty(Deleted(result));
+        Assert.Equal(["Photo.jpg"], result.ForgottenPaths);
     }
 
     [Fact]

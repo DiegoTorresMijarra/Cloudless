@@ -22,7 +22,7 @@ internal static class StopCommand
     }
 
     /// <summary>Asks the background process to end and waits until it has; also the first step of unlink.</summary>
-    internal static async Task<int> StopAsync(CliContext context, CancellationToken ct)
+    internal static async Task<int> StopAsync(CliContext context, CancellationToken ct, string args = "{}")
     {
         await using (var held = await context.Services.Environment.TryAcquireInstanceLockAsync(ct))
         {
@@ -40,7 +40,7 @@ internal static class StopCommand
             return CliExit.Busy;
         }
 
-        var asked = await Session.AddCommandAsync(context, state, LocalCommandKind.Stop, "{}", ct);
+        var asked = await Session.AddCommandAsync(context, state, LocalCommandKind.Stop, args, ct);
         Session.Signal(context);
         var limit = context.Options.StopTimeout + Closing;
         var started = context.Services.Time.GetTimestamp();

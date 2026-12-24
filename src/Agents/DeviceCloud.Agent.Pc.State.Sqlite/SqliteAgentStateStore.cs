@@ -183,6 +183,15 @@ public sealed class SqliteAgentStateStore : IAgentStateStore
                 foreach (var table in (string[])["IndexEntry", "SourceState", "LocalRun", "LocalPendingPlan", "JobCopy", "StatusNote"])
                     Execute($"DELETE FROM {table}");
                 Execute("DELETE FROM AgentConfig WHERE Key = @key", ("@key", AgentConfigKeys.JobsETag));
+                // What was asked of the previous Device is not done as the new one.
+                Execute(
+                    """
+                    UPDATE LocalCommand SET State = @cancelled
+                    WHERE Kind IN (@runNow, @restore) AND State IN (@queued, @running)
+                    """,
+                    ("@cancelled", LocalCommandState.Cancelled), ("@runNow", LocalCommandKind.RunNow),
+                    ("@restore", LocalCommandKind.Restore), ("@queued", LocalCommandState.Queued),
+                    ("@running", LocalCommandState.Running));
             },
             cancellationToken);
 

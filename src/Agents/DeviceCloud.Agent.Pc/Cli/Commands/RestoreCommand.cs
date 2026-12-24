@@ -136,7 +136,7 @@ public static class RestoreCommand
                 agent = StartAgent(context, stop.Token);
             }
 
-            return await FollowAsync(context, state, id, args, async () => agent ??= await StartIfFreeAsync(context, stop.Token, ct), ct);
+            return await FollowAsync(context, state, id, args, async () => agent ??= await StartIfFreeAsync(context, state, added.CreatedAt, stop.Token, ct), ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -166,14 +166,18 @@ public static class RestoreCommand
     }
 
     // Whoever had the instance may end before the order does: then it is run here.
-    private static async Task<Task<BackgroundExit>?> StartIfFreeAsync(CliContext context, CancellationToken stop, CancellationToken ct)
+    private static async Task<Task<BackgroundExit>?> StartIfFreeAsync(
+        CliContext context, IAgentStateStore state, DateTimeOffset asked, CancellationToken stop, CancellationToken ct)
     {
         var free = await context.Services.Environment.TryAcquireInstanceLockAsync(ct);
         if (free is null)
             return null;
 
+        // Looked at while the instance is held: an agent that was told to stop, or a device that is being unlinked,
+        // is not replaced.
+        var dismissed = await Foreground.DismissedAsync(context, state, asked, ct);
         await free.DisposeAsync();
-        return StartAgent(context, stop);
+        return dismissed == Dismissal.None ? StartAgent(context, stop) : null;
     }
 
     private static async Task<int> FollowAsync(
@@ -186,6 +190,23 @@ public static class RestoreCommand
         var waited = System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
+            var dismissed = Dismissal.None;
+            if (agent is not { IsCompleted: false } && await state.GetCommandAsync(id, ct) is { State: LocalCommandState.Queued or LocalCommandState.Running } open)
+                dismissed = await Foreground.DismissedAsync(context, state, open.CreatedAt, ct);
+            if (dismissed == Dismissal.Unlinked)
+            {
+                // The state is about to be deleted: it is let go of at once.
+                context.Error.WriteLine("Este equipo se ha desvinculado; la restauración no se hará.");
+                return CliExit.Relink;
+            }
+
+            if (dismissed == Dismissal.Stopped && agent is null)
+            {
+                await CancelAsync(context, state, id);
+                context.Error.WriteLine("El agente se ha detenido antes de terminar. " + Repeat(args));
+                return CliExit.Server;
+            }
+
             if (waited.Elapsed >= look)
             {
                 look = waited.Elapsed + TimeSpan.FromSeconds(2);
@@ -268,7 +289,8 @@ public static class RestoreCommand
 
         if (result?.Error is { } error)
         {
-            if (!read)
+            // Why the Device may not restore at all is said even after some files.
+            if (!read || result.Exit is CliExit.Relink or CliExit.ProtocolUnsupported)
                 context.Error.WriteLine(RestoreSummary.Explain(error, args.Path));
             return result.Exit;
         }

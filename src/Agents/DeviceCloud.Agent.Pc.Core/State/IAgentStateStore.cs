@@ -117,7 +117,10 @@ public interface IAgentStateStore : IAsyncDisposable
     /// </summary>
     Task PruneAsync(IReadOnlyCollection<Guid> listedJobIds, DateTimeOffset now, CancellationToken cancellationToken = default);
 
-    /// <summary>Drops what belongs to the Device linked until now: copies of the Jobs, sources, index, runs, plans and notes.</summary>
+    /// <summary>
+    /// Drops what belongs to the Device linked until now: copies of the Jobs, sources, index, runs, plans and notes; and
+    /// cancels the pending RunNow and Restore commands.
+    /// </summary>
     Task ForgetDeviceAsync(CancellationToken cancellationToken = default);
 
     /// <summary>

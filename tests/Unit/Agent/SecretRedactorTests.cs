@@ -19,6 +19,9 @@ public sealed class SecretRedactorTests
     [InlineData("grant_type=refresh_token&refresh_token=s3cr3t&client_id=x", "s3cr3t")]
     [InlineData("{\"access_token\":\"s3cr3t\",\"expires_in\":900}", "s3cr3t")]
     [InlineData("token eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl rejected", "eyJzdWIiOiIxIn0")]
+    [InlineData("proxy http://user:s3cr3t@proxy.lan:3128/ refused", "s3cr3t")]
+    [InlineData("HTTPS_PROXY=https://DOM%5Cuser:p%40ss%3Aw0rd@proxy.lan", "p%40ss%3Aw0rd")]
+    [InlineData("socks5://user:pa@ss@10.0.0.1:1080", "pa@ss")]
     public void A_secret_never_reaches_the_log(string line, string secret)
     {
         var redacted = SecretRedactor.Redact(line);
@@ -27,7 +30,10 @@ public sealed class SecretRedactorTests
         Assert.Contains("***", redacted, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void An_ordinary_line_is_left_alone() =>
-        Assert.Equal("Job «Fotos»: 3 files uploaded", SecretRedactor.Redact("Job «Fotos»: 3 files uploaded"));
+    [Theory]
+    [InlineData("Job «Fotos»: 3 files uploaded")]
+    [InlineData("GET https://cloud.lan:8443/api/a@b?mail=ana@example.org failed")]
+    [InlineData("contact ana@example.org or mailto:ana@example.org")]
+    [InlineData("http://[::1]:8080/path")]
+    public void An_ordinary_line_is_left_alone(string line) => Assert.Equal(line, SecretRedactor.Redact(line));
 }

@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Text.Json;
 using DeviceCloud.Agent.Pc.Core.Background;
+using DeviceCloud.Agent.Pc.Core.Backup;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.Scheduling;
 using DeviceCloud.Agent.Pc.Core.State;
@@ -122,6 +123,13 @@ internal static class RunNowCommand
 
             var command = await state.GetCommandAsync(id, ct)
                 ?? throw new InvalidOperationException("La orden ha desaparecido del estado local.");
+            if (agent is not { IsCompleted: false } && command.State is LocalCommandState.Queued or LocalCommandState.Running
+                && await Foreground.DismissedAsync(context, state, command.CreatedAt, ct) == Dismissal.Unlinked)
+            {
+                context.Error.WriteLine("Este equipo se ha desvinculado; la copia no se hará.");
+                return CliExit.Relink;
+            }
+
             if (command.ProgressJson is { } progress && progress != shown)
                 context.Out.WriteLine($"Progreso: {Text.Clean(shown = progress)}");
             if (command.State is LocalCommandState.Succeeded or LocalCommandState.Failed or LocalCommandState.Cancelled)
@@ -195,7 +203,10 @@ internal static class RunNowCommand
                     var jobId = run.GetProperty("jobId").GetString()!;
                     var status = run.GetProperty("status").ToString();
                     var code = run.TryGetProperty("code", out var c) ? c.GetString() : null;
-                    var issues = await IssuesAsync(state, Guid.Parse(jobId), ct);
+                    Guid? runId = run.TryGetProperty("localRunId", out var id) && id.ValueKind == JsonValueKind.String
+                        ? id.GetGuid()
+                        : null;
+                    var issues = runId is { } asked ? await state.GetRunIssuesAsync(asked, ct) : [];
                     var with = issues.Count switch { 0 => "", 1 => " con 1 incidencia", var count => $" con {count} incidencias" };
                     context.Out.WriteLine(
                         $"{Text.Clean(jobs.GetValueOrDefault(jobId) ?? jobId)}: {Spanish(status)}{with}{(code is null ? "" : $" ({Text.Clean(code)})")}");
@@ -207,16 +218,14 @@ internal static class RunNowCommand
             }
             else if (result.RootElement.TryGetProperty("code", out var code))
             {
-                context.Error.WriteLine($"No se ha podido lanzar la copia ({Text.Clean(code.GetString())}).");
+                context.Error.WriteLine(code.GetString() == ProtocolErrorCodes.JobNotFound && jobs.Count == 0
+                    ? "Este equipo no tiene ningún Job en el servidor: no hay nada que copiar. Créalo en la web."
+                    : $"No se ha podido lanzar la copia ({Text.Clean(code.GetString())}).");
             }
         }
 
         return command.State == LocalCommandState.Succeeded ? CliExit.Ok : CliExit.Server;
     }
-
-    // A Run that ends well may have left files behind: a locked file, a folder that is not there.
-    private static async Task<IReadOnlyList<LocalRunIssue>> IssuesAsync(IAgentStateStore state, Guid job, CancellationToken ct) =>
-        await state.GetLatestRunAsync(job, ct) is { } run ? await state.GetRunIssuesAsync(run.Id, ct) : [];
 
     // An unreadable copy must not hide the report: the identifier is shown instead.
     private static string? NameOf(JobCopy copy)
@@ -232,13 +241,17 @@ internal static class RunNowCommand
         }
     }
 
-    private static string Spanish(string status) => status.ToLowerInvariant() switch
-    {
-        "completed" or "0" => "completada",
-        "quotaexceeded" or "1" => "sin cuota",
-        "rejected" or "2" => "rechazada",
-        _ => Text.Clean(status),
-    };
+    // The status travels as the name or the number of RunStatus.
+    private static string Spanish(string status) =>
+        (Enum.TryParse<RunStatus>(status, ignoreCase: true, out var value) ? value : (RunStatus?)null) switch
+        {
+            RunStatus.Completed => "completada",
+            RunStatus.QuotaExceeded => "sin cuota",
+            RunStatus.Rejected => "rechazada",
+            RunStatus.RunEnded => "terminada antes de tiempo",
+            RunStatus.Failed => "fallida",
+            _ => "con un resultado desconocido",
+        };
 
     private static async Task<bool> MarkCancelledAsync(CliContext context, IAgentStateStore state, Guid id)
     {

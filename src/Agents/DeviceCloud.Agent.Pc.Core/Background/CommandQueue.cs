@@ -157,7 +157,7 @@ internal sealed class CommandQueue(IAgentStateStore state, TimeProvider time, Ac
             foreach (var jobId in gone)
             {
                 var code = jobs.ContainsKey(jobId) ? ProtocolErrorCodes.JobDisabled : ProtocolErrorCodes.JobNotFound;
-                active.Jobs[jobId] = new JobResult(jobId, RunStatus.Rejected, code, time.GetUtcNow());
+                active.Jobs[jobId] = new JobResult(jobId, RunStatus.Rejected, code, time.GetUtcNow(), null);
                 connection.Scheduler.CancelRequest(jobId);
                 changed = true;
             }
@@ -244,7 +244,8 @@ internal sealed class CommandQueue(IAgentStateStore state, TimeProvider time, Ac
     {
         var copies = await state.GetJobCopiesAsync(ct);
         // Without a copy of the jobs yet, the command waits for the first answer of the server.
-        if (copies.Count == 0 && command.State == LocalCommandState.Queued)
+        if (copies.Count == 0 && command.State == LocalCommandState.Queued
+            && await state.GetConfigAsync(AgentConfigKeys.JobsETag, ct) is null)
             return false;
 
         string? name;
@@ -260,8 +261,17 @@ internal sealed class CommandQueue(IAgentStateStore state, TimeProvider time, Ac
         }
 
         var jobs = copies.Select(DueJobQueue.Read)
-            .Where(j => name is null ? j.Enabled : string.Equals(j.Name, name, StringComparison.OrdinalIgnoreCase))
+            .Where(j => name is null
+                ? j.Enabled
+                : string.Equals(j.Name, name, StringComparison.OrdinalIgnoreCase) || (Guid.TryParse(name, out var id) && j.Id == id))
             .ToList();
+        // The server has answered and there is nothing to run: the command would never end.
+        if (name is null && copies.Count == 0)
+        {
+            await FailAsync(command, ProtocolErrorCodes.JobNotFound, ct);
+            return true;
+        }
+
         if (name is not null && !jobs.Exists(j => j.Enabled))
         {
             await FailAsync(command, jobs.Count == 0 ? ProtocolErrorCodes.JobNotFound : ProtocolErrorCodes.JobDisabled, ct);
@@ -302,9 +312,9 @@ internal sealed class CommandQueue(IAgentStateStore state, TimeProvider time, Ac
             ? null
             : run.Phase switch
             {
-                LocalRunPhase.Done => new JobResult(run.JobId, RunStatus.Completed, null, run.StartedAt),
-                LocalRunPhase.Cancelled => new JobResult(run.JobId, RunStatus.RunEnded, run.EndReason, run.StartedAt),
-                _ => new JobResult(run.JobId, RunStatus.Failed, run.EndReason, run.StartedAt),
+                LocalRunPhase.Done => new JobResult(run.JobId, RunStatus.Completed, null, run.StartedAt, run.Id),
+                LocalRunPhase.Cancelled => new JobResult(run.JobId, RunStatus.RunEnded, run.EndReason, run.StartedAt, run.Id),
+                _ => new JobResult(run.JobId, RunStatus.Failed, run.EndReason, run.StartedAt, run.Id),
             };
 
     private async Task CloseIfDoneAsync(Guid id, Active active, CancellationToken ct)
@@ -314,7 +324,7 @@ internal sealed class CommandQueue(IAgentStateStore state, TimeProvider time, Ac
         _active.Remove(id);
         if (await state.GetCommandAsync(id, ct) is not { } command || command.State == LocalCommandState.Cancelled)
             return;
-        var results = active.Jobs.Values.Select(r => new { r!.JobId, status = r.Status.ToString(), r.Code }).ToList();
+        var results = active.Jobs.Values.Select(r => new { r!.JobId, status = r.Status.ToString(), r.Code, localRunId = r.LocalRunId }).ToList();
         var failed = active.Jobs.Values.Any(r => r!.Status != RunStatus.Completed);
         var closed = await state.UpdateCommandAsync(command with
         {

@@ -282,7 +282,7 @@ Las salvaguardas de E6 ([agente-pc.md §4.7](agente-pc.md#47-borrados-y-salvagua
 3. La **carpeta padre** existe y su listado **no** contiene el nombre; si el padre no existe, se sube por los antepasados hasta encontrar uno que exista y no contenga el siguiente segmento, y la **raíz** tiene que existir.
 
 Cómo se aplica **(mecanismo: decisión local)**:
-- `confirmMissing` recibe **juntos los nombres de una misma carpeta padre** (`folder` es `""` o la ruta sin `/` final) y la lista una sola vez. El permiso y el listado se comprueban en cada llamada.
+- `confirmMissing` recibe **juntos los nombres de una misma carpeta padre** (`folder` es `""` o la ruta sin `/` final) y la lista una sola vez. El permiso y el listado se comprueban en cada llamada, y el permiso y el volumen (o la raíz) **se vuelven a comprobar después de listar**, antes de dar `Missing`.
 - La sonda es una por lote, así que el adaptador comprueba además en cada llamada que la **raíz viva** sigue siendo la de la línea base (es barato: un `stat` o una consulta del documento raíz). Lo mismo con la versión de MediaStore y el acceso parcial.
 - Los nombres se comparan en **NFC y sin distinguir mayúsculas** (`sameName`), el del fichero y los de las carpetas padre.
 - Si el nombre lo ocupa ahora una carpeta, o un padre es ahora un fichero, la respuesta es `Unknown`. En MediaStore, un `.pending-<n>-<nombre>` en el disco da `Unknown`.

@@ -70,7 +70,10 @@ class InMemorySourceReader(private val files: FakeFileSystem) : SourceReader {
                 if (folder.isEmpty() && sameName(it, root.name)) MissingCheck.Present else MissingCheck.Unknown
             }
         }
-        return files.lookUp(root, folder.split('/').filter { it.isNotEmpty() }, names)
+        val result = files.lookUp(root, folder.split('/').filter { it.isNotEmpty() }, names)
+        // What was listed only counts if the permission and the root are still there afterwards.
+        val stillThere = accessGranted && root(location)?.let { identityOf(location, it) } == baseline
+        return if (stillThere) result else unknown
     }
 
     override suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle {

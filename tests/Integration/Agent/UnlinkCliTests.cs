@@ -12,8 +12,10 @@ public sealed partial class BackgroundAgentTests
 {
     private static async Task<string> DeviceStatusAsync(Cloud cloud, string deviceId)
     {
-        var response = await SendAsync(cloud.Host, HttpMethod.Get, $"/api/devices/{deviceId}", null, cloud.Pwa);
-        return (await JsonAsync(response)).GetProperty("status").GetString()!;
+        var response = await SendAsync(cloud.Host, HttpMethod.Get, "/api/devices?includeRevoked=true", null, cloud.Pwa);
+        var list = await JsonAsync(response);
+        var devices = list.ValueKind == System.Text.Json.JsonValueKind.Array ? list : list.GetProperty("items");
+        return devices.EnumerateArray().Single(d => d.GetProperty("id").GetString() == deviceId).GetProperty("status").GetString()!;
     }
 
     private static async Task<(Cli Cli, int Exit)> UnlinkAsync(Device device, params string[] options)

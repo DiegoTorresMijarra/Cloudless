@@ -1,6 +1,7 @@
 package app.devicecloud.engine.protocol.v1
 
 import java.io.IOException
+import org.json.JSONException
 import org.json.JSONObject
 import kotlin.time.Duration
 
@@ -18,7 +19,16 @@ class ProtocolException(
     detail: String? = null,
 ) : IOException(detail ?: "The server answered $status (${code ?: "no code"}).") {
     companion object {
-        fun fromResponse(status: Int, body: String, retryAfter: Duration? = null, location: String? = null): ProtocolException =
-            ProtocolException(status, null)
+        /** Reads a Problem Details body, or the OAuth error of the token endpoint. A body that is neither leaves the status alone. */
+        fun fromResponse(status: Int, body: String, retryAfter: Duration? = null, location: String? = null): ProtocolException {
+            val problem = try {
+                JSONObject(body)
+            } catch (e: JSONException) {
+                null
+            }
+            val code = problem?.opt("code") as? String ?: problem?.opt("error") as? String
+            val retryable = problem?.opt("retryable") as? Boolean ?: (status == 429 || status == 503)
+            return ProtocolException(status, code, retryable, retryAfter, problem, location)
+        }
     }
 }

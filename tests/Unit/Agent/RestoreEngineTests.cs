@@ -230,9 +230,9 @@ public sealed class RestoreEngineTests
         var report = await RunAsync();
 
         Assert.All(report.Items, i => Assert.Equal(RestoreItemState.Done, i.State));
-        Assert.Equal(["__", ".._.._evil.txt"], await ListAsync(_destination));
+        Assert.Equal([".._.._evil.txt", "__"], await ListAsync(_destination));
         Assert.Equal(["up.txt"], await ListAsync(_destination + @"\__"));
-        Assert.Contains(report.Items, i => i.LocalPath.Name == ".._.._evil.txt" && i.ServerPath == @"..\..\evil.txt");
+        Assert.Contains(report.Items, i => i.LocalPath!.Name == ".._.._evil.txt" && i.ServerPath == @"..\..\evil.txt");
         Assert.Equal(["restored"], await ListAsync(@"C:\Users\ana"));
     }
 

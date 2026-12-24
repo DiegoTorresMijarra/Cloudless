@@ -68,10 +68,11 @@ public enum ReplacedFileLocation
 /// <param name="Path">The new name for <see cref="ReplacedFileLocation.Renamed"/>; null for the trash.</param>
 public sealed record ReplacedFile(ReplacedFileLocation Location, LocalPath? Path);
 
+/// <param name="LocalPath">Null when the device has no place for it (<see cref="RestoreReasons.SourceNotConfigured"/>).</param>
 /// <param name="State">In a dry run, <see cref="RestoreItemState.Pending"/> means that it would be restored.</param>
 public sealed record RestoreOutcome(
     string ServerPath,
-    LocalPath LocalPath,
+    LocalPath? LocalPath,
     bool IsFolder,
     RestoreItemState State,
     string? Reason,

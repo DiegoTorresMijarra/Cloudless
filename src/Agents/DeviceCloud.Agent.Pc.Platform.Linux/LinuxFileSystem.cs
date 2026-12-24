@@ -115,9 +115,14 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
         ArgumentNullException.ThrowIfNull(path);
         ct.ThrowIfCancellationRequested();
 
+        return Task.FromResult(Read(null, Native.Text(path.Value), path));
+    }
+
+    private static ReadHandle Read(SafeFileHandle? parent, byte[] name, LocalPath path)
+    {
         // Non-blocking, so that opening a pipe does not wait for its other end.
         var handle = Native.TryOpen(
-            null, Native.Text(path.Value), Native.O_RDONLY | Native.O_NOFOLLOW | Native.O_NONBLOCK, 0, out var errno);
+            parent, name, Native.O_RDONLY | Native.O_NOFOLLOW | Native.O_NONBLOCK, 0, out var errno);
         if (handle is null)
             throw errno == Native.ELOOP ? new UnsafePathException(path, UnsafePathReason.Link) : Native.Error(errno, path.Value);
 
@@ -137,7 +142,7 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
                 throw new FileLockedException(path);
             }
 
-            return Task.FromResult(new ReadHandle(new FileStream(handle, FileAccess.Read)));
+            return new ReadHandle(new FileStream(handle, FileAccess.Read));
         }
         catch
         {
@@ -211,26 +216,71 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
             await file.Content.FlushAsync(ct).ConfigureAwait(false);
         SetModifiedAt(file.File, mtime, shown);
         Native.Sync(file.File, shown);
-        Move(file, folder.Handle, target, replace, shown);
+        Move(file.Folder, Native.Text(file.TempName), folder.Handle, target, replace, shown);
         file.Committed = true;
         Native.Sync(folder.Handle, shown);
     }
 
-    public Task<FsEntry?> StatAsync(DirectoryHandle dir, string name, CancellationToken ct) => Task.FromResult<FsEntry?>(null);
-
-    public Task<ReadHandle> OpenReadAsync(DirectoryHandle dir, string name, CancellationToken ct) =>
-        Task.FromResult(new ReadHandle(new MemoryStream()));
-
-    public Task RenameAsync(DirectoryHandle dir, string name, string newName, CancellationToken ct) => Task.CompletedTask;
-
-    public Task DeleteFileAsync(DirectoryHandle dir, string name, CancellationToken ct) => Task.CompletedTask;
-
-    private void Move(LinuxTemp temp, SafeFileHandle folder, byte[] target, bool replace, string shown)
+    public Task<FsEntry?> StatAsync(DirectoryHandle dir, string name, CancellationToken ct)
     {
-        var source = Native.Text(temp.TempName);
+        var folder = Own(dir);
+        var bytes = Segment(name);
+        ct.ThrowIfCancellationRequested();
+
+        var path = folder.Path.Append(name);
+        var stat = Native.TryStat(folder.Handle, bytes, out var errno);
+        if (stat is null)
+            return errno == Native.ENOENT ? Task.FromResult<FsEntry?>(null) : throw Native.Error(errno, path.Value);
+
+        var mounted = stat.IsMountRoot || stat.MountId != folder.MountId
+            || Mounts().IsMountPoint(Join(Native.PathOf(folder.Handle), name));
+        return Task.FromResult<FsEntry?>(Entry(name, path, stat, mounted, FsEntryAttributes.None));
+    }
+
+    public Task<ReadHandle> OpenReadAsync(DirectoryHandle dir, string name, CancellationToken ct)
+    {
+        var folder = Own(dir);
+        var bytes = Segment(name);
+        ct.ThrowIfCancellationRequested();
+
+        return Task.FromResult(Read(folder.Handle, bytes, folder.Path.Append(name)));
+    }
+
+    public Task RenameAsync(DirectoryHandle dir, string name, string newName, CancellationToken ct)
+    {
+        var folder = Own(dir);
+        var source = Segment(name);
+        var target = Segment(newName);
+        ct.ThrowIfCancellationRequested();
+
+        var shown = folder.Path.Append(newName).Value;
+        Move(folder.Handle, source, folder.Handle, target, replace: false, shown);
+        Native.Sync(folder.Handle, shown);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteFileAsync(DirectoryHandle dir, string name, CancellationToken ct)
+    {
+        var folder = Own(dir);
+        var bytes = Segment(name);
+        ct.ThrowIfCancellationRequested();
+
+        if (Native.UnlinkAt(folder.Handle, bytes, 0) != 0)
+        {
+            var errno = Marshal.GetLastPInvokeError();
+            if (errno != Native.ENOENT)
+                throw Native.Error(errno, folder.Path.Append(name).Value);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void Move(
+        SafeFileHandle fromFolder, byte[] source, SafeFileHandle folder, byte[] target, bool replace, string shown)
+    {
         if (replace)
         {
-            if (Native.RenameAt(temp.Folder, source, folder, target) != 0)
+            if (Native.RenameAt(fromFolder, source, folder, target) != 0)
                 throw Failure(shown);
             return;
         }
@@ -239,7 +289,7 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
         {
             try
             {
-                if (Native.RenameAt2(temp.Folder, source, folder, target, 1 /* RENAME_NOREPLACE */) == 0)
+                if (Native.RenameAt2(fromFolder, source, folder, target, 1 /* RENAME_NOREPLACE */) == 0)
                     return;
                 if (Marshal.GetLastPInvokeError() is not (Native.EINVAL or Native.ENOSYS or Native.EOPNOTSUPP))
                     throw Failure(shown);
@@ -251,9 +301,9 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
         }
 
         // A hard link fails if the name is taken, which makes it as safe as the flag above.
-        if (Native.LinkAt(temp.Folder, source, folder, target, 0) == 0)
+        if (Native.LinkAt(fromFolder, source, folder, target, 0) == 0)
         {
-            _ = Native.UnlinkAt(temp.Folder, source, 0);
+            _ = Native.UnlinkAt(fromFolder, source, 0);
             return;
         }
 
@@ -265,10 +315,10 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
             folder, target, Native.O_WRONLY | Native.O_CREAT | Native.O_EXCL | Native.O_NOFOLLOW, 0x180 /* 0600 */, out var errno))
         {
             if (placeholder is null)
-                throw new IOException($"{Marshal.GetPInvokeErrorMessage(errno)}: {shown}");
+                throw Native.Error(errno, shown);
         }
 
-        if (Native.RenameAt(temp.Folder, source, folder, target) != 0)
+        if (Native.RenameAt(fromFolder, source, folder, target) != 0)
         {
             var failure = Failure(shown);
             _ = Native.UnlinkAt(folder, target, 0);
@@ -276,7 +326,7 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
         }
     }
 
-    private static IOException Failure(string shown) => new($"{Marshal.GetLastPInvokeErrorMessage()}: {shown}");
+    private static Exception Failure(string shown) => Native.Error(Marshal.GetLastPInvokeError(), shown);
 
     private static void SetModifiedAt(SafeFileHandle file, DateTimeOffset mtime, string shown)
     {

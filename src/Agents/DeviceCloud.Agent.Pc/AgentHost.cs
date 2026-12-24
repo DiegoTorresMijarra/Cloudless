@@ -68,6 +68,7 @@ public static class AgentHost
         {
             OpenClientState = async ct => await SqliteAgentStateStore.OpenClientAsync(state, null, ct),
             Startup = Startup(),
+            StartupMechanism = StartupMechanism,
             ReadSecret = SecretInput.ReadAsync,
             SaveServerCa = (pem, ct) => SaveFileAsync(Path.Combine(config.Value, "ca.pem"), pem, ct),
             Executable = Environment.ProcessPath ?? "devicecloud-agent",
@@ -92,6 +93,20 @@ public static class AgentHost
         return new WindowsStartupRegistration();
 #else
         return OperatingSystem.IsLinux() ? new LinuxStartupRegistration() : null;
+#endif
+    }
+
+    private static string? StartupMechanism()
+    {
+#if WINDOWS
+        return new WindowsStartupRegistration().CurrentMechanism() switch
+        {
+            WindowsStartupMechanism.ScheduledTask => "task",
+            WindowsStartupMechanism.RunKey => "run",
+            _ => null,
+        };
+#else
+        return null;
 #endif
     }
 

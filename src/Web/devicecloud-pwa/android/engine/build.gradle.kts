@@ -1,0 +1,32 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+// Pure JVM: no Android SDK on the classpath, so `android.*` does not compile here (app-android.md §2.2).
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    `java-library`
+    `java-test-fixtures`
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+kotlin {
+    compilerOptions { jvmTarget = JvmTarget.JVM_21 }
+}
+
+dependencies {
+    api(libs.coroutines.core)
+    implementation(libs.okhttp)
+    // Android ships its own org.json: the artifact must not reach the APK.
+    compileOnly(libs.json)
+
+    // Contract suites of the platform ports are published here for the plugin to inherit.
+    testFixturesApi(libs.junit)
+    testFixturesCompileOnly(libs.json)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.json)
+    testImplementation(libs.mockwebserver)
+}

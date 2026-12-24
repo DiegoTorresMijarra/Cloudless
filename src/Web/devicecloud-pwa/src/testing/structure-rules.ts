@@ -29,6 +29,9 @@ function codeRules({ path, content }: SourceFile): string[] {
   if (content.includes('bypassSecurityTrust')) found.push('uses bypassSecurityTrust*');
   if (path !== 'core/upload/tus-js-client-uploader.ts' && /(?:\bfrom\s*|\bimport\s*\(\s*)'tus-js-client'/.test(content) && !path.endsWith('.spec.ts'))
     found.push('imports tus-js-client (only core/upload/tus-js-client-uploader.ts may, ADR-0030)');
+  // Static, lazy, side-effect imports and re-exports, with either quote (app-android.md §2.2).
+  if (!path.startsWith('shared/native/') && /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]@capacitor\//.test(content))
+    found.push('imports @capacitor/* (only shared/native may, app-android.md §2.2)');
   const inFeature = path.startsWith('features/');
   const usesHttpClient = /import\s*(type\s*)?\{[^}]*\bHttpClient\b[^}]*\}\s*from\s*'@angular\/common\/http'/.test(content);
   if (usesHttpClient && !path.startsWith('shared/api/') && (inFeature || content.includes('@Component(')))

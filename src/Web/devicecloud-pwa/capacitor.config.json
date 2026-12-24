@@ -1,0 +1,20 @@
+{
+  "appId": "app.devicecloud.android",
+  "appName": "Device Cloud",
+  "webDir": "dist-android/browser",
+  "server": {
+    "androidScheme": "https",
+    "hostname": "localhost"
+  },
+  "android": {
+    "useLegacyBridge": false
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": false
+    },
+    "CapacitorCookies": {
+      "enabled": false
+    }
+  }
+}

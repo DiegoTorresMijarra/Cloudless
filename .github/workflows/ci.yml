@@ -413,6 +413,45 @@ jobs:
       - run: npx ng test --no-watch
       - run: npm run i18n:check
 
+  # Android app (issue 0224): PWA in its android configuration, then check (compilation, JVM and Robolectric tests,
+  # dependency allowlist) and the debug APK. No third-party actions (Q105): the SDK and JDK of the runner.
+  android:
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src/Web/devicecloud-pwa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Web/devicecloud-pwa/package-lock.json
+      - name: JDK 21 of the runner
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Android SDK packages (pinned; 35.0.0 is the build-tools default of the Android Gradle plugin)
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+      - run: npm ci
+      - run: npx ng build --configuration android
+      - run: npx cap sync android
+      - name: The committed Capacitor settings are the ones cap sync writes
+        run: git diff --exit-code -- android/capacitor.settings.gradle
+      - name: Check and debug APK
+        working-directory: src/Web/devicecloud-pwa/android
+        run: ./gradlew check assembleDebug
+      - name: APK has minSdk 29, targetSdk 36 and no org.json classes
+        run: android/verify-apk.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-reports
+          path: src/Web/devicecloud-pwa/android/*/build/reports
+          if-no-files-found: ignore
+
   # Slow: only on push to the default branch and on manual runs. Stack = server + PostgreSQL + RustFS
   # (profile rustfs); the server image builds the PWA and the Host serves it on the same origin (issue 0035).
   e2e:

@@ -36,8 +36,18 @@ describe('structure rules (pwa.md section 2.2)', () => {
     ['untranslated text in a block', 'features/a/x.ts', component('@if (a) { <p>Hola</p> }'), 'i18n'],
     ['untranslated attribute', 'features/a/x.ts', component('<button aria-label="Cerrar"></button>'), 'i18n'],
     ['literal text in a binding', 'features/a/x.ts', component("<p i18n>{{ busy ? 'Guardando cambios' : '' }}</p>"), 'literal'],
+    ['Capacitor outside shared/native', 'features/a/x.ts', "import { Capacitor } from '@capacitor/core';", '@capacitor'],
+    ['a lazy Capacitor import outside shared/native', 'core/x.ts', "export const f = () => import('@capacitor/core');", '@capacitor'],
+    ['a side-effect Capacitor import', 'shared/ui/x.ts', "import '@capacitor/android';", '@capacitor'],
+    ['a Capacitor re-export', 'shared/api/x.ts', 'export * from "@capacitor/core";', '@capacitor'],
   ])('detects %s', (_, path, content, expected) => {
     expect(findViolations([{ path, content }]).join('\n')).toContain(expected);
+  });
+
+  it('lets shared/native import Capacitor', () => {
+    expect(
+      findViolations([{ path: 'shared/native/x.ts', content: "import { registerPlugin } from '@capacitor/core';" }]),
+    ).toEqual([]);
   });
 
   it('accepts translated text, shared imports and HttpClient in shared/api', () => {

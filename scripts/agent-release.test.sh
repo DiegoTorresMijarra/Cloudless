@@ -60,6 +60,7 @@ refute_in() { ! grep -qF -- "$1" "$2"; }
 check "the password is not printed" refute_in "$password" "$work/sign.log"
 check "the set verifies" verify "$work/dist"
 check "minisign verifies every package with the public key" sh -c "cd '$work/dist' && for f in '$msi' '$deb' '$tgz' release-manifest.json; do minisign -Vm \"\$f\" -P '$key' || exit 1; done"
+# shellcheck disable=SC2016 # jq variables, not shell ones
 check "the manifest has the format of backup.md 15.3" jq -e --arg f "$deb" '.version=="1.5.0" and .protocol.current>=.protocol.minimum
   and (.packages|length)==3 and (.packages[]|select(.fileName==$f)|.os=="linux" and .kind=="deb" and .arch=="x64"
   and .product=="devicecloud-agent-pc" and (.sha256|startswith("sha256:")) and .signatureFileName==$f+".minisig")' "$work/dist/release-manifest.json"

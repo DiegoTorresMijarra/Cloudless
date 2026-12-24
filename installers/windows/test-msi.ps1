@@ -306,17 +306,24 @@ $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -
     $after = @(Get-Agent 'dc-lucia' | ForEach-Object ProcessId)
     Check ($running -and $after -notcontains $before) 'the agent is running again' "before=$before after=$($after -join ',')"
     if (-not $running -or $script:bad -gt 0) { Show-Log $msi }
-    # Windows Installer itself leaves its hash of the failed package behind, and then refuses that same package to a standard
-    # user (1603 in RegisterProduct, STG_E_ACCESSDENIED). The README says how to go on; here the administrator removes it.
+    # The same package again: right away, and after the service of Windows Installer has ended.
     $code = @(Read-Msi $new "SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductCode'")[0]
-    $hash = Join-Path $env:SystemRoot "Installer\SourceHash$code"
-    if (Test-Path -LiteralPath $hash) {
-        Write-Host "     left by Windows Installer: $hash owner=$((Get-Acl -LiteralPath $hash).Owner)"
-        $msi = Invoke-Msi $lucia "/i `"$new`"" 'upgrade-retried'
-        if ($msi.Code -eq 0) { Fail 'Windows no longer refuses the package: remove this workaround and the note of the README' }
-        Check (Wait-Agent 'dc-lucia' $true) 'a refused retry leaves the agent running'
-        Remove-Item -LiteralPath $hash -Force
+    function Show-Cache([string]$when) {
+        Write-Host "     cache $when ($code):"
+        Get-ChildItem "$env:SystemRoot\Installer" -Force | ForEach-Object { Write-Host "       $($_.Name) $($_.Length) $($_.CreationTime.ToString('HH:mm:ss')) $((Get-Acl -LiteralPath $_.FullName -ErrorAction SilentlyContinue).Owner)" }
+        Write-Host "       msiexec: $(@(Get-Process msiexec -ErrorAction SilentlyContinue | ForEach-Object Id) -join ',')"
     }
+    Show-Cache 'after the failure'
+    $again = Invoke-Msi $lucia "/i `"$new`"" 'retry-at-once'
+    Show-Cache 'after the retry'
+    if ($again.Code -ne 0) {
+        Stop-Service msiserver -Force -ErrorAction Continue
+        Start-Sleep -Seconds 2
+        Show-Cache 'with the service stopped'
+        $again = Invoke-Msi $lucia "/i `"$new`"" 'retry-after-service'
+    }
+    Write-Host "     DIAGNOSIS ends with $($again.Code)"
+    Fail 'diagnosis only'
 
     Write-Host '== upgrade'
     $credential = @(Get-ChildItem $state -File | Where-Object { $_.Name -match 'credential' })

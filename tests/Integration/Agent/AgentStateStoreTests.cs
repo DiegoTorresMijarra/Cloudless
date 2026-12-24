@@ -197,7 +197,8 @@ public sealed class AgentStateStoreTests : IDisposable
         await store.RenameSourceAsync(StateFolder.Job, "Docs", "Papers");
 
         Assert.Null(await store.GetSourceStateAsync(StateFolder.Job, "Docs"));
-        Assert.NotNull(await store.GetSourceStateAsync(StateFolder.Job, "Papers"));
+        // The new name goes to the server with the next full plan, whatever happens to the agent meanwhile.
+        Assert.True((await store.GetSourceStateAsync(StateFolder.Job, "Papers"))!.FullVerifyRequired);
         Assert.Equal(["Ab", "ab"], (await store.GetIndexEntriesAsync(StateFolder.Job, "Papers")).Select(e => e.RelativePath));
 
         await store.RemoveSourceAsync(StateFolder.Job, "Papers");

@@ -1,6 +1,7 @@
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.Restore;
 using DeviceCloud.Agent.Pc.Core.Scheduling;
+using DeviceCloud.Agent.Pc.Core.State;
 using DeviceCloud.Agent.Pc.State.Sqlite;
 using DeviceCloud.Contract.Tests.Agent;
 using DeviceCloud.Contract.Tests.Agent.Fakes;
@@ -93,8 +94,13 @@ public sealed class RestoreTests : IDisposable
     {
         await using var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(_sandbox.Folder("state")), null);
         var engine = new RestoreEngine(_server, Machine.Files(), Machine.Trash(), state, new JobRunGate(), TimeProvider.System);
+        // The items of a restore belong to the order that asked for it.
+        var command = Guid.NewGuid();
+        var now = TimeProvider.System.GetUtcNow();
+        await state.AddCommandAsync(
+            new LocalCommand(command, LocalCommandKind.Restore, "{}", LocalCommandState.Running, null, null, now, now, Environment.ProcessId));
         return await engine.RunAsync(
-            new RestoreRequest(Guid.NewGuid(), Guid.NewGuid(), "", new RestoreTarget.Folder(new LocalPath(destination))),
+            new RestoreRequest(command, Guid.NewGuid(), "", new RestoreTarget.Folder(new LocalPath(destination))),
             CancellationToken.None);
     }
 }

@@ -1,0 +1,45 @@
+[
+  {
+    "base": {
+      "nodeId": "01964f2a-7c00-7000-8000-000000000003",
+      "kind": "deviceroot",
+      "path": ""
+    },
+    "items": [
+      {
+        "nodeId": "01964f2a-7c00-7000-8000-00000000003c",
+        "relativePath": "C\u00E1mara",
+        "kind": "folder",
+        "size": null,
+        "sha256": null,
+        "sourceMTime": null,
+        "versionId": null,
+        "versionCount": null,
+        "trashed": false,
+        "trashedAt": null
+      },
+      {
+        "nodeId": "01964f2a-7c00-7000-8000-00000000003d",
+        "relativePath": "Vacaciones 2026/Ni\u00F1o en la playa \uD83C\uDFD6\uFE0F.jpg",
+        "kind": "file",
+        "size": 3145728,
+        "sha256": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "sourceMTime": "2026-11-20T10:15:30.123Z",
+        "versionId": "01964f2a-7c00-7000-8000-000000000028",
+        "versionCount": 2,
+        "trashed": true,
+        "trashedAt": "2026-11-20T11:00:00.000Z"
+      }
+    ],
+    "nextCursor": "eyJpIjoyfQ"
+  },
+  {
+    "base": {
+      "nodeId": "01964f2a-7c00-7000-8000-00000000003c",
+      "kind": "folder",
+      "path": "C\u00E1mara"
+    },
+    "items": [],
+    "nextCursor": null
+  }
+]

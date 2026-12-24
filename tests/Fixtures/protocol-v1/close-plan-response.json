@@ -1,0 +1,17 @@
+[
+  {
+    "phase": "linking",
+    "linked": 1200,
+    "remaining": 300,
+    "pendingUploads": 40,
+    "convertedToUpload": 2,
+    "deletions": {
+      "trashed": 5,
+      "pendingConfirmation": 1,
+      "notFound": 0
+    }
+  },
+  {
+    "phase": "uploading"
+  }
+]

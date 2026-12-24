@@ -1,0 +1,16 @@
+[
+  {
+    "request": {
+      "revoke": false
+    },
+    "status": 204,
+    "body": null
+  },
+  {
+    "request": {
+      "revoke": true
+    },
+    "status": 204,
+    "body": null
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "result": "upload",
+    "uploadId": "upl-0002"
+  },
+  {
+    "result": "link"
+  },
+  {
+    "result": "error",
+    "code": "file_changing"
+  }
+]

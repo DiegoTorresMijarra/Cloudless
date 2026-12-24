@@ -1,0 +1,91 @@
+[
+  {
+    "deviceId": "01964f2a-7c00-7000-8000-000000000001",
+    "serverTime": "2026-11-20T10:15:30.123Z",
+    "jobs": [
+      {
+        "id": "01964f2a-7c00-7000-8000-000000000002",
+        "name": "Fotos del m\u00F3vil \uD83D\uDCF7",
+        "revision": 3,
+        "enabled": true,
+        "deviceRootNodeId": "01964f2a-7c00-7000-8000-000000000003",
+        "deleteMode": "keep",
+        "schedule": {
+          "kind": "interval",
+          "intervalMinutes": 60,
+          "cron": null,
+          "timeZone": "Europe/Madrid",
+          "wifiOnly": true,
+          "chargingOnly": false
+        },
+        "sources": [
+          {
+            "name": "C\u00E1mara",
+            "clientPath": "content://com.android.externalstorage.documents/tree/primary%3ADCIM",
+            "filters": {
+              "include": [
+                "**/*.jpg"
+              ],
+              "exclude": [
+                "**/.thumbnails/**"
+              ],
+              "maxFileSizeBytes": 1000000000,
+              "excludeHidden": true
+            }
+          }
+        ],
+        "filters": {
+          "include": [],
+          "exclude": [
+            "**/*.tmp"
+          ],
+          "maxFileSizeBytes": null,
+          "excludeHidden": false
+        },
+        "runRequested": true
+      },
+      {
+        "id": "01964f2a-7c00-7000-8000-000000000004",
+        "name": "Documentos",
+        "revision": 1,
+        "enabled": false,
+        "deviceRootNodeId": "01964f2a-7c00-7000-8000-000000000005",
+        "deleteMode": "propagate",
+        "schedule": {
+          "kind": "cron",
+          "intervalMinutes": null,
+          "cron": "0 3 * * *",
+          "timeZone": "Europe/Madrid",
+          "wifiOnly": false,
+          "chargingOnly": true
+        },
+        "sources": [
+          {
+            "name": "Documentos",
+            "clientPath": "/storage/emulated/0/Documents",
+            "filters": null
+          }
+        ],
+        "filters": null,
+        "runRequested": false
+      }
+    ],
+    "device": {
+      "uploadBandwidthLimitBytesPerSecond": 1048576
+    }
+  },
+  {
+    "deviceId": "01964f2a-7c00-7000-8000-000000000001",
+    "serverTime": "2026-11-20T10:15:30.123Z",
+    "jobs": [],
+    "device": {
+      "uploadBandwidthLimitBytesPerSecond": null
+    }
+  },
+  {
+    "deviceId": "01964f2a-7c00-7000-8000-000000000001",
+    "serverTime": "2026-11-20T10:15:30.123Z",
+    "jobs": [],
+    "device": null
+  }
+]

@@ -1,0 +1,795 @@
+[
+  {
+    "code": "protocol_unsupported",
+    "status": 426,
+    "contentType": "application/json",
+    "headers": {
+      "DeviceCloud-Protocol-Max": "1",
+      "DeviceCloud-Protocol-Min": "1",
+      "Upgrade": "DeviceCloud-Protocol/1"
+    },
+    "body": {
+      "code": "protocol_unsupported",
+      "minimum": 1,
+      "current": 1
+    }
+  },
+  {
+    "code": "device_session_required",
+    "status": 403,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.4",
+      "title": "A Device Session is required",
+      "status": 403,
+      "code": "device_session_required"
+    }
+  },
+  {
+    "code": "rate_limited",
+    "status": 429,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Retry-After": "12"
+    },
+    "body": {
+      "title": "Too many requests",
+      "status": 429,
+      "code": "rate_limited"
+    }
+  },
+  {
+    "code": "run_limit_exceeded",
+    "status": 429,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Retry-After": "3600"
+    },
+    "body": {
+      "title": "run_limit_exceeded",
+      "status": 429,
+      "code": "run_limit_exceeded"
+    }
+  },
+  {
+    "code": "job_not_found",
+    "status": 404,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+      "title": "job_not_found",
+      "status": 404,
+      "code": "job_not_found"
+    }
+  },
+  {
+    "code": "run_not_found",
+    "status": 404,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+      "title": "run_not_found",
+      "status": 404,
+      "code": "run_not_found"
+    }
+  },
+  {
+    "code": "entry_not_found",
+    "status": 404,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+      "title": "entry_not_found",
+      "status": 404,
+      "code": "entry_not_found"
+    }
+  },
+  {
+    "code": "job_disabled",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "job_disabled",
+      "status": 409,
+      "code": "job_disabled"
+    }
+  },
+  {
+    "code": "job_target_unavailable",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "job_target_unavailable",
+      "status": 409,
+      "code": "job_target_unavailable"
+    }
+  },
+  {
+    "code": "job_not_authorized",
+    "status": 403,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.4",
+      "title": "job_not_authorized",
+      "status": 403,
+      "code": "job_not_authorized"
+    }
+  },
+  {
+    "code": "run_not_active",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "run_not_active",
+      "status": 409,
+      "code": "run_not_active"
+    }
+  },
+  {
+    "code": "plan_closed",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "plan_closed",
+      "status": 409,
+      "code": "plan_closed"
+    }
+  },
+  {
+    "code": "plan_not_finished",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "plan_not_finished",
+      "status": 409,
+      "code": "plan_not_finished"
+    }
+  },
+  {
+    "code": "batch_id_reused",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "batch_id_reused",
+      "status": 409,
+      "code": "batch_id_reused"
+    }
+  },
+  {
+    "code": "batch_too_large",
+    "status": 413,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.14",
+      "title": "batch_too_large",
+      "status": 413,
+      "code": "batch_too_large"
+    }
+  },
+  {
+    "code": "plan_too_large",
+    "status": 413,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.14",
+      "title": "plan_too_large",
+      "status": 413,
+      "code": "plan_too_large"
+    }
+  },
+  {
+    "code": "space_deleting",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "space_deleting",
+      "status": 409,
+      "code": "space_deleting"
+    }
+  },
+  {
+    "code": "invalid_batch",
+    "status": 400,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+      "title": "invalid_batch",
+      "status": 400,
+      "code": "invalid_batch"
+    }
+  },
+  {
+    "code": "entry_not_replannable",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "entry_not_replannable",
+      "status": 409,
+      "code": "entry_not_replannable"
+    }
+  },
+  {
+    "code": "backup_busy",
+    "status": 503,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Retry-After": "5"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.6.4",
+      "title": "backup_busy",
+      "status": 503,
+      "code": "backup_busy"
+    }
+  },
+  {
+    "code": "session_kind_not_allowed",
+    "status": 403,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.4",
+      "title": "session_kind_not_allowed",
+      "status": 403,
+      "code": "session_kind_not_allowed"
+    }
+  },
+  {
+    "code": "invalid_request",
+    "status": 400,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+      "title": "invalid_request",
+      "status": 400,
+      "code": "invalid_request"
+    }
+  },
+  {
+    "code": "invalid_path",
+    "status": 400,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+      "title": "invalid_path",
+      "status": 400,
+      "code": "invalid_path"
+    }
+  },
+  {
+    "code": "invalid_cursor",
+    "status": 400,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+      "title": "invalid_cursor",
+      "status": 400,
+      "code": "invalid_cursor"
+    }
+  },
+  {
+    "code": "invalid_at",
+    "status": 400,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+      "title": "invalid_at",
+      "status": 400,
+      "code": "invalid_at"
+    }
+  },
+  {
+    "code": "not_a_file",
+    "status": 400,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+      "title": "not_a_file",
+      "status": 400,
+      "code": "not_a_file"
+    }
+  },
+  {
+    "code": "node_not_found",
+    "status": 404,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+      "title": "node_not_found",
+      "status": 404,
+      "code": "node_not_found"
+    }
+  },
+  {
+    "code": "package_not_found",
+    "status": 404,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+      "title": "package_not_found",
+      "status": 404,
+      "code": "package_not_found"
+    }
+  },
+  {
+    "code": "version_not_found",
+    "status": 404,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+      "title": "version_not_found",
+      "status": 404,
+      "code": "version_not_found"
+    }
+  },
+  {
+    "code": "range_not_satisfiable",
+    "status": 416,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.17",
+      "title": "range_not_satisfiable",
+      "status": 416,
+      "code": "range_not_satisfiable"
+    }
+  },
+  {
+    "code": "too_many_downloads",
+    "status": 429,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Retry-After": "5"
+    },
+    "body": {
+      "title": "too_many_downloads",
+      "status": 429,
+      "code": "too_many_downloads"
+    }
+  },
+  {
+    "code": "blob_missing",
+    "status": 500,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.6.1",
+      "title": "blob_missing",
+      "status": 500,
+      "code": "blob_missing"
+    }
+  },
+  {
+    "code": "plan_incomplete",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "plan_incomplete",
+      "status": 409,
+      "code": "plan_incomplete",
+      "expected": {
+        "batchCount": 3,
+        "entryCount": 5000,
+        "deletionCount": 2
+      },
+      "received": {
+        "batchCount": 2,
+        "entryCount": 4000,
+        "deletionCount": 2
+      }
+    }
+  },
+  {
+    "code": "quota_exceeded",
+    "status": 507,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "title": "quota_exceeded",
+      "status": 507,
+      "code": "quota_exceeded",
+      "scopes": [
+        {
+          "scope": "space",
+          "requiredBytes": 5000000000,
+          "availableBytes": 1000000000,
+          "missingBytes": 4000000000
+        }
+      ]
+    }
+  },
+  {
+    "code": "upload_not_found",
+    "status": 404,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "upload_not_found"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+      "title": "upload_not_found",
+      "status": 404,
+      "code": "upload_not_found"
+    }
+  },
+  {
+    "code": "upload_not_ready",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "upload_not_ready"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "upload_not_ready",
+      "status": 409,
+      "code": "upload_not_ready"
+    }
+  },
+  {
+    "code": "upload_in_progress",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Location": "/uploads/01964f2a-7c00-7000-8000-0000000000a1",
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "upload_in_progress"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "upload_in_progress",
+      "status": 409,
+      "code": "upload_in_progress"
+    }
+  },
+  {
+    "code": "upload_gone",
+    "status": 410,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "upload_gone"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.11",
+      "title": "upload_gone",
+      "status": 410,
+      "code": "upload_gone"
+    }
+  },
+  {
+    "code": "upload_finalizing",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "upload_finalizing"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "upload_finalizing",
+      "status": 409,
+      "code": "upload_finalizing"
+    }
+  },
+  {
+    "code": "upload_not_received",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "upload_not_received"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "upload_not_received",
+      "status": 409,
+      "code": "upload_not_received"
+    }
+  },
+  {
+    "code": "upload_metadata_missing",
+    "status": 400,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "upload_metadata_missing"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+      "title": "upload_metadata_missing",
+      "status": 400,
+      "code": "upload_metadata_missing",
+      "field": "sha256"
+    }
+  },
+  {
+    "code": "upload_metadata_mismatch",
+    "status": 400,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "upload_metadata_mismatch"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+      "title": "upload_metadata_mismatch",
+      "status": 400,
+      "code": "upload_metadata_mismatch",
+      "field": "nodePath"
+    }
+  },
+  {
+    "code": "upload_length_mismatch",
+    "status": 400,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "upload_length_mismatch"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+      "title": "upload_length_mismatch",
+      "status": 400,
+      "code": "upload_length_mismatch",
+      "field": "size"
+    }
+  },
+  {
+    "code": "file_too_large",
+    "status": 413,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "file_too_large"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.14",
+      "title": "file_too_large",
+      "status": 413,
+      "code": "file_too_large"
+    }
+  },
+  {
+    "code": "patch_too_large",
+    "status": 413,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "patch_too_large"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.14",
+      "title": "patch_too_large",
+      "status": 413,
+      "code": "patch_too_large"
+    }
+  },
+  {
+    "code": "too_many_open_uploads",
+    "status": 429,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "too_many_open_uploads"
+    },
+    "body": {
+      "title": "too_many_open_uploads",
+      "status": 429,
+      "code": "too_many_open_uploads"
+    }
+  },
+  {
+    "code": "too_many_uploads",
+    "status": 429,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Retry-After": "1",
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "too_many_uploads"
+    },
+    "body": {
+      "title": "too_many_uploads",
+      "status": 429,
+      "code": "too_many_uploads"
+    }
+  },
+  {
+    "code": "device_staging_limit",
+    "status": 429,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "device_staging_limit"
+    },
+    "body": {
+      "title": "device_staging_limit",
+      "status": 429,
+      "code": "device_staging_limit"
+    }
+  },
+  {
+    "code": "staging_full",
+    "status": 503,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Retry-After": "30",
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "staging_full"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.6.4",
+      "title": "staging_full",
+      "status": 503,
+      "code": "staging_full"
+    }
+  },
+  {
+    "code": "storage_busy",
+    "status": 503,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Retry-After": "1",
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "storage_busy"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.6.4",
+      "title": "storage_busy",
+      "status": 503,
+      "code": "storage_busy"
+    }
+  },
+  {
+    "code": "blob_unavailable",
+    "status": 503,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Retry-After": "30",
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "blob_unavailable"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.6.4",
+      "title": "blob_unavailable",
+      "status": 503,
+      "code": "blob_unavailable"
+    }
+  },
+  {
+    "code": "hash_mismatch",
+    "status": 460,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "hash_mismatch"
+    },
+    "body": {
+      "title": "hash_mismatch",
+      "status": 460,
+      "code": "hash_mismatch"
+    }
+  },
+  {
+    "code": "node_action_denied",
+    "status": 403,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "node_action_denied"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.4",
+      "title": "node_action_denied",
+      "status": 403,
+      "code": "node_action_denied"
+    }
+  },
+  {
+    "code": "quota_exceeded",
+    "status": 507,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "quota_exceeded"
+    },
+    "body": {
+      "title": "quota_exceeded",
+      "status": 507,
+      "code": "quota_exceeded"
+    }
+  },
+  {
+    "code": "name_conflict",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "name_conflict"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "name_conflict",
+      "status": 409,
+      "code": "name_conflict"
+    }
+  },
+  {
+    "code": "node_in_trash",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "node_in_trash"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "node_in_trash",
+      "status": 409,
+      "code": "node_in_trash"
+    }
+  },
+  {
+    "code": "device_session_required",
+    "status": 403,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {
+      "Tus-Resumable": "1.0.0",
+      "Upload-Error": "device_session_required"
+    },
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.4",
+      "title": "device_session_required",
+      "status": 403,
+      "code": "device_session_required"
+    }
+  },
+  {
+    "code": "device_not_active",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "device_not_active",
+      "status": 409,
+      "code": "device_not_active"
+    }
+  }
+]

@@ -111,7 +111,12 @@ interface SourceReader {
      * up to an existing root, is listed without the name. Everything else, I/O errors included, is
      * [MissingCheck.Unknown]. Permission and listing are checked on every call.
      */
-    suspend fun confirmMissing(source: SourceRef, relativePath: String, probe: ProbeCache): MissingCheck
+    suspend fun confirmMissing(
+        source: SourceRef,
+        folder: String,
+        names: Set<String>,
+        probe: ProbeCache,
+    ): Map<String, MissingCheck>
 
     /** Throws [IOException] when the file cannot be opened. */
     suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle

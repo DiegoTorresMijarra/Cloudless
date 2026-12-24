@@ -1,5 +1,6 @@
 package app.devicecloud.engine.platform.fakes
 
+import app.devicecloud.engine.platform.contract.ListingFailure
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -15,7 +16,11 @@ class FakeFileSystem {
         internal val children = mutableListOf<Node>()
         internal var content = ByteArray(0)
         internal var failContent = false
-        internal var failListing = false
+        internal var listingFailure: ListingFailure? = null
+
+        /** Name under which the media index has a file that is still being written. */
+        var pendingName: String? = null
+            internal set
         var mtime: Instant = Instant.EPOCH
             internal set
         var indexed = true
@@ -62,7 +67,11 @@ class FakeFileSystem {
 
     /** Throws [IOException] when a failure was injected. */
     fun list(folder: Node): List<Node> {
-        if (folder.failListing) throw IOException("Injected listing failure")
+        when (folder.listingFailure) {
+            null -> Unit
+            ListingFailure.SecurityError -> throw SecurityException("Injected listing failure")
+            else -> throw IOException("Injected listing failure: ${folder.listingFailure}")
+        }
         return folder.children.toList()
     }
 
@@ -92,8 +101,21 @@ class FakeFileSystem {
         existing(volume, path).failContent = true
     }
 
-    fun failListing(volume: String, path: String) {
-        existing(volume, path).failListing = true
+    fun failListing(volume: String, path: String, failure: ListingFailure = ListingFailure.Exception) {
+        existing(volume, path).listingFailure = failure
+    }
+
+    /** The file is renamed on disk to a `.pending-` name, and keeps its own in the index. */
+    fun makePending(volume: String, path: String) {
+        val old = existing(volume, path)
+        val names = segments(path)
+        val parent = folder(volume, names.dropLast(1))
+        parent.children.remove(old)
+        parent.children += newNode(".pending-1700000000-${old.name}", false).also {
+            it.content = old.content
+            it.mtime = old.mtime
+            it.pendingName = old.name
+        }
     }
 
     fun hideFromIndex(volume: String, path: String) {

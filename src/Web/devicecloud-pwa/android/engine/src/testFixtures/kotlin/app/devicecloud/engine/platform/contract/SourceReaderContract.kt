@@ -10,6 +10,7 @@ import app.devicecloud.engine.platform.SourceProbe
 import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.SourceRef
 import java.io.IOException
+import java.text.Normalizer
 import java.time.Instant
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -32,6 +33,56 @@ enum class SourceCapability {
     FailProbe,
     DocumentSource,
     HideFromIndex,
+    /** A folder that cannot be read during the enumeration. */
+    FailScan,
+    HiddenEntries,
+    SecondVolume,
+    PendingEntries,
+    /** Files cannot be read by path (API 29 without legacy storage). */
+    DirectFileAccess,
+}
+
+/** How the listing of a folder can fail; each kind of source is tried with all of its own. */
+enum class ListingFailure { Exception, NullCursor, NullFileList, ProviderError, ProviderLoading, SecurityError }
+
+/**
+ * The only capabilities an adapter may leave out: those that its kind of source does not have. Anything
+ * else would hide a condition of rule B2.
+ */
+private fun admittedOmissions(kind: SourceKind): Set<SourceCapability> = when (kind) {
+    SourceKind.MediaStore -> setOf(
+        SourceCapability.DocumentSource,
+        SourceCapability.FailScan,
+        SourceCapability.HiddenEntries,
+        SourceCapability.FailContent,
+    )
+    SourceKind.Saf -> setOf(
+        SourceCapability.PartialAccess,
+        SourceCapability.HideFromIndex,
+        SourceCapability.SecondVolume,
+        SourceCapability.PendingEntries,
+        SourceCapability.DirectFileAccess,
+        SourceCapability.FailContent,
+    )
+    SourceKind.Path -> admittedOmissions(SourceKind.Saf) + SourceCapability.DocumentSource
+}
+
+private fun listingFailures(kind: SourceKind): List<ListingFailure> = when (kind) {
+    SourceKind.Saf -> listOf(
+        ListingFailure.Exception,
+        ListingFailure.NullCursor,
+        ListingFailure.ProviderError,
+        ListingFailure.ProviderLoading,
+        ListingFailure.SecurityError,
+    )
+    SourceKind.MediaStore -> listOf(
+        ListingFailure.Exception,
+        ListingFailure.NullCursor,
+        ListingFailure.NullFileList,
+        ListingFailure.SecurityError,
+    )
+    SourceKind.Path ->
+        listOf(ListingFailure.Exception, ListingFailure.NullFileList, ListingFailure.SecurityError)
 }
 
 /**
@@ -49,6 +100,15 @@ abstract class SourceReaderHarness {
     open val base: String get() = ""
 
     open val unsupported: Map<SourceCapability, String> get() = emptyMap()
+
+    /** A file name of a type that the source lists, for [stem] (which may name folders too). */
+    open fun fileName(stem: String): String = "$stem.txt"
+
+    /** Valid content of that type; different texts give different contents. */
+    open fun content(text: String): ByteArray = text.toByteArray()
+
+    /** Like [base], in another volume of the same source. Writes and deletes under it go there. */
+    open val secondBase: String get() = notDeclared()
 
     /** Creates or replaces a file, with its parent folders. */
     abstract fun write(path: String, content: ByteArray, mtime: Instant)
@@ -72,11 +132,29 @@ abstract class SourceReaderHarness {
     /** Reading the content of [path] fails from now on. */
     open fun failContent(path: String): Unit = notDeclared()
 
-    /** Listing the folder [path] (without trailing `/`) fails from now on. */
-    open fun failListing(path: String): Unit = notDeclared()
+    /** The enumeration cannot read the folder [path] (`""` or without trailing `/`) from now on. */
+    open fun failScan(path: String, failure: ListingFailure): Unit = notDeclared()
+
+    /** The listing of [path] used to confirm a deletion fails from now on. */
+    open fun failListing(path: String, failure: ListingFailure): Unit = notDeclared()
+
+    open fun mountSecondVolume(): Unit = notDeclared()
+
+    open fun unmountSecondVolume(): Unit = notDeclared()
+
+    /** New MediaStore version of the second volume, with no files. */
+    open fun changeSecondVolumeIdentity(): Unit = notDeclared()
+
+    /** [path] is being written: the index has it as pending and the disk under a `.pending-` name. */
+    open fun makePending(path: String): Unit = notDeclared()
+
+    open fun loseDirectFileAccess(): Unit = notDeclared()
 
     /** Examining the root fails from now on. */
     open fun failProbe(): Unit = notDeclared()
+
+    /** Removes the document of [documentSource]. */
+    open fun deleteDocument(): Unit = notDeclared()
 
     /** A source that is a single document, holding the file [name]. */
     open fun documentSource(name: String, content: ByteArray): SourceRef = notDeclared()
@@ -105,7 +183,11 @@ abstract class SourceReaderContract {
 
     private fun path(name: String) = harness.base + name
 
-    private fun write(name: String, text: String = name) = harness.write(path(name), text.toByteArray(), mtime)
+    private fun file(stem: String) = path(harness.fileName(stem))
+
+    private fun write(stem: String, text: String = stem) = harness.write(file(stem), harness.content(text), mtime)
+
+    private fun deleteFile(stem: String) = harness.delete(file(stem))
 
     private fun entries(ref: SourceRef = source): List<SourceEntry> = runBlocking { reader.enumerate(ref).toList() }
 
@@ -122,8 +204,24 @@ abstract class SourceReaderContract {
 
     private fun baselineCache(ref: SourceRef = source) = ProbeCache(mapOf(ref to identity(ref)))
 
-    private fun check(name: String, cache: ProbeCache, ref: SourceRef = source) =
-        runBlocking { reader.confirmMissing(ref, path(name), cache) }
+    /** Result for one protocol path, asked as a group of one. */
+    private fun checkPath(relativePath: String, cache: ProbeCache, ref: SourceRef = source): MissingCheck {
+        val name = relativePath.substringAfterLast('/')
+        val folder = relativePath.substringBeforeLast('/', "")
+        return runBlocking { reader.confirmMissing(ref, folder, setOf(name), cache) }.getValue(name)
+    }
+
+    private fun check(stem: String, cache: ProbeCache) = checkPath(file(stem), cache)
+
+    private fun unreadableRoot(entries: List<SourceEntry>) =
+        entries.any { it.type == EntryType.UnreadableDirectory && it.relativePath == "" }
+
+    private fun forEveryListingFailure(body: (ListingFailure) -> Unit) {
+        for (failure in listingFailures(reader.kind)) {
+            createHarness()
+            body(failure)
+        }
+    }
 
     private fun assertVolumeGone(probe: SourceProbe) {
         if (reader.kind == SourceKind.MediaStore) {
@@ -143,6 +241,13 @@ abstract class SourceReaderContract {
     }
 
     @Test
+    fun onlyWhatItsKindLacksIsSkipped() {
+        val hidden = harness.unsupported.keys - admittedOmissions(reader.kind)
+
+        assertEquals("capabilities that may not be skipped", emptySet<SourceCapability>(), hidden)
+    }
+
+    @Test
     fun acceptsItsClientPathOnly() {
         assertTrue(reader.accepts(source.clientPath))
         assertFalse(reader.accepts(harness.foreignClientPath))
@@ -150,7 +255,7 @@ abstract class SourceReaderContract {
 
     @Test
     fun probeOfAnAccessibleSourceIsOkAndItsIdentityStable() {
-        write("a.txt")
+        write("a")
         val first = identity()
 
         assertEquals(first, identity())
@@ -159,75 +264,131 @@ abstract class SourceReaderContract {
 
     @Test
     fun enumerateListsNestedFilesWithSizeAndMtime() {
-        write("a.txt", "abc")
-        write("sub/deeper/b.txt", "hello")
+        write("a", "abc")
+        write("sub/deeper/b", "hello")
 
         val found = entries().filter { it.type == EntryType.File }.associateBy { it.relativePath }
 
-        assertEquals(setOf(path("a.txt"), path("sub/deeper/b.txt")), found.keys)
-        assertEquals(3L, found.getValue(path("a.txt")).size)
-        assertEquals(5L, found.getValue(path("sub/deeper/b.txt")).size)
-        assertEquals(mtime, found.getValue(path("a.txt")).mtimeUtc)
+        assertEquals(setOf(file("a"), file("sub/deeper/b")), found.keys)
+        assertEquals(harness.content("abc").size.toLong(), found.getValue(file("a")).size)
+        assertEquals(harness.content("hello").size.toLong(), found.getValue(file("sub/deeper/b")).size)
+        assertEquals(mtime, found.getValue(file("a")).mtimeUtc)
+    }
+
+    @Test
+    fun entriesNameAVolumeOfTheIdentity() {
+        write("a")
+        val volumes = identity().volumes.keys
+
+        if (reader.kind == SourceKind.MediaStore) {
+            assertTrue(entries().all { it.volume in volumes })
+        }
     }
 
     @Test
     fun enumerateMarksHiddenEntries() {
-        write("visible.txt")
-        write(".hidden.txt")
-        write(".cache/inside.txt")
+        need(SourceCapability.HiddenEntries)
+        write("visible")
+        write(".hidden")
+        write(".cache/inside")
 
         val hidden = entries().associate { it.relativePath to it.hidden }
 
-        assertEquals(false, hidden[path("visible.txt")])
-        assertEquals(true, hidden[path(".hidden.txt")])
-        assertEquals(true, hidden[path(".cache/inside.txt")])
+        assertEquals(false, hidden[file("visible")])
+        assertEquals(true, hidden[file(".hidden")])
+        assertEquals(true, hidden[file(".cache/inside")])
     }
 
     @Test
     fun enumerateDoesNotReadContent() {
         need(SourceCapability.FailContent)
-        write("broken.bin", "12345")
-        harness.failContent(path("broken.bin"))
+        write("broken", "12345")
+        harness.failContent(file("broken"))
 
-        val entry = entries().single { it.relativePath == path("broken.bin") }
+        val entry = entries().single { it.relativePath == file("broken") }
 
-        assertEquals(5L, entry.size)
+        assertEquals(harness.content("12345").size.toLong(), entry.size)
         assertEquals(mtime, entry.mtimeUtc)
     }
 
     @Test
     fun openReadGivesContentSizeAndMtime() {
-        write("a.txt", "content")
+        write("a", "content")
+        val expected = harness.content("content")
 
-        runBlocking { reader.openRead(source, path("a.txt")) }.use {
-            assertEquals(7L, it.size)
+        runBlocking { reader.openRead(source, file("a")) }.use {
+            assertEquals(expected.size.toLong(), it.size)
             assertEquals(mtime, it.mtimeUtc)
-            assertArrayEquals("content".toByteArray(), it.stream.readBytes())
+            assertArrayEquals(expected, it.stream.readBytes())
         }
     }
 
     @Test
     fun openReadOfAnAbsentFileThrowsIOException() {
-        val failure = runCatching { runBlocking { reader.openRead(source, path("nope.txt")) } }.exceptionOrNull()
+        val failure = runCatching { runBlocking { reader.openRead(source, file("nope")) } }.exceptionOrNull()
 
         assertTrue("expected IOException but was $failure", failure is IOException)
     }
 
     @Test
-    fun revokedAccessIsAccessLostWithoutEntries() {
+    fun revokedAccessIsAccessLostAndTheScanIncomplete() {
         need(SourceCapability.RevokeAccess)
-        write("a.txt")
+        write("a")
         val baseline = identity()
         harness.revokeAccess()
 
         assertEquals(SourceProbe.AccessLost, probe(baseline))
-        assertEquals(emptyList<SourceEntry>(), entries())
+        assertEquals(emptySet<String>(), files())
+        assertTrue(unreadableRoot(entries()))
+    }
+
+    @Test
+    fun accessLostDuringTheEnumerationMakesTheScanIncomplete() {
+        need(SourceCapability.RevokeAccess)
+        write("a")
+        write("sub/b")
+        val seen = mutableListOf<SourceEntry>()
+
+        runBlocking {
+            reader.enumerate(source).collect {
+                if (seen.isEmpty()) harness.revokeAccess()
+                seen += it
+            }
+        }
+
+        assertTrue("expected an unreadable root in $seen", unreadableRoot(seen))
+    }
+
+    @Test
+    fun unreadableRootMakesTheScanIncomplete() {
+        need(SourceCapability.FailScan)
+        forEveryListingFailure { failure ->
+            write("a")
+            harness.failScan(harness.base.removeSuffix("/"), failure)
+
+            val entries = entries()
+
+            assertTrue("$failure: $entries", entries.any { it.type == EntryType.UnreadableDirectory })
+            assertEquals("$failure", emptySet<String>(), files())
+        }
+    }
+
+    @Test
+    fun partialAccessIsReportedByTheProbe() {
+        need(SourceCapability.PartialAccess)
+        write("a")
+        val baseline = identity()
+        harness.grantPartialAccessOnly()
+
+        val probe = probe(baseline)
+
+        assertTrue("$probe", probe is SourceProbe.Ok && probe.partialAccess)
     }
 
     @Test
     fun unmountedVolumeIsNotFound() {
         need(SourceCapability.UnmountVolume)
-        write("a.txt")
+        write("a")
         val baseline = identity()
         harness.unmountVolume()
 
@@ -236,17 +397,19 @@ abstract class SourceReaderContract {
     }
 
     @Test
-    fun removedRootIsNotListed() {
-        write("a.txt")
+    fun removedRootIsNotListedAsAnEmptyFolder() {
+        write("a")
         harness.deleteRoot()
 
         assertEquals(emptySet<String>(), files())
+        // A missing volume of the media collection is told by the probe, and the rest is still listed.
+        if (reader.kind != SourceKind.MediaStore) assertTrue(unreadableRoot(entries()))
     }
 
     @Test
     fun otherIdentityIsReportedAsChanged() {
         need(SourceCapability.ChangeIdentity)
-        write("a.txt")
+        write("a")
         val baseline = identity()
         harness.changeIdentity()
 
@@ -259,206 +422,386 @@ abstract class SourceReaderContract {
 
     @Test
     fun unreadableFolderMakesTheScanIncomplete() {
-        need(SourceCapability.FailListing)
-        write("ok.txt")
-        write("locked/a.txt")
-        harness.failListing(path("locked"))
+        need(SourceCapability.FailScan)
+        forEveryListingFailure { failure ->
+            write("ok")
+            write("locked/a")
+            harness.failScan(path("locked"), failure)
 
-        val entries = entries()
+            val entries = entries()
 
-        assertTrue(entries.any { it.type == EntryType.UnreadableDirectory })
-        assertEquals(setOf(path("ok.txt")), files())
+            assertTrue("$failure", entries.any { it.type == EntryType.UnreadableDirectory })
+            assertEquals("$failure", setOf(file("ok")), files())
+        }
     }
 
     // Rule B2.
 
     @Test
     fun deletedFileWithItsParentListedIsMissing() {
-        write("sub/a.txt")
-        write("sub/b.txt")
+        write("sub/a")
+        write("sub/b")
         val cache = baselineCache()
-        harness.delete(path("sub/a.txt"))
+        deleteFile("sub/a")
 
-        assertEquals(MissingCheck.Missing, check("sub/a.txt", cache))
+        assertEquals(MissingCheck.Missing, check("sub/a", cache))
+    }
+
+    @Test
+    fun aGroupOfTheSameFolderIsAnsweredNameByName() {
+        write("sub/a")
+        write("sub/b")
+        val cache = baselineCache()
+        deleteFile("sub/a")
+        val gone = harness.fileName("a")
+        val there = harness.fileName("b")
+
+        val result = runBlocking { reader.confirmMissing(source, path("sub"), setOf(gone, there), cache) }
+
+        assertEquals(mapOf(gone to MissingCheck.Missing, there to MissingCheck.Present), result)
     }
 
     @Test
     fun deletedParentFolderIsMissingThroughTheNearestAncestor() {
-        write("sub/deeper/a.txt")
-        write("other.txt")
+        write("sub/deeper/a")
+        write("other")
         val cache = baselineCache()
         harness.delete(path("sub"))
 
-        assertEquals(MissingCheck.Missing, check("sub/deeper/a.txt", cache))
+        assertEquals(MissingCheck.Missing, check("sub/deeper/a", cache))
+    }
+
+    @Test
+    fun nameNowTakenByAFolderIsUnknown() {
+        write("sub/a")
+        val cache = baselineCache()
+        deleteFile("sub/a")
+        harness.write(file("sub/a") + "/" + harness.fileName("inner"), harness.content("inner"), mtime)
+
+        assertEquals(MissingCheck.Unknown, check("sub/a", cache))
+    }
+
+    @Test
+    fun parentTurnedIntoAFileIsUnknown() {
+        write("sub/a")
+        write("other")
+        val cache = baselineCache()
+        harness.delete(path("sub"))
+        harness.write(path("sub"), harness.content("sub"), mtime)
+
+        assertEquals(MissingCheck.Unknown, check("sub/a", cache))
     }
 
     @Test
     fun existingFileIsPresent() {
-        write("sub/a.txt")
+        write("sub/a")
 
-        assertEquals(MissingCheck.Present, check("sub/a.txt", baselineCache()))
+        assertEquals(MissingCheck.Present, check("sub/a", baselineCache()))
     }
 
     @Test
     fun fileThatReappearsAfterTheScanIsPresent() {
-        write("a.txt")
+        write("a")
         val cache = baselineCache()
-        harness.delete(path("a.txt"))
+        deleteFile("a")
         assertEquals(emptySet<String>(), files())
-        write("a.txt", "again")
+        write("a", "again")
 
-        assertEquals(MissingCheck.Present, check("a.txt", cache))
+        assertEquals(MissingCheck.Present, check("a", cache))
     }
 
     @Test
     fun changeOfCaseOnlyIsNotMissing() {
-        write("sub/photo.jpg")
+        write("sub/photo")
         val cache = baselineCache()
-        harness.delete(path("sub/photo.jpg"))
-        write("sub/Photo.JPG")
+        deleteFile("sub/photo")
+        write("sub/Photo")
 
-        assertNotEquals(MissingCheck.Missing, check("sub/photo.jpg", cache))
+        assertNotEquals(MissingCheck.Missing, check("sub/photo", cache))
+    }
+
+    @Test
+    fun changeOfUnicodeNormalizationOnlyIsNotMissing() {
+        val composed = "\u00e9t\u00e9/caf\u00e9"
+        val decomposed = Normalizer.normalize(composed, Normalizer.Form.NFD)
+        for ((before, after) in listOf(composed to decomposed, decomposed to composed)) {
+            createHarness()
+            write(before)
+            val cache = baselineCache()
+            harness.delete(path(before.substringBefore('/')))
+            write(after)
+
+            assertNotEquals("$before then $after", MissingCheck.Missing, check(before, cache))
+        }
     }
 
     @Test
     fun withoutBaselineIsUnknown() {
-        write("a.txt")
-        harness.delete(path("a.txt"))
+        write("a")
+        deleteFile("a")
 
-        assertEquals(MissingCheck.Unknown, check("a.txt", ProbeCache(emptyMap())))
+        assertEquals(MissingCheck.Unknown, check("a", ProbeCache(emptyMap())))
     }
 
     @Test
     fun otherIdentityThanTheBaselineIsUnknown() {
         need(SourceCapability.ChangeIdentity)
-        write("a.txt")
+        write("a")
         val cache = baselineCache()
         harness.changeIdentity()
 
-        assertEquals(MissingCheck.Unknown, check("a.txt", cache))
+        assertEquals(MissingCheck.Unknown, check("a", cache))
+    }
+
+    @Test
+    fun aSecondBatchAfterTheIdentityChangedIsUnknown() {
+        need(SourceCapability.ChangeIdentity)
+        write("a")
+        write("b")
+        val baseline = identity()
+        deleteFile("a")
+        assertEquals(MissingCheck.Missing, check("a", ProbeCache(mapOf(source to baseline))))
+        harness.changeIdentity()
+
+        assertEquals(MissingCheck.Unknown, check("b", ProbeCache(mapOf(source to baseline))))
+    }
+
+    @Test
+    fun rootReplacedAfterTheBatchProbeIsUnknown() {
+        need(SourceCapability.ChangeIdentity)
+        write("a")
+        write("b")
+        val cache = baselineCache()
+        deleteFile("a")
+        assertEquals(MissingCheck.Missing, check("a", cache))
+        harness.changeIdentity()
+
+        assertEquals(MissingCheck.Unknown, check("b", cache))
+    }
+
+    @Test
+    fun rootRemovedAfterTheBatchProbeIsUnknown() {
+        write("a")
+        write("b")
+        val cache = baselineCache()
+        deleteFile("a")
+        assertEquals(MissingCheck.Missing, check("a", cache))
+        harness.deleteRoot()
+
+        assertEquals(MissingCheck.Unknown, check("b", cache))
     }
 
     @Test
     fun removedRootIsUnknown() {
-        write("sub/a.txt")
+        write("sub/a")
         val cache = baselineCache()
         harness.deleteRoot()
 
-        assertEquals(MissingCheck.Unknown, check("sub/a.txt", cache))
+        assertEquals(MissingCheck.Unknown, check("sub/a", cache))
     }
 
     @Test
     fun unmountedVolumeIsUnknown() {
         need(SourceCapability.UnmountVolume)
-        write("a.txt")
+        write("a")
         val cache = baselineCache()
-        assertEquals(setOf(path("a.txt")), files())
+        assertEquals(setOf(file("a")), files())
         harness.unmountVolume()
 
-        assertEquals(MissingCheck.Unknown, check("a.txt", cache))
+        assertEquals(MissingCheck.Unknown, check("a", cache))
     }
 
     @Test
     fun volumeUnmountedAfterTheBatchProbeIsUnknown() {
         need(SourceCapability.UnmountVolume)
-        write("a.txt")
-        write("b.txt")
+        write("a")
+        write("b")
         val cache = baselineCache()
-        harness.delete(path("a.txt"))
-        assertEquals(MissingCheck.Missing, check("a.txt", cache))
+        deleteFile("a")
+        assertEquals(MissingCheck.Missing, check("a", cache))
         harness.unmountVolume()
 
-        assertEquals(MissingCheck.Unknown, check("b.txt", cache))
+        assertEquals(MissingCheck.Unknown, check("b", cache))
     }
 
     @Test
     fun revokedAccessIsUnknown() {
         need(SourceCapability.RevokeAccess)
-        write("a.txt")
+        write("a")
         val cache = baselineCache()
-        harness.delete(path("a.txt"))
+        deleteFile("a")
         harness.revokeAccess()
 
-        assertEquals(MissingCheck.Unknown, check("a.txt", cache))
+        assertEquals(MissingCheck.Unknown, check("a", cache))
     }
 
     @Test
     fun accessRevokedAfterTheBatchProbeIsUnknown() {
         need(SourceCapability.RevokeAccess)
-        write("a.txt")
-        write("b.txt")
+        write("a")
+        write("b")
         val cache = baselineCache()
-        harness.delete(path("a.txt"))
-        harness.delete(path("b.txt"))
-        assertEquals(MissingCheck.Missing, check("a.txt", cache))
+        deleteFile("a")
+        deleteFile("b")
+        assertEquals(MissingCheck.Missing, check("a", cache))
         harness.revokeAccess()
 
-        assertEquals(MissingCheck.Unknown, check("b.txt", cache))
+        assertEquals(MissingCheck.Unknown, check("b", cache))
     }
 
     @Test
     fun partialAccessIsUnknown() {
         need(SourceCapability.PartialAccess)
-        write("a.txt")
+        write("a")
         val cache = baselineCache()
-        harness.delete(path("a.txt"))
+        deleteFile("a")
         harness.grantPartialAccessOnly()
 
-        assertEquals(MissingCheck.Unknown, check("a.txt", cache))
+        assertEquals(MissingCheck.Unknown, check("a", cache))
+    }
+
+    @Test
+    fun partialAccessAfterTheBatchProbeIsUnknown() {
+        need(SourceCapability.PartialAccess)
+        write("a")
+        write("b")
+        val cache = baselineCache()
+        deleteFile("a")
+        deleteFile("b")
+        assertEquals(MissingCheck.Missing, check("a", cache))
+        harness.grantPartialAccessOnly()
+
+        assertEquals(MissingCheck.Unknown, check("b", cache))
+    }
+
+    @Test
+    fun withoutDirectFileAccessIsUnknown() {
+        need(SourceCapability.DirectFileAccess)
+        write("a")
+        val cache = baselineCache()
+        deleteFile("a")
+        harness.loseDirectFileAccess()
+
+        assertEquals(MissingCheck.Unknown, check("a", cache))
+    }
+
+    @Test
+    fun pendingFileIsNotMissing() {
+        need(SourceCapability.PendingEntries)
+        write("sub/a")
+        val cache = baselineCache()
+        harness.makePending(file("sub/a"))
+
+        assertNotEquals(MissingCheck.Missing, check("sub/a", cache))
     }
 
     @Test
     fun failingProbeIsUnknown() {
         need(SourceCapability.FailProbe)
-        write("a.txt")
+        write("a")
         val cache = baselineCache()
-        harness.delete(path("a.txt"))
+        deleteFile("a")
         harness.failProbe()
 
-        assertEquals(MissingCheck.Unknown, check("a.txt", cache))
+        assertEquals(MissingCheck.Unknown, check("a", cache))
     }
 
     @Test
     fun failingListingOfTheParentIsUnknown() {
         need(SourceCapability.FailListing)
-        write("sub/a.txt")
-        write("sub/b.txt")
-        val cache = baselineCache()
-        harness.delete(path("sub/a.txt"))
-        harness.failListing(path("sub"))
+        forEveryListingFailure { failure ->
+            write("sub/a")
+            write("sub/b")
+            val cache = baselineCache()
+            deleteFile("sub/a")
+            harness.failListing(path("sub"), failure)
 
-        assertEquals(MissingCheck.Unknown, check("sub/a.txt", cache))
+            assertEquals("$failure", MissingCheck.Unknown, check("sub/a", cache))
+        }
     }
 
     @Test
     fun failingListingOfAnAncestorIsUnknown() {
         need(SourceCapability.FailListing)
-        write("top/sub/a.txt")
-        write("top/b.txt")
-        val cache = baselineCache()
-        harness.delete(path("top/sub"))
-        harness.failListing(path("top"))
+        forEveryListingFailure { failure ->
+            write("top/sub/a")
+            write("top/b")
+            val cache = baselineCache()
+            harness.delete(path("top/sub"))
+            harness.failListing(path("top"), failure)
 
-        assertEquals(MissingCheck.Unknown, check("top/sub/a.txt", cache))
+            assertEquals("$failure", MissingCheck.Unknown, check("top/sub/a", cache))
+        }
+    }
+
+    // A source over several volumes: what happens to one says nothing about another.
+
+    private fun secondFile(stem: String) = harness.secondBase + harness.fileName(stem)
+
+    private fun writeSecond(stem: String) = harness.write(secondFile(stem), harness.content(stem), mtime)
+
+    private fun baselineOfTwoVolumes(): ProbeCache {
+        harness.mountSecondVolume()
+        write("a")
+        writeSecond("c")
+        return baselineCache()
+    }
+
+    @Test
+    fun absentSecondVolumeIsUnknownWhileThePrimaryStillReportsMissing() {
+        need(SourceCapability.SecondVolume)
+        val cache = baselineOfTwoVolumes()
+        deleteFile("a")
+        harness.unmountSecondVolume()
+
+        assertEquals(MissingCheck.Missing, check("a", cache))
+        assertEquals(MissingCheck.Unknown, checkPath(secondFile("c"), cache))
+    }
+
+    @Test
+    fun changedSecondVolumeIsUnknownWhileThePrimaryStillReportsMissing() {
+        need(SourceCapability.SecondVolume)
+        val cache = baselineOfTwoVolumes()
+        deleteFile("a")
+        harness.changeSecondVolumeIdentity()
+
+        assertEquals(MissingCheck.Missing, check("a", cache))
+        assertEquals(MissingCheck.Unknown, checkPath(secondFile("c"), cache))
+    }
+
+    @Test
+    fun secondVolumeWithoutBaselineIsUnknown() {
+        need(SourceCapability.SecondVolume)
+        write("a")
+        val cache = baselineCache()
+        harness.mountSecondVolume()
+        writeSecond("c")
+        harness.delete(secondFile("c"))
+        deleteFile("a")
+
+        assertEquals(MissingCheck.Missing, check("a", cache))
+        assertEquals(MissingCheck.Unknown, checkPath(secondFile("c"), cache))
     }
 
     @Test
     fun documentSourceNeverReportsMissing() {
         need(SourceCapability.DocumentSource)
-        val document = harness.documentSource("one.pdf", "pdf".toByteArray())
+        val name = harness.fileName("one")
+        val document = harness.documentSource(name, harness.content("one"))
         val cache = baselineCache(document)
-        assertEquals(listOf("one.pdf"), entries(document).map { it.relativePath })
+        assertEquals(listOf(name), entries(document).map { it.relativePath })
+        harness.deleteDocument()
 
-        assertNotEquals(MissingCheck.Missing, runBlocking { reader.confirmMissing(document, "other.pdf", cache) })
+        assertEquals(MissingCheck.Unknown, checkPath(name, cache, document))
     }
 
     @Test
     fun fileOnDiskButNotInTheIndexIsNotMissing() {
         need(SourceCapability.HideFromIndex)
-        write("a.txt")
+        write("a")
         val cache = baselineCache()
-        harness.hideFromIndex(path("a.txt"))
+        harness.hideFromIndex(file("a"))
 
-        assertNotEquals(MissingCheck.Missing, check("a.txt", cache))
+        assertNotEquals(MissingCheck.Missing, check("a", cache))
     }
 }

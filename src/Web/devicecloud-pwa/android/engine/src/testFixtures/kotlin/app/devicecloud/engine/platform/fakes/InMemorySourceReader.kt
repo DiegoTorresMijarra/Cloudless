@@ -43,7 +43,15 @@ class InMemorySourceReader(private val files: FakeFileSystem) : SourceReader {
         }
     }
 
-    override suspend fun confirmMissing(source: SourceRef, relativePath: String, probe: ProbeCache): MissingCheck {
+    override suspend fun confirmMissing(
+        source: SourceRef,
+        folder: String,
+        names: Set<String>,
+        probe: ProbeCache,
+    ): Map<String, MissingCheck> =
+        names.associateWith { confirm(source, if (folder.isEmpty()) it else "$folder/$it", probe) }
+
+    private suspend fun confirm(source: SourceRef, relativePath: String, probe: ProbeCache): MissingCheck {
         val baseline = probe.baseline(source) ?: return MissingCheck.Unknown
         val fresh = try {
             probe.probe(source, null) { probe(source, baseline) }

@@ -115,7 +115,7 @@ public sealed record LocalRunEntry(
 
 public sealed record LocalRunIssue(Guid LocalRunId, int Seq, string SourceName, string? RelativePath, string Code);
 
-public enum LocalCommandKind { Link, Unlink, RunNow, Restore }
+public enum LocalCommandKind { Link, Unlink, RunNow, Restore, Refresh }
 
 public enum LocalCommandState { Queued, Running, Succeeded, Failed, Cancelled }
 

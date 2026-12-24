@@ -122,7 +122,7 @@ public sealed partial class BackgroundAgentTests
         public async Task AddJobAsync(Guid deviceId, string name)
         {
             var root = await LoginAsync(Host, "root");
-            var space = await SendAsync(Host, HttpMethod.Post, "/api/spaces", new { name = "Docs", ownerUserId = Lucia }, root);
+            var space = await SendAsync(Host, HttpMethod.Post, "/api/spaces", new { name = $"Docs {name}", ownerUserId = Lucia }, root);
             var job = await SendAsync(Host, HttpMethod.Post, "/api/backup/jobs", new
             {
                 deviceId, name, targetFolderId = (await JsonAsync(space)).GetProperty("rootNodeId").GetGuid(),

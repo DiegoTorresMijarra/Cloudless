@@ -18,10 +18,12 @@ public sealed class JobScheduler(
     IRunLauncher runs,
     IJobRunGate gate,
     TimeProvider time,
-    SchedulerOptions? options = null)
+    SchedulerOptions? options = null,
+    Action<string>? log = null)
 {
     private readonly SchedulerOptions _options = options ?? new();
     private readonly DueJobQueue _queue = new(store, options);
+    private readonly Action<string>? _log = log;
 
     // Jobs whose Run could not be opened: until a moment, or until the next periodic query.
     private readonly Dictionary<Guid, DateTimeOffset?> _held = [];

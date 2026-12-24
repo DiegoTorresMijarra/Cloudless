@@ -267,6 +267,87 @@ public sealed class SchedulerTests : IAsyncLifetime
         Assert.Equal("RelinkRequired", await _store.GetConfigAsync(AgentConfigKeys.CredentialState));
     }
 
+    [Theory]
+    [InlineData("json")]
+    [InlineData("data")]
+    [InlineData("invalid")]
+    [InlineData("empty")]
+    public async Task An_answer_that_cannot_be_understood_leaves_the_last_copy(string kind)
+    {
+        _server.Add("Fotos", interval: 60);
+        await TickAfter(TimeSpan.Zero);
+        _server.Error = kind switch
+        {
+            "json" => new JsonException("'<' is an invalid start of a value"),
+            "data" => new InvalidDataException("empty body"),
+            "invalid" => new InvalidOperationException("unknown charset"),
+            _ => null,
+        };
+        _server.NoJobsList = kind == "empty";
+
+        var result = await Record(() => new JobsPoller(_server, _store, _clock).PollAsync());
+
+        Assert.Equal((null, PollResult.Unavailable), result);
+        Assert.Single(await _store.GetJobCopiesAsync());
+    }
+
+    private static async Task<(string?, PollResult?)> Record(Func<Task<PollResult>> poll)
+    {
+        try
+        {
+            return (null, await poll());
+        }
+        catch (Exception e)
+        {
+            return (e.GetType().Name, null);
+        }
+    }
+
+    [Fact]
+    public async Task A_pass_that_fails_is_logged_without_secrets_and_retried_with_backoff_until_the_loop_is_stopped()
+    {
+        using var stop = new CancellationTokenSource();
+        var time = new LoopTime();
+        var log = new List<string>();
+        var scheduler = new JobScheduler(
+            new JobsPoller(_server, _store, time), _store, _conditions, _launcher, _gate, time, log: log.Add);
+        _server.Error = new ArgumentException("refresh_token=s3cr3t");
+        time.OnDelay = waits =>
+        {
+            if (waits == 6)
+                _server.Error = null;
+            if (waits == 7)
+                stop.Cancel();
+        };
+
+        var ended = await Assert.ThrowsAnyAsync<Exception>(() => scheduler.RunAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(30)));
+
+        Assert.IsAssignableFrom<OperationCanceledException>(ended);
+        Assert.Equal([30, 60, 120, 240, 300, 300, 30], time.Waits.Select(w => (int)w.TotalSeconds));
+        Assert.Equal(6, log.Count(l => l.Contains(nameof(ArgumentException))));
+        Assert.DoesNotContain(log, l => l.Contains("s3cr3t"));
+        Assert.Null(scheduler.StoppedBy);
+    }
+
+    // Every wait of the loop ends at once, and the clock moves by it.
+    private sealed class LoopTime : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 3, 10, 10, 0, 0, TimeSpan.Zero);
+
+        public List<TimeSpan> Waits { get; } = [];
+        public Action<int> OnDelay { get; set; } = _ => { };
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Waits.Add(dueTime);
+            _now += dueTime;
+            OnDelay(Waits.Count);
+            return System.CreateTimer(callback, state, TimeSpan.FromMilliseconds(1), period);
+        }
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2026, 3, 10, 10, 0, 0, TimeSpan.Zero);
@@ -325,6 +406,7 @@ public sealed class SchedulerTests : IAsyncLifetime
         public bool Offline { get; set; }
         public Exception? Error { get; set; }
         public TimeSpan Skew { get; set; }
+        public bool NoJobsList { get; set; }
         public long? BandwidthLimit { get; set; }
         public int Queries { get; private set; }
         public string? LastIfNoneMatch { get; private set; }
@@ -359,6 +441,13 @@ public sealed class SchedulerTests : IAsyncLifetime
                 throw new HttpRequestException("offline");
             if (Error is not null)
                 throw Error;
+            if (NoJobsList)
+            {
+                // A 200 with `{}`: every field is missing.
+                return Task.FromResult(new ConditionalResult<DeviceJobsResponse>(
+                    false, JsonSerializer.Deserialize<DeviceJobsResponse>("{}", ProtocolJson.Options), "\"other\""));
+            }
+
             return Task.FromResult(etag == ETag
                 ? new ConditionalResult<DeviceJobsResponse>(true, null, etag)
                 : new ConditionalResult<DeviceJobsResponse>(false,

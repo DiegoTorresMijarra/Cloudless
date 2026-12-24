@@ -25,7 +25,7 @@ namespace DeviceCloud.Integration.Tests.Agent;
 
 /// <summary>Issue 0201: the background process, with real folders, a real state database and the real Linux adapters.</summary>
 [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
+public sealed partial class BackgroundAgentTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
     private static readonly CancellationToken Ct = CancellationToken.None;
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
@@ -66,8 +66,23 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
 
         public Task<SqliteAgentStateStore> ClientStateAsync() => SqliteAgentStateStore.OpenClientAsync(Paths.State);
 
+        /// <summary>Null until the agent has created the schema: the file alone appears before it.</summary>
+        public async Task<SqliteAgentStateStore?> TryClientStateAsync()
+        {
+            try
+            {
+                return await ClientStateAsync();
+            }
+            catch (AgentStateUnavailableException)
+            {
+                return null;
+            }
+        }
+
         public BackgroundAgent Agent(
-            IProcessEnvironment? environment = null, bool allowPrivileged = true, bool networkState = false, TimeSpan? updateCheck = null)
+            IProcessEnvironment? environment = null, bool allowPrivileged = true, bool networkState = false, TimeSpan? updateCheck = null,
+            Func<BackgroundAgentServices, BackgroundAgentServices>? replace = null,
+            Func<BackgroundAgentOptions, BackgroundAgentOptions>? tune = null)
         {
             var files = new LinuxFileSystem();
             var services = new BackgroundAgentServices(
@@ -86,13 +101,15 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
                     lock (Log)
                         Log.Add(line);
                 });
-            return new BackgroundAgent(services, new BackgroundAgentOptions("devicecloud-agent-pc", "1.0.0", "linux", "x64")
+            var options = new BackgroundAgentOptions("devicecloud-agent-pc", "1.0.0", "linux", "x64")
             {
                 AllowPrivileged = allowPrivileged,
                 InstanceLockPollInterval = TimeSpan.FromMilliseconds(200),
                 CommandPollInterval = TimeSpan.FromMilliseconds(200),
+                RetryPause = TimeSpan.FromMilliseconds(200),
                 UpdateCheckInterval = updateCheck ?? TimeSpan.FromHours(24),
-            });
+            };
+            return new BackgroundAgent(replace?.Invoke(services) ?? services, tune?.Invoke(options) ?? options);
         }
 
         public void Dispose() => Directory.Delete(Home, recursive: true);
@@ -173,10 +190,8 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
 
         await UntilAsync(async () =>
         {
-            if (!File.Exists(Path.Combine(device.Paths.State.Value, "state.db")))
-                return false;
-            await using var state = await device.ClientStateAsync();
-            return (await state.GetStatusNotesAsync(Ct)).Any(n => n.Key == "relinkRequired");
+            await using var state = await device.TryClientStateAsync();
+            return state is not null && (await state.GetStatusNotesAsync(Ct)).Any(n => n.Key == "relinkRequired");
         }, "the relink note");
         Assert.False(server.Called);
         await StopAsync(stop, running);
@@ -227,7 +242,13 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
 
         var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
             settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
-        await using var front = await Front.StartAsync(host);
+        var polls = 0;
+        await using var front = await Front.StartAsync(host, context =>
+        {
+            if (context.Request.Path == "/api/backup/device/jobs")
+                Interlocked.Increment(ref polls);
+            return Task.FromResult(false);
+        });
         using var device = new Device();
         Process? process = null;
         var output = new List<string>();
@@ -279,7 +300,8 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
                     return string.Join('\n', output);
             }
 
-            await UntilAsync(() => process.HasExited || File.Exists(Path.Combine(device.Paths.State.Value, "state.db")), "the state database");
+            // The first poll of the jobs: the schema of the state is there by then, unlike when the file has just appeared.
+            await UntilAsync(() => process.HasExited || Volatile.Read(ref polls) > 0, "the first poll");
             Assert.False(process.HasExited, Output());
             var id = Guid.NewGuid();
             await using var state = await device.ClientStateAsync();
@@ -295,6 +317,9 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
             var copied = Assert.Single(await state.GetIndexEntriesAsync((await state.GetJobCopiesAsync(Ct))[0].JobId, "Fotos", Ct));
             Assert.Equal(("a.txt", IndexEntryState.Confirmed), (copied.RelativePath, copied.State));
             Assert.DoesNotContain(credential.RefreshToken, Output(), StringComparison.Ordinal);
+            // Field 19 of the stat of the process, counted after the name in parentheses.
+            var stat = await File.ReadAllTextAsync($"/proc/{process.Id}/stat");
+            Assert.True(int.Parse(stat[(stat.LastIndexOf(')') + 2)..].Split(' ')[16], System.Globalization.CultureInfo.InvariantCulture) > 0, stat);
 
             using (var kill = Process.Start("kill", ["-TERM", process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)]))
                 await kill.WaitForExitAsync();

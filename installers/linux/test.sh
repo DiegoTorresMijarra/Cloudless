@@ -260,5 +260,9 @@ check "what the installer did not create is kept" test -f "$root/not-ours"
 run "$package/install.sh" --purge
 check "--purge does not exist yet (issue 0220)" test $? -ne 0
 
+# Second pass of issue 0208, once the command line of issue 0203 exists. Listed so that nobody takes them as covered.
+echo "PENDING 0203: the real 'link' behind install.sh --server, against a server, in a container with systemd of user"
+echo "PENDING 0203: with the .deb installed, 'devicecloud-agent startup enable' enables the agent for that user only"
+
 echo "failures: $failures"
 [ "$failures" -eq 0 ]

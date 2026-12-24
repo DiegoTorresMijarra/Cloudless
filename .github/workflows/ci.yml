@@ -114,6 +114,15 @@ jobs:
           test -f artifacts/linux-x64/devicecloud-agent
           test -f artifacts/linux-x64/DeviceCloud.Agent.Pc.Platform.Linux.dll
           test ! -f artifacts/linux-x64/DeviceCloud.Agent.Pc.Platform.Windows.dll
+      - name: Check the Linux installer scripts
+        run: shellcheck installers/linux/install.sh installers/linux/build-packages.sh installers/linux/test.sh
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y minisign
+      - name: Test the Linux packages and install.sh
+        run: installers/linux/test.sh
+      # A test build (no public key): the release (issue 0209) passes --public-key.
+      - name: Build the .deb and the tar.gz of the agent
+        run: installers/linux/build-packages.sh --version 0.0.0-ci --publish-dir artifacts/linux-x64 --test-build --output artifacts/packages
 
   # Integration mode: the DinD variant is chosen by workflow_dispatch (use_dind) or the repository variable USE_DIND.
   # Default: Testcontainers uses the Docker socket of the runner.

@@ -143,6 +143,7 @@ public sealed class InMemoryChangeWatcher(InMemoryFileSystem fileSystem) : IChan
         private readonly LocalPath _root;
         private readonly Lock _gate = new();
         private HashSet<LocalPath> _dirty = [];
+        private HashSet<LocalPath> _new = [];
         private bool _overflowed;
 
         public Subscription(InMemoryChangeWatcher owner, InMemoryFileSystem fileSystem, LocalPath root)
@@ -151,6 +152,7 @@ public sealed class InMemoryChangeWatcher(InMemoryFileSystem fileSystem) : IChan
             _fileSystem = fileSystem;
             _root = root;
             fileSystem.DirectoryChanged += OnChanged;
+            fileSystem.DirectoryAppeared += OnAppeared;
         }
 
         public void MarkOverflowed()
@@ -163,8 +165,9 @@ public sealed class InMemoryChangeWatcher(InMemoryFileSystem fileSystem) : IChan
         {
             lock (_gate)
             {
-                var batch = new ChangeBatch(_dirty, _overflowed);
+                var batch = new ChangeBatch(_dirty, _overflowed, _new);
                 _dirty = [];
+                _new = [];
                 _overflowed = false;
                 return batch;
             }
@@ -173,17 +176,22 @@ public sealed class InMemoryChangeWatcher(InMemoryFileSystem fileSystem) : IChan
         public void Dispose()
         {
             _fileSystem.DirectoryChanged -= OnChanged;
+            _fileSystem.DirectoryAppeared -= OnAppeared;
             _owner._subscriptions.Remove(this);
         }
 
-        private void OnChanged(LocalPath directory)
+        private void OnChanged(LocalPath directory) => Add(directory, appeared: false);
+
+        private void OnAppeared(LocalPath directory) => Add(directory, appeared: true);
+
+        private void Add(LocalPath directory, bool appeared)
         {
             for (var current = directory; current is not null; current = current.Parent)
             {
                 if (current != _root)
                     continue;
                 lock (_gate)
-                    _dirty.Add(directory);
+                    (appeared ? _new : _dirty).Add(directory);
                 return;
             }
         }

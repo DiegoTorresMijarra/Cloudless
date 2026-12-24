@@ -215,6 +215,8 @@ public sealed class InMemoryChangeWatcherContractTests : ChangeWatcherContractTe
         public void CreateDirectory(LocalPath path) => _fs.AddDirectory(path);
         public void WriteFile(LocalPath path, byte[] content) => _fs.WriteFile(path, content);
         public void DeleteFile(LocalPath path) => _fs.Remove(path);
+        public void MoveDirectory(LocalPath from, LocalPath to) => _fs.Move(from, to);
+        public void ChangeAttributes(LocalPath file) => _fs.SetAttributes(file, FsEntryAttributes.Hidden);
         public void Overflow() => _watcher.Overflow();
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

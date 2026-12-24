@@ -66,8 +66,12 @@ public sealed class SafeSourceScanner(
 
         // What was indexed for another root says nothing about this one.
         var index = moved || changed ? [] : request.Index;
+        // The partial scan is only good for the very tree the watcher was on (agente-pc.md 4.11).
+        var partial = request.Partial is { } p && hasBaseline && !changed && IsWatchable(probe!)
+            && probe!.Identity == p.Root && probe.Device == p.Device ? p : null;
         var scan = await _engine.ScanAsync(
-            new ScanRequest(request.JobId, request.SourceName, root!, request.Filters, request.Limits, index, probe),
+            new ScanRequest(
+                request.JobId, request.SourceName, root!, request.Filters, request.Limits, index, probe, partial?.Scope),
             ct);
 
         var after = await RootCheck.TryProbeAsync(files, root!, ct);
@@ -87,7 +91,12 @@ public sealed class SafeSourceScanner(
             return NotScanned(request, state, moved, ClientIssueCodes.SourceSuspiciousEmpty);
         }
 
-        return Scanned(request, kept, probe!, scan, moved, changed, hasBaseline);
+        var result = Scanned(request, kept, probe!, scan, moved, changed, hasBaseline, partial is not null);
+        return result with
+        {
+            Coverage = new ScanCoverage(
+                partial is not null, scan.IsComplete, IsWatchable(probe!) ? probe!.Identity : null, probe!.Device),
+        };
     }
 
     private SourceScanResult Scanned(
@@ -97,10 +106,12 @@ public sealed class SafeSourceScanner(
         ScanResult scan,
         bool moved,
         bool changed,
-        bool hadBaseline)
+        bool hadBaseline,
+        bool partial)
     {
         var identity = probe.Identity is { } id && !string.IsNullOrEmpty(id.VolumeId) ? id : null;
-        var establishes = scan.IsComplete && identity is not null;
+        // A partial scan has not seen the tree: it never sets the baseline.
+        var establishes = !partial && scan.IsComplete && identity is not null;
         var state = kept with
         {
             LastProbe = changed ? SourceProbeState.Changed : SourceProbeState.Ok,
@@ -187,7 +198,11 @@ public sealed class SafeSourceScanner(
             moved ? [.. request.Index.Select(e => e.RelativePath).Order(StringComparer.Ordinal)] : [],
             [],
             [new ScanIssue(code, "")],
-            code == ClientIssueCodes.SourceSuspiciousEmpty ? SuspiciousEmptyNote(request) : null);
+            code == ClientIssueCodes.SourceSuspiciousEmpty ? SuspiciousEmptyNote(request) : null)
+        {
+            // Nothing was seen: it vouches for nothing.
+            Coverage = new ScanCoverage(false, false, null, null),
+        };
 
     private static string IssueOf(SourceProbeState state, SourceRootProbe? probe) => state switch
     {
@@ -202,6 +217,12 @@ public sealed class SafeSourceScanner(
         before.Type == after.Type
         && string.Equals(before.Volume?.VolumeId, after.Volume?.VolumeId, StringComparison.Ordinal)
         && (before.Volume?.FileIdentityStable != true || before.Identity?.FileId == after.Identity?.FileId);
+
+    /// <summary>Network and user space file systems change without the system knowing.</summary>
+    private static bool IsWatchable(SourceRootProbe probe) =>
+        probe is { Type: FsEntryType.Directory, Volume: { IsNetwork: false } volume }
+        && (volume.FileSystemType == "fuseblk" || !volume.FileSystemType.StartsWith("fuse", StringComparison.OrdinalIgnoreCase))
+        && volume.FileSystemType is not ("9p" or "virtiofs" or "drvfs" or "vboxsf");
 
     private static LocalPath? TryParse(string path)
     {

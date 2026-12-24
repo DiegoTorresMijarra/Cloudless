@@ -71,12 +71,14 @@ public sealed class ScanEngine(IFileSystem files, IProcessEnvironment environmen
             return;
         }
 
-        var pending = new Queue<(LocalPath Path, string Relative)>();
-        pending.Enqueue((root, ""));
+        // Deep: the folder is examined with all that hangs from it. A full scan is deep from the root.
+        var pending = new Queue<(LocalPath Path, string Relative, bool Deep)>();
+        pending.Enqueue((root, "", scan.IsSubtree("")));
         while (pending.TryDequeue(out var folder))
         {
             ct.ThrowIfCancellationRequested();
             var entries = await ListAsync(scan, folder.Path, folder.Relative, ct);
+            var examined = scan.Listing(folder.Relative, folder.Deep);
             foreach (var entry in entries.OrderBy(e => e.Name, StringComparer.Ordinal))
             {
                 var relative = ProtocolPath.Join(folder.Relative, entry.Name);
@@ -87,13 +89,24 @@ public sealed class ScanEngine(IFileSystem files, IProcessEnvironment environmen
                 }
 
                 scan.EntriesFound++;
+                if (entry.Type == FsEntryType.Directory)
+                    scan.Found(relative);
+
+                // A folder that is only on the way to a dirty one has nothing else of it looked at.
+                var onRoute = scan.IsOnRoute(relative);
+                if (!examined && !onRoute)
+                    continue;
+
                 switch (entry.Type)
                 {
-                    case FsEntryType.File:
+                    case FsEntryType.File when examined:
                         scan.File(entry, relative);
                         break;
                     case FsEntryType.Directory when scan.Directory(entry, relative):
-                        pending.Enqueue((entry.Path, relative));
+                        // A folder of which nothing is known is examined whole.
+                        var deep = folder.Deep || scan.IsSubtree(relative) || (examined && !scan.IsIndexed(relative));
+                        if (deep || onRoute)
+                            pending.Enqueue((entry.Path, relative, deep));
                         break;
                     case FsEntryType.Link:
                         scan.Link(entry, relative);
@@ -145,6 +158,68 @@ public sealed class ScanEngine(IFileSystem files, IProcessEnvironment environmen
             scan.Hashed(toHash[i].Relative, outcomes[i]);
     }
 
+    private sealed class Partial
+    {
+        public Partial(ScanScope scope, IReadOnlyList<IndexEntry> index, PathRules rules)
+        {
+            var comparer = rules.CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+            Directories = new(scope.Directories, comparer);
+            Subtrees = new(scope.Subtrees, comparer);
+            Route = new([""], comparer);
+            Indexed = new(comparer);
+            Listed = new(comparer);
+            Folders = new(comparer);
+            foreach (var target in Directories.Concat(Subtrees))
+                AddWithAncestors(Route, target);
+            foreach (var entry in index)
+                AddWithAncestors(Indexed, entry.RelativePath[..Math.Max(entry.RelativePath.LastIndexOf('/'), 0)]);
+        }
+
+        public HashSet<string> Directories { get; }
+
+        public HashSet<string> Subtrees { get; }
+
+        public HashSet<string> Route { get; }
+
+        /// <summary>Folders with something of the index below.</summary>
+        public HashSet<string> Indexed { get; }
+
+        /// <summary>Folders listed, and whether their files were looked at.</summary>
+        public Dictionary<string, bool> Listed { get; }
+
+        /// <summary>Folders seen in a listing.</summary>
+        public HashSet<string> Folders { get; }
+
+        /// <summary>Whether the walk can tell that the file of this index path is not there.</summary>
+        public bool Covers(string path)
+        {
+            var folder = "";
+            var start = 0;
+            while (true)
+            {
+                if (!Listed.TryGetValue(folder, out var examined))
+                    return false;
+                var end = path.IndexOf('/', start);
+                if (end < 0)
+                    return examined;
+
+                // A folder on the way that was not there is as much as a look at what it held.
+                var next = path[..end];
+                if (!Folders.Contains(next))
+                    return examined || Route.Contains(next);
+                folder = next;
+                start = end + 1;
+            }
+        }
+
+        private static void AddWithAncestors(HashSet<string> set, string folder)
+        {
+            while (folder.Length > 0 && set.Add(folder))
+                folder = folder[..Math.Max(folder.LastIndexOf('/'), 0)];
+            set.Add("");
+        }
+    }
+
     /// <summary>What one walk has found so far.</summary>
     private sealed class Scan(ScanRequest request, JobFilterMatcher matcher, PathRules rules, AgentFolders folders)
     {
@@ -160,7 +235,26 @@ public sealed class ScanEngine(IFileSystem files, IProcessEnvironment environmen
         private readonly List<ScanCandidate> _candidates = [];
         private readonly List<ScanIssue> _issues = [];
 
+        /// <summary>Of a partial scan: the folders examined, and those listed to get to them.</summary>
+        private readonly Partial? _partial = request.Scope is { } scope ? new Partial(scope, request.Index, rules) : null;
+
         public ScanRequest Request => request;
+
+        public bool IsSubtree(string relative) => _partial?.Subtrees.Contains(relative) ?? true;
+
+        public bool IsOnRoute(string relative) => _partial?.Route.Contains(relative) ?? true;
+
+        public bool IsIndexed(string folder) => _partial?.Indexed.Contains(folder) ?? true;
+
+        /// <summary>Whether the files of the folder being listed are looked at.</summary>
+        public bool Listing(string relative, bool deep)
+        {
+            var examined = deep || _partial is null || _partial.Directories.Contains(relative);
+            _partial?.Listed.TryAdd(relative, examined);
+            return examined;
+        }
+
+        public void Found(string folder) => _partial?.Folders.Add(folder);
 
         public AgentFolders Folders => folders;
 
@@ -288,8 +382,12 @@ public sealed class ScanEngine(IFileSystem files, IProcessEnvironment environmen
             // Entries whose file was not met: left out by a folder above them, or by the patterns even if already gone.
             foreach (var (path, entry) in _index)
             {
-                if (!_seen.Contains(path) && (IsUnderForgottenFolder(path) || !matcher.IsFileIncluded(path, entry.Size)))
+                if (_seen.Contains(path))
+                    continue;
+                if (IsUnderForgottenFolder(path) || !matcher.IsFileIncluded(path, entry.Size))
                     _forgotten.Add(path);
+                else if (entry.State != IndexEntryState.DeletionReported && _partial?.Covers(path) == false)
+                    _seen.Add(path);
             }
 
             return new ScanResult(

@@ -65,7 +65,7 @@ public sealed class RunExecutor(
                 .FirstOrDefault(r => r.JobId == job.Id && r is { Phase: LocalRunPhase.Completing, ServerRunId: not null });
             if (run is null)
             {
-                var plan = await _coordinator.RunAsync(job, limits, trigger, ct);
+                var plan = await _coordinator.RunAsync(job, limits, trigger, ct, stop);
                 if (plan.Status != PlanningStatus.ReadyToUpload)
                 {
                     var status = plan.Status switch
@@ -85,7 +85,7 @@ public sealed class RunExecutor(
                 if (run.Phase != LocalRunPhase.Completing)
                 {
                     using var gate = new TransferGate(limiter, conditions, state, time, _options.ConditionRecheckInterval, job, run.Trigger);
-                    await new RunUploader(client, tus, state, files, gate, time, _options, log).UploadAsync(run, job, limits, ct);
+                    await new RunUploader(client, tus, state, files, gate, time, _options, log, stop).UploadAsync(run, job, limits, ct);
                 }
 
                 outcome = await CompleteAsync(run, job, ct);

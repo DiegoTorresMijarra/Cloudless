@@ -68,14 +68,24 @@ public sealed class LinuxProcessEnvironment(LinuxEnvironmentOptions? options = n
         var folder = Paths.Config;
         PrivateFiles.EnsureFolder(folder);
 
+        // The folder is locked as well: deleting the file would otherwise let a second instance lock a new one.
+        var directory = Native.Open(null, Native.Text(folder.Value), Native.O_RDONLY, 0, folder.Value);
+        if (Native.FLock(directory, Native.LOCK_EX | Native.LOCK_NB) != 0)
+        {
+            var busy = Marshal.GetLastPInvokeError();
+            directory.Dispose();
+            return busy == Native.EWOULDBLOCK ? Task.FromResult<IAsyncDisposable?>(null) : throw Native.Error(busy, folder.Value);
+        }
+
         var path = folder.Append("agent.lock").Value;
         var handle = Native.Open(
             null, Native.Text(path), Native.O_RDWR | Native.O_CREAT | Native.O_NOFOLLOW, PrivateFiles.FileMode, path);
         if (Native.FLock(handle, Native.LOCK_EX | Native.LOCK_NB) == 0)
-            return Task.FromResult<IAsyncDisposable?>(new Held(handle));
+            return Task.FromResult<IAsyncDisposable?>(new Held(directory, handle));
 
         var errno = Marshal.GetLastPInvokeError();
         handle.Dispose();
+        directory.Dispose();
         return errno == Native.EWOULDBLOCK ? Task.FromResult<IAsyncDisposable?>(null) : throw Native.Error(errno, path);
     }
 
@@ -85,11 +95,12 @@ public sealed class LinuxProcessEnvironment(LinuxEnvironmentOptions? options = n
             .Append(Name);
 
     /// <summary>The lock goes with the descriptor: closing it, or dying, releases it.</summary>
-    private sealed class Held(SafeFileHandle handle) : IAsyncDisposable
+    private sealed class Held(SafeFileHandle directory, SafeFileHandle handle) : IAsyncDisposable
     {
         public ValueTask DisposeAsync()
         {
             handle.Dispose();
+            directory.Dispose();
             return ValueTask.CompletedTask;
         }
     }

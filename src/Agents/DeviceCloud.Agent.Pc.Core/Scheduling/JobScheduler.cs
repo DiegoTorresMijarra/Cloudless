@@ -27,6 +27,8 @@ public sealed class JobScheduler(
     private readonly Dictionary<Guid, DateTimeOffset?> _held = [];
 
     // When the Run of a Job was last deferred: those go after the rest, so one that keeps failing does not take every turn.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> _requested = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Guid> _asked = new();
     private readonly Dictionary<Guid, DateTimeOffset> _deferredAt = [];
     private DateTimeOffset? _polledAt;
 
@@ -58,7 +60,7 @@ public sealed class JobScheduler(
                 return false;
         }
 
-        var queue = await _queue.GetDueAsync(now, cancellationToken).ConfigureAwait(false);
+        var queue = await _queue.GetDueAsync(now, cancellationToken, TakeRequests()).ConfigureAwait(false);
         foreach (var due in queue.OrderBy(d => _deferredAt.GetValueOrDefault(d.Job.Id)))
         {
             var jobId = due.Job.Id;
@@ -80,6 +82,7 @@ public sealed class JobScheduler(
             else
             {
                 _deferredAt.Remove(jobId);
+                _requested.TryRemove(jobId, out _);
                 await _queue.MarkLaunchedAsync(jobId, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
                 if (due is { Trigger: RunTrigger.Manual, Resume: null })
                     await ConsumeRequestAsync(jobId, cancellationToken).ConfigureAwait(false);
@@ -90,6 +93,23 @@ public sealed class JobScheduler(
         }
 
         return false;
+    }
+
+    /// <summary>Makes a job due at once, as asked for on this device. It stays asked for until a Run of it is opened.</summary>
+    public void RequestRun(Guid jobId)
+    {
+        _requested[jobId] = 0;
+        _asked.Enqueue(jobId);
+    }
+
+    public void CancelRequest(Guid jobId) => _requested.TryRemove(jobId, out _);
+
+    // A new request lifts what was holding the job; the rest of the state belongs to the thread that ticks.
+    private HashSet<Guid> TakeRequests()
+    {
+        while (_asked.TryDequeue(out var jobId))
+            _held.Remove(jobId);
+        return [.. _requested.Keys];
     }
 
     // False when the scheduler has to stop.

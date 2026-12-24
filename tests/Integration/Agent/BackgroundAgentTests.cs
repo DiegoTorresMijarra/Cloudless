@@ -139,6 +139,28 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
     }
 
     [Fact]
+    public async Task Deleting_the_lock_file_does_not_let_a_second_instance_in()
+    {
+        var root = Directory.CreateTempSubdirectory("dc-lock-").FullName;
+        try
+        {
+            var options = new LinuxEnvironmentOptions { Home = root, Variable = _ => null };
+            var first = new LinuxProcessEnvironment(options);
+            await using var held = await first.TryAcquireInstanceLockAsync(CancellationToken.None);
+            Assert.NotNull(held);
+            File.Delete(first.Paths.Config.Append("agent.lock").Value);
+
+            await using var second = await new LinuxProcessEnvironment(options).TryAcquireInstanceLockAsync(CancellationToken.None);
+
+            Assert.Null(second);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task A_credential_from_another_machine_makes_no_request_and_asks_to_link_again()
     {
         using var device = new Device();

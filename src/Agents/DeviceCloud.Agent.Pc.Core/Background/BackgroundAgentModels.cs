@@ -15,7 +15,14 @@ public sealed record BackgroundAgentServices(
     IDeviceConditions Conditions,
     Func<CancellationToken, Task<IAgentStateStore>> OpenState,
     TimeProvider Time,
-    Action<string> Log);
+    Action<string> Log)
+{
+    /// <summary>The PEM of the server's own authority, kept next to the credential.</summary>
+    public Func<CancellationToken, Task<string>>? ReadServerCa { get; init; }
+
+    /// <summary>Calls back when the CLI signals a new command; without it the queue is only polled.</summary>
+    public Func<Action, IDisposable?>? WatchCommands { get; init; }
+}
 
 public sealed record BackgroundAgentOptions(string Product, string Version, string Platform, string Architecture)
 {

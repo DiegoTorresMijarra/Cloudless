@@ -24,7 +24,8 @@ public interface IBandwidthLimiter
 /// <param name="LocationCreated">Called before any content is sent to a resource, so that the caller can persist it.</param>
 public sealed record TusUploadRequest(
     string UploadId, Guid RunId, string NodePath, string Sha256, long Size, DateTimeOffset Mtime,
-    long MaxPatchBytes, long ChunkMaxBytes, Uri? Location = null, Func<Uri, CancellationToken, Task>? LocationCreated = null);
+    long MaxPatchBytes, long ChunkMaxBytes, Uri? Location = null, Func<Uri, CancellationToken, Task>? LocationCreated = null,
+    CancellationToken Stop = default);
 
 public enum TusUploadResult
 {

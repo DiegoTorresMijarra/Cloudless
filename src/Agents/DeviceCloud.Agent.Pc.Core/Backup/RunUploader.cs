@@ -22,7 +22,8 @@ internal sealed class RunUploader(
     TransferGate gate,
     TimeProvider time,
     RunOptions options,
-    Action<string>? log)
+    Action<string>? log,
+    CancellationToken stop = default)
 {
     private const string FailedResult = "upload_failed";
     private const string ClientErrorResult = "client_error";
@@ -132,7 +133,9 @@ internal sealed class RunUploader(
     {
         for (var replans = 0; replans <= MaxReplans; replans++)
         {
-            await gate.PassAsync(ct);
+            stop.ThrowIfCancellationRequested();
+            using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, stop))
+                await gate.PassAsync(waiting.Token);
             if (job.Sources.FirstOrDefault(s => s.Name == entry.SourceName) is not { } source)
             {
                 await ClientErrorAsync(run, entry, ClientIssueCodes.SourceNotFound, ct);
@@ -166,7 +169,7 @@ internal sealed class RunUploader(
                     {
                         entry = entry with { TusLocation = location.OriginalString };
                         await state.SaveRunEntriesAsync([entry], token);
-                    });
+                    }, stop);
                 entry = entry with { MTimeUtc = mtime };
                 result = (await tus.UploadAsync(request, content, gate, null, ct)).Result;
             }

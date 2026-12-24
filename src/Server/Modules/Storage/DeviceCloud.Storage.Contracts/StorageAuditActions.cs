@@ -48,6 +48,7 @@ public static class StorageAuditActions
 public static class StorageAuthorizationErrorCodes
 {
     public const string NodeActionDenied = "node_action_denied";
+    public const string SessionKindNotAllowed = "session_kind_not_allowed";
     public const string SpaceNotManageable = "space_not_manageable";
     public const string UserNotManageable = "user_not_manageable";
 }

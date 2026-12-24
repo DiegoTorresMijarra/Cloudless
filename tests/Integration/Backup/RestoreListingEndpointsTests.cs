@@ -60,7 +60,7 @@ public sealed partial class RestoreEndpointsTests(IdentityDatabaseFixture fixtur
         }
     }
 
-    private async Task<World> StartAsync(Dictionary<string, string>? settings = null)
+    private async Task<World> StartAsync(Dictionary<string, string>? settings = null, Action<IServiceCollection>? extra = null)
     {
         var database = $"restorehttp_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -73,7 +73,11 @@ public sealed partial class RestoreEndpointsTests(IdentityDatabaseFixture fixtur
         var reach = new Reach();
         var all = new Dictionary<string, string>(settings ?? []) { ["Identity:RateLimitPerMinute"] = "1000" };
         var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, settings: all,
-            configureServices: s => s.AddSingleton<IDeviceReachContributor>(reach));
+            configureServices: s =>
+            {
+                s.AddSingleton<IDeviceReachContributor>(reach);
+                extra?.Invoke(s);
+            });
         await SeedUserAsync(host, "root", IdentityRole.Superadmin);
         var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;
         var marta = (await SeedUserAsync(host, "marta", IdentityRole.User)).Value;

@@ -36,7 +36,7 @@ internal sealed class MemoryRig
         AclUseCases = new DeviceCloud.Authorization.Application.Acl.AclService(
             Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache, Audit, Events, TimeProvider.System, Service);
         Directory = new DeviceCloud.Authorization.Application.Directory.DirectoryService(
-            Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache);
+            Storage, identity, Acls, Groups, Assignments, new InMemoryUnitOfWork(), new FixedSettings(settings ?? new AuthorizationSettingsSnapshot()), Cache, Audit, TimeProvider.System);
     }
 
     public DeviceCloud.Authorization.Application.Acl.AclService AclUseCases { get; }

@@ -1,3 +1,4 @@
+using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Authorization.Application.Acl;
 using DeviceCloud.Authorization.Application.Ports;
 using DeviceCloud.Authorization.Contracts;
@@ -32,7 +33,9 @@ public sealed class DirectoryService(
     IAdminAssignmentRepository assignments,
     IAuthorizationUnitOfWork unitOfWork,
     IAuthorizationSettings settings,
-    IAuthorizationRequestCache cache)
+    IAuthorizationRequestCache cache,
+    IAuditLog audit,
+    TimeProvider time)
 {
     public const int MaxDirectoryResults = 50;
     public const string InvalidCursor = "invalid_cursor";
@@ -69,6 +72,9 @@ public sealed class DirectoryService(
     public async Task<AclResult<SharedPage>> ListSharedWithMeAsync(CurrentPrincipal actor, string? cursor, int? limit, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(actor);
+        if (await CheckAuthorizationRestSession.RefuseDeviceAsync(audit, time, actor, StorageAuditActions.AccessDenied, null, ct) is { } refused)
+            return AclResult<SharedPage>.Fail(refused);
+
         if (cursor is not null && !Guid.TryParse(cursor, out _)) return AclResult<SharedPage>.Fail(InvalidCursor);
 
         var max = settings.Current.SharedWithMePageMaxSize;

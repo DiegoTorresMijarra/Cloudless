@@ -6,6 +6,7 @@ namespace DeviceCloud.Authorization.Application.Acl;
 public static class AclErrors
 {
     public const string NodeActionDenied = "node_action_denied";
+    public const string SessionKindNotAllowed = "session_kind_not_allowed";
     public const string ShareExceedsOwnPermissions = "share_exceeds_own_permissions";
     public const string AceAffectsSelf = "ace_affects_self";
     public const string InvalidPrincipalType = "invalid_principal_type";

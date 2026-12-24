@@ -165,7 +165,7 @@ Además: `TimeProvider` (reloj de pared y monotónico) y `IAgentStateStore` (§3
 | `IStartupRegistration` | Tarea programada **oculta** «DeviceCloud Agent» en la carpeta raíz del Programador con desencadenador **al iniciar sesión de este usuario**, «ejecutar solo si el usuario ha iniciado sesión», reinicio ante fallo cada 1 min hasta 3 veces (**propuesta local**) y sin límite de duración; si Windows deniega la tarea a un usuario estándar, clave `Run` de `HKCU` con el mismo ejecutable y modo oculto, sin reinicio ante fallo, y aviso en `status`; **nunca se pide administrador** ([Q96](../research/05-preguntas-resueltas.md#q96), confirmada) | Unidad `devicecloud-agent.service` de `systemd --user` (`Restart=on-failure`, `Nice=19`, `IOSchedulingClass=idle`, `CPUSchedulingPolicy=idle`), `systemctl --user enable --now`; `loginctl enable-linger` solo si el usuario lo pide en la instalación |
 | `IProcessEnvironment` | `PROCESS_MODE_BACKGROUND_BEGIN` (CPU, E/S y memoria en baja prioridad); fichero `agent.lock` abierto con `FileShare.None` **junto a la credencial**; `MachineGuid` de `HKLM\SOFTWARE\Microsoft\Cryptography` | `setpriority` a 19 e `ioprio_set` con `IOPRIO_CLASS_IDLE` (además de lo de la unidad); `flock(LOCK_EX \| LOCK_NB)` sobre `agent.lock` **junto a la credencial** y sobre su carpeta (borrar el fichero no deja entrar a una segunda instancia); `/etc/machine-id` |
 | `ITrashBin` | `SHFileOperationW` con `FO_DELETE \| FOF_ALLOWUNDO \| FOF_NOCONFIRMATION \| FOF_SILENT \| FOF_NOERRORUI` (Papelera de reciclaje); en una unidad sin papelera, `NotAvailable` | Especificación *FreeDesktop Trash* en `$XDG_DATA_HOME/Trash` si el fichero está en el mismo sistema de ficheros, o `$topdir/.Trash-$uid`; si no se puede, `NotAvailable` |
-| `IChangeWatcher` | `FileSystemWatcher` con `IncludeSubdirectories` y búfer de 64 KiB | `FileSystemWatcher` (inotify); si se agota `max_user_watches`, se trata como desbordamiento |
+| `IChangeWatcher` | `FileSystemWatcher` con `IncludeSubdirectories` y búfer de 64 KiB | `FileSystemWatcher` (inotify); si se agota `max_user_watches`, se trata como desbordamiento. En ambos, `ChangeBatch.NewDirectories` da las carpetas creadas o movidas y un cambio de atributos o permisos ensucia su carpeta |
 
 Ninguno de estos adaptadores añade paquetes salvo `System.Security.Cryptography.ProtectedData` en Windows (§2.5). Lo que necesita llamadas nativas usa `LibraryImport` **(decisión local)**.
 
@@ -456,6 +456,15 @@ ADR-0031 (como ADR-0011): el escaneo es la fuente de verdad y el `FileSystemWatc
 - La siguiente Ejecución de ese Job, si el observador estuvo vivo sin desbordarse desde el último **escaneo completo** del origen y ese escaneo tiene menos de `FullScanMaxAge` (24 h, **propuesta local**), solo vuelve a listar los directorios sucios y da por vistos los demás ficheros del índice. En otro caso (arranque, desbordamiento, error del observador, inotify agotado, más de 24 h), escaneo completo.
 - Un escaneo parcial **nunca** fija la línea base ni produce borrados fuera de los directorios sucios listados enteros.
 - El observador no dispara Ejecuciones: la pauta manda.
+
+Implementado (0202; las cifras y salvaguardas son **decisión del agente**):
+- El observador está vivo **antes** del escaneo que lo respalda; un directorio sucio solo se da por atendido cuando la Ejecución que lo usó guarda su plan. Todo vive en memoria.
+- Un parcial lista enteras las carpetas nuevas o movidas, y revisa además las carpetas de las entradas sin `Confirmed`, de los candidatos y borrados de planes anteriores que aún no constan en el índice y de las incidencias.
+- Escaneo completo también si cambian filtros, límites, `ClientPath`, destino, nombre del origen, `DeleteMode` o la identidad o el dispositivo de la raíz; en la reconciliación; si el reloj retrocede; sin `VolumeId` (sin línea base); en volúmenes de red, `fuse` (salvo `fuseblk`), `9p`, `virtiofs`, `drvfs` y `vboxsf`; y en orígenes que son un solo fichero.
+- Más de 1000 directorios sucios (`MaxDirtyDirectories`): completo. El adaptador declara desbordamiento a partir de 4096 entre dos lecturas.
+- Si el observador falla se descarta y se hace completo; se recrea al momento si había servido y, si no, con espera de 1 min que se duplica hasta 1 h.
+- Un segundo observador sobre la carpeta madre detecta que la raíz se renombró, borró o sustituyó.
+- Sin aviso hasta el siguiente completo (como mucho 24 h): desmontar y volver a montar el mismo volumen, y escrituras por enlaces duros desde fuera del origen o por `mmap`.
 
 ### 4.12 Reconciliación del índice con el servidor
 

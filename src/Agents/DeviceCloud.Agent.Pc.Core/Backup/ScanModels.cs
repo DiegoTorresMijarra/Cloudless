@@ -16,8 +16,6 @@ public sealed record ScanOptions
 /// <summary>The limits the server publishes that the scan applies (<c>ProtocolLimits</c>).</summary>
 public sealed record ScanLimits(long MaxFileBytes, int PathMaxChars = 1024, int PathMaxSegments = 64);
 
-/// <summary>One source of a Job. <paramref name="Filters"/> are the ones in force for it: its own, or those of the Job. <paramref name="Probe"/> is
-/// the probe of the root if the caller already has it.</summary>
 /// <summary>
 /// What a partial scan lists, as paths relative to the root ("" is the root). The index entries it does not list count
 /// as seen.
@@ -26,6 +24,8 @@ public sealed record ScanLimits(long MaxFileBytes, int PathMaxChars = 1024, int 
 /// <param name="Subtrees">Folders examined with everything that hangs from them.</param>
 public sealed record ScanScope(IReadOnlyCollection<string> Directories, IReadOnlyCollection<string> Subtrees);
 
+/// <summary>One source of a Job. <paramref name="Filters"/> are the ones in force for it: its own, or those of the Job. <paramref name="Probe"/> is
+/// the probe of the root if the caller already has it. With <paramref name="Scope"/> only a part of the tree is listed.</summary>
 public sealed record ScanRequest(
     Guid JobId,
     string SourceName,

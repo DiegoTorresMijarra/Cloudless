@@ -19,6 +19,9 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
     /// <summary>Raised with the folder whose direct content changed.</summary>
     public event Action<LocalPath>? DirectoryChanged;
 
+    /// <summary>A folder was created or moved in.</summary>
+    public event Action<LocalPath>? DirectoryAppeared;
+
     /// <summary>Raised just before a folder is listed.</summary>
     public Action<LocalPath>? Enumerating { get; set; }
 
@@ -30,8 +33,18 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
 
     public void AddDirectory(LocalPath path)
     {
+        bool added;
         lock (_gate)
+        {
+            added = Find(path) is null;
             EnsureFolder(path);
+        }
+
+        if (added && path.Parent is { } parent)
+        {
+            Changed(parent);
+            DirectoryAppeared?.Invoke(path);
+        }
     }
 
     public void WriteFile(LocalPath path, byte[] content)
@@ -60,6 +73,7 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
     {
         lock (_gate)
             (Find(path) ?? throw new FileNotFoundException("Nothing to change.", path.Value)).Attributes = attributes;
+        Changed(Parent(path));
     }
 
     /// <summary>Null if there is no file at the path.</summary>
@@ -81,6 +95,7 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
     {
         var source = Parent(from);
         var destination = Parent(to);
+        bool movedFolder;
         lock (_gate)
         {
             var folder = FindExisting(source) as Folder ?? throw new DirectoryNotFoundException(source.Value);
@@ -88,10 +103,13 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
                 throw new FileNotFoundException("Nothing to move.", from.Value);
             EnsureFolder(destination).Children.Add(to.Name, node);
             folder.Children.Remove(from.Name);
+            movedFolder = node is Folder;
         }
 
         Changed(source);
         Changed(destination);
+        if (movedFolder)
+            DirectoryAppeared?.Invoke(to);
     }
 
     public void Remove(LocalPath path)

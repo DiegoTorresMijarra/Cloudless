@@ -20,8 +20,7 @@ public sealed class SourceWatchLinuxTests : IDisposable
     private readonly string _work = Directory.CreateTempSubdirectory("dc-watch-").FullName;
     private readonly RecordingWatcher _watcher = new(new LinuxChangeWatcher());
     private readonly Dictionary<string, IndexEntry> _index = new(StringComparer.Ordinal);
-    private readonly SafeSourceScanner _scanner =
-        new(new LinuxFileSystem(), new FakeProcessEnvironment(), TimeProvider.System);
+    private readonly SafeSourceScanner _scanner;
     private SourceWatches _watches;
     private SourceState? _state;
     private string _source;
@@ -31,6 +30,14 @@ public sealed class SourceWatchLinuxTests : IDisposable
         _source = Path.Combine(_work, "source");
         Directory.CreateDirectory(_source);
         _watches = new SourceWatches(_watcher, TimeProvider.System);
+
+        // Containers and CI runners have no udev links: without a volume id there is no baseline, and no partial scan.
+        var byUuid = Directory.CreateDirectory(Path.Combine(_work, "by-uuid")).FullName;
+        var device = Shell.Run("findmnt", "-n", "-o", "SOURCE", "-T", _work).Output;
+        File.CreateSymbolicLink(Path.Combine(byUuid, Guid.NewGuid().ToString()), device);
+        _scanner = new(
+            new LinuxFileSystem(new LinuxFileSystemOptions { ByUuidPath = byUuid }),
+            new FakeProcessEnvironment(), TimeProvider.System);
     }
 
     public void Dispose()

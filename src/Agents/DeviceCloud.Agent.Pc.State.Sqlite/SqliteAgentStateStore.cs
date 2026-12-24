@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using DeviceCloud.Agent.Pc.Core.Background;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.State;
 using DeviceCloud.Contracts.Backup.V1;
@@ -68,6 +70,39 @@ public sealed class SqliteAgentStateStore : IAgentStateStore
         await _connection.DisposeAsync().ConfigureAwait(false);
         _gate.Dispose();
     }
+
+    public async Task WriteRestoreOutputAsync(Guid commandId, IEnumerable<string> lines, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        var path = RestoreFiles.Output(StateDirectory(), commandId);
+        var temporary = path + ".tmp";
+        var creation = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+            creation.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        var writer = new StreamWriter(new FileStream(temporary, creation), new UTF8Encoding(false));
+        await using (writer.ConfigureAwait(false))
+        {
+            foreach (var line in lines)
+                await writer.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        File.Move(temporary, path, overwrite: true);
+    }
+
+    public Task DeleteRestoreOutputsAsync(DateTimeOffset before, CancellationToken cancellationToken = default)
+    {
+        foreach (var file in Directory.EnumerateFiles(StateDirectory().Value, RestoreFiles.Pattern))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (File.GetLastWriteTimeUtc(file) < before.UtcDateTime)
+                File.Delete(file);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    // The database is in the state folder.
+    private LocalPath StateDirectory() => new(Path.GetDirectoryName(_connection.DataSource)!);
 
     public Task<string?> GetConfigAsync(string key, CancellationToken cancellationToken = default) =>
         ReadAsync(

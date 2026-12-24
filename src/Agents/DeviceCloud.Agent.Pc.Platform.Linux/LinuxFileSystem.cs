@@ -49,7 +49,7 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
         var canonical = Canonical(root);
         var table = Mounts();
         var mount = table.Holding(canonical, stat.MountId);
-        var volume = LinuxVolumes.Describe(mount, _options.ByUuidPath);
+        var volume = Describe(mount, stat);
         var type = stat.IsLink ? FsEntryType.Link
             : stat.IsDirectory ? FsEntryType.Directory
             : stat.IsFile ? FsEntryType.File
@@ -62,7 +62,7 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
                 || (!stat.IsMountRoot && !table.IsMountPoint(canonical) && IsInFstab(canonical)));
 
         return Task.FromResult(new SourceRootProbe(
-            true, type, volume, new RootIdentity(volume.VolumeId, Identity(stat)), emptyMountPoint));
+            true, type, volume, new RootIdentity(volume.VolumeId, Identity(stat)), emptyMountPoint, Device(stat)));
     }
 
     public async IAsyncEnumerable<FsEntry> EnumerateAsync(LocalPath directory, [EnumeratorCancellation] CancellationToken ct)
@@ -107,8 +107,22 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
         ct.ThrowIfCancellationRequested();
 
         var stat = Lstat(path) ?? throw Native.Error(Native.ENOENT, path.Value);
-        return Task.FromResult(LinuxVolumes.Describe(Mounts().Holding(Canonical(path), stat.MountId), _options.ByUuidPath));
+        return Task.FromResult(Describe(Mounts().Holding(Canonical(path), stat.MountId), stat));
     }
+
+    /// <summary>
+    /// A btrfs subvolume nested below the mount point has no line of its own, and only its <c>st_dev</c> tells: nothing
+    /// that lasts names it, so it gets no volume id and nothing under it is ever taken as deleted.
+    /// </summary>
+    private VolumeInfo Describe(Mount mount, Stat stat)
+    {
+        var volume = LinuxVolumes.Describe(mount, _options.ByUuidPath);
+        return mount.Type == "btrfs" && Native.TryStat(null, Native.Text(mount.Point), out _)?.FileSystemDevice != stat.FileSystemDevice
+            ? volume with { VolumeId = "" }
+            : volume;
+    }
+
+    private static string Device(Stat stat) => string.Create(CultureInfo.InvariantCulture, $"{stat.FileSystemDevice.Major}:{stat.FileSystemDevice.Minor}");
 
     public Task<ReadHandle> OpenReadAsync(LocalPath path, CancellationToken ct)
     {
@@ -431,7 +445,7 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
             : stat.IsDirectory ? FsEntryType.Directory
             : stat.IsFile ? FsEntryType.File
             : FsEntryType.Other;
-        return new FsEntry(name, path, type, type == FsEntryType.File ? stat.Size : 0, stat.ModifiedAt, attributes, Identity(stat));
+        return new FsEntry(name, path, type, type == FsEntryType.File ? stat.Size : 0, stat.ModifiedAt, attributes, Identity(stat), Device(stat));
     }
 
     private static FileId Identity(Stat stat) => new(stat.Inode.ToString(CultureInfo.InvariantCulture));

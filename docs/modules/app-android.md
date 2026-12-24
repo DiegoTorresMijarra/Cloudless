@@ -76,7 +76,8 @@ interface SourceReader {
     fun accepts(clientPath: String): Boolean
     suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe   // §4.5: NotFound | AccessLost | Unsupported | Changed | Ok (+ volúmenes ausentes)
     fun enumerate(source: SourceRef): Flow<SourceEntry>          // relativePath, size, mtimeUtc, hidden, virtual, volume; nunca lee contenido
-    suspend fun confirmMissing(source: SourceRef, relativePath: String, probe: ProbeCache): MissingCheck  // Missing | Present | Unknown; regla B2 de §4.5
+    suspend fun confirmMissing(source: SourceRef, folder: String, names: Set<String>,
+                               probe: ProbeCache): Map<String, MissingCheck>          // por carpeta padre; Missing | Present | Unknown; regla B2 de §4.5
     suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle        // InputStream con tamaño y mtime al abrir
 }
 
@@ -280,6 +281,15 @@ Las salvaguardas de E6 ([agente-pc.md §4.7](agente-pc.md#47-borrados-y-salvagua
 2. El **permiso** sigue concedido (SAF persistente, medios completo, acceso a todos los archivos o modo heredado).
 3. La **carpeta padre** existe y su listado **no** contiene el nombre; si el padre no existe, se sube por los antepasados hasta encontrar uno que exista y no contenga el siguiente segmento, y la **raíz** tiene que existir.
 
+Cómo se aplica **(mecanismo: decisión local)**:
+- `confirmMissing` recibe **juntos los nombres de una misma carpeta padre** (`folder` es `""` o la ruta sin `/` final) y la lista una sola vez. El permiso y el listado se comprueban en cada llamada.
+- La sonda es una por lote, así que el adaptador comprueba además en cada llamada que la **raíz viva** sigue siendo la de la línea base (es barato: un `stat` o una consulta del documento raíz). Lo mismo con la versión de MediaStore y el acceso parcial.
+- Los nombres se comparan en **NFC y sin distinguir mayúsculas** (`sameName`), el del fichero y los de las carpetas padre.
+- Si el nombre lo ocupa ahora una carpeta, o un padre es ahora un fichero, la respuesta es `Unknown`. En MediaStore, un `.pending-<n>-<nombre>` en el disco da `Unknown`.
+- Cualquier fallo del listado (excepción, `SecurityException`, cursor nulo, `File.list()` nulo, `EXTRA_ERROR` o `EXTRA_LOADING`) da `Unknown`; en `enumerate`, una entrada `UnreadableDirectory`.
+- Si al enumerar no hay permiso, o se pierde a mitad, o falta la raíz (SAF y ruta), `enumerate` emite `UnreadableDirectory` con ruta `""`: una fuente sin acceso nunca parece una carpeta vacía.
+- La suite de contrato solo deja omitir a un adaptador las capacidades que su tipo de origen no tiene.
+
 En SAF, un `FileNotFoundException` o un error de E/S al consultar el documento **no** cuenta: sin las tres comprobaciones es `Unknown`. Así una tarjeta expulsada entre el escaneo y el envío del lote no produce borrados (la sonda nueva da `NotFound`). La misma regla vale para el agente PC ([agente-pc.md §19](agente-pc.md#19-ampliaciones-de-e7)).
 
 - **MediaStore que reindexa**: además del cambio de versión y de la regla anterior, `confirmMissing` de un elemento MediaStore vuelve a consultar MediaStore por volumen, `RELATIVE_PATH` y `DISPLAY_NAME` (incluidos los `IS_PENDING`) **y** comprueba con `File` que el fichero no sigue en el disco: la «carpeta padre» de la condición 3 es la carpeta del disco (`File(DATA).parentFile`), listada con `File.list()`. Ese acceso con `File` a las rutas de MediaStore está permitido con el permiso de medios **desde la API 30**; en la **API 29** solo con el modo heredado (§4.6), y sin él la comprobación devuelve `Unknown` (sin borrados de MediaStore). Un elemento enviado a la papelera de la galería (`IS_TRASHED`, se renombra a `.trashed-…`) sí cuenta como borrado.
@@ -310,7 +320,7 @@ Todo en el almacenamiento interno de la app, en `noBackupFilesDir` (excluido de 
 
 ### 5.2 Tablas
 
-Las de [agente-pc.md §3.2](agente-pc.md#32-tablas) con estos cambios: **no** existen `LocalCommand` ni `RestoreItem` (no hay CLI ni restauración); `SourceState` gana `Kind{SafTree|SafDocument|MediaStore|Path}`, `AccessState{Ok|Lost|Partial}` y `VolumeIdentities json` (MediaStore: versión por volumen, o global en la API 29); `IndexEntry` no usa `FileIdentity` y gana `ChangeSeenAtUtc?` (§4.4); y se añaden:
+Las de [agente-pc.md §3.2](agente-pc.md#32-tablas) con estos cambios: **no** existen `LocalCommand` ni `RestoreItem` (no hay CLI ni restauración); `SourceState` gana `Kind{SafTree|SafDocument|MediaStore|Path}` y `AccessState{Ok|Lost|Partial}`, y su `RootIdentity` guarda la identidad de la raíz y, en MediaStore, las de los volúmenes (`volumes`: versión por volumen, o la global en la API 29; en `:engine`, `RootIdentity(root, volumes)`); `IndexEntry` no usa `FileIdentity` y gana `ChangeSeenAtUtc?` (§4.4); y se añaden:
 
 ```
 RunLease(Id PK = 1, OwnerId, OwnerBootId, Kind{Worker|UserInitiated|Foreground}, AcquiredAt, HeartbeatAt)
@@ -435,10 +445,10 @@ Decisión del usuario. Flujo **(mecanismo: decisión local)**:
 ### 8.2 Almacén de la credencial
 
 Decisión del usuario: clave AES en el Android Keystore, credencial cifrada en el almacenamiento privado, excluida de la copia de seguridad y de la transferencia entre dispositivos, sin biometría. Detalle **(decisión local)**:
-- Clave `devicecloud-credential-v1` en `AndroidKeyStore`: AES-256, `GCM/NoPadding`, `PURPOSE_ENCRYPT | PURPOSE_DECRYPT`, `setRandomizedEncryptionRequired(true)`, **sin** `setUserAuthenticationRequired` ni `setUnlockedDeviceRequired` (funciona con el móvil bloqueado), `setIsStrongBoxBacked(true)` si `FEATURE_STRONGBOX_KEYSTORE` existe (si falla, se crea en el TEE). Nunca exportable.
-- `credential.bin` = versión de formato + IV + texto cifrado de `StoredCredential` {`refreshToken`, `deviceId`, `serverUrls`, `issuedAt`, `formatVersion`} con los datos asociados `app.devicecloud.android/credential/v1`. Al estar la clave atada al móvil, una copia del fichero no sirve en otro equipo (el `machineId` de E6 no hace falta).
-- **Escritura atómica y durable**: temporal en la misma carpeta, `FileOutputStream.fd.sync()`, `rename` y `Os.fsync` de la carpeta.
-- **Credencial ilegible** (`KeyPermanentlyInvalidatedException`, Keystore restablecido, fichero corrupto): el motor no hace ninguna petición, borra el fichero y pasa a `RelinkRequired` local; la PWA ofrece revincular (§8.4).
+- Clave `devicecloud-credential-v1` en `AndroidKeyStore`: AES-256, `GCM/NoPadding`, `PURPOSE_ENCRYPT | PURPOSE_DECRYPT`, `setRandomizedEncryptionRequired(true)`, **sin** `setUserAuthenticationRequired` ni `setUnlockedDeviceRequired` (funciona con el móvil bloqueado), `setIsStrongBoxBacked(true)` si `FEATURE_STRONGBOX_KEYSTORE` existe (si falla al crearla, o al cifrar y descifrar una prueba con ella, se crea en el TEE). Nunca exportable.
+- `credential.bin` = versión de formato (1 byte) + longitud del IV (1 byte) + IV + texto cifrado de `StoredCredential` {`refreshToken`, `deviceId`, `serverUrls`, `issuedAt`, `formatVersion`} con los datos asociados `app.devicecloud.android/credential/v1`. Al estar la clave atada al móvil, una copia del fichero no sirve en otro equipo (el `machineId` de E6 no hace falta).
+- **Escritura atómica y durable**: temporal en la misma carpeta, `FileOutputStream.fd.sync()`, `rename` y `Os.fsync` de la carpeta; antes, en cada escritura, `Os.fsync` de la carpeta padre. Si un `fsync` falla, `save` lanza y queda la credencial anterior o la nueva, íntegra.
+- **Credencial ilegible** (clave inexistente, `KeyPermanentlyInvalidatedException`, etiqueta GCM mala o formato malo; cualquier otro fallo del Keystore, incluida `UnrecoverableKeyException`, se propaga y no borra nada). Al guardar, la clave solo se sustituye si está invalidada. `delete()` borra el fichero **y la clave**, para que una clave irrecuperable no impida revincular. El motor no hace ninguna petición, borra el fichero y pasa a `RelinkRequired` local; la PWA ofrece revincular (§8.4).
 - El almacenamiento de credencial cifrada (CE) solo está disponible tras el **primer desbloqueo** después de arrancar el móvil: hasta entonces no hay copias (la app no es *direct boot aware*).
 - La credencial nunca se escribe en el log, en `state.db`, en el puente ni en un aviso; el canal HTTP redacta `refresh_token`, `access_token`, `link_code` y `Authorization`.
 

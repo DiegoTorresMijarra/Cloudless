@@ -57,6 +57,9 @@ public sealed class DeviceCloudChannel : IDisposable
     {
     }
 
+    /// <summary>The version of the backup protocol this client speaks (ADR-0031).</summary>
+    public const int ProtocolVersion = 1;
+
     public HttpClient Http { get; }
 
     internal IReadOnlyList<Uri> Servers { get; }

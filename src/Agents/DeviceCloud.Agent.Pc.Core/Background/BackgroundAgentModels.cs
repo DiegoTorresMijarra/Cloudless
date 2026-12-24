@@ -38,6 +38,8 @@ public sealed record BackgroundAgentOptions(string Product, string Version, stri
     /// <summary>How long an orderly stop waits for the current PATCH or batch before cutting it.</summary>
     public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
+    public TimeSpan UpdateCheckInterval { get; init; } = TimeSpan.FromHours(24);
+
     public SchedulerOptions Scheduler { get; init; } = new();
 
     public RunOptions Run { get; init; } = new();

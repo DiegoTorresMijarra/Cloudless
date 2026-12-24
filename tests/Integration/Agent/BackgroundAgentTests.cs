@@ -30,7 +30,7 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
     private static readonly CancellationToken Ct = CancellationToken.None;
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
-    private sealed class Device : IDisposable
+    internal sealed class Device : IDisposable
     {
         public readonly string Home = Directory.CreateTempSubdirectory("agent-home-").FullName;
         public readonly List<string> Log = [];
@@ -67,7 +67,7 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
         public Task<SqliteAgentStateStore> ClientStateAsync() => SqliteAgentStateStore.OpenClientAsync(Paths.State);
 
         public BackgroundAgent Agent(
-            IProcessEnvironment? environment = null, bool allowPrivileged = true, bool networkState = false)
+            IProcessEnvironment? environment = null, bool allowPrivileged = true, bool networkState = false, TimeSpan? updateCheck = null)
         {
             var files = new LinuxFileSystem();
             var services = new BackgroundAgentServices(
@@ -91,6 +91,7 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
                 AllowPrivileged = allowPrivileged,
                 InstanceLockPollInterval = TimeSpan.FromMilliseconds(200),
                 CommandPollInterval = TimeSpan.FromMilliseconds(200),
+                UpdateCheckInterval = updateCheck ?? TimeSpan.FromHours(24),
             });
         }
 
@@ -329,11 +330,11 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
     }
 
     /// <summary>A loopback socket in front of the in-process server, so that another process can reach it.</summary>
-    private sealed class Front(WebApplication app, HttpClient inner) : IAsyncDisposable
+    internal sealed class Front(WebApplication app, HttpClient inner) : IAsyncDisposable
     {
         public Uri Url => new(app.Urls.First());
 
-        public static async Task<Front> StartAsync(OidcTestHost host)
+        public static async Task<Front> StartAsync(OidcTestHost host, Func<HttpContext, Task<bool>>? answered = null)
         {
             var inner = new HttpClient(host.Factory.Server.CreateHandler()) { BaseAddress = new Uri("https://localhost") };
             var builder = WebApplication.CreateSlimBuilder();
@@ -342,6 +343,8 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
             var app = builder.Build();
             app.Run(async context =>
             {
+                if (answered is not null && await answered(context))
+                    return;
                 using var request = new HttpRequestMessage(
                     new HttpMethod(context.Request.Method), context.Request.Path + context.Request.QueryString.ToString());
                 var body = new MemoryStream();
@@ -378,7 +381,7 @@ public sealed class BackgroundAgentTests(IdentityDatabaseFixture fixture) : ICla
         }
     }
 
-    private sealed class Sink : ICredentialSink
+    internal sealed class Sink : ICredentialSink
     {
         public DeviceCredential? Stored;
 

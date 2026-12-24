@@ -310,7 +310,7 @@ $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -
     $code = @(Read-Msi $new "SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductCode'")[0]
     function Show-Cache([string]$when) {
         Write-Host "     cache $when ($code):"
-        Get-ChildItem "$env:SystemRoot\Installer" -Force | ForEach-Object { Write-Host "       $($_.Name) $($_.Length) $($_.CreationTime.ToString('HH:mm:ss')) $((Get-Acl -LiteralPath $_.FullName -ErrorAction SilentlyContinue).Owner)" }
+        Get-ChildItem "$env:SystemRoot\Installer" -Force -File | Where-Object CreationTime -gt (Get-Date).AddMinutes(-15) | ForEach-Object { Write-Host "       $($_.Name) $($_.Length) $($_.CreationTime.ToString('HH:mm:ss')) $((Get-Acl -LiteralPath $_.FullName -ErrorAction SilentlyContinue).Owner)" }
         Write-Host "       msiexec: $(@(Get-Process msiexec -ErrorAction SilentlyContinue | ForEach-Object Id) -join ',')"
     }
     Show-Cache 'after the failure'

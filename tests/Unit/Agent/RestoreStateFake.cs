@@ -102,6 +102,9 @@ internal sealed class RestoreStateFake : IAgentStateStore
     public Task<IReadOnlyList<IndexEntry>> GetDeletionCandidatesAsync(Guid jobId, string sourceName, Guid scanId, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
+    public Task PruneAsync(IReadOnlyCollection<Guid> listedJobIds, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
     public Task SaveRunAsync(LocalRun run, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 

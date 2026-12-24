@@ -184,6 +184,27 @@ public sealed class SchedulerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Each_list_of_jobs_received_prunes_the_state_and_a_failed_query_does_not()
+    {
+        var job = _server.Add("Fotos", interval: 60);
+        var poller = new JobsPoller(_server, _store, _clock);
+        var run = Guid.NewGuid();
+        async Task<int> EntriesAfter(PollResult expected)
+        {
+            await _store.SaveRunAsync(StateFolder.Run(run, LocalRunPhase.Done) with { JobId = job });
+            await _store.SaveRunEntriesAsync([StateFolder.RunEntry(run, 1, "a")]);
+            Assert.Equal(expected, await poller.PollAsync());
+            return (await _store.GetRunEntriesAsync(run)).Count;
+        }
+
+        _server.Offline = true;
+        Assert.Equal(1, await EntriesAfter(PollResult.Unavailable));
+        _server.Offline = false;
+        Assert.Equal(0, await EntriesAfter(PollResult.Updated));
+        Assert.Equal(0, await EntriesAfter(PollResult.NotModified));
+    }
+
+    [Fact]
     public async Task A_second_request_after_the_first_is_executed_even_if_the_answer_looks_the_same()
     {
         _server.Add("Fotos", interval: 600, runRequested: true);

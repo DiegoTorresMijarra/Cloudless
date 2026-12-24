@@ -413,6 +413,9 @@ public sealed class SqliteAgentStateStore : IAgentStateStore
                 ("@command", commandId)),
             cancellationToken);
 
+    public Task PruneAsync(IReadOnlyCollection<Guid> listedJobIds, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
     public Task SaveStatusNoteAsync(StatusNote note, CancellationToken cancellationToken = default) =>
         WriteAsync(
             () => Execute(

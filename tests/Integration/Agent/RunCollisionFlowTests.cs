@@ -4,6 +4,7 @@ using CsCheck;
 using DeviceCloud.Agent.Pc.Core.Backup;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.State;
+using DeviceCloud.Contracts.Backup.V1;
 using Xunit;
 using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 
@@ -93,6 +94,21 @@ public sealed partial class RunPlanningFlowTests
 
         Assert.Contains(outcome.Report!.Issues, i => i.Path == "Docs/copy.txt");
         Assert.Equal(IndexEntryState.Pending, Assert.Single(await w.IndexAsync(), e => e.RelativePath == "copy.txt").State);
+    }
+
+    [Fact]
+    public async Task The_file_left_out_by_a_name_collision_is_reported_and_the_linked_one_is_confirmed()
+    {
+        await using var w = await StartAsync(files: 1);
+        await w.ExecuteAsync();
+        w.Write("COPY.txt", "content 0");
+        w.Write("copy.txt", "something else");
+
+        var outcome = await w.ExecuteAsync();
+
+        var issue = Assert.Single(outcome.Report!.Issues);
+        Assert.Equal(("Docs/copy.txt", ClientIssueCodes.NameConflict), (issue.Path, issue.Code));
+        Assert.Equal(IndexEntryState.Confirmed, Assert.Single(await w.IndexAsync(), e => e.RelativePath == "COPY.txt").State);
     }
 
     private enum Op { Write, Delete, Rename }

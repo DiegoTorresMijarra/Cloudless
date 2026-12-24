@@ -103,6 +103,48 @@ public sealed class ChannelTests
         Assert.Equal(2, server.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(429, "run_limit_exceeded")]
+    [InlineData(503, "storage_busy")]
+    public async Task A_Retry_After_longer_than_the_longest_wait_is_left_to_the_caller(int status, string code)
+    {
+        var server = new FakeServer(_ =>
+        {
+            var limited = FakeServer.Problem((HttpStatusCode)status, code);
+            limited.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromHours(1));
+            return limited;
+        });
+        using var channel = Channel(server, new ManualTimeProvider());
+
+        var pending = Send(channel, HttpMethod.Post, "api/backup/runs");
+
+        // Nobody advances the clock: the answer cannot depend on a wait.
+        Assert.Same(pending, await Task.WhenAny(pending, Task.Delay(Safety)));
+        var error = await Assert.ThrowsAsync<ProtocolException>(() => pending);
+        Assert.Equal((code, TimeSpan.FromHours(1)), (error.Code, error.RetryAfter));
+        Assert.Single(server.Requests);
+    }
+
+    [Fact]
+    public async Task A_Retry_After_of_five_minutes_is_still_waited_for()
+    {
+        var time = new ManualTimeProvider();
+        var answers = 0;
+        var server = new FakeServer(_ =>
+        {
+            if (++answers > 1) return FakeServer.Ok();
+            var limited = FakeServer.Problem((HttpStatusCode)429, "rate_limited");
+            limited.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromMinutes(5));
+            return limited;
+        });
+        using var channel = Channel(server, time);
+
+        var pending = Send(channel, HttpMethod.Get, "api/backup/device/jobs");
+        time.Advance(TimeSpan.FromMinutes(5));
+
+        Assert.Equal(HttpStatusCode.OK, (await pending.WaitAsync(Safety)).StatusCode);
+    }
+
     [Fact]
     public async Task Without_Retry_After_the_wait_doubles_from_two_seconds_up_to_five_minutes_and_gives_up_after_ten_attempts()
     {

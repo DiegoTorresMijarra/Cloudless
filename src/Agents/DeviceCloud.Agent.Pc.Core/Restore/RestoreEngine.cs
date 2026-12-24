@@ -334,8 +334,14 @@ public sealed class RestoreEngine(
             if (existing.Type == FsEntryType.File && existing.Size == item.Size
                 && await HashAsync(dir, name, ct).ConfigureAwait(false) == BareHash(item.Sha256))
             {
-                await MarkIndexAsync(context, planned, dir, name, ct).ConfigureAwait(false);
-                return new Result(RestoreItemState.Done);
+                // Edited while it was read: the hash is not of what is there now.
+                var after = await fileSystem.StatAsync(dir, name, ct).ConfigureAwait(false);
+                if (after is not null && after.FileId == existing.FileId && after.Size == existing.Size
+                    && after.LastWriteTimeUtc == existing.LastWriteTimeUtc)
+                {
+                    await MarkIndexAsync(context, planned, existing, ct).ConfigureAwait(false);
+                    return new Result(RestoreItemState.Done);
+                }
             }
 
             if (!context.Request.Overwrite || !CanReplace(existing))
@@ -353,9 +359,18 @@ public sealed class RestoreEngine(
             if (await download.RunAsync(item.VersionId, item.Size, item.Sha256, temp.Content, ct).ConfigureAwait(false) is { } reason)
                 return new Result(RestoreItemState.Failed, reason);
 
-            var result = await PlaceAsync(context, item, temp, dir, name, ct).ConfigureAwait(false);
-            if (result.State == RestoreItemState.Done)
-                await MarkIndexAsync(context, planned, dir, name, ct).ConfigureAwait(false);
+            var mtime = item.SourceMTime == DateTimeOffset.MinValue ? time.GetUtcNow() : item.SourceMTime;
+            var result = await PlaceAsync(context, item, temp, dir, name, mtime, ct).ConfigureAwait(false);
+
+            // Marked only if it is still as it was placed. A volume that rounds dates is left out: the next copy reads it again.
+            if (result.State == RestoreItemState.Done
+                && await fileSystem.StatAsync(dir, name, ct).ConfigureAwait(false) is { Type: FsEntryType.File } placed
+                && placed.Size == item.Size
+                && placed.LastWriteTimeUtc.ToUnixTimeMilliseconds() == mtime.ToUnixTimeMilliseconds())
+            {
+                await MarkIndexAsync(context, planned, placed, ct).ConfigureAwait(false);
+            }
+
             return result;
         }
         finally
@@ -369,7 +384,7 @@ public sealed class RestoreEngine(
 
     /// <summary>Gives the verified temporary its name, after moving out of the way what had it.</summary>
     private async Task<Result> PlaceAsync(
-        Context context, RestoreItem item, WriteHandle temp, DirectoryHandle dir, string name, CancellationToken ct)
+        Context context, RestoreItem item, WriteHandle temp, DirectoryHandle dir, string name, DateTimeOffset mtime, CancellationToken ct)
     {
         var existing = await fileSystem.StatAsync(dir, name, ct).ConfigureAwait(false);
         var trashed = false;
@@ -387,7 +402,6 @@ public sealed class RestoreEngine(
         var replaced = trashed ? new ReplacedFile(ReplacedFileLocation.Trash, null)
             : renamed is null ? null
             : new ReplacedFile(ReplacedFileLocation.Renamed, dir.Path.Append(renamed));
-        var mtime = item.SourceMTime == DateTimeOffset.MinValue ? time.GetUtcNow() : item.SourceMTime;
         try
         {
             // Never replacing: whatever has the name now was put there after the check.
@@ -474,7 +488,8 @@ public sealed class RestoreEngine(
     }
 
     /// <summary>A file restored onto its own place in a source is already backed up.</summary>
-    private async Task MarkIndexAsync(Context context, PlannedItem planned, DirectoryHandle dir, string name, CancellationToken ct)
+    /// <param name="file">The file as it was when it was known to have the restored content.</param>
+    private async Task MarkIndexAsync(Context context, PlannedItem planned, FsEntry file, CancellationToken ct)
     {
         // A trashed item must be uploaded again, so it is left out; when in doubt, too.
         if (planned.Trashed ?? context.Request.IncludeTrash)
@@ -484,7 +499,7 @@ public sealed class RestoreEngine(
         var all = item.ServerPath.Split('/');
         var relative = string.Join('/', all[1..]);
         var matches = context.Sources.Where(s => s.Name == all[0] && all.Length > 1 && IsOwnPlace(s, all[1..], item.LocalPath)).ToList();
-        if (matches.Count == 0 || await fileSystem.StatAsync(dir, name, ct).ConfigureAwait(false) is not { } file)
+        if (matches.Count == 0)
             return;
 
         await _stateLock.WaitAsync(ct).ConfigureAwait(false);

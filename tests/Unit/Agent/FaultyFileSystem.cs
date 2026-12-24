@@ -19,6 +19,12 @@ internal sealed class FaultyFileSystem(InMemoryFileSystem inner) : IFileSystem
     /// <summary>Runs before a temporary is created; it can throw as a full disk or a folder without permission would.</summary>
     public Action<DirectoryHandle>? CreatingTemp { get; set; }
 
+    /// <summary>Runs once a file of an open folder has been opened to be read: what is read is what it had then.</summary>
+    public Action<LocalPath>? Reading { get; set; }
+
+    /// <summary>Runs right after a temporary got its name.</summary>
+    public Action<LocalPath>? Committed { get; set; }
+
     public PathRules Rules => inner.Rules;
 
     public async Task<SourceRootProbe> ProbeSourceRootAsync(LocalPath root, CancellationToken ct)
@@ -46,7 +52,12 @@ internal sealed class FaultyFileSystem(InMemoryFileSystem inner) : IFileSystem
 
     public Task<FsEntry?> StatAsync(DirectoryHandle dir, string name, CancellationToken ct) => inner.StatAsync(dir, name, ct);
 
-    public Task<ReadHandle> OpenReadAsync(DirectoryHandle dir, string name, CancellationToken ct) => inner.OpenReadAsync(dir, name, ct);
+    public async Task<ReadHandle> OpenReadAsync(DirectoryHandle dir, string name, CancellationToken ct)
+    {
+        var handle = await inner.OpenReadAsync(dir, name, ct);
+        Reading?.Invoke(dir.Path.Append(name));
+        return handle;
+    }
 
     public Task RenameAsync(DirectoryHandle dir, string name, string newName, CancellationToken ct) =>
         inner.RenameAsync(dir, name, newName, ct);
@@ -64,7 +75,10 @@ internal sealed class FaultyFileSystem(InMemoryFileSystem inner) : IFileSystem
         return inner.CreateTempAsync(dir, ct);
     }
 
-    public Task CommitTempAsync(
-        WriteHandle temp, DirectoryHandle dir, string name, bool replace, DateTimeOffset mtime, CancellationToken ct) =>
-        inner.CommitTempAsync(temp, dir, name, replace, mtime, ct);
+    public async Task CommitTempAsync(
+        WriteHandle temp, DirectoryHandle dir, string name, bool replace, DateTimeOffset mtime, CancellationToken ct)
+    {
+        await inner.CommitTempAsync(temp, dir, name, replace, mtime, ct);
+        Committed?.Invoke(dir.Path.Append(name));
+    }
 }

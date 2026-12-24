@@ -282,6 +282,77 @@ public sealed class RestoreEngineTests
         Assert.Contains(_state.Index, e => e.RelativePath == "sub/b.txt" && e.State == IndexEntryState.Confirmed);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_file_edited_while_it_is_compared_is_not_taken_for_the_restored_one(bool overwrite)
+    {
+        ConfigureJob();
+        Write("/home/user/Docs/a.txt", "same");
+        _server.AddFile("a.txt", Bytes("same"), Then);
+        _trashOverride = new BrokenTrash("no trash");
+        var edits = 0;
+        _faulty.Reading = path =>
+        {
+            if (edits++ == 0)
+                _files.WriteFile(path, Bytes("edit"));
+        };
+
+        var report = await RunAsync(path: "Docs", inPlace: true, overwrite: overwrite);
+
+        var item = Assert.Single(report.Items);
+        if (overwrite)
+        {
+            Assert.Equal((RestoreItemState.Done, ReplacedFileLocation.Renamed), (item.State, item.Replaced?.Location));
+            Assert.Equal("same", Text("/home/user/Docs/a.txt"));
+            Assert.Equal("edit", Text(item.Replaced!.Path!.Value));
+            Assert.Equal(Then, Assert.Single(_state.Index).MTimeUtc);
+        }
+        else
+        {
+            Assert.Equal((RestoreItemState.Skipped, RestoreReasons.Exists), (item.State, item.Reason));
+            Assert.Equal("edit", Text("/home/user/Docs/a.txt"));
+            Assert.Empty(_state.Index);
+        }
+    }
+
+    [Theory]
+    [InlineData("edited")]
+    [InlineData("same size, another date")]
+    public async Task A_file_that_changes_right_after_it_is_placed_is_not_marked_in_the_index(string change)
+    {
+        ConfigureJob();
+        _server.AddFile("a.txt", Bytes("restored"), Then);
+        _faulty.Committed = path =>
+        {
+            if (change == "edited")
+                _files.WriteFile(path, Bytes("edited by the user"));
+            else
+                _files.SetLastWriteTime(path, Then.AddSeconds(1));
+        };
+
+        var report = await RunAsync(path: "Docs", inPlace: true);
+
+        Assert.Equal(RestoreItemState.Done, Assert.Single(report.Items).State);
+        Assert.Empty(_state.Index);
+    }
+
+    [Fact]
+    public async Task What_is_edited_while_the_download_runs_is_kept_aside()
+    {
+        ConfigureJob();
+        Write("/home/user/Docs/a.txt", "old");
+        _server.AddFile("a.txt", Bytes("restored"), Then);
+        _trashOverride = new BrokenTrash("no trash");
+        _faulty.CreatingTemp = _ => Write("/home/user/Docs/a.txt", "edited meanwhile");
+
+        var report = await RunAsync(path: "Docs", inPlace: true, overwrite: true);
+
+        var item = Assert.Single(report.Items);
+        Assert.Equal("edited meanwhile", Text(item.Replaced!.Path!.Value));
+        Assert.Equal("restored", Text("/home/user/Docs/a.txt"));
+    }
+
     [Fact]
     public async Task In_place_of_a_single_file_source_goes_to_the_file_of_the_source()
     {

@@ -44,8 +44,9 @@
     <CustomAction Id="DcStart" BinaryRef="Actions" JScriptCall="dcStart" Execute="immediate" Return="check" />
     <CustomAction Id="DcDisableStartup" BinaryRef="Actions" JScriptCall="dcDisableStartup" Execute="immediate" Return="check" />
 
-    <!-- An operation that fails after DcStop is rolled back, and the agent that was running is started again. -->
-    <CustomAction Id="DcRestart" BinaryRef="Actions" JScriptCall="dcRestart" Execute="rollback" Return="ignore" />
+    <!-- An operation that fails or is cancelled after DcStop: the agent that was running is started again. One action per exit. -->
+    <CustomAction Id="DcRestart" BinaryRef="Actions" JScriptCall="dcRestart" Execute="immediate" Return="ignore" />
+    <CustomAction Id="DcRestartCancel" BinaryRef="Actions" JScriptCall="dcRestart" Execute="immediate" Return="ignore" />
 <?if $(TestBuild) = 1 ?>
     <!-- Test builds only: DC_TESTFAIL=1 fails the installation at its end, to prove the rollback (test-msi.ps1). -->
     <Property Id="DC_TESTFAIL" Secure="yes" />
@@ -57,8 +58,10 @@
       <Custom Action="DcStop" Before="InstallValidate" Condition="(Installed OR WIX_UPGRADE_DETECTED) AND NOT UPGRADINGPRODUCTCODE" />
       <!-- Never on an upgrade. Before anything is removed: a failure leaves the product as it was. -->
       <Custom Action="DcPurge" After="DcStop" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
-      <!-- Before anything that changes the system: rollback runs backwards, so it runs once the old files are back. -->
-      <Custom Action="DcRestart" Before="RemoveExistingProducts" Condition="DC_WASRUNNING" />
+      <!-- At the end, with the old files back, and not as rollback actions: Windows Installer allows nothing between
+           InstallInitialize and RemoveExistingProducts (error 2613), and after it they would run before the old files return. -->
+      <Custom Action="DcRestart" OnExit="error" Condition="DC_WASRUNNING" />
+      <Custom Action="DcRestartCancel" OnExit="cancel" Condition="DC_WASRUNNING" />
 <?if $(TestBuild) = 1 ?>
       <Custom Action="DcTestFail" Before="InstallFinalize" Condition="DC_TESTFAIL = 1" />
 <?endif?>

@@ -57,9 +57,6 @@ function dcStop() {
     for (var i = 0; i < processes.length; i++)
         if (/run\s+--background/.test(processes[i]))
             Session.Property("DC_WASRUNNING") = "1";
-    // A rollback action cannot read properties: what it needs is handed to it now.
-    if (Session.Property("DC_WASRUNNING") == "1")
-        Session.Property("DcRestart") = Session.Property("System64Folder") + "|" + Session.Property("INSTALLFOLDER");
     if (processes.length == 0)
         return success;
 
@@ -100,8 +97,6 @@ function dcPurge() {
     dcLog(text);
     if (Number(Session.Property("UILevel")) > 2)
         dcMessage(0x01000000, text);
-    if (Session.Property("DC_WASRUNNING") == "1")
-        dcStart();
     return failure;
 }
 
@@ -160,11 +155,13 @@ function dcStart() {
     return success;
 }
 
-// Rollback: the files of before are back, and the agent that DcStop stopped is started again.
+// The operation failed or was cancelled: the agent that DcStop stopped is started again, unless it never ended.
 function dcRestart() {
     try {
-        var data = String(Session.Property("CustomActionData")).split("|");
-        dcShell().Run('"' + data[0] + 'conhost.exe" --headless "' + data[1] + 'devicecloud-agent.exe" run --background', 0, false);
+        if (dcProcesses().length > 0)
+            return success;
+        dcLog("La operaci\u00f3n no ha terminado: se vuelve a arrancar el agente.");
+        dcShell().Run('"' + Session.Property("System64Folder") + 'conhost.exe" --headless "' + dcExecutable() + '" run --background', 0, false);
     } catch (e) {
         dcLog("No se ha podido volver a arrancar el agente: " + e.message);
     }

@@ -164,12 +164,13 @@ $release = (Resolve-Path $ReleaseMsi).Path
 $actions = @(Read-Msi $release 'SELECT `Action` FROM `CustomAction`')
 $properties = @(Read-Msi $release 'SELECT `Property` FROM `Property`')
 $tested = @(Read-Msi (Resolve-Path $NewMsi).Path 'SELECT `Action` FROM `CustomAction`')
-Check ($actions -contains 'DcRestart') 'it restarts the agent on rollback' ($actions -join ',')
+Check ($actions -contains 'DcRestart') 'it restarts the agent when it fails' ($actions -join ',')
 Check ($tested -contains 'DcTestFail') 'the test build has the action that makes it fail' ($tested -join ',')
 Check ($actions -notcontains 'DcTestFail' -and $properties -notcontains 'DC_TESTFAIL') 'the release package does not' ($actions -join ',')
 $sequence = @(Read-Msi $release 'SELECT `Action` FROM `InstallExecuteSequence` ORDER BY `Sequence`')
-$order = @('InstallInitialize', 'DcRestart', 'RemoveExistingProducts', 'InstallFinalize' | ForEach-Object { [array]::IndexOf($sequence, $_) })
-Check ($order[0] -ge 0 -and $order[0] -lt $order[1] -and $order[1] -lt $order[2] -and $order[2] -lt $order[3]) 'the old version is removed inside the transaction' "positions=$($order -join ',')"
+$order = @('InstallInitialize', 'RemoveExistingProducts', 'InstallFinalize' | ForEach-Object { [array]::IndexOf($sequence, $_) })
+# Right after: Windows Installer refuses the upgrade (2613) if anything is between them.
+Check ($order[0] -ge 0 -and $order[1] -eq $order[0] + 1 -and $order[1] -lt $order[2]) 'the old version is removed inside the transaction' "positions=$($order -join ',')"
 
 New-Item -ItemType Directory -Force $Work | Out-Null
 icacls $Work /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null

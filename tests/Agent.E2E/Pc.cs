@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -89,14 +90,35 @@ public sealed class Pc : IAsyncDisposable
     /// <summary>Runs the published agent and demands <paramref name="exit"/> (<c>CliExit</c>).</summary>
     public async Task<string> RunAsync(int exit, string? input, params string[] args)
     {
-        // The agent refuses to run as root unless told otherwise.
-        string[] all = Environment.UserName == "root" ? [.. args, "--allow-privileged"] : args;
-        var (code, output) = await Host.RunAsync(_server.AgentPath, all, input, _env, Home);
+        var (code, output) = await Host.RunAsync(_server.AgentPath, Allowed(args), input, _env, Home);
         await File.AppendAllTextAsync(Path.Combine(Host.Logs, $"agent-{_name}.log"),
             Host.Redact($"$ {string.Join(' ', args)} -> {code}\n{output}\n"));
         Assert.True(code == exit, $"{string.Join(' ', args)} exited {code}, expected {exit}:\n{output}");
         return output;
     }
+
+    public void Environment(string name, string value) => _env[name] = value;
+
+    /// <summary>Like <see cref="RunAsync"/> without demanding an exit code.</summary>
+    public Task<(int Exit, string Output)> RunRawAsync(params string[] args) => Host.RunAsync(_server.AgentPath, Allowed(args), null, _env, Home);
+
+    public Task<(int Exit, string Output)> RunRawAsync(string input, params string[] args) =>
+        Host.RunAsync(_server.AgentPath, Allowed(args), input, _env, Home);
+
+    /// <summary>Starts the published agent and leaves it running; the caller stops it.</summary>
+    public Process Start(params string[] args)
+    {
+        var start = new ProcessStartInfo(_server.AgentPath) { WorkingDirectory = Home, RedirectStandardInput = true };
+        foreach (var arg in Allowed(args))
+            start.ArgumentList.Add(arg);
+        foreach (var (key, value) in _env)
+            start.Environment[key] = value;
+        return Process.Start(start)!;
+    }
+
+    // The agent refuses to run as root unless told otherwise.
+    private static string[] Allowed(string[] args) =>
+        System.Environment.UserName == "root" ? [.. args, "--allow-privileged"] : args;
 
     /// <summary>The Runs of a Job, the latest first.</summary>
     public async Task<List<JsonElement>> RunsAsync(Guid job) =>

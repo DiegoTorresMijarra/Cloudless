@@ -22,7 +22,7 @@ namespace DeviceCloud.Integration.Tests.Backup;
 
 /// <summary>
 /// Issue 0184 (backup.md 15.4, protocolo-backup.md 8.3): two Devices of one user and one of another over the real Host, PostgreSQL and the
-/// file system Blob store, with a shared Space whose ACL does not include history.
+/// file system Blob store. The case of an ACL without history is in a shared Space of another user.
 /// </summary>
 public sealed partial class RestoreEndpointsTests(IdentityDatabaseFixture fixture) : IClassFixture<IdentityDatabaseFixture>
 {
@@ -346,6 +346,54 @@ public sealed partial class RestoreEndpointsTests(IdentityDatabaseFixture fixtur
         var denials = await DenialsAsync(w);
         Assert.Equal(new Guid?[] { outside.NodeId, moved.NodeId, w.Movil.Root }.Order(), denials.Select(d => d.NodeId).Order());
         Assert.All(denials, d => Assert.Equal(("denied", (Guid?)w.Portatil.Id, "backup.restore.versions"), (d.Outcome, d.TargetId, d.Operation)));
+    }
+
+    // Escenario: con read pero sin history solo se ve y se descarga la Version actual
+    [Fact]
+    public async Task With_read_but_no_history_on_a_Space_of_another_user_only_the_current_Version_is_reachable()
+    {
+        await using var w = await StartAsync();
+        var marta = await InScopeAsync(w.Host, sp => sp.GetRequiredService<IStorageQueries>()
+            .GetAncestorIdsAsync(w.Ajeno.Root, Ct));
+        var owner = (await InScopeAsync(w.Host, sp => sp.GetRequiredService<IStorageQueries>().GetNodeLocationAsync(w.Ajeno.Root, Ct)))!.OwnerUserId;
+        var created = await SendAsync(w.Host, HttpMethod.Post, "/api/spaces", new { name = "De Marta", ownerUserId = owner }, w.Admin);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var space = (await JsonAsync(created)).GetProperty("rootNodeId").GetGuid();
+        Assert.NotEqual(marta[^1], space);
+        var grant = await SendAsync(w.Host, HttpMethod.Put, $"/api/nodes/{space}/acl/entries/user/{w.Lucia}",
+            new { allow = new[] { "read", "write", "backup.manage" } }, await LoginAsync(w.Host, "marta"));
+        Assert.True(grant.IsSuccessStatusCode, await grant.Content.ReadAsStringAsync());
+        var job = await SendAsync(w.Host, HttpMethod.Post, "/api/backup/jobs", new
+        {
+            deviceId = w.Portatil.Id, name = "Trabajo", targetFolderId = space,
+            sources = new[] { new { name = "Trabajo", clientPath = "/home/lucia/trabajo" } },
+            schedule = new { kind = "interval", intervalMinutes = 60, timeZone = "Europe/Madrid", wifiOnly = false, chargingOnly = false },
+            deleteMode = "keep",
+        }, w.Pwa);
+        Assert.Equal(HttpStatusCode.Created, job.StatusCode);
+        var root = (await JsonAsync(await RootsAsync(w, w.Portatil.Bearer))).GetProperty("roots").EnumerateArray()
+            .Single(r => r.GetProperty("spaceName").GetString() == "De Marta").GetProperty("nodeId").GetGuid();
+        var old = await CommitAsync(w, root, "a.txt", "uno"u8.ToArray(), day: 1);
+        var oldUpload = (await InScopeAsync(w.Host, sp => sp.GetRequiredService<IFileVersionRepository>().ListAsync(new NodeId(old.NodeId), Ct)))
+            .Single().UploadedAt;
+        var current = await CommitAsync(w, root, "a.txt", "dos2"u8.ToArray(), day: 2);
+        var bearer = w.Portatil.Bearer;
+
+        var now = Assert.Single(await ItemsAsync(await ListingAsync(w, bearer, root)));
+        var past = await ItemsAsync(await ListingAsync(w, bearer, root, at: oldUpload.ToUniversalTime().ToString("O")));
+        var versions = (await JsonAsync(await VersionsAsync(w, bearer, old.NodeId))).GetProperty("versions").EnumerateArray()
+            .Select(v => v.GetProperty("versionId").GetGuid()).ToList();
+
+        Assert.Equal((current.VersionId, 1), (now.GetProperty("versionId").GetGuid(), now.GetProperty("versionCount").GetInt32()));
+        Assert.Empty(past);
+        Assert.Equal([current.VersionId], versions);
+        Assert.Equal(HttpStatusCode.OK,
+            (await RequestAsync(w, HttpMethod.Get, $"/api/backup/device/restore/content/{current.VersionId}", bearer)).StatusCode);
+        await AssertCodeAsync(await RequestAsync(w, HttpMethod.Get, $"/api/backup/device/restore/content/{old.VersionId}", bearer),
+            HttpStatusCode.NotFound, "version_not_found");
+        var denial = Assert.Single(await DenialsAsync(w));
+        Assert.Equal(("denied", (Guid?)old.NodeId, (Guid?)w.Portatil.Id, "backup.restore.content"),
+            (denial.Outcome, denial.NodeId, denial.TargetId, denial.Operation));
     }
 
     // Escenario: una Sesion Pwa no puede usar la restauracion del agente

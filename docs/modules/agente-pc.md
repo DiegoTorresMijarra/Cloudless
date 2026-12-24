@@ -715,6 +715,8 @@ Del agente, en `appsettings.json` junto al binario (no los cambia la PWA) **(pro
 | Seguridad | Restauración con nombres hostiles, enlaces en el destino (también cambiados durante la restauración), destino escribible por otros, permisos de la credencial, credencial de otra máquina, el agente no se copia a sí mismo, secretos en logs, paquete con firma no válida, respeto de `Retry-After` (issue 0215); Sesión `Device` contra `/api/nodes/*` (issue 0217) | `tests/Integration/Agent`, `tests/Agent.E2E` |
 | Arquitectura | Reglas de §2.2 | `tests/Architecture.Tests` |
 
+Las pruebas de `tests/Agent.Windows` usan el motor real y los adaptadores de Windows contra los servidores falsos de `tests/Contracts/Agent/Fakes` (sin Docker); la negativa a arrancar elevado se prueba con el ejecutable publicado, indicado en `DC_AGENT_EXE`. Fuera de Windows se omiten con motivo. En CI las ejecuta el job `windows-agent`, que puede lanzarse solo con `workflow_dispatch` y `only_windows=true`.
+
 ## 17. Ampliaciones del servidor
 
 Lo que E6 añade al servidor está en la sección «Ampliaciones de E6» de cada módulo:

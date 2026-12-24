@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- End to end on a real Windows (issue 0213). Elsewhere every test is skipped; DcWindowsBuild=true compiles the Windows variant. -->
+    <DcWindowsBuild Condition="'$(DcWindowsBuild)' == '' And $([MSBuild]::IsOSPlatform('Windows'))">true</DcWindowsBuild>
+    <TargetFramework Condition="'$(DcWindowsBuild)' == 'true'">net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The fake servers and WindowsFact live with the contract tests. -->
+    <ProjectReference Include="../Contracts/DeviceCloud.Contract.Tests.csproj" />
+    <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.Core/DeviceCloud.Agent.Pc.Core.csproj" />
+    <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.State.Sqlite/DeviceCloud.Agent.Pc.State.Sqlite.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DcWindowsBuild)' == 'true'">
+    <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.Platform.Windows/DeviceCloud.Agent.Pc.Platform.Windows.csproj" />
+    <Compile Remove="Machine.NotWindows.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DcWindowsBuild)' != 'true'">
+    <Compile Remove="Windows/**" />
+  </ItemGroup>
+</Project>

@@ -64,7 +64,7 @@ internal static class RunNowCommand
 
         // Without a background process this one does its work, and starts nothing that has not been asked for.
         using var stop = new CancellationTokenSource();
-        Task? agent = null;
+        Task<BackgroundExit>? agent = null;
         if (alone)
         {
             await held!.DisposeAsync();
@@ -80,7 +80,7 @@ internal static class RunNowCommand
 
         try
         {
-            return await FollowAsync(context, state, credential, queued.Id, ct);
+            return await FollowAsync(context, state, credential, queued.Id, agent, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -91,8 +91,9 @@ internal static class RunNowCommand
         finally
         {
             await stop.CancelAsync();
+            // A failure of the agent has been told while following the command.
             if (agent is not null)
-                await agent;
+                await Task.WhenAny(agent);
         }
     }
 
@@ -133,15 +134,25 @@ internal static class RunNowCommand
     }
 
     private static async Task<int> FollowAsync(
-        CliContext context, IAgentStateStore state, StoredCredential credential, Guid id, CancellationToken ct)
+        CliContext context, IAgentStateStore state, StoredCredential credential, Guid id, Task<BackgroundExit>? agent,
+        CancellationToken ct)
     {
         var offline = false;
         var probe = TimeSpan.FromSeconds(3);
         string? shown = null;
         var told = false;
         var waited = System.Diagnostics.Stopwatch.StartNew();
+        var look = TimeSpan.FromSeconds(1);
         while (true)
         {
+            // Asked before reading the command, which may have been closed just before the agent ended.
+            var gone = agent?.IsCompleted ?? false;
+            if (agent is null && waited.Elapsed > look)
+            {
+                look = waited.Elapsed + TimeSpan.FromSeconds(1);
+                gone = await NoProcessAsync(context, ct);
+            }
+
             var command = await state.GetCommandAsync(id, ct)
                 ?? throw new InvalidOperationException("La orden ha desaparecido del estado local.");
             if (command.ProgressJson is { } progress && progress != shown)
@@ -154,6 +165,9 @@ internal static class RunNowCommand
                 await CancelAsync(context, state, id);
                 return blocked;
             }
+
+            if (gone)
+                return await AbandonedAsync(context, state, id, agent);
 
             if (!told && waited.Elapsed > TimeSpan.FromSeconds(2) && (await state.GetJobCopiesAsync(ct)).Count == 0)
             {
@@ -171,6 +185,33 @@ internal static class RunNowCommand
 
             await Task.Delay(200, ct);
         }
+    }
+
+    private static async Task<bool> NoProcessAsync(CliContext context, CancellationToken ct)
+    {
+        await using var free = await context.Services.Environment.TryAcquireInstanceLockAsync(ct);
+        return free is not null;
+    }
+
+    // Whoever was carrying the command out has stopped: "stop", or a failure.
+    private static async Task<int> AbandonedAsync(
+        CliContext context, IAgentStateStore state, Guid id, Task<BackgroundExit>? agent)
+    {
+        if (agent is null)
+        {
+            // The next start of the background process takes it again.
+            context.Error.WriteLine(
+                "El agente en segundo plano se ha parado; la copia queda pendiente y seguirá cuando vuelva a arrancar.");
+            return CliExit.Server;
+        }
+
+        // Nobody else is going to take it: the next process closes what it left open.
+        await MarkCancelledAsync(context, state, id);
+        var failure = agent.Exception?.GetBaseException().Message;
+        context.Error.WriteLine(
+            "El agente se ha detenido antes de terminar la copia; la copia se ha cancelado."
+            + (failure is null ? "" : $" Motivo: {Text.Clean(SecretRedactor.Redact(failure))}"));
+        return CliExit.Server;
     }
 
     private static async Task<int> ReportAsync(CliContext context, IAgentStateStore state, LocalCommand command, CancellationToken ct)
@@ -239,16 +280,23 @@ internal static class RunNowCommand
         return CliExit.Relink;
     }
 
-    private static async Task CancelAsync(CliContext context, IAgentStateStore state, Guid id)
+    private static async Task<bool> MarkCancelledAsync(CliContext context, IAgentStateStore state, Guid id)
     {
         if (await state.GetCommandAsync(id, CancellationToken.None) is not { } command
             || command.State is not (LocalCommandState.Queued or LocalCommandState.Running))
         {
-            return;
+            return false;
         }
 
         await state.UpdateCommandAsync(
             command with { State = LocalCommandState.Cancelled, UpdatedAt = context.Services.Time.GetUtcNow() }, CancellationToken.None);
+        return true;
+    }
+
+    private static async Task CancelAsync(CliContext context, IAgentStateStore state, Guid id)
+    {
+        if (!await MarkCancelledAsync(context, state, id))
+            return;
         Session.Signal(context);
         // The process that runs it closes the run here and in the server.
         var waited = System.Diagnostics.Stopwatch.StartNew();

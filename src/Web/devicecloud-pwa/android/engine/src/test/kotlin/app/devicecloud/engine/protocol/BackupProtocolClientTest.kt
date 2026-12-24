@@ -1,5 +1,6 @@
 package app.devicecloud.engine.protocol
 
+import app.devicecloud.engine.protocol.v1.ContentHash
 import app.devicecloud.engine.http.ChannelHarness
 import app.devicecloud.engine.protocol.v1.CancelRunRequest
 import app.devicecloud.engine.protocol.v1.ClosePlanRequest
@@ -184,6 +185,19 @@ class BackupProtocolClientTest {
         assertEquals(false, pending.hasNext())
         assertRequest(0, "GET", "/api/backup/runs/$RUN/uploads")
         assertEquals("a b&c", harness.server.arrivals[1].request.requestUrl?.queryParameter("cursor"))
+    }
+
+    /** The real server sends the stored digest without its prefix; the .NET agent takes both (RunUploader). */
+    @Test
+    fun a_pending_upload_with_a_bare_digest_is_read() {
+        val item = sample("pending-uploads-response.json").getJSONArray("items").getJSONObject(0)
+        val hex = item.getString("sha256").removePrefix(ContentHash.PREFIX)
+        item.put("sha256", hex)
+        harness.server.answer(200, JSONObject().put("items", JSONArray(listOf(item))).put("nextCursor", JSONObject.NULL).toString())
+
+        val read = runCatching { client.listPendingUploads(RUN).single() }
+
+        assertEquals(ContentHash.PREFIX + hex, read.getOrNull()?.sha256?.toString())
     }
 
     @Test

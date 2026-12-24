@@ -18,6 +18,10 @@ public enum StartupRegistrationStatus
 
     /// <summary>Registered but disabled by the user.</summary>
     Disabled,
+
+    /// <summary>This system offers no way to start the agent by itself; registering does nothing.</summary>
+    Unavailable,
 }
 
-public sealed record StartupRegistrationState(StartupRegistrationStatus Status, LocalPath? Executable = null);
+/// <param name="Warning">Text for the user, in Spanish.</param>
+public sealed record StartupRegistrationState(StartupRegistrationStatus Status, LocalPath? Executable = null, string? Warning = null);

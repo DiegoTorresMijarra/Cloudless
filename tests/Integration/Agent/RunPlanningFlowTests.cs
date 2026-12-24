@@ -68,6 +68,7 @@ public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture
         public int? DieAt;
 
         public Func<int, CancellationToken, Task>? BeforePatch;
+        public Func<Task>? BeforeClose;
         public int Patches;
         public int PeakPatches;
         public int Replans;
@@ -94,6 +95,8 @@ public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture
                 }
             }
 
+            if (path.EndsWith("/plan/close", StringComparison.Ordinal) && BeforeClose is { } closing)
+                await closing();
             if (path.EndsWith("/replans", StringComparison.Ordinal))
                 Interlocked.Increment(ref Replans);
             if (!path.EndsWith("/manifest", StringComparison.Ordinal) || request.Method != HttpMethod.Post)
@@ -115,7 +118,7 @@ public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture
         }
     }
 
-    private sealed class World : IAsyncDisposable
+    private sealed partial class World : IAsyncDisposable
     {
         public required OidcTestHost Host { get; init; }
         public required Proxy Proxy { get; init; }

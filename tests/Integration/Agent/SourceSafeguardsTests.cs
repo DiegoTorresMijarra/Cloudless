@@ -184,7 +184,15 @@ public sealed class SourceSafeguardsTests : IDisposable
             await RunAsync(mount);
             Unmount(mount);
             Assert.Equal(0, Shell.Run("losetup", "-d", device).Code);
-            Assert.Equal(0, Shell.Run("losetup", device, second).Code);
+            // "losetup -d" returns before the kernel lets go of the device if udev is still reading it.
+            var attached = Shell.Run("losetup", device, second);
+            for (var tries = 0; attached.Code != 0 && tries < 50; tries++)
+            {
+                await Task.Delay(100);
+                attached = Shell.Run("losetup", device, second);
+            }
+
+            Assert.True(attached.Code == 0, $"{attached}");
             Publish(device, second);
             Mount(device, mount);
             Write(mount, "other.txt");

@@ -40,11 +40,25 @@ public sealed class TusUploadsService(
         var tusId = TusResourceId.New();
         var key = StagingKey.New();
 
+        StagingKey? expired = null;
         var verdict = await unitOfWork.ExecuteAsync(async token =>
         {
+            expired = null;
             var upload = await uploads.LockAsync(uploadId, token);
             if (upload is null || UploadAccess.Check(upload, request.Caller) == OwnerCheck.NotFound)
                 return new CreationVerdict(new TusFailure(TusErrorCodes.UploadNotFound, 404), null, upload is null ? null : Denied(request.Caller, "upload_not_owned", upload.Id.Value), null);
+
+            // I17: a Receiving upload whose resource expired and that the sweep has not reached is released here, under the same lock (HEAD already answers 404).
+            // It is saved before the other checks: the resource stays released even if this creation is refused.
+            if (upload.State == UploadState.Receiving)
+            {
+                var stale = upload.StagingKey;
+                if (upload.ExpireInactivity(now, s.UploadInactivityExpiry) == InactivityOutcome.ReturnedToReady)
+                {
+                    expired = stale;
+                    await uploads.UpdateAsync(upload, token);
+                }
+            }
 
             switch (upload.State)
             {
@@ -96,6 +110,8 @@ public sealed class TusUploadsService(
             return new CreationVerdict(null, upload, null, key);
         }, ct);
 
+        // After the commit: a rollback must not lose data. A file that survives this is removed by the orphan sweep (0124).
+        if (expired is { } released) await TryDeleteStagingAsync(released.Value);
         if (verdict.Audit is not null) await audit.RecordAsync(verdict.Audit, ct);
         if (verdict.Failure is not null) return TusOutcome<CreatedResource>.Fail(verdict.Failure);
 
@@ -117,6 +133,19 @@ public sealed class TusUploadsService(
         return TusOutcome<CreatedResource>.Ok(new CreatedResource(tusId.Value, created.Id.Value, created.Size, Expires(created, s), created.State == UploadState.Received));
 
         static CreationVerdict Refuse(TusFailure failure) => new(failure, null, null, null);
+    }
+
+    /// <summary>Best effort: the leftover of an expired resource must not fail the creation that replaces it.</summary>
+    private async Task TryDeleteStagingAsync(string key)
+    {
+        try
+        {
+            await staging.DeleteAsync(key, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // CleanStaging removes it: no upload refers to the key any more.
+        }
     }
 
     private static bool TryParse(IReadOnlyDictionary<string, string> m, long uploadLength, out UploadId uploadId, out TusMetadata? metadata, out string badField)

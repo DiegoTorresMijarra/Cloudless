@@ -9,7 +9,7 @@ namespace DeviceCloud.Agent.Pc.Platform.Linux;
 internal static partial class Native
 {
     public const int ENOENT = 2, EWOULDBLOCK = 11, EACCES = 13, EPERM = 1, EEXIST = 17, ENOTDIR = 20, EINVAL = 22,
-        ENOSYS = 38, ELOOP = 40, EOPNOTSUPP = 95;
+        ENOSYS = 38, ELOOP = 40, ENODATA = 61, EOPNOTSUPP = 95;
 
     public const int O_RDONLY = 0, O_WRONLY = 1, O_RDWR = 2, O_CREAT = 0x40, O_EXCL = 0x80, O_NONBLOCK = 0x800,
         O_CLOEXEC = 0x80000, O_PATH = 0x200000;
@@ -82,6 +82,7 @@ internal static partial class Native
         return new Stat(
             BinaryPrimitives.ReadUInt16LittleEndian(buffer[28..]),
             BinaryPrimitives.ReadUInt32LittleEndian(buffer[20..]),
+            BinaryPrimitives.ReadUInt32LittleEndian(buffer[24..]),
             BinaryPrimitives.ReadUInt64LittleEndian(buffer[32..]),
             (long)BinaryPrimitives.ReadUInt64LittleEndian(buffer[40..]),
             DateTimeOffset.UnixEpoch.AddTicks((seconds * TimeSpan.TicksPerSecond) + (nanoseconds / 100)),
@@ -139,6 +140,14 @@ internal static partial class Native
         }
     }
 
+    /// <summary>
+    /// Whether the folder has an ACL beyond its mode bits, which is when the group bits are its mask. A query that fails
+    /// for any reason other than "there is none" counts as one.
+    /// </summary>
+    public static bool HasExtendedAcl(SafeFileHandle handle) =>
+        FGetXattr(handle, "system.posix_acl_access", 0, 0) >= 0
+        || Marshal.GetLastPInvokeError() is not (ENODATA or EOPNOTSUPP);
+
     public static void Sync(SafeFileHandle handle, string shown)
     {
         if (FSync(handle) != 0)
@@ -162,6 +171,9 @@ internal static partial class Native
 
     [LibraryImport("libc", EntryPoint = "closedir")]
     private static partial int CloseDir(nint stream);
+
+    [LibraryImport("libc", EntryPoint = "fgetxattr", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint FGetXattr(SafeFileHandle handle, string name, nint value, nint size);
 
     [LibraryImport("libc", EntryPoint = "fsync", SetLastError = true)]
     private static partial int FSync(SafeFileHandle handle);
@@ -202,7 +214,7 @@ internal static partial class Native
 
 /// <summary>What <c>statx</c> says about a path.</summary>
 internal sealed record Stat(
-    int Mode, uint Owner, ulong Inode, long Size, DateTimeOffset ModifiedAt, bool IsMountRoot, ulong MountId,
+    int Mode, uint Owner, uint Group, ulong Inode, long Size, DateTimeOffset ModifiedAt, bool IsMountRoot, ulong MountId,
     (uint Major, uint Minor) Device)
 {
     private const int TypeMask = 0xF000;

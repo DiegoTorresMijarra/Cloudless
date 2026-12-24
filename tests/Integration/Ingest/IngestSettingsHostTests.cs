@@ -16,11 +16,6 @@ public sealed class IngestSettingsHostTests
                 b.UseSetting(key, value);
         });
 
-    private static IEnumerable<Exception> Chain(Exception? e)
-    {
-        for (; e is not null; e = e.InnerException) yield return e;
-    }
-
     [Fact]
     public async Task Without_an_Ingest_section_the_documented_defaults_apply()
     {
@@ -55,8 +50,8 @@ public sealed class IngestSettingsHostTests
     {
         await using var factory = Host(new Dictionary<string, string?> { ["Ingest:MaxPatchBytes"] = "0" });
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => factory.CreateClient()));
+        var errors = await HostStartupFailure.OfAsync(factory);
 
-        Assert.Contains("Ingest:MaxPatchBytes", string.Join(" | ", Chain(error).Select(e => e.Message)));
+        Assert.Contains("Ingest:MaxPatchBytes", string.Join(" | ", errors.Select(e => e.Message)));
     }
 }

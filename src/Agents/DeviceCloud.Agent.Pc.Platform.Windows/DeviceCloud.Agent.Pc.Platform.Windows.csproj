@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Agent.Pc.Core/DeviceCloud.Agent.Pc.Core.csproj" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <InternalsVisibleTo Include="DeviceCloud.Contract.Tests" />
   </ItemGroup>
 </Project>

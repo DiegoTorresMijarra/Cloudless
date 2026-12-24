@@ -17,11 +17,6 @@ public sealed class AuthorizationSettingsTests
                 b.UseSetting(key, value);
         });
 
-    private static IEnumerable<Exception> Chain(Exception? e)
-    {
-        for (; e is not null; e = e.InnerException) yield return e;
-    }
-
     [Fact]
     public async Task Without_an_Authorization_section_the_documented_defaults_apply()
     {
@@ -54,9 +49,9 @@ public sealed class AuthorizationSettingsTests
     {
         await using var factory = Host(new Dictionary<string, string?> { ["Authorization:MaxAcesPerNode"] = "5" });
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => factory.CreateClient()));
+        var errors = await HostStartupFailure.OfAsync(factory);
 
-        Assert.Contains(Chain(error), e => e.Message.Contains("Authorization:MaxAcesPerNode must be between 16 and 4096"));
+        Assert.Contains(errors, e => e.Message.Contains("Authorization:MaxAcesPerNode must be between 16 and 4096"));
     }
 
     [Fact]

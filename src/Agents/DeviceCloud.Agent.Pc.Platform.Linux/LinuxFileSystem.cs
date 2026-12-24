@@ -16,13 +16,19 @@ public sealed class LinuxFileSystemOptions
     public string ByUuidPath { get; init; } = "/dev/disk/by-uuid";
 
     public string FstabPath { get; init; } = "/etc/fstab";
+
+    /// <summary>Read, with <see cref="GroupPath"/>, to tell whether a group is private to the user.</summary>
+    public string PasswdPath { get; init; } = "/etc/passwd";
+
+    public string GroupPath { get; init; } = "/etc/group";
 }
 
 /// <summary>Linux disks (agente-pc.md 2.3 and 9): nothing below the path that was asked for is ever followed.</summary>
 public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IFileSystem
 {
     private const int StickyBit = 0x200;
-    private const int WritableByGroupOrOthers = 0x12; // 022
+    private const int WritableByGroup = 0x10; // 020
+    private const int WritableByOthers = 0x02; // 002
 
     private readonly LinuxFileSystemOptions _options = options ?? new();
 
@@ -295,11 +301,12 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
     }
 
     /// <summary>A destination folder someone else can write to could be swapped under our feet.</summary>
-    private static LinuxDirectory Checked(SafeFileHandle handle, LocalPath path)
+    private LinuxDirectory Checked(SafeFileHandle handle, LocalPath path)
     {
         var stat = Native.StatOf(handle, path.Value);
-        var own = stat.Owner == Native.GetEuid() || stat.Owner == 0;
-        if (!own || ((stat.Mode & WritableByGroupOrOthers) != 0 && (stat.Mode & StickyBit) == 0))
+        var user = Native.GetEuid();
+        var own = stat.Owner == user || stat.Owner == 0;
+        if (!own || (WritableBySomeoneElse(handle, stat, user) && (stat.Mode & StickyBit) == 0))
         {
             handle.Dispose();
             throw new UnsafePathException(path, UnsafePathReason.WritableByOthers);
@@ -307,6 +314,16 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
 
         return new LinuxDirectory(handle, path, stat.MountId);
     }
+
+    /// <summary>
+    /// The private group of the user does not count, as the folders of a <c>umask 002</c> account are born writable by
+    /// it. With an extended ACL the group bits are the mask of named users and groups, so they always count.
+    /// </summary>
+    private bool WritableBySomeoneElse(SafeFileHandle handle, Stat stat, uint user) =>
+        (stat.Mode & WritableByOthers) != 0
+        || ((stat.Mode & WritableByGroup) != 0
+            && (Native.HasExtendedAcl(handle)
+                || !PrivateGroup.Is(stat.Group, user, _options.PasswdPath, _options.GroupPath)));
 
     private List<FsEntry> List(LocalPath directory)
     {

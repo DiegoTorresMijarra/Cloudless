@@ -16,11 +16,6 @@ public sealed class BackupSettingsHostTests
                 b.UseSetting(key, value);
         });
 
-    private static IEnumerable<Exception> Chain(Exception? e)
-    {
-        for (; e is not null; e = e.InnerException) yield return e;
-    }
-
     [Fact]
     public async Task Without_a_Backup_section_the_documented_defaults_apply()
     {
@@ -52,8 +47,8 @@ public sealed class BackupSettingsHostTests
     {
         await using var factory = Host(new Dictionary<string, string?> { ["Backup:ManifestBatchMaxEntries"] = "0" });
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => factory.CreateClient()));
+        var errors = await HostStartupFailure.OfAsync(factory);
 
-        Assert.Contains("Backup:ManifestBatchMaxEntries", string.Join(" | ", Chain(error).Select(e => e.Message)));
+        Assert.Contains("Backup:ManifestBatchMaxEntries", string.Join(" | ", errors.Select(e => e.Message)));
     }
 }

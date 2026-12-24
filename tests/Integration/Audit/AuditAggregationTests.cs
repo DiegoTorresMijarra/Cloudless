@@ -377,11 +377,6 @@ public sealed class AuditAggregationTests(AuditDatabaseFixture fixture) : IClass
     private static WebApplicationFactory<Program> Host(string value) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseSetting("Audit:DenialAggregationWindow", value));
 
-    private static IEnumerable<Exception> Chain(Exception? e)
-    {
-        for (; e is not null; e = e.InnerException) yield return e;
-    }
-
     [Theory]
     [InlineData("00:00:01")]
     [InlineData("1 s")]
@@ -389,9 +384,9 @@ public sealed class AuditAggregationTests(AuditDatabaseFixture fixture) : IClass
     {
         await using var factory = Host(value);
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => factory.CreateClient()));
+        var errors = await HostStartupFailure.OfAsync(factory);
 
-        Assert.Contains(Chain(error), e => e.Message.Contains("Audit:DenialAggregationWindow"));
+        Assert.Contains(errors, e => e.Message.Contains("Audit:DenialAggregationWindow"));
     }
 
     [Fact]
@@ -400,9 +395,9 @@ public sealed class AuditAggregationTests(AuditDatabaseFixture fixture) : IClass
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
             b.UseSetting("Audit:PrivilegedAccessAggregationWindow", "00:00:30"));
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => Task.Run(() => factory.CreateClient()));
+        var errors = await HostStartupFailure.OfAsync(factory);
 
-        Assert.Contains(Chain(error), e => e.Message.Contains("Audit:PrivilegedAccessAggregationWindow"));
+        Assert.Contains(errors, e => e.Message.Contains("Audit:PrivilegedAccessAggregationWindow"));
     }
 
     [Fact]

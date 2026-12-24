@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json.Nodes;
+using DeviceCloud.Agent.Pc;
 using DeviceCloud.Agent.Pc.Cli;
 using DeviceCloud.Agent.Pc.Core.Background;
 using DeviceCloud.Agent.Pc.Core.Platform;
@@ -9,6 +10,7 @@ using DeviceCloud.Agent.Pc.Platform.Linux;
 using DeviceCloud.Agent.Pc.State.Sqlite;
 using DeviceCloud.Contract.Tests.Agent.Fakes;
 using DeviceCloud.Integration.Tests.Identity;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
@@ -186,6 +188,88 @@ public sealed partial class BackgroundAgentTests
         var linked = (await CredentialAsync(cloud.Device))!.DeviceId.ToString();
         await UntilAsync(async () => await agent.State.GetConfigAsync(AgentConfigKeys.DeviceId, Ct) == linked, "the new device");
         await UntilNoteAsync(agent.State, "relinkRequired", present: false);
+    }
+
+    private static Func<HttpContext, Task<bool>> Upgrade(string prefix) => async context =>
+    {
+        if (!context.Request.Path.StartsWithSegments(prefix))
+            return false;
+        context.Response.StatusCode = StatusCodes.Status426UpgradeRequired;
+        context.Response.ContentType = "application/problem+json";
+        await context.Response.WriteAsync("""{"code":"protocol_unsupported","minimum":7,"current":9,"detail":"do-not-print"}""");
+        return true;
+    };
+
+    [Theory]
+    [InlineData("/connect", false)]
+    [InlineData("/api", false)]
+    [InlineData("/api", true)]
+    public async Task Link_with_an_unsupported_protocol_exits_with_5_and_explains_it(string refused, bool background)
+    {
+        await using var cloud = await Cloud.StartAsync(fixture);
+        await using var front = await Front.StartAsync(cloud.Host, Upgrade(refused));
+        await using var agent = background ? await Running.StartAsync(cloud.Device) : null;
+        if (agent is not null)
+            await UntilNoteAsync(agent.State, "relinkRequired");
+        var cli = new Cli(cloud.Device, typed: await cloud.CodeAsync());
+
+        var exit = await cli.RunAsync("link", front.Url.ToString());
+
+        Assert.True(exit == CliExit.ProtocolUnsupported, $"exit {exit}: {cli.All}");
+        Assert.Contains("protocolo mínimo 7, actual 9", cli.Error.ToString());
+        Assert.DoesNotContain("do-not-print", cli.All);
+        // Only the exchange itself leaves the device unlinked.
+        Assert.Equal(refused == "/connect", await CredentialAsync(cloud.Device) is null);
+    }
+
+    private sealed class FailingStore(ICredentialStore inner) : ICredentialStore
+    {
+        public Task<StoredCredential?> LoadAsync(CancellationToken ct) => inner.LoadAsync(ct);
+
+        public Task SaveAsync(StoredCredential credential, CancellationToken ct) => throw new IOException("No space left on device");
+
+        public Task DeleteAsync(CancellationToken ct) => inner.DeleteAsync(ct);
+
+        public Task<CredentialStoreHealth> CheckAsync(CancellationToken ct) => inner.CheckAsync(ct);
+    }
+
+    [Fact]
+    public async Task A_credential_that_cannot_be_saved_says_the_code_is_spent_and_how_to_go_on()
+    {
+        await using var cloud = await Cloud.StartAsync(fixture);
+        var cli = new Cli(cloud.Device, typed: await cloud.CodeAsync());
+        cli.Context = cli.Context with
+        {
+            Services = cli.Context.Services with { Credentials = new FailingStore(cli.Context.Services.Credentials) },
+        };
+
+        var exit = await cli.RunAsync("link", cloud.Front.Url.ToString());
+
+        Assert.True(exit == CliExit.Usage, $"exit {exit}: {cli.All}");
+        Assert.Contains("El código ya se ha usado", cli.Error.ToString());
+        Assert.Contains("genera otro", cli.Error.ToString());
+        Assert.Contains("No space left on device", cli.Error.ToString());
+    }
+
+    [Fact]
+    public async Task The_root_certificate_file_and_its_folder_are_born_private()
+    {
+        if (!OperatingSystem.IsLinux())
+            throw new PlatformNotSupportedException("Unix permissions.");
+        var root = Directory.CreateTempSubdirectory("dc-private-").FullName;
+        try
+        {
+            var folder = Path.Combine(root, "config");
+            var path = Path.Combine(folder, "ca.pem.tmp");
+            await using var file = PrivateFile.Create(path);
+
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(folder));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

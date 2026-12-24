@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { adminGuard, authGuard, setupGuard, setupPageGuard, superadminGuard } from './core/auth/guards';
 import { DEV_ROUTES } from './dev/dev.routes';
+import { ShellState } from './shared/native/shell';
 
 /** Page of the administration that a later issue builds (0163-0168, 0038). */
 const pendingPage = () => import('./features/admin/pending-page').then((m) => m.PendingPage);
@@ -191,3 +192,8 @@ export const routes: Routes = [
   },
   { path: '**', redirectTo: '' },
 ];
+
+/** The routes of this start: the Android app without a server only shows «Conectar con tu servidor». */
+export function appRoutes(shell: ShellState): Routes {
+  return routes;
+}

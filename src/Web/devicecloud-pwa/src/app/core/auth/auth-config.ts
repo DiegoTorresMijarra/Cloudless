@@ -1,5 +1,6 @@
 import { EnvironmentProviders, Provider, isDevMode } from '@angular/core';
 import { AbstractSecurityStorage, LogLevel, OpenIdConfiguration, provideAuth } from 'angular-auth-oidc-client';
+import { BROWSER_SHELL, ShellState } from '../../shared/native/shell';
 import { AUTH_CONFIG_ID, DeviceCloudSecurityStorage } from './security-storage';
 
 /** First-party public client of the PWA (docs/modules/identity.md, `FirstPartyClients`). */
@@ -10,7 +11,7 @@ export const PWA_CLIENT_ID = 'devicecloud-pwa';
  * that origin, whatever the discovery document says: the issuer is the first PublicUrl and may be another host, but
  * the CSP only allows `connect-src 'self'`.
  */
-export function oidcConfiguration(origin: string): OpenIdConfiguration {
+export function oidcConfiguration(origin: string, shell: ShellState = BROWSER_SHELL): OpenIdConfiguration {
   return {
     configId: AUTH_CONFIG_ID,
     authority: origin,
@@ -48,9 +49,9 @@ export function oidcConfiguration(origin: string): OpenIdConfiguration {
   };
 }
 
-export function provideDeviceCloudAuth(origin = window.location.origin): (Provider | EnvironmentProviders)[] {
+export function provideDeviceCloudAuth(origin = window.location.origin, shell: ShellState = BROWSER_SHELL): (Provider | EnvironmentProviders)[] {
   return [
-    provideAuth({ config: oidcConfiguration(origin) }),
+    provideAuth({ config: oidcConfiguration(origin, shell) }),
     // After provideAuth, so that it replaces the default sessionStorage.
     { provide: AbstractSecurityStorage, useExisting: DeviceCloudSecurityStorage },
   ];

@@ -187,9 +187,18 @@ class TusTransfer implements Transfer {
   }
 }
 
+/** Where the uploads go: `baseUrl` is '' in the browser. */
+export interface TusServer {
+  readonly baseUrl: string;
+  readonly native: boolean;
+}
+
 /** The only file that imports `tus-js-client` (ADR-0030). */
 export class TusJsClientUploader implements TusUploader {
-  constructor(readonly httpStack?: HttpStack) {}
+  constructor(
+    readonly httpStack?: HttpStack,
+    readonly server: TusServer = { baseUrl: '', native: false },
+  ) {}
 
   create(request: TransferRequest): Transfer {
     return new TusTransfer(request, this.httpStack);

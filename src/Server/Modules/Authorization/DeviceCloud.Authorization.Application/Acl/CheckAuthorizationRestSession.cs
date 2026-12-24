@@ -14,10 +14,14 @@ public sealed class CheckAuthorizationRestSession(IAuditLog audit, TimeProvider 
         RefuseDeviceAsync(audit, time, principal, AuthorizationAuditActions.AccessDenied, sourceAddress, ct);
 
     /// <summary>The error code when the principal is a Device (audited as <paramref name="action"/>, aggregated); null for any other principal.</summary>
-    internal static Task<string?> RefuseDeviceAsync(
+    internal static async Task<string?> RefuseDeviceAsync(
         IAuditLog audit, TimeProvider time, CurrentPrincipal principal, string action, string? sourceAddress, CancellationToken ct)
     {
-        _ = (audit, time);
-        return Task.FromResult<string?>(null);
+        if (principal.Type != PrincipalType.Device)
+            return null;
+        var code = AclErrors.SessionKindNotAllowed;
+        await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), AuditPrincipal.Device(principal.PrincipalId, principal.UserId), action,
+            AuditOutcome.Denied, null, null, new Dictionary<string, string> { ["reason"] = code }, sourceAddress), ct);
+        return code;
     }
 }

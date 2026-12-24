@@ -1,5 +1,6 @@
 using DeviceCloud.Audit.Contracts;
 using DeviceCloud.Identity.Contracts;
+using DeviceCloud.Storage.Contracts;
 
 namespace DeviceCloud.Storage.Application.Authorization;
 
@@ -14,7 +15,15 @@ public static class DeviceSessionRefusal
     /// it reveals nothing, and repeated attempts aggregate into one entry.
     /// </summary>
     public static Task<string?> CheckAsync(IAuditLog audit, TimeProvider time, CurrentPrincipal principal, string? sourceAddress, CancellationToken ct) =>
-        Task.FromResult<string?>(null);
+        principal.Type != PrincipalType.Device ? Task.FromResult<string?>(null) : Refuse(audit, time, principal, sourceAddress, ct);
+
+    private static async Task<string?> Refuse(IAuditLog audit, TimeProvider time, CurrentPrincipal principal, string? sourceAddress, CancellationToken ct)
+    {
+        var code = StorageAuthorizationErrorCodes.SessionKindNotAllowed;
+        await audit.RecordAsync(new AuditRecord(time.GetUtcNow(), NodeAccessGuard.ToAuditPrincipal(principal), StorageAuditActions.AccessDenied,
+            AuditOutcome.Denied, null, null, new Dictionary<string, string> { ["reason"] = code }, sourceAddress), ct);
+        return code;
+    }
 }
 
 /// <summary>The check the HTTP adapter runs over the route groups of Storage before anything is resolved.</summary>

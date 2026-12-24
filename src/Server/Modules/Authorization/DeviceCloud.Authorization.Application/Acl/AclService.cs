@@ -86,6 +86,8 @@ public sealed class AclService(
 
     public async Task<AclResult<NodeAclView>> GetNodeAclAsync(CurrentPrincipal actor, Guid nodeId, CancellationToken ct)
     {
+        if (await CheckAuthorizationRestSession.RefuseDeviceAsync(audit, time, actor, AuthorizationAuditActions.AccessDenied, null, ct) is { } refused)
+            return AclResult<NodeAclView>.Fail(refused);
         var location = await storage.GetNodeLocationAsync(nodeId, ct);
         if (location is null)
             return AclResult<NodeAclView>.Fail(AclErrors.NodeNotFound);
@@ -181,6 +183,8 @@ public sealed class AclService(
     public async Task<AclResult<PermissionExplanationView>> ExplainPermissionsAsync(
         CurrentPrincipal actor, Guid nodeId, string? principalType, Guid? principalId, CancellationToken ct)
     {
+        if (await CheckAuthorizationRestSession.RefuseDeviceAsync(audit, time, actor, AuthorizationAuditActions.AccessDenied, null, ct) is { } refused)
+            return AclResult<PermissionExplanationView>.Fail(refused);
         var self = principalType is null && principalId is null;
         if (!self && (principalType is not ("user" or "group") || principalId is null))
             return AclResult<PermissionExplanationView>.Fail(AclErrors.InvalidPrincipalType);
@@ -284,6 +288,8 @@ public sealed class AclService(
     /// <summary>The effective actions of the actor on a Node (any principal; a Token and a Device keep their filters). It needs no permission.</summary>
     public async Task<AclResult<IReadOnlyList<string>>> GetMyPermissionsAsync(CurrentPrincipal actor, Guid nodeId, CancellationToken ct)
     {
+        if (await CheckAuthorizationRestSession.RefuseDeviceAsync(audit, time, actor, AuthorizationAuditActions.AccessDenied, null, ct) is { } refused)
+            return AclResult<IReadOnlyList<string>>.Fail(refused);
         if (await storage.GetNodeLocationAsync(nodeId, ct) is null)
             return AclResult<IReadOnlyList<string>>.Fail(AclErrors.NodeNotFound);
 
@@ -301,6 +307,8 @@ public sealed class AclService(
     public async Task<AclResult<AceChangeView>> SetAceAsync(CurrentPrincipal actor, Guid nodeId, string principalType, Guid principalId,
         IReadOnlyList<string> allow, IReadOnlyList<string> deny, long? ifMatch, CancellationToken ct)
     {
+        if (await CheckAuthorizationRestSession.RefuseDeviceAsync(audit, time, actor, AuthorizationAuditActions.AccessDenied, null, ct) is { } refused)
+            return AclResult<AceChangeView>.Fail(refused);
         AcePrincipal principal;
         Ace ace;
         try
@@ -321,6 +329,8 @@ public sealed class AclService(
 
     public async Task<AclResult<AceChangeView>> RemoveAceAsync(CurrentPrincipal actor, Guid nodeId, string principalType, Guid principalId, long? ifMatch, CancellationToken ct)
     {
+        if (await CheckAuthorizationRestSession.RefuseDeviceAsync(audit, time, actor, AuthorizationAuditActions.AccessDenied, null, ct) is { } refused)
+            return AclResult<AceChangeView>.Fail(refused);
         AcePrincipal principal;
         try
         {
@@ -343,6 +353,8 @@ public sealed class AclService(
 
     public async Task<AclResult<long>> SetInheritanceAsync(CurrentPrincipal actor, Guid nodeId, bool inherit, long? ifMatch, CancellationToken ct)
     {
+        if (await CheckAuthorizationRestSession.RefuseDeviceAsync(audit, time, actor, AuthorizationAuditActions.AccessDenied, null, ct) is { } refused)
+            return AclResult<long>.Fail(refused);
         var first = await CheckInheritanceAsync(actor, nodeId, inherit, await acls.GetAsync(nodeId, ct), ct);
         if (first.Facts is not null && first.Facts.Can(NodeActions.Share))
             await AuditAdminAccessAsync(actor, first.Facts, nodeId, ct);

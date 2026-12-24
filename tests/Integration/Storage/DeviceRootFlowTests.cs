@@ -139,12 +139,18 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
     private static CurrentPrincipal PrincipalOf(Guid user) =>
         new(DeviceCloud.Identity.Contracts.PrincipalType.User, user, user, DeviceCloud.Identity.Contracts.GlobalRole.User, null, Guid.NewGuid(), SessionKind.Pwa);
 
+    /// <summary>A Device writes through the facade of the backup protocol: its Session does not use the Node API (0217, U1).</summary>
+    private static Task<FolderResult> DeviceFolderAsync(OidcTestHost host, Guid user, Guid device, Guid parent, string name) =>
+        InScopeAsync(host, sp => sp.GetRequiredService<IStorageIngestion>().EnsureFolderPathAsync(
+            new CurrentPrincipal(DeviceCloud.Identity.Contracts.PrincipalType.Device, device, user, DeviceCloud.Identity.Contracts.GlobalRole.User, null,
+                Guid.NewGuid(), SessionKind.Device), parent, name, default));
+
     // Escenarios: vincular un Dispositivo; el Dispositivo solo escribe en su DeviceRoot
     [Fact]
     public async Task Linking_a_Device_creates_its_DeviceRoot_under_the_personal_root_audits_it_and_the_Device_writes_only_inside_it()
     {
         await using var host = await StartAsync(await NewDatabaseAsync());
-        var (_, root) = await LuciaWithSpaceAsync(host);
+        var (lucia, root) = await LuciaWithSpaceAsync(host);
 
         var (device, accessToken) = await LinkAsync(host, "lucia", "Móvil de Lucía");
 
@@ -156,11 +162,11 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Contains(device.ToString(), audited.Details);
         Assert.Contains(created.Id.ToString(), audited.Details);
 
-        var inside = await Folder(host, accessToken, created.Id, "DCIM");
-        var outside = await Folder(host, accessToken, root, "Fuera");
-        Assert.Equal(HttpStatusCode.Created, inside.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
-        Assert.Equal("node_not_found", (await JsonAsync(outside)).GetProperty("code").GetString());
+        Assert.IsType<FolderResult.Ok>(await DeviceFolderAsync(host, lucia, device, created.Id, "DCIM"));
+        Assert.IsType<FolderResult.Denied>(await DeviceFolderAsync(host, lucia, device, root, "Fuera"));
+        var overApi = await Folder(host, accessToken, created.Id, "Otra");
+        Assert.Equal(HttpStatusCode.Forbidden, overApi.StatusCode);
+        Assert.Equal("session_kind_not_allowed", (await JsonAsync(overApi)).GetProperty("code").GetString());
     }
 
     // Escenario: nombre ocupado
@@ -316,7 +322,7 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
     {
         await using var host = await StartAsync(await NewDatabaseAsync());
         var (lucia, root) = await LuciaWithSpaceAsync(host);
-        var (device, deviceToken) = await LinkAsync(host, "lucia", "Móvil de Lucía");
+        var (device, _) = await LinkAsync(host, "lucia", "Móvil de Lucía");
         var deviceRoot = Assert.Single(await AllRootsOfAsync(host, device));
         var space = await SpaceOfAsync(host, root);
         var backups = await FolderIdAsync(host, await LoginAsync(host, "lucia"), root, "Backups");
@@ -341,10 +347,8 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Equal(deviceRoot, Assert.Single(await AllRootsOfAsync(host, device)));
         Assert.Equal(auditedBefore, (await AuditAsync(host)).Count(a => a.Action == StorageAuditActions.DeviceRootCreated));
         Assert.Equal(backups, (await DeviceRootsAsync(host, space, device)).Single().ParentId);
-        Assert.Equal(HttpStatusCode.Created, (await Folder(host, deviceToken, deviceRoot.Value, "DCIM")).StatusCode);
-        var outside = await Folder(host, deviceToken, backups, "Fuera");
-        Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
-        Assert.Equal("node_not_found", (await JsonAsync(outside)).GetProperty("code").GetString());
+        Assert.IsType<FolderResult.Ok>(await DeviceFolderAsync(host, lucia, device, deviceRoot.Value, "DCIM"));
+        Assert.IsType<FolderResult.Denied>(await DeviceFolderAsync(host, lucia, device, backups, "Fuera"));
     }
 
     // Escenario: revincular no duplica el DeviceRoot (Q34). Se llega a relink_required por reutilización del refresh token (Gherkin) o por force-relink.
@@ -355,7 +359,7 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
     {
         var clock = new AdjustableClock();
         await using var host = await StartAsync(await NewDatabaseAsync(), clock);
-        var (_, root) = await LuciaWithSpaceAsync(host);
+        var (lucia, root) = await LuciaWithSpaceAsync(host);
         var linked = await LinkRawAsync(host, "lucia", "Móvil de Lucía");
         var device = linked.GetProperty("device_id").GetGuid();
         var deviceRoot = Assert.Single(await AllRootsOfAsync(host, device));
@@ -392,7 +396,7 @@ public sealed class DeviceRootFlowTests(IdentityDatabaseFixture fixture) : IClas
         Assert.Equal(0, reconciled);
         Assert.Equal(deviceRoot, Assert.Single(await AllRootsOfAsync(host, device)));
         Assert.Equal(createdBefore, (await AuditAsync(host)).Count(a => a.Action == StorageAuditActions.DeviceRootCreated));
-        Assert.Equal(HttpStatusCode.Created, (await Folder(host, body.GetProperty("access_token").GetString()!, deviceRoot.Value, "DCIM")).StatusCode);
+        Assert.IsType<FolderResult.Ok>(await DeviceFolderAsync(host, lucia, device, deviceRoot.Value, "DCIM"));
         Assert.Equal(root, (await DeviceRootsAsync(host, await SpaceOfAsync(host, root), device)).Single().ParentId);
     }
 

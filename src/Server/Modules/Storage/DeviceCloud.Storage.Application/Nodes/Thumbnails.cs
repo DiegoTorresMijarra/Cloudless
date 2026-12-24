@@ -304,6 +304,7 @@ public sealed class NodeThumbnails(
 {
     public async Task<ThumbnailDownload> GetAsync(CurrentPrincipal principal, Guid nodeId, ThumbnailSize size, Guid? versionId, string? sourceAddress, CancellationToken ct, Func<string, bool>? alreadyHas = null)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var version = versionId is { } id ? await versions.GetAsync(new FileVersionId(id), ct) : null;
         var previous = version is { IsCurrent: false } && version.NodeId == node.Id;

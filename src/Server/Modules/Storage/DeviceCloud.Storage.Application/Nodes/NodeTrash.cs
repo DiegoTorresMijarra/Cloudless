@@ -123,6 +123,7 @@ public sealed class NodeTrash(
 
     private async Task<TrashPage> ListCoreAsync(CurrentPrincipal principal, SpaceId spaceId, int? limit, string? cursor, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, null, ct);
         // Known leak, reviewed in E5: an unknown Space is 404 space_not_found for everybody, so its existence is told apart from a Space the caller cannot see.
         var space = await spaces.GetAsync(spaceId, ct) ?? throw new NodeException(SpaceErrorCodes.SpaceNotFound);
         if (limit is < 1)
@@ -192,6 +193,7 @@ public sealed class NodeTrash(
 
     private async Task RestoreCoreAsync(CurrentPrincipal principal, NodeId id, string? newName, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var name = newName is null ? (NodeName?)null : NodeName.Create(newName);
         var node = await nodes.GetAsync(id, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         await RequireAsync(principal, NodeActions.Restore, id.Value, sourceAddress, ct);

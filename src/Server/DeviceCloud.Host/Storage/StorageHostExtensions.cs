@@ -1,5 +1,7 @@
 using DeviceCloud.Host.Settings;
+using DeviceCloud.Api.Security;
 using DeviceCloud.Api.Storage;
+using DeviceCloud.Storage.Application.Authorization;
 using DeviceCloud.Identity.Application.Settings;
 using DeviceCloud.Jobs.Maintenance;
 using DeviceCloud.Storage.Application.Maintenance;
@@ -49,10 +51,13 @@ public static class StorageHostExtensions
     {
         if (app.Services.GetService<IIdentitySettings>() is null || string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString(ConnectionStringName)))
             return app;
-        app.MapSpaceEndpoints();
-        app.MapNodeEndpoints();
-        app.MapQuotaEndpoints();
-        app.MapContentEndpoints();
+        // Issue 0217: the Node and Storage REST API is closed to Device Sessions (the agent uses the backup protocol).
+        var rest = app.MapGroup("").RequireNotDeviceSession((services, principal, source, ct) =>
+            services.GetRequiredService<CheckStorageRestSession>().ExecuteAsync(principal, source, ct));
+        rest.MapSpaceEndpoints();
+        rest.MapNodeEndpoints();
+        rest.MapQuotaEndpoints();
+        rest.MapContentEndpoints();
         app.MapMaintenanceEndpoints();
         app.MapStorageHealthEndpoints();
         return app;

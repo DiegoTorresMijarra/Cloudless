@@ -22,6 +22,20 @@ public sealed record BackgroundAgentServices(
 
     /// <summary>Calls back when the CLI signals a new command; without it the queue is only polled.</summary>
     public Func<Action, IDisposable?>? WatchCommands { get; init; }
+
+    /// <summary>Orders that need no connection with the server: link and unlink.</summary>
+    public IReadOnlyList<ILocalCommandHandler> CommandHandlers { get; init; } = [];
+}
+
+/// <summary>
+/// Carries out one kind of local command, with or without a connection. It is called again in each poll while the command stays queued or
+/// running, so it moves the command to its final state itself.
+/// </summary>
+public interface ILocalCommandHandler
+{
+    LocalCommandKind Kind { get; }
+
+    Task HandleAsync(LocalCommand command, CancellationToken cancellationToken);
 }
 
 public sealed record BackgroundAgentOptions(string Product, string Version, string Platform, string Architecture)
@@ -34,6 +48,9 @@ public sealed record BackgroundAgentOptions(string Product, string Version, stri
 
     /// <summary>How long an orderly stop waits for the current PATCH or batch before cutting it.</summary>
     public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>First pause after an unexpected failure; it doubles up to five minutes.</summary>
+    public TimeSpan RetryPause { get; init; } = TimeSpan.FromSeconds(5);
 
     public SchedulerOptions Scheduler { get; init; } = new();
 

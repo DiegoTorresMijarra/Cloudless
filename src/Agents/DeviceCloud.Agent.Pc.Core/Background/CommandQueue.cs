@@ -36,6 +36,7 @@ internal sealed class CommandQueue(IAgentStateStore state, TimeProvider time, Ac
                 }
 
                 _active.Remove(id);
+                log($"Orden {id} cancelada.");
             }
 
             var waiting = (await state.GetCommandsAsync(LocalCommandState.Queued, ct))
@@ -102,6 +103,7 @@ internal sealed class CommandQueue(IAgentStateStore state, TimeProvider time, Ac
         if (command.State == LocalCommandState.Queued
             && !await state.UpdateCommandAsync(command with { State = LocalCommandState.Running, UpdatedAt = time.GetUtcNow() }, ct))
             return;
+        log($"Orden {command.Id} en curso.");
 
         var active = new Active([]);
         foreach (var job in jobs.Where(j => j.Enabled))

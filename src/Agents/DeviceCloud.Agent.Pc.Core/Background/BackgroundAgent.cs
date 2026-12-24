@@ -18,7 +18,6 @@ namespace DeviceCloud.Agent.Pc.Core.Background;
 public sealed class BackgroundAgent(BackgroundAgentServices services, BackgroundAgentOptions options)
 {
     private const string RelinkKey = "relinkRequired";
-    private static readonly TimeSpan FirstPause = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan LongestPause = TimeSpan.FromMinutes(5);
 
     public async Task<BackgroundExit> RunAsync(CancellationToken stopping)
@@ -109,7 +108,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
     private async Task ServeAsync(IAgentStateStore state, CancellationToken hard, CancellationToken stopping)
     {
         string? dead = null;
-        var pause = FirstPause;
+        var pause = options.RetryPause;
         var told = false;
         while (!stopping.IsCancellationRequested)
         {
@@ -128,7 +127,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
                 told = false;
                 if (await ConnectAsync(state, credential, hard, stopping) is PollResult.RelinkRequired or PollResult.ProtocolUnsupported)
                     dead = (await services.Credentials.LoadAsync(stopping))?.RefreshToken ?? credential.RefreshToken;
-                pause = FirstPause;
+                pause = options.RetryPause;
             }
             catch (Exception e) when (!stopping.IsCancellationRequested)
             {

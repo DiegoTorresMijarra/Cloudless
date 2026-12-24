@@ -12,7 +12,7 @@ internal static partial class Native
         ENOSYS = 38, ELOOP = 40, ENODATA = 61, EOPNOTSUPP = 95;
 
     public const int O_RDONLY = 0, O_WRONLY = 1, O_RDWR = 2, O_CREAT = 0x40, O_EXCL = 0x80, O_NONBLOCK = 0x800,
-        O_CLOEXEC = 0x80000, O_PATH = 0x200000;
+        O_CLOEXEC = 0x80000, O_PATH = 0x200000, O_APPEND = 0x400;
 
     public const int AT_SYMLINK_NOFOLLOW = 0x100, AT_NO_AUTOMOUNT = 0x800, AT_EMPTY_PATH = 0x1000;
 

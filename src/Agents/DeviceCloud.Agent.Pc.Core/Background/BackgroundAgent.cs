@@ -32,6 +32,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             }
 
             await using var instance = await AcquireAsync(stopping);
+            services.Started?.Invoke();
             await using var state = await services.OpenState(stopping);
             services.Environment.EnterLowPriority();
 

@@ -74,8 +74,8 @@ public sealed class WindowsCredentialStore(LocalPath folder, Action<string>? not
         ArgumentNullException.ThrowIfNull(credential);
         ct.ThrowIfCancellationRequested();
         var directory = Directory.CreateDirectory(folder.Value);
-        if (Exposure(directory.GetAccessControl()) is not null)
-            Close(directory);
+        if (WindowsPrivateAccess.Exposure(directory.GetAccessControl()) is not null)
+            WindowsPrivateAccess.Close(directory);
 
         var clear = JsonSerializer.SerializeToUtf8Bytes(credential, WindowsCredentialJson.Default.StoredCredential);
         byte[] protectedBytes;
@@ -150,18 +150,18 @@ public sealed class WindowsCredentialStore(LocalPath folder, Action<string>? not
         if (file.Exists && file.Attributes.HasFlag(FileAttributes.ReparsePoint))
             return Insecure(CredentialStoreIssue.WritableByOthers, CredentialPath);
 
-        var folderIssue = Exposure(folderSecurity);
+        var folderIssue = WindowsPrivateAccess.Exposure(folderSecurity);
         if (folderIssue is not null)
         {
             // Closed now, but others could have been inside: the caller decides.
             TryClose(directory);
             file.Refresh();
-            if (file.Exists && Exposure(file.GetAccessControl()) is not null)
+            if (file.Exists && WindowsPrivateAccess.Exposure(file.GetAccessControl()) is not null)
                 TryClose(file);
             return Insecure(folderIssue.Value, folder);
         }
 
-        if (file.Exists && Exposure(file.GetAccessControl()) is { } fileIssue)
+        if (file.Exists && WindowsPrivateAccess.Exposure(file.GetAccessControl()) is { } fileIssue)
         {
             if (!TryClose(file))
                 return Insecure(fileIssue, CredentialPath);
@@ -179,61 +179,17 @@ public sealed class WindowsCredentialStore(LocalPath folder, Action<string>? not
         return owner is not null && (owner.Equals(identity.User) || owner.Equals(identity.Owner));
     }
 
-    private static CredentialStoreIssue? Exposure(FileSystemSecurity security)
-    {
-        CredentialStoreIssue? worst = null;
-        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
-        {
-            if (rule.AccessControlType != AccessControlType.Allow)
-                continue;
-
-            var issue = WindowsAccess.Exposure(rule.IdentityReference.Value, unchecked((uint)rule.FileSystemRights));
-            if (issue == CredentialStoreIssue.WritableByOthers)
-                return issue;
-            worst ??= issue;
-        }
-
-        return worst;
-    }
-
     private static bool TryClose(FileSystemInfo target)
     {
         try
         {
-            Close(target);
+            WindowsPrivateAccess.Close(target);
             return true;
         }
         catch (Exception e) when (e is UnauthorizedAccessException or IOException)
         {
             return false;
         }
-    }
-
-    /// <summary>A protected ACL for this user, SYSTEM and Administrators; a folder passes it on.</summary>
-    private static void Close(FileSystemInfo target)
-    {
-        using var identity = WindowsIdentity.GetCurrent();
-        FileSystemSecurity security = target is DirectoryInfo ? new DirectorySecurity() : new FileSecurity();
-        var inheritance = target is DirectoryInfo
-            ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit
-            : InheritanceFlags.None;
-
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        foreach (var sid in new[]
-        {
-            identity.User!,
-            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
-            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
-        })
-        {
-            security.AddAccessRule(new FileSystemAccessRule(
-                sid, FileSystemRights.FullControl, inheritance, PropagationFlags.None, AccessControlType.Allow));
-        }
-
-        if (target is DirectoryInfo directory)
-            directory.SetAccessControl((DirectorySecurity)security);
-        else
-            ((FileInfo)target).SetAccessControl((FileSecurity)security);
     }
 
     private static CredentialStoreHealth Insecure(CredentialStoreIssue issue, LocalPath path) =>

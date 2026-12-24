@@ -1,3 +1,4 @@
+import { BROWSER_SHELL, SHELL, ShellState } from '../../shared/native/shell';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Dialog } from '@angular/cdk/dialog';
@@ -40,7 +41,10 @@ describe('AuthService', () => {
   let service: AuthService;
   let router: Router;
 
+  let shell: { -readonly [K in keyof ShellState]: ShellState[K] };
+
   beforeEach(async () => {
+    shell = { ...BROWSER_SHELL };
     sessionStorage.clear();
     local = new MemoryStorage();
     hub = new FakeChannelHub();
@@ -61,6 +65,7 @@ describe('AuthService', () => {
         ]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: SHELL, useValue: shell },
         { provide: OidcSecurityService, useValue: oidc },
         { provide: DeviceCloudSecurityStorage, useValue: storage },
         { provide: AUTH_LOCKS, useValue: new InProcessLockManager() },
@@ -145,6 +150,19 @@ describe('AuthService', () => {
     expect(storage.refreshToken()).toBe('rt-new');
     // The access token never reaches localStorage.
     expect(local.getItem('dc.auth.dc')).not.toContain('at-new');
+  });
+
+  it('refreshes without ngsw-bypass in the Android app, whose CORS does not allow it (identity.md section 14.2)', async () => {
+    storage.write(AUTH_CONFIG_ID, session('at-old', 'rt-1'));
+    sessionStorage.clear();
+    shell.native = true;
+
+    const restored = service.ensureSession();
+    await flush(60);
+    const request = backend.expectOne('/connect/token');
+    request.flush({ error: 'invalid_grant' }, { status: 400, statusText: 'Bad Request' });
+    await restored;
+    expect(request.request.headers.has('ngsw-bypass')).toBe(false);
   });
 
   it('has no session when the server rejects the refresh token', async () => {

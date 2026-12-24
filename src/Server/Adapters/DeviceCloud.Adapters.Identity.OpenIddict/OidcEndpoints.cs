@@ -80,13 +80,13 @@ internal static class OidcEndpoints
     }
 
     private static async Task<IResult> Token(HttpContext http, IIdentityGrantService grants, IOpenIddictApplicationManager applications,
-        IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider, GetCurrentUser currentUser,
+        IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider,
         TimeProvider clock)
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
         if (request.GrantType == FirstPartyClients.DeviceLinkGrantType)
-            return await LinkDevice(http, request, grants, applications, authorizations, settings, currentUser, clock);
+            return await LinkDevice(http, request, grants, applications, authorizations, settings, clock);
         if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
             return Error(Errors.UnsupportedGrantType, "The grant type is not supported.");
 
@@ -129,7 +129,7 @@ internal static class OidcEndpoints
     /// the same <c>invalid_grant</c>.
     /// </summary>
     private static async Task<IResult> LinkDevice(HttpContext http, OpenIddictRequest request, IIdentityGrantService grants,
-        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, GetCurrentUser currentUser,
+        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings,
         TimeProvider clock)
     {
         var address = http.Connection.RemoteIpAddress?.ToString();
@@ -171,9 +171,9 @@ internal static class OidcEndpoints
         principal.SetRefreshTokenLifetime(settings.Current.DeviceRefreshLifetime);
 
         // Whose account the Device now belongs to, so the client can say it (identity.md 14.3). Only the link and the relink carry it.
-        var owner = await currentUser.ExecuteAsync(granted.Subject.UserId.Value, http.RequestAborted);
+        // It comes with the decision: reading it here, with the code already consumed, could leave the client without tokens.
         var parameters = new Dictionary<string, object?>();
-        if (owner is not null)
+        if (granted.Owner is { } owner)
         {
             parameters[OwnerUserNameParameter] = owner.UserName;
             parameters[OwnerDisplayNameParameter] = owner.DisplayName;

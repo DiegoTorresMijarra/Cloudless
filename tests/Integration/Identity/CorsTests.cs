@@ -28,7 +28,8 @@ public class CorsTests(IdentityDatabaseFixture fixture) : IClassFixture<Identity
         ["Authorization", "Content-Type", "If-Match", "If-None-Match", "Range", "Tus-Resumable", "Upload-Length", "Upload-Offset", "Upload-Metadata", "Upload-Defer-Length"];
     private static readonly string[] Exposed =
         ["ETag", "Location", "Retry-After", "Content-Range", "Accept-Ranges", "Content-Length", "Upload-Offset", "Upload-Length", "Upload-Expires",
-         "Tus-Resumable", "Tus-Version", "Tus-Extension", "Tus-Max-Size", "DeviceCloud-Upload-Result"];
+         "Tus-Resumable", "Tus-Version", "Tus-Extension", "Tus-Max-Size", "DeviceCloud-Upload-Result",
+         "Upload-Error", "Date"];
 
     private const string AnyId = "8b1f0c3a-9d2e-4f57-9a61-2f4f0d3c7e10";
 

@@ -53,7 +53,9 @@ public static class CorsExtensions
 
     private static readonly string[] ExposedHeaders =
         ["ETag", "Location", "Retry-After", "Content-Range", "Accept-Ranges", "Content-Length", "Upload-Offset", "Upload-Length", "Upload-Expires",
-         "Tus-Resumable", "Tus-Version", "Tus-Extension", "Tus-Max-Size", "DeviceCloud-Upload-Result"];
+         "Tus-Resumable", "Tus-Version", "Tus-Extension", "Tus-Max-Size", "DeviceCloud-Upload-Result",
+         // Why a tus upload was rejected, and the server clock the link code countdown is measured with.
+         "Upload-Error", "Date"];
 
     /// <summary>
     /// CORS without credentials for the app origins, only on the routes that admit Bearer or no authentication: never on the
@@ -92,6 +94,42 @@ public static class CorsExtensions
             .WithHeaders(RequestHeaders)
             .WithExposedHeaders(ExposedHeaders)
             .SetPreflightMaxAge(TimeSpan.FromMinutes(10)));
+        branch.Use((context, next) => AnswerFailuresAsync(context, next, origins));
+    }
+
+    /// <summary>
+    /// Kestrel does not run <c>OnStarting</c> when the application throws, so its 500 would have no CORS header and the app
+    /// would take it for a network failure and retry. For an app origin the failure is answered here, inside CORS. Other
+    /// requests behave as without this middleware.
+    /// </summary>
+    private static async Task AnswerFailuresAsync(HttpContext context, RequestDelegate next, string[] origins)
+    {
+        var origin = context.Request.Headers.Origin.ToString();
+        if (!origins.Contains(origin, StringComparer.OrdinalIgnoreCase))
+        {
+            await next(context);
+            return;
+        }
+
+        try
+        {
+            await next(context);
+        }
+        catch (Exception e) when (!context.Response.HasStarted
+            && !(e is OperationCanceledException && context.RequestAborted.IsCancellationRequested))
+        {
+            // BadHttpRequestException carries the status Kestrel would answer with (413, 400...).
+            var status = e is BadHttpRequestException bad ? bad.StatusCode : StatusCodes.Status500InternalServerError;
+            if (status >= StatusCodes.Status500InternalServerError)
+            {
+                // The route pattern, not the path: a path can carry a content ticket.
+                context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(CorsExtensions).FullName!)
+                    .LogError(e, "Unhandled exception in {Method} {Route}", context.Request.Method,
+                        (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText);
+            }
+            context.Response.Clear();
+            await Results.Problem(statusCode: status).ExecuteAsync(context);
+        }
     }
 
     private static bool IsAppRoute(HttpContext context)

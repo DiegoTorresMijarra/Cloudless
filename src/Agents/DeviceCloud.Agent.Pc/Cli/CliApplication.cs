@@ -18,6 +18,7 @@ public static class CliApplication
 
         // One line per order.
         root.Add(LinkCommand.Create(context));
+        root.Add(UnlinkCommand.Create(context));
         root.Add(StatusCommand.Create(context));
         root.Add(RunNowCommand.Create(context));
         root.Add(RestoreCommand.Create(context));

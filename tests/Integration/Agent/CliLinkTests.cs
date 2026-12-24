@@ -186,6 +186,9 @@ public sealed partial class BackgroundAgentTests
         await using (var state = await SqliteAgentStateStore.OpenOwnerAsync(cloud.Device.Paths.State, null, Ct))
         {
             await state.ReplaceJobCopiesAsync([new JobCopy(stale, 1, true, "{}", DateTimeOffset.UtcNow)], "\"old\"", Ct);
+            // A poll replaces the copies anyway: only forgetting the device removes the index.
+            await state.SaveIndexEntriesAsync(
+                [new IndexEntry(stale, "Fotos", "a.jpg", 1, DateTimeOffset.UtcNow, new string('a', 64), null, IndexEntryState.Confirmed, null, Guid.NewGuid(), DateTimeOffset.UtcNow)], Ct);
         }
 
         var now = await LinkedAsync(cloud, front.Url);
@@ -194,6 +197,7 @@ public sealed partial class BackgroundAgentTests
         await using var after = await SqliteAgentStateStore.OpenOwnerAsync(cloud.Device.Paths.State, null, Ct);
         Assert.Equal(now, await after.GetConfigAsync(AgentConfigKeys.DeviceId, Ct));
         Assert.DoesNotContain(await after.GetJobCopiesAsync(Ct), c => c.JobId == stale);
+        Assert.Empty(await after.GetIndexEntriesAsync(stale, "Fotos", Ct));
         Assert.Empty(deletes);
         var kept = await SendAsync(cloud.Host, HttpMethod.Get, "/api/backup/jobs", null, cloud.Pwa);
         Assert.Contains("Fotos", await kept.Content.ReadAsStringAsync(Ct));

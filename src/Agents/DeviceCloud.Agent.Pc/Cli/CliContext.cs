@@ -26,6 +26,9 @@ public sealed record CliContext(BackgroundAgentServices Services, BackgroundAgen
     /// <summary>Null when this platform cannot register the agent to start with the session yet.</summary>
     public IStartupRegistration? Startup { get; init; }
 
+    /// <summary>How Windows starts the agent: "task" or "run"; null elsewhere or when it is not registered.</summary>
+    public Func<string?>? StartupMechanism { get; init; }
+
     /// <summary>Reads a secret without echoing it; a plain line when the input is redirected.</summary>
     public Func<CancellationToken, Task<string?>> ReadSecret { get; init; } = _ => Task.FromResult<string?>(null);
 

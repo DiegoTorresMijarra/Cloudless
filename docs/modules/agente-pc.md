@@ -267,7 +267,7 @@ LocalRunEntry(LocalRunId, Seq, SourceName, RelativePath, Kind{File|Deletion}, Si
               EntryId?, Result?, UploadId?, TusLocation?, Attempts, PK(LocalRunId, Seq))
 LocalRunIssue(LocalRunId, Seq, SourceName, RelativePath?, Code, PK(LocalRunId, Seq))   -- client_*, como mucho 1000
 
-LocalCommand(Id PK, Kind{Link|Unlink|RunNow|Restore}, Args json, State{Queued|Running|Succeeded|Failed|Cancelled},
+LocalCommand(Id PK, Kind{Link|Unlink|RunNow|Restore|Stop|Refresh}, Args json, State{Queued|Running|Succeeded|Failed|Cancelled},
              Progress json?, Result json?, CreatedAt, UpdatedAt, RequestedByPid)
      -- el código de vinculación se borra de Args en cuanto se canjea o falla
 RestoreItem(CommandId, Seq, ServerPath, NodeId, VersionId, Sha256, Size, SourceMTime, LocalPath,
@@ -568,7 +568,7 @@ Notas de estado del proceso en segundo plano (clave; las lee `status`): `relinkR
 
 `0` correcto; `1` error de uso; `2` error del servidor o de red (con el `code` del Problem Details); `3` otra instancia en marcha; `4` el Dispositivo necesita revincularse o está revocado; `5` protocolo no admitido (`426`): actualizar el agente; `6` restauración con elementos fallidos u omitidos por error; `130` cancelado con `Ctrl+C` **(decisión local)**.
 
-**Implementación del CLI (0203).** El código de vinculación solo vive en la memoria del CLI: él mismo lo canjea, con o sin proceso en segundo plano. Con el proceso en marcha encola una orden `Link` sin argumentos, que el proceso confirma, y otra al terminar para que reconecte con la credencial nueva; al cambiar de Dispositivo se descarta el estado local anterior (`IAgentStateStore.ForgetDeviceAsync`). `run-now` sin proceso en segundo plano lo ejecuta en el propio proceso y solo atiende lo pedido (`SchedulerOptions.RequestedOnly`). `status` comprueba la conexión abriendo un socket TCP, sin usar la credencial.
+**Implementación del CLI (0203).** El código de vinculación solo vive en la memoria del CLI: él mismo lo canjea, con o sin proceso en segundo plano. Con el proceso en marcha encola una orden `Link` sin argumentos, que el proceso confirma, y otra al terminar para que reconecte con la credencial nueva; al cambiar de Dispositivo se descarta el estado local anterior (`IAgentStateStore.ForgetDeviceAsync`). `run-now` sin proceso en segundo plano lo ejecuta en el propio proceso y solo atiende lo pedido (`SchedulerOptions.RequestedOnly`). `status` comprueba la conexión abriendo un socket TCP, sin usar la credencial; con `--refresh` y el proceso en marcha encola una orden `Refresh`, que hace pedir los Jobs ya, y espera el resultado un tiempo acotado. `run-now` en primer plano sale con 2 si no puede conectar al empezar, sin encolar nada. Si el agente que ejecuta la copia se detiene antes de que termine (`stop` o un fallo), en primer plano la orden queda `Cancelled` (el siguiente proceso cierra la Ejecución que dejó abierta); con `--wait` y el proceso en segundo plano, la orden queda pendiente para su siguiente arranque. En los dos casos sale con 2.
 
 ## 9. Restauración
 

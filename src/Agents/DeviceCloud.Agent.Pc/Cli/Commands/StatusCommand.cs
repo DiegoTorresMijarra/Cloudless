@@ -1,13 +1,10 @@
 using System.CommandLine;
-using System.Net.Sockets;
-using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using DeviceCloud.Agent.Pc.Core.Background;
 using DeviceCloud.Agent.Pc.Core.Commands;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.Scheduling;
 using DeviceCloud.Agent.Pc.Core.State;
-using DeviceCloud.Client;
 
 namespace DeviceCloud.Agent.Pc.Cli.Commands;
 
@@ -17,9 +14,12 @@ internal static class StatusCommand
 
     private sealed record NoteInfo(string Key, string Severity, string Message, DateTimeOffset At);
 
+    private sealed record StartupInfo(string Status, string? Mechanism, string? Warning);
+
     private sealed record Report(
         Guid? DeviceId, string? DeviceName, IReadOnlyList<string> Servers, string Credential, bool BackgroundRunning,
-        bool ServerReachable, IReadOnlyList<JobStatusInfo> Jobs, IReadOnlyList<NoteInfo> Notes, string LogPath);
+        bool ServerReachable, IReadOnlyList<JobStatusInfo> Jobs, IReadOnlyList<NoteInfo> Notes, string LogPath, StartupInfo Startup,
+        IReadOnlyList<string> Warnings);
 
     public static Command Create(CliContext context)
     {
@@ -31,21 +31,38 @@ internal static class StatusCommand
             if (!await Session.CheckAsync(context, parse.GetValue<bool>("--allow-privileged"), ct))
                 return CliExit.Usage;
 
-            var credential = await Session.CredentialAsync(context, ct);
-            bool running;
-            await using (var held = await context.Services.Environment.TryAcquireInstanceLockAsync(ct))
+            List<string> warnings = [];
+            StoredCredential? credential = null;
+            var unreadable = false;
+            try
             {
-                running = held is null;
-                if (parse.GetValue(refresh))
-                {
-                    if (held is null)
-                        context.Error.WriteLine("Hay un agente en marcha, que actualiza los Jobs por sí mismo: se muestra su copia.");
-                    else if (credential is not null)
-                        await RefreshAsync(context, credential, ct);
-                }
+                credential = await Session.CredentialAsync(context, ct);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                unreadable = true;
+                warnings.Add($"No se puede leer la credencial guardada ({Text.Clean(e.Message)}). Vuelve a vincular el equipo con «link».");
             }
 
-            var report = await ReadAsync(context, credential, running, ct);
+            bool running;
+            try
+            {
+                await using (var held = await context.Services.Environment.TryAcquireInstanceLockAsync(ct))
+                {
+                    running = held is null;
+                    if (held is not null && parse.GetValue(refresh) && credential is not null)
+                        await RefreshAsync(context, credential, warnings, ct);
+                }
+
+                if (running && parse.GetValue(refresh))
+                    await AskRefreshAsync(context, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return CliExit.Interrupted;
+            }
+
+            var report = await ReadAsync(context, credential, unreadable, running, warnings, ct);
             if (parse.GetValue(json))
                 context.Out.WriteLine(JsonSerializer.Serialize(report, Json));
             else
@@ -55,89 +72,128 @@ internal static class StatusCommand
         return command;
     }
 
-    private static async Task RefreshAsync(CliContext context, StoredCredential credential, CancellationToken ct)
+    private static async Task RefreshAsync(
+        CliContext context, StoredCredential credential, List<string> warnings, CancellationToken ct)
     {
-        await using var state = await context.Services.OpenState(ct);
-        using var root = await ExtraRootAsync(context, credential, ct);
-        using var channel = new DeviceCloudChannel(
-            new DeviceCloudClientOptions(
-                [.. credential.ServerUrls.Select(u => new Uri(u))], context.Options.Product, context.Options.Version,
-                context.Options.Platform, context.Options.Architecture, root),
-            new CredentialStoreSink(context.Services.Credentials, context.Services.Environment.MachineId), context.Services.Time, _ => { });
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
-            var result = await new JobsPoller(
-                new BackupProtocolClient(channel), state, context.Services.Time, context.Options.Scheduler, _ => { }).PollAsync(limit.Token);
-            if (result == PollResult.Unavailable)
+            await using var state = await context.Services.OpenState(ct);
+            if (await ServerLink.PollJobsAsync(context, credential, state, ct) == PollResult.Unavailable)
                 context.Error.WriteLine("No se han podido pedir los Jobs al servidor.");
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (Exception e) when (!ct.IsCancellationRequested)
         {
-            context.Error.WriteLine("No se han podido pedir los Jobs al servidor.");
+            warnings.Add(ServerLink.IsCertificateError(e)
+                ? "No se han pedido los Jobs: no se puede usar el certificado raíz guardado. Revincula con --ca-cert."
+                : $"No se han podido pedir los Jobs al servidor ({Text.Clean(e.Message)}).");
         }
     }
 
-    // Only the certificate whose fingerprint the credential holds is trusted.
-    private static async Task<X509Certificate2?> ExtraRootAsync(CliContext context, StoredCredential credential, CancellationToken ct)
+    // The process that runs owns the credential: it is asked to poll, and waited for a bounded time.
+    private static async Task AskRefreshAsync(CliContext context, CancellationToken ct)
     {
-        if (credential.CaCertificateSha256 is not { } expected || context.Services.ReadServerCa is not { } read)
-            return null;
-        var certificate = X509Certificate2.CreateFromPem(await read(ct));
-        if (string.Equals(
-            certificate.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256),
-            expected.Replace(":", "", StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase))
+        const string Shown = " Se muestra la última copia local.";
+        try
         {
-            return certificate;
-        }
+            await using var state = await Session.TryOpenStateAsync(context, ct);
+            if (state is null)
+            {
+                context.Error.WriteLine("No se puede pedir nada al agente en marcha." + Shown);
+                return;
+            }
 
-        certificate.Dispose();
-        throw new InvalidDataException("El certificado raíz guardado no es el de la vinculación.");
+            var order = await Session.AddCommandAsync(context, state, LocalCommandKind.Refresh, "{}", ct);
+            var current = order;
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(context.BackgroundAnswer);
+            try
+            {
+                while (current.State is LocalCommandState.Queued or LocalCommandState.Running)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(100), limit.Token);
+                    current = await state.GetCommandAsync(order.Id, limit.Token) ?? current;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                await state.UpdateCommandAsync(
+                    order with { State = LocalCommandState.Cancelled, UpdatedAt = context.Services.Time.GetUtcNow() },
+                    CancellationToken.None);
+                ct.ThrowIfCancellationRequested();
+                context.Error.WriteLine("El agente en marcha no ha respondido a tiempo." + Shown);
+                return;
+            }
+
+            if (current.State == LocalCommandState.Failed)
+                context.Error.WriteLine("El agente en marcha no ha podido pedir los Jobs al servidor." + Shown);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            context.Error.WriteLine($"No se puede pedir nada al agente en marcha ({Text.Clean(e.Message)})." + Shown);
+        }
     }
 
-    private static async Task<Report> ReadAsync(CliContext context, StoredCredential? credential, bool running, CancellationToken ct)
+    private static async Task<Report> ReadAsync(
+        CliContext context, StoredCredential? credential, bool unreadable, bool running, List<string> warnings, CancellationToken ct)
     {
-        await using var state = await Session.TryOpenStateAsync(context, ct);
         IReadOnlyList<JobStatusInfo> jobs = [];
         IReadOnlyList<StatusNote> notes = [];
         string? deviceName = null;
-        var credentialState = credential is null ? "notLinked" : "linked";
-        if (state is not null)
+        var credentialState = unreadable ? "unreadable" : credential is null ? "notLinked" : "linked";
+        try
         {
-            jobs = await AgentStatus.JobsAsync(state, context.Options.Scheduler, context.Services.Time.GetUtcNow(), ct);
-            notes = await state.GetStatusNotesAsync(ct);
-            deviceName = await state.GetConfigAsync(AgentConfigKeys.DeviceName, ct);
-            if (await state.GetConfigAsync(AgentConfigKeys.CredentialState, ct) == "RelinkRequired")
-                credentialState = "relinkRequired";
+            await using var state = await Session.TryOpenStateAsync(context, ct);
+            if (state is not null)
+            {
+                jobs = await AgentStatus.JobsAsync(state, context.Options.Scheduler, context.Services.Time.GetUtcNow(), ct);
+                notes = await state.GetStatusNotesAsync(ct);
+                deviceName = await state.GetConfigAsync(AgentConfigKeys.DeviceName, ct);
+                if (await state.GetConfigAsync(AgentConfigKeys.CredentialState, ct) == "RelinkRequired")
+                    credentialState = "relinkRequired";
+            }
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            warnings.Add($"No se puede leer la base de estado ({Text.Clean(e.Message)}).");
+        }
+
+        var reachable = false;
+        try
+        {
+            reachable = credential is not null && await ServerLink.ReachableAsync(credential.ServerUrls, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            warnings.Add($"La dirección guardada del servidor no es válida ({Text.Clean(e.Message)}).");
         }
 
         return new Report(
-            credential?.DeviceId, deviceName, credential?.ServerUrls ?? [], credentialState, running,
-            credential is not null && await ReachableAsync(credential.ServerUrls, ct), jobs,
+            credential?.DeviceId, deviceName, credential?.ServerUrls ?? [], credentialState, running, reachable, jobs,
             [.. notes.Select(n => new NoteInfo(n.Key, n.Severity.ToString(), Notes.Describe(n, jobs), n.At))],
-            context.Services.Environment.Paths.Logs.ToString()!);
+            context.Services.Environment.Paths.Logs.ToString()!, await StartupAsync(context, ct), warnings);
     }
 
-    // Only a connection to the port: nothing is sent, so the credential is not touched.
-    private static async Task<bool> ReachableAsync(IReadOnlyList<string> servers, CancellationToken ct)
+    private static async Task<StartupInfo> StartupAsync(CliContext context, CancellationToken ct)
     {
-        foreach (var server in servers.Select(s => new Uri(s)))
+        const string Unavailable = "no disponible";
+        if (context.Startup is not { } startup)
+            return new StartupInfo(Unavailable, null, null);
+        try
         {
-            using var socket = new TcpClient();
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(TimeSpan.FromSeconds(3));
-            try
+            var found = await startup.GetStateAsync(ct);
+            var status = found.Status switch
             {
-                await socket.ConnectAsync(server.DnsSafeHost, server.Port, limit.Token);
-                return true;
-            }
-            catch (Exception e) when (e is SocketException || (e is OperationCanceledException && !ct.IsCancellationRequested))
-            {
-            }
+                StartupRegistrationStatus.Registered => "activado",
+                StartupRegistrationStatus.Unavailable => Unavailable,
+                _ => "no activado",
+            };
+            var mechanism = found.Status == StartupRegistrationStatus.Registered ? context.StartupMechanism?.Invoke() : null;
+            return new StartupInfo(status, mechanism, found.Warning);
         }
-
-        return false;
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            return new StartupInfo(Unavailable, null, e.Message);
+        }
     }
 
     private static void Write(TextWriter output, Report report)
@@ -152,13 +208,22 @@ internal static class StatusCommand
         output.WriteLine($"Agente en segundo plano: {(report.BackgroundRunning ? "en marcha" : "parado")}");
         if (report.DeviceId is not null && !report.ServerReachable)
             output.WriteLine("Sin conexión con el servidor: se muestra la última copia local.");
+        var how = report.Startup.Mechanism switch
+        {
+            "task" => " (tarea programada)",
+            "run" => " (entrada Run del registro: no se reinicia sola si falla)",
+            _ => "",
+        };
+        output.WriteLine($"Arranque automático: {report.Startup.Status}{how}");
+        if (report.Startup.Warning is { } warning)
+            output.WriteLine($"  {Text.Clean(warning)}");
         foreach (var job in report.Jobs)
         {
             output.WriteLine($"Job: {Text.Clean(job.Name)}{(job.Enabled ? "" : " (desactivado)")}");
-            output.WriteLine($"  Pauta: {Text.Clean(job.Schedule)}");
+            output.WriteLine($"  Pauta: {JobText.Schedule(job.Schedule)}");
             output.WriteLine($"  Próxima Ejecución: {Text.When(job.NextRun)}");
             output.WriteLine(job.LastRun is { } run
-                ? $"  Última Ejecución: {Text.When(run.StartedAt)}, {run.Phase} {Text.Clean(run.EndReason)}".TrimEnd()
+                ? $"  Última Ejecución: {Text.When(run.StartedAt)}, {JobText.Run(run)}"
                 : "  Última Ejecución: ninguna");
             foreach (var source in job.Sources)
             {
@@ -177,6 +242,8 @@ internal static class StatusCommand
             }
         }
 
+        foreach (var warned in report.Warnings)
+            output.WriteLine($"Aviso: {warned}");
         foreach (var note in report.Notes)
             output.WriteLine($"Aviso: {note.Message}");
         output.WriteLine($"Log: {Text.Clean(report.LogPath)}");

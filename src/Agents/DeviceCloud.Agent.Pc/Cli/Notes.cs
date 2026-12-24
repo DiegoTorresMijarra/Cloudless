@@ -22,7 +22,7 @@ internal static class Notes
             "relinkRequired" => "Equipo revocado o pendiente de revincular: genera un código en la PWA y usa «link».",
             "protocolUnsupported" =>
                 $"El servidor no admite esta versión del agente (protocolo mínimo {Field("minimum")}, actual {Field("current")}). Actualiza el agente.",
-            "updateAvailable" => $"Hay una versión nueva del agente: {Field("version")}.",
+            "updateAvailable" => $"Hay una versión nueva ({Field("version")}): descárgala desde la PWA (Dispositivos → Instalar el agente)",
             "caCertificate" => "No se puede usar el certificado raíz propio guardado; revincula con --ca-cert.",
             "runRejected" => $"El servidor ha rechazado la copia de «{Field("job")}» ({Field("code")}).",
             "unreadableSchedule" => $"La pauta de «{Field("job")}» no se entiende: no se programa.",

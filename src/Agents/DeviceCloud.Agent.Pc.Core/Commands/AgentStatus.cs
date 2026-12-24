@@ -26,24 +26,49 @@ public static class AgentStatus
         var jobs = new List<JobStatusInfo>();
         foreach (var copy in await state.GetJobCopiesAsync(ct))
         {
-            var job = DueJobQueue.Read(copy);
-            var run = await state.GetLatestRunAsync(job.Id, ct);
-            var schedule = job.Schedule;
-            jobs.Add(new JobStatusInfo(
-                job.Id, job.Name, job.Enabled,
-                JsonSerializer.Serialize(schedule, ProtocolJson.Options),
-                job.Enabled ? evaluator.NextScheduledAt(schedule, run?.StartedAt ?? copy.ReceivedAt) : null,
-                run is null ? null : new RunStatusInfo(run.StartedAt, run.FinishedAt, run.Phase.ToString(), run.EndReason),
-                [.. job.Sources.Select(source =>
-                {
-                    var known = sources.FirstOrDefault(s => s.JobId == job.Id && s.SourceName == source.Name);
-                    return new SourceStatusInfo(
-                        source.Name, source.ClientPath, known?.LastProbe.ToString(), known?.LastScanAt,
-                        ScheduleEvaluator.NextReconciliation(
-                            known?.LastFullVerifyAt, now, options.FullVerifyInterval, options.ClockSkewWarning));
-                })]));
+            try
+            {
+                jobs.Add(await JobAsync(state, evaluator, sources, copy, options, now, ct));
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // The others are still shown.
+                jobs.Add(new JobStatusInfo(copy.JobId, $"(copia ilegible: {copy.JobId})", copy.Enabled, "", null, null, []));
+            }
         }
 
         return jobs;
+    }
+
+    private static async Task<JobStatusInfo> JobAsync(
+        IAgentStateStore state, ScheduleEvaluator evaluator, IReadOnlyList<SourceState> sources, JobCopy copy,
+        SchedulerOptions options, DateTimeOffset now, CancellationToken ct)
+    {
+        var job = DueJobQueue.Read(copy);
+        var run = await state.GetLatestRunAsync(job.Id, ct);
+        var schedule = job.Schedule;
+        DateTimeOffset? next = null;
+        try
+        {
+            next = job.Enabled ? evaluator.NextScheduledAt(schedule, run?.StartedAt ?? copy.ReceivedAt) : null;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidTimeZoneException or System.Security.SecurityException)
+        {
+            // A pauta that cannot be understood has no next Run.
+        }
+
+        return new JobStatusInfo(
+            job.Id, job.Name, job.Enabled,
+            JsonSerializer.Serialize(schedule, ProtocolJson.Options),
+            next,
+            run is null ? null : new RunStatusInfo(run.StartedAt, run.FinishedAt, run.Phase.ToString(), run.EndReason),
+            [.. job.Sources.Select(source =>
+            {
+                var known = sources.FirstOrDefault(s => s.JobId == job.Id && s.SourceName == source.Name);
+                return new SourceStatusInfo(
+                    source.Name, source.ClientPath, known?.LastProbe.ToString(), known?.LastScanAt,
+                    ScheduleEvaluator.NextReconciliation(
+                        known?.LastFullVerifyAt, now, options.FullVerifyInterval, options.ClockSkewWarning));
+            })]);
     }
 }

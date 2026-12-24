@@ -172,6 +172,9 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         using var over = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         var releases = new AgentReleaseClient(channel);
         var watching = updates.WatchAsync(releases, over.Token);
+        // Apart from the scheduler: a Run in course does not delay what the command line asks for.
+        var refreshing = RefreshOnDemandAsync(
+            state, new JobsPoller(client, state, services.Time, options.Scheduler, Log), wake, over.Token);
         var restoring = new RestoreQueue(state, services, options, _gate, Log)
             .ServeAsync(new RestoreClient(channel), client, over.Token);
         try
@@ -196,6 +199,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         {
             await over.CancelAsync();
             await watching;
+            await refreshing;
             await restoring;
             // Before the channel is disposed: nothing else may use it.
             await commands.DetachAsync();
@@ -211,6 +215,58 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             return current?.DeviceId == credential.DeviceId && current.MachineId == credential.MachineId
                 && current.ServerUrls.SequenceEqual(credential.ServerUrls);
         }, options.Scheduler.TickInterval, stopping);
+    }
+
+    private async Task RefreshOnDemandAsync(
+        IAgentStateStore state, JobsPoller poller, SemaphoreSlim wake, CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    var asked = (await state.GetCommandsAsync(LocalCommandState.Queued, ct))
+                        .Where(c => c.Kind == LocalCommandKind.Refresh)
+                        .ToList();
+                    if (asked.Count > 0)
+                    {
+                        var result = await PollWithinAsync(poller, ct);
+                        var done = result is PollResult.Updated or PollResult.NotModified
+                            ? LocalCommandState.Succeeded
+                            : LocalCommandState.Failed;
+                        foreach (var command in asked)
+                            await state.UpdateCommandAsync(command with { State = done, UpdatedAt = services.Time.GetUtcNow() }, ct);
+                        if (wake.CurrentCount == 0)
+                            wake.Release();
+                    }
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested)
+                {
+                    Log($"No se pudieron pedir los Jobs: {e.GetType().Name}");
+                }
+
+                await Task.Delay(options.CommandPollInterval, services.Time, ct);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    // The channel keeps retrying an unreachable server: the command line does not wait that long.
+    private static async Task<PollResult> PollWithinAsync(JobsPoller poller, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            return await poller.PollAsync(limit.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return PollResult.Unavailable;
+        }
     }
 
     private async Task ListenAsync(IAgentStateStore state, CommandQueue commands, SemaphoreSlim wake, CancellationToken ct)

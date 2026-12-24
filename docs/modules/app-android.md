@@ -76,7 +76,8 @@ interface SourceReader {
     fun accepts(clientPath: String): Boolean
     suspend fun probe(source: SourceRef, baseline: RootIdentity?): SourceProbe   // §4.5: NotFound | AccessLost | Unsupported | Changed | Ok (+ volúmenes ausentes)
     fun enumerate(source: SourceRef): Flow<SourceEntry>          // relativePath, size, mtimeUtc, hidden, virtual, volume; nunca lee contenido
-    suspend fun confirmMissing(source: SourceRef, relativePath: String, probe: ProbeCache): MissingCheck  // Missing | Present | Unknown; regla B2 de §4.5
+    suspend fun confirmMissing(source: SourceRef, folder: String, names: Set<String>,
+                               probe: ProbeCache): Map<String, MissingCheck>          // por carpeta padre; Missing | Present | Unknown; regla B2 de §4.5
     suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle        // InputStream con tamaño y mtime al abrir
 }
 
@@ -132,7 +133,7 @@ interface EngineClock { fun wallNow(): Instant; fun elapsedRealtime(): Duration 
 | `SourceReader` (Documento SAF) | `DocumentsContract` sobre la URI del documento con permiso persistente (§4.1) |
 | `SourceReader` (ruta directa) | `java.io.File` y `android.system.Os.lstat` con `MANAGE_EXTERNAL_STORAGE` (API 30+) o en el modo heredado de la API 29 (§4.6); volumen con `StorageManager.getStorageVolume(File)` y su UUID |
 | `CredentialStore` | `AndroidKeyStore` (AES-256-GCM) y fichero en `noBackupFilesDir` (§8.2) |
-| `EngineStateStore` | `SQLiteOpenHelper` del *framework* en `noBackupFilesDir/engine/state.db` (§5) |
+| `EngineStateStore` | SQLite del *framework* (`SQLiteDatabase`, sin Room) en `noBackupFilesDir/engine/state.db` (§5) |
 | `DeviceConditions` | `ConnectivityManager` (`NET_CAPABILITY_NOT_METERED` de la red por defecto), `BatteryManager`/`ACTION_BATTERY_CHANGED` (`EXTRA_PLUGGED`), `PowerManager.isIgnoringBatteryOptimizations`, `isDeviceIdleMode` y `isPowerSaveMode` |
 | `BackgroundScheduler`, `ExecutionContext` | WorkManager (`CoroutineWorker`, `setForeground` con tipo `dataSync`) y `JobScheduler` con `setUserInitiated(true)` para UIDT en API 34+ (§7.3) |
 | `Notifier` | `NotificationManagerCompat` con los canales de §10 |
@@ -280,6 +281,15 @@ Las salvaguardas de E6 ([agente-pc.md §4.7](agente-pc.md#47-borrados-y-salvagua
 2. El **permiso** sigue concedido (SAF persistente, medios completo, acceso a todos los archivos o modo heredado).
 3. La **carpeta padre** existe y su listado **no** contiene el nombre; si el padre no existe, se sube por los antepasados hasta encontrar uno que exista y no contenga el siguiente segmento, y la **raíz** tiene que existir.
 
+Cómo se aplica **(mecanismo: decisión local)**:
+- `confirmMissing` recibe **juntos los nombres de una misma carpeta padre** (`folder` es `""` o la ruta sin `/` final) y la lista una sola vez. El permiso y el listado se comprueban en cada llamada, y el permiso y el volumen (o la raíz) **se vuelven a comprobar después de listar**, antes de dar `Missing`.
+- La sonda es una por lote, así que el adaptador comprueba además en cada llamada que la **raíz viva** sigue siendo la de la línea base (es barato: un `stat` o una consulta del documento raíz). Lo mismo con la versión de MediaStore y el acceso parcial.
+- Los nombres se comparan en **NFC y sin distinguir mayúsculas** (`sameName`), el del fichero y los de las carpetas padre.
+- Si el nombre lo ocupa ahora una carpeta, o un padre es ahora un fichero, la respuesta es `Unknown`. En MediaStore, un `.pending-<n>-<nombre>` en el disco da `Unknown`.
+- Cualquier fallo del listado (excepción, `SecurityException`, cursor nulo, `File.list()` nulo, `EXTRA_ERROR` o `EXTRA_LOADING`) da `Unknown`; en `enumerate`, una entrada `UnreadableDirectory`.
+- Si al enumerar no hay permiso, o se pierde a mitad, o falta la raíz (SAF y ruta), `enumerate` emite `UnreadableDirectory` con ruta `""`: una fuente sin acceso nunca parece una carpeta vacía.
+- La suite de contrato solo deja omitir a un adaptador las capacidades que su tipo de origen no tiene.
+
 En SAF, un `FileNotFoundException` o un error de E/S al consultar el documento **no** cuenta: sin las tres comprobaciones es `Unknown`. Así una tarjeta expulsada entre el escaneo y el envío del lote no produce borrados (la sonda nueva da `NotFound`). La misma regla vale para el agente PC ([agente-pc.md §19](agente-pc.md#19-ampliaciones-de-e7)).
 
 - **MediaStore que reindexa**: además del cambio de versión y de la regla anterior, `confirmMissing` de un elemento MediaStore vuelve a consultar MediaStore por volumen, `RELATIVE_PATH` y `DISPLAY_NAME` (incluidos los `IS_PENDING`) **y** comprueba con `File` que el fichero no sigue en el disco: la «carpeta padre» de la condición 3 es la carpeta del disco (`File(DATA).parentFile`), listada con `File.list()`. Ese acceso con `File` a las rutas de MediaStore está permitido con el permiso de medios **desde la API 30**; en la **API 29** solo con el modo heredado (§4.6), y sin él la comprobación devuelve `Unknown` (sin borrados de MediaStore). Un elemento enviado a la papelera de la galería (`IS_TRASHED`, se renombra a `.trashed-…`) sí cuenta como borrado.
@@ -303,14 +313,14 @@ Todo en el almacenamiento interno de la app, en `noBackupFilesDir` (excluido de 
 
 | Qué | Dónde |
 |---|---|
-| Estado e índice | `noBackupFilesDir/engine/state.db` (modo WAL, `synchronous=FULL`, `foreign_keys=ON`, `secure_delete=ON`) |
+| Estado e índice | `noBackupFilesDir/engine/state.db` (modo WAL, `synchronous=FULL`, `foreign_keys=ON`, `secure_delete=ON`), con su marca `state.db.mark` (§5.3) |
 | Credencial | `noBackupFilesDir/credential/credential.bin` (§8.2) |
 | Descargas de actualización | `noBackupFilesDir/updates/` (§11) |
 | Log | `noBackupFilesDir/logs/` (ficheros diarios, 5 MiB y 5 ficheros como mucho, con redacción de secretos; **propuesta local**) |
 
 ### 5.2 Tablas
 
-Las de [agente-pc.md §3.2](agente-pc.md#32-tablas) con estos cambios: **no** existen `LocalCommand` ni `RestoreItem` (no hay CLI ni restauración); `SourceState` gana `Kind{SafTree|SafDocument|MediaStore|Path}`, `AccessState{Ok|Lost|Partial}` y `VolumeIdentities json` (MediaStore: versión por volumen, o global en la API 29); `IndexEntry` no usa `FileIdentity` y gana `ChangeSeenAtUtc?` (§4.4); y se añaden:
+Las de [agente-pc.md §3.2](agente-pc.md#32-tablas) con estos cambios: **no** existen `LocalCommand` ni `RestoreItem` (no hay CLI ni restauración); `SourceState` gana `Kind{SafTree|SafDocument|MediaStore|Path}` y `AccessState{Ok|Lost|Partial}`, y su `RootIdentity` guarda la identidad de la raíz y, en MediaStore, las de los volúmenes (`volumes`: versión por volumen, o la global en la API 29; en `:engine`, `RootIdentity(root, volumes)`); `IndexEntry` no usa `FileIdentity` y gana `ChangeSeenAtUtc?` (§4.4); y se añaden:
 
 ```
 RunLease(Id PK = 1, OwnerId, OwnerBootId, Kind{Worker|UserInitiated|Foreground}, AcquiredAt, HeartbeatAt)
@@ -321,13 +331,24 @@ AlertState(Kind, Key, LastShownAt, PK(Kind, Key))
      -- evita repetir avisos (§10)
 UpdateState(Key PK, Value)
      -- versión publicada, fichero descargado, hash verificado (§11)
+StoreMeta(Id PK = 1, DbId, Commits)
+     -- identidad de la base y número de transacciones que escribieron, copiados a la marca (§5.3)
 ```
+
+`RunLease` guarda además `HeartbeatElapsed` (reloj monótono), que es con el que caduca: un salto de la hora del móvil no la libera ni la alarga.
 
 `AgentConfig` guarda además `appOrigin`, `serverUrls` y `lastServerVersion`. Ningún secreto vive en `state.db`.
 
 ### 5.3 Integridad y reconstrucción
 
 Como [agente-pc.md §3.3](agente-pc.md#33-integridad-y-reconstrucción): `PRAGMA quick_check` al abrir; si falla, la base se renombra a `state.db.corrupt-<fecha>` (se conserva una, **propuesta local**), se crea otra, se reconstruye `AgentConfig` desde la credencial y **todas** las fuentes quedan sin línea base. Un índice perdido o rehecho **nunca** propaga borrados. Si la base es de un esquema más nuevo (se instaló un APK anterior a mano), el motor no arranca y el estado lo dice.
+
+En Android **(decisión local)**:
+
+- Junto a la base se guarda, fuera de ella, `state.db.mark` (`DbId`, `Commits` e `indexGeneration`), escrita después de cada transacción confirmada. Una base que pasa `quick_check` pero es otra o va por detrás de la marca (WAL perdido o ajeno, fichero vaciado) se trata como corrupta; por delante es normal (el proceso murió antes de escribir la marca). Una marca dañada o ausente no invalida la base, y no poder escribirla tras confirmar no es un error.
+- Toda base rehecha tiene un `indexGeneration` mayor que el anterior.
+- Con la base van a la copia `-wal`, `-shm` y `-journal`; los que queden sin base se borran.
+- Un disco lleno, una base ocupada o un error de E/S no son corrupción: se propagan. La corrupción detectada con la base abierta se propaga y se aparta en la siguiente apertura.
 
 ## 6. Motor de backup
 
@@ -413,7 +434,7 @@ Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_M
 ### 7.6 Una sola Ejecución a la vez
 
 Dos trabajos pueden coincidir (un `RunWorker` de la pauta y un UIDT de «copiar ahora», o un tramo relanzado mientras el anterior aún termina). Regla **(decisión local)**, implementada en 0232 (fase B, antes que la pauta de 0241) y usada por 0242 y 0243:
-- `RunGate` en `:engine`: un `Mutex` del proceso más la fila `RunLease` en SQLite, tomada en una transacción `BEGIN IMMEDIATE`: quien no la obtiene termina sin hacer nada (el `RunWorker` con `Result.success()`, que no reintenta) y, si era «copiar ahora», la orden queda en `PendingUserRun` para que el dueño de la concesión ejecute ese Job a continuación.
+- `RunGate` en `:engine`: un `Mutex` del proceso más la fila `RunLease` en SQLite, tomada en una transacción `BEGIN IMMEDIATE` (la fila es la que decide entre dos conexiones): quien no la obtiene termina sin hacer nada (el `RunWorker` con `Result.success()`, que no reintenta) y, si era «copiar ahora», la orden queda en `PendingUserRun` para que el dueño de la concesión ejecute ese Job a continuación.
 - **Dueño por arranque del proceso** (revisión del PR #16, N5): `OwnerBootId` es un identificador aleatorio que se genera al arrancar el proceso. Una concesión con otro `OwnerBootId` es de un proceso que ya murió y queda **libre al momento**, sin esperar a que caduque. Dentro del mismo arranque, el dueño renueva `HeartbeatAt` cada 30 s y una concesión sin renovar en 90 s se considera libre (un trabajo colgado) (**propuesta local**). 0255 mide que de la muerte del proceso a la reanudación pase menos de 1 min (**propuesta local**).
 - Solo el dueño de la concesión refresca la credencial en segundo plano; la consulta de Jobs del tick y el puente comparten el mismo `Mutex` de refresco (§8.3), así que nunca hay dos refrescos con el mismo refresh token.
 
@@ -435,10 +456,10 @@ Decisión del usuario. Flujo **(mecanismo: decisión local)**:
 ### 8.2 Almacén de la credencial
 
 Decisión del usuario: clave AES en el Android Keystore, credencial cifrada en el almacenamiento privado, excluida de la copia de seguridad y de la transferencia entre dispositivos, sin biometría. Detalle **(decisión local)**:
-- Clave `devicecloud-credential-v1` en `AndroidKeyStore`: AES-256, `GCM/NoPadding`, `PURPOSE_ENCRYPT | PURPOSE_DECRYPT`, `setRandomizedEncryptionRequired(true)`, **sin** `setUserAuthenticationRequired` ni `setUnlockedDeviceRequired` (funciona con el móvil bloqueado), `setIsStrongBoxBacked(true)` si `FEATURE_STRONGBOX_KEYSTORE` existe (si falla, se crea en el TEE). Nunca exportable.
-- `credential.bin` = versión de formato + IV + texto cifrado de `StoredCredential` {`refreshToken`, `deviceId`, `serverUrls`, `issuedAt`, `formatVersion`} con los datos asociados `app.devicecloud.android/credential/v1`. Al estar la clave atada al móvil, una copia del fichero no sirve en otro equipo (el `machineId` de E6 no hace falta).
-- **Escritura atómica y durable**: temporal en la misma carpeta, `FileOutputStream.fd.sync()`, `rename` y `Os.fsync` de la carpeta.
-- **Credencial ilegible** (`KeyPermanentlyInvalidatedException`, Keystore restablecido, fichero corrupto): el motor no hace ninguna petición, borra el fichero y pasa a `RelinkRequired` local; la PWA ofrece revincular (§8.4).
+- Clave `devicecloud-credential-v1` en `AndroidKeyStore`: AES-256, `GCM/NoPadding`, `PURPOSE_ENCRYPT | PURPOSE_DECRYPT`, `setRandomizedEncryptionRequired(true)`, **sin** `setUserAuthenticationRequired` ni `setUnlockedDeviceRequired` (funciona con el móvil bloqueado), `setIsStrongBoxBacked(true)` si `FEATURE_STRONGBOX_KEYSTORE` existe (si falla al crearla, o al cifrar y descifrar una prueba con ella, se crea en el TEE). Nunca exportable.
+- `credential.bin` = versión de formato (1 byte) + longitud del IV (1 byte) + IV + texto cifrado de `StoredCredential` {`refreshToken`, `deviceId`, `serverUrls`, `issuedAt`, `formatVersion`} con los datos asociados `app.devicecloud.android/credential/v1`. Al estar la clave atada al móvil, una copia del fichero no sirve en otro equipo (el `machineId` de E6 no hace falta).
+- **Escritura atómica y durable**: temporal en la misma carpeta, `FileOutputStream.fd.sync()`, `rename` y `Os.fsync` de la carpeta; antes, en cada escritura, `Os.fsync` de la carpeta padre. Si un `fsync` falla, `save` lanza y queda la credencial anterior o la nueva, íntegra.
+- **Credencial ilegible** (clave inexistente, `KeyPermanentlyInvalidatedException`, etiqueta GCM mala o formato malo; cualquier otro fallo del Keystore, incluida `UnrecoverableKeyException`, se propaga y no borra nada). Al guardar, la clave solo se sustituye si está invalidada. `delete()` borra el fichero **y la clave**, para que una clave irrecuperable no impida revincular. El motor no hace ninguna petición, borra el fichero y pasa a `RelinkRequired` local; la PWA ofrece revincular (§8.4).
 - El almacenamiento de credencial cifrada (CE) solo está disponible tras el **primer desbloqueo** después de arrancar el móvil: hasta entonces no hay copias (la app no es *direct boot aware*).
 - La credencial nunca se escribe en el log, en `state.db`, en el puente ni en un aviso; el canal HTTP redacta `refresh_token`, `access_token`, `link_code` y `Authorization`.
 

@@ -517,7 +517,8 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
         public void End() => (_run, State) = (null, RunState.Planning);
 
         private RunDto Run(bool resumed) => new(
-            _run!.Value, JobId, State, null, _revision, default, _accepted.Count, _accepted.Values.Sum(r => r.Entries.Count), resumed);
+            _run!.Value, JobId, State, null, _revision, default,
+            resumed ? _accepted.Count : 0, resumed ? _accepted.Values.Sum(r => r.Entries.Count) : 0, resumed);
 
         public Task<RunDto> OpenRunAsync(OpenRunRequest request, CancellationToken ct)
         {

@@ -23,8 +23,8 @@ data class SessionStatus(val state: SessionState, val account: LinkedAccount? = 
 
 enum class UnlinkMode { Relink, Revoke, Local }
 
-/** `TokenRequestTimeout` and `RequestTimeout` (app-android.md §15). */
-data class SessionTimeouts(val token: Duration = 4.seconds, val link: Duration = 100.seconds)
+/** `TokenRequestTimeout` and `RequestTimeout` (app-android.md §15), and how long the check before a refresh may take. */
+data class SessionTimeouts(val token: Duration = 4.seconds, val link: Duration = 100.seconds, val probe: Duration = 10.seconds)
 
 /** There is no confirmed link, so there is no token to give. */
 class NotLinked : IOException("The Device is not linked.")

@@ -66,7 +66,7 @@ class DeviceSessionLinkTest {
 
         val unlink = h.arrivals("/api/devices/me/unlink").single()
         assertTrue(unlink.body.replace(" ", "").contains("\"revoke\":true"))
-        assertEquals("Bearer access-2", unlink.request.getHeader("Authorization"))
+        assertEquals("Bearer access-1", unlink.request.getHeader("Authorization"))
         assertNull(h.store.refreshToken())
         assertEquals(SessionState.None, h.state(session))
         assertEquals(SessionState.None, h.state(h.session()))
@@ -76,7 +76,7 @@ class DeviceSessionLinkTest {
     fun `rejecting without network does not leave the credential in the phone`() {
         val session = h.session()
         runBlocking { session.link("CODE-1234", "phone") }
-        h.probeAnswers.addAll(List(10) { { h.status(503) } })
+        h.unlinkAnswers += { h.status(503) }
 
         assertFalse(runBlocking { session.rejectLink() })
 

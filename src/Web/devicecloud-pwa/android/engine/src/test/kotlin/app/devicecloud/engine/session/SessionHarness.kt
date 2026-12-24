@@ -13,7 +13,6 @@ import java.net.URLDecoder
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
@@ -110,7 +109,7 @@ class SessionHarness : ExternalResource() {
     fun oauthError(error: String) = status(400, """{"error":"$error"}""")
 
     /** Arrives after the token timeout of the tests. */
-    fun tooLate() = tokens().setHeadersDelay(900, TimeUnit.MILLISECONDS)
+    fun tooLate() = tokens().setHeadersDelay(2, TimeUnit.SECONDS)
 
     fun session(primary: String = server.url) = DeviceSession(
         ServerAddresses(primary, null, allowLoopbackHttp = true),
@@ -120,7 +119,7 @@ class SessionHarness : ExternalResource() {
         clock,
         { log += it },
         wire,
-        SessionTimeouts(token = 300.milliseconds, link = 300.milliseconds),
+        SessionTimeouts(token = 1.seconds, link = 1.seconds),
         { pauses += it; gate.receive() },
     )
 

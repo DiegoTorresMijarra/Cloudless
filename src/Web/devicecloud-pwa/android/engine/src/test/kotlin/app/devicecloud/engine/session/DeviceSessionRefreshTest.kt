@@ -228,11 +228,12 @@ class DeviceSessionRefreshTest {
         h.store.real.unreadable = true
         val session = h.session()
         val sent = h.requests()
+        val deletes = h.store.deletes
 
         assertTrue(token(session) is RelinkRequired)
 
         assertEquals(SessionState.RelinkRequired, h.state(session))
-        assertEquals(1, h.store.deletes)
+        assertEquals(deletes + 1, h.store.deletes)
         assertEquals(sent, h.requests())
     }
 

@@ -80,7 +80,12 @@ public sealed partial class AgentScenarios
         using var planted = Process.Start(new ProcessStartInfo("sleep", ["30"]) { Environment = { ["PLANTED"] = token.Value } })!;
         try
         {
-            Assert.NotEmpty(Found(File.ReadAllBytes($"/proc/{planted.Id}/environ"), secrets));
+            // Right after the start the kernel may still show an empty environment.
+            var limit = Stopwatch.StartNew();
+            byte[] environment;
+            while ((environment = File.ReadAllBytes($"/proc/{planted.Id}/environ")).Length == 0 && limit.Elapsed < TimeSpan.FromSeconds(10))
+                await Task.Delay(20);
+            Assert.NotEmpty(Found(environment, secrets));
         }
         finally
         {

@@ -247,7 +247,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      # Built here with BuildKit: from inside the tests the same image took 17 minutes instead of one and a half.
+      # Built here with BuildKit, and not from inside the tests, so that its log is a step of its own.
       - uses: docker/setup-buildx-action@v3
       - name: Build the server image
         uses: docker/build-push-action@v6

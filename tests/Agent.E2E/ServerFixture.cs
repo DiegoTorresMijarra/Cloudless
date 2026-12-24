@@ -105,7 +105,9 @@ public sealed class ServerFixture : IAsyncLifetime
         if (Environment.GetEnvironmentVariable("DC_E2E_AGENT") is { Length: > 0 } given)
             return given;
         var output = Path.Combine(_work, "agent");
-        await CheckAsync("dotnet", ["publish", "src/Agents/DeviceCloud.Agent.Pc", "-c", "Release", "-r", "linux-x64", "--self-contained", "-o", output]);
+        // Without build servers: they stay for 15 minutes with the output open, and its end is waited for.
+        await CheckAsync("dotnet", ["publish", "src/Agents/DeviceCloud.Agent.Pc", "-c", "Release", "-r", "linux-x64", "--self-contained",
+            "--disable-build-servers", "-o", output]);
         return Path.Combine(output, "devicecloud-agent");
     }
 

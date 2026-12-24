@@ -17,10 +17,6 @@ class FakeFileSystem {
         internal var content = ByteArray(0)
         internal var failContent = false
         internal var listingFailure: ListingFailure? = null
-
-        /** Name under which the media index has a file that is still being written. */
-        var pendingName: String? = null
-            internal set
         var mtime: Instant = Instant.EPOCH
             internal set
         var indexed = true
@@ -114,7 +110,8 @@ class FakeFileSystem {
         parent.children += newNode(".pending-1700000000-${old.name}", false).also {
             it.content = old.content
             it.mtime = old.mtime
-            it.pendingName = old.name
+            // The index has it as pending, so a query does not return it.
+            it.indexed = false
         }
     }
 

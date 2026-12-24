@@ -43,9 +43,17 @@ class InMemoryMediaStoreReader(private val files: FakeFileSystem) : SourceReader
     }
 
     override fun enumerate(source: SourceRef): Flow<SourceEntry> = flow {
-        if (!accepts(source.clientPath) || !accessGranted) return@flow
+        if (!accepts(source.clientPath)) return@flow
+        if (!accessGranted) {
+            unreadableRoot(PRIMARY_VOLUME)
+            return@flow
+        }
         for (volume in files.mountedVolumes()) {
-            walk(files, files.find(volume, "")!!, "${prefix(volume)}/", volume, hidden = false) { it.indexed }
+            val root = files.find(volume, "")!!
+            val complete = walk(files, root, "${prefix(volume)}/", volume, hidden = false, { accessGranted }) {
+                it.indexed
+            }
+            if (!complete) break
         }
     }
 
@@ -54,27 +62,25 @@ class InMemoryMediaStoreReader(private val files: FakeFileSystem) : SourceReader
         folder: String,
         names: Set<String>,
         probe: ProbeCache,
-    ): Map<String, MissingCheck> =
-        names.associateWith { confirm(source, if (folder.isEmpty()) it else "$folder/$it", probe) }
-
-    private suspend fun confirm(source: SourceRef, relativePath: String, probe: ProbeCache): MissingCheck {
-        val baseline = probe.baseline(source) ?: return MissingCheck.Unknown
+    ): Map<String, MissingCheck> {
+        val unknown = names.associateWith { MissingCheck.Unknown }
+        val baseline = probe.baseline(source) ?: return unknown
         val fresh = try {
             probe.probe(source, null) { probe(source, baseline) }
         } catch (_: IOException) {
-            return MissingCheck.Unknown
+            return unknown
         }
-        if (fresh !is SourceProbe.Ok || fresh.partialAccess || partialAccess || !accessGranted) {
-            return MissingCheck.Unknown
-        }
-        val segments = relativePath.split('/')
+        if (fresh !is SourceProbe.Ok || fresh.partialAccess || partialAccess || !accessGranted) return unknown
+        // Without reading by path the disk cannot confirm what the index says (API 29 without legacy).
+        if (!directFileAccess || folder.isEmpty()) return unknown
+        val segments = folder.split('/')
         val volume = volumeOf(segments.first())
-        val version = baseline.volumes[volume] ?: return MissingCheck.Unknown
-        if (volume in fresh.absentVolumes || volume in fresh.changedVolumes) return MissingCheck.Unknown
-        if (files.mediaStoreVersion(volume) != version) return MissingCheck.Unknown
+        val version = baseline.volumes[volume] ?: return unknown
+        if (volume in fresh.absentVolumes || volume in fresh.changedVolumes) return unknown
+        if (files.mediaStoreVersion(volume) != version) return unknown
         // The disk, not only the index, must confirm it.
-        val root = files.find(volume, "") ?: return MissingCheck.Unknown
-        return files.lookUp(root, segments.drop(1))
+        val root = files.find(volume, "") ?: return unknown
+        return files.lookUp(root, segments.drop(1), names)
     }
 
     override suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle {

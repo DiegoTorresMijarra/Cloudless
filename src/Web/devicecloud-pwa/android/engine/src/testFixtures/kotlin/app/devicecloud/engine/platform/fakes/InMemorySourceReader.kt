@@ -9,6 +9,7 @@ import app.devicecloud.engine.platform.SourceKind
 import app.devicecloud.engine.platform.SourceProbe
 import app.devicecloud.engine.platform.SourceReader
 import app.devicecloud.engine.platform.SourceRef
+import app.devicecloud.engine.platform.sameName
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -29,17 +30,19 @@ class InMemorySourceReader(private val files: FakeFileSystem) : SourceReader {
         if (location.volume !in files.mountedVolumes()) return SourceProbe.NotFound
         if (!accessGranted) return SourceProbe.AccessLost
         val root = root(location) ?: return SourceProbe.NotFound
-        val identity = RootIdentity("${location.volume}:${root.inode}")
+        val identity = identityOf(location, root)
         return if (baseline != null && baseline != identity) SourceProbe.Changed(identity) else SourceProbe.Ok(identity)
     }
 
     override fun enumerate(source: SourceRef): Flow<SourceEntry> = flow {
         val location = locate(source) ?: return@flow
-        val root = root(location).takeIf { accessGranted } ?: return@flow
-        if (location.document) {
+        val root = root(location).takeIf { accessGranted }
+        if (root == null) {
+            unreadableRoot(location.volume)
+        } else if (location.document) {
             emit(SourceEntry(root.name, root.size, root.mtime, root.name.startsWith("."), volume = location.volume))
         } else {
-            walk(files, root, "", location.volume, hidden = false) { true }
+            walk(files, root, "", location.volume, hidden = false, { accessGranted }) { true }
         }
     }
 
@@ -48,24 +51,26 @@ class InMemorySourceReader(private val files: FakeFileSystem) : SourceReader {
         folder: String,
         names: Set<String>,
         probe: ProbeCache,
-    ): Map<String, MissingCheck> =
-        names.associateWith { confirm(source, if (folder.isEmpty()) it else "$folder/$it", probe) }
-
-    private suspend fun confirm(source: SourceRef, relativePath: String, probe: ProbeCache): MissingCheck {
-        val baseline = probe.baseline(source) ?: return MissingCheck.Unknown
+    ): Map<String, MissingCheck> {
+        val unknown = names.associateWith { MissingCheck.Unknown }
+        val baseline = probe.baseline(source) ?: return unknown
         val fresh = try {
             probe.probe(source, null) { probe(source, baseline) }
         } catch (_: IOException) {
-            return MissingCheck.Unknown
+            return unknown
         }
-        if (fresh !is SourceProbe.Ok || !accessGranted) return MissingCheck.Unknown
-        val location = locate(source) ?: return MissingCheck.Unknown
-        val root = root(location) ?: return MissingCheck.Unknown
+        if (fresh !is SourceProbe.Ok || !accessGranted) return unknown
+        val location = locate(source) ?: return unknown
+        val root = root(location) ?: return unknown
+        // The probe is one per batch: the root that is there now must still be the one of the baseline.
+        if (identityOf(location, root) != baseline) return unknown
         // A document cannot list its parent: its absence proves nothing.
         if (location.document) {
-            return if (relativePath == root.name) MissingCheck.Present else MissingCheck.Unknown
+            return names.associateWith {
+                if (folder.isEmpty() && sameName(it, root.name)) MissingCheck.Present else MissingCheck.Unknown
+            }
         }
-        return files.lookUp(root, relativePath.split('/'))
+        return files.lookUp(root, folder.split('/').filter { it.isNotEmpty() }, names)
     }
 
     override suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle {
@@ -83,6 +88,9 @@ class InMemorySourceReader(private val files: FakeFileSystem) : SourceReader {
         val rest = source.clientPath.removePrefix(if (document) DOCUMENT else TREE)
         return Location(document, rest.substringBefore('/'), rest.substringAfter('/', ""))
     }
+
+    private fun identityOf(location: Location, root: FakeFileSystem.Node) =
+        RootIdentity("${location.volume}:${root.inode}")
 
     private fun root(location: Location) =
         files.find(location.volume, location.path)?.takeIf { it.isDirectory != location.document }

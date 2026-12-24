@@ -3,8 +3,17 @@ package app.devicecloud.engine.platform
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
+import java.text.Normalizer
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
+
+/**
+ * How rule B2 compares names when it looks for a file or a parent folder: in NFC and ignoring case, as
+ * the storage may keep another form of the same name.
+ */
+fun sameName(first: String, second: String): Boolean =
+    Normalizer.normalize(first, Normalizer.Form.NFC)
+        .equals(Normalizer.normalize(second, Normalizer.Form.NFC), ignoreCase = true)
 
 /** One adapter per kind of source (app-android.md §4). */
 enum class SourceKind { Saf, MediaStore, Path }

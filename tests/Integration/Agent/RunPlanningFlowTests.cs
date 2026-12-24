@@ -180,7 +180,9 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
 
         /// <summary>The files of the source in the destination, by name.</summary>
         public async Task<IReadOnlyDictionary<string, Guid>> DocsAsync() =>
-            await ChildrenAsync((await ChildrenAsync((await JobAsync()).DeviceRootNodeId))["Docs"]);
+            (await ChildrenAsync((await JobAsync()).DeviceRootNodeId)).TryGetValue("Docs", out var docs)
+                ? await ChildrenAsync(docs)
+                : new Dictionary<string, Guid>();
 
         public void Write(string name, string content) => Files.WriteFile(new LocalPath($"{Folder}/{name}"), Encoding.UTF8.GetBytes(content));
 

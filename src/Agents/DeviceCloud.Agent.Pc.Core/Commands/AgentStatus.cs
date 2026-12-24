@@ -54,7 +54,7 @@ public static class AgentStatus
         }
         catch (Exception e) when (e is ArgumentException or InvalidTimeZoneException or System.Security.SecurityException)
         {
-            // A pauta that cannot be understood has no next Run.
+            // A schedule that cannot be understood has no next Run.
         }
 
         return new JobStatusInfo(

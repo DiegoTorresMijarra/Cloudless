@@ -31,7 +31,7 @@ internal static class RunNowCommand
     private static async Task<int> RunAsync(CliContext context, string? job, bool wait, CancellationToken ct)
     {
         if (await Session.CredentialAsync(context, ct) is not { } credential)
-            return Relink(context);
+            return Foreground.Relink(context);
 
         await using var held = await context.Services.Environment.TryAcquireInstanceLockAsync(ct);
         var alone = held is not null;
@@ -39,7 +39,8 @@ internal static class RunNowCommand
         {
             // Creates or upgrades the state before reading it as a client.
             await using var owner = await context.Services.OpenState(ct);
-            if (await ConnectAsync(context, credential, owner, ct) is { } refused)
+            if (await Foreground.ConnectAsync(
+                context, credential, owner, "No se ha lanzado la copia.", "Copia cancelada.", ct) is { } refused)
                 return refused;
         }
 
@@ -51,7 +52,7 @@ internal static class RunNowCommand
         }
 
         // Without a background process, a note left by an older run says nothing: the poll above has just answered.
-        if (!alone && await BlockedAsync(context, state, ct) is { } blocked)
+        if (!alone && await Foreground.BlockedAsync(context, state, ct) is { } blocked)
             return blocked;
 
         var queued = await Session.AddCommandAsync(
@@ -97,42 +98,6 @@ internal static class RunNowCommand
         }
     }
 
-    // In the foreground there is nothing to wait for if the server does not answer now.
-    private static async Task<int?> ConnectAsync(
-        CliContext context, StoredCredential credential, IAgentStateStore state, CancellationToken ct)
-    {
-        if (await state.GetConfigAsync(AgentConfigKeys.CredentialState, ct) == "RelinkRequired")
-            return Relink(context);
-        PollResult result;
-        try
-        {
-            // The port first: the channel keeps retrying a server that is not there.
-            result = await ServerLink.ReachableAsync(credential.ServerUrls, ct)
-                ? await ServerLink.PollJobsAsync(context, credential, state, ct)
-                : PollResult.Unavailable;
-        }
-        catch (Exception e) when (ServerLink.IsCertificateError(e))
-        {
-            context.Error.WriteLine($"No se puede usar el certificado raíz guardado ({Text.Clean(e.Message)}). Vuelve a vincular el equipo.");
-            return CliExit.Usage;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            context.Error.WriteLine("Copia cancelada.");
-            return CliExit.Interrupted;
-        }
-
-        if (result == PollResult.Unavailable)
-        {
-            context.Error.WriteLine("No se puede conectar con el servidor; no se ha lanzado la copia.");
-            return CliExit.Server;
-        }
-
-        return result is PollResult.RelinkRequired or PollResult.ProtocolUnsupported
-            ? await BlockedAsync(context, state, ct) ?? Relink(context)
-            : null;
-    }
-
     private static async Task<int> FollowAsync(
         CliContext context, IAgentStateStore state, StoredCredential credential, Guid id, Task<BackgroundExit>? agent,
         CancellationToken ct)
@@ -160,7 +125,7 @@ internal static class RunNowCommand
             if (command.State is LocalCommandState.Succeeded or LocalCommandState.Failed or LocalCommandState.Cancelled)
                 return await ReportAsync(context, state, command, ct);
 
-            if (await BlockedAsync(context, state, ct) is { } blocked)
+            if (await Foreground.BlockedAsync(context, state, ct) is { } blocked)
             {
                 await CancelAsync(context, state, id);
                 return blocked;
@@ -262,23 +227,6 @@ internal static class RunNowCommand
         "rejected" or "2" => "rechazada",
         _ => Text.Clean(status),
     };
-
-    // Revoked or too old: there is nothing to wait for.
-    private static async Task<int?> BlockedAsync(CliContext context, IAgentStateStore state, CancellationToken ct)
-    {
-        if (await state.GetConfigAsync(AgentConfigKeys.CredentialState, ct) == "RelinkRequired")
-            return Relink(context);
-        if ((await state.GetStatusNotesAsync(ct)).FirstOrDefault(n => n.Key == "protocolUnsupported") is not { } note)
-            return null;
-        context.Error.WriteLine(Notes.Describe(note, []));
-        return CliExit.ProtocolUnsupported;
-    }
-
-    private static int Relink(CliContext context)
-    {
-        context.Error.WriteLine("Este equipo está revocado o sin vincular: hay que vincular de nuevo con «devicecloud-agent link».");
-        return CliExit.Relink;
-    }
 
     private static async Task<bool> MarkCancelledAsync(CliContext context, IAgentStateStore state, Guid id)
     {

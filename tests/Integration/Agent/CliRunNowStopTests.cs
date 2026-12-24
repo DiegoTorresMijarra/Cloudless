@@ -23,7 +23,7 @@ public sealed partial class BackgroundAgentTests
     private static async Task<int> EndedAsync(Task<int> running, Cli cli)
     {
         await Task.WhenAny(running, Task.Delay(TimeSpan.FromSeconds(30), Ct));
-        Assert.True(running.IsCompleted, "run-now keeps waiting: " + cli.All);
+        Assert.True(running.IsCompleted, "it keeps waiting: " + cli.All);
         return await running;
     }
 

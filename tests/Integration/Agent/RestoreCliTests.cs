@@ -284,6 +284,70 @@ public sealed partial class BackgroundAgentTests
     }
 
     [Fact]
+    public async Task Stopping_the_foreground_agent_ends_the_restore_instead_of_waiting_for_ever()
+    {
+        var holding = false;
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var cloud = await Cloud.StartAsync(fixture, answered: async context =>
+        {
+            if (!Volatile.Read(ref holding) || !context.Request.Path.Value!.Contains("/restore/content/", StringComparison.Ordinal))
+                return false;
+            held.TrySetResult();
+            await Task.Delay(Timeout.Infinite, context.RequestAborted);
+            return true;
+        });
+        await LinkWithDocsAsync(cloud);
+        await BackUpAsync(cloud);
+        Volatile.Write(ref holding, true);
+        var cli = ShortStop(cloud.Device);
+        using var giveUp = new CancellationTokenSource();
+        var running = cli.RunUntilAsync(giveUp.Token, "restore", "Docs", "--to", "r");
+        await held.Task.WaitAsync(Patience, Ct);
+
+        var stop = new Cli(cloud.Device);
+        Assert.True(await stop.RunAsync("stop") == CliExit.Ok, stop.All);
+
+        Assert.Equal(CliExit.Server, await EndedAsync(running, cli));
+        Assert.Contains("se ha detenido antes de terminar", cli.Error.ToString());
+        Assert.Contains("--to", cli.Error.ToString());
+        await using var state = await cloud.Device.ClientStateAsync();
+        Assert.Single(await state.GetCommandsAsync(LocalCommandState.Cancelled, Ct), c => c.Kind == LocalCommandKind.Restore);
+    }
+
+    [Fact]
+    public async Task An_old_note_about_the_protocol_does_not_stop_a_restore_in_the_foreground()
+    {
+        await using var cloud = await Cloud.StartAsync(fixture);
+        await LinkWithDocsAsync(cloud);
+        await BackUpAsync(cloud);
+        await using (var state = await cloud.Device.ClientStateAsync())
+        {
+            await state.SaveStatusNoteAsync(new StatusNote("protocolUnsupported", StatusSeverity.Error,
+                """{"minimum":7,"current":9}""", DateTimeOffset.UtcNow.AddDays(-1)), Ct);
+        }
+
+        var (exit, cli) = await RestoreAsync(cloud.Device, "Docs", "--to", "r");
+
+        Assert.True(exit == CliExit.Ok, cli.All);
+    }
+
+    [Fact]
+    public async Task A_restore_in_the_foreground_without_server_exits_with_2_and_leaves_nothing_queued()
+    {
+        using var device = new Device();
+        await device.SaveCredentialAsync(new Uri("http://127.0.0.1:1"), "refresh", Guid.NewGuid());
+        var cli = new Cli(device);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var exit = await cli.RunUntilAsync(stop.Token, "restore", "Docs", "--to", "r");
+
+        Assert.True(exit == CliExit.Server, $"exit {exit}: {cli.All}");
+        Assert.Contains("No se puede conectar", cli.Error.ToString());
+        await using var state = await device.ClientStateAsync();
+        Assert.Empty(await state.GetCommandsAsync(LocalCommandState.Queued, Ct));
+    }
+
+    [Fact]
     public async Task What_a_dead_command_line_left_is_dropped_if_only_read_and_finished_if_it_restores()
     {
         await using var cloud = await Cloud.StartAsync(fixture);

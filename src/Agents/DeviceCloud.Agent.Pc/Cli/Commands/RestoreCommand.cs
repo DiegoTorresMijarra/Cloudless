@@ -96,14 +96,19 @@ public static class RestoreCommand
         if (!await Session.CheckAsync(context, allowPrivileged, ct))
             return CliExit.Usage;
 
-        if (await Session.CredentialAsync(context, ct) is null)
-            return Relink(context);
+        if (await Session.CredentialAsync(context, ct) is not { } credential)
+            return Foreground.Relink(context);
 
         await using var held = await context.Services.Environment.TryAcquireInstanceLockAsync(ct);
         var alone = held is not null;
         if (alone)
         {
             await using var owner = await context.Services.OpenState(ct);
+            if (await Foreground.ConnectAsync(
+                context, credential, owner, "No se ha restaurado nada.", "Restauración cancelada.", ct) is { } refused)
+            {
+                return refused;
+            }
         }
 
         await using var state = await Session.TryOpenStateAsync(context, ct);
@@ -113,7 +118,8 @@ public static class RestoreCommand
             return CliExit.Busy;
         }
 
-        if (await BlockedAsync(context, state, ct) is { } blocked)
+        // Without a background process, a note left by an older run says nothing: the server has just answered.
+        if (!alone && await Foreground.BlockedAsync(context, state, ct) is { } blocked)
             return blocked;
 
         var added = await Session.AddCommandAsync(
@@ -121,7 +127,7 @@ public static class RestoreCommand
         var id = added.Id;
 
         using var stop = new CancellationTokenSource();
-        Task? agent = null;
+        Task<BackgroundExit>? agent = null;
         try
         {
             if (alone)
@@ -135,35 +141,32 @@ public static class RestoreCommand
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             await CancelAsync(context, state, id);
-            context.Error.WriteLine(args switch
-            {
-                { List: true } or { DryRun: true } => "Consulta cancelada.",
-                { Folder: { } target } => "Restauración cancelada. Lo ya restaurado se conserva; para completarla, repite la orden "
-                    + $"con --to «{Text.Clean(target)}».",
-                _ => "Restauración cancelada. Lo ya restaurado se conserva; para completarla, repite la orden con --in-place.",
-            });
+            context.Error.WriteLine((args.List || args.DryRun ? "Consulta cancelada. " : "Restauración cancelada. ") + Repeat(args));
             return CliExit.Interrupted;
         }
         finally
         {
             await stop.CancelAsync();
+            // A failure of the agent has been told while following the order.
             if (agent is not null)
-                await agent;
+                await Task.WhenAny(agent);
         }
     }
 
-    private static Task StartAgent(CliContext context, CancellationToken stop)
+    private static Task<BackgroundExit> StartAgent(CliContext context, CancellationToken stop)
     {
         var options = context.Options with
         {
             AllowPrivileged = true,
             Scheduler = context.Options.Scheduler with { RequestedOnly = true },
         };
-        return Task.Run(() => new BackgroundAgent(context.Services, options).RunAsync(stop), CancellationToken.None);
+        // Nothing is scanned by itself here: no folder is watched.
+        var services = context.Services with { ChangeWatcher = null };
+        return Task.Run(() => new BackgroundAgent(services, options).RunAsync(stop), CancellationToken.None);
     }
 
     // Whoever had the instance may end before the order does: then it is run here.
-    private static async Task<Task?> StartIfFreeAsync(CliContext context, CancellationToken stop, CancellationToken ct)
+    private static async Task<Task<BackgroundExit>?> StartIfFreeAsync(CliContext context, CancellationToken stop, CancellationToken ct)
     {
         var free = await context.Services.Environment.TryAcquireInstanceLockAsync(ct);
         if (free is null)
@@ -174,12 +177,23 @@ public static class RestoreCommand
     }
 
     private static async Task<int> FollowAsync(
-        CliContext context, IAgentStateStore state, Guid id, RestoreArgs args, Func<Task> takeOver, CancellationToken ct)
+        CliContext context, IAgentStateStore state, Guid id, RestoreArgs args, Func<Task<Task<BackgroundExit>?>> takeOver,
+        CancellationToken ct)
     {
         string? shown = null;
+        Task<BackgroundExit>? agent = null;
+        var look = TimeSpan.Zero;
         var waited = System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
+            if (waited.Elapsed >= look)
+            {
+                look = waited.Elapsed + TimeSpan.FromSeconds(2);
+                agent = await takeOver();
+            }
+
+            // Asked before reading the order, which may have been closed just before the agent ended.
+            var gone = agent?.IsCompleted ?? false;
             var command = await state.GetCommandAsync(id, ct)
                 ?? throw new InvalidOperationException("La orden ha desaparecido del estado local.");
             if (command.State is LocalCommandState.Succeeded or LocalCommandState.Failed or LocalCommandState.Cancelled)
@@ -188,16 +202,20 @@ public static class RestoreCommand
             if (command.ProgressJson is { } progress && progress != shown)
                 context.Out.WriteLine($"Progreso: {Text.Clean(shown = progress)}");
 
-            if (await BlockedAsync(context, state, ct) is { } blocked)
+            if (await Foreground.BlockedAsync(context, state, ct) is { } blocked)
             {
                 await CancelAsync(context, state, id);
                 return blocked;
             }
 
-            if (waited.Elapsed > TimeSpan.FromSeconds(2))
+            if (gone)
             {
-                await takeOver();
-                waited.Restart();
+                // The agent started here has been stopped or has failed, and nobody else is going to do it.
+                await CancelAsync(context, state, id);
+                var failure = agent!.Exception?.GetBaseException().Message;
+                context.Error.WriteLine("El agente se ha detenido antes de terminar. " + Repeat(args)
+                    + (failure is null ? "" : $" Motivo: {Text.Clean(SecretRedactor.Redact(failure))}"));
+                return CliExit.Server;
             }
 
             await Task.Delay(Poll, ct);
@@ -221,23 +239,13 @@ public static class RestoreCommand
         }
     }
 
-    private static async Task<int?> BlockedAsync(CliContext context, IAgentStateStore state, CancellationToken ct)
+    private static string Repeat(RestoreArgs args) => args switch
     {
-        if (await state.GetConfigAsync(AgentConfigKeys.CredentialState, ct) == "RelinkRequired")
-            return Relink(context);
-
-        if ((await state.GetStatusNotesAsync(ct)).FirstOrDefault(n => n.Key == "protocolUnsupported") is not { } note)
-            return null;
-
-        context.Error.WriteLine(Notes.Describe(note, []));
-        return CliExit.ProtocolUnsupported;
-    }
-
-    private static int Relink(CliContext context)
-    {
-        context.Error.WriteLine("Este equipo está revocado o sin vincular: hay que vincular de nuevo con «devicecloud-agent link».");
-        return CliExit.Relink;
-    }
+        { List: true } or { DryRun: true } => "Repite la orden.",
+        { Folder: { } target } => "Lo ya restaurado se conserva; para completarla, repite la orden "
+            + $"con --to «{Text.Clean(target)}».",
+        _ => "Lo ya restaurado se conserva; para completarla, repite la orden con --in-place.",
+    };
 
     private static int Report(CliContext context, LocalCommand command, RestoreArgs args)
     {

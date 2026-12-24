@@ -40,7 +40,7 @@ public sealed class RunPlanningFlowTests(IdentityDatabaseFixture fixture) : ICla
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (!request.RequestUri!.AbsolutePath.EndsWith("/entries", StringComparison.Ordinal) || request.Method != HttpMethod.Post)
+            if (!request.RequestUri!.AbsolutePath.EndsWith("/manifest", StringComparison.Ordinal) || request.Method != HttpMethod.Post)
                 return await base.SendAsync(request, cancellationToken);
 
             var body = await request.Content!.ReadAsStringAsync(cancellationToken);

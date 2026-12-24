@@ -272,6 +272,22 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
         Assert.Equal(_time.GetUtcNow(), (await SourceAsync()).LastFullVerifyAt);
     }
 
+    [Fact]
+    public async Task A_renamed_source_keeps_its_index_and_sends_the_full_plan_under_the_new_name()
+    {
+        Write(2);
+        await RunAsync();
+        await CompleteAsync();
+        _server.Batches.Clear();
+        _job = _job with { Sources = [new AgentJobSource("Papers", Folder, null)] };
+
+        await RunAsync();
+
+        Assert.Equal(["Papers", "Papers"], _server.Batches.SelectMany(b => b.Entries).Select(e => e.Source));
+        Assert.Empty(await IndexAsync());
+        Assert.Equal(2, (await _state.GetIndexEntriesAsync(JobId, "Papers", Ct)).Count);
+    }
+
     // ----
 
     private Task<PlanningResult> RunAsync() =>

@@ -1,3 +1,5 @@
+using System.Reflection;
+using DeviceCloud.Agent.Pc.Cli;
 using DeviceCloud.Agent.Pc.Core.Background;
 using DeviceCloud.Agent.Pc.Core.Logging;
 using DeviceCloud.Agent.Pc.Core.Platform;
@@ -28,7 +30,7 @@ public static class AgentHost
         var allowPrivileged = args.Contains("--allow-privileged");
         builder.Services.AddSingleton<Refusal>();
         builder.Services.AddHostedService(sp => new Worker(
-            Compose(allowPrivileged, sp.GetRequiredService<ILogger<Worker>>(), logFiles.Open),
+            Agent(allowPrivileged, sp.GetRequiredService<ILogger<Worker>>(), logFiles.Open),
             sp.GetRequiredService<IHostApplicationLifetime>(), sp.GetRequiredService<Refusal>()));
         using var host = builder.Build();
         var refusal = host.Services.GetRequiredService<Refusal>();
@@ -55,6 +57,46 @@ public static class AgentHost
         };
     }
 
+    /// <summary>The command line composed over the same services as the background process.</summary>
+    internal static CliContext CliContext()
+    {
+        // The log file belongs to the background process: the command line only writes to the terminal.
+        var (services, options) = Compose(allowPrivileged: false, line => Console.Error.WriteLine(line), () => { });
+        var config = services.Environment.Paths.Config;
+        var state = services.Environment.Paths.State;
+        return new CliContext(services, options, Console.Out, Console.Error)
+        {
+            OpenClientState = async ct => await SqliteAgentStateStore.OpenClientAsync(state, null, ct),
+            Startup = Startup(),
+            ReadSecret = SecretInput.ReadAsync,
+            SaveServerCa = (pem, ct) => SaveFileAsync(Path.Combine(config.Value, "ca.pem"), pem, ct),
+            Executable = Environment.ProcessPath ?? "devicecloud-agent",
+            MachineName = Environment.MachineName,
+            SigningPublicKey = typeof(AgentHost).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+                .FirstOrDefault(a => a.Key == "AgentSigningPublicKey")?.Value,
+        };
+    }
+
+    private static async Task SaveFileAsync(string path, string content, CancellationToken ct)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporary = path + ".tmp";
+        await File.WriteAllTextAsync(temporary, content, ct);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.Move(temporary, path, overwrite: true);
+    }
+
+    // The single point that knows the startup adapter of each platform.
+    private static IStartupRegistration? Startup()
+    {
+#if WINDOWS
+        return new WindowsStartupRegistration();
+#else
+        return OperatingSystem.IsLinux() ? new LinuxStartupRegistration() : null;
+#endif
+    }
+
     // With Compose, the only places that know the platform.
     private static ILogFolder LogFolder()
     {
@@ -67,9 +109,15 @@ public static class AgentHost
 #endif
     }
 
-    private static BackgroundAgent Compose(bool allowPrivileged, ILogger logger, Action started)
+    private static BackgroundAgent Agent(bool allowPrivileged, ILogger logger, Action started)
     {
-        void Log(string line) => logger.LogInformation("{Line}", line);
+        var (services, options) = Compose(allowPrivileged, line => logger.LogInformation("{Line}", line), started);
+        return new BackgroundAgent(services, options);
+    }
+
+    private static (BackgroundAgentServices Services, BackgroundAgentOptions Options) Compose(
+        bool allowPrivileged, Action<string> Log, Action started)
+    {
 #if WINDOWS
         var environment = new WindowsProcessEnvironment();
         var credentials = new WindowsCredentialStore(environment.Paths.Config, Log);
@@ -92,7 +140,7 @@ public static class AgentHost
         var version = typeof(AgentHost).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
         var state = environment.Paths.State;
         var config = environment.Paths.Config;
-        return new BackgroundAgent(
+        return (
             new BackgroundAgentServices(
                 environment, credentials, stateFolder, files, files.GetVolumeInfoAsync, conditions,
                 async ct => await SqliteAgentStateStore.OpenOwnerAsync(state, null, ct),

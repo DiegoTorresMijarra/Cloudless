@@ -16,6 +16,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" />
+    <PackageReference Include="System.CommandLine" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Shared/DeviceCloud.Client/DeviceCloud.Client.csproj" />
@@ -29,4 +30,12 @@
   <ItemGroup Condition="'$(AgentForWindows)' != 'true'">
     <ProjectReference Include="../DeviceCloud.Agent.Pc.Platform.Linux/DeviceCloud.Agent.Pc.Platform.Linux.csproj" />
   </ItemGroup>
+  <!-- The only place the minisign public key of a build is set: dotnet build -p:AgentSigningPublicKey=... (issues 0208 and 0209). -->
+  <ItemGroup Condition="'$(AgentSigningPublicKey)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>AgentSigningPublicKey</_Parameter1>
+      <_Parameter2>$(AgentSigningPublicKey)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
 </Project>

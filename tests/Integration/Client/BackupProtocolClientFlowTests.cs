@@ -60,16 +60,9 @@ public sealed class BackupProtocolClientFlowTests(IdentityDatabaseFixture fixtur
     /// <summary>Gives its bytes and then fails as a connection that drops.</summary>
     private sealed class CutStream(byte[] bytes) : MemoryStream(bytes, writable: false)
     {
-        public override int Read(Span<byte> buffer) =>
-            Position < Length ? base.Read(buffer) : throw new IOException("Connection reset.");
-
-        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Read(buffer.Span));
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            Task.FromResult(Read(buffer.AsSpan(offset, count)));
+        // MemoryStream sends every other read of a derived class through this one.
+        public override int Read(byte[] buffer, int offset, int count) =>
+            Position < Length ? base.Read(buffer, offset, count) : throw new IOException("Connection reset.");
     }
 
     private sealed record Device(Guid Id, DeviceCloudChannel Channel, Proxy Proxy, Guid JobId, Guid Root)
@@ -286,8 +279,9 @@ public sealed class BackupProtocolClientFlowTests(IdentityDatabaseFixture fixtur
             Assert.Equal(content, copy.ToArray());
         }
 
-        Assert.Equal(w.Portatil.Root, Assert.Single(roots).NodeId);
-        Assert.Equal(["Docs", "Docs/a.txt"], (await listing).Order());
+        // Also the DeviceRoot of the personal Space, created when the Device enrols.
+        Assert.Single(roots, r => r.NodeId == w.Portatil.Root);
+        Assert.Equal(["", "Docs", "Docs/a.txt"], (await listing).Order());
         Assert.Equal(file.VersionId, Assert.Single(await restore.ListVersionsAsync(file.NodeId, Ct)).VersionId);
         Assert.Equal(100, w.Portatil.Proxy.Seen.Count(r => r.Path.Contains("/content/")));
         Assert.All(w.Portatil.Proxy.Seen.Where(r => r.Path.StartsWith("/api/backup/", StringComparison.Ordinal)),

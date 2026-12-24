@@ -1,3 +1,8 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
+using DeviceCloud.Client.Http;
 using DeviceCloud.Contracts.Agent.V1;
 using DeviceCloud.Contracts.Backup.V1;
 
@@ -25,24 +30,62 @@ public interface IRestoreClient
 
 public sealed class RestoreClient(DeviceCloudChannel channel) : IRestoreClient
 {
-    private readonly DeviceCloudChannel _channel = channel;
+    private const string Restore = "api/backup/device/restore/";
 
-    public Task<IReadOnlyList<DeviceRootDto>> ListRootsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<DeviceRootDto>>([]);
+    private readonly HttpClient _http = channel.Http;
 
-    public async IAsyncEnumerable<RestoreEntryDto> ListAsync(RestoreListingRequest request,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    // The ETag of each Version downloaded by this client, to recognise another content when resuming.
+    private readonly ConcurrentDictionary<Guid, string> _etags = new();
+
+    public async Task<IReadOnlyList<DeviceRootDto>> ListRootsAsync(CancellationToken ct) =>
+        (await _http.GetAsync<RestoreRootsResponse>(Restore + "roots", ct).ConfigureAwait(false)).Roots;
+
+    public async IAsyncEnumerable<RestoreEntryDto> ListAsync(RestoreListingRequest request, [EnumeratorCancellation] CancellationToken ct)
     {
-        await Task.CompletedTask;
-        yield break;
+        do
+        {
+            var page = await _http.PostAsync<RestoreListingResponse>(Restore + "listing", request, ct).ConfigureAwait(false);
+            foreach (var item in page.Items)
+                yield return item;
+            request = request with { Cursor = page.NextCursor };
+        }
+        while (request.Cursor is not null);
     }
 
     public Task<IReadOnlyList<RestoreVersionDto>> ListVersionsAsync(Guid fileNodeId, CancellationToken ct) =>
         ListVersionsAsync(fileNodeId, includeTrash: false, ct);
 
-    public Task<IReadOnlyList<RestoreVersionDto>> ListVersionsAsync(Guid fileNodeId, bool includeTrash, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<RestoreVersionDto>>([]);
+    public async Task<IReadOnlyList<RestoreVersionDto>> ListVersionsAsync(Guid fileNodeId, bool includeTrash, CancellationToken ct)
+    {
+        var path = $"{Restore}files/{fileNodeId}/versions{(includeTrash ? "?includeTrash=true" : "")}";
+        return (await _http.GetAsync<RestoreVersionsResponse>(path, ct).ConfigureAwait(false)).Versions;
+    }
 
-    public Task<Stream> OpenContentAsync(Guid versionId, long offset, CancellationToken ct) => Task.FromResult(Stream.Null);
+    public async Task<Stream> OpenContentAsync(Guid versionId, long offset, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{Restore}content/{versionId}");
+        if (offset > 0)
+            request.Headers.Range = new RangeHeaderValue(offset, null);
+        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        try
+        {
+            if (offset > 0 && (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != offset))
+                throw new InvalidDataException("The server did not resume the content from the requested offset.");
+            if (response.ETag() is { } etag && _etags.GetOrAdd(versionId, etag) != etag && offset > 0)
+                throw new InvalidDataException("The content changed since the download started.");
+            if (offset == 0 && response.ETag() is { } started)
+                _etags[versionId] = started;
+
+            // Disposing the stream releases the connection.
+            return await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
 }
 
 public interface IAgentReleaseClient
@@ -52,7 +95,7 @@ public interface IAgentReleaseClient
 
 public sealed class AgentReleaseClient(DeviceCloudChannel channel) : IAgentReleaseClient
 {
-    private readonly DeviceCloudChannel _channel = channel;
+    private readonly HttpClient _http = channel.Http;
 
-    public Task<AgentReleaseCatalog> GetCatalogAsync(CancellationToken ct) => Task.FromResult<AgentReleaseCatalog>(null!);
+    public Task<AgentReleaseCatalog> GetCatalogAsync(CancellationToken ct) => _http.GetAsync<AgentReleaseCatalog>("api/agent-releases", ct);
 }

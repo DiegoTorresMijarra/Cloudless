@@ -62,6 +62,7 @@ public interface IRestoreClient                 // protocolo-backup.md §8.3
     Task<IReadOnlyList<DeviceRootDto>> ListRootsAsync(CancellationToken ct);
     IAsyncEnumerable<RestoreEntryDto> ListAsync(RestoreListingRequest request, CancellationToken ct);   // pagina por cursor; includeTrash (U2)
     Task<IReadOnlyList<RestoreVersionDto>> ListVersionsAsync(Guid fileNodeId, CancellationToken ct);
+    Task<IReadOnlyList<RestoreVersionDto>> ListVersionsAsync(Guid fileNodeId, bool includeTrash, CancellationToken ct);
     Task<Stream> OpenContentAsync(Guid versionId, long offset, CancellationToken ct);                    // Range; reanudable
 }
 
@@ -123,7 +124,7 @@ Implementación propia sobre `HttpClient` de tus 1.0.0 con las extensiones que e
 
 ## 6. Descarga de contenido
 
-`IRestoreClient.OpenContentAsync` pide `GET /api/backup/device/restore/content/{versionId}` con `Range: bytes=<offset>-` y comprueba que el `ETag` (hash de la Versión) no cambia entre reanudaciones. El cálculo y la comprobación del SHA-256 los hace el agente al escribir ([agente-pc.md §9](agente-pc.md#9-restauración)).
+`IRestoreClient.OpenContentAsync` pide `GET /api/backup/device/restore/content/{versionId}` con `Range: bytes=<offset>-` y comprueba que el `ETag` (hash de la Versión) no cambia entre reanudaciones; si cambia, o si el servidor no responde desde `offset`, lanza `InvalidDataException`. El cálculo y la comprobación del SHA-256 los hace el agente al escribir ([agente-pc.md §9](agente-pc.md#9-restauración)).
 
 ## 7. Tests (ADR-0017)
 

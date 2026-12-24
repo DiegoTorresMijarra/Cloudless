@@ -49,8 +49,12 @@ public sealed class StorageQuotas(
     public const string UserNotFound = "user_not_found";
 
     /// <summary>Any principal sees the data of its own user (the trash counts, storage.md 2.6).</summary>
-    public async Task<UserStorageView> GetMyStorageAsync(CurrentPrincipal principal, CancellationToken ct) =>
-        UserStorageView.From(await queries.GetUserStorageSummaryAsync(principal.UserId, ct));
+    public async Task<UserStorageView> GetMyStorageAsync(CurrentPrincipal principal, CancellationToken ct)
+    {
+        if (await DeviceSessionRefusal.CheckAsync(audit, time, principal, null, ct) is { } refused)
+            throw new Nodes.NodeException(refused);
+        return UserStorageView.From(await queries.GetUserStorageSummaryAsync(principal.UserId, ct));
+    }
 
     public Task<UserStorageView> GetUserStorageAsync(CurrentPrincipal principal, Guid userId, string? sourceAddress, CancellationToken ct) =>
         TranslateAsync(async () =>

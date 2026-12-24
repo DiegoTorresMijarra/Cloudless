@@ -33,6 +33,7 @@ public sealed class SearchNodes(
     public Task<SearchPage> SearchAsync(CurrentPrincipal principal, Guid nodeId, string? q, int? limit, string? cursor, string? sourceAddress, CancellationToken ct) =>
         NodeUseCases.TranslateAsync(async () =>
         {
+            await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
             var root = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
             var access = await guard.RequireAsync(principal, NodeActions.Read, nodeId, sourceAddress, ct);
             if (!access.IsAllowed)

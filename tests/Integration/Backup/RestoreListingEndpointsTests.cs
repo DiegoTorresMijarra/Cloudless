@@ -32,7 +32,7 @@ public sealed partial class RestoreEndpointsTests(IdentityDatabaseFixture fixtur
 
     private static readonly CancellationToken Ct = CancellationToken.None;
 
-    private sealed record Device(Guid Id, string Bearer, Guid Root);
+    private sealed record Device(Guid Id, string Bearer, Guid Root, string LinkCode, string RefreshToken);
 
     private sealed class Reach : IDeviceReachContributor
     {
@@ -60,7 +60,7 @@ public sealed partial class RestoreEndpointsTests(IdentityDatabaseFixture fixtur
         }
     }
 
-    private async Task<World> StartAsync(Dictionary<string, string>? settings = null)
+    private async Task<World> StartAsync(Dictionary<string, string>? settings = null, Action<IServiceCollection>? extra = null)
     {
         var database = $"restorehttp_{Guid.NewGuid():N}";
         await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -73,7 +73,11 @@ public sealed partial class RestoreEndpointsTests(IdentityDatabaseFixture fixtur
         var reach = new Reach();
         var all = new Dictionary<string, string>(settings ?? []) { ["Identity:RateLimitPerMinute"] = "1000" };
         var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, settings: all,
-            configureServices: s => s.AddSingleton<IDeviceReachContributor>(reach));
+            configureServices: s =>
+            {
+                s.AddSingleton<IDeviceReachContributor>(reach);
+                extra?.Invoke(s);
+            });
         await SeedUserAsync(host, "root", IdentityRole.Superadmin);
         var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;
         var marta = (await SeedUserAsync(host, "marta", IdentityRole.User)).Value;
@@ -93,16 +97,17 @@ public sealed partial class RestoreEndpointsTests(IdentityDatabaseFixture fixtur
     private static async Task<Device> LinkAsync(OidcTestHost host, string userBearer, string name)
     {
         var code = await SendAsync(host, HttpMethod.Post, "/api/devices/link-codes", null, userBearer);
+        var linkCode = (await JsonAsync(code)).GetProperty("code").GetString()!;
         var linked = await host.SecureClient().PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = LinkGrant, ["client_id"] = "devicecloud-agent", ["scope"] = "offline_access dc.api",
-            ["link_code"] = (await JsonAsync(code)).GetProperty("code").GetString()!, ["device_name"] = name, ["platform"] = "linux",
+            ["link_code"] = linkCode, ["device_name"] = name, ["platform"] = "linux",
         }));
         Assert.Equal(HttpStatusCode.OK, linked.StatusCode);
         var body = await JsonAsync(linked);
         var id = body.GetProperty("device_id").GetGuid();
         var root = Assert.Single(await InScopeAsync(host, sp => sp.GetRequiredService<INodeRepository>().ListDeviceRootIdsAsync(new DeviceId(id), Ct)));
-        return new Device(id, body.GetProperty("access_token").GetString()!, root.Value);
+        return new Device(id, body.GetProperty("access_token").GetString()!, root.Value, linkCode, body.GetProperty("refresh_token").GetString()!);
     }
 
     private static async Task<T> InScopeAsync<T>(OidcTestHost host, Func<IServiceProvider, Task<T>> action)

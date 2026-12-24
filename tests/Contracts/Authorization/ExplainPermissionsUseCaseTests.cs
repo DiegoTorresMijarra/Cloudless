@@ -323,19 +323,21 @@ public sealed class ExplainPermissionsUseCaseTests
     }
 
     [Fact]
-    public async Task My_permissions_of_a_Device_are_limited_to_its_reach_without_sensitive_actions()
+    public async Task The_effective_actions_of_a_Device_are_limited_to_its_reach_without_sensitive_actions()
     {
         var rig = new MemoryRig(_world);
         var device = new CurrentPrincipal(PrincipalType.Device, AuthorizationWorld.LuciaDevice, Id("lucia"), GlobalRole.User, null, Guid.NewGuid(), SessionKind.Device);
 
-        var inReach = await rig.AclUseCases.GetMyPermissionsAsync(device, _world["Lucía/Móvil/DCIM"], Ct);
-        var outside = await rig.AclUseCases.GetMyPermissionsAsync(device, _world["Lucía/Docs"], Ct);
+        var inReach = await rig.Service.GetEffectiveActionsAsync(device, _world["Lucía/Móvil/DCIM"], Ct);
+        var outside = await rig.Service.GetEffectiveActionsAsync(device, _world["Lucía/Docs"], Ct);
+        // Issue 0217: the REST use case refuses a Device; the reach is still what the port other modules use reports.
+        AssertFailed(await rig.AclUseCases.GetMyPermissionsAsync(device, _world["Lucía/Móvil/DCIM"], Ct), "session_kind_not_allowed");
 
-        Assert.Contains("read", inReach.Value!);
-        Assert.DoesNotContain("share", inReach.Value!);
-        Assert.DoesNotContain("admin", inReach.Value!);
-        Assert.DoesNotContain("token.issue", inReach.Value!);
-        Assert.Empty(outside.Value!);
+        Assert.Contains("read", inReach);
+        Assert.DoesNotContain("share", inReach);
+        Assert.DoesNotContain("admin", inReach);
+        Assert.DoesNotContain("token.issue", inReach);
+        Assert.Empty(outside);
     }
 
     [Fact]

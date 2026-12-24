@@ -47,6 +47,7 @@ public sealed class ContentTickets(
     /// </summary>
     public async Task<IssuedContentTicket> IssueAsync(CurrentPrincipal principal, Guid nodeId, Guid? versionId, DownloadDisposition disposition, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var node = await nodes.GetAsync(new NodeId(nodeId), ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var version = versionId is { } id ? await versions.GetAsync(new FileVersionId(id), ct) : null;
         var previous = version is { IsCurrent: false } && version.NodeId == node.Id;

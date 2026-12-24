@@ -56,6 +56,7 @@ public sealed class NodeMoves(
 
     private async Task UpdateCoreAsync(CurrentPrincipal principal, NodeId id, UpdateNodeCommand command, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var name = command.Name is null ? (NodeName?)null : NodeName.Create(command.Name);
         Outcome? outcome = null;
         for (var attempt = 1; ; attempt++)

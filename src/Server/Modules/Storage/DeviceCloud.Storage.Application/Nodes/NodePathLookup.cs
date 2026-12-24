@@ -37,6 +37,7 @@ public sealed class NodePathLookup(INodeRepository nodes, IIngestionReads reads,
     public async Task<IReadOnlyList<PathLookupEntry>> LookupAsync(CurrentPrincipal principal, Guid baseNodeId, IReadOnlyList<string?>? paths,
         string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var baseId = new NodeId(baseNodeId);
         var baseNode = await nodes.GetAsync(baseId, ct) ?? throw new NodeException(NodeErrorCodes.NodeNotFound);
         var access = await guard.RequireAsync(principal, NodeActions.Write, baseNodeId, sourceAddress, ct);

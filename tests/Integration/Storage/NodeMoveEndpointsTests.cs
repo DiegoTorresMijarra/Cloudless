@@ -161,7 +161,7 @@ public sealed class NodeMoveEndpointsTests(IdentityDatabaseFixture fixture) : IC
         Assert.Equal(HttpStatusCode.NoContent, folderOther.StatusCode);
     }
 
-    // Escenario: un Dispositivo no saca su DeviceRoot de su alcance (0217 lo cierra después a la sesión Device; aquí, la autorización)
+    // Escenario: un Dispositivo no saca su DeviceRoot de su alcance (0217: el caso de uso, solo de la API REST, rechaza la sesión Device)
     [Fact]
     public async Task A_Device_cannot_move_its_DeviceRoot_out_of_its_reach()
     {
@@ -176,7 +176,7 @@ public sealed class NodeMoveEndpointsTests(IdentityDatabaseFixture fixture) : IC
         {
             var failure = await Assert.ThrowsAsync<NodeException>(() =>
                 scope.ServiceProvider.GetRequiredService<NodeMoves>().UpdateAsync(principal, movil, new UpdateNodeCommand(null, backups), null, CancellationToken.None));
-            Assert.Equal("node_action_denied", failure.Code);
+            Assert.Equal("session_kind_not_allowed", failure.Code);
         }
 
         Assert.Equal(w.Root, (await GetAsync(w, movil)).GetProperty("parentId").GetGuid());

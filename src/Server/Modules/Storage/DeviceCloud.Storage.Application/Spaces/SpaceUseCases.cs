@@ -80,6 +80,7 @@ public sealed class SpaceUseCases(
 
     private async Task<SpaceView> CreateCoreAsync(CurrentPrincipal principal, CreateSpaceCommand command, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         // Role and session first, so that a caller that may not create Spaces learns nothing about the owner.
         await DenyUnlessAsync(gate.ForRole(principal), null, command.OwnerUserId, "create", principal, sourceAddress, ct);
         // An admin that names an owner outside their scope gets the same 403 whether or not that user exists (no enumeration, issue 0081).
@@ -117,6 +118,7 @@ public sealed class SpaceUseCases(
 
     private async Task<IReadOnlyList<SpaceView>> ListCoreAsync(CurrentPrincipal principal, Guid? ownerUserId, bool? ownerInactive, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var visible = new List<SpaceView>();
         var foreign = 0;
         var query = new SpaceQuery(ownerUserId is { } o ? new UserId(o) : null, SpaceState.Active, ownerInactive);
@@ -142,6 +144,7 @@ public sealed class SpaceUseCases(
 
     private async Task<SpaceView> GetCoreAsync(CurrentPrincipal principal, Guid spaceId, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var space = await LoadAsync(spaceId, ct);
         await RequireNodeActionAsync(principal, NodeActions.Read, space, sourceAddress, ct);
         return await ViewAsync(space, ct);
@@ -151,6 +154,7 @@ public sealed class SpaceUseCases(
 
     private async Task<SpaceView> UpdateCoreAsync(CurrentPrincipal principal, Guid spaceId, UpdateSpaceCommand command, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var space = await LoadAsync(spaceId, ct);
         await RequireNodeActionAsync(principal, NodeActions.Admin, space, sourceAddress, ct);
         RequireNotDeleting(space);
@@ -188,6 +192,7 @@ public sealed class SpaceUseCases(
 
     private async Task<SpaceView> SetQuotaCoreAsync(CurrentPrincipal principal, Guid spaceId, long? quotaBytes, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var space = await LoadAsync(spaceId, ct);
         await DenyUnlessAsync(gate.ForRole(principal), space, space.Id.Value, "quota", principal, sourceAddress, ct);
         await DenyUnlessAsync(await gate.ForSpaceAsync(principal, space.Id.Value, ct), space, space.Id.Value, "quota", principal, sourceAddress, ct);
@@ -220,6 +225,7 @@ public sealed class SpaceUseCases(
 
     private async Task<SpaceView> ChangeOwnerCoreAsync(CurrentPrincipal principal, Guid spaceId, Guid newOwnerUserId, string? sourceAddress, CancellationToken ct)
     {
+        await guard.RefuseDeviceAsync(principal, sourceAddress, ct);
         var space = await LoadAsync(spaceId, ct);
         // Session, role and scope of the Space first, then the destination: an admin learns nothing about users outside their scope.
         await DenyUnlessAsync(gate.ForRole(principal), space, space.Id.Value, "owner", principal, sourceAddress, ct);

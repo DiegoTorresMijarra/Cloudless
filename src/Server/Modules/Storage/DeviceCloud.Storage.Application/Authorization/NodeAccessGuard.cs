@@ -40,6 +40,16 @@ public sealed class NodeAccessGuard(IAuthorizationService authorization, IAuditL
         }
     }
 
+    /// <summary>
+    /// Defense in depth of 0217 for the use cases that only the REST API calls: a Device is refused before any Node or Space is read. The
+    /// facades that Backup and Ingest call with the Device principal must not use it.
+    /// </summary>
+    public async Task RefuseDeviceAsync(CurrentPrincipal principal, string? sourceAddress, CancellationToken ct)
+    {
+        if (await DeviceSessionRefusal.CheckAsync(audit, time, principal, sourceAddress, ct) is { } code)
+            throw new Nodes.NodeException(code);
+    }
+
     /// <summary>Whether the Node can be read, without auditing: it only chooses between <c>node_not_found</c> and a denial that has already been audited.</summary>
     public async Task<bool> CanReadAsync(CurrentPrincipal principal, Guid nodeId, CancellationToken ct) =>
         await authorization.AuthorizeAsync(principal, NodeActions.Read, nodeId, ct) is AuthorizationDecision.Allowed;

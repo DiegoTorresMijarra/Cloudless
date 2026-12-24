@@ -342,6 +342,9 @@ internal sealed class RestoreQueue(
     private static RestoreResult Failure(Exception e) => e switch
     {
         ProtocolException { Status: HttpStatusCode.NotFound } => new(2, "not_found"),
+        ProtocolException { Status: HttpStatusCode.Unauthorized } or ProtocolException { Code: "invalid_grant" or "device_not_active" }
+            => new(4, "relink_required"),
+        ProtocolException { Status: HttpStatusCode.UpgradeRequired } => new(5, "protocol_unsupported"),
         ProtocolException p => new(2, p.Code ?? "server_error"),
         HttpRequestException => new(2, "server_unreachable"),
         IOException io when (io.HResult & 0xFFFF) is 28 or 39 or 112 => new(6, RestoreReasons.DiskFull),

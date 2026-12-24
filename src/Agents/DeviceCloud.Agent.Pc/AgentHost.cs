@@ -28,14 +28,16 @@ public static class AgentHost
         builder.Logging.ClearProviders().AddProvider(new AgentLoggerProvider(console, logFiles));
         builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(35));
         var allowPrivileged = args.Contains("--allow-privileged");
-        builder.Services.AddSingleton<Refusal>();
+        builder.Services.AddSingleton<Failure>();
         builder.Services.AddHostedService(sp => new Worker(
             Agent(allowPrivileged, sp.GetRequiredService<ILogger<Worker>>(), logFiles.Open),
-            sp.GetRequiredService<IHostApplicationLifetime>(), sp.GetRequiredService<Refusal>()));
+            sp.GetRequiredService<IHostApplicationLifetime>(), sp.GetRequiredService<Failure>(),
+            sp.GetRequiredService<ILogger<Worker>>()));
         using var host = builder.Build();
-        var refusal = host.Services.GetRequiredService<Refusal>();
+        var failure = host.Services.GetRequiredService<Failure>();
         await host.RunAsync();
-        return refusal.Happened ? 1 : 0;
+        // Not 0, so that systemd starts it again, within the limit of the unit.
+        return failure.Happened ? 1 : 0;
     }
 
     private static Action<LogEntry> ConsoleOutput()
@@ -191,18 +193,32 @@ public static class AgentHost
         }
     }
 
-    private sealed class Refusal
+    private sealed class Failure
     {
         public bool Happened { get; set; }
     }
 
-    private sealed class Worker(BackgroundAgent agent, IHostApplicationLifetime lifetime, Refusal refusal) : BackgroundService
+    private sealed class Worker(
+        BackgroundAgent agent, IHostApplicationLifetime lifetime, Failure failure, ILogger<Worker> logger) : BackgroundService
     {
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             // Off the thread that starts the host.
             await Task.Yield();
-            refusal.Happened = await agent.RunAsync(stoppingToken) == BackgroundExit.Refused;
+            try
+            {
+                failure.Happened = await agent.RunAsync(stoppingToken) == BackgroundExit.Refused;
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                // An ordinary stop.
+            }
+            catch (Exception e)
+            {
+                failure.Happened = true;
+                logger.LogCritical("El agente no puede continuar: {Reason}", SecretRedactor.Redact(e.ToString()));
+            }
+
             // It also ends by itself, with the "stop" command: the process ends with it.
             lifetime.StopApplication();
         }

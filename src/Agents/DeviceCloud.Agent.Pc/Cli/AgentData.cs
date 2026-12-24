@@ -9,7 +9,7 @@ namespace DeviceCloud.Agent.Pc.Cli;
 /// </summary>
 internal static partial class AgentData
 {
-    [GeneratedRegex(@"^(state\.db(\.corrupt-[0-9]+)?(-wal|-shm|-journal)?|commands\.signal|restore-[0-9a-f-]+\.jsonl(\.[A-Za-z0-9]+)?)$")]
+    [GeneratedRegex(@"^(state\.db(\.corrupt-[0-9]{8}T[0-9]{9}Z)?(-wal|-shm|-journal)?|commands\.signal|restore-[0-9a-f-]+\.jsonl(\.[A-Za-z0-9]+)?)$")]
     private static partial Regex StateFile();
 
     [GeneratedRegex(@"^(credential\.(json|bin)|\.credential-[0-9a-f]+\.tmp|ca\.pem(\.tmp)?)$")]

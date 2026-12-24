@@ -94,6 +94,7 @@ internal static class LinkCommand
         if (credential is null)
             return exit;
 
+        ForgetPendingUnlink(context);
         await DeviceLink.AdoptAsync(state, credential, request.DeviceName, context.Options.Platform, CancellationToken.None);
         using var root = request.ServerCa is null ? null : X509Certificate2.CreateFromPem(request.ServerCa.ExportCertificatePem());
         using var channel = new DeviceCloudChannel(
@@ -101,8 +102,20 @@ internal static class LinkCommand
                 request.Servers, context.Options.Product, context.Options.Version, context.Options.Platform, context.Options.Architecture,
                 root),
             new Core.Background.CredentialStoreSink(context.Services.Credentials, credential.MachineId), context.Services.Time, _ => { });
-        var poll = await new JobsPoller(new BackupProtocolClient(channel), state, context.Services.Time, context.Options.Scheduler, _ => { })
-            .PollAsync(ct);
+        // The link is done: what follows only reads the Jobs, with the same limit as any other poll.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        PollResult poll;
+        try
+        {
+            poll = await new JobsPoller(new BackupProtocolClient(channel), state, context.Services.Time, context.Options.Scheduler, _ => { })
+                .PollAsync(limit.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            poll = PollResult.Unavailable;
+        }
+
         if (poll == PollResult.ProtocolUnsupported)
             return await UnsupportedAsync(context, state, DateTimeOffset.MinValue, ct) ?? CliExit.ProtocolUnsupported;
         if (poll is PollResult.Updated or PollResult.NotModified)
@@ -127,6 +140,14 @@ internal static class LinkCommand
         if (credential is null)
             return exit;
 
+        ForgetPendingUnlink(context);
+        // The background process only learns the Device from the credential: the rest is known here.
+        await state.SetConfigAsync(new Dictionary<string, string?>
+        {
+            [AgentConfigKeys.DeviceName] = request.DeviceName,
+            [AgentConfigKeys.Platform] = context.Options.Platform,
+            [AgentConfigKeys.LinkedAt] = credential.IssuedAt.ToString("O"),
+        }, CancellationToken.None);
         // Wakes the background process so that it connects with the new credential.
         await Session.AddCommandAsync(context, state, LocalCommandKind.Link, "{}", CancellationToken.None);
         var waited = System.Diagnostics.Stopwatch.StartNew();
@@ -148,6 +169,10 @@ internal static class LinkCommand
         context.Out.WriteLine("El agente en marcha recogerá los Jobs; consúltalos con «devicecloud-agent status».");
         return CliExit.Ok;
     }
+
+    // The unlink that could not tell the server is of the previous link.
+    private static void ForgetPendingUnlink(CliContext context) =>
+        File.Delete(Path.Combine(context.Services.Environment.Paths.Config.Value, UnlinkCommand.PendingName));
 
     // Only a refusal noted from this link on: an older one says nothing about this server.
     private static async Task<int?> UnsupportedAsync(

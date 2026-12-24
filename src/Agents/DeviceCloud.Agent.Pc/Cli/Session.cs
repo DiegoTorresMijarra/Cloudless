@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using DeviceCloud.Agent.Pc.Core.Background;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.State;
@@ -45,7 +47,22 @@ internal static class Session
 
     /// <summary>The credential of this machine, or null when the device has to be linked (again).</summary>
     public static async Task<StoredCredential?> CredentialAsync(CliContext context, CancellationToken ct) =>
-        await context.Services.Credentials.LoadAsync(ct) is { } stored && stored.MachineId == context.Services.Environment.MachineId
+        await LoadCredentialAsync(context, ct) is { } stored && stored.MachineId == context.Services.Environment.MachineId
             ? stored
             : null;
+
+    /// <summary>What is stored, from whatever machine.</summary>
+    public static async Task<StoredCredential?> LoadCredentialAsync(CliContext context, CancellationToken ct)
+    {
+        try
+        {
+            return await context.Services.Credentials.LoadAsync(ct);
+        }
+        catch (Exception e) when (e is InvalidDataException or JsonException or CryptographicException)
+        {
+            throw new DamagedCredentialException(e);
+        }
+    }
 }
+
+internal sealed class DamagedCredentialException(Exception inner) : Exception("The stored credential cannot be read.", inner);

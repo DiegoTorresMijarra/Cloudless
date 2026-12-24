@@ -9,7 +9,7 @@ using DeviceCloud.Contracts.Backup.V1;
 namespace DeviceCloud.Agent.Pc.Core.Background;
 
 /// <summary>How a launch of a job ended, for whoever asked for it. Not reported when it is going to be tried again.</summary>
-internal sealed record JobResult(Guid JobId, RunStatus Status, string? Code, DateTimeOffset StartedAt);
+internal sealed record JobResult(Guid JobId, RunStatus Status, string? Code, DateTimeOffset StartedAt, Guid? LocalRunId);
 
 /// <summary>What the scheduler launches: the run engine, with the orderly stop and the note of a refusal.</summary>
 internal sealed class JobLauncher(
@@ -53,7 +53,7 @@ internal sealed class JobLauncher(
             var outcome = await executor.RunAsync(due.Job, limits, due.Trigger, hard, soft.Token);
             if (outcome.LocalRunId is { } localId && await state.GetRunAsync(localId, hard) is { } local)
                 startedAt = local.StartedAt;
-            var result = new JobResult(jobId, outcome.Status, outcome.Code, startedAt);
+            var result = new JobResult(jobId, outcome.Status, outcome.Code, startedAt, outcome.LocalRunId);
             var key = $"runRejected:{jobId}";
             if (outcome.Status == RunStatus.Rejected)
             {

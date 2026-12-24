@@ -1,3 +1,4 @@
+using DeviceCloud.Agent.Pc.Core.Background;
 using System.CommandLine;
 using DeviceCloud.Agent.Pc.Cli.Commands;
 
@@ -52,12 +53,32 @@ public static class CliApplication
         {
             return CliExit.Interrupted;
         }
+        catch (DamagedCredentialException)
+        {
+            context.Error.WriteLine(
+                "La credencial de este equipo está dañada y no se puede leer. "
+                + "Bórrala con «unlink --local-only» y vuelve a vincular el equipo con «link».");
+            return CliExit.Relink;
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
         {
-            context.Error.WriteLine($"Error: {Text.Clean(e.Message)}");
+            context.Error.WriteLine($"Error: {Safe(e)}");
+            return CliExit.Usage;
+        }
+        catch (Exception e) when (e is HttpRequestException or TimeoutException)
+        {
+            context.Error.WriteLine($"No se ha podido hablar con el servidor: {Safe(e)}");
+            return CliExit.Server;
+        }
+        catch (Exception e)
+        {
+            // Never a trace on the screen.
+            context.Error.WriteLine($"Error inesperado ({e.GetType().Name}): {Safe(e)}");
             return CliExit.Usage;
         }
     }
+
+    private static string Safe(Exception e) => Text.Clean(SecretRedactor.Redact(e.Message));
 
     // Never echoes a value: a stray argument of link may be the code.
     private static string Explain(ParseResult parse, Command command)

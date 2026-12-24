@@ -32,7 +32,7 @@ public sealed partial class BackgroundAgentTests
         string Config(string name) => Path.Combine(device.Paths.Config.Value, name);
         string[] agent =
         [
-            State("state.db.corrupt-20260101000000000"), State("state.db-journal"), State("commands.signal"),
+            State("state.db.corrupt-20260101T000000000Z"), State("state.db-journal"), State("commands.signal"),
             State("restore-0f8fad5bd9cb469fa16570867728950e.jsonl"), Path.Combine(device.Paths.Logs.Value, "agent-20260101.log"),
             Path.Combine(device.Paths.Logs.Value, "agent-20260101.2.log"), Config("ca.pem.tmp"),
         ];

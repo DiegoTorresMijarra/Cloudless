@@ -7,6 +7,35 @@ namespace DeviceCloud.Agent.Pc.Cli;
 /// <summary>What the orders that do the work of the agent themselves check first: the server and the state of the device.</summary>
 internal static class Foreground
 {
+    /// <summary>The arguments of the stop order that unlink leaves, for whoever is waiting for the agent.</summary>
+    public const string StopToUnlink = """{"reason":"unlink"}""";
+
+    /// <summary>
+    /// Whether the agent that served an order asked at <paramref name="asked"/> was told to go; if so, the command
+    /// that waits for it does not take its place.
+    /// </summary>
+    public static async Task<Dismissal> DismissedAsync(
+        CliContext context, IAgentStateStore state, DateTimeOffset asked, CancellationToken ct)
+    {
+        if (await Session.CredentialAsync(context, ct) is null)
+            return Dismissal.Unlinked;
+
+        var dismissal = Dismissal.None;
+        foreach (var status in (LocalCommandState[])[LocalCommandState.Queued, LocalCommandState.Running, LocalCommandState.Succeeded])
+        {
+            foreach (var stop in await state.GetCommandsAsync(status, ct))
+            {
+                if (stop.Kind != LocalCommandKind.Stop || stop.CreatedAt < asked)
+                    continue;
+                if (stop.ArgsJson == StopToUnlink)
+                    return Dismissal.Unlinked;
+                dismissal = Dismissal.Stopped;
+            }
+        }
+
+        return dismissal;
+    }
+
     // In the foreground there is nothing to wait for if the server does not answer now.
     public static async Task<int?> ConnectAsync(
         CliContext context, StoredCredential credential, IAgentStateStore state, string notDone, string cancelled, CancellationToken ct)
@@ -59,4 +88,11 @@ internal static class Foreground
         context.Error.WriteLine("Este equipo está revocado o sin vincular: hay que vincular de nuevo con «devicecloud-agent link».");
         return CliExit.Relink;
     }
+}
+
+internal enum Dismissal
+{
+    None,
+    Stopped,
+    Unlinked,
 }

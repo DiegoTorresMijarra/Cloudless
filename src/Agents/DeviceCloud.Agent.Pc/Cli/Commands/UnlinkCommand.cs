@@ -13,7 +13,7 @@ namespace DeviceCloud.Agent.Pc.Cli.Commands;
 internal static class UnlinkCommand
 {
     // Written before asking the server: a later refusal of the session then means that the server already did it.
-    private const string PendingName = "unlink.pending";
+    internal const string PendingName = "unlink.pending";
     private const string Revoke = "revoke";
 
     public static Command Create(CliContext context)
@@ -50,7 +50,18 @@ internal static class UnlinkCommand
 
         var paths = context.Services.Environment.Paths;
         var pending = Path.Combine(paths.Config.Value, PendingName);
-        var credential = await context.Services.Credentials.LoadAsync(ct);
+        StoredCredential? credential = null;
+        var damaged = false;
+        try
+        {
+            credential = await Session.LoadCredentialAsync(context, ct);
+        }
+        catch (DamagedCredentialException) when (localOnly)
+        {
+            // It is going to be deleted anyway, and the server is not asked.
+            damaged = true;
+        }
+
         // Nothing is stopped or changed when the server cannot even be reached.
         if (!localOnly && credential is not null && !await ServerLink.ReachableAsync(credential.ServerUrls, ct))
             return NoServer(context);
@@ -58,7 +69,7 @@ internal static class UnlinkCommand
         var held = await context.Services.Environment.TryAcquireInstanceLockAsync(ct);
         if (held is null)
         {
-            var stopped = await StopCommand.StopAsync(context, ct);
+            var stopped = await StopCommand.StopAsync(context, ct, Foreground.StopToUnlink);
             if (stopped != CliExit.Ok)
                 return stopped;
             held = await context.Services.Environment.TryAcquireInstanceLockAsync(ct);
@@ -72,7 +83,7 @@ internal static class UnlinkCommand
         await using (held)
         {
             // Read again: the stopped process may have renewed it.
-            credential = await context.Services.Credentials.LoadAsync(ct);
+            credential = damaged ? null : await Session.LoadCredentialAsync(context, ct);
             if (!localOnly && credential is not null)
             {
                 var exit = await TellServerAsync(context, credential, revoke, pending, ct);
@@ -85,6 +96,14 @@ internal static class UnlinkCommand
 
             await context.Services.Credentials.DeleteAsync(ct);
             var left = AgentData.Delete(paths);
+            // On Windows a command that was waiting may still have the database open for a moment.
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            while (left.Count > 0 && waited.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                await Task.Delay(200, ct);
+                left = AgentData.Delete(paths);
+            }
+
             if (left.Count > 0)
             {
                 context.Error.WriteLine($"No se han podido borrar: {string.Join(", ", left)}. Repite la orden.");
@@ -100,7 +119,7 @@ internal static class UnlinkCommand
 
         context.Out.WriteLine("Equipo desvinculado. Se han borrado la credencial y el estado local.");
         context.Out.WriteLine("Tus ficheros no se han tocado.");
-        if (localOnly && credential is not null)
+        if (localOnly && (credential is not null || damaged))
             context.Out.WriteLine("Aviso: no se ha avisado al servidor: en la web el Dispositivo seguirá activo. Revócalo o elimínalo allí.");
         else if (credential is not null && !revoke)
             context.Out.WriteLine("El Dispositivo sigue en la web, pendiente de volver a vincularse.");

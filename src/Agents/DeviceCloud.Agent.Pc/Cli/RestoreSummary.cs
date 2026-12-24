@@ -121,6 +121,8 @@ internal sealed class RestoreSummary(CliContext context, RestoreArgs args)
             "root_not_found" => $"No se ha encontrado la raíz «{what}».",
             "not_found" => $"No se ha encontrado «{what}».",
             "server_unreachable" => "No se puede conectar con el servidor.",
+            "relink_required" => "Este equipo está revocado o sin vincular: hay que vincular de nuevo con «devicecloud-agent link».",
+            "protocol_unsupported" => "El servidor no admite esta versión del agente: hay que actualizar el agente.",
             RestoreReasons.Exists => "ya existe (usa --overwrite para sustituirlo).",
             RestoreReasons.ReparsePointInPath => "hay un enlace en la ruta y no se sigue.",
             RestoreReasons.PathOutsideDestination => "la ruta queda fuera del destino.",

@@ -82,9 +82,11 @@ Integración, dos variantes (ADR-0017):
 `.github/workflows/release.yml` se dispara al empujar un tag `vX.Y.Z` o `vX.Y.Z-pre` (por ejemplo `v0.1.0`, `v0.2.0-rc.1`). El filtro de tags de GitHub es un glob laxo, así que el primer job valida el tag con `scripts/validate-release-tag.sh` (probado con `scripts/validate-release-tag.test.sh`) y falla si no encaja (`v1.2`, `1.2.3`, `v1.2.3.4`...). Pasos:
 
 1. **CI completo** reutilizando `ci.yml` (`workflow_call`). Si falla, no se publica nada. El job `e2e` solo corre en push a la rama por defecto y en ejecuciones manuales, así que no forma parte de la puerta del release.
-2. **Imagen del servidor** en `ghcr.io/<propietario en minúsculas>/devicecloud-server`, construida con el Dockerfile del Host (`VERSION` y `REVISION` como argumentos). Etiquetas `vX.Y.Z` y `latest` (esta solo si el tag no lleva sufijo de prerelease).
-3. **Binarios del agente PC** autocontenidos para `win-x64` (zip) y `linux-x64` (tar.gz), con `SHA256SUMS`. Instaladores y firma: E6 (0209).
-4. **Release de GitHub** creada al final, con notas generadas a partir de los commits y marcada como prerelease si el tag lleva sufijo. Si GHCR rechaza el push, el job falla con un mensaje claro y no se crea la release.
+2. **Paquetes del agente PC**: antes de nada, el primer job comprueba que la clave pública de `installers/agent-signing-key.pub` es la real y que están los dos secretos; sin ellos no se construye ni se publica nada. Después se construyen el MSI (en Windows), el `.deb` y el `tar.gz`, y el job `sign` —el único que ve la clave privada— genera `release-manifest.json` y `SHA256SUMS` y firma los paquetes y el manifiesto (`.minisig`).
+3. **Imagen del servidor** en `ghcr.io/<propietario en minúsculas>/devicecloud-server`, construida con el Dockerfile del Host (`VERSION` y `REVISION` como argumentos). Etiquetas `vX.Y.Z` y `latest` (esta solo si el tag no lleva sufijo de prerelease). Lleva dentro esos paquetes y los ofrece en `GET /api/agent-releases`.
+4. **Release de GitHub** creada al final, con los paquetes, las firmas, el manifiesto y `SHA256SUMS`, notas generadas a partir de los commits y marcada como prerelease si el tag lleva sufijo. Si GHCR rechaza el push, el job falla con un mensaje claro y no se crea la release.
+
+La clave, los secretos, la comprobación de una descarga y la firma en local están en [`docs/setup/release-signing.md`](docs/setup/release-signing.md). El sufijo de prerelease no admite guiones: `v1.0.0-rc.1`, no `v1.0.0-rc-1`.
 
 Permisos: `contents: read` por defecto; `packages: write` solo en la publicación de la imagen y `contents: write` solo en la creación de la release.
 
@@ -94,10 +96,10 @@ Permisos: `contents: read` por defecto; `packages: write` solo en la publicació
 
 ### Probar la release en un fork
 
-Nunca se prueba en este repositorio. En un fork con Actions y paquetes habilitados:
+Nunca se prueba en este repositorio. En un fork con Actions y paquetes habilitados, configura antes una clave ([`docs/setup/release-signing.md`](docs/setup/release-signing.md), mejor una solo para el fork): la pública en `installers/agent-signing-key.pub` y los secretos `MINISIGN_SECRET_KEY` y `MINISIGN_PASSWORD`. Después:
 
 ```bash
 git tag v0.1.0-rc.1 && git push <fork> v0.1.0-rc.1
 ```
 
-Comprueba que el workflow *Release* pasa, que el paquete `ghcr.io/<tu usuario>/devicecloud-server` tiene las etiquetas `v0.1.0-rc.1` (y no `latest`) y que la release está marcada como prerelease con los dos binarios y `SHA256SUMS`. Después borra la release, el tag y el paquete del fork. Resultado de la prueba: pendiente de la ejecución del usuario.
+Comprueba que el workflow *Release* pasa, que el paquete `ghcr.io/<tu usuario>/devicecloud-server` tiene las etiquetas `v0.1.0-rc.1` (y no `latest`) y que la release está marcada como prerelease con los tres paquetes, sus `.minisig`, `release-manifest.json` (con su `.minisig`) y `SHA256SUMS`, y que la imagen del fork los ofrece en `GET /api/agent-releases`. Después borra la release, el tag y el paquete del fork. Resultado de la prueba: pendiente de la ejecución del usuario.

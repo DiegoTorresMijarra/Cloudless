@@ -1,13 +1,10 @@
 using System.CommandLine;
-using System.Net.Sockets;
-using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using DeviceCloud.Agent.Pc.Core.Background;
 using DeviceCloud.Agent.Pc.Core.Commands;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.Scheduling;
 using DeviceCloud.Agent.Pc.Core.State;
-using DeviceCloud.Client;
 
 namespace DeviceCloud.Agent.Pc.Cli.Commands;
 
@@ -58,42 +55,8 @@ internal static class StatusCommand
     private static async Task RefreshAsync(CliContext context, StoredCredential credential, CancellationToken ct)
     {
         await using var state = await context.Services.OpenState(ct);
-        using var root = await ExtraRootAsync(context, credential, ct);
-        using var channel = new DeviceCloudChannel(
-            new DeviceCloudClientOptions(
-                [.. credential.ServerUrls.Select(u => new Uri(u))], context.Options.Product, context.Options.Version,
-                context.Options.Platform, context.Options.Architecture, root),
-            new CredentialStoreSink(context.Services.Credentials, context.Services.Environment.MachineId), context.Services.Time, _ => { });
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
-        try
-        {
-            var result = await new JobsPoller(
-                new BackupProtocolClient(channel), state, context.Services.Time, context.Options.Scheduler, _ => { }).PollAsync(limit.Token);
-            if (result == PollResult.Unavailable)
-                context.Error.WriteLine("No se han podido pedir los Jobs al servidor.");
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
+        if (await ServerLink.PollJobsAsync(context, credential, state, ct) == PollResult.Unavailable)
             context.Error.WriteLine("No se han podido pedir los Jobs al servidor.");
-        }
-    }
-
-    // Only the certificate whose fingerprint the credential holds is trusted.
-    private static async Task<X509Certificate2?> ExtraRootAsync(CliContext context, StoredCredential credential, CancellationToken ct)
-    {
-        if (credential.CaCertificateSha256 is not { } expected || context.Services.ReadServerCa is not { } read)
-            return null;
-        var certificate = X509Certificate2.CreateFromPem(await read(ct));
-        if (string.Equals(
-            certificate.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256),
-            expected.Replace(":", "", StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase))
-        {
-            return certificate;
-        }
-
-        certificate.Dispose();
-        throw new InvalidDataException("El certificado raíz guardado no es el de la vinculación.");
     }
 
     private static async Task<Report> ReadAsync(CliContext context, StoredCredential? credential, bool running, CancellationToken ct)
@@ -114,30 +77,9 @@ internal static class StatusCommand
 
         return new Report(
             credential?.DeviceId, deviceName, credential?.ServerUrls ?? [], credentialState, running,
-            credential is not null && await ReachableAsync(credential.ServerUrls, ct), jobs,
+            credential is not null && await ServerLink.ReachableAsync(credential.ServerUrls, ct), jobs,
             [.. notes.Select(n => new NoteInfo(n.Key, n.Severity.ToString(), Notes.Describe(n, jobs), n.At))],
             context.Services.Environment.Paths.Logs.ToString()!);
-    }
-
-    // Only a connection to the port: nothing is sent, so the credential is not touched.
-    private static async Task<bool> ReachableAsync(IReadOnlyList<string> servers, CancellationToken ct)
-    {
-        foreach (var server in servers.Select(s => new Uri(s)))
-        {
-            using var socket = new TcpClient();
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(TimeSpan.FromSeconds(3));
-            try
-            {
-                await socket.ConnectAsync(server.DnsSafeHost, server.Port, limit.Token);
-                return true;
-            }
-            catch (Exception e) when (e is SocketException || (e is OperationCanceledException && !ct.IsCancellationRequested))
-            {
-            }
-        }
-
-        return false;
     }
 
     private static void Write(TextWriter output, Report report)

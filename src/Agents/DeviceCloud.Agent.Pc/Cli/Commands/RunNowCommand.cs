@@ -1,6 +1,8 @@
 using System.CommandLine;
 using System.Text.Json;
 using DeviceCloud.Agent.Pc.Core.Background;
+using DeviceCloud.Agent.Pc.Core.Platform;
+using DeviceCloud.Agent.Pc.Core.Scheduling;
 using DeviceCloud.Agent.Pc.Core.State;
 using DeviceCloud.Contracts.Backup.V1;
 
@@ -28,7 +30,7 @@ internal static class RunNowCommand
 
     private static async Task<int> RunAsync(CliContext context, string? job, bool wait, CancellationToken ct)
     {
-        if (await Session.CredentialAsync(context, ct) is null)
+        if (await Session.CredentialAsync(context, ct) is not { } credential)
             return Relink(context);
 
         await using var held = await context.Services.Environment.TryAcquireInstanceLockAsync(ct);
@@ -37,6 +39,8 @@ internal static class RunNowCommand
         {
             // Creates or upgrades the state before reading it as a client.
             await using var owner = await context.Services.OpenState(ct);
+            if (await ConnectAsync(context, credential, owner, ct) is { } refused)
+                return refused;
         }
 
         await using var state = await Session.TryOpenStateAsync(context, ct);
@@ -46,7 +50,8 @@ internal static class RunNowCommand
             return CliExit.Busy;
         }
 
-        if (await BlockedAsync(context, state, ct) is { } blocked)
+        // Without a background process, a note left by an older run says nothing: the poll above has just answered.
+        if (!alone && await BlockedAsync(context, state, ct) is { } blocked)
             return blocked;
 
         var queued = await Session.AddCommandAsync(
@@ -68,12 +73,14 @@ internal static class RunNowCommand
                 AllowPrivileged = true,
                 Scheduler = context.Options.Scheduler with { RequestedOnly = true },
             };
-            agent = Task.Run(() => new BackgroundAgent(context.Services, options).RunAsync(stop.Token), CancellationToken.None);
+            // Nothing is scanned by itself here: no folder is watched.
+            var services = context.Services with { ChangeWatcher = null };
+            agent = Task.Run(() => new BackgroundAgent(services, options).RunAsync(stop.Token), CancellationToken.None);
         }
 
         try
         {
-            return await FollowAsync(context, state, queued.Id, ct);
+            return await FollowAsync(context, state, credential, queued.Id, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -89,8 +96,47 @@ internal static class RunNowCommand
         }
     }
 
-    private static async Task<int> FollowAsync(CliContext context, IAgentStateStore state, Guid id, CancellationToken ct)
+    // In the foreground there is nothing to wait for if the server does not answer now.
+    private static async Task<int?> ConnectAsync(
+        CliContext context, StoredCredential credential, IAgentStateStore state, CancellationToken ct)
     {
+        if (await state.GetConfigAsync(AgentConfigKeys.CredentialState, ct) == "RelinkRequired")
+            return Relink(context);
+        PollResult result;
+        try
+        {
+            // The port first: the channel keeps retrying a server that is not there.
+            result = await ServerLink.ReachableAsync(credential.ServerUrls, ct)
+                ? await ServerLink.PollJobsAsync(context, credential, state, ct)
+                : PollResult.Unavailable;
+        }
+        catch (Exception e) when (ServerLink.IsCertificateError(e))
+        {
+            context.Error.WriteLine($"No se puede usar el certificado raíz guardado ({Text.Clean(e.Message)}). Vuelve a vincular el equipo.");
+            return CliExit.Usage;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            context.Error.WriteLine("Copia cancelada.");
+            return CliExit.Interrupted;
+        }
+
+        if (result == PollResult.Unavailable)
+        {
+            context.Error.WriteLine("No se puede conectar con el servidor; no se ha lanzado la copia.");
+            return CliExit.Server;
+        }
+
+        return result is PollResult.RelinkRequired or PollResult.ProtocolUnsupported
+            ? await BlockedAsync(context, state, ct) ?? Relink(context)
+            : null;
+    }
+
+    private static async Task<int> FollowAsync(
+        CliContext context, IAgentStateStore state, StoredCredential credential, Guid id, CancellationToken ct)
+    {
+        var offline = false;
+        var probe = TimeSpan.FromSeconds(3);
         string? shown = null;
         var told = false;
         var waited = System.Diagnostics.Stopwatch.StartNew();
@@ -115,6 +161,14 @@ internal static class RunNowCommand
                 told = true;
             }
 
+            if (!offline && waited.Elapsed > probe)
+            {
+                probe = waited.Elapsed + TimeSpan.FromSeconds(5);
+                offline = !await ServerLink.ReachableAsync(credential.ServerUrls, ct);
+                if (offline)
+                    context.Out.WriteLine("No se puede conectar con el servidor; se sigue esperando (Ctrl+C para cancelar).");
+            }
+
             await Task.Delay(200, ct);
         }
     }
@@ -122,7 +176,7 @@ internal static class RunNowCommand
     private static async Task<int> ReportAsync(CliContext context, IAgentStateStore state, LocalCommand command, CancellationToken ct)
     {
         var jobs = (await state.GetJobCopiesAsync(ct)).ToDictionary(
-            c => c.JobId.ToString(), c => JsonDocument.Parse(c.Json).RootElement.GetProperty("name").GetString());
+            c => c.JobId.ToString(), NameOf);
         if (command.ResultJson is { } json)
         {
             using var result = JsonDocument.Parse(json);
@@ -144,6 +198,20 @@ internal static class RunNowCommand
         }
 
         return command.State == LocalCommandState.Succeeded ? CliExit.Ok : CliExit.Server;
+    }
+
+    // An unreadable copy must not hide the report: the identifier is shown instead.
+    private static string? NameOf(JobCopy copy)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(copy.Json);
+            return json.RootElement.GetProperty("name").GetString();
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static string Spanish(string status) => status.ToLowerInvariant() switch

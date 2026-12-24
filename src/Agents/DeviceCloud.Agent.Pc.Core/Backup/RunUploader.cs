@@ -183,7 +183,8 @@ internal sealed class RunUploader(
                 await CountAsync(entry, ct);
                 return;
             }
-            catch (ProtocolException e) when (e.Status != HttpStatusCode.Unauthorized)
+            // A rejected credential is not about this file: it ends the whole pass and leaves every entry pending.
+            catch (ProtocolException e) when (e.Status != HttpStatusCode.Unauthorized && e.Code != "invalid_grant")
             {
                 await RejectedAsync(run, entry, e, ct);
                 return;

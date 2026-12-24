@@ -666,6 +666,7 @@ Decisión del usuario: como el APK de ADR-0010; el servidor sirve los instalador
 | La Ejecución del servidor se cerró mientras tanto (`409 run_not_active`, `410`, `abandoned`) | Se marca la `LocalRun` como terminada y la siguiente pauta abre otra |
 | Revinculación tras `relink_required` | Las Ejecuciones abiertas con la credencial anterior las cierra el servidor (0122); el agente descarta su `LocalRun` y abre otra |
 | Restauración interrumpida | Se reanuda con la misma orden (§9) |
+| Credencial rechazada a mitad de una subida (`401` o `invalid_grant`: equipo revocado o refresh reutilizado fuera de la gracia) | No es un fallo del fichero: la pasada termina y las entradas quedan pendientes. El agente consulta los Jobs de inmediato, anota `relinkRequired` y deja de llamar (§7.2) |
 
 ## 13. Reloj, red y servidor
 
@@ -722,7 +723,7 @@ Del agente, en `appsettings.json` junto al binario (no los cambia la PWA) **(pro
 | Integración del agente | Estado SQLite real (migraciones, `quick_check`, reconstrucción), motor completo contra el servidor en proceso (`WebApplicationFactory` + PostgreSQL de Testcontainers) | `tests/Integration/Agent` |
 | E2E en Linux (CI) | Agente real (adaptadores de Linux) contra la imagen del servidor en contenedor (Testcontainers): vincular, primera copia, incremental, borrados con `propagate` y masivos, cortes, `relink_required`, restauración, `426` | `tests/Agent.E2E` (issue 0212) |
 | Windows (runner `windows-latest`) | DPAPI, rutas largas y `\\?\`, *junctions* y enlaces, ficheros bloqueados, marcadores de la nube (simulados con atributos), tarea programada sin administrador, papelera, MSI por usuario, con un servidor falso | `tests/Contracts/Agent`, `tests/Agent.Windows` (issue 0213) |
-| Fallos | Muerte del proceso en cada fase, corte entre recibir y guardar el refresh, dos instancias, base corrupta (issue 0214) | `tests/Integration/Agent` |
+| Fallos | Muerte del proceso en cada fase, corte entre recibir y guardar el refresh, dos instancias, base borrada, revocación a mitad, salto de reloj y restauración cortada (issue 0214). La muerte es real (`Process.Kill` del propio proceso): un anfitrión de pruebas compone el agente con puertos decorados; el binario publicado no lleva ningún gancho | `tests/Integration/Agent` |
 | Seguridad | Restauración con nombres hostiles, enlaces en el destino (también cambiados durante la restauración), destino escribible por otros, permisos de la credencial, credencial de otra máquina, el agente no se copia a sí mismo, secretos en logs, paquete con firma no válida, respeto de `Retry-After` (issue 0215); Sesión `Device` contra `/api/nodes/*` (issue 0217) | `tests/Integration/Agent`, `tests/Agent.E2E` |
 | Arquitectura | Reglas de §2.2 | `tests/Architecture.Tests` |
 

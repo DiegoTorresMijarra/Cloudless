@@ -98,7 +98,7 @@ public sealed partial class BackgroundAgentTests
         public required string Pwa;
 
         public static async Task<Cloud> StartAsync(
-            IdentityDatabaseFixture fixture, Func<HttpContext, Task<bool>>? answered = null)
+            IdentityDatabaseFixture fixture, Func<HttpContext, Task<bool>>? answered = null, (string Key, string Value)? setting = null)
         {
             var database = $"cli_{Guid.NewGuid():N}";
             await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
@@ -108,9 +108,10 @@ public sealed partial class BackgroundAgentTests
                 await create.ExecuteNonQueryAsync(Ct);
             }
 
-            var host = await OidcTestHost.StartAsync(
-                fixture.ConnectionStringFor(database), harness: true,
-                settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
+            var settings = new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" };
+            if (setting is { } extra)
+                settings[extra.Key] = extra.Value;
+            var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true, settings: settings);
             var front = await Front.StartAsync(host, answered);
             await SeedUserAsync(host, "root", IdentityRole.Superadmin);
             var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;

@@ -109,6 +109,18 @@ public sealed class ProtocolSampleTests
         Assert.All(problems, p => Assert.Equal(p.Code, p.Body["code"]!.GetValue<string>()));
     }
 
+    [Fact]
+    public async Task The_finalize_and_unlink_messages_of_the_app_have_a_sample()
+    {
+        var files = await ProtocolSampleFiles.BuildAsync();
+
+        Assert.Contains("upload-finalize.json", files.Keys);
+        Assert.Contains("device-unlink.json", files.Keys);
+        Assert.Contains("\"finalName\"", files["upload-status.json"]);
+        Assert.Contains("\"isCurrent\"", files["upload-status.json"]);
+        Assert.Contains("\"uploadResults\"", files["constants.json"]);
+    }
+
     private static IEnumerable<string> Constants(Type type) =>
         type.GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.IsLiteral).Select(f => (string)f.GetRawConstantValue()!);
 

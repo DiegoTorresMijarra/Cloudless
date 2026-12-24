@@ -119,6 +119,15 @@ public interface IAgentStateStore : IAsyncDisposable
 
     /// <summary>Drops what belongs to the Device linked until now: copies of the Jobs, sources, index, runs, plans and notes.</summary>
     Task ForgetDeviceAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Leaves in the state folder what a restore order has to say to the command line: a private file that only gets its
+    /// name once it is complete.
+    /// </summary>
+    Task WriteRestoreOutputAsync(Guid commandId, IEnumerable<string> lines, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes the restore outputs that nobody collected and are older than <paramref name="before"/>.</summary>
+    Task DeleteRestoreOutputsAsync(DateTimeOffset before, CancellationToken cancellationToken = default);
 }
 
 public static class StateRetention

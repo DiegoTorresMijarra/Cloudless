@@ -179,4 +179,10 @@ internal sealed class RestoreStateFake : IAgentStateStore
         lock (Notes)
             return Task.FromResult<IReadOnlyList<StatusNote>>([.. Notes.Values]);
     }
+
+    public Task WriteRestoreOutputAsync(Guid commandId, IEnumerable<string> lines, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task DeleteRestoreOutputsAsync(DateTimeOffset before, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
 }

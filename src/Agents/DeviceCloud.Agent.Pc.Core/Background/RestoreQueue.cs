@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.Restore;
@@ -27,7 +26,7 @@ internal sealed class RestoreQueue(
 
     public async Task ServeAsync(IRestoreClient client, BackupProtocolClient protocol, CancellationToken ct)
     {
-        Sweep();
+        await SweepAsync(ct);
         while (!ct.IsCancellationRequested)
         {
             LocalCommand? command = null;
@@ -134,7 +133,8 @@ internal sealed class RestoreQueue(
             _ended.Add(command.Id);
             try
             {
-                Write(command.Id, lines);
+                await state.WriteRestoreOutputAsync(
+                    command.Id, lines.Select(l => JsonSerializer.Serialize(l, ProtocolJson.Options)), CancellationToken.None);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -326,6 +326,19 @@ internal sealed class RestoreQueue(
             await Task.Delay(options.CommandPollInterval, services.Time, ct);
     }
 
+    // What no command line came to collect.
+    private async Task SweepAsync(CancellationToken ct)
+    {
+        try
+        {
+            await state.DeleteRestoreOutputsAsync(services.Time.GetUtcNow() - OutputKept, ct);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            log($"No se han podido borrar los resultados antiguos de restauraciones: {e.Message}");
+        }
+    }
+
     private static RestoreResult Failure(Exception e) => e switch
     {
         ProtocolException { Status: HttpStatusCode.NotFound } => new(2, "not_found"),
@@ -346,41 +359,6 @@ internal sealed class RestoreQueue(
                 UpdatedAt = services.Time.GetUtcNow(),
             },
             CancellationToken.None);
-
-    // Private from the start, and complete once it has its name.
-    private void Write(Guid commandId, List<RestoreLine> lines)
-    {
-        var path = RestoreFiles.Output(services.Environment.Paths.State, commandId);
-        var temporary = path + ".tmp";
-        var creation = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
-            creation.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using (var writer = new StreamWriter(new FileStream(temporary, creation), new UTF8Encoding(false)))
-        {
-            foreach (var line in lines)
-                writer.WriteLine(JsonSerializer.Serialize(line, ProtocolJson.Options));
-        }
-
-        File.Move(temporary, path, overwrite: true);
-    }
-
-    // What no command line came to collect.
-    private void Sweep()
-    {
-        try
-        {
-            var limit = services.Time.GetUtcNow() - OutputKept;
-            foreach (var file in Directory.EnumerateFiles(services.Environment.Paths.State.Value, RestoreFiles.Pattern))
-            {
-                if (File.GetLastWriteTimeUtc(file) < limit.UtcDateTime)
-                    File.Delete(file);
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            log($"No se han podido borrar los resultados antiguos de restauraciones: {e.Message}");
-        }
-    }
 
     private static bool IsAlive(int pid)
     {

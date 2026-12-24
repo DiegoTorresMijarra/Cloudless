@@ -38,6 +38,8 @@ const MESSAGES: Readonly<Record<string, string>> = {
   device_not_found: $localize`El Dispositivo no existe`,
   device_not_relink_required: $localize`El Dispositivo ya no está pendiente de revincular`,
   device_already_revoked: $localize`El Dispositivo ya está revocado`,
+  invalid_bandwidth_limit: $localize`El límite de subida está fuera del rango admitido`,
+  device_settings_not_manageable: $localize`Solo el propietario puede cambiar los ajustes de este Dispositivo`,
   device_not_active: $localize`El Dispositivo ya no está activo`,
   invalid_device_name: $localize`El nombre del Dispositivo debe tener entre 1 y 64 caracteres, sin caracteres de control`,
   forbidden_scope_action: $localize`Un Token no puede tener las acciones share, admin ni token.issue`,

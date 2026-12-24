@@ -12,6 +12,7 @@ import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Button } from '../../shared/ui/button';
 import { formatDateTime } from '../../shared/ui/format';
 import { AgentSection } from './agent-section';
+import { BandwidthSection } from './bandwidth-section';
 import { JobForm } from './job-form';
 import { runStateLabel } from '../../shared/ui/run-state';
 import { scheduleText } from './job-labels';
@@ -24,7 +25,7 @@ const PENDING_CONCURRENCY = 4;
 @Component({
   selector: 'app-device-jobs-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AgentSection, Button, JobForm, RouterLink],
+  imports: [AgentSection, BandwidthSection, Button, JobForm, RouterLink],
   template: `
     <p>
       @if (owner()) {
@@ -103,10 +104,11 @@ const PENDING_CONCURRENCY = 4;
               @if (owner()) {
                 <div class="mt-3 flex flex-wrap gap-3">
                   <button dcButton variant="secondary" type="button" [disabled]="!online()" [attr.data-focus]="'edit-' + job.id" [attr.aria-describedby]="'job-name-' + job.id" (click)="edit(job, $event)" i18n>Editar</button>
-                  <button dcButton variant="secondary" type="button" [disabled]="!online()" [attr.aria-describedby]="'job-name-' + job.id" (click)="runNow(job)" i18n>Ejecutar ahora</button>
+                  <button dcButton variant="secondary" type="button" [disabled]="!online()" [attr.aria-describedby]="'job-name-' + job.id + ' run-now-help-' + job.id" (click)="runNow(job)" i18n>Ejecutar ahora</button>
                   <button dcButton variant="secondary" type="button" [disabled]="!online()" [attr.aria-describedby]="'job-name-' + job.id" (click)="toggle(job)">{{ job.enabled ? disableAction : enableAction }}</button>
                   <button dcButton variant="secondary" type="button" [disabled]="!online()" [attr.aria-describedby]="'job-name-' + job.id" (click)="remove(job)" i18n>Eliminar</button>
                 </div>
+                <p class="dc-hint mt-2" [id]="'run-now-help-' + job.id" i18n>El agente lo ejecuta aunque no se cumplan «solo Wi-Fi» y «solo cargando».</p>
                 @if (actionError()?.jobId === job.id) {
                   <p class="dc-alert mt-2" role="alert">{{ actionError()!.text }}</p>
                 }
@@ -119,6 +121,7 @@ const PENDING_CONCURRENCY = 4;
 
     @if (device(); as device) {
       <app-agent-section class="mt-6 block" [deviceId]="device.id" />
+      <app-bandwidth-section class="mt-4 block" [deviceId]="device.id" [editable]="owner()" />
     }
   `,
 })

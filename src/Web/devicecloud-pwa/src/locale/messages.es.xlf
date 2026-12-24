@@ -272,6 +272,9 @@
       <trans-unit id="1740131816894001902" datatype="html">
         <source>Esa sesión ya no existe</source>
       </trans-unit>
+      <trans-unit id="1750475864686071589" datatype="html">
+        <source>Límite actual:</source>
+      </trans-unit>
       <trans-unit id="1756136831009691617" datatype="html">
         <source>Carpeta</source>
       </trans-unit>
@@ -305,6 +308,9 @@
       <trans-unit id="1803696460448659186" datatype="html">
         <source>Pausar todo</source>
       </trans-unit>
+      <trans-unit id="1805058579337587526" datatype="html">
+        <source>Solo el propietario puede cambiar los ajustes de este Dispositivo</source>
+      </trans-unit>
       <trans-unit id="1811154575605427762" datatype="html">
         <source>Ver Ejecuciones</source>
       </trans-unit>
@@ -317,11 +323,17 @@
       <trans-unit id="184055288226531069" datatype="html">
         <source>Enviar a la papelera</source>
       </trans-unit>
+      <trans-unit id="1842875471157526169" datatype="html">
+        <source>Límite</source>
+      </trans-unit>
       <trans-unit id="1845360531265770904" datatype="html">
         <source>Tamaño</source>
       </trans-unit>
       <trans-unit id="1888814968717257602" datatype="html">
         <source>No disponible: el almacenamiento <x id="INTERPOLATION" equiv-text="{{ store.provider }}"/> no informa del espacio del disco</source>
+      </trans-unit>
+      <trans-unit id="1893424511703611368" datatype="html">
+        <source>El agente lo ejecuta aunque no se cumplan «solo Wi-Fi» y «solo cargando».</source>
       </trans-unit>
       <trans-unit id="1894080488433557861" datatype="html">
         <source>El nombre escrito no coincide con el del Espacio</source>
@@ -511,6 +523,9 @@
       </trans-unit>
       <trans-unit id="2337442223503892181" datatype="html">
         <source>permitido</source>
+      </trans-unit>
+      <trans-unit id="2351966337206093250" datatype="html">
+        <source>Guardar límite</source>
       </trans-unit>
       <trans-unit id="2359047998271456437" datatype="html">
         <source>Restablece tu contraseña</source>
@@ -885,6 +900,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="31044806892635714" datatype="html">
         <source>Movido</source>
       </trans-unit>
+      <trans-unit id="3113765307534625560" datatype="html">
+        <source>Alguien lo cambió: recarga</source>
+      </trans-unit>
       <trans-unit id="3113960881408172944" datatype="html">
         <source>La herencia está cortada en <x id="INTERPOLATION" equiv-text="{{ r.cutName }}"/>.</source>
       </trans-unit>
@@ -902,6 +920,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="3152571968247027789" datatype="html">
         <source>Tamaño de trozo</source>
+      </trans-unit>
+      <trans-unit id="3153021237546286813" datatype="html">
+        <source>Solo el propietario puede cambiarlo.</source>
       </trans-unit>
       <trans-unit id="3154351317480352834" datatype="html">
         <source>Ahora no se elimina ninguna Versión, pero desde ahora se conservará menos historial</source>
@@ -1119,6 +1140,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="3532790246842603695" datatype="html">
         <source> Generar enlace de restablecimiento </source>
       </trans-unit>
+      <trans-unit id="3537709777381173784" datatype="html">
+        <source>Escribe un número de Mbit/s, por ejemplo 2,5</source>
+      </trans-unit>
       <trans-unit id="3542042671420335679" datatype="html">
         <source>No</source>
       </trans-unit>
@@ -1160,6 +1184,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="3633191558965684620" datatype="html">
         <source>Pausar</source>
+      </trans-unit>
+      <trans-unit id="3635583542614033733" datatype="html">
+        <source>El mínimo es <x id="min" equiv-text="mbitText(MIN_BYTES_PER_SECOND)"/> Mbit/s</source>
       </trans-unit>
       <trans-unit id="3637488852320492756" datatype="html">
         <source>Plantillas</source>
@@ -1887,6 +1914,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5116304424669737807" datatype="html">
         <source>Nueva invitación</source>
       </trans-unit>
+      <trans-unit id="5117096747080764444" datatype="html">
+        <source>Límite de subida</source>
+      </trans-unit>
       <trans-unit id="5119654488291946978" datatype="html">
         <source>Ficheros que se borraron en el Dispositivo</source>
       </trans-unit>
@@ -1911,11 +1941,17 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5139623872759825576" datatype="html">
         <source>El servidor se restauró desde una copia de seguridad</source>
       </trans-unit>
+      <trans-unit id="5153253560162182022" datatype="html">
+        <source>El agente lo aplica en su siguiente consulta (unos minutos).</source>
+      </trans-unit>
       <trans-unit id="5155479896221271121" datatype="html">
         <source>Desbloquear</source>
       </trans-unit>
       <trans-unit id="5162059433259394200" datatype="html">
         <source><x id="name" equiv-text="this.name()"/>: <x id="percent" equiv-text="this.view().percent"/> % de la cuota usado</source>
+      </trans-unit>
+      <trans-unit id="516538687068115382" datatype="html">
+        <source>El límite de subida está fuera del rango admitido</source>
       </trans-unit>
       <trans-unit id="5183042483639083760" datatype="html">
         <source>segundos</source>
@@ -2265,8 +2301,14 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="5900776729194183773" datatype="html">
         <source>Qué hacer</source>
       </trans-unit>
+      <trans-unit id="5903704272117924307" datatype="html">
+        <source>Se ha recargado el valor actual; tu elección sigue en el formulario: guarda para aplicarla.</source>
+      </trans-unit>
       <trans-unit id="590424650877292197" datatype="html">
         <source>Borrado pendiente de confirmar</source>
+      </trans-unit>
+      <trans-unit id="5908828003557859490" datatype="html">
+        <source>Otro</source>
       </trans-unit>
       <trans-unit id="59263784021573736" datatype="html">
         <source>Ver</source>
@@ -2511,6 +2553,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6488881989589415212" datatype="html">
         <source>Un momento.</source>
       </trans-unit>
+      <trans-unit id="6490756168795929030" datatype="html">
+        <source>El máximo es <x id="max" equiv-text="mbitText(MAX_BYTES_PER_SECOND)"/> Mbit/s</source>
+      </trans-unit>
       <trans-unit id="6491600130990274910" datatype="html">
         <source>Filtrar por propietario</source>
       </trans-unit>
@@ -2624,6 +2669,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="6676381747451997725" datatype="html">
         <source>Caduca el</source>
+      </trans-unit>
+      <trans-unit id="6681539856240179860" datatype="html">
+        <source>El límite lo aplica solo el agente, para no saturar la conexión de casa.</source>
       </trans-unit>
       <trans-unit id="6697491437086397430" datatype="html">
         <source>1 enviado a la papelera</source>
@@ -3752,6 +3800,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="9150014301684643670" datatype="html">
         <source>Mantenimiento</source>
+      </trans-unit>
+      <trans-unit id="917058007170590195" datatype="html">
+        <source>Límite guardado.</source>
       </trans-unit>
       <trans-unit id="9174379716398757702" datatype="html">
         <source>Escribe la contraseña actual y la nueva</source>

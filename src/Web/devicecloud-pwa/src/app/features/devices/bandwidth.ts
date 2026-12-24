@@ -7,11 +7,17 @@ export const MAX_BYTES_PER_SECOND = 1_073_741_824;
 
 export type ParsedLimit = { readonly bytes: number } | { readonly error: 'format' | 'below' | 'above' };
 
-/** Text typed in «Otro», with a decimal comma or point. */
+/** Text typed in «Otro», with a decimal comma or point (no thousands separator). */
 export function parseMbit(text: string): ParsedLimit {
-  return text === '' ? { error: 'format' } : { bytes: 0 };
+  const typed = text.trim();
+  if (!/^\d+([.,]\d+)?$/.test(typed)) return { error: 'format' };
+  const bytes = Math.round(Number(typed.replace(',', '.')) * BYTES_PER_MBIT);
+  if (bytes < MIN_BYTES_PER_SECOND) return { error: 'below' };
+  if (bytes > MAX_BYTES_PER_SECOND) return { error: 'above' };
+  return { bytes };
 }
 
+/** Exact: 125000 only has the factors 2 and 5, so six decimals are enough for any whole number of bytes. */
 export function mbitText(bytesPerSecond: number): string {
-  return `${bytesPerSecond}`;
+  return (bytesPerSecond / BYTES_PER_MBIT).toFixed(6).replace(/\.?0+$/, '').replace('.', ',');
 }

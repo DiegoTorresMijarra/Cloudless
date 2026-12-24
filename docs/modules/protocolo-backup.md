@@ -227,7 +227,7 @@ Con la decisión del usuario U1 (2026-11-09, revisión del PR #14), estos endpoi
 
 ### 8.4 Incidencias del cliente
 
-`ClientIssueCodes` (constantes en `DeviceCloud.Contracts.Backup.V1`, aditivo) recoge los códigos `client_*` que el servidor acepta en `complete` (§4.11). E6 añade `client_source_unsupported`, `client_source_changed`, `client_source_suspicious_empty`, `client_file_locked`, `client_file_changing`, `client_cloud_placeholder_skipped`, `client_invalid_name` y `client_path_too_long` a los de E4 y E5 (`client_unreadable`, `client_symlink_skipped`, `client_too_large`, `client_source_not_found`). Significado en [agente-pc.md §4.10](agente-pc.md#410-incidencias-del-cliente-client_). El servidor los guarda como cualquier `client_*` y la PWA los traduce; un `client_*` desconocido se guarda y se muestra con su código.
+`ClientIssueCodes` (constantes en `DeviceCloud.Contracts.Backup.V1`, aditivo) recoge los códigos `client_*` que el servidor acepta en `complete` (§4.11). E6 añade `client_source_unsupported`, `client_source_changed`, `client_source_suspicious_empty`, `client_file_locked`, `client_file_changing`, `client_cloud_placeholder_skipped`, `client_invalid_name`, `client_path_too_long` y `client_name_conflict` a los de E4 y E5 (`client_unreadable`, `client_symlink_skipped`, `client_too_large`, `client_source_not_found`). Significado en [agente-pc.md §4.10](agente-pc.md#410-incidencias-del-cliente-client_). El servidor los guarda como cualquier `client_*` y la PWA los traduce; un `client_*` desconocido se guarda y se muestra con su código.
 
 ### 8.5 Catálogo de versiones del agente
 

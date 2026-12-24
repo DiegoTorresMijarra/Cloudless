@@ -140,7 +140,7 @@ public sealed class SafeSourceScanner(
         [
             .. changed ? [new ScanIssue(ClientIssueCodes.SourceChanged, "")] : Array.Empty<ScanIssue>(),
             .. scan.Issues,
-            .. shadowed.Order(StringComparer.Ordinal).Select(p => new ScanIssue(ManifestEntryErrorCodes.NameConflict, p)),
+            .. shadowed.Order(StringComparer.Ordinal).Select(p => new ScanIssue(ClientIssueCodes.NameConflict, p)),
         ];
         return new SourceScanResult(
             state,

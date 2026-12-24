@@ -61,6 +61,7 @@ function incidents(source: string): Readonly<Record<string, string>> {
     client_invalid_name: $localize`El equipo tiene un nombre que no se puede copiar`,
     client_path_too_long: $localize`La ruta es demasiado larga`,
     client_too_large: $localize`El fichero es demasiado grande`,
+    client_name_conflict: $localize`Otro fichero con el mismo nombre (solo cambian mayúsculas o acentos) ya está copiado`,
     client_source_access_lost: $localize`Se perdió el acceso al origen ${name}:source:`,
   };
 }
@@ -80,6 +81,7 @@ export function issueHelp(code: string): string | null {
     client_invalid_name: $localize`Cambia el nombre en el equipo para que se pueda copiar.`,
     client_path_too_long: $localize`Acorta la ruta o los nombres de las carpetas en el equipo.`,
     client_too_large: $localize`El fichero supera el tamaño máximo que admite el servidor por fichero.`,
+    client_name_conflict: $localize`Cambia el nombre de uno de los dos en el equipo.`,
     client_source_access_lost: $localize`Vuelve a dar acceso a la carpeta en la app del Dispositivo.`,
   };
   return Object.hasOwn(help, code) ? help[code] : null;

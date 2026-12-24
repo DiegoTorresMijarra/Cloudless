@@ -2625,6 +2625,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       <trans-unit id="6614449036121735990" datatype="html">
         <source>Renombrar el grupo</source>
       </trans-unit>
+      <trans-unit id="6617734761502024319" datatype="html">
+        <source>Otro fichero con el mismo nombre (solo cambian mayúsculas o acentos) ya está copiado</source>
+      </trans-unit>
       <trans-unit id="6620088610968074218" datatype="html">
         <source>Cuota por usuario por defecto</source>
       </trans-unit>
@@ -2855,6 +2858,9 @@ ombreDocumentos. Una unidad de red con letra (Z:…) no se detecta al guardar: e
       </trans-unit>
       <trans-unit id="7022752906398015999" datatype="html">
         <source>Este servidor no publica una clave de firma válida. Verifica el paquete con la clave pública de la documentación antes de abrirlo.</source>
+      </trans-unit>
+      <trans-unit id="7024151908511960991" datatype="html">
+        <source>Cambia el nombre de uno de los dos en el equipo.</source>
       </trans-unit>
       <trans-unit id="7025181447049928547" datatype="html">
         <source>Versiones de <x id="INTERPOLATION" equiv-text="{{ data.name }}"/></source>

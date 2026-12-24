@@ -65,6 +65,9 @@ public sealed class TusUploader(DeviceCloudChannel channel) : ITusUploader
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
+                // An orderly stop lets the request in course end and starts no other that carries the file.
+                if (_step is Step.Create or Step.Send)
+                    request.Stop.ThrowIfCancellationRequested();
                 try
                 {
                     var outcome = _step switch

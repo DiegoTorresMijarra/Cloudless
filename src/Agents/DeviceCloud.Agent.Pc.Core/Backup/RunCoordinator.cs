@@ -40,8 +40,11 @@ public sealed class RunCoordinator(
     /// <summary>The job's sources changed under a saved plan: the run is given up and planned again.</summary>
     private sealed class PlanOutdated : Exception;
 
-    public async Task<PlanningResult> RunAsync(AgentJob job, ProtocolLimits limits, RunTrigger trigger, CancellationToken ct)
+    public async Task<PlanningResult> RunAsync(AgentJob job, ProtocolLimits limits, RunTrigger trigger, CancellationToken ct,
+        CancellationToken stop = default)
     {
+        // A plan can be cut anywhere, it is made again; a batch in course is finished.
+        using var planning = CancellationTokenSource.CreateLinkedTokenSource(ct, stop);
         for (var attempt = 1; attempt <= MaxOpenAttempts; attempt++)
         {
             RunDto server;
@@ -64,8 +67,8 @@ public sealed class RunCoordinator(
             try
             {
                 if (run.Phase == LocalRunPhase.Scanning)
-                    run = await PlanAsync(run, job, limits, ct);
-                return await SendAsync(run, job, limits, ct);
+                    run = await PlanAsync(run, job, limits, planning.Token);
+                return await SendAsync(run, job, limits, ct, stop);
             }
             catch (PlanOutdated)
             {
@@ -253,7 +256,7 @@ public sealed class RunCoordinator(
     }
 
     /// <summary>Sends the batches not yet accepted and closes the plan.</summary>
-    private async Task<PlanningResult> SendAsync(LocalRun run, AgentJob job, ProtocolLimits limits, CancellationToken ct)
+    private async Task<PlanningResult> SendAsync(LocalRun run, AgentJob job, ProtocolLimits limits, CancellationToken ct, CancellationToken stop)
     {
         var renewedId = false;
         var closeAttempts = 0;
@@ -264,7 +267,7 @@ public sealed class RunCoordinator(
             {
                 if (run.Phase == LocalRunPhase.Planning)
                 {
-                    await SendBatchesAsync(run, job, limits, ct);
+                    await SendBatchesAsync(run, job, limits, ct, stop);
                     run = run with { Phase = LocalRunPhase.Closing };
                     await state.SaveRunAsync(run, ct);
                 }
@@ -325,7 +328,8 @@ public sealed class RunCoordinator(
         }
     }
 
-    private async Task SendBatchesAsync(LocalRun run, AgentJob job, ProtocolLimits limits, CancellationToken ct)
+    private async Task SendBatchesAsync(LocalRun run, AgentJob job, ProtocolLimits limits, CancellationToken ct,
+        CancellationToken stop)
     {
         var entries = (await state.GetRunEntriesAsync(run.Id, ct)).OrderBy(e => e.Seq).ToList();
         var batches = (await state.GetRunBatchesAsync(run.Id, ct)).OrderBy(b => b.Seq).ToList();
@@ -343,6 +347,7 @@ public sealed class RunCoordinator(
 
             if (batch.State == LocalRunBatchState.Pending)
             {
+                stop.ThrowIfCancellationRequested();
                 // A resend carries the same content, so a deletion that stopped being true cannot just be left out.
                 if ((await GoneAsync(job, content, ct)).Count != batch.DeletionCount)
                     throw new PlanOutdated();

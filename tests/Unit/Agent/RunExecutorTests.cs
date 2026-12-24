@@ -294,6 +294,46 @@ public sealed class RunExecutorTests : IAsyncLifetime
         Assert.Single(_server.Completes);
     }
 
+    [Fact]
+    public async Task A_server_that_rejects_everything_stops_the_pass_and_spends_no_attempt_of_the_untried()
+    {
+        for (var i = 0; i < 20; i++)
+            Write($"f{i:00}.txt", $"content {i}");
+        _tus.Before = _ => throw Unavailable();
+
+        await Assert.ThrowsAsync<ProtocolException>(() => RunAsync(parallel: 1));
+
+        Assert.Equal(3, _tus.Requests.Count);
+        var run = Assert.Single(await _state.GetUnfinishedRunsAsync(Ct));
+        Assert.Equal(17, (await _state.GetRunEntriesAsync(run.Id, Ct)).Count(e => e.Attempts == 0));
+
+        for (var call = 0; call < 5; call++)
+            await Assert.ThrowsAsync<ProtocolException>(() => RunAsync(parallel: 1));
+        Assert.DoesNotContain(await _state.GetRunEntriesAsync(run.Id, Ct), e => e.Result == "upload_failed");
+
+        _tus.Before = null;
+        Assert.Equal(RunStatus.Completed, (await RunAsync()).Status);
+        Assert.Equal(20, (await IndexAsync()).Count(e => e.State == IndexEntryState.Confirmed));
+    }
+
+    [Fact]
+    public async Task Three_broken_files_do_not_keep_the_others_from_being_uploaded()
+    {
+        for (var i = 0; i < 6; i++)
+            Write($"f{i}.txt", $"content {i}");
+        _tus.Before = request => request.NodePath is "Docs/f0.txt" or "Docs/f1.txt" or "Docs/f2.txt"
+            ? throw Unavailable()
+            : Task.CompletedTask;
+
+        await Assert.ThrowsAsync<ProtocolException>(() => RunAsync(parallel: 1));
+        Assert.Empty(await IndexAsync());
+        await Assert.ThrowsAsync<ProtocolException>(() => RunAsync(parallel: 1));
+
+        Assert.Equal(3, (await IndexAsync()).Count(e => e.State == IndexEntryState.Confirmed));
+    }
+
+    private static ProtocolException Unavailable() => new(HttpStatusCode.ServiceUnavailable, null, true, null, null);
+
     private void Write(string name, string content) =>
         _files.WriteFile(new LocalPath($"{Folder}/{name}"), Encoding.UTF8.GetBytes(content));
 
@@ -301,13 +341,13 @@ public sealed class RunExecutorTests : IAsyncLifetime
 
     private Task<IReadOnlyList<IndexEntry>> IndexAsync() => _state.GetIndexEntriesAsync(JobId, "Docs", Ct);
 
-    private Task<RunOutcome> RunAsync(bool chargingOnly = false, RunTrigger trigger = RunTrigger.Manual)
+    private Task<RunOutcome> RunAsync(bool chargingOnly = false, RunTrigger trigger = RunTrigger.Manual, int parallel = 4)
     {
         var job = new AgentJob(
             JobId, "Docs", 1, true, Guid.Parse("22222222-2222-2222-2222-222222222222"), DeleteMode.Propagate,
             new AgentSchedule(ScheduleKind.Interval, 60, null, "Europe/Madrid", false, chargingOnly),
             [new AgentJobSource("Docs", Folder, null)], null, false);
-        var limits = new ProtocolLimits(1000, 1 << 20, 200_000, 1024, 64, 1 << 30, 1 << 23, 4, 600, 600, 60, 7, 60, 2);
+        var limits = new ProtocolLimits(1000, 1 << 20, 200_000, 1024, 64, 1 << 30, 1 << 23, parallel, 600, 600, 60, 7, 60, 2);
         var executor = new RunExecutor(
             _server, _tus, _state, _files, new FakeProcessEnvironment(), _conditions, new BandwidthLimiter(null, _time), _time);
         return executor.RunAsync(job, limits, trigger, Ct);

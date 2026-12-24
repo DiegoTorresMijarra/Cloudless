@@ -6,8 +6,4 @@ if (LaunchModes.Parse(args) == LaunchMode.Cli)
     return 1;
 }
 
-var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddSystemd();
-
-await builder.Build().RunAsync();
-return 0;
+return await AgentHost.RunAsync(args);

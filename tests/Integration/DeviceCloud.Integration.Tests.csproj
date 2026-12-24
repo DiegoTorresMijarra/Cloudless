@@ -26,5 +26,6 @@
     <ProjectReference Include="../../src/Server/DeviceCloud.Host/DeviceCloud.Host.csproj" />
     <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.State.Sqlite/DeviceCloud.Agent.Pc.State.Sqlite.csproj" />
     <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc.Platform.Linux/DeviceCloud.Agent.Pc.Platform.Linux.csproj" />
+    <ProjectReference Include="../../src/Agents/DeviceCloud.Agent.Pc/DeviceCloud.Agent.Pc.csproj" />
   </ItemGroup>
 </Project>

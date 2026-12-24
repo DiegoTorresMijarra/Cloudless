@@ -1,1 +1,5 @@
-<router-outlet />
+@if (shell.failure) {
+  <app-shell-error [code]="shell.failure" />
+} @else {
+  <router-outlet />
+}

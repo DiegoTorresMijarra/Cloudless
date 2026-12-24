@@ -1,9 +1,44 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { EMPTY, catchError, map } from 'rxjs';
+import { versionMismatch } from '../core/update/app-version';
+import { AgentReleaseApi } from '../shared/api/agent-release-api';
+import { SHELL } from '../shared/native/shell';
 
 /** Non-blocking notice of the Android app when its version and the one of the server differ. */
 @Component({
   selector: 'app-version-notice',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: '',
+  template: `
+    @if (message(); as message) {
+      <div class="mx-auto mt-4 max-w-5xl px-4">
+        <p role="status" class="dc-warning">{{ message }}</p>
+      </div>
+    }
+  `,
 })
-export class AppVersionNotice {}
+export class AppVersionNotice {
+  private readonly shell = inject(SHELL);
+  private readonly serverVersion = toSignal(
+    this.shell.native
+      ? inject(AgentReleaseApi)
+          .catalog()
+          .pipe(
+            map((catalog) => catalog.version),
+            catchError(() => EMPTY),
+          )
+      : EMPTY,
+    { initialValue: null },
+  );
+
+  protected readonly message = computed(() => {
+    switch (versionMismatch(this.shell.appVersion, this.serverVersion())) {
+      case 'app_outdated':
+        return $localize`Actualiza la app`;
+      case 'server_outdated':
+        return $localize`El servidor tiene una versión anterior: algunas funciones pueden fallar`;
+      default:
+        return '';
+    }
+  });
+}

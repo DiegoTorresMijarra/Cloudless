@@ -24,6 +24,7 @@ class TusTransfer implements Transfer {
 
   constructor(
     private readonly request: TransferRequest,
+    private readonly server: TusServer,
     private readonly httpStack?: HttpStack,
   ) {}
 
@@ -51,7 +52,7 @@ class TusTransfer implements Transfer {
     const { file, uploadId, mtime, chunkSize } = this.request;
     const options: UploadOptions = {
       // A resume has no endpoint: the library would answer any 4xx of its HEAD with a POST, also a final 410.
-      ...(this.url ? { uploadUrl: this.url } : { endpoint: ENDPOINT }),
+      ...(this.url ? { uploadUrl: this.atServer(this.url) } : { endpoint: this.server.baseUrl + ENDPOINT }),
       metadata: { uploadId, size: String(file.size), mtime },
       chunkSize,
       parallelUploads: 1,
@@ -63,7 +64,8 @@ class TusTransfer implements Transfer {
         const token = await this.request.accessToken();
         if (!current()) throw new Stopped();
         if (!token) throw new NoSession();
-        req.setHeader('Authorization', `Bearer ${token}`);
+        // The URL of the resource comes from the server: the token only travels to it.
+        if (this.isServer(req.getURL())) req.setHeader('Authorization', `Bearer ${token}`);
         // Past the service worker, which would swallow the upload progress.
         req.setHeader('ngsw-bypass', 'true');
       },
@@ -86,6 +88,16 @@ class TusTransfer implements Transfer {
     const upload = new Upload(file, options);
     this.upload = upload;
     upload.start();
+  }
+
+  /** Relative to the server, not to the page: a `Location` may come without the origin. */
+  private atServer(url: string): string {
+    return this.server.baseUrl ? new URL(url, this.server.baseUrl).href : url;
+  }
+
+  private isServer(url: string): boolean {
+    const server = new URL(this.server.baseUrl || location.origin);
+    return new URL(url, server).origin === server.origin;
   }
 
   private progressed(offset: number): void {
@@ -201,6 +213,6 @@ export class TusJsClientUploader implements TusUploader {
   ) {}
 
   create(request: TransferRequest): Transfer {
-    return new TusTransfer(request, this.httpStack);
+    return new TusTransfer(request, this.server, this.httpStack);
   }
 }

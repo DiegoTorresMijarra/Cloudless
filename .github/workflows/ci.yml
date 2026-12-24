@@ -14,6 +14,10 @@ on:
         description: "Solo el MSI de Windows (job windows-msi)"
         type: boolean
         default: false
+      only_windows:
+        description: "Solo las pruebas del agente en Windows (job windows-agent)"
+        type: boolean
+        default: false
   # Reused by release.yml (issue 0013): a release is published only if this whole workflow passes.
   workflow_call:
     inputs:
@@ -36,7 +40,7 @@ env:
 
 jobs:
   build:
-    if: ${{ !inputs.only_msi }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,7 +70,7 @@ jobs:
 
   # Compose files render for every profile (issue 0012). Uses a generated test .env; starts no containers.
   compose-config:
-    if: ${{ !inputs.only_msi }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,7 +79,7 @@ jobs:
 
   # Workflow lint (issue 0013). Pinned image version.
   actionlint:
-    if: ${{ !inputs.only_msi }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,7 +88,7 @@ jobs:
 
   # Fast unit tests of the E2E support code (issue 0014): no stack, no browser.
   e2e-unit:
-    if: ${{ !inputs.only_msi }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -101,7 +105,7 @@ jobs:
 
   # Release tooling (issue 0013): tag validation logic and a self-contained publish of the PC agent for both release RIDs.
   release-checks:
-    if: ${{ !inputs.only_msi }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -198,6 +202,8 @@ jobs:
   # The Windows adapters of the PC agent (issue 0194): their contract suites only compile and run on Windows.
   windows-agent:
     needs: build
+    # With only_windows the build job is skipped and this one runs on its own.
+    if: ${{ !cancelled() && !inputs.only_msi && (needs.build.result == 'success' || inputs.only_windows) }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -220,6 +226,20 @@ jobs:
       - name: Contract tests of category Windows
         shell: pwsh
         run: dotnet test tests/Contracts -c Release --no-build --filter "Category=Windows" --logger "trx;LogFileName=windows-agent.trx"
+      # The end-to-end tests run even if a contract test failed: a round of CI costs minutes.
+      - name: Build the end-to-end tests and publish the agent
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet build tests/Agent.Windows -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish src/Agents/DeviceCloud.Agent.Pc -c Release -r win-x64 --self-contained false -o "$env:RUNNER_TEMP\agent-e2e"
+      - name: End-to-end tests of the agent on Windows
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $env:DC_AGENT_EXE = "$env:RUNNER_TEMP\agent-e2e\devicecloud-agent.exe"
+          dotnet test tests/Agent.Windows -c Release --no-build --logger "console;verbosity=normal" --logger "trx;LogFileName=windows-agent-e2e.trx"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -288,7 +308,7 @@ jobs:
           path: "**/TestResults/*.trx"
 
   frontend:
-    if: ${{ !inputs.only_msi }}
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -356,6 +376,7 @@ jobs:
         run: npm run stack:down
 
   windows-msi:
+    if: ${{ !inputs.only_windows }}
     # The MSI is installed, upgraded and uninstalled by a standard user (issues 0207 and 0213).
     runs-on: windows-latest
     timeout-minutes: 30

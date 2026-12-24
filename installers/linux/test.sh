@@ -154,6 +154,16 @@ check "without systemd of user it still installs" test $? -eq 0 -a "$(version)" 
 check "without systemd of user it says how to start by hand" said 'devicecloud-agent run --background'
 refute "without systemd of user there is no unit" test -e "$unit"
 
+fresh reinstall-fails
+run "$package/install.sh"
+: > "$FAKE_LOG"
+rm "$package/README.md" # the copy of the package fails half way
+run "$package/install.sh"
+check "a reinstall that fails to copy fails" test $? -ne 0
+check "and leaves the installed release" test "$(version)" = 1.4.0
+check "and the agent that was running is started again" test -f "$FAKE_ACTIVE"
+check "after having stopped it" called ' stop '
+
 echo "# upgrade"
 installed_user() {
   fresh "$1"

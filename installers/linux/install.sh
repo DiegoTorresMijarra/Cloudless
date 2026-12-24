@@ -110,7 +110,12 @@ install() {
   lock
   systemd=0
   if has_systemd; then systemd=1; fi
+  restart=0
   if [ "$systemd" = 1 ] && user_systemctl is-active --quiet "$unit_name"; then
+    # As in an upgrade: whatever fails from here on, an agent that was running is started again.
+    restart=1
+    trap '[ "$restart" = 0 ] || user_systemctl start "$unit_name" || true' EXIT
+    trap 'exit 130' HUP INT TERM
     user_systemctl stop "$unit_name"
   fi
   install_release "$source_dir"
@@ -133,6 +138,7 @@ install() {
     write_unit
     user_systemctl daemon-reload
     user_systemctl enable --now "$unit_name"
+    restart=0
   else
     by_hand
   fi

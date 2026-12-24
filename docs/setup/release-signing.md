@@ -36,15 +36,26 @@ Si no quieres dejar la clave privada en GitHub. El workflow `Release` exige los 
 
 ```bash
 V=1.0.0
+# El commit que vas a construir: sin cambios locales y ya subido al remoto.
+git status --porcelain && SHA=$(git rev-parse HEAD)
 KEY=$(scripts/agent-release.sh public-key installers/agent-signing-key.pub)
 installers/linux/build-packages.sh --version $V --public-key "$KEY" --output dist
 # En Windows: installers/windows/build-msi.ps1 -Version 1.0.0 -Output dist -PublicKey <clave>; copia el MSI a dist.
 scripts/agent-release.sh manifest --version $V --dir dist
 MINISIGN_SECRET_KEY_FILE=<carpeta segura>/minisign.key \
-  scripts/agent-release.sh sign --version $V --dir dist --public-key-file installers/agent-signing-key.pub   # pide la contraseña
+  scripts/agent-release.sh sign --version $V --dir dist --public-key-file installers/agent-signing-key.pub   # pide la contraseña una vez
 scripts/agent-release.sh verify --version $V --dir dist --public-key-file installers/agent-signing-key.pub
 docker build -f src/Server/DeviceCloud.Host/Dockerfile --build-context agent-packages=dist \
   --build-arg VERSION=$V --build-arg AGENT_SIGNING_PUBLIC_KEY="$KEY" -t ghcr.io/<propietario>/devicecloud-server:v$V .
 ```
 
-Después, `docker push` y `gh release create v$V dist/*`. No subas a la release nada que no esté en `dist`.
+`git status --porcelain` no debe mostrar nada. Después, `docker push` y la release:
+
+```bash
+gh release create v$V dist/* --target "$SHA"        # añade --prerelease si la versión lleva sufijo
+```
+
+No subas a la release nada que no esté en `dist`. Antes de ejecutarlo, ten en cuenta que:
+
+- Sin `--target`, `gh` crea la etiqueta en la rama por defecto, que puede no ser el commit que has construido. `--target` solo se aplica si la etiqueta `v$V` no existe todavía; si existe, comprueba que apunta a `$SHA`.
+- Crear la etiqueta lanza el workflow `Release`. Sin los secretos falla en su primer job y no publica nada, pero queda una ejecución en rojo. Para evitarla, `gh workflow disable Release` antes y `gh workflow enable Release` después.

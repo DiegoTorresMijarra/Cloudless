@@ -44,8 +44,9 @@ internal static class OidcEndpoints
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
         // The kind of the Session is decided here from the client, never read from the cookie: only the PWA uses this endpoint
-        // today. Any other client is rejected until issue 0032, which turns third-party clients into OAuthClient Sessions.
-        if (request.ClientId != FirstPartyClients.Pwa)
+        // today, in a browser or inside the Android app. Any other client is rejected until issue 0032, which turns third-party
+        // clients into OAuthClient Sessions.
+        if (request.ClientId is not (FirstPartyClients.Pwa or FirstPartyClients.Android))
             return Error(Errors.UnauthorizedClient, "This client cannot use the authorization endpoint.");
 
         var subject = await ReadLoginCookieAsync(http, request, grants);
@@ -79,12 +80,13 @@ internal static class OidcEndpoints
     }
 
     private static async Task<IResult> Token(HttpContext http, IIdentityGrantService grants, IOpenIddictApplicationManager applications,
-        IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider, TimeProvider clock)
+        IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, IIdentityProvider provider, GetCurrentUser currentUser,
+        TimeProvider clock)
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenIddict server request is not available.");
 
         if (request.GrantType == FirstPartyClients.DeviceLinkGrantType)
-            return await LinkDevice(http, request, grants, applications, authorizations, settings, clock);
+            return await LinkDevice(http, request, grants, applications, authorizations, settings, currentUser, clock);
         if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
             return Error(Errors.UnsupportedGrantType, "The grant type is not supported.");
 
@@ -127,7 +129,8 @@ internal static class OidcEndpoints
     /// the same <c>invalid_grant</c>.
     /// </summary>
     private static async Task<IResult> LinkDevice(HttpContext http, OpenIddictRequest request, IIdentityGrantService grants,
-        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, TimeProvider clock)
+        IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations, IIdentitySettings settings, GetCurrentUser currentUser,
+        TimeProvider clock)
     {
         var address = http.Connection.RemoteIpAddress?.ToString();
         var redemption = new DeviceLinkRedemption((string?)request[LinkCodeParameter], (string?)request[DeviceNameParameter], (string?)request[PlatformParameter],
@@ -166,12 +169,24 @@ internal static class OidcEndpoints
         var principal = SessionClaims.BuildPrincipal(granted.Subject, sessionId, scopes);
         principal.SetAuthorizationId(sessionId);
         principal.SetRefreshTokenLifetime(settings.Current.DeviceRefreshLifetime);
-        return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+
+        // Whose account the Device now belongs to, so the client can say it (identity.md 14.3). Only the link and the relink carry it.
+        var owner = await currentUser.ExecuteAsync(granted.Subject.UserId.Value, http.RequestAborted);
+        var parameters = new Dictionary<string, object?>();
+        if (owner is not null)
+        {
+            parameters[OwnerUserNameParameter] = owner.UserName;
+            parameters[OwnerDisplayNameParameter] = owner.DisplayName;
+        }
+        return Results.SignIn(principal, new AuthenticationProperties(new Dictionary<string, string?>(), parameters),
+            OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
     private const string LinkCodeParameter = "link_code";
     private const string DeviceNameParameter = "device_name";
     private const string PlatformParameter = "platform";
+    private const string OwnerUserNameParameter = "dc_owner_user_name";
+    private const string OwnerDisplayNameParameter = "dc_owner_display_name";
 
     private static async Task<IResult> UserInfo(HttpContext http, GetCurrentUser currentUser)
     {
@@ -198,7 +213,7 @@ internal static class OidcEndpoints
         var cookie = await http.AuthenticateAsync(IdentityAuthentication.LoginCookieScheme);
         if (!cookie.Succeeded || cookie.Principal is null || !SessionClaims.TryReadSubject(cookie.Principal, request.ClientId, out var read))
             return null;
-        // Only the user and the stamp come from the cookie; the kind is Pwa because the client is the PWA (checked by Authorize).
+        // Only the user and the stamp come from the cookie; the kind is Pwa because the client is the PWA (in a browser or in the app; checked by Authorize).
         var subject = read with { Kind = SessionKind.Pwa, DeviceId = null, Session = null };
         return await grants.ValidateSessionAsync(subject, http.RequestAborted) is GrantDecision.Granted granted ? granted.Subject : null;
     }

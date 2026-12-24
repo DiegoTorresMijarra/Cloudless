@@ -289,13 +289,14 @@ public sealed class OpenIddictServerTests(IdentityDatabaseFixture fixture) : ICl
         for (var i = 0; i < 3; i++)
         {
             await using var host = await OidcTestHost.StartAsync(connectionString, harness: false);
-            Assert.Equal(["devicecloud-agent", "devicecloud-pwa"], (await FirstPartyAsync(host)).Select(a => a.ClientId).Order());
+            Assert.Equal(["devicecloud-agent", "devicecloud-android", "devicecloud-pwa"], (await FirstPartyAsync(host)).Select(a => a.ClientId).Order());
         }
 
         await using var changed = await OidcTestHost.StartAsync(connectionString, harness: false, publicUrls: ["https://mi.nube.example", "http://10.0.0.5:8080/"]);
 
         var clients = await FirstPartyAsync(changed);
-        Assert.Equal(2, clients.Count);
+        Assert.Equal(3, clients.Count);
+        Assert.Equal(["https://app.devicecloud.invalid/oauth/callback"], clients.Single(c => c.ClientId == "devicecloud-android").RedirectUris); // does not follow PublicUrls
         var pwa = clients.Single(c => c.ClientId == "devicecloud-pwa");
         Assert.Equal(["http://10.0.0.5:8080/auth/callback", "https://mi.nube.example/auth/callback"], pwa.RedirectUris.Order());
         Assert.Equal("public", pwa.ClientType);

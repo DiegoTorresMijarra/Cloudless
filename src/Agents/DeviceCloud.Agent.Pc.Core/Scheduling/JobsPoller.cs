@@ -25,6 +25,8 @@ public sealed class JobsPoller(IBackupProtocolClient client, IAgentStateStore st
             await store.RemoveStatusNoteAsync(ProtocolNote, cancellationToken).ConfigureAwait(false);
             if (answer.NotModified)
                 return PollResult.NotModified;
+            if (answer.Value?.Jobs is null)
+                throw new InvalidDataException("The answer carries no list of Jobs.");
             await KeepAsync(answer.Value!, answer.ETag, cancellationToken).ConfigureAwait(false);
             return PollResult.Updated;
         }
@@ -47,6 +49,12 @@ public sealed class JobsPoller(IBackupProtocolClient client, IAgentStateStore st
             || (e is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             log?.Invoke($"The jobs could not be read, the last copy is followed: {e.Message}");
+            return PollResult.Unavailable;
+        }
+        catch (Exception e) when (e is JsonException or InvalidDataException or InvalidOperationException)
+        {
+            // For instance a proxy that answers 200 with a page. Only the type: the message may quote the body.
+            log?.Invoke($"The answer of the jobs could not be understood, the last copy is followed: {e.GetType().Name}");
             return PollResult.Unavailable;
         }
     }

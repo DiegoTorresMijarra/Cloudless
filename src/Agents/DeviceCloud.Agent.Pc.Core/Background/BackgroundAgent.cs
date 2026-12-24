@@ -113,6 +113,8 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
     {
         using var commands = new CommandQueue(state, services.Time, Log);
         using var wake = new SemaphoreSlim(0);
+        // They outlive the connections: what a watcher has seen stays good when the device connects again.
+        using var watches = services.ChangeWatcher is { } watcher ? new SourceWatches(watcher, services.Time) : null;
         using var over = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         var listening = ListenAsync(state, commands, wake, over.Token);
         try
@@ -138,7 +140,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
 
                     told = false;
                     var sink = new CredentialStoreSink(services.Credentials, services.Environment.MachineId);
-                    var gaveUp = await ConnectAsync(state, updates, credential, sink, commands, wake, hard, stopping);
+                    var gaveUp = await ConnectAsync(state, updates, credential, sink, commands, watches, wake, hard, stopping);
                     // The dead one is the last one that was used, not the one there is now: it may already be a new one.
                     if (gaveUp is PollResult.RelinkRequired or PollResult.ProtocolUnsupported)
                         dead = sink.LastToken ?? credential.RefreshToken;
@@ -169,7 +171,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
     // Returns why the scheduler gave up, or null when the credential changed or the process stops.
     private async Task<PollResult?> ConnectAsync(
         IAgentStateStore state, UpdateWatch updates, StoredCredential credential, CredentialStoreSink sink, CommandQueue commands,
-        SemaphoreSlim wake, CancellationToken hard, CancellationToken stopping)
+        SourceWatches? watches, SemaphoreSlim wake, CancellationToken hard, CancellationToken stopping)
     {
         await state.SetConfigAsync(new Dictionary<string, string?>
         {
@@ -188,7 +190,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         var client = new BackupProtocolClient(channel);
         var executor = new RunExecutor(
             client, new TusUploader(channel), state, services.Files, services.Environment, services.Conditions,
-            new BandwidthLimiter(null, services.Time), services.Time, options.Run, Log);
+            new BandwidthLimiter(null, services.Time), services.Time, options.Run, Log, watches);
         var launcher = new JobLauncher(
             client, executor, state, services.Time, commands.SettleBeforeLaunchAsync, commands.EndedAsync, hard, stopping);
         var scheduler = new JobScheduler(
@@ -206,6 +208,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
                 var current = await services.Credentials.LoadAsync(stopping);
                 if (current?.DeviceId != credential.DeviceId || current.MachineId != credential.MachineId)
                     break;
+                watches?.Sync([.. (await state.GetJobCopiesAsync(stopping)).Select(DueJobQueue.Read)]);
                 var ran = await scheduler.TickAsync(stopping);
                 await NoteUnreadableSchedulesAsync(state, stopping);
                 if (!ran)

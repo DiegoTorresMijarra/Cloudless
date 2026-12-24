@@ -130,6 +130,57 @@ public sealed partial class BackgroundAgentTests
     }
 
     [Fact]
+    public async Task The_sources_are_watched_while_the_process_runs_and_what_changes_is_still_backed_up()
+    {
+        using var device = new Device();
+        AddFiles(device, 1);
+        await using var server = await Server.StartAsync(fixture, device);
+        var watcher = new RecordingWatcher();
+        await using var agent = await Running.StartAsync(
+            device, device.Agent(replace: s => s with { ChangeWatcher = watcher }, tune: Quick));
+        await FirstRunAsync(agent.State);
+        Assert.Equal([device.Source], watcher.Roots);
+
+        var folder = Directory.CreateDirectory(Path.Combine(device.Source, "nueva")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "dentro.txt"), "nuevo", Ct);
+        await FirstRunAsync(agent.State);
+
+        Assert.Contains(await agent.State.GetIndexEntriesAsync(server.JobId, "Fotos", Ct),
+            e => e is { RelativePath: "nueva/dentro.txt", State: IndexEntryState.Confirmed });
+        Assert.Equal([device.Source], watcher.Roots);
+        await agent.StopAsync();
+        Assert.Equal(0, watcher.Alive);
+    }
+
+    private sealed class RecordingWatcher : IChangeWatcher
+    {
+        private readonly LinuxChangeWatcher _inner = new();
+        private int _alive;
+
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Roots = [];
+
+        public int Alive => Volatile.Read(ref _alive);
+
+        public IChangeSubscription Watch(LocalPath root)
+        {
+            Roots.Enqueue(root.Value);
+            Interlocked.Increment(ref _alive);
+            return new Subscription(this, _inner.Watch(root));
+        }
+
+        private sealed class Subscription(RecordingWatcher owner, IChangeSubscription inner) : IChangeSubscription
+        {
+            public ChangeBatch Drain() => inner.Drain();
+
+            public void Dispose()
+            {
+                inner.Dispose();
+                Interlocked.Decrement(ref owner._alive);
+            }
+        }
+    }
+
+    [Fact]
     public async Task A_run_now_asked_for_during_a_run_opens_another_one()
     {
         using var device = new Device();

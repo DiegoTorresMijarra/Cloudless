@@ -23,6 +23,9 @@ public sealed record BackgroundAgentServices(
     /// <summary>Calls back when the CLI signals a new command; without it the queue is only polled.</summary>
     public Func<Action, IDisposable?>? WatchCommands { get; init; }
 
+    /// <summary>Speeds up the scans; without it every scan is a full one.</summary>
+    public IChangeWatcher? ChangeWatcher { get; init; }
+
     /// <summary>Orders that need no connection with the server: link and unlink.</summary>
     public IReadOnlyList<ILocalCommandHandler> CommandHandlers { get; init; } = [];
 

@@ -76,6 +76,7 @@ public static class AgentHost
         var stateFolder = new WindowsCredentialStore(environment.Paths.State, Log);
         var files = new WindowsFileSystem();
         var conditions = new WindowsDeviceConditions();
+        var changes = new WindowsChangeWatcher();
         const string platform = "windows";
 #else
         if (!OperatingSystem.IsLinux())
@@ -85,6 +86,7 @@ public static class AgentHost
         var stateFolder = new LinuxCredentialStore(environment.Paths.State, Log);
         var files = new LinuxFileSystem();
         var conditions = new LinuxDeviceConditions();
+        var changes = new LinuxChangeWatcher();
         const string platform = "linux";
 #endif
         var version = typeof(AgentHost).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
@@ -99,6 +101,7 @@ public static class AgentHost
                 ReadServerCa = ct => File.ReadAllTextAsync(Path.Combine(config.Value, "ca.pem"), ct),
                 WatchCommands = signalled => Watch(state, signalled, Log),
                 Started = started,
+                ChangeWatcher = changes,
             },
             new BackgroundAgentOptions("DeviceCloud.Agent.Pc", version, platform,
                 System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant())

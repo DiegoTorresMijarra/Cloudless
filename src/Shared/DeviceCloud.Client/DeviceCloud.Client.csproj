@@ -6,4 +6,8 @@
   <ItemGroup>
     <ProjectReference Include="../DeviceCloud.Contracts/DeviceCloud.Contracts.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DeviceCloud.Unit.Tests" />
+    <InternalsVisibleTo Include="DeviceCloud.Integration.Tests" />
+  </ItemGroup>
 </Project>

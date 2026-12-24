@@ -146,7 +146,7 @@ public sealed class SqliteAgentStateStore : IAgentStateStore
             () =>
             {
                 (string, object?)[] parameters = [("@job", jobId), ("@name", sourceName), ("@new", newSourceName)];
-                Execute("UPDATE SourceState SET SourceName = @new WHERE JobId = @job AND SourceName = @name", parameters);
+                Execute("UPDATE SourceState SET SourceName = @new, FullVerifyRequired = 1 WHERE JobId = @job AND SourceName = @name", parameters);
                 Execute("UPDATE IndexEntry SET SourceName = @new WHERE JobId = @job AND SourceName = @name", parameters);
             },
             cancellationToken);

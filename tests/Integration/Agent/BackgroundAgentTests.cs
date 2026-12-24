@@ -30,7 +30,7 @@ public sealed partial class BackgroundAgentTests(IdentityDatabaseFixture fixture
     private static readonly CancellationToken Ct = CancellationToken.None;
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
-    private sealed class Device : IDisposable
+    internal sealed class Device : IDisposable
     {
         public readonly string Home = Directory.CreateTempSubdirectory("agent-home-").FullName;
         public readonly List<string> Log = [];
@@ -67,7 +67,7 @@ public sealed partial class BackgroundAgentTests(IdentityDatabaseFixture fixture
         public Task<SqliteAgentStateStore> ClientStateAsync() => SqliteAgentStateStore.OpenClientAsync(Paths.State);
 
         public BackgroundAgent Agent(
-            IProcessEnvironment? environment = null, bool allowPrivileged = true, bool networkState = false,
+            IProcessEnvironment? environment = null, bool allowPrivileged = true, bool networkState = false, TimeSpan? updateCheck = null,
             Func<BackgroundAgentServices, BackgroundAgentServices>? replace = null,
             Func<BackgroundAgentOptions, BackgroundAgentOptions>? tune = null)
         {
@@ -94,6 +94,7 @@ public sealed partial class BackgroundAgentTests(IdentityDatabaseFixture fixture
                 InstanceLockPollInterval = TimeSpan.FromMilliseconds(200),
                 CommandPollInterval = TimeSpan.FromMilliseconds(200),
                 RetryPause = TimeSpan.FromMilliseconds(200),
+                UpdateCheckInterval = updateCheck ?? TimeSpan.FromHours(24),
             };
             return new BackgroundAgent(replace?.Invoke(services) ?? services, tune?.Invoke(options) ?? options);
         }
@@ -220,33 +221,181 @@ public sealed partial class BackgroundAgentTests(IdentityDatabaseFixture fixture
     [Fact]
     public async Task The_process_runs_a_queued_command_and_stops_on_sigterm()
     {
+        var database = $"background_{Guid.NewGuid():N}";
+        await using (var admin = new NpgsqlConnection(fixture.ConnectionStringFor("postgres")))
+        {
+            await admin.OpenAsync();
+            await using var create = new NpgsqlCommand($"CREATE DATABASE {database}", admin);
+            await create.ExecuteNonQueryAsync();
+        }
+
+        var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
+            settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
+        var polls = 0;
+        await using var front = await Front.StartAsync(host, context =>
+        {
+            if (context.Request.Path == "/api/backup/device/jobs")
+                Interlocked.Increment(ref polls);
+            return Task.FromResult(false);
+        });
         using var device = new Device();
-        await using var server = await Server.StartAsync(fixture, device);
-        using var process = AgentProcess.Start(device);
+        Process? process = null;
+        var output = new List<string>();
+        try
+        {
+            var server = front.Url;
+            await SeedUserAsync(host, "root", IdentityRole.Superadmin);
+            var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;
+            await using (var scope = host.Factory.Services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<DeviceCloud.Storage.Application.Spaces.PersonalSpaces>().EnsureAsync(lucia, Ct);
+            var pwa = await LoginAsync(host, "lucia");
+            var root = await LoginAsync(host, "root");
+            var code = await SendAsync(host, HttpMethod.Post, "/api/devices/link-codes", null, pwa);
+            var sink = new Sink();
+            using var channel = new DeviceCloudChannel(
+                new DeviceCloudClientOptions([server], "devicecloud-agent-pc", "1.0.0", "linux", "x64", null), sink);
+            var linked = await channel.Session.LinkAsync(server, (await JsonAsync(code)).GetProperty("code").GetString()!, "Portátil", "linux", Ct);
+            var space = await SendAsync(host, HttpMethod.Post, "/api/spaces", new { name = "Docs", ownerUserId = lucia }, root);
+            var job = await SendAsync(host, HttpMethod.Post, "/api/backup/jobs", new
+            {
+                deviceId = linked.DeviceId, name = "Fotos", targetFolderId = (await JsonAsync(space)).GetProperty("rootNodeId").GetGuid(),
+                sources = new[] { new { name = "Fotos", clientPath = device.Source } },
+                schedule = new { kind = "interval", intervalMinutes = 60, timeZone = "Europe/Madrid", wifiOnly = false, chargingOnly = false },
+                deleteMode = "propagate",
+            }, pwa);
+            Assert.Equal(HttpStatusCode.Created, job.StatusCode);
+            var credential = sink.Stored!;
+            await device.SaveCredentialAsync(server, credential.RefreshToken, credential.DeviceId);
 
-        // The first poll of the jobs, when the schema of the state is already there.
-        await UntilAsync(() => process.HasExited || server.Front.Count("GET", "/api/backup/device/jobs", 200) >= 1, "the first poll");
-        Assert.False(process.HasExited, process.Output);
-        await using var state = await device.ClientStateAsync();
-        var id = await AddRunNowAsync(state, "Fotos");
-        await File.WriteAllTextAsync(Path.Combine(device.Paths.State.Value, CommandSignal.FileName), "");
+            var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var argument in (string[])[AgentDll(), "run", "--background", "--allow-privileged"])
+                start.ArgumentList.Add(argument);
+            foreach (var (key, value) in device.Variables)
+                start.Environment[key] = value;
+            process = Process.Start(start)!;
+            void Keep(object _, DataReceivedEventArgs e)
+            {
+                lock (output)
+                    output.Add(e.Data ?? "");
+            }
 
-        await UntilAsync(async () => (await state.GetCommandAsync(id, Ct))!.State is LocalCommandState.Succeeded or LocalCommandState.Failed,
-            "the command");
-        Assert.True((await state.GetCommandAsync(id, Ct))!.State == LocalCommandState.Succeeded, process.Output);
-        // The index, not the entries of the run: those are pruned once it has finished.
-        var copied = Assert.Single(await state.GetIndexEntriesAsync(server.JobId, "Fotos", Ct));
-        Assert.Equal(("a.txt", IndexEntryState.Confirmed), (copied.RelativePath, copied.State));
-        Assert.DoesNotContain(server.RefreshToken, process.Output, StringComparison.Ordinal);
-        // Field 19 of the stat of the process, counted after the name in parentheses.
-        var stat = await File.ReadAllTextAsync($"/proc/{process.Id}/stat");
-        Assert.True(int.Parse(stat[(stat.LastIndexOf(')') + 2)..].Split(' ')[16], System.Globalization.CultureInfo.InvariantCulture) > 0, stat);
+            process.OutputDataReceived += Keep;
+            process.ErrorDataReceived += Keep;
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            string Output()
+            {
+                lock (output)
+                    return string.Join('\n', output);
+            }
 
-        await process.TerminateAsync();
-        Assert.True(process.ExitCode == 0, process.Output);
+            // The first poll of the jobs: the schema of the state is there by then, unlike when the file has just appeared.
+            await UntilAsync(() => process.HasExited || Volatile.Read(ref polls) > 0, "the first poll");
+            Assert.False(process.HasExited, Output());
+            var id = Guid.NewGuid();
+            await using var state = await device.ClientStateAsync();
+            await state.AddCommandAsync(new LocalCommand(id, LocalCommandKind.RunNow,
+                JsonSerializer.Serialize(new RunNowArgs("Fotos"), ProtocolJson.Options), LocalCommandState.Queued, null, null,
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Environment.ProcessId), Ct);
+            await File.WriteAllTextAsync(Path.Combine(device.Paths.State.Value, CommandSignal.FileName), "");
+
+            await UntilAsync(async () => (await state.GetCommandAsync(id, Ct))!.State is LocalCommandState.Succeeded or LocalCommandState.Failed,
+                "the command");
+            Assert.True((await state.GetCommandAsync(id, Ct))!.State == LocalCommandState.Succeeded, Output());
+            // The index, not the entries of the run: those are pruned once it has finished.
+            var copied = Assert.Single(await state.GetIndexEntriesAsync((await state.GetJobCopiesAsync(Ct))[0].JobId, "Fotos", Ct));
+            Assert.Equal(("a.txt", IndexEntryState.Confirmed), (copied.RelativePath, copied.State));
+            Assert.DoesNotContain(credential.RefreshToken, Output(), StringComparison.Ordinal);
+            // Field 19 of the stat of the process, counted after the name in parentheses.
+            var stat = await File.ReadAllTextAsync($"/proc/{process.Id}/stat");
+            Assert.True(int.Parse(stat[(stat.LastIndexOf(')') + 2)..].Split(' ')[16], System.Globalization.CultureInfo.InvariantCulture) > 0, stat);
+
+            using (var kill = Process.Start("kill", ["-TERM", process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)]))
+                await kill.WaitForExitAsync();
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.True(process.ExitCode == 0, Output());
+
+            var latest = (await new LinuxCredentialStore(device.Paths.Config).LoadAsync(Ct))!.RefreshToken;
+            AssertLogs(device.Paths.Logs, [credential.RefreshToken, latest, "eyJ"]);
+        }
+        finally
+        {
+            if (process is { HasExited: false })
+                process.Kill();
+            await host.DisposeAsync();
+            await host.DropDatabaseAsync();
+            NpgsqlConnection.ClearAllPools();
+        }
     }
 
-    private sealed class Sink : ICredentialSink
+    // Issue 0219: what the real process leaves in logs/ after linking, refreshing and a run.
+    private static void AssertLogs(LocalPath logs, string[] secrets)
+    {
+        const UnixFileMode Others = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+        Assert.True(Directory.Exists(logs.Value), "No log folder.");
+        var files = Directory.GetFiles(logs.Value, "agent-*.log");
+        Assert.NotEmpty(files);
+        Assert.Equal(0, (int)(File.GetUnixFileMode(logs.Value) & Others));
+        Assert.All(files, file => Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file)));
+        var text = string.Concat(files.Select(File.ReadAllText));
+        Assert.Contains("Application is shutting down", text, StringComparison.Ordinal);
+        Assert.All(secrets, secret => Assert.DoesNotContain(secret, text, StringComparison.Ordinal));
+    }
+
+    /// <summary>A loopback socket in front of the in-process server, so that another process can reach it.</summary>
+    internal sealed class Front(WebApplication app, HttpClient inner) : IAsyncDisposable
+    {
+        public Uri Url => new(app.Urls.First());
+
+        public static async Task<Front> StartAsync(OidcTestHost host, Func<HttpContext, Task<bool>>? answered = null)
+        {
+            var inner = new HttpClient(host.Factory.Server.CreateHandler()) { BaseAddress = new Uri("https://localhost") };
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.Logging.ClearProviders();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            var app = builder.Build();
+            app.Run(async context =>
+            {
+                if (answered is not null && await answered(context))
+                    return;
+                using var request = new HttpRequestMessage(
+                    new HttpMethod(context.Request.Method), context.Request.Path + context.Request.QueryString.ToString());
+                var body = new MemoryStream();
+                await context.Request.Body.CopyToAsync(body, context.RequestAborted);
+                if (body.Length > 0 || context.Request.ContentType is not null)
+                    request.Content = new ByteArrayContent(body.ToArray());
+                foreach (var (name, values) in context.Request.Headers)
+                {
+                    if (name is "Host" or "Content-Length" or "Connection" or "Transfer-Encoding")
+                        continue;
+                    if (!request.Headers.TryAddWithoutValidation(name, values.AsEnumerable()))
+                        request.Content?.Headers.TryAddWithoutValidation(name, values.AsEnumerable());
+                }
+
+                using var response = await inner.SendAsync(request, context.RequestAborted);
+                context.Response.StatusCode = (int)response.StatusCode;
+                foreach (var (name, values) in response.Headers.Concat(response.Content.Headers))
+                {
+                    if (name is not ("Transfer-Encoding" or "Connection"))
+                        context.Response.Headers[name] = values.ToArray();
+                }
+
+                if (response.StatusCode is not (HttpStatusCode.NoContent or HttpStatusCode.NotModified))
+                    await response.Content.CopyToAsync(context.Response.Body, context.RequestAborted);
+            });
+            await app.StartAsync();
+            return new Front(app, inner);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await app.DisposeAsync();
+            inner.Dispose();
+        }
+    }
+
+    internal sealed class Sink : ICredentialSink
     {
         public DeviceCredential? Stored;
 

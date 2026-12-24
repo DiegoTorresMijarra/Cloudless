@@ -16,8 +16,16 @@ public sealed record ScanOptions
 /// <summary>The limits the server publishes that the scan applies (<c>ProtocolLimits</c>).</summary>
 public sealed record ScanLimits(long MaxFileBytes, int PathMaxChars = 1024, int PathMaxSegments = 64);
 
+/// <summary>
+/// What a partial scan lists, as paths relative to the root ("" is the root). The index entries it does not list count
+/// as seen.
+/// </summary>
+/// <param name="Directories">Folders whose files are examined.</param>
+/// <param name="Subtrees">Folders examined with everything that hangs from them.</param>
+public sealed record ScanScope(IReadOnlyCollection<string> Directories, IReadOnlyCollection<string> Subtrees);
+
 /// <summary>One source of a Job. <paramref name="Filters"/> are the ones in force for it: its own, or those of the Job. <paramref name="Probe"/> is
-/// the probe of the root if the caller already has it.</summary>
+/// the probe of the root if the caller already has it. With <paramref name="Scope"/> only a part of the tree is listed.</summary>
 public sealed record ScanRequest(
     Guid JobId,
     string SourceName,
@@ -25,7 +33,8 @@ public sealed record ScanRequest(
     AgentFilters? Filters,
     ScanLimits Limits,
     IReadOnlyList<IndexEntry> Index,
-    SourceRootProbe? Probe = null);
+    SourceRootProbe? Probe = null,
+    ScanScope? Scope = null);
 
 /// <summary>A new or changed file, already hashed. <paramref name="MTimeUtc"/> is truncated to milliseconds.</summary>
 public sealed record ScanCandidate(

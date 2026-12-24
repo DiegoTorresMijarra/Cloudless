@@ -1,3 +1,4 @@
+using DeviceCloud.Agent.Pc.Core.Scheduling;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
@@ -20,7 +21,8 @@ public sealed class RunCoordinator(
     IProcessEnvironment environment,
     TimeProvider time,
     RunOptions? options = null,
-    Action<string>? log = null)
+    Action<string>? log = null,
+    SourceWatches? watches = null)
 {
     internal const string LinkResult = "link_pending";
     private const string WithdrawnResult = "withdrawn";
@@ -36,6 +38,7 @@ public sealed class RunCoordinator(
 
     // Identities of the files scanned by this instance; after a restart the index keeps none, which only means a reread.
     private readonly Dictionary<(string Source, string Path), FileId> _identities = [];
+    private readonly List<(WatchTicket Ticket, SourceScanResult Result)> _watched = [];
 
     /// <summary>The job's sources changed under a saved plan: the run is given up and planned again.</summary>
     private sealed class PlanOutdated : Exception;
@@ -168,6 +171,14 @@ public sealed class RunCoordinator(
         await state.ReplacePendingPlanAsync(job.Id, [.. pending.Where(e => !taken.Contains(e.Seq))], ct);
         run = run with { Kind = kind, Phase = LocalRunPhase.Planning };
         await state.SaveRunAsync(run, ct);
+
+        // Only now is what the scan found kept: until here the folders stay dirty.
+        if (!continuation)
+        {
+            foreach (var (ticket, result) in _watched)
+                watches!.Commit(ticket, result);
+        }
+
         return run;
     }
 
@@ -179,8 +190,6 @@ public sealed class RunCoordinator(
         foreach (var (from, to) in changes.Renamed)
         {
             await state.RenameSourceAsync(job.Id, from, to, ct);
-            var renamed = (await state.GetSourceStateAsync(job.Id, to, ct))!;
-            await state.SaveSourceStateAsync(renamed with { FullVerifyRequired = true }, ct);
         }
 
         foreach (var name in changes.Removed)
@@ -195,6 +204,7 @@ public sealed class RunCoordinator(
         var deletions = new List<PendingPlanEntry>();
         var issues = new List<LocalRunIssue>();
         var anyFull = false;
+        _watched.Clear();
 
         for (var position = 0; position < job.Sources.Count; position++)
         {
@@ -202,18 +212,20 @@ public sealed class RunCoordinator(
             var previous = await state.GetSourceStateAsync(job.Id, source.Name, ct);
             var full = previous is null
                 || previous.FullVerifyRequired
-                || previous.LastFullVerifyAt is not { } last
-                || time.GetUtcNow() - last >= _options.FullVerifyInterval
+                || !(ScheduleEvaluator.NextReconciliation(
+                    previous.LastFullVerifyAt, time.GetUtcNow(), _options.FullVerifyInterval, _options.ClockSkewTolerance) > time.GetUtcNow())
                 || previous.DeviceRootNodeId != job.DeviceRootNodeId;
             anyFull |= full;
             var index = await state.GetIndexEntriesAsync(job.Id, source.Name, ct);
-            var result = await _scanner.ScanAsync(
-                new SourceScanRequest(
-                    job.Id, position, source.Name, source.ClientPath, job.DeviceRootNodeId, job.DeleteMode,
-                    source.Filters ?? job.Filters,
-                    new ScanLimits(limits.MaxFileBytes, limits.PathMaxChars, limits.PathMaxSegments),
-                    generation, previous, index),
-                ct);
+            var request = new SourceScanRequest(
+                job.Id, position, source.Name, source.ClientPath, job.DeviceRootNodeId, job.DeleteMode,
+                source.Filters ?? job.Filters,
+                new ScanLimits(limits.MaxFileBytes, limits.PathMaxChars, limits.PathMaxSegments),
+                generation, previous, index);
+            var ticket = watches?.Begin(request, full);
+            var result = await _scanner.ScanAsync(request with { Partial = ticket?.Partial }, ct);
+            if (ticket is not null)
+                _watched.Add((ticket, result));
 
             // Forgotten paths go before the state that stops remembering them as forgotten.
             await state.RemoveIndexEntriesAsync(job.Id, source.Name, result.ForgottenPaths, ct);
@@ -525,7 +537,7 @@ public sealed class RunCoordinator(
         {
             foreach (var source in (await state.GetSourceStatesAsync(ct)).Where(s => s.JobId == job.Id))
             {
-                if (source is { FullVerifyRequired: true, LastScanComplete: true, LastProbe: SourceProbeState.Ok or SourceProbeState.Changed })
+                if (source is { FullVerifyRequired: true, LastProbe: SourceProbeState.Ok or SourceProbeState.Changed })
                     await state.SaveSourceStateAsync(source with { LastFullVerifyAt = time.GetUtcNow(), FullVerifyRequired = false }, ct);
             }
         }

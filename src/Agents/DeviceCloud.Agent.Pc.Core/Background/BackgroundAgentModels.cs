@@ -25,6 +25,9 @@ public sealed record BackgroundAgentServices(
 
     /// <summary>Orders that need no connection with the server: link and unlink.</summary>
     public IReadOnlyList<ILocalCommandHandler> CommandHandlers { get; init; } = [];
+
+    /// <summary>Runs once this process is the only one of the user: from here it may write its log files.</summary>
+    public Action? Started { get; init; }
 }
 
 /// <summary>
@@ -51,6 +54,8 @@ public sealed record BackgroundAgentOptions(string Product, string Version, stri
 
     /// <summary>First pause after an unexpected failure; it doubles up to five minutes.</summary>
     public TimeSpan RetryPause { get; init; } = TimeSpan.FromSeconds(5);
+
+    public TimeSpan UpdateCheckInterval { get; init; } = TimeSpan.FromHours(24);
 
     public SchedulerOptions Scheduler { get; init; } = new();
 

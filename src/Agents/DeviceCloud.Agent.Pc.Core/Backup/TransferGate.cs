@@ -20,7 +20,7 @@ internal sealed class TransferGate(
     RunTrigger trigger) : IBandwidthLimiter, IDisposable
 {
     private readonly SemaphoreSlim _turn = new(1, 1);
-    private DateTimeOffset? _checkedAt;
+    private long? _checkedAt;
     private bool _rateApplied;
 
     /// <summary>Bytes per second; null without limit.</summary>
@@ -38,7 +38,7 @@ internal sealed class TransferGate(
         await _turn.WaitAsync(ct);
         try
         {
-            if (_checkedAt is { } at && time.GetUtcNow() - at < recheck)
+            if (_checkedAt is { } at && time.GetElapsedTime(at) < recheck)
                 return;
 
             while (true)
@@ -49,7 +49,7 @@ internal sealed class TransferGate(
                 await Task.Delay(recheck, time, ct);
             }
 
-            _checkedAt = time.GetUtcNow();
+            _checkedAt = time.GetTimestamp();
         }
         finally
         {

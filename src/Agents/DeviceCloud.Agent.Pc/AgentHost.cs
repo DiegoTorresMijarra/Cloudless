@@ -1,4 +1,5 @@
 using DeviceCloud.Agent.Pc.Core.Background;
+using DeviceCloud.Agent.Pc.Core.Logging;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.State.Sqlite;
 #if WINDOWS
@@ -6,6 +7,7 @@ using DeviceCloud.Agent.Pc.Platform.Windows;
 #else
 using DeviceCloud.Agent.Pc.Platform.Linux;
 #endif
+using Microsoft.Extensions.Hosting.Systemd;
 
 namespace DeviceCloud.Agent.Pc;
 
@@ -14,13 +16,19 @@ public static class AgentHost
 {
     public static async Task<int> RunAsync(string[] args)
     {
+        // Declared before the host: they are emptied after it has said its last word.
+        using var console = new LogQueue(ConsoleOutput(), TimeProvider.System);
+        using var logFiles = new LogQueue(new RotatingLog(LogFolder()).Write, TimeProvider.System);
+        console.Open();
+
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddSystemd();
+        builder.Logging.ClearProviders().AddProvider(new AgentLoggerProvider(console, logFiles));
         builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(35));
         var allowPrivileged = args.Contains("--allow-privileged");
         builder.Services.AddSingleton<Refusal>();
         builder.Services.AddHostedService(sp => new Worker(
-            Compose(allowPrivileged, sp.GetRequiredService<ILogger<Worker>>()),
+            Compose(allowPrivileged, sp.GetRequiredService<ILogger<Worker>>(), logFiles.Open),
             sp.GetRequiredService<IHostApplicationLifetime>(), sp.GetRequiredService<Refusal>()));
         using var host = builder.Build();
         var refusal = host.Services.GetRequiredService<Refusal>();
@@ -28,8 +36,38 @@ public static class AgentHost
         return refusal.Happened ? 1 : 0;
     }
 
-    // The only place that knows the platform.
-    private static BackgroundAgent Compose(bool allowPrivileged, ILogger logger)
+    private static Action<LogEntry> ConsoleOutput()
+    {
+        if (!SystemdHelpers.IsSystemdService())
+            return entry => Console.Out.WriteLine(RotatingLog.Format(entry));
+
+        // The journal keeps the time; the prefix gives the priority and each entry is one line.
+        return entry =>
+        {
+            var priority = entry.Severity switch
+            {
+                LogSeverity.Debug => 7,
+                LogSeverity.Information => 6,
+                LogSeverity.Warning => 4,
+                _ => 3,
+            };
+            Console.Out.WriteLine($"<{priority}>{entry.Source}: {entry.Text.Replace("\n    ", " ", StringComparison.Ordinal)}");
+        };
+    }
+
+    // With Compose, the only places that know the platform.
+    private static ILogFolder LogFolder()
+    {
+#if WINDOWS
+        return new WindowsLogFolder(new WindowsProcessEnvironment().Paths.Logs);
+#else
+        if (!OperatingSystem.IsLinux())
+            throw new PlatformNotSupportedException("Publica el agente con un RID de Windows.");
+        return new LinuxLogFolder(new LinuxProcessEnvironment().Paths.Logs);
+#endif
+    }
+
+    private static BackgroundAgent Compose(bool allowPrivileged, ILogger logger, Action started)
     {
         void Log(string line) => logger.LogInformation("{Line}", line);
 #if WINDOWS
@@ -60,6 +98,7 @@ public static class AgentHost
             {
                 ReadServerCa = ct => File.ReadAllTextAsync(Path.Combine(config.Value, "ca.pem"), ct),
                 WatchCommands = signalled => Watch(state, signalled, Log),
+                Started = started,
             },
             new BackgroundAgentOptions("DeviceCloud.Agent.Pc", version, platform,
                 System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant())

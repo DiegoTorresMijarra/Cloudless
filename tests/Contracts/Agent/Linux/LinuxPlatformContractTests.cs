@@ -87,6 +87,11 @@ public sealed class LinuxChangeWatcherContractTests : ChangeWatcherContractTests
 
         public void DeleteFile(LocalPath path) => File.Delete(path.Value);
 
+        public void MoveDirectory(LocalPath from, LocalPath to) => Directory.Move(from.Value, to.Value);
+
+        public void ChangeAttributes(LocalPath file) =>
+            File.SetUnixFileMode(file.Value, UnixFileMode.UserRead);
+
         public void Overflow() => _watcher.Fail(new InternalBufferOverflowException());
 
         public ValueTask DisposeAsync()

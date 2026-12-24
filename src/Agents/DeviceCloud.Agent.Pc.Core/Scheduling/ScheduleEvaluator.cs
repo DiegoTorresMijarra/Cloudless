@@ -46,6 +46,14 @@ public sealed class ScheduleEvaluator(SchedulerOptions? options = null)
             : null;
     }
 
+    /// <summary>
+    /// When a source reconciled at <paramref name="lastFullVerifyAt"/> is due again, or null when it is due now: it never
+    /// was, or the date is ahead of the clock. The scheduler and the coordinator share this rule.
+    /// </summary>
+    public static DateTimeOffset? NextReconciliation(
+        DateTimeOffset? lastFullVerifyAt, DateTimeOffset now, TimeSpan interval, TimeSpan clockSkew) =>
+        lastFullVerifyAt is { } last && last <= now + clockSkew ? last + interval : null;
+
     private DateTimeOffset? ReconciliationDueAt(AgentJob job, JobHistory history, DateTimeOffset now)
     {
         DateTimeOffset? earliest = null;
@@ -61,9 +69,8 @@ public sealed class ScheduleEvaluator(SchedulerOptions? options = null)
 
             var changed = state.FullVerifyRequired || state.SourceName != source.Name || state.DeviceRootNodeId != job.DeviceRootNodeId;
             // A date in the future is a clock that was set back: reconcile rather than wait for it.
-            var at = changed || state.LastFullVerifyAt is not { } last || last > now + _options.ClockSkewWarning
-                ? history.ReceivedAt
-                : last + _options.FullVerifyInterval;
+            var next = NextReconciliation(state.LastFullVerifyAt, now, _options.FullVerifyInterval, _options.ClockSkewWarning);
+            var at = changed || next is null ? history.ReceivedAt : next;
             if (earliest is null || at < earliest)
                 earliest = at;
         }

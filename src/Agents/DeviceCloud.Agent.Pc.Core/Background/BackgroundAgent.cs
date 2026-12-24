@@ -5,6 +5,7 @@ using DeviceCloud.Agent.Pc.Core.Backup;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.Scheduling;
 using DeviceCloud.Agent.Pc.Core.State;
+using DeviceCloud.Agent.Pc.Core.Updates;
 using DeviceCloud.Client;
 using DeviceCloud.Client.Tus;
 using DeviceCloud.Contracts.Backup.V1;
@@ -32,6 +33,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             }
 
             await using var instance = await AcquireAsync(stopping);
+            services.Started?.Invoke();
             await using var state = await services.OpenState(stopping);
             services.Environment.EnterLowPriority();
 
@@ -118,6 +120,8 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             string? dead = null;
             var pause = options.RetryPause;
             var told = false;
+            var updates = new UpdateWatch(
+                state, services.Time, options.Version, options.Platform, options.Architecture, options.UpdateCheckInterval, Log);
             while (!stopping.IsCancellationRequested)
             {
                 try
@@ -134,7 +138,7 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
 
                     told = false;
                     var sink = new CredentialStoreSink(services.Credentials, services.Environment.MachineId);
-                    var gaveUp = await ConnectAsync(state, credential, sink, commands, wake, hard, stopping);
+                    var gaveUp = await ConnectAsync(state, updates, credential, sink, commands, wake, hard, stopping);
                     // The dead one is the last one that was used, not the one there is now: it may already be a new one.
                     if (gaveUp is PollResult.RelinkRequired or PollResult.ProtocolUnsupported)
                         dead = sink.LastToken ?? credential.RefreshToken;
@@ -164,8 +168,8 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
 
     // Returns why the scheduler gave up, or null when the credential changed or the process stops.
     private async Task<PollResult?> ConnectAsync(
-        IAgentStateStore state, StoredCredential credential, CredentialStoreSink sink, CommandQueue commands, SemaphoreSlim wake,
-        CancellationToken hard, CancellationToken stopping)
+        IAgentStateStore state, UpdateWatch updates, StoredCredential credential, CredentialStoreSink sink, CommandQueue commands,
+        SemaphoreSlim wake, CancellationToken hard, CancellationToken stopping)
     {
         await state.SetConfigAsync(new Dictionary<string, string?>
         {
@@ -192,6 +196,9 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
             services.Time, options.Scheduler);
 
         await commands.AttachAsync(scheduler, launcher, client);
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        var releases = new AgentReleaseClient(channel);
+        var watching = updates.WatchAsync(releases, over.Token);
         try
         {
             while (!stopping.IsCancellationRequested && scheduler.StoppedBy is null)
@@ -207,11 +214,22 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         }
         finally
         {
+            await over.CancelAsync();
+            await watching;
             // Before the channel is disposed: nothing else may use it.
             await commands.DetachAsync();
         }
 
-        return scheduler.StoppedBy;
+        if (scheduler.StoppedBy is not PollResult.ProtocolUnsupported)
+            return scheduler.StoppedBy;
+
+        // Nothing is synchronised any more; the catalogue tells when the server takes this protocol again.
+        return await updates.AwaitSupportAsync(releases, async ct =>
+        {
+            var current = await services.Credentials.LoadAsync(ct);
+            return current?.DeviceId == credential.DeviceId && current.MachineId == credential.MachineId
+                && current.ServerUrls.SequenceEqual(credential.ServerUrls);
+        }, options.Scheduler.TickInterval, stopping);
     }
 
     private async Task ListenAsync(IAgentStateStore state, CommandQueue commands, SemaphoreSlim wake, CancellationToken ct)

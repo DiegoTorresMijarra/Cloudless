@@ -356,6 +356,41 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
         Assert.Equal(2, (await _state.GetIndexEntriesAsync(JobId, "Papers", Ct)).Count);
     }
 
+    [Fact]
+    public async Task An_unreadable_folder_does_not_keep_the_reconciliation_open_nor_deletes_what_it_hides()
+    {
+        Write(1);
+        Write("locked/a", "hidden later");
+        await RunAsync();
+        await CompleteAsync();
+        _files.DenyRead(new LocalPath($"{Folder}/locked"));
+        _time.Advance(TimeSpan.FromDays(7));
+        _server.Batches.Clear();
+
+        await RunAsync();
+
+        Assert.Empty(_server.Batches.SelectMany(b => b.Deletions));
+        var source = await SourceAsync();
+        Assert.False(source.LastScanComplete);
+        Assert.False(source.FullVerifyRequired);
+        Assert.Equal(_time.GetUtcNow(), source.LastFullVerifyAt);
+    }
+
+    [Fact]
+    public async Task A_last_reconciliation_dated_in_the_future_counts_as_due()
+    {
+        Write(2);
+        await RunAsync();
+        await CompleteAsync();
+        await _state.SaveSourceStateAsync(await SourceAsync() with { LastFullVerifyAt = _time.GetUtcNow().AddDays(30) }, Ct);
+        _server.Batches.Clear();
+
+        await RunAsync();
+
+        Assert.Equal(2, _server.Batches.SelectMany(b => b.Entries).Count());
+        Assert.Equal(_time.GetUtcNow(), (await SourceAsync()).LastFullVerifyAt);
+    }
+
     // ----
 
     private Task<PlanningResult> RunAsync() =>

@@ -1,9 +1,14 @@
+using DeviceCloud.Agent.Pc.Core.Scheduling;
+
 namespace DeviceCloud.Agent.Pc.Core.Backup;
 
 public sealed record RunOptions
 {
     /// <summary>How often each source is reconciled with its full plan (agente-pc.md 4.12).</summary>
     public TimeSpan FullVerifyInterval { get; init; } = TimeSpan.FromDays(7);
+
+    /// <summary>A last reconciliation further ahead of the clock than this counts as due.</summary>
+    public TimeSpan ClockSkewTolerance { get; init; } = new SchedulerOptions().ClockSkewWarning;
 
     /// <summary>How often the conditions of the job and the bandwidth limit are read again while uploading.</summary>
     public TimeSpan ConditionRecheckInterval { get; init; } = TimeSpan.FromSeconds(60);

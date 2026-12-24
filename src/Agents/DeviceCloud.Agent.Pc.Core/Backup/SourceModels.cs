@@ -19,7 +19,8 @@ public sealed record SourceScanRequest(
     ScanLimits Limits,
     int IndexGeneration,
     SourceState? Previous,
-    IReadOnlyList<IndexEntry> Index);
+    IReadOnlyList<IndexEntry> Index,
+    PartialScan? Partial = null);
 
 /// <summary>
 /// What the run of one source may do. The caller removes <paramref name="ForgottenPaths"/> from the index before it
@@ -36,7 +37,11 @@ public sealed record SourceScanResult(
     IReadOnlyList<string> ForgottenPaths,
     IReadOnlyList<IndexEntry> DeletionCandidates,
     IReadOnlyList<ScanIssue> Issues,
-    StatusNote? Note);
+    StatusNote? Note)
+{
+    /// <summary>How the walk went; null when the source was not scanned.</summary>
+    public ScanCoverage? Coverage { get; init; }
+}
 
 /// <summary>What to do with the stored sources when the sources of a Job change. Neither reports deletions.</summary>
 public sealed record SourceChanges(

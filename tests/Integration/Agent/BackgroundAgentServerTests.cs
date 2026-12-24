@@ -496,7 +496,7 @@ public sealed partial class BackgroundAgentTests
     {
         private OidcTestHost _host = null!;
 
-        public Front Front { get; private set; } = null!;
+        public FaultyFront Front { get; private set; } = null!;
 
         public Guid JobId { get; private set; }
 
@@ -514,7 +514,7 @@ public sealed partial class BackgroundAgentTests
 
             var host = await OidcTestHost.StartAsync(fixture.ConnectionStringFor(database), harness: true,
                 settings: new Dictionary<string, string> { ["Identity:RateLimitPerMinute"] = "1000" });
-            var server = new Server { _host = host, Front = await Front.StartAsync(host) };
+            var server = new Server { _host = host, Front = await FaultyFront.StartAsync(host) };
             await SeedUserAsync(host, "root", IdentityRole.Superadmin);
             var lucia = (await SeedUserAsync(host, "lucia", IdentityRole.User)).Value;
             await using (var scope = host.Factory.Services.CreateAsyncScope())
@@ -553,7 +553,7 @@ public sealed partial class BackgroundAgentTests
     }
 
     /// <summary>A loopback socket in front of the in-process server, where faults are injected.</summary>
-    private sealed class Front(WebApplication app, HttpClient inner) : IAsyncDisposable
+    private sealed class FaultyFront(WebApplication app, HttpClient inner) : IAsyncDisposable
     {
         private readonly List<(string Method, string Path, int Status)> _requests = [];
         private TaskCompletionSource? _hold;
@@ -588,14 +588,14 @@ public sealed partial class BackgroundAgentTests
                     && (status is null || r.Status == status));
         }
 
-        public static async Task<Front> StartAsync(OidcTestHost host)
+        public static async Task<FaultyFront> StartAsync(OidcTestHost host)
         {
             var inner = new HttpClient(host.Factory.Server.CreateHandler()) { BaseAddress = new Uri("https://localhost") };
             var builder = WebApplication.CreateSlimBuilder();
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             var app = builder.Build();
-            var front = new Front(app, inner);
+            var front = new FaultyFront(app, inner);
             app.Run(front.HandleAsync);
             await app.StartAsync();
             return front;

@@ -28,7 +28,10 @@ public interface IAgentStateStore : IAsyncDisposable
     /// <summary>Removes a source that is no longer in its job, with its index.</summary>
     Task RemoveSourceAsync(Guid jobId, string sourceName, CancellationToken cancellationToken = default);
 
-    /// <summary>Moves a renamed source and its index to the new name (agente-pc.md 4.12).</summary>
+    /// <summary>
+    /// Moves a renamed source and its index to the new name and, in the same transaction, requires its full plan
+    /// (agente-pc.md 4.12).
+    /// </summary>
     Task RenameSourceAsync(Guid jobId, string sourceName, string newSourceName, CancellationToken cancellationToken = default);
 
     // Index.

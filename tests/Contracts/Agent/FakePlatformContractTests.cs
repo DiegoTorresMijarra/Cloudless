@@ -215,7 +215,34 @@ public sealed class InMemoryChangeWatcherContractTests : ChangeWatcherContractTe
         public void CreateDirectory(LocalPath path) => _fs.AddDirectory(path);
         public void WriteFile(LocalPath path, byte[] content) => _fs.WriteFile(path, content);
         public void DeleteFile(LocalPath path) => _fs.Remove(path);
+        public void MoveDirectory(LocalPath from, LocalPath to) => _fs.Move(from, to);
+        public void ChangeAttributes(LocalPath file) => _fs.SetAttributes(file, FsEntryAttributes.Hidden);
         public void Overflow() => _watcher.Overflow();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
+
+public sealed class InMemoryLogFolderContractTests : LogFolderContractTests
+{
+    protected override Task<ILogFolderHarness> CreateHarnessAsync() => Task.FromResult<ILogFolderHarness>(new Harness_());
+
+    private sealed class Harness_ : ILogFolderHarness
+    {
+        private readonly InMemoryLogFolder _folder = new();
+
+        public ILogFolder Open() => _folder;
+
+        public string? Read(string name) => _folder.Read(name);
+
+        public void DeleteFolder() => _folder.Clear();
+
+        public void PlantLink(string name) => _folder.PlantLink(name);
+
+        // The fake has nothing outside the folder a link could reach, nor other users.
+        public string Victim() => "untouched";
+
+        public bool IsPrivate(string name) => true;
+
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

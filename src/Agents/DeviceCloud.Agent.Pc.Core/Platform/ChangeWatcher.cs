@@ -12,5 +12,7 @@ public interface IChangeSubscription : IDisposable
     ChangeBatch Drain();
 }
 
+/// <param name="NewDirectories">Folders that were created or moved in: all that hangs from them is to be listed.</param>
 /// <param name="Overflowed">Changes were lost (buffer, watch limit, watcher error): scan everything.</param>
-public sealed record ChangeBatch(IReadOnlyCollection<LocalPath> DirtyDirectories, bool Overflowed);
+public sealed record ChangeBatch(
+    IReadOnlyCollection<LocalPath> DirtyDirectories, bool Overflowed, IReadOnlyCollection<LocalPath>? NewDirectories = null);

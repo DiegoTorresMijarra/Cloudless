@@ -12,5 +12,11 @@ services:
       Ingest__InteractiveTusRequestsPerMinute: "60000"
       # Seeds this business setting from the environment (specs/ajustes.spec.ts, issue 0167); it is its default value.
       Storage__DefaultTrashDays: "30"
+      # A made-up key, only for the suite: it has the format of a minisign public key and signs nothing
+      # (specs/instalar-agente.spec.ts, issue 0210).
+      Agent__SigningPublicKey: RWQtestOnlytestOnlytestOnlytestOnlytestOnlytestOnlyNotAK
+    # A test catalog of the agent in the default Agent:PackagesPath (relative to the project directory, deploy/).
+    volumes:
+      - ../tests/E2E/agent-packages:/app/agent-packages:ro
   # The certificate of the Data Protection ring (ADR-0046) is the secret of deploy/docker-compose.yml: stack.sh generates a
   # throwaway one with deploy/init-secrets.sh and points DATAPROTECTION_CERT_FILE to it (issue 0448).

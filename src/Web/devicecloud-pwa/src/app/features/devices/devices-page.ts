@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Observable, firstValueFrom } from 'rxjs';
 import { ApiError, toApiError } from '../../core/http/api-error';
 import { UserMessage, describeError } from '../../core/http/error-messages';
@@ -24,10 +25,11 @@ interface ShownCode {
 @Component({
   selector: 'app-devices-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DeviceList, FormError, LinkCodePanel],
+  imports: [DeviceList, FormError, LinkCodePanel, RouterLink],
   template: `
     <h1 i18n>Dispositivos</h1>
     <p i18n class="dc-hint mt-1">Los equipos y móviles que hacen copias en Device Cloud. Para añadir uno, genera un código y escríbelo en la app del Dispositivo.</p>
+    <p class="mt-2"><a routerLink="/devices/install" class="underline" i18n>Instalar el agente</a></p>
 
     <div class="mt-4 flex flex-wrap gap-3">
       <button i18n class="dc-button dc-button-primary" type="button" [disabled]="busy()" (click)="link()">Vincular dispositivo</button>

@@ -14,6 +14,8 @@ const DOCUMENTED_CODES = [
   'max_depth_exceeded', 'device_root_nesting', 'not_a_folder',
   'invalid_schedule', 'invalid_filter', 'job_name_taken', 'source_name_taken', 'job_limit_reached', 'device_not_active',
   'device_root_in_trash', 'too_many_sources', 'job_disabled',
+  'package_not_found', 'session_kind_not_allowed',
+  'invalid_bandwidth_limit', 'device_settings_not_manageable',
 ];
 
 const error = (status: number, code: string | null, extra: Partial<ApiError> = {}): ApiError => ({
@@ -67,6 +69,10 @@ describe('error catalog (pwa.md section 6)', () => {
     [{}, 'No hay espacio en el Espacio (o en tu cuota)'],
   ])('describes the 507 quota_exceeded body %j', (extra, expected) => {
     expect(text(body(507, { code: 'quota_exceeded', ...extra }))).toBe(expected);
+  });
+
+  it('does not say that there is no access when the package is gone', () => {
+    expect(text(error(404, 'package_not_found'))).toBe('El paquete ya no está en el servidor: recarga la página');
   });
 
   it('adds the limits of a 413 as details', () => {

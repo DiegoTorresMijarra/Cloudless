@@ -11,7 +11,7 @@ import { Button } from '../../shared/ui/button';
 import { formatBytes, formatDateTime } from '../../shared/ui/format';
 import { runStateLabel } from '../../shared/ui/run-state';
 import { RunAccess } from './run-access';
-import { endReasonText, issueText } from './run-labels';
+import { endReasonText, issueHelp, issueText } from './run-labels';
 
 /** Report of a Run and its cancellation (issue 0170, Q82). */
 @Component({
@@ -91,6 +91,9 @@ import { endReasonText, issueText } from './run-labels';
               <li class="dc-card" data-testid="run-issue">
                 <p><span class="dc-badge">{{ severity(issue) }}</span> <span>{{ text(issue) }}</span></p>
                 <p class="dc-hint break-all">{{ place(issue) }}</p>
+              @if (help(issue.code); as help) {
+                <p class="mt-1" data-testid="run-issue-help">{{ help }}</p>
+              }
               </li>
             }
           </ul>
@@ -184,6 +187,8 @@ export class RunPage {
   }
 
   /** The path is relative to the origin; the server never gives the path on the computer. */
+  protected readonly help = issueHelp;
+
   protected place(issue: RunIssue): string {
     return issue.path ? `${issue.source} / ${issue.path}` : issue.source;
   }

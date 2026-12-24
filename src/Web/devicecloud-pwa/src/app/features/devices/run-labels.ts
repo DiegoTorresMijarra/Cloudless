@@ -65,6 +65,26 @@ function incidents(source: string): Readonly<Record<string, string>> {
   };
 }
 
+/** What to do about a `client_*` code of the agent (agente-pc.md 4.10, pwa.md section 14); null for the others. */
+export function issueHelp(code: string): string | null {
+  const help: Readonly<Record<string, string>> = {
+    client_source_not_found: $localize`Comprueba que la carpeta sigue existiendo y, si está en un disco extraíble, que está conectado.`,
+    client_source_unsupported: $localize`Las unidades de red no se copian en esta versión: elige una carpeta de un disco del equipo.`,
+    client_source_changed: $localize`La carpeta del origen ya no es la de la copia anterior. Comprueba que el disco es el correcto o revisa la ruta del origen en el Job.`,
+    client_source_suspicious_empty: $localize`El agente no envía esos borrados por si el disco o la carpeta no estaban disponibles. Si la has vaciado a propósito, envía los ficheros a la papelera desde el explorador.`,
+    client_unreadable: $localize`Comprueba que tu usuario del equipo tiene permiso de lectura y que el disco no da errores.`,
+    client_file_locked: $localize`Cierra el programa que lo tiene abierto: se copiará en la siguiente Ejecución.`,
+    client_file_changing: $localize`Se copiará en una Ejecución en la que no esté cambiando.`,
+    client_symlink_skipped: $localize`Los enlaces simbólicos no se siguen: añade como origen la carpeta de destino si quieres copiarla.`,
+    client_cloud_placeholder_skipped: $localize`El fichero solo está en la nube: márcalo para tenerlo siempre en este equipo si quieres copiarlo.`,
+    client_invalid_name: $localize`Cambia el nombre en el equipo para que se pueda copiar.`,
+    client_path_too_long: $localize`Acorta la ruta o los nombres de las carpetas en el equipo.`,
+    client_too_large: $localize`El fichero supera el tamaño máximo que admite el servidor por fichero.`,
+    client_source_access_lost: $localize`Vuelve a dar acceso a la carpeta en la app del Dispositivo.`,
+  };
+  return Object.hasOwn(help, code) ? help[code] : null;
+}
+
 export function endReasonText(reason: string): string {
   return Object.hasOwn(END_REASONS, reason) ? END_REASONS[reason] : $localize`motivo no reconocido (${reason}:code:)`;
 }

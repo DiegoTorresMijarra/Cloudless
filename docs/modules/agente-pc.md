@@ -278,6 +278,14 @@ StatusNote(Key PK, Severity, Json, At)
 
 Ningún secreto vive en `state.db` (la credencial está en su almacén, §7.4) salvo el código de vinculación mientras la orden `link` está en cola (vida de 10 min, se borra al usarlo).
 
+**Retención** (`IAgentStateStore.PruneAsync`, para que `state.db` no crezca sin límite) **(decisión local)**. Se ejecuta cada vez que la lista de Jobs se recibe bien (también con 304) y nunca si la consulta falla:
+
+- de las Ejecuciones terminadas se borran `LocalRunEntry` y `LocalRunBatch`; quedan `LocalRun` y sus incidencias;
+- de cada Job se conservan las últimas 100 Ejecuciones (las que no han terminado no se borran);
+- un Job que el servidor deja de devolver se anota (`jobAbsentSince:<jobId>` en `AgentConfig`); si sigue ausente 30 días después y no tiene una Ejecución sin terminar, se borran sus `SourceState`, `IndexEntry`, `LocalRun` y `LocalPendingPlan`. Si reaparece antes, la cuenta vuelve a empezar;
+- las órdenes `Restore` terminadas hace 30 días se borran con sus `RestoreItem`;
+- el espacio se devuelve con `auto_vacuum=INCREMENTAL` e `incremental_vacuum`, sin `VACUUM` completo. Una base creada antes reutiliza sus páginas libres, pero no encoge.
+
 ### 3.3 Integridad y reconstrucción
 
 - Al arrancar: `PRAGMA quick_check`. Si falla, o la base no se abre, o la migración falla: se renombra `state.db` a `state.db.corrupt-<fecha>` (se conservan las dos últimas, **propuesta local**), se crea una base nueva, se reconstruye `AgentConfig` desde la credencial (que guarda `deviceId`, las URL y la CA propia, §7.4) y se pide de nuevo la lista de Jobs. **Todas** las fuentes quedan con `Baseline = None` e `IndexGeneration + 1` **(decisión local)**.

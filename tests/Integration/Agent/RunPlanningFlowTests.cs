@@ -69,6 +69,7 @@ public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture
 
         public Func<int, CancellationToken, Task>? BeforePatch;
         public Func<Task>? BeforeClose;
+        public Func<string, Task>? BeforeBatch;
         public int Patches;
         public int PeakPatches;
         public int Replans;
@@ -102,6 +103,9 @@ public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture
             if (!path.EndsWith("/manifest", StringComparison.Ordinal) || request.Method != HttpMethod.Post)
                 return await base.SendAsync(request, cancellationToken);
 
+            if (BeforeBatch is { } batch)
+                await batch(request.RequestUri!.Segments[^2].TrimEnd('/'));
+
             var body = await request.Content!.ReadAsStringAsync(cancellationToken);
             var number = Batches.Count + 1;
             if (DieAt == number)
@@ -133,6 +137,22 @@ public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture
 
         public BackupProtocolClient Backup => new(Channel);
 
+        /// <summary>The definition the Job was created with, with another interval.</summary>
+        public required Func<int, object> JobDefinition { get; init; }
+
+        /// <summary>Lucía edits the Job in the PWA: it gets revision 2.</summary>
+        public async Task ReviseJobAsync()
+        {
+            var request = new HttpRequestMessage(HttpMethod.Put, $"/api/backup/jobs/{(await JobAsync()).Id}")
+            {
+                Content = System.Net.Http.Json.JsonContent.Create(JobDefinition(120)),
+            };
+            request.Headers.Authorization = new("Bearer", Pwa);
+            request.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+            var response = await Host.SecureClient().SendAsync(request);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        }
+
         public async ValueTask DisposeAsync()
         {
             Channel.Dispose();
@@ -142,11 +162,11 @@ public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture
             Directory.Delete(StateFolder, recursive: true);
         }
 
-        public async Task<(PlanningResult Result, AgentJob Job)> RunAsync(RunOptions? options = null)
+        public async Task<(PlanningResult Result, AgentJob Job)> RunAsync(RunOptions? options = null, int? planMax = null, AgentJob? job = null)
         {
-            var jobs = (await Backup.GetJobsAsync(null, Ct)).Value!;
-            var job = Assert.Single(jobs.Jobs);
+            job ??= await JobAsync();
             var limits = (await Backup.GetProtocolAsync(Ct)).Limits with { BatchMaxEntries = 2 };
+            limits = limits with { PlanMaxEntries = planMax ?? limits.PlanMaxEntries };
             await using var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(StateFolder), null);
             var coordinator = new RunCoordinator(Backup, state, Files, new FakeProcessEnvironment(), TimeProvider.System, options);
             return (await coordinator.RunAsync(job, limits, RunTrigger.Manual, Ct), job);
@@ -155,10 +175,12 @@ public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture
         /// <summary>The whole entry of the engine: plans or resumes, uploads and completes.</summary>
         public async Task<RunOutcome> ExecuteAsync(
             TimeProvider? time = null, IDeviceConditions? conditions = null, int parallel = 4, long? limit = null, CancellationToken ct = default,
-            RunOptions? options = null, CancellationToken stop = default)
+            RunOptions? options = null, CancellationToken stop = default,
+            int? planMax = null)
         {
             var job = await JobAsync();
             var limits = (await Backup.GetProtocolAsync(Ct)).Limits with { MaxConcurrentUploads = parallel };
+            limits = limits with { PlanMaxEntries = planMax ?? limits.PlanMaxEntries };
             await using var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(StateFolder), null);
             await state.SetConfigAsync(
                 new Dictionary<string, string?> { [AgentConfigKeys.UploadBandwidthLimitBytesPerSecond] = limit?.ToString(CultureInfo.InvariantCulture) }, Ct);
@@ -240,17 +262,19 @@ public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture
             Assert.True(grant.IsSuccessStatusCode, await grant.Content.ReadAsStringAsync());
         }
 
-        var job = await SendAsync(host, HttpMethod.Post, "/api/backup/jobs", new
+        object Definition(int interval) => new
         {
             deviceId = linked.DeviceId, name = "Docs", targetFolderId = target,
             sources = new[] { new { name = "Docs", clientPath = Folder } }
                 .Concat((otherSources ?? []).Select(n => new { name = n, clientPath = $"/mnt/disk/{n}" })).ToArray(),
-            schedule = new { kind = "interval", intervalMinutes = 60, timeZone = "Europe/Madrid", wifiOnly = false, chargingOnly = false },
+            schedule = new { kind = "interval", intervalMinutes = interval, timeZone = "Europe/Madrid", wifiOnly = false, chargingOnly = false },
             deleteMode = "propagate",
-        }, pwa);
+        };
+
+        var job = await SendAsync(host, HttpMethod.Post, "/api/backup/jobs", Definition(60), pwa);
         Assert.Equal(HttpStatusCode.Created, job.StatusCode);
 
-        var world = new World { Host = host, Proxy = proxy, Channel = channel, Pwa = pwa, Lucia = lucia.ToString(), Pablo = pabloPwa };
+        var world = new World { JobDefinition = Definition, Host = host, Proxy = proxy, Channel = channel, Pwa = pwa, Lucia = lucia.ToString(), Pablo = pabloPwa };
         world.Files.AddDirectory(new LocalPath(Folder));
         for (var i = 0; i < files; i++)
         {
@@ -461,6 +485,72 @@ public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture
         var index = await w.IndexAsync();
         Assert.Equal(before.Sha256, index.Single(e => e.RelativePath == "f0.txt").Sha256);
         Assert.Equal(13, index.Single(e => e.RelativePath == "f1.txt").Size);
+    }
+
+    [Fact]
+    public async Task A_large_run_cancelled_on_the_server_before_closing_copies_everything_the_next_time()
+    {
+        await using var w = await StartAsync();
+        w.Proxy.BeforeBatch = async run =>
+        {
+            w.Proxy.BeforeBatch = null;
+            var cancel = await SendAsync(w.Host, HttpMethod.Post, $"/api/backup/runs/{run}/cancel", new { }, w.Pwa);
+            Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
+        };
+
+        var (result, job) = await w.RunAsync(planMax: 3);
+
+        Assert.Equal(PlanningStatus.RunEnded, result.Status);
+        await using (var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(w.StateFolder), null))
+            Assert.Empty(await state.GetPendingPlanAsync(job.Id, Ct));
+        for (var i = 0; i < 2; i++)
+            Assert.Equal(RunStatus.Completed, (await w.ExecuteAsync(planMax: 3)).Status);
+        Assert.Equal(5, (await w.DocsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task No_run_sends_more_deletions_than_a_plan_holds()
+    {
+        await using var w = await StartAsync();
+        Assert.Equal(RunStatus.Completed, (await w.ExecuteAsync()).Status);
+        for (var i = 0; i < 4; i++)
+            w.Files.Remove(new LocalPath($"{Folder}/f{i}.txt"));
+        w.Write("new.txt", "new");
+        w.Proxy.Batches.Clear();
+
+        for (var i = 0; i < 3; i++)
+            Assert.Equal(RunStatus.Completed, (await w.ExecuteAsync(planMax: 3)).Status);
+
+        var deletions = w.Proxy.Batches.Select(b => System.Text.Json.JsonDocument.Parse(b).RootElement.GetProperty("deletions").GetArrayLength()).ToList();
+        Assert.All(deletions, n => Assert.InRange(n, 0, 3));
+        Assert.Equal(4, deletions.Sum());
+        Assert.Equal(["f4.txt", "new.txt"], (await w.DocsAsync()).Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_run_left_open_with_an_older_revision_of_the_job_is_cancelled_and_another_one_opened()
+    {
+        await using var w = await StartAsync();
+        var job = await w.JobAsync();
+        var old = await w.Backup.OpenRunAsync(new OpenRunRequest(job.Id, RunTrigger.Manual), Ct);
+        await w.ReviseJobAsync();
+
+        var (result, _) = await w.RunAsync();
+
+        Assert.Equal(PlanningStatus.ReadyToUpload, result.Status);
+        Assert.Equal(RunState.Cancelled, (await w.Backup.GetRunAsync(old.Id, Ct)).State);
+    }
+
+    [Fact]
+    public async Task With_the_job_it_had_before_an_edit_the_agent_plans_nothing()
+    {
+        await using var w = await StartAsync();
+        var old = await w.JobAsync();
+        await w.ReviseJobAsync();
+
+        await Assert.ThrowsAsync<JobOutdatedException>(() => w.RunAsync(job: old));
+
+        Assert.Empty(w.Proxy.Batches);
     }
 
     // Escenario: subidas en paralelo con limite de ancho de banda

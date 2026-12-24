@@ -33,3 +33,6 @@ public enum PlanningStatus
 }
 
 public sealed record PlanningResult(PlanningStatus Status, Guid? LocalRunId = null, string? Code = null, TimeSpan? RetryAfter = null);
+
+/// <summary>The server has the Job in a newer revision than the one the agent is working with: nothing is planned or uploaded until the Jobs are read again.</summary>
+public sealed class JobOutdatedException(Guid jobId) : Exception($"The Job {jobId} changed on the server.");

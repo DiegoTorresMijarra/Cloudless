@@ -8,6 +8,17 @@ JSON compartido entre el servidor (.NET) y la app Android (Kotlin). Lo genera `t
 
 La prueba falla si un fichero no coincide, si sobra un fichero o si un DTO, valor de enumeración, opcional o código de error no tiene muestra.
 
+## Origen y réplicas
+
+- `upload-status.json` y `upload-finalize.json` salen de los endpoints del servidor (con casos de uso falsos). `DeviceCloud.Client` lee el estado con `UploadStatusDto`, que ignora `finalName` e `isCurrent` (Kotlin ignora los campos desconocidos); de `finalize` no lee el cuerpo.
+- `device-unlink.json`: casos `{request, status, body}`. La petición es el `UnlinkDeviceRequest` del servidor; la app envía `{revoke}`.
+
+Estas muestras son **réplicas** escritas en la prueba: un cambio en producción no las hace fallar.
+
+- El `426 protocol_unsupported`, el `429 rate_limited` y el `403 device_session_required` de las rutas de backup (`problems.json`).
+- En los errores tus y de subidas, el cuerpo lo escribe el servidor, pero el código HTTP y `Retry-After` los pone la prueba.
+- El `204` sin cuerpo de la desvinculación.
+
 ## Regenerar
 
 Tras cambiar un contrato (y su documento), regenerar y revisar el diff:

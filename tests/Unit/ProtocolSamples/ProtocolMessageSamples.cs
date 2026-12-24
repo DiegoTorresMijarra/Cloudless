@@ -1,10 +1,12 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using DeviceCloud.Contracts.Agent.V1;
 using DeviceCloud.Contracts.Backup.V1;
 
 namespace DeviceCloud.Unit.Tests.ProtocolSamples;
 
-/// <summary>One sample file of the protocol: the messages of one kind, in the order they are written.</summary>
-internal sealed record ProtocolSample(string FileName, IReadOnlyList<object> Cases);
+/// <summary>One sample file of the protocol: the messages of one kind, in the order they are written. <c>Bodies</c>, when given, is written instead of the serialized cases.</summary>
+internal sealed record ProtocolSample(string FileName, IReadOnlyList<object> Cases, IReadOnlyList<JsonNode>? Bodies = null);
 
 /// <summary>
 /// The messages: every DTO, every enumeration value and every optional property both present and absent. All values are fixed.
@@ -90,12 +92,10 @@ internal static class ProtocolMessageSamples
             new PendingUploadsResponse([new PendingUploadDto(Id(32), Source, FilePath, 3_145_728, Sha, "upl-0001")], "eyJpIjoxfQ"),
             new PendingUploadsResponse([], null),
         ]),
+        // Written by the endpoint; read back into the DTO of the client, which ignores finalName and isCurrent.
         new("upload-status.json",
-        [
-            new UploadStatusDto("upl-0001", "uploading", 1_048_576, 3_145_728),
-            new UploadStatusDto("upl-0001", "completed", 3_145_728, 3_145_728, "created", Id(40), Id(41)),
-            new UploadStatusDto("upl-0001", "failed", 3_145_728, 3_145_728, Error: new UploadErrorDto(ProtocolErrorCodes.BlobUnavailable, true)),
-        ]),
+            [.. ProtocolUploadSamples.Status().Select(b => b.Deserialize<UploadStatusDto>(ProtocolJson.Options)!)],
+            ProtocolUploadSamples.Status()),
         new("replan-request.json", [new ReplanRequest(Id(32), 3_200_000, Mtime, Sha)]),
         new("replan-response.json",
         [

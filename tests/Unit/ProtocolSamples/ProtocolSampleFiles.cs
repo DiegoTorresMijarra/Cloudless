@@ -17,7 +17,10 @@ internal static class ProtocolSampleFiles
     {
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var sample in ProtocolMessageSamples.All)
-            files.Add(sample.FileName, Write(new JsonArray([.. sample.Cases.Select(c => JsonSerializer.SerializeToNode(c, c.GetType(), ProtocolJson.Options))])));
+            files.Add(sample.FileName, Write(Array(sample.Bodies?.Select(b => b.DeepClone())
+                ?? sample.Cases.Select(c => JsonSerializer.SerializeToNode(c, c.GetType(), ProtocolJson.Options)))));
+        files.Add("upload-finalize.json", Write(Array(ProtocolUploadSamples.Finalize())));
+        files.Add("device-unlink.json", Write(Array(ProtocolUploadSamples.Unlink())));
 
         var problems = await ProtocolProblemSamples.BuildAsync();
         files.Add("problems.json", Write(new JsonArray([.. problems.Select(p => new JsonObject
@@ -31,6 +34,8 @@ internal static class ProtocolSampleFiles
         files.Add("constants.json", Write(Constants()));
         return files;
     }
+
+    private static JsonArray Array(IEnumerable<JsonNode?> items) => new([.. items]);
 
     private static string Write(JsonNode node) => node.ToJsonString(Indented) + "\n";
 
@@ -50,6 +55,7 @@ internal static class ProtocolSampleFiles
             constants.Add(JsonNamingPolicy.CamelCase.ConvertName(type.Name), new JsonObject(
                 type.GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.IsLiteral).Select(f =>
                     KeyValuePair.Create(JsonNamingPolicy.CamelCase.ConvertName(f.Name), (JsonNode?)(string)f.GetRawConstantValue()!))));
+        constants.Add("uploadResults", new JsonObject(ProtocolUploadSamples.Results.Select(r => KeyValuePair.Create(r, (JsonNode?)r))));
         return constants;
     }
 }

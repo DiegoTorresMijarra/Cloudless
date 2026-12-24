@@ -779,5 +779,17 @@
       "status": 403,
       "code": "device_session_required"
     }
+  },
+  {
+    "code": "device_not_active",
+    "status": 409,
+    "contentType": "application/problem\u002Bjson",
+    "headers": {},
+    "body": {
+      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+      "title": "device_not_active",
+      "status": 409,
+      "code": "device_not_active"
+    }
   }
 ]

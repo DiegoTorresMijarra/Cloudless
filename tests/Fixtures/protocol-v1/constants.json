@@ -103,5 +103,10 @@
     "pathTooLong": "client_path_too_long",
     "tooLarge": "client_too_large",
     "nameConflict": "client_name_conflict"
+  },
+  "uploadResults": {
+    "created": "created",
+    "unchanged": "unchanged",
+    "superseded": "superseded"
   }
 }

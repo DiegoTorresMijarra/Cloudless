@@ -1,0 +1,36 @@
+[
+  {
+    "status": 200,
+    "body": {
+      "result": "created",
+      "versionId": "01964f2a-7c00-7000-8000-000000000028"
+    }
+  },
+  {
+    "status": 200,
+    "body": {
+      "result": "unchanged",
+      "versionId": "01964f2a-7c00-7000-8000-000000000028"
+    }
+  },
+  {
+    "status": 200,
+    "body": {
+      "result": "superseded",
+      "versionId": "01964f2a-7c00-7000-8000-000000000028"
+    }
+  },
+  {
+    "status": 200,
+    "body": {
+      "result": "unchanged",
+      "versionId": null
+    }
+  },
+  {
+    "status": 202,
+    "body": {
+      "state": "finalizing"
+    }
+  }
+]

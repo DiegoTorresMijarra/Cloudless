@@ -3,9 +3,11 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DeviceCloud.Api.Backup;
+using DeviceCloud.Api.Devices;
 using DeviceCloud.Backup.Application.Restore;
 using DeviceCloud.Backup.Application.Runs;
 using DeviceCloud.Contracts.Backup.V1;
+using DeviceCloud.Identity.Contracts;
 using DeviceCloud.Ingest.Application.Tus;
 using DeviceCloud.Upload;
 using Microsoft.AspNetCore.Http;
@@ -128,6 +130,10 @@ internal static class ProtocolProblemSamples
         ];
         foreach (var (failure, status) in tus)
             await Add(failure.Code!, status, http => (Task)writeFailure.Invoke(null, [http, failure])!);
+
+        // Unlinking (identity.md 13.1) answers through the problem writer of the administration endpoints.
+        var identity = typeof(DeviceEndpoints).Assembly.GetType("DeviceCloud.Api.Admin.ProblemResults", throwOnError: true)!.GetMethod("From")!;
+        await Add(IdentityErrorCodes.DeviceNotActive, 409, ((IResult)identity.Invoke(null, [IdentityErrorCodes.DeviceNotActive, null, null, null])!).ExecuteAsync);
 
         return samples;
     }

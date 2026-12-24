@@ -106,19 +106,35 @@ function dcLink() {
     return success;
 }
 
+// After InstallFinalize everything is installed: from here on nothing may turn the installation into a failed one.
 function dcEnableStartup() {
-    if (dcRun("startup enable") != 0)
-        dcTell("No se ha podido activar el arranque al iniciar sesi\u00f3n. Act\u00edvalo despu\u00e9s con: devicecloud-agent startup enable");
+    var text = "No se ha podido activar el arranque al iniciar sesi\u00f3n. Act\u00edvalo despu\u00e9s con: devicecloud-agent startup enable";
+    try {
+        if (dcRun("startup enable") != 0)
+            dcTell(text);
+    } catch (e) {
+        dcTell(text + " (" + e.message + ")");
+    }
     return success;
 }
 
 function dcStart() {
-    dcShell().Run('"' + Session.Property("SystemFolder") + 'conhost.exe" --headless "' + dcExecutable() + '" run --background', 0, false);
+    try {
+        // SystemFolder is the 32-bit one, which has no conhost.exe.
+        dcShell().Run('"' + Session.Property("System64Folder") + 'conhost.exe" --headless "' + dcExecutable() + '" run --background', 0, false);
+    } catch (e) {
+        dcTell("La instalaci\u00f3n ha terminado, pero el agente no ha arrancado (" + e.message + "). Lo har\u00e1 al iniciar sesi\u00f3n.");
+    }
     return success;
 }
 
+// The agent is being removed: a start that stays registered must not stop that.
 function dcDisableStartup() {
-    if (dcRun("startup disable") != 0)
-        dcLog("No se ha podido quitar el arranque al iniciar sesi\u00f3n.");
+    try {
+        if (dcRun("startup disable") != 0)
+            dcLog("No se ha podido quitar el arranque al iniciar sesi\u00f3n.");
+    } catch (e) {
+        dcLog("No se ha podido quitar el arranque al iniciar sesi\u00f3n: " + e.message);
+    }
     return success;
 }

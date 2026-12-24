@@ -73,7 +73,7 @@ exit `$p.ExitCode
 }
 
 function Show-Log($msi) {
-    $lines = $msi.Log -split "`r?`n" | Where-Object { $_ -match 'devicecloud|DeviceCloud|Dc[A-Z]\w+|return value 3|Error \d{4}' }
+    $lines = $msi.Log -split "`r?`n" | Where-Object { $_ -match 'DeviceCloud: |\bDc[A-Z]\w+|return value 3|Valor devuelto 3|Error \d{4}' -and $_ -notmatch 'Executing op|^Property' }
     Write-Host (Hide-Codes (($lines | Select-Object -Last 60) -join "`n"))
 }
 

@@ -1,23 +1,55 @@
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DeviceCloud.Api.Backup;
+using DeviceCloud.Contracts.Backup.V1;
+
 namespace DeviceCloud.Unit.Tests.ProtocolSamples;
 
-/// <summary>One sample file of the protocol: the messages of one kind, in the order they are written.</summary>
-internal sealed record ProtocolSample(string FileName, IReadOnlyList<object> Cases);
-
-internal static class ProtocolMessageSamples
-{
-    public static IReadOnlyList<ProtocolSample> All => [];
-}
-
-internal sealed record ProblemSample(string Code, int ExpectedStatus, int Status, System.Text.Json.Nodes.JsonObject Body);
-
-internal static class ProtocolProblemSamples
-{
-    public static Task<IReadOnlyList<ProblemSample>> BuildAsync() => Task.FromResult<IReadOnlyList<ProblemSample>>([]);
-}
-
+/// <summary>The content of every file of <c>tests/Fixtures/protocol-v1/</c>, except the README.</summary>
 internal static class ProtocolSampleFiles
 {
+    // The wire options plus indentation: same names, converters and escaping. LF on every platform (.editorconfig).
+    private static readonly JsonSerializerOptions Indented = new(ProtocolJson.Options) { WriteIndented = true, NewLine = "\n" };
+
     /// <summary>File name to content.</summary>
-    public static Task<IReadOnlyDictionary<string, string>> BuildAsync() =>
-        Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+    public static async Task<IReadOnlyDictionary<string, string>> BuildAsync()
+    {
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var sample in ProtocolMessageSamples.All)
+            files.Add(sample.FileName, Write(new JsonArray([.. sample.Cases.Select(c => JsonSerializer.SerializeToNode(c, c.GetType(), ProtocolJson.Options))])));
+
+        var problems = await ProtocolProblemSamples.BuildAsync();
+        files.Add("problems.json", Write(new JsonArray([.. problems.Select(p => new JsonObject
+        {
+            ["code"] = p.Code,
+            ["status"] = p.Status,
+            ["contentType"] = p.ContentType,
+            ["headers"] = new JsonObject(p.Headers.Select(h => KeyValuePair.Create(h.Key, (JsonNode?)h.Value))),
+            ["body"] = p.Body.DeepClone(),
+        })])));
+        files.Add("constants.json", Write(Constants()));
+        return files;
+    }
+
+    private static string Write(JsonNode node) => node.ToJsonString(Indented) + "\n";
+
+    private static JsonObject Constants()
+    {
+        Type[] types =
+        [
+            typeof(ProtocolHeaders), typeof(TusMetadataKeys), typeof(FileEntryResults), typeof(DeletionEntryResults),
+            typeof(ManifestEntryErrorCodes), typeof(ProtocolErrorCodes), typeof(ClientIssueCodes),
+        ];
+        var constants = new JsonObject
+        {
+            ["protocolVersion"] = new JsonObject { ["current"] = ProtocolVersions.Current, ["minimum"] = ProtocolVersions.Minimum },
+            ["contentHash"] = new JsonObject { ["prefix"] = ContentHash.Prefix, ["hexLength"] = ContentHash.HexLength },
+        };
+        foreach (var type in types)
+            constants.Add(JsonNamingPolicy.CamelCase.ConvertName(type.Name), new JsonObject(
+                type.GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.IsLiteral).Select(f =>
+                    KeyValuePair.Create(JsonNamingPolicy.CamelCase.ConvertName(f.Name), (JsonNode?)(string)f.GetRawConstantValue()!))));
+        return constants;
+    }
 }

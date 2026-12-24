@@ -1,0 +1,25 @@
+[
+  {
+    "current": 1,
+    "minimum": 1,
+    "supported": [
+      1
+    ],
+    "limits": {
+      "batchMaxEntries": 5000,
+      "batchMaxBytes": 4194304,
+      "planMaxEntries": 2000000,
+      "pathMaxChars": 4096,
+      "pathMaxSegments": 64,
+      "maxFileBytes": 53687091200,
+      "maxPatchBytes": 67108864,
+      "maxConcurrentUploads": 4,
+      "requestsPerMinute": 600,
+      "tusRequestsPerMinute": 6000,
+      "runInactivityMinutes": 60,
+      "maxRunDays": 7,
+      "restoreRequestsPerMinute": 300,
+      "maxConcurrentRestoreDownloads": 2
+    }
+  }
+]

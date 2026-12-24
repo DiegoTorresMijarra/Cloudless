@@ -1,0 +1,32 @@
+[
+  {
+    "batchId": "01964f2a-7c00-7000-8000-000000000014",
+    "entries": [
+      {
+        "source": "C\u00E1mara",
+        "path": "Vacaciones 2026/Ni\u00F1o en la playa \uD83C\uDFD6\uFE0F.jpg",
+        "size": 3145728,
+        "mtime": "2026-11-19T18:45:12.345Z",
+        "sha256": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      },
+      {
+        "source": "C\u00E1mara",
+        "path": "vac\u00EDo.txt",
+        "size": 0,
+        "mtime": "2026-11-19T18:45:12.345Z",
+        "sha256": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      }
+    ],
+    "deletions": [
+      {
+        "source": "C\u00E1mara",
+        "path": "Antiguas/a\u00F1o 2019.png"
+      }
+    ]
+  },
+  {
+    "batchId": "01964f2a-7c00-7000-8000-000000000015",
+    "entries": [],
+    "deletions": []
+  }
+]

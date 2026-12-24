@@ -1,0 +1,38 @@
+[
+  {
+    "runId": "01964f2a-7c00-7000-8000-00000000000a",
+    "state": "completed_with_errors",
+    "stats": {
+      "seen": 5000,
+      "unchanged": 4000,
+      "linked": 500,
+      "uploaded": 480,
+      "uploadedBytes": 6000000000,
+      "linkedBytes": 700000000,
+      "deleted": 5,
+      "deletionPending": 1,
+      "deletionNotFound": 0,
+      "errorsByCode": {
+        "client_unreadable": 2
+      },
+      "warningsByCode": {
+        "future_mtime": 1
+      },
+      "skippedChanging": 3,
+      "notUploaded": 4,
+      "lateCommits": 1
+    },
+    "issues": [
+      {
+        "path": "C\u00E1mara/Vacaciones 2026/Ni\u00F1o en la playa \uD83C\uDFD6\uFE0F.jpg",
+        "code": "client_unreadable",
+        "severity": "error"
+      },
+      {
+        "path": "C\u00E1mara/a\u00F1o nuevo.mp4",
+        "code": "future_mtime",
+        "severity": "warning"
+      }
+    ]
+  }
+]

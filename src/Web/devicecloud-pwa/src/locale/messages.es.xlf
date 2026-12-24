@@ -56,6 +56,9 @@
       <trans-unit id="1117818264385860413" datatype="html">
         <source>Número de ficheros borrados a partir del cual un backup se considera un borrado masivo.</source>
       </trans-unit>
+      <trans-unit id="1147716134807159068" datatype="html">
+        <source>App Android</source>
+      </trans-unit>
       <trans-unit id="1151446452520754203" datatype="html">
         <source>Comprueba que la carpeta sigue existiendo y, si está en un disco extraíble, que está conectado.</source>
       </trans-unit>

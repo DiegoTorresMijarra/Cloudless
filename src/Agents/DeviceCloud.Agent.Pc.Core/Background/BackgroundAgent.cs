@@ -113,7 +113,8 @@ public sealed class BackgroundAgent(BackgroundAgentServices services, Background
         string? dead = null;
         var pause = FirstPause;
         var told = false;
-        var updates = new UpdateWatch(state, services.Time, options.Version, options.UpdateCheckInterval, Log);
+        var updates = new UpdateWatch(
+            state, services.Time, options.Version, options.Platform, options.Architecture, options.UpdateCheckInterval, Log);
         while (!stopping.IsCancellationRequested)
         {
             try

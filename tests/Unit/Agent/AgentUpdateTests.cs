@@ -26,6 +26,7 @@ public sealed class AgentUpdateTests
         public volatile string? Version = "1.5.0";
         public volatile AgentReleaseProtocolDto? Protocol = new(1, 1);
         public volatile Exception? Failure;
+        public volatile string Os = "linux";
 
         public int Calls => Volatile.Read(ref _calls);
 
@@ -34,11 +35,12 @@ public sealed class AgentUpdateTests
             Interlocked.Increment(ref _calls);
             return Failure is { } failure
                 ? Task.FromException<AgentReleaseCatalog>(failure)
-                : Task.FromResult(new AgentReleaseCatalog(Version, null, Protocol, [], null));
+                : Task.FromResult(new AgentReleaseCatalog(
+                    Version, null, Protocol, [new("devicecloud-agent-pc", Os, "x64", "deb", "p.deb", 1, "sha256:00", "", "")], null));
         }
     }
 
-    private UpdateWatch Watch(string current = "1.4.2") => new(_state, _time, current, Day, line =>
+    private UpdateWatch Watch(string current = "1.4.2") => new(_state, _time, current, "linux", "x64", Day, line =>
     {
         lock (_log)
             _log.Add(line);
@@ -119,6 +121,17 @@ public sealed class AgentUpdateTests
     }
 
     [Fact]
+    public async Task A_version_without_a_package_for_this_platform_is_not_announced()
+    {
+        _catalog.Os = "windows";
+
+        await Watch().CheckAsync(_catalog, Ct);
+
+        Assert.Null(Note(UpdateWatch.NoteKey));
+        Assert.Empty(_log);
+    }
+
+    [Fact]
     public async Task A_catalogue_that_fails_keeps_what_was_known_and_does_not_throw()
     {
         await Watch().CheckAsync(_catalog, Ct);
@@ -131,6 +144,21 @@ public sealed class AgentUpdateTests
         Assert.NotNull(known);
         Assert.Equal(known, Note(UpdateWatch.NoteKey));
         Assert.DoesNotContain(_log, l => l.Contains("secret-body", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_note_left_by_an_older_agent_goes_away_without_the_server()
+    {
+        await Watch().CheckAsync(_catalog, Ct);
+        _catalog.Failure = new HttpRequestException("unreachable");
+        using var over = new CancellationTokenSource();
+
+        var running = Watch(current: "1.5.0").WatchAsync(_catalog, over.Token);
+        await UntilAsync(() => _catalog.Calls == 2);
+        await over.CancelAsync();
+        await running;
+
+        Assert.Null(Note(UpdateWatch.NoteKey));
     }
 
     [Fact]

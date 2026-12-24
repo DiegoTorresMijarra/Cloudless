@@ -1,0 +1,1 @@
+# Approved resolved dependencies per module (Q105).

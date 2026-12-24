@@ -121,9 +121,22 @@ export interface RunIssues {
   readonly truncated: boolean;
 }
 
+/** The program the Device last reported with `DeviceCloud-Agent` (protocolo-backup.md 8.2). */
+export interface DeviceBackupAgent {
+  readonly product: string;
+  readonly version: string;
+  readonly os: string;
+  readonly arch: string;
+  readonly reportedAt: string;
+}
+
 export interface DeviceStatus {
   readonly lastContactAt: string | null;
   readonly jobs: readonly { readonly id: string; readonly overdueSince: string | null }[];
+  readonly agent: DeviceBackupAgent | null;
+  readonly protocolRejectedAt: string | null;
+  readonly latestAgentVersion: string | null;
+  readonly updateAvailable: boolean;
 }
 
 const pendingUrl = (id: string) => `/api/backup/pending-deletions/${encodeURIComponent(id)}`;

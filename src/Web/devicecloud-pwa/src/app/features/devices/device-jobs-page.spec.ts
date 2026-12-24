@@ -56,11 +56,14 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
     backend = TestBed.inject(HttpTestingController);
   });
 
+  const noAgent = { lastContactAt: null, jobs: [], agent: null, protocolRejectedAt: null, latestAgentVersion: null, updateAvailable: false };
+  const statusRequests = () => backend.match((r) => r.url === '/api/backup/devices/d1/status');
   const pendingRequests = () => backend.match((r) => r.url.endsWith('/pending-deletions'));
 
   afterEach(() => {
     // Reloading the list after an action asks again; the specs about the marks check these requests themselves.
     pendingRequests().forEach((r) => r.flush([]));
+    statusRequests().forEach((r) => r.flush(noAgent));
     backend.verify();
   });
 
@@ -230,6 +233,16 @@ describe('DeviceJobsPage (/devices/:deviceId/jobs, issue 0169)', () => {
     await settle(harness.fixture);
     expect(root().querySelector('[data-testid=job-row]')).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it.each([undefined, 'u2'])('shows the agent of the Device, also read only (userId=%s), without offering a code (issue 0210)', async (userId) => {
+    await open([job()], userId);
+    const requests = statusRequests();
+    expect(requests).toHaveLength(1);
+    requests[0].flush({ ...noAgent, agent: { product: 'devicecloud-agent-pc', version: '1.4.2', os: 'windows', arch: 'x64', reportedAt: '2026-11-20T10:00:00Z' } });
+    await settle(harness.fixture);
+    expect(text(harness.fixture, '[data-testid=agent-section]')).toContain('1.4.2');
+    expect(button('Generar código')).toBeUndefined();
   });
 
   it('links each Job to its Runs, keeping ?userId in the read only view (issue 0170)', async () => {

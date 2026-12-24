@@ -1,0 +1,38 @@
+import { HttpClient, HttpEvent } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+
+/** A package of the catalog (backup.md 15.3); `sha256` comes prefixed with `sha256:`. */
+export interface AgentPackage {
+  readonly product: string;
+  readonly os: string;
+  readonly arch: string;
+  readonly kind: string;
+  readonly fileName: string;
+  readonly size: number;
+  readonly sha256: string;
+  readonly downloadUrl: string;
+  readonly signatureUrl: string;
+}
+
+export interface AgentReleaseCatalog {
+  readonly version: string | null;
+  readonly publishedAt: string | null;
+  readonly packages: readonly AgentPackage[];
+  /** `Agent:SigningPublicKey` of the server; null when it publishes none. */
+  readonly signingPublicKey: string | null;
+}
+
+@Injectable({ providedIn: 'root' })
+export class AgentReleaseApi {
+  private readonly http = inject(HttpClient);
+
+  catalog(): Observable<AgentReleaseCatalog> {
+    return this.http.get<AgentReleaseCatalog>('/api/agent-releases');
+  }
+
+  /** With the bearer of the interceptor: no download ticket (backup.md 15.3). */
+  download(url: string): Observable<HttpEvent<Blob>> {
+    return this.http.get(url, { responseType: 'blob', observe: 'events', reportDownloadProgress: true });
+  }
+}

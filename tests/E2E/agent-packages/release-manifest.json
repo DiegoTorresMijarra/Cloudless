@@ -1,0 +1,40 @@
+{
+  "version": "1.5.0",
+  "publishedAt": "2026-12-01T10:00:00Z",
+  "protocol": {
+    "current": 1,
+    "minimum": 1
+  },
+  "packages": [
+    {
+      "product": "devicecloud-agent-pc",
+      "os": "windows",
+      "arch": "x64",
+      "kind": "msi",
+      "fileName": "devicecloud-agent-pc-1.5.0-win-x64.msi",
+      "size": 47,
+      "sha256": "sha256:03edfe04782a9315862dfcbbe222eb5e069ce575ee0a9315bfe969941a3b89eb",
+      "signatureFileName": "devicecloud-agent-pc-1.5.0-win-x64.msi.minisig"
+    },
+    {
+      "product": "devicecloud-agent-pc",
+      "os": "linux",
+      "arch": "x64",
+      "kind": "deb",
+      "fileName": "devicecloud-agent-pc-1.5.0-linux-x64.deb",
+      "size": 49,
+      "sha256": "sha256:0c77f025eb410275ad50b49ceb24ddcfd770b35efc75208c6fc5e22655e55bf9",
+      "signatureFileName": "devicecloud-agent-pc-1.5.0-linux-x64.deb.minisig"
+    },
+    {
+      "product": "devicecloud-agent-pc",
+      "os": "linux",
+      "arch": "x64",
+      "kind": "tar.gz",
+      "fileName": "devicecloud-agent-pc-1.5.0-linux-x64.tar.gz",
+      "size": 52,
+      "sha256": "sha256:3540c43de0dd0777c077fdbd09da1c73f3002d9f1c494681523d32403ea7d9da",
+      "signatureFileName": "devicecloud-agent-pc-1.5.0-linux-x64.tar.gz.minisig"
+    }
+  ]
+}

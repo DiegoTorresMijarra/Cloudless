@@ -65,6 +65,11 @@ function incidents(source: string): Readonly<Record<string, string>> {
   };
 }
 
+/** What to do about a `client_*` code of the agent (agente-pc.md 4.10, pwa.md section 14); null for the others. */
+export function issueHelp(code: string): string | null {
+  return code === '' ? '' : null;
+}
+
 export function endReasonText(reason: string): string {
   return Object.hasOwn(END_REASONS, reason) ? END_REASONS[reason] : $localize`motivo no reconocido (${reason}:code:)`;
 }

@@ -80,6 +80,18 @@ describe('RunPage (/runs/:runId, issue 0170)', () => {
     expect(cancelButton()).toBeUndefined();
   });
 
+  it('says under an incidence of the agent what to do about it (issue 0210)', async () => {
+    await open(detail({ state: 'completed_with_errors' }), {
+      items: [
+        { source: 'Docs', path: '', code: 'client_source_suspicious_empty', severity: 'error' },
+        { source: 'Docs', path: 'a', code: 'denied', severity: 'error' },
+      ],
+    });
+    const [empty, denied] = root().querySelectorAll('[data-testid="run-issue"]');
+    expect(empty.querySelector('[data-testid="run-issue-help"]')?.textContent).toContain('envía los ficheros a la papelera desde el explorador');
+    expect(denied.querySelector('[data-testid="run-issue-help"]')).toBeNull();
+  });
+
   it('says when the list of incidences is truncated', async () => {
     await open(detail({ state: 'completed_with_errors' }), { items: [{ source: 'Docs', path: 'a', code: 'denied', severity: 'error' }], truncated: true });
     expect(text(harness.fixture, '[data-testid="run-truncated"]')).toContain('Solo se muestran las primeras incidencias');

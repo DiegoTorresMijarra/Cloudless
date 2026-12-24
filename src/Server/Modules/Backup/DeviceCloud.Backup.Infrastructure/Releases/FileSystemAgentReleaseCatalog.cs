@@ -121,6 +121,9 @@ public sealed partial class FileSystemAgentReleaseCatalog(IOptions<AgentReleaseO
             || package.FileName == package.SignatureFileName || files.ContainsKey(package.FileName) || files.ContainsKey(package.SignatureFileName)
             || package.Sha256 is null || !package.Sha256.StartsWith(HashPrefix, StringComparison.Ordinal))
             return "invalid";
+        // The Android app checks the certificate of the APK and its versionCode before installing it (backup.md 16).
+        if (package.Kind == "apk" && (package.AndroidVersionCode is null || string.IsNullOrEmpty(package.SigningCertificateSha256)))
+            return "invalid";
 
         try
         {

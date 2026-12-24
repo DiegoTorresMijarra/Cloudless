@@ -12,7 +12,7 @@ public sealed partial record AgentInfo(string Product, string Version, string Os
     private const string Identifier = "(?:" + Number + "|[0-9]*[A-Za-z-][0-9A-Za-z-]*)";
     private const string SemVer = Number + @"\." + Number + @"\." + Number + @"(?:-" + Identifier + @"(?:\." + Identifier + ")*)?";
 
-    [GeneratedRegex(@"^(?<product>devicecloud-agent-pc|devicecloud-android)/(?<version>" + SemVer + @") \((?<os>windows|linux|android); (?<arch>x64|arm64)\)\z",
+    [GeneratedRegex(@"^(?<product>devicecloud-agent-pc|devicecloud-android)/(?<version>" + SemVer + @") \((?<os>windows|linux|android); (?<arch>x64|arm64|arm|x86)\)\z",
         RegexOptions.CultureInvariant)]
     private static partial Regex Header();
 
@@ -21,8 +21,10 @@ public sealed partial record AgentInfo(string Product, string Version, string Os
     {
         if (header is null || header.Length > MaxHeaderLength) return null;
         var match = Header().Match(header);
-        return match.Success
-            ? new AgentInfo(match.Groups["product"].Value, match.Groups["version"].Value, match.Groups["os"].Value, match.Groups["arch"].Value)
-            : null;
+        if (!match.Success) return null;
+        var (product, arch) = (match.Groups["product"].Value, match.Groups["arch"].Value);
+        // The 32 bit architectures are those of the Android app only (protocolo-backup.md 16.1).
+        if (arch is "arm" or "x86" && product != "devicecloud-android") return null;
+        return new AgentInfo(product, match.Groups["version"].Value, match.Groups["os"].Value, arch);
     }
 }

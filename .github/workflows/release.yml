@@ -127,6 +127,7 @@ jobs:
           SUMS: |
             ${{ needs.build-msi.outputs.sums }}
             ${{ needs.build-linux.outputs.sums }}
+        shell: bash
         run: cd dist && sed '/^$/d' <<< "$SUMS" | sha256sum -c --strict
       - name: Write the manifest
         run: scripts/agent-release.sh manifest --version "$VERSION" --dir dist

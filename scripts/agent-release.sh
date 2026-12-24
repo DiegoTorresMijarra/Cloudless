@@ -103,12 +103,13 @@ sign() {
     fi
   fi
   # Signatures go to the scratch folder and replace the old ones only if every one verifies with the public key.
+  # minisign writes its own "Password:" for each file even when piped: its messages are shown only if it fails.
   # The list comes on its own descriptor, so that nothing inside the loop can consume it.
   while read -r -u 3 name; do
     [ -f "$dir/$name" ] || die "the package $name is missing in $dir"
     local trusted="devicecloud-agent $version $name"
-    printf '%s\n' "$password" | minisign -S -s "$secret" -m "$dir/$name" -x "$work/$name.minisig" -t "$trusted" >/dev/null ||
-      die "cannot sign $name (wrong password or damaged private key)"
+    printf '%s\n' "$password" | minisign -S -s "$secret" -m "$dir/$name" -x "$work/$name.minisig" -t "$trusted" >/dev/null 2>"$work/minisign.log" ||
+      { cat "$work/minisign.log" >&2; die "cannot sign $name (wrong password or damaged private key)"; }
     minisign -Vm "$dir/$name" -x "$work/$name.minisig" -P "$key" >/dev/null 2>&1 ||
       die "la clave privada no corresponde a la pública de $key_file ($name)"
   done 3< <(expected | awk '{print $5}'; echo "$manifest_name")

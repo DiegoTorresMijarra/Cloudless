@@ -369,6 +369,11 @@ public sealed class RunExecutorTests : IAsyncLifetime
 
         public void Advance(TimeSpan by) => _now += by;
 
+        // Elapsed time follows the same clock.
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _now.UtcTicks;
+
         // Waits fire at once: the tests count checks, they do not measure time.
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
             System.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, period);

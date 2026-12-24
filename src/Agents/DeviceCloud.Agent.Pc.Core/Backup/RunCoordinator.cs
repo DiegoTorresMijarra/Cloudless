@@ -1,3 +1,4 @@
+using DeviceCloud.Agent.Pc.Core.Scheduling;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
@@ -179,8 +180,6 @@ public sealed class RunCoordinator(
         foreach (var (from, to) in changes.Renamed)
         {
             await state.RenameSourceAsync(job.Id, from, to, ct);
-            var renamed = (await state.GetSourceStateAsync(job.Id, to, ct))!;
-            await state.SaveSourceStateAsync(renamed with { FullVerifyRequired = true }, ct);
         }
 
         foreach (var name in changes.Removed)
@@ -202,8 +201,8 @@ public sealed class RunCoordinator(
             var previous = await state.GetSourceStateAsync(job.Id, source.Name, ct);
             var full = previous is null
                 || previous.FullVerifyRequired
-                || previous.LastFullVerifyAt is not { } last
-                || time.GetUtcNow() - last >= _options.FullVerifyInterval
+                || !(ScheduleEvaluator.NextReconciliation(
+                    previous.LastFullVerifyAt, time.GetUtcNow(), _options.FullVerifyInterval, _options.ClockSkewTolerance) > time.GetUtcNow())
                 || previous.DeviceRootNodeId != job.DeviceRootNodeId;
             anyFull |= full;
             var index = await state.GetIndexEntriesAsync(job.Id, source.Name, ct);
@@ -525,7 +524,7 @@ public sealed class RunCoordinator(
         {
             foreach (var source in (await state.GetSourceStatesAsync(ct)).Where(s => s.JobId == job.Id))
             {
-                if (source is { FullVerifyRequired: true, LastScanComplete: true, LastProbe: SourceProbeState.Ok or SourceProbeState.Changed })
+                if (source is { FullVerifyRequired: true, LastProbe: SourceProbeState.Ok or SourceProbeState.Changed })
                     await state.SaveSourceStateAsync(source with { LastFullVerifyAt = time.GetUtcNow(), FullVerifyRequired = false }, ct);
             }
         }

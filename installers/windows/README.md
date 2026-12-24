@@ -42,3 +42,5 @@ WiX 5.0.2 es una herramienta local (`.config/dotnet-tools.json`) con licencia MS
 ```
 gh workflow run ci.yml --ref <rama> -f only_msi=true
 ```
+
+La clave pública de las releases está en `installers/agent-signing-key.pub`; cómo se configura, se firma y se comprueba una descarga, en [release-signing.md](../../docs/setup/release-signing.md).

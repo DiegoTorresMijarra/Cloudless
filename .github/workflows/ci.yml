@@ -128,14 +128,62 @@ jobs:
           test -f artifacts/linux-x64/DeviceCloud.Agent.Pc.Platform.Linux.dll
           test ! -f artifacts/linux-x64/DeviceCloud.Agent.Pc.Platform.Windows.dll
       - name: Check the Linux installer scripts
-        run: shellcheck installers/linux/install.sh installers/linux/build-packages.sh installers/linux/test.sh
-      - name: Install minisign
-        run: sudo apt-get update && sudo apt-get install -y minisign
+        run: shellcheck installers/linux/install.sh installers/linux/build-packages.sh installers/linux/test.sh scripts/*.sh
+      - name: Install minisign (pinned)
+        run: scripts/install-minisign.sh
+      # Signing, manifest, verification and release requirements, with disposable keys (issue 0209).
+      - name: Test the release scripts
+        run: scripts/agent-release.test.sh
       - name: Test the Linux packages and install.sh
         run: installers/linux/test.sh
-      # A test build (no public key): the release (issue 0209) passes --public-key.
+      # A test build (no public key): the release (issue 0209) passes --public-key. Same version as the MSI of windows-msi,
+      # so agent-release-rehearsal signs them together; the publication of the previous step keeps 0.0.0-ci inside.
       - name: Build the .deb and the tar.gz of the agent
-        run: installers/linux/build-packages.sh --version 0.0.0-ci --publish-dir artifacts/linux-x64 --test-build --output artifacts/packages
+        run: installers/linux/build-packages.sh --version 1.5.0 --publish-dir artifacts/linux-x64 --test-build --output artifacts/packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-linux-test-build
+          path: artifacts/packages/*
+
+  # The release without publishing (issue 0209): signs the test builds with a disposable key (never stored nor printed),
+  # puts them in the server image and checks that its catalogue is the manifest.
+  agent-release-rehearsal:
+    if: ${{ !inputs.only_msi && !inputs.only_windows }}
+    needs: [release-checks, windows-msi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install minisign (pinned)
+        run: scripts/install-minisign.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-linux-test-build
+          path: artifacts/test-builds
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-msi-test-build
+          path: artifacts/test-builds
+      - name: Sign and verify with a disposable key
+        run: scripts/agent-release-rehearsal.sh 1.5.0 artifacts/test-builds artifacts/rehearsal
+      - name: Public key of the rehearsal
+        id: key
+        run: echo "public=$(scripts/agent-release.sh public-key artifacts/rehearsal/key.pub)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the server image with the packages
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/Server/DeviceCloud.Host/Dockerfile
+          load: true
+          tags: devicecloud-server:rehearsal
+          build-contexts: |
+            agent-packages=artifacts/rehearsal/packages
+          build-args: |
+            VERSION=1.5.0
+            AGENT_SIGNING_PUBLIC_KEY=${{ steps.key.outputs.public }}
+      - name: The image offers what the manifest says
+        run: scripts/smoke-server-image.sh devicecloud-server:rehearsal artifacts/rehearsal/packages artifacts/rehearsal/key.pub
 
   # Integration mode: the DinD variant is chosen by workflow_dispatch (use_dind) or the repository variable USE_DIND.
   # Default: Testcontainers uses the Docker socket of the runner.

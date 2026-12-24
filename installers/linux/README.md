@@ -60,3 +60,5 @@ El agente no arranca solo. Lánzalo a mano (o desde el arranque de tu escritorio
 ```sh
 devicecloud-agent run --background
 ```
+
+La clave pública de las releases está en `installers/agent-signing-key.pub`; cómo se configura, se firma y se comprueba una descarga, en [release-signing.md](../../docs/setup/release-signing.md).

@@ -26,16 +26,27 @@ jobs:
       - name: Validate the tag
         id: tag
         run: scripts/validate-release-tag.sh "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
+      # Before anything is built (issue 0209). Only whether the secrets exist reaches this job, never their value.
+      - name: Check the signing key and secrets of the release
+        env:
+          HAS_SECRET: ${{ secrets.MINISIGN_SECRET_KEY != '' }}
+          HAS_PASSWORD: ${{ secrets.MINISIGN_PASSWORD != '' }}
+        run: >
+          scripts/agent-release.sh check-release --public-key-file installers/agent-signing-key.pub
+          --has-secret "$HAS_SECRET" --has-password "$HAS_PASSWORD"
 
   # The whole CI (build, unit, architecture, integration, frontend, actionlint...). Nothing is published if it fails.
   ci:
     needs: validate-tag
     uses: ./.github/workflows/ci.yml
 
-  # Self-contained PC agent binaries for win-x64 and linux-x64, plus SHA256SUMS. Installers and signing: E6 (0209).
-  agent-binaries:
+  # The signed agent packages (issue 0209) replace the loose binaries of 0013. Built without any secret.
+  build-msi:
     needs: [validate-tag, ci]
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
     env:
       VERSION: ${{ needs.validate-tag.outputs.version }}
     steps:
@@ -43,29 +54,98 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Publish and package
+      - name: Build the MSI with the public key of the repository
+        shell: pwsh
         run: |
-          mkdir -p dist
-          for rid in win-x64 linux-x64; do
-            name="devicecloud-agent-pc-${VERSION}-${rid}"
-            dotnet publish src/Agents/DeviceCloud.Agent.Pc/DeviceCloud.Agent.Pc.csproj -c Release -r "$rid" \
-              --self-contained true -p:Version="$VERSION" -o "publish/$rid"
-            if [[ "$rid" == win-x64 ]]; then
-              (cd "publish/$rid" && zip -qr "../../dist/${name}.zip" .)
-            else
-              tar -czf "dist/${name}.tar.gz" -C "publish/$rid" .
-            fi
-          done
-          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          $key = (Select-String -Path installers/agent-signing-key.pub -Pattern '^RW[A-Za-z0-9+/]{54}$' | Select-Object -First 1).Line
+          ./installers/windows/build-msi.ps1 -Version $env:VERSION -Output artifacts/msi -PublicKey $key
+      - name: Hash of the MSI
+        id: sums
+        shell: bash
+        run: echo "sums=$(cd artifacts/msi && sha256sum -- *.msi | sed 's/ \*/  /')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: agent-pc-binaries
+          name: release-msi
+          path: artifacts/msi/*.msi
+          if-no-files-found: error
+
+  build-linux:
+    needs: [validate-tag, ci]
+    runs-on: ubuntu-latest
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    env:
+      VERSION: ${{ needs.validate-tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build the .deb and the tar.gz with the public key of the repository
+        run: >
+          installers/linux/build-packages.sh --version "$VERSION" --output artifacts/linux
+          --public-key "$(scripts/agent-release.sh public-key installers/agent-signing-key.pub)"
+      - name: Hashes of the packages
+        id: sums
+        run: |
+          { echo 'sums<<END'; (cd artifacts/linux && sha256sum -- *); echo END; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: artifacts/linux/*
+          if-no-files-found: error
+
+  # The only job that sees the private key: it builds nothing and can write nothing in the repository or the registry.
+  sign:
+    needs: [validate-tag, build-msi, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    env:
+      VERSION: ${{ needs.validate-tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install minisign (pinned)
+        run: scripts/install-minisign.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-msi
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-linux
+          path: dist
+      - name: Check the hashes of the packages that arrived
+        env:
+          SUMS: |
+            ${{ needs.build-msi.outputs.sums }}
+            ${{ needs.build-linux.outputs.sums }}
+        run: cd dist && sed '/^$/d' <<< "$SUMS" | sha256sum -c --strict
+      - name: Write the manifest
+        run: scripts/agent-release.sh manifest --version "$VERSION" --dir dist
+      - name: Sign the packages and the manifest
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: scripts/agent-release.sh sign --version "$VERSION" --dir dist --public-key-file installers/agent-signing-key.pub
+      - name: Verify with the public key
+        run: scripts/agent-release.sh verify --version "$VERSION" --dir dist --public-key-file installers/agent-signing-key.pub
+      - name: SHA256SUMS
+        id: sums
+        run: |
+          (cd dist && sha256sum -- * > ../SHA256SUMS) && mv SHA256SUMS dist/ && cat dist/SHA256SUMS
+          { echo 'sums<<END'; cat dist/SHA256SUMS; echo END; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-signed
           path: dist/*
           if-no-files-found: error
 
   # Publishes the server image. Write permissions only here and in the release job.
   publish-image:
-    needs: [validate-tag, ci, agent-binaries]
+    needs: [validate-tag, ci, sign]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -74,6 +154,20 @@ jobs:
       VERSION: ${{ needs.validate-tag.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-signed
+          path: ${{ runner.temp }}/agent-packages
+      - name: Check the hashes of the signed packages
+        env:
+          SUMS: ${{ needs.sign.outputs.sums }}
+        run: |
+          cd "$RUNNER_TEMP/agent-packages"
+          sha256sum -c --strict <<< "$SUMS"
+          rm SHA256SUMS
+      - name: Public key of the image
+        id: key
+        run: echo "public=$(scripts/agent-release.sh public-key installers/agent-signing-key.pub)" >> "$GITHUB_OUTPUT"
       - name: Image name (lowercase owner)
         id: image
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/devicecloud-server" >> "$GITHUB_OUTPUT"
@@ -99,9 +193,12 @@ jobs:
           context: .
           file: src/Server/DeviceCloud.Host/Dockerfile
           push: true
+          build-contexts: |
+            agent-packages=${{ runner.temp }}/agent-packages
           build-args: |
             VERSION=${{ env.VERSION }}
             REVISION=${{ github.sha }}
+            AGENT_SIGNING_PUBLIC_KEY=${{ steps.key.outputs.public }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
       - name: Explain a failed push
@@ -114,15 +211,19 @@ jobs:
 
   # Created last, so a failed image push never leaves a half-published release.
   github-release:
-    needs: [validate-tag, agent-binaries, publish-image]
+    needs: [validate-tag, sign, publish-image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: agent-pc-binaries
+          name: release-signed
           path: dist
+      - name: Check the hashes of the assets
+        env:
+          SUMS: ${{ needs.sign.outputs.sums }}
+        run: cd dist && sha256sum -c --strict <<< "$SUMS"
       # APK: not built here. The signing key lives outside the repository (ADR-0010); the signed APK is added by E7.
       - name: Create the GitHub release (notes generated from the commits; prerelease when the tag has a suffix)
         env:

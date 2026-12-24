@@ -83,7 +83,7 @@ cat > "$deb/DEBIAN/control" <<CONTROL
 Package: devicecloud-agent
 Version: ${version/-/\~}
 Architecture: amd64
-Maintainer: Device Cloud <noreply@localhost>
+Maintainer: Device Cloud <noreply@devicecloud.invalid>
 Installed-Size: $(du -sk "$deb/opt" | cut -f1)
 Depends: libc6, libgcc-s1, libstdc++6, libssl3 | libssl3t64, libicu78 | libicu76 | libicu74 | libicu72 | libicu70 | libicu67
 Recommends: systemd, minisign

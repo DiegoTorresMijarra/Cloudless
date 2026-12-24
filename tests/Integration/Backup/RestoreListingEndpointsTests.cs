@@ -32,7 +32,7 @@ public sealed partial class RestoreEndpointsTests(IdentityDatabaseFixture fixtur
 
     private static readonly CancellationToken Ct = CancellationToken.None;
 
-    private sealed record Device(Guid Id, string Bearer, Guid Root);
+    private sealed record Device(Guid Id, string Bearer, Guid Root, string LinkCode, string RefreshToken);
 
     private sealed class Reach : IDeviceReachContributor
     {
@@ -97,16 +97,17 @@ public sealed partial class RestoreEndpointsTests(IdentityDatabaseFixture fixtur
     private static async Task<Device> LinkAsync(OidcTestHost host, string userBearer, string name)
     {
         var code = await SendAsync(host, HttpMethod.Post, "/api/devices/link-codes", null, userBearer);
+        var linkCode = (await JsonAsync(code)).GetProperty("code").GetString()!;
         var linked = await host.SecureClient().PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = LinkGrant, ["client_id"] = "devicecloud-agent", ["scope"] = "offline_access dc.api",
-            ["link_code"] = (await JsonAsync(code)).GetProperty("code").GetString()!, ["device_name"] = name, ["platform"] = "linux",
+            ["link_code"] = linkCode, ["device_name"] = name, ["platform"] = "linux",
         }));
         Assert.Equal(HttpStatusCode.OK, linked.StatusCode);
         var body = await JsonAsync(linked);
         var id = body.GetProperty("device_id").GetGuid();
         var root = Assert.Single(await InScopeAsync(host, sp => sp.GetRequiredService<INodeRepository>().ListDeviceRootIdsAsync(new DeviceId(id), Ct)));
-        return new Device(id, body.GetProperty("access_token").GetString()!, root.Value);
+        return new Device(id, body.GetProperty("access_token").GetString()!, root.Value, linkCode, body.GetProperty("refresh_token").GetString()!);
     }
 
     private static async Task<T> InScopeAsync<T>(OidcTestHost host, Func<IServiceProvider, Task<T>> action)

@@ -14,7 +14,6 @@ class SqliteEngineStateStoreContractTest : EngineStateStoreContract() {
 
     override fun newHarness(): EngineStateStoreHarness = object : EngineStateStoreHarness() {
         override fun newStore(): SqliteEngineStateStore {
-            stores.forEach { it.close() }
             return SqliteEngineStateStore(ApplicationProvider.getApplicationContext(), InMemoryCredentialStore())
                 .also { stores += it }
         }

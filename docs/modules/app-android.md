@@ -133,7 +133,7 @@ interface EngineClock { fun wallNow(): Instant; fun elapsedRealtime(): Duration 
 | `SourceReader` (Documento SAF) | `DocumentsContract` sobre la URI del documento con permiso persistente (§4.1) |
 | `SourceReader` (ruta directa) | `java.io.File` y `android.system.Os.lstat` con `MANAGE_EXTERNAL_STORAGE` (API 30+) o en el modo heredado de la API 29 (§4.6); volumen con `StorageManager.getStorageVolume(File)` y su UUID |
 | `CredentialStore` | `AndroidKeyStore` (AES-256-GCM) y fichero en `noBackupFilesDir` (§8.2) |
-| `EngineStateStore` | `SQLiteOpenHelper` del *framework* en `noBackupFilesDir/engine/state.db` (§5) |
+| `EngineStateStore` | SQLite del *framework* (`SQLiteDatabase`, sin Room) en `noBackupFilesDir/engine/state.db` (§5) |
 | `DeviceConditions` | `ConnectivityManager` (`NET_CAPABILITY_NOT_METERED` de la red por defecto), `BatteryManager`/`ACTION_BATTERY_CHANGED` (`EXTRA_PLUGGED`), `PowerManager.isIgnoringBatteryOptimizations`, `isDeviceIdleMode` y `isPowerSaveMode` |
 | `BackgroundScheduler`, `ExecutionContext` | WorkManager (`CoroutineWorker`, `setForeground` con tipo `dataSync`) y `JobScheduler` con `setUserInitiated(true)` para UIDT en API 34+ (§7.3) |
 | `Notifier` | `NotificationManagerCompat` con los canales de §10 |
@@ -313,7 +313,7 @@ Todo en el almacenamiento interno de la app, en `noBackupFilesDir` (excluido de 
 
 | Qué | Dónde |
 |---|---|
-| Estado e índice | `noBackupFilesDir/engine/state.db` (modo WAL, `synchronous=FULL`, `foreign_keys=ON`, `secure_delete=ON`) |
+| Estado e índice | `noBackupFilesDir/engine/state.db` (modo WAL, `synchronous=FULL`, `foreign_keys=ON`, `secure_delete=ON`), con su marca `state.db.mark` (§5.3) |
 | Credencial | `noBackupFilesDir/credential/credential.bin` (§8.2) |
 | Descargas de actualización | `noBackupFilesDir/updates/` (§11) |
 | Log | `noBackupFilesDir/logs/` (ficheros diarios, 5 MiB y 5 ficheros como mucho, con redacción de secretos; **propuesta local**) |
@@ -331,13 +331,24 @@ AlertState(Kind, Key, LastShownAt, PK(Kind, Key))
      -- evita repetir avisos (§10)
 UpdateState(Key PK, Value)
      -- versión publicada, fichero descargado, hash verificado (§11)
+StoreMeta(Id PK = 1, DbId, Commits)
+     -- identidad de la base y número de transacciones que escribieron, copiados a la marca (§5.3)
 ```
+
+`RunLease` guarda además `HeartbeatElapsed` (reloj monótono), que es con el que caduca: un salto de la hora del móvil no la libera ni la alarga.
 
 `AgentConfig` guarda además `appOrigin`, `serverUrls` y `lastServerVersion`. Ningún secreto vive en `state.db`.
 
 ### 5.3 Integridad y reconstrucción
 
 Como [agente-pc.md §3.3](agente-pc.md#33-integridad-y-reconstrucción): `PRAGMA quick_check` al abrir; si falla, la base se renombra a `state.db.corrupt-<fecha>` (se conserva una, **propuesta local**), se crea otra, se reconstruye `AgentConfig` desde la credencial y **todas** las fuentes quedan sin línea base. Un índice perdido o rehecho **nunca** propaga borrados. Si la base es de un esquema más nuevo (se instaló un APK anterior a mano), el motor no arranca y el estado lo dice.
+
+En Android **(decisión local)**:
+
+- Junto a la base se guarda, fuera de ella, `state.db.mark` (`DbId`, `Commits` e `indexGeneration`), escrita después de cada transacción confirmada. Una base que pasa `quick_check` pero es otra o va por detrás de la marca (WAL perdido o ajeno, fichero vaciado) se trata como corrupta; por delante es normal (el proceso murió antes de escribir la marca). Una marca dañada o ausente no invalida la base, y no poder escribirla tras confirmar no es un error.
+- Toda base rehecha tiene un `indexGeneration` mayor que el anterior.
+- Con la base van a la copia `-wal`, `-shm` y `-journal`; los que queden sin base se borran.
+- Un disco lleno, una base ocupada o un error de E/S no son corrupción: se propagan. La corrupción detectada con la base abierta se propaga y se aparta en la siguiente apertura.
 
 ## 6. Motor de backup
 
@@ -423,7 +434,7 @@ Decisión del usuario: «solo Wi-Fi» = red **no medida** (`NET_CAPABILITY_NOT_M
 ### 7.6 Una sola Ejecución a la vez
 
 Dos trabajos pueden coincidir (un `RunWorker` de la pauta y un UIDT de «copiar ahora», o un tramo relanzado mientras el anterior aún termina). Regla **(decisión local)**, implementada en 0232 (fase B, antes que la pauta de 0241) y usada por 0242 y 0243:
-- `RunGate` en `:engine`: un `Mutex` del proceso más la fila `RunLease` en SQLite, tomada en una transacción `BEGIN IMMEDIATE`: quien no la obtiene termina sin hacer nada (el `RunWorker` con `Result.success()`, que no reintenta) y, si era «copiar ahora», la orden queda en `PendingUserRun` para que el dueño de la concesión ejecute ese Job a continuación.
+- `RunGate` en `:engine`: un `Mutex` del proceso más la fila `RunLease` en SQLite, tomada en una transacción `BEGIN IMMEDIATE` (la fila es la que decide entre dos conexiones): quien no la obtiene termina sin hacer nada (el `RunWorker` con `Result.success()`, que no reintenta) y, si era «copiar ahora», la orden queda en `PendingUserRun` para que el dueño de la concesión ejecute ese Job a continuación.
 - **Dueño por arranque del proceso** (revisión del PR #16, N5): `OwnerBootId` es un identificador aleatorio que se genera al arrancar el proceso. Una concesión con otro `OwnerBootId` es de un proceso que ya murió y queda **libre al momento**, sin esperar a que caduque. Dentro del mismo arranque, el dueño renueva `HeartbeatAt` cada 30 s y una concesión sin renovar en 90 s se considera libre (un trabajo colgado) (**propuesta local**). 0255 mide que de la muerte del proceso a la reanudación pase menos de 1 min (**propuesta local**).
 - Solo el dueño de la concesión refresca la credencial en segundo plano; la consulta de Jobs del tick y el puente comparten el mismo `Mutex` de refresco (§8.3), así que nunca hay dos refrescos con el mismo refresh token.
 

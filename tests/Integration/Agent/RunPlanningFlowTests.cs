@@ -305,8 +305,10 @@ public sealed partial class RunPlanningFlowTests(IdentityDatabaseFixture fixture
 
         Assert.Equal(PlanningStatus.ReadyToUpload, result.Status);
         Assert.Contains("f0.txt", (await w.ChildrenAsync(docs)).Keys);
-        await using var state = await SqliteAgentStateStore.OpenOwnerAsync(new LocalPath(w.StateFolder), null);
-        Assert.All(await state.GetIndexEntriesAsync(job.Id, "Docs", Ct), e => Assert.Equal(IndexEntryState.Confirmed, e.State));
+        // The file comes back by a link, which is confirmed by the report of the run.
+        Assert.Equal(IndexEntryState.Pending, (await w.IndexAsync()).Single(e => e.RelativePath == "f0.txt").State);
+        Assert.Equal(RunStatus.Completed, (await w.ExecuteAsync()).Status);
+        Assert.All(await w.IndexAsync(), e => Assert.Equal(IndexEntryState.Confirmed, e.State));
     }
 
     [Fact]

@@ -2,6 +2,9 @@ import { HttpClient, HttpEvent } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
+/** The product of the PC agent: the Android app is installed in another way (E7). */
+export const PC_AGENT = 'devicecloud-agent-pc';
+
 /** A package of the catalog (backup.md 15.3); `sha256` comes prefixed with `sha256:`. */
 export interface AgentPackage {
   readonly product: string;

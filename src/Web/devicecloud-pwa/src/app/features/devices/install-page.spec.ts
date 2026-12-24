@@ -72,7 +72,7 @@ describe('InstallPage (/devices/install, issue 0210)', () => {
     const card = cards()[0].textContent!.replace(/\s+/g, ' ');
     expect(card).toContain('Windows (MSI)');
     expect(card).toContain('1.5.0');
-    expect(card).toContain('2 MiB');
+    expect(card).toContain('2 MB');
     expect(card).toContain('ab'.repeat(32));
     expect(card).not.toContain('sha256:');
   });

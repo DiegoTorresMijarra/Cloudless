@@ -11,6 +11,7 @@ import { DeviceApi, DeviceSummary } from '../../shared/api/device-api';
 import { AppDialogs } from '../../shared/ui/app-dialogs';
 import { Button } from '../../shared/ui/button';
 import { formatDateTime } from '../../shared/ui/format';
+import { AgentSection } from './agent-section';
 import { JobForm } from './job-form';
 import { runStateLabel } from '../../shared/ui/run-state';
 import { scheduleText } from './job-labels';
@@ -23,7 +24,7 @@ const PENDING_CONCURRENCY = 4;
 @Component({
   selector: 'app-device-jobs-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Button, JobForm, RouterLink],
+  imports: [AgentSection, Button, JobForm, RouterLink],
   template: `
     <p>
       @if (owner()) {
@@ -114,6 +115,10 @@ const PENDING_CONCURRENCY = 4;
           }
         </ul>
       }
+    }
+
+    @if (device(); as device) {
+      <app-agent-section class="mt-6 block" [deviceId]="device.id" />
     }
   `,
 })

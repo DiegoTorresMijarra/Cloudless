@@ -4,6 +4,12 @@ public sealed record RunOptions
 {
     /// <summary>How often each source is reconciled with its full plan (agente-pc.md 4.12).</summary>
     public TimeSpan FullVerifyInterval { get; init; } = TimeSpan.FromDays(7);
+
+    /// <summary>How often the conditions of the job and the bandwidth limit are read again while uploading.</summary>
+    public TimeSpan ConditionRecheckInterval { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>The largest piece of a file sent in one request.</summary>
+    public long UploadChunkMaxBytes { get; init; } = 32L << 20;
 }
 
 public enum PlanningStatus

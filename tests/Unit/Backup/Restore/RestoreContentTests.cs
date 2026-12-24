@@ -93,6 +93,18 @@ public sealed class RestoreContentTests
         Assert.True(result.IsOk, result.Code);
     }
 
+    // Review of 0185: the refusal of Storage is also a denial of the restore.
+    [Fact]
+    public async Task What_Storage_refuses_to_open_is_audited_as_denied()
+    {
+        var w = new RestoreWorld { Opened = new VersionReadResult.NotFound() };
+
+        await OpenAsync(w);
+
+        var entry = Assert.Single(w.Jobs.Audit.Records);
+        Assert.Equal(("backup.access.denied", (Guid?)w.File, (Guid?)w.Jobs.DeviceId), (entry.Action, entry.NodeId, entry.TargetId));
+    }
+
     [Theory]
     [InlineData(false, "version_not_found")]
     [InlineData(true, "blob_missing")]

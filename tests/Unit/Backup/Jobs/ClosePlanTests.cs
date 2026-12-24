@@ -370,7 +370,7 @@ public sealed class ClosePlanTests
         var outcome = await r.CloseAsync(entries: 5);
 
         Assert.True(outcome.IsOk, outcome.Code);
-        Assert.Equal(new ClosePlanView("uploading", null, null, 2, 0), outcome.Value);
+        Assert.Equal(new ClosePlanView("uploading", null, null, 2, 0, new DeletionCounts(0, 0, 0)), outcome.Value);
         Assert.Equal(3, r.Commits.Count);
         Assert.All(r.Commits, c =>
         {
@@ -442,7 +442,7 @@ public sealed class ClosePlanTests
 
         var outcome = await r.CloseAsync(entries: 2);
 
-        Assert.Equal(new ClosePlanView("uploading", null, null, 2, 1), outcome.Value);
+        Assert.Equal(new ClosePlanView("uploading", null, null, 2, 1, new DeletionCounts(0, 0, 0)), outcome.Value);
         var entry = r.Plan.Entries.Single(e => e.RelativePath == "Link-0");
         Assert.Equal(EntryClassification.Upload, entry.Classification);
         Assert.Equal(EntryState.Planned, entry.State);
@@ -594,7 +594,7 @@ public sealed class ClosePlanTests
         r.OnActivate = null;
         var outcome = await r.CloseAsync(entries: 2);
 
-        Assert.Equal(new ClosePlanView("uploading", null, null, 1, 0), outcome.Value);
+        Assert.Equal(new ClosePlanView("uploading", null, null, 1, 0, new DeletionCounts(0, 0, 0)), outcome.Value);
         Assert.Equal(2, r.Activated.Count);
         Assert.Equal(1, r.Commits.Count(c => true));
         Assert.Equal(RunState.Uploading, r.Run.State);
@@ -610,7 +610,7 @@ public sealed class ClosePlanTests
         var again = await r.CloseAsync(entries: 2);
 
         Assert.Equal(first.Value, again.Value);
-        Assert.Equal(new ClosePlanView("uploading", null, null, 2, 1), again.Value);
+        Assert.Equal(new ClosePlanView("uploading", null, null, 2, 1, new DeletionCounts(0, 0, 0)), again.Value);
         Assert.Equal(calls, (r.Commits.Count, r.Activated.Count, r.Extended.Count, r.Registered.Count));
     }
 
@@ -710,6 +710,19 @@ public sealed class ClosePlanTests
         Assert.All(["gone.jpg", "raced.jpg", "trashed.jpg"], p => Assert.Equal((EntryState.DeletionNotFound, null), (Deletion(r, p).State, Deletion(r, p).ErrorCode)));
         Assert.Empty(r.Plan.Issues);
         Assert.Single(r.Activated);
+    }
+
+    [Fact]
+    public async Task The_close_reports_what_became_of_the_deletions_and_the_repeat_reports_the_same()
+    {
+        var r = await DeletionRig(DeleteMode.Propagate, "a.jpg", "gone.jpg");
+        r.Lookup = path => path == "gone.jpg" ? new PathLookup.Missing() : new PathLookup.File(Guid.NewGuid(), new string('b', 64), 1, JobWorld.Now);
+
+        var first = await r.CloseAsync(deletions: 2);
+        var repeat = await r.CloseAsync(deletions: 2);
+
+        Assert.Equal(new DeletionCounts(1, 0, 1), first.Value!.Deletions);
+        Assert.Equal(new DeletionCounts(1, 0, 1), repeat.Value!.Deletions);
     }
 
     [Theory]
@@ -815,6 +828,8 @@ public sealed class ClosePlanTests
 
         Assert.True(first.IsOk, first.Code);
         Assert.True(second.IsOk, second.Code);
+        Assert.Equal(new DeletionCounts(0, 30, 0), first.Value!.Deletions);
+        Assert.Equal(new DeletionCounts(0, 30, 0), second.Value!.Deletions);
         var pending = Assert.Single(r.Pendings.Stored);
         Assert.Equal((PendingDeletionState.Pending, 30), (pending.State, pending.FileCount));
         Assert.Equal(30, r.Pendings.Items[pending.Id].Count);

@@ -24,7 +24,7 @@ public sealed partial class RunPlanningFlowTests
     {
         await using var w = await StartAsync();
         var (_, job) = await w.RunAsync();
-        await w.UploadAndCompleteAsync();
+        await w.ExecuteAsync();
         var firstBackup = DateTimeOffset.UtcNow;
         w.Files.AddDirectory(new LocalPath("/home/ana"));
 
@@ -36,7 +36,7 @@ public sealed partial class RunPlanningFlowTests
         // A second version of f1, then the first one back in its place.
         w.Files.WriteFile(new LocalPath($"{Folder}/f1.txt"), Encoding.UTF8.GetBytes("second version"));
         await w.RunAsync();
-        await w.UploadAndCompleteAsync();
+        await w.ExecuteAsync();
 
         var past = await RestoreAsync(w, job, "Docs/f1.txt", new RestoreTarget.InPlace(), at: firstBackup, overwrite: true);
 

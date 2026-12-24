@@ -321,8 +321,8 @@ public sealed class RecoveryCommandStandardOutputTests(IdentityDatabaseFixture f
 
         var originalOut = Console.Out;
         var originalError = Console.Error;
-        var stdout = new StringWriter();
-        var stderr = new StringWriter();
+        var stdout = new CapturedText();
+        var stderr = new CapturedText();
         var logs = new CapturingLoggerProvider();
         int exit;
         Console.SetOut(stdout);

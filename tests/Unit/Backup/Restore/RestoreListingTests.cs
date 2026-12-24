@@ -1,5 +1,6 @@
 using Xunit;
 using DeviceCloud.Audit.Contracts;
+using DeviceCloud.Authorization.Contracts;
 using DeviceCloud.Backup.Application.Jobs;
 using DeviceCloud.Backup.Application.Restore;
 using DeviceCloud.Backup.Application.Settings;
@@ -30,6 +31,8 @@ internal sealed class RestoreWorld
     public List<Guid> OpenedVersions { get; } = [];
     public RestoreListingPage Page { get; set; } = new RestoreListingPage.Listed([], null);
     public RestoreVersionsResult? Versions { get; set; }
+    public IReadOnlyList<Guid>? Ancestors { get; set; }
+    public HashSet<Guid> Missing { get; } = [];
 
     public List<IReadOnlyList<string>> ResolvedSegments { get; } = [];
     public List<(Guid Node, bool Recursive, DateTimeOffset? At, bool IncludeTrash, string? Cursor, int Limit)> Listed { get; } = [];
@@ -53,11 +56,11 @@ internal sealed class RestoreWorld
             ? new UserStorageSummary(SharedOwner, 0, null, [new SpaceStorageSummary(SharedSpace, "Familia", "shared", 0, null)])
             : new UserStorageSummary(Jobs.Owner, 0, null, [new SpaceStorageSummary(Jobs.Space, "Lucía", "personal", 0, null)]);
         s.Members[nameof(IStorageQueries.IsInSubtreeAsync)] = a => (Guid)a[0]! == File || (Guid)a[0]! == Folder || (Guid)a[0]! == Root;
-        s.Members[nameof(IStorageQueries.GetNodeLocationAsync)] = a => new NodeLocation(Jobs.Space, Jobs.Owner,
+        s.Members[nameof(IStorageQueries.GetNodeLocationAsync)] = a => Missing.Contains((Guid)a[0]!) ? null : new NodeLocation(Jobs.Space, Jobs.Owner,
             (Guid)a[0]! == File ? FileKind : StorageNodeKind.Folder, null, (Guid)a[0]! == File ? FileState : StorageNodeState.Active);
-        s.Members[nameof(IStorageQueries.GetAncestorIdsAsync)] = a => (IReadOnlyList<Guid>)((Guid)a[0]! == Elsewhere
+        s.Members[nameof(IStorageQueries.GetAncestorIdsAsync)] = a => (IReadOnlyList<Guid>)(Ancestors ?? ((Guid)a[0]! == Elsewhere
             ? [Elsewhere, Jobs.Space]
-            : [(Guid)a[0]!, Folder, Root, Jobs.Space]);
+            : [(Guid)a[0]!, Folder, Root, Jobs.Space]));
         s.Members[nameof(IStorageQueries.GetVersionNodeIdAsync)] = _ => KnownVersion ? (Guid?)(VersionNode ?? File) : null;
         return storage;
     }
@@ -332,5 +335,58 @@ public sealed class RestoreListingTests
         Assert.True(with.Value!.Trashed);
         Assert.Equal((w.File, true), Assert.Single(w.VersionReads));
         Assert.Equal("backup.access.denied", Assert.Single(w.Jobs.Audit.Records).Action);
+    }
+
+    private static AuthorizationDecision ReadRefused(string action, Guid node, Guid refused) => action == NodeActions.Read && node == refused
+        ? new AuthorizationDecision.Denied(DenialReason.NotPermitted)
+        : new AuthorizationDecision.Allowed(false);
+
+    // Review of 0184: a DeviceRoot whose read was withdrawn does not tell the name of its Space.
+    [Fact]
+    public async Task A_root_without_read_is_not_listed()
+    {
+        var w = new RestoreWorld();
+        w.Jobs.Rule = (_, action, node) => ReadRefused(action, node, w.SharedRoot);
+
+        var result = await w.Roots().ExecuteAsync(w.Device, null, default);
+
+        Assert.Equal([w.Root], result.Value!.Select(r => r.NodeId));
+    }
+
+    [Fact]
+    public async Task A_folder_without_read_is_node_not_found_rather_than_not_a_file()
+    {
+        var w = new RestoreWorld();
+        w.Jobs.Rule = (_, action, node) => ReadRefused(action, node, w.Folder);
+
+        var result = await w.FileVersions().ExecuteAsync(w.Device, w.Folder, false, null, default);
+
+        Assert.Equal("node_not_found", result.Code);
+        Assert.Equal("backup.access.denied", Assert.Single(w.Jobs.Audit.Records).Action);
+    }
+
+    [Fact]
+    public async Task A_File_that_left_the_roots_while_it_was_read_is_node_not_found()
+    {
+        var w = new RestoreWorld();
+        w.Ancestors = [w.File, w.Jobs.Space];
+
+        var result = await w.FileVersions().ExecuteAsync(w.Device, w.File, false, null, default);
+
+        Assert.Equal("node_not_found", result.Code);
+    }
+
+    // Review of 0184: a made-up id must not make its own audit row (authorization.md 8.3 aggregates by Node).
+    [Fact]
+    public async Task A_denial_names_the_Node_only_if_it_exists()
+    {
+        var w = new RestoreWorld();
+        var unknown = Guid.NewGuid();
+        w.Missing.Add(unknown);
+
+        await w.Entries().ExecuteAsync(w.Device, Query(unknown), null, default);
+        await w.FileVersions().ExecuteAsync(w.Device, unknown, false, null, default);
+
+        Assert.Equal(new Guid?[] { null, null }, w.Jobs.Audit.Records.Select(r => r.NodeId));
     }
 }

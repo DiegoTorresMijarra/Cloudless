@@ -1,8 +1,10 @@
 using System.Net;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.Scheduling;
 using DeviceCloud.Agent.Pc.Core.State;
+using DeviceCloud.Agent.Pc.Platform.Linux;
 using DeviceCloud.Client;
 using DeviceCloud.Contracts.Backup.V1;
 using Xunit;
@@ -188,6 +190,21 @@ public sealed class SchedulerTests : IAsyncLifetime
         Assert.Equal(1, await TickAfter(TimeSpan.Zero));
         // The launcher left the mark set on the server: the button was pressed again while it ran.
         Assert.Equal(1, await TickAfter(TimeSpan.Zero));
+    }
+
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public async Task A_network_that_nmcli_reports_as_metered_opens_no_Run_of_a_wifiOnly_Job()
+    {
+        using var nmcli = new FakeNmcli("GENERAL.METERED:yes\nIP4.GATEWAY:192.168.1.1\n");
+        var scheduler = new JobScheduler(
+            new JobsPoller(_server, _store, _clock), _store, new LinuxDeviceConditions(nmcli.Options), _launcher, _gate, _clock);
+        _server.Add("Fotos", interval: 60, wifiOnly: true);
+        await scheduler.TickAsync();
+        _clock.Now += TimeSpan.FromMinutes(61);
+
+        Assert.False(await scheduler.TickAsync());
+        Assert.Empty(_launcher.Launched);
     }
 
     [Theory]

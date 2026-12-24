@@ -188,6 +188,12 @@ Detalles del adaptador de Windows (issue 0195) **(decisión local)**:
 - Tarea programada: se crea con la API COM de Task Scheduler 2.0 (sin paquetes ni ficheros temporales) y arranca `conhost.exe --headless "<ejecutable>" run --background` sin ventana. Si Windows la deniega, se usa la clave `Run` de `HKCU` y `WindowsStartupRegistration.CurrentMechanism()` dice cuál de las dos está en uso (para `status`). La desactivación de la entrada `Run` desde el Administrador de tareas no se detecta.
 - Papelera: solo en unidades locales fijas. `SHFileOperationW` borra definitivamente, sin avisar, si la papelera está desactivada o el fichero no cabe; por eso antes se crea un enlace duro `<nombre>.dc-replaced-<aaaammdd-hhmmss>-<aleatorio>` y solo se retira cuando la papelera tiene el registro `$I` del fichero. Si no, el fichero vuelve a su nombre y el resultado es `NotAvailable`. También es `NotAvailable` una carpeta o un volumen sin enlaces duros (FAT, exFAT).
 
+Detalles del adaptador de Linux (issue 0218) **(decisión local)**:
+
+- Red: `nmcli` se busca en las entradas absolutas de `PATH` y se ejecuta con `LC_ALL=C` y 5 s de tiempo máximo (`-t -f GENERAL.METERED,IP4.GATEWAY,IP6.GATEWAY dev show`). La conexión predeterminada es la única con puerta de enlace; ninguna o varias dan `Unknown`.
+- Energía: enchufado si algún cargador está `online` o si no hay batería del sistema (las de `scope=Device` no cuentan).
+- Papelera: mueve ficheros y enlaces, no carpetas. La del usuario se usa si está en el mismo montaje y dispositivo que el fichero; las carpetas de una papelera deben ser reales, del usuario y sin escritura de grupo ni de otros.
+
 ### 2.5 Dependencias aprobadas (Q94)
 
 Decisión del usuario ([Q94](../research/05-preguntas-resueltas.md#q94), 2026-11-09). Ningún ADR enumera las dependencias del agente, así que la aprobación queda en esta tabla y en la fila de Q94, sin ADR nuevo **(decisión local**, ver la nota de abajo**)**. Las versiones se fijan en `Directory.Packages.props` (gestión central de paquetes) y la comprobación de paquetes por proyecto de los tests de arquitectura (§2.2, 0186, con 0099 si ya existe) prohíbe cualquier otra. Además de las de la tabla, siguen permitidos los paquetes del *Generic Host* que ya trae el esqueleto (`Microsoft.Extensions.Hosting` y `Microsoft.Extensions.Hosting.Systemd`, ADR-0031) y sus abstracciones `Microsoft.Extensions.*` (registro, configuración, inyección de dependencias) en `Core`.
@@ -400,6 +406,7 @@ Sigue el [protocolo §4](protocolo-backup.md#4-endpoints) con [`DeviceCloud.Clie
 - **Errores de subida**: `429` y `503` con `Retry-After`; `410 upload_gone` descarta; `404` del recurso caducado crea otro con el mismo `uploadId` desde 0; `409 upload_in_progress` reanuda en la `Location`; respuesta perdida del último `PATCH` → `GET /api/uploads/{uploadId}` y, si hace falta, `finalize`.
 - **Fin**: `POST …/complete` con las incidencias `client_*` (como mucho 1000, las primeras por orden de aparición; el resto solo se cuentan en el log). Ante un fallo propio irrecuperable (p. ej. el estado local corrupto a mitad de una Ejecución), `cancel` con `failed: true`.
 - **`abandoned` con `max_duration`**: no es un fallo; la siguiente Ejecución continúa (lo ya confirmado sale `unchanged`).
+- **Ejecutor** (`RunExecutor`, decisiones del agente, 0199): una sola llamada planifica, sube, completa y encadena las continuaciones; volver a llamarla reanuda. Una Ejecución local en `Completing` repite `complete` sin abrir otra. Un corte de red o una respuesta reintentable se propaga y deja la Ejecución como está. Cada subida admite 3 intentos fallidos (resultado local `upload_failed`) y 5 `replan` (`skipped`); un fichero que no se puede leer queda `client_error` con su incidencia `client_*`. Tras `abandoned` por `max_duration`, abre una Ejecución nueva en la misma llamada (una vez). La pausa no se aplica a las Ejecuciones manuales (N14).
 
 ### 4.9 Actualización del índice
 

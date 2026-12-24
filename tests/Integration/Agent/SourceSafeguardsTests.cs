@@ -9,13 +9,17 @@ using Xunit;
 
 namespace DeviceCloud.Integration.Tests.Agent;
 
-/// <summary>Needs root and loop devices; skipped with the reason where the runner does not have them.</summary>
+/// <summary>
+/// Needs root and loop devices; skipped with the reason where the runner does not have them, unless <c>DC_REQUIRE_MOUNTS</c> is set: the CI
+/// step that has them must fail rather than skip.
+/// </summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class MountFactAttribute : FactAttribute
 {
     private static readonly Lazy<string?> Unavailable = new(Probe);
 
-    public MountFactAttribute() => Skip = Unavailable.Value;
+    public MountFactAttribute() =>
+        Skip = Environment.GetEnvironmentVariable("DC_REQUIRE_MOUNTS") == "1" ? null : Unavailable.Value;
 
     private static string? Probe()
     {

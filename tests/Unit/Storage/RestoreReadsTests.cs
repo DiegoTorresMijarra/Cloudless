@@ -181,6 +181,26 @@ public sealed class RestoreReadsTests
         Assert.Equal(["", "2025", "a.txt", "vacía"], page.Items.Select(i => i.RelativePath).Order(StringComparer.Ordinal));
     }
 
+    // Review of 0183: an older version is history, also when it comes from a listing with at.
+    [Fact]
+    public async Task Without_history_a_listing_shows_no_older_version_nor_how_many_there_are()
+    {
+        AddVersion(_a, "v1", 1, current: false);
+        var v2 = AddVersion(_a, "v2", 9);
+        var b = AddVersion(_b, "only", 1);
+        _policy.DenyHistory = true;
+
+        var past = await List(_docs, at: Day(6), principal: Device());
+        var now = await List(_docs, principal: Device());
+        var file = await List(_a, at: Day(6), principal: Device());
+
+        Assert.DoesNotContain(past.Items, i => i.RelativePath == "a.txt");
+        Assert.Equal((b.Id.Value, 1), past.Items.Where(i => i.RelativePath == "2025/b.txt").Select(i => (i.VersionId!.Value, i.VersionCount!.Value)).Single());
+        Assert.Equal((v2.Id.Value, 1), now.Items.Where(i => i.RelativePath == "a.txt").Select(i => (i.VersionId!.Value, i.VersionCount!.Value)).Single());
+        Assert.Empty(file.Items);
+        Assert.Empty(_audit.Records);
+    }
+
     [Fact]
     public async Task At_a_date_the_order_key_decides_among_the_versions_uploaded_until_then()
     {

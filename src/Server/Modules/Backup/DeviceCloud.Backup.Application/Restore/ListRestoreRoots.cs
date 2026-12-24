@@ -4,7 +4,7 @@ using DeviceCloud.Storage.Contracts;
 
 namespace DeviceCloud.Backup.Application.Restore;
 
-/// <summary>Issue 0184: the DeviceRoots the calling Device can restore from, by Space name.</summary>
+/// <summary>Issue 0184: the DeviceRoots the calling Device can restore from (those it still reads), by Space name.</summary>
 public sealed class ListRestoreRoots(RestoreAccess access, IStorageQueries storage)
 {
     private const string Operation = "backup.restore.roots";
@@ -13,6 +13,13 @@ public sealed class ListRestoreRoots(RestoreAccess access, IStorageQueries stora
     {
         var (roots, code) = await access.RootsAsync(principal, Operation, sourceAddress, ct);
         if (roots is null) return JobOutcome.Fail<IReadOnlyList<RestoreRootView>>(code!);
+
+        // A root whose read was taken away is not listed: it would still tell the name of its Space (backup.md 15.4).
+        var readable = new List<Guid>(roots.Count);
+        foreach (var root in roots)
+            if (await access.CanReadAsync(principal, root, ct))
+                readable.Add(root);
+        roots = readable;
 
         var locations = await storage.GetNodeLocationsManyAsync(roots, ct);
         var names = await storage.GetNodeNamesAsync(roots, ct);

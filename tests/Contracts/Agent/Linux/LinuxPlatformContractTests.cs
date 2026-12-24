@@ -169,7 +169,9 @@ public sealed class LinuxTrashBinContractTests : TrashBinContractTests
     {
         private readonly LinuxSandbox _sandbox = new();
 
-        public ITrashBin Trash { get; } = new LinuxTrashBin();
+        public Harness_() => Trash = new LinuxTrashBin(new() { Home = _sandbox.Work, Variable = _ => null });
+
+        public ITrashBin Trash { get; }
 
         public LocalPath CreateFile(string name)
         {

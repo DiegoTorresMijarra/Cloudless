@@ -99,6 +99,16 @@ internal static partial class Native
         new FileInfo($"/proc/self/fd/{handle.DangerousGetHandle()}").LinkTarget
         ?? throw new IOException("Cannot resolve an open folder.");
 
+    /// <summary>Like <see cref="PathOf"/>, as bytes without a NUL: Linux names need not be text.</summary>
+    public static byte[] RawPathOf(SafeFileHandle handle)
+    {
+        var buffer = new byte[4096];
+        var length = ReadLink(Text($"/proc/self/fd/{handle.DangerousGetHandle()}"), buffer, buffer.Length);
+        return length > 0 && length < buffer.Length
+            ? buffer[..(int)length]
+            : throw new IOException("Cannot resolve an open folder.");
+    }
+
     /// <summary>Names of an open folder, as bytes with their NUL, without "." and "..".</summary>
     public static unsafe List<byte[]> ReadNames(SafeFileHandle directory, string shown)
     {
@@ -156,6 +166,9 @@ internal static partial class Native
 
     [LibraryImport("libc", EntryPoint = "openat", SetLastError = true)]
     private static partial int OpenAt(SafeFileHandle directory, byte[] path, int flags, int mode);
+
+    [LibraryImport("libc", EntryPoint = "readlink", SetLastError = true)]
+    private static partial nint ReadLink(byte[] path, byte[] buffer, nint size);
 
     [LibraryImport("libc", EntryPoint = "statx", SetLastError = true)]
     private static partial int StatX(SafeFileHandle directory, byte[] path, int flags, uint mask, Span<byte> buffer);

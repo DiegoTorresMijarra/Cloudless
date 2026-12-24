@@ -261,6 +261,17 @@ check "what the installer did not create is kept" test -f "$root/not-ours"
 run "$package/install.sh" --purge
 check "--purge does not exist yet (issue 0220)" test $? -ne 0
 
+echo "# tampered signature (issue 0215)"
+installed_user badsig
+mkdir -p "$work/bad"
+cp "$new" "$work/bad/badsig.tar.gz"
+sign "$work/bad/badsig.tar.gz"
+# One character in the middle of the signature of the package (second line).
+awk 'NR == 2 { c = substr($0, 40, 1); $0 = substr($0, 1, 39) (c == "A" ? "B" : "A") substr($0, 41) } { print }' \
+  "$work/bad/badsig.tar.gz.minisig" > "$work/bad/altered" && mv "$work/bad/altered" "$work/bad/badsig.tar.gz.minisig"
+refused "a package whose signature has a changed byte" "$work/bad/badsig.tar.gz"
+check "it says the signature is not valid" said firma
+
 # Second pass of issue 0208, once the command line of issue 0203 exists. Listed so that nobody takes them as covered.
 echo "PENDING 0203: the real 'link' behind install.sh --server, against a server, in a container with systemd of user"
 echo "PENDING 0203: with the .deb installed, 'devicecloud-agent startup enable' enables the agent for that user only"

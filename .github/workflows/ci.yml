@@ -418,7 +418,7 @@ jobs:
   android:
     if: ${{ !inputs.only_msi && !inputs.only_windows }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: src/Web/devicecloud-pwa
@@ -445,6 +445,8 @@ jobs:
         run: ./gradlew check assembleDebug
       - name: APK has minSdk 29, targetSdk 36 and no org.json classes
         run: android/verify-apk.sh
+      - name: Engine against the real server (protocol and tus contract; builds the server image)
+        run: android/server-contract.sh
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

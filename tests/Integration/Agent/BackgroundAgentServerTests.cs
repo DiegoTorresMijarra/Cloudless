@@ -75,8 +75,9 @@ public sealed partial class BackgroundAgentTests
         {
             var running = new Running { };
             running._task = (agent ?? device.Agent(tune: Quick)).RunAsync(running._stop.Token);
-            await UntilAsync(() => File.Exists(Path.Combine(device.Paths.State.Value, "state.db")), "the state database");
-            running.State = await device.ClientStateAsync();
+            SqliteAgentStateStore? state = null;
+            await UntilAsync(async () => (state = await device.TryClientStateAsync()) is not null, "the state database");
+            running.State = state!;
             return running;
         }
 

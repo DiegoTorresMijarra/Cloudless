@@ -139,10 +139,8 @@ public sealed class AgentUpdatesTests(IdentityDatabaseFixture fixture) : IClassF
 
     private static async Task<IReadOnlyList<StatusNote>> NotesAsync(BackgroundAgentTests.Device device)
     {
-        if (!File.Exists(Path.Combine(device.Paths.State.Value, "state.db")))
-            return [];
-        await using var state = await device.ClientStateAsync();
-        return await state.GetStatusNotesAsync(Ct);
+        await using var state = await device.TryClientStateAsync();
+        return state is null ? [] : await state.GetStatusNotesAsync(Ct);
     }
 
     private static async Task UntilAsync(Func<Task<bool>> condition, string what)

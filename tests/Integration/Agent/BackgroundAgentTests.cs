@@ -66,6 +66,19 @@ public sealed partial class BackgroundAgentTests(IdentityDatabaseFixture fixture
 
         public Task<SqliteAgentStateStore> ClientStateAsync() => SqliteAgentStateStore.OpenClientAsync(Paths.State);
 
+        /// <summary>Null until the agent has created the schema: the file alone appears before it.</summary>
+        public async Task<SqliteAgentStateStore?> TryClientStateAsync()
+        {
+            try
+            {
+                return await ClientStateAsync();
+            }
+            catch (AgentStateUnavailableException)
+            {
+                return null;
+            }
+        }
+
         public BackgroundAgent Agent(
             IProcessEnvironment? environment = null, bool allowPrivileged = true, bool networkState = false, TimeSpan? updateCheck = null,
             Func<BackgroundAgentServices, BackgroundAgentServices>? replace = null,
@@ -177,10 +190,8 @@ public sealed partial class BackgroundAgentTests(IdentityDatabaseFixture fixture
 
         await UntilAsync(async () =>
         {
-            if (!File.Exists(Path.Combine(device.Paths.State.Value, "state.db")))
-                return false;
-            await using var state = await device.ClientStateAsync();
-            return (await state.GetStatusNotesAsync(Ct)).Any(n => n.Key == "relinkRequired");
+            await using var state = await device.TryClientStateAsync();
+            return state is not null && (await state.GetStatusNotesAsync(Ct)).Any(n => n.Key == "relinkRequired");
         }, "the relink note");
         Assert.False(server.Called);
         await StopAsync(stop, running);

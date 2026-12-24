@@ -40,6 +40,8 @@ enum class SourceCapability {
     PendingEntries,
     /** Files cannot be read by path (API 29 without legacy storage). */
     DirectFileAccess,
+    /** Something can happen while a folder is being listed to confirm a deletion. */
+    DuringListing,
 }
 
 /** How the listing of a folder can fail; each kind of source is tried with all of its own. */
@@ -152,6 +154,9 @@ abstract class SourceReaderHarness {
 
     /** Examining the root fails from now on. */
     open fun failProbe(): Unit = notDeclared()
+
+    /** Runs [action] once, after the next listing of [path] has been read and before it is returned. */
+    open fun duringNextListing(path: String, action: () -> Unit): Unit = notDeclared()
 
     /** Removes the document of [documentSource]. */
     open fun deleteDocument(): Unit = notDeclared()
@@ -658,6 +663,32 @@ abstract class SourceReaderContract {
         harness.grantPartialAccessOnly()
 
         assertEquals(MissingCheck.Unknown, check("a", cache))
+    }
+
+    @Test
+    fun accessRevokedDuringTheListingIsUnknown() {
+        need(SourceCapability.DuringListing)
+        need(SourceCapability.RevokeAccess)
+        write("sub/a")
+        write("sub/b")
+        val cache = baselineCache()
+        deleteFile("sub/a")
+        harness.duringNextListing(path("sub")) { harness.revokeAccess() }
+
+        assertEquals(MissingCheck.Unknown, check("sub/a", cache))
+    }
+
+    @Test
+    fun volumeUnmountedDuringTheListingIsUnknown() {
+        need(SourceCapability.DuringListing)
+        need(SourceCapability.UnmountVolume)
+        write("sub/a")
+        write("sub/b")
+        val cache = baselineCache()
+        deleteFile("sub/a")
+        harness.duringNextListing(path("sub")) { harness.unmountVolume() }
+
+        assertEquals(MissingCheck.Unknown, check("sub/a", cache))
     }
 
     @Test

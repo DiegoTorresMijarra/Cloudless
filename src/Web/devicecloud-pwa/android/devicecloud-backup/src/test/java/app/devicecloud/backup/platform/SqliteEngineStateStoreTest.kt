@@ -271,6 +271,29 @@ class SqliteEngineStateStoreTest {
     }
 
     @Test
+    fun aDamagedMarkDoesNotStopTheEngine() {
+        open().apply { fill(10) }.close()
+        File(directory, "state.db.mark").writeText("half")
+
+        val store = open()
+
+        assertEquals("Pixel", store.tx { config("deviceName") })
+    }
+
+    @Test
+    fun aMarkThatCannotBeWrittenDoesNotFailACommittedTransaction() {
+        val store = open()
+        store.tx { putConfig("kept", "before") }
+        val mark = File(directory, "state.db.mark")
+        mark.delete()
+        mark.mkdir()
+
+        store.tx { putConfig("kept", "value") }
+
+        assertEquals("value", store.tx { config("kept") })
+    }
+
+    @Test
     fun aMigrationKeepsTheDataOfEachPreviousVersion() {
         val v2: Migration = { it.execSQL("CREATE TABLE Extra(Id INTEGER PRIMARY KEY)") }
         open().apply { fill(3) }.close()

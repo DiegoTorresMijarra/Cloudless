@@ -80,7 +80,10 @@ class InMemoryMediaStoreReader(private val files: FakeFileSystem) : SourceReader
         if (files.mediaStoreVersion(volume) != version) return unknown
         // The disk, not only the index, must confirm it.
         val root = files.find(volume, "") ?: return unknown
-        return files.lookUp(root, segments.drop(1), names)
+        val result = files.lookUp(root, segments.drop(1), names)
+        // What was listed only counts if the permission and the volume are still there afterwards.
+        val stillThere = accessGranted && !partialAccess && files.mediaStoreVersion(volume) == version
+        return if (stillThere) result else unknown
     }
 
     override suspend fun openRead(source: SourceRef, relativePath: String): ReadHandle {

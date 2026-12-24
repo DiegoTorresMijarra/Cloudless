@@ -59,6 +59,9 @@ internal class TreeHarness(
 
     override fun deleteDocument() = files.delete(VOLUME, documentPath!!)
 
+    override fun duringNextListing(path: String, action: () -> Unit) =
+        files.duringNextListing(VOLUME, "$ROOT/$path", action)
+
     private var documentPath: String? = null
 
     override fun failProbe() {
@@ -135,6 +138,9 @@ internal class MediaHarness(
     override fun changeSecondVolumeIdentity() = files.rebuildMediaStore(SECOND)
 
     override fun makePending(path: String) = files.makePending(volume(path), onDisk(path))
+
+    override fun duringNextListing(path: String, action: () -> Unit) =
+        files.duringNextListing(volume(path), onDisk(path), action)
 
     override fun loseDirectFileAccess() {
         media.directFileAccess = false

@@ -1,5 +1,6 @@
 package app.devicecloud.engine.platform.contract
 
+import app.devicecloud.engine.gate.RunGate
 import app.devicecloud.engine.platform.AccessState
 import app.devicecloud.engine.platform.AlertKind
 import app.devicecloud.engine.platform.AlertState
@@ -27,9 +28,12 @@ import app.devicecloud.engine.platform.SourceState
 import app.devicecloud.engine.platform.SourceStateKind
 import app.devicecloud.engine.platform.StateTransaction
 import app.devicecloud.engine.platform.StatusNote
+import app.devicecloud.engine.platform.fakes.FakeEngineClock
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -38,7 +42,10 @@ import org.junit.Before
 import org.junit.Test
 
 abstract class EngineStateStoreHarness {
-    /** A new store over the same data, as after a restart of the process. */
+    /**
+     * A new store over the same data, as after a restart of the process. Earlier ones stay usable
+     * where the adapter allows it, to compete with the new one.
+     */
     abstract fun newStore(): EngineStateStore
 }
 
@@ -287,6 +294,42 @@ abstract class EngineStateStoreContract {
         tx { putRunLease(null) }
 
         assertNull(tx { runLease() })
+    }
+
+    @Test
+    fun aPendingPlanAddedInChunksIsReadBackInPages() {
+        (1L..1200L).chunked(500).forEach { chunk ->
+            tx {
+                chunk.forEach {
+                    putPendingPlanItem(PendingPlanItem("j1", it, "docs", "f$it", PlanItemKind.File, it, null, null))
+                }
+            }
+        }
+
+        val pages = generateSequence(tx { pendingPlan("j1", null, 500) }) { page ->
+            page.lastOrNull()?.let { last -> tx { pendingPlan("j1", last.seq, 500) } }
+        }.takeWhile { it.isNotEmpty() }.toList()
+
+        assertEquals(listOf(500, 500, 200), pages.map { it.size })
+        assertEquals((1L..1200L).toList(), pages.flatten().map { it.seq })
+    }
+
+    @Test
+    fun twoStoresCompetingForTheRunLeaseGiveItToOne() {
+        val stores = listOf(store, harness.newStore())
+        val clock = FakeEngineClock()
+
+        val permits = runBlocking {
+            (0 until 20).map { i ->
+                async(Dispatchers.Default) {
+                    RunGate(stores[i % 2], clock, "boot").tryAcquire(LeaseKind.Worker, "job$i")
+                }
+            }.awaitAll()
+        }
+
+        assertEquals(1, permits.count { it != null })
+        assertEquals(19, runBlocking { stores[1].transaction { pendingUserRuns() } }.size)
+        assertEquals(permits.firstNotNullOf { it }.ownerId, tx { runLease() }?.ownerId)
     }
 
     @Test

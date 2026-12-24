@@ -117,7 +117,8 @@ public sealed class SafeSourceScanner(
             forgotten.UnionWith(request.Index.Select(e => e.RelativePath));
 
         var seen = new HashSet<string>(scan.SeenPaths, StringComparer.Ordinal);
-        var seenByName = new HashSet<string>(scan.SeenPaths, files.Rules.NameComparer);
+        var seenKeys = scan.SeenPaths.Select(ServerName.KeyOf).ToHashSet(StringComparer.Ordinal);
+        var shadowed = Shadowed(request.Index, scan.SeenPaths);
         var deletions = new List<IndexEntry>();
         var mayDelete = request.DeleteMode == DeleteMode.Propagate && hadBaseline && !changed && scan.IsComplete;
         foreach (var entry in moved || changed ? [] : request.Index)
@@ -126,8 +127,8 @@ public sealed class SafeSourceScanner(
             if (seen.Contains(path) || forgotten.Contains(path))
                 continue;
 
-            // The same file under another case, where the case does not tell files apart.
-            if (seenByName.Contains(path))
+            // What is now seen under a name the server takes for this one: deleting this one would delete that Node.
+            if (seenKeys.Contains(ServerName.KeyOf(path)))
                 forgotten.Add(path);
             else if (!hadBaseline && establishes)
                 forgotten.Add(path);
@@ -135,17 +136,46 @@ public sealed class SafeSourceScanner(
                 deletions.Add(entry);
         }
 
-        IReadOnlyList<ScanIssue> issues = changed
-            ? [new ScanIssue(ClientIssueCodes.SourceChanged, ""), .. scan.Issues]
-            : scan.Issues;
+        IReadOnlyList<ScanIssue> issues =
+        [
+            .. changed ? [new ScanIssue(ClientIssueCodes.SourceChanged, "")] : Array.Empty<ScanIssue>(),
+            .. scan.Issues,
+            .. shadowed.Order(StringComparer.Ordinal).Select(p => new ScanIssue(ManifestEntryErrorCodes.NameConflict, p)),
+        ];
         return new SourceScanResult(
             state,
-            scan.Candidates,
-            scan.SeenPaths,
+            [.. scan.Candidates.Where(c => !shadowed.Contains(c.RelativePath))],
+            [.. scan.SeenPaths.Where(p => !shadowed.Contains(p))],
             [.. forgotten.Order(StringComparer.Ordinal)],
             deletions,
             issues,
             null);
+    }
+
+    /// <summary>
+    /// The paths that are not copied because another one holds their name on the server. The one that keeps it is the
+    /// confirmed one, else one that was not refused for its name, else the first in ordinal order.
+    /// </summary>
+    private static HashSet<string> Shadowed(IReadOnlyList<IndexEntry> index, IReadOnlyList<string> seen)
+    {
+        var shadowed = new HashSet<string>(StringComparer.Ordinal);
+        var groups = seen.GroupBy(ServerName.KeyOf, StringComparer.Ordinal).Where(g => g.Skip(1).Any()).ToList();
+        if (groups.Count == 0)
+            return shadowed;
+
+        var known = index.ToDictionary(e => e.RelativePath, StringComparer.Ordinal);
+        foreach (var group in groups)
+        {
+            var winner = group
+                .OrderBy(p => !known.TryGetValue(p, out var e) ? 2
+                    : e.State == IndexEntryState.Confirmed ? 0
+                    : e.LastResult != ManifestEntryErrorCodes.NameConflict ? 1 : 2)
+                .ThenBy(p => p, StringComparer.Ordinal)
+                .First();
+            shadowed.UnionWith(group.Where(p => p != winner));
+        }
+
+        return shadowed;
     }
 
     /// <summary>A source of which nothing is used: no files, no deletions, nothing forgotten unless it moved.</summary>

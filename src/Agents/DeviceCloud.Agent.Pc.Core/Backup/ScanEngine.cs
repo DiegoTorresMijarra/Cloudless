@@ -187,8 +187,7 @@ public sealed class ScanEngine(IFileSystem files, IProcessEnvironment environmen
             var comparison = rules.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
             return (entry.Name.StartsWith(TempPrefix, comparison) && entry.Name.EndsWith(TempSuffix, comparison))
                 || folders.Contains(entry.Path)
-                || (entry is { Type: FsEntryType.Directory, FileId: { } id } && VolumeId is { } volume
-                    && folders.Is(new RootIdentity(volume, id)));
+                || (entry is { Type: FsEntryType.Directory, FileId: { } id } && folders.Is(id, entry.Device, VolumeId));
         }
 
         public void ForgetUnder(string relative) => _forgottenFolders.Add(relative);

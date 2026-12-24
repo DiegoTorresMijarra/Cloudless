@@ -54,7 +54,10 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
         Assert.Equal(PlanningStatus.ReadyToUpload, result.Status);
         Assert.Equal([2, 2, 1], _server.Batches.Select(b => b.Entries.Count));
         Assert.Equal([new ClosePlanRequest(3, 5, 0), new ClosePlanRequest(3, 5, 0)], _server.CloseRequests);
-        Assert.All(await IndexAsync(), e => Assert.Equal(IndexEntryState.Confirmed, e.State));
+        // The link may still fail at the close: it waits for the report of the run.
+        Assert.All(
+            await IndexAsync(),
+            e => Assert.Equal(e.RelativePath == "f0004" ? IndexEntryState.Pending : IndexEntryState.Confirmed, e.State));
         Assert.Equal(LocalRunPhase.Uploading, (await _state.GetRunAsync(result.LocalRunId!.Value, Ct))!.Phase);
         Assert.Equal(_time.GetUtcNow(), (await SourceAsync()).LastFullVerifyAt);
     }
@@ -84,9 +87,7 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
 
         var result = await RunAsync();
 
-        Assert.Equal(
-            [IndexEntryState.Confirmed, IndexEntryState.Pending],
-            (await IndexAsync()).OrderBy(e => e.RelativePath, StringComparer.Ordinal).Select(e => e.State));
+        Assert.All(await IndexAsync(), e => Assert.Equal(IndexEntryState.Pending, e.State));
         var upload = (await _state.GetRunEntriesAsync(result.LocalRunId!.Value, Ct)).Single(e => e.RelativePath == "f0001");
         Assert.Equal(("upload", "up-f0001"), (upload.Result, upload.UploadId));
     }

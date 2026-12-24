@@ -106,6 +106,20 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
         Changed(parent);
     }
 
+    /// <summary>
+    /// Gives the folder a file id of the caller's choosing and, with it, its own device, as the root of a subvolume has:
+    /// ids are only unique per device.
+    /// </summary>
+    public void MakeSubvolumeRoot(LocalPath directory, FileId id, string? device)
+    {
+        lock (_gate)
+        {
+            var folder = EnsureFolder(directory);
+            folder.FileId = id;
+            folder.Device = device;
+        }
+    }
+
     /// <summary>Exclusive lock until disposed.</summary>
     public IDisposable Lock(LocalPath path)
     {
@@ -165,7 +179,7 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
 
             var emptyMountPoint = node is Folder { IsMountPoint: true, Volume: null, Children.Count: 0 };
             var identity = new RootIdentity(volume.VolumeId, node.FileId);
-            return Task.FromResult(new SourceRootProbe(true, TypeOf(node), volume, identity, emptyMountPoint));
+            return Task.FromResult(new SourceRootProbe(true, TypeOf(node), volume, identity, emptyMountPoint, DeviceOf(root)));
         }
     }
 
@@ -477,19 +491,32 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
     };
 
     // Seen from its parent folder, a mounted volume is not followed, like a link.
-    private static FsEntry Entry(LocalPath path, Node node) => new(
+    /// <summary>The device of the nearest folder above, or itself, that was given one.</summary>
+    private string? DeviceOf(LocalPath path)
+    {
+        for (LocalPath? at = path; at is not null; at = at.Parent)
+        {
+            if (Find(at) is Folder { Device: { } device })
+                return device;
+        }
+
+        return null;
+    }
+
+    private FsEntry Entry(LocalPath path, Node node) => new(
         path.Name,
         path,
         node is Folder { Volume: not null } ? FsEntryType.Link : TypeOf(node),
         node is FileNode file ? file.Content.Length : 0,
         node.MTime,
         node.Attributes,
-        node.FileId);
+        node.FileId,
+        DeviceOf(path));
 
     private abstract class Node(long id)
     {
         public long Id { get; } = id;
-        public FileId FileId => new(Id.ToString(CultureInfo.InvariantCulture));
+        public FileId FileId { get; set; } = new(id.ToString(CultureInfo.InvariantCulture));
         public DateTimeOffset MTime { get; set; } = DateTimeOffset.UtcNow;
         public bool ReadDenied { get; set; }
         public FsEntryAttributes Attributes { get; set; }
@@ -511,6 +538,7 @@ public sealed class InMemoryFileSystem(PathRules? rules = null) : IFileSystem
         public required Dictionary<string, Node> Children { get; set; }
         public Dictionary<string, Node>? Hidden { get; set; }
         public VolumeInfo? Volume { get; set; }
+        public string? Device { get; set; }
         public bool IsMountPoint { get; set; }
         public bool WritableByOthers { get; set; }
     }

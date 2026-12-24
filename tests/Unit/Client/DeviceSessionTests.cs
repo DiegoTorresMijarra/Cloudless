@@ -92,6 +92,8 @@ public sealed class DeviceSessionTests
             for (var i = 0; i < 20_000 && !until(); i++)
             {
                 await Task.Yield();
+                if (i % 20 == 19)
+                    await Task.Delay(1); // real time for the other threads on a busy machine
                 if (!until())
                     Time.Advance(TimeSpan.FromMilliseconds(100));
             }

@@ -2,7 +2,7 @@ using System.Net;
 
 namespace DeviceCloud.Client.Http;
 
-/// <summary>Retries network errors, <c>429</c> and <c>503</c>, only for the closed list of <see cref="Routes.IsRetryable"/>.</summary>
+/// <summary>Retries network errors, <c>429</c> and <c>503</c> asking for no more than five minutes, only for the closed list of <see cref="Routes.IsRetryable"/>.</summary>
 internal sealed class RetryHandler(ChannelState state, TimeProvider time, Func<double> random) : DelegatingHandler
 {
     internal const int MaxAttempts = 10;
@@ -29,6 +29,9 @@ internal sealed class RetryHandler(ChannelState state, TimeProvider time, Func<d
                     || response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable))
                     return response;
                 retryAfter = RetryAfter.From(response, time);
+                // A wait this long (run_limit_exceeded asks for an hour) is for the caller to schedule.
+                if (retryAfter > MaxDelay)
+                    return response;
                 response.Dispose();
             }
             catch (Exception e) when (attempt < MaxAttempts && !cancellationToken.IsCancellationRequested && IsNetworkError(e))

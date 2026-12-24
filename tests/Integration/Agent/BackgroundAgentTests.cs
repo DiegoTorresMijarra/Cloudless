@@ -233,8 +233,9 @@ public sealed partial class BackgroundAgentTests(IdentityDatabaseFixture fixture
         await UntilAsync(async () => (await state.GetCommandAsync(id, Ct))!.State is LocalCommandState.Succeeded or LocalCommandState.Failed,
             "the command");
         Assert.True((await state.GetCommandAsync(id, Ct))!.State == LocalCommandState.Succeeded, process.Output);
-        var run = Assert.Single(await state.GetRunEntriesAsync((await state.GetLatestRunAsync(server.JobId, Ct))!.Id, Ct));
-        Assert.Equal("a.txt", run.RelativePath);
+        // The index, not the entries of the run: those are pruned once it has finished.
+        var copied = Assert.Single(await state.GetIndexEntriesAsync(server.JobId, "Fotos", Ct));
+        Assert.Equal(("a.txt", IndexEntryState.Confirmed), (copied.RelativePath, copied.State));
         Assert.DoesNotContain(server.RefreshToken, process.Output, StringComparison.Ordinal);
         // Field 19 of the stat of the process, counted after the name in parentheses.
         var stat = await File.ReadAllTextAsync($"/proc/{process.Id}/stat");

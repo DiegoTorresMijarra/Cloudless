@@ -63,6 +63,7 @@ check "the .deb links /usr/bin" grep -q ' ./usr/bin/devicecloud-agent -> /opt/de
 check "the .deb installs the user unit" cmp "$here/devicecloud-agent.service" "$work/deb/usr/lib/systemd/user/devicecloud-agent.service"
 refute "the .deb enables the unit for nobody" grep -rE 'wants/|enable' "$work/deb.list" "$work/control"
 check "the .deb is amd64" grep -qx 'Architecture: amd64' "$work/control/control"
+check "the .deb maintainer is the project, not a machine address" grep -qx 'Maintainer: Device Cloud <noreply@devicecloud.invalid>' "$work/control/control"
 check "postrm removes nothing" test -x "$work/control/postrm"
 refute "no maintainer script touches home folders" grep -rE 'HOME|/home|rm ' "$work/control"
 

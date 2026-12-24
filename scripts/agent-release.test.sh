@@ -84,5 +84,15 @@ refused "a missing package is detected" "$deb" verify "$work/t"
 refused "no manifest without all the packages" "$deb" build "$work/t"
 refused "verification with another key fails" "release-manifest.json" verify "$work/dist" "$work/other.pub"
 
+echo "# rehearsal of the release with the test builds and a disposable key"
+mkdir "$work/test-builds"
+for f in devicecloud-agent-1.5.0-test-x64.msi devicecloud-agent_1.5.0_amd64-test.deb devicecloud-agent-1.5.0-linux-x64-test.tar.gz; do
+  echo "$f" > "$work/test-builds/$f"
+done
+check "the rehearsal signs and verifies the test builds" "$here/agent-release-rehearsal.sh" 1.5.0 "$work/test-builds" "$work/rehearsal"
+check "its output verifies with its public key" "$script" verify --version 1.5.0 --dir "$work/rehearsal/packages" --public-key-file "$work/rehearsal/key.pub"
+check "no private key is left behind" test -z "$(grep -rl 'encrypted secret key' "$work/rehearsal")"
+refused "a release refuses the rehearsal key" "de pruebas" "$script" check-release --public-key-file "$work/rehearsal/key.pub" --has-secret true --has-password true
+
 echo "$failures failures"
 [ "$failures" = 0 ]

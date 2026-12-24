@@ -372,6 +372,15 @@ jobs:
           ./installers/windows/build-msi.ps1 -Version 1.4.2 -Output artifacts/msi -TestBuild
           ./installers/windows/build-msi.ps1 -Version 1.5.0 -Output artifacts/msi -TestBuild
 
+      # The runner is a Windows Server, where a standard user may not install per-user packages unless the policy says so (error 1625).
+      # A desktop Windows allows it by default: this gives the throwaway runner that same default.
+      - name: Allow per-user installs, as a desktop Windows does
+        shell: pwsh
+        run: |
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+          New-Item -Path $policy -Force | Out-Null
+          Set-ItemProperty -Path $policy -Name DisableMSI -Value 0 -Type DWord
+
       - name: Install, upgrade and uninstall as a standard user
         shell: pwsh
         run: >

@@ -14,6 +14,8 @@ msiexec /i devicecloud-agent-<versión>-x64.msi /qn SERVERURL=https://cloud.casa
 
 El código no queda en el registro del instalador, pero en esta forma **sí está en la línea de órdenes de `msiexec`** mientras se ejecuta, y en el historial de tu terminal. Otros procesos de tu mismo usuario pueden verlo. Es de un solo uso y caduca; si te preocupa, instala sin `LINKCODE` y usa `devicecloud-agent link`, que lo pide sin mostrarlo.
 
+En Windows **Server**, un usuario estándar no puede instalar paquetes por usuario salvo que un administrador lo permita (directiva «Desactivar Windows Installer» en «Nunca»); si no, `msiexec` termina con el error 1625. En Windows de escritorio está permitido, salvo que la organización lo haya cambiado.
+
 ## Actualizar y desinstalar
 
 Instalar una versión más nueva detiene el agente, sustituye los binarios y lo vuelve a arrancar si estaba en marcha; la credencial, el estado y el índice se conservan. Instalar una versión anterior se rechaza. Si el agente no se detiene, la operación se cancela sin cambiar nada.

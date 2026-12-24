@@ -6,7 +6,10 @@ $listener.Prefixes.Add("http://127.0.0.1:$Port/")
 $listener.Start()
 $rotation = 0
 while ($true) {
-    $context = $listener.GetContext()
+    # In short waits: a blocked call would make stopping this job take minutes.
+    $next = $listener.GetContextAsync()
+    while (-not $next.Wait(200)) { }
+    $context = $next.Result
     $request = $context.Request
     $body = [System.IO.StreamReader]::new($request.InputStream).ReadToEnd()
     $form = @{}

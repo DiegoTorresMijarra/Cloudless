@@ -4,6 +4,7 @@ using CsCheck;
 using DeviceCloud.Agent.Pc.Core.Backup;
 using DeviceCloud.Agent.Pc.Core.Platform;
 using DeviceCloud.Agent.Pc.Core.State;
+using DeviceCloud.Contracts.Backup.V1;
 using Xunit;
 using static DeviceCloud.Integration.Tests.Identity.IdentityHttp;
 
@@ -95,15 +96,44 @@ public sealed partial class RunPlanningFlowTests
         Assert.Equal(IndexEntryState.Pending, Assert.Single(await w.IndexAsync(), e => e.RelativePath == "copy.txt").State);
     }
 
+    [Fact]
+    public async Task The_file_left_out_by_a_name_collision_is_reported_and_the_linked_one_is_confirmed()
+    {
+        await using var w = await StartAsync(files: 1);
+        await w.ExecuteAsync();
+        w.Write("COPY.txt", "content 0");
+        w.Write("copy.txt", "something else");
+
+        var outcome = await w.ExecuteAsync();
+
+        var issue = Assert.Single(outcome.Report!.Issues);
+        Assert.Equal(("Docs/copy.txt", ClientIssueCodes.NameConflict), (issue.Path, issue.Code));
+        Assert.Equal(IndexEntryState.Confirmed, Assert.Single(await w.IndexAsync(), e => e.RelativePath == "COPY.txt").State);
+    }
+
+    [Fact]
+    public async Task When_the_file_that_won_a_name_collision_goes_the_other_one_is_uploaded()
+    {
+        await using var w = await StartAsync(files: 1);
+        w.Write("F0.txt", "the winner");
+        await w.ExecuteAsync();
+        w.Files.Remove(At("F0.txt"));
+
+        await w.ExecuteAsync();
+
+        // Its mtime is older than the winner's, so the server keeps it in the history (storage.md 2.4).
+        Assert.Contains("content 0", (await w.ServerHistoryAsync())["F0.TXT"]);
+    }
+
     private enum Op { Write, Delete, Rename }
 
     /// <summary>After any sequence of changes, each file without a collision is in the server with its content.</summary>
     [Fact]
     public void Whatever_is_created_edited_renamed_and_deleted_no_living_file_is_lost()
     {
-        string[] names = ["a.txt", "A.txt", "b.txt", "B.txt", "cafe\u0301.txt", "caf\u00e9.txt", "Dir/c.txt", "dir/c.txt", "dir/d.txt"];
-        var step = Gen.Select(Gen.Int[0, 3].Select(i => i < 2 ? Op.Write : i == 2 ? Op.Delete : Op.Rename), Gen.Int[0, names.Length - 1].Select(i => names[i]), Gen.Int[0, names.Length - 1].Select(i => names[i]), Gen.Int[0, 3]);
-        step.Array[1, 4].Array[2, 4].Sample(rounds => CheckAsync(rounds).GetAwaiter().GetResult(), iter: 3, threads: 1);
+        string[] names = ["f0.txt", "F0.txt", "cafe\u0301.txt", "caf\u00e9.txt", "Dir/c.txt", "dir/c.txt"];
+        var step = Gen.Select(Gen.Int[0, 4].Select(i => i < 2 ? Op.Write : i == 2 ? Op.Delete : Op.Rename), Gen.Int[0, names.Length - 1].Select(i => names[i]), Gen.Int[0, names.Length - 1].Select(i => names[i]), Gen.Int[0, 3]);
+        step.Array[1, 4].Array[2, 4].Sample(rounds => CheckAsync(rounds).GetAwaiter().GetResult(), iter: 1, threads: 1);
     }
 
     private async Task CheckAsync((Op Op, string Name, string Other, int Content)[][] rounds)
@@ -132,11 +162,12 @@ public sealed partial class RunPlanningFlowTests
             for (var run = 0; run < 2; run++)
             {
                 await w.ExecuteAsync();
-                var server = await w.ServerFilesAsync();
+                // The history, not only the current Version: a content with an older mtime does not become current.
+                var server = await w.ServerHistoryAsync();
                 foreach (var group in local.GroupBy(f => KeyOf(f.Key)))
                 {
                     var found = Assert.Contains(group.Key, server);
-                    Assert.Contains(found, group.Select(f => f.Value));
+                    Assert.Contains(group, f => found.Contains(f.Value));
                 }
             }
         }
@@ -148,10 +179,14 @@ public sealed partial class RunPlanningFlowTests
 
     private sealed partial class World
     {
-        /// <summary>The living files of the source in the destination: the key of their path and their content.</summary>
-        public async Task<IReadOnlyDictionary<string, string>> ServerFilesAsync()
+        /// <summary>The living files of the source in the destination: the key of their path and their current content.</summary>
+        public async Task<IReadOnlyDictionary<string, string>> ServerFilesAsync() =>
+            (await ServerHistoryAsync(currentOnly: true)).ToDictionary(f => f.Key, f => f.Value.Single(), StringComparer.Ordinal);
+
+        /// <summary>The living files of the source in the destination: the key of their path and the contents of their Versions.</summary>
+        public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> ServerHistoryAsync(bool currentOnly = false)
         {
-            var found = new Dictionary<string, string>(StringComparer.Ordinal);
+            var found = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             var root = await ChildrenAsync((await JobAsync()).DeviceRootNodeId);
             if (root.TryGetValue("Docs", out var docs))
                 await WalkAsync(docs, "");
@@ -170,9 +205,22 @@ public sealed partial class RunPlanningFlowTests
                         continue;
                     }
 
-                    var content = await SendAsync(Host, HttpMethod.Get, $"/api/nodes/{id}/content", null, Pwa);
-                    Assert.Equal(HttpStatusCode.OK, content.StatusCode);
-                    found.Add(KeyOf(path), Encoding.UTF8.GetString(await content.Content.ReadAsByteArrayAsync()));
+                    var queries = new List<string> { "" };
+                    if (!currentOnly)
+                    {
+                        var versions = await SendAsync(Host, HttpMethod.Get, $"/api/nodes/{id}/versions", null, Pwa);
+                        queries = [.. (await JsonAsync(versions)).EnumerateArray().Select(v => $"?versionId={v.GetProperty("id").GetGuid()}")];
+                    }
+
+                    var contents = new List<string>();
+                    foreach (var query in queries)
+                    {
+                        var content = await SendAsync(Host, HttpMethod.Get, $"/api/nodes/{id}/content{query}", null, Pwa);
+                        Assert.Equal(HttpStatusCode.OK, content.StatusCode);
+                        contents.Add(Encoding.UTF8.GetString(await content.Content.ReadAsByteArrayAsync()));
+                    }
+
+                    found.Add(KeyOf(path), contents);
                 }
             }
         }

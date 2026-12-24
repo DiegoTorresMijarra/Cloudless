@@ -159,7 +159,9 @@ public sealed class RunExecutor(
         if (report.Issues.Count >= MaxReportIssues)
             return;
 
-        var failed = report.Issues.Select(i => ServerName.KeyOf(i.Path)).ToHashSet(StringComparer.Ordinal);
+        // A file left out by a name collision shares its key with the one that was copied, and says nothing about it.
+        var failed = report.Issues.Where(i => i.Code != ClientIssueCodes.NameConflict)
+            .Select(i => ServerName.KeyOf(i.Path)).ToHashSet(StringComparer.Ordinal);
         var index = new List<IndexEntry>();
         foreach (var entry in await state.GetRunEntriesAsync(run.Id, ct))
         {

@@ -214,7 +214,7 @@ internal sealed class JobWorld
         return new RunTerminator(Runs, new InlineUnitOfWork(), uploads, ingestion, Events, Audit, Clock);
     }
 
-    public OpenRun Open() => new(Support(), Jobs, Runs, new InlineUnitOfWork(), Lock, Terminator());
+    public OpenRun Open() => new(Support(), Jobs, Runs, new InlineUnitOfWork(), Lock, Terminator(), Plan);
     public FakeAdministrationScope Scope { get; } = new();
     public long ReleasedBytes { get; set; }
     public GetRun Get() => new(Support(), Runs, Scope);

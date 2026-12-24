@@ -10,7 +10,7 @@ using DeviceCloud.Storage.Contracts;
 namespace DeviceCloud.Backup.Application.Runs;
 
 /// <summary>Issue 0111: opens a Run of a Job of the Device, or resumes the active one (protocolo-backup.md 4.3, backup.md 6.3).</summary>
-public sealed class OpenRun(JobSupport support, IBackupJobRepository jobs, IBackupRunRepository runs, IBackupUnitOfWork unitOfWork, IBackupDeviceLock deviceLock, RunTerminator terminator)
+public sealed class OpenRun(JobSupport support, IBackupJobRepository jobs, IBackupRunRepository runs, IBackupUnitOfWork unitOfWork, IBackupDeviceLock deviceLock, RunTerminator terminator, IRunPlanRepository plan)
 {
     private const string Operation = "runs.open";
     private const int ProtocolVersion = 1;
@@ -54,7 +54,15 @@ public sealed class OpenRun(JobSupport support, IBackupJobRepository jobs, IBack
         if (opened.Created)
             await support.RunAuditAsync(JobSupport.ActorOf(principal), BackupAuditActions.RunStarted, root, run.Id.Value,
                 new Dictionary<string, string> { ["jobId"] = job.Id.Value.ToString(), ["trigger"] = command.Trigger }, sourceAddress, ct);
-        return JobOutcome.Ok(RunViews.Of(run, !opened.Created, opened.Created));
+        var view = RunViews.Of(run, !opened.Created, opened.Created);
+        if (!opened.Created)
+        {
+            // The device decides from these whether it can go on with a plan it has no record of.
+            var received = await plan.GetClosingTotalsAsync(run.Id, ct);
+            view = view with { AcceptedBatches = received.Batches, AcceptedEntries = received.Entries };
+        }
+
+        return JobOutcome.Ok(view);
     }
 
     /// <summary>Under the Device lock: the resume, the daily count and the insert, in one transaction (backup.md 6.3).</summary>

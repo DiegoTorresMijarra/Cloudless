@@ -62,6 +62,26 @@ public sealed class RunUseCaseTests
     }
 
     [Fact]
+    public async Task A_resumed_Run_says_how_many_batches_and_entries_it_already_got()
+    {
+        var w = new JobWorld();
+        var job = await w.StoredJobAsync();
+        var active = Active(w, job);
+        foreach (var entries in new[] { 2, 1 })
+        {
+            w.Plan.Batches.Add(new BackupRunBatch
+            {
+                RunId = active.Id, BatchId = BatchId.New(), RequestHash = new string('0', 64), EntryCount = entries, DeletionCount = 0,
+                ReceivedAt = JobWorld.Now, Response = "{}",
+            });
+        }
+
+        var outcome = await w.Open().OpenAsync(w.DevicePrincipal, Manual(job), null, default);
+
+        Assert.Equal((2, 3), (outcome.Value!.AcceptedBatches, outcome.Value.AcceptedEntries));
+    }
+
+    [Fact]
     public async Task Open_loses_the_race_when_the_index_rejects_it_and_returns_the_other_Run_as_resumed()
     {
         var w = new JobWorld();

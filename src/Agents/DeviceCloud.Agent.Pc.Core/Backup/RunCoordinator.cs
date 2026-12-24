@@ -46,6 +46,8 @@ public sealed class RunCoordinator(
     public async Task<PlanningResult> RunAsync(AgentJob job, ProtocolLimits limits, RunTrigger trigger, CancellationToken ct,
         CancellationToken stop = default)
     {
+        // What one scan saw says nothing about the next one.
+        _identities.Clear();
         // A plan can be cut anywhere, it is made again; a batch in course is finished.
         using var planning = CancellationTokenSource.CreateLinkedTokenSource(ct, stop);
         for (var attempt = 1; attempt <= MaxOpenAttempts; attempt++)
@@ -115,7 +117,6 @@ public sealed class RunCoordinator(
         {
             // Cut while its plan was being saved: what was saved of it is not trusted.
             await EndAsync(mine, LocalRunPhase.Failed, "interrupted", ct);
-            await state.ReplacePendingPlanAsync(job.Id, [], ct);
         }
         else if (server.State == RunState.Uploading)
         {
@@ -125,8 +126,19 @@ public sealed class RunCoordinator(
         }
 
         // A plan the server already holds in part cannot be rebuilt: the totals of the close would not match.
+        // The agent works with an older Job: its sources and destination may not be the ones of the run.
+        if (server.JobRevision > job.Revision)
+            throw new JobOutdatedException(job.Id);
+        if (server.JobRevision < job.Revision)
+        {
+            await client.CancelAsync(server.Id, new CancelRunRequest(false, null), ct);
+            return null;
+        }
+
         if (server.AcceptedBatches > 0)
         {
+            // What the run got is unknown here: whatever was left of a plan is scanned again.
+            await state.ReplacePendingPlanAsync(job.Id, [], ct);
             await client.CancelAsync(server.Id, new CancelRunRequest(false, null), ct);
             return null;
         }
@@ -143,8 +155,13 @@ public sealed class RunCoordinator(
     private LocalRun NewRun(AgentJob job, RunDto server, RunTrigger trigger, LocalRunPhase phase) => new(
         Guid.NewGuid(), job.Id, server.JobRevision, server.Id, trigger, LocalRunKind.Normal, phase, Guid.NewGuid(), time.GetUtcNow(), null, null, null);
 
-    private Task EndAsync(LocalRun run, LocalRunPhase phase, string? reason, CancellationToken ct) =>
-        state.SaveRunAsync(run with { Phase = phase, FinishedAt = time.GetUtcNow(), EndReason = reason }, ct);
+    private async Task EndAsync(LocalRun run, LocalRunPhase phase, string? reason, CancellationToken ct)
+    {
+        // A plan that never closed did not reach the server whole: its rest is not something to continue with.
+        if (run.Phase is not (LocalRunPhase.Uploading or LocalRunPhase.Completing))
+            await state.ReplacePendingPlanAsync(run.JobId, [], ct);
+        await state.SaveRunAsync(run with { Phase = phase, FinishedAt = time.GetUtcNow(), EndReason = reason }, ct);
+    }
 
     /// <summary>Saves the plan of the run: what was left of the previous one, or else a new scan of every source.</summary>
     private async Task<LocalRun> PlanAsync(LocalRun run, AgentJob job, ProtocolLimits limits, CancellationToken ct)
@@ -159,9 +176,9 @@ public sealed class RunCoordinator(
         var fileCount = pending.Count(e => e.Kind == PlanEntryKind.File);
 
         // Too large for one run: files up to the limit now; deletions wait until there is no file left (agente-pc.md 4.8).
-        var now = pending.Count <= limits.PlanMaxEntries || fileCount == 0
+        var now = pending.Count <= limits.PlanMaxEntries
             ? pending
-            : [.. pending.Where(e => e.Kind == PlanEntryKind.File).Take(limits.PlanMaxEntries)];
+            : [.. pending.Where(e => fileCount == 0 || e.Kind == PlanEntryKind.File).Take(limits.PlanMaxEntries)];
         var taken = now.Select(e => e.Seq).ToHashSet();
 
         await state.SaveRunEntriesAsync(
@@ -424,8 +441,13 @@ public sealed class RunCoordinator(
             var source = await state.GetSourceStateAsync(job.Id, group.Key, ct);
             if (source is null)
                 continue;
-            var paths = group.Select(e => e.RelativePath).ToHashSet(StringComparer.Ordinal);
-            var candidates = (await state.GetIndexEntriesAsync(job.Id, group.Key, ct)).Where(e => paths.Contains(e.RelativePath)).ToList();
+            var candidates = new List<IndexEntry>();
+            foreach (var entry in group)
+            {
+                if (await state.GetIndexEntryAsync(job.Id, group.Key, entry.RelativePath, ct) is { } known)
+                    candidates.Add(known);
+            }
+
             foreach (var entry in await _verifier.VerifyAsync(new LocalPath(source.ClientPath), source, candidates, ct))
                 gone.Add((group.Key, entry.RelativePath));
         }

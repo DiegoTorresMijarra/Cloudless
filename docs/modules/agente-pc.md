@@ -355,7 +355,7 @@ Además, el envoltorio fija dos reglas que E4 no detallaba: un patrón de **`exc
 | Prefijos de Windows | `\\?\`, `\\?\UNC\` y la letra de unidad nunca llegan al protocolo: la ruta relativa se calcula respecto a la raíz del origen ya normalizada (mayúsculas de la unidad, sin separador final) |
 | Rutas largas | Admitidas en el disco (Windows con rutas extendidas); en el protocolo, como mucho `pathMaxChars` (1024) caracteres y `pathMaxSegments` (64) segmentos: si no, `client_path_too_long` sin enviar |
 | Nombres | Cada segmento: 1–255 caracteres tras NFC, sin NUL ni caracteres de control. Un nombre de Linux que no es UTF-8 válido no se puede representar: `client_invalid_name` |
-| Mayúsculas y NFC | El agente envía el nombre tal cual y compara como el servidor: NFC y mayúsculas invariantes (`NodeName.Normalize`). De varias rutas vistas con la misma clave solo se copia una: la `Confirmed`; si no hay, la que no fue rechazada por el nombre; si no, la primera por orden ordinal. Las demás son `name_conflict` en la Ejecución local y no viajan. Una entrada del índice cuya clave tiene ahora otra ruta vista se olvida y nunca se propone como borrado (tampoco si solo cambió una carpeta), y un borrado contestado `ignored_conflicts_with_file` también la olvida (decisión del agente, 0196) |
+| Mayúsculas y NFC | El agente envía el nombre tal cual y compara como el servidor: NFC y mayúsculas invariantes (`NodeName.Normalize`). De varias rutas vistas con la misma clave solo se copia una: la `Confirmed`; si no hay, la que no fue rechazada por el nombre; si no, la primera por orden ordinal. Las demás no se copian y se informan como `client_name_conflict`, que no impide confirmar el enlace del fichero copiado. Una entrada del índice cuya clave tiene ahora otra ruta vista se olvida y nunca se propone como borrado (tampoco si solo cambió una carpeta), y un borrado contestado `ignored_conflicts_with_file` también la olvida (decisión del agente, 0196) |
 | `ClientPath` de Windows | Se compara la ruta de la raíz sin distinguir mayúsculas (`C:\Users\Lucia` = `c:\users\lucia`) **(decisión local)** |
 | `mtime` | UTC, RFC 3339 con `Z` y milisegundos (truncados, no redondeados). Las fechas futuras se envían tal cual: el servidor las anota como `future_mtime` |
 
@@ -450,6 +450,7 @@ Códigos que el agente envía en `clientIssues` (gravedad la que fija el servido
 | `client_invalid_name` | Nombre no representable | Sí |
 | `client_path_too_long` | Ruta relativa por encima de los límites del protocolo | Sí |
 | `client_too_large` | Fichero por encima de `maxFileBytes` | No (E4) |
+| `client_name_conflict` | Otro fichero del origen con el mismo nombre para el servidor (mayúsculas o NFC) es el que se copia | Sí |
 
 ### 4.11 `FileSystemWatcher` como acelerador
 

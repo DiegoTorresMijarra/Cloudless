@@ -112,4 +112,7 @@ public static class ClientIssueCodes
     public const string InvalidName = "client_invalid_name";
     public const string PathTooLong = "client_path_too_long";
     public const string TooLarge = "client_too_large";
+
+    /// <summary>The file is not copied: another one the server takes for the same name (case and NFC) is.</summary>
+    public const string NameConflict = "client_name_conflict";
 }

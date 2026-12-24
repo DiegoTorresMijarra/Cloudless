@@ -227,7 +227,14 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
 
         await RunAsync();
 
-        Assert.Equal([3, 1], _server.Batches.Select(b => b.Deletions.Count));
+        Assert.Equal([3], _server.Batches.Select(b => b.Deletions.Count));
+        Assert.Single(await _state.GetPendingPlanAsync(JobId, Ct));
+        await CompleteAsync();
+        _server.Batches.Clear();
+
+        await RunAsync();
+
+        Assert.Equal([1], _server.Batches.Select(b => b.Deletions.Count));
         Assert.Empty(await _state.GetPendingPlanAsync(JobId, Ct));
         Assert.Equal(4, (await IndexAsync()).Count(e => e.State == IndexEntryState.DeletionReported));
     }
@@ -310,6 +317,47 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
 
         Assert.Equal(PlanningStatus.RunEnded, result.Status);
         Assert.Equal(LocalRunPhase.Cancelled, (await _state.GetRunAsync(result.LocalRunId!.Value, Ct))!.Phase);
+    }
+
+    [Fact]
+    public async Task A_large_run_that_ends_before_the_plan_closes_keeps_no_rest_to_continue_with()
+    {
+        Write(5);
+        _limits = Limits(plan: 3);
+        _server.BatchError = new ProtocolException(HttpStatusCode.Conflict, ProtocolErrorCodes.RunNotActive, false, null, null);
+        _server.State = RunState.Cancelled;
+
+        var result = await RunAsync();
+
+        Assert.Equal(PlanningStatus.RunEnded, result.Status);
+        Assert.Empty(await _state.GetPendingPlanAsync(JobId, Ct));
+    }
+
+    [Fact]
+    public async Task A_run_opened_with_an_older_revision_of_the_job_is_cancelled_before_planning()
+    {
+        Write(1);
+        await _server.OpenRunAsync(new OpenRunRequest(JobId, RunTrigger.Scheduled), Ct);
+        _server.JobRevision = 2;
+        _job = _job with { Revision = 2 };
+
+        var result = await RunAsync();
+
+        Assert.Single(_server.Cancels);
+        Assert.Equal(2, (await _state.GetRunAsync(result.LocalRunId!.Value, Ct))!.JobRevision);
+    }
+
+    [Fact]
+    public async Task Nothing_is_planned_with_a_job_older_than_the_one_of_the_run()
+    {
+        Write(1);
+        _server.JobRevision = 2;
+
+        await Assert.ThrowsAsync<JobOutdatedException>(RunAsync);
+
+        Assert.Empty(_server.Sent);
+        Assert.Empty(_server.Cancels);
+        Assert.Empty(await _state.GetUnfinishedRunsAsync(Ct));
     }
 
     [Fact]
@@ -463,11 +511,14 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
         public ProtocolException? OpenError;
         public ProtocolException? BatchError;
         public RunState State = RunState.Planning;
+        public int JobRevision = 1;
+        private int _revision;
 
         public void End() => (_run, State) = (null, RunState.Planning);
 
         private RunDto Run(bool resumed) => new(
-            _run!.Value, JobId, State, null, 1, default, _accepted.Count, _accepted.Values.Sum(r => r.Entries.Count), resumed);
+            _run!.Value, JobId, State, null, _revision, default,
+            resumed ? _accepted.Count : 0, resumed ? _accepted.Values.Sum(r => r.Entries.Count) : 0, resumed);
 
         public Task<RunDto> OpenRunAsync(OpenRunRequest request, CancellationToken ct)
         {
@@ -477,6 +528,7 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
             if (!resumed)
             {
                 _run = Guid.NewGuid();
+                _revision = JobRevision;
                 _accepted.Clear();
             }
 

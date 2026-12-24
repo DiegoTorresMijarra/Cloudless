@@ -38,4 +38,7 @@
     </AssemblyAttribute>
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="DeviceCloud.Unit.Tests" />
+  </ItemGroup>
 </Project>

@@ -10,4 +10,7 @@
     <ProjectReference Include="../../Shared/DeviceCloud.Client/DeviceCloud.Client.csproj" />
     <ProjectReference Include="../../Shared/DeviceCloud.Contracts/DeviceCloud.Contracts.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DeviceCloud.Unit.Tests" />
+  </ItemGroup>
 </Project>

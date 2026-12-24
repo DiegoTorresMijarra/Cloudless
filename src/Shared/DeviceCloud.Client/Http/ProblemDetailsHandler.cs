@@ -52,10 +52,13 @@ internal sealed class ProblemDetailsHandler(ChannelState state, TimeProvider tim
 
 internal static class RetryAfter
 {
+    // "Retry-After: 0" or a date in the past would turn the loops that wait for a busy server into busy loops.
+    private static readonly TimeSpan Least = TimeSpan.FromSeconds(1);
+
     public static TimeSpan? From(HttpResponseMessage response, TimeProvider time)
     {
         var header = response.Headers.RetryAfter;
         var wait = header?.Delta ?? (header?.Date is { } date ? date - time.GetUtcNow() : null);
-        return wait < TimeSpan.Zero ? TimeSpan.Zero : wait;
+        return wait < Least ? Least : wait;
     }
 }

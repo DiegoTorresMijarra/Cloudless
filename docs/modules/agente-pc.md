@@ -703,6 +703,7 @@ Decisión del usuario: como el APK de ADR-0010; el servidor sirve los instalador
 | Agente defectuoso que satura el servidor | Presupuesto propio por debajo de los límites, `Retry-After`, *backoff*, parada ante `426` y `401` (§13); los límites de E4 en el servidor siguen siendo la defensa |
 | Credencial robada que lee el resto de Espacios o usa la API REST | API REST de Nodos y Storage cerrada a las Sesiones `Device` (U1, `403 session_kind_not_allowed`, issue 0217); restauración limitada a sus `DeviceRoot` (ADR-0032); sin acciones sensibles (Q49) |
 | Fichero de órdenes manipulado por otro usuario | `state.db` y `commands.signal` en la carpeta privada del usuario (§3.1) |
+| Servidor defectuoso o falso que responde siempre `429`/`503` con `Retry-After: 0` o una fecha pasada | El cliente espera como mínimo 1 s entre intentos; así los bucles de espera de la subida y de la restauración no giran sin pausa |
 
 ## 15. Ajustes del agente
 

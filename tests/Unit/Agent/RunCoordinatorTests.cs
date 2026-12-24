@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using DeviceCloud.Agent.Pc.Core.Backup;
@@ -69,6 +70,72 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
 
         Assert.Equal(IndexEntryState.Pending, Assert.Single(await IndexAsync()).State);
         Assert.Null((await SourceAsync()).LastFullVerifyAt);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)] // a repeated close may no longer count what it converted
+    public async Task A_link_the_close_turns_into_an_upload_is_not_confirmed(int converted)
+    {
+        Write(2);
+        _server.Result = _ => "link";
+        _server.Converted.Add("f0001");
+        _server.Closes.Enqueue(new ClosePlanOutcome.Uploading(converted, converted, null));
+
+        var result = await RunAsync();
+
+        Assert.Equal(
+            [IndexEntryState.Confirmed, IndexEntryState.Pending],
+            (await IndexAsync()).OrderBy(e => e.RelativePath, StringComparer.Ordinal).Select(e => e.State));
+        var upload = (await _state.GetRunEntriesAsync(result.LocalRunId!.Value, Ct)).Single(e => e.RelativePath == "f0001");
+        Assert.Equal(("upload", "up-f0001"), (upload.Result, upload.UploadId));
+    }
+
+    [Fact]
+    public async Task A_cut_after_the_close_confirms_nothing_until_the_uploads_are_listed()
+    {
+        Write(2);
+        _server.Result = e => e.Path == "f0000" ? "upload" : "link";
+        _server.Converted.Add("f0001");
+        _server.CutListing = true;
+
+        await Assert.ThrowsAsync<HttpRequestException>(RunAsync);
+        Assert.All(await IndexAsync(), e => Assert.Equal(IndexEntryState.Pending, e.State));
+        var result = await RunAsync();
+
+        Assert.Equal(PlanningStatus.ReadyToUpload, result.Status);
+        Assert.Equal(IndexEntryState.Pending, Assert.Single(await IndexAsync()).State);
+        Assert.Equal(
+            ["upload", "upload"],
+            (await _state.GetRunEntriesAsync(result.LocalRunId!.Value, Ct)).Select(e => e.Result));
+    }
+
+    [Theory]
+    [InlineData("upload")]
+    [InlineData("error")]
+    [InlineData("denied")]
+    public async Task A_confirmed_file_the_server_does_not_have_is_sent_again_after_its_run_dies(string answer)
+    {
+        Write(2);
+        await RunAsync();
+        await CompleteAsync();
+        _time.Advance(TimeSpan.FromDays(7));
+        _server.Result = e => e.Path == "f0000" ? answer : "unchanged";
+
+        await RunAsync();
+
+        Assert.Equal(
+            [IndexEntryState.Pending, IndexEntryState.Confirmed],
+            (await IndexAsync()).OrderBy(e => e.RelativePath, StringComparer.Ordinal).Select(e => e.State));
+
+        // The run dies before anything is uploaded; the next one is a normal one.
+        _server.End();
+        _server.Batches.Clear();
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        await RunAsync();
+
+        Assert.Equal(["f0000"], _server.Batches.SelectMany(b => b.Entries).Select(e => e.Path));
     }
 
     [Theory]
@@ -352,6 +419,8 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
         public readonly List<CancelRunRequest> Cancels = [];
         public readonly Queue<ClosePlanOutcome> Closes = new();
         public Func<ManifestFileEntry, string> Result = _ => "unchanged";
+        public readonly HashSet<string> Converted = [];
+        public bool CutListing;
         public (int Number, bool Arrived)? CutBatch;
         public bool RejectBatchIdOnce;
         public Action? OnClose;
@@ -438,7 +507,25 @@ public sealed class RunCoordinatorTests : IAsyncLifetime
 
         public Task<ProtocolInfo> GetProtocolAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<ConditionalResult<DeviceJobsResponse>> GetJobsAsync(string? etag, CancellationToken ct) => throw new NotSupportedException();
-        public IAsyncEnumerable<PendingUploadDto> ListPendingUploadsAsync(Guid runId, CancellationToken ct) => throw new NotSupportedException();
+        public async IAsyncEnumerable<PendingUploadDto> ListPendingUploadsAsync(Guid runId, [EnumeratorCancellation] CancellationToken ct)
+        {
+            await Task.CompletedTask;
+            if (CutListing)
+            {
+                CutListing = false;
+                throw new HttpRequestException("cut");
+            }
+
+            foreach (var batch in Batches.Where(b => _accepted.ContainsKey(b.BatchId)))
+            {
+                foreach (var answer in _accepted[batch.BatchId].Entries)
+                {
+                    var entry = batch.Entries[answer.Index];
+                    if (answer.Result == "upload" || Converted.Contains(entry.Path))
+                        yield return new PendingUploadDto(answer.EntryId!.Value, entry.Source, entry.Path, entry.Size, entry.Sha256, "up-" + entry.Path);
+                }
+            }
+        }
         public Task<ReplanResponse> ReplanAsync(Guid runId, ReplanRequest request, CancellationToken ct) => throw new NotSupportedException();
         public Task<RunReport> CompleteAsync(Guid runId, CompleteRunRequest request, CancellationToken ct) => throw new NotSupportedException();
         public Task<UploadStatusDto> GetUploadAsync(string uploadId, CancellationToken ct) => throw new NotSupportedException();

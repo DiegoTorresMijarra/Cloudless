@@ -28,6 +28,10 @@ internal class DtoReader(private val dto: String, private val json: JSONObject) 
 
     fun hash(name: String): ContentHash = ContentHash.parse(string(name))
 
+    /** A digest the server may send as stored, without its prefix (the pending uploads of a Run). */
+    fun storedHash(name: String): ContentHash =
+        ContentHash.parse(ContentHash.PREFIX + string(name).removePrefix(ContentHash.PREFIX))
+
     fun optionalString(name: String): String? = member(name) { it as? String }
 
     fun optionalBoolean(name: String): Boolean? = member(name) { it as? Boolean }

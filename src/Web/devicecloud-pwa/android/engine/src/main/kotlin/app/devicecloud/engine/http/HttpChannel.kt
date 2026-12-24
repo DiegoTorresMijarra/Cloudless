@@ -55,6 +55,9 @@ class HttpChannel(
     }
 }
 
+/** A request whose answer is allowed to take longer than the rest of it: the last chunk of an upload. */
+internal class AnswerTimeout(val seconds: Int)
+
 /** `TokenRequestTimeout` (4 s) and the 60 s without progress of a `PATCH` (app-android.md §15). */
 private class TimeoutInterceptor(private val state: ChannelState) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -64,8 +67,9 @@ private class TimeoutInterceptor(private val state: ChannelState) : Interceptor 
             route?.method == "PATCH" -> 60
             else -> return chain.proceed(chain.request())
         }
+        val answer = chain.request().tag(AnswerTimeout::class.java)?.seconds ?: seconds
         return chain.withConnectTimeout(seconds, TimeUnit.SECONDS)
-            .withReadTimeout(seconds, TimeUnit.SECONDS)
+            .withReadTimeout(answer, TimeUnit.SECONDS)
             .withWriteTimeout(seconds, TimeUnit.SECONDS)
             .proceed(chain.request())
     }

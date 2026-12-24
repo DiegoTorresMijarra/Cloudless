@@ -37,3 +37,15 @@ tasks.test {
     inputs.dir(samples).withPropertyName("protocolSamples").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("devicecloud.protocolSamples", samples.absolutePath)
 }
+
+// Against a real server (server-contract.sh starts it with Docker): not part of `check`, which must run without Docker.
+tasks.register<Test>("serverContractTest") {
+    description = "Contract of the engine with a real server."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter { includeTestsMatching("app.devicecloud.engine.contract.*") }
+    outputs.upToDateWhen { false }
+}
+
+tasks.test { filter { excludeTestsMatching("app.devicecloud.engine.contract.*") } }

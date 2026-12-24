@@ -601,7 +601,7 @@ data class PendingUpload(
                 source = string("source"),
                 path = string("path"),
                 size = long("size"),
-                sha256 = hash("sha256"),
+                sha256 = storedHash("sha256"),
                 uploadId = string("uploadId"),
             )
         }

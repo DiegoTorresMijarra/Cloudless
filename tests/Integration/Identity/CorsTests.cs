@@ -271,23 +271,53 @@ public class CorsTests(IdentityDatabaseFixture fixture) : IClassFixture<Identity
     [InlineData("https://user@localhost")]
     [InlineData("https://localhost?a=1")]
     [InlineData("ftp://localhost")]
-    public async Task An_invalid_origin_stops_the_Host(string origin)
+    public void An_invalid_origin_is_rejected_and_named(string origin)
     {
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
-        {
-            b.UseSetting("ConnectionStrings:DeviceCloud", fixture.ConnectionStringFor($"cors_{Guid.NewGuid():N}"));
-            b.UseTemporaryBlobRoot();
-            b.UseSetting("Ingest:Staging:RootPath", TemporaryBlobRoot.NewPath());
-            b.UseDataProtectionCertificate(null);
-            b.UseSetting("Identity:PublicUrls:0", "https://nube.example.org");
-            b.UseSetting("Network:Cors:AppOrigins:0", origin);
-        });
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Network:Cors:AppOrigins:0"] = origin }).Build();
 
-        var failures = await HostStartupFailure.OfAsync(factory);
+        var failure = Assert.Throws<InvalidOperationException>(() => AppCorsSettings.Read(configuration)).Message;
 
-        var failure = Assert.Single(failures.Select(e => e.Message).Where(m => m.Contains("Network:Cors:AppOrigins")).Distinct());
+        Assert.Contains("Network:Cors:AppOrigins", failure);
         Assert.Contains(origin, failure);
         Assert.Contains("without path", failure);
+    }
+
+    // Runs the real Host as a process: Program turns the failure into a message and exit code 1, before building the application.
+    [Fact]
+    public async Task An_invalid_origin_stops_the_Host_with_a_message_and_exit_code_1()
+    {
+        var info = new System.Diagnostics.ProcessStartInfo("dotnet", $"\"{Path.Combine(AppContext.BaseDirectory, "DeviceCloud.Host.dll")}\"")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            WorkingDirectory = AppContext.BaseDirectory,
+        };
+        info.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
+        info.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+        info.Environment["ConnectionStrings__DeviceCloud"] = fixture.ConnectionStringFor("postgres");
+        info.Environment["DataProtection__CertificatePath"] = TestCertificates.DefaultPath;
+        info.Environment["Identity__PublicUrls__0"] = "https://nube.example.org";
+        info.Environment["Network__Cors__AppOrigins__0"] = "https://localhost/app";
+
+        using var process = System.Diagnostics.Process.Start(info)!;
+        var output = Task.WhenAll(process.StandardOutput.ReadToEndAsync(), process.StandardError.ReadToEndAsync());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+            Assert.Fail("The Host did not exit. Output: " + string.Concat(await output));
+        }
+
+        var text = string.Concat(await output);
+        Assert.Equal(1, process.ExitCode);
+        Assert.Contains("Device Cloud cannot start: Network:Cors:AppOrigins", text);
     }
 
     [Fact]

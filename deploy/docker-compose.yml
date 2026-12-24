@@ -97,6 +97,8 @@ services:
       Identity__PublicUrls__0: ${PUBLIC_URL:-http://localhost:8080}
       Network__ForwardedHeaders__Enabled: ${NETWORK_FORWARDED_HEADERS_ENABLED:-false}
       Network__ForwardedHeaders__KnownProxies__0: ${PROXY_IP:-172.28.0.10}
+      # CORS for the origin of the Android app (identity.md 14.2). To disable CORS, replace this line with Network__Cors__AppOrigins: ""
+      Network__Cors__AppOrigins__0: ${NETWORK_CORS_APP_ORIGIN:-https://localhost}
       Observability__Otlp__Enabled: ${OBSERVABILITY_OTLP_ENABLED:-false}
       Observability__Otlp__Endpoint: ${OBSERVABILITY_OTLP_ENDPOINT:-http://localhost:4317}
       Observability__Otlp__Protocol: ${OBSERVABILITY_OTLP_PROTOCOL:-Grpc}

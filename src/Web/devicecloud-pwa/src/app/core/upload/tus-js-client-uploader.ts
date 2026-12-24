@@ -66,8 +66,9 @@ class TusTransfer implements Transfer {
         if (!token) throw new NoSession();
         // The URL of the resource comes from the server: the token only travels to it.
         if (this.isServer(req.getURL())) req.setHeader('Authorization', `Bearer ${token}`);
-        // Past the service worker, which would swallow the upload progress.
-        req.setHeader('ngsw-bypass', 'true');
+        // Past the service worker, which would swallow the upload progress. The Android app has none, and the CORS of
+        // the server does not allow the header (identity.md section 14.2).
+        if (!this.server.native) req.setHeader('ngsw-bypass', 'true');
       },
       onAfterResponse: (_req, res) => {
         const offset = Number(res.getHeader('Upload-Offset') ?? 0);

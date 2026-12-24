@@ -153,8 +153,7 @@ describe('AuthService', () => {
   });
 
   it('refreshes without ngsw-bypass in the Android app, whose CORS does not allow it (identity.md section 14.2)', async () => {
-    storage.write(AUTH_CONFIG_ID, session('at-old', 'rt-1'));
-    sessionStorage.clear();
+    local.setItem('dc.auth.dc', JSON.stringify({ authnResult: { id_token: 'id', refresh_token: 'rt-1' } }));
     shell.native = true;
 
     const restored = service.ensureSession();

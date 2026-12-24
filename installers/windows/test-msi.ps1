@@ -177,9 +177,8 @@ Check ($actions -contains 'DcRestart') 'it restarts the agent when it fails' ($a
 Check ($tested -contains 'DcTestFail') 'the test build has the component that makes it fail'
 Check ($components -notcontains 'DcTestFail' -and $properties -notcontains 'DC_TESTFAIL') 'the release package does not'
 $sequence = @(Read-Msi $release 'SELECT `Action` FROM `InstallExecuteSequence` ORDER BY `Sequence`')
-$order = @('InstallInitialize', 'RemoveExistingProducts', 'InstallFinalize' | ForEach-Object { [array]::IndexOf($sequence, $_) })
-# Right after: Windows Installer refuses the upgrade (2613) if anything is between them.
-Check ($order[0] -ge 0 -and $order[1] -eq $order[0] + 1 -and $order[1] -lt $order[2]) 'the old version is removed inside the transaction' "positions=$($order -join ',')"
+$order = @('InstallFinalize', 'RemoveExistingProducts', 'DcStart' | ForEach-Object { [array]::IndexOf($sequence, $_) })
+Check ($order[0] -ge 0 -and $order[0] -lt $order[1] -and $order[1] -lt $order[2]) 'the old version is removed once the new one is in place' "positions=$($order -join ',')"
 
 New-Item -ItemType Directory -Force $Work | Out-Null
 icacls $Work /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
@@ -291,7 +290,7 @@ try { Get-ChildItem -LiteralPath '$state' | Out-Null; 'read=yes' } catch { 'read
     $before = @(Get-Agent 'dc-lucia')[0].ProcessId
     $msi = Invoke-Msi $lucia "/i `"$new`" DC_TESTFAIL=1" 'upgrade-fails'
     Check ($msi.Code -eq 1603) 'the upgrade fails' "code $($msi.Code)"
-    Check ($msi.Log -match 'RemoveExistingProducts' -and $msi.Log -match 'DeviceCloudTestFail') 'after removing the old version'
+    Check ($msi.Log -match 'Executing op: FileCopy' -and $msi.Log -match 'DeviceCloudTestFail') 'after replacing the files'
     $left = @(Get-ChildItem $programs -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" } | Sort-Object)
     Check (($left -join "`n") -eq ($files -join "`n")) 'the files of the old version are back' "files before=$($files.Count) after=$($left.Count)"
     $now = if (Test-Path $exe) { (Get-Item $exe).VersionInfo.ProductVersion } else { 'none' }
@@ -322,6 +321,9 @@ $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -
     Check ((Get-Item $exe).VersionInfo.ProductVersion.StartsWith($NewVersion)) "the installed version is $NewVersion"
     Check (Test-Path $credential[0].FullName) 'the credential is kept'
     Check (@(Get-Content $requests).Count -eq 1) 'it did not link again'
+
+    $user = Invoke-As $lucia $products
+    Check ($user.Output -match "versions=\[$([regex]::Escape($NewVersion))\]") 'only the new version is registered' $user.Output
 
     Write-Host '== older version'
     $msi = Invoke-Msi $lucia "/i `"$old`"" 'downgrade'

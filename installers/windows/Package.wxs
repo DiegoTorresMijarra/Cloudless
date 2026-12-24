@@ -4,17 +4,20 @@
   <!-- UpgradeCode never changes: it is what makes a new version replace the installed one. -->
   <Package Name="DeviceCloud Agent" Manufacturer="DeviceCloud" Version="$(Version)" Language="3082" Codepage="1252"
            UpgradeCode="8d0f4b7e-3c61-4f0a-9a57-1e2b6c4d9a10" Scope="perUser" InstallerVersion="500">
-    <!-- afterInstallInitialize: removing the old version is part of the transaction, so a failed upgrade brings it back.
-         AllowSameVersionUpgrades: 1.5.0-rc.1 and 1.5.0 have the same ProductVersion, and without it both stay installed in one folder. -->
-    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
+    <!-- afterInstallFinalize: the old version is removed only once the new one is in place. With the removal inside the transaction,
+         a failure for a standard user brings the files back but not the registration (Windows Installer undoes it without its
+         rights): the agent could then be neither uninstalled nor upgraded. It needs the same component for the same file in both
+         versions, which the paths of Files give (test-msi.ps1 compares what is left with what was published). -->
+    <!-- AllowSameVersionUpgrades: 1.5.0-rc.1 and 1.5.0 have the same ProductVersion, and without it both stay installed in one folder. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallFinalize"
                   DowngradeErrorMessage="Ya hay instalada una versión más nueva de DeviceCloud Agent. Desinstálala antes de instalar esta." />
     <MediaTemplate EmbedCab="yes" />
 
     <!-- The agent is stopped in order by the actions below: the Restart Manager must neither kill it nor ask for a restart. -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
     <Property Id="REBOOT" Value="ReallySuppress" />
-    <!-- "a": copy every file. Their FileVersion does not tell two builds of one version apart, so costing would leave out the
-         ones already there, and removing the old product would then delete them. -->
+    <!-- "a": copy every file. Their FileVersion does not tell two builds of one version apart, so costing would leave the old ones
+         in place. -->
     <Property Id="REINSTALLMODE" Value="amus" />
     <Property Id="SERVERURL" Secure="yes" />
     <Property Id="LINKCODE" Secure="yes" Hidden="yes" />
@@ -36,7 +39,7 @@
       </Component>
 <?if $(TestBuild) = 1 ?>
       <!-- Test builds only: with DC_TESTFAIL=1, a key that a standard user may not write makes the engine itself fail with the
-           old version already removed (test-msi.ps1). Not a deferred action: the engine would undo everything as the user. -->
+           files already replaced (test-msi.ps1). Not a deferred action: the engine would undo everything as the user. -->
       <Component Id="DcTestFail" Directory="INSTALLFOLDER" Guid="b7e0c1d4-52a9-4f3e-9c68-0d1f7a35e2b9" Condition="DC_TESTFAIL = 1">
         <RegistryValue Root="HKLM" Key="Software\DeviceCloudTestFail" Name="Fail" Value="1" Type="string" KeyPath="yes" />
       </Component>
@@ -63,13 +66,12 @@
       <Custom Action="DcStop" Before="InstallValidate" Condition="(Installed OR WIX_UPGRADE_DETECTED) AND NOT UPGRADINGPRODUCTCODE" />
       <!-- Never on an upgrade. Before anything is removed: a failure leaves the product as it was. -->
       <Custom Action="DcPurge" After="DcStop" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
-      <!-- At the end, with the old files back, and not as rollback actions: Windows Installer allows nothing between
-           InstallInitialize and RemoveExistingProducts (error 2613), and after it they would run before the old files return. -->
+      <!-- At the end, with the old files back, and not as rollback actions: those would run before the old files return. -->
       <Custom Action="DcRestart" OnExit="error" Condition="DC_WASRUNNING" />
       <Custom Action="DcRestartCancel" OnExit="cancel" Condition="DC_WASRUNNING" />
       <Custom Action="DcDisableStartup" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <!-- An upgrade keeps the registration as the user left it, and starts the agent only if it was running. -->
-      <Custom Action="DcLink" After="InstallFinalize" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="DcLink" After="RemoveExistingProducts" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
       <Custom Action="DcEnableStartup" After="DcLink" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
       <Custom Action="DcStart" After="DcEnableStartup"
               Condition="NOT REMOVE AND ((NOT Installed AND NOT WIX_UPGRADE_DETECTED) OR DC_WASRUNNING)" />

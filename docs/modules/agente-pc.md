@@ -120,6 +120,8 @@ public interface IStartupRegistration
     Task RegisterAsync(LocalPath executable, CancellationToken ct);                        // tarea programada oculta / unidad systemd --user
     Task UnregisterAsync(CancellationToken ct);
 }
+// GetState devuelve NotRegistered | Registered | Disabled | Unavailable (sin systemd de usuario; con Warning para el usuario).
+// Con Unavailable, Register y Unregister no fallan: quien registra consulta GetState para mostrar el aviso.
 
 // Proceso: baja prioridad de CPU y E/S (§6) e instancia única (§8.2).
 public interface IProcessEnvironment

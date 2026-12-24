@@ -121,8 +121,12 @@ public sealed class LinuxFileSystem(LinuxFileSystemOptions? options = null) : IF
                 throw new IOException($"Not a regular file: {path}");
 
             // Only an advisory lock can be seen; file systems without them just allow the read.
-            if (Native.FLock(handle, Native.LOCK_SH | Native.LOCK_NB) != 0
-                && Marshal.GetLastPInvokeError() == Native.EWOULDBLOCK)
+            if (Native.FLock(handle, Native.LOCK_SH | Native.LOCK_NB) == 0)
+            {
+                // It was only a question: keeping it would make the owner's own exclusive lock fail during the backup.
+                _ = Native.FLock(handle, Native.LOCK_UN);
+            }
+            else if (Marshal.GetLastPInvokeError() == Native.EWOULDBLOCK)
             {
                 throw new FileLockedException(path);
             }

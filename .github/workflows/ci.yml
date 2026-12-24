@@ -169,6 +169,27 @@ jobs:
           name: test-results-contracts
           path: "**/TestResults/*.trx"
 
+  # The Windows adapters of the PC agent (issue 0194): their contract suites only compile and run on Windows.
+  windows-agent:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build the contract tests and the agent adapters
+        shell: pwsh
+        run: dotnet build tests/Contracts -c Release
+      - name: Contract tests of category Windows
+        shell: pwsh
+        run: dotnet test tests/Contracts -c Release --no-build --filter "Category=Windows" --logger "trx;LogFileName=windows-agent.trx"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-windows-agent
+          path: "**/TestResults/*.trx"
+
   # Variant for runners without a usable Docker socket (ADR-0017): Docker-in-Docker as a service (issue 0015).
   # Enabled with workflow_dispatch (use_dind=true) or the repository variable USE_DIND=true.
   # `--network host` is not allowed on a service container (GitHub attaches it to a user-defined network), so the job

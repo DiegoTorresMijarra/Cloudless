@@ -141,6 +141,18 @@ public sealed class LinuxFileSystemTests : IDisposable
             fileSystem.OpenReadAsync(new LocalPath(pipe), default).WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
+    [LinuxFact]
+    public async Task Reading_a_file_does_not_keep_its_owner_from_locking_it()
+    {
+        var file = Path.Combine(_work, "data.db");
+        File.WriteAllText(file, "x");
+
+        await using var handle = await FileSystem().OpenReadAsync(new LocalPath(file), default);
+
+        // flock(1) takes the exclusive lock from another descriptor, as the application would.
+        Assert.Equal(0, Shell.Run("flock", "--nonblock", "--exclusive", file, "true").Code);
+    }
+
     [LinuxTheory]
     [InlineData("770", false)]
     [InlineData("702", false)]

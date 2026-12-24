@@ -17,10 +17,11 @@ Uso:
   ./install.sh [--server https://tu-servidor] [--linger]   instala (el código de vinculación se pide después)
   ./install.sh --upgrade <paquete.tar.gz> [--allow-downgrade]
   ./install.sh --uninstall                                 conserva la credencial y el estado
+  ./install.sh --uninstall --purge                         desvincula y borra también los datos del agente
 USAGE
 }
 
-action=install server="" linger=0 package="" downgrade=0
+action=install server="" linger=0 package="" downgrade=0 purge=0
 while [ $# -gt 0 ]; do
   case $1 in
     --server)
@@ -37,11 +38,14 @@ while [ $# -gt 0 ]; do
       ;;
     --allow-downgrade) downgrade=1; shift ;;
     --uninstall) action=uninstall; shift ;;
+    --purge) purge=1; shift ;;
     -h | --help) usage; exit 0 ;;
     # The argument is not repeated: somebody may have typed the pairing code there.
     *) usage >&2; die "opción no reconocida (el código de vinculación nunca se pasa como argumento)" ;;
   esac
 done
+
+[ "$purge" = 0 ] || [ "$action" = uninstall ] || die "--purge solo se usa con --uninstall"
 
 [ "$(id -u)" != 0 ] || die "no ejecutes este script como root: instala solo para tu usuario"
 case ${HOME:-} in /*) ;; *) die "HOME no es una ruta absoluta" ;; esac
@@ -216,10 +220,22 @@ upgrade() {
   say "Agente actualizado de $current_version a $new_version"
 }
 
+# Unlinks and erases the agent's data while the program is still there. On failure nothing has been uninstalled.
+purge_data() {
+  was_active=0
+  if has_systemd && user_systemctl is-active --quiet "$unit_name"; then was_active=1; fi
+  if ! "$root/current/devicecloud-agent" unlink; then
+    [ "$was_active" = 0 ] || user_systemctl start "$unit_name" || warn "no se ha podido volver a arrancar el agente"
+    die "no se ha podido desvincular y no se ha desinstalado nada. Sin conexión con el servidor, ejecuta \
+\"devicecloud-agent unlink --local-only\" y repite la orden, o desinstala sin --purge para conservar los datos"
+  fi
+}
+
 # Removes only what this script creates: never the whole folder, which XDG variables could share with the state.
 uninstall() {
   [ -d "$root" ] || die "el agente no está instalado"
   lock
+  [ "$purge" = 0 ] || purge_data
   if has_systemd; then
     [ ! -f "$unit" ] || user_systemctl disable --now "$unit_name"
     rm -f "$unit" "$units/default.target.wants/$unit_name"
@@ -232,7 +248,11 @@ uninstall() {
   rm -rf "$root/releases" "$root"/tmp.*
   rm -f "$root/current" "$root/current.new" "$root/.lock"
   rmdir "$root" 2>/dev/null || true
-  say "Agente desinstalado. La credencial y el estado se conservan."
+  if [ "$purge" = 1 ]; then
+    say "Agente desinstalado. Los datos del agente se han borrado; tus ficheros no se han tocado."
+  else
+    say "Agente desinstalado. La credencial y el estado se conservan."
+  fi
 }
 
 "$action"
